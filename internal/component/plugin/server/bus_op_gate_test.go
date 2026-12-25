@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -611,7 +612,7 @@ func TestBusOpGateWave1Security(t *testing.T) {
 		// send { to [ "/bgp/peer/p1" ]; } allows p1 and refuses p2.
 		cmdCtx := &CommandContext{
 			Server:              s,
-			Sender:              plugin.ProcessSender("ops-scoped"),
+			Sender:              plugin.SenderOf(keytest.Default("ops-scoped")),
 			BusCLIMessage:       "cli:request peer 10.0.0.1 teardown",
 			BusCLIReportMessage: "cli:request peer",
 		}

@@ -74,7 +74,7 @@ func (s *Server) InspectPlugin(ctx context.Context, name string, input rpc.Runti
 	if pm == nil {
 		return nil, unknownPluginInspectError(name)
 	}
-	proc := pm.GetRunningProcess(name)
+	proc := pm.GetRunning(commandKey(name))
 	if proc == nil {
 		return nil, unknownPluginInspectError(name)
 	}
@@ -161,7 +161,7 @@ func (s *Server) InspectPluginHost(name string) (*PluginHostInspectResult, *oper
 	if pm == nil {
 		return nil, unknownPluginInspectError(name)
 	}
-	proc := pm.GetProcess(name)
+	proc := pm.Get(commandKey(name))
 	if proc == nil {
 		return nil, unknownPluginInspectError(name)
 	}

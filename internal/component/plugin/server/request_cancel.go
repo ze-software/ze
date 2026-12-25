@@ -86,7 +86,7 @@ func selectedCancellationScope(s *Server, proc *process.Process, params json.Raw
 	if err != nil {
 		return requestScope{}, err
 	}
-	if !s.DeliveryGraph().MaySend(destination.String(), proc.Name(), "update") {
+	if !s.DeliveryGraph().MayProcessSend(destination.String(), proc.Key(), "update") {
 		var problem, fix textbuf.Buffer
 		problem.Str("select-routes: endpoint ").Quoted(proc.Name()).Str(" is not permitted to send bgp:update to ").Str(destination.String())
 		fix.Str("bus { endpoint ").Str(proc.Name()).Str(" { send { allow [ bgp:update ]; } } }")

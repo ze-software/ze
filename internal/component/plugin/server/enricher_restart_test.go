@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/show"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -57,7 +58,7 @@ type restartOutcome struct {
 // new process's enricher answers the field.
 func assertRestartedEnricherHealthy(t *testing.T, s *Server, name, command string) {
 	t.Helper()
-	if state := s.pluginDoctorState(name, true); len(state.Enrichers) != 0 || state.EnrichersDropped != 0 {
+	if state := s.pluginStateOf(keytest.Default(name), true); len(state.Enrichers) != 0 || state.EnrichersDropped != 0 {
 		t.Fatalf("the restarted plugin's doctor state blames it for the old process's enricher call: %+v, %d past the bound",
 			state.Enrichers, state.EnrichersDropped)
 	}
@@ -66,7 +67,7 @@ func assertRestartedEnricherHealthy(t *testing.T, s *Server, name, command strin
 	if fresh[enrichRestartKey] != "enriched" {
 		t.Fatalf("a show after the restart did not get the field from the new process: %+v", fresh)
 	}
-	if state := s.pluginDoctorState(name, true); len(state.Enrichers) != 0 {
+	if state := s.pluginStateOf(keytest.Default(name), true); len(state.Enrichers) != 0 {
 		t.Fatalf("the fresh call through the new process recorded a failure: %+v", state.Enrichers)
 	}
 }

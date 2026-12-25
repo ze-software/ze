@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -186,7 +187,7 @@ func TestFailedReloadCompensationRetainsRetry(t *testing.T) {
 			require.NoError(t, s.ReloadConfig(t.Context(), committed))
 			require.Equal(t, int64(42), active.Load())
 			require.Equal(t, committed, reactor.GetConfigTree())
-			require.NoError(t, s.rollbackStartupProcess(spawner.pm.GetProcess(name)))
+			require.NoError(t, s.rollbackStartupProcess(spawner.pm.Get(keytest.Default(name))))
 			require.NoError(t, <-runDone)
 		})
 	}
@@ -500,14 +501,14 @@ func TestReloadOriginalJournalAcrossAcceptance(t *testing.T) {
 					require.Equal(t, candidate, r.GetConfigTree())
 					require.Equal(t, int64(99), a.value.Load())
 				case "replacement":
-					original := spawner.pm.GetProcess(first)
+					original := spawner.pm.Get(keytest.Default(first))
 					replacement := process.NewProcess(plugin.PluginConfig{Name: first})
-					require.NoError(t, spawner.pm.AddProcess(first, replacement))
+					require.NoError(t, spawner.pm.Add(keytest.Default(first), replacement))
 					err := finish(true)
 					require.ErrorContains(t, err, "captured process lifetime ended")
 					require.Zero(t, a.completions.Load())
 					require.Equal(t, candidate, r.GetConfigTree())
-					require.NoError(t, spawner.pm.AddProcess(first, original))
+					require.NoError(t, spawner.pm.Add(keytest.Default(first), original))
 				}
 			})
 		}
@@ -619,7 +620,7 @@ func TestReloadCompletionRejectsInFlightReplacement(t *testing.T) {
 			conn := &ipc.PluginConn{}
 			conn.SetBridge(bridge)
 			original.SetConn(conn)
-			require.NoError(t, spawner.pm.AddProcess(name, original))
+			require.NoError(t, spawner.pm.Add(keytest.Default(name), original))
 			successorBridge := rpc.NewDirectBridge()
 			t.Cleanup(successorBridge.CloseCallbacks)
 			successorConn := &ipc.PluginConn{}
@@ -648,7 +649,7 @@ func TestReloadCompletionRejectsInFlightReplacement(t *testing.T) {
 			if replaceProcess {
 				successor := process.NewProcess(plugin.PluginConfig{Name: name})
 				successor.SetConn(successorConn)
-				require.NoError(t, spawner.pm.AddProcess(name, successor))
+				require.NoError(t, spawner.pm.Add(keytest.Default(name), successor))
 				t.Cleanup(func() { successor.SetConn(nil) })
 			} else {
 				original.SetConn(successorConn)
@@ -810,13 +811,13 @@ func TestReloadRecoversRemovedInfrastructureBeforeOriginalUndo(t *testing.T) {
 				{Name: infrastructure, Internal: true, Encoder: plugin.EncodingJSON},
 				{Name: dependent, Internal: true, Encoder: plugin.EncodingJSON},
 			}))
-			oldInfrastructure := spawner.pm.GetProcess(infrastructure)
-			originalDependent := spawner.pm.GetProcess(dependent)
+			oldInfrastructure := spawner.pm.Get(keytest.Default(infrastructure))
+			originalDependent := spawner.pm.Get(keytest.Default(dependent))
 			require.True(t, present.Load())
 			ctx, finish := s.DeferReloadAcceptance(t.Context())
 			require.NoError(t, s.ReloadConfig(ctx, candidate))
 			require.False(t, present.Load())
-			require.Nil(t, spawner.pm.GetProcess(infrastructure), "infrastructure removal must be acknowledged before rejection")
+			require.Nil(t, spawner.pm.Get(keytest.Default(infrastructure)), "infrastructure removal must be acknowledged before rejection")
 			require.Equal(t, int64(99), runtime.Load())
 			require.NoError(t, finish(false))
 			require.True(t, present.Load(), "removed prerequisite must be recovered from the old configuration")
@@ -824,8 +825,8 @@ func TestReloadRecoversRemovedInfrastructureBeforeOriginalUndo(t *testing.T) {
 			require.Equal(t, int64(1), dependentUndos.Load())
 			require.Equal(t, int64(1), dependentDecompositions.Load(), "retained owner must not reconstruct a fresh inverse transaction")
 			require.Equal(t, int64(2), infrastructureStarts.Load())
-			require.NotSame(t, oldInfrastructure, spawner.pm.GetProcess(infrastructure))
-			require.Same(t, originalDependent, spawner.pm.GetProcess(dependent))
+			require.NotSame(t, oldInfrastructure, spawner.pm.Get(keytest.Default(infrastructure)))
+			require.Same(t, originalDependent, spawner.pm.Get(keytest.Default(dependent)))
 			require.Equal(t, oldTree, r.GetConfigTree())
 		})
 	}
@@ -900,22 +901,22 @@ func TestReloadRecoversRemovedServiceAfterOriginalInfrastructureUndo(t *testing.
 				},
 			}))
 			require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{{Name: service, Internal: true, Encoder: plugin.EncodingJSON}}))
-			originalInfrastructure := spawner.pm.GetProcess(infrastructure)
-			originalService := spawner.pm.GetProcess(service)
+			originalInfrastructure := spawner.pm.Get(keytest.Default(infrastructure))
+			originalService := spawner.pm.Get(keytest.Default(service))
 			require.True(t, serving.Load())
 			ctx, finish := s.DeferReloadAcceptance(t.Context())
 			require.NoError(t, s.ReloadConfig(ctx, candidate))
 			require.Equal(t, int64(99), owner.value.Load())
 			require.False(t, serving.Load())
-			require.Nil(t, spawner.pm.GetProcess(service))
+			require.Nil(t, spawner.pm.Get(keytest.Default(service)))
 			require.NoError(t, finish(false))
 			require.Equal(t, int64(73), owner.value.Load(), "retained infrastructure must use its original runtime journal")
 			require.True(t, serving.Load(), "recovered service must actually serve, not merely record the old configuration")
 			require.Zero(t, prematureBoots.Load(), "removed dependent must not boot before retained prerequisite undo")
 			require.Equal(t, int64(2), starts.Load())
 			require.Equal(t, int64(1), owner.commits.Load(), "retained infrastructure must not run an inverse transaction")
-			require.Same(t, originalInfrastructure, spawner.pm.GetProcess(infrastructure))
-			require.NotSame(t, originalService, spawner.pm.GetProcess(service))
+			require.Same(t, originalInfrastructure, spawner.pm.Get(keytest.Default(infrastructure)))
+			require.NotSame(t, originalService, spawner.pm.Get(keytest.Default(service)))
 			require.Equal(t, oldTree, r.GetConfigTree())
 		})
 	}

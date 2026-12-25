@@ -218,11 +218,11 @@ func (a *reactorAPIAdapter) boundOrdinaryMarkerOwner(peer *Peer, session *Sessio
 	if snapshot.owner.Explicit() {
 		return false, nil
 	}
-	name, named := owner.Sender().Process()
+	key, named := owner.Sender().Issuer()
 	if !named {
 		return false, errAdjOutProvenance
 	}
-	if snapshot.owner.Name() != name {
+	if key != processKey(snapshot.owner.Name()) {
 		return false, nil
 	}
 	if a.r.api == nil {
@@ -232,7 +232,7 @@ func (a *reactorAPIAdapter) boundOrdinaryMarkerOwner(peer *Peer, session *Sessio
 	if manager == nil {
 		return false, errAdjOutSession
 	}
-	current := manager.GetProcess(name)
+	current := manager.Get(key)
 	if current == nil {
 		return false, errAdjOutSession
 	}

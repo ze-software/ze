@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -33,9 +34,11 @@ func TestStoppedRecordRaisesAndClears(t *testing.T) {
 	defer report.ResetForTest()
 
 	pm := NewProcessManager([]plugin.PluginConfig{{Name: "p1", Internal: true}})
-	pm.RecordStopped("p1", PluginStop{Cause: StopPolicyExit, Policy: "ignore", ExitStatus: ExitedWith("exit code 3")})
+	if err := pm.RecordStop(keytest.Default("p1"), PluginStop{Cause: StopPolicyExit, Policy: "ignore", ExitStatus: ExitedWith("exit code 3")}); err != nil {
+		t.Error(err)
+	}
 
-	stop, down := pm.Stopped("p1")
+	stop, down := pm.StopOf(keytest.Default("p1"))
 	if !down {
 		t.Fatal("Stopped(p1) = not down after RecordStopped")
 	}
@@ -60,17 +63,23 @@ func TestStoppedRecordRaisesAndClears(t *testing.T) {
 		t.Errorf("warning fix = %q, want %q", fix, RestartCommand("p1"))
 	}
 
-	pm.ClearStopped("p1")
-	if _, down := pm.Stopped("p1"); down {
+	if err := pm.ClearStop(keytest.Default("p1")); err != nil {
+		t.Error(err)
+	}
+	if _, down := pm.StopOf(keytest.Default("p1")); down {
 		t.Error("Stopped(p1) still down after ClearStopped")
 	}
 	if activeWarning(reportSourcePlugin, diagnostic.CodeDoctorPluginStopped, "p1") {
 		t.Error("ClearStopped left the doctor-plugin-stopped warning")
 	}
 
-	pm.RecordStopped("p1", PluginStop{Cause: StopHandshakeFailed, Detail: "stage 2 timed out"})
-	pm.RemoveProcess("p1")
-	if _, down := pm.Stopped("p1"); down {
+	if err := pm.RecordStop(keytest.Default("p1"), PluginStop{Cause: StopHandshakeFailed, Detail: "stage 2 timed out"}); err != nil {
+		t.Error(err)
+	}
+	if err := pm.Remove(keytest.Default("p1")); err != nil {
+		t.Error(err)
+	}
+	if _, down := pm.StopOf(keytest.Default("p1")); down {
 		t.Error("a removed plugin is still recorded down")
 	}
 	if activeWarning(reportSourcePlugin, diagnostic.CodeDoctorPluginStopped, "p1") {
@@ -91,7 +100,9 @@ func TestPluginExitClearsItsOwnWarnings(t *testing.T) {
 	report.RaiseWarning("other", diagnostic.CodeDoctorInternalDefect, "p1", "someone else's warning")
 
 	pm := NewProcessManager([]plugin.PluginConfig{{Name: "p1", Internal: true}})
-	pm.ReportCrash("p1", ExitedWith("exit code 2"), "ignore")
+	if err := pm.RecordCrash(keytest.Default("p1"), ExitedWith("exit code 2"), "ignore"); err != nil {
+		t.Error(err)
+	}
 
 	if activeWarning("p1", diagnostic.CodeDoctorInternalDefect, "state") {
 		t.Error("the plugin's own warning outlived its process")
@@ -163,14 +174,14 @@ func TestClearStoppedForRunningKeepsANewerRecord(t *testing.T) {
 		cfg := plugin.PluginConfig{Name: name, Internal: true}
 		pm := NewProcessManager([]plugin.PluginConfig{cfg})
 		proc := NewProcess(cfg)
-		if err := pm.AddProcess(name, proc); err != nil {
+		if err := pm.Add(keytest.Default(name), proc); err != nil {
 			t.Fatalf("AddProcess: %v", err)
 		}
 		return pm, proc
 	}
 	assertKept := func(t *testing.T, pm *ProcessManager, want PluginStop) {
 		t.Helper()
-		stop, down := pm.Stopped(name)
+		stop, down := pm.StopOf(keytest.Default(name))
 		if !down {
 			t.Fatal("the stop record was erased")
 		}
@@ -184,11 +195,13 @@ func TestClearStoppedForRunningKeepsANewerRecord(t *testing.T) {
 
 	t.Run("the live generation clears it", func(t *testing.T) {
 		pm, proc := setup(t)
-		pm.RecordStopped(name, PluginStop{Cause: StopHandshakeFailed, Detail: "stage 2 timed out"})
+		if err := pm.RecordStop(keytest.Default(name), PluginStop{Cause: StopHandshakeFailed, Detail: "stage 2 timed out"}); err != nil {
+			t.Error(err)
+		}
 
 		pm.ClearStoppedForRunning(proc)
 
-		if _, down := pm.Stopped(name); down {
+		if _, down := pm.StopOf(keytest.Default(name)); down {
 			t.Fatal("the generation that reached running left its plugin recorded down")
 		}
 		if activeWarning(reportSourcePlugin, diagnostic.CodeDoctorPluginStopped, name) {
@@ -202,8 +215,8 @@ func TestClearStoppedForRunningKeepsANewerRecord(t *testing.T) {
 		// predecessor keeps the slot, the plugin is disabled, and the
 		// record is written, all under one hold of pm.mu.
 		pm.mu.Lock()
-		pm.disabled[name] = true
-		pm.recordStoppedLocked(name, limit)
+		pm.disabled[testKey(name)] = true
+		pm.recordStoppedLocked(testKey(name), limit)
 		pm.mu.Unlock()
 
 		pm.ClearStoppedForRunning(proc)
@@ -213,11 +226,13 @@ func TestClearStoppedForRunningKeepsANewerRecord(t *testing.T) {
 
 	t.Run("a superseded generation clears nothing", func(t *testing.T) {
 		pm, old := setup(t)
-		if err := pm.AddProcess(name, NewProcess(plugin.PluginConfig{Name: name, Internal: true})); err != nil {
+		if err := pm.Add(keytest.Default(name), NewProcess(plugin.PluginConfig{Name: name, Internal: true})); err != nil {
 			t.Fatalf("AddProcess of the replacement: %v", err)
 		}
 		failed := PluginStop{Cause: StopRestartFailed, Detail: "the replacement failed"}
-		pm.RecordStopped(name, failed)
+		if err := pm.RecordStop(keytest.Default(name), failed); err != nil {
+			t.Error(err)
+		}
 
 		pm.ClearStoppedForRunning(old)
 
@@ -226,9 +241,13 @@ func TestClearStoppedForRunningKeepsANewerRecord(t *testing.T) {
 
 	t.Run("a generation taken out of its slot clears nothing", func(t *testing.T) {
 		pm, old := setup(t)
-		pm.RemoveProcess(name)
+		if err := pm.Remove(keytest.Default(name)); err != nil {
+			t.Error(err)
+		}
 		failed := PluginStop{Cause: StopHandshakeFailed, Detail: "the next start failed"}
-		pm.RecordStopped(name, failed)
+		if err := pm.RecordStop(keytest.Default(name), failed); err != nil {
+			t.Error(err)
+		}
 
 		pm.ClearStoppedForRunning(old)
 

@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -242,7 +243,7 @@ func TestBoundReadyCreditsOnlyOriginalOwnerAndSession(t *testing.T) {
 	sibling, _ := establishSettledPeer(t, "192.0.2.8", true)
 	sibling.settings.Port = 2179
 	reactor := &Reactor{peers: map[netip.AddrPort]*Peer{first.settings.PeerKey(): first, sibling.settings.PeerKey(): sibling}}
-	sender, err := plugin.ProcessSender(syncOwedFenceOwner).WithDestination(first.sourceOwner, session.initialReplay.Load())
+	sender, err := plugin.SenderOf(keytest.Default(syncOwedFenceOwner)).WithDestination(first.sourceOwner, session.initialReplay.Load())
 	require.NoError(t, err)
 	require.NoError(t, reactor.SignalPeerAPIReady(t.Context(), first.addrString, sender, session.initialReplay.Load()))
 	require.False(t, first.initialUpdateOwed.Load())

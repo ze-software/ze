@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestSentObservationRemovalJoinsOriginalSession covers original-Peer
@@ -108,12 +109,12 @@ func TestRawSentBeforeSourceReceiptCaptureReachesRouting(t *testing.T) {
 	require.Nil(t, session.sourceReceipt.Load(), "test must exercise the real pre-capture window")
 	body := rawOwnershipAnnounceBody()
 	api := &reactorAPIAdapter{r: r}
-	require.NoError(t, api.SendRawMessage(peer.settings.Address, uint8(msgtype.TypeUPDATE), body, plugin.ProcessSender(railGranted)))
+	require.NoError(t, api.SendRawMessage(peer.settings.Address, uint8(msgtype.TypeUPDATE), body, plugin.SenderOf(keytest.Default(railGranted))))
 	require.Equal(t, [][]byte{body}, routingBodies, "legitimate pre-UP raw SENT was lost")
 	require.Equal(t, [][]byte{rawOwnershipPacket(body, msgtype.TypeUPDATE)}, packets)
 	// The wire recorder's boundary is independent of routing publication.
 	peer.stopping.Store(true)
-	require.NoError(t, api.SendRawMessage(peer.settings.Address, uint8(msgtype.TypeUPDATE), body, plugin.ProcessSender(railGranted)))
+	require.NoError(t, api.SendRawMessage(peer.settings.Address, uint8(msgtype.TypeUPDATE), body, plugin.SenderOf(keytest.Default(railGranted))))
 	require.Len(t, routingBodies, 1, "sealed original Peer admitted another routing observation")
 	require.Len(t, packets, 2, "refused routing publication hid actual outbound wire bytes")
 	require.Equal(t, packets[0], packets[1])

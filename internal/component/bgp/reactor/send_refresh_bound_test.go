@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
@@ -126,7 +127,7 @@ func TestSendRefreshBoundProcessRequiresOriginProducer(t *testing.T) {
 	publishTestBusGraph(t, api.r)
 	peer.refreshForwardFacts()
 
-	sender, err := plugin.ProcessSender(procName).WithDestination(peer.sourceOwner, testSendRefreshSessionID)
+	sender, err := plugin.SenderOf(keytest.Default(procName)).WithDestination(peer.sourceOwner, testSendRefreshSessionID)
 	require.NoError(t, err)
 
 	err = api.SendRefreshBound(t.Context(), sel, uint16(family.IPv4Unicast.AFI), uint8(family.IPv4Unicast.SAFI), sender)

@@ -334,7 +334,7 @@ func clearStaleDropRule() error {
 // At a DAEMON stop this call is BEST-EFFORT and promises nothing. No caller and
 // no page may state that a daemon stop removes the drop.
 //
-// ProcessManager.StopInOrder (internal/component/plugin/process/manager.go) ends this
+// ProcessManager.StopByTier (internal/component/plugin/process/manager.go) ends this
 // plugin before the firewall it depends on. One grace period covers every plugin, and
 // after it nothing waits for this path. The firewall engine can then close its backend
 // first, and at `flush-on-shutdown false` it does not flush before that

@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -130,8 +131,8 @@ func TestProcessManagerStartAll(t *testing.T) {
 	defer pm.Stop()
 
 	assert.Equal(t, 2, pm.processCount())
-	assert.True(t, pm.isRunning("sleep"))
-	assert.True(t, pm.isRunning("run"))
+	assert.True(t, pm.isRunning(keytest.Default("sleep")))
+	assert.True(t, pm.isRunning(keytest.Default("run")))
 }
 
 // TestProcessManagerStopAll verifies all processes stop.
@@ -236,17 +237,17 @@ func TestProcessManagerRespawnLimit(t *testing.T) {
 	// Attempt respawns beyond limit.
 	// Wait for each crash to complete before respawning again.
 	for range RespawnLimit + 2 {
-		_, respawnErr := pm.Respawn("crash")
+		_, respawnErr := pm.Restart(keytest.Default("crash"))
 		if errors.Is(respawnErr, ErrRespawnLimitExceeded) || errors.Is(respawnErr, ErrProcessDisabled) {
 			break // Limit reached
 		}
 		require.Eventually(t, func() bool {
-			return !pm.isRunning("crash")
+			return !pm.isRunning(keytest.Default("crash"))
 		}, 2*time.Second, time.Millisecond, "crash plugin should exit")
 	}
 
 	// Process should be disabled after exceeding limit
-	assert.True(t, pm.Disabled("crash"), "process should be disabled after exceeding respawn limit")
+	assert.True(t, pm.IsDisabled(keytest.Default("crash")), "process should be disabled after exceeding respawn limit")
 }
 
 // TestProcessManagerCumulativeRespawnLimit verifies process disabled after MaxTotalRespawns across windows.
@@ -266,34 +267,34 @@ func TestProcessManagerCumulativeRespawnLimit(t *testing.T) {
 	// after each batch (simulates window expiry). The cumulative counter never resets.
 	var hitLimit bool
 	for batch := range MaxTotalRespawns {
-		_, respawnErr := pm.Respawn("cycle")
+		_, respawnErr := pm.Restart(keytest.Default("cycle"))
 		if errors.Is(respawnErr, ErrRespawnLimitExceeded) || errors.Is(respawnErr, ErrProcessDisabled) {
 			hitLimit = true
 			break
 		}
 		require.NoError(t, respawnErr, "respawn %d should succeed within cumulative limit", batch)
 		require.Eventually(t, func() bool {
-			return !pm.isRunning("cycle")
+			return !pm.isRunning(keytest.Default("cycle"))
 		}, 2*time.Second, time.Millisecond, "cycle plugin should exit")
 
 		// Clear per-window tracking to simulate window expiry (same package access)
 		pm.mu.Lock()
-		pm.respawnTimes["cycle"] = nil
+		pm.respawnTimes[testKey("cycle")] = nil
 		pm.mu.Unlock()
 	}
 
 	// The next respawn after MaxTotalRespawns should be rejected
 	if !hitLimit {
-		_, finalErr := pm.Respawn("cycle")
+		_, finalErr := pm.Restart(keytest.Default("cycle"))
 		assert.ErrorIs(t, finalErr, ErrRespawnLimitExceeded, "should hit cumulative limit")
 	}
 
-	assert.True(t, pm.Disabled("cycle"), "process should be disabled after cumulative limit")
+	assert.True(t, pm.IsDisabled(keytest.Default("cycle")), "process should be disabled after cumulative limit")
 }
 
-// TestProcessManagerRespawnNotStarted verifies Respawn fails if manager not started.
+// TestProcessManagerRespawnNotStarted verifies Restart fails if manager not started.
 //
-// VALIDATES: Respawn returns error when ProcessManager.ctx is nil.
+// VALIDATES: Restart returns error when ProcessManager.ctx is nil.
 //
 // PREVENTS: Panic from nil context in StartWithContext.
 func TestProcessManagerRespawnNotStarted(t *testing.T) {
@@ -303,7 +304,7 @@ func TestProcessManagerRespawnNotStarted(t *testing.T) {
 
 	// Don't call pm.Start() - ctx is nil
 
-	_, err := pm.Respawn("test")
+	_, err := pm.Restart(keytest.Default("test"))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not started")
 }
@@ -324,15 +325,15 @@ func TestProcessManagerRespawnSuccess(t *testing.T) {
 
 	// First few respawns should succeed.
 	for i := range 3 {
-		_, err := pm.Respawn("run")
+		_, err := pm.Restart(keytest.Default("run"))
 		require.NoError(t, err, "respawn %d should succeed", i)
 		require.Eventually(t, func() bool {
-			return pm.isRunning("run")
+			return pm.isRunning(keytest.Default("run"))
 		}, 2*time.Second, time.Millisecond, "run plugin should start")
 	}
 
-	assert.True(t, pm.isRunning("run"), "process should be running after respawn")
-	assert.False(t, pm.Disabled("run"), "process should not be disabled within limit")
+	assert.True(t, pm.isRunning(keytest.Default("run")), "process should be running after respawn")
+	assert.False(t, pm.IsDisabled(keytest.Default("run")), "process should not be disabled within limit")
 }
 
 // TestProcessInternalPlugin verifies internal plugins run in-process.
@@ -734,7 +735,7 @@ func TestInternalPluginRunnerPanicRecovery(t *testing.T) {
 // warning.
 // PREVENTS: Silent plugin failures going unnoticed by operators.
 //
-// ReportCrash and Respawn are called in the order the engine calls them
+// RecordCrash and Restart are called in the order the engine calls them
 // (Server.applyFailurePolicy). They are separate because a plugin that asked not
 // to be started again still crashed, and the row is owed either way.
 func TestPluginCrashReportBus(t *testing.T) {
@@ -750,7 +751,9 @@ func TestPluginCrashReportBus(t *testing.T) {
 	defer pm.Stop()
 
 	// First crash: doctor-plugin-crashed error should appear.
-	pm.ReportCrash("crash", ExitedWith("exit code 1"), "ignore")
+	if err := pm.RecordCrash(keytest.Default("crash"), ExitedWith("exit code 1"), "ignore"); err != nil {
+		t.Error(err)
+	}
 
 	errs := report.Errors(0)
 	found := false
@@ -760,17 +763,17 @@ func TestPluginCrashReportBus(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("doctor-plugin-crashed error not raised on ReportCrash")
+		t.Fatal("doctor-plugin-crashed error not raised on RecordCrash")
 	}
 
 	// Exhaust respawn limit to trigger doctor-plugin-stopped warning.
 	for range RespawnLimit + 2 {
-		_, respawnErr := pm.Respawn("crash")
+		_, respawnErr := pm.Restart(keytest.Default("crash"))
 		if errors.Is(respawnErr, ErrRespawnLimitExceeded) || errors.Is(respawnErr, ErrProcessDisabled) {
 			break
 		}
 		require.Eventually(t, func() bool {
-			return !pm.isRunning("crash")
+			return !pm.isRunning(keytest.Default("crash"))
 		}, 2*time.Second, time.Millisecond)
 	}
 

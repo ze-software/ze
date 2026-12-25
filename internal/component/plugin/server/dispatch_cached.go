@@ -80,7 +80,7 @@ func procSender(proc *process.Process) plugin.Sender {
 	if proc == nil {
 		return plugin.Sender{}
 	}
-	return plugin.ProcessSender(proc.Name())
+	return plugin.SenderOf(proc.Key())
 }
 
 // relayStoredRoute is the shared implementation of the relay-stored-route RPC.

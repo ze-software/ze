@@ -430,7 +430,7 @@ func (r *Reactor) releaseAbsentReplayFenceOwnersLocked(g *pluginserver.DeliveryG
 func resolveRegistrationName(r *Reactor, procName string) string {
 	if r != nil && r.api != nil {
 		if mgr := r.api.ProcessManager(); mgr != nil {
-			if proc := mgr.GetProcess(procName); proc != nil {
+			if proc := mgr.Get(processKey(procName)); proc != nil {
 				if regName := proc.RegistrationName(); regName != "" {
 					return regName
 				}

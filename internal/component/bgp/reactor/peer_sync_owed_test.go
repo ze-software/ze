@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // syncOwedFenceOwner is the process the fenced peer in these tests waits for.
@@ -74,7 +75,7 @@ func TestPendingSyncWaitsForTheReplayFence(t *testing.T) {
 	require.True(t, peer.pendingSync(),
 		"a peer whose peer-up replay has not reported done is still owed that replay")
 
-	require.NoError(t, peer.SignalAPIReady(plugin.ProcessSender(syncOwedFenceOwner), session.initialReplay.Load()))
+	require.NoError(t, peer.SignalAPIReady(plugin.SenderOf(keytest.Default(syncOwedFenceOwner)), session.initialReplay.Load()))
 	require.False(t, peer.initialUpdateOwed.Load(), "setup: the owner's report must lower the fence")
 	require.False(t, peer.pendingSync(),
 		"once the replay owner has reported, the peer owes nothing more")

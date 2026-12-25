@@ -65,7 +65,7 @@ func (s *Server) CallResolverCacheClear(ctx context.Context, pluginName string, 
 	if pm == nil {
 		return nil, errResolverCacheNoProcessManager
 	}
-	proc := pm.GetRunningProcess(pluginName)
+	proc := pm.GetRunning(commandKey(pluginName))
 	if proc == nil {
 		return nil, fmt.Errorf("resolver-cache-clear: plugin %q is not running", pluginName)
 	}

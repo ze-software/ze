@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -172,20 +173,20 @@ func TestReloadCompensationRefusesRecoveryCycleBeforeExecution(t *testing.T) {
 			retained := registerScheduleOwner(t, s, owner, wire, []string{service})
 			require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{{Name: service, Internal: true, Encoder: plugin.EncodingJSON}}))
 			require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{{Name: owner, Internal: true, Encoder: plugin.EncodingJSON}}))
-			original := spawner.pm.GetProcess(owner)
+			original := spawner.pm.Get(keytest.Default(owner))
 			require.True(t, removed.serving.Load())
 
 			ctx, finish := s.DeferReloadAcceptance(t.Context())
 			require.NoError(t, s.ReloadConfig(ctx, candidate))
 			require.Equal(t, int64(99), retained.value.Load())
-			require.Nil(t, spawner.pm.GetProcess(service))
+			require.Nil(t, spawner.pm.Get(keytest.Default(service)))
 
 			require.ErrorContains(t, finish(false), "cannot order the removed and retained plugins")
 			require.Zero(t, retained.undos.Load(), "a refused schedule must send no inverse")
 			require.Equal(t, int64(99), retained.value.Load())
 			require.Equal(t, int64(1), removed.starts.Load(), "a refused schedule must start no removed plugin")
-			require.Nil(t, spawner.pm.GetProcess(service))
-			require.Same(t, original, spawner.pm.GetProcess(owner))
+			require.Nil(t, spawner.pm.Get(keytest.Default(service)))
+			require.Same(t, original, spawner.pm.Get(keytest.Default(owner)))
 		})
 	}
 }
@@ -467,7 +468,7 @@ func TestReloadCompensationRetainedOnlyCycleStillCompensates(t *testing.T) {
 
 			ctx, finish := s.DeferReloadAcceptance(t.Context())
 			require.NoError(t, s.ReloadConfig(ctx, candidate))
-			require.Nil(t, spawner.pm.GetProcess(service))
+			require.Nil(t, spawner.pm.Get(keytest.Default(service)))
 
 			require.NoError(t, finish(false))
 			require.Equal(t, int64(73), one.value.Load())

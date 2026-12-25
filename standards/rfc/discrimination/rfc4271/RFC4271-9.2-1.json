@@ -1,25 +1,25 @@
 [
   {
     "rid": "RFC4271-9.2-1",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc4271_received_duplicate_test.go::TestPolicyReloadRelaySendsOnlyChangedRoutes",
-    "unit-sha": "7e5fd4b822345a12",
-    "claim-sha": "2f964a08d96418a5",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_ownership_received.go::holdsReceived",
-    "producer-sha": "01f10fa831da6323",
-    "break": "body of holdsReceived replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC4271-9.2-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_received_duplicate_test.go::TestPolicyReloadRelaySendsOnlyChangedRoutes",
-    "unit-sha": "7e5fd4b822345a12",
+    "unit-sha": "d37433461deb3c8e",
     "claim-sha": "63e448548e6ac87b",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/session_ownership_received.go::sameReceivedBytes",
     "producer-sha": "cd42676d95170303",
     "break": "body of sameReceivedBytes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4271-9.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_received_duplicate_test.go::TestPolicyReloadRelaySendsOnlyChangedRoutes",
+    "unit-sha": "d37433461deb3c8e",
+    "claim-sha": "2f964a08d96418a5",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/session_ownership_received.go::holdsReceived",
+    "producer-sha": "01f10fa831da6323",
+    "break": "body of holdsReceived replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC4271-9.2-1",

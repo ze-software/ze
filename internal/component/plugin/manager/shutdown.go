@@ -8,7 +8,7 @@ import (
 )
 
 // SealProcessAdmission seals process creation for server-selected teardown.
-// The caller MUST read GetProcessManager after sealing and invoke StopInOrder
+// The caller MUST read GetProcessManager after sealing and invoke StopByTier
 // on that process manager, if any,
 // before calling finish. That manager still owns cleanup and its deadline.
 // Finish cancels the manager parent only after provider cleanup has finished.

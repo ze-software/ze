@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/component/sysctl"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/kernelrelease"
 )
 
@@ -108,7 +109,7 @@ func startInterfaceConfig(t *testing.T, input string) *pluginserver.Server {
 	if pm == nil {
 		t.Fatal("config did not start a plugin process manager")
 	}
-	proc := pm.GetProcess("interface")
+	proc := pm.Get(keytest.Default("interface"))
 	if proc == nil {
 		t.Fatal("operator interface config did not auto-load the registered interface plugin")
 	}

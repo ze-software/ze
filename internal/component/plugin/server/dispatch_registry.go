@@ -547,7 +547,7 @@ func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, i
 	if err := proc.RequirePeerDeclarations(); err != nil {
 		return nil, err
 	}
-	sender, err := plugin.ProcessSender(proc.Name()).WithDestination(input.DestinationOwner, input.DestinationSession)
+	sender, err := plugin.SenderOf(proc.Key()).WithDestination(input.DestinationOwner, input.DestinationSession)
 	if err != nil {
 		return nil, err
 	}
@@ -712,7 +712,7 @@ func (s *Server) injectWireRoute(ctx context.Context, protocol, peerKey string, 
 		cmdCtx := &CommandContext{
 			Server:         s,
 			RequestContext: ctx,
-			Sender:         plugin.ProcessSender("engine"),
+			Sender:         plugin.EngineSender(),
 		}
 		resp, err := s.dispatcher.ForwardToPlugin(
 			cmdCtx,

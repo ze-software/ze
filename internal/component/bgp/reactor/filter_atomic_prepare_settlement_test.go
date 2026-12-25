@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -274,7 +275,7 @@ func TestAtomicPreparationFatalAndSuppressedIsNotSuccess(t *testing.T) {
 	require.True(t, f.destination.IsEBGP(), "the recipient with unencodable removals remains eligible")
 	sel, err := selector.Parse("*")
 	require.NoError(t, err)
-	err = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder"))
+	err = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder")))
 	require.ErrorIs(t, err, errNoEstablishedPeersToForwardTo)
 	require.NotErrorIs(t, err, errAllDestinationsSuppressed)
 	require.True(t, f.destination.currentSession().tearingDown.Load())
@@ -348,7 +349,7 @@ func TestAtomicPreparationPartitionedFanoutKeepsHealthyRecipients(t *testing.T) 
 	}, all...)
 	sel, err := selector.Parse("*")
 	require.NoError(t, err)
-	require.NoError(t, (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder")),
+	require.NoError(t, (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder"))),
 		"five independently useful destinations must preserve partial success")
 	forwardSocketBarrier(t, f.r)
 	require.True(t, f.destination.currentSession().tearingDown.Load())

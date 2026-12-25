@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -85,7 +86,7 @@ func TestRFC7311SourceLinkCostReachesRecipient(t *testing.T) {
 					}
 					api := &reactorAPIAdapter{r: f.r}
 					// ForwardCached's reactor endpoint applies RFC 7311 Section 3.4.3.
-					if err := api.ForwardUpdatesDirect([]uint64{id}, []netip.AddrPort{f.destination.Settings().PeerKey()}, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder")); err != nil {
+					if err := api.ForwardUpdatesDirect([]uint64{id}, []netip.AddrPort{f.destination.Settings().PeerKey()}, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder"))); err != nil {
 						t.Fatal(err)
 					}
 				} else {
@@ -179,7 +180,7 @@ func TestRFC7311UnknownCostWithdrawsUntilMetricRecovers(t *testing.T) {
 						}
 						api := &reactorAPIAdapter{r: f.r}
 						// RFC 7311 Section 3.4.3, through the RS cached endpoint.
-						if err := api.ForwardUpdatesDirect([]uint64{id}, []netip.AddrPort{f.destination.Settings().PeerKey()}, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder")); err != nil {
+						if err := api.ForwardUpdatesDirect([]uint64{id}, []netip.AddrPort{f.destination.Settings().PeerKey()}, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder"))); err != nil {
 							t.Fatal(err)
 						}
 					} else {

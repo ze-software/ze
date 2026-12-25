@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -90,7 +91,7 @@ func newNamedSelectedWriterFixture(t *testing.T, addPath bool, name string) *sel
 	peer.refreshForwardFacts()
 	f := &selectedWriterFixture{api: &reactorAPIAdapter{r: r}, peer: peer, conn: conn, current: make(map[string]uint64)}
 	done := make(chan struct{})
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(selectedWriterProcess), done, nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(selectedWriterProcess)), done, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { close(done) })
 	f.owner, err = owner.WithCurrentSelection(func(_ context.Context, input rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {

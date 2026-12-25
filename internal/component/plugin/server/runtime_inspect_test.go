@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -52,7 +53,7 @@ func setProcessExternalForTest(t *testing.T, proc *process.Process, pid int) {
 func newServerWithProcess(t *testing.T, name string, proc *process.Process) *Server {
 	t.Helper()
 	pm := process.NewProcessManager(nil)
-	require.NoError(t, pm.AddProcess(name, proc))
+	require.NoError(t, pm.Add(keytest.Default(name), proc))
 	s := &Server{}
 	s.procManager.Store(pm)
 	return s

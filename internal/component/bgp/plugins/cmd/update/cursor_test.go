@@ -9,6 +9,7 @@ import (
 
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // cursorTestCtx creates a CommandContext with a mock reactor for peer 192.0.2.1.
@@ -21,7 +22,7 @@ func cursorTestCtx(t *testing.T) *pluginserver.CommandContext {
 		Peer:   "192.0.2.1",
 	}
 	t.Cleanup(func() {
-		key := cursorKey("", ctx.PeerSelector())
+		key := cursorID{peer: ctx.PeerSelector()}
 		cursors.Delete(key)
 	})
 	return ctx
@@ -36,7 +37,7 @@ func cursorTestReactor(t *testing.T, ctx *pluginserver.CommandContext) *mockReac
 
 func loadCursorAttrs(t *testing.T, peer string) *parsedAttrs {
 	t.Helper()
-	key := cursorKey("", peer)
+	key := cursorID{peer: peer}
 	stored, ok := cursors.Load(key)
 	require.True(t, ok, "cursor state should exist for key %s", key)
 	attrs, ok := stored.(*parsedAttrs)
@@ -182,7 +183,7 @@ func TestCursorDone(t *testing.T) {
 	_, err := handleUpdateCursor(ctx, args)
 	require.NoError(t, err)
 
-	key := cursorKey("", ctx.PeerSelector())
+	key := cursorID{peer: ctx.PeerSelector()}
 	_, ok := cursors.Load(key)
 	require.True(t, ok, "cursor should exist before done")
 
@@ -265,13 +266,13 @@ func TestCursorDoneClearsStaleAttr(t *testing.T) {
 	assert.Nil(t, attrs.MED, "MED from the prior replay must not survive the done reset")
 }
 
-// TestCursorClearProcess verifies clearProcessCursors frees all cursors for a process.
+// TestCursorClearProcess verifies clearCursorsOf frees all cursors for a process.
 func TestCursorClearProcess(t *testing.T) {
 	// Manually set up cursor state for a specific process
 	processName := "test-plugin-clear"
-	key1 := cursorKey(processName, "192.0.2.1")
-	key2 := cursorKey(processName, "192.0.2.2")
-	otherKey := cursorKey("other-plugin", "192.0.2.1")
+	key1 := cursorID{process: keytest.Default(processName), peer: "192.0.2.1"}
+	key2 := cursorID{process: keytest.Default(processName), peer: "192.0.2.2"}
+	otherKey := cursorID{process: keytest.Default("other-plugin"), peer: "192.0.2.1"}
 
 	med100 := uint32(100)
 	cursors.Store(key1, &parsedAttrs{MED: &med100})
@@ -284,7 +285,7 @@ func TestCursorClearProcess(t *testing.T) {
 		cursors.Delete(otherKey)
 	})
 
-	clearProcessCursors(processName)
+	clearCursorsOf(keytest.Default(processName))
 
 	_, ok1 := cursors.Load(key1)
 	_, ok2 := cursors.Load(key2)
@@ -353,7 +354,7 @@ func TestHandleUpdateCursorViaSwitch(t *testing.T) {
 		Peer:   "192.0.2.1",
 	}
 	t.Cleanup(func() {
-		cursors.Delete(cursorKey("", ctx.PeerSelector()))
+		cursors.Delete(cursorID{peer: ctx.PeerSelector()})
 	})
 
 	args := []string{"cursor", "origin", "igp", "next-hop", "10.0.0.1", "nlri", "add", "10.0.0.0/24"}

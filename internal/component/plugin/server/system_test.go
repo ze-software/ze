@@ -349,7 +349,7 @@ func TestDaemonTerminationSocketResponsePrecedesWait(t *testing.T) {
 			})
 			proc.SetConn(plugipc.NewPluginConn(engineSide, engineSide))
 			pm := process.NewProcessManager(nil)
-			if err := pm.AddProcess(proc.Name(), proc); err != nil {
+			if err := pm.Add(proc.Key(), proc); err != nil {
 				t.Fatal(err)
 			}
 			s.procManager.Store(pm)
@@ -635,7 +635,7 @@ func TestSubsystemListRowCarriesProcessMode(t *testing.T) {
 	intProc := process.NewProcess(plugin.PluginConfig{Name: "in-daemon-sub", Internal: true})
 	markProcessRunning(t, intProc)
 	intProc.SetStage(plugin.StageRunning)
-	require.NoError(t, pm.AddProcess(intProc.Name(), intProc))
+	require.NoError(t, pm.Add(intProc.Key(), intProc))
 	for _, res := range d.Registry().Register(intProc, []CommandDef{
 		{Name: "show in-daemon one"},
 		{Name: "show in-daemon two"},
@@ -647,7 +647,7 @@ func TestSubsystemListRowCarriesProcessMode(t *testing.T) {
 	setProcessExternalForTest(t, extProc, forkedPID)
 	markProcessRunning(t, extProc)
 	extProc.SetStage(plugin.StageRunning)
-	require.NoError(t, pm.AddProcess(extProc.Name(), extProc))
+	require.NoError(t, pm.Add(extProc.Key(), extProc))
 	for _, res := range d.Registry().Register(extProc, []CommandDef{
 		{Name: "show forked one"},
 	}) {
@@ -656,7 +656,7 @@ func TestSubsystemListRowCarriesProcessMode(t *testing.T) {
 
 	extNoPID := process.NewProcess(plugin.PluginConfig{Name: "forked-no-pid"})
 	setProcessExternalForTest(t, extNoPID, 0)
-	require.NoError(t, pm.AddProcess(extNoPID.Name(), extNoPID))
+	require.NoError(t, pm.Add(extNoPID.Key(), extNoPID))
 
 	srv := &Server{dispatcher: d}
 	srv.procManager.Store(pm)

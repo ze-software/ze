@@ -265,7 +265,7 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 			}
 			current := participant.proc
 			if pm != nil {
-				if replacement := pm.GetProcess(current.Name()); replacement != nil {
+				if replacement := pm.Get(current.Key()); replacement != nil {
 					current = replacement
 				}
 			}
@@ -360,13 +360,13 @@ func (s *Server) stopForRestoration(names map[string]bool) ([]*process.Process, 
 	}
 	var stopping []*process.Process
 	for name := range names {
-		if proc := pm.GetProcess(name); proc != nil {
+		if proc := pm.Get(reloadKey(name)); proc != nil {
 			stopping = append(stopping, proc)
 		}
 	}
 	err := s.stopCollectedProcesses(names)
 	stopped := slices.DeleteFunc(stopping, func(proc *process.Process) bool {
-		return pm.GetProcess(proc.Name()) == proc
+		return pm.Get(proc.Key()) == proc
 	})
 	return stopped, err
 }

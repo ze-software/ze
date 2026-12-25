@@ -21,6 +21,8 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -102,7 +104,7 @@ func watchDaemonStop(s *Server) (signaled, stopped func() bool) {
 // VALIDATES: AC-1 -- a plugin that declares restart and exits is running again,
 // and its command resolves to the replacement, so an operator reaches it exactly
 // as before.
-// PREVENTS: the state this spec found. ProcessManager.Respawn had one caller, a
+// PREVENTS: the state this spec found. ProcessManager.Restart had one caller, a
 // config-reload rollback, so nothing in the daemon watched a plugin process
 // exit. A crashed plugin stayed dead for the life of the daemon whatever anybody
 // wrote, and the leaf that promised otherwise reached no code at all.
@@ -129,7 +131,7 @@ func TestPluginThatExitsIsStartedAgainWhenItDeclaredRestart(t *testing.T) {
 
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	first := pm.GetProcess(name)
+	first := pm.Get(keytest.Default(name))
 	require.NotNil(t, first)
 
 	close(crash)
@@ -137,14 +139,14 @@ func TestPluginThatExitsIsStartedAgainWhenItDeclaredRestart(t *testing.T) {
 	require.Eventually(t, func() bool { return starts.Load() == 2 }, failureWait, 10*time.Millisecond,
 		"the plugin exited and was never started again")
 	require.Eventually(t, func() bool {
-		p := pm.GetProcess(name)
+		p := pm.Get(keytest.Default(name))
 		return p != nil && p != first && p.Stage() == plugin.StageRunning
 	}, failureWait, 10*time.Millisecond,
 		"the replacement process did not reach StageRunning")
 
 	cmd := s.dispatcher.Registry().Lookup(commandName)
 	require.NotNil(t, cmd, "the replacement's command must be resolvable again")
-	assert.Same(t, pm.GetProcess(name), cmd.Process,
+	assert.Same(t, pm.Get(keytest.Default(name)), cmd.Process,
 		"the command must resolve to the replacement process")
 }
 
@@ -179,16 +181,16 @@ func TestPluginThatExitsStaysDownWhenItDeclaredNothing(t *testing.T) {
 
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	require.NotNil(t, pm.GetProcess(name))
+	require.NotNil(t, pm.Get(keytest.Default(name)))
 
 	close(crash)
 
-	require.Eventually(t, func() bool { return pm.GetProcess(name) == nil }, failureWait, 10*time.Millisecond,
+	require.Eventually(t, func() bool { return pm.Get(keytest.Default(name)) == nil }, failureWait, 10*time.Millisecond,
 		"an undeclared-policy exit must retire the ended generation's slot")
 	assert.Never(t, func() bool { return starts.Load() != 1 }, failureSettle, 50*time.Millisecond,
 		"the plugin was started again although it declared nothing")
-	assert.Contains(t, pm.ConfiguredNames(), name, "the plugin must remain configured after retirement")
-	stop, down := pm.Stopped(name)
+	assert.Contains(t, pm.ConfiguredKeys(), keytest.Default(name), "the plugin must remain configured after retirement")
+	stop, down := pm.StopOf(keytest.Default(name))
 	require.True(t, down, "the retired plugin must carry a stop record")
 	assert.Equal(t, process.StopPolicyExit, stop.Cause)
 	assert.False(t, stopped(), "an ignored failure must not stop the daemon")
@@ -301,7 +303,7 @@ func TestFatalPluginExitDuringAStopIsNotItsCause(t *testing.T) {
 }
 
 // crashReported reports whether the report bus holds the crash report
-// applyFailurePolicy raises for plugin name (ProcessManager.ReportCrash).
+// applyFailurePolicy raises for plugin name (ProcessManager.RecordCrash).
 func crashReported(name string) bool {
 	issues := report.Errors(0)
 	for i := range issues {
@@ -628,7 +630,7 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 		const name = "fp-txlock-wait"
 		s := startRestartTarget(t, name, rpc.FailureRestart, nil)
 		pm := s.procManager.Load()
-		first := pm.GetProcess(name)
+		first := pm.Get(keytest.Default(name))
 		require.NotNil(t, first)
 
 		require.True(t, s.txLock.tryAcquire(), "txLock must be free before test")
@@ -639,13 +641,13 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 			errCh <- s.restartPluginAfterExit(first)
 		})
 
-		assert.Never(t, func() bool { return pm.GetProcess(name) != first }, 150*time.Millisecond, 10*time.Millisecond,
+		assert.Never(t, func() bool { return pm.Get(keytest.Default(name)) != first }, 150*time.Millisecond, 10*time.Millisecond,
 			"failure-policy restart replaced the process while txLock was held")
 
 		s.txLock.release()
 		err := receiveWithin(t, errCh, restartAnswerBound, "failure-policy restart did not complete after txLock release")
 		require.NoError(t, err)
-		after := pm.GetProcess(name)
+		after := pm.Get(keytest.Default(name))
 		require.NotNil(t, after)
 		assert.NotSame(t, first, after)
 		assert.True(t, after.Running())
@@ -656,7 +658,7 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 		const name = "fp-removal-pending"
 		s := startRestartTarget(t, name, rpc.FailureRestart, nil)
 		pm := s.procManager.Load()
-		first := pm.GetProcess(name)
+		first := pm.Get(keytest.Default(name))
 		require.NotNil(t, first)
 
 		require.True(t, s.txLock.tryAcquire(), "txLock must be free before test")
@@ -682,7 +684,7 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 		s.txLock.release()
 		err := receiveWithin(t, errCh, restartAnswerBound, "failure-policy restart did not return for pending removal")
 		require.NoError(t, err)
-		assert.Same(t, first, pm.GetProcess(name), "failure-policy restart replaced a process with a pending removal")
+		assert.Same(t, first, pm.Get(keytest.Default(name)), "failure-policy restart replaced a process with a pending removal")
 		requireTxLockFree(t, s)
 	})
 
@@ -706,7 +708,7 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 			})
 		t.Cleanup(releaseReplacement)
 		pm := s.procManager.Load()
-		first := pm.GetProcess(name)
+		first := pm.Get(keytest.Default(name))
 		require.NotNil(t, first)
 
 		errCh := make(chan error, 1)
@@ -717,10 +719,10 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 		err := receiveWithin(t, errCh, restartAnswerBound, "failure-policy restart hung on silent replacement")
 		require.ErrorIs(t, err, errRestartHandshakeLate)
 		requireTxLockFree(t, s)
-		stop, down := pm.Stopped(name)
+		stop, down := pm.StopOf(keytest.Default(name))
 		require.True(t, down, "failed bounded failure-policy restart must record stopped")
 		assert.Equal(t, process.StopRestartFailed, stop.Cause)
-		assert.Nil(t, pm.GetProcess(name), "rolled-back replacement must not remain in process manager")
+		assert.Nil(t, pm.Get(keytest.Default(name)), "rolled-back replacement must not remain in process manager")
 	})
 
 	t.Run("deferred peer declaration admission and refusal do not deadlock", func(t *testing.T) {
@@ -736,7 +738,7 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 				pluginName := "fp-peer-decl-" + tc.name
 				s := startRestartTarget(t, pluginName, rpc.FailureRestart, nil)
 				pm := s.procManager.Load()
-				first := pm.GetProcess(pluginName)
+				first := pm.Get(keytest.Default(pluginName))
 				require.NotNil(t, first)
 				first.Registration().FilterInsertions = []rpc.FilterInsertion{thirdPartyInsertion}
 
@@ -760,7 +762,7 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 				requireTxLockFree(t, s)
 
 				if tc.listenerErr == nil {
-					after := pm.GetProcess(pluginName)
+					after := pm.Get(keytest.Default(pluginName))
 					require.NotNil(t, after)
 					assert.NotSame(t, first, after)
 					assert.True(t, after.Running())
@@ -768,8 +770,8 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 					require.NoError(t, after.RequireRuntimeRestoration())
 					return
 				}
-				assert.Nil(t, pm.GetProcess(pluginName), "refused peer declaration replacement must be rolled back")
-				stop, down := pm.Stopped(pluginName)
+				assert.Nil(t, pm.Get(keytest.Default(pluginName)), "refused peer declaration replacement must be rolled back")
+				stop, down := pm.StopOf(keytest.Default(pluginName))
 				require.True(t, down, "refused peer declaration replacement must be recorded stopped")
 				assert.Equal(t, process.StopRestartFailed, stop.Cause)
 				assert.Contains(t, stop.Detail, tc.listenerErr.Error())
@@ -783,7 +785,7 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 // holds the manager's live slot for its name.
 //
 // VALIDATES: spec-plugin-restart-bounded-and-configuration-true AC-9 defense in
-// depth -- superviseProcess clears pm.Stopped only when pm.GetProcess(name) == proc.
+// depth -- superviseProcess clears the stop record only when pm.Get(key) == proc.
 // PREVENTS: a delayed Step (d) supervisor for a superseded generation wiping out
 // a replacement's or failure's doctor-plugin-stopped record.
 func TestSuperviseStaleProcessDoesNotClearStopped(t *testing.T) {
@@ -792,24 +794,28 @@ func TestSuperviseStaleProcessDoesNotClearStopped(t *testing.T) {
 
 	s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
 	pm := s.procManager.Load()
-	old := pm.GetProcess(name)
+	old := pm.Get(keytest.Default(name))
 	require.NotNil(t, old)
 
 	// Remove old from the live slot BEFORE stopping it so its original
-	// supervisor's applyFailurePolicy observes pm.GetProcess(name) != old and
-	// cannot race RecordStopped below.
-	pm.RemoveProcess(name)
+	// supervisor's applyFailurePolicy observes pm.Get(key) != old and
+	// cannot race RecordStop below.
+	if err := pm.Remove(keytest.Default(name)); err != nil {
+		t.Error(err)
+	}
 	old.Stop()
 	cleanupCtx, cancel := context.WithTimeout(t.Context(), failureWait)
 	defer cancel()
 	require.NoError(t, old.WaitRuntimeCleanupContext(cleanupCtx))
-	pm.RecordStopped(name, process.PluginStop{Cause: process.StopRestartFailed, Detail: failureDetail})
+	if err := pm.RecordStop(keytest.Default(name), process.PluginStop{Cause: process.StopRestartFailed, Detail: failureDetail}); err != nil {
+		t.Error(err)
+	}
 
 	// Running superviseProcess for old after it lost the slot must leave the
 	// newer stop record untouched.
 	s.superviseProcess(old)
 
-	stop, down := pm.Stopped(name)
+	stop, down := pm.StopOf(keytest.Default(name))
 	require.True(t, down, "stale superviseProcess erased the stop record")
 	assert.Equal(t, process.StopRestartFailed, stop.Cause)
 	assert.Equal(t, failureDetail, stop.Detail)
@@ -970,8 +976,8 @@ func TestIgnoredExitRetiresGeneration(t *testing.T) {
 	// applyFailurePolicy releases name-keyed registrations.
 	var cleanupRan atomic.Bool
 	var registryPresentDuringCleanup atomic.Bool
-	RegisterProcessCleanup(func(processName string) {
-		if processName != spec.name {
+	RegisterPluginCleanup(func(key instancekey.Key) {
+		if key != keytest.Default(spec.name) {
 			return
 		}
 		if cleanupRan.CompareAndSwap(false, true) {
@@ -984,7 +990,7 @@ func TestIgnoredExitRetiresGeneration(t *testing.T) {
 	}))
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	require.NotNil(t, pm.GetProcess(spec.name))
+	require.NotNil(t, pm.Get(keytest.Default(spec.name)))
 	require.NotNil(t, s.registry.LookupRegistration(spec.name))
 	require.NotNil(t, s.dispatcher.Registry().Lookup(spec.commandName))
 	require.NotEmpty(t, command.AliasesForCommand(spec.commandName))
@@ -1000,15 +1006,15 @@ func TestIgnoredExitRetiresGeneration(t *testing.T) {
 	close(crash)
 
 	require.Eventually(t, func() bool {
-		_, down := pm.Stopped(spec.name)
-		return pm.GetProcess(spec.name) == nil && down
+		_, down := pm.StopOf(keytest.Default(spec.name))
+		return pm.Get(keytest.Default(spec.name)) == nil && down
 	}, failureWait, 10*time.Millisecond, "ignore exit did not retire generation and record stopped")
 
 	assert.True(t, cleanupRan.Load(), "A-1: runtime cleanup hook must run on generation end")
 	assert.True(t, registryPresentDuringCleanup.Load(), "A-1: cleanup hook must complete before release removes registry row")
 
-	assert.Nil(t, pm.GetProcess(spec.name), "AC-4: manager slot must be empty after retire")
-	assert.Contains(t, pm.ConfiguredNames(), spec.name, "AC-4: plugin must remain configured")
+	assert.Nil(t, pm.Get(keytest.Default(spec.name)), "AC-4: manager slot must be empty after retire")
+	assert.Contains(t, pm.ConfiguredKeys(), keytest.Default(spec.name), "AC-4: plugin must remain configured")
 	assert.False(t, s.isPluginLoaded(spec.name), "AC-4: loaded state must be clear after retire")
 	assert.False(t, pluginLoadedMark(s, spec.name), "AC-4: loadedPlugins map entry must be clear after retire")
 
@@ -1028,22 +1034,22 @@ func TestIgnoredExitRetiresGeneration(t *testing.T) {
 	// AC-4: restarting the retired plugin starts a fresh generation with no
 	// dead process left to stop first.
 	require.NoError(t, s.txLock.acquire(t.Context()))
-	replacement, err := s.restartPluginReplacement(spec.name)
+	replacement, err := s.restartPluginReplacement(keytest.Default(spec.name))
 	s.txLock.release()
 	require.NoError(t, err)
 	require.NotNil(t, replacement)
 	assert.Equal(t, int64(2), starts.Load())
-	assert.Same(t, replacement, pm.GetProcess(spec.name))
+	assert.Same(t, replacement, pm.Get(keytest.Default(spec.name)))
 	assert.NotNil(t, s.dispatcher.Registry().Lookup(spec.commandName))
 }
 
 // TestRetireRecordsStopAfterSlotRemoval verifies that retiring an ended
-// generation writes its stop record AFTER removing the slot, so RemoveProcess
+// generation writes its stop record AFTER removing the slot, so Remove
 // does not wipe the stop record or its doctor-plugin-stopped report-bus warning.
 //
 // VALIDATES: AC-4 -- stop record (cause, policy, exit status) and report-bus
 // warning stand after slot removal.
-// PREVENTS: calling RecordStopped before RemoveProcess, which silently clears
+// PREVENTS: calling RecordStop before Remove, which silently clears
 // pm.stopped[name] and the doctor-plugin-stopped bus warning.
 func TestRetireRecordsStopAfterSlotRemoval(t *testing.T) {
 	snap := registry.Snapshot()
@@ -1061,16 +1067,16 @@ func TestRetireRecordsStopAfterSlotRemoval(t *testing.T) {
 	}))
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	require.NotNil(t, pm.GetProcess(name))
+	require.NotNil(t, pm.Get(keytest.Default(name)))
 
 	close(crash)
 
 	require.Eventually(t, func() bool {
-		_, down := pm.Stopped(name)
-		return pm.GetProcess(name) == nil && down
+		_, down := pm.StopOf(keytest.Default(name))
+		return pm.Get(keytest.Default(name)) == nil && down
 	}, failureWait, 10*time.Millisecond, "retired plugin must have empty slot and standing stop record")
 
-	stop, down := pm.Stopped(name)
+	stop, down := pm.StopOf(keytest.Default(name))
 	require.True(t, down, "stop record must stand after slot removal")
 	assert.Equal(t, process.StopPolicyExit, stop.Cause)
 	assert.Equal(t, rpc.FailureIgnore.String(), stop.Policy)
@@ -1080,15 +1086,15 @@ func TestRetireRecordsStopAfterSlotRemoval(t *testing.T) {
 
 // TestRefusedRestartAfterExitRetiresGeneration verifies that when a plugin
 // declaring failure-policy restart exits and its post-exit restart is refused
-// before Respawn stops anything (respawn limit exceeded or already disabled),
+// before Restart stops anything (respawn limit exceeded or already disabled),
 // the ended generation is retired via the shared path and its StopRespawnLimit
 // record and bus warning survive slot removal.
 //
 // VALIDATES: AC-1, AC-4 -- pre-spawn refused post-exit restart retires the
-// ended generation and preserves StopRespawnLimit after RemoveProcess.
+// ended generation and preserves StopRespawnLimit after Remove.
 // PREVENTS: a crash-looping plugin that hits the respawn limit leaving its
 // dead process, commands, families, aliases, shapes, and loaded mark published,
-// or RemoveProcess wiping out StopRespawnLimit.
+// or Remove wiping out StopRespawnLimit.
 func TestRefusedRestartAfterExitRetiresGeneration(t *testing.T) {
 	t.Run("respawn limit exceeded", func(t *testing.T) {
 		snap := registry.Snapshot()
@@ -1119,24 +1125,24 @@ func TestRefusedRestartAfterExitRetiresGeneration(t *testing.T) {
 		// Exhaust RespawnLimit restarts so the next exit hits ErrRespawnLimitExceeded.
 		for range process.RespawnLimit {
 			require.NoError(t, s.txLock.acquire(t.Context()))
-			err := s.restartPlugin(spec.name)
+			err := s.restartPlugin(keytest.Default(spec.name))
 			s.txLock.release()
 			require.NoError(t, err)
 		}
 		require.Equal(t, int64(process.RespawnLimit+1), starts.Load())
-		require.False(t, pm.Disabled(spec.name))
+		require.False(t, pm.IsDisabled(keytest.Default(spec.name)))
 
-		// Generation 6 exits -> Respawn refuses with ErrRespawnLimitExceeded
+		// Generation 6 exits -> Restart refuses with ErrRespawnLimitExceeded
 		// -> retireRefusedExit retires generation 6 and keeps StopRespawnLimit.
 		close(crash)
 
 		require.Eventually(t, func() bool {
-			stop, down := pm.Stopped(spec.name)
-			return pm.GetProcess(spec.name) == nil && down && stop.Cause == process.StopRespawnLimit
+			stop, down := pm.StopOf(keytest.Default(spec.name))
+			return pm.Get(keytest.Default(spec.name)) == nil && down && stop.Cause == process.StopRespawnLimit
 		}, failureWait, 10*time.Millisecond, "refused post-exit restart must retire slot and preserve StopRespawnLimit")
 
-		assert.True(t, pm.Disabled(spec.name), "respawn-limit disable must stay set")
-		assert.Contains(t, pm.ConfiguredNames(), spec.name, "plugin must remain configured")
+		assert.True(t, pm.IsDisabled(keytest.Default(spec.name)), "respawn-limit disable must stay set")
+		assert.Contains(t, pm.ConfiguredKeys(), keytest.Default(spec.name), "plugin must remain configured")
 		assert.False(t, s.isPluginLoaded(spec.name), "loaded state must be clear after retire")
 		assert.False(t, pluginLoadedMark(s, spec.name), "loadedPlugins map entry must be clear after retire")
 		assert.Nil(t, s.registry.LookupRegistration(spec.name))
@@ -1149,7 +1155,7 @@ func TestRefusedRestartAfterExitRetiresGeneration(t *testing.T) {
 		assert.False(t, familyPresent)
 		assert.Empty(t, s.GetPluginCapabilitiesForSelectors(spec.peerAddr))
 
-		stop, down := pm.Stopped(spec.name)
+		stop, down := pm.StopOf(keytest.Default(spec.name))
 		require.True(t, down)
 		assert.Equal(t, process.StopRespawnLimit, stop.Cause)
 		assert.Contains(t, stop.Detail, "per-window limit")
@@ -1184,26 +1190,26 @@ func TestRefusedRestartAfterExitRetiresGeneration(t *testing.T) {
 
 		for range process.RespawnLimit {
 			require.NoError(t, s.txLock.acquire(t.Context()))
-			err := s.restartPlugin(spec.name)
+			err := s.restartPlugin(keytest.Default(spec.name))
 			s.txLock.release()
 			require.NoError(t, err)
 		}
 		// Trigger one refused restart while generation 6 still runs, disabling
 		// the plugin while keeping generation 6 live in the slot.
 		require.NoError(t, s.txLock.acquire(t.Context()))
-		refuseErr := s.restartPlugin(spec.name)
+		refuseErr := s.restartPlugin(keytest.Default(spec.name))
 		s.txLock.release()
 		require.ErrorIs(t, refuseErr, process.ErrRespawnLimitExceeded)
-		require.True(t, pm.Disabled(spec.name))
-		require.NotNil(t, pm.GetProcess(spec.name))
+		require.True(t, pm.IsDisabled(keytest.Default(spec.name)))
+		require.NotNil(t, pm.Get(keytest.Default(spec.name)))
 
-		// Now generation 6 exits -> Respawn returns ErrProcessDisabled ->
+		// Now generation 6 exits -> Restart returns ErrProcessDisabled ->
 		// retireRefusedExit retires generation 6 and keeps StopRespawnLimit.
 		close(crash)
 
 		require.Eventually(t, func() bool {
-			stop, down := pm.Stopped(spec.name)
-			return pm.GetProcess(spec.name) == nil && down && stop.Cause == process.StopRespawnLimit
+			stop, down := pm.StopOf(keytest.Default(spec.name))
+			return pm.Get(keytest.Default(spec.name)) == nil && down && stop.Cause == process.StopRespawnLimit
 		}, failureWait, 10*time.Millisecond, "exit of an already-disabled plugin must retire its slot and keep StopRespawnLimit")
 
 		assert.False(t, s.isPluginLoaded(spec.name))
@@ -1246,24 +1252,24 @@ func TestRetireLeavesReplacementSlot(t *testing.T) {
 	}))
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	first := pm.GetProcess(spec.name)
+	first := pm.Get(keytest.Default(spec.name))
 	require.NotNil(t, first)
 
 	// Restart into generation 2 so first is superseded in pm.
 	require.NoError(t, s.txLock.acquire(t.Context()))
-	second, err := s.restartPluginReplacement(spec.name)
+	second, err := s.restartPluginReplacement(keytest.Default(spec.name))
 	s.txLock.release()
 	require.NoError(t, err)
 	require.NotNil(t, second)
 	require.NotSame(t, first, second)
-	require.Same(t, second, pm.GetProcess(spec.name))
+	require.Same(t, second, pm.Get(keytest.Default(spec.name)))
 
 	// Both retireEndedGeneration and applyFailurePolicy for the stale generation
 	// must leave generation 2 completely untouched.
 	s.retireEndedGeneration(first, process.PluginStop{Cause: process.StopPolicyExit, Policy: rpc.FailureIgnore.String()})
 	s.applyFailurePolicy(first)
 
-	assert.Same(t, second, pm.GetProcess(spec.name), "retire of stale generation must leave replacement in slot")
+	assert.Same(t, second, pm.Get(keytest.Default(spec.name)), "retire of stale generation must leave replacement in slot")
 	assert.True(t, second.Running(), "replacement must stay running")
 	assert.NotNil(t, s.registry.LookupRegistration(spec.name), "replacement registry row must stay")
 	assert.NotNil(t, s.dispatcher.Registry().Lookup(spec.commandName), "replacement command must stay")
@@ -1274,7 +1280,7 @@ func TestRetireLeavesReplacementSlot(t *testing.T) {
 	assert.True(t, familyPresent, "replacement family must stay")
 	assert.True(t, s.isPluginLoaded(spec.name), "replacement must remain marked loaded")
 	assert.True(t, pluginLoadedMark(s, spec.name), "replacement loadedPlugins entry must stay")
-	_, down := pm.Stopped(spec.name)
+	_, down := pm.StopOf(keytest.Default(spec.name))
 	assert.False(t, down, "retire of stale generation must not record the live replacement stopped")
 }
 
@@ -1308,12 +1314,12 @@ func TestRestartOfRetiredPluginMarksItLoaded(t *testing.T) {
 
 	close(crash)
 	require.Eventually(t, func() bool {
-		return pm.GetProcess(name) == nil && !s.isPluginLoaded(name)
+		return pm.Get(keytest.Default(name)) == nil && !s.isPluginLoaded(name)
 	}, failureWait, 10*time.Millisecond, "retire must clear the plugin's loaded mark")
 	assert.False(t, pluginLoadedMark(s, name), "loadedPlugins map entry must be cleared by retire")
 
 	require.NoError(t, s.txLock.acquire(t.Context()))
-	replacement, err := s.restartPluginReplacement(name)
+	replacement, err := s.restartPluginReplacement(keytest.Default(name))
 	s.txLock.release()
 	require.NoError(t, err)
 	require.NotNil(t, replacement)
@@ -1357,7 +1363,7 @@ func TestExitAfterStopBeganRetiresNothing(t *testing.T) {
 	}))
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	first := pm.GetProcess(spec.name)
+	first := pm.Get(keytest.Default(spec.name))
 	require.NotNil(t, first)
 
 	// Signal stop without canceling s.ctx or setting s.stopping: this is the
@@ -1374,10 +1380,10 @@ func TestExitAfterStopBeganRetiresNothing(t *testing.T) {
 		"AC-2: crash report must still be raised when a plugin exits after stop began")
 
 	assert.Never(t, func() bool {
-		return pm.GetProcess(spec.name) != first
+		return pm.Get(keytest.Default(spec.name)) != first
 	}, failureSettle, 50*time.Millisecond, "AC-2: slot must stay intact after stop began")
 
-	assert.Same(t, first, pm.GetProcess(spec.name), "AC-2: slot must keep the exited process until teardown")
+	assert.Same(t, first, pm.Get(keytest.Default(spec.name)), "AC-2: slot must keep the exited process until teardown")
 	assert.NotNil(t, s.registry.LookupRegistration(spec.name), "AC-2: registry row must stay until teardown")
 	assert.NotEmpty(t, command.AliasesForCommand(spec.commandName), "AC-2: pipe aliases must stay until teardown")
 	assert.NotEmpty(t, command.PipeFiltersForCommand(spec.commandName), "AC-2: pipe filters must stay until teardown")
@@ -1388,7 +1394,7 @@ func TestExitAfterStopBeganRetiresNothing(t *testing.T) {
 	assert.NotEmpty(t, s.GetPluginCapabilitiesForSelectors(spec.peerAddr), "AC-2: capabilities must stay until teardown")
 	assert.True(t, s.isPluginLoaded(spec.name), "AC-2: loaded state must stay until teardown")
 	assert.True(t, pluginLoadedMark(s, spec.name), "AC-2: loadedPlugins map entry must stay until teardown")
-	_, down := pm.Stopped(spec.name)
+	_, down := pm.StopOf(keytest.Default(spec.name))
 	assert.False(t, down, "AC-2: stop record must not be written after stop began")
 	assert.Nil(t, s.StopFailure(), "AC-2: daemon exit must stay clean (0)")
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestRestartRefusalCanFollowPluginExit proves that ErrRestartRefused does not
@@ -31,7 +32,7 @@ func TestRestartRefusalCanFollowPluginExit(t *testing.T) {
 	if pm == nil {
 		t.Fatal("startup did not install the process manager")
 	}
-	old := pm.GetProcess(name)
+	old := pm.Get(keytest.Default(name))
 	if old == nil {
 		t.Fatal("startup did not install the plugin process")
 	}
@@ -53,14 +54,14 @@ func TestRestartRefusalCanFollowPluginExit(t *testing.T) {
 	if old.Running() {
 		t.Fatal("joined plugin still reports running")
 	}
-	err := s.restartPlugin(name)
+	err := s.restartPlugin(keytest.Default(name))
 	if !errors.Is(err, process.ErrDaemonStopping) {
 		t.Errorf("restart = %v, want daemon-stopping refusal", err)
 	}
 	if !errors.Is(err, transaction.ErrRestartRefused) {
 		t.Errorf("restart = %v, want pre-stop refusal classification", err)
 	}
-	if pm.GetProcess(name) != old {
+	if pm.Get(keytest.Default(name)) != old {
 		t.Error("refused restart replaced the old process")
 	}
 	if old.Running() {

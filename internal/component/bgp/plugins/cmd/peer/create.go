@@ -108,7 +108,18 @@ func handleBgpPeerCreate(ctx *pluginserver.CommandContext, validated command.Val
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
-	createdBy, _ := ctx.Sender.Process()
+	// The peer grants send access to its creator by name alone, which is the
+	// plugin of the default instance (spec-vrf-4e-1, Phase 8).
+	issuer, isProcess := ctx.Sender.Issuer()
+	createdBy := issuer.Name()
+	if _, held := pluginserver.BusGrantPath(issuer); isProcess && !held {
+		refusal := opererr.New(
+			"create bgp peer refused for plugin "+createdBy+" of network instance "+issuer.Scope().Name(),
+			"the new peer would grant send access to the plugin of that name in the default network instance, not to the one that asked",
+			"run the command from the plugin in the default network instance, or from the CLI",
+		)
+		return plugin.OperatorErrorResponse(refusal), refusal
+	}
 	if grantReactor, ok := ctx.Reactor().(dynamicPeerGrantReactor); ok {
 		err = grantReactor.AddDynamicPeerWithGrant(addr, spec.tree, createdBy, spec.endpoints)
 	} else {
@@ -156,10 +167,16 @@ func isDeclaredBusEndpoint(ctx *pluginserver.CommandContext, name string) bool {
 		}
 	}
 	if pm := ctx.Server.ProcessManager(); pm != nil {
-		if pm.GetProcess(name) != nil {
+		// The default instance, until the bus names endpoints by pair (spec-vrf-4e-1,
+		// Phase 4). An issuer that names itself states its own instance.
+		key := plugin.DefaultKey(name)
+		if issuer, isProcess := ctx.Sender.Issuer(); isProcess && issuer.Name() == name {
+			key = issuer
+		}
+		if pm.Get(key) != nil {
 			return true
 		}
-		if slices.Contains(pm.ConfiguredNames(), name) {
+		if slices.Contains(pm.ConfiguredKeys(), key) {
 			return true
 		}
 	}

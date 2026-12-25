@@ -18,6 +18,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestRelaysOnRSFastPathResolvesTheProcessAlias registers one declaring and
@@ -58,7 +59,7 @@ func TestRelaysOnRSFastPathResolvesTheProcessAlias(t *testing.T) {
 	foreign := process.NewProcess(plugin.PluginConfig{Name: relaying, Run: "/third-party/impostor"})
 	foreign.SetRunning(true)
 	t.Cleanup(foreign.Stop)
-	require.NoError(t, s.procManager.Load().AddProcess(relaying, foreign))
+	require.NoError(t, s.procManager.Load().Add(keytest.Default(relaying), foreign))
 	assert.False(t, registry.RelaysOnRSFastPath(relaying),
 		"foreign external endpoint named after a compiled-in plugin must not inherit RelaysOnRSFastPath")
 }

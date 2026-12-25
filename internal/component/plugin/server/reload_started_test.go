@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -429,7 +430,7 @@ func TestReloadRefusedLaterRemovesTheObjectsOfAStartedPlugin(t *testing.T) {
 			var incomplete *transaction.IncompleteRollbackError
 			require.False(t, errors.As(err, &incomplete), "the rollback is complete: %v", err)
 			require.Empty(t, kernel.objects(), "events: %v", kernel.events())
-			require.Nil(t, s.procManager.Load().GetProcess(objectOwner), "the started plugin is stopped")
+			require.Nil(t, s.procManager.Load().Get(keytest.Default(objectOwner)), "the started plugin is stopped")
 			require.Equal(t, running, s.reactor.GetConfigTree())
 		})
 	}
@@ -478,7 +479,7 @@ func TestReloadRejectedAfterCommitRemovesTheObjectsOfAStartedPlugin(t *testing.T
 	refused := kernel.refused
 	kernel.mu.Unlock()
 	require.Equal(t, [][]string{{objectA}}, refused, "one receipt, after the undo")
-	require.Nil(t, s.procManager.Load().GetProcess(objectOwner), "the started plugin is stopped")
+	require.Nil(t, s.procManager.Load().Get(keytest.Default(objectOwner)), "the started plugin is stopped")
 	require.Equal(t, running, s.reactor.GetConfigTree())
 }
 
@@ -529,7 +530,7 @@ func TestReloadWhoseStartupFailsLeavesNoObject(t *testing.T) {
 			require.ErrorContains(t, err, errSiblingRefuses.Error())
 			require.Empty(t, kernel.events())
 			require.Empty(t, kernel.objects())
-			require.Nil(t, s.procManager.Load().GetProcess(objectOwner), "the started plugin is stopped")
+			require.Nil(t, s.procManager.Load().Get(keytest.Default(objectOwner)), "the started plugin is stopped")
 		})
 	}
 }

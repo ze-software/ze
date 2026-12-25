@@ -18,6 +18,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -98,7 +99,7 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 			Name: compiledReg,
 			Run:  "/usr/local/bin/foreign-copy",
 		})
-		require.NoError(t, pm.AddProcess(compiledReg, foreign))
+		require.NoError(t, pm.Add(keytest.Default(compiledReg), foreign))
 		s.markPluginConfigLoaded(foreign.Config())
 		assert.False(t, s.isPluginLoaded(compiledReg),
 			"foreign external program named after compiled plugin must not satisfy isPluginLoaded")
@@ -110,14 +111,16 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 			CompiledPlugin:  compiledReg,
 			SeparateProcess: true,
 		})
-		require.NoError(t, pm.AddProcess("custom-alias", aliased))
+		require.NoError(t, pm.Add(keytest.Default("custom-alias"), aliased))
 		s.markPluginConfigLoaded(aliased.Config())
 		assert.True(t, s.isPluginLoaded(compiledReg),
 			"aliased compiled plugin must satisfy isPluginLoaded under its registration identity")
 
 		// Removing the aliased process and unmarking clears the registration
 		// mark even while the foreign external remains.
-		pm.RemoveProcess("custom-alias")
+		if err := pm.Remove(keytest.Default("custom-alias")); err != nil {
+			t.Error(err)
+		}
 		s.unmarkPluginConfigLoaded(aliased.Config())
 		assert.False(t, s.isPluginLoaded(compiledReg),
 			"removing the aliased compiled plugin must clear isPluginLoaded")
@@ -161,9 +164,9 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 		// Case 1: aliased dependent B keeps shared dependency alive when A stops.
 		s1 := sessionReadyTestServer()
 		pm1 := s1.procManager.Load()
-		require.NoError(t, pm1.AddProcess(depReg, process.NewProcess(plugin.PluginConfig{Name: depReg, Internal: true})))
-		require.NoError(t, pm1.AddProcess("alias-a", process.NewProcess(plugin.PluginConfig{Name: "alias-a", CompiledPlugin: ownerAReg})))
-		require.NoError(t, pm1.AddProcess("alias-b", process.NewProcess(plugin.PluginConfig{Name: "alias-b", CompiledPlugin: ownerBReg, SeparateProcess: true})))
+		require.NoError(t, pm1.Add(keytest.Default(depReg), process.NewProcess(plugin.PluginConfig{Name: depReg, Internal: true})))
+		require.NoError(t, pm1.Add(keytest.Default("alias-a"), process.NewProcess(plugin.PluginConfig{Name: "alias-a", CompiledPlugin: ownerAReg})))
+		require.NoError(t, pm1.Add(keytest.Default("alias-b"), process.NewProcess(plugin.PluginConfig{Name: "alias-b", CompiledPlugin: ownerBReg, SeparateProcess: true})))
 
 		collected := s1.collectOrphanedDependencies(pm1, map[string]bool{"alias-a": true})
 		assert.True(t, collected["alias-a"])
@@ -172,10 +175,10 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 		// Case 2: stopping the sole aliased dependent discovers its orphaned dependency.
 		s2 := sessionReadyTestServer()
 		pm2 := s2.procManager.Load()
-		require.NoError(t, pm2.AddProcess(depReg, process.NewProcess(plugin.PluginConfig{Name: depReg, Internal: true})))
-		require.NoError(t, pm2.AddProcess("alias-a", process.NewProcess(plugin.PluginConfig{Name: "alias-a", CompiledPlugin: ownerAReg})))
+		require.NoError(t, pm2.Add(keytest.Default(depReg), process.NewProcess(plugin.PluginConfig{Name: depReg, Internal: true})))
+		require.NoError(t, pm2.Add(keytest.Default("alias-a"), process.NewProcess(plugin.PluginConfig{Name: "alias-a", CompiledPlugin: ownerAReg})))
 		// A foreign external named after ownerBReg must NOT keep depReg alive.
-		require.NoError(t, pm2.AddProcess(ownerBReg, process.NewProcess(plugin.PluginConfig{Name: ownerBReg, Run: "/usr/local/bin/foreign-b"})))
+		require.NoError(t, pm2.Add(keytest.Default(ownerBReg), process.NewProcess(plugin.PluginConfig{Name: ownerBReg, Run: "/usr/local/bin/foreign-b"})))
 
 		collected = s2.collectOrphanedDependencies(pm2, map[string]bool{"alias-a": true})
 		assert.True(t, collected["alias-a"])
@@ -217,7 +220,7 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 		// Aliased compiled owner running in pm holds its need and pulls providerReg.
 		sAliased := sessionReadyTestServer()
 		pmAliased := sAliased.procManager.Load()
-		require.NoError(t, pmAliased.AddProcess("my-owner", process.NewProcess(plugin.PluginConfig{
+		require.NoError(t, pmAliased.Add(keytest.Default("my-owner"), process.NewProcess(plugin.PluginConfig{
 			Name:            "my-owner",
 			CompiledPlugin:  ownerReg,
 			SeparateProcess: true,
@@ -231,7 +234,7 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 		// Foreign external named after ownerReg does NOT hold ownerReg's compiled need.
 		sForeign := sessionReadyTestServer()
 		pmForeign := sForeign.procManager.Load()
-		require.NoError(t, pmForeign.AddProcess(ownerReg, process.NewProcess(plugin.PluginConfig{
+		require.NoError(t, pmForeign.Add(keytest.Default(ownerReg), process.NewProcess(plugin.PluginConfig{
 			Name: ownerReg,
 			Run:  "/usr/local/bin/foreign-owner",
 		})))
@@ -258,12 +261,14 @@ func TestAliasedPluginLifecycleHelpers(t *testing.T) {
 		pm := process.NewProcessManager(configs)
 		runningProc := process.NewProcess(configs[0])
 		runningProc.SetRunning(true)
-		require.NoError(t, pm.AddProcess(runningAlias, runningProc))
+		require.NoError(t, pm.Add(keytest.Default(runningAlias), runningProc))
 		// stoppedAlias is configured in pm.configs with no live process (stopped).
-		pm.RecordStopped(stoppedAlias, process.PluginStop{Cause: process.StopPolicyExit, Detail: "exited"})
+		if err := pm.RecordStop(keytest.Default(stoppedAlias), process.PluginStop{Cause: process.StopPolicyExit, Detail: "exited"}); err != nil {
+			t.Error(err)
+		}
 		foreignProc := process.NewProcess(configs[2])
 		foreignProc.SetRunning(true)
-		require.NoError(t, pm.AddProcess(foreignName, foreignProc))
+		require.NoError(t, pm.Add(keytest.Default(foreignName), foreignProc))
 
 		s := &Server{
 			config:        &ServerConfig{Plugins: configs},

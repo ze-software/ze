@@ -255,7 +255,8 @@ func bindLiveRestoreOwners(s *pluginserver.Server, registrations []string, candi
 			return nil, nil, fmt.Errorf("filter endpoint %q matches more than one saved owner", owner)
 		}
 		if pm := s.ProcessManager(); pm != nil {
-			if proc := pm.GetProcess(owner); proc != nil && proc.Registration() != nil {
+			// The default instance, until the saved record has one (spec-vrf-4e-1, Phase 6).
+			if proc := pm.Get(zePlugin.DefaultKey(owner)); proc != nil && proc.Registration() != nil {
 				supported := slices.ContainsFunc(proc.Registration().ConfigOperations, func(declaration transaction.ConfigOperationDecl) bool {
 					return declaration.Root == root && slices.Contains(declaration.Operations, transaction.OperationRestoreFilterInputs)
 				})

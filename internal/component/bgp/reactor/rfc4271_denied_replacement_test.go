@@ -24,6 +24,7 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -79,7 +80,7 @@ func TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath(t *testing.T) {
 	peer.state.Store(int32(PeerStateEstablished))
 	r.peers[settings.PeerKey()] = peer
 	server := policyFinalPluginServer(t, r, "bgp-rib", "bgp-adj-rib-in")
-	store := server.ProcessManager().GetProcess("bgp-adj-rib-in")
+	store := server.ProcessManager().Get(keytest.Default("bgp-adj-rib-in"))
 	require.NotNil(t, store)
 	require.NotNil(t, store.Bridge())
 	require.NotNil(t, store.Conn())

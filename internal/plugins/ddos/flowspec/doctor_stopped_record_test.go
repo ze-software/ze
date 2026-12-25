@@ -25,7 +25,7 @@ func storedReading(t *testing.T) func() recordReading {
 }
 
 // stoppedTestRun is the run of a plugin whose startup handshake failed, as the
-// daemon records it (server/startup.go RecordStopped).
+// daemon records it (server/startup.go RecordStop).
 func stoppedTestRun(cleanupOwed bool) pluginNotRunning {
 	stop := process.PluginStop{Cause: process.StopHandshakeFailed, Detail: "ddos-flowspec: event bus not configured"}
 	return pluginNotRunning{endpointName: Name, why: process.StoppedMessage(Name, &stop), cleanupOwed: cleanupOwed}

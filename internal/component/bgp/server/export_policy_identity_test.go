@@ -18,6 +18,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -65,12 +66,12 @@ func TestExportPolicyEventRejectsSameNameReplacement(t *testing.T) {
 				return host
 			}
 			originalHost := start("policy-old-implementation", &oldCalls)
-			original := originalHost.ProcessManager().GetProcess(name)
+			original := originalHost.ProcessManager().Get(keytest.Default(name))
 			require.NotNil(t, original)
 			captured, err := original.SelectedOwner()
 			require.NoError(t, err)
 			replacementHost := start("policy-new-implementation", &newCalls)
-			replacement := replacementHost.ProcessManager().GetProcess(name)
+			replacement := replacementHost.ProcessManager().Get(keytest.Default(name))
 			require.NotNil(t, replacement)
 			successor, err := replacement.SelectedOwner()
 			require.NoError(t, err)
@@ -78,8 +79,8 @@ func TestExportPolicyEventRejectsSameNameReplacement(t *testing.T) {
 			// Restore runtime cleanup ownership before the two owning servers
 			// stop. The superseded original stays live through the assertion,
 			// so a canceled token cannot accidentally prove this question.
-			t.Cleanup(func() { require.NoError(t, originalHost.ProcessManager().AddProcess(name, original)) })
-			require.NoError(t, originalHost.ProcessManager().AddProcess(name, replacement))
+			t.Cleanup(func() { require.NoError(t, originalHost.ProcessManager().Add(keytest.Default(name), original)) })
+			require.NoError(t, originalHost.ProcessManager().Add(keytest.Default(name), replacement))
 			originalHost.Subscriptions().Add(replacement, &pluginserver.Subscription{Namespace: events.LookupNamespaceID(bgpevents.Namespace), EventType: events.LookupEventTypeID(bgpevents.EventState), Direction: events.DirBoth})
 			require.NoError(t, captured.Current(), "the old process remains alive across the exact name-rebind cut")
 			peer := &plugin.PeerInfo{Address: netip.MustParseAddr(address), SelectedOwner: name, DestinationSession: 886}

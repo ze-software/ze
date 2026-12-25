@@ -16,6 +16,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -86,7 +87,7 @@ func TestQuiesceFailureProjectsLargeDestinationSet(t *testing.T) {
 
 	// Exercise the existing status command named by the failure while every
 	// writer remains held. Ordinary convergence remains neutral in doctor.
-	connection := manager.GetProcess("bgp-rib").Conn()
+	connection := manager.Get(keytest.Default("bgp-rib")).Conn()
 	status, statusErr := connection.SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{
 		Serial:  "held-selected-status",
 		Command: cmdShowRIB,

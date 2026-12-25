@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -146,7 +147,7 @@ func removalCapturePeer() *plugin.PeerInfo {
 // removalCaptureProcess answers the named process of the server's manager.
 func removalCaptureProcess(t *testing.T, srv *pluginserver.Server, name string) *process.Process {
 	t.Helper()
-	proc := srv.ProcessManager().GetProcess(name)
+	proc := srv.ProcessManager().Get(keytest.Default(name))
 	if proc == nil {
 		t.Fatalf("the process manager holds no process %s", name)
 	}
@@ -223,7 +224,7 @@ func TestRemovalCaptureDoesNotWaitOnRespawn(t *testing.T) {
 
 	respawned := make(chan error, 1)
 	workers.Go(func() {
-		_, err := pm.Respawn(removalCaptureStuck)
+		_, err := pm.Restart(keytest.Default(removalCaptureStuck))
 		respawned <- err
 	})
 	select {

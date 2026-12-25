@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -56,7 +57,7 @@ func TestStage1HeldSenderTagSchema(t *testing.T) {
 			sender, side := heldPlugin(t, manager, senderCfg)
 			collectorCfg := plugin.PluginConfig{Name: "held-collector", Run: "collector-program"}
 			collector := process.NewProcess(collectorCfg)
-			require.NoError(t, manager.AddProcess(collector.Name(), collector))
+			require.NoError(t, manager.Add(collector.Key(), collector))
 			s.config.Plugins = []plugin.PluginConfig{senderCfg, collectorCfg}
 			senderInput := rpc.DeclareRegistrationInput{
 				ProtocolVersion: rpc.ProtocolVersion,
@@ -113,7 +114,7 @@ func TestStage1HeldSenderTagSchema(t *testing.T) {
 				t.Cleanup(func() { _ = right.Close() })
 				sender.SetConn(muxPluginConn(t, left))
 			case "process replaced":
-				require.NoError(t, manager.AddProcess(sender.Name(), process.NewProcess(senderCfg)))
+				require.NoError(t, manager.Add(sender.Key(), process.NewProcess(senderCfg)))
 			case "live sender omitted tag":
 				sender.SetRegistration(&plugin.PluginRegistration{Done: true, Sends: []rpc.MessageSendDecl{{Message: message}}})
 			}
@@ -214,7 +215,7 @@ func TestDisseminationStage1UsesCandidateScope(t *testing.T) {
 			s.config.Plugins = []plugin.PluginConfig{configuration}
 			proc := process.NewProcess(configuration)
 			manager := process.NewProcessManager(nil)
-			require.NoError(t, manager.AddProcess(name, proc))
+			require.NoError(t, manager.Add(keytest.Default(name), proc))
 			s.procManager.Store(manager)
 			active, err := BuildDeliveryGraph(disseminationTestNamespace, peers, plugin.BusConfig{}, []BusParticipantInput{
 				disseminationEndpointInput(name, plugin.BusBlock{}),
@@ -267,7 +268,7 @@ func TestDisseminationCandidateNeedsNamespaceResolver(t *testing.T) {
 		Receives:      disseminationTestReceives(),
 	})
 	manager := process.NewProcessManager(nil)
-	require.NoError(t, manager.AddProcess(name, proc))
+	require.NoError(t, manager.Add(keytest.Default(name), proc))
 	s.procManager.Store(manager)
 	require.NoError(t, s.bindConfigureConfig([]*process.Process{proc}, configureConfig{tree: map[string]any{}}))
 	defer s.clearConfigureConfig([]*process.Process{proc})

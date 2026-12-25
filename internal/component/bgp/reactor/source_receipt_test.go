@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // sourceReceiptFixture owns one established peer and its original session facts.
@@ -36,7 +37,7 @@ func sourceReceiptFixture(t *testing.T) (*Peer, *sourceReceiptFacts) {
 func sourceReceiptOwner(t *testing.T) (plugin.SelectedOwner, chan struct{}) {
 	t.Helper()
 	done := make(chan struct{})
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender("rib"), done, nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("rib")), done, nil)
 	require.NoError(t, err)
 	return owner, done
 }

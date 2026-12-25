@@ -7,20 +7,22 @@ import (
 	"errors"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// OriginIntakeOwner captures a declared optional callback from the configured
-// instance. Call only outside reactor, peer and socket locks. False with nil
+// OriginIntakeOwnerOf captures a declared optional callback from the running
+// process of key. Call only outside reactor, peer and socket locks. False with nil
 // error means one fully declared, live legacy process explicitly lacks intake.
 // Unknown, pre-Stage1, absent or stopped owners never authorize direct fallback.
-func (s *Server) OriginIntakeOwner(name string) (plugin.SelectedOwner, bool, error) {
+func (s *Server) OriginIntakeOwnerOf(key instancekey.Key) (plugin.SelectedOwner, bool, error) {
+	name := key.Name()
 	manager := s.procManager.Load()
 	if manager == nil {
 		return plugin.SelectedOwner{}, false, originOwnerUnavailable(name, "has no live process manager")
 	}
-	proc := manager.GetProcess(name)
+	proc := manager.Get(key)
 	if proc == nil {
 		return plugin.SelectedOwner{}, false, originOwnerUnavailable(name, "is absent or restarting")
 	}

@@ -20,6 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/supportreg"
 )
 
@@ -74,14 +75,14 @@ func TestSupportModulesLifecycleAndPayloads(t *testing.T) {
 	intProc := process.NewProcess(plugin.PluginConfig{Name: "alpha-internal", Internal: true})
 	markProcessRunning(t, intProc)
 	intProc.SetStage(plugin.StageRunning)
-	require.NoError(t, pm.AddProcess("alpha-internal", intProc))
+	require.NoError(t, pm.Add(keytest.Default("alpha-internal"), intProc))
 
 	extProc := process.NewProcess(plugin.PluginConfig{Name: "beta-external", Internal: false})
 	markProcessRunning(t, extProc)
 	extProc.SetStage(plugin.StageRunning)
 	setProcessExternalForTest(t, extProc, 4242)
 	extProc.SetStartupError(errors.New("transient init warn"))
-	require.NoError(t, pm.AddProcess("beta-external", extProc))
+	require.NoError(t, pm.Add(keytest.Default("beta-external"), extProc))
 	s1.procManager.Store(pm)
 
 	plugPayload, err := snap[supportModulePlugins](&supportreg.CollectOptions{})

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -134,14 +135,14 @@ func TestReloadStartupPublicationOwnsCompensationBeforeActivation(t *testing.T) 
 				if active.Load() {
 					t.Error("failed candidate runtime remained active")
 				}
-				if spawner.pm.GetProcess(ownerName) != nil {
+				if spawner.pm.Get(keytest.Default(ownerName)) != nil {
 					t.Error("failed auto-loaded runtime remained in process manager")
 				}
 			} else {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !reflect.DeepEqual(coord.GetConfigTree(), candidate) || !active.Load() || spawner.pm.GetProcess(ownerName) == nil {
+				if !reflect.DeepEqual(coord.GetConfigTree(), candidate) || !active.Load() || spawner.pm.Get(keytest.Default(ownerName)) == nil {
 					t.Error("successful activation did not retain the candidate authority and actual runtime")
 				}
 			}

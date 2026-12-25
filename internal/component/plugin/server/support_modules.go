@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/supportreg"
 )
 
@@ -23,6 +24,17 @@ const (
 	supportEventRingMaxEntries = 200
 	supportPluginsMaxEntries   = 256
 )
+
+// supportPluginKeys answers the key of each plugin that pm has configured or
+// holds a process of, each one once and in the order of the keys.
+func supportPluginKeys(pm *process.ProcessManager) []instancekey.Key {
+	keys := pm.ConfiguredKeys()
+	for _, proc := range pm.AllProcesses() {
+		keys = append(keys, proc.Key())
+	}
+	slices.SortFunc(keys, instancekey.Key.Compare)
+	return slices.Compact(keys)
+}
 
 // activeSupportMu serializes daemon-level supportreg registrations so a second
 // Server started in the same process (e.g., tests) cleanly replaces any prior
@@ -195,31 +207,18 @@ func (s *Server) collectSupportPlugins(_ *supportreg.CollectOptions) (any, error
 		return supportUnavailable("plugin manager not active"), nil
 	}
 
-	namesSet := make(map[string]struct{})
-	for _, name := range pm.ConfiguredNames() {
-		namesSet[name] = struct{}{}
-	}
-	for _, proc := range pm.AllProcesses() {
-		namesSet[proc.Name()] = struct{}{}
-	}
-
-	names := make([]string, 0, len(namesSet))
-	for name := range namesSet {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-
-	total := len(names)
+	keys := supportPluginKeys(pm)
+	total := len(keys)
 	truncated := false
-	if len(names) > supportPluginsMaxEntries {
-		names = names[:supportPluginsMaxEntries]
+	if len(keys) > supportPluginsMaxEntries {
+		keys = keys[:supportPluginsMaxEntries]
 		truncated = true
 	}
 
-	entries := make([]supportPluginEntry, 0, len(names))
+	entries := make([]supportPluginEntry, 0, len(keys))
 	runningCount := 0
-	for _, name := range names {
-		entry := buildSupportPluginEntry(pm, name)
+	for _, key := range keys {
+		entry := buildSupportPluginEntry(pm, key)
 		if entry.Running {
 			runningCount++
 		}
@@ -236,14 +235,14 @@ func (s *Server) collectSupportPlugins(_ *supportreg.CollectOptions) (any, error
 	}, nil
 }
 
-func buildSupportPluginEntry(pm *process.ProcessManager, name string) supportPluginEntry {
-	disabled := pm.Disabled(name)
-	stop, down := pm.Stopped(name)
-	proc := pm.GetProcess(name)
+func buildSupportPluginEntry(pm *process.ProcessManager, key instancekey.Key) supportPluginEntry {
+	disabled := pm.IsDisabled(key)
+	stop, down := pm.StopOf(key)
+	proc := pm.Get(key)
 
 	entry := supportPluginEntry{
-		Name:             name,
-		RegistrationName: pm.RegistrationFor(name),
+		Name:             key.Name(),
+		RegistrationName: pm.RegistrationOf(key),
 		Mode:             processModeInternal,
 		Disabled:         disabled,
 		Down:             down,

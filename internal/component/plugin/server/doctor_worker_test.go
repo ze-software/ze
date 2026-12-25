@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -127,9 +128,9 @@ func TestDoctorWorkerLifecycle(t *testing.T) {
 		}))
 		pm := s.procManager.Load()
 		require.NotNil(t, pm)
-		first := pm.GetProcess(life.name)
+		first := pm.Get(keytest.Default(life.name))
 		require.NotNil(t, first)
-		noChecks := pm.GetProcess(none.name)
+		noChecks := pm.Get(keytest.Default(none.name))
 		require.NotNil(t, noChecks)
 
 		require.Eventually(t, func() bool { return doctorWorkerOf(s, first) != nil }, failureWait, 10*time.Millisecond,
@@ -149,7 +150,7 @@ func TestDoctorWorkerLifecycle(t *testing.T) {
 		probe.respawned.Store(&check)
 		close(crash)
 
-		require.Eventually(t, func() bool { return pm.GetProcess(life.name) != first }, failureWait, 10*time.Millisecond,
+		require.Eventually(t, func() bool { return pm.Get(keytest.Default(life.name)) != first }, failureWait, 10*time.Millisecond,
 			"plugin exited and failure policy never respawned it")
 		select {
 		case <-checked:
@@ -159,7 +160,7 @@ func TestDoctorWorkerLifecycle(t *testing.T) {
 		assert.True(t, oldReturned.Load(), "old doctor worker had not returned before respawn")
 		assert.True(t, oldRemoved.Load(), "old doctor worker was still registered before respawn")
 
-		second := pm.GetProcess(life.name)
+		second := pm.Get(keytest.Default(life.name))
 		require.Eventually(t, func() bool { return doctorWorkerOf(s, second) != nil }, failureWait, 10*time.Millisecond,
 			"respawned generation has no doctor worker")
 		assert.NotSame(t, old, doctorWorkerOf(s, second), "respawn reused old doctor worker")
@@ -199,7 +200,7 @@ func TestDoctorWorkerLifecycle(t *testing.T) {
 		}))
 		pm := s.procManager.Load()
 		require.NotNil(t, pm)
-		proc := pm.GetProcess(spec.name)
+		proc := pm.Get(keytest.Default(spec.name))
 		require.NotNil(t, proc)
 
 		require.Eventually(t, func() bool { return doctorWorkerOf(s, proc) != nil }, failureWait, 10*time.Millisecond,
@@ -264,7 +265,7 @@ func TestDoctorWorkerLifecycle(t *testing.T) {
 		}))
 		pm := s.procManager.Load()
 		require.NotNil(t, pm)
-		proc := pm.GetProcess(spec.name)
+		proc := pm.Get(keytest.Default(spec.name))
 		require.NotNil(t, proc)
 		require.Eventually(t, func() bool { return doctorWorkerOf(s, proc) != nil }, failureWait, 10*time.Millisecond,
 			"generation declaring DoctorChecks has no doctor worker")
@@ -378,7 +379,7 @@ func TestDoctorWorkerLifecycle(t *testing.T) {
 		}))
 		pm := s.procManager.Load()
 		require.NotNil(t, pm)
-		proc := pm.GetProcess(spec.name)
+		proc := pm.Get(keytest.Default(spec.name))
 		require.NotNil(t, proc)
 		require.Eventually(t, func() bool { return doctorWorkerOf(s, proc) != nil }, failureWait, 10*time.Millisecond,
 			"generation declaring DoctorChecks has no doctor worker")

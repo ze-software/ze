@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -69,7 +70,7 @@ func TestOriginRuntimeDirectRegistryOpQueueCannotWithdrawSelectedLocal(t *testin
 					require.False(t, peer.drainAndCloseQueueGate(oldSession, peer.addrString, 4096))
 					destinationSession.Store(oldSession.initialReplay.Load())
 					peer.refreshForwardFacts()
-					originalProvider, supported, err := f.host.OriginIntakeOwner(f.name)
+					originalProvider, supported, err := f.host.OriginIntakeOwnerOf(keytest.Default(f.name))
 					require.NoError(t, err)
 					require.False(t, supported)
 					require.NoError(t, originalProvider.Current())
@@ -109,7 +110,7 @@ func TestOriginRuntimeDirectRegistryOpQueueCannotWithdrawSelectedLocal(t *testin
 					intake.Store(true)
 					f.restartProvider(t)
 					require.Error(t, originalProvider.Current())
-					provider, supported, err := f.host.OriginIntakeOwner(f.name)
+					provider, supported, err := f.host.OriginIntakeOwnerOf(keytest.Default(f.name))
 					require.NoError(t, err)
 					require.True(t, supported)
 					require.NoError(t, provider.Current())

@@ -4,6 +4,7 @@ package reactor
 import (
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -14,7 +15,7 @@ import (
 func TestLibraryCallerActivatedSlotAvoidsRouteTimer(t *testing.T) {
 	reactor := New(&Config{RecentUpdateMax: 16})
 	server := flowForwardPluginServer(t, reactor)
-	process := server.ProcessManager().GetProcess("bgp-rs")
+	process := server.ProcessManager().Get(keytest.Default("bgp-rs"))
 	if process == nil || process.Conn() == nil {
 		t.Fatal("running route-server process has no connection")
 	}

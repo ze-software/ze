@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -124,7 +125,7 @@ func TestSelectedRefreshRequiresEffectiveSelectingOwner(t *testing.T) {
 	fixture.peer.refreshForwardFacts()
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })
-	other, err := plugin.NewSelectedOwner(plugin.ProcessSender(otherProcess), done, nil)
+	other, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(otherProcess)), done, nil)
 	require.NoError(t, err)
 	other, err = other.WithConnection(fixture.owner.CurrentSelection, t.Context())
 	require.NoError(t, err)

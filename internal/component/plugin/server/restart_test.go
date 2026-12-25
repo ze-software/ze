@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -93,8 +94,8 @@ func registerRestartPlugins(t *testing.T, claimant, standDown, commandName strin
 // VALIDATES: AC-5 -- a plugin that stood its default behavior down for another
 // plugin's claim is told about that claim again after a restart, before it can
 // receive any event.
-// PREVENTS: ProcessManager.Respawn spawning a replacement the engine never
-// speaks to. Before this, Respawn called StartWithContext and nothing else, so
+// PREVENTS: ProcessManager.Restart spawning a replacement the engine never
+// speaks to. Before this, Restart called StartWithContext and nothing else, so
 // the replacement held no registration, no delivered config, no subscriptions,
 // no commands and no claim set: it resumed its own default behavior, which is
 // the duplicate announce the claim exists to prevent.
@@ -124,12 +125,12 @@ func TestRestartPluginReRunsTheStartupHandshake(t *testing.T) {
 
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	before := pm.GetProcess(standDown)
+	before := pm.Get(keytest.Default(standDown))
 	require.NotNil(t, before)
 
-	require.NoError(t, s.restartPlugin(standDown))
+	require.NoError(t, s.restartPlugin(keytest.Default(standDown)))
 
-	after := pm.GetProcess(standDown)
+	after := pm.Get(keytest.Default(standDown))
 	require.NotNil(t, after)
 	assert.NotSame(t, before, after, "restart must replace the process")
 
@@ -151,7 +152,7 @@ func TestRestartPluginReRunsTheStartupHandshake(t *testing.T) {
 // failure.
 //
 // VALIDATES: AC-11 -- the config-reload rollback restart succeeds.
-// PREVENTS: the state this spec found. ProcessManager.Respawn refused every
+// PREVENTS: the state this spec found. ProcessManager.Restart refused every
 // plugin whose PluginConfig.Respawn was false, and no producer ever set that
 // field, so the rollback path could not restart anything: an ack reporting a
 // BROKEN plugin was answered with "respawn not enabled for plugin" every time.
@@ -181,12 +182,12 @@ func TestRestartPluginRestartsAPluginThatDeclaredNothing(t *testing.T) {
 
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	before := pm.GetProcess(standDown)
+	before := pm.Get(keytest.Default(standDown))
 	require.NotNil(t, before)
 
-	require.NoError(t, s.restartPlugin(standDown))
+	require.NoError(t, s.restartPlugin(keytest.Default(standDown)))
 
-	after := pm.GetProcess(standDown)
+	after := pm.Get(keytest.Default(standDown))
 	require.NotNil(t, after)
 	assert.NotSame(t, before, after, "the rollback restart must replace the process")
 	assert.Equal(t, int64(2), probe.configures.Load(), "the replacement must be configured again")
@@ -242,7 +243,7 @@ func TestRestartBeforeStartupCompletesLeavesTheFanOutToDeliverOnce(t *testing.T)
 
 	// No signalStartupComplete yet: this is the window a later phase would still
 	// be running in.
-	require.NoError(t, s.restartPlugin(name))
+	require.NoError(t, s.restartPlugin(keytest.Default(name)))
 	require.Never(t, func() bool { return ready.Load() > 0 }, failureSettle, 10*time.Millisecond,
 		"a restart before startup completed must leave the callback to the fan-out")
 
@@ -360,7 +361,7 @@ func TestLateCleanupRecordTracksMultipleProcessesPerName(t *testing.T) {
 	var record lateCleanupRecord
 
 	record.owe(nil)
-	assert.False(t, record.owed(name))
+	assert.False(t, record.owed(keytest.Default(name)))
 
 	p1 := process.NewProcess(plugin.PluginConfig{Name: name, Internal: true})
 	p2 := process.NewProcess(plugin.PluginConfig{Name: name, Internal: true})
@@ -368,15 +369,15 @@ func TestLateCleanupRecordTracksMultipleProcessesPerName(t *testing.T) {
 	record.owe(p1)
 	record.owe(p1)
 	record.owe(p2)
-	assert.True(t, record.owed(name), "both processes owe cleanup")
+	assert.True(t, record.owed(keytest.Default(name)), "both processes owe cleanup")
 
 	// Finish the newer process first; p1 still owes cleanup.
 	p2.RunRuntimeCleanupOnce(func() {})
-	assert.True(t, record.owed(name), "owed must stay true while earlier process p1 still owes cleanup")
+	assert.True(t, record.owed(keytest.Default(name)), "owed must stay true while earlier process p1 still owes cleanup")
 
 	// Finish the earlier process; now the name clears.
 	p1.RunRuntimeCleanupOnce(func() {})
-	assert.False(t, record.owed(name), "owed must clear once every recorded process has finished cleanup")
+	assert.False(t, record.owed(keytest.Default(name)), "owed must clear once every recorded process has finished cleanup")
 }
 
 // TestLateCleanupClearRefreshesStoppedBusWarning verifies that when a restart
@@ -388,8 +389,8 @@ func TestLateCleanupRecordTracksMultipleProcessesPerName(t *testing.T) {
 //
 // VALIDATES: spec-plugin-restart-bounded-and-configuration-true AC-6 --
 // restartReplacementWithin records CleanupOwed on PluginStop, cleanupProcess
-// invokes lateCleanupOwed on completion to refresh the bus warning with zero
-// new goroutines, and direct lateCleanupOwed probes also refresh when cleanup
+// invokes cleanupOwed on completion to refresh the bus warning with zero
+// new goroutines, and direct cleanupOwed probes also refresh when cleanup
 // finishes outside cleanupProcess.
 // PREVENTS: the report bus continuing to tell operators restarts are refused
 // after the stopped predecessor's cleanup has already completed.
@@ -413,7 +414,7 @@ func TestLateCleanupClearRefreshesStoppedBusWarning(t *testing.T) {
 	const name = "restart-bus-refresh"
 	s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
 	pm := s.procManager.Load()
-	old := pm.GetProcess(name)
+	old := pm.Get(keytest.Default(name))
 
 	var wg sync.WaitGroup
 	t.Cleanup(wg.Wait)
@@ -429,7 +430,7 @@ func TestLateCleanupClearRefreshesStoppedBusWarning(t *testing.T) {
 	require.NoError(t, outcome.err)
 	require.NotEqual(t, plugin.StatusDone, outcome.resp.Status)
 
-	stop, down := pm.Stopped(name)
+	stop, down := pm.StopOf(keytest.Default(name))
 	require.True(t, down, "plugin must be recorded down after cleanup-owed restart failure")
 	require.True(t, stop.CleanupOwed, "stop record must carry CleanupOwed while old cleanup is held")
 
@@ -440,14 +441,14 @@ func TestLateCleanupClearRefreshesStoppedBusWarning(t *testing.T) {
 	assert.Equal(t, process.RestartCommand(name), owedWarn.Fix)
 
 	// Releasing old's cleanup finishes cleanupProcess, which calls
-	// lateCleanupOwed(name) directly without waiting for a doctor read.
+	// cleanupOwed(name) directly without waiting for a doctor read.
 	release()
 	cleanupCtx, cleanupCancel := context.WithTimeout(t.Context(), restartAnswerBound)
 	defer cleanupCancel()
 	require.NoError(t, old.WaitRuntimeCleanupContext(cleanupCtx))
 
 	require.Eventually(t, func() bool {
-		st, ok := pm.Stopped(name)
+		st, ok := pm.StopOf(keytest.Default(name))
 		return ok && !st.CleanupOwed
 	}, failureWait, 10*time.Millisecond, "cleanupProcess must clear CleanupOwed automatically once cleanup finishes")
 
@@ -458,25 +459,25 @@ func TestLateCleanupClearRefreshesStoppedBusWarning(t *testing.T) {
 		"refreshed bus warning must drop daemon-restart last resort")
 	assert.Equal(t, process.RestartCommand(name), refreshedWarn.Fix)
 
-	// Also verify direct lateCleanupOwed refresh when a process finishes
+	// Also verify direct cleanupOwed refresh when a process finishes
 	// cleanup outside cleanupProcess and when a preserved stop record hits a
 	// cleanup-owed pre-spawn refusal.
 	owedProc := process.NewProcess(plugin.PluginConfig{Name: name, Internal: true})
 	s.lateCleanups.owe(owedProc)
 	t.Cleanup(func() { owedProc.RunRuntimeCleanupOnce(func() {}) })
 
-	err := s.restartPlugin(name)
+	err := s.restartPlugin(keytest.Default(name))
 	require.Error(t, err)
-	stopAfterRefusal, downAfterRefusal := pm.Stopped(name)
+	stopAfterRefusal, downAfterRefusal := pm.StopOf(keytest.Default(name))
 	require.True(t, downAfterRefusal)
 	assert.True(t, stopAfterRefusal.CleanupOwed, "pre-spawn cleanup-owed refusal must mark CleanupOwed on preserved stop record")
 	assert.Contains(t, findWarning(t, name).Message, refusalPhrase)
 
 	owedProc.RunRuntimeCleanupOnce(func() {})
-	assert.False(t, s.lateCleanupOwed(name), "lateCleanupOwed must observe completion")
-	stopCleared, downCleared := pm.Stopped(name)
+	assert.False(t, s.cleanupOwed(keytest.Default(name)), "cleanupOwed must observe completion")
+	stopCleared, downCleared := pm.StopOf(keytest.Default(name))
 	require.True(t, downCleared)
-	assert.False(t, stopCleared.CleanupOwed, "lateCleanupOwed must clear CleanupOwed on transition")
+	assert.False(t, stopCleared.CleanupOwed, "cleanupOwed must clear CleanupOwed on transition")
 	assert.NotContains(t, findWarning(t, name).Message, refusalPhrase,
-		"bus warning must refresh when lateCleanupOwed observes completion")
+		"bus warning must refresh when cleanupOwed observes completion")
 }

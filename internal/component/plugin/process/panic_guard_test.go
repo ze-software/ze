@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/crashlog"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -54,11 +55,11 @@ func TestInternalPluginRunnerPanicContained(t *testing.T) {
 	t.Cleanup(pm.Stop)
 
 	select {
-	case <-pm.GetProcess("test-runner-panics").EngineDone():
+	case <-pm.Get(keytest.Default("test-runner-panics")).EngineDone():
 	case <-time.After(5 * time.Second):
 		t.Fatal("the panicking internal plugin did not end")
 	}
-	require.True(t, pm.GetProcess("test-runner-healthy").Running(),
+	require.True(t, pm.Get(keytest.Default("test-runner-healthy")).Running(),
 		"the other internal plugin stopped when one plugin panicked")
 
 	afterCount, _ := runnerPanics().guard.Panics(taskRun)

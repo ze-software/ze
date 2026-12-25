@@ -13,6 +13,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -50,7 +51,7 @@ func heldPlugin(t *testing.T, manager *process.ProcessManager, cfg plugin.Plugin
 	t.Cleanup(func() { _ = engineSide.Close() })
 	proc = process.NewProcess(cfg)
 	proc.SetConn(muxPluginConn(t, engineSide))
-	if err := manager.AddProcess(cfg.Name, proc); err != nil {
+	if err := manager.Add(keytest.Default(cfg.Name), proc); err != nil {
 		t.Fatal(err)
 	}
 	return proc, pluginSide

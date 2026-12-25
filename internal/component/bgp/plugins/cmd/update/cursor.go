@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
@@ -16,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 var (
@@ -24,20 +24,23 @@ var (
 	errCursorDelMissingKW  = errors.New("del requires attribute keyword")
 )
 
-// cursors stores per-(process, peer) attribute cursor state.
-// Key: "processName:peerSelector".
+// cursors stores the attribute cursor state of each cursorID.
 var cursors sync.Map
 
-func cursorKey(processName, peer string) string {
-	return processName + ":" + peer
+// cursorID finds one cursor: the process that sends the commands, and the peer
+// selector they name. process is the zero Key for the commands of the operator,
+// which no process sends. The two parts stay two values, because the name of a
+// process may hold any separator.
+type cursorID struct {
+	process instancekey.Key
+	peer    string
 }
 
-// clearProcessCursors removes all cursor entries for a given process name.
+// clearCursorsOf removes all cursor entries of one process.
 // Called from cleanupProcess when a plugin exits without sending "done".
-func clearProcessCursors(processName string) {
-	prefix := processName + ":"
+func clearCursorsOf(process instancekey.Key) {
 	cursors.Range(func(key, _ any) bool {
-		if k, ok := key.(string); ok && strings.HasPrefix(k, prefix) {
+		if id, ok := key.(cursorID); ok && id.process == process {
 			cursors.Delete(key)
 		}
 		return true
@@ -57,12 +60,10 @@ func handleUpdateCursor(ctx *pluginserver.CommandContext, args []string) (*plugi
 		return nil, errCursorMissingNLRI
 	}
 
-	processName := ""
+	key := cursorID{peer: ctx.PeerSelector()}
 	if ctx.Process != nil {
-		processName = ctx.Process.Name()
+		key.process = ctx.Process.Key()
 	}
-	peer := ctx.PeerSelector()
-	key := cursorKey(processName, peer)
 
 	args = resolveAliases(args)
 

@@ -16,6 +16,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -75,7 +76,7 @@ func TestOriginRuntimeOperatorRegistryExpiryCannotResurrect(t *testing.T) {
 			other.NLRIs = []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("198.18.9.0/24"), 0, false)}
 			_, _ = originRegistryAnnounce(t, f, &other, plugin.SelectedOwner{})
 			require.Len(t, updateBodies(t, f.writer.conn.written()), 2, "both originals must have useful wire output")
-			provider := f.host.ProcessManager().GetProcess(f.name)
+			provider := f.host.ProcessManager().Get(keytest.Default(f.name))
 			require.NotNil(t, provider)
 			f.stopProvider(t, provider)
 			require.NoError(t, provider.WaitRuntimeCleanupContext(f.ctx))
@@ -195,7 +196,7 @@ func TestOriginRuntimeParticipantExitRetiresBeforeConfiguredRestore(t *testing.T
 			))
 			f.writer.peer.refreshForwardFacts()
 
-			proc := f.host.ProcessManager().GetProcess(f.name)
+			proc := f.host.ProcessManager().Get(keytest.Default(f.name))
 			providerOwner, err := proc.SelectedOwner()
 			require.NoError(t, err)
 			childOwner, stopChild := originOwnerFixture(t, "child")

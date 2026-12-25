@@ -54,7 +54,7 @@ func startedByConfiguration(ctx *CommandContext, endpoint string) bool {
 	if pm == nil {
 		return false // ze started no plugin, so this one connected by itself
 	}
-	return slices.Contains(pm.ConfiguredNames(), endpoint)
+	return slices.Contains(pm.ConfiguredKeys(), commandKey(endpoint))
 }
 
 // pluginRepair answers what makes the plugin endpoint answer again: the fix,

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // shutdownRelayGate holds a real relay Handle call, after the child's line has
@@ -76,7 +78,7 @@ func TestOrderedStopKeepsProviderUntilExternalConsumerExits(t *testing.T) {
 	if err := pm.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if err := pm.AddProcess(consumer.Name(), consumer); err != nil {
+	if err := pm.Add(consumer.Key(), consumer); err != nil {
 		t.Fatal(err)
 	}
 	stopped := make(chan struct{})
@@ -92,7 +94,9 @@ func TestOrderedStopKeepsProviderUntilExternalConsumerExits(t *testing.T) {
 		}
 	})
 	go func() {
-		pm.StopInOrder(func([]plugin.PluginConfig) [][]string { return [][]string{{provider}, {consumer.Name()}} })
+		pm.StopByTier(func([]plugin.PluginConfig) [][]instancekey.Key {
+			return [][]instancekey.Key{{keytest.Default(provider)}, {consumer.Key()}}
+		})
 		close(stopped)
 	}()
 	select {
@@ -128,7 +132,7 @@ func TestOrderedStopKeepsProviderUntilExternalConsumerExits(t *testing.T) {
 	if state.ExitCode() != 0 {
 		t.Fatalf("external consumer exit = %d", state.ExitCode())
 	}
-	if late := pm.CleanupLate(); len(late) != 0 {
+	if late := pm.LateCleanups(); len(late) != 0 {
 		t.Fatalf("clean external shutdown reported late: %v", late)
 	}
 }
@@ -199,7 +203,7 @@ func TestOrderedStopJoinsFailedExternalSpawnOwners(t *testing.T) {
 			go func() {
 				defer close(spawnReturned)
 				if respawn {
-					_, err := pm.Respawn(cfg.Name)
+					_, err := pm.Restart(keytest.Default(cfg.Name))
 					started <- err
 					return
 				}
@@ -236,7 +240,7 @@ func TestOrderedStopJoinsFailedExternalSpawnOwners(t *testing.T) {
 			}
 			stopped = make(chan struct{})
 			go func() {
-				pm.StopInOrder(func(configs []plugin.PluginConfig) [][]string {
+				pm.StopByTier(func(configs []plugin.PluginConfig) [][]instancekey.Key {
 					if !gate.finished.Load() {
 						t.Error("tier resolver ran before the unpublished relay joined")
 					}
@@ -273,7 +277,7 @@ func TestOrderedStopJoinsFailedExternalSpawnOwners(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("failed spawn did not return")
 			}
-			if late := pm.CleanupLate(); len(late) != 0 {
+			if late := pm.LateCleanups(); len(late) != 0 {
 				t.Errorf("joined failed owner reported late: %v", late)
 			}
 		})
@@ -326,7 +330,7 @@ func TestOrderedStopRecognizesExternalCompletionAtExpiredDeadline(t *testing.T) 
 		}
 	}}
 	pm := NewProcessManager(nil)
-	late := pm.stopEngines(completed, []*Process{consumer}, shutdownTestTiers, true)
+	late := pm.stopTiers(completed, []*Process{consumer}, shutdownTestTiers, true)
 	if !waitErrorObserved.Load() {
 		t.Fatal("the real Process.Wait did not reach its expired-context error boundary")
 	}
@@ -382,12 +386,12 @@ func TestOrderedStopReportsExternalStderrHeldAtExpiredDeadline(t *testing.T) {
 	expired, cancel := context.WithDeadline(t.Context(), time.Time{})
 	defer cancel()
 	pm := NewProcessManager(nil)
-	late := pm.stopEngines(expired, []*Process{consumer}, shutdownTestTiers, true)
+	late := pm.stopTiers(expired, []*Process{consumer}, shutdownTestTiers, true)
 	if len(late) != 1 {
 		t.Fatalf("late owners = %v, want only held child %s", late, consumer.Name())
 	}
-	if late[0] != consumer.Name() {
-		t.Fatalf("late owner = %s, want held child %s", late[0], consumer.Name())
+	if late[0] != consumer.Key() {
+		t.Fatalf("late owner = %v, want held child %s", late[0], consumer.Name())
 	}
 	if gate.finished.Load() {
 		t.Fatal("held stderr Handler finished before its release")

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -106,7 +107,7 @@ func TestHeldPostStartupMakesNoSingleDelivery(t *testing.T) {
 
 	s.sendPostStartupToNames([]string{name})
 
-	proc := s.procManager.Load().GetProcess(name)
+	proc := s.procManager.Load().Get(keytest.Default(name))
 	require.NotNil(t, proc)
 	require.True(t, proc.BeginPostStartupForTest(),
 		"the plugin's delivery must still be unreserved: the release makes it, not a single delivery")

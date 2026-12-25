@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -16,7 +17,7 @@ func originOwnerFixture(t *testing.T, name string) (plugin.SelectedOwner, contex
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(name), ctx.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(name)), ctx.Done(), nil)
 	require.NoError(t, err)
 	owner, err = owner.WithConnection(nilOriginCurrentReader, ctx)
 	require.NoError(t, err)

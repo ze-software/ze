@@ -1702,11 +1702,18 @@ permission against it.
 <!-- source: internal/component/bgp/types/reactor.go -- BGPReactor -->
 <!-- source: internal/component/plugin/types_bgp.go -- ReactorCacheCoordinator, ReactorRelayCoordinator -->
 
-The issuer is a `plugin.Sender`, and it has a third state. Its zero value means
-no dispatch path said who issued the command, and the reactor refuses such a
-command instead of reading it as the operator. A new dispatch path therefore
-sets `CommandContext.Sender`, or every send it makes is denied and logged.
-<!-- source: internal/component/plugin/sender.go -- Sender -->
+The issuer is a `plugin.Sender`. A process is known by the pair of its network
+instance and its name, so two copies of one plugin are two issuers. A command
+that Ze's engine issues itself, for no process, has the engine as its issuer:
+no configured plugin is that issuer, not even one named `engine`, and the engine
+has no authority of the operator.
+
+The zero value means no dispatch path said who issued the command, and the
+reactor refuses such a command instead of reading it as the operator. A new
+dispatch path therefore sets `CommandContext.Sender`, or every send it makes is
+denied and logged.
+<!-- source: internal/component/plugin/sender.go -- Sender, SenderOf, EngineSender, SameIssuer -->
+<!-- test: internal/component/plugin/sender_issuer_test.go TestEngineIsNotAPluginNamedEngine, TestTwoInstancesAreTwoIssuers -->
 
 ## Output Format: UPDATE Events
 
@@ -2257,7 +2264,7 @@ not hold Ze's own marker (owner ruling, 2026-09-18).
    releasing queued work. A credited report is recorded in the expectation
    set, and nothing waits on the set itself: the End-of-RIB waits for no
    report (owner ruling, 2026-09-18). The last `FencesLiveForwards` reporter
-   lowers the replay fence (`Peer.creditAPIReady`, `Peer.lowerReplayFence`).
+   lowers the replay fence (`Peer.creditAPIReadyContext`, `Peer.lowerReplayFence`).
    Explicit operator readiness remains a no-op and cannot credit a process.
 7. **sendInitialRoutes writes what it owns:** config static routes,
    default-originate, the peer-up barrier, then the family routes. It runs on

@@ -29,6 +29,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	pluginrpc "github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -520,7 +521,7 @@ func TestPeerDownDeliveryFailureEndsDependentBeforeDependency(t *testing.T) {
 
 			pm := srv.ProcessManager()
 			require.NotNil(t, pm)
-			firstGen := pm.GetProcess(dependentName)
+			firstGen := pm.Get(keytest.Default(dependentName))
 			require.NotNil(t, firstGen)
 
 			peer := &plugin.PeerInfo{
@@ -576,12 +577,12 @@ func TestPeerDownDeliveryFailureEndsDependentBeforeDependency(t *testing.T) {
 					if dependentStarts.Load() < tc.wantStart {
 						return false
 					}
-					cur := pm.GetProcess(dependentName)
+					cur := pm.Get(keytest.Default(dependentName))
 					return cur != nil && cur != firstGen && cur.Stage() == plugin.StageRunning
 				}, 10*time.Second, 10*time.Millisecond, "restart policy did not start replacement generation")
 			} else {
 				require.Eventually(t, func() bool {
-					rec, ok := pm.Stopped(dependentName)
+					rec, ok := pm.StopOf(keytest.Default(dependentName))
 					return ok && rec.Cause == process.StopPolicyExit
 				}, 10*time.Second, 10*time.Millisecond, "ignore policy did not record plugin stopped")
 			}

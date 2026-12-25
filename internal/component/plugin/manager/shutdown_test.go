@@ -16,6 +16,8 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // Sealing admission must not wait on the startup lock. A later first spawn
@@ -84,11 +86,13 @@ func TestShutdownSealKeepsParentLiveUntilOrderedOwnerFinishes(t *testing.T) {
 	if pm == nil {
 		t.Fatal("seal lost the published owner")
 	}
-	provider := pm.GetProcess(name)
+	provider := pm.Get(keytest.Default(name))
 	if provider == nil {
 		t.Fatal("published owner lost its provider")
 	}
-	t.Cleanup(func() { pm.StopInOrder(func([]parent.PluginConfig) [][]string { return [][]string{{name}} }) })
+	t.Cleanup(func() {
+		pm.StopByTier(func([]parent.PluginConfig) [][]instancekey.Key { return [][]instancekey.Key{{keytest.Default(name)}} })
+	})
 	m.mu.Lock()
 	m.stopAllLocked()
 	m.mu.Unlock()
@@ -100,7 +104,7 @@ func TestShutdownSealKeepsParentLiveUntilOrderedOwnerFinishes(t *testing.T) {
 		t.Fatal("failed startup stopped provider before ordered cleanup")
 	default:
 	}
-	pm.StopInOrder(func([]parent.PluginConfig) [][]string { return [][]string{{name}} })
+	pm.StopByTier(func([]parent.PluginConfig) [][]instancekey.Key { return [][]instancekey.Key{{keytest.Default(name)}} })
 	select {
 	case <-provider.EngineDone():
 	default:
@@ -189,7 +193,7 @@ func TestShutdownSealCapturesOwnerWhileSpawnMoreHoldsStartupLock(t *testing.T) {
 			t.Fatal("seal lost the process owner published before Start")
 		}
 		release()
-		owner.pm.StopInOrder(func([]parent.PluginConfig) [][]string { return nil })
+		owner.pm.StopByTier(func([]parent.PluginConfig) [][]instancekey.Key { return nil })
 		select {
 		case <-started:
 			if spawnErr == nil {
@@ -330,7 +334,7 @@ func TestShutdownSealRefusesOwnerAfterAcceptorPreparation(t *testing.T) {
 		}
 		if pm, ok := m.GetProcessManager().(*process.ProcessManager); ok {
 			if pm != nil {
-				pm.StopInOrder(func([]parent.PluginConfig) [][]string { return nil })
+				pm.StopByTier(func([]parent.PluginConfig) [][]instancekey.Key { return nil })
 			}
 		}
 		if m.acceptor != nil {

@@ -123,7 +123,7 @@ func HoldDeclaredPlugins(ctx context.Context, spawner DeclaredSpawner, configs [
 			declarations[i].Err = notStartedRefusal(cfg, failure)
 			continue
 		}
-		proc := pm.GetProcess(cfg.Name)
+		proc := pm.Get(plugin.ConfigKey(&cfg))
 		if proc == nil {
 			panic("BUG: declared plugin " + cfg.Name + " started and is not in the process manager")
 		}

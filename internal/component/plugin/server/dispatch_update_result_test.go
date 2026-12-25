@@ -82,7 +82,7 @@ func TestUpdateRouteAdmissionResultTransportParity(t *testing.T) {
 				t.Run(test.name, func(t *testing.T) {
 					d := NewDispatcher()
 					if err := d.RegisterWithOptions("send bgp", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-						if _, named := ctx.Sender.Process(); !named {
+						if _, named := ctx.Sender.Issuer(); !named {
 							t.Error("route sender was lost")
 						}
 						return test.response, test.cause

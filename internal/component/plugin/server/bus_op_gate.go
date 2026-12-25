@@ -916,7 +916,8 @@ func (s *Server) lookupPluginCommandProfile(endpoint string) (aaa.PluginCommandP
 		}
 	}
 	if pm := s.procManager.Load(); pm != nil {
-		if proc := pm.GetProcess(endpoint); proc != nil {
+		// The default instance, until a session has a pair (spec-vrf-4e-1, Phase 6).
+		if proc := pm.Get(plugin.DefaultKey(endpoint)); proc != nil {
 			if f, err := compileSingleProcessFilter(s, proc); err == nil && f != nil {
 				return compiledFilterToCommandProfile(endpoint, f), true
 			}

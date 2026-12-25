@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -65,7 +66,7 @@ func (p *pendingWithdrawalRails) withdraw(t *testing.T) {
 	sel, err := selector.Parse(p.f.destination.Settings().Address.String())
 	require.NoError(t, err)
 	id := p.f.receive(t, makeUpdateBody(p.prefix, nil, nil))
-	err = p.api.ForwardUpdate(sel, id, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder"))
+	err = p.api.ForwardUpdate(sel, id, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder")))
 	if !errors.Is(err, errAllDestinationsSuppressed) {
 		require.NoError(t, err)
 	}

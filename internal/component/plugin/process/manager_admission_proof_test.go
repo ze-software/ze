@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // Refused terminal respawns cannot spend restart allowance or disable the
@@ -28,18 +29,18 @@ func TestTerminalRespawnDoesNotConsumeRestartBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pm.Stop)
-	first := pm.GetProcess(name)
+	first := pm.Get(keytest.Default(name))
 	if first == nil {
 		t.Fatal("control: real initial engine was not published")
 	}
-	pm.StopInOrder(shutdownTestTiers)
+	pm.StopByTier(shutdownTestTiers)
 	select {
 	case <-first.EngineDone():
 	default:
 		t.Fatal("ordered stop did not join the initial engine")
 	}
 	for attempt := range RespawnLimit + 1 {
-		proc, err := pm.Respawn(name)
+		proc, err := pm.Restart(keytest.Default(name))
 		if !errors.Is(err, ErrDaemonStopping) {
 			t.Errorf("terminal Respawn %d = %v, want stopping refusal", attempt+1, err)
 		}
@@ -47,11 +48,11 @@ func TestTerminalRespawnDoesNotConsumeRestartBudget(t *testing.T) {
 			t.Error("terminal Respawn returned a replacement")
 		}
 	}
-	if pm.Disabled(name) {
+	if pm.IsDisabled(keytest.Default(name)) {
 		t.Error("terminal refusals disabled the plugin through its restart limit")
 	}
 	pm.mu.RLock()
-	total, window := pm.totalRespawns[name], len(pm.respawnTimes[name])
+	total, window := pm.totalRespawns[testKey(name)], len(pm.respawnTimes[testKey(name)])
 	pm.mu.RUnlock()
 	if total != 0 {
 		t.Errorf("terminal refusals spent %d cumulative restarts", total)
@@ -108,7 +109,7 @@ func TestReusableStopRefusesRespawnWhileItsEngineIsJoining(t *testing.T) {
 	if pm.respawnRefused.Load() {
 		t.Fatal("control: ordinary stop unexpectedly refused all later respawns")
 	}
-	proc, err := pm.Respawn(name)
+	proc, err := pm.Restart(keytest.Default(name))
 	// Keep a wrongly returned generation physically owned even if ordinary
 	// Stop's original snapshot cannot contain that replacement.
 	if proc != nil {
@@ -159,7 +160,7 @@ func (l *admissionFrameListener) Close() error {
 // A canceled real external Start still owns its admitted call frame after its
 // current worker group joins. Process.Wait alone cannot substitute for that
 // frame: Start can still return, clean up, and change manager ownership.
-// MUTATION: skip joinStarting's wait on pm.spawns while retaining Add/Done;
+// MUTATION: skip joinUnpublished's wait on pm.spawns while retaining Add/Done;
 // the actual provider finalizer then runs while listener.Addr still holds Start.
 func TestOrderedStopJoinsStartFrameAfterItsCurrentWorkersFinish(t *testing.T) {
 	var lc net.ListenConfig
@@ -248,7 +249,7 @@ func TestOrderedStopJoinsStartFrameAfterItsCurrentWorkersFinish(t *testing.T) {
 		t.Fatalf("current Start workers did not finish: %v", err)
 	}
 	terminalStarted = true
-	go func() { pm.StopInOrder(shutdownTestTiers); close(stopped) }()
+	go func() { pm.StopByTier(shutdownTestTiers); close(stopped) }()
 	select {
 	case <-wrapped.closed:
 	case <-time.After(time.Second):
@@ -282,7 +283,7 @@ func TestOrderedStopJoinsStartFrameAfterItsCurrentWorkersFinish(t *testing.T) {
 	case <-time.After(pluginStopGrace + time.Second):
 		t.Fatal("ordered stop did not join the released Start frame")
 	}
-	if pm.GetProcess(starting) != nil {
+	if pm.Get(keytest.Default(starting)) != nil {
 		t.Error("canceled held Start published a process")
 	}
 }

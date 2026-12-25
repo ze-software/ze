@@ -96,7 +96,7 @@ func newConfigTxBridge(s *Server, gw *ConfigEventGateway, participantNames []str
 	captured := make(map[string]reloadParticipant, len(participantNames))
 	if pm := s.procManager.Load(); pm != nil {
 		for _, name := range participantNames {
-			if proc := pm.GetProcess(name); proc != nil {
+			if proc := pm.Get(reloadKey(name)); proc != nil {
 				captured[name] = reloadParticipant{proc: proc, conn: proc.Conn()}
 			}
 		}
@@ -934,7 +934,7 @@ func (b *configTxBridge) committedTarget(name string) (*process.Process, *ipc.Pl
 	if pm == nil {
 		return nil, nil, false
 	}
-	if pm.GetProcess(name) != participant.proc {
+	if pm.Get(participant.proc.Key()) != participant.proc {
 		return nil, nil, false
 	}
 	if participant.proc.Conn() != nil {

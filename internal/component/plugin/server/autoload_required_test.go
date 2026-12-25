@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 const (
@@ -79,7 +80,7 @@ func newRequiredFixture(t *testing.T, edge string) *Server {
 	s := &Server{config: &ServerConfig{}}
 	pm := process.NewProcessManager(nil)
 	for _, name := range []string{reqKeeper, reqRequired, reqUnrelated} {
-		require.NoError(t, pm.AddProcess(name, process.NewProcess(plugin.PluginConfig{Name: name})))
+		require.NoError(t, pm.Add(keytest.Default(name), process.NewProcess(plugin.PluginConfig{Name: name})))
 	}
 	s.procManager.Store(pm)
 	s.recordAutoLoadReasons([]AutoLoadedEndpoint{

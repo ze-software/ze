@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -273,7 +274,7 @@ func transitionNeighborSourceWithdrawn(t *testing.T, source, destination *Peer) 
 		require.Len(t, answers, 1)
 		return len(answers[0].Survivors) == 0
 	}, "the selecting RIB removes the withdrawn native IPv6 route")
-	proc := source.reactor.api.ProcessManager().GetProcess("bgp-adj-rib-in")
+	proc := source.reactor.api.ProcessManager().Get(keytest.Default("bgp-adj-rib-in"))
 	require.NotNil(t, proc)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

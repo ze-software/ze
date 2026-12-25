@@ -20,6 +20,7 @@ import (
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // filteredReceivedLive retains the real plugin command boundary. Its control
@@ -67,7 +68,7 @@ func (f *filteredReceivedLive) send(t *testing.T, source *lowLivePeer, update *m
 	lowEventually(t, func() bool {
 		return source.peer.Stats().KeepalivesReceived > before
 	}, "the source's UPDATE followed by its KEEPALIVE")
-	proc := source.peer.reactor.api.ProcessManager().GetProcess("bgp-adj-rib-in")
+	proc := source.peer.reactor.api.ProcessManager().Get(keytest.Default("bgp-adj-rib-in"))
 	require.NotNil(t, proc)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -78,7 +79,7 @@ func (f *filteredReceivedLive) send(t *testing.T, source *lowLivePeer, update *m
 func (f *filteredReceivedLive) command(t *testing.T, command string, args ...string) json.RawMessage {
 	t.Helper()
 	srv := f.source.peer.reactor.api
-	proc := srv.ProcessManager().GetProcess("bgp-adj-rib-in")
+	proc := srv.ProcessManager().Get(keytest.Default("bgp-adj-rib-in"))
 	require.NotNil(t, proc)
 	resp, err := srv.Dispatcher().ForwardToPlugin(llgrWriterOperator(t, srv), command, args, "*")
 	return llgrWriterAnswer(t, resp, err)

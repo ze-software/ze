@@ -18,6 +18,7 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -64,10 +65,11 @@ type peerForwardFacts struct {
 	// registry.RelaysOnRSFastPath. The fast path forwards in place of that
 	// plugin's cached forward, which filterPermittedPeers refuses a peer
 	// without the grant, so reactorForwardRSSection selects no peer whose
-	// rsRelaySend is false (rsRelaySendProcessName). rsRelaySendProcess names the
-	// granting process so AIGP metric re-advertisement rechecks the same grant.
-	rsRelaySend        bool
-	rsRelaySendProcess string
+	// rsRelaySend is false (rsRelaySendProcessName). rsRelaySendKey is the key of
+	// the granting process, built once for each snapshot and never for a route,
+	// so AIGP metric re-advertisement rechecks the same grant.
+	rsRelaySend    bool
+	rsRelaySendKey instancekey.Key
 	// rsRelayReceive is the same declaration read from the source side: this
 	// peer's attach block grants a process whose plugin declares
 	// registry.RelaysOnRSFastPath the UPDATEs the peer sends
@@ -621,7 +623,7 @@ func (p *Peer) buildForwardFacts() *peerForwardFacts {
 		rrClient:           s.RouteReflectorClient,
 		asOverride:         s.ASOverride,
 		rsRelaySend:        rsRelaySendProc != "",
-		rsRelaySendProcess: rsRelaySendProc,
+		rsRelaySendKey:     processKey(rsRelaySendProc),
 		rsRelayReceive:     rsRelayReceiveGranted(p, &settingsSnap, peerAS),
 		propagatePrefixSID: s.PropagateSRv6PrefixSID,
 		name:               s.Name,

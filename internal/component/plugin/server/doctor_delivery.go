@@ -259,7 +259,7 @@ func enricherFailures(pluginName string) []EnricherFailure {
 	enricherFailureMu.Lock()
 	defer enricherFailureMu.Unlock()
 	list := enricherFailureMap[pluginName]
-	// refuse-by-default: guards pluginDoctorState -- a plugin with no entry has no enricher failure: recordEnricherFailure creates the entry on the first one, and the clears delete it once empty
+	// refuse-by-default: guards pluginStateOf -- a plugin with no entry has no enricher failure: recordEnricherFailure creates the entry on the first one, and the clears delete it once empty
 	if list == nil {
 		return nil
 	}
@@ -272,7 +272,7 @@ func enricherFailuresDropped(pluginName string) int {
 	enricherFailureMu.Lock()
 	defer enricherFailureMu.Unlock()
 	list := enricherFailureMap[pluginName]
-	// refuse-by-default: guards pluginDoctorState -- a plugin with no entry has no enricher failure, so none past the bound
+	// refuse-by-default: guards pluginStateOf -- a plugin with no entry has no enricher failure, so none past the bound
 	if list == nil {
 		return 0
 	}

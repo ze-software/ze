@@ -12,7 +12,11 @@
 // import it. Its types are values, safe for concurrent use.
 package instancekey
 
-import "github.com/ze-software/ze/internal/core/opererr"
+import (
+	"strings"
+
+	"github.com/ze-software/ze/internal/core/opererr"
+)
 
 // defaultName is networkinstance.DefaultName, which this leaf cannot import.
 // TestDefaultInstanceHasOneName checks that the two are equal.
@@ -147,3 +151,20 @@ func (k Key) Scope() Scope { return k.scope }
 
 // Name is the name of the plugin, with no instance in it.
 func (k Key) Name() string { return k.name }
+
+// Compare orders the keys of a list, for slices.SortFunc: the plugins of the
+// default instance first, then those of the named ones in the order of the
+// names of the instances. The plugins of one instance are in the order of
+// their names.
+func (k Key) Compare(other Key) int {
+	if k.scope == other.scope {
+		return strings.Compare(k.name, other.name)
+	}
+	if k.scope.IsDefault() {
+		return -1
+	}
+	if other.scope.IsDefault() {
+		return 1
+	}
+	return strings.Compare(k.scope.instance, other.scope.instance)
+}

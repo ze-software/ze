@@ -80,7 +80,7 @@
     "rid": "RFC2918-4-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer",
-    "unit-sha": "aa7871f52c017570",
+    "unit-sha": "63c5a110b5505473",
     "claim-sha": "19254e7d9a13cac1",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer",

@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -158,7 +159,7 @@ func teSessionFilterRoundTrip(t *testing.T, filtered int) {
 		t.Fatal(err)
 	}
 	// RFC 9012 Section 11: one ForwardUpdate fans the same cache entry to both sessions.
-	if err := (&reactorAPIAdapter{r: r}).ForwardUpdate(sel, id, "tunnel-forwarder", plugin.ProcessSender("tunnel-forwarder")); err != nil {
+	if err := (&reactorAPIAdapter{r: r}).ForwardUpdate(sel, id, "tunnel-forwarder", plugin.SenderOf(keytest.Default("tunnel-forwarder"))); err != nil {
 		t.Fatal(err)
 	}
 	forwardSocketBarrier(t, r)

@@ -1,85 +1,117 @@
 // Design: docs/architecture/api/architecture.md -- who issued a command
 // Related: server/command.go -- CommandContext.Sender, set by every dispatch path
 // Related: ../bgp/reactor/send_permission.go -- the guard that reads it
+// Related: instance_key.go -- DefaultKey, for a process named by its name alone
 
 package plugin
 
-import "github.com/ze-software/ze/internal/core/opererr"
+import (
+	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/opererr"
+)
+
+// issuerKind is who issued a command. The zero value is nobody.
+type issuerKind uint8
+
+const (
+	issuerUnset issuerKind = iota
+	issuerOperator
+	issuerEngine
+	issuerProcess
+)
 
 // Sender says who issued a command that puts a message on a peer's wire: one
-// attached process, or the operator.
+// attached process, the operator, or the engine of Ze itself.
 //
-// The zero value is neither, and that is deliberate. An operator command
+// The zero value is none of them, and that is deliberate. An operator command
 // carries the operator's own authority, checked by AAA at dispatch, while a
-// process command carries only what a peer's `bus` delivery rules grant it. A guard that read "no process" as "the operator" would give that
-// operator authority to any dispatch path that forgot to say who it was, so a
-// guard MUST refuse a Sender whose IsSet reports false (ai/rules/evidence.md).
+// process command carries only what a peer's `bus` delivery rules grant it. A
+// guard that read "no process" as "the operator" would give that operator
+// authority to any dispatch path that forgot to say who it was, so a guard MUST
+// refuse a Sender whose IsSet reports false (ai/rules/evidence.md).
 //
-// The private who field carries all three issuer states. The two private
-// destination fields only narrow a request; they never change its issuer.
-// Constructors establish both-or-none destination validity. The zero value
-// still names nobody and cannot acquire operator authority by omission.
+// The private kind says which issuer it is, and key names the process of a
+// process sender: two copies of one plugin in two network instances are two
+// issuers. The two private destination fields only narrow a request; they never
+// change its issuer. Constructors establish both-or-none destination validity.
+// The zero value still names nobody and cannot acquire operator authority by
+// omission. A Sender is comparable.
 type Sender struct {
-	who                string
+	kind               issuerKind
+	key                instancekey.Key
 	destinationOwner   uint64
 	destinationSession uint64
 }
 
-// operatorName is the reserved name a Sender holds for the operator. It carries
-// the NUL byte for the same reason aaa.ReservedInternalPrefix does: a config
-// line is tokenized on whitespace, so no configured name can hold one. The
-// guarantee does not rest on that: ProcessSender refuses this exact name, so no
-// process presents itself as the operator whatever a parser accepts.
+// operatorName is a name no process may have. It carries the NUL byte for the
+// same reason aaa.ReservedInternalPrefix does: a config line is tokenized on
+// whitespace, so no configured name can hold one. The operator is told apart by
+// the kind of the Sender and not by this name, and SenderOf refuses the name all
+// the same, so no log line of a process reads as one of the operator.
 const operatorName = "\x00operator"
 
 // OperatorSender is the sender of a command an operator typed at the CLI, the
 // SSH surface, the REST API, or any other operator surface.
 func OperatorSender() Sender {
-	return Sender{who: operatorName}
+	return Sender{kind: issuerOperator}
 }
 
-// ProcessSender is the sender of a command the named attached process issued.
+// EngineSender is the sender of a command that the engine of Ze issues itself,
+// for no process and no operator. It is no process, so no configured plugin is
+// this issuer, one named "engine" included, and it holds no operator authority.
+func EngineSender() Sender {
+	return Sender{kind: issuerEngine}
+}
+
+// SenderOf is the sender of a command the attached process of key issued.
 //
-// An empty name, or the reserved operator name, yields the zero Sender. A
-// process the caller cannot name is the omission this type exists to catch, and
-// a guard refuses the result rather than reading it as the operator.
-func ProcessSender(name string) Sender {
-	if name == "" || name == operatorName {
+// A key that states no instance, or that holds the reserved operator name,
+// yields the zero Sender. A process the caller cannot name is the omission this
+// type exists to catch, and a guard refuses the result rather than reading it
+// as the operator.
+func SenderOf(key instancekey.Key) Sender {
+	if key.Validate() != nil {
 		return Sender{}
 	}
-	return Sender{who: name}
+	if key.Name() == operatorName {
+		return Sender{}
+	}
+	return Sender{kind: issuerProcess, key: key}
 }
 
 // IsSet reports whether anything said who issued the command.
 func (s Sender) IsSet() bool {
-	return s.who != ""
+	return s.kind != issuerUnset
 }
 
 // IsOperator reports whether an operator issued the command.
 func (s Sender) IsOperator() bool {
-	return s.who == operatorName
+	return s.kind == issuerOperator
 }
 
-// Process returns the name of the attached process that issued the command. The
-// second result is false when the operator issued it, and when nothing said who
-// did, so a caller that needs a process name handles both misses in one branch.
-func (s Sender) Process() (string, bool) {
-	if s.who == "" || s.who == operatorName {
-		return "", false
-	}
-	return s.who, true
+// Issuer returns the key of the attached process that issued the command. The
+// second result is false when the operator or the engine issued it, and when
+// nothing said who did, so a caller that needs a process handles every miss in
+// one branch.
+func (s Sender) Issuer() (instancekey.Key, bool) {
+	return s.key, s.kind == issuerProcess
 }
 
 // String names the sender for a log line, an error, or a metric label. The
-// values are bounded: a process name from the config, "operator", or "unset".
+// values are bounded: a process name from the config, "operator", "engine", or
+// "unset". It is no identity: SameIssuer compares two senders.
 func (s Sender) String() string {
-	switch s.who {
-	case "":
+	switch s.kind {
+	case issuerUnset:
 		return "unset"
-	case operatorName:
+	case issuerOperator:
 		return "operator"
+	case issuerEngine:
+		return "engine"
+	case issuerProcess:
+		return s.key.Name()
 	}
-	return s.who
+	return "unset"
 }
 
 // WithDestination narrows an existing issuer to one original destination.
@@ -117,7 +149,10 @@ func (s Sender) Destination() (owner, session uint64) {
 	return s.destinationOwner, s.destinationSession
 }
 
-// SameIssuer compares authenticated identity only. A destination restriction
-// cannot create another producer or change an accepted entry's original owner.
-// It does not compare Process incarnations; SelectedOwner owns that contract.
-func (s Sender) SameIssuer(other Sender) bool { return s.who == other.who }
+// SameIssuer compares authenticated identity only: the kind of the issuer, and
+// for a process its key. A destination restriction cannot create another
+// producer or change an accepted entry's original owner. It does not compare
+// Process incarnations; SelectedOwner owns that contract.
+func (s Sender) SameIssuer(other Sender) bool {
+	return s.kind == other.kind && s.key == other.key
+}

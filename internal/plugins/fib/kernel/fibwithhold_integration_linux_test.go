@@ -32,6 +32,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/sysrib" // registers the "rib" plugin this test runs
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/test/userns"
@@ -259,7 +260,7 @@ func startSysRIB(ctx context.Context, t *testing.T, bus ze.EventBus, section rpc
 	if processes == nil {
 		t.Fatal("startup completed without a system RIB process manager")
 	}
-	owner := processes.GetProcess(sysribRoot)
+	owner := processes.Get(keytest.Default(sysribRoot))
 	if owner == nil || !owner.Running() || owner.Stage() != plugin.StageRunning {
 		t.Fatal("startup completed without a running system RIB owner")
 	}

@@ -30,7 +30,7 @@ func (p *Process) SelectedOwner() (plugin.SelectedOwner, error) {
 	if p.conn == nil {
 		return plugin.SelectedOwner{}, errors.New("selecting connection is not ready; initialize the Process connection before selecting routes")
 	}
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(p.config.Name), p.ctx.Done(), p.engineDone)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(p.Key()), p.ctx.Done(), p.engineDone)
 	if err != nil {
 		return plugin.SelectedOwner{}, err
 	}

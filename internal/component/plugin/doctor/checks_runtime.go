@@ -21,7 +21,7 @@ const fixShowHealth = "ze show health"
 // restart failed or its startup handshake failed. Each names the plugin and
 // why, and its fix is the command that starts it again. A plugin an accepted
 // reload removed (whether running or already down) is unconfigured via
-// ProcessManager.UnconfigureProcess, clearing its stop record so it is no
+// ProcessManager.Unconfigure, clearing its stop record so it is no
 // longer reported; a rejected reload preserves it.
 //
 // When the snapshot cannot be read it says so, as a warning, rather than

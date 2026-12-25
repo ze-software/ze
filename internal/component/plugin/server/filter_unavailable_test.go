@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -55,7 +56,7 @@ func TestCallFilterUpdateUnavailable(t *testing.T) {
 
 	var oldCalls, newCalls atomic.Int32
 	old, oldBridge := slotProcess(t, name, rpc.FilterReject, &oldCalls)
-	if err := pm.AddProcess(name, old); err != nil {
+	if err := pm.Add(keytest.Default(name), old); err != nil {
 		t.Fatal(err)
 	}
 
@@ -79,7 +80,7 @@ func TestCallFilterUpdateUnavailable(t *testing.T) {
 	}
 
 	respawned, _ := slotProcess(t, name, rpc.FilterAccept, &newCalls)
-	if err := pm.AddProcess(name, respawned); err != nil {
+	if err := pm.Add(keytest.Default(name), respawned); err != nil {
 		t.Fatal(err)
 	}
 	out, err = s.CallFilterUpdate(context.Background(), name, &route)

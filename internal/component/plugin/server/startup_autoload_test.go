@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	_ "github.com/ze-software/ze/internal/plugins/crashes" // Registers the crashes boot-effect plugin under test.
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -242,7 +243,7 @@ func installAutoloadTeardownClaims(
 	t.Helper()
 	proc := process.NewProcess(plugin.PluginConfig{Name: pluginName})
 	proc.SetRegistration(&plugin.PluginRegistration{Name: pluginName, Commands: commands})
-	require.NoError(t, pm.AddProcess(pluginName, proc))
+	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
 	s.markPluginLoaded(pluginName)
 }
@@ -257,7 +258,7 @@ func registerAutoloadReplacement(
 	t.Helper()
 	proc := process.NewProcess(plugin.PluginConfig{Name: pluginName})
 	proc.SetRegistration(&plugin.PluginRegistration{Name: pluginName, Commands: commands})
-	require.NoError(t, pm.AddProcess(pluginName, proc))
+	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
 }
 
@@ -290,7 +291,7 @@ func TestAutoStopForRemovedConfigPathsRollsBackRuntimeClaims(t *testing.T) {
 
 	require.NoError(t, s.stopCollectedProcesses(s.collectProcessesForRemovedConfigPaths([]string{configRoot}, nil)))
 
-	assert.Nil(t, pm.GetProcess(pluginName))
+	assert.Nil(t, pm.Get(keytest.Default(pluginName)))
 	assert.Empty(t, s.registry.LookupCommand(commandName))
 	assert.False(t, s.isPluginLoaded(pluginName))
 
@@ -346,8 +347,8 @@ func TestStopOrphanedDependenciesRollsBackRuntimeClaims(t *testing.T) {
 
 	assert.True(t, stopped[orphanName])
 	assert.True(t, stopped[transitiveName])
-	assert.Nil(t, pm.GetProcess(orphanName))
-	assert.Nil(t, pm.GetProcess(transitiveName))
+	assert.Nil(t, pm.Get(keytest.Default(orphanName)))
+	assert.Nil(t, pm.Get(keytest.Default(transitiveName)))
 	assert.Empty(t, s.registry.LookupCommand(orphanCommand))
 	assert.Empty(t, s.registry.LookupCommand(transitiveCommand))
 	assert.False(t, s.isPluginLoaded(orphanName))
@@ -371,7 +372,7 @@ func TestRollbackStartupProcessCleansRuntimeStateOnce(t *testing.T) {
 
 	s, pm := newAutoloadTeardownTestServer()
 	installAutoloadTeardownClaims(t, s, pm, pluginName, commandName)
-	oldProc := pm.GetProcess(pluginName)
+	oldProc := pm.Get(keytest.Default(pluginName))
 
 	require.NoError(t, s.rollbackStartupProcess(oldProc))
 
@@ -382,7 +383,7 @@ func TestRollbackStartupProcessCleansRuntimeStateOnce(t *testing.T) {
 	}
 	s.recordInstalled(pluginName, []routeKey{replacementRoute})
 	replacement := process.NewProcess(plugin.PluginConfig{Name: pluginName})
-	require.NoError(t, pm.AddProcess(pluginName, replacement))
+	require.NoError(t, pm.Add(keytest.Default(pluginName), replacement))
 
 	s.cleanupProcess(oldProc)
 
@@ -390,7 +391,7 @@ func TestRollbackStartupProcessCleansRuntimeStateOnce(t *testing.T) {
 	_, tracked := s.installedByPlugin[pluginName][replacementRoute]
 	s.routeMu.Unlock()
 	assert.True(t, tracked)
-	assert.Same(t, replacement, pm.GetProcess(pluginName))
+	assert.Same(t, replacement, pm.Get(keytest.Default(pluginName)))
 }
 
 // TestRollbackStartupProcessWaitsForRuntimeDrain verifies rollback waits for
@@ -437,7 +438,7 @@ func TestRollbackStartupProcessWaitsForRuntimeDrain(t *testing.T) {
 		Commands: []string{commandName},
 		Sends:    []rpc.MessageSendDecl{{Message: busCLIPrefix + gatedCommand}},
 	})
-	require.NoError(t, pm.AddProcess(pluginName, proc))
+	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
 	s.markPluginLoaded(pluginName)
 
@@ -512,7 +513,7 @@ func TestRollbackStartupProcessWaitsForRuntimeDrain(t *testing.T) {
 	}
 
 	require.NoError(t, s.registry.Register(replacement.Registration()))
-	require.NoError(t, pm.AddProcess(replacementName, replacement))
+	require.NoError(t, pm.Add(keytest.Default(replacementName), replacement))
 	assert.Equal(t, replacementName, s.registry.LookupCommand(commandName))
 }
 
@@ -566,7 +567,7 @@ func TestSocketReloadRefusesToStopCallingProcess(t *testing.T) {
 		Commands: []string{commandName},
 		Sends:    []rpc.MessageSendDecl{{Message: "cli:request reload"}},
 	})
-	require.NoError(t, pm.AddProcess(pluginName, proc))
+	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
 	s.markPluginLoaded(pluginName)
 
@@ -587,7 +588,7 @@ func TestSocketReloadRefusesToStopCallingProcess(t *testing.T) {
 	assert.Contains(t, err.Error(), "would stop calling plugin")
 	assert.Nil(t, reactor.setTree)
 	assert.Equal(t, running, reactor.GetConfigTree())
-	assert.Same(t, proc, pm.GetProcess(pluginName))
+	assert.Same(t, proc, pm.Get(keytest.Default(pluginName)))
 	assert.Equal(t, pluginName, s.registry.LookupCommand(commandName))
 	assert.True(t, s.isPluginLoaded(pluginName))
 
@@ -640,7 +641,7 @@ func TestBridgeRollbackWaitsForDirectDispatch(t *testing.T) {
 	require.NoError(t, proc.InitConns())
 	proc.SetStage(plugin.StageRunning)
 	proc.SetRegistration(&plugin.PluginRegistration{Name: pluginName, Commands: []string{commandName}})
-	require.NoError(t, pm.AddProcess(pluginName, proc))
+	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
 	s.markPluginLoaded(pluginName)
 
@@ -742,7 +743,7 @@ func TestBridgeRollbackWaitsForDirectDispatch(t *testing.T) {
 	require.NoError(t, proc.Wait(waitCtx))
 
 	require.NoError(t, s.registry.Register(replacement.Registration()))
-	require.NoError(t, pm.AddProcess(replacementName, replacement))
+	require.NoError(t, pm.Add(keytest.Default(replacementName), replacement))
 	assert.Equal(t, replacementName, s.registry.LookupCommand(commandName))
 }
 
@@ -799,7 +800,7 @@ func TestBridgeReloadRefusesToStopCallingProcess(t *testing.T) {
 		Commands: []string{commandName},
 		Sends:    []rpc.MessageSendDecl{{Message: "cli:request reload"}},
 	})
-	require.NoError(t, pm.AddProcess(pluginName, proc))
+	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	require.NoError(t, s.registry.Register(proc.Registration()))
 	s.markPluginLoaded(pluginName)
 
@@ -831,7 +832,7 @@ func TestBridgeReloadRefusesToStopCallingProcess(t *testing.T) {
 	}
 	assert.Nil(t, reactor.setTree)
 	assert.Equal(t, running, reactor.GetConfigTree())
-	assert.Same(t, proc, pm.GetProcess(pluginName))
+	assert.Same(t, proc, pm.Get(keytest.Default(pluginName)))
 	assert.Equal(t, pluginName, s.registry.LookupCommand(commandName))
 	assert.True(t, s.isPluginLoaded(pluginName))
 	assert.True(t, bridge.Ready())
@@ -907,16 +908,16 @@ func TestReloadKeepsSharedDependencyForNewConfigOwner(t *testing.T) {
 
 	oldOwner := process.NewProcess(plugin.PluginConfig{Name: oldOwnerName})
 	dependency := process.NewProcess(plugin.PluginConfig{Name: dependencyName})
-	require.NoError(t, pm.AddProcess(oldOwnerName, oldOwner))
-	require.NoError(t, pm.AddProcess(dependencyName, dependency))
+	require.NoError(t, pm.Add(keytest.Default(oldOwnerName), oldOwner))
+	require.NoError(t, pm.Add(keytest.Default(dependencyName), dependency))
 	s.markPluginLoaded(oldOwnerName)
 	s.markPluginLoaded(dependencyName)
 
 	require.NoError(t, s.ReloadConfig(context.Background(), newTree))
 
-	assert.Nil(t, pm.GetProcess(oldOwnerName))
-	assert.Same(t, dependency, pm.GetProcess(dependencyName))
-	newOwner := pm.GetProcess(newOwnerName)
+	assert.Nil(t, pm.Get(keytest.Default(oldOwnerName)))
+	assert.Same(t, dependency, pm.Get(keytest.Default(dependencyName)))
+	newOwner := pm.Get(keytest.Default(newOwnerName))
 	require.NotNil(t, newOwner)
 	assert.True(t, newOwner.Running())
 	assert.Equal(t, plugin.StageRunning, newOwner.Stage())
@@ -957,13 +958,13 @@ func TestRemovingLastConfigPluginDoesNotStopServer(t *testing.T) {
 
 	pm := process.NewProcessManager(nil)
 	proc := process.NewProcess(plugin.PluginConfig{Name: pluginName})
-	require.NoError(t, pm.AddProcess(pluginName, proc))
+	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 	s.procManager.Store(pm)
 	s.markPluginLoaded(pluginName)
 
 	require.NoError(t, s.stopCollectedProcesses(s.collectProcessesForRemovedConfigPaths([]string{configRoot}, nil)))
 
-	assert.Nil(t, pm.GetProcess(pluginName))
+	assert.Nil(t, pm.Get(keytest.Default(pluginName)))
 	assert.False(t, s.isPluginLoaded(pluginName))
 	select {
 	case <-s.shutdownRequested:
@@ -1008,7 +1009,7 @@ func TestExplicitShutdownReleasesWaitBeforeRuntimeHandlerDrain(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "shutdown-runtime-handler"})
 	proc.SetConn(ipc.NewPluginConn(engineSide, engineSide))
 	pm := process.NewProcessManager(nil)
-	require.NoError(t, pm.AddProcess(proc.Name(), proc))
+	require.NoError(t, pm.Add(proc.Key(), proc))
 	s.procManager.Store(pm)
 
 	handlerStarted := make(chan struct{})
@@ -1097,7 +1098,7 @@ func TestRuntimeHandlerDrainsBridgeWhenConnectionIsAlreadyClosed(t *testing.T) {
 	require.NoError(t, proc.StartWithContext(s.ctx))
 	require.NoError(t, proc.InitConns())
 	proc.SetStage(plugin.StageRunning)
-	require.NoError(t, pm.AddProcess(pluginName, proc))
+	require.NoError(t, pm.Add(keytest.Default(pluginName), proc))
 
 	bridge := proc.Bridge()
 	require.NotNil(t, bridge)

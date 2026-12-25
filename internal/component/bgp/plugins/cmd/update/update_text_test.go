@@ -32,6 +32,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/flowspec"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -4396,7 +4397,7 @@ func TestUpdateTextReconcileMeta(t *testing.T) {
 			return handleUpdateHex(ctx, hexArgs)
 		}},
 		{name: "update-cursor", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
-			t.Cleanup(func() { clearProcessCursors("") })
+			t.Cleanup(func() { clearCursorsOf(instancekey.Key{}) })
 			return handleUpdateCursor(ctx, cursorArgs)
 		}},
 	}

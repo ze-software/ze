@@ -87,7 +87,7 @@ func selectedRefreshCancellationScope(s *Server, proc *process.Process, params j
 	if proc == nil {
 		return requestScope{}, errors.New("select-refresh caller is unavailable; reconnect the selecting process")
 	}
-	if !s.DeliveryGraph().MaySend(request.Destination().String(), proc.Name(), "update") {
+	if !s.DeliveryGraph().MayProcessSend(request.Destination().String(), proc.Key(), "update") {
 		var problem, fix textbuf.Buffer
 		problem.Str("select-refresh: endpoint ").Quoted(proc.Name()).
 			Str(" is not permitted to send bgp:update to ").Str(request.Destination().String())

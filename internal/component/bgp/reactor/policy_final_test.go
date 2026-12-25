@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -376,7 +377,7 @@ func TestPolicyFinalReloadStoreSelfReplay(t *testing.T) {
 	destination.peer.writeBus(destination.peer.reactor, bus)
 	mustApplyHotSwappableSettings(t, destination.peer, next, hotSwappableSettings)
 	ownershipLiveThrough(t, destination, prefix, attrs)
-	if owner := destination.peer.policyReplayOwner(); owner != plugin.ProcessSender("bgp-adj-rib-in") {
+	if owner := destination.peer.policyReplayOwner(); owner != plugin.SenderOf(keytest.Default("bgp-adj-rib-in")) {
 		t.Fatalf("self-replay used the wrong owner: %+v", owner)
 	}
 }

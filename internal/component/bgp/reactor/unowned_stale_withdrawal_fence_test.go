@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -62,7 +63,7 @@ func markAdjOutRouteSelected(t *testing.T, table *adjRIBOut, fam family.Family, 
 	key := adjOutTestKey(t, fam, 0, raw, false)
 	lifetime, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender("bgp-rib"), lifetime.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("bgp-rib")), lifetime.Done(), nil)
 	require.NoError(t, err)
 	table.mu.Lock()
 	defer table.mu.Unlock()

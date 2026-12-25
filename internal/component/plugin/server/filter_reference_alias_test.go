@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -137,7 +138,7 @@ func TestFilterReferenceReachesTheAliasedBlock(t *testing.T) {
 	pm := process.NewProcessManager(nil)
 	s.procManager.Store(pm)
 	var calls atomic.Int32
-	require.NoError(t, pm.AddProcess("gr", aliasedSlotProcess(t, "gr", aliasTestRegistration, rpc.FilterReject, &calls)))
+	require.NoError(t, pm.Add(keytest.Default("gr"), aliasedSlotProcess(t, "gr", aliasTestRegistration, rpc.FilterReject, &calls)))
 
 	input := rpc.FilterUpdateInput{Filter: "ingress"}
 	route := rpc.InputFilterRoute(&input)

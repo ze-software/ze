@@ -51,7 +51,8 @@ func run(conn net.Conn) int {
 		if pm == nil {
 			return errors.New("FlowSpec disconnect fixture found no process manager")
 		}
-		proc := pm.GetProcess("ddos-flowspec")
+		// The fixture runs its plugin in the default instance only.
+		proc := pm.Get(plugin.DefaultKey("ddos-flowspec"))
 		target, err := originalTransport(proc)
 		if err != nil {
 			return err

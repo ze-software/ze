@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -212,7 +213,7 @@ func TestForwardAIGPLiveGenerationEndsWithSourceSession(t *testing.T) {
 				if pending == "source-worker" {
 					sel, err := selector.Parse(f.destination.Settings().Address.String())
 					require.NoError(t, err)
-					err = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder"))
+					err = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder")))
 					require.ErrorIs(t, err, errForwardNoSource)
 				}
 				// The fresh source must own the control route even when the

@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -155,7 +156,7 @@ func TestReloadAbandonedHandshakeOfAFatalPluginKeepsTheDaemon(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled, "the reload names why it ended")
 	assert.False(t, stopped(), "a reload its caller abandoned must not stop the daemon")
-	assert.Nil(t, spawner.pm.GetProcess(name), "the plugin the abandoned reload started must be stopped")
+	assert.Nil(t, spawner.pm.Get(keytest.Default(name)), "the plugin the abandoned reload started must be stopped")
 	reactor.mu.Lock()
 	defer reactor.mu.Unlock()
 	assert.Nil(t, reactor.setTree, "the abandoned reload must not write the running tree")
@@ -229,7 +230,7 @@ func TestFatalPluginThatDiesAtTheBarrierStopsTheDaemon(t *testing.T) {
 	defer cancel()
 	go func() {
 		<-declared
-		if proc := spawner.pm.GetProcess(name); proc != nil {
+		if proc := spawner.pm.Get(keytest.Default(name)); proc != nil {
 			<-proc.EngineDone()
 		}
 		cancel()
@@ -355,8 +356,8 @@ func TestSiblingRefusingConfigDoesNotStopTheDaemonThroughAFatalPlugin(t *testing
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "a typo in this config", "the reload names the refusal")
 	assert.False(t, stopped(), "a sibling's config refusal must not stop the daemon through a fatal plugin")
-	assert.Nil(t, spawner.pm.GetProcess(fatalName), "the failed tier is rolled back")
-	assert.Nil(t, spawner.pm.GetProcess(refusingName), "the failed tier is rolled back")
+	assert.Nil(t, spawner.pm.Get(keytest.Default(fatalName)), "the failed tier is rolled back")
+	assert.Nil(t, spawner.pm.Get(keytest.Default(refusingName)), "the failed tier is rolled back")
 }
 
 // TestReloadSectionFailureStopsItsAutoLoadedPlugin holds the refusal between a
@@ -395,7 +396,7 @@ func TestReloadSectionFailureStopsItsAutoLoadedPlugin(t *testing.T) {
 	require.NoError(t, pm.StartWithContext(s.ctx))
 	wanting := process.NewProcess(plugin.PluginConfig{Name: "section-failure-wanter"})
 	wanting.SetRegistration(&plugin.PluginRegistration{WantsConfigRoots: []string{"sectionbadroot"}})
-	require.NoError(t, pm.AddProcess("section-failure-wanter", wanting))
+	require.NoError(t, pm.Add(keytest.Default("section-failure-wanter"), wanting))
 	s.procManager.Store(pm)
 	spawner.pm = pm
 
@@ -407,7 +408,7 @@ func TestReloadSectionFailureStopsItsAutoLoadedPlugin(t *testing.T) {
 	})
 
 	require.ErrorContains(t, err, "marshal sectionbadroot config")
-	assert.Nil(t, spawner.pm.GetProcess(name), "the plugin this reload auto-loaded must be stopped")
+	assert.Nil(t, spawner.pm.Get(keytest.Default(name)), "the plugin this reload auto-loaded must be stopped")
 }
 
 // TestStopDaemonOnStartupFailureAsksWhyTheHandshakeEnded pins the classification,
@@ -553,8 +554,8 @@ func TestBootSiblingRefusalStopsTheDaemonThroughAFatalPlugin(t *testing.T) {
 	assert.Contains(t, err.Error(), refusal, "the phase names the refusal")
 	assert.True(t, stopped(), "a healthy fatal plugin a sibling aborted at boot must stop the daemon")
 	assert.True(t, signaled(), "the stop must reach the daemon's own shutdown function")
-	assert.Nil(t, spawner.pm.GetProcess(fatalName), "the failed tier is rolled back")
-	assert.Nil(t, spawner.pm.GetProcess(refusingName), "the failed tier is rolled back")
+	assert.Nil(t, spawner.pm.Get(keytest.Default(fatalName)), "the failed tier is rolled back")
+	assert.Nil(t, spawner.pm.Get(keytest.Default(refusingName)), "the failed tier is rolled back")
 
 	var stopLine string
 	for line := range strings.SplitSeq(buf.String(), "\n") {

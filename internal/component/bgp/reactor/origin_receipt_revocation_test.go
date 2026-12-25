@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
@@ -185,7 +186,7 @@ func TestOriginIssuerRevocationFencesPreflightedIssue(t *testing.T) {
 			pause := &originIssuePauseContext{Context: work, entered: make(chan struct{}), resume: make(chan struct{})}
 			t.Cleanup(pause.release)
 			// Capture this test process once; the fixture owner is already bound.
-			owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(selectedWriterProcess), work.Done(), nil)
+			owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(selectedWriterProcess)), work.Done(), nil)
 			require.NoError(t, err)
 			owner, err = owner.WithConnection(nilOriginCurrentReader, pause)
 			require.NoError(t, err)

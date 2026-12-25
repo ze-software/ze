@@ -35,6 +35,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -376,7 +377,7 @@ func answeringRIBLab(t *testing.T, name string, rib *answeringRIB) (*asChangeLab
 	t.Helper()
 	registerAnsweringRIB(t, name, rib)
 	lab := dynamicASChangeLab(t, name)
-	process := lab.r.api.ProcessManager().GetProcess(name)
+	process := lab.r.api.ProcessManager().Get(keytest.Default(name))
 	require.NotNil(t, process)
 	require.NotNil(t, process.Bridge())
 	lowEventually(t, process.Bridge().HasExecuteCommand, "query callback published")
@@ -433,7 +434,7 @@ func TestRetentionCommandsNameALinkLocalPeerWithItsZone(t *testing.T) {
 	}}
 	registerAnsweringRIB(t, name, rib)
 	r := New(&Config{ListenAddr: "127.0.0.1:0", LocalAS: 65001})
-	process := policyFinalPluginServer(t, r, name).ProcessManager().GetProcess(name)
+	process := policyFinalPluginServer(t, r, name).ProcessManager().Get(keytest.Default(name))
 	require.NotNil(t, process)
 	require.NotNil(t, process.Bridge())
 	lowEventually(t, process.Bridge().HasExecuteCommand, "query callback published")

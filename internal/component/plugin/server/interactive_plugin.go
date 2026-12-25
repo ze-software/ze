@@ -435,7 +435,7 @@ func lookupPluginProcessForInteractive(srv *Server, pluginName, pluginCmd string
 		return nil
 	}
 	if pm := srv.ProcessManager(); pm != nil && pluginName != "" {
-		if proc := pm.GetProcess(pluginName); proc != nil {
+		if proc := pm.Get(commandKey(pluginName)); proc != nil {
 			return proc
 		}
 	}

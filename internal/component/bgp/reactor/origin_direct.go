@@ -41,10 +41,9 @@ type directOriginKey struct {
 // for a direct-path route slot. Immutable once recorded except for retained and
 // withheld, which are read and written only under directOriginTable.mu.
 type directOriginContribution struct {
-	owner      plugin.SelectedOwner
-	senderName string
-	seq        uint64
-	retained   bool // On-exit keep detached the route from its exited incarnation.
+	owner    plugin.SelectedOwner
+	seq      uint64
+	retained bool // On-exit keep detached the route from its exited incarnation.
 	// withheld is the mark of a version that the peer was not sent when it was last
 	// offered, or lost since. A version without it holds the slot, or is on its way,
 	// unless a newer one without it is recorded: the walk behind a withheld version
@@ -127,7 +126,7 @@ func (t *directOriginTable) record(owner plugin.SelectedOwner, peer *Peer, nlriI
 	if owner.Done() == nil {
 		return nil, nil
 	}
-	senderName, _ := owner.Sender().Process()
+	_, named := owner.Sender().Issuer()
 	key := directKeyFor(peer, build.originIdentity)
 
 	t.mu.Lock()
@@ -140,11 +139,10 @@ func (t *directOriginTable) record(owner plugin.SelectedOwner, peer *Peer, nlriI
 	}
 	t.seq++
 	contrib := &directOriginContribution{
-		owner:      owner,
-		senderName: senderName,
-		seq:        t.seq,
-		nlriItem:   nlriItem,
-		build:      build,
+		owner:    owner,
+		seq:      t.seq,
+		nlriItem: nlriItem,
+		build:    build,
 	}
 
 	list := t.entries[key]
@@ -153,8 +151,8 @@ func (t *directOriginTable) record(owner plugin.SelectedOwner, peer *Peer, nlriI
 			list[i], earlier = contrib, existing
 			break
 		}
-		if existing.retained && senderName != "" && existing.senderName == senderName {
-			// A restarted same-name successor replaces its predecessor's kept route.
+		if existing.retained && named && existing.owner.Sender().SameIssuer(owner.Sender()) {
+			// A restarted process of the same key replaces its predecessor's kept route.
 			list[i], earlier = contrib, existing
 			break
 		}
@@ -210,7 +208,7 @@ func (t *directOriginTable) removeOwnerKeyLocked(owner plugin.SelectedOwner, key
 }
 
 // removeForWithdraw removes owner's contribution (and any retained contribution
-// from the same sender name) for (peer, identity). If another contributor still
+// from a process of the same key) for (peer, identity). If another contributor still
 // holds an entry for that key, returns that deterministic survivor so the caller
 // re-announces it instead of withdrawing the route from the peer.
 func (t *directOriginTable) removeForWithdraw(owner plugin.SelectedOwner, peer *Peer, identity *originIdentity) (*directOriginContribution, bool) {
@@ -220,7 +218,7 @@ func (t *directOriginTable) removeForWithdraw(owner plugin.SelectedOwner, peer *
 	if identity == nil {
 		return nil, false
 	}
-	senderName, _ := owner.Sender().Process()
+	_, named := owner.Sender().Issuer()
 	key := directKeyFor(peer, identity)
 
 	t.mu.Lock()
@@ -234,7 +232,7 @@ func (t *directOriginTable) removeForWithdraw(owner plugin.SelectedOwner, peer *
 	removed := false
 	for _, c := range list {
 		matchIncarnation := owner.Done() != nil && c.owner.SameIncarnation(owner)
-		matchRetained := c.retained && senderName != "" && c.senderName == senderName
+		matchRetained := c.retained && named && c.owner.Sender().SameIssuer(owner.Sender())
 		if matchIncarnation {
 			removed = true
 			if !c.retained {

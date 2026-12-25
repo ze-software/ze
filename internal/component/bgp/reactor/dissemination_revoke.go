@@ -30,14 +30,14 @@ func (p *Peer) revokeRemovedSourceGrants(r *Reactor, before, after *PeerSettings
 	next := deliveryPeerFromSettings(after)
 	ctx, cancel := context.WithTimeout(context.Background(), rpc.CancellableRequestTimeout+rpc.RequestCancelTimeout)
 	defer cancel()
-	candidates := beforeGraph.ProcessListForPeer(p.addrString)
+	candidates := processKeys(beforeGraph.ProcessListForPeer(p.addrString))
 	if len(candidates) == 0 {
 		for _, proc := range manager.AllProcesses() {
-			candidates = append(candidates, proc.Name())
+			candidates = append(candidates, proc.Key())
 		}
 	}
-	for _, procName := range candidates {
-		process := manager.GetProcess(procName)
+	for _, key := range candidates {
+		process := manager.Get(key)
 		if process == nil {
 			continue
 		}

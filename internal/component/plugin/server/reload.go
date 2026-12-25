@@ -948,7 +948,7 @@ func (s *Server) appendDeferredRoutingNames(names []string, seen map[string]bool
 		if seen[name] {
 			continue
 		}
-		if proc := pm.GetProcess(name); proc != nil {
+		if proc := pm.Get(reloadKey(name)); proc != nil {
 			if reg := proc.Registration(); reg != nil && reg.DeferRoutingActivate {
 				seen[name] = true
 				names = append(names, name)
@@ -973,7 +973,7 @@ func (s *Server) reloadRestartDownNames(pm *process.ProcessManager, removed map[
 	if pm == nil {
 		return nil, nil
 	}
-	stopped := pm.StoppedNames()
+	stopped := pm.StoppedKeys()
 	// refuse-by-default: guards reloadConfig -- with no stop records every configured plugin is already running
 	if len(stopped) == 0 {
 		return nil, nil
@@ -984,11 +984,12 @@ func (s *Server) reloadRestartDownNames(pm *process.ProcessManager, removed map[
 		configByName[cfg.Name] = cfg
 	}
 	selected := make([]plugin.PluginConfig, 0, len(stopped))
-	for _, name := range stopped {
+	for _, key := range stopped {
+		name := key.Name()
 		if removed[name] {
 			continue
 		}
-		if pm.GetProcess(name) != nil {
+		if pm.Get(key) != nil {
 			continue
 		}
 		if s.isNeverStartedBootOptionalDrop(pm, name) {
@@ -1023,7 +1024,7 @@ func (s *Server) isNeverStartedBootOptionalDrop(pm *process.ProcessManager, name
 	if !s.inOptionalLeftOut(name) {
 		return false
 	}
-	stop, down := pm.Stopped(name)
+	stop, down := pm.StopOf(reloadKey(name))
 	if !down {
 		return false
 	}
@@ -1042,7 +1043,7 @@ func (s *Server) inOptionalLeftOut(name string) bool {
 }
 
 // restartDownPluginsForReload restarts every configured down plugin in names
-// through restartPluginReplacement (reenable = false). A respawn-limit disable
+// through restartPluginReplacementMode (reenable = false). A respawn-limit disable
 // is never lifted by a reload. On any failure it logs and raises
 // doctor-config-reload-refused and returns an operator error naming the
 // plugin, why, and `ze request plugin restart <name>`.
@@ -1052,7 +1053,7 @@ func (s *Server) restartDownPluginsForReload(ctx context.Context, names []string
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
-		replacement, err := s.restartPluginReplacement(name)
+		replacement, err := s.restartPluginReplacementMode(reloadKey(name), false)
 		if err != nil {
 			if errors.Is(err, process.ErrDaemonStopping) {
 				logger().InfoContext(ctx, "config reload: down plugin restart canceled by shutdown",

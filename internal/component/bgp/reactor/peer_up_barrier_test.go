@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/test/sim"
 )
 
@@ -199,7 +200,7 @@ func TestPeerUpBarrierAndAPISyncAreIndependent(t *testing.T) {
 	raiseTestReplayFence(peer, "pusher")
 	peer.SetPeerUpBarrier(1)
 
-	require.NoError(t, peer.SignalAPIReady(plugin.ProcessSender("pusher"), peer.session.initialReplay.Load()))
+	require.NoError(t, peer.SignalAPIReady(plugin.SenderOf(keytest.Default("pusher")), peer.session.initialReplay.Load()))
 	barrierShut(t, peer)
 
 	require.False(t, peer.initialUpdateOwed.Load(),

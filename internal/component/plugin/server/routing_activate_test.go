@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/syncutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -831,7 +832,7 @@ func TestRestartedRoutingPluginActivatesImmediately(t *testing.T) {
 	require.NoError(t, startBootTestServer(t, s, spawner))
 	require.Equal(t, int64(1), activations.Load(), "boot must activate routing plugin once")
 
-	require.NoError(t, s.restartPlugin("test-ospf-restart"))
+	require.NoError(t, s.restartPlugin(keytest.Default("test-ospf-restart")))
 	assert.Equal(t, int64(2), activations.Load(), "restarted routing plugin must activate immediately after Stage 5")
 	assert.Empty(t, fakeClk.Waits(), "single-plugin restart must incur zero stagger wait")
 }
@@ -999,8 +1000,8 @@ func TestReloadAutoLoadRoutingProtocolsStaggeredByDistance(t *testing.T) {
 		assert.True(t, undoRan.Load(), "management undo must run when newly auto-loaded routing activation fails")
 		pm := s.procManager.Load()
 		require.NotNil(t, pm)
-		assert.Nil(t, pm.GetProcess("test-ospf-reload"), "auto-loaded ospf must be stopped on activation failure")
-		assert.Nil(t, pm.GetProcess("test-isis-reload"), "auto-loaded isis must be stopped on activation failure")
+		assert.Nil(t, pm.Get(keytest.Default("test-ospf-reload")), "auto-loaded ospf must be stopped on activation failure")
+		assert.Nil(t, pm.Get(keytest.Default("test-isis-reload")), "auto-loaded isis must be stopped on activation failure")
 	})
 }
 
@@ -1119,7 +1120,7 @@ func TestExternalPluginRoutingDistanceActivation(t *testing.T) {
 	// for live reload without any hardcoded protocol name.
 	participants, _, _, err := buildTxInputs([]affectedPlugin{
 		{proc: extProc},
-		{proc: pm.GetProcess("test-ospf-ext")},
+		{proc: pm.Get(keytest.Default("test-ospf-ext"))},
 	}, &config.ConfigDiff{}, tree, tree)
 	require.NoError(t, err)
 	require.Len(t, participants, 2)

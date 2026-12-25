@@ -15,6 +15,7 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -79,7 +80,7 @@ func TestAtomicRetirementRecoveryCanFollowUnrelatedFence(t *testing.T) {
 			require.NoError(t, err)
 			adapter := &reactorAPIAdapter{r: rail.r}
 			syncOrderPublish(t, rail.r, rail.source.recvCtxID, 101, input)
-			require.NoError(t, adapter.ForwardUpdate(target, 101, rsFixtureRelay, plugin.ProcessSender(rsFixtureRelay)))
+			require.NoError(t, adapter.ForwardUpdate(target, 101, rsFixtureRelay, plugin.SenderOf(keytest.Default(rsFixtureRelay))))
 			request := rail.request(t) // The cold owner is held until this test answers it.
 			require.Len(t, request.Keys, 1)
 			require.Equal(t, first, request.Keys[0].NLRI)
@@ -87,7 +88,7 @@ func TestAtomicRetirementRecoveryCanFollowUnrelatedFence(t *testing.T) {
 			require.Len(t, rail.owed(), 1)
 
 			syncOrderPublish(t, rail.r, rail.source.recvCtxID, 102, rfc4271ProofRelayBody(fence, true, 70))
-			require.NoError(t, adapter.ForwardUpdate(target, 102, rsFixtureRelay, plugin.ProcessSender(rsFixtureRelay)))
+			require.NoError(t, adapter.ForwardUpdate(target, 102, rsFixtureRelay, plugin.SenderOf(keytest.Default(rsFixtureRelay))))
 			lowEventually(t, func() bool {
 				return len(recoveryWrittenUpdates(t, rail.conn.written())) == 3
 			}, "the useful sibling and unrelated fence pass the held recovery decision")

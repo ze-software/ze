@@ -1292,7 +1292,7 @@ func init() {
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-update", Handler: handleUpdate, RequiresSelector: true, AcceptsDestinationSession: true},
 	)
-	pluginserver.RegisterProcessCleanup(clearProcessCursors)
+	pluginserver.RegisterPluginCleanup(clearCursorsOf)
 }
 
 // The leaves of the update container (ze-update-cmd.yang). message carries

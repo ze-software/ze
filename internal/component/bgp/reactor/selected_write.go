@@ -90,7 +90,7 @@ func validateSelectedOwner(owner plugin.SelectedOwner) error {
 	if err := owner.Current(); err != nil {
 		return err
 	}
-	_, named := owner.Sender().Process()
+	_, named := owner.Sender().Issuer()
 	if !named {
 		return errors.New("select-routes: caller is not a selecting process")
 	}

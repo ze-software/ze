@@ -30,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -91,7 +92,7 @@ func recoveryDepart(t *testing.T, r *Reactor, destination *Peer, source netip.Ad
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	return (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, new(recoveryDepartureBatch(source, sourceOwner, prefixes...)),
-		[]*Peer{destination}, plugin.ProcessSender("bgp-rs"))
+		[]*Peer{destination}, plugin.SenderOf(keytest.Default("bgp-rs")))
 }
 
 // recoveryOweForTest owes one IPv4 key at the destination session, as a
@@ -819,7 +820,7 @@ func TestRecoveryWriterFailureOverridesPartialRetry(t *testing.T) {
 			go func() {
 				departed <- (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx,
 					new(recoveryDepartureBatch(failed.Settings().Address, failed.sourceOwner, "192.0.2.0/24", "192.0.3.0/24", "192.0.4.0/24")),
-					[]*Peer{destination}, plugin.ProcessSender("bgp-rs"))
+					[]*Peer{destination}, plugin.SenderOf(keytest.Default("bgp-rs")))
 			}()
 			lowEventually(t, session.tearingDown.Load, "the failed write retires the destination session")
 			// A failed body or flush resets the table at once; a failed
@@ -908,7 +909,7 @@ func TestRecoveryRetryOwnsReplacementSession(t *testing.T) {
 	go func() {
 		done <- (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx,
 			new(recoveryDepartureBatch(failed.Settings().Address, failed.sourceOwner, "192.0.2.0/24")),
-			[]*Peer{destination}, plugin.ProcessSender("bgp-rs"))
+			[]*Peer{destination}, plugin.SenderOf(keytest.Default("bgp-rs")))
 	}()
 	lowEventually(t, func() bool { return original.tearingDown.Load() },
 		"the failed attempt retires the session its record names")

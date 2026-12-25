@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // VALIDATES: the unified command help, list, complete, help, subsystem list,
@@ -37,7 +38,7 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 
 	pm := process.NewProcessManager(nil)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "unified-fixture"})
-	require.NoError(t, pm.AddProcess("unified-fixture", proc))
+	require.NoError(t, pm.Add(keytest.Default("unified-fixture"), proc))
 	// The plugin command's two texts are those of its node (AC-99).
 	bindCommandNodes(d.Registry(),
 		commandNodeFixture{path: pluginCmdPath, summary: "Fixture summary", explanation: "Fixture detail", argument: "target"},

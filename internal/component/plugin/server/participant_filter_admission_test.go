@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -58,7 +59,7 @@ func newControlledFilterPeer(t *testing.T, s *Server, name string) *controlledFi
 	proc.SetRunning(true)
 	proc.SetConn(conn)
 	proc.SetRegistration(&plugin.PluginRegistration{Done: true, Sends: []rpc.MessageSendDecl{{Message: "cli:send bgp"}}})
-	require.NoError(t, s.procManager.Load().AddProcess(name, proc))
+	require.NoError(t, s.procManager.Load().Add(keytest.Default(name), proc))
 	return &controlledFilterPeer{proc: proc, mux: mux}
 }
 
@@ -247,7 +248,7 @@ func TestParticipantFilterParticipantHostHasNoProjection(t *testing.T) {
 		proc.SetRunning(true)
 		proc.SetConn(conn)
 		proc.SetRegistration(&plugin.PluginRegistration{Done: true, Sends: sends})
-		require.NoError(t, s.procManager.Load().AddProcess(graphNS, proc))
+		require.NoError(t, s.procManager.Load().Add(keytest.Default(graphNS), proc))
 		p := &controlledFilterPeer{proc: proc, mux: mux}
 
 		// Stage 2 runs before the host publishes, so the graph has no namespace.
@@ -302,7 +303,7 @@ func TestParticipantFilterExternalParticipantHostHasNoProjection(t *testing.T) {
 				{SchemaPath: "/" + graphNS + "/entry"},
 			},
 		})
-		require.NoError(t, s.procManager.Load().AddProcess(graphNS, proc))
+		require.NoError(t, s.procManager.Load().Add(keytest.Default(graphNS), proc))
 		p := &controlledFilterPeer{proc: proc, mux: mux}
 
 		// Stage 2 runs before the host publishes, so the graph has no namespace.
@@ -362,11 +363,11 @@ func TestParticipantHostReceptionWaitsForItsFirstPublication(t *testing.T) {
 	s := newFilterAdmissionServer(t)
 	host := process.NewProcess(plugin.PluginConfig{Name: graphNS, CompiledPlugin: graphNS})
 	host.SetRegistration(&plugin.PluginRegistration{Done: true, Sends: sends})
-	require.NoError(t, s.procManager.Load().AddProcess(graphNS, host))
+	require.NoError(t, s.procManager.Load().Add(keytest.Default(graphNS), host))
 	const receiver = "host-receiver"
 	recv := process.NewProcess(plugin.PluginConfig{Name: receiver})
 	recv.SetRegistration(&plugin.PluginRegistration{Done: true, Receives: []rpc.MessageReceiveDecl{{Message: msg}}})
-	require.NoError(t, s.procManager.Load().AddProcess(receiver, recv))
+	require.NoError(t, s.procManager.Load().Add(keytest.Default(receiver), recv))
 	receiverPath := plugin.EndpointPath(receiver)
 
 	s.RefreshDeliveryGraph()
@@ -535,7 +536,9 @@ func TestParticipantFilterReplacementOwnsItsReceipt(t *testing.T) {
 					return
 				}
 
-				s.procManager.Load().RemoveProcess(name)
+				if err := s.procManager.Load().Remove(keytest.Default(name)); err != nil {
+					t.Error(err)
+				}
 				next := newControlledFilterPeer(t, s, name)
 				publishFilterPeer(t, s, name, "", false)
 				next.configure(t, s, false)

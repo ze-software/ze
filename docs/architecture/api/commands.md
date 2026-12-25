@@ -1452,7 +1452,7 @@ that every history entry was delivered. A rejected entry cannot strand the
 live-forward fence; independent entries are still attempted, and completion
 always retains the original token.
 <!-- source: internal/component/bgp/plugins/cmd/peer/session.go -- handlePeerSessionReady -->
-<!-- source: internal/component/bgp/reactor/peer.go -- SignalAPIReady, creditAPIReady -->
+<!-- source: internal/component/bgp/reactor/peer.go -- SignalAPIReady, creditAPIReadyContext -->
 
 ### BGP Plugin Configuration
 

@@ -21,7 +21,7 @@ const pluginExitGrace = 5 * time.Second
 
 // pluginStopGrace is how long ProcessManager.Stop waits for all plugin engines
 // to finish cleanup once connections close. Under -race, this bound stays
-// strictly greater than pluginExitGrace so StopInOrder does not falsely report
+// strictly greater than pluginExitGrace so StopByTier does not falsely report
 // doctor-plugin-stop-cleanup-late. Production builds keep 3s in
 // exit_grace_norace.go.
 //

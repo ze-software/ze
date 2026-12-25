@@ -22,6 +22,7 @@ import (
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -100,7 +101,7 @@ func (f *filteredSelectedLive) send(t *testing.T, source *lowLivePeer, update *m
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	for _, name := range []string{"bgp-rib", "bgp-rs"} {
-		proc := source.peer.reactor.api.ProcessManager().GetProcess(name)
+		proc := source.peer.reactor.api.ProcessManager().Get(keytest.Default(name))
 		require.NotNil(t, proc)
 		require.NoError(t, proc.DrainEventsApplied(ctx))
 	}

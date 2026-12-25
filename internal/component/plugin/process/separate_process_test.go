@@ -15,6 +15,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestSeparateProcessExecutionContract verifies the separate-process transport
@@ -136,22 +138,22 @@ func TestSeparateProcessExecutionContract(t *testing.T) {
 			{Name: forkableReg, Run: "/usr/local/bin/foreign-copy"},
 		}
 		pm := NewProcessManager(configs)
-		require.NoError(t, pm.AddProcess("running-alias", NewProcess(configs[0])))
-		require.NoError(t, pm.AddProcess(forkableReg, NewProcess(configs[2])))
+		require.NoError(t, pm.Add(keytest.Default("running-alias"), NewProcess(configs[0])))
+		require.NoError(t, pm.Add(keytest.Default(forkableReg), NewProcess(configs[2])))
 
-		assert.Equal(t, forkableReg, pm.RegistrationFor("running-alias"))
-		assert.Equal(t, forkableReg, pm.RegistrationFor("stopped-alias"),
+		assert.Equal(t, forkableReg, pm.RegistrationOf(keytest.Default("running-alias")))
+		assert.Equal(t, forkableReg, pm.RegistrationOf(keytest.Default("stopped-alias")),
 			"RegistrationFor must resolve stopped/disabled configured endpoints")
-		assert.Empty(t, pm.RegistrationFor(forkableReg),
+		assert.Empty(t, pm.RegistrationOf(keytest.Default(forkableReg)),
 			"RegistrationFor must return empty string for foreign external programs")
-		assert.Empty(t, pm.RegistrationFor("unknown-endpoint"))
+		assert.Empty(t, pm.RegistrationOf(keytest.Default("unknown-endpoint")))
 
-		serving, err := pm.ProcessServing("")
-		require.ErrorIs(t, err, ErrNoProcessServing, "ProcessServing must refuse an empty registration name")
-		assert.Nil(t, serving, "ProcessServing must guard empty registration name")
-		assert.Nil(t, pm.BlocksServing(""), "BlocksServing must guard empty registration name")
+		serving, err := pm.Serving(instancekey.Default(), "")
+		require.ErrorIs(t, err, ErrNoProcessServing, "Serving must refuse an empty registration name")
+		assert.Nil(t, serving, "Serving must guard empty registration name")
+		assert.Nil(t, pm.BlocksIn(instancekey.Default(), ""), "BlocksIn must guard empty registration name")
 
-		assert.Equal(t, []string{"running-alias"}, pm.BlocksServing(forkableReg),
-			"BlocksServing must return only the compiled endpoint and ignore foreign external of same name")
+		assert.Equal(t, []string{"running-alias"}, pm.BlocksIn(instancekey.Default(), forkableReg),
+			"BlocksIn must return only the compiled endpoint and ignore foreign external of same name")
 	})
 }

@@ -23,6 +23,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -117,7 +118,7 @@ func TestOrdinarySelectedExternalFenceDeclaration(t *testing.T) {
 			t.Cleanup(host.Stop)
 			require.NoError(t, host.StartWithContext(ctx))
 			require.NoError(t, host.WaitForStartupComplete(ctx))
-			proc := host.ProcessManager().GetProcess(name)
+			proc := host.ProcessManager().Get(keytest.Default(name))
 			require.NotNil(t, proc)
 			require.True(t, proc.Config().RunsExternalProgram())
 			require.False(t, proc.Conn().HasBridge(), "the actual child must use framed TLS, never a registered runner")
@@ -146,7 +147,7 @@ func TestOrdinarySelectedExternalFenceDeclaration(t *testing.T) {
 			replay := syncOrderPublish(t, r, encoding, replayID, syncOrderAnnounceBody)
 			require.NoError(t, adapter.forwardUpdateCore(replay, replayID, []*Peer{destination}, replayFenceSource(source, true)))
 			require.Eventually(t, func() bool { return len(parseWireUpdates(t, wire.written())) > 0 }, 5*time.Second, 5*time.Millisecond, "the initial replay must reach the wire while live output is held")
-			require.NoError(t, destination.SignalAPIReady(plugin.ProcessSender(name), destination.session.initialReplay.Load()))
+			require.NoError(t, destination.SignalAPIReady(plugin.SenderOf(keytest.Default(name)), destination.session.initialReplay.Load()))
 			require.NoError(t, r.fwdPool.barrierPeer(ctx, destination.Settings().PeerKey()))
 			require.Equal(t, []string{"announce", "withdraw"}, wireKinds(parseWireUpdates(t, wire.written())), "replay must precede the live withdrawal, leaving no stale route")
 		})

@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -84,7 +85,7 @@ func TestExportPolicyEventJoinsCapturedOwnerDeferredOutput(t *testing.T) {
 			t.Cleanup(srv.Stop)
 			require.NoError(t, srv.WaitForStartupComplete(ctx))
 			peer := &plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.185"), SelectedOwner: owner, DestinationSession: 885}
-			capturedOwner, err := srv.ProcessManager().GetProcess(owner).SelectedOwner()
+			capturedOwner, err := srv.ProcessManager().Get(keytest.Default(owner)).SelectedOwner()
 			require.NoError(t, err)
 			result := make(chan error, 1)
 			go func() { result <- NewEventDispatcher(srv).OnPeerExportPolicy(ctx, peer, capturedOwner, false) }()

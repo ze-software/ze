@@ -81,11 +81,11 @@ func (e *exportReconcileTestBindEvents) OnPeerUnbound(*plugin.PeerInfo, rpc.Sess
 }
 
 func (e *exportReconcileTestBindEvents) OnPeerExportPolicy(ctx context.Context, peer *plugin.PeerInfo, owner plugin.SelectedOwner, includeLocal bool) error {
-	ownerName, _ := owner.Sender().Process()
+	ownerKey, _ := owner.Sender().Issuer()
 	e.mu.Lock()
 	e.calls = append(e.calls, exportPolicyEventCall{
 		peerAddr:     peer.Address.String(),
-		owner:        ownerName,
+		owner:        ownerKey.Name(),
 		includeLocal: includeLocal,
 	})
 	cb := e.onEvent

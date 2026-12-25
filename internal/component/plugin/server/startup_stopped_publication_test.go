@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -226,7 +227,7 @@ func TestLiveStartupSuccessSurvivesLaterStop(t *testing.T) {
 	if pm == nil {
 		t.Fatal("successful startup published no process manager")
 	}
-	proc := pm.GetProcess(name)
+	proc := pm.Get(keytest.Default(name))
 	if proc == nil {
 		t.Fatal("successful startup published no configured process")
 	}

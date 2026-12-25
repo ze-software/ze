@@ -408,7 +408,7 @@ the plugin's log says what it runs. A line also names each plugin that did not
 ack in time. When every plugin acked `CodeOK`, one `Rollback:` line says that
 every plugin put its running config back.
 <!-- source: internal/component/config/transaction/orchestrator.go -- rollBack, rollbackOutcome, brokenRollbackLine, handleRollbackAck -->
-<!-- source: internal/component/plugin/server/reload_tx.go -- restartPlugin, respawnRefused -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- restartPluginReplacementMode, respawnRefused -->
 
 A refused restart can follow a plugin's exit. Check its current `running` state
 with `ze show system subsystem list` and read its log lines before retrying the

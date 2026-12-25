@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -268,7 +269,7 @@ func TestRawWriteDoesNotRaiseExportWatermark(t *testing.T) {
 			var sends []rawWatermarkSend
 			peer, conn, from := rawWatermarkPeer(t, &sends)
 			api := newSendPermissionReactor(t, peer)
-			require.NoError(t, api.SendRawMessage(peer.settings.Address, kind, payload, plugin.ProcessSender(railGranted)))
+			require.NoError(t, api.SendRawMessage(peer.settings.Address, kind, payload, plugin.SenderOf(keytest.Default(railGranted))))
 			bodies := updateBodies(t, conn.written())
 			require.Len(t, bodies, 1, "the raw UPDATE did not reach the wire once")
 			require.Equal(t, announceBody, bodies[0], "the raw UPDATE changed on the wire")
@@ -289,7 +290,7 @@ func TestRawWriteDoesNotRaiseExportWatermark(t *testing.T) {
 		peer, conn, from := rawWatermarkPeer(t, &sends)
 		receipt := peer.session.sentReceipt.MessageID()
 		api := newSendPermissionReactor(t, peer)
-		require.NoError(t, api.SendRawMessage(peer.settings.Address, uint8(msgtype.TypeUPDATE), bad, plugin.ProcessSender(railGranted)))
+		require.NoError(t, api.SendRawMessage(peer.settings.Address, uint8(msgtype.TypeUPDATE), bad, plugin.SenderOf(keytest.Default(railGranted))))
 		require.Equal(t, rawOwnershipPacket(bad, msgtype.TypeUPDATE), conn.written(), "the admitted diagnostic bytes did not reach the wire")
 		cause := peer.session.closeReason.Load()
 		require.NotNil(t, cause, "opaque bytes did not retire the session")
@@ -305,7 +306,7 @@ func TestRawWriteDoesNotRaiseExportWatermark(t *testing.T) {
 		// carry an announcement, so they are refused before they escape.
 		peer.session.egressFinalAccepts = func(filterapi.ExportKind) bool { return false }
 		api := newSendPermissionReactor(t, peer)
-		require.NoError(t, api.SendRawMessage(peer.settings.Address, uint8(msgtype.TypeUPDATE), bad, plugin.ProcessSender(railGranted)))
+		require.NoError(t, api.SendRawMessage(peer.settings.Address, uint8(msgtype.TypeUPDATE), bad, plugin.SenderOf(keytest.Default(railGranted))))
 		require.Empty(t, conn.written(), "refused diagnostic bytes reached the wire")
 		require.Empty(t, sends, "refused bytes produced a sent event")
 		require.False(t, conn.closed, "a refused injection closed its connection")

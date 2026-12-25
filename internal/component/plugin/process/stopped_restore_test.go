@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -22,8 +23,10 @@ import (
 func heldDownFixture(t *testing.T, held plugin.PluginConfig, stop PluginStop) (*ProcessManager, HeldDown) {
 	t.Helper()
 	pm := NewProcessManager([]plugin.PluginConfig{held})
-	pm.RecordStopped(held.Name, stop)
-	snapshot, down := pm.HeldDown(held.Name)
+	if err := pm.RecordStop(keytest.Default(held.Name), stop); err != nil {
+		t.Error(err)
+	}
+	snapshot, down := pm.HeldDownOf(keytest.Default(held.Name))
 	require.True(t, down, "a configured plugin with a stop record and no process is held down")
 	return pm, snapshot
 }
@@ -46,13 +49,15 @@ func TestRestoreStoppedHoldsAPluginDownAgain(t *testing.T) {
 		report.ResetForTest()
 		defer report.ResetForTest()
 		pm, snapshot := heldDownFixture(t, held, stop)
-		pm.UnconfigureProcess("p1")
+		if err := pm.Unconfigure(keytest.Default("p1")); err != nil {
+			t.Error(err)
+		}
 		report.ResetForTest()
 
 		pm.RestoreStopped(&snapshot)
 
 		assert.Equal(t, []plugin.PluginConfig{held}, pm.ConfiguredConfigs(), "the held config is configured again")
-		got, down := pm.Stopped("p1")
+		got, down := pm.StopOf(keytest.Default("p1"))
 		require.True(t, down, "the stop record returns")
 		assert.Equal(t, StopHandshakeFailed, got.Cause)
 		assert.True(t, activeWarning(reportSourcePlugin, diagnostic.CodeDoctorPluginStopped, "p1"),
@@ -65,12 +70,14 @@ func TestRestoreStoppedHoldsAPluginDownAgain(t *testing.T) {
 		candidate := plugin.PluginConfig{Name: "p1", CompiledPlugin: "p1", Internal: true, Encoder: plugin.EncodingJSON}
 		pm, snapshot := heldDownFixture(t, held, stop)
 		pm.configs[0] = candidate // StartMore replaced the held config with the candidate's.
-		pm.ClearStopped("p1")     // The candidate's start dropped the stop record.
+		if err := pm.ClearStop(keytest.Default("p1")); err != nil {
+			t.Error(err)
+		} // The candidate's start dropped the stop record.
 
 		pm.RestoreStopped(&snapshot)
 
 		assert.Equal(t, []plugin.PluginConfig{held}, pm.ConfiguredConfigs(), "the held config replaces the candidate's, in place")
-		_, down := pm.Stopped("p1")
+		_, down := pm.StopOf(keytest.Default("p1"))
 		assert.True(t, down, "the stop record returns")
 	})
 
@@ -80,13 +87,15 @@ func TestRestoreStoppedHoldsAPluginDownAgain(t *testing.T) {
 		live := plugin.PluginConfig{Name: "p1", CompiledPlugin: "p1", Internal: true, Encoder: plugin.EncodingJSON}
 		pm, snapshot := heldDownFixture(t, held, stop)
 		pm.configs[0] = live
-		pm.ClearStopped("p1")
-		require.NoError(t, pm.AddProcess("p1", NewProcess(live)))
+		if err := pm.ClearStop(keytest.Default("p1")); err != nil {
+			t.Error(err)
+		}
+		require.NoError(t, pm.Add(keytest.Default("p1"), NewProcess(live)))
 
 		pm.RestoreStopped(&snapshot)
 
 		assert.Equal(t, []plugin.PluginConfig{live}, pm.ConfiguredConfigs(), "a running plugin keeps its config")
-		_, down := pm.Stopped("p1")
+		_, down := pm.StopOf(keytest.Default("p1"))
 		assert.False(t, down, "a running plugin is never recorded down")
 	})
 }
@@ -102,7 +111,7 @@ func TestRestoreStoppedHoldsAPluginDownAgain(t *testing.T) {
 // MaxTotalRespawns budget does not reset.
 // PREVENTS: a refused reload erasing the plugin's metric series, lifting a
 // respawn-limit disable no operator lifted, or granting a crash-looping
-// plugin a fresh restart budget (UnconfigureProcess drops all of these).
+// plugin a fresh restart budget (Unconfigure drops all of these).
 func TestRestoreStoppedKeepsSupervisionAndGauges(t *testing.T) {
 	held := plugin.PluginConfig{Name: "p1", Internal: true, Encoder: plugin.EncodingJSON}
 	stop := PluginStop{Cause: StopHandshakeFailed, Detail: "p1 refuses its config"}
@@ -114,26 +123,32 @@ func TestRestoreStoppedKeepsSupervisionAndGauges(t *testing.T) {
 		pm := NewProcessManager([]plugin.PluginConfig{held})
 		pm.SetMetricsRegistry(reg)
 		proc := NewProcess(held)
-		require.NoError(t, pm.AddProcess("p1", proc))
+		require.NoError(t, pm.Add(keytest.Default("p1"), proc))
 		proc.SetStage(plugin.StageConfig)
 		pm.statusMu.Lock()
-		pm.pmetrics.setQueueDepth("p1", 3)
+		pm.pmetrics.setQueueDepth(testKey("p1"), 3)
 		pm.statusMu.Unlock()
-		pm.RemoveProcess("p1")
-		pm.RecordStopped("p1", stop)
-		snapshot, down := pm.HeldDown("p1")
+		if err := pm.Remove(keytest.Default("p1")); err != nil {
+			t.Error(err)
+		}
+		if err := pm.RecordStop(keytest.Default("p1"), stop); err != nil {
+			t.Error(err)
+		}
+		snapshot, down := pm.HeldDownOf(keytest.Default("p1"))
 		require.True(t, down)
 		before := scrapeMetrics(t, reg)
 		require.Contains(t, before, `ze_plugin_status{plugin="p1"} 2`, "the failed start left its status series")
 
-		pm.UnconfigureProcess("p1")
+		if err := pm.Unconfigure(keytest.Default("p1")); err != nil {
+			t.Error(err)
+		}
 		require.NotContains(t, scrapeMetrics(t, reg), `ze_plugin_status{plugin="p1"}`, "the rollback deletes the series")
 		pm.RestoreStopped(&snapshot)
 
 		after := scrapeMetrics(t, reg)
 		assert.Contains(t, after, `ze_plugin_status{plugin="p1"} 2`, "the status series returns with its value")
 		assert.Contains(t, after, `ze_plugin_delivery_queue_depth{plugin="p1"} 3`, "the queue-depth series returns with its value")
-		_, down = pm.Stopped("p1")
+		_, down = pm.StopOf(keytest.Default("p1"))
 		assert.True(t, down, "the stop record returns")
 	})
 
@@ -145,26 +160,30 @@ func TestRestoreStoppedKeepsSupervisionAndGauges(t *testing.T) {
 		pm.SetMetricsRegistry(reg)
 		window := []time.Time{time.Now().Add(-time.Second), time.Now()}
 		pm.mu.Lock()
-		pm.disabled["p1"] = true
-		pm.respawnTimes["p1"] = window
-		pm.totalRespawns["p1"] = MaxTotalRespawns
+		pm.disabled[testKey("p1")] = true
+		pm.respawnTimes[testKey("p1")] = window
+		pm.totalRespawns[testKey("p1")] = MaxTotalRespawns
 		pm.mu.Unlock()
-		pm.RecordStopped("p1", PluginStop{Cause: StopRespawnLimit, Detail: "it was started too often"})
-		snapshot, down := pm.HeldDown("p1")
+		if err := pm.RecordStop(keytest.Default("p1"), PluginStop{Cause: StopRespawnLimit, Detail: "it was started too often"}); err != nil {
+			t.Error(err)
+		}
+		snapshot, down := pm.HeldDownOf(keytest.Default("p1"))
 		require.True(t, down)
 
-		pm.UnconfigureProcess("p1")
-		require.False(t, pm.Disabled("p1"), "the rollback lifts the disable")
+		if err := pm.Unconfigure(keytest.Default("p1")); err != nil {
+			t.Error(err)
+		}
+		require.False(t, pm.IsDisabled(keytest.Default("p1")), "the rollback lifts the disable")
 		pm.RestoreStopped(&snapshot)
 
-		assert.True(t, pm.Disabled("p1"), "the respawn-limit disable returns")
+		assert.True(t, pm.IsDisabled(keytest.Default("p1")), "the respawn-limit disable returns")
 		pm.mu.RLock()
-		assert.Equal(t, window, pm.respawnTimes["p1"], "the respawn history returns")
-		assert.Equal(t, MaxTotalRespawns, pm.totalRespawns["p1"], "the cumulative restart count returns, so the budget does not reset")
+		assert.Equal(t, window, pm.respawnTimes[testKey("p1")], "the respawn history returns")
+		assert.Equal(t, MaxTotalRespawns, pm.totalRespawns[testKey("p1")], "the cumulative restart count returns, so the budget does not reset")
 		pm.mu.RUnlock()
 		assert.NotContains(t, scrapeMetrics(t, reg), `ze_plugin_status{plugin="p1"}`,
 			"a disabled plugin has no status series, so none is created")
-		got, _ := pm.Stopped("p1")
+		got, _ := pm.StopOf(keytest.Default("p1"))
 		assert.Equal(t, StopRespawnLimit, got.Cause, "the respawn-limit stop record returns")
 	})
 }

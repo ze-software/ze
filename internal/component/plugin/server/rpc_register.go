@@ -11,6 +11,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/callsite"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 // registeredRPCs holds RPCs added via RegisterRPCs from init() in register_*.go files.
@@ -91,37 +93,43 @@ func testPluginSubsystem(parts []string) string {
 	return "test-" + parts[3]
 }
 
-// ProcessCleanupFunc is called when a plugin process exits.
-// Receives the process name for scoped cleanup.
-type ProcessCleanupFunc func(processName string)
+// PluginCleanupFunc is called when a plugin process exits. It receives the key
+// of the process, so that it releases what this copy of the plugin holds and
+// nothing of a copy in another network instance.
+type PluginCleanupFunc func(key instancekey.Key)
 
 // processCleanupHooks is guarded by processCleanupMu: cleanupProcess runs on
 // each exiting plugin's goroutine, so the list is read concurrently with
 // itself and with any registration.
 var (
 	processCleanupMu    sync.Mutex
-	processCleanupHooks []ProcessCleanupFunc
+	processCleanupHooks []PluginCleanupFunc
 )
 
-// RegisterProcessCleanup registers a callback invoked during cleanupProcess.
+// RegisterPluginCleanup registers a callback invoked during cleanupProcess.
 // Callers register from init() (register.go files), which avoids import
 // cycles between server and command packages and means every process's
-// cleanup runs every hook. Safe for concurrent use with runProcessCleanupHooks.
-func RegisterProcessCleanup(fn ProcessCleanupFunc) {
+// cleanup runs every hook. Safe for concurrent use with runPluginCleanupHooks.
+func RegisterPluginCleanup(fn PluginCleanupFunc) {
 	processCleanupMu.Lock()
 	defer processCleanupMu.Unlock()
 	processCleanupHooks = append(processCleanupHooks, fn)
 }
 
-// runProcessCleanupHooks calls all registered cleanup hooks for a process. It
-// calls them on a copy taken under the lock, so a hook never runs with the
-// lock held.
-func runProcessCleanupHooks(processName string) {
+// runPluginCleanupHooks calls all registered cleanup hooks for the process of
+// key. It calls them on a copy taken under the lock, so a hook never runs with
+// the lock held. For a key that states no instance it calls none, and the log
+// says so.
+func runPluginCleanupHooks(key instancekey.Key) {
+	if err := key.Validate(); err != nil {
+		logger().Warn("the cleanup hooks of a plugin process did not run", "code", diagnostic.CodeDoctorPluginStopped, "error", err)
+		return
+	}
 	processCleanupMu.Lock()
 	hooks := slices.Clone(processCleanupHooks)
 	processCleanupMu.Unlock()
 	for _, fn := range hooks {
-		fn(processName)
+		fn(key)
 	}
 }
 

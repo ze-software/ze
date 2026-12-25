@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -354,7 +355,7 @@ func TestHandleDispatchCommandRPCPreservesPluginIdentity(t *testing.T) {
 			// request enrollment may wrap the context without replacing either.
 			assert.Equal(t, internalPluginIdentity("identity-check"), gotUsername)
 			assert.Same(t, proc, gotProcess)
-			assert.Equal(t, plugin.ProcessSender("identity-check"), gotSender)
+			assert.Equal(t, plugin.SenderOf(keytest.Default("identity-check")), gotSender)
 			require.NotNil(t, gotContext)
 			assert.Same(t, serverValue, gotContext.Value(identityContextKey{}))
 			wantDeadline, wantHasDeadline := serverCtx.Deadline()

@@ -132,6 +132,8 @@ and checks command payloads and declared answer shapes.
 surface, for the tests of the refused-login limit.
 `internal/core/certpath/certpathtest` serves certificate chains that `crypto/x509`
 accepts and Ze refuses, for the tests of a TLS client.
+`internal/core/instancekey/keytest` makes the keys of running plugins that a test
+names, and panics on a name that makes none.
 `internal/le/interoplab/labtest` runs container labs;
 `internal/test/ext4fixture` prepares filesystem images on the host and attaches
 them in guest tests;

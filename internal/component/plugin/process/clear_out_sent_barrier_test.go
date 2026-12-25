@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -79,7 +80,7 @@ func clearOutSentScenarioOutcome(t *testing.T, mode string, held, cancelHeld boo
 		})
 	}
 	r, srv, peers := recoveryDeliveryRouter(t, ctx)
-	proc := srv.ProcessManager().GetProcess("bgp-rib")
+	proc := srv.ProcessManager().Get(keytest.Default("bgp-rib"))
 	if proc == nil {
 		t.Fatal("fixture did not start the registered RIB")
 	}

@@ -8,6 +8,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -137,7 +139,7 @@ func newInstanceBlockFixture(t *testing.T) *instanceBlockFixture {
 func (f *instanceBlockFixture) running() []string {
 	var names []string
 	for _, name := range []string{instanceListOwner, instanceBlockOwner, instanceFIBWriter} {
-		if proc := f.procManager.Load().GetProcess(name); proc != nil && proc.Running() {
+		if proc := f.procManager.Load().Get(keytest.Default(name)); proc != nil && proc.Running() {
 			names = append(names, name)
 		}
 	}
@@ -186,7 +188,13 @@ func TestInstanceBlockKeepsItsOwner(t *testing.T) {
 	require.Equal(t, []string{"red"}, f.configured)
 	f.mu.Unlock()
 
-	require.NoError(t, f.ReloadConfig(t.Context(), map[string]any{}))
+	// The plugins run a moment before their recovery gives back the transaction lock.
+	var err error
+	require.Eventually(t, func() bool {
+		err = f.ReloadConfig(t.Context(), map[string]any{})
+		return !errors.Is(err, ErrReloadInProgress)
+	}, 5*time.Second, 10*time.Millisecond, "the recovery of the removal gives the lock back")
+	require.NoError(t, err)
 	require.Empty(t, f.running())
 }
 
@@ -210,7 +218,7 @@ func TestFirstInstanceBlockLoadsFIBWriter(t *testing.T) {
 func TestRemovedInstanceBlockOwnerIsRestored(t *testing.T) {
 	f := newInstanceBlockFixture(t)
 	require.NoError(t, f.ReloadConfig(t.Context(), instanceBlockTree(false, "red")))
-	owner := f.procManager.Load().GetProcess(instanceBlockOwner)
+	owner := f.procManager.Load().Get(keytest.Default(instanceBlockOwner))
 	require.NotNil(t, owner)
 
 	attempt := &pluginRemoval{conn: owner.Conn(), done: make(chan struct{})}

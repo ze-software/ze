@@ -412,14 +412,14 @@ func (p *Process) SetAcceptor(a *ipc.PluginAcceptor) {
 // SetConfigEnvironment gives the fork of this process the settings of the
 // config's `environment` block, for a plugin forked before the daemon applied
 // the block to its own environment: the declared external plugins, which run
-// before the full parse (ProcessManager.StartEach). entries are "key=value"
+// before the full parse (ProcessManager.StartAll). entries are "key=value"
 // under the dotted env key (config.EnvironmentEntries).
 //
 // The fork merges them under the daemon's environment for this child alone
 // (inheritedEnvironment); the daemon's own environment is never written. A
 // process forked after the full parse is given none: the daemon then holds
 // the block's settings itself, and the child inherits them. That includes the
-// process a respawn builds (ProcessManager.Respawn), which is a new Process.
+// process a respawn builds (ProcessManager.Restart), which is a new Process.
 //
 // MUST be called before StartWithContext. It has no effect on an internal
 // plugin, which runs in the daemon's own environment.

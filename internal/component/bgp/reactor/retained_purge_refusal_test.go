@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -141,7 +142,7 @@ func TestRetainedPurgeRefusedByTheRIBKeepsItsText(t *testing.T) {
 	}))
 	r := New(&Config{ListenAddr: "127.0.0.1:0", LocalAS: 65001})
 	srv := policyFinalPluginServer(t, r, name)
-	proc := srv.ProcessManager().GetProcess(name)
+	proc := srv.ProcessManager().Get(keytest.Default(name))
 	require.NotNil(t, proc)
 	require.NotNil(t, proc.Bridge())
 	lowEventually(t, proc.Bridge().HasExecuteCommand, "purge-stale callback published")

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -126,13 +127,13 @@ func TestShutdownKeepsDependenciesLiveThroughEngineCleanup(t *testing.T) {
 				}
 			})
 			require.NoError(t, s.runPluginPhase(configs))
-			providerProc := spawner.pm.GetProcess(provider)
+			providerProc := spawner.pm.Get(keytest.Default(provider))
 			require.NotNil(t, providerProc)
 			providerDone := providerProc.Done()
 			require.NotNil(t, providerDone)
 			var middleDone <-chan struct{}
 			if chain {
-				middleProc := spawner.pm.GetProcess(middle)
+				middleProc := spawner.pm.Get(keytest.Default(middle))
 				require.NotNil(t, middleProc)
 				middleDone = middleProc.Done()
 				require.NotNil(t, middleDone)

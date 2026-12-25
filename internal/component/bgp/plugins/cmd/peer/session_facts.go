@@ -17,6 +17,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/opererr"
 	peersel "github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -67,6 +68,18 @@ func peerInspectionMissingSenderError() (*plugin.Response, error) {
 		"peer inspection requires a named sender",
 		"the request arrived without an operator or plugin sender identity, so peer visibility cannot be authorized",
 		"run the command from an authenticated CLI session or a declared bus endpoint",
+	)
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+// peerInspectionOtherInstanceError refuses the copy of a plugin that runs in
+// another network instance than the one whose grants the bus holds. The grant
+// of the plugin of that name is not its own.
+func peerInspectionOtherInstanceError(issuer instancekey.Key) (*plugin.Response, error) {
+	fault := opererr.New(
+		"peer inspection refused for plugin "+issuer.Name()+" of network instance "+issuer.Scope().Name(),
+		"the bus grants peers to the plugin of that name in the default network instance only",
+		"ze show event delivery",
 	)
 	return plugin.OperatorErrorResponse(fault), fault
 }
@@ -183,8 +196,9 @@ func selectPeerEntries(
 	}
 
 	isOperator := ctx.Sender.IsOperator()
-	procName, isProc := ctx.Sender.Process()
+	senderPath := "" // The operator is no participant, and sees every peer.
 	if !isOperator {
+		issuer, isProc := ctx.Sender.Issuer()
 		if !isProc {
 			errResp, err := peerInspectionMissingSenderError()
 			return nil, errResp, err
@@ -197,15 +211,21 @@ func selectPeerEntries(
 			errResp, err := peerInspectionBusMessageError(commandMessage)
 			return nil, errResp, err
 		}
+		path, held := pluginserver.BusGrantPath(issuer)
+		if !held {
+			errResp, err := peerInspectionOtherInstanceError(issuer)
+			return nil, errResp, err
+		}
+		senderPath = path
 	}
 
-	entries, errResp, err := collectAuthorizedSessionFacts(ctx, selectors, families, isOperator, procName)
+	entries, errResp, err := collectAuthorizedSessionFacts(ctx, selectors, families, isOperator, senderPath)
 	if errResp != nil {
 		return nil, errResp, err
 	}
 	if len(entries) == 0 {
 		if len(selectors) > 0 {
-			visible, visibleResp, visibleErr := collectAuthorizedSessionFacts(ctx, nil, nil, isOperator, procName)
+			visible, visibleResp, visibleErr := collectAuthorizedSessionFacts(ctx, nil, nil, isOperator, senderPath)
 			if visibleResp != nil {
 				return nil, visibleResp, visibleErr
 			}
@@ -239,18 +259,15 @@ func buildSessionFactsResponse(entries []*sessionFactEntry) *plugin.Response {
 	}
 }
 
+// collectAuthorizedSessionFacts returns the peers that the participant of
+// senderPath may see, and every peer for the operator.
 func collectAuthorizedSessionFacts(
 	ctx *pluginserver.CommandContext,
 	selectors []peerLimit,
 	families []family.Family,
 	isOperator bool,
-	procName string,
+	senderPath string,
 ) ([]*sessionFactEntry, *plugin.Response, error) {
-	senderPath := ""
-	if !isOperator {
-		senderPath = plugin.EndpointPath(procName)
-	}
-
 	for attempt := range maxSnapshotRetries {
 		if !isOperator {
 			if unsettled := ctx.Server.ConfigUnsettled(); unsettled != nil {

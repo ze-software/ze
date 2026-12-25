@@ -12,6 +12,7 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestAIGPCostWithheldBeforeFirstAdvertisementRecovers pins the recovery of a
@@ -37,7 +38,7 @@ func TestAIGPCostWithheldBeforeFirstAdvertisementRecovers(t *testing.T) {
 			id := f.receive(t, f.body(t, 100))
 			if rail == "rs-cached" {
 				api := &reactorAPIAdapter{r: f.r}
-				if err := api.ForwardUpdatesDirect([]uint64{id}, []netip.AddrPort{f.destination.Settings().PeerKey()}, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder")); err != nil {
+				if err := api.ForwardUpdatesDirect([]uint64{id}, []netip.AddrPort{f.destination.Settings().PeerKey()}, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder"))); err != nil {
 					t.Fatal(err)
 				}
 			} else {

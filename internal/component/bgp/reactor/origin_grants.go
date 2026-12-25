@@ -22,14 +22,22 @@ func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, before
 	}
 	// Resolve destination ownership from this exact published settings snapshot.
 	// A stopped producer needs no manager lookup to lose its original send grant.
-	nextName := ""
+	nextOwner := processKey("") // No owner: the zero key is the key of no process.
 	explicit := false
 	if r.api != nil {
 		next := deliveryPeerFromSettings(after)
 		owner, err := r.api.ResolveDisseminationOwnerForPeer(next, SelectedDisseminationRole)
 		if err == nil {
-			nextName, explicit = owner.Name(), owner.Explicit()
+			// The owner is a name alone, until spec-vrf-4e-1, Phase 13.
+			nextOwner, explicit = processKey(owner.Name()), owner.Explicit()
 		}
+	}
+	replaced := func(provider plugin.SelectedOwner) bool {
+		key, named := provider.Sender().Issuer()
+		if !named {
+			return true
+		}
+		return key != nextOwner
 	}
 	match := func(scope originScope) bool {
 		if scope.peer != p {
@@ -38,18 +46,18 @@ func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, before
 		if explicit {
 			return true
 		}
-		if nextName != scope.provider.Sender().String() {
+		if replaced(scope.provider) {
 			return true
 		}
 		sender := scope.key.producer.sender()
 		if sender.IsOperator() {
 			return false
 		}
-		procName, ok := sender.Process()
+		producer, ok := sender.Issuer()
 		if !ok {
 			return false
 		}
-		return beforeGraph.MaySend(p.addrString, procName, bgpevents.SendUpdate) && !afterGraph.MaySend(p.addrString, procName, bgpevents.SendUpdate)
+		return beforeGraph.MayProcessSend(p.addrString, producer, bgpevents.SendUpdate) && !afterGraph.MayProcessSend(p.addrString, producer, bgpevents.SendUpdate)
 	}
 	store := r.originReceipts
 	store.mu.Lock()
@@ -69,7 +77,7 @@ func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, before
 	adapter := &reactorAPIAdapter{r: r}
 	retired := make(map[plugin.SelectedOwner]bool)
 	for _, record := range removed {
-		destinationLost := explicit || nextName != record.provider.Sender().String()
+		destinationLost := explicit || replaced(record.provider)
 		if destinationLost {
 			if !retired[record.provider] {
 				retired[record.provider] = true
@@ -80,8 +88,7 @@ func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, before
 						failures = append(failures, err)
 					}
 				}
-				name, named := record.provider.Sender().Process()
-				if named {
+				if name, here := nameHere(record.provider.Sender()); here {
 					p.unbindProcesses(r, []string{name})
 				}
 			}
@@ -122,17 +129,18 @@ func (p *Peer) parkReboundOrigins(r *Reactor, names []string) error {
 	if store == nil {
 		return nil
 	}
+	rebound := processKeys(names)
 	store.mu.Lock()
 	var owners []plugin.SelectedOwner
 	for _, record := range store.current {
 		if record.peer != p {
 			continue
 		}
-		name, named := record.provider.Sender().Process()
+		key, named := record.provider.Sender().Issuer()
 		if !named {
 			continue
 		}
-		if !slices.Contains(names, name) {
+		if !slices.Contains(rebound, key) {
 			continue
 		}
 		if !slices.Contains(owners, record.provider) {

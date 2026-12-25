@@ -117,12 +117,12 @@ func TestSelectedRefreshBoundaryTransports(t *testing.T) {
 			if reactor.owner.Done() != proc.Done() {
 				t.Fatal("captured another process incarnation")
 			}
-			name, named := reactor.owner.Sender().Process()
+			key, named := reactor.owner.Sender().Issuer()
 			if !named {
 				t.Fatal("lost authenticated process")
 			}
-			if name != proc.Name() {
-				t.Fatal("captured another process name")
+			if key != proc.Key() {
+				t.Fatal("captured another process")
 			}
 		})
 	}

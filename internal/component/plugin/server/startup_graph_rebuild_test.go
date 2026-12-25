@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -136,7 +137,7 @@ func TestTierStartupDeduplicatesDeliveryGraphRebuilds(t *testing.T) {
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
 	for _, cfg := range plugins {
-		proc := pm.GetProcess(cfg.Name)
+		proc := pm.Get(keytest.Default(cfg.Name))
 		require.NotNil(t, proc, "plugin %s must be present", cfg.Name)
 		assert.Equal(t, plugin.StageRunning, proc.Stage(), "plugin %s must reach StageRunning", cfg.Name)
 	}

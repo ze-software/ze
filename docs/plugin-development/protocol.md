@@ -312,7 +312,7 @@ Only an Internal runner can use its compiled defaults.
 <!-- source: internal/component/plugin/server/replay_fence.go -- sessionReplayDeclarations -->
 <!-- source: internal/component/plugin/registry/registry.go -- SignalsSessionReady, FencesLiveForwards -->
 <!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput.SignalsSessionReady -->
-<!-- source: internal/component/bgp/reactor/peer.go -- Peer.SignalAPIReady, Peer.creditAPIReady -->
+<!-- source: internal/component/bgp/reactor/peer.go -- Peer.SignalAPIReady, Peer.creditAPIReadyContext -->
 <!-- source: internal/component/bgp/reactor/peer_run.go -- Peer.initialUpdateReporters, Peer.replayFenceOwners -->
 <!-- source: internal/component/plugin/registry/registry.go -- registry.FencesLiveForwards -->
 
@@ -950,7 +950,7 @@ Retained/replayed received routes MUST preserve their original
 epoch onto old work. Zero is unrecorded, independently of session generation.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnSourcePolicy -->
 <!-- source: pkg/plugin/rpc/source_policy.go -- SourcePolicyInput.Validate, UnmarshalJSON -->
-<!-- source: internal/component/plugin/server/source_policy.go -- CaptureSourcePolicyOwners, SourcePolicyOwner.Call -->
+<!-- source: internal/component/plugin/server/source_policy.go -- CaptureSourcePolicyOwnersOf, SourcePolicyOwner.Call -->
 
 
 A peer's AS is not always known when an event is written. A dynamic peer's AS
@@ -1856,7 +1856,7 @@ width. A reader keeps bytes with unknown encoding opaque.
 If a configured owner has not completed registration and startup, the engine
 refuses origination. A known live legacy owner keeps direct origination, as
 does a peer without an ordinary deciding owner.
-<!-- source: internal/component/plugin/server/origin_intake.go -- OriginIntakeOwner -->
+<!-- source: internal/component/plugin/server/origin_intake.go -- OriginIntakeOwnerOf -->
 
 The selected-origin writer reconstructs the issued build and uses the existing
 export and socket writer.

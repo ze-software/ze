@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -26,7 +27,7 @@ import (
 // operator would bypass the attach block entirely, which is the hole round 1 of
 // the Review Gate found on four rails.
 //
-// VALIDATES: forward-cached and relay-stored-route carry plugin.ProcessSender of
+// VALIDATES: forward-cached and relay-stored-route carry plugin.SenderOf of
 // the calling process, on the transport a forked plugin uses (JSON params) and
 // on the in-process one alike.
 // PREVENTS: a plugin RPC arriving at the send permission with an identity no
@@ -42,9 +43,9 @@ func TestCachedRailsNameTheProcessAsTheSender(t *testing.T) {
 	require.Len(t, reactor.forwardCalls, 1)
 	forwardSender := reactor.forwardCalls[0].sender
 	assert.False(t, forwardSender.IsOperator(), "a plugin RPC must not carry operator authority")
-	name, ok := forwardSender.Process()
+	key, ok := forwardSender.Issuer()
 	require.True(t, ok, "forward-cached must name the calling process")
-	assert.Equal(t, "adj-rib-in", name)
+	assert.Equal(t, keytest.Default("adj-rib-in"), key)
 
 	params, err := json.Marshal(rpc.RelayStoredRouteInput{
 		Destination: "192.0.2.7",
@@ -57,9 +58,9 @@ func TestCachedRailsNameTheProcessAsTheSender(t *testing.T) {
 	require.Len(t, reactor.relayCalls, 1)
 	relaySender := reactor.relayCalls[0].sender
 	assert.False(t, relaySender.IsOperator(), "a plugin RPC must not carry operator authority")
-	name, ok = relaySender.Process()
+	key, ok = relaySender.Issuer()
 	require.True(t, ok, "relay-stored-route must name the calling process")
-	assert.Equal(t, "adj-rib-in", name)
+	assert.Equal(t, keytest.Default("adj-rib-in"), key)
 }
 
 // TestRelayStoredRouteFromAnUnnamedCallerStaysUnnamed is the fail-closed half of

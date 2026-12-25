@@ -248,7 +248,7 @@ func TestReloadRecordsAndClearsCapabilityRestore(t *testing.T) {
 // engine never returns.
 //
 // VALIDATES: Server.cleanup writes each engine ProcessManager.Stop saw late to
-// the last-stop record (recordLateEngines(pm.CleanupLate())), naming it.
+// the last-stop record (recordLateEngines(pm.LateCleanups())), naming it.
 // PREVENTS: a stop that lost a plugin's cleanup leaving the next local
 // `ze doctor` with nothing to report.
 // METHOD: a registered engine that blocks after its connection closes. This

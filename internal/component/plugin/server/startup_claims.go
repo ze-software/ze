@@ -88,7 +88,7 @@ func (s *Server) advertiseClaims(forPlugin string) []string {
 // claimant is running by its registry name finds no process and would report a
 // live claimant as unbacked.
 type prospectivePlugin struct {
-	process  string   // the name ProcessManager.GetProcess keys on
+	process  string   // the name ProcessManager.Get keys on
 	registry []string // candidate names registry.ClaimsFor keys on
 }
 
@@ -162,7 +162,8 @@ func (s *Server) prospectivePlugins() []prospectivePlugin {
 // which is what makes the answer available before the claimant has started.
 func (s *Server) claimsForPlugin(pp prospectivePlugin) []string {
 	if pm := s.procManager.Load(); pm != nil {
-		if proc := pm.GetProcess(pp.process); proc != nil {
+		// The default instance, until the claims are by pair (spec-vrf-4e-1, Phase 4).
+		if proc := pm.Get(plugin.DefaultKey(pp.process)); proc != nil {
 			if reg := proc.Registration(); reg != nil && len(reg.Claims) > 0 {
 				return reg.Claims
 			}
@@ -286,7 +287,8 @@ func (s *Server) unbackedClaims() []string {
 			if pm == nil {
 				break
 			}
-			proc := pm.GetProcess(claimant)
+			// The default instance, until the claims are by pair (spec-vrf-4e-1, Phase 4).
+			proc := pm.Get(plugin.DefaultKey(claimant))
 			if proc != nil && proc.Running() && proc.Stage() >= plugin.StageRunning {
 				backed = true
 				break

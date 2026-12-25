@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -261,12 +262,12 @@ func TestRestartedRolePluginKnowsTheRolesOfRunningSessions(t *testing.T) {
 			}
 		}
 	})
-	original := srv.ProcessManager().GetProcess(name)
+	original := srv.ProcessManager().Get(keytest.Default(name))
 	restartPluginByCommand(t, srv, name)
 	close(stop)
 	judging.Wait()
 
-	require.NotSame(t, original, srv.ProcessManager().GetProcess(name), "the plugin was replaced")
+	require.NotSame(t, original, srv.ProcessManager().Get(keytest.Default(name)), "the plugin was replaced")
 	after, err := judge()
 	require.NoError(t, err)
 	require.Equal(t, rpc.FilterAccept, after.Action, "the new run knows the role that the OPEN declared")
@@ -332,7 +333,7 @@ func TestRepeatedOpenRefusalEndsNoSession(t *testing.T) {
 
 			require.Same(t, session, peer.session)
 			require.Equal(t, fsm.StateEstablished, session.State(), "a refusal ends no session")
-			replacement := srv.ProcessManager().GetProcess(name)
+			replacement := srv.ProcessManager().Get(keytest.Default(name))
 			require.NotNil(t, replacement)
 			require.True(t, replacement.Running())
 			require.False(t, replacement.OpenPolicyHeld(), "the filters answer once the OPENs were told")
@@ -458,7 +459,7 @@ func TestCommittedPluginIsToldTheOpensOfRunningSessions(t *testing.T) {
 	srv, peer = startRepeatedOpenServer(t, map[string]any{"bgp": map[string]any{}})
 	session := peer.session
 	require.NoError(t, admitOpen(peer))
-	require.Nil(t, srv.ProcessManager().GetProcess(name), "precondition: the boot did not start the plugin")
+	require.Nil(t, srv.ProcessManager().Get(keytest.Default(name)), "precondition: the boot did not start the plugin")
 
 	require.NoError(t, commitOpenProbe(t, srv, peer))
 
@@ -467,7 +468,7 @@ func TestCommittedPluginIsToldTheOpensOfRunningSessions(t *testing.T) {
 	require.True(t, inputs[0].Repeated)
 	require.Equal(t, "plain", inputs[0].Peer)
 	require.ErrorContains(t, <-judged, "not yet told the OPENs of the running sessions")
-	started := srv.ProcessManager().GetProcess(name)
+	started := srv.ProcessManager().Get(keytest.Default(name))
 	require.NotNil(t, started)
 	require.True(t, started.Running())
 	require.False(t, started.OpenPolicyHeld(), "the filters answer once the OPENs were told")
@@ -502,7 +503,7 @@ func TestCommittedPluginThatIgnoresTheOpenIsStopped(t *testing.T) {
 
 	require.ErrorContains(t, commitOpenProbe(t, srv, peer), "was not told the OPENs of the running sessions")
 
-	require.Nil(t, srv.ProcessManager().GetProcess(name), "the plugin is stopped")
+	require.Nil(t, srv.ProcessManager().Get(keytest.Default(name)), "the plugin is stopped")
 	require.Same(t, session, peer.session)
 	require.Equal(t, fsm.StateEstablished, session.State())
 }

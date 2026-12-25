@@ -1,6 +1,6 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- the runtime phase
 // Related: server.go -- StartWithContext publishes the snapshot, Stop withdraws it
-// Related: ../process/manager.go -- ConfiguredNames, GetProcess, Disabled, the state it reads
+// Related: ../process/manager.go -- ConfiguredKeys, Get, IsDisabled, the state it reads
 // Related: doctor_delivery.go -- the server-side registration and delivery records
 // Related: ../process/doctor_records.go -- the per-process records in PluginDoctorState.Records
 //
@@ -131,7 +131,7 @@ type PluginDoctorState struct {
 	// Running, Stage and Disabled.
 	LastError string
 	// Down is true when a path that leaves a configured plugin not running
-	// recorded it (process.ProcessManager.RecordStopped), and Stop then holds
+	// recorded it (process.ProcessManager.RecordStop), and Stop then holds
 	// why: the cause, the failure policy applied, the exit status, the
 	// restart failure. A start that reached running, and a removal, clear it.
 	Down bool
@@ -191,16 +191,16 @@ func (s *Server) doctorSnapshot() (DoctorSnapshot, error) {
 	if pm == nil {
 		return DoctorSnapshot{}, ErrDoctorSnapshotNotStarted
 	}
-	configured := pm.ConfiguredNames()
+	configured := pm.ConfiguredKeys()
 	snapshot := DoctorSnapshot{Plugins: make([]PluginDoctorState, 0, len(configured))}
-	for _, name := range configured {
-		snapshot.Plugins = append(snapshot.Plugins, s.pluginDoctorState(name, true))
+	for _, key := range configured {
+		snapshot.Plugins = append(snapshot.Plugins, s.pluginStateOf(key, true))
 	}
 	for _, proc := range pm.AllProcesses() {
-		if slices.Contains(configured, proc.Name()) {
+		if slices.Contains(configured, proc.Key()) {
 			continue
 		}
-		snapshot.Plugins = append(snapshot.Plugins, s.pluginDoctorState(proc.Name(), false))
+		snapshot.Plugins = append(snapshot.Plugins, s.pluginStateOf(proc.Key(), false))
 	}
 	for _, d := range s.deliveryDisagreements(nil) {
 		snapshot.DeliveryDisagreements = append(snapshot.DeliveryDisagreements, DeliveryDisagreement{
@@ -229,35 +229,4 @@ func (s *Server) doctorSnapshot() (DoctorSnapshot, error) {
 	}
 	snapshot.LastCommittedTransaction = s.lastCommittedTransaction()
 	return snapshot, nil
-}
-
-// pluginDoctorState reads one plugin's state.
-func (s *Server) pluginDoctorState(name string, configured bool) PluginDoctorState {
-	pm := s.procManager.Load()
-	state := PluginDoctorState{
-		Name:             name,
-		RegistrationName: pm.RegistrationFor(name),
-		Configured:       configured,
-		Disabled:         pm.Disabled(name),
-	}
-	state.CleanupOwed = s.lateCleanupOwed(name)
-	state.OpenPolicyOwed = s.openPolicyOwed.owed(name)
-	state.Stop, state.Down = pm.Stopped(name)
-	state.Enrichers = enricherFailures(name)
-	state.EnrichersDropped = enricherFailuresDropped(name)
-	proc := pm.GetProcess(name)
-	state.HasProcess = proc != nil
-	if !state.HasProcess {
-		return state
-	}
-	if state.RegistrationName == "" {
-		state.RegistrationName = proc.RegistrationName()
-	}
-	state.Records = proc.DoctorRecord(time.Now())
-	state.Running = proc.Running()
-	state.Stage = proc.Stage()
-	if err := proc.StartupError(); err != nil {
-		state.LastError = err.Error()
-	}
-	return state
 }

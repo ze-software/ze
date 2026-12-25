@@ -573,7 +573,7 @@ func (w *recoveryWorker) decide(fam family.Family, chunk []recoveryOwedKey) erro
 	}
 	admission.items = w.takeItems(len(outcomes))
 	admission.itemKeys = w.takeItemKeys(len(outcomes))
-	sender := plugin.ProcessSender(command.Process.Name())
+	sender := plugin.SenderOf(command.Process.Key())
 	reclaimItems, reclaimItemKeys, safe, err := w.adapter.admitRecovery(admission, outcomes, fam, sender)
 	if safe {
 		clear(reclaimItems)

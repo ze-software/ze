@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -254,7 +255,7 @@ func TestSourceLeaseGrantRevocationKeepsOtherOwner(t *testing.T) {
 	defer live.close()
 	first, _ := sourceReceiptOwner(t)
 	done := make(chan struct{})
-	second, err := plugin.NewSelectedOwner(plugin.ProcessSender("other-owner"), done, nil)
+	second, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("other-owner")), done, nil)
 	require.NoError(t, err)
 	for _, owner := range []plugin.SelectedOwner{first, second} {
 		lease, err := store.acquire(live.ID(), owner)

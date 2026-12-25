@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/syncutil"
@@ -49,7 +50,7 @@ func (pm *ProcessManager) RecordShutdownOrderFailure(cause error) {
 
 // ShutdownOrderFailure answers the immutable first refusal retained by the
 // terminal stop, or nil when that stop resolved its dependency order. The
-// daemon owner MUST read this after StopInOrder returns and write a last-stop
+// daemon owner MUST read this after StopByTier returns and write a last-stop
 // record before its store closes. Safe for concurrent use.
 func (pm *ProcessManager) ShutdownOrderFailure() *opererr.Error {
 	pm.mu.RLock()
@@ -59,7 +60,11 @@ func (pm *ProcessManager) ShutdownOrderFailure() *opererr.Error {
 
 // startProcess admits a generation before Start. Failure cleanup is mandatory
 // even when no terminal owner exists yet: Start may have forked a real child.
+// It refuses a config whose key states no instance, before anything starts.
 func (pm *ProcessManager) startProcess(cfg plugin.PluginConfig, environment []string) error {
+	if err := configKey(&cfg).Validate(); err != nil {
+		return err
+	}
 	pm.mu.Lock()
 	if pm.shutdown.Load() != nil {
 		pm.mu.Unlock()
@@ -78,7 +83,7 @@ func (pm *ProcessManager) startProcess(cfg plugin.PluginConfig, environment []st
 }
 
 // admitSpawnLocked MUST be called with mu and open admission. Every Start site,
-// Respawn included, registers its owner before releasing that publication lock.
+// Restart included, registers its owner before releasing that publication lock.
 func (pm *ProcessManager) admitSpawnLocked(cfg plugin.PluginConfig) *Process {
 	proc := NewProcess(cfg)
 	pm.wireMetrics(proc)
@@ -96,18 +101,21 @@ func (pm *ProcessManager) admitSpawnLocked(cfg plugin.PluginConfig) *Process {
 	return proc
 }
 
+// startAdmitted starts proc and publishes it under its key. The key states an
+// instance: startProcess and Restart refused any other before the admission.
 func (pm *ProcessManager) startAdmitted(proc *Process, ctx context.Context) error {
 	if err := proc.StartWithContext(ctx); err != nil {
 		pm.retireRejectedStart(proc)
 		return err
 	}
+	key := proc.Key()
 	pm.mu.Lock()
 	if pm.shutdown.Load() != nil {
 		pm.mu.Unlock()
 		pm.retireRejectedStart(proc)
 		return ErrDaemonStopping
 	}
-	pm.processes[proc.Name()] = proc
+	pm.processes[key] = proc
 	delete(pm.starting, proc)
 	pm.mu.Unlock()
 	return nil
@@ -135,10 +143,11 @@ func (pm *ProcessManager) retireRejectedStart(proc *Process) {
 	pm.mu.Unlock()
 }
 
-// joinStarting runs after stop ownership has fenced admission and stopped the
+// joinUnpublished runs after stop ownership has fenced admission and stopped the
 // acceptor. No Add can now race this wait. Never cancel a Process under mu:
 // Start holds its own lock while connecting back; let that call finish first.
-func (pm *ProcessManager) joinStarting(ctx context.Context) []string {
+// It answers the key of each process that did not end in time.
+func (pm *ProcessManager) joinUnpublished(ctx context.Context) []instancekey.Key {
 	spawnErr := syncutil.WaitGroupWait(ctx, &pm.spawns)
 	pm.mu.RLock()
 	owners := make([]*Process, 0, len(pm.starting))
@@ -146,16 +155,16 @@ func (pm *ProcessManager) joinStarting(ctx context.Context) []string {
 		owners = append(owners, proc)
 	}
 	pm.mu.RUnlock()
-	var late []string
+	var late []instancekey.Key
 	for _, proc := range owners {
 		if spawnErr != nil {
-			late = append(late, proc.Name())
+			late = append(late, proc.Key())
 			continue
 		}
 		// These are failed owners retained after a prior join timeout; all Start
 		// calls have returned, so Process.Wait cannot race goroutine admission.
 		if err := proc.Wait(ctx); err != nil {
-			late = append(late, proc.Name())
+			late = append(late, proc.Key())
 			continue
 		}
 		pm.mu.Lock()
@@ -165,41 +174,42 @@ func (pm *ProcessManager) joinStarting(ctx context.Context) []string {
 	return late
 }
 
-// stopEngines signals a whole tier before joining its engines. Every tier
+// stopTiers signals a whole tier before joining its engines. Every tier
 // shares one deadline, and every remaining tier is signaled after expiry.
 // Ordered stop waits for real external process exit, not its no-op WaitEngine.
-func (pm *ProcessManager) stopEngines(ctx context.Context, processes []*Process, order func([]plugin.PluginConfig) [][]string, terminal bool) []string {
+// It answers the key of each process that did not end in time.
+func (pm *ProcessManager) stopTiers(ctx context.Context, processes []*Process, order func([]plugin.PluginConfig) [][]instancekey.Key, terminal bool) []instancekey.Key {
 	configs := make([]plugin.PluginConfig, 0, len(processes))
-	byName := make(map[string]*Process, len(processes))
-	names := make([]string, 0, len(processes))
+	byKey := make(map[instancekey.Key]*Process, len(processes))
+	keys := make([]instancekey.Key, 0, len(processes))
 	for _, proc := range processes {
 		configs = append(configs, proc.Config())
-		byName[proc.Name()] = proc
-		names = append(names, proc.Name())
+		byKey[proc.Key()] = proc
+		keys = append(keys, proc.Key())
 	}
-	var tiers [][]string
+	var tiers [][]instancekey.Key
 	if order != nil {
 		tiers = order(configs)
 	}
 	if len(tiers) == 0 {
-		tiers = [][]string{names}
+		tiers = [][]instancekey.Key{keys}
 	}
-	var late []string
+	var late []instancekey.Key
 	for _, tier := range slices.Backward(tiers) {
-		for _, name := range tier {
-			byName[name].Stop()
+		for _, key := range tier {
+			byKey[key].Stop()
 		}
 		// One join per process lifetime, concurrent within this tier. A stuck
 		// peer must not spend every other peer's opportunity to join before
 		// the shared deadline. Providers still wait for this complete tier.
 		var joined sync.WaitGroup
 		var lateMu sync.Mutex
-		for _, name := range tier {
-			proc := byName[name]
+		for _, key := range tier {
+			proc := byKey[key]
 			joined.Go(func() {
 				if err := waitShutdownProcess(ctx, proc, terminal); err != nil {
 					lateMu.Lock()
-					late = append(late, proc.Name())
+					late = append(late, proc.Key())
 					lateMu.Unlock()
 				}
 			})
@@ -237,4 +247,16 @@ func waitShutdownProcess(ctx context.Context, proc *Process, terminal bool) erro
 		}
 	}
 	return nil
+}
+
+// keyNames answers the names of keys, and nil for none.
+func keyNames(keys []instancekey.Key) []string {
+	if keys == nil {
+		return nil
+	}
+	names := make([]string, 0, len(keys))
+	for _, key := range keys {
+		names = append(names, key.Name())
+	}
+	return names
 }

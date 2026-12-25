@@ -35,6 +35,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
@@ -228,7 +229,7 @@ func selectedFlipStart(t *testing.T, opts selectedFlipLiveOpts) *selectedFlipFix
 	for _, name := range []string{selectedFlipRIBProcess, selectedFlipAdjRIBIn} {
 		require.Eventually(t, func() bool {
 			pm := srv.ProcessManager()
-			return pm != nil && pm.GetProcess(name) != nil
+			return pm != nil && pm.Get(keytest.Default(name)) != nil
 		}, 5*time.Second, 10*time.Millisecond, "plugin %s never spawned", name)
 	}
 
@@ -243,7 +244,7 @@ func selectedFlipStart(t *testing.T, opts selectedFlipLiveOpts) *selectedFlipFix
 
 	startBorrowedPeers(t, r, srv)
 
-	ribProc := srv.ProcessManager().GetProcess(selectedFlipRIBProcess)
+	ribProc := srv.ProcessManager().Get(keytest.Default(selectedFlipRIBProcess))
 	require.NotNil(t, ribProc)
 	if opts.socketTransport {
 		require.False(t, ribProc.Conn().HasBridge(), "socket transport subtest must cross public socket RPC")
@@ -669,7 +670,7 @@ func writeDirectV6SelfRow(t *testing.T, api *reactorAPIAdapter, dest *Peer, pfx 
 
 func drainRIBEvents(t *testing.T, srv *pluginserver.Server) {
 	t.Helper()
-	proc := srv.ProcessManager().GetProcess(selectedFlipRIBProcess)
+	proc := srv.ProcessManager().Get(keytest.Default(selectedFlipRIBProcess))
 	require.NotNil(t, proc)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

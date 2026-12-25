@@ -48,7 +48,7 @@ func (replacement peerDeclarationReplacement) refuse(err error) {
 	s, proc := replacement.server, replacement.proc
 	// A deferred transaction no longer owns the restart controller that created
 	// this process. Reserve the name before checking or releasing registrations.
-	controller, acquireErr := s.restartControllers.wait(s.Context(), proc.Name())
+	controller, acquireErr := s.restartControllers.waitFor(s.Context(), proc.Key())
 	if acquireErr != nil {
 		return
 	}
@@ -63,13 +63,16 @@ func (replacement peerDeclarationReplacement) refuse(err error) {
 	}
 	proc = current.proc
 	pm := s.procManager.Load()
-	if pm == nil || pm.GetProcess(proc.Name()) != proc {
+	if pm == nil {
+		return
+	}
+	if pm.Get(proc.Key()) != proc {
 		return
 	}
 	// The exact lifetime retains the refusal after rollback removes its slot.
 	proc.SetStartupError(err)
 	s.rollbackReplacement(proc)
-	pm.RecordStopped(proc.Name(), process.PluginStop{Cause: process.StopRestartFailed, Detail: err.Error()})
+	recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopRestartFailed, Detail: err.Error()})
 	s.txLock.mu.Lock()
 	if s.txLock.peerDeclarationReplacements[proc.Name()].proc == proc {
 		delete(s.txLock.peerDeclarationReplacements, proc.Name())
@@ -81,7 +84,7 @@ func (replacement peerDeclarationReplacement) refuse(err error) {
 // its captured exact process. No transaction mutex is held while waiting.
 func (replacement peerDeclarationReplacement) admit() {
 	s, proc := replacement.server, replacement.proc
-	controller, err := s.restartControllers.wait(s.Context(), proc.Name())
+	controller, err := s.restartControllers.waitFor(s.Context(), proc.Key())
 	if err != nil {
 		return
 	}
@@ -92,7 +95,7 @@ func (replacement peerDeclarationReplacement) admit() {
 	defer cancel()
 	if err := s.admitPeerDeclarationReplacement(ctx, proc); err != nil {
 		if pm := s.procManager.Load(); pm != nil {
-			pm.RecordStopped(proc.Name(), process.PluginStop{Cause: process.StopRestartFailed, Detail: err.Error()})
+			recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopRestartFailed, Detail: err.Error()})
 		}
 	}
 }

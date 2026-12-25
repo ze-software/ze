@@ -16,6 +16,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -108,7 +109,7 @@ func TestOperatorRegistryCapturesAcceptedRetirement(t *testing.T) {
 func TestRegistryRetirementPreservesExactProcessAndDirectResult(t *testing.T) {
 	lifetime, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	sender := plugin.ProcessSender("retirement-source")
+	sender := plugin.SenderOf(keytest.Default("retirement-source"))
 	owner, err := plugin.NewSelectedOwner(sender, lifetime.Done(), nil)
 	require.NoError(t, err)
 	owner, err = owner.WithConnection(func(context.Context, rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {

@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -263,7 +264,7 @@ func TestDeniedRefreshSendsTheConfiguredRouteBeforeEoRR(t *testing.T) {
 
 	lifetime, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender("script-x"), lifetime.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("script-x")), lifetime.Done(), nil)
 	require.NoError(t, err)
 	batch := bgptypes.NLRIBatch{Family: family.IPv4Unicast, NLRIs: []nlri.NLRI{deniedRoute()},
 		NextHop: bgptypes.NewNextHopExplicit(netip.MustParseAddr("192.0.2.99"))}

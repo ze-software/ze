@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // External flags, including explicit absence, cannot borrow a compiled row.
@@ -38,7 +39,7 @@ func TestExternalReadinessAndFenceUseCurrentProcess(t *testing.T) {
 	original.SetRunning(true)
 	original.SetRegistration(&plugin.PluginRegistration{Done: true, SignalsSessionReady: true, FencesLiveForwards: true})
 	t.Cleanup(original.Stop)
-	require.NoError(t, manager.AddProcess(silent, original))
+	require.NoError(t, manager.Add(keytest.Default(silent), original))
 	require.True(t, registry.SignalsSessionReady(silent))
 	require.True(t, registry.FencesLiveForwards(silent))
 	original.SetRunning(false)
@@ -49,25 +50,27 @@ func TestExternalReadinessAndFenceUseCurrentProcess(t *testing.T) {
 	replacement.SetRunning(true)
 	replacement.SetRegistration(&plugin.PluginRegistration{Done: true})
 	t.Cleanup(replacement.Stop)
-	require.NoError(t, manager.AddProcess(silent, replacement))
+	require.NoError(t, manager.Add(keytest.Default(silent), replacement))
 	require.True(t, original.Running(), "absence must come from the current replacement, not cancellation of the old record")
 	require.False(t, registry.SignalsSessionReady(silent))
 	require.False(t, registry.FencesLiveForwards(silent))
-	manager.RemoveProcess(silent)
+	if err := manager.Remove(keytest.Default(silent)); err != nil {
+		t.Error(err)
+	}
 	require.False(t, registry.SignalsSessionReady(silent))
 	require.False(t, registry.FencesLiveForwards(silent))
 	external := process.NewProcess(plugin.PluginConfig{Name: reporting, Run: "/external/undeclared"})
 	external.SetRunning(true)
 	external.SetRegistration(&plugin.PluginRegistration{Done: true})
 	t.Cleanup(external.Stop)
-	require.NoError(t, manager.AddProcess(reporting, external))
+	require.NoError(t, manager.Add(keytest.Default(reporting), external))
 	require.False(t, registry.SignalsSessionReady(reporting), "external false cannot borrow same-named compiled true")
 	require.False(t, registry.FencesLiveForwards(reporting))
 	internal := process.NewProcess(plugin.PluginConfig{Name: "internal-alias", Run: "ze." + reporting, Internal: true})
 	internal.SetRunning(true)
 	internal.SetRegistration(&plugin.PluginRegistration{Done: true})
 	t.Cleanup(internal.Stop)
-	require.NoError(t, manager.AddProcess(internal.Name(), internal))
+	require.NoError(t, manager.Add(internal.Key(), internal))
 	require.True(t, registry.SignalsSessionReady(internal.Name()), "a real Internal runner keeps its compiled default")
 	require.True(t, registry.FencesLiveForwards(internal.Name()))
 	host.Stop()

@@ -15,6 +15,7 @@ import (
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // operatorDeniedCommand changes the plugin's state when it runs, so a refusal
@@ -141,7 +142,7 @@ func operatorAAAServer(t *testing.T, policy *operatorPolicy, accounting *operato
 	t.Cleanup(srv.Stop)
 	require.Eventually(t, func() bool {
 		pm := srv.ProcessManager()
-		return pm != nil && pm.GetProcess("bgp-adj-rib-in") != nil
+		return pm != nil && pm.Get(keytest.Default("bgp-adj-rib-in")) != nil
 	}, 5*time.Second, 10*time.Millisecond, "plugin bgp-adj-rib-in never spawned")
 	// Stop clears the manager's process map; keep the handles to join them.
 	processes := srv.ProcessManager().AllProcesses()

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // newDispatchContext creates a CommandContext with all init()-registered RPCs,
@@ -64,7 +65,7 @@ func TestDispatchBGPPeerRaw(t *testing.T) {
 // invented, which no config could then grant or refuse.
 func TestDispatchBGPPeerRawCarriesAProcessIdentity(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := newDispatchContext(reactor, plugin.ProcessSender("injector"))
+	ctx := newDispatchContext(reactor, plugin.SenderOf(keytest.Default("injector")))
 
 	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "send bgp 192.0.2.1 raw type update hex DEADBEEF")
 	require.NoError(t, err)
@@ -73,7 +74,7 @@ func TestDispatchBGPPeerRawCarriesAProcessIdentity(t *testing.T) {
 	require.Len(t, reactor.rawMessages, 1)
 	got := reactor.rawMessages[0].sender
 	assert.False(t, got.IsOperator(), "a process must not arrive carrying operator authority")
-	process, ok := got.Process()
+	key, ok := got.Issuer()
 	require.True(t, ok)
-	assert.Equal(t, "injector", process)
+	assert.Equal(t, keytest.Default("injector"), key)
 }

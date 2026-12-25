@@ -3,7 +3,7 @@
     "rid": "RFC9234-4.2-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/server/rfc9234_validate_test.go::TestOpenRefusedWhileValidatorDown",
-    "unit-sha": "98ccbcae410c448f",
+    "unit-sha": "d3195baa9c75a2ec",
     "claim-sha": "ee7a5f8ec9025325",
     "route": "revert",
     "producer": "internal/component/plugin/server/server.go::PluginsWithPerPeerOpenPolicy",

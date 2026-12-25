@@ -444,8 +444,7 @@ func (a *reactorAPIAdapter) ReplayOriginOwner(ctx context.Context, owner plugin.
 	if store == nil {
 		return nil
 	}
-	name, named := owner.Sender().Process()
-	if !named {
+	if _, named := owner.Sender().Issuer(); !named {
 		return errors.New("origin replay provider is not a named process")
 	}
 	store.mu.Lock()
@@ -454,7 +453,7 @@ func (a *reactorAPIAdapter) ReplayOriginOwner(ctx context.Context, owner plugin.
 		if !record.revoked {
 			continue
 		}
-		if record.provider.Sender().String() != name {
+		if !record.provider.Sender().SameIssuer(owner.Sender()) {
 			continue
 		}
 		records = append(records, record)

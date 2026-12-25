@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -41,11 +42,11 @@ func TestSourcePolicyUnsupportedOwnerRefusedOnBothTransports(t *testing.T) {
 			if err := s.runPluginPhase([]plugin.PluginConfig{{Name: name, Internal: true, Encoder: plugin.EncodingJSON}}); err != nil {
 				t.Fatal(err)
 			}
-			reg := s.procManager.Load().GetProcess(name).Registration()
+			reg := s.procManager.Load().Get(keytest.Default(name)).Registration()
 			if !reg.SourcePolicyOwner || reg.SourcePolicy {
 				t.Fatalf("Stage 1 carried owner=%t support=%t, want owner without support", reg.SourcePolicyOwner, reg.SourcePolicy)
 			}
-			owners, err := s.CaptureSourcePolicyOwners([]string{name})
+			owners, err := s.CaptureSourcePolicyOwnersOf(keytest.Defaults(name))
 			if err == nil {
 				t.Fatalf("an unsupported owner was captured as %d owners", len(owners))
 			}

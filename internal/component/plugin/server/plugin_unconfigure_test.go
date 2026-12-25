@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -91,11 +92,11 @@ func TestRefusedRemovalKeepsPluginConfigured(t *testing.T) {
 	require.NoError(t, err)
 	s.signalStartupComplete()
 	pm := s.procManager.Load()
-	before := pm.GetProcess(name)
+	before := pm.Get(keytest.Default(name))
 
 	require.Error(t, removeRootByReload(s, root), "a refused removal was answered as done")
 
-	require.Contains(t, pm.ConfiguredNames(), name, "the refused removal unconfigured the plugin")
+	require.Contains(t, pm.ConfiguredKeys(), keytest.Default(name), "the refused removal unconfigured the plugin")
 	offered := false
 	for _, candidate := range completePluginRestart(s, nil) {
 		offered = offered || candidate.Value == name
@@ -109,7 +110,7 @@ func TestRefusedRemovalKeepsPluginConfigured(t *testing.T) {
 	}
 	require.True(t, listed, "the doctor snapshot does not list the plugin as configured")
 
-	require.Eventually(t, func() bool { return !s.removalPendingFor(name) }, removalSettleBound, 10*time.Millisecond,
+	require.Eventually(t, func() bool { return !s.removalPendingOf(keytest.Default(name)) }, removalSettleBound, 10*time.Millisecond,
 		"the refused removal's recovery never settled")
 	// The recovery forgets the removal before it gives the lock back.
 	lockCtx, cancel := context.WithTimeout(t.Context(), removalSettleBound)
@@ -121,7 +122,7 @@ func TestRefusedRemovalKeepsPluginConfigured(t *testing.T) {
 	if resp.Status != plugin.StatusDone {
 		t.Fatalf("the plugin whose removal was refused cannot be restarted: %+v", resp)
 	}
-	if after := pm.GetProcess(name); after == nil || after == before || !after.Running() {
+	if after := pm.Get(keytest.Default(name)); after == nil || after == before || !after.Running() {
 		t.Fatalf("the restart did not replace the process: %p, was %p", after, before)
 	}
 }

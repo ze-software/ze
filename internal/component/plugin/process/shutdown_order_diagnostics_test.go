@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -36,7 +37,7 @@ func TestShutdownWithoutResolverReportsOrderFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pm.Stop)
-	pm.StopInOrder(nil)
+	pm.StopByTier(nil)
 	select {
 	case <-finished:
 	default:
@@ -52,13 +53,13 @@ func TestShutdownWithoutResolverReportsOrderFailure(t *testing.T) {
 	if failure.Fix() != ShutdownOrderFix {
 		t.Fatalf("fix = %q", failure.Fix())
 	}
-	if late := pm.CleanupLate(); len(late) != 0 {
+	if late := pm.LateCleanups(); len(late) != 0 {
 		t.Fatalf("joined engine reported late: %v", late)
 	}
 	if err := pm.Start(); !errors.Is(err, ErrDaemonStopping) {
 		t.Fatalf("start after forced terminal stop = %v", err)
 	}
-	pm.StopInOrder(nil)
+	pm.StopByTier(nil)
 	pm.RecordShutdownOrderFailure(errors.New("a later ordering refusal"))
 	if current := pm.ShutdownOrderFailure(); current != failure {
 		t.Fatalf("later refusal replaced first failure: %v", current)
@@ -85,7 +86,7 @@ func TestResolvedShutdownHasNoOrderFailure(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 	pm := NewProcessManager(nil)
-	pm.StopInOrder(func([]plugin.PluginConfig) [][]string { return nil })
+	pm.StopByTier(func([]plugin.PluginConfig) [][]instancekey.Key { return nil })
 	if failure := pm.ShutdownOrderFailure(); failure != nil {
 		t.Fatal(failure)
 	}
@@ -127,7 +128,7 @@ func (h *shutdownOrderAdmissionHandler) Handle(_ context.Context, record slog.Re
 
 // TestTerminalShutdownWithoutResolverRecordsFailureDuringReusableStop holds
 // the actual first Stop inside a real engine finalizer, then admits terminal
-// StopInOrder(nil). Its diagnostic MUST follow the terminal fence and precede
+// StopByTier(nil). Its diagnostic MUST follow the terminal fence and precede
 // the entered-owner return, while the original owner remains responsible for
 // joining the held finalizer. Channel gates establish every ordering boundary.
 // MUTATION: move nil-resolver reporting before terminal admission or after the
@@ -169,7 +170,7 @@ func TestTerminalShutdownWithoutResolverRecordsFailureDuringReusableStop(t *test
 	case <-time.After(pluginStopGrace + time.Second):
 		t.Fatal("reusable stop did not reach the actual engine finalizer")
 	}
-	pm.StopInOrder(nil)
+	pm.StopByTier(nil)
 	if !handler.seen.Load() {
 		t.Fatal("terminal entry returned without its missing-resolver diagnostic")
 	}
@@ -204,7 +205,7 @@ func TestTerminalShutdownWithoutResolverRecordsFailureDuringReusableStop(t *test
 	case <-time.After(pluginStopGrace + time.Second):
 		t.Fatal("reusable owner did not finish after finalizer release")
 	}
-	if late := pm.CleanupLate(); len(late) != 0 {
+	if late := pm.LateCleanups(); len(late) != 0 {
 		t.Fatalf("joined original owner reported late: %v", late)
 	}
 	if err := pm.Start(); !errors.Is(err, ErrDaemonStopping) {

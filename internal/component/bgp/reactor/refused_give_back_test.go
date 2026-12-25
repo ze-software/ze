@@ -31,6 +31,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -565,7 +566,7 @@ func newDisplacedRIBRoute(t *testing.T, replaces bool) displacedRIBRoute {
 	})
 	life, stop := context.WithCancel(t.Context())
 	t.Cleanup(stop)
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(ribProcess), life.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(ribProcess)), life.Done(), nil)
 	require.NoError(t, err)
 	owner, err = owner.WithConnection(f.owner.CurrentSelection, life)
 	require.NoError(t, err)

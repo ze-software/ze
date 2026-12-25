@@ -6,6 +6,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -43,7 +44,7 @@ func TestCapabilityTransactionVerifierPopulation(t *testing.T) {
 			diff := config.DiffMaps(oldTree, newTree)
 			affected := make([]affectedPlugin, 0, len(plugins))
 			for _, pd := range plugins {
-				proc := s.procManager.Load().GetProcess(pd.name)
+				proc := s.procManager.Load().Get(keytest.Default(pd.name))
 				sections, _, err := reloadConfigSections(nil, oldTree, newTree, diff, proc.Registration())
 				if err != nil {
 					t.Fatal(err)

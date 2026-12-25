@@ -25,12 +25,12 @@
     "rid": "RFC4271-5.1.6-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go::TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws",
-    "unit-sha": "8d9aca3cbd133c5f",
+    "unit-sha": "5f940cd76577d139",
     "claim-sha": "e998a8d2d90e17c8",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/filter_library.go::runLibraryChain",
-    "producer-sha": "dee450936f0c362a",
-    "break": "line 127: \"if allowed {\" -\u003e \"if allowed || !allowed { // MUTATION-APPLIED: bypass marked-route admission in runLibraryChain\""
+    "producer-sha": "51c8458c4f228dd0",
+    "break": "line 177: \"err == nil \u0026\u0026 allowed\" -\u003e \"err == nil \u0026\u0026 (allowed || !allowed)\""
   },
   {
     "rid": "RFC4271-5.1.6-1",

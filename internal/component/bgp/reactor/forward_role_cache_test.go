@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -185,7 +186,7 @@ func testForwardOpaqueTreatment(t *testing.T, preserve [2]bool, modify bool) {
 						t.Fatalf("forwarded=%d skipped=%v", sent, skipped)
 					}
 					f.source.session.flushFwdDirty()
-				} else if err := (&reactorAPIAdapter{r: f.r}).ForwardUpdate(selector.All(), id, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder")); err != nil {
+				} else if err := (&reactorAPIAdapter{r: f.r}).ForwardUpdate(selector.All(), id, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder"))); err != nil {
 					t.Fatal(err)
 				}
 				forwardSocketBarrier(t, f.r)

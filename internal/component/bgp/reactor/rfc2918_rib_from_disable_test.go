@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer proves
@@ -50,7 +51,7 @@ func TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer(t *te
 	r.peers[peer.settings.PeerKey()] = peer
 	r.SetDeliveryGraph(buildTestRIBFromDisableGraph(t, []*Peer{peer}, map[string]bool{peer.addrString: true}))
 
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender("rfc2918-script"), t.Context().Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("rfc2918-script")), t.Context().Done(), nil)
 	require.NoError(t, err)
 	directNLRI := nlri.NewINET(family.IPv4Unicast, directPfx, 0, false)
 	batch := bgptypes.NLRIBatch{

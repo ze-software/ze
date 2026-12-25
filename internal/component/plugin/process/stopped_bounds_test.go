@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/health"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -85,11 +86,13 @@ func TestStopWithLongDetailStillRaises(t *testing.T) {
 
 	detail := strings.Repeat("handshake refused é ", 200)
 	pm := NewProcessManager([]plugin.PluginConfig{{Name: "long", Internal: true}})
-	pm.RecordStopped("long", PluginStop{Cause: StopHandshakeFailed, Detail: detail})
+	if err := pm.RecordStop(keytest.Default("long"), PluginStop{Cause: StopHandshakeFailed, Detail: detail}); err != nil {
+		t.Error(err)
+	}
 
-	stop, down := pm.Stopped("long")
+	stop, down := pm.StopOf(keytest.Default("long"))
 	if !down {
-		t.Fatal("Stopped(long) = not down after RecordStopped")
+		t.Fatal("StopOf(long) = not down after RecordStop")
 	}
 	whole := StoppedMessage("long", &stop)
 	want := report.FitMessage(whole)
@@ -129,7 +132,9 @@ func TestCrashAndRelayEventsWithLongTextStillRaise(t *testing.T) {
 
 	long := strings.Repeat("wait: no child processes é ", 100)
 	pm := NewProcessManager([]plugin.PluginConfig{{Name: "p1", Internal: true}})
-	pm.ReportCrash("p1", ExitedWith("an unreaped exit: "+long), "ignore")
+	if err := pm.RecordCrash(keytest.Default("p1"), ExitedWith("an unreaped exit: "+long), "ignore"); err != nil {
+		t.Error(err)
+	}
 	raiseRelayStopped("p1", errors.New(long))
 
 	for _, code := range []string{diagnostic.CodeDoctorPluginCrashed, CodeDoctorPluginStderrRelayStopped} {
@@ -176,7 +181,9 @@ func TestExitNotRecordedIsNotAnExit(t *testing.T) {
 	}
 
 	pm := NewProcessManager([]plugin.PluginConfig{{Name: "p1", Internal: true}})
-	pm.ReportCrash("p1", exit, "ignore")
+	if err := pm.RecordCrash(keytest.Default("p1"), exit, "ignore"); err != nil {
+		t.Error(err)
+	}
 	crash, ok := raisedError(diagnostic.CodeDoctorPluginCrashed, "p1")
 	if !ok {
 		t.Fatal("no doctor-plugin-crashed event for a process with no recorded exit")

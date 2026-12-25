@@ -658,7 +658,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	// recovery is the phase that names a plugin already started once, so a
 	// reload is what starts it again.
 	for i := range plugins {
-		if s.lateCleanupOwed(plugins[i].Name) {
+		if s.cleanupOwed(plugin.ConfigKey(&plugins[i])) {
 			return fmt.Errorf("plugin %s not started: %w; once that cleanup has finished, retry with: ze request reload",
 				plugins[i].Name, errReplacedCleanupLate)
 		}
@@ -695,7 +695,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	s.procManager.Store(pm)
 	allProcesses := make([]*process.Process, 0, len(plugins))
 	for _, cfg := range plugins {
-		if proc := pm.GetProcess(cfg.Name); proc != nil {
+		if proc := pm.Get(plugin.ConfigKey(&cfg)); proc != nil {
 			allProcesses = append(allProcesses, proc)
 		}
 	}
@@ -741,7 +741,8 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	for tierIdx, tierNames := range tiers {
 		tierProcs := make([]*process.Process, 0, len(tierNames))
 		for _, name := range tierNames {
-			proc := pm.GetProcess(name)
+			// A tier names the default instance until Phase 4 orders pairs.
+			proc := pm.Get(plugin.DefaultKey(name))
 			if proc == nil {
 				logger().Error("tier process not found in PM", "plugin", name, "tier", tierIdx,
 					"code", diagnostic.CodeDoctorInternalDefect)
@@ -777,7 +778,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			// auto-load was never committed, so it leaves neither pm.configs nor
 			// a stop record behind.
 			if !candidateReload {
-				pm.RecordStopped(proc.Name(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: err.Error()})
+				recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: err.Error()})
 			}
 			// A phase that fails leaves the daemon running without those
 			// plugins, which is right for a plugin that said nothing about its
@@ -827,7 +828,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		if proc.Stage() < plugin.StageRunning {
 			continue
 		}
-		if pm.GetProcess(proc.Name()) != proc {
+		if pm.Get(proc.Key()) != proc {
 			continue
 		}
 		pm.ClearStoppedForRunning(proc)
@@ -848,7 +849,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		if proc.Stage() < plugin.StageRunning {
 			continue
 		}
-		if pm.GetProcess(proc.Name()) != proc {
+		if pm.Get(proc.Key()) != proc {
 			continue
 		}
 		if err := s.runProcessGenerationReady(ctx, proc); err != nil {
@@ -865,11 +866,11 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			s.rollbackReplacement(proc)
 			phaseErr = errors.Join(phaseErr, err)
 			if candidateReload {
-				pm.UnconfigureProcess(proc.Name())
+				unconfigurePlugin(pm, proc.Key())
 				s.clearOpenPolicyOwed(proc.Name())
 				s.unmarkPluginLoaded(proc.Name())
 			} else {
-				pm.RecordStopped(proc.Name(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: err.Error()})
+				recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: err.Error()})
 			}
 			s.stopDaemonOnStartupFailure(ctx, proc, err)
 			s.refuseStartupOnLoadedChain(err)
@@ -944,7 +945,7 @@ func (s *Server) removePluginFamilies(name string) {
 
 func (s *Server) rollbackNonRunningStartupProcesses(pm *process.ProcessManager, plugins []plugin.PluginConfig) {
 	for _, cfg := range plugins {
-		proc := pm.GetProcess(cfg.Name)
+		proc := pm.Get(plugin.ConfigKey(&cfg))
 		if proc == nil {
 			s.unmarkPluginConfigLoaded(cfg)
 			continue
@@ -959,7 +960,7 @@ func (s *Server) rollbackNonRunningStartupProcesses(pm *process.ProcessManager, 
 			logger().Error("plugin startup rollback failed", "plugin", proc.Name(), "error", err)
 		}
 		if !candidateReload {
-			pm.RecordStopped(proc.Name(), process.PluginStop{Cause: process.StopHandshakeFailed,
+			recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopHandshakeFailed,
 				Detail: "the startup phase failed before its tier handshake completed; the log names the plugin that failed it"})
 		}
 	}

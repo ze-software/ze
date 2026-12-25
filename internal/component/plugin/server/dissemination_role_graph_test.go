@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -44,7 +45,7 @@ func roleGraphServer(t *testing.T, busCfg plugin.BusConfig, peers []DeliveryPeer
 	for _, name := range slices.Sorted(maps.Keys(registrations)) {
 		proc := process.NewProcess(plugin.PluginConfig{Name: name})
 		proc.SetRegistration(registrations[name])
-		require.NoError(t, manager.AddProcess(name, proc))
+		require.NoError(t, manager.Add(keytest.Default(name), proc))
 	}
 	srv.procManager.Store(manager)
 	srv.SetBusConfig(busCfg)
@@ -423,7 +424,7 @@ func TestDisseminationRoleGraphRecompilesOnceOnEachInputChange(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, PeerRIBState{ToDisabled: true}, rib, "the new bus configuration is the one answered from")
 
-	srv.procManager.Load().GetProcess("ordinary").SetRegistration(roleGraphRegistration(disseminationTestRole))
+	srv.procManager.Load().Get(keytest.Default("ordinary")).SetRegistration(roleGraphRegistration(disseminationTestRole))
 	require.Equal(t, uint64(1), resolved(t), "declaration change without a republish")
 	for _, owner := range resolveAll(t) {
 		require.True(t, owner.Explicit(), "the new declaration claims the role")

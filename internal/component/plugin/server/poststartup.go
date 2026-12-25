@@ -186,7 +186,7 @@ func (s *Server) sendPostStartupToNames(names []string) {
 		return
 	}
 	for _, name := range names {
-		s.sendPostStartupTo(pm.GetProcess(name))
+		s.sendPostStartupTo(pm.Get(reloadKey(name)))
 	}
 }
 

@@ -2,7 +2,7 @@
 // Related: last_stop.go -- RecordStopCleanupLate, the record these write
 // Related: reload.go -- stopTransaction, the config transaction writer
 // Related: server.go -- cleanup, the plugin engine writer
-// Related: ../process/manager.go -- ProcessManager.CleanupLate, the engines it saw late
+// Related: ../process/manager.go -- ProcessManager.LateCleanups, the engines it saw late
 
 package server
 

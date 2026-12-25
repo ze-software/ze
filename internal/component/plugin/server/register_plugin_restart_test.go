@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -87,7 +88,7 @@ func TestRestartRefusesPluginAReloadRemoved(t *testing.T) {
 	require.NoError(t, s.ReloadConfig(reloadCtx, map[string]any{}))
 	require.NoError(t, finish(true))
 
-	require.NotContains(t, spawner.pm.ConfiguredNames(), removedName)
+	require.NotContains(t, spawner.pm.ConfiguredKeys(), keytest.Default(removedName))
 	require.False(t, completionOffers(removedName),
 		"completion still offered a plugin whose reload removal became final")
 	require.True(t, completionOffers(keptName),
@@ -97,6 +98,6 @@ func TestRestartRefusesPluginAReloadRemoved(t *testing.T) {
 	require.NotEqual(t, plugin.StatusDone, resp.Status,
 		"request plugin restart accepted a plugin whose reload removal became final")
 	require.Contains(t, resp.Error, "is not a configured plugin")
-	require.Nil(t, spawner.pm.GetProcess(removedName),
+	require.Nil(t, spawner.pm.Get(keytest.Default(removedName)),
 		"the refused restart started a process for the removed plugin")
 }

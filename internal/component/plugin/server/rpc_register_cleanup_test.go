@@ -5,6 +5,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestProcessCleanupHooksRegisterWhileRunning drives the process cleanup hook
@@ -29,44 +32,44 @@ func TestProcessCleanupHooksRegisterWhileRunning(t *testing.T) {
 	})
 
 	var calledMu sync.Mutex
-	called := map[string][]string{}
-	recorder := func(id string) ProcessCleanupFunc {
-		return func(name string) {
+	called := map[string][]instancekey.Key{}
+	recorder := func(id string) PluginCleanupFunc {
+		return func(key instancekey.Key) {
 			calledMu.Lock()
 			defer calledMu.Unlock()
-			called[id] = append(called[id], name)
+			called[id] = append(called[id], key)
 		}
 	}
-	calls := func(id string) []string {
+	calls := func(id string) []instancekey.Key {
 		calledMu.Lock()
 		defer calledMu.Unlock()
 		return slices.Clone(called[id])
 	}
 
-	RegisterProcessCleanup(recorder("first"))
-	RegisterProcessCleanup(recorder("second"))
-	runProcessCleanupHooks("plugin-a")
+	RegisterPluginCleanup(recorder("first"))
+	RegisterPluginCleanup(recorder("second"))
+	runPluginCleanupHooks(keytest.Default("plugin-a"))
 	for _, id := range []string{"first", "second"} {
-		if got := calls(id); !slices.Equal(got, []string{"plugin-a"}) {
+		if got := calls(id); !slices.Equal(got, keytest.Defaults("plugin-a")) {
 			t.Fatalf("hook %s was called with %v, want [plugin-a]", id, got)
 		}
 	}
 
 	// A hook that registers runs with the lock released, or this run never
 	// returns. The bound is a deadline for the failure, not a wait for success.
-	RegisterProcessCleanup(func(string) { RegisterProcessCleanup(recorder("late")) })
+	RegisterPluginCleanup(func(instancekey.Key) { RegisterPluginCleanup(recorder("late")) })
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		runProcessCleanupHooks("plugin-b")
+		runPluginCleanupHooks(keytest.Default("plugin-b"))
 	}()
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("a hook that registers another hook deadlocked the cleanup run: hooks run under the lock")
 	}
-	runProcessCleanupHooks("plugin-c")
-	if got := calls("late"); !slices.Contains(got, "plugin-c") {
+	runPluginCleanupHooks(keytest.Default("plugin-c"))
+	if got := calls("late"); !slices.Contains(got, keytest.Default("plugin-c")) {
 		t.Fatalf("a hook registered by a hook was not called by the next run: %v", got)
 	}
 
@@ -78,13 +81,13 @@ func TestProcessCleanupHooksRegisterWhileRunning(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for range 100 {
-				runProcessCleanupHooks("racer")
+				runPluginCleanupHooks(keytest.Default("racer"))
 			}
 		})
 	}
 	wg.Go(func() {
 		for range 100 {
-			RegisterProcessCleanup(func(string) {})
+			RegisterPluginCleanup(func(instancekey.Key) {})
 		}
 	})
 	wg.Wait()

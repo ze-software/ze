@@ -41,7 +41,7 @@ func (s *Server) selectedConnection(owner plugin.SelectedOwner) (*ipc.PluginConn
 	if err := owner.Current(); err != nil {
 		return nil, err
 	}
-	name, named := owner.Sender().Process()
+	key, named := owner.Sender().Issuer()
 	if !named {
 		return nil, errors.New("current-selection: caller is not a selecting process; use the authenticated selected operation")
 	}
@@ -49,7 +49,7 @@ func (s *Server) selectedConnection(owner plugin.SelectedOwner) (*ipc.PluginConn
 	if manager == nil {
 		return nil, errors.New("current-selection: process manager is unavailable; restart ze before reconciling selected output")
 	}
-	proc := manager.GetProcess(name)
+	proc := manager.Get(key)
 	if proc == nil {
 		return nil, errors.New("current-selection: selecting process is absent; reconcile from the current process incarnation")
 	}

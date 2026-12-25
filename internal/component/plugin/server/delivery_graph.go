@@ -1,4 +1,5 @@
 // Design: docs/architecture/api/architecture.md -- compiled bus delivery index
+// Related: grant_key.go -- the name a grant holds for the key of a process
 // Related: bus_filter.go -- CompiledBus, CompileBus, and CompiledParticipantFilter
 // Related: subscribe.go -- SubscriptionManager, the runtime event subscription table
 

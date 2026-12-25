@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -132,7 +133,7 @@ func announceLab(t *testing.T, steps *retentionSteps) (*Reactor, *Peer) {
 	}))
 	r := New(&Config{ListenAddr: "127.0.0.1:0", LocalAS: 65001})
 	srv := policyFinalPluginServer(t, r, announceRetainer, announceRIB)
-	proc := srv.ProcessManager().GetProcess(announceRIB)
+	proc := srv.ProcessManager().Get(keytest.Default(announceRIB))
 	require.NotNil(t, proc)
 	require.NotNil(t, proc.Bridge())
 	lowEventually(t, proc.Bridge().HasExecuteCommand, "purge-stale callback published")

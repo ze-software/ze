@@ -2310,7 +2310,7 @@ reason the transaction's line cannot tell a plugin's verify refusal from a
 plugin that did not answer or an apply that rolled back, so it carries
 `doctor-config-reload-refused`, never `config-plugin-verify`. A fatal plugin
 whose startup the reload's tier or caller ended is left not running: the
-startup phase records it through `RecordStopped`, so its line carries
+startup phase records it through `RecordStop`, so its line carries
 `doctor-plugin-stopped` and raises nothing more. Every event message passes
 through `report.FitMessage`, which cuts it to the bus's message bound, because
 the bus refuses a longer message and the event would be lost.
@@ -2321,7 +2321,7 @@ the bus refuses a longer message and the event would be lost.
 <!-- test: internal/component/plugin/server/reload_refused_events_test.go TestRefusedReloadRaisesEvent -->
 
 The process manager raises one more error event of this kind, with a fix of
-its own. `ProcessManager.Respawn` stops the process it replaces and waits for
+its own. `ProcessManager.Restart` stops the process it replaces and waits for
 it to end for `Process.StopJoinBound`, that process's exit grace plus one
 second: 2s for a forked plugin, whose process group `superviseExit` kills 1s
 after the stop, and 1s for a plugin that runs in the daemon. The wait is
@@ -2348,7 +2348,7 @@ claims no shared resources for them.
 During this restart, ze takes no further step to end what is left. A second
 restart is no fix, because it replaces the new process. Terminal shutdown
 retains the outgoing physical owner for its bounded join before providers stop.
-<!-- source: internal/component/plugin/process/manager.go -- Respawn -->
+<!-- source: internal/component/plugin/process/manager.go -- Restart -->
 <!-- source: internal/component/plugin/process/manager_shutdown.go -- waitShutdownProcess -->
 
 The fix is the ze command that shows what is left. For a plugin in the daemon,
@@ -2357,7 +2357,7 @@ stacks. For a forked plugin, `ze show log recent | limit component plugin.relay`
 what its processes still write to relayed stderr. Neither command names a PID.
 A forked plugin's group ID is its reaped leader's PID. The kernel can already
 have assigned that PID to another program.
-<!-- source: internal/component/plugin/process/manager.go -- Respawn, respawnJoinMargin -->
+<!-- source: internal/component/plugin/process/manager.go -- Restart, respawnJoinMargin -->
 <!-- source: internal/component/plugin/process/process.go -- StopJoinBound, Wait -->
 <!-- source: internal/component/plugin/process/doctor_records.go -- recordRestartOverlap, restartOverlapText -->
 <!-- test: internal/component/plugin/process/restart_overlap_test.go TestRespawnRecordsAnExpiredJoin -->
@@ -2531,8 +2531,14 @@ state behind.
 
 ### Plugin lifecycle checks
 
+The process manager finds a plugin and its records by the network instance and
+the name together. The reports, the log and the fix commands give the name
+alone, because Ze runs every plugin process in the default instance today.
+<!-- source: internal/component/plugin/process/stopped.go -- recordStoppedLocked, raiseStoppedWarningLocked -->
+<!-- source: internal/component/plugin/instance_key.go -- DefaultKey, ConfigKey -->
+
 Every path that leaves a configured plugin not running records it with the
-process manager (`ProcessManager.RecordStopped`): its failure policy
+process manager (`ProcessManager.RecordStop`): its failure policy
 (`ignore`, or none declared) after an exit, the respawn limit, a failed
 restart, and a startup handshake that did not reach running. The record holds
 the cause, the policy applied, the exit status (an internal plugin's runner
@@ -2547,19 +2553,19 @@ rather than refused; the doctor row prints it whole. A generation that reaches r
 holds the plugin's slot or the respawn limit has disabled the plugin: the
 record is then a newer one, and the manager judges and clears under one lock
 so a supervisor that starts late cannot erase it. Taking the process out of its slot clears it too
-(`RemoveProcess`), after which a failed handshake records the plugin down
+(`ProcessManager.Remove`), after which a failed handshake records the plugin down
 again. A reload's removal (`stopCollectedProcesses`) takes the process out of
 its slot the same way, so a plugin a reload removed while it ran is not
 reported down. Once a reload is accepted, `finishRemovalScope` calls
-`ProcessManager.UnconfigureProcess` for each final removal (and
+`ProcessManager.Unconfigure` for each final removal (and
 `rollbackStartupProcess` drops any process stopped below `StageRunning` during
-a rolled-back reload start), so the removed name leaves `ConfiguredNames`:
+a rolled-back reload start), so the removed plugin leaves `ConfiguredKeys`:
 neither `plugin-stopped`, `request plugin restart`, nor its completion offers
 or accepts a plugin the configuration no longer runs. While a reload is still
-in flight (or after a rejected reload recovers its removals), the name remains
+in flight (or after a rejected reload recovers its removals), the plugin remains
 configured until the scope settles. A plugin that was already down when a
 reload removes its config roots or displaces its FIB selection is recorded on
-the reload acceptance scope and dropped by `ProcessManager.UnconfigureProcess`
+the reload acceptance scope and dropped by `ProcessManager.Unconfigure`
 when the reload is accepted, clearing its configured entry, stop record,
 `doctor-plugin-stopped` row, and any owed per-peer OPEN-policy record and kept
 capability declarations (`clearOpenPolicyOwed`); a rejected reload preserves
@@ -2570,9 +2576,9 @@ plugin's OPEN policy are refused until it runs again, while keeping
 `ze request plugin restart <name>` alone as `Fix`. A candidate
 plugin that a refused reload auto-loaded and whose startup failed at any stage
 (below `StageRunning` or during generation readiness) is unconfigured
-immediately without recording a stop, so neither `ConfiguredNames` nor
+immediately without recording a stop, so neither `ConfiguredKeys` nor
 `doctor-plugin-stopped` retains it. `StartMore` replaces
-the config of a name added back, so the configured set holds each plugin once.
+the config of a plugin added back, so the configured set holds each plugin once.
 External `bus > endpoint` declarations (and their schemas) are read at boot and
 changes to them still require a restart (`RefuseChangedDeclarations`).
 Compiled-in `bus > endpoint` declarations reload: `judgeReloadWriters` starts
@@ -2596,21 +2602,22 @@ plugin made into it, worded for this process by `privilege.RestartRemedy`:
 sentence saying Ze could not tell. `ze signal restart` is never offered: it
 writes the graceful-restart marker and exits without starting a new process,
 so ze comes back only under a supervisor. Once every owed process finishes its
-cleanup (`cleanupProcess` / `lateCleanupOwed`), `ClearStoppedCleanupOwed`
+cleanup (`cleanupProcess` / `cleanupOwed`), `ClearCleanupOwed`
 refreshes the bus warning to drop the cleanup-owed notice while keeping the
 warning active until the plugin runs again.
-`RemoveProcess` and `ReportCrash` also clear the ordinary warnings the plugin
+`Remove` and `RecordCrash` also clear the ordinary warnings the plugin
 raised through `report-issue` (`report.ClearSource` of its name), because only
 the plugin could clear them. A warning reserved by a retained daemon resource
 remains owned by that original resource until its recovery is confirmed.
-<!-- source: internal/component/plugin/process/stopped.go -- RecordStopped, ClearStopped, ClearStoppedForRunning, SetStoppedCleanupOwed, ClearStoppedCleanupOwed, StoppedMessage, StoppedFix, DaemonRestartLastResort, RestartCommand, ExitStatus -->
-<!-- source: internal/component/plugin/process/manager.go -- RemoveProcess, StartMore, ConfiguredNames, UnconfigureProcess -->
+<!-- source: internal/component/plugin/process/stopped.go -- RecordStop, ClearStop, ClearStoppedForRunning, SetCleanupOwed, ClearCleanupOwed, StoppedMessage, StoppedFix, DaemonRestartLastResort, RestartCommand, ExitStatus -->
+<!-- source: internal/component/plugin/process/manager.go -- Remove, StartMore, ConfiguredKeys, Unconfigure -->
 <!-- source: internal/component/plugin/server/failure_policy.go -- superviseProcess, applyFailurePolicy -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- collectProcessesForRemovedConfigPaths, stopCollectedProcesses -->
 <!-- source: internal/component/plugin/server/startup_removal.go -- finishRemovalScope, rollbackStartupProcess -->
 <!-- source: internal/component/plugin/server/reload_dataplane_writer.go -- judgeReloadWriters -->
-<!-- source: internal/component/plugin/server/restart.go -- lateCleanupRecord, lateCleanupOwed, openPolicyOwedRecord, clearOpenPolicyOwed -->
-<!-- source: internal/component/plugin/server/doctor_snapshot.go -- PluginDoctorState, pluginDoctorState -->
+<!-- source: internal/component/plugin/server/restart.go -- lateCleanupRecord, cleanupOwed, openPolicyOwedRecord, clearOpenPolicyOwed -->
+<!-- source: internal/component/plugin/server/doctor_snapshot.go -- PluginDoctorState -->
+<!-- source: internal/component/plugin/server/doctor_snapshot_plugin.go -- pluginStateOf -->
 <!-- source: internal/component/plugin/doctor/checks_runtime.go -- pluginStoppedRow -->
 
 | Check | Phase | Code | Reports | Fix |
@@ -2638,7 +2645,8 @@ error, the subject the parent's command path, the fix the delete command with
 the same selectors). The
 `stop-cleanup-late` entries are written by `Server.stopTransaction` when the
 config transaction does not unwind within its grace, and by `Server.cleanup`
-for every engine `ProcessManager.CleanupLate` names.
+for every engine `ProcessManager.LateCleanups` answers. Such an entry holds the
+plugin's name and no network instance.
 <!-- source: internal/component/plugin/doctor/check_dataplane_writer.go -- checkDataPlaneWriter, dataPlaneWriterRows -->
 <!-- source: internal/plugins/fib/dummy/doctor.go -- checkFIBDummyHoldsRoutes, holdsRoutesDoctorCheck -->
 <!-- source: internal/plugins/fib/dummy/register_doctor_codes.go -- holdsRoutesCodeMeta, invalidChangeCodeMeta -->
@@ -2650,9 +2658,9 @@ for every engine `ProcessManager.CleanupLate` names.
 
 `request plugin restart <name>` restarts a configured plugin, lifting a
 respawn-limit disable because the operator asked for this restart. A running
-plugin is stopped first through `Respawn`, which joins the process it replaces,
-and its failure policy is not applied because the name already holds the
-replacement; the restart holds the config transaction lock, so one in flight
+plugin is stopped first through `RestartReenabled`, which joins the process it
+replaces, and its failure policy is not applied because the stopped process no
+longer holds the plugin's slot; the restart holds the config transaction lock, so one in flight
 refuses it, and an unknown name is refused. Every wait the restart makes under
 that lock has a bound, the replacement's handshake included, and a wait that
 runs out answers as a failed restart (`process-protocol.md`, the restart

@@ -216,7 +216,7 @@ func TestPluginInteractiveRoundTripSocket(t *testing.T) {
 
 	proc := process.NewProcess(plugin.PluginConfig{Name: "socket-echo"})
 	proc.SetConn(engineConn)
-	require.NoError(t, pm.AddProcess(proc.Name(), proc))
+	require.NoError(t, pm.Add(proc.Key(), proc))
 
 	const cmdPrefix = "request socket-echo run"
 	require.NoError(t, srv.Sessions().RegisterDynamicPluginInteractive(proc.Name(), cmdPrefix, InteractiveOneShotBounded))

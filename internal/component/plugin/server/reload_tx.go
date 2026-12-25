@@ -21,13 +21,20 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	txevents "github.com/ze-software/ze/internal/component/config/transaction/events"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 type reloadAcceptanceKey struct{}
+
+// reloadKey is the key of the plugin that a reload or a transaction names by
+// its name alone. It names the default network instance until the participants
+// of a commit are pairs (spec-vrf-4e-1, Phase 5).
+func reloadKey(name string) instancekey.Key { return plugin.DefaultKey(name) }
 
 // A completion targets the process AND connection that applied the transaction.
 type reloadParticipant struct {
@@ -38,7 +45,7 @@ type reloadParticipant struct {
 func (p reloadParticipant) current(s *Server) bool {
 	pm := s.procManager.Load()
 	return p.proc != nil && p.conn != nil && pm != nil &&
-		pm.GetProcess(p.proc.Name()) == p.proc && p.proc.Conn() == p.conn
+		pm.Get(p.proc.Key()) == p.proc && p.proc.Conn() == p.conn
 }
 
 type reloadOperationBatch struct {
@@ -509,7 +516,7 @@ func (s *Server) seedReloadTransactions(ctx context.Context) {
 	transactions := maps.Clone(s.txLock.configTransactions)
 	pm := s.procManager.Load()
 	for name := range transactions {
-		if pm == nil || pm.GetProcess(name) == nil {
+		if pm == nil || pm.Get(reloadKey(name)) == nil {
 			delete(transactions, name)
 		}
 	}
@@ -605,7 +612,7 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 				if seen[name] {
 					return fmt.Errorf("plugin %q waits for routing activation and also applies this change, so it would never be activated", name)
 				}
-				proc := pm.GetProcess(name)
+				proc := pm.Get(reloadKey(name))
 				if proc == nil {
 					continue
 				}
@@ -1623,20 +1630,24 @@ func (s *Server) restartPluginFn() transaction.RestartFunc {
 		return nil
 	}
 	return func(pluginName string) error {
-		return s.restartPlugin(pluginName)
+		_, err := s.restartPluginReplacementMode(reloadKey(pluginName), false)
+		return err
 	}
 }
 
-// restartPlugin restarts a plugin, running or not, for a caller that holds
-// the config transaction lock: the orchestrator when a rollback ack reports
-// CodeBroken (restartPluginFn), and the operator's `request plugin restart`
-// (handlePluginRestart). The failure policy of a plugin that exited asking
-// for a restart calls restartPluginAfterExit, which acquires the transaction
-// lock before its per-name restart controller and runs the same bounded
-// handshake. Because the lock is held, every restart MUST answer within a
-// bound, and every wait below has one:
+// restartPluginReplacementMode restarts the plugin of key, running or not, for a
+// caller that holds the config transaction lock: the orchestrator when a rollback
+// ack reports CodeBroken (restartPluginFn), and the operator's `request plugin
+// restart` (handlePluginRestart). With reenable, once every pre-spawn refusal
+// passes, RestartReenabled lifts any respawn-limit disable and resets respawn
+// counters atomically under ProcessManager.mu.
 //
-//   - Respawn's join of the process it stops: that process's StopJoinBound
+// The failure policy of a plugin that exited asking for a restart calls
+// restartPluginAfterExit, which acquires the transaction lock before its restart
+// controller and runs the same bounded handshake. Because the lock is held, every
+// restart MUST answer within a bound, and every wait below has one:
+//
+//   - Restart's join of the process it stops: that process's StopJoinBound
 //     (2s for a forked plugin on Linux, 1s for one in the daemon).
 //   - The wait for that process's runtime cleanup: restartCleanupGrace (3s).
 //   - The replacement's handshake: restartHandshakeBound, one stage timeout
@@ -1644,58 +1655,16 @@ func (s *Server) restartPluginFn() transaction.RestartFunc {
 //   - The rollback's wait for a replacement it stops: the replacement's
 //     StopJoinBound (rollbackReplacement).
 //
-// The spawner owns the respawn policy (limits, the disabled set); this
-// function owns everything the engine must do around it.
-//
-// The respawn is only half of a restart. It replaces the PROCESS and runs no
-// startup handshake, so the replacement holds no registration, no delivered
-// config, no subscriptions, no commands and no exclusive-role claim set. The
-// three steps below are ordered and none is optional:
-//
-//  1. Respawn, which stops the old process and spawns its replacement.
-//  2. Wait, at most restartCleanupGrace, for the old process's runtime
-//     cleanup, then release its name-keyed registrations, so Stage 1 of the
-//     replacement's handshake is not refused its own plugin's name. A wait
-//     that expires fails the restart: the replacement is stopped the way a
-//     failed handshake stops it, because the late cleanup would remove what
-//     it registered under the same name.
-//  3. Run the handshake on the replacement and start its runtime handler.
-//
-// Step 2 runs AFTER step 1 on purpose: a respawn that is refused (limit
-// exceeded, plugin disabled, no such plugin, a stopped process of the name
-// still owing its cleanup) must leave the running plugin exactly as it found
-// it, and a teardown before the refusal would unregister a plugin that is
-// still serving. Such a refusal wraps transaction.ErrRestartRefused, so the
-// reload answer distinguishes a refused restart from a failed replacement
-// without claiming the old process runs.
-func (s *Server) restartPlugin(pluginName string) error {
-	_, err := s.restartPluginReplacement(pluginName)
-	return err
-}
-
-// restartPluginReplacement returns only the lifetime this operation created.
-// The operator MUST retain it through transaction release before checking its
-// restoration result. Transaction rollback uses restartPlugin's error adapter.
-func (s *Server) restartPluginReplacement(pluginName string) (*process.Process, error) {
-	return s.restartPluginReplacementMode(pluginName, false)
-}
-
-// restartPluginReplacementReenabled is restartPluginReplacement for an
-// operator's explicit restart command (`request plugin restart`): once every
-// pre-spawn refusal passes, RespawnReenabled lifts any respawn-limit disable
-// and resets respawn counters atomically under ProcessManager.mu.
-func (s *Server) restartPluginReplacementReenabled(pluginName string) (*process.Process, error) {
-	return s.restartPluginReplacementMode(pluginName, true)
-}
-
-func (s *Server) restartPluginReplacementMode(pluginName string, reenable bool) (*process.Process, error) {
-	controller, err := s.restartControllers.tryAcquire(pluginName)
+// The spawner owns the respawn policy (limits, the disabled set); the server
+// owns everything the engine must do around it.
+func (s *Server) restartPluginReplacementMode(key instancekey.Key, reenable bool) (*process.Process, error) {
+	controller, err := s.restartControllers.acquire(key)
 	if err != nil {
-		return nil, fmt.Errorf("restart %s: %w: %w", pluginName, transaction.ErrRestartRefused, err)
+		return nil, fmt.Errorf("restart %s: %w: %w", key.Name(), transaction.ErrRestartRefused, err)
 	}
 	defer controller.release()
 
-	return s.restartReplacementWithin(pluginName, s.boundedRestartHandshake, reenable)
+	return s.restartReplacementOf(key, s.boundedRestartHandshake, reenable)
 }
 
 // restartPluginAfterExit restarts a plugin for its failure policy. It acquires
@@ -1742,7 +1711,7 @@ func (s *Server) restartPluginAfterExitWithStatus(outgoing *process.Process, exi
 		return nil
 	}
 	// refuse-by-default: guards applyFailurePolicy -- a pending reload removal owns this plugin until its recovery or acceptance settles
-	if s.removalPendingFor(name) {
+	if s.removalPendingOf(outgoing.Key()) {
 		return nil
 	}
 	pm := s.procManager.Load()
@@ -1750,45 +1719,61 @@ func (s *Server) restartPluginAfterExitWithStatus(outgoing *process.Process, exi
 		return fmt.Errorf("no process manager available to restart %s", name)
 	}
 	// refuse-by-default: guards applyFailurePolicy -- a superseded generation no longer owns a restart of this name
-	if pm.GetProcess(name) != outgoing {
+	if pm.Get(outgoing.Key()) != outgoing {
 		return nil
 	}
 
-	controller, err := s.restartControllers.wait(ctx, name)
+	controller, err := s.restartControllers.waitFor(ctx, outgoing.Key())
 	if err != nil {
 		return err
 	}
 	defer controller.release()
 
 	// refuse-by-default: guards applyFailurePolicy -- a pending reload removal may have claimed this plugin before the controller settled
-	if s.removalPendingFor(name) {
+	if s.removalPendingOf(outgoing.Key()) {
 		return nil
 	}
 	// refuse-by-default: guards applyFailurePolicy -- a superseded generation no longer owns a restart of this name
-	if pm.GetProcess(name) != outgoing {
+	if pm.Get(outgoing.Key()) != outgoing {
 		return nil
 	}
-	err = s.restartPluginWithin(name, s.boundedRestartHandshake)
+	_, err = s.restartReplacementOf(outgoing.Key(), s.boundedRestartHandshake, false)
 	if err != nil {
 		s.retireRefusedExit(outgoing, pm, err, exitStatus)
 	}
 	return err
 }
 
-// restartPluginWithin is the restart both entry points run, with the
-// handshake bounded by handshake.
-func (s *Server) restartPluginWithin(pluginName string, handshake handshakeScope) error {
-	_, err := s.restartReplacementWithin(pluginName, handshake, false)
-	return err
-}
-
-// restartReplacementWithin retains the exact Process even when its later
-// restoration fails. Callers that need only a failure use restartPluginWithin.
+// restartReplacementOf is the restart every entry point runs, with the
+// handshake bounded by handshake. It retains the exact Process even when its
+// later restoration fails.
 // Pre-spawn refusals (transaction.ErrRestartRefused) preserve whatever stop
 // record already exists (such as StopRespawnLimit) instead of overwriting it
 // with StopRestartFailed.
-func (s *Server) restartReplacementWithin(pluginName string, handshake handshakeScope, reenable bool) (*process.Process, error) {
-	replacement, err := s.restartPluginProcess(pluginName, handshake, reenable)
+//
+// The respawn is only half of a restart. It replaces the PROCESS and runs no
+// startup handshake, so the replacement holds no registration, no delivered
+// config, no subscriptions, no commands and no exclusive-role claim set. The
+// three steps below are ordered and none is optional:
+//
+//  1. Restart, which stops the old process and spawns its replacement.
+//  2. Wait, at most restartCleanupGrace, for the old process's runtime
+//     cleanup, then release its registrations, so Stage 1 of the replacement's
+//     handshake is not refused its own plugin's name. A wait that expires fails
+//     the restart: the replacement is stopped the way a failed handshake stops
+//     it, because the late cleanup would remove what it registered under the
+//     same name.
+//  3. Run the handshake on the replacement and start its runtime handler.
+//
+// Step 2 runs AFTER step 1 on purpose: a respawn that is refused (limit
+// exceeded, plugin disabled, no such plugin, a stopped process of the plugin
+// still owing its cleanup) must leave the running plugin exactly as it found
+// it, and a teardown before the refusal would unregister a plugin that is
+// still serving. Such a refusal wraps transaction.ErrRestartRefused, so the
+// reload answer distinguishes a refused restart from a failed replacement
+// without claiming the old process runs.
+func (s *Server) restartReplacementOf(key instancekey.Key, handshake handshakeScope, reenable bool) (*process.Process, error) {
+	replacement, err := s.restartPluginProcess(key, handshake, reenable)
 	if err == nil {
 		return replacement, nil
 	}
@@ -1800,10 +1785,10 @@ func (s *Server) restartReplacementWithin(pluginName string, handshake handshake
 	if errors.Is(err, transaction.ErrRestartRefused) {
 		if errors.Is(err, errReplacedCleanupLate) {
 			if pm := s.procManager.Load(); pm != nil {
-				if s.lateCleanupOwed(pluginName) {
-					pm.SetStoppedCleanupOwed(pluginName)
-					if !s.lateCleanupOwed(pluginName) {
-						pm.ClearStoppedCleanupOwed(pluginName)
+				if s.cleanupOwed(key) {
+					logRefusedChange("record the cleanup that the plugin owes", key, pm.SetCleanupOwed(key))
+					if !s.cleanupOwed(key) {
+						logRefusedChange("clear the cleanup that the plugin owes", key, pm.ClearCleanupOwed(key))
 					}
 				}
 			}
@@ -1814,15 +1799,15 @@ func (s *Server) restartReplacementWithin(pluginName string, handshake handshake
 	// failure policy, a reload rollback, `request plugin restart`), so it is
 	// recorded, and doctor-plugin-stopped names it with the error.
 	if pm := s.procManager.Load(); pm != nil {
-		cleanupOwed := s.lateCleanupOwed(pluginName)
-		pm.RecordStopped(pluginName, process.PluginStop{
+		cleanupOwed := s.cleanupOwed(key)
+		recordStop(pm, key, process.PluginStop{
 			Cause:       process.StopRestartFailed,
 			Detail:      err.Error(),
 			CleanupOwed: cleanupOwed,
 		})
 		if cleanupOwed {
-			if !s.lateCleanupOwed(pluginName) {
-				pm.ClearStoppedCleanupOwed(pluginName)
+			if !s.cleanupOwed(key) {
+				logRefusedChange("clear the cleanup that the plugin owes", key, pm.ClearCleanupOwed(key))
 			}
 		}
 	}
@@ -1831,14 +1816,15 @@ func (s *Server) restartReplacementWithin(pluginName string, handshake handshake
 
 // restartPluginProcess is the restart itself. Once stopUnderWay is true
 // (from SignalShutdownRequested through the config fence, stop drain, and
-// teardown), it refuses before calling ProcessManager.Respawn or
-// RespawnReenabled with transaction.ErrRestartRefused wrapping
-// process.ErrDaemonStopping (which restartReplacementWithin handles without
-// writing a stop record). A restart whose Respawn had already returned before
-// SignalShutdownRequested completes its handshake cleanly. Once Respawn
+// teardown), it refuses before calling ProcessManager.Restart or
+// RestartReenabled with transaction.ErrRestartRefused wrapping
+// process.ErrDaemonStopping (which restartReplacementOf handles without
+// writing a stop record). A call whose Restart had already returned before
+// SignalShutdownRequested completes its handshake cleanly. Once Restart
 // succeeds, every answer retains that exact lifetime, including an error after
 // its disposal.
-func (s *Server) restartPluginProcess(pluginName string, handshake handshakeScope, reenable bool) (*process.Process, error) {
+func (s *Server) restartPluginProcess(key instancekey.Key, handshake handshakeScope, reenable bool) (*process.Process, error) {
+	pluginName := key.Name()
 	if s.spawner == nil {
 		return nil, fmt.Errorf("no plugin spawner available to restart %s", pluginName)
 	}
@@ -1848,7 +1834,7 @@ func (s *Server) restartPluginProcess(pluginName string, handshake handshakeScop
 	}
 
 	// Refuse any respawn once daemon stop began (config fence, drain, or
-	// teardown), before checking late cleanup or calling ProcessManager.Respawn.
+	// teardown), before checking late cleanup or calling ProcessManager.Restart.
 	if s.stopUnderWay() {
 		return nil, fmt.Errorf("respawn %s: %w: %w", pluginName, transaction.ErrRestartRefused, process.ErrDaemonStopping)
 	}
@@ -1856,11 +1842,11 @@ func (s *Server) restartPluginProcess(pluginName string, handshake handshakeScop
 	// A process an earlier restart stopped and could not wait for still owes
 	// its cleanup, which removes what is keyed by the plugin's name. A new
 	// generation started now would lose its routes and hook state to it.
-	if s.lateCleanupOwed(pluginName) {
+	if s.cleanupOwed(key) {
 		return nil, fmt.Errorf("restart %s: %w: %w", pluginName, transaction.ErrRestartRefused, errReplacedCleanupLate)
 	}
 
-	old := pm.GetProcess(pluginName)
+	old := pm.Get(key)
 	startupBudget := previousStartupBudget(old)
 	declarationsBefore := declaredPeerMetadata(old)
 	var (
@@ -1868,9 +1854,9 @@ func (s *Server) restartPluginProcess(pluginName string, handshake handshakeScop
 		err     error
 	)
 	if reenable {
-		newProc, err = pm.RespawnReenabled(pluginName)
+		newProc, err = pm.RestartReenabled(key)
 	} else {
-		newProc, err = pm.Respawn(pluginName)
+		newProc, err = pm.Restart(key)
 	}
 	if respawnRefused(err) {
 		return nil, fmt.Errorf("respawn %s: %w: %w", pluginName, transaction.ErrRestartRefused, err)
@@ -1909,7 +1895,7 @@ func (s *Server) restartPluginProcess(pluginName string, handshake handshakeScop
 }
 
 // respawnRefused reports whether err is one of the refusals
-// ProcessManager.Respawn returns BEFORE it stops the process it replaces.
+// ProcessManager.Restart returns BEFORE it stops the process it replaces.
 // The old process may already have exited. Any other Respawn error comes from
 // starting the replacement, after the old process was stopped.
 func respawnRefused(err error) bool {

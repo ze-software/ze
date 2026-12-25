@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -48,7 +49,7 @@ func TestFilterPeersWaitOutlivesTheProcess(t *testing.T) {
 
 	proc := process.NewProcess(plugin.PluginConfig{Name: endpoint})
 	proc.SetRegistration(&plugin.PluginRegistration{Done: true, Filters: filters(false)})
-	require.NoError(t, s.procManager.Load().AddProcess(endpoint, proc))
+	require.NoError(t, s.procManager.Load().Add(keytest.Default(endpoint), proc))
 	check("lists", false, true)
 
 	s.filterDeclarations.record(endpoint, nil)

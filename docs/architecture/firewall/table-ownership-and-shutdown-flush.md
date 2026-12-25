@@ -477,7 +477,7 @@ from a build that wrote it. The file is written to be deleted.
 ## Rule 3: teardown belongs to the firewall engine, gated by config
 
 A daemon stop ends the plugins in the reverse of their start order
-(`ProcessManager.StopInOrder`), so copp, policy routing, ddos-local and BGP end
+(`ProcessManager.StopByTier`), so copp, policy routing, ddos-local and BGP end
 before the firewall engine. That order is not a promise. One time limit, 3
 seconds, covers all the plugins. When it ends, Ze signals the plugins that are
 left without a wait between them. When Ze has no start order to reverse, it stops
@@ -485,8 +485,8 @@ them all together. A withdraw that copp makes after its own `Run` can therefore
 still meet the firewall engine's `CloseBackend`. Once the backend is closed, the
 table cannot be removed: a fresh backend refuses to delete a `ze_` table that is
 not in its own applied set.
-<!-- source: internal/component/plugin/process/manager.go -- StopInOrder -->
-<!-- source: internal/component/plugin/process/manager_shutdown.go -- stopEngines -->
+<!-- source: internal/component/plugin/process/manager.go -- StopByTier -->
+<!-- source: internal/component/plugin/process/manager_shutdown.go -- stopTiers -->
 <!-- source: internal/component/plugin/process/exit_grace_norace.go -- pluginStopGrace -->
 
 The `flush-on-shutdown` boolean leaf, default true, drives `FlushAllTables` from

@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -119,7 +120,7 @@ func TestHeldReceivedRouteIsSentAgainAsFirstSent(t *testing.T) {
 				// The relaying process keeps the route while the source is down.
 				done := make(chan struct{})
 				t.Cleanup(func() { close(done) })
-				owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(rsFixtureRelay), done, nil)
+				owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(rsFixtureRelay)), done, nil)
 				require.NoError(t, err)
 				original := f.source.currentSession()
 				receipt := original.sourceReceiptID()
@@ -142,7 +143,7 @@ func TestHeldReceivedRouteIsSentAgainAsFirstSent(t *testing.T) {
 					session.initialReplay.Store(71)
 				}
 				f.destination.establishedSession.Store(session)
-				sender, err := plugin.ProcessSender(rsFixtureRelay).WithDestination(f.destination.sourceOwner, session.initialReplay.Load())
+				sender, err := plugin.SenderOf(keytest.Default(rsFixtureRelay)).WithDestination(f.destination.sourceOwner, session.initialReplay.Load())
 				require.NoError(t, err)
 				bound := plugin.WithOriginProducerContext(t.Context(), owner, nil)
 				api := &reactorAPIAdapter{r: f.r}

@@ -13,6 +13,7 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -41,15 +42,15 @@ func TestRestartJoinsSeparatelyBudgetedConfigurationAndInitialization(t *testing
 			})
 			return &sdk.Registration{ApplyBudget: 120}
 		})
-		before := s.procManager.Load().GetProcess(name)
+		before := s.procManager.Load().Get(keytest.Default(name))
 		began := time.Now()
-		if err := s.restartPlugin(name); err != nil {
+		if err := s.restartPlugin(keytest.Default(name)); err != nil {
 			t.Fatalf("accepted configuration and initialization failed: %v", err)
 		}
 		if elapsed := time.Since(began); elapsed < 200*time.Second {
 			t.Fatalf("restart returned before both callbacks completed: %s", elapsed)
 		}
-		replacement := s.procManager.Load().GetProcess(name)
+		replacement := s.procManager.Load().Get(keytest.Default(name))
 		if replacement == nil || replacement == before || replacement.Stage() != plugin.StageRunning {
 			t.Fatal("restart did not admit the initialized replacement")
 		}
@@ -91,15 +92,15 @@ func TestLifetimeRestartRetainsSlowStagePolicy(t *testing.T) {
 					}
 					return &sdk.Registration{}
 				})
-				before := s.procManager.Load().GetProcess(pluginName)
+				before := s.procManager.Load().Get(keytest.Default(pluginName))
 				began := time.Now()
-				if err := s.restartPluginWithin(pluginName, s.boundedRestartHandshake); err != nil {
+				if err := s.restartPluginWithin(keytest.Default(pluginName), s.boundedRestartHandshake); err != nil {
 					t.Fatalf("slow replacement failed before its bounded handshake ended: %v", err)
 				}
 				if elapsed := time.Since(began); elapsed < 10*time.Second {
 					t.Fatalf("restart admitted an unfinished stage after %s", elapsed)
 				}
-				replacement := s.procManager.Load().GetProcess(pluginName)
+				replacement := s.procManager.Load().Get(keytest.Default(pluginName))
 				if replacement == nil || replacement == before || replacement.Stage() != plugin.StageRunning {
 					t.Fatal("bounded restart did not admit the initialized replacement")
 				}

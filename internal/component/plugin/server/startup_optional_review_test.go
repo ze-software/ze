@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -214,7 +215,7 @@ func TestAcceptedReloadKeepsWhatARejectedOlderScopeStarted(t *testing.T) {
 			defer finishOlder(false) //nolint:errcheck // Cleanup; the completion outcome is asserted below.
 			require.NoError(t, s.ReloadConfig(olderCtx, older))
 			assertRunning(t, pm, optProvider)
-			provider := pm.GetProcess(optProvider)
+			provider := pm.Get(keytest.Default(optProvider))
 
 			if rejectFirst {
 				newerCtx, finishNewer := s.DeferReloadAcceptance(t.Context())
@@ -228,10 +229,10 @@ func TestAcceptedReloadKeepsWhatARejectedOlderScopeStarted(t *testing.T) {
 			}
 
 			assert.Equal(t, newer, reactor.GetConfigTree(), "the accepted config runs")
-			assert.Same(t, provider, pm.GetProcess(optProvider), "the provider the accepted config needs keeps running")
+			assert.Same(t, provider, pm.Get(keytest.Default(optProvider)), "the provider the accepted config needs keeps running")
 			assertRunning(t, pm, optProvider, optLater)
 			assert.Eventually(t, func() bool {
-				_, down := pm.Stopped(optProvider)
+				_, down := pm.StopOf(keytest.Default(optProvider))
 				return !down
 			}, 5*time.Second, 10*time.Millisecond, "a provider that runs carries no stop record")
 		})
@@ -255,7 +256,7 @@ func TestRejectedScopeHoldsDownABootDropItStarted(t *testing.T) {
 	for _, tc := range bootDropReloadCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			s, pm, reactor, refuse := bootDroppedProvider(t, tc.impliedEndpoint)
-			bootStop, _ := pm.Stopped(optProvider)
+			bootStop, _ := pm.StopOf(keytest.Default(optProvider))
 			bootReason, bootRecorded := s.AutoLoadReasonFor(optProvider)
 			require.True(t, bootRecorded, "boot keeps the reason of the provider it left out")
 			running := reactor.GetConfigTree()
@@ -269,9 +270,9 @@ func TestRejectedScopeHoldsDownABootDropItStarted(t *testing.T) {
 
 			assert.Equal(t, running, reactor.GetConfigTree(), "the running config keeps serving")
 			assertLeftOut(t, pm, optProvider)
-			stop, _ := pm.Stopped(optProvider)
+			stop, _ := pm.StopOf(keytest.Default(optProvider))
 			assert.Equal(t, bootStop.Detail, stop.Detail, "the boot stop record returns")
-			assert.Contains(t, pm.ConfiguredNames(), optProvider, "the provider stays configured")
+			assert.Contains(t, pm.ConfiguredKeys(), keytest.Default(optProvider), "the provider stays configured")
 			reason, recorded := s.AutoLoadReasonFor(optProvider)
 			require.True(t, recorded, "the reason boot recorded returns")
 			assert.Equal(t, bootReason, reason)
@@ -302,18 +303,18 @@ func TestReloadRemovingTheLoaderDropsABootDrop(t *testing.T) {
 	require.True(t, recorded, "boot keeps the reason of the provider it left out")
 	assert.Equal(t, AutoLoadReasonDependency, reason.Kind)
 	assert.Equal(t, optOwner, reason.Source)
-	sibling := pm.GetProcess(optSibling)
+	sibling := pm.Get(keytest.Default(optSibling))
 	candidate := map[string]any{optSiblingRoot: map[string]any{"enabled": true}}
 
 	require.NoError(t, s.ReloadConfig(t.Context(), candidate))
 
 	assert.Equal(t, candidate, reactor.GetConfigTree(), "the reload's config runs")
-	assert.Same(t, sibling, pm.GetProcess(optSibling), "the sibling runs on")
-	assert.Nil(t, pm.GetProcess(optOwner), "the owner of the removed section stops")
+	assert.Same(t, sibling, pm.Get(keytest.Default(optSibling)), "the sibling runs on")
+	assert.Nil(t, pm.Get(keytest.Default(optOwner)), "the owner of the removed section stops")
 	for _, name := range []string{optProvider, optProviderUser} {
-		_, down := pm.Stopped(name)
+		_, down := pm.StopOf(keytest.Default(name))
 		assert.False(t, down, "%s: a plugin nothing needs carries no stop record", name)
-		assert.NotContains(t, pm.ConfiguredNames(), name, "%s: a plugin nothing needs is no longer configured", name)
+		assert.NotContains(t, pm.ConfiguredKeys(), keytest.Default(name), "%s: a plugin nothing needs is no longer configured", name)
 		_, recorded := s.AutoLoadReasonFor(name)
 		assert.False(t, recorded, "%s: a plugin nothing needs keeps no reason", name)
 	}

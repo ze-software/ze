@@ -97,7 +97,7 @@ func TestUpdateRouteLegacyDeadlineKeepsOrdinaryReceiverContract(t *testing.T) {
 func TestOriginProducerContextCapturesOriginalProcess(t *testing.T) {
 	host := &Server{ctx: t.Context()}
 	proc := nativeOwnerProcess(t, host)
-	command := &CommandContext{Server: host, Process: proc, RequestContext: t.Context(), Sender: plugin.ProcessSender(proc.Name())}
+	command := &CommandContext{Server: host, Process: proc, RequestContext: t.Context(), Sender: plugin.SenderOf(proc.Key())}
 	owner, err := plugin.OriginProducerFromContext(command.OriginContext())
 	require.NoError(t, err)
 	original, err := proc.SelectedOwner()

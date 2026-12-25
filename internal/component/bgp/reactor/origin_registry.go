@@ -52,7 +52,7 @@ func (a *reactorAPIAdapter) retireTrackedOriginBatch(ctx context.Context, batch 
 				if a.r.api == nil {
 					return nil, errors.New("origin registry retirement has no deciding-process connection")
 				}
-				if _, _, err := a.r.api.OriginIntakeOwner(configured.Name()); err != nil {
+				if _, _, err := a.r.api.OriginIntakeOwnerOf(processKey(configured.Name())); err != nil {
 					return nil, err
 				}
 			}

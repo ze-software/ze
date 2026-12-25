@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -201,7 +202,7 @@ func TestPolicyReloadRelaySendsOnlyChangedRoutes(t *testing.T) {
 		flip[i].InitialUpdate = true
 	}
 	sent = announced(func() {
-		require.NoError(t, api.RelayStoredRoute(destination.Settings().Address, flip, plugin.ProcessSender("policy-retained-page")))
+		require.NoError(t, api.RelayStoredRoute(destination.Settings().Address, flip, plugin.SenderOf(keytest.Default("policy-retained-page"))))
 	})
 	require.Len(t, sent, 2, "an interface flip sends every route of the family again")
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // adjOutEverySession is a departure bound above every generation a test
@@ -197,7 +198,7 @@ func TestStaleAddPathDepartureSparesNewerSessionIdentifier(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	require.NoError(t, (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, &departure,
-		[]*Peer{destination}, plugin.ProcessSender("bgp-rs")))
+		[]*Peer{destination}, plugin.SenderOf(keytest.Default("bgp-rs"))))
 
 	var got [][]byte
 	for _, written := range recoveryWrittenUpdates(t, conn.written()[setup:]) {

@@ -129,10 +129,10 @@ func TestServerCurrentExportOfferDirectAndFramed(t *testing.T) {
 		proc := selectedCurrentProcess(t, host)
 		proc.SetRegistration(&plugin.PluginRegistration{Name: proc.Name(), CurrentExportOffer: true})
 		manager := process.NewProcessManager(nil)
-		require.NoError(t, manager.AddProcess(proc.Name(), proc))
+		require.NoError(t, manager.Add(proc.Key(), proc))
 		host.procManager.Store(manager)
 
-		owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(proc.Name()), proc.Done(), proc.EngineDone())
+		owner, err := plugin.NewSelectedOwner(plugin.SenderOf(proc.Key()), proc.Done(), proc.EngineDone())
 		require.NoError(t, err)
 
 		calls := 0
@@ -151,7 +151,7 @@ func TestServerCurrentExportOfferDirectAndFramed(t *testing.T) {
 		// Replacement process with the same name must not inherit authority.
 		replacement := selectedCurrentProcess(t, host)
 		replacement.SetRegistration(&plugin.PluginRegistration{Name: proc.Name(), CurrentExportOffer: true})
-		require.NoError(t, manager.AddProcess(proc.Name(), replacement))
+		require.NoError(t, manager.Add(proc.Key(), replacement))
 		replacement.Bridge().SetCurrentExportOffer(func(_ context.Context, input rpc.CurrentExportOfferInput) (*rpc.CurrentExportOfferOutput, error) {
 			return currentExportOfferServerAnswer(input), nil
 		})
@@ -165,10 +165,10 @@ func TestServerCurrentExportOfferDirectAndFramed(t *testing.T) {
 		proc := selectedCurrentProcess(t, host)
 		proc.SetRegistration(&plugin.PluginRegistration{Name: proc.Name(), CurrentExportOffer: false})
 		manager := process.NewProcessManager(nil)
-		require.NoError(t, manager.AddProcess(proc.Name(), proc))
+		require.NoError(t, manager.Add(proc.Key(), proc))
 		host.procManager.Store(manager)
 
-		owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(proc.Name()), proc.Done(), proc.EngineDone())
+		owner, err := plugin.NewSelectedOwner(plugin.SenderOf(proc.Key()), proc.Done(), proc.EngineDone())
 		require.NoError(t, err)
 
 		proc.Bridge().SetCurrentExportOffer(func(_ context.Context, input rpc.CurrentExportOfferInput) (*rpc.CurrentExportOfferOutput, error) {

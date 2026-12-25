@@ -1061,7 +1061,7 @@ released. Missing, old or retired receipts fail; a late worker cannot obtain a
 replacement token to finish old work. Explicit operator readiness is a no-op.
 This fence does not delay Ze's independently owned End-of-RIB.
 <!-- source: internal/component/bgp/plugins/cmd/peer/session.go -- handlePeerSessionReady -->
-<!-- source: internal/component/bgp/reactor/peer.go -- creditAPIReady -->
+<!-- source: internal/component/bgp/reactor/peer.go -- creditAPIReadyContext -->
 
 ### BGP Namespace
 

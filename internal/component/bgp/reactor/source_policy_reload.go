@@ -544,7 +544,7 @@ func (inv *sourceInvalidation) capture() error {
 	}
 	granted := inv.r.api.DeliveryGraph().Receivers(events.LookupNamespaceID(bgpevents.Namespace),
 		events.LookupEventTypeID(bgpevents.EventUpdate), events.DirReceived, inv.peer.addrString)
-	owners, err := inv.r.api.CaptureSourcePolicyOwners(slices.Clone(granted))
+	owners, err := inv.r.api.CaptureSourcePolicyOwnersOf(processKeys(granted))
 	if err != nil {
 		return fmt.Errorf("peer %s: %w", inv.peer.addrString, err)
 	}

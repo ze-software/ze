@@ -1096,9 +1096,11 @@ the loaded config's references under that name, and at run time a member
 reaches the process running the plugin whatever its endpoint is called. A
 second endpoint running the same plugin, when the plugin declares filters or
 insertions, is refused at its Stage 1 naming both endpoints: a reference could
-not say which one judges the route.
+not say which one judges the route. Both the refusal and the lookup stay inside
+one network instance. A reference means the default instance, where Ze runs
+every plugin process today.
 <!-- source: internal/component/plugin/process/process.go -- Process.RegistrationName -->
-<!-- source: internal/component/plugin/process/manager.go -- ProcessManager.ProcessServing, ProcessManager.BlocksServing, AmbiguousRegistration -->
+<!-- source: internal/component/plugin/process/manager.go -- ProcessManager.Serving, ProcessManager.BlocksIn, AmbiguousRegistration -->
 <!-- source: internal/component/plugin/server/startup_driver.go -- runStartupHandshake -->
 <!-- source: internal/component/plugin/server/server.go -- refuseAmbiguousRegistration, CallFilterUpdate -->
 
@@ -1583,8 +1585,9 @@ for automatic `respawn true`. An explicit configuration reload (for any
 configured down plugin not removed by the candidate, not a never-started
 boot-dropped optional-only plugin in `optionalLeftOut`, and not disabled by the
 respawn limit) and an operator's `ze request plugin restart <name>` both start a
-configured down plugin again through `restartPluginReplacement` /
-`restartPluginReplacementReenabled`.
+configured down plugin again through `restartPluginReplacementMode`. Only the
+operator's command passes `reenable = true`, which lifts a respawn-limit
+disable.
 
 The `respawn` leaf of a `bus { endpoint <name> { external { ... } } }` block is
 the operator's request inside that declaration. It can ask for less and never
@@ -1633,10 +1636,10 @@ The warning clears when the plugin runs again, and when a reload removes it from
 the configuration.
 
 When a generation ends with no successor (`ignore`, unspecified, unknown, or a
-post-exit `restart` refused before `Respawn` stopped anything) while daemon stop
+post-exit `restart` refused before `ProcessManager.Restart` stopped anything) while daemon stop
 is not under way (`!stopUnderWay`), the supervisor retires it after its runtime
 cleanup finishes. It first takes the config transaction lock and then the
-per-name restart controller, the reservations and order a failure-policy restart
+plugin's restart controller, the reservations and order a failure-policy restart
 takes (`txLock` -> `restartControllers`), so the retirement never runs inside a
 reload, removal or restart that holds the transaction; under both it rechecks
 any pending removal and the exact slot. It then retires the generation
@@ -1649,8 +1652,8 @@ answer shapes, and non-OPEN-policy capabilities; the registry row and the
 command declarations leave in one step under `startupRegistrationMu`
 (`withdrawPluginCommands`), so no other plugin's Stage 1 takes a command name
 whose declarations are still held), the loaded mark is cleared
-(`unmarkPluginConfigLoaded`), and `RecordStopped` is written AFTER slot removal
-so `RemoveProcess` does not clear the stop record or its `doctor-plugin-stopped`
+(`unmarkPluginConfigLoaded`), and `RecordStop` runs AFTER slot removal
+so `ProcessManager.Remove` does not clear the stop record or its `doctor-plugin-stopped`
 warning (historical `doctor-plugin-crashed` error events remain in the report
 ring). A `CodeBroken` restart refused before stopping keeps the running
 generation's slot and registrations untouched. Once the stop signal has arrived
@@ -1682,7 +1685,7 @@ the stopped process's runtime cleanup, which runs only once its in-flight calls
 into the engine have returned. A wait that expires fails the restart: the
 replacement is stopped the way a failed handshake stops it, because the late
 cleanup removes what is keyed by the plugin's name, and each later restart of
-the name is refused until every recorded stopped process of that name has
+the plugin is refused until every recorded stopped process of that plugin has
 finished its cleanup. Both the `doctor-plugin-stopped` report-bus warning
 (`ze show warnings` and the daemon WARN log) and `ze show doctor`'s
 `plugin-stopped` row render from one shared declaration
@@ -1691,29 +1694,29 @@ finished its cleanup. Both the `doctor-plugin-stopped` report-bus warning
 while the message carries the cleanup-owed refusal explanation and
 `privilege.RestartRemedy()` last resort whenever cleanup is owed. Once every
 recorded stopped process finishes its cleanup (`cleanupProcess` /
-`lateCleanupOwed`), `ClearStoppedCleanupOwed` refreshes the bus warning to drop
+`cleanupOwed`), `ClearCleanupOwed` refreshes the bus warning to drop
 the cleanup-owed notice while keeping the warning active until the plugin runs
 again.
 
 Every configuration reload (`reloadConfig`), with or without a configuration
 difference, also checks the process manager's stop records
-(`ProcessManager.StoppedNames`) before taking the no-change fast path or
+(`ProcessManager.StoppedKeys`) before taking the no-change fast path or
 building the affected transaction set. Excluding plugins the candidate removes
 (`collectReloadStopProcesses`), plugins already holding a live slot, and
 never-started boot-dropped optional-only plugins (`optionalLeftOut`, which stay
 on the optional-drop path until a reload needs them), `reloadRestartDownNames`
 orders the remaining configured down plugins in dependency tiers and
-`restartDownPluginsForReload` restarts each through `restartPluginReplacement`
-(`reenable = false`). A restarted plugin completes the five stages with the
+`restartDownPluginsForReload` restarts each through
+`restartPluginReplacementMode` (`reenable = false`). A restarted plugin completes the five stages with the
 running configuration, clears its stop record (`ClearStoppedForRunning`), and
 then participates in verify and apply of any candidate diff. A reload never
 lifts a respawn-limit disable (only `ze request plugin restart <name>` does),
-and honors the late-cleanup refusal (`lateCleanupOwed`). If any down plugin
+and honors the late-cleanup refusal (`cleanupOwed`). If any down plugin
 cannot start, the reload is refused as a whole before anything of the candidate
 is applied, raising `doctor-config-reload-refused` with
 `ze request plugin restart <name>` as its fix while leaving the plugin's stop
 record reflecting the current cause.
-<!-- source: internal/component/plugin/process/stopped.go -- (*ProcessManager).StoppedNames -->
+<!-- source: internal/component/plugin/process/stopped.go -- (*ProcessManager).StoppedKeys -->
 <!-- source: internal/component/plugin/server/reload.go -- (*Server).reloadConfig, (*Server).reloadRestartDownNames, (*Server).restartDownPluginsForReload, reloadDownPluginFailure -->
 
 When a configured plugin that validates OPEN messages (`WantsValidateOpen`) and
@@ -1739,20 +1742,29 @@ rejected), or when an ad-hoc session ends (`releaseAdHocRegistrations`).
 <!-- source: internal/component/plugin/server/restart.go -- openPolicyOwedRecord, keepsPerPeerOpenPolicy, releaseOrKeepOpenPolicyCapabilities, clearOpenPolicyOwedForRunning, clearOpenPolicyOwed, releasePluginRegistrations -->
 <!-- source: internal/component/plugin/server/server.go -- PluginsWithPerPeerOpenPolicy -->
 <!-- source: internal/component/plugin/server/startup_removal.go -- finishRemovalScope, unconfigureProcessless -->
-<!-- source: internal/component/plugin/server/doctor_snapshot.go -- PluginDoctorState, pluginDoctorState -->
+<!-- source: internal/component/plugin/server/doctor_snapshot.go -- PluginDoctorState -->
+<!-- source: internal/component/plugin/server/doctor_snapshot_plugin.go -- pluginStateOf -->
 <!-- source: internal/component/plugin/doctor/checks_runtime.go -- pluginStoppedRow -->
 
-Each configured name has one restart controller through process replacement,
+The process slot, the stop record, the respawn count, the late-cleanup record
+and the restart controller of a plugin are each found by its network instance
+and its name together. Ze runs every plugin process in the default instance
+today, so the name an operator types finds one plugin.
+<!-- source: internal/component/plugin/process/manager.go -- ProcessManager -->
+<!-- source: internal/component/plugin/server/restart.go -- lateCleanupRecord -->
+<!-- source: internal/component/plugin/instance_key.go -- DefaultKey, ConfigKey -->
+
+Each configured plugin has one restart controller through process replacement,
 outgoing cleanup, startup, and result recording. An operator or rollback restart
-refuses a name whose controller is still active, before changing its process or
+refuses a plugin whose controller is still active, before changing its process or
 stop record. Failure-policy restart acquires the config transaction lock first
 and then waits for any earlier controller within the daemon lifetime (global
 lock order `txLock` -> `restartControllers`), checking its exact outgoing
 process and pending removals under both reservations before replacing anything.
 A delayed failure of an older generation cannot replace
 the current generation or remove its registrations.
-<!-- source: internal/component/plugin/server/restart_controller.go -- restartControllerSet.tryAcquire, restartControllerSet.wait, restartController.release -->
-<!-- source: internal/component/plugin/server/reload_tx.go -- restartPlugin, restartPluginAfterExit, restartPluginWithin -->
+<!-- source: internal/component/plugin/server/restart_controller.go -- restartControllerSet.acquire, restartControllerSet.waitFor, restartController.release -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- restartPluginReplacementMode, restartPluginAfterExitWithStatus, restartReplacementOf -->
 <!-- source: internal/component/plugin/server/register_plugin_restart.go -- pluginRestartFailure -->
 
 Before an intentional restart stops its outgoing process, the manager withdraws
@@ -1761,7 +1773,7 @@ an unexpected fatal exit. The admitted replacement call retains physical
 ownership of the outgoing process through its actual join. If the join expires,
 that owner remains responsible for terminal shutdown before providers close.
 The replacement becomes current only after its own process start succeeds.
-<!-- source: internal/component/plugin/process/manager.go -- Respawn -->
+<!-- source: internal/component/plugin/process/manager.go -- Restart -->
 
 Every plugin restart (the operator's command, a reload rollback, and a
 failure-policy restart) holds the config transaction lock, so each of its waits
@@ -1791,7 +1803,7 @@ plugin on Linux, 1s for one in the daemon), then releases it. A forked
 plugin still running then is killed by its exit supervisor, while an engine
 in the daemon that does not return on its closed connection runs until it
 returns. A failure-policy restart acquires the config transaction lock (`txLock.acquire`)
-before its per-name restart controller so it cannot race a config reload or removal,
+before the plugin's restart controller so it cannot race a config reload or removal,
 and bounds its replacement's handshake with `boundedRestartHandshake` (five stage
 windows plus any accepted `apply-budget` and `started-handler` window, the same bound
 `request plugin restart` uses). A replacement that does not reach running within that
@@ -1807,7 +1819,7 @@ For an unexpected exit, `doctor-plugin-crashed` (an error, fix `ze show errors`)
 then records its status and the policy ze applies.
 <!-- source: internal/component/plugin/server/dispatch.go -- handleSingleProcessCommandsRPC, cleanupProcess -->
 <!-- source: internal/core/report/report.go -- ClearSource, RaiseError, store.clearSource -->
-<!-- source: internal/component/plugin/process/manager.go -- ReportCrash -->
+<!-- source: internal/component/plugin/process/manager.go -- RecordCrash -->
 <!-- source: internal/component/plugin/server/failure_policy.go -- superviseProcess, applyFailurePolicy -->
 
 A stop ends every restart. From the stop signal (`SignalShutdownRequested`,
@@ -1850,11 +1862,11 @@ aborted it, the error log line names the plugin and the sibling's failure.
 <!-- source: internal/component/plugin/server/startup.go -- (*Server).stageTransition -->
 <!-- source: internal/component/plugin/startup_budget.go -- ErrStartupTierFailed, DeclareConfigureBudget -->
 <!-- source: internal/component/plugin/process/process.go -- (*Process).PluginEnded -->
-<!-- source: internal/component/plugin/process/manager.go -- RespawnLimit, RespawnWindow, MaxTotalRespawns, RefuseRespawns, ErrDaemonStopping, ReportCrash, RemoveProcess -->
-<!-- source: internal/component/plugin/process/stopped.go -- StopCause, RecordStopped, ClearStopped, SetStoppedCleanupOwed, ClearStoppedCleanupOwed, StoppedMessage, StoppedFix, DaemonRestartLastResort, RestartCommand, Reenable -->
-<!-- source: internal/component/plugin/server/reload_tx.go -- restartPlugin -->
+<!-- source: internal/component/plugin/process/manager.go -- RespawnLimit, RespawnWindow, MaxTotalRespawns, RefuseRespawns, ErrDaemonStopping, RecordCrash, Remove, RestartReenabled -->
+<!-- source: internal/component/plugin/process/stopped.go -- StopCause, RecordStop, ClearStop, SetCleanupOwed, ClearCleanupOwed, StoppedMessage, StoppedFix, DaemonRestartLastResort, RestartCommand -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- restartPluginReplacementMode -->
 <!-- source: internal/component/plugin/server/register_plugin_restart.go -- handlePluginRestart, pluginRestartRefusal -->
-<!-- source: internal/component/plugin/server/restart.go -- restartCleanupGrace, awaitReplacedCleanup, lateCleanupOwed -->
+<!-- source: internal/component/plugin/server/restart.go -- restartCleanupGrace, awaitReplacedCleanup, cleanupOwed -->
 
 **Pipe Alias Declaration (Stage 1):**
 
@@ -2604,7 +2616,7 @@ manager stops and joins each tier under one 3-second cleanup deadline.
 A missing resolver or a dependency cycle forces a simultaneous stop of the
 remaining processes.
 <!-- source: internal/component/plugin/server/shutdown.go -- shutdownPluginTiers -->
-<!-- source: internal/component/plugin/process/manager.go -- StopInOrder -->
+<!-- source: internal/component/plugin/process/manager.go -- StopByTier -->
 
 A plugin that the whole-daemon shutdown closes did not exit, so the daemon does
 not run the exit policy of a plugin that died. From the moment the shutdown
@@ -2652,8 +2664,8 @@ stderr relay. Admission is sealed before the acceptor is stopped, so failed
 starts and replacements cannot take
 another stop's ownership or publish an unjoined generation. All admitted but
 unpublished starts remain owned through their failed-start cleanup.
-<!-- source: internal/component/plugin/process/manager.go -- StopInOrder -->
-<!-- source: internal/component/plugin/process/manager_shutdown.go -- joinStarting, stopEngines, waitShutdownProcess -->
+<!-- source: internal/component/plugin/process/manager.go -- StopByTier -->
+<!-- source: internal/component/plugin/process/manager_shutdown.go -- joinUnpublished, stopTiers, waitShutdownProcess -->
 
 The normal daemon stop keeps server dispatch and process parents live during
 that ordered cleanup. It cancels server dispatch afterwards, then runs `OnStop`
@@ -2663,8 +2675,8 @@ unfinished cleanup. Standalone `ProcessManager.Stop` remains reusable and simult
 Plugins must distinguish live removal from connection closure: subsystem owners
 retain their daemon-shutdown policy, including firewall rule retention.
 <!-- source: internal/component/plugin/server/shutdown.go -- shutdownPluginTiers -->
-<!-- source: internal/component/plugin/process/manager.go -- Stop, StopInOrder -->
-<!-- source: internal/component/plugin/process/manager_shutdown.go -- joinStarting, stopEngines, waitShutdownProcess -->
+<!-- source: internal/component/plugin/process/manager.go -- Stop, StopByTier -->
+<!-- source: internal/component/plugin/process/manager_shutdown.go -- joinUnpublished, stopTiers, waitShutdownProcess -->
 
 A runtime request that the stop itself canceled gets no answer. Whole-daemon
 stop cancels each process generation before it closes its connection, while server
@@ -2878,8 +2890,8 @@ repeating callbacks. Operation verify/apply/rollback/commit requests also carry
 `source-policy` is a separate lifecycle from shutdown drain and config completion.
 Stage 1 `source-policy-owner` declares retained source state; `source-policy`
 declares handler support. `OnSourcePolicy` sets both. A pure observer declares
-neither. The server's `CaptureSourcePolicyOwners(names)` examines the selected
-process registrations, excludes observers and refuses any declared owner without
+neither. The server's `CaptureSourcePolicyOwnersOf(keys)` finds each selected
+process by its network instance and its name, examines its registration, excludes observers and refuses any declared owner without
 support before invoking anyone. Third-party state owners MUST declare ownership;
 a Go plugin with no handler sets `Registration.SourcePolicyOwner` itself. The
 refusal names the plugin, says it cannot remove the peer's routes when the
@@ -3001,7 +3013,7 @@ with the source's current policy epoch.
 <!-- source: pkg/plugin/rpc/types.go -- SourcePolicyIdentity, SourcePolicyInput, SourcePolicyOutput, StoredRoute -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnSourcePolicy -->
 <!-- source: internal/component/plugin/ipc/rpc.go -- SendSourcePolicy -->
-<!-- source: internal/component/plugin/server/source_policy.go -- CaptureSourcePolicyOwners, orderSourcePolicyOwners, SourcePolicyOwner.Call -->
+<!-- source: internal/component/plugin/server/source_policy.go -- CaptureSourcePolicyOwnersOf, orderSourcePolicyOwners, SourcePolicyOwner.Call -->
 
 All methods are prefixed with `ze-plugin-callback:`.
 
@@ -4087,7 +4099,7 @@ still-starting configured owner refuses the offer before direct output. An
 unknown capability never establishes legacy support. A sender configured with
 `rib to disable` bypasses origin intake and writes directly to the peer
 without offering or requiring the owner to be running.
-<!-- source: internal/component/plugin/server/origin_intake.go -- OriginIntakeOwner -->
+<!-- source: internal/component/plugin/server/origin_intake.go -- OriginIntakeOwnerOf -->
 
 `ze-plugin-callback.yang` declares the callback RPC and its nested input. Its
 output uses `update-route-result` from `ze-plugin-engine.yang`. The engine module
@@ -4156,7 +4168,7 @@ redistribution still require exact original source provenance. SENT state suppli
 no candidate authority.
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- runRIBPlugin -->
 <!-- source: internal/component/bgp/plugins/rib/rib_origins.go -- originIntake, electOriginLocked -->
-<!-- source: internal/component/plugin/server/origin_intake.go -- OriginIntakeOwner -->
+<!-- source: internal/component/plugin/server/origin_intake.go -- OriginIntakeOwnerOf -->
 <!-- source: internal/component/bgp/reactor/origin_intake.go -- originBatchProducer, offerOriginBatch -->
 <!-- source: internal/component/bgp/reactor/origin_producer.go -- newOriginSource -->
 

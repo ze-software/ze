@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestLowLiveRouterReleasesValidationAfterCleanup asks whether one fictional
@@ -40,7 +41,7 @@ func TestLowLiveRouterReleasesValidationAfterCleanup(t *testing.T) {
 		peers := lowLiveRouter(t, acceptingLiveSettings(t, "192.0.2.1", 65000, 65002))
 		srv = peers[0].peer.reactor.api
 		processes = srv.ProcessManager().AllProcesses()
-		proc := srv.ProcessManager().GetProcess("bgp-adj-rib-in")
+		proc := srv.ProcessManager().Get(keytest.Default("bgp-adj-rib-in"))
 		require.NotNil(t, proc)
 		fixtureRIBCommand(t, srv, "request bgp adj-rib-in enable-validation")
 		require.True(t, ribevents.ValidationEnabled(), "a live fixture must keep its enabled validation gate")

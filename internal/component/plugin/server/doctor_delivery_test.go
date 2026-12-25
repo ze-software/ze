@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -162,7 +163,7 @@ func TestDoctorSnapshotCarriesRecords(t *testing.T) {
 	}
 	pm := process.NewProcessManager([]plugin.PluginConfig{{Name: "recorded", Internal: true}})
 	proc := process.NewProcess(plugin.PluginConfig{Name: "recorded", Internal: true})
-	if err := pm.AddProcess("recorded", proc); err != nil {
+	if err := pm.Add(keytest.Default("recorded"), proc); err != nil {
 		t.Fatal(err)
 	}
 	s.procManager.Store(pm)
@@ -218,7 +219,7 @@ func TestConfigUnappliedRecordedOnCommitFailure(t *testing.T) {
 	if err := s.ReloadConfig(context.Background(), newTree); err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	proc := s.procManager.Load().GetProcess("rib")
+	proc := s.procManager.Load().Get(keytest.Default("rib"))
 	if proc == nil {
 		t.Fatal("no rib process")
 	}

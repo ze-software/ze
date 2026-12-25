@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -78,7 +79,7 @@ func startRestartTargetConfig(t *testing.T, cfg plugin.PluginConfig, setup func(
 		t.Fatalf("startup: %v", err)
 	}
 	s.signalStartupComplete()
-	if proc := s.procManager.Load().GetProcess(name); proc == nil || !proc.Running() {
+	if proc := s.procManager.Load().Get(keytest.Default(name)); proc == nil || !proc.Running() {
 		t.Fatalf("plugin %s is not running after startup", name)
 	}
 	return s
@@ -104,13 +105,13 @@ func restartByCommand(t *testing.T, ctx *CommandContext, args command.ValidatedA
 func TestRestartCommandReplacesARunningPlugin(t *testing.T) {
 	const name = "restart-running"
 	s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
-	before := s.procManager.Load().GetProcess(name)
+	before := s.procManager.Load().Get(keytest.Default(name))
 
 	resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", name))
 	if resp.Status != plugin.StatusDone {
 		t.Fatalf("the restart of a running plugin was refused: %+v", resp)
 	}
-	if after := s.procManager.Load().GetProcess(name); after == nil || after == before {
+	if after := s.procManager.Load().Get(keytest.Default(name)); after == nil || after == before {
 		t.Fatalf("the process was not replaced: %p, was %p", after, before)
 	}
 	data, ok := resp.Data.(plugin.Map)
@@ -193,8 +194,8 @@ func TestRestartCommandClearsDoctorRecords(t *testing.T) {
 			const name = "restart-records"
 			t.Cleanup(func() { forgetEnricherFailures(name) })
 			s := startRestartTarget(t, name, rpc.FailureUnspecified, tc.onEvent)
-			tc.set(t, name, s.procManager.Load().GetProcess(name))
-			if state := s.pluginDoctorState(name, true); tc.cleared(&state) {
+			tc.set(t, name, s.procManager.Load().Get(keytest.Default(name)))
+			if state := s.pluginStateOf(keytest.Default(name), true); tc.cleared(&state) {
 				t.Fatalf("the record is not in the doctor state before the restart: %+v", state)
 			}
 
@@ -202,7 +203,7 @@ func TestRestartCommandClearsDoctorRecords(t *testing.T) {
 			if resp.Status != plugin.StatusDone {
 				t.Fatalf("restart refused: %+v", resp)
 			}
-			if state := s.pluginDoctorState(name, true); !tc.cleared(&state) {
+			if state := s.pluginStateOf(keytest.Default(name), true); !tc.cleared(&state) {
 				t.Fatalf("the restart left the record in the doctor state: %+v", state)
 			}
 		})
@@ -221,7 +222,7 @@ func TestRestartCommandOfRunningFatalPluginKeepsDaemonUp(t *testing.T) {
 	s := startRestartTarget(t, name, rpc.FailureFatal, nil)
 	var stopped atomic.Bool
 	s.shutdownFunc = func() { stopped.Store(true) }
-	before := s.procManager.Load().GetProcess(name)
+	before := s.procManager.Load().Get(keytest.Default(name))
 
 	resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", name))
 	if resp.Status != plugin.StatusDone {
@@ -239,7 +240,7 @@ func TestRestartCommandOfRunningFatalPluginKeepsDaemonUp(t *testing.T) {
 		t.Fatal("restarting a running fatal plugin requested shutdown")
 	default:
 	}
-	if _, down := s.procManager.Load().Stopped(name); down {
+	if _, down := s.procManager.Load().StopOf(keytest.Default(name)); down {
 		t.Fatal("restarting a running plugin recorded it down")
 	}
 }
@@ -309,7 +310,7 @@ func TestRestartCommandRefusals(t *testing.T) {
 	t.Run("transaction in flight", func(t *testing.T) {
 		const name = "restart-in-tx"
 		s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
-		before := s.procManager.Load().GetProcess(name)
+		before := s.procManager.Load().Get(keytest.Default(name))
 		if !s.txLock.tryAcquire() {
 			t.Fatal("the transaction lock is already held")
 		}
@@ -318,7 +319,7 @@ func TestRestartCommandRefusals(t *testing.T) {
 		if resp.Status == plugin.StatusDone {
 			t.Fatalf("a restart during a config transaction was accepted: %+v", resp)
 		}
-		if after := s.procManager.Load().GetProcess(name); after != before {
+		if after := s.procManager.Load().Get(keytest.Default(name)); after != before {
 			t.Fatal("the refused restart replaced the process")
 		}
 	})

@@ -17,6 +17,7 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -31,7 +32,7 @@ func TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges(t *testing.T)
 		Done:  true,
 		Sends: []rpc.MessageSendDecl{{Message: "cli:show bgp peer"}},
 	})
-	require.NoError(t, pm.AddProcess("script-a", proc))
+	require.NoError(t, pm.Add(keytest.Default("script-a"), proc))
 	s.procManager.Store(pm)
 
 	s.SetBusConfig(plugin.BusConfig{
@@ -51,7 +52,7 @@ func TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges(t *testing.T)
 	cmdCtx := &CommandContext{
 		Server:        s,
 		Process:       proc,
-		Sender:        plugin.ProcessSender("script-a"),
+		Sender:        plugin.SenderOf(keytest.Default("script-a")),
 		BusCLIMessage: "cli:show bgp peer",
 	}
 

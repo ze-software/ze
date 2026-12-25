@@ -43,7 +43,7 @@ func CaptureOriginRetirement(sender Sender, owner SelectedOwner, output *rpc.Upd
 		if admission.Outcome != rpc.RouteAdmissionRetained {
 			continue
 		}
-		if _, named := sender.Process(); named {
+		if _, named := sender.Issuer(); named {
 			if owner.Sender() != sender {
 				return nil, errors.New("origin registry result differs from its captured producer")
 			}
@@ -109,7 +109,7 @@ func (retirement *OriginRetirement) MatchesOrigin(sender Sender, owner SelectedO
 	if !retirement.HasPeer(sender, peerOwner) {
 		return false
 	}
-	if _, named := sender.Process(); named {
+	if _, named := sender.Issuer(); named {
 		if !retirement.OwnsProducer(owner) {
 			return false
 		}

@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -95,8 +96,8 @@ func TestRSFastReceiptRecipientExactlyOnce(t *testing.T) {
 			if !ok {
 				t.Fatal("native reactor has no forwarding completion barrier")
 			}
-			rs := server.ProcessManager().GetProcess("bgp-rs")
-			rib := server.ProcessManager().GetProcess("bgp-rib")
+			rs := server.ProcessManager().Get(keytest.Default("bgp-rs"))
+			rib := server.ProcessManager().Get(keytest.Default("bgp-rib"))
 			if rs == nil || rib == nil {
 				t.Fatal("native fixture did not start both receiving plugins")
 			}

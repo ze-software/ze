@@ -25,6 +25,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
@@ -430,7 +431,7 @@ func TestInitialSyncSuppressesAnotherProducersEORWhileItsOwnIsOwed(t *testing.T)
 	api := &reactorAPIAdapter{r: r}
 	require.NoError(t,
 		api.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast),
-			plugin.ProcessSender("caller")),
+			plugin.SenderOf(keytest.Default("caller"))),
 		"a suppressed marker is reported handled, so its caller sees no error")
 	assert.Empty(t, conn.written(),
 		"another producer's end-of-rib must not overtake the one this initial sync still owes")
@@ -885,21 +886,21 @@ func TestInitialSyncBarrierCreditsOnlyTheProcessesItNames(t *testing.T) {
 	peer.resetAPISync([]string{"pusher-one", "pusher-two"})
 	raiseTestReplayFence(peer, "pusher-one", "pusher-two")
 
-	require.NoError(t, peer.SignalAPIReady(plugin.ProcessSender("listener"), peer.session.initialReplay.Load()))
+	require.NoError(t, peer.SignalAPIReady(plugin.SenderOf(keytest.Default("listener")), peer.session.initialReplay.Load()))
 	assert.Zero(t, creditedReports(peer),
 		"a report from a process this peer does not name must not be credited: it pushes "+
 			"no route into this initial routing update")
 	assert.True(t, peer.initialUpdateOwed.Load(),
 		"a report from a process this peer does not name must not lower the replay fence")
 
-	require.NoError(t, peer.SignalAPIReady(plugin.ProcessSender("pusher-one"), peer.session.initialReplay.Load()))
-	require.NoError(t, peer.SignalAPIReady(plugin.ProcessSender("pusher-one"), peer.session.initialReplay.Load()))
+	require.NoError(t, peer.SignalAPIReady(plugin.SenderOf(keytest.Default("pusher-one")), peer.session.initialReplay.Load()))
+	require.NoError(t, peer.SignalAPIReady(plugin.SenderOf(keytest.Default("pusher-one")), peer.session.initialReplay.Load()))
 	assert.Equal(t, 1, creditedReports(peer),
 		"a second report from the same process must not be credited twice")
 	assert.True(t, peer.initialUpdateOwed.Load(),
 		"a second report from the same process must not stand in for the fence owner that has not reported")
 
-	require.NoError(t, peer.SignalAPIReady(plugin.ProcessSender("pusher-two"), peer.session.initialReplay.Load()))
+	require.NoError(t, peer.SignalAPIReady(plugin.SenderOf(keytest.Default("pusher-two")), peer.session.initialReplay.Load()))
 	assert.Equal(t, 2, creditedReports(peer),
 		"the last named process's report is credited")
 	assert.False(t, peer.initialUpdateOwed.Load(),

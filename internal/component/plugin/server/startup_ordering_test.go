@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -86,7 +87,7 @@ func TestStartupOrdersSelectedExplicitProviderBeforeConfigConsumer(t *testing.T)
 			require.True(t, unrelatedReady.Load(), "remaining explicit phase must execute")
 			require.Equal(t, selected, providerReady.Load())
 			if !selected {
-				require.Nil(t, spawner.pm.GetProcess(provider), "an order-only target must not be activated")
+				require.Nil(t, spawner.pm.Get(keytest.Default(provider)), "an order-only target must not be activated")
 			}
 		})
 	}
@@ -214,7 +215,7 @@ func TestStartupOrdersAliasedImplementations(t *testing.T) {
 			require.EqualValues(t, len(tc.providers), providers.Load())
 			require.EqualValues(t, len(tc.consumers), consumers.Load())
 			for _, cfg := range s.config.Plugins {
-				proc := spawner.pm.GetProcess(cfg.Name)
+				proc := spawner.pm.Get(keytest.Default(cfg.Name))
 				require.NotNil(t, proc, "dispatch must keep selected process label %q", cfg.Name)
 				require.Equal(t, cfg.Run, proc.Config().Run, "ordering must not rewrite the selected implementation")
 			}

@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -234,13 +235,13 @@ func TestRestartUsesOutgoingConfigureBudget(t *testing.T) {
 			t.Cleanup(release)
 			const base = 100 * time.Millisecond
 			setStartupStageTimeout(t, base.String())
-			before := s.procManager.Load().GetProcess(name)
+			before := s.procManager.Load().Get(keytest.Default(name))
 			answer := make(chan error, 1)
 			var worker sync.WaitGroup
 			t.Cleanup(func() { release(); worker.Wait() })
 			worker.Go(func() {
 				if mode == "rollback" {
-					answer <- s.restartPlugin(name)
+					answer <- s.restartPlugin(keytest.Default(name))
 					return
 				}
 				response, err := handlePluginRestart(&CommandContext{Server: s}, commandtest.Args("name", name))
@@ -278,7 +279,7 @@ func TestRestartUsesOutgoingConfigureBudget(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			after := s.procManager.Load().GetProcess(name)
+			after := s.procManager.Load().Get(keytest.Default(name))
 			if after == nil || after == before || after.Stage() != plugin.StageRunning {
 				t.Fatal("replacement did not commit a new running generation")
 			}

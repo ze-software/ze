@@ -30,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -189,7 +190,7 @@ func newBoundLegacyWireRIBFixture(t *testing.T, socket, holdSecondClose, withRIB
 		t.Fatal("bound legacy SDK never became ready")
 	}
 	fixture.host = host
-	fixture.process = host.ProcessManager().GetProcess(boundLegacyProcess)
+	fixture.process = host.ProcessManager().Get(keytest.Default(boundLegacyProcess))
 	require.NotNil(t, fixture.process)
 	require.Equal(t, !socket, fixture.process.Conn().HasBridge())
 	for _, peer := range fixture.peers {
@@ -202,7 +203,7 @@ func newBoundLegacyWireRIBFixture(t *testing.T, socket, holdSecondClose, withRIB
 	body := ownershipRailBody(family.IPv4Unicast, false, syncOrderPrefixWire, 41)
 	rail.publish(t, rail.source, rail.ctxID, body)
 	if withRIB {
-		fixture.rib = host.ProcessManager().GetProcess("bgp-rib")
+		fixture.rib = host.ProcessManager().Get(keytest.Default("bgp-rib"))
 		require.NotNil(t, fixture.rib)
 		require.Equal(t, !socket, fixture.rib.Conn().HasBridge())
 		for _, peer := range fixture.peers {

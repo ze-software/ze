@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -310,7 +311,7 @@ func TestOriginRuntimeActualSDKReplaysParkedOriginal(t *testing.T) {
 		t.Run(map[bool]string{false: "framed", true: "typed"}[typed], func(t *testing.T) {
 			f := newOriginRuntimeSDKFixture(t, typed)
 			first := f.announce(t)
-			proc := f.host.ProcessManager().GetProcess(f.name)
+			proc := f.host.ProcessManager().Get(keytest.Default(f.name))
 			require.NotNil(t, proc)
 			owner, err := proc.SelectedOwner()
 			require.NoError(t, err)
@@ -327,12 +328,12 @@ func TestOriginRuntimeActualSDKProcessReplacement(t *testing.T) {
 		t.Run(map[bool]string{false: "framed", true: "typed"}[typed], func(t *testing.T) {
 			f := newOriginRuntimeSDKFixture(t, typed)
 			first := f.announce(t)
-			old := f.host.ProcessManager().GetProcess(f.name)
+			old := f.host.ProcessManager().Get(keytest.Default(f.name))
 			require.NotNil(t, old)
 			oldOwner, err := old.SelectedOwner()
 			require.NoError(t, err)
 			f.restartProvider(t)
-			replacement := f.host.ProcessManager().GetProcess(f.name)
+			replacement := f.host.ProcessManager().Get(keytest.Default(f.name))
 			require.NotNil(t, replacement)
 			require.NotSame(t, old, replacement)
 			require.Error(t, oldOwner.Current())
@@ -432,21 +433,28 @@ func TestOriginRuntimeDestinationGrantRemovalUsesJoinedTerminalDown(t *testing.T
 func TestOriginRuntimeReadyRejectsSupersededProcessBeforeReissue(t *testing.T) {
 	f := newOriginRuntimeSDKFixture(t, false)
 	first := f.announce(t)
-	original := f.host.ProcessManager().GetProcess(f.name)
+	original := f.host.ProcessManager().Get(keytest.Default(f.name))
 	owner, err := original.SelectedOwner()
 	require.NoError(t, err)
 	require.NoError(t, f.writer.api.EndOriginOwner(f.ctx, owner))
 	manager := f.host.ProcessManager()
-	manager.RemoveProcess(f.name)
+	if err := manager.Remove(keytest.Default(f.name)); err != nil {
+		t.Error(err)
+	}
 	successor := process.NewProcess(original.Config())
-	require.NoError(t, manager.AddProcess(f.name, successor))
+	require.NoError(t, manager.Add(keytest.Default(f.name), successor))
 	t.Cleanup(func() {
 		original.Stop()
 		join, cancel := context.WithTimeout(context.Background(), rpc.RequestCancelTimeout)
 		defer cancel()
 		require.NoError(t, original.Wait(join))
 	})
-	t.Cleanup(func() { manager.RemoveProcess(f.name); successor.Stop() })
+	t.Cleanup(func() {
+		if err := manager.Remove(keytest.Default(f.name)); err != nil {
+			t.Error(err)
+		}
+		successor.Stop()
+	})
 	require.ErrorContains(t, originGenerationReady(f.ctx, f.host, original), "superseded")
 	store := f.writer.api.r.originReceipts
 	store.mu.Lock()
@@ -487,7 +495,7 @@ func TestOriginRuntimeCompleteDestinationGrantChangeRequiresRestart(t *testing.T
 func awaitOriginProviderRetired(t *testing.T, f *originRuntimeSDKFixture) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		stop, down := f.host.ProcessManager().Stopped(f.name)
+		stop, down := f.host.ProcessManager().StopOf(keytest.Default(f.name))
 		if !down {
 			return false
 		}
@@ -502,7 +510,7 @@ func TestOriginRuntimeActualProviderExpiryAndRestartPreserveOnlySuccessor(t *tes
 	for _, typed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "framed", true: "typed"}[typed], func(t *testing.T) {
 			f := newOriginRuntimeSDKFixture(t, typed)
-			original := f.host.ProcessManager().GetProcess(f.name)
+			original := f.host.ProcessManager().Get(keytest.Default(f.name))
 			owner, err := original.SelectedOwner()
 			require.NoError(t, err)
 			f.sender = owner.Sender()
@@ -523,7 +531,7 @@ func TestOriginRuntimeActualProviderExpiryAndRestartPreserveOnlySuccessor(t *tes
 			default:
 			}
 			require.Len(t, updateBodies(t, f.writer.conn.written()), 2, "actual provider restart must not resurrect expired output")
-			replacement := f.host.ProcessManager().GetProcess(f.name)
+			replacement := f.host.ProcessManager().Get(keytest.Default(f.name))
 			require.NotNil(t, replacement)
 			require.NotSame(t, original, replacement)
 			current, err := replacement.SelectedOwner()
@@ -547,7 +555,7 @@ func TestOriginRuntimeTrustedRegistryRetiresParkedLiveOriginal(t *testing.T) {
 	for _, typed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "framed", true: "typed"}[typed], func(t *testing.T) {
 			f := newOriginRuntimeSDKFixture(t, typed)
-			proc := f.host.ProcessManager().GetProcess(f.name)
+			proc := f.host.ProcessManager().Get(keytest.Default(f.name))
 			owner, err := proc.SelectedOwner()
 			require.NoError(t, err)
 			f.sender = owner.Sender()

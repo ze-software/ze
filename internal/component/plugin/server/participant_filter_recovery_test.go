@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -77,7 +78,7 @@ func TestParticipantFilterRecoveryConfigureAcceptsLateBridgeReceipt(t *testing.T
 	publishFilterPeer(t, s, name, "192.0.2.1", false)
 	require.NoError(t, s.runPluginPhase(s.config.Plugins))
 	api := <-client
-	old := spawner.pm.GetProcess(name)
+	old := spawner.pm.Get(keytest.Default(name))
 	require.NotNil(t, old)
 	connection := old.Conn()
 	require.True(t, connection.HasBridge())
@@ -97,7 +98,7 @@ func TestParticipantFilterRecoveryConfigureAcceptsLateBridgeReceipt(t *testing.T
 	require.NoError(t, s.txLock.acquire(lockCtx), "the recovery caller never released transaction exclusion")
 	func() {
 		defer s.txLock.release()
-		require.Same(t, old, spawner.pm.GetProcess(name))
+		require.Same(t, old, spawner.pm.Get(keytest.Default(name)))
 		require.Same(t, connection, old.Conn())
 		reactor.SetConfigTree(changed)
 		publishFilterPeer(t, s, name, "192.0.2.1", true)
@@ -134,7 +135,7 @@ func TestParticipantFilterRecoveryConfigureAcceptsLateBridgeReceipt(t *testing.T
 		return filter != nil && !filter.SendToNone
 	}, "the original connection never received the later concrete grant")
 	requireConfiguredSendScope(t, api.ParticipantFilter(), false)
-	require.Same(t, old, spawner.pm.GetProcess(name))
+	require.Same(t, old, spawner.pm.Get(keytest.Default(name)))
 	require.Same(t, connection, old.Conn())
 	require.EqualValues(t, 1, starts.Load())
 	require.False(t, shutdown.Load(), "a slow reply on a live bridge is not a fatal plugin crash")

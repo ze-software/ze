@@ -9,12 +9,31 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey"
 )
+
+// shutdownTiersByKey is shutdownPluginTiers with the key of each plugin. The
+// start graph holds names, so it names the default network instance until the
+// graph is by pair (spec-vrf-4e-1, Phase 4). The server MUST persist a graph
+// refusal after StopByTier returns.
+func shutdownTiersByKey(pm *process.ProcessManager) func([]plugin.PluginConfig) [][]instancekey.Key {
+	order := shutdownPluginTiers(pm)
+	return func(configs []plugin.PluginConfig) [][]instancekey.Key {
+		var tiers [][]instancekey.Key
+		for _, names := range order(configs) {
+			tier := make([]instancekey.Key, 0, len(names))
+			for _, name := range names {
+				tier = append(tier, plugin.DefaultKey(name))
+			}
+			tiers = append(tiers, tier)
+		}
+		return tiers
+	}
+}
 
 // shutdownPluginTiers binds resolution to the actual manager whose sealed
 // process snapshot it receives. Startup owns dependency declarations; the
-// manager retains a graph refusal before its forced simultaneous stop. The
-// server MUST persist that refusal after StopInOrder returns.
+// manager retains a graph refusal before its forced simultaneous stop.
 func shutdownPluginTiers(pm *process.ProcessManager) func([]plugin.PluginConfig) [][]string {
 	return func(configs []plugin.PluginConfig) [][]string {
 		tiers, err := registry.TopologicalGraphTiers(selectedPluginGraph(configs))

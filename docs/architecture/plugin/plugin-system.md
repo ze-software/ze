@@ -241,7 +241,7 @@ prepare/apply/abort/finalize identity and pin obligations. This transport does n
 by itself implement source invalidation.
 <!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput -->
 <!-- source: pkg/plugin/sdk/sdk.go -- Plugin.Run -->
-<!-- source: internal/component/plugin/server/source_policy.go -- CaptureSourcePolicyOwners, SourcePolicyOwner.Call -->
+<!-- source: internal/component/plugin/server/source_policy.go -- CaptureSourcePolicyOwnersOf, SourcePolicyOwner.Call -->
 
 An observer with deferred work registers `OnEventSettlement`. This declares its
 callback at Stage 1. The global quiesce drain first joins applied events, then
@@ -820,10 +820,10 @@ the phase, and the "ze started without" log line waits for
 `signalStartupComplete`. A reload that needs the left-out plugin starts it as
 required; if that reload is refused, `holdDownOnReject` and `restoreHeldDown`
 restore its prior held-down state, reason, respawn state, and gauge series
-(`ProcessManager.HeldDown`), while a newer accepted reload settles an older
+(`ProcessManager.HeldDownOf`), while a newer accepted reload settles an older
 scope's record as accepted (`finishWithLock`).
 <!-- source: internal/component/plugin/server/startup_optional.go -- leftOutRegistrations, optionalOnlyStartups, holdDownOnReject, restoreHeldDown -->
-<!-- source: internal/component/plugin/process/stopped.go -- ProcessManager.HeldDown -->
+<!-- source: internal/component/plugin/process/stopped.go -- ProcessManager.HeldDownOf -->
 <!-- source: internal/component/plugin/server/reload_tx.go -- finishWithLock -->
 
 Each dependency tier freezes its largest accepted Stage1 `apply-budget` when

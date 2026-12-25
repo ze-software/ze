@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -331,7 +332,7 @@ func TestRIBOriginConfigCallbacksReelectAndRollback(t *testing.T) {
 			r.handleStructuredState(&rpc.StructuredEvent{PeerAddress: peers[0].String(), PeerOwner: 321, DestinationSession: 421, SelectedDestination: true, State: rpc.SessionStateUp, Reason: rpc.ReasonAttached})
 			require.NoError(t, r.selectedDispatch.barrier(ctx))
 			selectedDispatchAwait(t, ctx, writes)
-			connection := manager.GetProcess("bgp-rib").Conn()
+			connection := manager.Get(keytest.Default("bgp-rib")).Conn()
 			input := originIntakeFixture(peers[0], 321, 909, 220)
 			output, err := connection.SendOriginIntake(ctx, input)
 			require.NoError(t, err)
@@ -545,7 +546,7 @@ func TestRIBOriginPermanentDownDropsOnlyExactOwner(t *testing.T) {
 				r.handleStructuredState(&rpc.StructuredEvent{PeerAddress: peer.String(), PeerOwner: pair[0], DestinationSession: pair[1], SelectedDestination: true, State: rpc.SessionStateUp, Reason: rpc.ReasonAttached})
 			}
 			require.NoError(t, r.selectedDispatch.barrier(ctx))
-			connection := manager.GetProcess("bgp-rib").Conn()
+			connection := manager.Get(keytest.Default("bgp-rib")).Conn()
 			a := originIntakeFixture(peer, 331, 920, 227)
 			_, err := connection.SendOriginIntake(ctx, a)
 			require.NoError(t, err)

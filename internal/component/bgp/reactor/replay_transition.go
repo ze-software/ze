@@ -643,16 +643,20 @@ func (slot *replaySlotState) toReplayResult(peer *Peer, session *Session, status
 // replayCallerLocal identifies an operator/local replay caller with no process sender.
 const replayCallerLocal = "local"
 
+// replayCallerIdentity is the key of the caller in the replay register of a
+// session. It holds the network instance beside the name, or the
+// acknowledgment of one copy would replace the floor of the other and admit its
+// old transaction again. The NUL byte keeps the two parts apart.
 func replayCallerIdentity(ctx context.Context, sender plugin.Sender) (string, plugin.SelectedOwner) {
 	owner, err := plugin.OriginProducerFromContext(ctx)
 	if err == nil && owner.Done() != nil {
-		if name, ok := owner.Sender().Process(); ok && name != "" {
-			return "proc:" + name, owner
+		if key, named := owner.Sender().Issuer(); named {
+			return "proc:" + key.Scope().Name() + "\x00" + key.Name(), owner
 		}
 		return "owner", owner
 	}
-	if name, ok := sender.Process(); ok && name != "" {
-		return "sender:" + name, plugin.SelectedOwner{}
+	if key, named := sender.Issuer(); named {
+		return "sender:" + key.Scope().Name() + "\x00" + key.Name(), plugin.SelectedOwner{}
 	}
 	return replayCallerLocal, plugin.SelectedOwner{}
 }
@@ -2070,7 +2074,7 @@ func (a *reactorAPIAdapter) resolveExportOfferOwner(peer *Peer, excludedOwner st
 	if a.r.api == nil {
 		return plugin.SelectedOwner{}, errors.New("current-export-offer: plugin server is unavailable")
 	}
-	owner, declared, err := a.r.api.CurrentExportOfferOwner(ownerName)
+	owner, declared, err := a.r.api.CurrentExportOfferOwnerOf(processKey(ownerName))
 	if err != nil {
 		return plugin.SelectedOwner{}, err
 	}

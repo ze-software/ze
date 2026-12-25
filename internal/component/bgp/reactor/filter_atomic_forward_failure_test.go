@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -79,7 +80,7 @@ func TestAtomicForwardFailureRetiresSource(t *testing.T) {
 				} else {
 					sel, err := selector.Parse(f.destination.Settings().Address.String())
 					require.NoError(t, err)
-					err = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder"))
+					err = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder")))
 					require.ErrorIs(t, err, errForwardWithdrawn, "the withdrawals cannot report successful survivor forwarding")
 					f.drain(t)
 				}
@@ -264,7 +265,7 @@ func atomicFailureDispatch(t *testing.T, f *aigpReplayFixture, id uint64, rs, fa
 	} else {
 		sel, err := selector.Parse(f.destination.Settings().Address.String())
 		require.NoError(t, err)
-		err = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.ProcessSender("aigp-forwarder"))
+		err = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder")))
 		if failure {
 			require.Error(t, err, "cleanup alone cannot report successful survivor forwarding")
 		} else {

@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // VALIDATES: spec-vrf-4a AC-36 -- a `redistribute` block that only the network instance
@@ -69,7 +70,7 @@ func TestInstanceRedistributeLoadsOrchestrator(t *testing.T) {
 			// owner runs. The need belongs to that owner.
 			const owner = "network-instance"
 			manager := process.NewProcessManager(nil)
-			require.NoError(t, manager.AddProcess(owner, process.NewProcess(plugin.PluginConfig{
+			require.NoError(t, manager.Add(keytest.Default(owner), process.NewProcess(plugin.PluginConfig{
 				Name: owner, CompiledPlugin: owner, Internal: true,
 			})))
 			s.procManager.Store(manager)

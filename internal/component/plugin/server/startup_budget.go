@@ -32,7 +32,7 @@ func previousConfigureBudget(proc *process.Process) time.Duration {
 	return declaredConfigureBudget(proc.Registration())
 }
 
-// restartStartupBudget retains the outgoing accepted declaration before Respawn
+// restartStartupBudget retains the outgoing accepted declaration before Restart
 // replaces the process. Configure and a declared initializer own separate phases.
 type restartStartupBudget struct {
 	configure   time.Duration

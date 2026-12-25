@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -141,7 +142,7 @@ func TestSelectedRefreshSocketCancellationJoinsRealWriter(t *testing.T) {
 			case <-work.Done():
 				t.Fatal("socket SDK never became ready")
 			}
-			proc := host.ProcessManager().GetProcess(selectedWriterProcess)
+			proc := host.ProcessManager().Get(keytest.Default(selectedWriterProcess))
 			require.NotNil(t, proc)
 			require.False(t, proc.Conn().HasBridge(), "this proof must cross public socket RPC")
 			fixture.peer.refreshForwardFacts()

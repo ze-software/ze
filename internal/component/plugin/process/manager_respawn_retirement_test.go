@@ -13,6 +13,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
+	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -38,7 +40,7 @@ func TestRespawnWithdrawsRetiringGenerationBeforeCleanup(t *testing.T) {
 	if err := pm.Start(); err != nil {
 		t.Fatal(err)
 	}
-	old := pm.GetProcess(name)
+	old := pm.Get(keytest.Default(name))
 	if old == nil {
 		t.Fatal("initial generation was not published")
 	}
@@ -61,13 +63,17 @@ func TestRespawnWithdrawsRetiringGenerationBeforeCleanup(t *testing.T) {
 			t.Errorf("join retired generation: %v", err)
 		}
 	})
-	go func() { proc, err := pm.Respawn(name); respawned <- result{proc, err}; close(finished) }()
+	go func() {
+		proc, err := pm.Restart(keytest.Default(name))
+		respawned <- result{proc, err}
+		close(finished)
+	}()
 	select {
 	case <-entered:
 	case <-time.After(old.StopJoinBound() + time.Second):
 		t.Fatal("respawn did not enter the outgoing engine's cleanup")
 	}
-	if current := pm.GetProcess(name); current != nil {
+	if current := pm.Get(keytest.Default(name)); current != nil {
 		t.Errorf("retiring generation still owns the current process slot: %p", current)
 	}
 	pm.mu.RLock()
@@ -87,7 +93,7 @@ func TestRespawnWithdrawsRetiringGenerationBeforeCleanup(t *testing.T) {
 		if outcome.err != nil {
 			t.Fatalf("respawn after released cleanup: %v", outcome.err)
 		}
-		if outcome.proc == nil || outcome.proc == old || pm.GetProcess(name) != outcome.proc {
+		if outcome.proc == nil || outcome.proc == old || pm.Get(keytest.Default(name)) != outcome.proc {
 			t.Fatal("respawn did not publish its distinct started replacement")
 		}
 	case <-time.After(old.StopJoinBound() + time.Second):
@@ -159,7 +165,7 @@ func TestOrderedStopRetainsRespawnOutgoingGeneration(t *testing.T) {
 	if err := pm.Start(); err != nil {
 		t.Fatal(err)
 	}
-	old := pm.GetProcess(consumer)
+	old := pm.Get(keytest.Default(consumer))
 	if old == nil {
 		t.Fatal("initial consumer was not published")
 	}
@@ -192,7 +198,11 @@ func TestOrderedStopRetainsRespawnOutgoingGeneration(t *testing.T) {
 			t.Errorf("join retired generation: %v", err)
 		}
 	})
-	go func() { proc, err := pm.Respawn(consumer); respawned <- result{proc, err}; close(finished) }()
+	go func() {
+		proc, err := pm.Restart(keytest.Default(consumer))
+		respawned <- result{proc, err}
+		close(finished)
+	}()
 	select {
 	case <-entered:
 	case <-time.After(old.StopJoinBound() + time.Second):
@@ -208,7 +218,7 @@ func TestOrderedStopRetainsRespawnOutgoingGeneration(t *testing.T) {
 	case <-time.After(old.StopJoinBound() + time.Second):
 		t.Fatal("respawn did not observe its existing outgoing join bound")
 	}
-	if replacement == nil || replacement == old || pm.GetProcess(consumer) != replacement {
+	if replacement == nil || replacement == old || pm.Get(keytest.Default(consumer)) != replacement {
 		t.Fatal("a distinct replacement was not published after the outgoing join bound")
 	}
 	select {
@@ -218,7 +228,9 @@ func TestOrderedStopRetainsRespawnOutgoingGeneration(t *testing.T) {
 	}
 	stopStarted = true
 	go func() {
-		pm.StopInOrder(func([]plugin.PluginConfig) [][]string { return [][]string{{provider}, {consumer}} })
+		pm.StopByTier(func([]plugin.PluginConfig) [][]instancekey.Key {
+			return [][]instancekey.Key{{keytest.Default(provider)}, {keytest.Default(consumer)}}
+		})
 		close(stopped)
 	}()
 	select {
@@ -244,10 +256,10 @@ func TestOrderedStopRetainsRespawnOutgoingGeneration(t *testing.T) {
 	if !providerSawCompletedOld.Load() {
 		t.Error("provider stopped before the actual retired engine completed")
 	}
-	if late := pm.CleanupLate(); len(late) != 0 {
+	if late := pm.LateCleanups(); len(late) != 0 {
 		t.Errorf("joined retired owner reported late: %v", late)
 	}
-	if _, err := pm.Respawn(consumer); !errors.Is(err, ErrDaemonStopping) {
+	if _, err := pm.Restart(keytest.Default(consumer)); !errors.Is(err, ErrDaemonStopping) {
 		t.Errorf("terminal manager admitted another replacement: %v", err)
 	}
 }
@@ -258,9 +270,9 @@ func TestOrderedStopRetainsRespawnOutgoingGeneration(t *testing.T) {
 // while a second Respawn of the same name remains serialized.
 //
 // VALIDATES: spec-plugin-restart-bounded-and-configuration-true AC-3 --
-// per-name respawning serialization and unlocked join/start let GetProcess,
-// AllProcesses, ConfiguredNames, ConfiguredConfigs, and Respawn("other") answer
-// well inside a slow plugin's join/connect-back window, while GetProcess("slow")
+// per-name respawning serialization and unlocked join/start let Get,
+// AllProcesses, ConfiguredKeys, ConfiguredConfigs, and Respawn("other") answer
+// well inside a slow plugin's join/connect-back window, while Get("slow")
 // immediately returns nil (!= old) for applyFailurePolicy's generation check.
 // PREVENTS: a slow or stalled replacement blocking ProcessManager readers or
 // unrelated plugin respawns behind a manager-wide lock.
@@ -298,8 +310,8 @@ func TestRespawnDoesNotBlockReadersOrUnrelatedRespawn(t *testing.T) {
 	if err := pm.Start(); err != nil {
 		t.Fatal(err)
 	}
-	slowOld := pm.GetProcess(slowName)
-	otherOld := pm.GetProcess(otherName)
+	slowOld := pm.Get(keytest.Default(slowName))
+	otherOld := pm.Get(keytest.Default(otherName))
 	if slowOld == nil || otherOld == nil {
 		t.Fatal("initial processes were not published")
 	}
@@ -323,7 +335,7 @@ func TestRespawnDoesNotBlockReadersOrUnrelatedRespawn(t *testing.T) {
 	})
 
 	wg.Go(func() {
-		proc, err := pm.Respawn(slowName)
+		proc, err := pm.Restart(keytest.Default(slowName))
 		slow1Ch <- respawnOutcome{proc: proc, err: err}
 	})
 
@@ -337,17 +349,17 @@ func TestRespawnDoesNotBlockReadersOrUnrelatedRespawn(t *testing.T) {
 	readersDone := make(chan struct{})
 	wg.Go(func() {
 		defer close(readersDone)
-		if got := pm.GetProcess(slowName); got == slowOld || got != nil {
-			t.Errorf("GetProcess(%q) during retiring join = %p, want nil (!= old %p)", slowName, got, slowOld)
+		if got := pm.Get(keytest.Default(slowName)); got == slowOld || got != nil {
+			t.Errorf("Get(%q) during retiring join = %p, want nil (!= old %p)", slowName, got, slowOld)
 		}
-		if got := pm.GetProcess(otherName); got != otherOld {
-			t.Errorf("GetProcess(%q) = %p, want %p", otherName, got, otherOld)
+		if got := pm.Get(keytest.Default(otherName)); got != otherOld {
+			t.Errorf("Get(%q) = %p, want %p", otherName, got, otherOld)
 		}
 		if procs := pm.AllProcesses(); len(procs) != 1 || procs[0] != otherOld {
 			t.Errorf("AllProcesses() = %v, want only %q", procs, otherName)
 		}
-		if names := pm.ConfiguredNames(); len(names) != 2 {
-			t.Errorf("ConfiguredNames() = %v, want 2 names", names)
+		if names := pm.ConfiguredKeys(); len(names) != 2 {
+			t.Errorf("ConfiguredKeys() = %v, want 2 names", names)
 		}
 		cfgs := pm.ConfiguredConfigs()
 		if len(cfgs) != 2 || cfgs[0].Name != otherName || cfgs[1].Name != slowName {
@@ -362,7 +374,7 @@ func TestRespawnDoesNotBlockReadersOrUnrelatedRespawn(t *testing.T) {
 
 	otherCh := make(chan respawnOutcome, 1)
 	wg.Go(func() {
-		proc, err := pm.Respawn(otherName)
+		proc, err := pm.Restart(keytest.Default(otherName))
 		otherCh <- respawnOutcome{proc: proc, err: err}
 	})
 	select {
@@ -370,7 +382,7 @@ func TestRespawnDoesNotBlockReadersOrUnrelatedRespawn(t *testing.T) {
 		if outcome.err != nil {
 			t.Fatalf("Respawn(%q) while %q was blocked: %v", otherName, slowName, outcome.err)
 		}
-		if outcome.proc == nil || outcome.proc == otherOld || pm.GetProcess(otherName) != outcome.proc {
+		if outcome.proc == nil || outcome.proc == otherOld || pm.Get(keytest.Default(otherName)) != outcome.proc {
 			t.Fatal("unrelated Respawn did not publish a distinct replacement")
 		}
 	case <-time.After(promptBound):
@@ -379,7 +391,7 @@ func TestRespawnDoesNotBlockReadersOrUnrelatedRespawn(t *testing.T) {
 
 	// Same-name Respawn MUST still serialize behind slow1 rather than racing it.
 	wg.Go(func() {
-		proc, err := pm.Respawn(slowName)
+		proc, err := pm.Restart(keytest.Default(slowName))
 		slow2Ch <- respawnOutcome{proc: proc, err: err}
 	})
 	select {
@@ -411,14 +423,14 @@ func TestRespawnDoesNotBlockReadersOrUnrelatedRespawn(t *testing.T) {
 		t.Fatalf("second slow Respawn did not publish a third distinct generation: old=%p slow1=%p slow2=%p",
 			slowOld, slow1.proc, slow2.proc)
 	}
-	if pm.GetProcess(slowName) != slow2.proc {
-		t.Fatalf("pm.GetProcess(%q) = %p, want %p", slowName, pm.GetProcess(slowName), slow2.proc)
+	if pm.Get(keytest.Default(slowName)) != slow2.proc {
+		t.Fatalf("pm.Get(%q) = %p, want %p", slowName, pm.Get(keytest.Default(slowName)), slow2.proc)
 	}
 }
 
 // TestRespawnInDaemonExitNoOverlap verifies that an in-daemon plugin engine
-// whose exit path reads ProcessManager (GetProcess, AllProcesses,
-// ConfiguredNames, ConfiguredConfigs) joins within StopJoinBound and raises no
+// whose exit path reads ProcessManager (Get, AllProcesses,
+// ConfiguredKeys, ConfiguredConfigs) joins within StopJoinBound and raises no
 // doctor-plugin-restart-overlap event.
 //
 // VALIDATES: spec-plugin-restart-bounded-and-configuration-true AC-3 --
@@ -442,11 +454,11 @@ func TestRespawnInDaemonExitNoOverlap(t *testing.T) {
 		drainUntilClosed(conn)
 		if generation == 1 {
 			if mgr := pmRef.Load(); mgr != nil {
-				if mgr.GetProcess(name) != oldRef.Load() {
+				if mgr.Get(keytest.Default(name)) != oldRef.Load() {
 					sawWithdrawnSlot.Store(true)
 				}
 				_ = mgr.AllProcesses()
-				_ = mgr.ConfiguredNames()
+				_ = mgr.ConfiguredKeys()
 				_ = mgr.ConfiguredConfigs()
 				exitReadsCompleted.Store(true)
 			}
@@ -461,13 +473,13 @@ func TestRespawnInDaemonExitNoOverlap(t *testing.T) {
 	}
 	t.Cleanup(pm.Stop)
 
-	old := pm.GetProcess(name)
+	old := pm.Get(keytest.Default(name))
 	if old == nil {
 		t.Fatal("initial process was not published")
 	}
 	oldRef.Store(old)
 
-	replacement, err := pm.Respawn(name)
+	replacement, err := pm.Restart(keytest.Default(name))
 	if err != nil {
 		t.Fatalf("Respawn: %v", err)
 	}
@@ -478,7 +490,7 @@ func TestRespawnInDaemonExitNoOverlap(t *testing.T) {
 		t.Fatal("exiting in-daemon engine did not finish its ProcessManager reads during join")
 	}
 	if !sawWithdrawnSlot.Load() {
-		t.Fatal("exiting in-daemon engine still saw itself in pm.GetProcess during join")
+		t.Fatal("exiting in-daemon engine still saw itself in pm.Get during join")
 	}
 	if events := restartOverlapEvents(); len(events) != 0 {
 		t.Fatalf("unexpected doctor-plugin-restart-overlap events: %+v", events)

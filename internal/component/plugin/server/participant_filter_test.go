@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -183,7 +184,7 @@ func TestDeliverConfigRPCRefreshesGraphForExternalStage1Endpoint(t *testing.T) {
 	proc.SetConn(engineConn)
 
 	pm := process.NewProcessManager(nil)
-	require.NoError(t, pm.AddProcess("ext-late", proc))
+	require.NoError(t, pm.Add(keytest.Default("ext-late"), proc))
 	s.procManager.Store(pm)
 
 	seen := make(chan *rpc.BusParticipantFilter, 1)
@@ -253,8 +254,8 @@ func TestUpdateDeliveryGraphWithEndpointsPushesFilterToRunningPlugins(t *testing
 	minimalProc.SetConn(minimalConn)
 
 	pm := process.NewProcessManager(nil)
-	require.NoError(t, pm.AddProcess("ep-live", liveProc))
-	require.NoError(t, pm.AddProcess("ep-minimal", minimalProc))
+	require.NoError(t, pm.Add(keytest.Default("ep-live"), liveProc))
+	require.NoError(t, pm.Add(keytest.Default("ep-minimal"), minimalProc))
 	s.procManager.Store(pm)
 
 	received := make(chan *rpc.BusParticipantFilter, 4)

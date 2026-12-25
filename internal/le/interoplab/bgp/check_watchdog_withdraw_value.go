@@ -54,7 +54,7 @@ func checkWatchdogWithdrawValueFRR(ctx context.Context, check *interoplab.CheckC
 		return err
 	}
 	// handleStateUp reports only after submitting every pool's sends.
-	// creditAPIReady accepts only the captured current-session receipt.
+	// creditAPIReadyContext accepts only the captured current-session receipt.
 	// Quiesce drains both forward workers and the initial-sync queue before
 	// the new fence enters the same TCP stream, so it cannot overtake a leak.
 	fenceOperations := []operation{

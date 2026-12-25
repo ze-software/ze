@@ -20,6 +20,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -243,7 +244,7 @@ func newReloadWriterTestServer(
 	}
 	pm := process.NewProcessManager(nil)
 	for _, cfg := range runningProcs {
-		require.NoError(t, pm.AddProcess(cfg.Name, process.NewProcess(cfg)))
+		require.NoError(t, pm.Add(keytest.Default(cfg.Name), process.NewProcess(cfg)))
 	}
 	s.procManager.Store(pm)
 	return s

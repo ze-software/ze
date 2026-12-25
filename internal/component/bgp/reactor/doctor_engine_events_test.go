@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -39,7 +40,7 @@ func TestBGPPluginRequestRefusalRaisesOnce(t *testing.T) {
 	adapter, _, cache := fastpathSetup(t, 1, 1234)
 	t.Cleanup(cache.Stop)
 	for range 2 {
-		err := adapter.ForwardUpdatesDirect([]uint64{1234}, nil, "route-sender", plugin.ProcessSender("route-sender"))
+		err := adapter.ForwardUpdatesDirect([]uint64{1234}, nil, "route-sender", plugin.SenderOf(keytest.Default("route-sender")))
 		require.ErrorIs(t, err, errNoDestinations)
 	}
 	issues := sessionProblemEvents(diagnostic.CodeDoctorPluginRequestRefused)

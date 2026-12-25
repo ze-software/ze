@@ -9,6 +9,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 func TestOriginIntakeDelayedReceiptCannotAcknowledgeReplacement(t *testing.T) {
@@ -29,10 +30,10 @@ func TestOriginIntakeStoredBatchKeepsOriginalProducerToken(t *testing.T) {
 	replacement, _ := originOwnerFixture(t, "same-producer")
 	batch := bgptypes.NLRIBatch{OriginOwner: original}
 	ctx := plugin.WithOriginProducerContext(context.Background(), replacement, nil)
-	producer, err := originBatchProducer(ctx, &batch, plugin.ProcessSender("same-producer"))
+	producer, err := originBatchProducer(ctx, &batch, plugin.SenderOf(keytest.Default("same-producer")))
 	require.NoError(t, err)
 	require.True(t, producer.owner.SameIncarnation(original))
 	end()
-	_, err = originBatchProducer(ctx, &batch, plugin.ProcessSender("same-producer"))
+	_, err = originBatchProducer(ctx, &batch, plugin.SenderOf(keytest.Default("same-producer")))
 	require.Error(t, err, "a stored ended token must not fall back to its same-name replacement")
 }

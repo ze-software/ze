@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -115,7 +116,7 @@ func TestRestartedRoutingPluginActivatesAfterAdmission(t *testing.T) {
 				requireRoutingEvent(t, events, "activate-1")
 				requireRoutingEvent(t, events, "post-1")
 				pm := s.ProcessManager()
-				original := pm.GetProcess(routingProbeName)
+				original := pm.Get(keytest.Default(routingProbeName))
 				require.NotNil(t, original)
 
 				if deferred {
@@ -124,19 +125,19 @@ func TestRestartedRoutingPluginActivatesAfterAdmission(t *testing.T) {
 					t.Cleanup(func() { registry.SetPeerDeclarationsChanged(nil) })
 					require.True(t, s.txLock.tryAcquire())
 				}
-				require.NoError(t, s.restartPlugin(routingProbeName))
+				require.NoError(t, s.restartPlugin(keytest.Default(routingProbeName)))
 				if deferred {
-					require.Error(t, pm.GetProcess(routingProbeName).RequirePeerDeclarations())
+					require.Error(t, pm.Get(keytest.Default(routingProbeName)).RequirePeerDeclarations())
 					require.Empty(t, events, "a held replacement cannot activate")
 					s.txLock.release()
 				}
 				requireRoutingEvent(t, events, "activate-2")
 				requireRoutingEvent(t, events, "post-2")
-				replacement := pm.GetProcess(routingProbeName)
+				replacement := pm.Get(keytest.Default(routingProbeName))
 				require.NotNil(t, replacement)
 				require.NotSame(t, original, replacement)
 				require.True(t, replacement.Running())
-				_, down := pm.Stopped(routingProbeName)
+				_, down := pm.StopOf(keytest.Default(routingProbeName))
 				require.False(t, down)
 				require.Empty(t, events, "each callback runs once")
 			})
@@ -166,20 +167,20 @@ func TestRestartedRoutingPluginActivationRefusalRollsBack(t *testing.T) {
 			requireRoutingEvent(t, events, "post-1")
 			pm := s.ProcessManager()
 			if deferred {
-				pm.GetProcess(routingProbeName).Registration().FilterInsertions = []rpc.FilterInsertion{thirdPartyInsertion}
+				pm.Get(keytest.Default(routingProbeName)).Registration().FilterInsertions = []rpc.FilterInsertion{thirdPartyInsertion}
 				registry.SetPeerDeclarationsChanged(func() error { return nil })
 				t.Cleanup(func() { registry.SetPeerDeclarationsChanged(nil) })
 				require.True(t, s.txLock.tryAcquire())
 			}
-			err := s.restartPlugin(routingProbeName)
+			err := s.restartPlugin(keytest.Default(routingProbeName))
 			if deferred {
 				s.txLock.release()
 				require.NoError(t, err, "the transaction's release owns the deferred activation")
 			} else {
 				require.ErrorContains(t, err, refusal)
 			}
-			require.Nil(t, pm.GetProcess(routingProbeName))
-			stop, down := pm.Stopped(routingProbeName)
+			require.Nil(t, pm.Get(keytest.Default(routingProbeName)))
+			stop, down := pm.StopOf(keytest.Default(routingProbeName))
 			require.True(t, down)
 			require.Equal(t, process.StopRestartFailed, stop.Cause)
 			require.Contains(t, stop.Detail, refusal)
@@ -197,7 +198,7 @@ func TestRestartedRoutingPluginActivationRefusalRollsBack(t *testing.T) {
 // route install is refused, and two activations of one process.
 func TestBootActivationLeavesHeldReplacementToItsAdmission(t *testing.T) {
 	s, events := startRoutingProbe(t, true, func(context.Context, *sdk.Plugin, uint64) error { return nil })
-	proc := s.ProcessManager().GetProcess(routingProbeName)
+	proc := s.ProcessManager().Get(keytest.Default(routingProbeName))
 	require.NotNil(t, proc)
 	proc.HoldPeerDeclarations()
 	proc.HoldRuntimeRestoration()
@@ -227,16 +228,16 @@ func TestBootActivationJudgesAProcessThatLostItsSlot(t *testing.T) {
 		t.Run(map[bool]string{true: "restarted", false: "left-down"}[restarted], func(t *testing.T) {
 			s, events := startRoutingProbe(t, true, func(context.Context, *sdk.Plugin, uint64) error { return nil })
 			pm := s.ProcessManager()
-			original := pm.GetProcess(routingProbeName)
+			original := pm.Get(keytest.Default(routingProbeName))
 			require.NotNil(t, original)
 			s.routingActivationStarted.Store(true)
 			if restarted {
-				require.NoError(t, s.restartPlugin(routingProbeName))
+				require.NoError(t, s.restartPlugin(keytest.Default(routingProbeName)))
 				requireRoutingEvent(t, events, "activate-2")
-				require.NotSame(t, original, pm.GetProcess(routingProbeName))
+				require.NotSame(t, original, pm.Get(keytest.Default(routingProbeName)))
 			} else {
 				s.rollbackReplacement(original)
-				require.Nil(t, pm.GetProcess(routingProbeName))
+				require.Nil(t, pm.Get(keytest.Default(routingProbeName)))
 			}
 
 			err := s.activateRoutingProcesses(t.Context(), []*process.Process{original}, map[string]any{}, 0, true)
@@ -296,7 +297,7 @@ func startEndingRoutingProbe(t *testing.T, typed bool, policy rpc.FailurePolicy,
 		}})
 	}
 	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{cfg}))
-	original := s.ProcessManager().GetProcess(routingProbeName)
+	original := s.ProcessManager().Get(keytest.Default(routingProbeName))
 	require.NotNil(t, original)
 	return s, events, func() {
 		t.Helper()
@@ -323,7 +324,7 @@ func waitEndedProbeSettled(t *testing.T, s *Server, policy rpc.FailurePolicy, or
 		return
 	}
 	require.Eventually(t, func() bool {
-		current := s.ProcessManager().GetProcess(routingProbeName)
+		current := s.ProcessManager().Get(keytest.Default(routingProbeName))
 		if current == nil {
 			return false
 		}
@@ -366,7 +367,7 @@ func TestBootActivationJudgesAnEndedPluginByItsFate(t *testing.T) {
 					map[bool]string{false: "pass-first", true: "supervisor-first"}[settled]
 				t.Run(name, func(t *testing.T) {
 					s, events, end := startEndingRoutingProbe(t, typed, tc.policy, tc.optional)
-					original := s.ProcessManager().GetProcess(routingProbeName)
+					original := s.ProcessManager().Get(keytest.Default(routingProbeName))
 					if !settled {
 						require.True(t, s.txLock.tryAcquire())
 					}
@@ -374,7 +375,7 @@ func TestBootActivationJudgesAnEndedPluginByItsFate(t *testing.T) {
 					if settled {
 						waitEndedProbeSettled(t, s, tc.policy, original)
 					} else {
-						require.Same(t, original, s.ProcessManager().GetProcess(routingProbeName),
+						require.Same(t, original, s.ProcessManager().Get(keytest.Default(routingProbeName)),
 							"the ended plugin must still hold its slot")
 					}
 
@@ -411,7 +412,7 @@ func TestReloadActivationRefusesAnEndedPlugin(t *testing.T) {
 	for _, typed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "framed", true: "typed"}[typed], func(t *testing.T) {
 			s, events, end := startEndingRoutingProbe(t, typed, rpc.FailureRestart, false)
-			original := s.ProcessManager().GetProcess(routingProbeName)
+			original := s.ProcessManager().Get(keytest.Default(routingProbeName))
 			require.True(t, s.txLock.tryAcquire())
 			end()
 			require.ErrorContains(t, s.activateRoutingNames(t.Context(), []string{routingProbeName}, nil, 0),
@@ -448,7 +449,7 @@ func TestEndedPluginsRefusalIsStillARefusal(t *testing.T) {
 // that runs a protocol's consumers before the protocol activated.
 func TestReloadActivationHookReservesTheActivation(t *testing.T) {
 	s, events := startRoutingProbe(t, true, func(context.Context, *sdk.Plugin, uint64) error { return nil })
-	proc := s.ProcessManager().GetProcess(routingProbeName)
+	proc := s.ProcessManager().Get(keytest.Default(routingProbeName))
 	require.NotNil(t, proc)
 	hook := routingActivateHook(proc)
 
@@ -477,7 +478,7 @@ func TestBootActivationLeavesRestoringReplacementToItsAdmission(t *testing.T) {
 	for _, refused := range []bool{false, true} {
 		t.Run(map[bool]string{false: "restored", true: "refused"}[refused], func(t *testing.T) {
 			s, events := startRoutingProbe(t, true, func(context.Context, *sdk.Plugin, uint64) error { return nil })
-			proc := s.ProcessManager().GetProcess(routingProbeName)
+			proc := s.ProcessManager().Get(keytest.Default(routingProbeName))
 			require.NotNil(t, proc)
 			proc.HoldPeerDeclarations()
 			proc.HoldRuntimeRestoration()

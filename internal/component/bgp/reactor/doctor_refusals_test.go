@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -109,7 +110,7 @@ func TestPeerRefusalRecordCountsByClass(t *testing.T) {
 	nextHopAt := clock.Now().UTC().Format(time.RFC3339)
 	clock.Add(time.Minute)
 	for range 3 {
-		require.NoError(t, adapter.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector")))
+		require.NoError(t, adapter.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("injector"))))
 	}
 	refusedAt := clock.Now().UTC().Format(time.RFC3339)
 	clock.Add(2 * time.Hour)
@@ -372,7 +373,7 @@ func TestBGPRuntimeSendRefused(t *testing.T) {
 	blocked.settings.Name = "blocked"
 	adapter := newSendPermissionReactor(t, allowed, blocked)
 	for range 3 {
-		require.NoError(t, adapter.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector")))
+		require.NoError(t, adapter.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("injector"))))
 	}
 	settleForwardPool(t, adapter)
 	require.NotEmpty(t, allowedConn.written())
@@ -503,7 +504,7 @@ func TestBGPRuntimeSendRefusedEndpointGrant(t *testing.T) {
 	endpoint.BusSideSource = "bus > endpoint injector"
 	endpoint.BusSideBlock.Send = plugin.BusDirectionBlock{AllowPresent: true, Allow: []string{"bgp:refresh"}}
 	publishTestBusGraph(t, a.r, endpoint)
-	err := a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector"))
+	err := a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("injector")))
 	require.Error(t, err)
 	settleForwardPool(t, a)
 	require.Empty(t, conn.written())
@@ -513,7 +514,7 @@ func TestBGPRuntimeSendRefusedEndpointGrant(t *testing.T) {
 	endpoint.BusSideBlock.Send.Allow = append(endpoint.BusSideBlock.Send.Allow, "bgp:update")
 	graph := publishTestBusGraph(t, a.r, endpoint)
 	require.True(t, graph.Compiled().Filter(endpoint.Path).SendRules["bgp:refresh"].Allowed)
-	require.NoError(t, a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector")))
+	require.NoError(t, a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("injector"))))
 	settleForwardPool(t, a)
 	require.NotEmpty(t, conn.written())
 }
@@ -535,7 +536,7 @@ func TestBGPRuntimeSendRefusedTargetNone(t *testing.T) {
 			}
 			graph := publishTestBusGraph(t, a.r, endpoint)
 			peerPath := graph.ParticipantPathForAddr(peer.addrString)
-			require.Error(t, a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector")))
+			require.Error(t, a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("injector"))))
 			settleForwardPool(t, a)
 			require.Empty(t, conn.written())
 			row, found := refusalFinding(peer, codeDoctorBGPSendRefused)
@@ -549,7 +550,7 @@ func TestBGPRuntimeSendRefusedTargetNone(t *testing.T) {
 			send.Messages[bgpUpdateBusMessage] = &plugin.BusMessageRule{TargetsPresent: true, Targets: []string{peerPath}}
 			graph = publishTestBusGraph(t, a.r, endpoint)
 			require.True(t, graph.Compiled().Filter(endpoint.Path).SendRules["bgp:refresh"].ToNone)
-			require.NoError(t, a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.ProcessSender("injector")))
+			require.NoError(t, a.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("injector"))))
 			settleForwardPool(t, a)
 			require.NotEmpty(t, conn.written())
 		})
@@ -636,7 +637,7 @@ func TestBGPRuntimeSendRefusedCountsRoutes(t *testing.T) {
 	batch.NLRIs = append(batch.NLRIs,
 		nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("198.51.100.0/24"), 0, false),
 		nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("203.0.113.0/24"), 0, false))
-	require.ErrorIs(t, adapter.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.ProcessSender("injector")), errSendNotPermitted)
+	require.ErrorIs(t, adapter.AnnounceNLRIBatch(t.Context(), selector.All(), batch, plugin.SenderOf(keytest.Default("injector"))), errSendNotPermitted)
 	require.Empty(t, conn.written())
 	row, found := refusalFinding(blocked, codeDoctorBGPSendRefused)
 	require.True(t, found)

@@ -12,6 +12,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -112,7 +113,7 @@ func TestSelectedOriginUnchangedSettlesAndReplays(t *testing.T) {
 			manager, r := startQuiesceRIB(t, ctx, native, peers, send, marker)
 			selectedRefreshState(t, r, native, peers[0], 196, 296)
 			require.NoError(t, manager.DrainEventDelivery(ctx))
-			connection := manager.GetProcess("bgp-rib").Conn()
+			connection := manager.Get(keytest.Default("bgp-rib")).Conn()
 			origin := originIntakeFixture(peers[0], 196, 901, 96)
 			_, err := connection.SendOriginIntake(ctx, origin)
 			require.NoError(t, err)

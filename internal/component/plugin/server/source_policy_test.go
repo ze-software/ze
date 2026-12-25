@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -55,7 +56,7 @@ func startSourcePolicyOwner(t *testing.T, wire bool, event sdk.EventHandler, han
 	if err := s.runPluginPhase([]plugin.PluginConfig{{Name: name, Internal: true, Encoder: plugin.EncodingJSON}}); err != nil {
 		t.Fatal(err)
 	}
-	owners, err := s.CaptureSourcePolicyOwners([]string{name, name})
+	owners, err := s.CaptureSourcePolicyOwnersOf(keytest.Defaults(name, name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,11 +196,11 @@ func TestSourcePolicyOwnerFailures(t *testing.T) {
 					}
 					if fault == "process" {
 						pm := s.procManager.Load()
-						if err := pm.AddProcess(owner.Name(), process.NewProcess(plugin.PluginConfig{Name: owner.Name()})); err != nil {
+						if err := pm.Add(keytest.Default(owner.Name()), process.NewProcess(plugin.PluginConfig{Name: owner.Name()})); err != nil {
 							t.Fatal(err)
 						}
 						defer func() {
-							if err := pm.AddProcess(owner.Name(), owner.proc); err != nil {
+							if err := pm.Add(keytest.Default(owner.Name()), owner.proc); err != nil {
 								t.Fatal(err)
 							}
 						}()
@@ -241,20 +242,20 @@ func TestSourcePolicyOwnerPreflight(t *testing.T) {
 	observer := process.NewProcess(plugin.PluginConfig{Name: "observer"})
 	observer.SetStage(plugin.StageRunning)
 	observer.SetRegistration(&plugin.PluginRegistration{})
-	if err := pm.AddProcess("observer", observer); err != nil {
+	if err := pm.Add(keytest.Default("observer"), observer); err != nil {
 		t.Fatal(err)
 	}
 	unsupported := process.NewProcess(plugin.PluginConfig{Name: "unsupported"})
 	unsupported.SetStage(plugin.StageRunning)
 	unsupported.SetRegistration(&plugin.PluginRegistration{SourcePolicyOwner: true})
-	if err := pm.AddProcess("unsupported", unsupported); err != nil {
+	if err := pm.Add(keytest.Default("unsupported"), unsupported); err != nil {
 		t.Fatal(err)
 	}
-	owners, err := s.CaptureSourcePolicyOwners([]string{"observer", owner.Name()})
+	owners, err := s.CaptureSourcePolicyOwnersOf(keytest.Defaults("observer", owner.Name()))
 	if err != nil || len(owners) != 1 {
 		t.Fatalf("observer affected selection: %v, %d owners", err, len(owners))
 	}
-	if _, err := s.CaptureSourcePolicyOwners([]string{owner.Name(), "unsupported"}); err == nil {
+	if _, err := s.CaptureSourcePolicyOwnersOf(keytest.Defaults(owner.Name(), "unsupported")); err == nil {
 		t.Fatal("unsupported owner did not refuse preflight")
 	}
 	if calls.Load() != 0 {

@@ -17,6 +17,7 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // Same-address inputs have different real PeerOwners and physical Sessions.
@@ -138,7 +139,7 @@ func TestAIGPHeldReplayCannotBorrowSuccessor(t *testing.T) {
 	require.True(t, ok)
 	source, err := aigpOriginalSource(update.SourcePeerIP, update.WireUpdate)
 	require.NoError(t, err)
-	source.info.sender = plugin.ProcessSender("aigp-forwarder")
+	source.info.sender = plugin.SenderOf(keytest.Default("aigp-forwarder"))
 	require.NoError(t, (&reactorAPIAdapter{r: f.r}).forwardUpdateCore(update, fresh, []*Peer{f.destination}, source.info))
 	close(release)
 	forwardSocketBarrier(t, f.r)
@@ -355,7 +356,7 @@ func aigpOwnerForward(t *testing.T, f *aigpReplayFixture, id uint64, native bool
 		srcSession.flushFwdDirty()
 		require.Empty(t, srcSession.fwdDirty)
 	} else {
-		source.info.sender = plugin.ProcessSender("aigp-forwarder")
+		source.info.sender = plugin.SenderOf(keytest.Default("aigp-forwarder"))
 		require.NoError(t, (&reactorAPIAdapter{r: f.r}).forwardUpdateCore(update, id, []*Peer{f.destination}, source.info))
 	}
 	forwardSocketBarrier(t, f.r)

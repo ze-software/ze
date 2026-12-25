@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -795,7 +796,7 @@ func TestRefreshForwardBoundAndAddPath(t *testing.T) {
 
 		done := make(chan struct{})
 		t.Cleanup(func() { close(done) })
-		owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(rsFixtureRelay), done, nil)
+		owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(rsFixtureRelay)), done, nil)
 		require.NoError(t, err)
 
 		addTestPeerBusGrant(f.source.settings, sourceLeaseGrant(rsFixtureRelay))
@@ -807,7 +808,7 @@ func TestRefreshForwardBoundAndAddPath(t *testing.T) {
 			session.initialReplay.Store(73)
 		}
 		f.destination.establishedSession.Store(session)
-		sender, err := plugin.ProcessSender(rsFixtureRelay).WithDestination(f.destination.sourceOwner, session.initialReplay.Load())
+		sender, err := plugin.SenderOf(keytest.Default(rsFixtureRelay)).WithDestination(f.destination.sourceOwner, session.initialReplay.Load())
 		require.NoError(t, err)
 
 		api := &reactorAPIAdapter{r: f.r}

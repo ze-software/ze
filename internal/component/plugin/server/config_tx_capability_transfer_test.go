@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -69,7 +70,7 @@ func TestCapabilityTransactionTransfer(t *testing.T) {
 					t.Fatalf("OPEN payload = %x, want %02x", got[0].Value, wantValue)
 				}
 				for _, owner := range []string{"oldowner", "newowner"} {
-					recorded := s.procManager.Load().GetProcess(owner).Capabilities()
+					recorded := s.procManager.Load().Get(keytest.Default(owner)).Capabilities()
 					if owner == wantOwner {
 						if recorded == nil || len(recorded.Capabilities) != 1 || recorded.Capabilities[0].Payload != wantPayload {
 							t.Fatalf("%s process declaration = %+v, want payload %s", owner, recorded, wantPayload)

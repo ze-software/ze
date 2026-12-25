@@ -25,6 +25,7 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -254,7 +255,7 @@ func TestAtomicPolicyAdmissionStoredReplayOutlivesCache(t *testing.T) {
 		Family: "ipv4/unicast", AttrHex: attrs, NextHopHex: "c612e701",
 		NLRIHex: hex.EncodeToString(prefix), NLRIFraming: rpc.NLRIFramingPrefixOnly}
 	require.NoError(t, (&reactorAPIAdapter{r: f.r}).RelayStoredRoute(
-		f.destination.Settings().Address, []rpc.StoredRoute{stored}, plugin.ProcessSender("aigp-forwarder")))
+		f.destination.Settings().Address, []rpc.StoredRoute{stored}, plugin.SenderOf(keytest.Default("aigp-forwarder"))))
 	f.drain(t)
 	written := aigpSocketBodies(t, f.conn)
 	require.Len(t, written, 2)

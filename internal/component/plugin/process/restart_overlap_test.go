@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -72,13 +73,13 @@ func TestRespawnRecordsAnExpiredJoin(t *testing.T) {
 	})
 	require.NoError(t, pm.Start())
 
-	_, err := pm.Respawn("test-restart-overlap-prompt")
+	_, err := pm.Restart(keytest.Default("test-restart-overlap-prompt"))
 	require.NoError(t, err)
 	require.Empty(t, restartOverlapEvents(), "a process that ended inside the bound raised an overlap")
 
-	previous := pm.GetProcess("test-restart-overlap-stuck")
+	previous := pm.Get(keytest.Default("test-restart-overlap-stuck"))
 	require.NotNil(t, previous)
-	_, err = pm.Respawn("test-restart-overlap-stuck")
+	_, err = pm.Restart(keytest.Default("test-restart-overlap-stuck"))
 	require.NoError(t, err)
 
 	events := restartOverlapEvents()

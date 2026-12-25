@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/process-protocol.md — plugin process management
 // Design: docs/architecture/api/commands.md — the dispatcher takes the line with its pipe chain
+// Related: grant_key.go -- the grants that the dispatch asks for the key of a process
 // Related: ensure.go -- ze:ensure-exists chain wrapping for compound commands
 
 package server
@@ -241,9 +242,10 @@ type CommandContext struct {
 	ConnectionID      uint64            // Captured physical session, never a destination replay token.
 	Selectors         map[string]string // Extracted typed selector values, keyed by selector keyword.
 	// Sender says who issued this command, and every path that builds a
-	// CommandContext states it: plugin.ProcessSender(proc.Name()) on the plugin
+	// CommandContext states it: plugin.SenderOf(proc.Key()) on the plugin
 	// server's own dispatch paths, plugin.OperatorSender() on the operator
-	// surfaces (dispatch.go, dispatch_registry.go, cmd/ze/hub).
+	// surfaces, and plugin.EngineSender() for a command the engine issues for
+	// no process (dispatch.go, dispatch_registry.go, cmd/ze/hub).
 	//
 	// A peer's `bus { receive { ... } }` block is evaluated against
 	// it, so a guard that puts a message on a peer's wire reads THIS field and
@@ -368,14 +370,14 @@ func (c *CommandContext) OriginContext() context.Context {
 	if c == nil {
 		return ctx
 	}
-	name, named := c.Sender.Process()
+	key, named := c.Sender.Issuer()
 	if !named {
 		return ctx
 	}
 	if c.Process == nil {
 		return plugin.WithOriginProducerContext(ctx, plugin.SelectedOwner{}, errors.New("origin producer process is missing"))
 	}
-	if c.Process.Name() != name {
+	if c.Process.Key() != key {
 		return plugin.WithOriginProducerContext(ctx, plugin.SelectedOwner{}, errors.New("origin producer process does not match sender"))
 	}
 	owner, err := c.Process.SelectedOwner()
@@ -522,16 +524,19 @@ func SenderCLIToAll(ctx *CommandContext) bool {
 	if ctx.BusCLIMessage == "" {
 		return true
 	}
-	procName, isProc := ctx.Sender.Process()
+	issuer, isProc := ctx.Sender.Issuer()
 	// refuse-by-default: guards Dispatcher.Dispatch -- non-process callers (operator or internal RPC) are outside plugin bus target scoping.
 	if !isProc {
 		return true
+	}
+	senderPath, held := BusGrantPath(issuer)
+	if !held {
+		return false // The filter of that name restricts another copy, so this one has no target.
 	}
 	compiled := ctx.Server.DeliveryGraph().Compiled()
 	if compiled == nil {
 		return true
 	}
-	senderPath := plugin.EndpointPath(procName)
 	f := compiled.Filter(senderPath)
 	if f == nil {
 		return true
@@ -565,21 +570,25 @@ func findSenderPeerRefusal(ctx *CommandContext, addr netip.Addr) (string, string
 	if ctx.BusCLIMessage == "" {
 		return "", "", nil, false
 	}
-	procName, isProc := ctx.Sender.Process()
+	issuer, isProc := ctx.Sender.Issuer()
 	// refuse-by-default: guards ResolveSinglePeer -- non-process callers (operator or internal RPC) are outside plugin bus target scoping.
 	if !isProc {
 		return "", "", nil, false
+	}
+	peerPath := "/bgp/ip/" + addr.String()
+	senderPath, held := BusGrantPath(issuer)
+	// refuse-by-default: guards PermitSenderPeer -- the true here is the refusal: a copy with no path in the bus has no target.
+	if !held {
+		return plugin.EndpointPath(issuer.Name()), peerPath, nil, true
 	}
 	compiled := ctx.Server.DeliveryGraph().Compiled()
 	if compiled == nil {
 		return "", "", nil, false
 	}
-	senderPath := plugin.EndpointPath(procName)
 	f := compiled.Filter(senderPath)
 	if f == nil {
 		return "", "", nil, false
 	}
-	peerPath := "/bgp/ip/" + addr.String()
 	ok, reason := compiled.MaySend(senderPath, ctx.BusCLIMessage, peerPath)
 	if ok {
 		return "", "", nil, false
@@ -605,10 +614,11 @@ func findSenderPeerRefusal(ctx *CommandContext, addr netip.Addr) (string, string
 // RefuseSenderAllPeers builds the Reason 3 refusal when a restricted plugin CLI
 // sender targets "*" and zero peers fall inside its compiled send > to set.
 func RefuseSenderAllPeers(ctx *CommandContext) (*plugin.Response, error) {
-	procName, _ := ctx.Sender.Process()
-	senderPath := plugin.EndpointPath(procName)
+	issuer, _ := ctx.Sender.Issuer()
+	senderPath := plugin.EndpointPath(issuer.Name())
 	var rule *BusCompiledSendRule
-	if ctx != nil && ctx.Server != nil {
+	// A rule of another copy is not the reason of this refusal.
+	if _, held := BusGrantPath(issuer); held && ctx.Server != nil {
 		if compiled := ctx.Server.DeliveryGraph().Compiled(); compiled != nil {
 			rule = longestMatchingCLISendRule(compiled.Filter(senderPath), ctx.BusCLIMessage)
 		}

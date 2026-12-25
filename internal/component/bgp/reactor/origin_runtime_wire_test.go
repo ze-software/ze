@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -111,7 +112,7 @@ func TestOriginRuntimeProviderEndJoinsActualCallback(t *testing.T) {
 	reader := f.owner.CurrentSelection
 	lifetime, stop := context.WithCancel(t.Context())
 	t.Cleanup(stop)
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(selectedWriterProcess), lifetime.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(selectedWriterProcess)), lifetime.Done(), nil)
 	require.NoError(t, err)
 	owner, err = owner.WithConnection(reader, lifetime)
 	require.NoError(t, err)
@@ -142,7 +143,7 @@ func TestOriginRuntimeProviderEndJoinsActualCallback(t *testing.T) {
 	// particular callback is canceled but has not acknowledged its completion.
 	otherLife, otherCancel := context.WithCancel(t.Context())
 	t.Cleanup(otherCancel)
-	otherOwner, err := plugin.NewSelectedOwner(plugin.ProcessSender(selectedWriterProcess), otherLife.Done(), nil)
+	otherOwner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(selectedWriterProcess)), otherLife.Done(), nil)
 	require.NoError(t, err)
 	otherOwner, err = otherOwner.WithConnection(reader, otherLife)
 	require.NoError(t, err)
@@ -333,7 +334,7 @@ func TestOriginRuntimeProviderReplacementReusesOriginalExactBytes(t *testing.T) 
 	reader := f.owner.CurrentSelection
 	lifetime, stop := context.WithCancel(t.Context())
 	t.Cleanup(stop)
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(selectedWriterProcess), lifetime.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(selectedWriterProcess)), lifetime.Done(), nil)
 	require.NoError(t, err)
 	owner, err = owner.WithConnection(reader, lifetime)
 	require.NoError(t, err)
@@ -348,7 +349,7 @@ func TestOriginRuntimeProviderReplacementReusesOriginalExactBytes(t *testing.T) 
 	require.False(t, parked[0].retained, "provider replacement must not invent an ended producer")
 	nextLife, nextCancel := context.WithCancel(t.Context())
 	t.Cleanup(nextCancel)
-	next, err := plugin.NewSelectedOwner(plugin.ProcessSender(selectedWriterProcess), nextLife.Done(), nil)
+	next, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(selectedWriterProcess)), nextLife.Done(), nil)
 	require.NoError(t, err)
 	next, err = next.WithConnection(reader, nextLife)
 	require.NoError(t, err)
@@ -420,7 +421,7 @@ func TestOriginRuntimeExpiryWithUnavailableProviderCannotResurrect(t *testing.T)
 	healthyProvider := f.owner
 	providerLifetime, stopProvider := context.WithCancel(t.Context())
 	t.Cleanup(stopProvider)
-	provider, err := plugin.NewSelectedOwner(plugin.ProcessSender(selectedWriterProcess), providerLifetime.Done(), nil)
+	provider, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(selectedWriterProcess)), providerLifetime.Done(), nil)
 	require.NoError(t, err)
 	provider, err = provider.WithConnection(healthyProvider.CurrentSelection, providerLifetime)
 	require.NoError(t, err)

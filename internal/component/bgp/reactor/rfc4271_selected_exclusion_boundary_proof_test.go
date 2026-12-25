@@ -28,6 +28,7 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -251,7 +252,7 @@ func TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute(t *testing.
 	case <-work.Done():
 		t.Fatal("socket SDK never became ready")
 	}
-	proc := host.ProcessManager().GetProcess(selectedWriterProcess)
+	proc := host.ProcessManager().Get(keytest.Default(selectedWriterProcess))
 	require.NotNil(t, proc)
 	require.False(t, proc.Conn().HasBridge(), "proof must cross framed forked JSON socket RPC")
 	owner, err := proc.SelectedOwner()

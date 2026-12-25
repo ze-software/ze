@@ -73,7 +73,7 @@ func newParticipantFilterStartup(t *testing.T, deny, direct bool) *participantFi
 	sends := []rpc.MessageSendDecl{{Message: "cli:send bgp"}}
 	proc.SetRegistration(&plugin.PluginRegistration{Done: true, Sends: sends})
 	pm := process.NewProcessManager(nil)
-	require.NoError(t, pm.AddProcess(proc.Name(), proc))
+	require.NoError(t, pm.Add(proc.Key(), proc))
 	s.procManager.Store(pm)
 	t.Cleanup(func() {
 		cancel()

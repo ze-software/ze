@@ -16,6 +16,7 @@ var Packages = [...]string{
 	"internal/component/command/commandtest",
 	"internal/core/authlimit/authlimittest",
 	"internal/core/certpath/certpathtest",
+	"internal/core/instancekey/keytest",
 	"internal/le/interoplab/labtest",
 	"internal/test/ext4fixture",
 	"internal/test/gptfixture",

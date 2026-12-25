@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -60,7 +61,7 @@ func TestRIBOriginIntakeRealStartupScopesAndRetains(t *testing.T) {
 			writes = nil
 			mu.Unlock()
 			input := originIntakeFixture(peers[0], 311, 901, 211)
-			output, err := manager.GetProcess("bgp-rib").Conn().SendOriginIntake(ctx, input)
+			output, err := manager.Get(keytest.Default("bgp-rib")).Conn().SendOriginIntake(ctx, input)
 			require.NoError(t, err, "real startup must register the optional origin provider")
 			require.NoError(t, rpc.ValidateOriginIntakeOutput(input, output))
 			require.Equal(t, uint32(1), output.Announced)
@@ -74,7 +75,7 @@ func TestRIBOriginIntakeRealStartupScopesAndRetains(t *testing.T) {
 			denied = true
 			mu.Unlock()
 			input.OriginReceipt = 902
-			output, err = manager.GetProcess("bgp-rib").Conn().SendOriginIntake(ctx, input)
+			output, err = manager.Get(keytest.Default("bgp-rib")).Conn().SendOriginIntake(ctx, input)
 			require.NoError(t, err)
 			require.Zero(t, output.Announced)
 			require.Equal(t, rpc.RouteAdmissionSuppressedExport, output.Admissions[0].Disposition)
@@ -85,7 +86,7 @@ func TestRIBOriginIntakeRealStartupScopesAndRetains(t *testing.T) {
 			denied = false
 			mu.Unlock()
 			input.Operation = rpc.OriginIntakeWithdraw
-			output, err = manager.GetProcess("bgp-rib").Conn().SendOriginIntake(ctx, input)
+			output, err = manager.Get(keytest.Default("bgp-rib")).Conn().SendOriginIntake(ctx, input)
 			require.NoError(t, err)
 			require.Equal(t, uint32(1), output.Withdrawn)
 			mu.Lock()

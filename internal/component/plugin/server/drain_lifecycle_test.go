@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -132,9 +133,9 @@ func TestDrainCallerLifecycle(t *testing.T) {
 	}))
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	first := pm.GetProcess(life.name)
+	first := pm.Get(keytest.Default(life.name))
 	require.NotNil(t, first)
-	noBudget := pm.GetProcess(none.name)
+	noBudget := pm.Get(keytest.Default(none.name))
 	require.NotNil(t, noBudget)
 
 	// (a) and (b).
@@ -161,7 +162,7 @@ func TestDrainCallerLifecycle(t *testing.T) {
 	}
 	probe.respawned.Store(&check)
 	close(crash)
-	require.Eventually(t, func() bool { return pm.GetProcess(life.name) != first }, failureWait, 10*time.Millisecond,
+	require.Eventually(t, func() bool { return pm.Get(keytest.Default(life.name)) != first }, failureWait, 10*time.Millisecond,
 		"the plugin exited and the failure policy never respawned it")
 	select {
 	case <-checked:
@@ -171,7 +172,7 @@ func TestDrainCallerLifecycle(t *testing.T) {
 	assert.True(t, oldReturned.Load(), "the old caller had not returned when the respawn ran")
 	assert.True(t, oldRemoved.Load(), "the ended generation's caller was still in the set when the respawn ran")
 
-	second := pm.GetProcess(life.name)
+	second := pm.Get(keytest.Default(life.name))
 	require.Eventually(t, func() bool { return drainCallerOf(s, second) != nil }, failureWait, 10*time.Millisecond,
 		"the respawned generation has no drain caller")
 	assert.NotSame(t, old, drainCallerOf(s, second), "the respawn reused the old caller")
@@ -198,7 +199,7 @@ func TestDrainCallerLifecycleEndsDuringCall(t *testing.T) {
 	}))
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	proc := pm.GetProcess(hold.name)
+	proc := pm.Get(keytest.Default(hold.name))
 	require.NotNil(t, proc)
 	require.Eventually(t, func() bool { return drainCallerOf(s, proc) != nil }, failureWait, 10*time.Millisecond,
 		"a generation that declared a DrainBudget has no drain caller")
@@ -251,7 +252,7 @@ func TestDrainSkipsPluginsWithoutBudget(t *testing.T) {
 	}))
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	proc := pm.GetProcess(with.name)
+	proc := pm.Get(keytest.Default(with.name))
 	require.NotNil(t, proc)
 	require.Eventually(t, func() bool { return drainCallerOf(s, proc) != nil }, failureWait, 10*time.Millisecond,
 		"the plugin with a budget has no drain caller")

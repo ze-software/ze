@@ -29,7 +29,8 @@ func (s *Server) sessionReplayDeclarations(name string) (ready, fence bool) {
 	if manager == nil {
 		return false, false
 	}
-	proc := manager.GetProcess(name)
+	// The default instance, until a session states its own (spec-vrf-4e-1, Phase 8).
+	proc := manager.Get(plugin.DefaultKey(name))
 	if proc == nil {
 		return false, false
 	}

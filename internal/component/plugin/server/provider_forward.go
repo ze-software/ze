@@ -138,7 +138,7 @@ func isProviderSelection(operation command.PipeOperation, protocol string) bool 
 // authorized as that line, and the refusal's fix is that line.
 func hiddenProviderRefusal(ctx *CommandContext, name string) *opererr.Error {
 	if ctx != nil {
-		if _, sentByProcess := ctx.Sender.Process(); sentByProcess {
+		if _, sentByProcess := ctx.Sender.Issuer(); sentByProcess {
 			return nil
 		}
 	}
@@ -173,11 +173,11 @@ func providerOfHiddenCommand(name string) (command.ProtocolProvider, bool) {
 
 // internalOnlyCommandRefusal refuses direct operator execution of an internal
 // plugin-only plumbing command registered via command.RegisterInternalOnlyCommand,
-// while permitting plugin process dispatches (ctx.Sender.Process()) and
+// while permitting plugin process dispatches (ctx.Sender.Issuer()) and
 // trusted in-process RPC callers (internalRPCIdentity).
 func internalOnlyCommandRefusal(ctx *CommandContext, name string) *opererr.Error {
 	if ctx != nil {
-		if _, sentByProcess := ctx.Sender.Process(); sentByProcess {
+		if _, sentByProcess := ctx.Sender.Issuer(); sentByProcess {
 			return nil
 		}
 		if ctx.Username == internalRPCIdentity {

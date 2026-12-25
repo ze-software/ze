@@ -89,7 +89,7 @@ func (p *Peer) authenticatedOrdinaryOwner(session *Session) (*process.Process, p
 	if manager == nil {
 		return nil, plugin.SelectedOwner{}, nil, opererr.New("destination has no selecting process manager", errOrdinaryOwnerWhy, fixOrdinaryReload)
 	}
-	proc := manager.GetProcess(snapshot.owner.Name())
+	proc := manager.Get(processKey(snapshot.owner.Name()))
 	if proc == nil {
 		return nil, plugin.SelectedOwner{}, nil, opererr.New("destination selecting process has ended", errOrdinaryOwnerWhy, fixOrdinaryReload)
 	}

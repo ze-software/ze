@@ -21,6 +21,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -125,7 +126,7 @@ func newOriginCompensationFixture(t *testing.T, typed bool) *originCompensationF
 		testDeliveryPeer(writer.peer.addrString, "", destBus),
 	})
 	startOriginIntakeTestHost(t, ctx, host)
-	f.original = host.ProcessManager().GetProcess(name)
+	f.original = host.ProcessManager().Get(keytest.Default(name))
 	require.NotNil(t, f.original)
 	f.owner, err = f.original.SelectedOwner()
 	require.NoError(t, err)
@@ -208,12 +209,19 @@ func TestOriginIntakeFailureJoinsExactRetainedCandidateCleanup(t *testing.T) {
 						cancel()
 					case "replaced":
 						manager := f.host.ProcessManager()
-						manager.RemoveProcess(f.original.Name())
+						if err := manager.Remove(f.original.Key()); err != nil {
+							t.Error(err)
+						}
 						replacement := process.NewProcess(f.original.Config())
-						if err := manager.AddProcess(f.original.Name(), replacement); err != nil {
+						if err := manager.Add(f.original.Key(), replacement); err != nil {
 							t.Errorf("publish actual replacement: %v", err)
 						}
-						t.Cleanup(func() { manager.RemoveProcess(f.original.Name()); replacement.Stop() })
+						t.Cleanup(func() {
+							if err := manager.Remove(f.original.Key()); err != nil {
+								t.Error(err)
+							}
+							replacement.Stop()
+						})
 					}
 					return originCompensationReply(in)
 				}
@@ -322,12 +330,19 @@ func TestOriginIntakeStoppedProviderDoesNotClaimCleanupAcknowledgment(t *testing
 			f := newOriginCompensationFixture(t, typed)
 			f.afterRetain = func(in rpc.OriginIntakeInput) *rpc.UpdateRouteOutput {
 				manager := f.host.ProcessManager()
-				manager.RemoveProcess(f.original.Name())
+				if err := manager.Remove(f.original.Key()); err != nil {
+					t.Error(err)
+				}
 				replacement := process.NewProcess(f.original.Config())
-				if err := manager.AddProcess(f.original.Name(), replacement); err != nil {
+				if err := manager.Add(f.original.Key(), replacement); err != nil {
 					t.Errorf("publish replacement: %v", err)
 				}
-				t.Cleanup(func() { manager.RemoveProcess(f.original.Name()); replacement.Stop() })
+				t.Cleanup(func() {
+					if err := manager.Remove(f.original.Key()); err != nil {
+						t.Error(err)
+					}
+					replacement.Stop()
+				})
 				f.cancel()
 				f.original.Stop()
 				return originCompensationReply(in)

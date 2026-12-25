@@ -36,7 +36,7 @@ func TestRuntimeCleanupClearsReportRaisedAfterRemoval(t *testing.T) {
 			pm := process.NewProcessManager(nil)
 			s.procManager.Store(pm)
 			proc := reportingProcess("report-cleanup-" + name)
-			if err := pm.AddProcess(proc.Name(), proc); err != nil {
+			if err := pm.Add(proc.Key(), proc); err != nil {
 				t.Fatal(err)
 			}
 			p := reportRPCClient(t, s, proc, direct)
@@ -65,7 +65,7 @@ func TestRuntimeCleanupClearsReportRaisedAfterRemoval(t *testing.T) {
 			receiveWithin(t, entered, 5*time.Second, "report-issue never entered admission")
 
 			s.takeAndStopProcess(proc)
-			if pm.GetProcess(proc.Name()) != nil {
+			if pm.Get(proc.Key()) != nil {
 				t.Fatal("removal kept the process in its manager slot")
 			}
 			release()
@@ -96,7 +96,7 @@ func TestRuntimeCleanupClearsReportRaisedAfterRemoval(t *testing.T) {
 			// Replacement startup is allowed only after the old runtime cleanup.
 			// Repeating that cleanup must not clear the replacement's report.
 			replacement := reportingProcess(proc.Name())
-			if err := pm.AddProcess(replacement.Name(), replacement); err != nil {
+			if err := pm.Add(replacement.Key(), replacement); err != nil {
 				t.Fatal(err)
 			}
 			fresh := reportRPCClient(t, s, replacement, direct)

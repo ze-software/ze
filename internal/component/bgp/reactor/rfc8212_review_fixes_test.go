@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -127,7 +128,7 @@ func TestRFC8212ImportSwapPurgesRetainedPaths(t *testing.T) {
 		CLIHandler: func([]string) int { return 0 },
 	}))
 	srv := policyFinalPluginServer(t, r, name)
-	process := srv.ProcessManager().GetProcess(name)
+	process := srv.ProcessManager().Get(keytest.Default(name))
 	require.NotNil(t, process)
 	require.NotNil(t, process.Bridge())
 	lowEventually(t, process.Bridge().HasExecuteCommand, "purge-stale callback published")

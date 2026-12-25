@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -290,10 +291,10 @@ func TestOrdinaryRefreshDenialWithdrawsHeldRoute(t *testing.T) {
 
 		// Use bound sender so relayRoutesToPeers runs synchronously through bound stage!
 		ctx := t.Context()
-		owner, err := plugin.NewSelectedOwner(plugin.ProcessSender("rib"), ctx.Done(), ctx.Done())
+		owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("rib")), ctx.Done(), ctx.Done())
 		require.NoError(t, err)
 		ctx = plugin.WithOriginProducerContext(ctx, owner, nil)
-		boundSender, err := plugin.ProcessSender("rib").WithDestination(destPeer.sourceOwner, destSession.connectionID)
+		boundSender, err := plugin.SenderOf(keytest.Default("rib")).WithDestination(destPeer.sourceOwner, destSession.connectionID)
 		require.NoError(t, err)
 		require.NoError(t, api.AnnounceNLRIBatch(ctx, selector.All(), refresh, boundSender))
 
@@ -674,7 +675,7 @@ func TestRefreshDeniedDesiredSourceLifetime(t *testing.T) {
 		var offerStatus atomic.Uint32
 		offerStatus.Store(uint32(rpc.CurrentExportOfferOffered))
 
-		rawOwner, err := plugin.NewSelectedOwner(plugin.ProcessSender("rs-exporter"), ownerCtx.Done(), ownerCtx.Done())
+		rawOwner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("rs-exporter")), ownerCtx.Done(), ownerCtx.Done())
 		require.NoError(t, err)
 		rawOwner, err = rawOwner.WithConnection(func(_ context.Context, _ rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
 			return nil, errors.New("unused")

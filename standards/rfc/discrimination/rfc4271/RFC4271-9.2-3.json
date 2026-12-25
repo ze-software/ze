@@ -36,11 +36,11 @@
     "rid": "RFC4271-9.2-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute",
-    "unit-sha": "bd2b1c213ac8c0d1",
+    "unit-sha": "6d278ff07f29cd8e",
     "claim-sha": "66125f5a06d9c3ee",
     "route": "revert",
     "producer": "pkg/plugin/sdk/sdk_selected.go::Plugin.SelectRoutes",
-    "producer-sha": "681b830c4bc1b8c6",
+    "producer-sha": "571d9cfbf7d3b3ba",
     "break": "body of Plugin.SelectRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

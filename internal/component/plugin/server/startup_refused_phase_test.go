@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // refusingPhaseSpawner refuses every phase with cause and answers the process
@@ -48,13 +49,17 @@ func TestRefusedPhasePublishesItsStopRecord(t *testing.T) {
 
 	s, _ := newLifecycleStartupServer(t)
 	pm := process.NewProcessManager([]plugin.PluginConfig{config})
-	pm.RecordStopped(name, process.PluginStop{Cause: process.StopHandshakeFailed, Detail: cause.Error()})
+	if err := pm.RecordStop(keytest.Default(name), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: cause.Error()}); err != nil {
+		t.Error(err)
+	}
 	// Registered after the server's own cleanup, so it runs first: the
 	// process manager was never started and is not the server's to stop, and
 	// the removal clears the warning the record raised on the report bus.
 	t.Cleanup(func() {
 		s.procManager.Store(nil)
-		pm.RemoveProcess(name)
+		if err := pm.Remove(keytest.Default(name)); err != nil {
+			t.Error(err)
+		}
 	})
 	s.SetProcessSpawner(&refusingPhaseSpawner{pm: pm, cause: cause})
 

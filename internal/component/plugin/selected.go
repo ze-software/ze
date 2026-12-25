@@ -25,7 +25,7 @@ type SelectedOwner struct {
 
 // NewSelectedOwner captures a live process; an operator is not a selecting owner.
 func NewSelectedOwner(sender Sender, done, ended <-chan struct{}) (SelectedOwner, error) {
-	if _, named := sender.Process(); !named {
+	if _, named := sender.Issuer(); !named {
 		return SelectedOwner{}, errors.New("select-routes: caller is not a named process")
 	}
 	if done == nil {

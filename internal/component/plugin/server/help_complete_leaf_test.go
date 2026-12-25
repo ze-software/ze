@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 const (
@@ -37,7 +38,7 @@ func leafFixtureContext(t *testing.T) *CommandContext {
 
 	pm := process.NewProcessManager(nil)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "leaf-fixture"})
-	require.NoError(t, pm.AddProcess("leaf-fixture", proc))
+	require.NoError(t, pm.Add(keytest.Default("leaf-fixture"), proc))
 	for _, res := range d.Registry().Register(proc, []CommandDef{
 		{Name: leafFixturePluginPath},
 		{Name: leafFixturePluginOther},

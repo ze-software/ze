@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -270,7 +271,7 @@ func TestDisseminationOwnerDeclarationTransports(t *testing.T) {
 			owner := process.NewProcess(configuration)
 			owner.SetRegistration(registrationFromRPC(&decoded))
 			manager := process.NewProcessManager(nil)
-			require.NoError(t, manager.AddProcess(name, owner))
+			require.NoError(t, manager.Add(keytest.Default(name), owner))
 			server.procManager.Store(manager)
 		}
 		require.NoError(t, server.SetDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
@@ -282,7 +283,7 @@ func TestDisseminationOwnerDeclarationTransports(t *testing.T) {
 		require.Equal(t, name, owner.Name())
 		require.True(t, owner.Explicit())
 		if external {
-			server.procManager.Load().GetProcess(name).SetRegistration(&plugin.PluginRegistration{
+			server.procManager.Load().Get(keytest.Default(name)).SetRegistration(&plugin.PluginRegistration{
 				Dissemination: []rpc.DisseminationDecl{disseminationTestDeclaration()},
 				Sends:         disseminationTestSends(),
 				Receives:      disseminationTestReceives(),

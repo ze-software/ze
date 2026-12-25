@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -29,7 +30,7 @@ func (f *aigpReplayFixture) forwardViaRIB(t *testing.T, id uint64) {
 	api := &reactorAPIAdapter{r: f.r}
 	sel, err := selector.Parse(f.destination.Settings().Address.String())
 	require.NoError(t, err)
-	sender := plugin.ProcessSender("aigp-forwarder")
+	sender := plugin.SenderOf(keytest.Default("aigp-forwarder"))
 	// Read the rules before the forward: a forward that dispatches nothing
 	// lets the cache evict the entry.
 	update, ok := f.r.recentUpdates.Get(id)

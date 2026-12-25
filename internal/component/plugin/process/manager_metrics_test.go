@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -48,7 +49,7 @@ func TestPluginMetricsRegistered(t *testing.T) {
 
 	// Create a process and trigger all three metric types.
 	proc := NewProcess(plugin.PluginConfig{Name: "test-plugin"})
-	require.NoError(t, pm.AddProcess("test-plugin", proc))
+	require.NoError(t, pm.Add(keytest.Default("test-plugin"), proc))
 
 	// Trigger status gauge via stage change.
 	proc.SetStage(plugin.StageRunning)
@@ -75,7 +76,7 @@ func TestPluginStatusMetric(t *testing.T) {
 	pm.SetMetricsRegistry(reg)
 
 	proc := NewProcess(plugin.PluginConfig{Name: "test-status"})
-	require.NoError(t, pm.AddProcess("test-status", proc))
+	require.NoError(t, pm.Add(keytest.Default("test-status"), proc))
 
 	// Stage transitions: Init (0) -> Registration (1) -> Running (6)
 	proc.SetStage(plugin.StageRegistration)
@@ -117,7 +118,7 @@ func TestPluginRestartMetric(t *testing.T) {
 	defer pm.Stop()
 
 	// First respawn should increment counter.
-	_, err := pm.Respawn("cycle")
+	_, err := pm.Restart(keytest.Default("cycle"))
 	require.NoError(t, err)
 
 	body := scrapeMetrics(t, reg)
@@ -125,7 +126,7 @@ func TestPluginRestartMetric(t *testing.T) {
 		"restart counter should be 1 after first respawn")
 
 	// Second respawn should increment to 2.
-	_, err = pm.Respawn("cycle")
+	_, err = pm.Restart(keytest.Default("cycle"))
 	require.NoError(t, err)
 
 	body = scrapeMetrics(t, reg)
@@ -144,7 +145,7 @@ func TestPluginEventDeliveryMetric(t *testing.T) {
 	pm.SetMetricsRegistry(reg)
 
 	proc := NewProcess(plugin.PluginConfig{Name: "deliver-test"})
-	require.NoError(t, pm.AddProcess("deliver-test", proc))
+	require.NoError(t, pm.Add(keytest.Default("deliver-test"), proc))
 
 	// Start delivery goroutine so Deliver() can enqueue.
 	proc.StartDelivery(t.Context())
@@ -171,7 +172,7 @@ func TestPluginMetricsNilRegistry(t *testing.T) {
 	// No SetMetricsRegistry call -- registry stays nil.
 
 	proc := NewProcess(plugin.PluginConfig{Name: "test-plugin"})
-	require.NoError(t, pm.AddProcess("test-plugin", proc))
+	require.NoError(t, pm.Add(keytest.Default("test-plugin"), proc))
 
 	// Must not panic on stage change.
 	assert.NotPanics(t, func() {
@@ -207,11 +208,11 @@ func TestPluginMetricsDeletedOnDisable(t *testing.T) {
 	// respawns start.
 	defer pm.Stop()
 	for range RespawnLimit + 1 {
-		_, _ = pm.Respawn("crash-metrics")
+		_, _ = pm.Restart(keytest.Default("crash-metrics"))
 	}
 
 	// Plugin should be disabled.
-	require.True(t, pm.Disabled("crash-metrics"))
+	require.True(t, pm.IsDisabled(keytest.Default("crash-metrics")))
 
 	body := scrapeMetrics(t, reg)
 
@@ -262,11 +263,11 @@ func TestRespawnLimitDeleteStatusLabelSurvivesConcurrentSetStage(t *testing.T) {
 		pm.pmetrics.slow.With(name).Inc()
 
 		for range RespawnLimit {
-			_, err := pm.Respawn(name)
+			_, err := pm.Restart(keytest.Default(name))
 			require.NoError(t, err)
 		}
 
-		live := pm.GetProcess(name)
+		live := pm.Get(keytest.Default(name))
 		require.NotNil(t, live)
 		live.SetStage(plugin.StageRunning)
 
@@ -310,9 +311,9 @@ func TestRespawnLimitDeleteStatusLabelSurvivesConcurrentSetStage(t *testing.T) {
 			<-started
 		}
 
-		_, err := pm.Respawn(name)
+		_, err := pm.Restart(keytest.Default(name))
 		require.ErrorIs(t, err, ErrRespawnLimitExceeded)
-		require.True(t, pm.Disabled(name))
+		require.True(t, pm.IsDisabled(keytest.Default(name)))
 
 		disabled.Store(true)
 		<-afterDone
@@ -381,7 +382,7 @@ func TestDeliveryQueueDepthAndBackpressureMetrics(t *testing.T) {
 	})
 	proc.bridge.SetReady()
 
-	require.NoError(t, pm.AddProcess(name, proc))
+	require.NoError(t, pm.Add(keytest.Default(name), proc))
 	proc.StartDelivery(t.Context())
 	defer func() {
 		releaseBridge()
@@ -447,8 +448,12 @@ func TestDeliveryQueueDepthAndBackpressureMetrics(t *testing.T) {
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stopCancel()
 	require.NoError(t, proc.Wait(stopCtx))
-	pm.RemoveProcess(name)
-	pm.UnconfigureProcess(name)
+	if err := pm.Remove(keytest.Default(name)); err != nil {
+		t.Error(err)
+	}
+	if err := pm.Unconfigure(keytest.Default(name)); err != nil {
+		t.Error(err)
+	}
 
 	body = scrapeMetrics(t, reg)
 	assert.NotContains(t, body, `ze_plugin_delivery_queue_depth{plugin="`+name+`"}`)

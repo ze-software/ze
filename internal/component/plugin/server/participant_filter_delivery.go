@@ -38,7 +38,7 @@ func (s *Server) currentFilterConnection(ctx context.Context, proc *process.Proc
 		return errFilterProcessChanged
 	}
 	if pm := s.procManager.Load(); pm != nil {
-		if managed := pm.GetProcess(proc.Name()); managed != proc {
+		if managed := pm.Get(proc.Key()); managed != proc {
 			// Ad-hoc SSH sessions reserve their owner separately from the
 			// managed process table while driving the same Stage 2 handshake.
 			if managed != nil {

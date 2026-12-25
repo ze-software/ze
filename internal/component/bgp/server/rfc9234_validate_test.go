@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -401,7 +402,7 @@ func TestOpenRefusedWhileValidatorDown(t *testing.T) {
 	pm := srv.ProcessManager()
 	require.NotNil(t, pm)
 	require.Eventually(t, func() bool {
-		_, down := pm.Stopped(validatorName)
+		_, down := pm.StopOf(keytest.Default(validatorName))
 		return down
 	}, 10*time.Second, 10*time.Millisecond, "validator must record stopped after exit")
 
@@ -501,7 +502,7 @@ func TestAskOpenValidatorsSkipsHandshakingProcess(t *testing.T) {
 
 	pm := srv.ProcessManager()
 	require.NotNil(t, pm)
-	origProc := pm.GetProcess(validatorName)
+	origProc := pm.Get(keytest.Default(validatorName))
 	require.NotNil(t, origProc)
 
 	// Swap in a handshaking replacement carrying WantsValidateOpen on a live pipe
@@ -531,14 +532,14 @@ func TestAskOpenValidatorsSkipsHandshakingProcess(t *testing.T) {
 	})
 	handshaking.SetConn(plugipc.NewPluginConn(engineSide, engineSide))
 	t.Cleanup(func() {
-		_ = pm.AddProcess(validatorName, origProc)
+		_ = pm.Add(keytest.Default(validatorName), origProc)
 		handshaking.Stop()
 		_ = engineSide.Close()
 		_ = pluginSide.Close()
 		<-readDone
 	})
 
-	require.NoError(t, pm.AddProcess(validatorName, handshaking))
+	require.NoError(t, pm.Add(keytest.Default(validatorName), handshaking))
 
 	nonRunningStages := []plugin.PluginStage{
 		plugin.StageInit,
@@ -569,7 +570,7 @@ func TestAskOpenValidatorsSkipsHandshakingProcess(t *testing.T) {
 	assert.Zero(t, wireBytes.Load(), "handshaking validator must receive zero validate-open bytes before StageRunning")
 
 	// Restoring the running validator lets the same OPEN validate and succeed.
-	require.NoError(t, pm.AddProcess(validatorName, origProc))
+	require.NoError(t, pm.Add(keytest.Default(validatorName), origProc))
 	runningPolicy := srv.PluginsWithPerPeerOpenPolicy(rolePeerAddr)
 	require.Equal(t, []string{validatorName}, runningPolicy)
 	require.NoError(t, broadcastValidateOpen(srv, rolePeerAddr, runningPolicy, roleOpen(0), roleOpen(3)))

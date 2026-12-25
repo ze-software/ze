@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -111,7 +112,7 @@ func addForkedWaiter(t *testing.T, srv *pluginserver.Server, connected bool, ser
 		})
 		proc.SetConn(plugipc.NewMuxPluginConn(engineMux))
 	}
-	require.NoError(t, srv.ProcessManager().AddProcess(forkedWaiter, proc))
+	require.NoError(t, srv.ProcessManager().Add(keytest.Default(forkedWaiter), proc))
 }
 
 func peerReadyQuestion(remoteAS uint32, filters ...PeerFilter) *PeerReadyQuestion {
@@ -306,7 +307,7 @@ func TestPeerReadyNoAnswerWaits(t *testing.T) {
 
 	t.Run("a plugin that stopped", func(t *testing.T) {
 		pm := srv.ProcessManager()
-		proc := pm.GetProcess(compiledWaiter)
+		proc := pm.Get(keytest.Default(compiledWaiter))
 		require.NotNil(t, proc)
 		proc.SetStage(plugin.StageInit)
 		t.Cleanup(func() { proc.SetStage(plugin.StageRunning) })

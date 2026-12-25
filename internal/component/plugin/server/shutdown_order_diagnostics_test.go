@@ -71,7 +71,7 @@ func TestShutdownCyclePersistsOrderFailure(t *testing.T) {
 	if !strings.Contains(failure.Error(), registry.ErrCircularDependency.Error()) {
 		t.Fatalf("cycle cause lost: %v", failure)
 	}
-	if late := pm.CleanupLate(); len(late) != 0 {
+	if late := pm.LateCleanups(); len(late) != 0 {
 		t.Fatalf("completed engines reported late: %v", late)
 	}
 	record, found, err := ReadLastStop()

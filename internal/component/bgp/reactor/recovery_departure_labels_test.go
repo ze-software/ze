@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // departureMultiLabelRD is the Route Distinguisher of the VPN case.
@@ -136,7 +137,7 @@ func TestRecoveryDepartureWithdrawsMultiLabelRouteWithCompatibility(t *testing.T
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 				require.NoError(t, (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, &batch,
-					[]*Peer{destination}, plugin.ProcessSender("bgp-rr")))
+					[]*Peer{destination}, plugin.SenderOf(keytest.Default("bgp-rr"))))
 
 				updates := recoveryWrittenUpdates(t, conn.written()[setup:])
 				require.Len(t, updates, 1, "the departure withdraws the route once")

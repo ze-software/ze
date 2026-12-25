@@ -30,6 +30,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/selfcert"
@@ -986,7 +987,7 @@ func TestReloadJudgesTheLoaderSelection(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, doReload(server, provider, store, configPath, loadBoth, nil))
 	assert.True(t, startedOne.Load(), "selection from diskConfigLoaders loadBoth must reach Server and start ep-one")
-	assert.NotNil(t, server.ProcessManager().GetProcess("ep-one"))
+	assert.NotNil(t, server.ProcessManager().Get(keytest.Default("ep-one")))
 
 	// Now drive ReloadFromDisk through loadMap with a replacement compiled-in FIB endpoint.
 	cfgTwo := "bus { endpoint ep-two { internal " + fibTwo + "; } }\n"
@@ -995,8 +996,8 @@ func TestReloadJudgesTheLoaderSelection(t *testing.T) {
 	server.SetConfigLoader(loadMap)
 	require.NoError(t, server.ReloadFromDisk(t.Context()))
 	assert.True(t, startedTwo.Load(), "selection from diskConfigLoaders loadMap must reach Server and start ep-two")
-	assert.True(t, server.ProcessManager().GetProcess("ep-two") != nil, "ep-two must be running")
-	assert.True(t, server.ProcessManager().GetProcess("ep-one") == nil, "displaced ep-one must be stopped when replaced")
+	assert.True(t, server.ProcessManager().Get(keytest.Default("ep-two")) != nil, "ep-two must be running")
+	assert.True(t, server.ProcessManager().Get(keytest.Default("ep-one")) == nil, "displaced ep-one must be stopped when replaced")
 }
 
 // authReloadTestLG implements Reconfigurable, lgTransportUpdatable, and

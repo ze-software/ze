@@ -29,6 +29,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/test/sim"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -73,7 +74,7 @@ func policyReplayServer(t *testing.T, r *Reactor, execute func() (any, error)) {
 		t.Fatal(err)
 	}
 	srv := policyFinalPluginServer(t, r, name)
-	process := srv.ProcessManager().GetProcess(name)
+	process := srv.ProcessManager().Get(keytest.Default(name))
 	if process == nil || process.Bridge() == nil {
 		t.Fatal("retained-page process did not start")
 	}
@@ -412,7 +413,7 @@ func TestPolicyFinalFlowSpecOnlyRestorationWithoutReceiveStore(t *testing.T) {
 		lowEventually(t, func() bool { return peer.State() == PeerStateEstablished && !peer.pendingSync() }, "FlowSpec-only initial sync")
 		peers = append(peers, capture)
 	}
-	if srv.ProcessManager().GetProcess("bgp-adj-rib-in") != nil ||
+	if srv.ProcessManager().Get(keytest.Default("bgp-adj-rib-in")) != nil ||
 		srv.Dispatcher().Registry().Lookup(ribevents.ReplayRoutesCommand) != nil {
 		t.Fatal("optional receive store unexpectedly present")
 	}

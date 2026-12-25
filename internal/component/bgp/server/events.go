@@ -1082,7 +1082,7 @@ func peerStateUnheldRoles(s *pluginserver.Server, peer *plugin.PeerInfo, fed []*
 		if role != "bgp-peer-up-replay" {
 			return true
 		}
-		if !graph.MaySend(peer.AddrStr(), proc.Name(), bgpevents.SendUpdate) {
+		if !graph.MayProcessSend(peer.AddrStr(), proc.Key(), bgpevents.SendUpdate) {
 			return false
 		}
 		regName := proc.RegistrationName()

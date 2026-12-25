@@ -16,6 +16,7 @@ func TestTheProcessAndEngineHelpersAreDeclaredTestOnly(t *testing.T) {
 	for _, helper := range []string{
 		"internal/core/authlimit/authlimittest",
 		"internal/core/certpath/certpathtest",
+		"internal/core/instancekey/keytest",
 		"internal/test/gptfixture",
 		"internal/test/pluginengine",
 		"internal/test/testcond",

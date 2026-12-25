@@ -27,7 +27,7 @@ func TestDispatchPhysicalPeerRegisteredEngineParity(t *testing.T) {
 		calls++
 		require.Equal(t, uint64(901), commandCtx.PeerOwner)
 		require.Equal(t, uint64(902), commandCtx.ConnectionID)
-		require.Equal(t, plugin.ProcessSender(commandCtx.Process.Name()), commandCtx.Sender)
+		require.Equal(t, plugin.SenderOf(commandCtx.Process.Key()), commandCtx.Sender)
 		require.NoError(t, commandCtx.Context().Err())
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, "physical command", RegisterOptions{AcceptsPeerConnection: true}))

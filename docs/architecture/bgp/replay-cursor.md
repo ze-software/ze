@@ -7,7 +7,7 @@ peer holding 100K routes blocked for about 10 seconds. The dominant cost was per
 call, not attribute encoding, so the goal was to cut the call COUNT from
 O(routes) to O(distinct attribute sets).
 
-<!-- source: internal/component/bgp/plugins/cmd/update/cursor.go -- cursor handler, cursor state, clearProcessCursors -->
+<!-- source: internal/component/bgp/plugins/cmd/update/cursor.go -- cursor handler, cursor state, clearCursorsOf -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- grouped collection, delta formatting, sorted replay -->
 
 ## The decisions
@@ -27,9 +27,19 @@ cursor from coupling to plugin infrastructure.
 **`del <attr>` came back in cursor mode only.** `update text` removed `set` and
 `del` on purpose, and it keeps that simplicity.
 
-**Cleanup registers through `RegisterProcessCleanup`, not through a direct
+**A cursor belongs to one process and one peer selector.** The process is the
+pair of its network instance and its name, kept as a value beside the peer and
+never joined with it into one text. The end of a process named `name` therefore
+leaves the cursors of a process named `name:x`, and those of its own copy in
+another network instance.
+<!-- source: internal/component/bgp/plugins/cmd/update/cursor.go -- cursorID, clearCursorsOf -->
+<!-- test: internal/component/bgp/plugins/cmd/update/cursor_instance_test.go TestCursorCleanupStopsAtItsOwnProcess -->
+
+**Cleanup registers through `RegisterPluginCleanup`, not through a direct
 import.** The server cannot import the update command package without a cycle.
-The hook is now available to any command package that needs per-process cleanup.
+The hook receives the key of the process that ended, and is available to any
+command package that needs cleanup for one process.
+<!-- source: internal/component/plugin/server/rpc_register.go -- RegisterPluginCleanup -->
 
 **The sort key is the wire hash without AS_PATH.** Consecutive groups that share
 that hash need only an `as-path [...]` delta, which is the most common

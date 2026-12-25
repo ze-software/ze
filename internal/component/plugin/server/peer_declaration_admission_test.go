@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -68,7 +69,7 @@ func TestReplacementOutputWaitsForPeerDeclarations(t *testing.T) {
 			encoded, err := json.Marshal(input)
 			require.NoError(t, err)
 			assertHeld := func() {
-				proc := pm.GetProcess(pluginName)
+				proc := pm.Get(keytest.Default(pluginName))
 				require.NotNil(t, proc)
 				_, err := s.opSelectRoutes(t.Context(), proc, encoded)
 				require.ErrorContains(t, err, "peer declarations")
@@ -88,12 +89,12 @@ func TestReplacementOutputWaitsForPeerDeclarations(t *testing.T) {
 			if test.deferred {
 				require.True(t, s.txLock.tryAcquire())
 			}
-			require.NoError(t, s.restartPlugin(pluginName))
+			require.NoError(t, s.restartPlugin(keytest.Default(pluginName)))
 			if test.deferred {
-				first := pm.GetProcess(pluginName)
+				first := pm.Get(keytest.Default(pluginName))
 				assertHeld()
-				require.NoError(t, s.restartPlugin(pluginName))
-				require.NotSame(t, first, pm.GetProcess(pluginName))
+				require.NoError(t, s.restartPlugin(keytest.Default(pluginName)))
+				require.NotSame(t, first, pm.Get(keytest.Default(pluginName)))
 				assertHeld()
 				if test.duringFanout {
 					// Reproduce fan-out begun but startupDone not yet closed.
@@ -104,7 +105,7 @@ func TestReplacementOutputWaitsForPeerDeclarations(t *testing.T) {
 				s.txLock.release()
 			}
 			require.Equal(t, 1, rebuilds)
-			_, err = s.selectRoutes(t.Context(), pm.GetProcess(pluginName), input)
+			_, err = s.selectRoutes(t.Context(), pm.Get(keytest.Default(pluginName)), input)
 			require.NoError(t, err, "the reconciled current replacement remains useful")
 			require.Equal(t, 1, rc.calls)
 			select {

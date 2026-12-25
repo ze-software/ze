@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -62,7 +63,7 @@ func TestGenerationReadyJoinsFramedRuntimeBeforeStartupSuccess(t *testing.T) {
 				if _, err := proc.SelectedOwner(); err != nil {
 					return err
 				}
-				if server.ProcessManager().GetProcess(name) != proc {
+				if server.ProcessManager().Get(keytest.Default(name)) != proc {
 					return errors.New("ready selected a different process")
 				}
 				bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -83,14 +84,14 @@ func TestGenerationReadyJoinsFramedRuntimeBeforeStartupSuccess(t *testing.T) {
 			require.NotNil(t, captured)
 			if refuse {
 				require.ErrorIs(t, err, rejected)
-				require.Nil(t, s.ProcessManager().GetProcess(name), "failed ready must stop and release its exact generation")
+				require.Nil(t, s.ProcessManager().Get(keytest.Default(name)), "failed ready must stop and release its exact generation")
 				owner, ok := captured.SelectedOwnerForCleanup()
 				require.True(t, ok)
 				require.Error(t, owner.Current())
 				return
 			}
 			require.NoError(t, err)
-			require.Same(t, captured, s.ProcessManager().GetProcess(name))
+			require.Same(t, captured, s.ProcessManager().Get(keytest.Default(name)))
 			require.Equal(t, plugin.StageRunning, captured.Stage())
 		})
 	}

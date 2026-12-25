@@ -40,7 +40,7 @@ type sendOrigin struct {
 	// (ai/rules/evidence.md).
 	//
 	// Each dispatch path states the sender where the command enters the daemon:
-	// plugin.ProcessSender on the plugin server's own paths
+	// plugin.SenderOf on the plugin server's own paths
 	// (plugin/server/dispatch.go, dispatch_registry.go), plugin.OperatorSender
 	// on the operator surfaces (cmd/ze/hub/main_servers.go, service_ssh.go,
 	// api.go).
@@ -163,14 +163,15 @@ var errSendNoSender = errors.New("send refused: the command names no sender, so 
 // maySend reports whether the compiled delivery graph permits one process to
 // generate one message type toward this peer.
 //
-// It FAILS CLOSED: an unnamed sender, a missing reactor or delivery graph, or
-// an absent compiled send edge all return false.
+// It FAILS CLOSED: an unnamed sender, a missing reactor or delivery graph, an
+// absent compiled send edge, or a copy of the plugin in another network
+// instance than the one that holds the grant all return false.
 func (p *Peer) maySend(origin sendOrigin) bool {
-	process, ok := origin.sender.Process()
+	key, ok := origin.sender.Issuer()
 	if !ok {
 		return false
 	}
-	return p.reactor.DeliveryGraph().MaySend(p.addrString, process, origin.sendType)
+	return p.reactor.DeliveryGraph().MayProcessSend(p.addrString, key, origin.sendType)
 }
 
 // explicitDisseminationOwner returns the explicit dissemination owner (such as
@@ -204,7 +205,8 @@ func (p *Peer) mayForwardOrRelay(origin sendOrigin) (permitted, blockedByRIBFrom
 		return p.maySend(origin), false
 	}
 	if ownerName, isExplicit := p.explicitDisseminationOwner(); isExplicit {
-		if procName, named := origin.sender.Process(); named && procName == ownerName {
+		// The peer names its owner by name alone, until spec-vrf-4e-1, Phase 13.
+		if key, named := origin.sender.Issuer(); named && key == processKey(ownerName) {
 			return p.maySend(origin), false
 		}
 	}
@@ -241,12 +243,12 @@ func sendForwardRIBFromDisableDenied(peer *Peer, origin sendOrigin, routes ...pe
 	participant := busSendParticipant(origin.sender)
 	msg := busSendMessage(origin.sendType)
 	if msg == bgpUpdateBusMessage {
-		name, _ := origin.sender.Process()
+		key, _ := origin.sender.Issuer()
 		units := 1
 		if len(routes) != 0 {
 			units = routes[0].refusedUnits(peer)
 		}
-		peer.recordRefusal(busUpdateDenied, units, refusalDetail{subject: name})
+		peer.recordRefusal(busUpdateDenied, units, refusalDetail{subject: key.Name()})
 	}
 	peerPath := deliveryPeerPathForSettings(peer.settings)
 	if peerPath == "" {
@@ -338,8 +340,8 @@ const (
 // process sender, or the bounded sender name ("unset") when no process was
 // named.
 func busSendParticipant(sender plugin.Sender) string {
-	if process, ok := sender.Process(); ok {
-		return plugin.EndpointPath(process)
+	if key, ok := sender.Issuer(); ok {
+		return plugin.EndpointPath(key.Name())
 	}
 	return sender.String()
 }
@@ -393,12 +395,12 @@ func sendPermissionDenied(peer *Peer, origin sendOrigin, routes ...permissionRou
 	participant := busSendParticipant(origin.sender)
 	msg := busSendMessage(origin.sendType)
 	if msg == bgpUpdateBusMessage {
-		name, _ := origin.sender.Process()
+		key, _ := origin.sender.Issuer()
 		units := 1
 		if len(routes) != 0 {
 			units = routes[0].refusedUnits(peer)
 		}
-		peer.recordRefusal(busUpdateDenied, units, refusalDetail{subject: name})
+		peer.recordRefusal(busUpdateDenied, units, refusalDetail{subject: key.Name()})
 	}
 	peerPath := deliveryPeerPathForSettings(peer.settings)
 	if peerPath == "" {

@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -45,8 +46,10 @@ func TestPluginStoppedEveryDownPath(t *testing.T) {
 	snapshot := server.DoctorSnapshot{}
 	for _, p := range paths {
 		p.stop.Time = at
-		pm.RecordStopped(p.name, p.stop)
-		stop, down := pm.Stopped(p.name)
+		if err := pm.RecordStop(keytest.Default(p.name), p.stop); err != nil {
+			t.Error(err)
+		}
+		stop, down := pm.StopOf(keytest.Default(p.name))
 		snapshot.Plugins = append(snapshot.Plugins, server.PluginDoctorState{Name: p.name, Configured: true, Down: down, Stop: stop})
 	}
 	// Removed by config: its record was cleared, so it is not down.
@@ -150,7 +153,7 @@ func TestPluginStoppedRowWhileCleanupOwed(t *testing.T) {
 //
 // VALIDATES: spec-plugin-restart-bounded-and-configuration-true AC-6 --
 // PluginStop.CleanupOwed, process.StoppedMessage, process.StoppedFix,
-// ProcessManager.SetStoppedCleanupOwed, and ProcessManager.ClearStoppedCleanupOwed.
+// ProcessManager.SetCleanupOwed, and ProcessManager.ClearCleanupOwed.
 // PREVENTS: ze show warnings and daemon logs omitting the cleanup-owed refusal
 // and daemon-restart last resort that ze show doctor displays, or leaving the
 // bus warning stale once the owed cleanup completes.
@@ -176,16 +179,18 @@ func TestStoppedBusWarningMatchesDoctorRowWhileCleanupOwed(t *testing.T) {
 
 			const name = "stuck-shared"
 			pm := process.NewProcessManager([]plugin.PluginConfig{{Name: name, Internal: true}})
-			pm.RecordStopped(name, process.PluginStop{
+			if err := pm.RecordStop(keytest.Default(name), process.PluginStop{
 				Cause:       process.StopRestartFailed,
 				Detail:      "a stopped process of the plugin has not finished its cleanup",
 				Time:        at,
 				CleanupOwed: true,
-			})
+			}); err != nil {
+				t.Error(err)
+			}
 
-			stop, down := pm.Stopped(name)
+			stop, down := pm.StopOf(keytest.Default(name))
 			if !down || !stop.CleanupOwed {
-				t.Fatalf("Stopped(%s) = down:%v CleanupOwed:%v, want true/true", name, down, stop.CleanupOwed)
+				t.Fatalf("StopOf(%s) = down:%v CleanupOwed:%v, want true/true", name, down, stop.CleanupOwed)
 			}
 			rows := pluginStoppedRows(&server.DoctorSnapshot{Plugins: []server.PluginDoctorState{
 				{Name: name, Configured: true, Down: down, Stop: stop, CleanupOwed: stop.CleanupOwed},
@@ -214,10 +219,12 @@ func TestStoppedBusWarningMatchesDoctorRowWhileCleanupOwed(t *testing.T) {
 
 			// Clearing CleanupOwed refreshes the bus warning without clearing
 			// it (the plugin is still down) and keeps bus and doctor identical.
-			pm.ClearStoppedCleanupOwed(name)
-			settledStop, stillDown := pm.Stopped(name)
+			if err := pm.ClearCleanupOwed(keytest.Default(name)); err != nil {
+				t.Error(err)
+			}
+			settledStop, stillDown := pm.StopOf(keytest.Default(name))
 			if !stillDown || settledStop.CleanupOwed {
-				t.Fatalf("after ClearStoppedCleanupOwed: down=%v CleanupOwed=%v, want true/false", stillDown, settledStop.CleanupOwed)
+				t.Fatalf("after ClearCleanupOwed: down=%v CleanupOwed=%v, want true/false", stillDown, settledStop.CleanupOwed)
 			}
 			settledRows := pluginStoppedRows(&server.DoctorSnapshot{Plugins: []server.PluginDoctorState{
 				{Name: name, Configured: true, Down: stillDown, Stop: settledStop},
@@ -239,12 +246,14 @@ func TestStoppedBusWarningMatchesDoctorRowWhileCleanupOwed(t *testing.T) {
 				t.Errorf("refreshed fixes diverged: bus=%q row=%q want=%q", refreshedWarn.Fix, settledRows[0].Fix, process.RestartCommand(name))
 			}
 
-			// SetStoppedCleanupOwed upgrades an existing stop record in place
+			// SetCleanupOwed upgrades an existing stop record in place
 			// (e.g. a preserved StopRespawnLimit hit by a cleanup-owed refusal).
-			pm.SetStoppedCleanupOwed(name)
-			upgradedStop, upgradedDown := pm.Stopped(name)
+			if err := pm.SetCleanupOwed(keytest.Default(name)); err != nil {
+				t.Error(err)
+			}
+			upgradedStop, upgradedDown := pm.StopOf(keytest.Default(name))
 			if !upgradedDown || !upgradedStop.CleanupOwed {
-				t.Fatalf("after SetStoppedCleanupOwed: down=%v CleanupOwed=%v, want true/true", upgradedDown, upgradedStop.CleanupOwed)
+				t.Fatalf("after SetCleanupOwed: down=%v CleanupOwed=%v, want true/true", upgradedDown, upgradedStop.CleanupOwed)
 			}
 			upgradedWarn := findStoppedWarning(t, name)
 			if upgradedWarn.Message != busWarn.Message {

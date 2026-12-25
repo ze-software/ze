@@ -79,7 +79,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `iface/ifacekind` — What each interface kind says about the device names of its entries, for readers that cannot import the interface component.
 - `ikeprobe` — Core-leaf IKE path-MTU probe registry (`Register`, `Probe`, `ErrNotRegistered`).
 - `installlayout` — Single declaration of Ze's versioned CalVer installation directory layout.
-- `instancekey` — The pair that finds a running plugin, its network instance and its name, and the one place that reads and writes the default instance on a wire. It refuses an instance that nobody stated, and imports nothing of Ze but `opererr`.
+- `instancekey` — The pair that finds a running plugin, its network instance and its name, and the one place that reads and writes the default instance on a wire. It refuses an instance that nobody stated, orders the keys of a list, and imports nothing of Ze but `opererr`. `instancekey/keytest` makes the keys that a test names.
 - `ipc` — Routes and serializes plugin RPC method calls on the IPC wire protocol.
 - `ipc/yang` — Embeds and registers the core plugin and system YANG modules.
 - `ipregistry` — Classifies IP addresses against the canonical IANA special-purpose XML registries.

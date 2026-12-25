@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
@@ -238,7 +239,7 @@ func lateNeighborStored(t *testing.T, source *Peer) {
 	}, "the actual RIB retains the source's native IPv6 route")
 	// Check the actual replay store as well as the selecting RIB. A selecting
 	// RIB survivor alone does not prove the source bytes can be replayed.
-	proc := source.reactor.api.ProcessManager().GetProcess("bgp-adj-rib-in")
+	proc := source.reactor.api.ProcessManager().Get(keytest.Default("bgp-adj-rib-in"))
 	require.NotNil(t, proc)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

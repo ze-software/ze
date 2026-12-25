@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -26,24 +27,25 @@ type SourcePolicyOwner struct {
 	conn   *ipc.PluginConn
 }
 
-// CaptureSourcePolicyOwners preflights the selected running processes' Stage 1
+// CaptureSourcePolicyOwnersOf preflights the selected running processes' Stage 1
 // roles. A process still in its handshake is unavailable until StageRunning.
 // Observers are excluded. A declared owner without a handler refuses the whole
 // capture before any callback runs, with an operator remedy that needs no
 // lifecycle support: take the peer down around the change. Callers MUST capture before policy publication.
-func (s *Server) CaptureSourcePolicyOwners(names []string) ([]*SourcePolicyOwner, error) {
+func (s *Server) CaptureSourcePolicyOwnersOf(keys []instancekey.Key) ([]*SourcePolicyOwner, error) {
 	pm := s.procManager.Load()
 	if pm == nil {
 		return nil, fmt.Errorf("source-policy: plugin process manager is unavailable")
 	}
-	owners := make([]*SourcePolicyOwner, 0, len(names))
-	seen := make(map[string]bool, len(names))
-	for _, name := range names {
-		if seen[name] {
+	owners := make([]*SourcePolicyOwner, 0, len(keys))
+	seen := make(map[instancekey.Key]bool, len(keys))
+	for _, key := range keys {
+		if seen[key] {
 			continue
 		}
-		seen[name] = true
-		proc := pm.GetRunningProcess(name)
+		seen[key] = true
+		name := key.Name()
+		proc := pm.GetRunning(key)
 		if proc == nil {
 			return nil, fmt.Errorf("source-policy owner %s: selected process is unavailable", name)
 		}
@@ -186,7 +188,7 @@ func (owner *SourcePolicyOwner) current() error {
 	if owner.proc == nil {
 		return fmt.Errorf("source-policy owner %s: captured process is missing", owner.name)
 	}
-	if pm.GetProcess(owner.name) != owner.proc {
+	if pm.Get(owner.proc.Key()) != owner.proc {
 		return fmt.Errorf("source-policy owner %s: captured process lifetime ended", owner.name)
 	}
 	if owner.conn == nil {

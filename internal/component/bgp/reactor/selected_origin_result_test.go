@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -180,7 +181,7 @@ func startSelectedOriginResultPeers(t *testing.T, ctx context.Context, producer 
 	require.NoError(t, r.StartWithContext(context.Background()))
 	t.Cleanup(func() { stopAndWait(t, r) })
 	startBorrowedPeers(t, r, srv)
-	connection := srv.ProcessManager().GetProcess("bgp-rib").Conn()
+	connection := srv.ProcessManager().Get(keytest.Default("bgp-rib")).Conn()
 	sections := []rpc.ConfigSection{{Root: "bgp", Data: `{"bgp":{}}`}, {Root: "rib", Data: `{"rib":{"distance":{"static":"250"}}}`}}
 	verified, err := connection.SendConfigVerify(ctx, sections)
 	require.NoError(t, err)

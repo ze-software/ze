@@ -145,8 +145,8 @@ func checkSelectedBoundaryTransports(t *testing.T, input rpc.SelectRoutesInput, 
 			if got := output.Results[0].Outcome; got != expected {
 				t.Fatalf("writer outcome = %v, want %v for refresh=%t", got, expected, input.Refresh)
 			}
-			name, named := reactor.owner.Sender().Process()
-			if !named || name != proc.Name() {
+			key, named := reactor.owner.Sender().Issuer()
+			if !named || key != proc.Key() {
 				t.Fatalf("selected operation lost process authority: %v", reactor.owner.Sender())
 			}
 			if reactor.owner.Done() != proc.Done() {

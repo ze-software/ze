@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -291,7 +292,7 @@ func TestReplayResultValidationAcrossAllPhasesAndControls(t *testing.T) {
 	var observedOfferSession uint64
 	ownerCtx, cancelOwner := context.WithCancel(t.Context())
 	defer cancelOwner()
-	rawOwner, err := plugin.NewSelectedOwner(plugin.ProcessSender("rs-exporter"), ownerCtx.Done(), ownerCtx.Done())
+	rawOwner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("rs-exporter")), ownerCtx.Done(), ownerCtx.Done())
 	require.NoError(t, err)
 	rawOwner, err = rawOwner.WithConnection(func(_ context.Context, _ rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
 		return nil, errors.New("unused")
@@ -445,16 +446,16 @@ func TestReplayCommitRenewGRLeasedSourceVerifiesRenewOwner(t *testing.T) {
 	// Separate caller process ("bgp-rib") with NO GR lease on srcPeer.
 	callerCtx, cancelCaller := context.WithCancel(t.Context())
 	defer cancelCaller()
-	callerOwner, err := plugin.NewSelectedOwner(plugin.ProcessSender("bgp-rib"), callerCtx.Done(), callerCtx.Done())
+	callerOwner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("bgp-rib")), callerCtx.Done(), callerCtx.Done())
 	require.NoError(t, err)
 	ctx := plugin.WithOriginProducerContext(callerCtx, callerOwner, nil)
-	callerSender, err := plugin.ProcessSender("bgp-rib").WithDestination(peer.sourceOwner, session.initialReplay.Load())
+	callerSender, err := plugin.SenderOf(keytest.Default("bgp-rib")).WithDestination(peer.sourceOwner, session.initialReplay.Load())
 	require.NoError(t, err)
 
 	// Separate exporting role process ("rs-exporter") that HOLDS the GR retention lease.
 	exportCtx, cancelExport := context.WithCancel(t.Context())
 	defer cancelExport()
-	rawExport, err := plugin.NewSelectedOwner(plugin.ProcessSender("rs-exporter"), exportCtx.Done(), exportCtx.Done())
+	rawExport, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("rs-exporter")), exportCtx.Done(), exportCtx.Done())
 	require.NoError(t, err)
 	rawExport, err = rawExport.WithConnection(func(_ context.Context, _ rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
 		return nil, errors.New("unused")
@@ -707,7 +708,7 @@ func TestReplayOfferAndRenewLockReleaseRaces(t *testing.T) {
 		var onOffer func()
 		ownerCtx, cancelOwner := context.WithCancel(t.Context())
 		defer cancelOwner()
-		rawOwner, err := plugin.NewSelectedOwner(plugin.ProcessSender("rs-exporter"), ownerCtx.Done(), ownerCtx.Done())
+		rawOwner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("rs-exporter")), ownerCtx.Done(), ownerCtx.Done())
 		require.NoError(t, err)
 		rawOwner, err = rawOwner.WithConnection(func(_ context.Context, _ rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
 			return nil, errors.New("unused")
@@ -923,10 +924,10 @@ func TestReplayConsumedFloorPerIncarnationAndDeadSlotReclaim(t *testing.T) {
 
 	makeIncarnation := func() (context.Context, context.CancelFunc, plugin.Sender) {
 		incCtx, cancel := context.WithCancel(t.Context())
-		owner, err := plugin.NewSelectedOwner(plugin.ProcessSender("bgp-rib"), incCtx.Done(), incCtx.Done())
+		owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("bgp-rib")), incCtx.Done(), incCtx.Done())
 		require.NoError(t, err)
 		ctx := plugin.WithOriginProducerContext(incCtx, owner, nil)
-		sender, err := plugin.ProcessSender("bgp-rib").WithDestination(peer.sourceOwner, session.initialReplay.Load())
+		sender, err := plugin.SenderOf(keytest.Default("bgp-rib")).WithDestination(peer.sourceOwner, session.initialReplay.Load())
 		require.NoError(t, err)
 		return ctx, cancel, sender
 	}
@@ -1054,10 +1055,10 @@ func TestReplayStaleRailRestorePreservesReceivedPeer(t *testing.T) {
 	heldS := sent[0].msgID
 
 	ctx := t.Context()
-	callerOwner, err := plugin.NewSelectedOwner(plugin.ProcessSender("bgp-rib"), ctx.Done(), ctx.Done())
+	callerOwner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("bgp-rib")), ctx.Done(), ctx.Done())
 	require.NoError(t, err)
 	ctx = plugin.WithOriginProducerContext(ctx, callerOwner, nil)
-	sender, err := plugin.ProcessSender("bgp-rib").WithDestination(destPeer.sourceOwner, destSession.initialReplay.Load())
+	sender, err := plugin.SenderOf(keytest.Default("bgp-rib")).WithDestination(destPeer.sourceOwner, destSession.initialReplay.Load())
 	require.NoError(t, err)
 
 	// Step 1: Deny -> S -> W using forward rail.

@@ -28,9 +28,13 @@ IPC, which needs server imports.
 This matches in-process enricher behavior, which mutates the base map in place.
 A nested merge would make the two paths differ.
 
-**`RegisterProcessCleanup` is called from a `sync.Once`, not from `init()`.**
-The native write hook blocks a registration call inside `init()` in a
-non-register file.
+**The cleanup of the proxy enrichers registers through `RegisterPluginCleanup`,
+from `init()` in `register.go`.** The native write hook blocks a registration
+call inside `init()` in a non-register file. The hook runs when a plugin process
+ends and receives the network instance and the name of that process. It passes on
+the name alone, because the proxy enrichers are still recorded by name.
+<!-- source: internal/component/plugin/server/register.go -- init -->
+<!-- source: internal/component/plugin/server/enricher.go -- unregisterProxyEnrichers -->
 <!-- source: internal/le/hookruntime/writeedit.go -- writeGoPatterns -->
 
 **Testing uses both a Go plugin and a compiled `.ci` fixture.** The Go

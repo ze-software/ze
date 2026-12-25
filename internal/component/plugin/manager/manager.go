@@ -271,7 +271,7 @@ func (m *Manager) SpawnMore(configs []parent.PluginConfig) error {
 // environment holds the settings of the config's `environment` block, which
 // the daemon applies to itself only once the full parse accepted the config:
 // each plugin forked here is given them for its own environment
-// (ProcessManager.StartEach), and the daemon's environment is not written.
+// (ProcessManager.StartAll), and the daemon's environment is not written.
 //
 // MUST be called at most once, after SetHubConfig and SetHubAuthority and
 // before StartAll. The processes live until StopAll, under ctx. An error
@@ -301,7 +301,13 @@ func (m *Manager) StartDeclared(ctx context.Context, configs []parent.PluginConf
 		return nil, err
 	}
 
-	failures := pm.StartEach(ctx, configs, environment)
+	// The records of this step and the answer to the server are by name, for the
+	// default instance, until the copies start (spec-vrf-4e-1, Phase 9).
+	started := pm.StartAll(ctx, configs, environment)
+	failures := make(map[string]error, len(started))
+	for key, failure := range started {
+		failures[key.Name()] = failure
+	}
 	m.declared = make(map[string]error, len(configs))
 	for _, cfg := range configs {
 		failure := failures[cfg.Name]
@@ -396,7 +402,7 @@ func (m *Manager) takeDeclared(configs []parent.PluginConfig) ([]parent.PluginCo
 		m.stopHeldLocked(m.ctx, name)
 	}
 	// Recorded after the stops, because a stop removes the process and a
-	// removal clears the record (ProcessManager.RemoveProcess).
+	// removal clears the record (ProcessManager.Remove).
 	for i, name := range failed {
 		m.recordDeclaredDownLocked(name, failures[i].Error())
 	}
@@ -428,7 +434,14 @@ func (m *Manager) recordDeclaredDownLocked(name, detail string) {
 			"plugin", name, "detail", detail, "code", diagnostic.CodeDoctorInternalDefect)
 		return
 	}
-	m.procManager.RecordStopped(name, process.PluginStop{Cause: process.StopHandshakeFailed, Detail: detail})
+	// The default instance, until a config states its own (spec-vrf-4e-1, Phase 9).
+	key := parent.DefaultKey(name)
+	stop := process.PluginStop{Cause: process.StopHandshakeFailed, Detail: detail}
+	if err := m.procManager.RecordStop(key, stop); err != nil {
+		logger().Error("ze did not record that a declared external plugin is not running, "+
+			"so ze doctor does not name it. This is a Ze defect: report it",
+			"plugin", name, "detail", detail, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
+	}
 }
 
 // stopHeldLocked stops the held process of name, waits for its goroutines
@@ -443,7 +456,8 @@ func (m *Manager) stopHeldLocked(ctx context.Context, name string) {
 	if m.procManager == nil {
 		return
 	}
-	proc := m.procManager.GetProcess(name)
+	// The default instance, until a config states its own (spec-vrf-4e-1, Phase 9).
+	proc := m.procManager.Get(parent.DefaultKey(name))
 	if proc == nil {
 		return
 	}
@@ -454,7 +468,10 @@ func (m *Manager) stopHeldLocked(ctx context.Context, name string) {
 	if err := proc.Wait(waitCtx); err != nil {
 		process.RecordStopUnfinished(proc, bound, err)
 	}
-	m.procManager.RemoveProcess(name)
+	if err := m.procManager.Remove(proc.Key()); err != nil {
+		logger().Error("ze did not remove a stopped external plugin from its records. This is a Ze defect: report it",
+			"plugin", name, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
+	}
 }
 
 // spawnProcesses appends configs to the shared ProcessManager and starts them.

@@ -23,6 +23,7 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -272,7 +273,7 @@ func TestSelectedOriginWriterRefusesWrongAuthority(t *testing.T) {
 			case "wrong-incarnation":
 				lifetime, cancel := context.WithCancel(t.Context())
 				t.Cleanup(cancel)
-				owner, err = plugin.NewSelectedOwner(plugin.ProcessSender(selectedWriterProcess), lifetime.Done(), nil)
+				owner, err = plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(selectedWriterProcess)), lifetime.Done(), nil)
 				require.NoError(t, err)
 				owner, err = owner.WithConnection(f.owner.CurrentSelection, lifetime)
 				require.NoError(t, err)
@@ -442,7 +443,7 @@ func TestSelectedOriginWriterRechecksPublicationAtFinalWrite(t *testing.T) {
 	defer cancel()
 	entered, resume := make(chan struct{}), make(chan struct{})
 	calls := 0
-	owner, err := plugin.NewSelectedOwner(plugin.ProcessSender(selectedWriterProcess), lifetime.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(selectedWriterProcess)), lifetime.Done(), nil)
 	require.NoError(t, err)
 	owner, err = owner.WithConnection(func(ctx context.Context, input rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
 		calls++

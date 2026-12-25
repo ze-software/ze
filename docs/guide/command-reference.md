@@ -1682,12 +1682,14 @@ cleanup. Each is marked `configured plugin, running: the restart stops it first`
 daemon at each Tab, so the marks follow the plugin's state. Shell completion
 (`ze completion`) has no daemon to ask and offers no plugin names.
 
-<!-- source: internal/component/plugin/server/register_plugin_restart.go -- handlePluginRestart, pluginRestartRefusal, pluginRestartFailure, removalPendingFor, completePluginRestart -->
-<!-- source: internal/component/plugin/server/reload_tx.go -- restartPlugin, restartPluginProcess -->
+<!-- source: internal/component/plugin/server/register_plugin_restart.go -- handlePluginRestart, pluginRestartRefusal, pluginRestartFailure, completePluginRestart -->
+<!-- source: internal/component/plugin/server/instance_record.go -- removalPendingOf -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- restartPluginReplacementMode, restartPluginProcess -->
 <!-- source: internal/component/plugin/server/restart.go -- restartCleanupGrace, awaitReplacedCleanup, lateCleanupRecord -->
 <!-- source: internal/component/plugin/server/startup.go -- runPluginPhaseWithin -->
 <!-- source: internal/component/plugin/doctor/checks_runtime.go -- pluginStoppedRow -->
-<!-- source: internal/component/plugin/process/stopped.go -- Reenable, RestartCommand -->
+<!-- source: internal/component/plugin/process/manager.go -- RestartReenabled -->
+<!-- source: internal/component/plugin/process/stopped.go -- RestartCommand -->
 <!-- source: internal/core/ipc/yang/ze-system-cmd.yang -- request plugin restart -->
 
 ### request fleet disable

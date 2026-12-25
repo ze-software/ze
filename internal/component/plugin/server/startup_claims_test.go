@@ -234,7 +234,7 @@ func TestAdvertiseClaimsResolvesRenamedImplementation(t *testing.T) {
 		"a claim declared by the implementation must survive the operator's rename")
 
 	// The claimant must be recorded under the PROCESS name, which is what
-	// ProcessManager.GetProcess keys on.
+	// ProcessManager.Get keys on.
 	s.advertisedClaimsMu.Lock()
 	claimants := s.advertisedClaims[role]
 	s.advertisedClaimsMu.Unlock()

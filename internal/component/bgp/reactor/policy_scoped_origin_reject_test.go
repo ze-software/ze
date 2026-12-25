@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -204,14 +205,14 @@ func announceScopedOrigin(t *testing.T, destination *lowLivePeer, key netip.Pref
 	t.Helper()
 	const producer = "bgp-adj-rib-in"
 	server := destination.peer.reactor.api
-	process := server.ProcessManager().GetProcess(producer)
+	process := server.ProcessManager().Get(keytest.Default(producer))
 	require.NotNil(t, process)
 	// The fixture supplies this process's real grant and live process token.
 	// Update-route parsing and the production command handler issue the origin.
 	parsed, err := bgpupdate.ParseUpdateText([]string{"nhop", hop, "nlri", "add", key.String()})
 	require.NoError(t, err)
 	response, err := bgpupdate.DispatchNLRIGroups(&pluginserver.CommandContext{
-		Server: server, Process: process, Sender: plugin.ProcessSender(producer),
+		Server: server, Process: process, Sender: plugin.SenderOf(keytest.Default(producer)),
 		Peer: destination.peer.addrString, RequestContext: t.Context(),
 	}, parsed.Groups)
 	require.NoError(t, err)

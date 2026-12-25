@@ -431,16 +431,16 @@ func (s *Server) judgeEndedAtBoot(ctx context.Context, proc *process.Process, ca
 	}
 	if pluginFailurePolicy(proc).AllowsRestart() {
 		// refuse-by-default: guards activateRoutingProcesses -- no recorded stop means the restart its policy owes is pending or under way, and its admission activates the replacement
-		if _, down := pm.Stopped(name); !down {
+		if _, down := pm.StopOf(proc.Key()); !down {
 			return nil
 		}
 	}
-	controller, err := s.restartControllers.wait(ctx, name)
+	controller, err := s.restartControllers.waitFor(ctx, proc.Key())
 	if err != nil {
 		return err
 	}
 	defer controller.release()
-	if current := pm.GetProcess(name); current != nil {
+	if current := pm.Get(proc.Key()); current != nil {
 		if current != proc {
 			return nil
 		}
@@ -492,7 +492,7 @@ func (s *Server) activateRoutingNames(ctx context.Context, names []string, tree 
 			continue
 		}
 		seen[name] = true
-		if proc := pm.GetProcess(name); proc != nil {
+		if proc := pm.Get(reloadKey(name)); proc != nil {
 			procs = append(procs, proc)
 		}
 	}
@@ -629,7 +629,7 @@ func (s *Server) holdsManagerSlot(proc *process.Process) bool {
 	if pm == nil {
 		return false
 	}
-	return pm.GetProcess(proc.Name()) == proc
+	return pm.Get(proc.Key()) == proc
 }
 
 // sendRoutingActivate delivers routing-activate to proc. The caller MUST own

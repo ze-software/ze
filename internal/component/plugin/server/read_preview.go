@@ -26,15 +26,14 @@ var ErrAppliedConfigChanged = errors.New("applied bus configuration changed duri
 // that no reload, compensation, graph swap, or sender restart intervened before
 // the response is serialized.
 type AppliedBusSnapshot struct {
-	server       *Server
-	gen          uint64
-	namespace    string
-	activeGraph  *DeliveryGraph
-	busCfg       plugin.BusConfig
-	endpoints    []BusParticipantInput
-	senderName   string
-	senderIsProc bool
-	senderProc   *process.Process
+	server      *Server
+	gen         uint64
+	namespace   string
+	activeGraph *DeliveryGraph
+	busCfg      plugin.BusConfig
+	endpoints   []BusParticipantInput
+	sender      plugin.Sender
+	senderProc  *process.Process
 }
 
 // ActiveGraph returns the active DeliveryGraph captured in snap.
@@ -134,14 +133,13 @@ func (s *Server) CaptureAppliedBusSnapshot(ctx *CommandContext, namespace string
 	busTree := s.currentBusConfigTree()
 	endpoints := s.busEndpointInputsWithTree(namespace, busCfg, busTree, nil)
 
-	var senderName string
-	var senderIsProc bool
+	var sender plugin.Sender
 	var senderProc *process.Process
 	if ctx != nil {
-		senderName, senderIsProc = ctx.Sender.Process()
-		if senderIsProc {
+		sender = ctx.Sender
+		if key, isProcess := sender.Issuer(); isProcess {
 			if pm := s.procManager.Load(); pm != nil {
-				senderProc = pm.GetProcess(senderName)
+				senderProc = pm.Get(key)
 			}
 			if senderProc == nil {
 				senderProc = ctx.Process
@@ -158,15 +156,14 @@ func (s *Server) CaptureAppliedBusSnapshot(ctx *CommandContext, namespace string
 	}
 
 	return &AppliedBusSnapshot{
-		server:       s,
-		gen:          genBefore,
-		namespace:    namespace,
-		activeGraph:  activeGraph,
-		busCfg:       busCfg,
-		endpoints:    endpoints,
-		senderName:   senderName,
-		senderIsProc: senderIsProc,
-		senderProc:   senderProc,
+		server:      s,
+		gen:         genBefore,
+		namespace:   namespace,
+		activeGraph: activeGraph,
+		busCfg:      busCfg,
+		endpoints:   endpoints,
+		sender:      sender,
+		senderProc:  senderProc,
 	}, nil
 }
 
@@ -222,9 +219,9 @@ func VerifyAppliedBusSnapshot(snap *AppliedBusSnapshot) error {
 	if snap.server.DeliveryGraph() != snap.activeGraph {
 		return ErrAppliedConfigChanged
 	}
-	if snap.senderIsProc {
+	if key, isProcess := snap.sender.Issuer(); isProcess {
 		if pm := snap.server.procManager.Load(); pm != nil {
-			if pm.GetProcess(snap.senderName) != snap.senderProc {
+			if pm.Get(key) != snap.senderProc {
 				return ErrAppliedConfigChanged
 			}
 		}

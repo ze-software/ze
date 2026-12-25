@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
@@ -75,7 +76,7 @@ func TestRibClearAdvertisedPreservesOriginProducerContext(t *testing.T) {
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
 	require.NoError(t, err)
 
-	sender := plugin.ProcessSender(pluginName)
+	sender := plugin.SenderOf(keytest.Default(pluginName))
 	cmdCtx := &pluginserver.CommandContext{
 		Server:         server,
 		Process:        proc,

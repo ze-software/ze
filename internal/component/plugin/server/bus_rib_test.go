@@ -22,6 +22,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -262,7 +263,7 @@ func TestOwnerResolutionAnswersNoneForRIBFromDisabledPeer(t *testing.T) {
 		Sends:         disseminationTestSends(),
 		Receives:      disseminationTestReceives(),
 	})
-	require.NoError(t, pm.AddProcess("ordinary", ordProc))
+	require.NoError(t, pm.Add(keytest.Default("ordinary"), ordProc))
 	srv.procManager.Store(pm)
 	srv.SetBusConfig(migratedWithTemplateBus)
 	require.NoError(t, srv.SetDeliveryGraph(disseminationTestNamespace, peersWithTemplate))
@@ -477,16 +478,16 @@ func TestReloadRefusesChangedEndpointRIBTo(t *testing.T) {
 	extProc := process.NewProcess(plugin.PluginConfig{Name: "ext-script", Run: "./script.py"})
 	extProc.SetRunning(true)
 	extProc.SetRegistration(&plugin.PluginRegistration{Done: true, Sends: disseminationTestSends()})
-	require.NoError(t, pm.AddProcess("ext-script", extProc))
+	require.NoError(t, pm.Add(keytest.Default("ext-script"), extProc))
 
 	intProc := process.NewProcess(plugin.PluginConfig{Name: "int-ep", Internal: true})
 	intProc.SetRunning(true)
 	intProc.SetRegistration(&plugin.PluginRegistration{Done: true, Sends: disseminationTestSends()})
-	require.NoError(t, pm.AddProcess("int-ep", intProc))
+	require.NoError(t, pm.Add(keytest.Default("int-ep"), intProc))
 
 	stoppedProc := process.NewProcess(plugin.PluginConfig{Name: "stopped-ep", Run: "./stopped.py"})
 	stoppedProc.SetRunning(false)
-	require.NoError(t, pm.AddProcess("stopped-ep", stoppedProc))
+	require.NoError(t, pm.Add(keytest.Default("stopped-ep"), stoppedProc))
 
 	srv.procManager.Store(pm)
 
@@ -636,7 +637,7 @@ func TestCreatedPeerGrantAndInheritedRIB(t *testing.T) {
 	cmdCtx := func(procName string) *CommandContext {
 		return &CommandContext{
 			Server:        srv,
-			Sender:        plugin.ProcessSender(procName),
+			Sender:        plugin.SenderOf(keytest.Default(procName)),
 			BusCLIMessage: "cli:delete bgp peer",
 		}
 	}

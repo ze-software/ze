@@ -91,11 +91,11 @@ func TestMonitorCmdLogsNonZeroExitWarning(t *testing.T) {
 //
 // VALIDATES: pluginStopGrace is strictly greater than pluginExitGrace and
 // pluginExitGrace is at least one second under both build modes.
-// PREVENTS: a widened exit grace exceeding StopInOrder's stop budget and
+// PREVENTS: a widened exit grace exceeding StopByTier's stop budget and
 // reporting false doctor-plugin-stop-cleanup-late failures.
 func TestPluginStopGraceExceedsExitGrace(t *testing.T) {
 	require.GreaterOrEqual(t, pluginExitGrace, time.Second,
 		"pluginExitGrace must stay at least 1s so orderly stderr flushes finish")
 	require.Greater(t, pluginStopGrace, pluginExitGrace,
-		"pluginStopGrace must exceed pluginExitGrace so StopInOrder does not report late cleanup prematurely")
+		"pluginStopGrace must exceed pluginExitGrace so StopByTier does not report late cleanup prematurely")
 }

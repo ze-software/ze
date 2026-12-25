@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -90,7 +91,7 @@ func TestReloadRefusesAChainItsAutoLoadedPluginRefuses(t *testing.T) {
 	assert.Contains(t, err.Error(), "correct the chain reference", "the reload error names the fix")
 	assert.Contains(t, err.Error(), "then reload again", "the reload error names the next step")
 	assert.Nil(t, reactor.setTree, "a refused reload must not update the running config")
-	assert.Nil(t, spawner.pm.GetProcess(name), "the plugin the refused reload started must be stopped")
+	assert.Nil(t, spawner.pm.Get(keytest.Default(name)), "the plugin the refused reload started must be stopped")
 	assert.False(t, stopped.Load(), "a refused chain is the config's defect: ze must keep running")
 	assert.NoError(t, s.startupErr, "a reload refusal is not a startup error")
 }

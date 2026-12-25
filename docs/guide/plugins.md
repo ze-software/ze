@@ -293,7 +293,7 @@ There are two ways back without restarting ze:
   if the candidate configuration no longer needs it).
 <!-- source: internal/component/plugin/server/failure_policy.go -- applyFailurePolicy, retirePolicyExit, retireRefusedExit, retireEndedGeneration -->
 <!-- source: internal/component/plugin/server/register_plugin_restart.go -- handlePluginRestart -->
-<!-- source: internal/component/plugin/process/stopped.go -- Reenable -->
+<!-- source: internal/component/plugin/process/manager.go -- RestartReenabled -->
 
 
 

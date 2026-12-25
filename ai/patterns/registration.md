@@ -443,7 +443,7 @@ Stage 1. Register `OnEnrichShow(fn)` callback in the SDK. The server registers a
 proxy enricher via `show.Register()` for each declaration; at show time the proxy
 serializes the base map, calls `ze-plugin-callback:enrich-show` with a 2s timeout,
 and merges the response into the base map. Cleanup: proxy enrichers are removed via
-`show.Unregister()` when the plugin process exits (`RegisterProcessCleanup` hook).
+`show.Unregister()` when the plugin process exits (`RegisterPluginCleanup` hook).
 
 ### New event/send type
 Part of plugin registration. Set `EventTypes`/`SendTypes` fields.

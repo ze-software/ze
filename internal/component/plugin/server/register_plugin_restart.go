@@ -1,5 +1,5 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- plugin state a runtime check reads
-// Related: reload_tx.go -- restartPlugin, the restart this command runs
+// Related: reload_tx.go -- restartPluginReplacementMode, the restart this command runs
 // Related: ../process/stopped.go -- RestartCommand, the fix the doctor rows name
 //
 // `request plugin restart <name>` stops a configured plugin if it runs and
@@ -71,14 +71,14 @@ func completePluginRestart(s *Server, completed []string) []Completion {
 	if pm == nil {
 		return nil
 	}
-	names := pm.ConfiguredNames()
-	candidates := make([]Completion, 0, len(names))
-	for _, name := range names {
+	keys := pm.ConfiguredKeys()
+	candidates := make([]Completion, 0, len(keys))
+	for _, key := range keys {
 		help := completionNotRunning
-		if proc := pm.GetProcess(name); proc != nil && proc.Running() {
+		if proc := pm.Get(key); proc != nil && proc.Running() {
 			help = completionRunning
 		}
-		candidates = append(candidates, Completion{Value: name, ShortHelp: help})
+		candidates = append(candidates, Completion{Value: key.Name(), ShortHelp: help})
 	}
 	return candidates
 }
@@ -95,11 +95,11 @@ const (
 
 // handlePluginRestart restarts the named configured plugin. A running plugin
 // is stopped first by the same restart a config rollback runs for a broken
-// one (restartPlugin, ProcessManager.Respawn stops and joins the process it
+// one (restartPluginReplacementMode, ProcessManager.Restart stops and joins the process it
 // replaces), which cuts the commands it was serving; its failure policy is not
 // applied, because the name already holds the replacement
 // (applyFailurePolicy). The operator's order lifts a respawn-limit disable
-// atomically inside RespawnReenabled only after every pre-spawn refusal
+// atomically inside RestartReenabled only after every pre-spawn refusal
 // passes, so a refused restart preserves the disable state, respawn counters,
 // and stop record.
 //
@@ -107,7 +107,7 @@ const (
 // reload or commit, which may be talking to the plugin's process, nor beside
 // another plugin's restart or retirement. Whatever holds the lock refuses it,
 // and the refusal names that work (restartBusyRefusal). Configured-name and
-// pending-removal checks run under that lock. The lock is taken here and not in restartPlugin, which
+// pending-removal checks run under that lock. The lock is taken here and not in restartPluginReplacementMode, which
 // the rollback calls while it holds the lock.
 //
 // Three more refusals keep the restart from undoing work it cannot see. A
@@ -149,7 +149,7 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 			"plugin startup has not finished wiring runtime supervision yet",
 			"wait for startup to finish, run ze show doctor, then run "+process.RestartCommand(name))), nil
 	}
-	if ctx.Process != nil && ctx.Process.Name() == name {
+	if ctx.Process != nil && ctx.Process.Key() == commandKey(name) {
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" cannot restart itself",
 			"the restart waits until the plugin's calls into ze have ended, and this request is one of them, "+
 				"so it would never end; type the command at the CLI instead",
@@ -173,25 +173,26 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 	if refusal := pluginRestartRefusal(pm, name); refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
-	if ctx.Server.removalPendingFor(name) {
+	if ctx.Server.removalPendingOf(commandKey(name)) {
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" was not restarted: its removal is still pending",
 			"a reload removed it and the removal has not settled (the plugin has not acknowledged it, or putting it back failed), "+
 				"and a restart would replace the process that removal is acting on; a reload retries the removal's recovery",
 			"ze request reload")), nil
 	}
 
+	key := commandKey(name)
 	wasRunning := false
-	if proc := pm.GetProcess(name); proc != nil {
+	if proc := pm.Get(key); proc != nil {
 		wasRunning = proc.Running()
 	}
-	replacement, err := ctx.Server.restartPluginReplacementReenabled(name)
+	replacement, err := ctx.Server.restartPluginReplacementMode(key, true)
 	// Reconciliation may have deferred this exact replacement to release.
 	// The caller MUST join release before reading its restoration outcome.
 	unlock()
 	if err != nil {
 		return plugin.OperatorErrorResponse(pluginRestartFailure(name, err)), nil
 	}
-	if err := pluginRestartCompletion(pm, name, replacement); err != nil {
+	if err := pluginRestartCompletion(pm, replacement); err != nil {
 		return plugin.OperatorErrorResponse(pluginRestartFailure(name, err)), nil
 	}
 	message := "plugin " + name + " started again"
@@ -207,14 +208,14 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 // pluginRestartCompletion MUST follow the owning transaction release. A
 // diagnostic row belongs to a name and can still describe the prior process;
 // only the captured lifetime's result and current admission establish success.
-func pluginRestartCompletion(pm *process.ProcessManager, name string, replacement *process.Process) error {
+func pluginRestartCompletion(pm *process.ProcessManager, replacement *process.Process) error {
 	if replacement == nil {
 		return errors.New("restart returned no replacement process")
 	}
 	if err := replacement.StartupError(); err != nil {
 		return err
 	}
-	if pm.GetProcess(name) != replacement {
+	if pm.Get(replacement.Key()) != replacement {
 		return errors.New("the replacement process is no longer current")
 	}
 	if !replacement.Running() {
@@ -249,26 +250,10 @@ func pluginRestartFailure(name string, err error) *opererr.Error {
 		"ze show doctor")
 }
 
-// removalPendingFor reports whether a removal attempt still owns a process of
-// name: a reload removed the plugin and the removal has not settled. The
-// caller holds the transaction lock, so no removal attempt is being created
-// (notifyPluginRemoval runs inside a reload); one that outlived its reload
-// stays in s.removals until its recovery or a retry ends it.
-func (s *Server) removalPendingFor(name string) bool {
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	for proc := range s.removals {
-		if proc.Name() == name {
-			return true
-		}
-	}
-	return false
-}
-
 // pluginRestartRefusal answers why name cannot be restarted, or nil. Only a
 // configured plugin can be: an unknown name is refused rather than guessed.
 func pluginRestartRefusal(pm *process.ProcessManager, name string) *opererr.Error {
-	if !slices.Contains(pm.ConfiguredNames(), name) {
+	if !slices.Contains(pm.ConfiguredKeys(), commandKey(name)) {
 		return opererr.New("plugin "+name+" is not a configured plugin",
 			"only a plugin the configuration or its auto-load started can be restarted",
 			"ze show doctor, which names every configured plugin")

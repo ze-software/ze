@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -660,7 +661,7 @@ func TestRSWithdrawalOwnershipInitialExpiryOrdering(t *testing.T) {
 	if err := api.AnnounceNLRIBatch(t.Context(), sel, history, plugin.OperatorSender()); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.destination.SignalAPIReady(plugin.ProcessSender("rib-history"), history.InitialReplay); err != nil {
+	if err := f.destination.SignalAPIReady(plugin.SenderOf(keytest.Default("rib-history")), history.InitialReplay); err != nil {
 		t.Fatal(err)
 	}
 	if f.destination.forwardOrderHold(false) {

@@ -30,7 +30,7 @@ func originGenerationReady(parent context.Context, server *pluginserver.Server, 
 	if manager == nil {
 		return errors.New("origin provider readiness has no process manager")
 	}
-	if manager.GetProcess(proc.Name()) != proc {
+	if manager.Get(proc.Key()) != proc {
 		return errors.New("origin provider readiness belongs to a superseded process")
 	}
 	owner, err := proc.SelectedOwner()

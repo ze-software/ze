@@ -157,7 +157,7 @@ Two warning behaviors are shared across `show warnings` and `show doctor`:
 
 - **Stopped plugins owing cleanup.** When a stopped plugin owes runtime cleanup from its predecessor, `show warnings` and `show doctor` print the same `doctor-plugin-stopped` cleanup-owed text. The text includes the daemon-restart last resort, and the `fix` field stays `ze request plugin restart <name>`.
 - **PPPoE and L2TP counter-read failures.** When a PPPoE or L2TP accounting record omits traffic counters after a counter read fails, `show warnings` raises a session warning (`pppoe:<iface>-<sid> <acct-id>` or `l2tp:<tunnel>-<session> <acct-id>`). The warning clears when a later accounting record carries counters again.
-<!-- source: internal/component/plugin/process/stopped.go -- StoppedFix, DaemonRestartLastResort, RecordStopped -->
+<!-- source: internal/component/plugin/process/stopped.go -- StoppedFix, DaemonRestartLastResort, RecordStop -->
 <!-- source: internal/component/l2tp/plugins/authradius/acct_health.go -- recordCountersOmitted, clearCountersOmitted -->
 
 ## Common operator workflows

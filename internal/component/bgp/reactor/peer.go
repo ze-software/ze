@@ -1339,8 +1339,7 @@ func (p *Peer) SignalAPIReady(sender plugin.Sender, initialReplay uint64) error 
 }
 
 func (p *Peer) signalAPIReadyContext(ctx context.Context, sender plugin.Sender, initialReplay uint64) error {
-	process, named := sender.Process()
-	if !named {
+	if _, named := sender.Issuer(); !named {
 		if sender.IsOperator() {
 			return nil
 		}
@@ -1351,7 +1350,7 @@ func (p *Peer) signalAPIReadyContext(ctx context.Context, sender plugin.Sender, 
 	}
 
 	owner, session := sender.Destination()
-	lowered, err := p.creditAPIReadyContext(ctx, process, initialReplay, owner, session)
+	lowered, err := p.creditAPIReadyContext(ctx, sender, initialReplay, owner, session)
 	if err != nil {
 		return err
 	}
@@ -1365,16 +1364,14 @@ func (p *Peer) signalAPIReadyContext(ctx context.Context, sender plugin.Sender, 
 	return nil
 }
 
-// creditAPIReady validates the captured Session receipt and records this
-// process's report atomically, returning whether the replay fence was lowered.
+// creditAPIReadyContext validates the captured Session receipt and records the
+// report of sender atomically, returning whether the replay fence was lowered.
 // Caller MUST NOT hold p.mu. The same lock owns session replacement and
 // resetAPISync, so old work cannot credit a replacement session's expectation
 // set or lower its replay fence.
-func (p *Peer) creditAPIReady(process string, initialReplay uint64) (bool, error) {
-	return p.creditAPIReadyContext(context.Background(), process, initialReplay, 0, 0)
-}
-
-func (p *Peer) creditAPIReadyContext(ctx context.Context, process string, initialReplay, owner, session uint64) (bool, error) {
+func (p *Peer) creditAPIReadyContext(ctx context.Context, sender plugin.Sender, initialReplay, owner, session uint64) (bool, error) {
+	// The barrier holds names alone, until spec-vrf-4e-1, Phase 8.
+	process, here := nameHere(sender)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -1405,9 +1402,10 @@ func (p *Peer) creditAPIReadyContext(ctx context.Context, process string, initia
 		return false, errors.New("plugin session ready names a retired session; wait for the next peer UP event")
 	}
 
-	if !slices.Contains(p.apiSyncExpected, process) {
+	expected := here && slices.Contains(p.apiSyncExpected, process)
+	if !expected {
 		routesLogger().Debug("plugin session ready from a process this peer's barrier does not name, so the report is not credited",
-			"peer", p.settings.Address.String(), "process", process, "barrier", p.apiSyncExpected)
+			"peer", p.settings.Address.String(), "process", sender.String(), "barrier", p.apiSyncExpected)
 		return false, nil
 	}
 	if _, reported := p.apiSyncSignalled[process]; reported {

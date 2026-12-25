@@ -413,7 +413,7 @@ func stopResponder(r *responder, end exitKind) {
 	}
 	// The plugin is on its way out, so its own runtime check no longer answers.
 	// While ddos flowspec stays configured, the daemon's doctor reports the
-	// stopped plugin (doctor-plugin-stopped, process.RecordStopped) and the
+	// stopped plugin (doctor-plugin-stopped, process.RecordStop) and the
 	// recorded rule (stoppedRecordCheck), or, after a restart, the restarted
 	// plugin withdraws the rule at start; once the section is removed,
 	// orphanRecordCheck reports the record with the withdrawal by hand.

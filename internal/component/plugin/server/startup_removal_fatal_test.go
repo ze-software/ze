@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -66,7 +67,7 @@ func TestFatalOwnerRemovalClassifiesActualOutcome(t *testing.T) {
 				if err := s.runPluginPhase(configs); err != nil {
 					t.Fatal(err)
 				}
-				original := spawner.pm.GetProcess(name)
+				original := spawner.pm.Get(keytest.Default(name))
 				if original == nil {
 					t.Fatal("startup did not install the original owner")
 				}
@@ -107,7 +108,7 @@ func TestFatalOwnerRemovalClassifiesActualOutcome(t *testing.T) {
 					waitFatalRemovalState(t, func() bool {
 						return configured.Load() == 2 && !s.pluginRemovalPending(original) && settled()
 					}, "ordinary refusal must restore the same live owner")
-					if spawner.pm.GetProcess(name) != original || !original.Running() {
+					if spawner.pm.Get(keytest.Default(name)) != original || !original.Running() {
 						t.Fatal("live refusal did not retain its running original owner")
 					}
 					if signaled() || stopped() {
@@ -128,7 +129,7 @@ func TestFatalOwnerRemovalClassifiesActualOutcome(t *testing.T) {
 				if got := starts.Load(); got != 1 {
 					t.Fatalf("settled fatal removal started %d generations, want 1", got)
 				}
-				if current := spawner.pm.GetProcess(name); current != nil && current != original {
+				if current := spawner.pm.Get(keytest.Default(name)); current != nil && current != original {
 					t.Fatal("settled fatal removal installed a replacement generation")
 				}
 			})
