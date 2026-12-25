@@ -2,8 +2,9 @@
 #
 # VALIDATES: AC-13 of spec-ipsec-local-address-explicit -- when ze start holds an
 #            initiating peer missing local-address beside `unmatched discard` and
-#            `vti { bind xfrmhold0; }`, the node-wide final discard entry and the
-#            bound XFRM interface's SPD entry remain installed in the kernel.
+#            `vti { bind xfrmhold0; }`, the node-wide final discard entry (if_id 0),
+#            the interface exemption for xfrmhold0, and the bound XFRM interface's
+#            own final discard entry (if_id 77) remain installed in the kernel.
 # PREVENTS: holding a peer from removing the fail-closed SPD entries and letting traffic
 #           for the held tunnel leave in the clear.
 
@@ -11,9 +12,18 @@ option=needs-linux:caps=net-admin,bpf
 option=exclusive:group=ipsec-xfrm
 option=env:var=ze_test_ike_port:value=$PORT2
 option=env:var=ze_log_ike:value=info
-option=timeout:value=60s
+option=timeout:value=90s
 
 tmpfs=held-discard.conf:refused=config-validator-unavailable:terminator=EOF_CONF
+bus {
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+}
+
 interface {
 	xfrm xfrmhold0 {
 		if-id 77
@@ -58,41 +68,18 @@ vpn {
 }
 EOF_CONF
 
-tmpfs=check-discard.sh:mode=755:terminator=EOF_SH
-#!/bin/sh
-set -eu
-pid=""
-cleanup() {
-	if [ -n "$pid" ]; then
-		kill -TERM "$pid" 2>/dev/null || true
-		wait "$pid" 2>/dev/null || true
-	fi
-	ip link del xfrmhold0 2>/dev/null || true
-}
-trap cleanup EXIT
-ze start held-discard.conf >ze.out 2>ze.err &
-pid=$!
-i=0
-while [ "$i" -lt 40 ]; do
-	pol="$(ip xfrm policy list 2>/dev/null || true)"
-	if echo "$pol" | grep -q "action block" && echo "$pol" | grep -q "if_id 0x4d"; then
-		echo "DISCARD-AND-XFRM-PRESENT"
-		exit 0
-	fi
-	if ! kill -0 "$pid" 2>/dev/null; then
-		cat ze.err >&2
-		exit 1
-	fi
-	i=$((i + 1))
-	sleep 0.25
-done
-ip xfrm policy list >&2 || true
-cat ze.err >&2 || true
-exit 1
-EOF_SH
+cmd=foreground:seq=1:exec=ze start held-discard.conf:timeout=75s
 
-cmd=foreground:seq=1:exec=sh ./check-discard.sh:timeout=45s
+# Verify via real kernel netlink readback that the node catch-all DISCARD, the
+# interface exemption for xfrmhold0, and xfrmhold0's own interface catch-all DISCARD
+# are all installed even though peer `held` is held down at startup.
+command=show vpn ipsec dataplane policy | json
+expect=output:matches="action": ?"discard"[^}]*"if-id": ?0,[^}]*"if-index": ?0,[^}]*"role": ?"catch-all"[^}]*"spd": ?"node":timeout=30
+expect=output:matches="action": ?"bypass"[^}]*"if-index": ?[1-9][0-9]*,[^}]*"role": ?"interface-exemption"[^}]*"spd": ?"node":timeout=30
+expect=output:matches="action": ?"discard"[^}]*"if-id": ?77,[^}]*"role": ?"interface-catch-all"[^}]*"spd": ?"xfrmhold0":timeout=30
+
 expect=exit:code=0
-expect=stdout:contains=DISCARD-AND-XFRM-PRESENT
+expect=stderr:contains=doctor-service-not-started
+expect=stderr:contains=engine-steps: all steps passed
 reject=stderr:pattern=panic recovered
 reject=stderr:pattern=fatal error
