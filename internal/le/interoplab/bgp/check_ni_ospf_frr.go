@@ -56,22 +56,29 @@ type niOSPFDatabaseEnvelope struct {
 }
 
 // niOSPFAreaSnapshot is one area entry of niOSPFDatabaseEnvelope.
+// Ze's `show ospf database | json` encodes AreaID as a 4-byte JSON array (`[0,0,0,0]`).
 type niOSPFAreaSnapshot struct {
-	Area string              `json:"area"`
+	Area json.RawMessage     `json:"area"`
 	LSAs []niOSPFLSASnapshot `json:"lsas"`
 }
 
-// niOSPFLSASnapshot is one LSA summary entry inside an area or AS-external list.
+// niOSPFLSASnapshot is one OSPFv2 LSA summary entry inside an area or AS-external list.
 type niOSPFLSASnapshot struct {
 	Type              string `json:"type"`
 	LinkStateID       string `json:"link-state-id"`
 	AdvertisingRouter string `json:"advertising-router"`
 }
 
+// niOSPFv3LSASnapshot is one OSPFv3 LSA entry matching v3DetailLSA in `show ospf ipv6 database | json`.
+type niOSPFv3LSASnapshot struct {
+	LSType            string `json:"ls-type"`
+	AdvertisingRouter string `json:"advertising-router"`
+}
+
 // niOSPFv3DatabaseEntry is one address-family entry of `show network instance red ospf ipv6 database | json`.
 type niOSPFv3DatabaseEntry struct {
-	AddressFamily string              `json:"address-family"`
-	LSAs          []niOSPFLSASnapshot `json:"lsas"`
+	AddressFamily string                `json:"address-family"`
+	LSAs          []niOSPFv3LSASnapshot `json:"lsas"`
 }
 
 // niOSPFRIBEnvelope decodes the JSON answer of `show network instance red rib ospf`.
@@ -352,7 +359,7 @@ func requireZeNIOSPFv3DatabaseHasFRR(output, frrRouterID string) error {
 			continue
 		}
 		for _, lsa := range db.LSAs {
-			if lsa.Type == niOSPFLSATypeRouter && lsa.AdvertisingRouter == frrRouterID {
+			if lsa.LSType == niOSPFLSATypeRouter && lsa.AdvertisingRouter == frrRouterID {
 				return nil
 			}
 		}

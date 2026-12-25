@@ -230,6 +230,21 @@ func TestOSPFRouterIDDerivedFromInstanceOnly(t *testing.T) {
 	_, _, err = parseOSPFTransactionSections([]sdk.ConfigSection{v6OnlySec, ifaceSec})
 	require.ErrorIs(t, err, ErrRouterIDRequired,
 		"IPv6-only candidate member must still refuse with ErrRouterIDRequired rather than borrowing dum0")
+
+	// True offline `ze config validate` path: no iface backend is loaded, so
+	// iface.ListInstanceInterfaces returns an error ("iface: no backend loaded").
+	// instanceRouterIDSource MUST still fall back to ConfiguredInstanceInterfaces
+	// for the named instance's members and pass verifyOSPFConfigSections.
+	require.NoError(t, iface.CloseBackend())
+	parsedNoBackend, _, err := parseOSPFTransactionSections([]sdk.ConfigSection{offlineSec, ifaceSec})
+	require.NoError(t, err, "offline validation without an iface backend must derive Router ID from candidate members")
+	assert.Equal(t, types.RouterID{192, 0, 2, 10}, parsedNoBackend.instances["offline"].cfg.RouterID)
+	require.NoError(t, verifyOSPFConfigSections([]rpc.ConfigSection{offlineSec, ifaceSec}),
+		"verifyOSPFConfigSections must succeed offline without an iface backend")
+
+	err = verifyOSPFConfigSections([]rpc.ConfigSection{v6OnlySec, ifaceSec})
+	require.ErrorIs(t, err, ErrRouterIDRequired,
+		"offline IPv6-only candidate member without an iface backend must still refuse with ErrRouterIDRequired")
 }
 
 func makeV6P2PRouterLSA(adv, peer types.RouterID, localID, peerID uint32) packet.LSA {

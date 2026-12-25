@@ -89,30 +89,30 @@ type instanceRouterIDSource struct {
 // Interfaces lists the interfaces belonging to s.instance.
 func (s instanceRouterIDSource) Interfaces() ([]iface.InterfaceInfo, error) {
 	infos, err := iface.ListInstanceInterfaces(s.instance)
-	if err != nil {
-		return nil, err
-	}
-	if _, ok := deriveRouterIDFromInterfaces(infos); ok {
-		return infos, nil
-	}
-	if len(s.members) == 0 {
-		return infos, nil
-	}
-	ifaceSections := make([]sdk.ConfigSection, 0, 1)
-	for _, sec := range s.delivered {
-		if sec.Root == iface.ConfigRoot {
-			ifaceSections = append(ifaceSections, sdk.ConfigSection{Root: sec.Root, Data: sec.Data})
+	if err == nil {
+		if _, ok := deriveRouterIDFromInterfaces(infos); ok {
+			return infos, nil
 		}
 	}
-	if len(ifaceSections) == 0 {
-		return infos, nil
+	if len(s.members) > 0 {
+		ifaceSections := make([]sdk.ConfigSection, 0, 1)
+		for _, sec := range s.delivered {
+			if sec.Root == iface.ConfigRoot {
+				ifaceSections = append(ifaceSections, sdk.ConfigSection{Root: sec.Root, Data: sec.Data})
+			}
+		}
+		if len(ifaceSections) > 0 {
+			configured, cfgErr := iface.ConfiguredInstanceInterfaces(ifaceSections, s.members)
+			if cfgErr != nil {
+				return nil, cfgErr
+			}
+			if len(configured) > 0 {
+				return configured, nil
+			}
+		}
 	}
-	configured, err := iface.ConfiguredInstanceInterfaces(ifaceSections, s.members)
 	if err != nil {
 		return nil, err
-	}
-	if len(configured) > 0 {
-		return configured, nil
 	}
 	return infos, nil
 }

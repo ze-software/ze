@@ -62,8 +62,8 @@ func niOSPFFRRCheckerBranches(t *testing.T) {
 		zeV4NeighGood  = `[{"router-id":"172.30.0.3","interface":"eth0","state":"full"}]`
 		zeV6NeighGood  = `[{"address-family":"ipv6-unicast","instance-id":0,"router-id":"172.30.0.3","interface":"eth0","state":"full"}]`
 		frrDBGood      = "Link ID         ADV Router\n172.30.0.2      172.30.0.2\n198.51.100.0    172.30.0.2\n"
-		zeV4DBGood     = `{"areas":[{"area":"0.0.0.0","lsas":[{"type":"router","link-state-id":"172.30.0.3","advertising-router":"172.30.0.3"}]}],"as-external":[{"type":"as-external","link-state-id":"198.51.100.0","advertising-router":"172.30.0.2"}]}`
-		zeV6DBGood     = `[{"address-family":"ipv6-unicast","instance-id":0,"lsas":[{"type":"router","link-state-id":"0.0.0.0","advertising-router":"172.30.0.3"}]}]`
+		zeV4DBGood     = `{"areas":[{"area":[0,0,0,0],"lsas":[{"type":"router","link-state-id":"172.30.0.3","advertising-router":"172.30.0.3"}]}],"as-external":[{"type":"as-external","link-state-id":"198.51.100.0","advertising-router":"172.30.0.2"}]}`
+		zeV6DBGood     = `[{"address-family":"ipv6-unicast","instance-id":0,"lsas":[{"ls-type":"router","link-state-id":"0.0.0.0","advertising-router":"172.30.0.3"}]}]`
 		zeRIBGood      = `{"routes":[{"prefix":"203.0.113.1/32","table":"red","attributes":{"version":2,"table-id":1001}},{"prefix":"2001:db8:113::1/128","table":"red","attributes":{"version":3,"table-id":1001}}]}`
 	)
 
@@ -90,11 +90,11 @@ func niOSPFFRRCheckerBranches(t *testing.T) {
 
 		{"Ze OSPFv2 database has FRR router and Ze external", requireZeNIOSPFDatabaseHasFRR(zeV4DBGood, frrRID), true},
 		{"Ze OSPFv2 database lacks FRR router", requireZeNIOSPFDatabaseHasFRR(`{"areas":[],"as-external":[{"type":"as-external","link-state-id":"198.51.100.0"}]}`, frrRID), false},
-		{"Ze OSPFv2 database lacks Ze external", requireZeNIOSPFDatabaseHasFRR(`{"areas":[{"area":"0.0.0.0","lsas":[{"type":"router","advertising-router":"172.30.0.3"}]}],"as-external":[]}`, frrRID), false},
+		{"Ze OSPFv2 database lacks Ze external", requireZeNIOSPFDatabaseHasFRR(`{"areas":[{"area":[0,0,0,0],"lsas":[{"type":"router","advertising-router":"172.30.0.3"}]}],"as-external":[]}`, frrRID), false},
 		{"Ze OSPFv2 database invalid JSON", requireZeNIOSPFDatabaseHasFRR("[", frrRID), false},
 
 		{"Ze OSPFv3 database has FRR router", requireZeNIOSPFv3DatabaseHasFRR(zeV6DBGood, frrRID), true},
-		{"Ze OSPFv3 database lacks FRR router", requireZeNIOSPFv3DatabaseHasFRR(`[{"address-family":"ipv6-unicast","lsas":[{"type":"router","advertising-router":"172.30.0.2"}]}]`, frrRID), false},
+		{"Ze OSPFv3 database lacks FRR router", requireZeNIOSPFv3DatabaseHasFRR(`[{"address-family":"ipv6-unicast","lsas":[{"ls-type":"router","advertising-router":"172.30.0.2"}]}]`, frrRID), false},
 		{"Ze OSPFv3 database invalid JSON", requireZeNIOSPFv3DatabaseHasFRR("{", frrRID), false},
 
 		{"Ze RIB has both prefixes in red/1001", requireZeNIOSPFRIBHasFRRPrefixes(zeRIBGood), true},
