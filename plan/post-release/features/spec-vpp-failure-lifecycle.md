@@ -2,18 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | vpp |
 | Release reason | Owner decision (2026-11-23) on how Ze manages VPP and reacts to its failure. Thomas answered choice 15 the same day: the spec stays post-release, against the review's reading that findings 1 to 4 and both journal rows are defects of the VPP backend the first release ships |
-| RFC gaps | - |
-| Depends | `spec-vpp-embedded-runtime` (its phases 1 to 3 before phase 2 here, its phase 4 before the systemd phase), `spec-bgp-local-address-lifecycle` (before the withdrawal phase), `spec-iface-apply-on-device-appear` (its worker, before the late-port phase) |
+| RFC gaps | RFC5880-6.8.15-1 |
+| Depends | `spec-vpp-embedded-runtime` (its phases 1 to 3 before phase 2 here, its phase 4 before the systemd phase), `spec-iface-apply-on-device-appear` (its worker, before the late-port phase), `spec-firewall-vpp-apply-before-connect` (unanswered firewall apply and waiting links for recovery-end); prerequisite `spec-bgp-local-address-lifecycle` already landed (`f2345f8fe3`, `30054e07d9`, `c5184ae13e`, `350d5f85e5`) |
 | Phase | - |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-25 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -43,7 +43,7 @@ into the rules, the design draft and the choices table below.
 | A-3 | After a withdrawal Ze keeps retrying recovery with a growing backoff. When VPP recovers, the interfaces come up and the routes return by themselves; `ze doctor` reports throughout | 11 |
 | A-4 | Q-6. Form (1) does not block on a full readback: VPP answering with its configured data, from the same pidfd-proven process, is the sign it is alive. Ze adopts it and reconciles in the background (the fib-vpp replay and sweep and the iface reconcile style), and never kills a healthy VPP because a dump is slow. A mismatch background reconciliation finds is repaired, not treated as a loss. This narrows "full readback matches" in form (1) | 2, 12, review I-4 |
 | A-5 | Ze's own protocol timers (BFD detection, OSPF and IS-IS dead, BGP hold) keep running during recovery, as their RFCs say. The VPP loss itself triggers no withdrawal | 13, review I-6 |
-| A-6 | Q-7. A foreign process on VPP's API socket (its pidfd does not resolve to the configured systemd unit) is reported and not refused: `ze doctor` names the process, the configured unit, that the configuration may be out of date, and the exact fix. Ze keeps working with it, and neither refuses nor kills it | 14 |
+| A-6 | Q-7. A process on VPP's API socket whose pidfd does not resolve to the configured systemd unit was originally reported and not refused (`ze doctor` names the process, the configured unit, that the configuration may be out of date, and the exact fix). On 2026-12-24, B-3 and B-4 narrowed this to Ze's own VPP started outside the unit while it works; any VPP that is not Ze's own is reported (`doctor-vpp-not-ours`) and never used, programmed, or signalled | 14 |
 | A-7 | The spec stays post-release and is not moved. Removing the rows the 2026-11-23 rows narrow needs his `decision-change` from his terminal (handover 61) | 15, review I-11 |
 
 ### His decisions of 2026-12-24
@@ -55,11 +55,11 @@ reading of the session that asked him, not his words.
 
 | # | Decision | What it changes |
 |---|----------|-----------------|
-| B-1 | VPP runs as Ze's user, under a unit that root owns. Ze holds no CAP_KILL (C-1) | D-9 |
-| B-2 | Ze starts VPP in a way it controls: it spawns the program, or it drives a systemd unit. A configuration with neither is refused (C-7) | D-1 |
-| B-3 | Ze refuses the VPP backend without Ze's own VPP, and never uses a VPP that is not its own. It reports it (C-15, C-17). This replaces A-6 for a VPP that Ze did not build | D-5, R-12 |
-| B-4 | Ze's own VPP, started outside the configured unit, is reported and used while it works. After a failure Ze ends it and starts it in the configured way (C-15). Agent: "its own" is judged by the hashes that Ze carries | D-5, R-12 |
-| B-5 | A commit that removes an address BGP uses is refused. At run time the loss of the address stops no established session. When the session leaves Established, the peer is dormant until its address is back (C-9) | D-8. The design of both parts moves out of this spec: see "The address that BGP uses" |
+| B-1 | VPP runs as Ze's user, under a root-owned systemd template unit (`ze-vpp@<release>.service`). Ze needs no extra process-kill capability (C-1) | D-9 |
+| B-2 | Ze starts VPP in a way it controls: it spawns the program (`exec`), or it drives `ze-vpp@<release>.service` (`systemd`). A configuration with neither is refused (C-7) | D-1 |
+| B-3 | Ze refuses the VPP backend without Ze's own VPP, and never uses, programs, or signals a VPP that is not its own. It reports it under `doctor-vpp-not-ours` (C-15, C-17). This replaces A-6 for any VPP that Ze did not build | D-5, R-12 |
+| B-4 | Ze's own VPP, started outside `ze-vpp@<release>.service`, is reported (`doctor-vpp-outside-unit`) and used while it works. After a failure Ze ends it through its retained pidfd and starts `ze-vpp@<release>.service` (or spawns on appliance) (C-15). Agent: "its own" is judged by the start record under `/run/ze-vpp` carrying pidfs identity and the bundle manifest digest that Ze carries | D-5, R-12 |
+| B-5 | A commit that removes an address BGP uses is refused. At run time the loss of the address stops no established session. When the session leaves Established, the peer is dormant until its address is back (C-9) | D-8. Already landed by `spec-bgp-local-address-lifecycle` (`f2345f8fe3`, `30054e07d9`, `c5184ae13e`, `350d5f85e5`) |
 | B-6 | After a crash-loop withdrawal the interfaces return when VPP has stayed up for a wait of 60 s, which doubles to at most 600 s (C-18). Agent: the wait goes back to 60 s after VPP stayed up for 10 minutes | D-6 |
 | B-7 | The time between two tries to start VPP doubles up to a maximum that is not long (C-19). Agent: the maximum is 60 s, in place of 300 s | D-2, D-6 |
 | B-8 | The log holds the first failure, each change of state, and at recovery the number of attempts. It never holds the same entry again | D-6, D-10 |
@@ -107,9 +107,11 @@ Consequences of R-4 to R-7 and R-10 to R-12, recorded with them (recorder):
 - Retrying after a withdrawal (R-11) means a systemd unit at its start limit
   is reset (`reset-failed`) before the next start, or the retry cannot run.
   Confirm at design.
-- "Foreign" in this spec means a VPP that is not Ze's own (B-3): Ze never uses
-  it and never signals it. "Outside the unit" means Ze's own VPP that something
-  else started (B-4): R-5 applies to it as to any other.
+- "Not Ze's own" in this spec means a VPP that Ze did not build (B-3): Ze
+  reports it under `doctor-vpp-not-ours` and never uses, programs, or signals
+  it. "Outside the unit" means Ze's own VPP that something else started (B-4):
+  Ze reports it under `doctor-vpp-outside-unit` and uses it while it works,
+  and R-5 applies to it after a failure.
 
 Conditions the main session proposed to Thomas. P-1 and P-2 were not his
 words; he adopted both on 2026-11-23 (A-2, rule R-10), with the default
@@ -142,12 +144,23 @@ expires without form 1, or at once when the process exit is proven, Ze makes
 the process terminal, restarts VPP by the method and reconfigures it (R-5),
 accepting the blackhole meanwhile (form 2). Ze's own protocol timers keep
 running throughout (R-6). Only past the recovery deadline or the crash-loop
-limit (R-10) does it take every VPP-backed interface down in its model, so
-IGP and BGP peers are updated (R-6); it then keeps retrying with a growing
-backoff, and the interfaces and routes come back by themselves when VPP
-recovers (R-11). With a systemd unit, Ze reads the unit's effective settings
-each time it acts and adapts to them (R-9). It uses only its own VPP; one that
-runs outside the unit is reported and used until it fails (R-12).
+limit (R-10) does it publish address removals (`addr-removed` and, for named
+network instances, `instance-addr-removed`, because `connected` reacts only to
+address events and never to `interface/down`) and take every VPP-backed
+interface down in its model, so connected routes leave the Loc-RIB and IGP and
+BGP peers are updated (R-6); it then keeps retrying with a growing backoff (up
+to 60 s, B-7), and the interfaces and routes come back by themselves when VPP
+recovers (R-11), after the crash-loop stability wait of 60 s doubling to 600 s
+when withdrawal was caused by repeated crashes (B-6). Recovery ends only when
+VPP answers, interfaces and LCP pairs are applied with every previously bound
+port present, no firewall apply is unanswered and no link waits for its
+firewall rules, and the FIB replay is requested. With `systemd`, Ze drives
+`ze-vpp@<release>.service`, reads the unit's effective settings each time it
+acts, and adapts to them (R-9). It uses only its own VPP (verified via the
+start record under `/run/ze-vpp`); Ze's own VPP running outside the unit is
+reported (`doctor-vpp-outside-unit`) and used until it fails, while any VPP
+not Ze's own is reported (`doctor-vpp-not-ours`) and never used, programmed,
+or signalled (R-12).
 
 The PPPoE VPP data plane (`plan/post-release/features/spec-pppoe-vpp-dataplane.md`,
 D-1 and OD-2) depends on this spec's decision procedure and events.
@@ -167,19 +180,20 @@ D-1 and OD-2) depends on this spec's decision procedure and events.
 | 9 | `vpp/disconnected` is emitted by `retireReadiness`, deferred in `runOnce`, so it also fires on shutdown and on a replacement run, not only on a loss. A declared-loss subscriber must tell them apart (review N-2) | `VPPManager.runOnce` (`vpp.go`) |
 | 10 | OSPF's transport opens a socket per interface name on link-up and hands the engine the handle's ifindex through `OnInterfaceUp` and `OnInterfaceDown`. A form (2) restart recreates the linux-cp TAPs with new ifindexes, so the engine must see a down and an up for each (review I-7) | `Transport.linkDown`, `OnInterfaceUp` (`internal/plugins/ospf/transport/transport.go`) |
 | 11 | A full FIB readback is `IPRouteV2Dump` per table. At a million routes it can outlast a timer of seconds (review I-4) | `routeSource.dumpRoutes` (`internal/plugins/fib/vpp/routesource.go`) |
-| 12 | Read at design (2026-11-23) while validating A-10; read, not run. Under the VPP interface backend the OSPFv2, OSPFv3 and IS-IS transports open their kernel sockets by the wrong index. Each resolves its interface with `iface.Resolve`, and the VPP backend answers with VPP's interface name and VPP's sw_if_index (`detailsToInfo` sets `OsName` to the VPP name and `Index` to `SwIfIndex`). OSPF then joins its multicast groups by that number as a kernel ifindex (`joinGroup`, `multicastDevice`), and IS-IS binds its packet socket to it (`OpenCircuit`). The kernel device of a VPP interface is its linux-cp TAP, created under the Ze interface name (`SetupLCPPair(name, name)`); its kernel ifindex is known only to the LCP pair read (`LCPPairReader.GetLCPPair`, `LCPPair.LinuxIndex`), which only PPPoE calls. No lab and no `.ci` runs an IGP over a VPP interface. The same transports ignore an `up` for an interface they hold open (`HandleLinkUp`, `openEnabledInterface`), and their socket readers end only on a closed descriptor (`readLoop` retries every other error), so nothing in them notices a TAP that the kernel deleted: after a VPP restart each keeps its socket on a device that is gone, because no `down` is published and the 30 s rescan reopens only an interface that is closed | `resolveOSPFInterface` (`internal/plugins/ospf/transport/backend_linux.go`); `resolveInterface` (`internal/plugins/isis/transport/backend_linux.go`); `detailsToInfo` (`internal/plugins/iface/vpp/query.go`); `internal/component/iface/lcp_pair.go` |
-| 13 | A port that appears after VPP's API answers is never bound. Measured in a lab on VPP v26.06 (2026-12-24): after a crash Ze reconnected about 1 s later, found the ports absent, logged "binding deferred" and bound nothing more. Read at the code the same day: the apply drops an absent Ethernet entry from every phase and succeeds, and nothing tries it again before the next commit or reconnect. VPP sends no event when an interface is created, so no event can start it | The absent-entry branch of the apply (`internal/component/iface/config_apply.go`); `emitCreated` (`internal/plugins/iface/vpp/monitor.go`) |
+| 12 | Read at design (2026-11-23) while validating A-10; read, not run. Under the VPP interface backend the OSPFv2, OSPFv3 and IS-IS transports open their kernel sockets by the wrong index. Each resolves its interface with `iface.Resolve`, and the VPP backend answers with VPP's interface name and VPP's sw_if_index (`detailsToInfo` sets `OsName` to the VPP name and `Index` to `SwIfIndex`). OSPF then joins its multicast groups by that number as a kernel ifindex (`joinGroup`, `multicastDevice`), and IS-IS binds its packet socket to it (`OpenCircuit`). The kernel device of a VPP interface is its linux-cp TAP, created under the Ze interface name (`SetupLCPPair(name, name)`). Update (2026-12-25): `iface.ResolveLinuxIndex` / `LinuxIndexBackend` (`internal/component/iface/resolve_kernel.go`) and `hostSideState.ownLinuxIndex` / `decidePairPlace` (`internal/plugins/iface/vpp/host_side.go`, `host_side_state.go`, `host_netns.go`) already track each pair's Linux name, kernel ifindex, and `placeOwn` namespace proof for route writers, so D-8 extends them into `iface.Binding` instead of duplicating `LCPPairReader.GetLCPPair` reads. No lab and no `.ci` runs an IGP over a VPP interface. The same transports ignore an `up` for an interface they hold open (`HandleLinkUp`, `openEnabledInterface`), and their socket readers end only on a closed descriptor (`readLoop` retries every other error), so nothing in them notices a TAP that the kernel deleted: after a VPP restart each keeps its socket on a device that is gone, because no `down` is published and the 30 s rescan reopens only an interface that is closed | `resolveOSPFInterface` (`internal/plugins/ospf/transport/backend_linux.go`); `resolveInterface` (`internal/plugins/isis/transport/backend_linux.go`); `detailsToInfo` (`internal/plugins/iface/vpp/query.go`); `LinuxIndexBackend` (`internal/component/iface/resolve_kernel.go`); `hostSideState.ownLinuxIndex` (`internal/plugins/iface/vpp/host_side_state.go`); `decidePairPlace` (`internal/plugins/iface/vpp/host_netns.go`) |
+| 13 | A port that appears after VPP's API answers is never bound. Measured in a lab on VPP v26.06 (2026-12-24): after a crash Ze reconnected about 1 s later, found the ports absent, logged "binding deferred" and bound nothing more. Read at the code the same day: the apply drops an absent Ethernet entry from every phase and succeeds, and nothing tries it again before the next commit or reconnect. VPP v26.06 sends `sw_interface_event` without the `ADMIN_UP` flag and with `deleted` false when an interface is created (`docs/research/vpp-deployment-reference.md`), but that event carries only `sw_if_index` (no name or MAC selector), arrives without `ADMIN_UP`, and may precede `WantInterfaceEvents`, so D-12 polls `sw_interface_dump` to resolve selectors reliably | The absent-entry branch of the apply (`internal/component/iface/config_apply.go`); `emitCreated` (`internal/plugins/iface/vpp/monitor.go`) |
 
 Changed in the tree since these findings were read (checked 2026-12-24):
 
 | Commit | What landed | Effect here |
 |--------|-------------|-------------|
-| cdbde191e2 | A commit that needs another VPP plugin restarts the VPP that Ze started, and is reverted when VPP does not become ready | That restart is planned. It is not a loss and does not count toward the crash-loop limit |
-| e2204e092f | `internal/component/vpp/incarnation` holds a process lease for the interface, firewall and traffic backends. `iface.FollowDataplaneRestored` tells the firewall, traffic and static owners to apply again after a restart | The lease holder and part of the reapply that this design asks for exist. The IPsec data plane (`internal/component/ike/dataplane/vpp.go`) still applies nothing again |
-| 99b7e21f43 | Firewall and traffic rules on VPP are exact or refused | None on the lifecycle |
-| 188fccb027 | A lab scenario for an interface delete | None on the lifecycle |
-| ac25753604 | Each API reply has a limit, `ze.vpp.reply-timeout`, 10 s | A call that VPP does not answer ends. It is not a loss declaration by itself |
-| 4038172668 | Each VPP port, VLAN and tunnel gets a Linux device | The devices that vanish with VPP include VLANs and tunnels |
+| cdbde191e2 | A commit that needs another VPP plugin loads only configured plugins via `RegisterStartupFeature` and restarts the VPP that Ze started, reverting the commit when VPP does not become ready | That restart is planned. It is not a loss and does not count toward the crash-loop limit |
+| e2204e092f | `internal/component/vpp/incarnation` holds a process lease for the interface, firewall and traffic backends. `iface.FollowDataplaneRestored` tells the firewall, traffic and static owners to apply again after a restart | The lease holder and part of the reapply that this design asks for exist. The IPsec data plane (`internal/component/ike/dataplane/vpp.go`) still applies nothing again, and none of the four reacts to `vpp/adopted` yet |
+| 99b7e21f43 | Firewall and traffic rules on VPP are exact or refused, and firewall, traffic control and named-table static routes reapply after a VPP restart once interfaces return | Reinforces `e2204e092f`; no change to the lifecycle state machine |
+| 188fccb027 | Adds the `interface-delete` deployment lab scenario verifying a deleted VPP interface leaves no residual features | Lab harness coverage only; no change to the lifecycle state machine |
+| ac25753604 | `spec-vpp-reply-deadline-iface-fib-static`: each API reply has a limit, `ze.vpp.reply-timeout`, 10 s | A call that VPP does not answer ends. It is not a loss declaration by itself |
+| 4038172668 | `spec-bgp-netns`: each VPP port, VLAN and tunnel gets a Linux device | The devices that vanish with VPP include VLANs and tunnels |
+| f2345f8fe3, 30054e07d9, c5184ae13e, 350d5f85e5 | `spec-bgp-local-address-lifecycle`: commit check refusing removal of a BGP local address, dormant peer (`PeerStateIdleHold` with `address-wait`) waking on address return, and updated `core-design.md` Section 14 | Prerequisite for the withdrawal phase is satisfied; this spec changes nothing in the BGP reactor |
 
 VPP facts. Settled at design (2026-11-23) at v25.10, and read again on
 2026-12-24 at v26.06, commit `c3200b88dc` (`~/Code/gerrit.fd.io/vpp`), without
@@ -218,269 +232,74 @@ were ASSUMED.
 
 | Project | Revision | What it does on VPP failure |
 |---------|----------|-----------------------------|
-| osvbng (`~/Code/github.com/veesix-networks/osvbng`) | 753e934 | VPP is the systemd `vpp.service` with a drop-in (ExecStart runs VPP with its own config; ExecStartPost waits for the API socket), no `Restart=` in the drop-in; the Docker entrypoint backgrounds VPP. `frr.service` has Requires= and PartOf=vpp.service; `osvbng.service` Requires=vpp.service with Restart=always (`scripts/qemu/packer/scripts/configure-services.sh`). `VPPTarget.Restart` (`internal/watchdog/targets/vpp.go`) runs a systemd restart, or kill -9 and exec; the default action is warn (`buildRunnerConfig`, `cmd/osvbngd/main.go`), restart is opt-in. API loss (3 failed GetVersion): OnDown only pauses processing; nothing tells FRR, which learns from the kernel TAPs or the systemd PartOf restart. OnRecover uses an interface-count heuristic and replays sessions, with no identity or forwarding proof |
+| osvbng (`~/Code/github.com/veesix-networks/osvbng`) | 753e934 | VPP runs under upstream VPP's systemd unit with a drop-in (ExecStart runs VPP with its own config; ExecStartPost waits for the API socket), no `Restart=` in the drop-in; the Docker entrypoint backgrounds VPP. `frr.service` has Requires= and PartOf= on that VPP unit; `osvbng.service` Requires= it with Restart=always (`scripts/qemu/packer/scripts/configure-services.sh`). `VPPTarget.Restart` (`internal/watchdog/targets/vpp.go`) runs a systemd restart, or kill -9 and exec; the default action is warn (`buildRunnerConfig`, `cmd/osvbngd/main.go`), restart is opt-in. API loss (3 failed GetVersion): OnDown only pauses processing; nothing tells FRR, which learns from the kernel TAPs or the systemd PartOf restart. OnRecover uses an interface-count heuristic and replays sessions, with no identity or forwarding proof |
 | VyOS (`~/Code/github.com/vyos/vyos-1x`) | db29bdc89 | VPP unit Restart=no, Type=notify, OnFailure=vpp-failure-handler.service (`data/templates/vpp/override.conf.j2`). The handler reloads the VPP section (`src/systemd/vpp-failure-handler.service`): systemd restart of VPP, LCP pairs, lcp resync (`src/conf_mode/vpp.py` apply). It never touches FRR (zebra sees the TAPs vanish and return). No long-lived API connection, so an API-only loss is invisible until the next commit |
 | accel-ppp-ng (`~/Code/github.com/accel-ppp/accel-ppp-ng`) | 7e4ec88 | Disconnects and reconnects lazily; no identity check |
 | osvbng-vpp (`~/Code/github.com/veesix-networks/osvbng-vpp`) | - | VPP plugins osvbng carries; not read for this spec |
 
 None of the three proves process identity or forwarding before it resumes.
 
-## Design draft (research, 2026-11-23; not approved)
+## Design (settled against 2026-11-23 and 2026-12-24 rulings)
 
-On Ze's own mechanisms. Each step names the open choice it waits on.
-
-1. **Restart method replaces the `external` boolean** (`yang/ze-vpp-conf.yang`,
-   `VPPSettings.External`). Two methods: `exec`, today's managed spawn
-   (`startManagedProcess`, the program from the host path or the embedded
-   runtime), and `systemd` with a unit name. Verify refuses an enabled VPP with
-   no method, and a systemd unit that does not exist. "External" then means
-   only that Ze did not write `startup.conf` or bind the NICs. The users of
-   `external true` and of `VPPSettings.External` convert; re-derive them by
-   grep at design (the review's list, 2026-11-23: under
-   `internal/le/test/deployment` `vpppppoe/product_plan.go`,
-   `vpppppoe/product_state_test.go`, `vppevidencescenarios.go` and
-   `vppifacescenarios.go`; the fixtures `misc_fixture_vpp.go`,
-   `misc_fixture_vpp_shutdown.go`, `plugin_fixture_16_vpp.go` and
-   `register_vpp_mpls_ldp_pop.go`; `config_test.go`, `vpp_test.go` and
-   `newcleanup_outcome_test.go` (`External: true`); the readers
-   `managed_startup.go` and `startup_cli.go`; `docs/guide/vpp.md`; the two
-   `published-configuration` files under `internal/le/site/testdata/`). The
-   IS-IS hits are route externality, not this leaf. This includes the PPPoE
-   product lab and the `./le test vpp` stub (choice 7). Gaps against
-   "manage" (review I-10), each owed an answer at design:
-   - stopping an external VPP when Ze shuts down;
-   - Ze starting beside a unit VPP already running: adopt it with no retained
-     pidfd and no memory of what was installed, or restart it;
-   - `exec` with an operator-written `startup.conf`;
-   - the sidecar-container deployment, which the `external` leaf's YANG
-     description names and which has no method;
-   - PPPoE F-5's unread question (does the lab VPP run in another container)
-     decides whether a pidfd kill works there.
-2. **Kill by pidfd, never by PID**, in both methods: signal the retained pidfd
-   of the connection's process witness. Death is the existing proof
-   (`observeExit`, then `notifyProcessExit`). Signal choice: choice 5.
-   2a. **systemd: detect and adapt (R-9).** No systemd control exists in the
-   tree (finding 5). Steps:
-   1. Read the unit's and service's properties over systemd's D-Bus API, or
-      through `systemctl show` (which one: at design): Restart, RestartUSec,
-      StartLimitBurst, StartLimitIntervalUSec, ActiveState, SubState, Result,
-      InvocationID, NRestarts, ControlGroup.
-   2. Read them at verify (the unit exists, refused otherwise) and again,
-      fresh, at every declared loss before the kill. Never cache them: an OS
-      update can change the unit between two reads.
-   3. After the exit proof, decide from the unit state observed then:
-      activating or auto-restart means systemd is restarting it, so Ze waits
-      and proves that restart; failed or inactive means Ze starts the unit.
-      Whether a redundant start request is harmless is read in systemd's
-      source first (systemd facts above).
-   4. A unit that hit its start limit: Ze keeps retrying after a withdrawal
-      (R-11), so it resets the unit (`reset-failed`) before its next start.
-      Recorder: that reset, and counting systemd's restarts toward the
-      crash-loop limit (R-10), are derived; confirm at design.
-   5. RestartUSec must fit inside P-1; a unit whose restart delay exceeds it
-      is reported at verify or by `ze doctor`.
-   6. Prove systemd's restart: the new API peer's pidfd must resolve to the
-      configured unit with an InvocationID different from the one read before
-      the kill, by unit-by-pidfd or by a cgroup check made while the pidfd is
-      held; `ProcessLease.SameProcess(old, new)` false and the old exit proof,
-      as the systemd analogue of `bindManagedProcess`. Never MainPID, which is
-      a PID.
-   7. A peer on the API socket that is not in the unit (R-12): Ze reports it
-      and keeps working with it; it neither refuses nor kills it. The
-      `ze doctor` report names the process, the configured unit, that the
-      configuration may be out of date, and the exact fix (the config leaf
-      that names the unit). Whether a declared loss over a foreign peer ends
-      in a restart of the configured unit, or in reconfiguring the foreign
-      process as at boot, is for the design to propose (no kill either way).
-   8. The path missing today: VPP crashes and systemd restarts it before the
-      alive-test time expires. The exit proof arrives at once on the retained, dead pidfd, so
-      the loss is declared at once (step 3.1); Ze sends no kill and no start,
-      and reconfigures the unit's new invocation as at boot.
-   9. Unit coupling: when Ze's own unit has Requires=, BindsTo= or PartOf= on
-      the VPP unit (osvbng's `frr.service` shape), killing VPP stops Ze.
-      Detect it at verify or in `ze doctor`.
-3. **Loss and recovery (R-4 to R-7, R-9 to R-12; narrows the first draft's
-   adopt verdict to form (1) inside the reconnect-and-verify limit, and moves
-   its down verdict to a failed recovery):**
-   1. Two limits (R-4, A-1). The alive-test time (P-4) covers the alive test
-      and the loss declaration; the reconnect-and-verify limit (P-5) follows
-      the declaration and bounds form (1). Three states, which the code does
-      not tell apart today (finding 4):
-
-      | State | What Ze sees | Today | Draft |
-      |-------|--------------|-------|-------|
-      | Probe late, transport intact, inside the alive-test time | A ControlPing unanswered, the socket open | The 5 s probe timeout reaches `connectionLost` | Not a loss: nothing changes until the alive-test time expires |
-      | Alive test failed | No answer for the whole alive-test time, or a stream or socket error while the retained pidfd has not exited | Any probe error reaches `connectionLost` at once | Loss declared; form (1) runs inside the reconnect-and-verify limit (step 3.1a) |
-      | Reconnect-and-verify limit expired | No successful form (1) inside the limit | No such state | Kill and restart (step 3.2) |
-
-      Recorder: whether a broken transport fails the alive test at once, or
-      the alive-test time still runs on a new connection, is for the design.
-      A proven process exit (`cmd.Wait` of the managed child, or the retained
-      pidfd) declares the loss at once and skips form (1): a dead process
-      cannot answer.
-      Unknown outcomes (review I-3) concern every VPP owner (fib-vpp, iface,
-      firewall, traffic, static, IKE, PPPoE), not only PPPoE E-1. Draft: a
-      late probe with the transport intact fences new mutations and owes no
-      readback, because replies on the same connection still arrive in order
-      and settle each outcome; a broken transport fences every owner, and each
-      reads back its unknown outcomes over form (1)'s new connection. Confirm
-      at design against GoVPP's stream semantics.
-   1a. Form (1), inside the reconnect-and-verify limit (R-7, A-4): Ze fences
-      mutations and reconnects. It adopts the VPP when the new peer is the
-      same process (`SameProcess` true on the retained leases) and answers
-      over the API with the data Ze configured: "the presence of data" (Q-6)
-      is the sign it is alive. Form (1) does not wait on a full readback
-      (A-4 replaces the review's I-4 open choice and narrows "full readback
-      matches"). After the adoption Ze lifts the fence and reconciles in the
-      background:
-      - Each VPP owner registers a reconciler with the `vpp` component, as
-        PPPoE registers `RegisterProcessExitObserver`; the component names no
-        owner, because a central list of owners is an enumeration. Across a
-        process split the reconciler is a typed request, never a Go call.
-      - The owners known today: `iface` (interfaces, LCP pairs, loopbacks),
-        `fib-vpp` (routes and MPLS table 0 entries, `mplsentry.go`),
-        `firewall/vpp`, `traffic/vpp`, `internal/plugins/static/backend_vpp_linux.go`,
-        `internal/component/ike/dataplane/vpp.go`, and PPPoE (option C).
-      - Background reconciliation is the existing style: `fib-vpp`'s replay
-        and sweep and `iface`'s `reconcileOnVPPReady` (finding 7). A
-        mismatch it finds is repaired, not treated as a loss. A million-route
-        FIB dump (finding 11) runs in the background and never kills a
-        healthy VPP because it is slow.
-      - The baseline is the state acknowledged at the loss instant; unknown
-        outcomes follow step 3.1.
-      - Which data proves "configured data present" (an owner's quick read
-        such as the interface and LCP pair dump, never the full FIB) is for
-        the design to propose. Recorder.
-      - Whether form (1) ends in `vpp/reconnected` (review I-5) is choice 8.
-        I-5's first reason, that a resync hides a mismatch, no longer holds:
-        A-4 makes the repair the intended path. Its second reason stands:
-        PPPoE would see Ready with no Lost before it.
-      A different process or an unprovable comparison fails form (1), and so
-      does no configured data inside the limit; a mismatch alone does not.
-   2. When the reconnect-and-verify limit expires without form (1), or the
-      exit is proven, Ze fences mutations, reads the systemd unit fresh (step
-      2a), makes the process terminal through the retained pidfd at once
-      (SIGKILL, choice 5), and waits for the exit proof. When the exit is
-      already proven, no kill is sent. The declared-loss event (choice 8;
-      finding 9: it must not be confused with shutdown or replacement) is
-      emitted at the declaration (step 3.1); whether the kill has an event of
-      its own is choice 8 too. A foreign process is never killed (step 2a.7).
-   3. Ze restarts VPP by its method, or, when the systemd unit restarts it by
-      its own settings, waits for that restart and proves it (step 2a). It
-      verifies the new process identity (`SameProcess(old, new)` false, old
-      exit proven), applies the interfaces and LCP pairs again, and replays
-      the FIB, as at boot. Then `vpp/connected` or `vpp/reconnected`, as
-      today's resync expects. The new TAPs have new ifindexes (finding 10):
-      the design names the interface events recovery publishes for them, and
-      a test proves the OSPF and IS-IS adjacencies re-form over them.
-   4. Meanwhile VPP-backed interfaces stay up in Ze's model and nothing is
-      withdrawn: the blackhole is accepted (R-6).
-   5. If recovery fails, Ze withdraws: `iface` publishes `interface/down` for
-      every VPP-backed interface, and `ze doctor` reports it. "Fails" is his
-      rule R-10 (A-2): the recovery deadline passes or the crash-loop limit is
-      reached. Recorder: a start that fails counts as one restart toward the
-      crash-loop limit; confirm at design.
-   6. After the withdrawal Ze keeps retrying recovery with a growing backoff
-      (R-11): never an operator command. `runWithOps`'s backoff (finding 8)
-      is the base: it grows, and the design says when it resets after a
-      recovery. When a retry recovers VPP (either form), `iface` publishes
-      `interface/up` for the VPP-backed interfaces and the routes return
-      through the existing reactions. `ze doctor` reports the withdrawn
-      state, the retry count and the next attempt throughout.
-4. **Peers updated on withdrawal only.** The VPP loss itself triggers no
-   withdrawal (R-6). Ze's own BFD detection, OSPF and IS-IS dead and BGP hold
-   timers keep running during recovery, as their RFCs say (A-5): nothing
-   holds or extends them, so an adjacency or session over a VPP interface
-   may go down by its own timer while Ze recovers. On withdrawal:
-   - OSPF, IS-IS, LDP, RSVP-TE, VRRP, static and connected routes react
-     through the existing `interface/down`, and routes leave sysrib.
-   - BGP (review I-8): the reactor holds no EventBus interface subscription
-     (finding 3), so the mechanism is an event BGP subscribes to; `vpp` or
-     `iface` never names BGP. BGP sessions over VPP interfaces close locally
-     (the peers detect it by hold timer or BFD). BGP sessions over a path
-     that does not ride VPP keep running; the routes they learned through VPP
-     leave with the interfaces (choice 3). Routes Ze originates and
-     advertises over those sessions stay advertised after the interfaces go
-     down; the design states which leave, and by what event.
-   - BFD sessions on VPP interfaces go Down locally, which needs a hook.
-   - On re-open no graceful-restart claim is made: the F bit stays 0, and the
-     VPP restart path never writes the `ze signal restart` marker. OSPF and
-     IS-IS restart signalling (grace-LSA, RR) stays off (not read).
-5. **PPPoE.** The D-1 dead end disappears: a declared loss always ends in a
-   terminal process, so the exit proof always arrives. This needs the PPPoE
-   provider to take a process lease (F-1 in the PPPoE spec; F-2 and F-3 close
-   with it). Form (1) keeps the sessions, inside the reconnect-and-verify
-   limit only; the PPPoE option C readback runs in the background
-   reconciliation and no longer gates the adoption (A-4). OD-2's drain runs
-   on every forced restart (form 2): VPP's session state is gone, so sessions
-   are torn down and subscribers redial. Lab (review I-2): a SIGSTOP shorter
-   than the alive-test time does not break the socket, so it exercises the
-   late-probe state (step 3.1), not form (1), and a red cut of the
-   `SameProcess` adoption would stay green. Form (1) needs a real API-only
-   drop with the process alive; a socket proxy cannot give one, because
-   SO_PEERPIDFD would name the proxy. The mechanism is a design question.
-   Cases: a freeze shorter than the alive-test time (nothing changes); an
-   API-only drop (form 1, sessions survive, background reconciliation
-   repairs); a freeze longer than both limits (a kill, a restart, the OD-2
-   drain and a redial).
-
-## Choices the rules do not settle (owner)
-
-| # | Choice | Facts |
-|---|--------|-------|
-| 1 | The alive-test time (P-4) and the reconnect-and-verify limit (P-5) | Two values (A-1). Both proposed at design review for his approval. Today a 1 s probe tick and a 5 s probe timeout |
-| 2 | What proves form (1) | Answered (A-4): the same pidfd-proven process answering with the data Ze configured; no full readback and no forwarding sample. Which data is read first is for the design (step 3.1a) |
-| 3 | BGP sessions that do not ride VPP | Answered: no withdrawal while recovering; on withdrawal their VPP routes leave with the interfaces. Routes Ze originates over them: step 4 |
-| 4 | systemd unit settings | Answered by R-9: Ze requires no unit policy and adapts to the settings it reads when it acts (step 2a). Still open: whether Ze starts an inactive unit at boot |
-| 5 | SIGKILL or SIGTERM with grace | Answered: make the process terminal at once once the loss is declared (R-5) |
-| 6 | PPPoE inside the reconnect-and-verify limit; E-1 on form (1) | Inside the limit PPPoE fences admission and holds its sessions; form (1) keeps them and reconciles them in the background (A-4), form (2) drains them per OD-2. E-1 (unknown-outcome creations on form 1) stays open: whether "repaired" (A-4) settles it is for the PPPoE design. Step 3.1 widens unknown outcomes to every VPP owner |
-| 7 | Which method the functional-test VPP stub declares | Open: proposed at design review |
-| 8 | Event names: a published plugin contract | Open: proposed at design review (`docs/architecture/api/process-protocol.md`). It covers the declared-loss event (finding 9), whether form (1) reuses `vpp/reconnected` (step 3.1a), the kill, the withdrawal and the recovery after a withdrawal, and the signal that fences mutations inside the limits, which has no event today |
-| 9 | Adopting P-1 and P-2, and their values | Answered (A-2): both adopted (R-10). The deadline, N and the window are proposed at design review. A unit at its start limit is reset before the next retry (R-11, step 2a.4; recorder, confirm at design) |
-| 10 | The two readings of R-4 | Answered (A-1): reading (b). A failed alive test is the declaration, and the reconnect-and-verify limit is a second value. Page row 5's forbids clause "a second window after the declaration" was written for reading (a); page row 10 supersedes it |
-| 11 | After the withdrawal | Answered (A-3): Ze keeps retrying with a growing backoff; interfaces and routes return by themselves; `ze doctor` reports throughout (R-11) |
-| 12 | The bound on form (1)'s readback | Answered (A-4): neither reading. Form (1) does not wait on a full readback; reconciliation runs in the background and repairs (step 3.1a) |
-| 13 | Ze's own protocol timers during recovery | Answered (A-5): they run as their RFCs say; nothing holds them |
-| 14 | A foreign process on the API socket | Answered (A-6): reported, never refused or killed; Ze keeps working with it (R-12, step 2a.7) |
-| 15 | The bucket of this spec | Answered (A-7): post-release, not moved. The PPPoE spec stays post-release and depends on it |
-
-## Design (2026-11-23, for approval)
-
-This section is the design. It keeps the draft above as the record of what
-was researched, and replaces it wherever the two differ. Each step names the
-rule it serves, the fact it rests on and the existing mechanism it extends.
-What only Thomas can decide is a row of "Choices for Thomas". His decisions of
-2026-12-24 (B-1 to B-8) are written in below, and an agent's own value or
+This section is the settled design. The 2026-11-23 research draft and its open
+choices table are folded into D-1 through D-12 below, updated for Thomas's
+decisions of 2026-12-24 (B-1 to B-8) and the shared contracts with
+`spec-vpp-embedded-runtime`. Each step names the rule it serves, the fact it
+rests on, and the existing mechanism it extends. What remains open for Thomas
+is listed under "Choices for Thomas", and every agent-proposed default or
 reading is named as such.
 
 ### D-1 The restart method replaces `external` (R-1, R-2)
 
 | Leaf | Type and default | Meaning |
 |------|------------------|---------|
-| `vpp restart method` | enumeration `exec`, `systemd`; no default. An enabled VPP without it is refused | `exec`: Ze starts its own start command and owns the process (today's managed mode, `startManagedProcess`). It is the method of the appliance. `systemd`: Ze drives `ze-vpp.service`, the unit that the installation of Ze makes. It is the method of a server |
+| `vpp restart method` | enumeration `exec`, `systemd`; no default. An enabled VPP without it is refused | `exec`: Ze starts its own start command and owns the process (today's managed mode, `startManagedProcess`). It is the method of the appliance. `systemd`: Ze drives `ze-vpp@<release>.service`, the systemd template unit that Ze's installation creates (fixed template name, with no separate unit-name leaf and no version-pinning file). It is the method of a Linux server |
 | `vpp restart startup-conf` | absolute path, absent by default; `exec` only | An operator-written startup.conf. Ze starts VPP with this file and renders none. Verify refuses it beside any `cpu`, `memory`, `dpdk`, `stats segment-size`, `lcp` or `plugins` leaf, because Ze cannot apply those to a file it did not write (exact or refuse), and refuses a missing or unreadable file |
 | `vpp external` | removed | No mode remains where Ze only connects. Every config, fixture, lab and page that sets it converts in the same work (Changed-Wire Census) |
 
 `plan/post-release/features/spec-vpp-embedded-runtime.md` ("the packaging
-spec" below) owns the VPP files and their check, the unit `ze-vpp.service`,
-the polkit rule, VPP's own configuration file and the binding of network
-cards. Ze writes that configuration file under both methods. On a server a
-root step of the unit binds the cards. The unit's name is fixed, because the
-polkit rule names one unit, so there is no leaf for it.
+spec" below) owns the VPP files and their manifest check, the template unit
+`ze-vpp@<release>.service`, the single-unit polkit rule, the start command,
+and the binding of network cards. Ze writes the generated `startup.conf` under
+`/run/ze-vpp` under both methods (unless `restart startup-conf` is set under
+`exec`), and VPP uses `/run/ze-vpp` for its API socket (`/run/ze-vpp/api.sock`),
+CLI socket (`/run/ze-vpp/cli.sock`), stats socket (`/run/ze-vpp/stats.sock`),
+and start record, and `/var/log/ze-vpp` for its logs. On a server a root step
+of the unit binds the cards. The template unit name `ze-vpp@<release>.service`
+is fixed, because the polkit rule names that unit template alone, so there is
+no unit-name leaf and no version-pinning file.
 
 B-2 refuses a configuration in which Ze has no way to start VPP. A default
 would give such a configuration a method that nobody wrote, so there is none:
 `vpp enabled true` without `restart method` is refused at commit, and the
-message names both values. `external` is refused as an unknown leaf with the
-same fix. A saved configuration of either kind is refused text at boot, and Ze
-then runs the last configuration that it accepted.
+message names both values (`exec` and `systemd`). `external` is refused as an
+unknown leaf with the same fix. A saved configuration of either kind is refused
+text at boot, and Ze then runs the last configuration that it accepted.
 
 Verify at commit also refuses the method that cannot work on this host:
 
 | Method | Refused when | The message names |
 |--------|--------------|-------------------|
-| `systemd` | `ze-vpp.service` is not installed, or Ze may not control it | The command that installs it |
+| `systemd` | `ze-vpp@<release>.service` is not installed, or Ze may not control it | The command that installs it |
 | `exec` | Ze lacks a capability that VPP needs. A child cannot hold more than Ze, and `ze.service` has no CAP_IPC_LOCK | `systemd` as the method |
+
+Removing `vpp external` also replaces `vpp.GetActiveVPPExternal()` /
+`setActiveVPPExternal` (`internal/component/vpp/vpp.go`) with
+`vpp.GetActiveVPPRestartMethod()` / `setActiveVPPRestartMethod` (returning
+the active `RestartMethod` and whether VPP is active). Its three production
+callers in `internal/plugins/iface/vpp/` (and their four test files) migrate
+in Phase 1 to explicit `exec` vs `systemd` semantics:
+- `bond.go` (`ShouldDrainBonds()`): drain 802.3ad LACP bonds on clean Ze
+  shutdown only under `exec` (when Ze stops VPP too); under `systemd`, VPP
+  outlives Ze (AC-25, C-4), so do not drain.
+- `host_side.go` (`fixMissingNetns()`): suggest `ip netns add <name>` only
+  under `exec` (when Ze starts VPP in Ze's own mount and network namespace);
+  under `systemd` (where a unit drop-in can place VPP in another namespace,
+  R-9) or when inactive, return empty.
+- `host_netns.go` (`processPlace()`): under `exec`, VPP is Ze's child in
+  Ze's own namespace so `placeOwn` holds directly; under `systemd`, a unit
+  drop-in can place VPP in another network namespace (R-9), so `vppPeerNetns()`
+  (`Connector.PeerNetworkNamespace`) must still run for `systemd`.
 
 ### D-2 The four limits (R-4, R-10; P-1, P-2, P-4, P-5)
 
@@ -558,17 +377,17 @@ pidfd, at each new connection and before Ze programs anything.
 
 | Question | Answered by |
 |----------|-------------|
-| Is it Ze's own VPP? | The start record. Ze's start command checks every VPP file and then becomes VPP in the same process. Just before that it writes, under `/run/vpp`, the pidfs identity of its own process and the digest of the manifest it checked. Ze compares the identity with that of the process on the socket. No record for that process means that it is not proven, so it is not Ze's own. Ze never reads the program of a running process. The record is an agent's proposal, and the packaging spec has to build it, because it owns the start command |
-| Is it the VPP of this release? | The digest in the record, against the manifest this Ze carries (D-11, Ze upgraded) |
-| Did the configured method start it? | `exec`: it is Ze's child (`bindManagedProcess`, unchanged). `systemd`: its cgroup is the unit's (D-3) |
+| Is it Ze's own VPP? | The start record. The start command of `ze-vpp@<release>.service` (and appliance spawn) checks every VPP file against the bundle manifest and then becomes VPP in the same process. Just before exec, it writes a start record under `/run/ze-vpp` carrying the pidfs identity of its own process and the digest of the bundle manifest it checked. Lifecycle compares that record against the API socket peer's retained pidfd and the expected manifest digest. No matching start record for that peer pidfd means it is not proven Ze's own. Ze NEVER reads `/proc/<pid>/exe` |
+| Is it the VPP of this release? | The bundle manifest digest in the start record, compared against the manifest this Ze carries (D-11, AC-45) |
+| Did the configured method start it? | `exec`: it is Ze's child (`bindManagedProcess`, unchanged). `systemd`: its cgroup matches `ze-vpp@<release>.service`'s ControlGroup (D-3) |
 
 | Process | What Ze does |
 |---------|--------------|
 | Ze's own, started by the method | D-4 |
-| Ze's own, outside the unit, working | Configures it as at boot and uses it. `ze doctor` reports it (D-10) |
-| Ze's own, outside the unit, after a loss | D-4 with no exception: form (1) inside P-5, then Ze ends it through the pidfd and starts the configured method. One restart is counted. When Ze may not signal it, because another user started it, Ze starts nothing beside it: the deadline withdraws, and Ze goes on when the exit is proven |
-| Not Ze's own | Ze programs nothing into it, never signals it, and starts no VPP beside it, because two would fight for the ports, the hugepages and the socket. The VPP backend does not run. `ze doctor` names the process, its program and the fix. When the process exits, Ze runs the configured method |
-| Not Ze's own, found while Ze recovers | As above. The deadline and the withdrawal run as for any loss |
+| Ze's own, outside `ze-vpp@<release>.service` (or spawn), working | Configures it as at boot and uses it. `ze doctor` reports `doctor-vpp-outside-unit` (D-10) |
+| Ze's own, outside the unit, after a loss | D-4 with no exception: form (1) inside P-5, then Ze ends it through the retained pidfd and starts `ze-vpp@<release>.service` (or spawns on appliance). One restart is counted. When Ze may not signal it, because another user started it, Ze starts nothing beside it: the deadline withdraws, and Ze goes on when the exit is proven |
+| Not Ze's own | Ze reports `doctor-vpp-not-ours` and NEVER uses, programs, or signals it, and starts no VPP beside it, because two would fight for the ports, the hugepages and the socket. The VPP backend does not run. When the process exits, Ze runs the configured method |
+| Not Ze's own, found while Ze recovers | As above: `doctor-vpp-not-ours`, never used, programmed, or signalled. The deadline and the withdrawal run as for any loss |
 
 Under `exec` a VPP of Ze's that an earlier Ze left behind cannot exist: Ze's
 child ends with Ze. One that something else started on the same socket is "Ze's
@@ -637,9 +456,9 @@ Interface events, published by the VPP interface backend
 
 | Moment | Published on `interface` | Effect |
 |--------|--------------------------|--------|
-| `vpp/withdrawn` | For every interface it holds: `addr-removed` for each address, then `down`. The shape `monitor.handleEvent` already publishes for a deleted interface | The withdrawal of R-6 |
+| `vpp/withdrawn` | For every interface it holds: `addr-removed` (and `instance-addr-removed` for interfaces in named network instances) for each address, then `down`. The shape `monitor.handleEvent` already publishes for a deleted interface | The withdrawal of R-6; `connected` reacts only to address events (`internal/plugins/connected/eventbus.go`), so publishing the address removals withdraws connected routes from the Loc-RIB |
 | `vpp/reconnected`, not withdrawn | No `down` and no `addr-removed`. The reconcile publishes `created`, `up` and `addr-added` for the interfaces of the new process, as today. Their `index` is VPP's sw_if_index (`monitor.handleEvent`), which a restarted VPP given the same config can hand out again, so the index of the event does not say that the kernel device changed | A `down` here would be a withdrawal caused by the loss, which his row forbids, and it is one: static withdraws a route whose next hops are all down (`setLinkLocked`), RSVP-TE sends PathErr and removes the LSP (`engine.handleLinkDown`) and hears no `up` to restore it, and OSPF and IS-IS lose the adjacency and its routes. Instead the three IGP transports rebind on that `up` (the rebind table below), and static's VPP backend applies again on `reconnected`. C-8 |
-| `vpp/recovered` | `up` for every interface that is up in VPP and `addr-added` for every address, read from VPP (the existing address replay) | The return of R-11, whichever form recovered |
+| `vpp/recovered` | `up` for every interface that is up in VPP and `addr-added` (`instance-addr-added` for named instances) for every address, read from VPP (the existing address replay) | The return of R-11, whichever form recovered |
 
 Who reacts, each in its own package, none named by `vpp` or `iface`:
 
@@ -656,7 +475,7 @@ Who reacts, each in its own package, none named by `vpp` or `iface`:
 | RSVP-TE | Nothing | Nothing | Nothing is published that it reads: its LSP state stays | Existing `down` reaction (PathErr, teardown) |
 | Connected routes | Nothing | Nothing | Nothing | Existing `addr-removed` reaction: the connected routes leave the system RIB, and what is redistributed from them leaves BGP and the IGPs |
 | BGP | Nothing | Nothing | Nothing here. It watches the kernel's addresses, not these events: see "The address that BGP uses" | Nothing here, for the same reason |
-| BFD | Nothing | Nothing | New, the loop reopen (table below, C-20). No BFD session outlives a restart: its detection time is under 3 s and runs untouched (A-5). What the design owes is the return, because a loop bound to a device keeps a socket on the deleted TAP (`loopFor`: "cannot be rebound") | Nothing: its sessions are Down by their own detection time |
+| BFD | Nothing | Nothing (forwarding continued, so `[RFC5880-6.8.15-1]` does not trigger) | Two actions: (1) on `vpp/reconnected` (form 2, forwarding plane reset), for every VPP-backed BFD session still in `Up` or `Init`, call `session.Machine.ForwardingPlaneReset()` to set `bfd.LocalDiag` to `4` (`DiagForwardingPlaneReset`) and `bfd.SessionState` to `Down` (`[RFC5880-6.8.15-1] [MUST]`), notifying clients with the normal Down transition (never `AdminDown`); (2) reopen bound loops on `interface/up` and `interface/created` (table below, C-20) so sessions return over the recreated TAP (`loopFor`: "cannot be rebound") | Nothing: its sessions are already Down by their own detection time |
 
 The rebind, per protocol. Read at the producers at design (A-10, finding 12);
 nothing here was run. On the default timers it keeps an adjacency only when
@@ -666,91 +485,97 @@ killed at 30 s (D-2), the IS-IS default hold.
 
 | Part | What the code does today | What the rebind needs | Keeps the adjacency |
 |------|--------------------------|-----------------------|---------------------|
-| The kernel device, all three | Finding 12: each transport takes VPP's index for a kernel ifindex | The resolver's `Binding` gains the kernel control device, its name and its kernel ifindex. Each interface backend fills it: the kernel backend with the device itself, the VPP backend from its LCP pair read (`LCPPairReader.GetLCPPair`, which must not invent a name or an index). The transports open on the control device and name no backend. An interface with no LCP pair has no control device: the open is refused, and the message names the interface and the `vpp lcp` leaf that creates the pair | It is what lets an adjacency form over a VPP interface at all (AC-36) |
+| The kernel device, all three | Finding 12: each transport takes VPP's index from `iface.Resolve` for a kernel ifindex, even though `iface.ResolveLinuxIndex` / `LinuxIndexBackend` (`internal/component/iface/resolve_kernel.go`) and `hostSideState.ownLinuxIndex` (`internal/plugins/iface/vpp/host_side.go`, `host_side_state.go`) already map a VPP interface's LCP pair to its Linux `hostName` and `linuxIndex` in Ze's own namespace | Extend `LinuxIndexBackend` and `hostSideState` (which already hold `hostName`, `linuxIndex`, and `settled.kind == placeOwn` via `decidePairPlace`) to return the control device's Linux name alongside its kernel ifindex, and carry both on `iface.Binding`. The kernel backend fills them with the device itself; the VPP backend fills them from `hostSideState` without duplicating `LCPPairReader.GetLCPPair` lookups or inventing a name or index. The transports open on the control device and name no backend. An interface with no reachable LCP pair has no control device: the open is refused, and the message names the interface and the `vpp lcp` leaf that creates the pair | It is what lets an adjacency form over a VPP interface at all (AC-36) |
 | The trigger, all three | The event workers call `HandleLinkUp` for `up` and `appeared`, which returns at once for an open interface. The resolver drops its cached binding on every `created`, `up` and `down` | On `up` or `appeared` for an open interface, and at each 30 s rescan, the transport resolves again and compares the control device's ifindex with the open handle's. A resolve or an open that fails, because the pair or the address is not there yet, keeps the old handle and is retried on the next `appeared`, `up` or address event for the name and at the rescan (A-12) | - |
 | OSPFv2 | The engine keys its interfaces by name (`markInterfaceDownLocked`, `startInterfaceUpLocked`) and turns the ifindex of a received packet into a name through the transport's open handles (`runningByIfIndexLocked`, `InterfaceNameByIfIndex`). It holds no ifindex of its own | The transport alone: swap the handle under its lock, join AllSPFRouters on the new socket, and join AllDRouters again when the old handle had joined it, which the transport must now remember per interface (`JoinAllDRouters` passes straight to the handle). No engine callback runs | Yes |
-| OSPFv3 | The same engine. The Interface ID in Hellos and in the Link, Network and Router LSAs is the live index of the interface unless one was preserved for its name (`grInterfaceID`, `restoreInterfaceIDs`, built for RFC 5187). The RFC 4552 installer is keyed by the ifindex (`ipsecInstaller.onInterfaceUp`) | The transport as for OSPFv2, and two engine steps on a new moved callback: preserve the Interface ID in use for the name, in the existing preserved map, before the swap, so no Hello and no LSA changes; and install the interface's IPsec again for the new ifindex. The link-local of a new TAP can be tentative at first: the open is retried as it is today | Yes |
+| OSPFv3 | The same engine. The Interface ID in Hellos and in the Link, Network and Router LSAs is the live index of the interface unless one was preserved for its name (`grInterfaceID`, `restoreInterfaceIDs`, built for RFC 5187). The RFC 4552 installer is keyed by the ifindex (`ipsecInstaller.onInterfaceUp`), and `Transport.SetSecurer` invokes `RequireSocketIPsec` before `joinSecured` (`DiscardQueued` + `JoinAllSPFRouters` on `ff02::5`) and the socket reader | The transport as for OSPFv2, with a strict IPsec rebind order: (1) preserve the Interface ID in use for the name in `grInterfaceID` before the swap so no Hello and no LSA changes; (2) open the new socket on the new TAP ifindex, invoke `SetSecurer` (`RequireSocketIPsec` plus SAs and policies for the new ifindex), then discard packets queued before protection (`DiscardQueued`) and join `ff02::5` (`JoinAllSPFRouters`, via `joinSecured`) **before** starting the new socket's reader or sending on it; (3) register the new handle under the transport lock, close the old stop channel, and retire/close the old socket (per "Retiring the old socket"); (4) remove the old ifindex's IPsec policies **only after** the old socket is retired. The link-local of a new TAP can be tentative at first: the open is retried as it is today | Yes |
 | IS-IS | The engine keys its circuits by ifindex (`e.circuits`, `launchCircuitGoroutine`), routes a received frame by the ifindex of its socket address, derives the local circuit ID from the ifindex (`localCircuitID`) and ties each circuit to one raw transport circuit by identity (`CircuitID`, compared in `onCircuitDown`). The transport has no up callback: the engine reads `CircuitInfo` | A new moved callback from the transport, carrying the old ifindex, the new one and the new raw identity. Under its circuit lifecycle lock the engine re-keys the binding to the new ifindex and identity and gives the running circuit its new ifindex. The local circuit ID and the SNPA already sent are kept and never derived again: a change of either is another neighbor to the peer | Yes, when the new TAP has the MAC of the old one (A-13) |
 | Retiring the old socket, all | The three transport pages say a reader that ends "for any other reason" takes the link-down path (`receiveEnded`), and closing a socket ends its reader. `receiveEnded` returns when the state's stop channel is closed, and `linkDown(name, only)` does nothing for a state that is no longer the registered one | The order is fixed: under the transport lock the new state replaces the old one as the registered state for the name; then the old state's stop channel is closed; only then is the old socket closed. The old reader then ends into both guards and no down callback runs. A rebind that closed first would drop the adjacency it exists to keep | It is what makes the other rows true |
-| A TAP in another network namespace, all | `LCPPair.Namespace`: empty means the namespace of the VPP process, "which callers MUST verify they can reach" | The control device is filled only when the pair's namespace is empty and a device of that name and kernel ifindex exists in Ze's own namespace. Otherwise the interface has no control device, and the refusal names the namespace: Ze opens no socket in another namespace | No adjacency: refused, never bound to a look-alike device |
+| A TAP in another network namespace, all | `hostSideState.ownLinuxIndex` (`internal/plugins/iface/vpp/host_side_state.go`) and `decidePairPlace` (`internal/plugins/iface/vpp/host_netns.go`) already determine `settled.kind == placeOwn` via `namedPlace` (which uses `compareNetns` so a named namespace equal to Ze's own is recognized as `placeOwn`) and `processPlace` (which calls `Connector.PeerNetworkNamespace` when VPP may run in another namespace under `systemd`) | Reuse `hostSideState` / `LinuxIndexBackend` directly rather than checking `pair.netns == ""` (which would falsely reject a named namespace equal to Ze's own and falsely accept a TAP created in another VPP process namespace). The control device is filled only when `settled.kind == placeOwn`, `pair.netns == settled.netns`, and `pair.linuxIndex != 0`. Otherwise the interface has no control device, and the refusal names the namespace: Ze opens no socket in another namespace | No adjacency: refused, never bound to a look-alike device |
 | LDP | `resolveDiscoveryInterface` takes the binding's `OsName` to `net.InterfaceByName`, finding 12's shape by name; `discoverOnInterface` opens one socket for the life of discovery | Discovery opens on the control device and keeps its `iface.Subscribe` while it runs. On `up` or `appeared`, and at its retry timer, it compares the control device's kernel ifindex with the one its socket was opened on, opens a new multicast socket on a change and then closes the old one. Adjacencies and the TCP session are not touched by the swap | A Hello adjacency is kept only when the outage is under its 15 s hold time. Otherwise it expires by that timer and discovery forms it again on the new socket, with no Ze restart |
-| BFD | A loop per VRF and mode. In the default VRF a single-hop loop is bound to a device only when every pinned session names the same interface (`resolveLoopDevices`); otherwise it is unbound and each packet is pinned by an ifindex control message (`pktinfoPin`). `loopFor` cannot rebind a live socket and tells the operator to restart Ze | The BFD component reads `up` and `created` on the `interface` namespace. For a loop in a named instance it already follows the VRF device (`vrfnet.Follower`, `reopenLoop`), and the same replacement of a loop is reused here for the default instance. For a loop bound to that device it opens a new transport on the device and swaps it into the loop, then closes the old one: a new socket, never a rebind of a live one. Sessions stay; they are Down by then and come Up by themselves. For an unbound loop the socket is unaffected, and the pin must use the kernel ifindex of the device at each send: where the pin's index is resolved was not traced (A-14) | No: every session over VPP goes Down by its own detection time during the outage, and returns by itself after it (C-20) |
+| BFD | A loop per VRF and mode. In the default VRF a single-hop loop is bound to a device only when every pinned session names the same interface (`resolveLoopDevices`); otherwise it is unbound and each packet is pinned by an ifindex control message (`pktinfoPin`). `loopFor` cannot rebind a live socket and tells the operator to restart Ze. `packet.DiagForwardingPlaneReset` (4) is defined (`internal/component/bfd/packet/diag.go`) with no producer in `internal/component/bfd/session/fsm.go` | Two changes: (1) on `vpp/reconnected` (form 2 restart, never form 1 `vpp/adopted`), for every VPP-backed session still in `Up` or `Init`, call `session.Machine.ForwardingPlaneReset()` so `bfd.LocalDiag` becomes `4` (`Forwarding Plane Reset`) and `bfd.SessionState` becomes `Down` (`[RFC5880-6.8.15-1] [MUST]`), emitting the normal Down notification to clients; (2) read `up` and `created` on the `interface` namespace, reusing `vrfnet.Follower`'s `reopenLoop` replacement for a default-VRF loop bound to that device by opening a new transport on the device, swapping it into the loop, and closing the old one (never rebinding a live socket). Sessions stay in the loop and return to Up over the new TAP. For an unbound loop the socket is unaffected, and the pin must use the kernel ifindex of the device at each send: where the pin's index is resolved was not traced (A-14) | No: every VPP-backed session is Down after a form (2) restart (by detection time, or by `[RFC5880-6.8.15-1]` `DiagForwardingPlaneReset` if still Up/Init at `vpp/reconnected`) and returns by itself over the reopened loop (C-20). Form (1) `vpp/adopted` does not reset sessions |
 
 #### The address that BGP uses (B-5; finding 3)
 
-This spec builds nothing in BGP. The commit check, the dormant peer and what
-`show bgp` says about it are designed in
-`spec-bgp-local-address-lifecycle`, "the new
-spec" below. This spec needs the dormant peer and proves it over VPP in its
-lab (AC-21). Its withdrawal phase must not land before that spec.
+This spec builds nothing in BGP. The commit check, the dormant peer
+(`PeerStateIdleHold` with reason `address-wait`), and the `core-design.md`
+Section 14 correction already landed in `spec-bgp-local-address-lifecycle`
+(`f2345f8fe3`, `30054e07d9`, `c5184ae13e`, `350d5f85e5`), so the prerequisite
+is satisfied. This spec proves the dormant peer over VPP in its lab (AC-21).
 
-What happens to a BGP session over VPP. Where the new spec differs, it wins:
+What happens to a BGP session over VPP:
 
 | Case | Result |
 |------|--------|
 | VPP is lost and its devices vanish | The kernel deletes the addresses. The reactor watches the kernel's address table (`network.WatchAddresses`) and closes the listeners. The established session is not touched. It ends by its own hold timer, by BFD, or by a TCP error |
-| The session leaves Established while the address is absent | The peer is dormant: it dials nothing and waits. In RFC 4271 terms it is in Idle, and Ze holds back the automatic start event (Section 8.2.2: Idle ends on a ManualStart or AutomaticStart event). The run loop already has such a hold before each start, `PeerStateIdleHold` with a reason, which `awaitFilterData` uses and which ends by itself. A second reason serves, and no new peer state is needed |
-| VPP returns with the address | The address watch wakes the peer. An IPv6 address wakes it after duplicate address detection. The same rule covers an interface that is added and one that is moved |
+| The session leaves Established while the address is absent | The peer enters `PeerStateIdleHold` with reason `address-wait` (landed by `spec-bgp-local-address-lifecycle`) and dials nothing while the address is absent |
+| VPP returns with the address | The address watch wakes the peer (`Peer.wakeAddress`). An IPv6 address wakes it after duplicate address detection. The same rule covers an interface that is added and one that is moved |
 | VPP returns before the session ended | The TCP session can go on. Not proven: it needs the lab |
 | The hold time is long, or zero | At a withdrawal the session and the routes learned over it can still be there. B-5 forbids Ze to stop the session. The next-hop check of the BGP RIB should make those routes unusable when the connected route leaves; that was not verified (A-16) |
 | `local ip auto`, or no local address | The peer names no address, so it is never dormant. It dials from the address that routing gives |
 | An address from DHCP | A peer that names it is dormant after the lease goes and its session ends, and wakes when the address returns. A commit check cannot refuse the loss of an address that no config holds |
-| An address moved between interfaces | At run time the table still holds it, or holds it again: nothing, or a wake. In one commit the new config still holds it, so the check accepts it. Today the commit planner stops and starts the session of an address that moves ("disturbed", `docs/architecture/config/apply-ordering.md`). His words expect that BGP can stay up when an interface joins a bond. The new spec has to settle that conflict |
+| An address moved between interfaces | At run time the table still holds it, or holds it again: nothing, or a wake. In one commit the new config still holds it, so the check accepts it (`docs/architecture/bgp/interface-event-reactions.md`, "A commit that removes an address BGP uses") |
 | Graceful restart | Dormancy changes nothing on the wire. Routes kept for the peer leave at its restart time (RFC 4724 Section 4.2), and dormancy does not extend it. Ze claims no preserved forwarding: the F bit stays 0, and the restart path never writes the `ze signal restart` marker (finding 6) |
-| A BFD session from a lost address | BFD needs no reaction. The session goes Down by its detection time and tells its clients. Its sends fail while the address is absent and work again when it is back. A BGP peer with BFD therefore leaves Established within seconds and is dormant from then on. In strict mode the BFD client starts before the BGP session, so the hold has to come before that start |
-
-One page says the opposite of B-5. The new spec corrects it:
-`docs/architecture/core-design.md` section 14 has BGP drain sessions when an
-address disappears, which the code does not do either.
+| A BFD session from a lost address | BFD needs no reaction. The session goes Down by its detection time and tells its clients. Its sends fail while the address is absent and work again when it is back. A BGP peer with BFD therefore leaves Established within seconds and is dormant from then on. In strict mode the BFD client starts after the local-address check (`awaitLocalAddress`) |
 
 Routes Ze originates in BGP configuration and advertises over a session that
 does not ride VPP stay advertised after a withdrawal: C-10.
 
 ### D-9 Privileges (R-1, R-2)
 
-Ze's shipped unit (`internal/plugins/systemd/unit.go`, `buildUnitFile`) runs
+Ze's shipped unit (`internal/plugins/systemd/unit.go`, `BuildUnitFile`) runs
 as user `ze` with `privilege.DaemonCapabilities`: CAP_NET_ADMIN, CAP_NET_RAW,
-CAP_NET_BIND_SERVICE and CAP_BPF. It holds no CAP_KILL and gets none (B-1).
+CAP_NET_BIND_SERVICE and CAP_BPF. It holds no extra process-kill capability
+and gets none (B-1).
 
 | Right | How Ze has it |
 |-------|---------------|
-| End VPP | VPP runs as Ze's user, so a signal needs no capability |
-| Run VPP without root | The unit that root owns grants VPP its capabilities. The packaging spec names them and proves them with a card, hugepages and forwarding before the systemd phase here starts (A-17) |
-| Start, stop, end and reset the unit | The packaging spec's polkit rule for that one unit and Ze's user |
-| Change the unit | None. Root owns the unit file. Ze's user can change the VPP files, so the unit must not run VPP as root: that would give Ze's user root (agent) |
+| End VPP | VPP runs as Ze's user, so a signal through the retained pidfd needs no extra capability |
+| Run VPP without root | The root-owned `ze-vpp@<release>.service` unit grants VPP its capabilities. The packaging spec names them and proves them with a card, hugepages and forwarding before the systemd phase here starts (A-17) |
+| Start, stop, end and reset the unit | The packaging spec's polkit rule for `ze-vpp@<release>.service` and Ze's user |
+| Change the unit | None. Root owns the unit file. Ze's user can write the VPP files under its directory, so the unit must not run VPP as root: that would give Ze's user root (agent) |
 
 Ze probes the rights before it needs them: signal 0 through the retained pidfd
 answers for the kill, and polkit answers for the start. Verify at commit
-refuses `systemd` when a probe fails, and when the unit's `User=` is not Ze's
-user, and names the fix (R-1). At boot and at run time a failed probe is
-reported by `ze doctor`, and Ze keeps using its own VPP, so an OS update that
-changes a right causes no outage (R-9).
+refuses `systemd` when a probe fails, and when `ze-vpp@<release>.service`'s
+`User=` is not Ze's user, and names the fix (R-1). At boot and at run time a
+failed probe is reported by `ze doctor`, and Ze keeps using its own VPP, so an
+OS update that changes a right causes no outage (R-9).
 
 ### D-10 What the operator is told
 
 One doctor code per problem class, each with its fix. Report-bus source
-`vpp-recovery`.
+`vpp-recovery`. Ze never reads `/proc/<pid>/exe`, so doctor reports identify
+the peer by PID, socket path (`/run/ze-vpp/api.sock`), cgroup/unit when
+readable, and start-record / manifest digest status.
 
 | Check and code | Phase | Reports |
 |----------------|-------|---------|
-| `vpp-recovery`, `doctor-vpp-recovery` | Runtime | A loss in recovery (cause, since when, the state of D-4, the next step); a withdrawal (reason, restarts inside the window, the next attempt); the return |
-| `vpp-restart-method`, `doctor-vpp-restart-method` | PostConfig | The unit does not exist; Ze cannot signal VPP; Ze cannot start the unit; RestartUSec exceeds the deadline; Ze's unit is tied to the VPP unit |
-| `vpp-outside-unit`, `doctor-vpp-outside-unit` | Runtime | Ze's own VPP is on the API socket and is not in the configured unit: its PID, program and cgroup, the configured unit, that the configuration may be out of date, that Ze will end it after a failure, and the fix |
-| `vpp-not-ours`, `doctor-vpp-not-ours` | Runtime | The VPP on the API socket is not Ze's own, or could not be proven to be: its PID and program, that the VPP backend does not run, and the fix |
+| `vpp-recovery`, `doctor-vpp-recovery` | Runtime | A loss in recovery (cause, since when, the state of D-4, the next step); a withdrawal (reason, restarts inside the window, the next attempt); the return (including remaining crash-loop wait time) |
+| `vpp-restart-method`, `doctor-vpp-restart-method` | PostConfig | Missing or invalid `vpp restart method` config (including `exec` when Ze lacks a capability VPP needs); `ze-vpp@<release>.service` `User=` mismatch or Ze cannot signal VPP through its pidfd; `RestartUSec` exceeds `recovery deadline`; `ze.service` has `Requires=`, `BindsTo=`, or `PartOf=` on `ze-vpp@<release>.service` |
+| `vpp-outside-unit`, `doctor-vpp-outside-unit` | Runtime | Ze's own VPP (proven by its start record under `/run/ze-vpp`) is on `/run/ze-vpp/api.sock` and is not in `ze-vpp@<release>.service`: its PID, cgroup, the expected unit, that the configuration may be out of date, that Ze will end it after a failure, and the fix |
+| `vpp-not-ours`, `doctor-vpp-not-ours` | Runtime | The VPP on `/run/ze-vpp/api.sock` is not Ze's own (no matching start record for its pidfd or unknown manifest digest): its PID, cgroup/unit when readable, that the VPP backend does not run and nothing is programmed or signalled, and the fix |
 | `vpp-port-absent`, `doctor-vpp-port-absent` | Runtime | A configured port that VPP does not have: its name, its selector, since when, and that Ze binds it when it appears (D-12) |
+
+Ownership split with `plan/post-release/features/spec-vpp-embedded-runtime.md`:
+when `ze-vpp@<release>.service` is not installed (`doctor-vpp-unit-missing`) or
+when the polkit rule is absent or systemd control is refused
+(`doctor-vpp-unit-control`), those two codes from `spec-vpp-embedded-runtime`
+report the fault; `doctor-vpp-restart-method` defers to them and emits zero
+duplicate findings.
 
 ### D-11 The gaps against "manage" (review I-10) and the remaining open items
 
 | Item | Design | Choice |
 |------|--------|--------|
-| Starting an inactive unit at boot (choice 4) | Ze starts it. A Ze that waits for someone else to start VPP is the unmanaged mode R-1 refuses | C-3 |
-| Ze starting beside a running unit VPP | Ze adopts it when its start record holds the digest this Ze carries: it connects, takes the lease, and applies as at boot. `fib-vpp` marks and sweeps what a previous run left, under a declared long read | C-4 |
-| Ze upgraded beside a running unit VPP | As the packaging spec says: when the digest in the start record is not that of the manifest this Ze carries, Ze stops that VPP once and starts its own. The same digest means no restart. It is a planned restart, so it is no loss and counts toward no limit. The reason holds: patches 0106, 0107 and 0108 change what VPP does and touch no API file, so Ze cannot tell from the API whether an older VPP behaves as this release expects. The cost is one outage of all VPP traffic, from the stop until the new VPP is programmed. PPPoE subscribers redial, and sessions whose timers expire drop | C-21 |
-| Stopping VPP when Ze shuts down | `exec`: the child is killed, as today. `systemd`: the unit is left running, so a Ze restart costs no data-plane outage | C-4 |
+| Starting an inactive unit at boot (choice 4) | Ze starts `ze-vpp@<release>.service`. A Ze that waits for someone else to start VPP is the unmanaged mode R-1 refuses | C-3 |
+| Ze starting beside a running unit VPP | Ze adopts it when its start record under `/run/ze-vpp` matches the peer pidfd and holds the manifest digest this Ze carries: it connects, takes the lease, and applies as at boot. `fib-vpp` marks and sweeps what a previous run left, under a declared long read | C-4 |
+| Ze upgraded beside a running unit VPP | As the packaging spec says (AC-45): when the start record proves the running VPP is Ze's own, and its manifest digest differs from the manifest this Ze carries, Ze performs one planned restart — stops that VPP and starts `ze-vpp@<release>.service` for this release. Matching digests mean no restart. It is a planned restart, so it publishes no `vpp/lost` or `vpp/withdrawn` and counts toward no crash-loop limit. The reason holds: patches 0106, 0107 and 0108 change what VPP does and touch no API file, so Ze cannot tell from the API whether an older VPP behaves as this release expects. The cost is one outage of all VPP traffic, from the stop until the new VPP is programmed. PPPoE subscribers redial, and sessions whose timers expire drop | C-21 |
+| Stopping VPP when Ze shuts down | `exec`: the child is killed, as today. `systemd`: `ze-vpp@<release>.service` is left running, so a Ze restart costs no data-plane outage | C-4 |
 | `exec` with an operator startup.conf | The `startup-conf` leaf of D-1 | C-11 |
 | The sidecar container | Removed from the pages. Ze can neither start nor signal a process in another container, so R-1 leaves it no method; `docs/guide/vpp.md` names an image that nothing produces | C-12 |
 | PPPoE F-5 | Answered by the research: every VPP lab runs VPP and Ze in one container, one PID namespace and one user, so a pidfd signal works there | none |
-| The stub's method (choice 7) | `exec`. The fixture stops starting the stub: Ze starts it from a stub bundle, which the packaging spec's environment key for the Ze folder names. Only the `ze` built for the tests knows the hashes of the stub (agent decision). The functional tests then run the real kill and restart path | C-13 |
+| The stub's method (choice 7) | `exec`. The fixture stops starting the stub: Ze starts it from a stub bundle placed via the packaging spec's Ze-folder override, and the stub writes the same start record under `/run/ze-vpp`. Only the `ze` built for tests carries the stub bundle's manifest digest; no shipped `ze` setting changes accepted hashes (A-18). The functional tests then run the real kill and restart path | C-13 |
 | Lab mechanism for an API-only drop | The stub closes its accepted API connections on a signal and keeps its state: a transport loss with the process alive, in a `.ci`. With a real VPP, a SIGSTOP longer than P-4 and shorter than P-4 plus P-5, then SIGCONT: the loss is declared on silence, the new connection completes after the SIGCONT, and the same process is adopted. A cut of the `SameProcess` adoption turns both red, because Ze then kills at P-5 | none |
 
 ### D-12 A port that appears after VPP answers (finding 13)
@@ -761,7 +586,7 @@ port that shows up later.
 
 | Part | Design |
 |------|--------|
-| Trigger | VPP sends no event when an interface is created, so the VPP interface backend has to look. While at least one configured port is absent after a connect, it reads the interface list, which is thread safe in VPP (V-5), once a second for the first minute and then every 10 s (agent's values). The reads stop when no port is absent, when the config names none, or when the connection ends |
+| Trigger | Although VPP v26.06 sends `sw_interface_event` on interface creation (`docs/research/vpp-deployment-reference.md`), that event carries only `sw_if_index` (no name or MAC selector), arrives without `ADMIN_UP`, and may precede `WantInterfaceEvents`. While at least one configured port is absent after a connect, the VPP interface backend therefore polls `sw_interface_dump`, which is thread safe in VPP (V-5), once a second for the first minute and then every 10 s (agent's values). The reads stop when no port is absent, when the config names none, or when the connection ends |
 | What a look does | It resolves the selectors of the absent ports again. When one resolves, the backend publishes `interface/created` for it, as the kernel backend's monitor does for a new link |
 | Who applies | `iface`, on that event: `plan/release/fixes/spec-iface-apply-on-device-appear.md` owns "a device that the config binds to appears, and Ze applies that entry". It is written for the kernel's link event. This spec adds the VPP trigger alone and depends on its worker, so there is one apply path. When this spec is built first, it builds that worker as that spec describes it |
 | Before the entry is applied | The port stays down in VPP, so no traffic passes a port that has no firewall rules yet (`spec-firewall-vpp-apply-before-connect.md`) |
@@ -785,7 +610,6 @@ needs a scenario of its own in which the socket opens before the ports exist:
 | `ai/digests/vpp-dataplane.md` | External mode and the loss path; corrected against today's code on 2026-11-23, rewritten when this lands |
 | `docs/architecture/l2tp/bng-5-pppoe.md`, "VPP session ownership" | Owned by the PPPoE spec |
 | `docs/research/vpp-deployment-reference.md`, "Design decisions", the row on a process outside the configured unit (2026-11-23) | His rows of 2026-12-24 narrow it to Ze's own VPP while it works (B-3, B-4). Correcting it needs his `decision-change` |
-| `docs/architecture/core-design.md`, section 14 | "draining sessions when addresses disappear" is against B-5 and against the code. Owned by the new spec on the address that BGP uses (D-8) |
 
 ## Required Reading
 
@@ -798,15 +622,15 @@ needs a scenario of its own in which the socket opens before the ports exist:
 - [ ] `docs/guide/vpp.md` - what the operator writes for each mode
   → Constraint: the section "Running against an externally supervised VPP" already says "This mode is going away" and names this spec; it is replaced by the two methods, and its "Python stub" and sidecar image are wrong today (the stub is Go, nothing builds the image)
 - [ ] `ai/digests/vpp-dataplane.md` - the supervision loop and its consumers
-  → Constraint: only `iface` and `fib-vpp` subscribe to the `vpp` events; every other VPP owner holds the connector and reapplies only at a commit
+  → Constraint: only `iface` and `fib-vpp` subscribe to `vpp` events directly; firewall, traffic control and named-table static routes follow `iface.FollowDataplaneRestored` after a restart (`e2204e092f`, `99b7e21f43`), while IKE and `vpp/adopted` remain to be wired
 - [ ] `docs/architecture/l2tp/bng-5-pppoe.md` - PPPoE owners retained across loss
   → Decision: rows 1 to 4 of "Design decisions" (D-1, option C, adoption inside the timer; row 4: adoption on the presence of data inside the reconnect-and-verify limit, background reconciliation)
 - [ ] `docs/architecture/api/process-protocol.md` - events are a published contract
   → Constraint: a plugin subscribes to another namespace by naming it in `SubscribeEventsInput`; the page documents each namespace in a table of event, direction and payload (`system-dns`) and has no `vpp` section, which this spec adds
 - [ ] `docs/architecture/bgp/interface-event-reactions.md` - how BGP reacts to interface and address events
   → Decision: the first interface flip is handled at once, bursts coalesce per peer ("Design decisions")
-  → Constraint: the reactor watches the kernel address table on purpose and does not tear a session down when its address is removed; his row of 2026-12-24 keeps that and adds the dormant peer (B-5), which another spec builds
-- [ ] `ai/doors/forwarding.md`, `ai/doors/system.md` - the boundaries
+  → Constraint: the reactor watches the kernel address table on purpose and does not tear a session down when its address is removed; his row of 2026-12-24 keeps that and adds the commit check and dormant peer (B-5), which already landed in `spec-bgp-local-address-lifecycle`
+- [ ] `ai/doors/system.md` - the platform boundaries
   → Constraint: interface events reach consumers on the EventBus, BGP and `iface` do not import each other, and a component cannot import an edge plugin
 
 **Key insights:**
@@ -840,36 +664,38 @@ needs a scenario of its own in which the socket opens before the ports exist:
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | VPP supervisor | `internal/component/vpp/vpp.go`, `VPPManager.runWithOps`, `runOnce` | Writes config, binds NICs, runs VPP, connects, restarts with a backoff that never resets | Extends: gains the decision procedure and the restart method |
 | Operator-supervised mode | `internal/component/vpp/config.go`, `VPPSettings.External` | Ze only connects | Replaces: R-1 refuses an unmanaged VPP; the restart method takes its place |
-| Process witness and lease | `process_peer.go` `Connector.RetainProcessForGeneration`, `process_lease_equality.go` `ProcessLease.SameProcess`, `process_peer_linux.go` `captureProcessWitness` | Binds each connection to the peer's pidfs identity | Extends (rewritten against D-3): the manager takes the first production lease, at readiness, and holds it across the loss. `SameProcess` proves form (1)'s reconnect reaches the same process; it answers an error, never false, so it cannot prove a new one. The retained pidfd is the kill handle, the signal-0 probe, and the handle under which the process's cgroup is read to name its unit; `GetUnitByPIDFD` is not used |
+| Active VPP mode accessor | `internal/component/vpp/vpp.go`, `GetActiveVPPExternal`, `setActiveVPPExternal`; callers `internal/plugins/iface/vpp/bond.go` (`ShouldDrainBonds`), `host_side.go` (`fixMissingNetns`), `host_netns.go` (`processPlace`) | Publishes whether the active VPP is external so `iface/vpp` decides whether to drain LACP bonds on Ze shutdown, whether to suggest `ip netns add`, and whether `processPlace` must inspect `Connector.PeerNetworkNamespace` | Replaces with `GetActiveVPPRestartMethod` / `setActiveVPPRestartMethod`: `exec` drains LACP bonds on Ze shutdown, suggests `ip netns add`, and implies `placeOwn`; `systemd` does not drain bonds (VPP outlives Ze, AC-25/C-4), does not suggest `ip netns add`, and runs `vppPeerNetns()` because a unit drop-in can place VPP in another network namespace (R-9) |
+| Process witness and lease | `process_peer.go` `Connector.RetainProcessForGeneration`, `process_lease_equality.go` `ProcessLease.SameProcess`, `process_peer_linux.go` `captureProcessWitness` | Binds each connection to the peer's pidfs identity (`incarnation.Tracker` already holds leases for the interface, firewall, and traffic backends) | Extends (D-3, D-5): the manager takes its own lease at readiness and holds it across the loss. `SameProcess` proves form (1)'s reconnect reaches the same process; it answers an error, never false, so it cannot prove a new one. The retained pidfd is the kill handle, the signal-0 probe, the identity compared against the `/run/ze-vpp` start record (so Ze never reads `/proc/<pid>/exe`), and the handle under which the process's cgroup is read to check membership in `ze-vpp@<release>.service`; `GetUnitByPIDFD` is not used |
+| Plugin-driven planned VPP restart | `internal/component/vpp/startup_lifecycle.go`, `startup_requirements.go` (`cdbde191e2`) | Loads only configured VPP plugins via `RegisterStartupFeature` and restarts Ze-started VPP when a commit needs a different plugin set, reverting on readiness failure | Extends: planned restarts (plugin-set change and upgrade manifest digest mismatch per AC-45) are distinguished from losses, publish no `vpp/lost` or `vpp/withdrawn`, and do not count toward the crash-loop limit |
 | Exit proof | `process_exit.go`, `observeExit`, `notifyProcessExit` | Publishes a proven process exit | Extends: a proven exit declares the loss at once, the restart waits on it, and it is the only proof that a restarted VPP is a new process (`ProcessLease.Exit`) |
 | Process-exit observers | `process_exit.go`, `RegisterProcessExitObserver` | PPPoE registers to learn of an exit | Extends (rewritten against D-7): the same name-keyed registration carries the presence checks and the declared long reads, both for connector users in the daemon's process. It is not a reconciler registry: reconciliation is an EventBus subscription to `vpp/adopted` |
 | Connection health | `conn_health.go`, `startHealth`, `probeVPPConnection` | Any probe error reports loss | Extends: tells the three states apart; the alive-test time (P-4) declares the loss, and the reconnect-and-verify limit (P-5) bounds form (1) |
 | Stats connection | `stats_conn.go`, `runtime_stats.go` | Counters for telemetry and runtime readers | Does not apply: form (1) is proven by identity and the presence of configured data (A-4), not by a forwarding sample |
-| Readiness events | `internal/core/vpp/events/events.go` | connected, disconnected (also on shutdown and replacement), reconnected | Extends: a declared-loss event distinct from shutdown, form (1)'s own event or none, a failed-recovery event (choice 8) |
+| Readiness events | `internal/core/vpp/events/events.go` | connected, disconnected (also on shutdown and replacement), reconnected | Extends: adds `lost` (distinct from shutdown and planned replacement), `adopted` (form 1), `withdrawn` (deadline or crash-loop), and `recovered` (D-8) |
 | FIB resync | `internal/plugins/fib/vpp/`, `restart`, replay then sweep | Converges the FIB after reconnect | Extends (rewritten against D-7): form (2) marks by dump, replays and sweeps, as at boot. Form (1) replays and sweeps too, with the retired writer's `installed` set and label owners as the mark, so no dump is sent |
 | Interface reconcile | `internal/component/iface/config_apply.go`, `reconcileOnVPPReady` | Reconciles interfaces when VPP becomes ready | Extends (rewritten against D-7): `reconcileOnVPPReady` reloads the backend and stays the form (2) path. Form (1) runs the body without the reload (`reconcileOnVPPEvent` with `reloadBackend` false), on `vpp/adopted` |
-| Interface events | `internal/plugins/iface/vpp/monitor.go`, the `interface/down` bus | Driven by VPP interface events only | Extends: a failed recovery publishes `addr-removed` then `down` for every VPP-backed interface; a restart inside the limits publishes `created`, `up` and `addr-added` only, never `down` (D-8) |
+| Interface events | `internal/plugins/iface/vpp/monitor.go`, the `interface/down` bus | Driven by VPP interface events only | Extends: a failed recovery publishes `addr-removed` (`instance-addr-removed` for named instances) then `down` for every VPP-backed interface so `connected` withdraws connected routes; a restart inside the limits publishes `created`, `up` and `addr-added` only, never `down` (D-8) |
 | IGP transport open and close | `internal/plugins/ospf/transport/transport.go`, `HandleLinkUp`, `linkDown`, `OnInterfaceDown`, `OnInterfaceUp`, `RescanInterfaces`; the same in `ospf/v3/transport` and, with `openEnabledInterface` and `OnCircuitDown`, in `isis/transport` | Opens a socket per name on `up` or `appeared` and ignores both for an open interface; closes it on `down`; a 30 s rescan reopens a closed one | Extends (rewritten at design, A-10): an `up` or `appeared` for an open interface, and the rescan, compare the kernel device and rebind on a change, with no down callback (D-8, the rebind table) |
-| Kernel device of a data-plane interface | `internal/component/iface/lcp_pair.go`, `LCPPairReader.GetLCPPair`, `LCPPair`; `internal/component/iface/resolve.go`, `Resolve`, `ResolveForBackend`, `bindingFromInfo` | The LCP pair read answers the TAP's name and kernel ifindex, for PPPoE only. `Resolve` answers the backend's own index, and `ResolveForBackend` exists for a consumer that must tell a kernel ifindex from a data-plane one | Extends: the binding carries the control device, filled from the pair read, so a kernel-socket consumer gets a kernel device from `Resolve` on either backend (finding 12) |
+| Kernel device of a data-plane interface | `internal/component/iface/resolve_kernel.go`, `ResolveLinuxIndex`, `LinuxIndexBackend`; `internal/plugins/iface/vpp/host_side.go`, `vppBackendImpl.LinuxIndex`; `internal/plugins/iface/vpp/host_side_state.go`, `hostSideState.ownLinuxIndex`, `hostPair`; `internal/plugins/iface/vpp/host_netns.go`, `decidePairPlace`, `placeOwn`, `namedPlace`, `processPlace`; `internal/component/iface/resolve.go`, `Resolve`, `ResolveForBackend`, `bindingFromInfo`; `internal/component/iface/lcp_pair.go`, `LCPPairReader.GetLCPPair` | `vppBackendImpl` already implements `LinuxIndexBackend` via `hostSideState.ownLinuxIndex`, which maps each VPP interface to its LCP pair's `hostName` and `linuxIndex` and verifies `settled.kind == placeOwn` (via `namedPlace` / `compareNetns` and `processPlace` / `Connector.PeerNetworkNamespace`) for route writers, while `Resolve` still answers only VPP's sw_if_index | Extends: extend `LinuxIndexBackend` and `hostSideState` to expose the control device's Linux name alongside its kernel ifindex (reusing `settled.kind == placeOwn` and `pair.netns == settled.netns` rather than duplicating `LCPPairReader.GetLCPPair` lookups or checking `pair.netns == ""`), and carry both on `iface.Binding` so every kernel-socket consumer gets the control device from `Resolve` on either backend (finding 12) |
 | OSPFv3 Interface ID preservation | `internal/plugins/ospf/gr_preserve.go`, `restoreInterfaceIDs`, `grInterfaceID` | Keeps the protocol Interface ID of an interface across a graceful restart, apart from the kernel index | Extends: the rebind records the ID in use in the same map, so a new TAP changes no Hello and no LSA |
 | BGP interface reaction | `docs/architecture/bgp/interface-event-reactions.md`, `Reactor.handleAddressRemoved` | Stops listeners, closes no session | Does not change: B-5 asks for exactly this. A failed recovery reaches BGP through the kernel's address table and through the connected and static routes that leave the system RIB |
-| Lease holder of the backends | `internal/component/vpp/incarnation` | Holds one process lease each for the interface, firewall and traffic backends, and answers whether the connected VPP is another process | Does not change. The manager takes a lease of its own at readiness, because it must outlive a backend reload and is the kill handle (D-3) |
-| Reapply after a restart | `iface.FollowDataplaneRestored` | Calls the firewall, traffic control and static owners after the interface pass of a reconnect | Extends: the IPsec data plane follows it too, and the four react to `adopted` |
+| Lease holder of the backends | `internal/component/vpp/incarnation` (`e2204e092f`) | Holds one process lease each for the interface, firewall and traffic backends, and answers whether the connected VPP is another process | Does not change. The manager takes a lease of its own at readiness, because it must outlive a backend reload and is the kill handle (D-3) |
+| Reapply after a restart | `iface.FollowDataplaneRestored` (`e2204e092f`, `99b7e21f43`) | Calls the firewall (exact-or-refuse VPP ACL/classify rules), traffic control and named-table static owners after the interface pass of a reconnect | Extends: the IPsec data plane follows it too, all four react to `vpp/adopted`, and recovery-end counts an unanswered firewall apply or links waiting for firewall rules (`plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`) |
 | Apply when a device appears | `plan/release/fixes/spec-iface-apply-on-device-appear.md` (a spec, not built) | Designs the worker that applies the entry of a device that appears | Extends: the VPP backend becomes a second trigger of that worker (D-12) |
-| Hold of a peer before its start | `PeerStateIdleHold` and `awaitFilterData` in `internal/component/bgp/reactor/peer_run.go` | Parks a peer with a reason until its data is there | Does not apply here: the new spec on the address that BGP uses builds the dormant peer on it |
-| Declared use of an address | `networkinstance.RegisterInterfaceUse` | Each feature declares the interfaces and addresses its config names | Does not apply here: the same new spec reads it for the commit check |
-| Reply limit | `ze.vpp.reply-timeout` (`internal/component/vpp/reply_timeout.go`), 10 s | Ends an API call that VPP does not answer | Does not change. A call that runs into it is no loss by itself; the alive test decides |
-| systemd control | `internal/plugins/systemd`: `nativeService.Stop`, `installSelected` (`native.go`), `effectiveUnit` (`native_unit.go`), `systemctlShowStop`, `parseSystemdTimespan` (`doctor.go`) | Drives `systemctl` for `ze.service` only: start, stop, LoadState, FragmentPath, DropInPaths, TimeoutStopUSec, KillMode, Restart | Extends (corrected: the row said "None"): the property reader and the timespan parser move to a core leaf both the plugin and the `vpp` component use, and gain `start`, `reset-failed` and the properties of D-6 for a named unit (D-3) |
+| Dormant peer waiting for local address | `PeerStateIdleHold` with `address-wait` (`internal/component/bgp/reactor/peer_local_address.go`, landed in `spec-bgp-local-address-lifecycle`) | Parks a BGP peer whose local address is absent and wakes it when the address returns | Does not change here: already landed (`f2345f8fe3`, `30054e07d9`, `c5184ae13e`, `350d5f85e5`); AC-21 exercises it over VPP |
+| Commit check for removed BGP local address | `verifyLocalAddressKept` (`internal/component/bgp/config/local_address_removed.go`, landed in `spec-bgp-local-address-lifecycle`) | Refuses a commit that removes a local address BGP uses | Does not change here: already landed |
+| Reply limit | `ze.vpp.reply-timeout` (`internal/component/vpp/reply_timeout.go`, landed in `spec-vpp-reply-deadline-iface-fib-static`, `ac25753604`), 10 s | Ends an API call that VPP does not answer | Does not change. A call that runs into it is no loss by itself; the alive test decides |
+| systemd control | `internal/plugins/systemd`: `nativeService.Stop`, `installSelected` (`native.go`), `effectiveUnit` (`native_unit.go`), `systemctlShowStop`, `parseSystemdTimespan` (`doctor.go`) | Drives `systemctl` for `ze.service` only: start, stop, LoadState, FragmentPath, DropInPaths, TimeoutStopUSec, KillMode, Restart | Extends: the property reader and the timespan parser move to a core leaf (`internal/core/systemdunit`) both the plugin and the `vpp` component use, and gain `start`, `stop`, `reset-failed`, and the properties of D-6 for `ze-vpp@<release>.service` (D-3) |
 | systemd D-Bus libraries | `go.mod`: `github.com/godbus/dbus/v5`, `github.com/coreos/go-systemd/v22`, both indirect | Linked through dependencies, unused by Ze's own code | Does not apply: the only call that needs D-Bus is `GetUnitByPIDFD`, absent before systemd 253 (S-3). The cgroup read under the held pidfd answers the same question on every version (D-3) |
 | Connection generation fence | `conn_health.go`, `Connector.connectionLost`; `runtime_stats.go`, `errVppGenerationChanged` | A loss retires the generation, so every new stream and stats read on it is refused | Extends: it is the fence of the Lost state; `vpp/lost` is its EventBus form |
 | Backend reload on reconnect | `internal/component/iface/config_apply.go`, `reconcileOnVPPEvent` with `reloadBackend`, `LoadBackend` | On `vpp/reconnected` closes the old VPP backend and its monitor, loads a new one, reconciles | Extends: stays the form (2) path, and publishes no `down` for the interfaces of the old process (D-8, C-8). Form (1) reconciles without the reload (D-7) |
 | Interface resolver and the raw bus | `internal/component/iface/resolve.go`, `Subscribe`, `bindEvents`; the `interface` namespace on the EventBus | Two delivery paths. The resolver turns bus events into per-name link events for OSPF, IS-IS, LDP, VRRP and static by a Go call in the daemon's process; RSVP-TE and connected routes read the bus | Does not change: the withdrawal is published on the bus, so both paths carry it. BFD subscribes on the bus for `up` and `created`, to reopen a loop (D-8) |
 | Deleted-interface publication | `internal/plugins/iface/vpp/monitor.go`, `monitor.handleEvent` | For a deleted VPP interface publishes `addr-removed` for each cached address, then `down` | Extends: the withdrawal publishes the same shape for every interface, without forgetting the names |
 | Address replay | `monitor.go`, `monitor.replayAddresses` | Publishes `addr-added` for every cached address on request | Extends: `vpp/recovered` runs it, with `up` for each interface up in VPP |
-| BFD link derivation and diagnostics | `internal/component/bfd/api/session_identity.go`, `deriveLink`; `bfd/packet/diag.go`, `DiagPathDown`, `DiagForwardingPlaneReset` | `deriveLink` maps a local address to a kernel link for the session key. Both diagnostics are defined and nothing produces them | Does not apply: BFD does not react to an address that goes. Its session goes Down by its detection time (D-8), so neither diagnostic is produced here |
+| BFD diagnostics | `internal/component/bfd/packet/diag.go`, `DiagPathDown`, `DiagForwardingPlaneReset`; `internal/component/bfd/session/fsm.go`, `Machine` | Both diagnostics are defined and nothing produces them; `fsm.go` exposes only `AdminDown` and `AdminEnable` | Extends: adds `Machine.ForwardingPlaneReset()` setting `bfd.LocalDiag = packet.DiagForwardingPlaneReset` (4) and `bfd.SessionState = packet.StateDown` when the session is in `Up` or `Init`, called on form (2) `vpp/reconnected` for VPP-backed sessions (never on form 1 `vpp/adopted`), satisfying `[RFC5880-6.8.15-1] [MUST]` without using `AdminDown` |
 | LDP discovery interface and socket | `internal/plugins/ldp/register.go`, `waitForInterface`, `resolveDiscoveryInterface`, `discoverOnInterface` | `waitForInterface` subscribes to the resolver (`iface.Subscribe`) and retries every 5 s until the name resolves, then cancels the subscription and returns. `resolveDiscoveryInterface` takes the `OsName` of the `iface.Resolve` binding to `net.InterfaceByName`. `discoverOnInterface` opens one multicast socket on that device, pins its multicast egress to it and keeps it until discovery is stopped; a listen failure ends discovery on that interface. So LDP hears no interface event once discovery runs | Extends, the rebind of D-8's rebind table: discovery resolves the binding's control device (finding 12), keeps its subscription while it runs, and on `up`, `appeared` or its retry timer opens a new multicast socket when the device's kernel ifindex changed, then closes the old one. The adjacency table and the TCP sessions are not touched by the swap (AC-38) |
 | BFD loops and their device | `internal/component/bfd/bfd.go`, `runtimeState.loopFor`, `resolveLoopDevices`; `internal/component/bfd/transport/udp_linux.go`, `pktinfoPin` | One loop per VRF and hop mode, created on first use and kept. `resolveLoopDevices` chooses a loop's device from the pinned sessions of one apply: the VRF name in a non-default VRF; in the default VRF, for single-hop, the interface when every pinned session names the same one, and none otherwise. `loopFor` hands back a live loop as it is: asked for another device, it logs that the socket cannot be rebound and tells the operator to restart Ze. `pktinfoPin` builds the control message that pins one packet to an ifindex and a source address, which is how a session on an unbound loop leaves by its interface | Extends, the loop reopen of D-8's rebind table (C-20): the BFD component reads `up` and `created`, and for a loop bound to that device opens a new transport on it, swaps it into the loop and closes the old one. No live socket is rebound and no session is removed. `resolveLoopDevices` and `pktinfoPin` do not change; whether the index handed to the pin is resolved at each send was not traced (A-14) (AC-39) |
-| BGP address watch | `internal/component/bgp/reactor/reactor_address_watch.go`; `reactor_iface.go`, `handleAddressRemoved` | Follows the kernel address table and stops and starts listeners | Does not change. The kernel removes a TAP's addresses when the VPP process dies, so the watch hears the loss, closes the listeners and leaves the sessions alone. That is what B-5 asks. The wake of a dormant peer rests on the same watch, in the new spec |
+| BGP address watch | `internal/component/bgp/reactor/reactor_address_watch.go`; `reactor_iface.go`, `handleAddressRemoved` | Follows the kernel address table, stops and starts listeners, and wakes peers waiting in `address-wait` | Does not change. The kernel removes a TAP's addresses when the VPP process dies, so the watch hears the loss, closes the listeners, leaves Established sessions alone, and wakes dormant peers once addresses return (`spec-bgp-local-address-lifecycle`) |
 | Static route device move | `internal/plugins/static/link.go`, `routeManager.onLinkEvent`, the `moved` case | Reprograms a route when its device comes up with another index | Does not change. Under the VPP backend the index it compares is VPP's, which a restart can hand out again, so it is not what restores static routes after form (2): the VPP static backend applying again on `reconnected` is (D-8) |
 | Embedded runtime start | `plan/post-release/features/spec-vpp-embedded-runtime.md` | Starts VPP from the bundle Ze carries | Extends: it is the `exec` method; that spec keeps where the program comes from |
 | PPPoE loss handling | `plan/post-release/features/spec-pppoe-vpp-dataplane.md`, OD-2 and D-1 | Designed, not built | Does not apply here: PPPoE drains on this spec's declared-loss event |
@@ -893,9 +719,8 @@ phase that edits the file reads the page first.
 | `docs/architecture/traffic/fw-7-traffic-vpp.md` | After a VPP restart | the `// Design:` page of `traffic/vpp/backend_linux.go`; a page this spec modifies | "A VPP that restarts while Ze runs holds no policer. The backend follows the" | agrees | Read again on 2026-12-22. The section "Tolerant reconcile after a VPP restart" and its sentence "No reconnect subscription is needed.", from which this design departed, are no longer on the page. The page now says what "as at boot" (R-5) needs: the running config is applied again once the interfaces are back. The page does not know `adopted`: that reaction is still to be built, and the page gains it then. Its section "A Ze restart with external VPP" keeps its content under a heading that no longer says external |
 | `docs/architecture/traffic/followup-vpp-traffic.md` | Reconcile | anchored to `traffic/vpp/backend_linux.go`; a page this spec modifies | "After a Ze restart, policer discovery returns names but no indices." | agrees | Unchanged; the link to the renamed heading is updated |
 | `docs/architecture/bgp/interface-event-reactions.md` | The decisions | the `// Design:` page of `reactor_iface.go`; a page this spec modifies | "Watch the kernel address table, not the interface bus topics." | agrees | BGP is not changed and subscribes to no interface event. A withdrawal reaches it through the kernel's table and the system RIB (D-8, B-5) |
-| `docs/architecture/bfd.md` | Stage 2 complete (production transport hardening) | anchored to `bfd/session_identity.go` and `bfd/bfd.go`; a page this spec modifies | "target derived from pinned sessions." | agrees | The "Device choice" row stands: `resolveLoopDevices` still chooses a loop's device, and the reopen gives a bound loop a new socket on the same device name when the device is recreated, never a rebind of a live one (C-20). The "Egress link" row stands: an unbound loop still pins each packet by ifindex, and A-14 is whether that index is read at each send. The page gains the reopen of a bound loop |
+| `docs/architecture/bfd.md` | Stage 2 complete (production transport hardening) | anchored to `bfd/bfd.go`; a page this spec modifies | "target derived from pinned sessions." | agrees | The "Device choice" row stands: `resolveLoopDevices` still chooses a loop's device, and the reopen gives a bound loop a new socket on the same device name when the device is recreated, never a rebind of a live one (C-20). The "Egress link" row stands: an unbound loop still pins each packet by ifindex, and A-14 is whether that index is read at each send. The page gains the reopen of a bound loop |
 | `docs/architecture/testing/interop.md` | Real VPP SRv6 service-route proof | the `// Design:` page of the deployment scenarios; a page this spec modifies | "A normal Ze restart against the still-running external" | agrees | That proof stays: under `systemd` the VPP outlives Ze (C-4). Its config converts from `external true`, and the page gains the `vpplifecycle` suite |
-| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | a page this spec modifies | "D-1 (a VPP API loss with the process alive) resolves on the VPP lifecycle's two recovery forms." | agrees | This design supplies the two forms and the events PPPoE reacts to |
 | `docs/functional-tests.md` | Choosing functional tests | the `// Design:` page of `cmd_vpp_stub.go`, `misc_fixture_vpp_shutdown.go` | "Runs stub-backed VPP scenarios and checks the stub request log." | agrees | Still true; the page gains that Ze starts the stub (C-13) |
 | `docs/architecture/vpp-host-tuning.md` | Design decisions | the `// Design:` page of `misc_fixture_vpp.go` | "it warns and still starts VPP" | agrees | This design refuses no start or restart over a resource estimate. The page's check "runs at every start"; whether a restart by Ze repeats it is not written here, and it belongs to the spec that row names |
 | `docs/features/interfaces.md` | Bus Topics | the `// Design:` page of `iface/register.go`, `config_apply.go`; a page this spec modifies | "BGP does not read `interface/addr-added` or `interface/addr-removed` either," | agrees | Still true after this work. The topic table's triggers change: under the VPP backend `interface/down` and `interface/addr-removed` are published at a withdrawal as well |
@@ -904,7 +729,7 @@ phase that edits the file reads the page first.
 | `docs/architecture/isis/isis-3-l2-transport.md` | Decision: one socket per circuit, with explicit multicast membership | the `// Design:` page of `isis/transport/transport.go` | "Each circuit binds its own `AF_PACKET` / `SOCK_RAW` socket to its ifindex" | agrees | One socket per circuit stays. Its section "Decision: a down callback identifies one raw circuit" ties a circuit's identity to its physical ifindex, so the rebind must hand the engine the new identity without the down callback: that is the moved callback of D-8's rebind table, read at design (A-10) |
 | `docs/architecture/ospf/ospf-12-auth.md` | Decisions | anchored to `ospf/transport/transport.go` | - | silent | Packet signing is unchanged; the signer hook is kept across a rebind |
 | `docs/architecture/ospf/ospf-ext-9-graceful-restart.md` | Decisions | the `// Design:` page of `ospf/gr_preserve.go`; a page this spec modifies | "Runtime Hellos, the neighbor table and native LSAs use the same ID even when the" | agrees | The line goes on "live kernel ifindex differs", and the section adds that transport receive and egress still use the kernel index. The rebind relies on exactly that split: it records the Interface ID in use in the same preserved map before the socket moves, so the protocol identity stays while the kernel index changes. The page gains that a rebind, and not only a graceful restart, preserves an ID. No grace-LSA is sent and no restart is signalled |
-| `docs/architecture/ospf/ospf-ext-16-ipsec-auth.md` | Decisions | the `// Design:` page of `ospf/ipsec_install.go`; a page this spec modifies | "Interface scoping uses the POLICY SELECTOR ifindex, not the XFRM interface" | agrees | Because a policy's selector holds the ifindex, a new TAP needs the interface's policies installed for the new index and the ones of the old index removed, which the moved callback does in that order, so no Hello leaves unprotected. The section says "On a link-down the engine removes the whole interface first": no link-down runs at a rebind, and the page gains the moved case beside it |
+| `docs/architecture/ospf/ospf-ext-16-ipsec-auth.md` | Decisions | the `// Design:` page of `ospf/ipsec_install.go`; a page this spec modifies | "Interface scoping uses the POLICY SELECTOR ifindex, not the XFRM interface" | agrees | Because a policy's selector holds the ifindex, a rebind opens the new socket on the new TAP ifindex, invokes `SetSecurer` (`RequireSocketIPsec` plus installing SAs and policies for the new ifindex), discards packets queued before protection (`DiscardQueued`), and joins `ff02::5` (`JoinAllSPFRouters`) **before** starting the new socket's reader or sending on it, registers the new handle and retires the old socket, and removes the old ifindex's policies **only after** the old socket is retired, so no Hello leaves or arrives unprotected. The section says "On a link-down the engine removes the whole interface first": no link-down runs at a rebind, and the page gains the moved case beside it |
 | `docs/architecture/ospf/ospf-5-interface-ism.md` | Traps | anchored to `ospf/instance.go` | "Link-down keeps the configured interface record and marks its runtime Down." | agrees | A rebind runs no link-down, so the runtime is not marked Down and the interface state machine sees no event. At a withdrawal the link-down runs exactly as the page says, and the record is kept for the return |
 | `docs/architecture/ospf/ospf-ext-7-virtual-links.md` | Traps | anchored to `ospf/instance.go` | "interface, and must not accept one on an unknown or non-enrolled ifindex.** It" | agrees | The enrolled test turns an ifindex into a name through the transport's open handles. After a rebind the new TAP's ifindex is the enrolled one and the old one is unknown, so the rule holds on both sides of it |
 | `docs/architecture/ospf/ospf-11-stub-nssa.md` | Decisions | anchored to `ospf/instance.go` | - | silent | Stub and NSSA handling is unchanged; the file changes only where the transport callbacks are registered |
@@ -920,15 +745,15 @@ phase that edits the file reads the page first.
 | `docs/architecture/ike/ipsec-dataplane-inspection.md` | Decision: a failed read is an error, never an empty table | anchored to `ike/dataplane/vpp.go` | - | silent | Inspection reads are unchanged |
 | `docs/features/ai-first.md` | Shared Registrations | the `// Design:` page of `systemd/doctor.go` | - | silent | The page is about agent-readable diagnostics; the doctor check keeps its output and only takes its parser from the core leaf |
 | `docs/architecture/behavior/signals.md` | Supported Signals | anchored to `systemd/doctor.go`, `unit.go` | - | silent | Ze's own signals and stop timeout are unchanged |
-| `docs/architecture/cli/plugin-modes.md` | Offline flag completion | the `// Design:` page of `systemd/unit.go` | - | silent | The unit file changes only by the rights of C-1, which the page does not describe |
-| `docs/architecture/system-architecture.md` | System RIB process boundary | anchored to `systemd/unit.go` | - | silent | The capability list it may cite changes only if C-1 (a) is chosen; phase 4 re-reads the anchor then |
-| `docs/architecture/config/apply-ordering.md` | The decisions | anchored to `iface/register.go`, `monitor.go`, `reactor_iface.go`; a page this spec modifies | "itself once the synchronous binary API reply reports success." | agrees | Inside a commit the VPP backend still emits `addr-added` and `addr-removed` on the API reply, and commit ordering and `listener-ready` are unchanged. The page gains the two other moments the backend emits them, with no API call behind them: a withdrawal and a return (D-8) |
-| `docs/architecture/config/transaction-protocol.md` | Side-Effect Events (produced during apply) | anchored to `iface/register.go`; a page this spec modifies | "IP address assigned. BGP reads the kernel address table itself" | agrees | Still true: BGP gains no subscription. No transaction step changes |
-| `docs/architecture/core-design.md` | 14. Interface Management | anchored to `iface/register.go`, `config_apply.go`, `fib/vpp/register.go`, `traffic/vpp/backend_linux.go` | "BGP subscribes to `interface/` events and reacts: starting listeners when addresses appear," | departs | The sentence goes on "draining sessions when addresses disappear". The code does neither, and B-5 forbids the second. This design changes nothing in BGP. The new spec on the address that BGP uses corrects the page (D-8) |
-| `docs/architecture/iface/logical-name-resolution.md` | Where the resolver lives, and what it returns | the `// Design:` page of `iface/resolve.go`; anchored to `iface/register.go`, `config_apply.go`, `bfd/session_identity.go`; a page this spec modifies | "a Linux ifindex from a userspace data-plane index. It checks the selected backend" | agrees | The section already separates the two indexes for a consumer that asks. The design puts the kernel side into the binding itself, as the control device, so a consumer that opens a kernel socket cannot take a data-plane index for a kernel one (finding 12). `Binding` stays a pure value; the page gains its two new fields. The section "Cache invalidation rides the monitor events" is what the rebind's second resolve relies on. The BFD reaction keys on the address and resolves nothing |
+| `docs/architecture/cli/plugin-modes.md` | Offline flag completion | anchored to `systemd/doctor.go` | - | silent | `ze.service` is unchanged (`ze-vpp@<release>.service` is owned by `spec-vpp-embedded-runtime`) |
+| `docs/architecture/system-architecture.md` | System RIB process boundary | anchored to `systemd/doctor.go` | - | silent | `ze.service`'s capability list does not change (D-9) |
+| `docs/architecture/config/apply-ordering.md` | The decisions | anchored to `iface/register.go`, `monitor.go`; a page this spec modifies | "itself once the synchronous binary API reply reports success." | agrees | Inside a commit the VPP backend still emits `addr-added` and `addr-removed` on the API reply, and commit ordering and `listener-ready` are unchanged. The page gains the two other moments the backend emits them, with no API call behind them: a withdrawal and a return (D-8) |
+| `docs/architecture/config/transaction-protocol.md` | Side-Effect Events (produced during apply) | anchored to `iface/register.go` | "IP address assigned. BGP reads the kernel address table itself" | agrees | Still true: BGP gains no subscription. No transaction step changes |
+| `docs/architecture/core-design.md` | 14. Interface Management | anchored to `iface/register.go`, `config_apply.go`, `fib/vpp/register.go`, `traffic/vpp/backend_linux.go` | "BGP reads no `interface/` event. It watches the kernel address table itself" | agrees | Already updated by `spec-bgp-local-address-lifecycle`: BGP reads no `interface/` event and does not stop an Established session when its address disappears (B-5); this design changes nothing in BGP |
+| `docs/architecture/iface/logical-name-resolution.md` | Where the resolver lives, and what it returns | the `// Design:` page of `iface/resolve.go`, `iface/resolve_kernel.go`; anchored to `iface/register.go`, `config_apply.go`, `iface/vpp/host_side_state.go`; a page this spec modifies | "a Linux ifindex from a userspace data-plane index. It checks the selected backend" | agrees | The section already separates the two indexes through `ResolveLinuxIndex` / `LinuxIndexBackend` (`hostSideState.ownLinuxIndex` and `decidePairPlace`). The design extends `LinuxIndexBackend` and `hostSideState` to expose the control device's Linux name alongside its kernel ifindex and carry both on `iface.Binding`, reusing `settled.kind == placeOwn` without duplicating LCP lookups, so a consumer that opens a kernel socket cannot take a data-plane index for a kernel one (finding 12). `Binding` stays a pure value; the page gains its two new fields. The section "Cache invalidation rides the monitor events" is what the rebind's second resolve relies on |
 | `docs/architecture/iface/management.md` | The resolver fan-out discards the oldest, never the newest | anchored to `iface/register.go`; a page this spec modifies | "so the state an interface ENDED in always arrives." | agrees | The rebind of D-8 rests on exactly this guarantee: it needs only the newest event of a restart, the `up` published once the new TAPs exist, and never a `down` before it. The section also says the rescans repair "a lost `up` and not a lost `down`", which is why a design that needed each protocol to see `down` first could not be guaranteed. A withdrawal's `down` is the last event of its burst, so it arrives too. The page gains the moved rule beside static's |
 | `docs/architecture/l2tp/cpe-1-pppoe-client.md` | RFC obligations carried by this code | anchored to `iface/register.go` | - | silent | The PPPoE client path is unchanged |
-| `docs/architecture/plugin/plugin-relationships.md` | 1. System Plugins | anchored to `iface/register.go`, `bfd/session_identity.go`; a page this spec modifies | "`addr/added` (start listener), `addr/removed` (stop listener)" | agrees | The page lists what each plugin publishes and subscribes to. BGP's row gains the session stop and start, BFD gains its `interface` subscription, and the `vpp` topics and their subscribers (sections 1 and 6) are added. No dependency between plugins is added |
+| `docs/architecture/plugin/plugin-relationships.md` | 1. System Plugins | anchored to `iface/register.go`; a page this spec modifies | "`addr/added` (start listener), `addr/removed` (stop listener)" | agrees | The page lists what each plugin publishes and subscribes to. BGP gains no subscription; BFD gains its `interface` subscription for bound-loop reopen, and the `vpp` topics and their subscribers (sections 1 and 6) are added. No dependency between plugins is added |
 | `docs/architecture/plugin/plugin-system.md` | Where each layer lives | anchored to `iface/register.go`, `config_apply.go` | - | silent | The process-boundary rule it states is the one the system door row answers |
 | `docs/architecture/traffic/cos-plugin.md` | Decisions | anchored to `iface/register.go`, `config_apply.go` | - | silent | CoS apply is unchanged |
 | `docs/architecture/traffic/cos-dynamic.md` | Decisions | anchored to `iface/vpp/ifacevpp.go` | - | silent | Dynamic CoS is unchanged |
@@ -936,15 +761,16 @@ phase that edits the file reads the page first.
 | `docs/architecture/iface/offload.md` | Absence means "keep the OS default" | anchored to `config_apply.go` | - | silent | Offload settings are unchanged |
 | `docs/architecture/mpls/mpls-kernel.md` | Label routes a previous run left in VPP | anchored to `fib/vpp/register.go`; the `// Design:` page of `register_vpp_mpls_ldp_pop.go`; a page this spec modifies | "A new writer removes them" | agrees | The stale-mark-then-sweep of the label table stays on every writer open. On an adoption the mark is the retired writer's label owners, so `MplsRouteDump`, which VPP serves under the barrier, is not sent (D-7). The page gains that case |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Rule 1: the backend loads on demand | anchored to `firewall/vpp/backend_linux.go` | - | silent | Table ownership and the shutdown flush are unchanged |
-| `docs/architecture/behavior/peer-lifecycle.md` | Peer states (distinct from FSM states) | anchored to `reactor_iface.go`; a page this spec modifies | "The operator has held the peer down, a prefix limit stopped the session with no reconnect configured, or an import filter waits for its data." | agrees | This spec changes no peer state. The new spec on the address that BGP uses adds the reason "the local address is absent" to this state (D-8) |
-| `docs/architecture/route-selection.md` | Overview | anchored to `reactor_iface.go` | - | silent | Selection is unchanged |
-| `standards/rfc/short/rfc5882.md` | Compliance Checklist | the `// Design:` page of `bfd/session_identity.go` | "[RFC5882-4.4-1] [MUST] If multiple control protocols wish to establish BFD sessions with the same remote system for the same data protocol, all MUST share a single BFD session." | agrees | The loop reopen keeps the sessions that exist and creates none |
+| `docs/architecture/behavior/peer-lifecycle.md` | Peer states (distinct from FSM states) | related to BGP local-address wait over VPP | "The operator has held the peer down, a prefix limit stopped the session with no reconnect configured, no interface has the peer's local address, or an import filter waits for its data." | agrees | This spec changes no peer state. `spec-bgp-local-address-lifecycle` already landed `address-wait` on `PeerStateIdleHold`, which AC-21 proves over VPP |
+| `docs/architecture/route-selection.md` | Overview | related to connected-route withdrawal (A-16) | - | silent | Selection is unchanged |
+| `standards/rfc/short/rfc5882.md` | Compliance Checklist | related to BFD session sharing | "[RFC5882-4.4-1] [MUST] If multiple control protocols wish to establish BFD sessions with the same remote system for the same data protocol, all MUST share a single BFD session." | agrees | The loop reopen keeps the sessions that exist and creates none |
 | `docs/architecture/ldp/mpls-ldp.md` | Trap: an LDP-only config loads no iface backend | the `// Design:` page of `ldp/register.go`; a page this spec modifies | "LDP reads its interfaces through `iface.Resolve`" | agrees | It still does, and takes the binding's control device from it in place of the backend's own name (finding 12). The section "Decision: reconcile discovery, do not restart the engine" says stopping discovery tears a session down through the hold timer: the rebind does not stop discovery, it swaps the socket under a running one, so a session is lost only by its timer. The page gains the kept subscription and the rebind |
-| `standards/rfc/short/rfc5880.md` | Compliance Checklist | the `// Design:` page of `bfd/bfd.go` | "[RFC5880-6.8.6-15] [MUST] If bfd.RemoteDemandMode is 0, or bfd.SessionState is not Up, or bfd.RemoteSessionState is not Up, Demand mode is not active on the remote system and the local system MUST send periodic BFD Control packets" | agrees | A session that lost its device goes Down by its detection time and keeps its transmit timer: a send fails at the socket while the device is absent, and nothing in the design stops the timer. It comes Up through the same machine once the loop has its new socket. AdminDown (RFC5880-6.8.16-5) is the administrator's disable and is not used |
-| `docs/architecture/ospf/bfd-client.md` | Decisions | anchored to `bfd/bfd.go` | "Only a path failure tears the adjacency; AdminDown does not." | agrees | The Down a VPP outage causes is a detection-time expiry, which is a path failure, so OSPF tears the adjacency down as the section says. This is why a BFD-protected OSPF adjacency does not survive a restart (C-20). The page is unchanged |
+| `standards/rfc/short/rfc5880.md` | Compliance Checklist | the `// Design:` page of `bfd/bfd.go`, `bfd/session/fsm.go`; a page this spec modifies | "[RFC5880-6.8.6-15] [MUST] If bfd.RemoteDemandMode is 0, or bfd.SessionState is not Up, or bfd.RemoteSessionState is not Up, Demand mode is not active on the remote system and the local system MUST send periodic BFD Control packets" | agrees | A session that lost its device goes Down by its detection time (or via `[RFC5880-6.8.15-1]` on form 2 restart) and keeps its transmit timer: a send fails at the socket while the device is absent, and nothing in the design stops the timer. It comes Up through the same machine once the loop has its new socket. AdminDown (RFC5880-6.8.16-5) is the administrator's disable and is not used |
+| `standards/rfc/short/rfc5880.md` | Compliance Checklist | the `// Design:` page of `bfd/session/fsm.go`; a page this spec modifies | "[RFC5880-6.8.15-1] [MUST] When the forwarding plane in the local system is reset for some reason, such that the remote system can no longer rely on the local forwarding state, the local system MUST set bfd.LocalDiag to 4 (Forwarding Plane Reset), and set bfd.SessionState to Down. (§6.8.15)" | agrees | On a form (2) VPP restart (`vpp/reconnected`, where VPP is a new process and forwarding state was reset), BFD calls `session.Machine.ForwardingPlaneReset()` for every VPP-backed session still in `Up` or `Init`, setting `bfd.LocalDiag` to `4` (`DiagForwardingPlaneReset`) and `bfd.SessionState` to `Down` (never `AdminDown`) and notifying clients. Form (1) `vpp/adopted` (same process, forwarding continued) does not reset sessions. Phase 6 closes this gap in `standards/rfc/short/rfc5880.md` with a discrimination record |
+| `docs/architecture/ospf/bfd-client.md` | Decisions | anchored to `bfd/bfd.go` | "Only a path failure tears the adjacency; AdminDown does not." | agrees | Both detection-time expiry and `DiagForwardingPlaneReset` (`Down`, never `AdminDown`) are path/forwarding failures, so OSPF tears the adjacency down as the section says. This is why a BFD-protected OSPF adjacency does not survive a form (2) restart (C-20). The page is unchanged |
 | `docs/research/bfd-implementation-guide.md` | Single-Hop (RFC 5881) | anchored to `bfd/bfd.go` | "**Bound to outgoing interface**: on Linux, the sending socket is bound via `SO_BINDTODEVICE`" | agrees | The binding stays, and no live socket is rebound: when the device is recreated the loop gets a new socket bound to the new device, which is the only way the rule can hold after a VPP restart (C-20) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze refuses to run VPP unmanaged. When VPP is external, the operator accepts that Ze may terminate and restart it" | agrees | D-1 removes the unmanaged mode |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze knows how to manage and restart an external VPP: through a systemd unit, or by starting the binary directly, as it does with the embedded runtime" | agrees | The two methods of D-1. Under the shipped unit the systemd method needs rights Ze lacks: C-1 |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze knows how to manage and restart an external VPP: through a systemd unit, or by starting the binary directly, as it does with the embedded runtime" | agrees | The two methods of D-1 (`exec` and `systemd` driving `ze-vpp@<release>.service`), with the single-unit polkit rule owned by `spec-vpp-embedded-runtime` (D-9) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "After a failure, when the VPP process is alive, forwarding continued, and Ze reconnects and can read the state it configured, Ze continues from where it is" | agrees | Form (1), as his later rows narrow it to the reconnect-and-verify limit |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "When VPP could have crashed or stopped forwarding, Ze reflects it in its own model and makes sure IGP and BGP peers are updated" | agrees | The withdrawal of D-8, at the moment his later rows fix: past a limit |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "One timer: the alive test and the loss declaration use the same time, and a probe missed inside it is not a loss. This narrows the row "After a failure, when the VPP process is alive": Ze continues from where it is only through form (1) below, inside the timer, and a declared loss is never adopted" | departs | The design has two limits. His row "Two limits" supersedes this one; removing it waits for his `decision-change` |
@@ -960,13 +786,13 @@ phase that edits the file reads the page first.
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "A process on VPP's API socket whose pidfd does not resolve to the configured systemd unit is reported, never refused or killed ("We should report but not refuse if the customers have changed the software, for example. It may mean that we have an out of date configuration. We should make sure the customer updates it but not cause a routing outage."). ze doctor names the process, the configured unit, that the configuration may be out of date, and the exact fix, and Ze keeps working with that process" | departs | His rows of 2026-12-24 narrow it. For Ze's own VPP outside the unit the design is the row while that VPP works (D-5, D-10); after a failure Ze ends it (B-4). A VPP that is not Ze's own is reported and not used (B-3). Correcting the row waits for his `decision-change` |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "no installation of Ze is without it" | agrees | Where Ze's VPP comes from is `spec-vpp-embedded-runtime.md`; this design only asks whether the running one is it. His row of 2026-12-24 on the embedding narrows this one |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "When Ze finds no VPP in its own folder it starts none" | agrees | `exec` starts Ze's own program only (D-1, D-5) |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "that one version is used everywhere. In Thomas's words" | agrees | The labs run Ze's v26.06. The V facts were read at v25.10 and are read again at the pin (A-9) |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "that one version is used everywhere. In Thomas's words" | agrees | The labs run Ze's v26.06. The V facts were re-read at v26.06 (`c3200b88dc`); A-9 verifies them with Ze's patches |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Every appliance image carries Ze's VPP, test images included" | agrees | The appliance uses `exec` with that VPP |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "nFPM stays the tool that assembles the package" | agrees | Packaging is not touched |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "The first release ships the Linux kernel data plane and carries no VPP" | agrees | This spec is post-release (A-7) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Ze starts VPP only in a way that it controls" | agrees | The two methods of D-1; no other configuration can be written |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Who starts VPP and which VPP runs are two questions" | agrees | D-5 asks the two questions one by one |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "the hashes of its files, so one file is deployed" | agrees | D-5 judges the running program by those hashes; the embedding itself is `spec-vpp-embedded-runtime.md` |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "the hashes of its files, so one file is deployed" | agrees | D-5 verifies the start record under `/run/ze-vpp` (pidfs identity + bundle manifest digest) against the manifest this Ze carries without reading `/proc/<pid>/exe`; `spec-vpp-embedded-runtime` owns the embedding and manifest |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Without Ze's own VPP, Ze refuses to run the VPP backend" | agrees | D-1 refuses at commit, D-5 at run time (AC-18) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "every other package carry the same single `ze` program, with VPP inside it" | agrees | Packaging is not touched. The polkit rule and the VPP unit are install steps (D-9) |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Ze does not work with a VPP that is not its own" | agrees | D-5, AC-18, AC-34 |
@@ -1006,7 +832,7 @@ phase that edits the file reads the page first.
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "reaches the peers without the reactor lock `r.mu`" | agrees | The reactor is untouched |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-18 | "choose their peers under the lock, release it, and then write" | agrees | The reactor is untouched |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An incomplete BGP peer definition" | agrees | Untouched |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An accepted configuration commit retries every BGP neighbour" | agrees | Untouched here. The new spec on the address that BGP uses has to say what a commit does to a dormant peer |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An accepted configuration commit retries every BGP neighbour" | agrees | Untouched here; `spec-bgp-local-address-lifecycle` already landed the dormant-peer behavior |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "are leaf-lists, so the config editor adds" | agrees | Untouched |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-28 | "Table-0 MPLS ingress pushes flow through" | agrees | The replay after a restart takes them from the system RIB, as today |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-09 | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | Untouched |
@@ -1015,6 +841,7 @@ phase that edits the file reads the page first.
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-23 | "Ze never starts with a policy route" | agrees | Untouched |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-24 | "Ze executes itself once and runs the last configuration" | agrees | A saved config that still says `external` is refused text, so Ze runs the earlier configuration as this row says, and reports the replacement leaf |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "starts each declared external program in query mode" | agrees | Untouched |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-25 | "runs as one VRF-aware process serving all network instances (Option B2)" | agrees | Untouched: routing plugins stay single VRF-aware processes; this spec does not spawn per-VRF plugins or key VPP supervision by network instance |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | decision of 2026-12-12 | "Static policy groups hold values without per-entry expiry" | agrees | Untouched |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | decision of 2026-12-13 | "All firewall tables referencing a dynamic policy group share its learned addresses" | agrees | Untouched |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | decision of 2026-12-13 | "Refresh the shared expiry of a learned address" | agrees | Untouched |
@@ -1023,19 +850,19 @@ phase that edits the file reads the page first.
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | "Ze excludes BGP route-flap dampening (RFC 2439)" | agrees | The limits here act on VPP restarts and suppress no route by its flap history |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "is the candidate family toward the peer whose answer changed" | agrees | Untouched |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "A peer's link scope is published by the watch fan-out" | agrees | Untouched |
-| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "A commit that removes an address BGP uses is refused" | agrees | Nothing here contradicts it. The new spec builds it (D-8) |
-| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "The loss of its local address does not stop an established session" | agrees | A loss and a withdrawal stop no session (AC-19). The dormant peer is the new spec's, and AC-21 proves it over VPP |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "A commit that removes an address BGP uses is refused" | agrees | Nothing here contradicts it; `spec-bgp-local-address-lifecycle` already landed it |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "The loss of its local address does not stop an established session" | agrees | A loss and a withdrawal stop no session (AC-19); `spec-bgp-local-address-lifecycle` already landed the dormant peer, and AC-21 proves it over VPP |
 | `docs/architecture/route-selection.md` | Design decisions | decision of 2026-11-28 | "resolves next hops against directly connected networks" | agrees | It is what makes a route unusable when a withdrawal removes the connected route (A-16) |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "End the historical 4.2 api-flow comparison" | agrees | Untouched |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race" | agrees | Untouched |
 | `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init` claims every discovered device by default, including the ones another program owns. `ze init --confirm` asks about each discovered device and writes only the ones the operator confirms" | agrees | Untouched: this design discovers no device |
 | `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init --confirm` takes only an explicit answer: `yes`, `y`, `no` or `n`. Anything else, an empty line included, is not accepted, and the same device is asked again" | agrees | Untouched |
-| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 | "Interface and neighbor change re-advertisement runs the first flip immediately, then coalesces bursts behind a per-peer cooldown with at most one queued trailing re-pass; BGP route flap dampening (RFC 2439) is a separate concept and, if ever implemented, must be an option off by default ("flap dampening should be an option and off by default as since the RFC it was found to not help. 1A is fine.")" | agrees | The re-advertisement path is unchanged; the session stop is a different reaction and adds no settle delay and no dampening |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 | "Interface and neighbor change re-advertisement runs the first flip immediately, then coalesces bursts behind a per-peer cooldown with at most one queued trailing re-pass; BGP route flap dampening (RFC 2439) is a separate concept and, if ever implemented, must be an option off by default ("flap dampening should be an option and off by default as since the RFC it was found to not help. 1A is fine.")" | agrees | The re-advertisement path is unchanged; this spec adds no settle delay, no BGP session stop, and no dampening |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires (`Suite.KernelCapabilities` unioned with selected `ScenarioPlan.KernelCapabilities`); suites whose selected scenarios require none run without unrelated kernel features (such as SRv6 or IPsec)" | agrees | The `vpplifecycle` suite declares only what its scenarios need |
-| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "D-1, a VPP API loss with the process alive, is resolved by the VPP lifecycle rules: a live VPP that Ze cannot adopt is killed and restarted, so its exit proof always arrives and retires the retained owners" | departs | For a foreign process only: R-12 forbids the kill, so the exit proof does not always arrive. C-15 |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "D-1, a VPP API loss with the process alive, is resolved by the VPP lifecycle rules: a live VPP that Ze cannot adopt is killed and restarted, so its exit proof always arrives and retires the retained owners" | departs | One narrow case: Ze's own VPP started outside the unit by another user that Ze has no kernel permission to signal (D-5, AC-33); the exit proof arrives when that process exits. A VPP not Ze's own is never used or programmed (B-3), so PPPoE admits no sessions on it |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "When Ze adopts the VPP, retained owners are read back by exact identity over the new connection of the same pidfd-proven process, and cleaned there (option C)" | agrees | Form (1) always uses a new connection to the same proven process (D-7) |
 | `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "Adoption happens only inside the single VPP loss timer: a reconnect to the same pidfd-proven process whose full readback matches (option C) keeps the sessions. A declared loss is never adopted: Ze kills the process through the retained pidfd, waits for its exit proof, restarts and reconfigures VPP as at boot, and PPPoE tears its sessions down per OD-2 and lets subscribers redial. The provider holds the process lease, which gives the identity proof, the kill and the exit proof. This narrows the row "When Ze adopts the VPP" to the single timer, and the D-1 row's "cannot adopt" to every declared loss" | departs | His later row on the two recovery forms supersedes it; removing it waits for his `decision-change` |
-| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "D-1 (a VPP API loss with the process alive) resolves on the VPP lifecycle's two recovery forms. Form (1), inside the reconnect-and-verify limit that follows the failed alive test: the same pidfd-proven process answering with the data Ze configured is enough to adopt it, and the PPPoE sessions are kept. The retained owners are read back by exact identity over the new connection of that process and cleaned there (option C), as part of the background reconciliation; a mismatch it finds is repaired, never treated as a loss. Form (2), a forced restart: Ze kills the process through the retained pidfd, waits for its exit proof, restarts and reconfigures VPP as at boot, and PPPoE tears its sessions down per OD-2 and lets subscribers redial. The provider holds the process lease, which gives the identity proof, the kill and the exit proof. This supersedes the row "Adoption happens only inside the single VPP loss timer" (the single timer, adoption on a full readback match, and "a declared loss is never adopted"), and narrows the D-1 row and the row "When Ze adopts the VPP" to these two forms" | agrees | D-4 and D-7; `adopted` is the event PPPoE keeps its sessions on. The foreign exception to its form (2) is C-15 |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "D-1 (a VPP API loss with the process alive) resolves on the VPP lifecycle's two recovery forms. Form (1), inside the reconnect-and-verify limit that follows the failed alive test: the same pidfd-proven process answering with the data Ze configured is enough to adopt it, and the PPPoE sessions are kept. The retained owners are read back by exact identity over the new connection of that process and cleaned there (option C), as part of the background reconciliation; a mismatch it finds is repaired, never treated as a loss. Form (2), a forced restart: Ze kills the process through the retained pidfd, waits for its exit proof, restarts and reconfigures VPP as at boot, and PPPoE tears its sessions down per OD-2 and lets subscribers redial. The provider holds the process lease, which gives the identity proof, the kill and the exit proof. This supersedes the row "Adoption happens only inside the single VPP loss timer" (the single timer, adoption on a full readback match, and "a declared loss is never adopted"), and narrows the D-1 row and the row "When Ze adopts the VPP" to these two forms" | departs | D-4 and D-7 match on every VPP Ze can signal; `adopted` is the event PPPoE keeps its sessions on. One narrow departure: this row's `It forbids` forbids "holding PPPoE service fenced until VPP happens to exit", which AC-33 departs from when another user started Ze's own VPP outside `ze-vpp@<release>.service` and the kernel refuses SIGKILL (Ze starts no second VPP beside it, withdraws at the deadline, and PPPoE stays fenced until that process exits). A VPP not Ze's own is never used or programmed (B-3), so PPPoE admits no sessions on it |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -1048,9 +875,9 @@ phase that edits the file reads the page first.
 0. Inside the alive-test time: a late probe changes nothing
 1. Loss: the alive test fails or the exit is proven; the VPP component declares it, emits the declared-loss event and fences mutations
 2. Form (1), inside the reconnect-and-verify limit: Ze reconnects; the same process answering with its configured data is adopted with no kill and no withdrawal, the fence lifts, and each owner reconciles in the background, repairing what it finds
-3. Terminal, when the limit expires without form (1) or the exit is proven: read the systemd unit fresh, kill through the retained pidfd unless the exit is already proven (never a VPP that is not Ze's own), wait for the exit proof
-4. Recovery (form 2): restart by the method or prove the unit's own restart, check the new identity, apply interfaces and LCP pairs, replay the FIB
-5. Withdrawal, only past the recovery deadline or the crash-loop limit: `addr-removed` for each address and then `down` for each VPP-backed interface, the routing reactions, and a `ze doctor` report. No BGP event exists: routes reach BGP by leaving the system RIB. Then retries with a growing backoff, and `up` and `addr-added` when one recovers
+3. Terminal, when the limit expires without form (1) or the exit is proven: read `ze-vpp@<release>.service` fresh, kill through the retained pidfd unless the exit is already proven (never a VPP that is not Ze's own), wait for the exit proof
+4. Recovery (form 2): restart by the method (`exec` or `ze-vpp@<release>.service`) or prove the unit's own restart, verify the start record under `/run/ze-vpp` (pidfs identity + expected manifest digest) and the new process identity, apply interfaces and LCP pairs (with every previously bound port present), wait for no unanswered firewall apply and no links waiting for firewall rules, and request the FIB replay
+5. Withdrawal, only past the recovery deadline or the crash-loop limit: `addr-removed` (and `instance-addr-removed` for named network instances) for each address, then `down` for each VPP-backed interface, the routing reactions (connected routes leave via address removals), and a `ze doctor` report. No BGP event exists: routes reach BGP by leaving the system RIB, and dormant BGP peers (`spec-bgp-local-address-lifecycle`) wake when addresses return. Then retries with a growing backoff (up to 60 s), and `up` and `addr-added` (`instance-addr-added`) when one recovers (after the 60 s to 600 s stability wait for a crash-loop withdrawal)
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -1058,9 +885,9 @@ phase that edits the file reads the page first.
 | VPP component to its consumers | EventBus `vpp` namespace, a published contract | No |
 | VPP owners to the VPP component | Presence checks and declared long reads registered by Go call in the daemon's process, where every connector user already runs (D-7); reconciliation over the EventBus (`vpp/adopted`) | No |
 | The VPP interface backend to BFD | EventBus `interface/up` and `interface/created`, to reopen a loop | No |
-| Ze's start command to the VPP component | The start record under `/run/vpp`, compared with the identity of the socket's process (D-5) | No |
-| Ze to systemd | `systemctl show`, `start`, `reset-failed`; the peer's cgroup read under the held pidfd | No |
-| iface to routing protocols | EventBus `interface/down` | No |
+| Ze's start command to the VPP component | The start record under `/run/ze-vpp` (pidfs identity + bundle manifest digest), compared with the API socket peer's retained pidfd and expected manifest digest; Ze never reads `/proc/<pid>/exe` (D-5) | No |
+| Ze to systemd | `systemctl show`, `start`, `stop`, `reset-failed` on `ze-vpp@<release>.service`; the peer's cgroup read under the held pidfd | No |
+| iface to routing protocols | EventBus `interface/addr-removed`, `interface/instance-addr-removed`, `interface/down`, `interface/up`, `interface/addr-added`, `interface/instance-addr-added` | No |
 | Ze to VPP | Retained pidfd signal; systemd unit reads and start requests | No |
 
 ### Integration Points
@@ -1098,10 +925,12 @@ leaf in comments only; their config comes from the Go fixtures.
 | EventBus `vpp` namespace | reader | `internal/plugins/iface/vpp/monitor.go`, `StartMonitor` | Names `connected` in a comment only; subscribes to nothing in the namespace today | Change: subscribes to `adopted`, `reconnected`, `withdrawn` and `recovered` to publish the interface events of D-8 |
 | EventBus `vpp` namespace | reader | `internal/plugins/firewall/vpp/backend_linux.go`, `internal/plugins/traffic/vpp/backend_linux.go`, `internal/plugins/static/backend_vpp_linux.go`, `internal/component/ike/dataplane/vpp.go` | Each calls `vpp.GetActiveConnector`; none subscribes. Firewall, traffic and static already apply again after a restart, through `iface.FollowDataplaneRestored` | Change: the IKE data plane applies again after a restart too, and all four apply again on `adopted` |
 | EventBus `vpp` namespace | reader | `internal/component/l2tp/pppoe/dataplane/vpp/api.go` and its package | Registers `RegisterProcessExitObserver`; no event subscription | Preserve here; its `lost`, `adopted` and `reconnected` reactions are the PPPoE spec's |
+| EventBus `vpp` namespace | reader | `internal/component/bfd/bfd.go` | Does not subscribe today | Change: subscribes to `reconnected` (form 2 only, never `adopted`) to invoke `session.Machine.ForwardingPlaneReset()` on VPP-backed sessions still in `Up` or `Init` (`[RFC5880-6.8.15-1] [MUST]`) |
 | EventBus `vpp` namespace | reader | Tests: `startup_readiness_ownership_integration_linux_test.go` (asserts connected, disconnected, reconnected, disconnected) and the other `internal/component/vpp` tests; `internal/component/iface/config_test.go`; `internal/core/events/events_test.go` | They assert or emit the three existing names | Preserve: the three names and their empty payload do not change. The ownership test gains the `lost` it now sees before a loss's `disconnected` |
 | EventBus `vpp` namespace | reader | A third-party plugin, by `SubscribeEventsInput` with namespace `vpp` | `docs/architecture/api/process-protocol.md` has no section for the namespace, though `events.go` names that page | Change: the page gains the section, with the table of D-8 |
 | Config leaf `vpp external` | reader | `internal/component/vpp/yang/ze-vpp-conf.yang` (the leaf and two descriptions); `config.go` (the field, the known keys, the parse) | The schema and the parser | Change: the leaf is removed; `restart` and `recovery` are added |
 | Config leaf `vpp external` | reader | `internal/component/vpp/vpp.go` (`runWithOps`, `runOnce`), `managed_startup.go` (`checkManagedStartupCLI`), `startup_cli.go` (`activateManagedRuntime`) | Branch on `VPPSettings.External` | Change: branch on the method |
+| Active VPP mode accessor `vpp.GetActiveVPPExternal` | writer / reader | Writer: `internal/component/vpp/vpp.go` (`setActiveVPPExternal`, `GetActiveVPPExternal`). Production readers: `internal/plugins/iface/vpp/bond.go` (`ShouldDrainBonds`), `internal/plugins/iface/vpp/host_side.go` (`fixMissingNetns`), `internal/plugins/iface/vpp/host_netns.go` (`processPlace`). Test readers: `internal/plugins/iface/vpp/bond_test.go`, `bond_deployment_integration_linux_test.go`, `lcp_test.go`, `register_test.go` | Reports `external` boolean to `iface/vpp` | Change: replace with `GetActiveVPPRestartMethod` / `setActiveVPPRestartMethod` in Phase 1; `ShouldDrainBonds` and `fixMissingNetns` apply only under `exec` (under `systemd`, VPP outlives Ze and may run in another namespace), and `processPlace` still calls `vppPeerNetns()` under `systemd` (R-9) while `exec` implies `placeOwn` |
 | Config leaf `vpp external` | writer | `internal/test/fixture/misc_fixture_vpp.go`, `misc_fixture_vpp_shutdown.go`, `plugin_fixture_16_vpp.go`, `register_vpp_mpls_ldp_pop.go` | Write `external true` into the daemon config of the `.ci` suite | Change: `restart method exec`, with the stub as the program (C-13) |
 | Config leaf `vpp external` | writer | `internal/le/test/deployment/vppevidencescenarios.go` (`vppExternalConfig`), `vppifacescenarios.go` (`vppBase`, `vppBaseLCP`), `vpppppoe/product_plan.go` (`productConfigWith`), `vpp_srv6_managed_integration_test.go` (`external false`) | Write the leaf into lab configs | Change: `restart method exec` with `startup-conf` where the lab writes its own file; the labs stop starting VPP themselves |
 | Config leaf `vpp external` | reader | `internal/le/test/deployment/vpppppoe/product_state_test.go`; the unit tests of `internal/component/vpp` that set `External` | Assert the text or the field | Change: converted with the leaf |
@@ -1113,7 +942,7 @@ leaf in comments only; their config comes from the Go fixtures.
 | EventBus `interface` namespace | reader | `internal/component/iface/resolve.go` (`bindEvents`), `register.go`, `iface.go`, `link_queue.go`, `unnumbered_donor.go` | The resolver and the component's own consumers | Preserve: the event format and the fan-out are unchanged, and they carry the new publications to OSPF, IS-IS, LDP, VRRP and static. Change, outside the wire: the `Binding` the resolver answers gains the kernel control device (finding 12) |
 | EventBus `interface` namespace | reader | `internal/plugins/ospf/transport/transport.go`, `internal/plugins/ospf/v3/transport/transport.go`, `internal/plugins/isis/transport/transport.go`, each through `iface.Subscribe` (`subscribeIface`) | Open on `up` and `appeared`, close on `down`; an `up` for an open interface is ignored | Change: an `up` or `appeared` for an open interface rebinds when the kernel device changed (D-8). The `down` reaction is preserved |
 | EventBus `interface` namespace | reader | `internal/plugins/rsvpte/register.go`; `internal/plugins/connected/eventbus.go`, `connected.go`; `internal/plugins/ospf/transport/transport.go` (`enqueueAddrEvent`); `internal/component/ike/engine/dynamic_wan.go` | Read `down` or the address events from the bus | Preserve: unchanged. Each now also hears a withdrawal |
-| EventBus `interface` namespace | reader | `internal/component/bgp/reactor/reactor_iface.go` and its package; `internal/component/bfd/session_identity.go` and its package | Neither subscribes today (finding 3) | BGP: unchanged. BFD: change, it subscribes to `up` and `created` to reopen a loop (D-8, C-20) |
+| EventBus `interface` namespace | reader | `internal/component/bgp/reactor/reactor_iface.go`; `internal/component/bfd/bfd.go` | Neither subscribes today (finding 3) | BGP: unchanged (`spec-bgp-local-address-lifecycle` already landed). BFD: change, `internal/component/bfd/bfd.go` subscribes to `up` and `created` to reopen a bound loop (D-8, C-20) |
 | EventBus `interface` namespace | reader | A third-party plugin subscribed to the namespace | The published event format | Preserve: no name or payload changes |
 
 ### Architectural Verification
@@ -1136,19 +965,19 @@ leaf in comments only; their config comes from the Go fixtures.
 | A-3 | A full replay of route adds onto a live VPP stops no forwarding | V-5: route add is thread safe and takes the barrier only on pool growth; a re-add grows nothing | Form (1) would stall forwarding in the background | A lab run that forwards traffic through a form (1) replay and counts drops | unvalidated |
 | A-10 | The OSPFv2, OSPFv3 and IS-IS transports and engines can move an interface to a new kernel device without their interface-down event, so the adjacency survives the rebind | Read at design (2026-11-23), not run. OSPFv2 transport: `HandleLinkUp`, `linkDown`, `rxLoop`, `receiveEnded`, `RescanInterfaces`, `addrWorker`, `JoinAllDRouters`. OSPFv3 transport: `HandleLinkUp`, `linkDown`, `rxLoop`. IS-IS transport: `subscribeIface`, `openEnabledInterface`, `linkDown`, `CircuitID`. Backends: `readLoop`, `resolveOSPFInterface`, `resolveInterface`. OSPF engine: `onInterfaceUp`, `onInterfaceDown`, `runningByIfIndexLocked`, `grInterfaceID`. IS-IS engine: `launchCircuitGoroutine`, `buildCircuit`, `onCircuitDown`, `localCircuitID`. Resolver: `onLinkEvent`, `sendLatest`, `bindEvents`, `resolve`. Verdict: it does not hold as first written, and holds with the changes of D-8's rebind table. No transport moves an open interface today, and the index of the event is VPP's, not the kernel's (finding 12), so the rule cannot be "another index in the event". With the control device in the binding, OSPFv2 needs its transport only; OSPFv3 also needs its Interface ID preserved and its IPsec installed again; IS-IS needs a moved callback and an engine re-key. Nothing read forbids any of the three | A protocol that cannot keep its adjacency loses it on every restart under C-8 (a), and the choice goes back to Thomas for that protocol with (b)'s costs | The rebind unit tests of each transport and engine, and AC-32 in the lab against FRR | unvalidated |
 | A-12 | The LCP pair and the address of an interface are in the kernel by the time the reconcile has published the last of `created`, `up` and `addr-added` for it | The order of the reconcile in `config_apply.go` was read at design by position only, not traced: the pair is set up after the interface is created (`SetupLCPPair`). In the loopback path the pair is set up directly after the create, and admin-up and the addresses are applied later, so `up` and `addr-added` follow the pair there. The second `SetupLCPPair` call site was not traced | A rebind finds no control device at the event and waits for the 30 s rescan, which can outlast a dead interval | Reading the order in phase 3, the second `SetupLCPPair` call site included. If the pair follows the last event, the VPP backend publishes `up` again once the pair exists | unvalidated |
-| A-13 | A recreated linux-cp TAP carries the MAC of the one it replaced, so the IS-IS SNPA and the OSPFv3 link-local source do not change | linux-cp gives the TAP the MAC of its VPP interface, as the design agent understands it; not read in VPP at the pin | A LAN IS-IS neighbor sees another SNPA and forms a new adjacency, and OSPFv3 sends from another source address: the adjacency is not kept for that protocol | Read at the pin at design (2026-11-23): in `lcp_itf_pair_create` (`src/plugins/linux-cp/lcp_interface.c`) the TAP's host MAC is copied from the Ethernet address of the VPP interface it shadows (`mac_address_copy` into `host_mac_addr`). So the TAP's MAC is the VPP interface's, and it is the same after a restart wherever VPP gives that interface the same MAC: a hardware NIC does. The MAC VPP gives a loopback or a sub-interface on a new process was not read. Phase 3 reads it; AC-32 proves it in the lab | unvalidated |
+| A-13 | A recreated linux-cp TAP carries the MAC of the one it replaced, so the IS-IS SNPA and the OSPFv3 link-local source do not change | Read at the pin in `lcp_itf_pair_create` (`src/plugins/linux-cp/lcp_interface.c`): the TAP's host MAC is copied from the Ethernet address of the VPP interface (`mac_address_copy` into `host_mac_addr`) | A LAN IS-IS neighbor sees another SNPA and forms a new adjacency, and OSPFv3 sends from another source address: the adjacency is not kept for that protocol | Hardware NICs keep their hardware MAC across a VPP restart, and VLAN sub-interfaces inherit their parent's MAC. For loopbacks (`CreateLoopback` in `internal/plugins/iface/vpp/ifacevpp.go`), VPP derives a deterministic default MAC from the loopback instance number unless an operator configures an explicit MAC via `SetMACAddress` (`plan/post-release/features/spec-vpp-loopback-mac.md` tracks host-unique deterministic loopback MACs); if loopback creation order shifts on a restart, an unconfigured loopback's MAC can change. Phase 3 verifies loopback and sub-interface MAC stability across a restart; AC-32 proves it in the lab | unvalidated |
 | A-14 | BFD's per-packet pin (`pktinfoPin`) is given the kernel ifindex of the session's device as it is at each send, not one kept from the session's creation | Not traced at design: only `pktinfoPin` and `resolveLoopDevices` were read, not the caller that supplies the index | Sessions on an unbound loop keep sending to the deleted TAP's index after a restart and never return | Reading the caller of `sendControl` in phase 6. If the index is kept, the session resolves it again on the `up` the BFD component now reads | unvalidated |
 | A-11 | The label replay after an adoption, one barrier per label message, stalls forwarding by less than a route dump would | No MPLS message is thread safe in VPP at the pin (the main session's read); A-3 covers the IP replay only | An adoption on a box with many labels stalls forwarding | The `vpp-freeze-adopt` lab with a label table, counting drops through the replay | unvalidated |
-| A-4 | The cgroup of a process, read while its pidfd is held and then checked alive, names its unit on cgroup v2 and on the hybrid layout | The research's fallback for S-3 | The foreign check misreports on some hosts | A unit test over both layouts, and the systemd lab | unvalidated |
+| A-4 | The cgroup of a process, read while its pidfd is held and then checked alive, names its unit on cgroup v2 and on the hybrid layout | The research's fallback for S-3 | The outside-unit check misreports on some hosts | A unit test over both layouts, and the systemd lab | unvalidated |
 | A-5 | Signal 0 through a pidfd answers the same permission as SIGKILL would | The kernel applies one permission rule to every signal | The doctor check passes and the kill is refused | A test that probes and then kills a process of Ze's user, and probes one of another user | unvalidated |
 | A-6 | `firewall/vpp`, `traffic/vpp`, `static` on VPP and the IKE VPP data plane each have an apply entry point that can run again on an event | Built for the first three (`iface.FollowDataplaneRestored`, commit e2204e092f), not run on a real VPP; the IKE data plane opens one channel when it is made and was not traced further | The IKE reaction needs more than a subscription | Reading the IKE apply path in phase 5 | unvalidated for IKE |
 | A-7 | VPP reports an admin-up event after `iface` reapplies on a new process, so `interface/up` follows `created` | `monitor.handleEvent`; today's reconnect relies on it | No `up` follows the `created` of a restart, the rebind of D-8 has no trigger but the 30 s rescan, and the protocols stay on a dead socket until then | AC-11 and AC-32 in the lab | unvalidated |
 | A-8 | The orphan a crashed Ze leaves under `exec` is handled by the existing pre-start cleanup | `cleanup_prestart_linux_test.go` exists; the path was not read at design | A Ze restart under `exec` meets a VPP it did not start | Reading the cleanup path in phase 2 and a test that restarts Ze over a live child | unvalidated |
 | A-9 | The facts of V-1 to V-11 hold with Ze's patches, and S-1 to S-6 hold as the research read them | The V facts were read at v26.06 without the patches, except the two details named above that table | A limit or a reaction rests on a wrong fact | The implementer re-reads each producer its phase rests on, at the pin | unvalidated |
-| A-15 | The start record names the process on the socket: the pidfs identity that the start command reads of itself is still the identity of the process after it became VPP, and Ze reads the same value through SO_PEERPIDFD | pidfs gives each process one identity for its life, and becoming another program keeps the process. Not run. This replaces reading the running program, which the kernel may refuse to Ze's user | Ze cannot prove its own VPP, and refuses it | A Linux test of the start command with the stub bundle, in phase 2, before anything depends on the record. Fallback: the child or the unit alone proves the process, and a VPP outside the unit counts as not Ze's own, which needs Thomas because B-4 says otherwise | unvalidated |
+| A-15 | The start record under `/run/ze-vpp` names the process on `/run/ze-vpp/api.sock`: the pidfs identity that the start command of `ze-vpp@<release>.service` (or appliance spawn) writes before exec is still the identity of the process after it became VPP, and Ze reads the same value through SO_PEERPIDFD | pidfs gives each process one identity for its life, and becoming another program keeps the process. Not run. This removes any need to read `/proc/<pid>/exe`, which the kernel refuses when VPP holds capabilities Ze lacks | Ze cannot prove its own VPP, and refuses it | A Linux test of the start command with the stub bundle, in phase 2, before anything depends on the record. Fallback: the child or the unit alone proves the process, and a VPP outside the unit counts as not Ze's own, which needs Thomas because B-4 says otherwise | unvalidated |
 | A-16 | When a withdrawal removes the connected route, the BGP RIB stops using the routes whose next hop it resolved | The BGP RIB resolves next hops against connected routes (`docs/architecture/route-selection.md`); the removal was not traced | A BGP session with a long or no hold time keeps drawing traffic to a dead data plane after the withdrawal | `vpp-withdraw-frr` with a session whose hold time is 0 | unvalidated |
 | A-17 | VPP as Ze's user drives a network card, uses hugepages and forwards | It started without root in a container and made a tap, a loopback and a linux-cp pair (B-1); a card, hugepages and forwarding were not tried | The unit needs more rights than D-9 lists | A lab on hardware or with a passed-through card, owed by the owner of the unit | unvalidated |
-| A-18 | The functional tests can run the stub although it is not Ze's own VPP | D-5 refuses every program whose hash Ze does not carry, and `ze.vpp.binary` names the stub. An environment variable that also switches the check off would let anyone who starts Ze run another VPP, against B-3 | No `.ci` over the stub can run, or B-3 has a hole | `spec-vpp-embedded-runtime.md` owns the hashes and has to answer it. Proposed: the `ze` program built for the tests carries the hash of the stub, and no setting of a shipped `ze` changes the hashes | unvalidated |
+| A-18 | The functional tests can run the Go VPP stub although it is not the production VPP binary | D-5 refuses every process without a start record under `/run/ze-vpp` matching the expected bundle manifest digest. An environment variable that disabled or overrode the manifest check in a shipped `ze` would let anyone run another VPP, violating B-3 | No `.ci` over the stub can run, or B-3 has a hole | Shared contract with `spec-vpp-embedded-runtime`: the fixture places a stub bundle via the Ze-folder override and the stub writes the same start record; ONLY the `ze` built for tests carries the stub bundle's manifest digest, and no setting or environment variable of a shipped `ze` changes or disables accepted manifest hashes | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -1160,7 +989,7 @@ leaf in comments only; their config comes from the Go fixtures.
 | R-5 | A forked protocol plugin does not hear the withdrawal, because the interface resolver delivers by a Go call in the daemon's process | A forked OSPF or IS-IS keeps its adjacency state after `vpp/withdrawn` | The withdrawal is on the raw bus, which crosses the split. The resolver's reach is an existing gap this spec does not widen; it is reported to the main session for a journal row |
 | R-6 | Two commits race the state machine: a config change that replaces the manager during a recovery | A `disconnected` with no `lost` during a recovery | A replacement ends the recovery in hand and starts as at boot; the test plan carries the case |
 | R-7 | Ze's backoff and systemd's start limit fight: Ze resets the unit faster than the operator expects | `reset-failed` in the journal every attempt | Ze resets only on its own backoff, which reaches one attempt a minute |
-| R-10 | The withdrawal lands before the dormant peer exists. A BGP peer whose session ended then dials every few seconds from an address the router does not hold | The log of failed dials during a withdrawal | The phase order: the withdrawal waits for the new spec (phase 2) |
+| R-10 | Dormant BGP peer behavior during a withdrawal | Prerequisite `spec-bgp-local-address-lifecycle` already landed (`f2345f8fe3`, `30054e07d9`, `c5184ae13e`, `350d5f85e5`), so `PeerStateIdleHold` (`address-wait`) and `verifyLocalAddressKept` are already in `main` | Verified end to end over VPP in AC-21 (`vpp-withdraw-frr`) |
 | R-11 | Two specs build the worker that applies a late device | Two apply paths for one entry | D-12: one worker, owned by `spec-iface-apply-on-device-appear.md` |
 | R-8 | The spec is large for one implementation: the lifecycle, six owners' reactions, BFD, systemd and three labs | A phase that cannot finish inside one agent | The phases are cut so each lands alone; the main session may re-cut them into child specs |
 | R-9 | A declared long read hides a hang: the main thread stops inside Ze's own dump and no probe is counted | A loss with cause `alive-test` whose report says a long read was open | The read extends the alive test to `long-read-time` and never suspends it (D-7, AC-30); the report names the read and the leaf. A full-table dump slower than the bound is killed, which the report also says, with the leaf to raise |
@@ -1182,29 +1011,12 @@ leaf in comments only; their config comes from the Go fixtures.
 
 ## Acceptance Criteria
 
-Written at design (2026-11-23). The paragraph is the recorder's outline, kept
-as recorded; the table below it is the criteria. The values are the defaults
-of D-2. Each rule gets a row: an enabled VPP with no method refused at verify; a
-probe missed inside the alive-test time changes nothing; a failed alive test
-declares the loss; a same-process reconnect inside the reconnect-and-verify
-limit that answers with its configured data is adopted with no kill and no
-withdrawal, and a mismatch background reconciliation finds is repaired with
-no kill; a slow FIB dump never kills a healthy VPP; a proven exit declares the
-loss at once; the limit expiring without form (1) ends in a terminal process,
-the exit proof, a restart by the method (or a proven unit restart) and a
-reconfiguration, with nothing withdrawn while it recovers and no F bit on
-re-open; Ze's own protocol timers keep running during recovery; the systemd
-unit's settings are read fresh at each declared loss; a foreign process on
-the socket is reported by `ze doctor` and neither refused nor killed; passing
-the recovery deadline or the crash-loop limit takes VPP-backed interfaces
-down in Ze's model so IGP and BGP peers are updated, and `ze doctor` reports
-it; after a withdrawal Ze keeps retrying, and a recovery brings the interfaces
-and routes back with no operator action.
+The values below are the defaults of D-2.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | A commit enables VPP with `restart method systemd` and a unit that does not exist | The commit is refused; the message names the unit, says Ze could not restart VPP without it, and gives the two fixes (name an existing unit, or select `exec`) | A config with no `restart` leaf commits and runs under `exec`, because that is the method it has today |
-| AC-2 | A config carries `vpp external` | The commit is refused; the message names `vpp restart method` and `vpp restart unit` as the replacement | None: R-1 leaves no mode where Ze only connects |
+| AC-1 | A commit enables VPP without `restart method`, or sets `restart method systemd` when `ze-vpp@<release>.service` is not installed or Ze cannot control it, or sets `restart method exec` when Ze lacks a capability VPP needs | The commit is refused; the message names what is missing (`vpp restart method` with values `exec` and `systemd`; `ze-vpp@<release>.service` and the install command; or `systemd` as the method when `exec` lacks capabilities). At boot/run time, unit-absent reports `doctor-vpp-unit-missing` and polkit-control refusal reports `doctor-vpp-unit-control` (owned by `spec-vpp-embedded-runtime`), while missing/invalid restart method or missing `exec` capability reports `doctor-vpp-restart-method` with zero duplicate findings | None: B-2 forbids an enabled VPP with no valid restart method |
+| AC-2 | A config carries `vpp external` | The commit is refused; the message names `vpp restart method` (`exec` or `systemd`) as the replacement | None: R-1 leaves no mode where Ze only connects |
 | AC-3 | `alive-time` plus `verify-time` is at or above `deadline`, or a value is outside its range | The commit is refused naming the three leaves and the rule | Every combination below the deadline, because the operator tunes them to the site (V-11) |
 | AC-4 | VPP answers no probe for less than `alive-time`, the socket open | VPP stays Ready: the same process, no `vpp` event, every session and adjacency over it still established, `ze doctor` clean | Any number of late probes inside the time: R-4 says a probe missed inside it is not a loss |
 | AC-5 | VPP answers no probe for `alive-time`, the socket open | Ze publishes `vpp/lost` with cause `alive-test`, then `vpp/disconnected`; `ze doctor` reports the loss, its cause and the next step; every VPP-backed interface is still up in Ze's model | The interfaces, addresses and routes stay: R-6, the loss itself withdraws nothing |
@@ -1219,15 +1031,15 @@ and routes back with no operator action.
 | AC-13 | Under `systemd`, the unit is activating or in auto-restart after the exit proof | Ze sends no start request, waits, and proves the restart: the new peer is in the unit's cgroup under another InvocationID; then it reconfigures | A unit with Restart=no is started by Ze instead (AC-14): no unit policy is required (R-9) |
 | AC-14 | Under `systemd`, the unit is inactive or failed after the exit proof; in a second case its Result is `start-limit-hit` | Ze starts the unit; in the second case it resets the unit first, and the start succeeds | The reset runs only when Ze's backoff allows an attempt |
 | AC-15 | The unit's Restart= setting is changed and reloaded between two losses | The second loss acts on the new setting: Ze starts a unit that no longer restarts itself, or waits for one that now does | No setting is refused: R-9 |
-| AC-16 | Under `systemd`, Ze's own VPP runs outside the configured unit and answers on the API socket | Ze configures it and forwards through it; `ze doctor` reports `doctor-vpp-outside-unit` with the PID, program and cgroup, the configured unit, that the configuration may be out of date, that Ze will end it after a failure, and the fix | The process itself, while it works: B-4 |
-| AC-17 | That VPP stops answering for longer than `alive-time` plus `verify-time` | The loss is declared with `outside-unit` true; the process is ended through the pidfd; the configured unit is started and its VPP is reconfigured as at boot; one restart is counted; the report clears | A process that Ze may not signal stays, and no unit is started beside it: AC-33 |
-| AC-18 | The VPP on the API socket is not Ze's own, or could not be proven to be | Ze sends it no message that changes its state and no signal, and starts no VPP beside it; no VPP-backed interface comes up in Ze's model; `ze doctor` reports `doctor-vpp-not-ours` with the PID, the program and the fix. When the process exits, Ze starts VPP by the configured method and the report clears | The process itself: B-3 says not to use it, and nothing says Ze may end it |
-| AC-19 | Recovery passes `deadline` | `vpp/withdrawn` with reason `recovery-deadline` is published; for every VPP-backed interface Ze publishes `addr-removed` for each address and `down`; the connected and static routes over them leave the system RIB, and what is redistributed from them leaves BGP and the IGPs; OSPF and IS-IS adjacencies over them go down in Ze; `ze doctor` reports the withdrawal, its reason and the next attempt | Interfaces VPP does not back, and the sessions and routes over them, are untouched. BGP routes configured in Ze and advertised over such sessions stay (C-10). Ze stops no BGP session because of the withdrawal: a session with a long hold time, or none, can still be there (B-5) |
+| AC-16 | Under `systemd`, Ze's own VPP (proven by its start record under `/run/ze-vpp`) runs outside `ze-vpp@<release>.service` and answers on `/run/ze-vpp/api.sock` | Ze configures it and forwards through it; `ze doctor` reports `doctor-vpp-outside-unit` with the PID, cgroup, `ze-vpp@<release>.service`, that the configuration may be out of date, that Ze will end it after a failure, and the fix | The process itself, while it works: B-4 |
+| AC-17 | That VPP stops answering for longer than `alive-time` plus `verify-time` | The loss is declared with `outside-unit` true; the process is ended through the retained pidfd; `ze-vpp@<release>.service` is started and its VPP is reconfigured as at boot; one restart is counted; the report clears | A process that Ze may not signal stays, and no unit is started beside it: AC-33 |
+| AC-18 | The VPP on `/run/ze-vpp/api.sock` is not Ze's own (no matching start record for its pidfd or unknown manifest digest) | Ze sends it no message that changes its state and no signal, never reads `/proc/<pid>/exe`, and starts no VPP beside it; no VPP-backed interface comes up in Ze's model; `ze doctor` reports `doctor-vpp-not-ours` with the PID, cgroup/unit when readable, and the fix. When the process exits, Ze starts VPP by the configured method and the report clears | The process itself: B-3 says not to use it, and nothing says Ze may end it |
+| AC-19 | Recovery passes `deadline` | `vpp/withdrawn` with reason `recovery-deadline` is published; for every VPP-backed interface Ze publishes `addr-removed` (`instance-addr-removed` for named network instances) for each address and `down`; the connected and static routes over them leave the system RIB, and what is redistributed from them leaves BGP and the IGPs; OSPF and IS-IS adjacencies over them go down in Ze; `ze doctor` reports the withdrawal, its reason and the next attempt | Interfaces VPP does not back, and the sessions and routes over them, are untouched. BGP routes configured in Ze and advertised over such sessions stay (C-10). Ze stops no BGP session because of the withdrawal: a session with a long hold time, or none, can still be there (B-5) |
 | AC-20 | A third restart is needed inside `crash-loop window` | `vpp/withdrawn` with reason `crash-loop` is published before the third restart is attempted, with the reactions of AC-19 | The first two restarts run with the interfaces up: R-6 |
-| AC-21 | After a deadline withdrawal, VPP stays down, then starts | Ze attempts a restart at growing intervals up to 60 s with no operator command; once recovery ends (D-4), `vpp/recovered` is published, the interfaces and addresses return to Ze's model, adjacencies re-form, a BGP peer that went dormant establishes again, the routes return, and the doctor report clears | After a crash-loop withdrawal the return waits as well: AC-44. The dormant peer is built by the new spec on the address that BGP uses, so its part of this criterion depends on that spec |
+| AC-21 | After a deadline withdrawal, VPP stays down, then starts | Ze attempts a restart at growing intervals up to 60 s with no operator command; once recovery ends (D-4), `vpp/recovered` is published, the interfaces and addresses return to Ze's model, adjacencies re-form, a BGP peer that entered `address-wait` (`spec-bgp-local-address-lifecycle`) establishes again, the routes return, and the doctor report clears | After a crash-loop withdrawal the return waits as well: AC-44 |
 | AC-22 | VPP crashes once, more than `crash-loop window` after its last restart | A new VPP process is started as soon as the exit is proven and reaches Ready, and the restart list then holds one entry | A second crash inside the window waits one second, then two: the backoff still grows inside a loop |
 | AC-23 | A BGP session re-opens after a VPP restart | The OPEN Ze sends carries the graceful-restart capability with the F bit 0 for every family | The F bit Ze sets inside a `ze signal restart` window over the kernel FIB is unchanged (finding 6) |
-| AC-24 | A commit selects `systemd` while Ze may not signal VPP's process or start its unit | The commit is refused; the message names the missing right and the exact fix | At boot and at run time the same condition is reported by `doctor-vpp-restart-method` and Ze keeps working with the VPP it has, so an OS update causes no outage (R-9) |
+| AC-24 | A commit selects `systemd` while Ze may not signal VPP's process or start its unit | The commit is refused; the message names the missing right and the exact fix | At boot and at run time the same condition is reported without refusing to start Ze: polkit/unit-control refusal under `spec-vpp-embedded-runtime`'s `doctor-vpp-unit-control`, and unit `User=` mismatch or signal-0 pidfd kill-permission failure under `doctor-vpp-restart-method` (zero duplicate findings), and Ze keeps working with the VPP it has so an OS update causes no outage (R-9) |
 | AC-25 | Ze stops | Under `exec` the VPP process is gone when Ze has exited; under `systemd` the unit is still active with the same InvocationID | Under `systemd` VPP keeps forwarding through a Ze restart (C-4) |
 | AC-26 | Ze starts while the configured unit already runs VPP | Ze connects, configures it as at boot and reports Ready; the unit's InvocationID is unchanged | Routes a previous Ze left in VPP are swept by the existing mark and sweep |
 | AC-27 | Ze starts under `systemd` and the unit is inactive | Ze starts the unit and reaches Ready | None: R-1 |
@@ -1237,20 +1049,20 @@ and routes back with no operator action.
 | AC-32 | VPP exits and is restarted, and the outage is shorter than the dead or hold time on both sides of an OSPFv2, an OSPFv3 and an IS-IS adjacency over VPP interfaces | Each adjacency is still Full or Up, on a socket bound to the new TAP, and the peer logged no adjacency change; the OSPFv3 Interface ID and the IS-IS local circuit ID Ze sends are the ones it sent before; a static route over the interface stayed in the system RIB throughout; an RSVP-TE LSP over it kept its state and sent no PathErr | An adjacency whose timer expired on either side during the outage is lost by that timer and forms again (A-5, AC-11). On the default timers a hang is such a case: the kill comes at 30 s |
 | AC-36 | OSPFv2, OSPFv3 and IS-IS are enabled on a VPP-backed interface that has an LCP pair, before any loss | Each opens its socket on the pair's TAP, by the TAP's kernel ifindex and not by VPP's index, and its adjacency with a peer on that link reaches Full or Up. On a VPP interface with no LCP pair the open is refused, and the log names the interface and the leaf that creates the pair | The kernel backend, where the control device is the device itself and nothing changes |
 | AC-38 | LDP runs on a VPP-backed interface with an LCP pair; VPP is then killed and restarted, in one case inside the 15 s Hello hold time and in another past it | Before the loss LDP sends and receives Hellos on the pair's TAP and its session with the peer is operational. After the restart, with no `down` published and no Ze restart, discovery holds a socket on the new TAP. In the first case the Hello adjacency and the session never left; in the second both form again and the label bindings return | The adjacency lost by its own hold time in the second case: A-5 |
-| AC-39 | A BFD session is pinned to a VPP-backed interface, alone on its loop so the loop is bound to that device, and a second pair of sessions on two interfaces shares an unbound loop; VPP is killed and restarted | Every session goes Down at its detection time during the outage. After the restart each returns to Up over the new TAP with no Ze restart and no operator command, and its clients are told of both transitions | No session stays Up across the restart: the detection time is shorter than any VPP start, and A-5 lets it run (C-20) |
+| AC-39 | A BFD session is pinned to a VPP-backed interface, alone on its loop so the loop is bound to that device, and a second pair of sessions on two interfaces shares an unbound loop; VPP is killed and restarted (in a second case with a detection time longer than the form 2 restart, and in a third case under form 1 `vpp/adopted`) | On a form (2) restart, every session whose detection time expires goes Down by detection time; any VPP-backed session still in `Up` or `Init` when `vpp/reconnected` arrives is moved by `ForwardingPlaneReset()` to `bfd.SessionState = Down` with `bfd.LocalDiag = 4` (`Forwarding Plane Reset`, `[RFC5880-6.8.15-1] [MUST]`, never `AdminDown`), notifying its clients. After the restart each returns to `Up` over the reopened loop on the new TAP with no Ze restart and no operator command. On a form (1) `vpp/adopted`, forwarding continued, so sessions stay `Up` and `LocalDiag` is not set to `4` | No VPP-backed session stays Up across a form (2) restart: either detection time expires (A-5) or `[RFC5880-6.8.15-1]` forces `Down` with `DiagForwardingPlaneReset` (C-20) |
 | AC-33 | Ze's own VPP outside the unit, which Ze may not signal, stays silent past `deadline` | `vpp/withdrawn` is published with the reactions of AC-19, `ze doctor` names the process, the missing right and the fix, and the unit stays as it was. When the process exits, the unit is started and everything returns | The process: the kernel refuses the signal, and a second VPP beside it would fight for the ports and the socket |
 | AC-34 | While Ze recovers, a VPP that is not Ze's own takes the API socket | `ze doctor` reports `doctor-vpp-not-ours`, the deadline runs, and `vpp/withdrawn` is published when it passes. Ze neither adopts nor configures that VPP | The process itself, as in AC-18 |
 | AC-35 | The unit's RestartUSec exceeds `deadline`; in a second case Ze's own unit has Requires=, BindsTo= or PartOf= on the VPP unit | `ze doctor` reports `doctor-vpp-restart-method`, naming the setting, its value, what it will cause (a withdrawal on every restart; Ze stopped or restarted with VPP) and the exact fix | VPP runs and the commit is accepted: R-9, no unit setting is required or refused |
 | AC-40 | VPP answers its API before a configured port exists, at a first start and after a crash; the port appears later | With no commit, Ze binds the port, applies its configuration and brings it up within two looks of D-12 after it appeared. Until then the port is down in VPP and `ze doctor` reports `doctor-vpp-port-absent` with its name and selector | A port that never appears stays reported, and the other ports work |
 | AC-41 | A commit needs another VPP plugin, so Ze restarts VPP itself | `disconnected` then `reconnected` are published, the new VPP carries the plugin and the configuration, and the restart list has the length it had before. Neither `vpp/lost` nor `vpp/withdrawn` is published | The two events of any new VPP process, as today |
 | AC-42 | VPP cannot start and Ze tries ten times with the same result, then VPP starts | At the default level the log holds one line for the loss, one for each change of state, one for the withdrawal, and one at recovery with the number of attempts, ten | A cause that changes between two attempts is a new line (B-8) |
-| AC-43 | After a restart, a port that was bound before the loss stays absent, or a firewall apply gets no answer | `ze doctor` goes on reporting the recovery with what is missing, and `vpp/withdrawn` is published when the deadline passes | A rule or a setting that VPP refuses is an answer and does not hold recovery open (D-4) |
+| AC-43 | After a restart, a port that was bound before the loss stays absent, a firewall apply gets no answer, or links still wait for their firewall rules | `ze doctor` goes on reporting the recovery with what is missing, and `vpp/withdrawn` is published when the deadline passes | A rule or a setting that VPP refuses is an answer and does not hold recovery open (D-4) |
 | AC-44 | After a crash-loop withdrawal VPP starts, is lost again during the wait, then stays up | The interfaces return 120 s after the end of the second recovery, where the first wait was 60 s. The wait is never more than 600 s, and after 10 minutes up the next one is 60 s again | Interfaces stay withdrawn while VPP is up and the wait runs: B-6 asks for it, and `ze doctor` shows the time left |
+| AC-45 | Ze starts under `systemd` beside a running Ze VPP whose start record under `/run/ze-vpp` holds a bundle manifest digest different from the manifest this Ze carries (in a second case, the digests match) | When the digests differ, Ze performs one planned restart: stops the running VPP, starts `ze-vpp@<release>.service` for this release, verifies the new start record's digest, and configures VPP as at boot; neither `vpp/lost` nor `vpp/withdrawn` is published and the crash-loop restart list stays empty. When the digests match, Ze adopts the running VPP without restarting it and its InvocationID is unchanged | The single outage during the planned upgrade restart when the VPP files changed: patches can change behavior without changing API signatures, so Ze does not program an older VPP build (B-3, D-11) |
 
-AC-37 (the local address of a BGP session) left this spec on 2026-12-24 with
-the BGP reaction. It belongs to the new spec that D-8 recommends. The outline
-above the table still says that a foreign process is neither refused nor
-killed: B-3 and B-4 replaced that.
+AC-37 (the local address of a BGP session) moved to
+`spec-bgp-local-address-lifecycle` and already landed (`f2345f8fe3`,
+`30054e07d9`, `c5184ae13e`, `350d5f85e5`).
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -1270,14 +1082,14 @@ killed: B-3 and B-4 replaced that.
 
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
-| 1 | Runs VPP as a systemd unit and commits the config | YANG `vpp restart` -> commit verify -> unit read -> start or adopt -> Ready | `vpp-systemd-boot` (lab) |
+| 1 | Runs VPP as `ze-vpp@<release>.service` and commits the config | YANG `vpp restart method systemd` -> commit verify -> unit read -> start or adopt (verifying `/run/ze-vpp` start record) -> Ready | `vpp-systemd-boot` (lab) |
 | 2 | Watches VPP hang and come back by itself | probe -> Lost -> Verifying -> `adopted` -> owners reconcile | `test/vpp/vpp-loss-adopt.ci`, `vpp-freeze-adopt` (lab) |
 | 3 | Watches VPP hang for good | Lost -> Terminating -> Restarting -> `reconnected` -> owners apply as at boot, no `down` published -> the IGP transports rebind to the new TAPs -> an adjacency whose timers had not expired is kept, and one that was lost by its timer forms again | `test/vpp/vpp-loss-restart.ci`, `vpp-freeze-restart-frr` and `vpp-crash-rebind-frr` (lab) |
-| 4 | Has a VPP that cannot be restarted | deadline -> `withdrawn` -> interface events -> the IGPs react, connected and static routes leave, BGP withdraws what was redistributed from them -> `ze doctor` | `test/vpp/vpp-loss-withdraw.ci`, `vpp-withdraw-frr` (lab) |
-| 5 | Fixes VPP after a withdrawal | Backoff -> Restarting -> `recovered` -> interfaces, adjacencies, dormant BGP peers and routes return | `test/vpp/vpp-loss-return.ci`, `vpp-withdraw-frr` (lab) |
-| 6 | Starts Ze's VPP by hand beside the unit | cgroup check -> `doctor-vpp-outside-unit` -> Ze uses it -> at its failure Ze ends it and starts the unit | `vpp-systemd-outside-unit` (lab) |
+| 4 | Has a VPP that cannot be restarted | deadline -> `withdrawn` -> interface `addr-removed` (`instance-addr-removed`) and `down` events -> the IGPs react, connected and static routes leave, BGP withdraws what was redistributed from them -> `ze doctor` | `test/vpp/vpp-loss-withdraw.ci`, `vpp-withdraw-frr` (lab) |
+| 5 | Fixes VPP after a withdrawal | Backoff -> Restarting -> `recovered` -> interfaces, adjacencies, dormant BGP peers (`spec-bgp-local-address-lifecycle`) and routes return | `test/vpp/vpp-loss-return.ci`, `vpp-withdraw-frr` (lab) |
+| 6 | Starts Ze's VPP by hand beside `ze-vpp@<release>.service` | start-record check + cgroup check -> `doctor-vpp-outside-unit` -> Ze uses it -> at its failure Ze ends it and starts `ze-vpp@<release>.service` | `vpp-systemd-outside-unit` (lab) |
 | 7 | Reads `ze doctor` during any of the above | report bus -> `vpp-recovery` check | `test/vpp/vpp-loss-doctor.ci` |
-| 8 | Runs the VPP of the operating system on the socket | hash check -> `doctor-vpp-not-ours` -> nothing is programmed | `test/vpp/vpp-not-ours.ci`, `vpp-systemd-not-ours` (lab) |
+| 8 | Runs the VPP of the operating system (or any VPP not started by Ze) on `/run/ze-vpp/api.sock` | start-record pidfs + manifest digest check -> `doctor-vpp-not-ours` -> never programmed or signalled -> when that process exits, Ze starts `ze-vpp@<release>.service` | `test/vpp/vpp-not-ours.ci`, `vpp-systemd-not-ours` (lab) |
 | 9 | Has a port that VPP makes late | look -> `interface/created` -> the entry is applied, with no commit | `vpp-port-after-api` (lab) |
 
 ## 🧪 TDD Test Plan
@@ -1289,10 +1101,16 @@ real systemd or a real peer can show.
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestParseRestartMethod` | `internal/component/vpp/config_test.go` | The `restart` leaves parse to the method, the unit and the startup file; no leaf means `exec` | |
-| `TestExternalLeafIsRefused` | `internal/component/vpp/config_test.go` | A config with `external` is refused with the replacement named (AC-2) | |
+| `TestParseRestartMethod` | `internal/component/vpp/config_test.go` | `restart method` (`exec` or `systemd`) and optional `startup-conf` (`exec` only) parse cleanly; an enabled VPP with no `restart method` is refused (no default, no `unit` leaf) (AC-1) | |
+| `TestExternalLeafIsRefused` | `internal/component/vpp/config_test.go` | A config with `external` is refused naming `vpp restart method` as the replacement (AC-2) | |
+| `TestShouldDrainBondsOnlyUnderExec` | `internal/plugins/iface/vpp/bond_test.go` | `ShouldDrainBonds()` returns true only when active under `exec`; under `systemd` (VPP outlives Ze, AC-25/C-4) or inactive it returns false | |
+| `TestFixMissingNetnsOnlyUnderExec` | `internal/plugins/iface/vpp/lcp_test.go` | `fixMissingNetns()` suggests `ip netns add` only when active under `exec`; under `systemd` or inactive it returns empty | |
+| `TestProcessPlaceChecksPeerNetnsUnderSystemd` | `internal/plugins/iface/vpp/lcp_test.go` | `processPlace()` returns `placeOwn` directly under `exec` and still calls `vppPeerNetns()` (`Connector.PeerNetworkNamespace`) under `systemd` so a unit drop-in placing VPP in another namespace is detected (R-9) | |
 | `TestRecoveryLimitsValidate` | `internal/component/vpp/config_test.go` | `alive-time` plus `verify-time` at or above `deadline` is refused (AC-3) | |
 | `TestStartupConfRefusesRenderedLeaves` | `internal/component/vpp/config_test.go` | `startup-conf` beside a rendered leaf is refused naming the leaf (AC-28) | |
+| `TestStartRecordMatchesPeerPidfdAndManifestDigest` | `internal/component/vpp/unit_restart_test.go` | A start record under `/run/ze-vpp` matching the API socket peer's pidfs identity and the expected bundle manifest digest proves Ze's own VPP without reading `/proc/<pid>/exe` (D-5, A-15) | |
+| `TestStartRecordMissingOrMismatchedDigestRefusesVPP` | `internal/component/vpp/unit_restart_test.go` | A missing start record, a pidfs identity mismatch, or an unknown manifest digest classifies the peer as not Ze's own (`doctor-vpp-not-ours`) and never reads `/proc/<pid>/exe` (AC-18, AC-34) | |
+| `TestUpgradeWithDifferentManifestDigestPerformsPlannedRestart` | `internal/component/vpp/lifecycle_test.go` | Starting beside Ze's own VPP whose start record carries a different manifest digest performs one planned restart of `ze-vpp@<release>.service` without `vpp/lost`, `vpp/withdrawn`, or a crash-loop entry; matching digests adopt with InvocationID unchanged (AC-45) | |
 | `TestLateProbeInsideAliveTimeChangesNothing` | `internal/component/vpp/lifecycle_test.go` | Probes late for less than the alive time leave the state Ready and publish nothing (AC-4) | |
 | `TestSilenceForAliveTimeDeclaresLoss` | `internal/component/vpp/lifecycle_test.go` | Silence for the alive time publishes `lost` with cause `alive-test` before `disconnected` (AC-5) | |
 | `TestTransportErrorDeclaresLossAtOnce` | `internal/component/vpp/lifecycle_test.go` | A transport error with a live process declares with cause `transport` and no wait (AC-6) | |
@@ -1304,15 +1122,15 @@ real systemd or a real peer can show.
 | `TestFormOneAdoptsSameProcess` | `internal/component/vpp/lifecycle_test.go` | The same lease, a ping and passing presence checks publish `adopted` and never `reconnected` (AC-8) | |
 | `TestFormOneRefusesAnotherProcess` | `internal/component/vpp/lifecycle_test.go` | A `SameProcess` error or another identity fails form (1) | |
 | `TestVerifyTimeExpiryKillsThroughPidfd` | `internal/component/vpp/lifecycle_test.go` | At the verify time the retained descriptor is signalled with SIGKILL and the restart waits for the exit proof (AC-10) | |
-| `TestVPPOutsideUnitIsEndedAfterALoss` | `internal/component/vpp/lifecycle_test.go` | Ze's own VPP outside the unit is signalled at the verify time, its exit is awaited, and the unit is started; one restart is counted (AC-17) | |
-| `TestVPPNotOursIsNeverProgrammedOrSignalled` | `internal/component/vpp/lifecycle_test.go` | A process whose hash is unknown, and one whose program cannot be read, get no message that changes state, no signal and no second VPP; its exit leads to the method's start (AC-18, AC-34) | |
+| `TestVPPOutsideUnitIsEndedAfterALoss` | `internal/component/vpp/lifecycle_test.go` | Ze's own VPP outside `ze-vpp@<release>.service` is signalled through its retained pidfd at `verify-time`, its exit is awaited, and `ze-vpp@<release>.service` is started; one restart is counted (AC-17) | |
+| `TestVPPNotOursIsNeverProgrammedOrSignalled` | `internal/component/vpp/lifecycle_test.go` | A process with no matching `/run/ze-vpp` start record or an unknown manifest digest receives no message that changes state, no signal, and no second VPP (and Ze never reads `/proc/<pid>/exe`); its exit leads to the method's start (AC-18, AC-34) | |
 | `TestRefusedSignalStartsNothing` | `internal/component/vpp/lifecycle_test.go` | When the kernel refuses the signal, nothing is started, the deadline withdraws, and the exit proof leads to the start (AC-33) | |
 | `TestDeadlineWithdraws` | `internal/component/vpp/lifecycle_test.go` | Passing the deadline outside Ready publishes `withdrawn` with reason `recovery-deadline` once (AC-19) | |
 | `TestCrashLoopWithdrawsBeforeTheThirdRestart` | `internal/component/vpp/lifecycle_test.go` | The count reached inside the window publishes `withdrawn` with reason `crash-loop` before the start (AC-20) | |
 | `TestBackoffFollowsTheWindow` | `internal/component/vpp/lifecycle_test.go` | The delay is zero for a first restart, doubles inside the window, stops at 60 s before and after a withdrawal, and a restart older than the window stops counting (AC-21, AC-22) | |
 | `TestReturnWaitDoublesAndGoesBack` | `internal/component/vpp/lifecycle_test.go` | After a crash-loop withdrawal `recovered` is published 60 s after the end of recovery; a loss during the wait makes the next one 120 s, up to 600 s; 10 minutes up bring it back to 60 s (AC-44) | |
 | `TestPlannedRestartIsNoLoss` | `internal/component/vpp/lifecycle_test.go` | A restart for a plugin publishes `disconnected` and `reconnected`, and leaves the restart list as it was (AC-41) | |
-| `TestRecoveryEndsOnlyWhenNothingIsOwed` | `internal/component/vpp/lifecycle_test.go` | Each condition of the D-4 list, missing alone, keeps recovery open, and a refusal by VPP does not (AC-43) | |
+| `TestRecoveryEndsOnlyWhenNothingIsOwed` | `internal/component/vpp/lifecycle_test.go` | Each condition of the D-4 list (including an absent previously bound port, an unanswered firewall apply, or links waiting for firewall rules), missing alone, keeps recovery open until `deadline`, while a refusal by VPP does not (AC-43) | |
 | `TestRepeatedFailureLogsOnce` | `internal/component/vpp/lifecycle_test.go` | Ten attempts with one result write one line, a new cause writes another, and recovery writes the number of attempts (AC-42) | |
 | `TestLatePortIsAppliedWhenItAppears` | `internal/plugins/iface/vpp/monitor_test.go` | With a configured port absent the backend looks again, publishes `created` when the port is there, and stops looking when none is absent (AC-40) | |
 | `TestReplacementDuringRecoveryStartsAsAtBoot` | `internal/component/vpp/lifecycle_test.go` | A manager replaced mid-recovery publishes `disconnected` without `lost` and its successor starts clean (R-6 of Risks) | |
@@ -1320,12 +1138,12 @@ real systemd or a real peer can show.
 | `TestUnitIsReadBeforeEveryAction` | `internal/component/vpp/unit_restart_test.go` | Two losses read the unit twice and act on the second read (AC-15) | |
 | `TestRestartCountIncludesUnitRestarts` | `internal/component/vpp/unit_restart_test.go` | An NRestarts advance beyond what Ze saw is counted | |
 | `TestParseUnitProperties` | `internal/core/systemdunit/unit_test.go` | The `show` output parses to the properties; an absent property is absent, never zero | |
-| `TestProcessUnitFromCgroup` | `internal/core/systemdunit/cgroup_test.go` | The cgroup of a held pidfd names the unit on cgroup v2 and on the hybrid layout, and a process outside it is foreign (A-4) | |
+| `TestProcessUnitFromCgroup` | `internal/core/systemdunit/cgroup_test.go` | The cgroup of a held pidfd names the unit on cgroup v2 and on the hybrid layout, and a process outside `ze-vpp@<release>.service` is reported as outside the unit (A-4) | |
 | `TestSignalProbeReportsPermission` | `internal/component/vpp/process_peer_linux_test.go` | Signal 0 through the pidfd reports a refusal as a refusal (A-5) | |
-| `TestWithdrawnPublishesAddrRemovedThenDown` | `internal/plugins/iface/vpp/monitor_test.go` | `vpp/withdrawn` publishes, for every interface, `addr-removed` for each address and then `down`, and keeps the names | |
+| `TestWithdrawnPublishesAddrRemovedThenDown` | `internal/plugins/iface/vpp/monitor_test.go` | `vpp/withdrawn` publishes, for every interface, `addr-removed` (`instance-addr-removed` for named instances) for each address and then `down`, and keeps the names so `connected` withdraws connected routes | |
 | `TestReconnectedPublishesNoDown` | `internal/plugins/iface/vpp/monitor_test.go` | `vpp/reconnected` outside a withdrawal publishes no `down` and no `addr-removed`, and the `up` that follows carries the new index | |
 | `TestBindingCarriesControlDevice` | `internal/component/iface/resolve_test.go` | `Resolve` answers the control device its backend reports, and the device itself when the backend reports none apart (AC-36) | |
-| `TestVPPLinkReportsLCPControlDevice` | `internal/plugins/iface/vpp/query_test.go` | The VPP backend reports the TAP name and kernel ifindex of the LCP pair as the control device, and an error, never a zero index, for an interface with no pair (AC-36) | |
+| `TestVPPLinkReportsLCPControlDevice` | `internal/plugins/iface/vpp/lcp_test.go` | Extending `LinuxIndexBackend` / `hostSideState` reports the LCP pair's Linux `hostName` and `linuxIndex` as the control device when `settled.kind == placeOwn`, and an error, never a zero index, for an interface with no reachable pair (AC-36) | |
 | `TestOpenBindsControlDevice` | `internal/plugins/ospf/transport/rfc2328_backend_linux_test.go` | The OSPFv2 open joins and binds by the control device's ifindex when the binding's own index differs (AC-36) | |
 | `TestOpenBindsControlDeviceV3` | `internal/plugins/ospf/v3/transport/backend_linux_test.go` | The same for OSPFv3 | |
 | `TestOpenCircuitBindsControlDevice` | `internal/plugins/isis/transport/backend_linux_test.go` | The same for an IS-IS circuit | |
@@ -1336,14 +1154,17 @@ real systemd or a real peer can show.
 | `TestRescanRebindsMovedInterface` | `internal/plugins/ospf/transport/transport_test.go` | With no event, the rescan rebinds an open interface whose control device changed | |
 | `TestFailedRebindKeepsOldHandle` | `internal/plugins/ospf/transport/transport_test.go` | A rebind whose open fails keeps the old handle, calls no down callback, and succeeds on the next event | |
 | `TestRebindRejoinsAllDRouters` | `internal/plugins/ospf/transport/transport_test.go` | A rebind joins AllDRouters on the new handle when the old one had joined it, and not otherwise | |
-| `TestRebindKeepsInterfaceID` | `internal/plugins/ospf/gr_preserve_test.go` | After the moved callback the OSPFv3 Interface ID of the interface is the one in use before it, and the IPsec installer ran for the new ifindex (AC-32) | |
+| `TestRebindKeepsInterfaceID` | `internal/plugins/ospf/gr_preserve_test.go` | After the moved callback the OSPFv3 Interface ID of the interface is the one in use before it, `SetSecurer` (`RequireSocketIPsec`, SAs, and policies for the new ifindex) ran before the new socket's reader started, and the old ifindex's IPsec policies were removed only after the old socket was retired (AC-32) | |
 | `TestCircuitMovedRekeysBinding` | `internal/plugins/isis/circuits_test.go` | After the moved callback the circuit is found under the new ifindex with the new raw identity, its adjacency table, local circuit ID and SNPA are unchanged, and a frame received on the new ifindex reaches it (AC-32) | |
 | `TestRebindRetiresOldStateBeforeClose` | `internal/plugins/ospf/transport/transport_test.go` | During a rebind the old handle is closed only after the new state is registered and the old stop channel closed, and the old reader's end calls no down callback | |
-| `TestRebindRetiresOldStateBeforeCloseV3` | `internal/plugins/ospf/v3/transport/transport_test.go` | The same for OSPFv3 | |
+| `TestRebindRetiresOldStateBeforeCloseV3` | `internal/plugins/ospf/v3/transport/transport_test.go` | The same for OSPFv3, and `SetSecurer` runs on the new socket before its reader starts while old-ifindex IPsec cleanup runs only after the old socket is retired | |
 | `TestRebindRetiresOldCircuitBeforeClose` | `internal/plugins/isis/transport/transport_test.go` | The same for an IS-IS circuit | |
-| `TestControlDeviceRefusesOtherNamespace` | `internal/plugins/iface/vpp/query_test.go` | A pair with a named namespace, or whose device is absent from Ze's namespace under that index, reports no control device and an error naming the namespace | |
+| `TestControlDeviceRefusesOtherNamespace` | `internal/plugins/iface/vpp/lcp_test.go` | Through `hostSideState` and `decidePairPlace`, a pair in a different named namespace or a VPP running in another namespace via `Connector.PeerNetworkNamespace` reports no control device and an error naming the namespace, while a named namespace matching Ze's own via `namedPlace` / `compareNetns` still resolves as `placeOwn` | |
 | `TestDiscoveryRebindsOnMovedDevice` | `internal/plugins/ldp/register_test.go` | An `up` for a discovery interface whose control device has another ifindex opens a new socket, closes the old one, and leaves the adjacency table untouched (AC-38) | |
 | `TestBoundLoopReopensOnRecreatedDevice` | `internal/component/bfd/bfd_test.go` | An `up` for the device a loop is bound to swaps a new transport into the loop and keeps its sessions (AC-39) | |
+| `TestForwardingPlaneResetSetsDiagFourAndDown` | `internal/component/bfd/session/rfc5880_session_clauses_test.go` | `Machine.ForwardingPlaneReset()` from `Up` or `Init` sets `bfd.LocalDiag` to `4` (`DiagForwardingPlaneReset`) and `bfd.SessionState` to `Down` (never `AdminDown`), and is a no-op from `AdminDown` (`[RFC5880-6.8.15-1] [MUST]`) | |
+| `TestBFDForwardingPlaneResetOnFormTwoRestart` | `internal/component/bfd/bfd_test.go` | On `vpp/reconnected`, every VPP-backed BFD session still in `Up` or `Init` moves to `Down` with `DiagForwardingPlaneReset` (4) and notifies clients, while non-VPP sessions are untouched (AC-39, `[RFC5880-6.8.15-1]`) | |
+| `TestBFDAdoptedDoesNotResetForwardingPlane` | `internal/component/bfd/bfd_test.go` | On `vpp/adopted` (form 1, forwarding continued), VPP-backed BFD sessions stay `Up` and `LocalDiag` is not set to `DiagForwardingPlaneReset` (AC-39) | |
 | `TestAdoptedSweepsLabeledRouteAndPush` | `internal/plugins/fib/vpp/register_test.go` | A labeled route and a push FEC in the retired writer's records that the replay does not re-announce are deleted after the sweep delay, and those it re-announces stay (AC-31) | |
 | `TestAdoptedSweepsRouteWithdrawnWhileFenced` | `internal/plugins/fib/vpp/register_test.go` | A route in the retired writer's installed set that the replay does not re-announce is deleted after the sweep delay (AC-31) | |
 | `TestAdoptedSweepsLabelWithdrawnWhileFenced` | `internal/plugins/fib/vpp/mplsstale_test.go` | The same for a label owner the replay does not re-claim, with no `MplsRouteDump` sent | |
@@ -1354,8 +1175,8 @@ real systemd or a real peer can show.
 | `TestMarkDumpIsADeclaredLongRead` | `internal/plugins/fib/vpp/routesource_test.go` | `markStale` opens and closes a long read around its dump | |
 | `TestRestartOpenCarriesFBitZero` | `internal/component/bgp/reactor/peer_gr_flags_test.go` | The OPEN after a VPP restart has the F bit 0 (AC-23) | |
 | `TestRecoveryDoctorReportsEachState` | `internal/component/vpp/doctor_recovery_test.go` | The check reports Lost, Withdrawn and the return, each with its fix | |
-| `TestOutsideUnitDoctorNamesProcessUnitAndFix` | `internal/component/vpp/doctor_recovery_test.go` | The report names the PID, the program, the cgroup, the unit and the fix (AC-16) | |
-| `TestNotOursDoctorNamesProgramAndFix` | `internal/component/vpp/doctor_recovery_test.go` | The report names the PID, the program, that the backend does not run, and the fix (AC-18) | |
+| `TestOutsideUnitDoctorNamesProcessUnitAndFix` | `internal/component/vpp/doctor_recovery_test.go` | The report names the PID, cgroup, `ze-vpp@<release>.service`, and the fix (AC-16) | |
+| `TestNotOursDoctorNamesStartRecordAndFix` | `internal/component/vpp/doctor_recovery_test.go` | The report names `doctor-vpp-not-ours`, the PID, cgroup/unit when readable, that no matching `/run/ze-vpp` start record exists (or the manifest digest differs), that the backend does not run, and the fix (AC-18) | |
 | `TestPortAbsentDoctorNamesPort` | `internal/component/vpp/doctor_recovery_test.go` | The report names the port, its selector and since when (AC-40) | |
 
 ### Boundary Tests (numeric inputs)
@@ -1399,11 +1220,11 @@ Labs with a real VPP, under `internal/le/test/deployment/`, in a new
 | `vpp-full-table-dump` | same | Ze restarts beside a VPP holding a full table: the mark dump outlasts the alive time and VPP is not killed (AC-9, A-1) | |
 | `vpp-exec-startup-conf` | same | `startup-conf` under `exec` reaches Ready (AC-28) | |
 | `vpp-port-after-api` | same | VPP opens its API socket before its ports exist, which the present labs never do because they open it late. The port is made after Ze is connected, at a first start and after a crash: a ping through it works with no commit (AC-40, AC-43) | |
-| `vpp-systemd-boot` | same, in a guest with systemd | The unit inactive at boot is started; a running unit is adopted with its InvocationID unchanged; Ze's stop leaves it active (AC-25, AC-26, AC-27) | |
+| `vpp-systemd-boot` | same, in a guest with systemd | `ze-vpp@<release>.service` inactive at boot is started; a running unit with matching manifest digest is adopted with its InvocationID unchanged; a running Ze VPP with a differing manifest digest triggers one planned restart with no `vpp/lost` and an empty crash-loop list; Ze's stop leaves the unit active (AC-25, AC-26, AC-27, AC-45) | |
 | `vpp-systemd-restart` | same | Restart=no, Restart=always and a unit at its start limit each end in a reconfigured VPP; the setting changed between two losses is followed (AC-13, AC-14, AC-15) | |
-| `vpp-systemd-outside-unit` | same | Ze's own VPP started by hand is reported and used; when it freezes Ze ends it and the unit's VPP takes over; one started by root is not signalled and the deadline withdraws (AC-16, AC-17, AC-33) | |
-| `vpp-systemd-not-ours` | same | The VPP package of the distribution runs on the socket: Ze programs nothing, reports it, and starts the unit when it exits (AC-18, AC-34) | |
-| `vpp-systemd-rights` | same | Ze as user `ze` with no CAP_KILL: without the polkit rule, or with a unit that runs as another user, the commit is refused; with both right the kill, the start and the read of the program work (AC-24, A-5, A-15) | |
+| `vpp-systemd-outside-unit` | same | Ze's own VPP started by hand (with its `/run/ze-vpp` start record) is reported under `doctor-vpp-outside-unit` and used; when it freezes Ze ends it and `ze-vpp@<release>.service` takes over; one started by root is not signalled and the deadline withdraws (AC-16, AC-17, AC-33) | |
+| `vpp-systemd-not-ours` | same | The VPP package of the distribution runs on `/run/ze-vpp/api.sock`: Ze programs and signals nothing, reports `doctor-vpp-not-ours`, and starts `ze-vpp@<release>.service` when it exits (AC-18, AC-34) | |
+| `vpp-systemd-rights` | same | Ze as user `ze` with no extra kill capability: without the polkit rule, or with a unit running as another user, the commit is refused; with both right the pidfd kill, the unit start, and the `/run/ze-vpp` start-record check work without reading `/proc/<pid>/exe` (AC-24, A-5, A-15) | |
 
 ### Interop Tests
 The protocol reactions owe a peer's view. Each scenario runs Ze over a real
@@ -1427,37 +1248,37 @@ Validation table will cite. A passing unit test alone answers none of them.
 
 | Goal | Evidence |
 |------|----------|
-| Ze always holds a restart method (R-1, R-2) | `vpp-restart-method-refused` (the refusal), `vpp-systemd-boot` (a unit started and adopted), `vpp-loss-restart` (the `exec` kill and restart through the daemon) |
+| Ze always holds a restart method (R-1, R-2, B-2) | `vpp-restart-method-refused` (the refusal), `vpp-systemd-boot` (`ze-vpp@<release>.service` started, adopted, and upgrade-restarted per AC-45), `vpp-loss-restart` (the `exec` kill and restart through the daemon) |
 | A probe missed inside the alive time is not a loss; a failed alive test is (R-4) | `vpp-late-probe` and `vpp-freeze-short` against `vpp-loss-restart` and `vpp-freeze-adopt`, with the declaration time read from the event log |
 | The same process is adopted with no kill and no withdrawal (form 1) | `vpp-freeze-adopt`: the VPP PID is unchanged, a ping through VPP never stops for longer than the freeze, and the request log holds no route dump |
 | A lost VPP is killed, restarted and reconfigured with nothing withdrawn (form 2) | `vpp-freeze-restart-frr`: Ze's event log holds no `interface/down` and no `addr-removed`, FRR's log shows no loss other than its own timers', and its adjacencies and routes are back. `vpp-crash-rebind-frr`: on a restart shorter than the timers FRR's log shows no adjacency change at all. Both rest on `vpp-igp-adjacency-frr`, which proves an IGP runs over a VPP interface in the first place |
 | Ze's protocol timers run during recovery (A-5) | `vpp-freeze-timers-frr`: FRR records the BFD and BGP loss at the configured times |
-| Past a limit the peers are updated, and everything returns by itself (R-10, R-11) | `vpp-withdraw-frr`: a FRR peer outside VPP receives the withdrawals, then the routes again, with no command typed on Ze |
+| Past a limit the peers are updated, and everything returns by itself (R-10, R-11, B-6, B-7) | `vpp-withdraw-frr` and `vpp-loss-withdraw`: `addr-removed` (`instance-addr-removed`) and `down` withdraw connected routes and update a FRR peer outside VPP; once VPP starts again (and passes the 60 s to 600 s wait after a crash loop), routes and dormant BGP peers return with no command typed on Ze |
 | The unit's settings are detected and followed (R-9) | `vpp-systemd-restart`, over three Restart= settings and a change between two losses |
-| A foreign process is reported and never refused or killed (R-12) | `vpp-systemd-foreign`: the process's PID survives a declared loss, and `ze doctor` prints the report of D-10 |
-| The operator is told what is wrong and how to fix it | `vpp-loss-doctor` and the doctor unit tests, asserting the fix line of each report |
+| Only Ze's own VPP is used; Ze's own outside the unit is reported and ended on failure (R-12, B-3, B-4) | `vpp-systemd-outside-unit` (Ze's own VPP outside `ze-vpp@<release>.service` is reported under `doctor-vpp-outside-unit`, used while healthy, and replaced by `ze-vpp@<release>.service` after a loss) and `vpp-not-ours` / `vpp-systemd-not-ours` (a VPP not Ze's own is reported under `doctor-vpp-not-ours` and never used, programmed, or signalled) |
+| A port appearing after readiness is bound with no commit (D-12) | `test/vpp/vpp-port-after-api.ci` and `vpp-port-after-api` (lab) |
+| The operator is told what is wrong and how to fix it | `vpp-loss-doctor` and the doctor unit tests, asserting the fix line of each of the five reports |
 
 ## Files to Modify
 
-- `internal/component/vpp/yang/ze-vpp-conf.yang` - `external` removed; `restart` and `recovery` containers; the container description, which still says a later commit does not reach VPP
-- `internal/component/vpp/config.go` - the settings and their validation
-- `internal/component/vpp/vpp.go` - the lifecycle state machine replaces the loop of `runWithOps` and the first-probe kill
+- `internal/component/vpp/yang/ze-vpp-conf.yang` - `external` removed; `restart` (`method`, `startup-conf`) and `recovery` containers added; container description updated
+- `internal/component/vpp/config.go` - the settings and their validation (no default for `restart method`, no `unit` leaf)
+- `internal/component/vpp/vpp.go` - the lifecycle state machine replaces the loop of `runWithOps` and the first-probe kill; `GetActiveVPPExternal` / `setActiveVPPExternal` replaced with `GetActiveVPPRestartMethod` / `setActiveVPPRestartMethod`; runtime/log paths `/run/ze-vpp` and `/var/log/ze-vpp`
 - `internal/component/vpp/conn_health.go` - the alive test over `alive-time`, declared long reads bounded by `long-read-time`, the three loss causes
 - `internal/component/vpp/startup_readiness.go` - `lost` before `disconnected` on a loss
 - `internal/component/vpp/runtime_stats.go` - `adopted`, `reconnected` and `recovered` at readiness
 - `internal/component/vpp/process_peer.go` - the manager's retained lease; the signal on the descriptor
 - `internal/component/vpp/process_peer_linux.go` - the pidfd signal and the signal-0 probe
-- `internal/component/vpp/process_exit.go` - presence checks registered beside the exit observers
-- `internal/component/vpp/managed_startup.go` - the method in place of `External`; the operator's startup file
+- `internal/component/vpp/process_exit.go` - presence checks and recovery-end conditions (including unanswered firewall apply and waiting links) registered beside the exit observers
+- `internal/component/vpp/managed_startup.go` - the method in place of `External`; the operator's startup file; `/run/ze-vpp` and `/var/log/ze-vpp` paths
 - `internal/component/vpp/startup_cli.go` - the method in place of `External`
-- `internal/component/vpp/register.go` - the new event types; the live commit verify of the unit and the rights; the program path from the environment
-- `internal/component/vpp/register_doctor_codes.go` - the three new codes
+- `internal/component/vpp/register.go` - the new event types; the live commit verify of `ze-vpp@<release>.service` and rights; start-record and bundle manifest verification
+- `internal/component/vpp/register_doctor_codes.go` - the five new codes (`doctor-vpp-recovery`, `doctor-vpp-restart-method`, `doctor-vpp-outside-unit`, `doctor-vpp-not-ours`, `doctor-vpp-port-absent`)
 - `internal/core/vpp/events/events.go` - the four new event names
-- `internal/plugins/systemd/doctor.go` - uses the moved unit reader and timespan parser
-- `internal/plugins/systemd/unit.go` - the rights of C-1, as he decides
+- `internal/plugins/systemd/doctor.go` - uses the moved unit reader and timespan parser from `internal/core/systemdunit`
 - `internal/component/iface/register.go` - the `adopted` subscription
 - `internal/component/iface/config_apply.go` - the reconcile without reload
-- `internal/plugins/iface/vpp/monitor.go` - the interface events of D-8
+- `internal/plugins/iface/vpp/monitor.go` - the interface events of D-8 (`addr-removed` / `instance-addr-removed` then `down` on withdrawal) and the D-12 late-port look
 - `internal/plugins/iface/vpp/ifacevpp.go` - the channel and event registration renewed on `adopted`; the presence check
 - `internal/plugins/fib/vpp/register.go` - on `adopted`, replay and sweep with the mark from the retired writer
 - `internal/plugins/fib/vpp/routesource.go` - the mark dump as a declared long read; the mark from a retired writer's record on an adoption
@@ -1465,53 +1286,52 @@ Validation table will cite. A passing unit test alone answers none of them.
 - `internal/plugins/fib/vpp/mplsstale.go` - the label mark from the retired writer on an adoption
 - `internal/plugins/ospf/transport/transport.go`, `internal/plugins/ospf/v3/transport/transport.go`, `internal/plugins/isis/transport/transport.go` - the rebind: an `up` or `appeared` for an open interface, and the rescan, move it to a changed kernel device with no down callback; OSPF remembers AllDRouters membership; OSPFv3 and IS-IS gain the moved callback (C-8, D-8)
 - `internal/plugins/ospf/transport/backend_linux.go`, `internal/plugins/ospf/v3/transport/backend_linux.go`, `internal/plugins/isis/transport/backend_linux.go` - open on the binding's control device (finding 12)
-- `internal/component/iface/resolve.go` - `bindingFromInfo` fills the control device; the `Binding` and `InterfaceInfo` value types gain it, in the file that declares them
-- `internal/plugins/iface/vpp/query.go` - the VPP backend reports the LCP pair's TAP as the control device
-- `internal/plugins/ospf/instance.go`, `internal/plugins/ospf/gr_preserve.go`, `internal/plugins/ospf/ipsec_install.go` - the OSPFv3 moved callback: the Interface ID preserved, the IPsec installed again
+- `internal/component/iface/resolve.go`, `internal/component/iface/resolve_kernel.go` - extend `LinuxIndexBackend` / `ResolveLinuxIndex` and `bindingFromInfo` to carry the control device's Linux name and kernel ifindex on `Binding`
+- `internal/plugins/iface/vpp/bond.go`, `host_side.go`, `host_side_state.go`, `host_netns.go` (plus tests `bond_test.go`, `bond_deployment_integration_linux_test.go`, `lcp_test.go`, `register_test.go`) - migrate the three callers of `GetActiveVPPExternal` (`ShouldDrainBonds`, `fixMissingNetns`, `processPlace`) to `GetActiveVPPRestartMethod` in Phase 1, and extend `hostSideState` / `LinuxIndexBackend` (reusing `ownLinuxIndex` and `decidePairPlace` / `placeOwn`) to expose the control device name and Linux ifindex in Phase 3
+- `internal/plugins/iface/vpp/query.go` - VPP interface info aligned with `hostSideState` control-device lookup
+- `internal/plugins/ospf/instance.go`, `internal/plugins/ospf/gr_preserve.go`, `internal/plugins/ospf/ipsec_install.go` - the OSPFv3 moved callback: preserve Interface ID, invoke `SetSecurer` (`RequireSocketIPsec` + SAs + policies for the new ifindex) before starting the new socket's reader, and remove old-ifindex policies only after the old socket is retired
 - `internal/plugins/isis/circuits.go` - the moved callback: the circuit binding re-keyed to the new ifindex and raw identity
 - `internal/plugins/ldp/register.go` - discovery opens on the control device, keeps its subscription and rebinds its socket (`waitForInterface`, `resolveDiscoveryInterface`, `discoverOnInterface`)
-- `internal/component/bfd/bfd.go` - a bound loop gets a new transport when its device is recreated (`loopFor`, `loopDevices`); the loop's transport swap in `internal/component/bfd/engine/`; in phase 6, with the address reaction
+- `internal/component/bfd/bfd.go`, `internal/component/bfd/session/fsm.go`, `standards/rfc/short/rfc5880.md` - `Machine.ForwardingPlaneReset()` wired to `vpp/reconnected` for VPP-backed sessions still `Up`/`Init` (`[RFC5880-6.8.15-1] [MUST]`, with discrimination record in `rfc5880.md`), plus bound-loop transport swap when its device is recreated (`loopFor`, `loopDevices`, `internal/component/bfd/engine/`)
 - `internal/plugins/fib/vpp/mplsentry.go` - `labelPushes` is one of the four records handed to the adopting writer
-- `docs/features/interfaces.md`, `docs/architecture/core-design.md`, `docs/architecture/plugin/plugin-relationships.md`, `docs/architecture/iface/management.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/mpls/mpls-kernel.md` - the sections their Design documents rows name
+- `docs/features/interfaces.md`, `docs/architecture/plugin/plugin-relationships.md`, `docs/architecture/iface/management.md`, `docs/architecture/mpls/mpls-kernel.md` - the sections their Design documents rows name
 - `docs/architecture/ospf/ospf-3-ip-transport.md`, `docs/architecture/ospf/ospfv3-3-ipv6-transport.md`, `docs/architecture/isis/isis-3-l2-transport.md`, `docs/architecture/ospf/ospf-4-component-config.md`, `docs/architecture/wire/ospf.md`, `docs/architecture/wire/ospfv3.md`, `docs/architecture/isis/isis-5-adjacency.md`, `docs/architecture/iface/logical-name-resolution.md`, `docs/architecture/ospf/ospf-ext-9-graceful-restart.md`, `docs/architecture/ospf/ospf-ext-16-ipsec-auth.md`, `docs/architecture/isis/isis-4-component-config.md`, `docs/architecture/ldp/mpls-ldp.md` - the control device and the rebind, in phase 3
-- `docs/architecture/config/transaction-protocol.md`, `docs/architecture/config/apply-ordering.md`, `docs/architecture/static-routes.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - the sections their Design documents rows name
-- `internal/plugins/firewall/vpp/backend_linux.go` - apply again on `adopted` and `reconnected`
+- `docs/architecture/config/apply-ordering.md`, `docs/architecture/static-routes.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - the sections their Design documents rows name
+- `internal/plugins/firewall/vpp/backend_linux.go` - apply again on `adopted` (restart reapply already landed in `e2204e092f`/`99b7e21f43`)
 - `internal/plugins/traffic/vpp/backend_linux.go` - the same
-- `internal/plugins/static/backend_vpp_linux.go` - the same; its channel is opened once and dies with the connection
-- `internal/component/ike/dataplane/vpp.go` - the same; its channel is opened once too
-- `internal/component/bgp/reactor/reactor_iface.go` - the local-address reaction
-- `internal/component/bfd/session_identity.go` - the local-address reaction, in the package that holds the session identity
-- `internal/test/cli/cmd_vpp_stub.go` - started by Ze with a startup file; the control signals
+- `internal/plugins/static/backend_vpp_linux.go` - the same
+- `internal/component/ike/dataplane/vpp.go` - apply again on `adopted` and `reconnected` (its channel is opened once and dies with the connection)
+- `internal/test/cli/cmd_vpp_stub.go` - started by Ze from a stub bundle with a startup file and `/run/ze-vpp` start record; the control signals
 - `internal/test/fixture/misc_fixture_vpp.go`, `misc_fixture_vpp_shutdown.go`, `plugin_fixture_16_vpp.go`, `register_vpp_mpls_ldp_pop.go` - the converted config; the fixture no longer starts the stub
 - `internal/le/test/deployment/vppevidencescenarios.go`, `vppifacescenarios.go`, `vpp_srv6_managed_integration_test.go`, `vpppppoe/product_plan.go`, `vpppppoe/product_state_test.go` - the converted config
 - `internal/le/site/testdata/published-configuration.md`, `published-yang-config-tree.json` - regenerated
-- `docs/research/vpp-deployment-reference.md`, `docs/guide/vpp.md`, `ai/digests/vpp-dataplane.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/bgp/interface-event-reactions.md`, `docs/architecture/bfd.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/fib/fib-vpp-route-ownership.md`, `docs/architecture/fib/fib-depth-4-srv6.md`, `docs/features/srv6.md`, `docs/architecture/traffic/fw-7-traffic-vpp.md`, `docs/architecture/traffic/followup-vpp-traffic.md`, `docs/architecture/testing/interop.md`, `docs/architecture/l2tp/bng-5-pppoe.md`, `docs/guide/configuration.md`, `docs/guide/graceful-restart.md` - each in the phase that makes it wrong
+- `docs/research/vpp-deployment-reference.md`, `docs/guide/vpp.md`, `ai/digests/vpp-dataplane.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/bfd.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/fib/fib-vpp-route-ownership.md`, `docs/architecture/fib/fib-depth-4-srv6.md`, `docs/features/srv6.md`, `docs/architecture/traffic/fw-7-traffic-vpp.md`, `docs/architecture/traffic/followup-vpp-traffic.md`, `docs/architecture/testing/interop.md`, `docs/architecture/l2tp/bng-5-pppoe.md`, `docs/guide/configuration.md`, `docs/guide/graceful-restart.md` - each in the phase that makes it wrong
 
 ## Files to Create
-- `internal/component/vpp/lifecycle.go` - the states, the limits, the restart list
-- `internal/component/vpp/unit_restart.go` - the unit decisions of D-6 and the foreign check
-- `internal/component/vpp/doctor_recovery.go` - the three checks
-- `internal/core/systemdunit/unit.go` - the unit reader, the timespan parser, start and reset through `systemctl`
+- `internal/component/vpp/lifecycle.go` - the states, the limits, the restart list, planned upgrade restart (AC-45), crash-loop stability wait (B-6), log deduplication (B-8)
+- `internal/component/vpp/unit_restart.go` - the unit decisions of D-6 for `ze-vpp@<release>.service`, the outside-unit cgroup check, and the `/run/ze-vpp` start-record + manifest digest check (D-5)
+- `internal/component/vpp/doctor_recovery.go` - the five checks of D-10
+- `internal/core/systemdunit/unit.go` - the unit reader, the timespan parser, start, stop, and reset through `systemctl`
 - `internal/core/systemdunit/cgroup.go` - the unit of a held pidfd
 - `internal/le/test/deployment/vpplifecycle/` - the lab suite
-- `test/vpp/vpp-restart-method-refused.ci`, `vpp-late-probe.ci`, `vpp-loss-adopt.ci`, `vpp-loss-restart.ci`, `vpp-loss-exit.ci`, `vpp-loss-withdraw.ci`, `vpp-loss-withdraw-bgp.ci`, `vpp-loss-withdraw-bfd.ci`, `vpp-crash-loop.ci`, `vpp-loss-return.ci`, `vpp-loss-doctor.ci`
+- `test/vpp/vpp-restart-method-refused.ci`, `vpp-late-probe.ci`, `vpp-loss-adopt.ci`, `vpp-loss-restart.ci`, `vpp-loss-exit.ci`, `vpp-loss-withdraw.ci`, `vpp-crash-loop.ci`, `vpp-loss-return.ci`, `vpp-not-ours.ci`, `vpp-port-after-api.ci`, `vpp-loss-doctor.ci`
 - `test/plugin/vpp-event-subscription.ci`
 - `features/vpp-failure-lifecycle.md`
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | `internal/component/vpp/yang/ze-vpp-conf.yang`: `restart`, `recovery`; `external` removed |
-| YANG validation constraints | Yes | The enumeration, the ranges of the boundary table, the absolute-path pattern `startup-cli-file` already uses, a `must` tying `unit` to `systemd` and `startup-conf` to `exec` |
-| YANG custom validators | Yes | The sum rule of AC-3 goes in `VPPSettings.Validate`, which `verifyVPPConfig` runs offline and at commit. The unit and rights checks need the host, so they run in the live commit verify only, never in `ze config validate` |
-| CLI commands/flags | No | No command is added: the state is read through `ze doctor` and `show warnings` |
+| YANG schema (new RPCs/config) | Yes | `internal/component/vpp/yang/ze-vpp-conf.yang`: `restart` (`method`, `startup-conf`), `recovery`; `external` removed |
+| YANG validation constraints | Yes | The `method` enumeration (`exec`, `systemd`), the ranges of the boundary table, the absolute-path pattern `startup-cli-file` already uses, a `must` tying `startup-conf` to `exec` (no `unit` leaf) |
+| YANG custom validators | Yes | The sum rule of AC-3 and required `restart method` when `vpp enabled true` go in `VPPSettings.Validate`, which `verifyVPPConfig` runs offline and at commit. The `ze-vpp@<release>.service` presence and rights checks need the host, so they run in the live commit verify only, never in `ze config validate` |
+| CLI commands/flags | No | No command is added: the state is read through `ze doctor` and `show warnings` (C-22 early-wait-end command stays excluded unless Thomas approves it) |
 | CLI grammar (keyword before value) | N-A | No command |
 | Editor autocomplete | Yes | Automatic for the enumeration |
 | Functional test for new RPC/API | Yes | `test/plugin/vpp-event-subscription.ci` for the event contract |
 | Pipe completeness | N-A | No command output |
-| Env var registration | Yes | `ze.vpp.binary`, registered with `env.MustRegister` beside its reader in `internal/component/vpp/register.go`, in place of the constant `defaultVPPBinary`. It is env-only because it selects the program for tests and for the embedded runtime, not operator policy; `plan/post-release/features/spec-vpp-embedded-runtime.md` owns where the program comes from and this spec adds no second source |
-| Doctor check for runtime dependencies | Yes | The systemd unit, `systemctl`, the kill right and the start right: `vpp-restart-method` in `internal/component/vpp/doctor_recovery.go`, registered in `register_doctor_codes.go`, with a unit test and `vpp-systemd-rights` |
-| Doctor code per problem class | Yes | `doctor-vpp-recovery` (Runtime: loss, withdrawal), `doctor-vpp-restart-method` (PostConfig: missing unit, missing right, coupling, RestartUSec), `doctor-vpp-foreign-process` (Runtime). Every commit refusal of AC-1, AC-2, AC-3, AC-24 and AC-28 is an operator error with its fix on the last line |
+| Env var registration | No | No new environment variable is added by this spec. Functional tests supply the stub bundle via the Ze-folder override owned by `spec-vpp-embedded-runtime`, and only the test-built `ze` knows the stub bundle's manifest digest (A-18) |
+| Doctor check for runtime dependencies | Yes | Missing/invalid `vpp restart method` config, signal-0 kill permission / `User=` mismatch, `RestartUSec > deadline`, and `ze.service` coupling: `vpp-restart-method` in `internal/component/vpp/doctor_recovery.go`, registered in `register_doctor_codes.go`, with a unit test and `vpp-systemd-rights`. Unit-absent (`doctor-vpp-unit-missing`) and polkit/systemd control refusal (`doctor-vpp-unit-control`) are owned by `spec-vpp-embedded-runtime` with zero duplicate findings |
+| Doctor code per problem class | Yes | Five codes owned here (D-10): `doctor-vpp-recovery` (Runtime: loss, withdrawal, return wait), `doctor-vpp-restart-method` (PostConfig: missing/invalid `vpp restart method`, unit `User=` mismatch or signal-0 kill failure, `ze.service` coupling, `RestartUSec > deadline`; defers unit-absent and polkit-control faults to `spec-vpp-embedded-runtime`'s `doctor-vpp-unit-missing` and `doctor-vpp-unit-control` with zero duplicate findings), `doctor-vpp-outside-unit` (Runtime: Ze's own VPP outside `ze-vpp@<release>.service`), `doctor-vpp-not-ours` (Runtime: VPP not Ze's own on `/run/ze-vpp/api.sock`), `doctor-vpp-port-absent` (Runtime: configured port absent in VPP). Every commit refusal of AC-1, AC-2, AC-3, AC-24 and AC-28 is an operator error with its fix on the last line |
 | Prometheus counters/metrics | Yes | In the `vpp` component's metrics: losses by cause, restarts by method and by who started them, adoptions, withdrawals by reason, and a state gauge. The names follow the component's existing metrics and are listed in its telemetry page |
 | BGP family surface (new SAFI / capability / attribute) | N-A | No family, capability or attribute |
 
@@ -1523,73 +1343,98 @@ Validation table will cite. A passing unit test alone answers none of them.
 | 3 | CLI command added/changed? | No | No command |
 | 4 | API/RPC added/changed? | No | No RPC; the events are row 8 |
 | 5 | Plugin added/changed? | No | No plugin is added |
-| 6 | Has a user guide page? | Yes | `docs/guide/vpp.md`: the two methods, the limits, what a loss looks like, the foreign report |
+| 6 | Has a user guide page? | Yes | `docs/guide/vpp.md`: the two methods (`exec`, `systemd` driving `ze-vpp@<release>.service`), `/run/ze-vpp` and `/var/log/ze-vpp`, the limits, what a loss looks like, the outside-unit and not-ours reports |
 | 7 | Wire format changed? | No | No protocol wire changes |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`: the missing `vpp` namespace section, with the seven events |
-| 9 | RFC behavior implemented, changed, or newly proven? | No | The BFD diagnostic and the BGP session stop are local behavior no requirement row of Ze's summaries changes. `standards/rfc/short/rfc5880.md` was read at design at its requirement rows (its Design documents row): the BFD reaction keeps RFC5880-6.8.6-15 and uses no AdminDown. Phase 6 re-checks `standards/rfc/short/rfc4271.md` before the BGP reaction lands |
-| 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` (the stub under `exec` and its signals), `docs/architecture/testing/interop.md` (the `vpplifecycle` suite) |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc5880.md`: closes `[RFC5880-6.8.15-1] [MUST]` by wiring `session.Machine.ForwardingPlaneReset()` (`bfd.LocalDiag = 4` `Forwarding Plane Reset`, `bfd.SessionState = Down`) on form (2) VPP restart (`vpp/reconnected`), with a discrimination record in Phase 6 (`docs/architecture/bfd.md` updated beside it). BFD keeps `[RFC5880-6.8.6-15]` and uses no `AdminDown`, and BGP is untouched here (`spec-bgp-local-address-lifecycle` already landed) |
+| 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` (the stub bundle under `exec` and its signals), `docs/architecture/testing/interop.md` (the `vpplifecycle` suite) |
 | 11 | Affects daemon comparison? | No | No compared capability changes |
-| 12 | Internal architecture changed? | Yes | `docs/research/vpp-deployment-reference.md` (lifecycle, socket transport), `ai/digests/vpp-dataplane.md`. In phase 3, with the transports: `docs/architecture/ospf/ospf-3-ip-transport.md`, `docs/architecture/ospf/ospfv3-3-ipv6-transport.md` and `docs/architecture/isis/isis-3-l2-transport.md` (the rebind and the control device), `docs/architecture/ospf/ospf-4-component-config.md` (the callbacks no longer follow the socket one for one), `docs/architecture/isis/isis-5-adjacency.md` (the moved callback), `docs/architecture/wire/ospf.md` and `docs/architecture/wire/ospfv3.md` (what the transport binds), `docs/architecture/iface/logical-name-resolution.md` (the binding's control device), `docs/architecture/iface/management.md` (the rebind beside static's rule), `ai/digests/ospf.md` and `ai/digests/isis.md`, `docs/architecture/ldp/mpls-ldp.md` (discovery opens on the control device, keeps its subscription and rebinds its socket). In phase 6: `docs/architecture/config/transaction-protocol.md` (the consumers of the address events), `docs/architecture/bfd.md` (the local-address reaction with its diagnostic, and the reopen of a bound loop when its device is recreated). `docs/research/bfd-implementation-guide.md` is not changed: its Design documents row agrees. In phase 3: `docs/architecture/config/apply-ordering.md` (the two new emission moments) |
+| 12 | Internal architecture changed? | Yes | `docs/research/vpp-deployment-reference.md` (lifecycle, socket transport), `ai/digests/vpp-dataplane.md`. In phase 3, with the transports: `docs/architecture/ospf/ospf-3-ip-transport.md`, `docs/architecture/ospf/ospfv3-3-ipv6-transport.md` and `docs/architecture/isis/isis-3-l2-transport.md` (the rebind and the control device), `docs/architecture/ospf/ospf-4-component-config.md` (the callbacks no longer follow the socket one for one), `docs/architecture/isis/isis-5-adjacency.md` (the moved callback), `docs/architecture/wire/ospf.md` and `docs/architecture/wire/ospfv3.md` (what the transport binds), `docs/architecture/iface/logical-name-resolution.md` (the binding's control device), `docs/architecture/iface/management.md` (the rebind beside static's rule), `ai/digests/ospf.md` and `ai/digests/isis.md`, `docs/architecture/ldp/mpls-ldp.md` (discovery opens on the control device, keeps its subscription and rebinds its socket), `docs/architecture/config/apply-ordering.md` (the two new emission moments). In phase 6: `docs/architecture/bfd.md` (reopen of a bound loop when its device is recreated). `docs/research/bfd-implementation-guide.md` is not changed: its Design documents row agrees |
 | 13 | Route metadata keys added/changed? | No | None |
 | 14 | Prometheus counters added/changed? | Yes | The telemetry section of `docs/guide/vpp.md` |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | Four event types: `docs/architecture/api/process-protocol.md`; three doctor checks: `docs/architecture/doctor-and-health-checks.md` |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | Four event types: `docs/architecture/api/process-protocol.md`; five doctor checks: `docs/architecture/doctor-and-health-checks.md` |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Derived with `./le spec citation anchors`: see the note under this table |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | Every page of the census row "Pages" shows `external` and is corrected |
 
-Row 16, derived on 2026-11-23: `./le spec citation anchors` lists 36 pages
-that mention the changed files. Every design page among them is a row of
-`## Design documents` with its verdict, and a `silent` row there is the
-statement that the page is unaffected, with the reason. The command was run
-again once those rows existed and its whole output read: six guide pages
-remain, each named here.
+Row 16, derived with `./le spec citation anchors`: every design page among the
+referenced pages is a row of `## Design documents` with its verdict, and a
+`silent` row there is the statement that the page is unaffected, with the
+reason. The remaining guide pages are accounted for here:
 
 | Page | Mentioned by | Disposition |
 |------|--------------|-------------|
-| `docs/guide/operations.md` | `systemd/unit.go` | Affected only if C-1 (a) is chosen: it then gains the CAP_KILL grant and the polkit rule beside whatever it says of the unit. Phase 4 |
-| `docs/guide/ze-install.md` | `systemd/doctor.go`, `systemd/unit.go` | The same: `ze install systemd` writes the rights of C-1. The doctor check's output is unchanged. Phase 4 |
-| `docs/guide/plugins.md` | `systemd/unit.go`, `iface/register.go` | Unaffected: no plugin is added or renamed, and the `iface` change is one more event subscription |
+| `docs/guide/operations.md` | `systemd/doctor.go` | `ze.service` gains no kill capability; `spec-vpp-embedded-runtime` adds the `ze-vpp@<release>.service` unit and single-unit polkit rule |
+| `docs/guide/ze-install.md` | `systemd/doctor.go` | Same: `spec-vpp-embedded-runtime` owns installing `ze-vpp@<release>.service` and its polkit rule; `ze doctor`'s existing systemd check keeps its output |
+| `docs/guide/plugins.md` | `iface/register.go` | Unaffected: no plugin is added or renamed, and the `iface` change is one more event subscription |
 | `docs/guide/pppoe.md` | `iface/register.go`, `config_apply.go`, `traffic/vpp/backend_linux.go` | Updated where it shows `vpp { external true; }` for a PPPoE deployment, in phase 1; its PPPoE behavior over a loss is the PPPoE spec's |
 | `docs/guide/redistribution.md` | `iface/register.go` | Unaffected: redistribution reads the system RIB, which a withdrawal changes through the existing address events |
-| `docs/guide/traffic-control.md` | `traffic/vpp/backend_linux.go` | Gains one sentence in phase 5: the VPP backend applies again after a VPP restart or adoption |
+| `docs/guide/traffic-control.md` | `traffic/vpp/backend_linux.go` | Gains one sentence in phase 5: the VPP backend applies again after a VPP adoption (restart reapply already landed) |
+| `docs/guide/bfd.md` | `bfd/session/fsm.go` | Gains one sentence in phase 6: a form (2) VPP restart resets still-Up VPP-backed BFD sessions with diagnostic 4 (`Forwarding Plane Reset`, RFC 5880 §6.8.15) and reopens bound loops automatically |
 
 ## Design presentation
 
 ### What changes
 
 Ze manages every VPP it uses. The `external` mode is gone: the operator
-chooses how Ze restarts VPP, by starting the program itself (`exec`, the
-default) or by driving a systemd unit. When VPP stops answering, Ze waits 10
-seconds before it calls it a loss, then tries for 20 seconds to get the same
-process back. If that works, nothing was killed and nothing was withdrawn. If
-it does not, Ze kills VPP, restarts it and configures it again as at boot,
-and still withdraws nothing: traffic is dropped meanwhile, and Ze's own
-protocol timers decide what the peers see. Only when VPP is not back 120
-seconds after the loss, or needs a third restart inside 10 minutes, does Ze
-take the VPP-backed interfaces and their addresses down in its own model, so
-OSPF, IS-IS, BGP and BFD react. It then keeps trying, and everything returns
-by itself when VPP does. Each of these times is a leaf under `vpp recovery`,
-with a sixth, `long-read-time` (60 seconds), for how long one of Ze's own
-route dumps may keep VPP silent before that too is a loss. `ze doctor` says
-where this stands at every step. A
-VPP that is not the configured unit's process is reported and never killed.
+explicitly chooses how Ze starts and restarts VPP, either by spawning its
+program directly (`exec`, for the appliance) or by driving the template unit
+`ze-vpp@<release>.service` (`systemd`, for a Linux server); an enabled VPP
+without `restart method` is refused. Ze places VPP's runtime sockets
+(`/run/ze-vpp/api.sock`, `/run/ze-vpp/cli.sock`, `/run/ze-vpp/stats.sock`),
+generated `startup.conf`, and start record under `/run/ze-vpp`, and VPP logs
+under `/var/log/ze-vpp`.
+
+When VPP stops answering, Ze waits 10 seconds before calling it a loss, then
+tries for 20 seconds to adopt the same pidfd-proven process answering with its
+configured data. If that works, nothing was killed and nothing was withdrawn,
+and owners reconcile in the background without a route dump. If it does not,
+Ze kills VPP through its retained pidfd, waits for the exit proof, restarts
+VPP by the configured method, and reconfigures it as at boot — still
+withdrawing nothing: traffic is dropped meanwhile, and Ze's own protocol
+timers decide what peers see. Recovery ends only when VPP answers, interfaces
+and LCP pairs are applied with every previously bound port present, no
+firewall apply is unanswered and no link waits for its firewall rules, and
+the FIB replay is requested.
+
+Only when VPP is not back 120 seconds after the loss, or needs a third
+restart inside 10 minutes, does Ze publish `addr-removed` (and
+`instance-addr-removed` for named network instances, so `connected` withdraws
+connected routes) and take every VPP-backed interface down in its model, so
+OSPF, IS-IS, static routes, and redistributed routes react. BGP keeps
+established sessions untouched; once a session drops, its peer enters
+`address-wait` (`spec-bgp-local-address-lifecycle`, already landed) until its
+address returns. Ze then keeps retrying with a backoff doubling up to 60 s,
+and everything returns by itself when VPP recovers — immediately after a
+deadline withdrawal, and after a stability wait of 60 s doubling to 600 s
+(resetting after 10 minutes up) after a crash-loop withdrawal.
+
+Each limit is a leaf under `vpp recovery`, with a sixth, `long-read-time`
+(60 s), bounding how long one of Ze's own route dumps may keep VPP silent.
+Five `ze doctor` checks (`doctor-vpp-recovery`, `doctor-vpp-restart-method`,
+`doctor-vpp-outside-unit`, `doctor-vpp-not-ours`, `doctor-vpp-port-absent`)
+report every state. Ze verifies VPP's identity from the `/run/ze-vpp` start
+record (pidfs identity + bundle manifest digest) without ever reading
+`/proc/<pid>/exe`: Ze's own VPP started outside `ze-vpp@<release>.service` is
+reported (`doctor-vpp-outside-unit`) and used until it fails, then ended and
+replaced by the unit; any VPP not Ze's own is reported (`doctor-vpp-not-ours`)
+and never used, programmed, or signalled.
 
 One defect found while reading for this design is fixed with it, because the
 rest depends on it (finding 12): over a VPP interface, OSPF and IS-IS open
 their kernel sockets by VPP's interface index, not by the kernel index of the
-interface's TAP. As read, and not yet run, no IGP adjacency over VPP can be
-relied on today. The interface resolver will answer the kernel device, and
-the first lab scenario built proves an adjacency over VPP before any loss is
-tested.
+interface's TAP. The interface resolver will answer the kernel control device,
+and the first lab scenario built proves an adjacency over VPP before any loss
+is tested.
 
 ### Before and after
 
 1. The config. Before: `vpp { enabled true; external true; api-socket
    /run/vpp/api.sock; }`, and Ze never touches the process. After: `vpp {
-   enabled true; restart { method systemd; unit vpp.service; } }`. A config
-   that still says `external` is refused: "vpp external is no longer
-   accepted: Ze manages every VPP it uses. Set 'vpp restart method systemd'
-   and 'vpp restart unit <name>' for a VPP that systemd runs, or remove the
-   leaf to let Ze start VPP itself."
+   enabled true; restart { method systemd; } }` using `/run/ze-vpp/api.sock`
+   and `ze-vpp@<release>.service`. A config that still says `external` is
+   refused: "vpp external is no longer accepted: Ze manages every VPP it uses.
+   Set 'vpp restart method systemd' to drive ze-vpp@<release>.service, or
+   'vpp restart method exec' to let Ze spawn VPP itself."
 2. VPP busy for 6 seconds. Before: the 5 s probe timeout expires, the log
    says "vpp: process exited unexpectedly", and in managed mode VPP is killed
    and every session over it drops. After: nothing happens and nothing is
@@ -1602,78 +1447,72 @@ tested.
    is withdrawn." Then the report clears; no session dropped and no dump ran.
 4. VPP hangs for good. Before, external mode: Ze reconnects for ever, every
    interface stays up in Ze, and the peers find out by their own timers or
-   not at all. After: at 30 s Ze kills VPP and restarts it; `ze doctor`
-   shows "VPP was restarted (no reply for 30 s). Interfaces and routes are
-   being applied again. Deadline: 87 s." No interface goes down in Ze. By
-   then the peers' own timers have dropped the OSPF and IS-IS adjacencies
-   (30 s is the IS-IS default hold), and they form again over the new
-   interfaces once VPP is back. When VPP crashes instead and is back inside
-   those timers, the adjacencies are kept: OSPF and IS-IS move their sockets
-   to the new interfaces and the peers see no change.
+   not at all. After: at 30 s Ze kills VPP through its retained pidfd and
+   restarts it; `ze doctor` shows "VPP was restarted (no reply for 30 s).
+   Interfaces and routes are being applied again. Deadline: 87 s." No
+   interface goes down in Ze. By then the peers' own timers have dropped the
+   OSPF and IS-IS adjacencies (30 s is the IS-IS default hold), and they form
+   again over the new TAPs once VPP is back. When VPP crashes instead and is
+   back inside those timers, the adjacencies are kept: OSPF and IS-IS move
+   their sockets to the new TAPs and the peers see no change.
 5. VPP cannot start. Before: Ze retries every 30 s for ever and advertises
    routes through a dead data plane. After, at 120 s: "VPP is not back 120 s
-   after it was lost, so Ze took the 4 VPP interfaces down: their OSPF and
-   IS-IS adjacencies are closed and their routes withdrawn. Ze retries in
-   32 s (attempt 6). Last start failed: vpp.service result start-limit-hit.
-   Fix: run 'journalctl -u vpp.service' for VPP's error; Ze brings everything
-   back by itself once VPP starts." When VPP starts, the interfaces and routes
-   return with no command. Ze closes no BGP session for this: a session over
-   VPP ends by its own hold time or by BFD, and its peer then waits for the
-   address.
+   after it was lost, so Ze removed VPP interface addresses and took the 4
+   VPP interfaces down: their connected routes, OSPF and IS-IS adjacencies
+   are closed and their routes withdrawn. Ze retries in 32 s (attempt 6).
+   Last start failed: ze-vpp@<release>.service result start-limit-hit. Fix:
+   run 'journalctl -u ze-vpp@<release>.service' for VPP's error; Ze brings
+   everything back by itself once VPP starts." When VPP starts, the
+   interfaces and routes return with no command. Ze closes no BGP session for
+   this: a session over VPP ends by its own hold time or by BFD, and its peer
+   then waits in `address-wait` (`spec-bgp-local-address-lifecycle`) until
+   the address returns.
 6. VPP crashes three times in ten minutes. Before: three outages, three
    flaps, and a fourth on the way. After: the third crash withdraws at once
    with "VPP needed 3 restarts in 10 minutes", and the interfaces return when
    VPP has stayed up for 60 s. If it crashes again, the wait doubles, to at
    most 10 minutes. The log does not repeat the same line.
-7. Someone starts Ze's own VPP by hand beside the unit. Before: Ze uses it
-   silently. After: Ze uses it and `ze doctor` shows "The process on
-   /run/vpp/api.sock (PID 4312, cgroup /user.slice/...) is Ze's VPP but is not
-   part of vpp.service. Ze uses it until it fails, then ends it and starts
-   vpp.service. Fix: stop this process so Ze starts vpp.service, or set 'vpp
-   restart unit' to the unit that runs it."
-8. The VPP of the operating system runs on the socket. Before: Ze uses it
-   silently. After: Ze programs nothing into it and `ze doctor` shows "The
-   process on /run/vpp/api.sock (PID 4312, /usr/bin/vpp) is not Ze's VPP, so
-   the VPP interfaces stay down. Fix: stop it, and Ze starts its own."
+7. Someone starts Ze's own VPP by hand beside `ze-vpp@<release>.service`.
+   Before: Ze uses it silently. After: Ze verifies its `/run/ze-vpp` start
+   record, uses it while it works, and `ze doctor` reports
+   `doctor-vpp-outside-unit`: "The process on /run/ze-vpp/api.sock (PID 4312,
+   cgroup /user.slice/...) is Ze's VPP but is not part of
+   ze-vpp@<release>.service. Ze uses it until it fails, then ends it and
+   starts ze-vpp@<release>.service. Fix: stop this process so Ze starts
+   ze-vpp@<release>.service."
+8. The VPP of the operating system (or any VPP not started by Ze) runs on
+   `/run/ze-vpp/api.sock`. Before: Ze uses it silently. After: Ze sees no
+   matching start record under `/run/ze-vpp` (without reading
+   `/proc/<pid>/exe`), never uses, programs, or signals it, and `ze doctor`
+   reports `doctor-vpp-not-ours`: "The process on /run/ze-vpp/api.sock
+   (PID 4312) is not Ze's VPP (no matching start record under /run/ze-vpp),
+   so the VPP interfaces stay down. Fix: stop that process so Ze can start
+   ze-vpp@<release>.service."
 9. Ze stops. Before and after under `exec`: VPP stops with it. Under
-   `systemd`: the unit keeps running and forwarding, and the next Ze adopts
-   it.
+   `systemd`: `ze-vpp@<release>.service` keeps running and forwarding, and
+   the next Ze adopts it when the manifest digests match (or performs one
+   planned upgrade restart when they differ, AC-45).
 10. VPP answers before its network port is ready. Before: Ze leaves the port
-    without configuration until the next commit. After: `ze doctor` names the
-    port, and Ze configures it within seconds of its arrival.
-
-This presentation wins over older text further down where they differ: the
-alternatives and "Documents departed from" were written before the decisions
-of 2026-12-24. The design no longer departs from
-`interface-event-reactions.md`, `transaction-protocol.md` or
-`interfaces.md`, because BGP and BFD gain no address reaction, and "Two
-limits" is departed from only for a VPP that Ze may not signal. Two
-departures are new. `docs/architecture/fib/fib-depth-4-srv6.md`, "Ownership
-and restart", says "Each new connection to VPP emits an event", `connected`
-first and `reconnected` for each later one: a new connection to the same
-process will emit `adopted`, because that VPP still holds its state. And
-`docs/architecture/core-design.md`, section 14, says that BGP drains sessions
-when addresses disappear: the code does not, and B-5 forbids it, so the new
-spec on that address corrects the page. The row on a process outside the
-unit is departed from only as his own later rows narrow it.
+    without configuration until the next commit. After: `ze doctor` reports
+    `doctor-vpp-port-absent`, and Ze configures the port within seconds of
+    its arrival.
 
 ### Alternatives set aside
 
 | Alternative | Why set aside |
 |-------------|---------------|
 | One limit: kill at the declaration | His answer A-1 chose two |
-| Keep `external` as a third, unmanaged method | R-1 refuses it |
+| Keep `external` as a third, unmanaged method | R-1 and B-2 refuse it |
 | Read the unit over D-Bus with `GetUnitByPIDFD` | It does not exist before systemd 253 (S-3), so the cgroup read would be needed anyway; one route that works everywhere replaces two, and it extends the `systemctl` use Ze already has |
+| Read `/proc/<pid>/exe` to identify VPP | The kernel refuses `/proc/<pid>/exe` when VPP holds capabilities Ze lacks; the start record under `/run/ze-vpp` (pidfs identity + bundle manifest digest) proves identity without touching `/proc/<pid>/exe` (D-5, A-15) |
 | Kill through systemd (`KillUnit`) | The decision rows say the kill goes through the retained pidfd; a unit-wide kill names no process Ze proved |
 | A reconciler registry in the `vpp` component | The owners already subscribe to `vpp` events for exactly this; a registry beside the bus would be a second mechanism |
 | Mark and sweep the FIB after form (1), as on a reconnect today | The mark is a full route dump, which stops forwarding for its run (V-5): C-5 |
 | Hold form (1) until every owner has read its state back | A-4 forbids it |
 | A proof of forwarding from the stats segment | A-4 chose identity and the presence of data; the counters Ze could read do not prove it either (V-8) |
-| BGP and BFD react to `interface/down` by interface name | BGP may not import `iface` to turn a Ze interface name into the address it is bound to, and on the kernel backend a link-down reaction is a larger change than this work needs. The address is what both bind to, and one event then serves both |
-| BGP reacts through the kernel address watch it already has | The kernel removes a TAP's addresses when the process dies, which is the loss, not the withdrawal (R-6), and keeps them under a hung foreign VPP |
+| Stop BGP or BFD sessions directly on `vpp/withdrawn` or `interface/addr-removed` | B-5 forbids stopping an established BGP session on address loss; `spec-bgp-local-address-lifecycle` already landed the commit check and dormant peer (`address-wait`), and BFD expires by its own detection time (A-5) |
 | An event for the kill | The exit proof and `reconnected` already say it |
-| A separate stable time before the return, and a separate backoff reset | The sliding window gives both from one list |
-| Constants instead of leaves for the six values | V-11: nothing is measured, so a site must be able to tune them (C-2) |
+| Constants instead of leaves for the six recovery limits | V-11: nothing is measured, so a site must be able to tune them (C-2) |
 
 ### Documents departed from
 
@@ -1685,26 +1524,20 @@ VPP. After: a new connection to the same process emits `adopted`, because
 that VPP still holds its state, and `fib-vpp` works from its own record. A
 new process still emits `reconnected`.
 
-`docs/architecture/core-design.md`, section 14. The page says that BGP
-subscribes to interface events, "draining sessions when addresses disappear".
-Before and after this work BGP does neither, and B-5 forbids the draining.
-The new spec on the address that BGP uses corrects the page.
-
 `docs/research/vpp-deployment-reference.md`, "Design decisions". Four rows
 are departed from only because his own later rows supersede or narrow them:
 "One timer" (the design has two limits), "As soon as a loss is declared" (the
 kill follows the second limit, and a unit may restart VPP itself), "Recovered
 has exactly two forms" (form (1) needs no full readback), and the row on a
-process outside the configured unit (B-3, B-4). Correcting them waits for his
-`decision-change`. One row is departed from on substance: "Two limits" asks
-for the kill when the second limit expires. When another user started Ze's own
-VPP, the kernel refuses the signal. Before: Ze reconnects to any external VPP
-for ever. After: Ze stops reconnecting at the limit, starts nothing beside
-that process, reports the missing right, and withdraws at the deadline. The rows on
-form (1) and on "no withdrawal" are kept by the recommended options: the
-adoption replays and sweeps with a mark from memory, and a restart publishes
-no `down`. Their alternatives, C-5 (b) and C-8 (b), would each depart, and
-each row says what it would cost.
+process outside the configured unit (narrowed by B-3 and B-4). Correcting
+them waits for his `decision-change`. One row is departed from on substance:
+"Two limits" asks for the kill when the second limit expires. When another
+user started Ze's own VPP, the kernel refuses the signal. Before: Ze
+reconnects to any external VPP for ever. After: Ze stops reconnecting at the
+limit, starts nothing beside that process, reports the missing right, and
+withdraws at the deadline. The rows on form (1) and on "no withdrawal" are
+kept by the recommended options: the adoption replays and sweeps with a mark
+from memory, and a restart publishes no `down`.
 
 `docs/architecture/ospf/ospf-4-component-config.md`, "Constraints on
 callers". The page says: "The transport exposes link-up and link-down
@@ -1715,106 +1548,92 @@ adjacencies. After, under C-8 (a): when a VPP restart replaces the kernel
 device, the transport replaces the socket of a running interface with no
 down, OSPFv2 hears nothing, and OSPFv3 hears a third, moved callback. The
 adjacency survives a restart shorter than its timers, and the page says that
-the engine's state follows the interface, not each socket. Under C-8 (b) the
-page stands and every restart ends every adjacency over VPP.
+the engine's state follows the interface, not each socket.
 
-`docs/architecture/config/transaction-protocol.md`, "Side-Effect Events
-(produced during apply)". The page says of `addr-added`: "BGP reads the
-kernel address table itself". After this work BGP and BFD are also consumers
-of both address events, for the session reaction only: the same departure as
-the next page, settled by C-9.
+`docs/architecture/l2tp/bng-5-pppoe.md`, "Design decisions". Row 3 ("Adoption
+happens only inside the single VPP loss timer") is superseded by his later
+Row 4. Both Row 1 ("D-1, a VPP API loss with the process alive... its exit
+proof always arrives") and Row 4 ("D-1 (a VPP API loss with the process alive)
+resolves on the VPP lifecycle's two recovery forms", whose `It forbids` forbids
+"holding PPPoE service fenced until VPP happens to exit") are departed from in
+the single narrow case of AC-33: when another user started Ze's own VPP outside
+`ze-vpp@<release>.service` so the kernel refuses Ze's SIGKILL, Ze starts no
+second VPP beside it, withdraws at the deadline, and PPPoE stays fenced until
+that process exits by itself. A VPP not Ze's own is never used (B-3), so PPPoE
+never admits sessions on it.
 
-`docs/features/interfaces.md`, "Bus Topics". The page says: "BGP does not
-read `interface/addr-added` or `interface/addr-removed` either". After this
-work it reads both, for the session reaction only (C-9), and the topic table
-says that under the VPP backend `down` and `addr-removed` are also published
-at a withdrawal. `docs/architecture/core-design.md`, section 14, already says
-the opposite of that page ("draining sessions when addresses disappear"): the
-two pages disagree today, and C-9 settles which one is corrected.
-
-`docs/architecture/traffic/fw-7-traffic-vpp.md`: no longer a departure
-(2026-12-22). On 2026-11-23 the page said "No reconnect subscription is
-needed.", and the policers were absent after a VPP restart until the next
-commit. The backend now applies its running config again once the interfaces
-are back, and the page says so in "After a VPP restart". `fw-6-firewall-vpp.md`
-and `static-routes.md` say the same of their backends. Still to build and to
-document: the reaction of each backend to `adopted`, and any reaction of the
-IKE data plane, whose page says nothing of a restart.
-
-`docs/architecture/l2tp/bng-5-pppoe.md`, "Design decisions". The row "Adoption
-happens only inside the single VPP loss timer" is superseded by his later
-row. The row on D-1 says the exit proof "always arrives": for a foreign
-process, which R-12 forbids Ze to kill, it arrives only when that process
-exits by itself (C-15).
+No departure remains against `docs/architecture/core-design.md` Section 14,
+`docs/architecture/config/transaction-protocol.md`, `docs/features/interfaces.md`,
+`docs/architecture/bgp/interface-event-reactions.md`, or
+`docs/architecture/traffic/fw-7-traffic-vpp.md`: `spec-bgp-local-address-lifecycle`
+already landed and updated `core-design.md` Section 14, BGP gains no
+subscription here, and `fw-7-traffic-vpp.md` already documents restart
+reapply (`e2204e092f`, `99b7e21f43`).
 
 ### Choices for Thomas
 
-Where each choice stands on 2026-12-24. The table of options below is the text
-he was asked with on 2026-11-23. Where this table says "decided", it wins over
-the recommendation in the options.
+Choices already settled by Thomas's rulings of 2026-11-23 (A-1 to A-7),
+2026-12-24 (B-1 to B-8), and RFC 5880:
 
-| Choice | State |
-|--------|-------|
-| C-1 | Decided (B-1). None of the three options: VPP runs as Ze's user under a unit that root owns, with no CAP_KILL. The polkit rule of (a) stays |
-| C-7, C-15, C-17 | Decided (B-2, B-3, B-4). The options about a foreign process no longer apply: a VPP that is not Ze's own is not used, and Ze's own VPP outside the unit is ended after a failure. (a) of C-7 holds for both: the deadline withdraws |
-| C-9 | Decided (B-5). None of the options: BGP does not react to the withdrawal. The work is a new spec's |
-| C-18 | Decided (B-6). (c), with a wait of 60 s that doubles to 600 s. That it goes back to 60 s after 10 minutes up is an agent's reading |
-| C-19 | Decided in part (B-7). The time between tries has a maximum that is not long. The 60 s is an agent's value, in place of the 300 s of (a). What counts as a restart follows (a) and was not put to him separately |
-| C-2, C-3 to C-6, C-8, C-10 to C-14, C-16, C-20 | He gave no answer. The design follows the recommended option of each |
-| C-21 | New. Ze is upgraded beside a running unit whose VPP comes from the release before, so its hash is not the one the new Ze carries. (a) recommended: Ze restarts the unit when it starts, once, which is an outage at an upgrade that brings a new VPP, and never at one that does not. (b) Ze uses the old VPP until its next restart and reports it: no outage, and a Ze that programs a VPP it was not tested with, which B-3 argues against |
-| C-22 | New, an agent's proposal. A command that ends the wait of C-18 early, for an operator who has fixed the cause and does not want to wait up to 600 s. Recommended: yes, as one `request` command that is refused when no wait runs. It is not in the phases below until he agrees |
+| Choice | Settled decision |
+|--------|------------------|
+| C-1 | Settled (B-1): VPP runs as Ze's user under root-owned `ze-vpp@<release>.service`, with a single-unit polkit rule owned by `spec-vpp-embedded-runtime` and no extra kill capability on `ze.service` |
+| C-3 | Settled (R-1, B-2): when `ze-vpp@<release>.service` is inactive at boot, Ze starts it; waiting for someone else to start VPP is the unmanaged mode R-1 and B-2 refuse |
+| C-7, C-15, C-17 | Settled (B-2, B-3, B-4): a VPP not Ze's own is reported (`doctor-vpp-not-ours`) and never used, programmed, or signalled; Ze's own VPP outside `ze-vpp@<release>.service` is reported (`doctor-vpp-outside-unit`), used while working, and ended on failure; if another user started it so the signal is refused, Ze starts nothing beside it and withdraws at the deadline (AC-33) |
+| C-9 | Settled (B-5): BGP does not stop established sessions on address loss; `spec-bgp-local-address-lifecycle` already landed the commit check and dormant peer (`address-wait`) |
+| C-18 | Settled (B-6): after a crash-loop withdrawal, interfaces return after VPP stays up for 60 s, doubling to at most 600 s (agent reading: resets to 60 s after 10 minutes up) |
+| C-19 | Settled in part (B-7): retry delay doubles to a short maximum (agent value: 60 s); what counts as a restart follows D-6 |
+| C-20 | Settled (`[RFC5880-6.8.15-1] [MUST]`, A-5, R-11): sessions whose detection time expires go Down by detection time (A-5); any VPP-backed session still `Up` or `Init` at `vpp/reconnected` is moved to `Down` with `DiagForwardingPlaneReset` (4, `[RFC5880-6.8.15-1] [MUST]`), never on form (1) `vpp/adopted`; BFD opens a new transport for a bound loop when its device is recreated so sessions return automatically (R-11) |
 
-| # | Choice | Options | Decision |
-|---|--------|---------|----------|
-| C-1 | The rights Ze needs under `systemd`. Fact: `ze.service` runs as user `ze` with four capabilities and no CAP_KILL (`buildUnitFile`, `privilege.DaemonCapabilities`), and a non-root start of a system unit needs polkit. Under the shipped unit Ze can neither kill nor start a root VPP, so R-1 and R-2 are unreachable there today | (a) recommended: `ze install systemd` grants CAP_KILL and writes a polkit rule that lets user `ze` start and reset only the configured unit; the commit is refused without the rights, and a missing right found later is reported, not fatal. Cost: Ze may signal any process on the host. (b) the `systemd` method requires Ze to run as root. (c) a root helper that kills and starts only the unit: no broad right, one more program to ship | |
-| C-2 | The values, and leaves or constants. Five here; the sixth, `long-read-time`, is C-16 | (a) recommended: leaves with defaults 10 s (`alive-time`), 20 s (`verify-time`), 120 s (`deadline`), 3 restarts in 600 s (`crash-loop`), and `long-read-time` 60 s as C-16 decides (D-2 gives each cost). (b) constants with the same values. Fact: V-11, nothing is measured; today's values are a 1 s tick and one 5 s timeout | |
-| C-3 | An inactive unit at boot | (a) recommended: Ze starts it. (b) Ze waits for it and reports | |
-| C-4 | Ze stopping and starting beside a unit VPP | (a) recommended: the unit keeps running when Ze stops, and a starting Ze adopts a running unit. Cost: the `fib-vpp` mark dump stops forwarding for its run when the VPP kept a full table (V-5); this is today's behavior on any Ze restart. (b) Ze stops the unit when it stops and restarts it when it starts: clean state, an outage on every Ze restart | |
-| C-5 | A conflict with A-4. He said reconciliation "may be then happening in the background", in the `fib-vpp` replay-and-sweep style. Fact: the sweep's mark is `ip_route_v2_dump`, which is not thread safe: it holds the worker barrier and stops forwarding for its whole run, and a ping behind it waits (V-5). At a full table a form (1) adoption would itself stall forwarding and could fail the alive test | (a) recommended: replay and sweep as he said, with the mark taken from the retired writer's own four records of what it installed (`installed`, `mplsInstalled`, `labelOwners`, `labelPushes`: IP routes, labeled routes, label entries and labeled pushes) instead of from a dump; SRv6 steering restores from its durable records as on any reconnect. A route withdrawn while fenced is then swept, and no dump stops forwarding. Costs, stated: one leftover is invisible, an add whose reply was lost at the loss instant and whose route was withdrawn before the adoption, which stays in VPP until the next mark by dump; and each label of the replay takes the barrier for its one message, because no MPLS message is thread safe in VPP. (b) the mark by dump as today: sees every leftover, and stops forwarding for a time proportional to the table on every adoption (`ip_route_v2_dump` and `MplsRouteDump`). (c) replay with no mark and no sweep: a route withdrawn while fenced forwards in VPP until the next Ze or VPP restart | |
-| C-6 | What ends the recovery deadline. P-1 as adopted says "the FIB replay complete". Fact: the replay has no end marker today, which is why `fib-vpp` sweeps on a 30 s timer (`labelSweepDelay`) | (a) recommended: readiness, the interfaces and LCP pairs applied, and the replay requested. (b) add an end-of-replay marker to the system RIB replay and wait for it: a full-table replay then counts against the 120 s | |
-| C-7 | A foreign process past the deadline. Q-7 says "not cause a routing outage"; R-10 says Ze withdraws past the deadline. With a foreign VPP that forwards but whose API stays dead, the two pull apart | (a) recommended: the deadline applies; Ze withdraws, because it cannot program a data plane it cannot reach. (b) never withdraw while the foreign process is alive; Ze keeps advertising over a FIB it can no longer update | |
-| C-8 | The cost of form (2) to the IGPs. Facts, read at design (A-10): the restart recreates the TAPs with new kernel ifindexes; the OSPF and IS-IS transports ignore an `up` for an interface they hold open and never notice the old TAP going, so today each moves only on `down` then `up` (findings 10 and 12). A `down` is a withdrawal, which his row "The VPP loss itself triggers no withdrawal" forbids. Owed under either option, because it is a defect and not a choice: the transports take VPP's index for a kernel ifindex, so the binding must carry the kernel device before any IGP adjacency over VPP can be relied on (finding 12, AC-36) | (a) recommended: no `down`. The OSPFv2, OSPFv3 and IS-IS transports rebind on the `up`: the socket moves to the new TAP and the adjacency is kept (D-8's rebind table). Cost, larger than first written: a rebind in three transports; OSPFv2 needs nothing in its engine; OSPFv3 needs its Interface ID preserved and its IPsec installed again; IS-IS needs a moved callback and its circuits re-keyed by ifindex; and the pages of `ospf-4-component-config.md` and the three transports change. What it buys is narrow on the default timers: an adjacency is kept only when the outage is shorter than the dead or hold time on both sides, so after a crash with a fast restart and not after a hang, which is killed at 30 s. In every other case the adjacency is lost by its own timer, as A-5 says, and forms again with no `down` from Ze. Whether IS-IS and OSPFv3 keep an adjacency at all turned on the TAP's MAC (A-13): read in VPP at the pin, linux-cp copies it from the VPP interface, so on a hardware NIC it does not change and both keep it; a loopback's MAC on a new process is still to be read. LDP gets the same rebind (15 s hold time), and BFD cannot keep a session and gets a reopen instead (C-20). (b) publish `down` then `up`, as review I-7 recorded. It departs from his row, and it costs, on every successful restart: static withdraws each route whose next hops are all down and reinstalls it; RSVP-TE sends PathErr and removes its LSPs, and hears no `up`, so they stay down until re-signalled; OSPF and IS-IS drop every adjacency over VPP and the routes learned over it, then re-form; and a subscriber that is behind can lose the `down` and keep a dead socket, because the resolver keeps only the newest event | |
-| C-9 | BGP and BFD reacting to their local address leaving Ze's model, on every backend. This departs from `interface-event-reactions.md` (above). FRR and BIRD stop only directly connected sessions, on link down; Ze would stop any session whose local address is removed, which also covers a session sourced from a VPP loopback | (a) recommended: as designed in D-8. (b) the reaction applies only to addresses a VPP withdrawal removed, by a `cause` field added to the event: the kernel backend keeps today's behavior, the event format changes | |
-| C-10 | BGP routes configured in Ze and advertised over a session that does not ride VPP (a route reflector reached out of band) | (a) recommended for this spec: they stay advertised; what leaves is what the system RIB loses and what was learned over VPP sessions. `ze doctor` says so in the withdrawal report. (b) a new BGP reaction that withdraws configured routes whose next hop is a withdrawn address: a feature of its own | |
-| C-11 | `exec` with an operator's startup.conf | (a) recommended: the `restart startup-conf` leaf, refusing the leaves Ze could not apply. The labs that write their own file need it to leave `external`. (b) no leaf: every lab and operator expresses its VPP in Ze's leaves | |
-| C-12 | The sidecar container | (a) recommended: removed from the pages; no method reaches a VPP in another container, and nothing builds the image the guide names. (b) keep it as a future method of its own | |
-| C-13 | The stub's method (choice 7) | (a) recommended: `exec`, Ze starts the stub from the path `ze.vpp.binary` names, so the `.ci` suite runs the real kill and restart. (b) a systemd unit: no systemd exists in the functional runner | |
-| C-14 | The event names (choice 8) | (a) recommended: `lost`, `adopted`, `withdrawn`, `recovered`, beside the three unchanged; no event for the kill or the fence. (b) other names, or a payload on the existing three | |
-| C-15 | PPPoE over a hung foreign VPP. The PPPoE page forbids "holding PPPoE service fenced until an external VPP happens to exit", and R-12 forbids killing a foreign process: with a foreign VPP that never answers again and never exits, both cannot hold | (a) recommended: R-12 wins. PPPoE stays fenced for that process, `ze doctor` says so with the fix (stop the foreign process, or name its unit), and the PPPoE spec records the exception. (b) a foreign process may be killed once the deadline has passed, which narrows R-12 | |
-| C-16 | How long Ze's own dump may keep VPP silent before it is a loss. Fact: the route dump holds the barrier and VPP sends nothing until the walk is done (V-5), nothing bounds a hung main thread (V-4), and no dump time is published or measured (V-11). Forwarding is stopped for the whole dump, so a dump longer than the peers' timers is already an outage | (a) recommended: a sixth leaf, `recovery long-read-time`, default 60 s: above the IS-IS hold and the OSPF dead interval, so by then the peers have left and a kill costs nothing more. Lower kills a healthy VPP mid-dump on a large table; higher leaves a hung one undeclared that long. (b) a multiple of `alive-time` (6 times), with no leaf of its own. (c) no allowance: Ze's own dump is subject to `alive-time`, and a table whose dump takes longer than 10 s gets its VPP killed when Ze restarts beside it | |
-| C-17 | The whole procedure for a process Ze may not kill (D-5), which his rules leave "for the design to propose to him". It departs from his row "Two limits", which forbids a reconnect attempt with no bound | (a) recommended: no kill; no start of the configured unit while that process lives; reconnect attempts without end, adopting whenever it answers; the loss declared, the deadline and the withdrawal as for any process; the unit started once the process has exited. (b) at the deadline Ze stops reconnecting and only waits for the exit: bounded attempts, and a foreign VPP that answers again later is not adopted until an operator acts. (c) at the deadline Ze starts the configured unit beside the foreign process: bounded, and two VPPs then contend for the NICs and the socket | |
-| C-18 | The hold-down after a crash-loop withdrawal. R-11 says the interfaces come up "when VPP recovers"; the design holds `vpp/recovered` until fewer restarts than the count lie inside the window, so a VPP that is ready and stable can stay withdrawn for up to the window (600 s) | (a) recommended: hold, so the interfaces do not flap with a VPP that crashes every few minutes. (b) return at once when VPP is ready, as R-11 reads literally: a crash-looping VPP then takes the interfaces down and up on every cycle. (c) a shorter hold of its own (for example 60 s ready) | |
-| C-19 | What counts as a restart, and the backoff caps: neither is in his words | (a) recommended: every new VPP process after a declared loss counts, whoever started it; a failed start counts; an advance of the unit's NRestarts beyond what Ze saw counts. No delay before the first restart inside a window, then 1 s doubling to 30 s (today's cap), and to 300 s once withdrawn. (b) count only the restarts Ze itself requests: a tight systemd restart loop is then invisible to the limit. (c) other caps | |
-| C-20 | BFD across a form (2) restart. Facts: every BFD session over VPP is lost during the restart by its own detection time (under 3 s, A-5), so its clients (BGP, OSPF, static) see a Down and react, although Ze publishes no `down`. That is the timer his row lets run, not a withdrawal by Ze, but it means "nothing is withdrawn" does not hold for a route protected by BFD. And today a loop bound to a device cannot be rebound (`loopFor` tells the operator to restart Ze), so after any VPP restart those sessions never return | (a) recommended: the loss stands, as A-5 says, and the return is built: the BFD component opens a new transport for a bound loop when its device is recreated, and the sessions come Up by themselves. (b) Ze also holds BFD's clients from reacting to a Down while a recovery is inside its limits: it keeps BFD-protected routes through a restart and suspends what BFD is for, against A-5. (c) nothing is built: BFD over VPP stays down after a VPP restart until Ze restarts, which R-11 does not allow | |
+Remaining agent-proposed defaults and open choices (design follows the
+recommended option unless Thomas changes it):
+
+| # | Choice | Recommended design | Alternative |
+|---|--------|--------------------|-------------|
+| C-2 | Six recovery leaves and defaults (`vpp recovery`) | Leaves: `alive-time` 10 s, `verify-time` 20 s, `deadline` 120 s, `crash-loop count` 3, `crash-loop window` 600 s, `long-read-time` 60 s (V-11: nothing is measured, so sites tune them) | Fixed constants |
+| C-4 | Ze stopping and starting beside `ze-vpp@<release>.service` | Ze stop leaves the unit running; Ze start adopts it when the start-record manifest digest matches | Stop and restart the unit on every Ze restart |
+| C-5 | FIB reconciliation after form (1) adoption (V-5: `ip_route_v2_dump` holds the worker barrier) | Replay and sweep using the retired writer's four in-memory records (`installed`, `mplsInstalled`, `labelOwners`, `labelPushes`) as the stale mark, with no route or label dump | Dump on adoption (stalls forwarding), or replay with no sweep |
+| C-6 | Recovery-end condition for FIB replay | Recovery ends when VPP answers, interfaces/LCP pairs and previously bound ports are back, no firewall apply is unanswered and no link waits for firewall rules, and FIB replay is requested | Add an end-of-replay marker to `sysrib` and count full-table replay against `deadline` |
+| C-8 | IGP and LDP socket survival across form (2) restart | Publish no `down` on restart; add kernel control device to `iface.Binding` (finding 12) and rebind OSPFv2, OSPFv3 (preserving Interface ID and IPsec), IS-IS (re-keying circuits), and LDP sockets on `up` | Publish `down` then `up` (breaks "no withdrawal" and drops static/RSVP-TE/IGPs on every restart) |
+| C-10 | Configured BGP routes advertised over non-VPP sessions during a withdrawal | Stay advertised; connected/static routes and routes learned over VPP sessions leave via Loc-RIB/next-hop resolution | Add a new BGP reaction withdrawing configured routes by next hop |
+| C-11 | `exec` with operator-written `startup.conf` | `vpp restart startup-conf` leaf (`exec` only), refusing rendered leaves beside it | No leaf |
+| C-12 | Sidecar-container VPP deployment | Remove from docs (R-1 leaves no method across containers) | Future method of its own |
+| C-13 | Functional-test VPP stub method | `exec` over a stub bundle (via `spec-vpp-embedded-runtime`'s Ze-folder override) with test-only stub manifest digest (A-18) | Separate runner harness |
+| C-14 | `vpp` EventBus event names | `lost`, `adopted`, `withdrawn`, `recovered` beside unchanged `connected`, `disconnected`, `reconnected` | Other names or payloads on existing events |
+| C-16 | Bound on silence during a declared long read | `recovery long-read-time` leaf, default 60 s (10 to 3600, not below `alive-time`) | Multiple of `alive-time`, or no allowance |
+| C-21 | Ze upgraded beside a running Ze VPP whose start-record manifest digest differs (AC-45) | Perform one planned restart of `ze-vpp@<release>.service` when digests differ; adopt without restart when digests match | Use old VPP until next crash (risks patch mismatch, against B-3) |
+| C-22 | Optional command to end the crash-loop return wait (B-6) early | Agent proposal: one `request` command refused when no wait runs; NOT in the phases below unless Thomas approves it | No command; wait out the 60 s to 600 s window |
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- the method and the events exist end to end, as stubs
-   - Tests: `vpp-restart-method-refused`, `vpp-loss-restart`, `vpp-loss-adopt`, `vpp-loss-withdraw`, `vpp-event-subscription`; `TestParseRestartMethod`, `TestExternalLeafIsRefused`, `TestRecoveryLimitsValidate`
-   - Files: the YANG module, `config.go`, `events.go`, `register.go`, `cmd_vpp_stub.go`, the four fixtures, every census writer of `external`, the site goldens
-   - Verify: the config parses, `external` is refused, every repository config is converted, the stub runs under `exec`, and the loss tests fail because the state machine is today's loop
-2. **Phase: The lifecycle under `exec`** -- D-4, D-6's list, D-7's long reads and presence checks
-   - Tests: the `lifecycle_test.go` rows; `vpp-late-probe`, `vpp-loss-exit`, `vpp-crash-loop`, `vpp-loss-return`
+1. **Phase: Wiring (MANDATORY FIRST)** -- the restart method and the new `vpp` events exist end to end, as stubs
+   - Tests: `vpp-restart-method-refused`, `vpp-loss-restart`, `vpp-loss-adopt`, `vpp-loss-withdraw`, `vpp-event-subscription`; `TestParseRestartMethod`, `TestExternalLeafIsRefused`, `TestRecoveryLimitsValidate`, `TestShouldDrainBondsOnlyUnderExec`, `TestFixMissingNetnsOnlyUnderExec`, `TestProcessPlaceChecksPeerNetnsUnderSystemd`
+   - Files: `ze-vpp-conf.yang`, `config.go`, `vpp.go` (`GetActiveVPPRestartMethod` replacing `GetActiveVPPExternal`), `events.go`, `register.go`, `internal/plugins/iface/vpp/bond.go`, `host_side.go`, `host_netns.go` (and their four test files `bond_test.go`, `bond_deployment_integration_linux_test.go`, `lcp_test.go`, `register_test.go`), `cmd_vpp_stub.go`, the four fixtures, every census writer of `external`, the site goldens
+   - Verify: the config parses (`restart method` required with no default, no `unit` leaf), `external` and `GetActiveVPPExternal` are gone, every repository config and caller is converted, the stub runs under `exec` via the stub bundle, and the loss tests fail because the state machine is today's loop
+2. **Phase: The lifecycle under `exec`** -- D-4, D-5 start-record verification under `/run/ze-vpp`, D-6's restart window/backoff/crash-loop wait/deduplicated log, D-7's long reads and presence checks, AC-45 planned upgrade restart
+   - Prerequisite `spec-bgp-local-address-lifecycle` is already landed (`f2345f8fe3`, `30054e07d9`, `c5184ae13e`, `350d5f85e5`); depends on `spec-vpp-embedded-runtime` phases 1 to 3 for the bundle manifest and start command
+   - Tests: the `lifecycle_test.go` and start-record rows (including `TestStartRecordMatchesPeerPidfdAndManifestDigest`, `TestStartRecordMissingOrMismatchedDigestRefusesVPP`, `TestUpgradeWithDifferentManifestDigestPerformsPlannedRestart`, `TestVPPNotOursIsNeverProgrammedOrSignalled`, `TestRecoveryEndsOnlyWhenNothingIsOwed`); `vpp-late-probe`, `vpp-loss-exit`, `vpp-crash-loop`, `vpp-loss-return`, `vpp-not-ours`
    - Files: `lifecycle.go`, `vpp.go`, `conn_health.go`, `startup_readiness.go`, `runtime_stats.go`, `process_peer.go`, `process_peer_linux.go`, `process_exit.go`
    - Verify: tests fail, implement, tests pass; the wiring tests progress to the interface events
-3. **Phase: The interface backend, `iface`, `fib-vpp`, the IGP transports and LDP discovery** -- D-8's interface events, the control device, the rebind, the reconcile without reload, the replay and sweep without dump
+3. **Phase: The interface backend, `iface`, `fib-vpp`, the IGP transports, LDP discovery, and late-port binding** -- D-8's interface events (`addr-removed` / `instance-addr-removed` then `down` on withdrawal), the control device, the rebind, the reconcile without reload, the replay and sweep without dump, and D-12's late-port look (using the worker of `spec-iface-apply-on-device-appear`)
    - First: `vpp-igp-adjacency-frr` is built and run before any other change of this phase. It decides finding 12: red, the control device is built first; green, finding 12 is corrected here and the rebind compares whatever index the transports already bind
-   - Tests: the `monitor_test.go` rows, `TestAdoptedReconcilesWithoutReload`, `TestAdoptedReplaysWithoutDump`, `TestAdoptedSweepsRouteWithdrawnWhileFenced`, `TestAdoptedSweepsLabelWithdrawnWhileFenced`, `TestMarkDumpIsADeclaredLongRead`; the control-device rows and the rebind rows of the three transports and two engines; `TestDiscoveryRebindsOnMovedDevice`; `vpp-loss-withdraw`
-   - Files: `monitor.go`, `ifacevpp.go`, `query.go`, `iface/register.go`, `iface/resolve.go`, `config_apply.go`, `fib/vpp/register.go`, `routesource.go`, `fibvpp.go`, `mplsstale.go`, `mplsentry.go`; the three `transport.go` and their `backend_linux.go`; `ospf/instance.go`, `gr_preserve.go`, `ipsec_install.go`; `isis/circuits.go`; `internal/plugins/ldp/register.go` (the LDP rebind) and `docs/architecture/ldp/mpls-ldp.md`; the transport, resolver and wire pages the Documentation checklist names for this phase
-   - Before the transports change: the three transport pages are read whole, A-12 is settled by reading the reconcile order in `config_apply.go`, and A-13 by reading `lcp_interface.c` at the pin. A statement against a rebind, or a MAC that changes, sends C-8 back to Thomas for that protocol
-4. **Phase: The systemd method** -- D-3, D-5, D-6, D-9
-   - Tests: `unit_restart_test.go`, `internal/core/systemdunit` tests, `TestSignalProbeReportsPermission`, the foreign rows; the four `vpp-systemd-*` labs
-   - Files: `internal/core/systemdunit/`, `unit_restart.go`, `internal/plugins/systemd/doctor.go`, `unit.go`
-5. **Phase: The other VPP owners** -- firewall, traffic, static and IKE apply again on `adopted` and `reconnected`
-   - Tests: one unit test per backend that the event runs its apply; `vpp-loss-restart` asserts their state in the new stub
-   - Files: the four backend files. A-6 is validated here first
-6. **Phase: BGP and BFD** -- the local-address reactions and the BFD loop reopen
-   - Tests: `TestLocalAddressRemovedStopsSession`, `TestLocalAddressRemovedTakesSessionDown`, `TestRestartOpenCarriesFBitZero`, `TestBoundLoopReopensOnRecreatedDevice`; `vpp-loss-withdraw-bgp`, `vpp-loss-withdraw-bfd`
-   - Files: `reactor_iface.go`; `internal/component/bfd/session_identity.go` (the local-address reaction); `internal/component/bfd/bfd.go` and the loop's transport swap in `internal/component/bfd/engine/` (the loop reopen); `docs/architecture/bgp/interface-event-reactions.md`, `docs/architecture/bfd.md`, `docs/architecture/config/transaction-protocol.md`
-   - Before the loop reopen: A-14 is settled by reading the caller of `sendControl`
-7. **Phase: Doctor, metrics and pages** -- D-10 and the Documentation checklist rows not already made in their phase
-   - Tests: `doctor_recovery_test.go`; `vpp-loss-doctor`
-   - Files: `doctor_recovery.go`, `register_doctor_codes.go`, the pages
+   - Tests: the `monitor_test.go` rows (including `TestLatePortIsAppliedWhenItAppears`), `TestAdoptedReconcilesWithoutReload`, `TestAdoptedReplaysWithoutDump`, `TestAdoptedSweepsRouteWithdrawnWhileFenced`, `TestAdoptedSweepsLabeledRouteAndPush`, `TestAdoptedSweepsLabelWithdrawnWhileFenced`, `TestMarkDumpIsADeclaredLongRead`; the control-device rows and the rebind rows of the three transports and two engines; `TestDiscoveryRebindsOnMovedDevice`; `vpp-loss-withdraw`, `vpp-port-after-api`
+   - Files: `monitor.go`, `ifacevpp.go`, `query.go`, `host_side.go`, `host_side_state.go`, `host_netns.go`, `iface/register.go`, `iface/resolve.go`, `iface/resolve_kernel.go`, `config_apply.go`, `fib/vpp/register.go`, `routesource.go`, `fibvpp.go`, `mplsstale.go`, `mplsentry.go`; the three `transport.go` and their `backend_linux.go`; `ospf/instance.go`, `gr_preserve.go`, `ipsec_install.go`; `isis/circuits.go`; `internal/plugins/ldp/register.go`; the transport, resolver and wire pages the Documentation checklist names for this phase
+   - Before the transports change: read the three transport pages whole, settle A-12 (reconcile order in `config_apply.go`), and settle A-13 (loopback and sub-interface MAC stability across restart)
+4. **Phase: The systemd method** -- D-3, D-5, D-6, D-9 (`ze-vpp@<release>.service`, no extra kill capability on `ze.service`, single-unit polkit rule from `spec-vpp-embedded-runtime` phase 4)
+   - Settle A-15 (start record under `/run/ze-vpp` carrying pidfs identity + bundle manifest digest without reading `/proc/<pid>/exe`) first
+   - Tests: `unit_restart_test.go`, `internal/core/systemdunit` tests, `TestSignalProbeReportsPermission`, the outside-unit and not-ours rows; the five `vpp-systemd-*` labs
+   - Files: `internal/core/systemdunit/`, `unit_restart.go`, `internal/plugins/systemd/doctor.go`
+5. **Phase: The other VPP owners** -- firewall, traffic control, and named-table static routes already reapply after a VPP restart (`e2204e092f`, `99b7e21f43`); this phase adds `vpp/adopted` for all four owners and restart reapply for the IKE VPP data plane, plus registering unanswered firewall applies and waiting links (`spec-firewall-vpp-apply-before-connect`) as recovery-end conditions
+   - Tests: one unit test per backend that `vpp/adopted` (and restart for IKE) runs its apply; `vpp-loss-restart` asserts their state in the new stub
+   - Files: `firewall/vpp/backend_linux.go`, `traffic/vpp/backend_linux.go`, `static/backend_vpp_linux.go`, `ike/dataplane/vpp.go`. Validate A-6 for IKE here first
+6. **Phase: BFD forwarding-plane reset, loop reopen, and GR F-bit verification** -- `[RFC5880-6.8.15-1] [MUST]` `Machine.ForwardingPlaneReset()` on form (2) `vpp/reconnected` (never form 1 `vpp/adopted`), BFD bound-loop reopen on device recreation (C-20), and `TestRestartOpenCarriesFBitZero` (AC-23); no changes to the BGP reactor (`spec-bgp-local-address-lifecycle` already landed)
+   - Tests: `TestForwardingPlaneResetSetsDiagFourAndDown`, `TestBFDForwardingPlaneResetOnFormTwoRestart`, `TestBFDAdoptedDoesNotResetForwardingPlane`, `TestBoundLoopReopensOnRecreatedDevice`, `TestRestartOpenCarriesFBitZero`
+   - Files: `internal/component/bfd/bfd.go`, `internal/component/bfd/session/fsm.go`, the loop's transport swap in `internal/component/bfd/engine/`, `standards/rfc/short/rfc5880.md` (with discrimination record), `docs/architecture/bfd.md`, `docs/guide/bfd.md`
+   - Before the loop reopen: settle A-14 by reading the caller of `sendControl`
+7. **Phase: Doctor, metrics and pages** -- D-10's five checks and codes and the Documentation checklist rows not already updated in their phase
+   - Tests: `doctor_recovery_test.go` (covering all five codes); `vpp-loss-doctor`
+   - Files: `doctor_recovery.go`, `register_doctor_codes.go`, the remaining docs pages
 8. **Phase: Labs and interop** -- the `vpplifecycle` suite
    - Tests: every lab and interop row, each proven red with its reaction reverted
    - Files: `internal/le/test/deployment/vpplifecycle/`
@@ -1823,11 +1642,11 @@ the recommendation in the options.
 
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-N has an implementation at file:line |
-| Feature completeness | Every user story has a working path, no broken links |
-| Correctness | No path signals a process by PID; no path signals a foreign process; no start request is sent to a unit that is activating or in auto-restart; the unit is read before every action |
-| Naming | Event payload keys and config leaves are kebab-case; the doctor codes start with `doctor-vpp-` |
-| Data flow | `vpp` and `iface` import no protocol; BGP reaches the withdrawal only through the `interface` namespace |
+| Completeness | Every AC-N (AC-1 through AC-45, excluding AC-37 moved to `spec-bgp-local-address-lifecycle`) has an implementation at file:line |
+| Feature completeness | Every user story (1 through 9) has a working path, no broken links |
+| Correctness | No path signals a process by PID; no path reads `/proc/<pid>/exe`; no path uses, programs, or signals a VPP not Ze's own; no start request is sent to `ze-vpp@<release>.service` while activating or in auto-restart; the unit is read fresh before every action; withdrawal publishes `addr-removed` (`instance-addr-removed`) before `down`; recovery-end counts unanswered firewall applies and waiting links |
+| Naming | Event payload keys and config leaves are kebab-case; the five doctor codes start with `doctor-vpp-` (`doctor-vpp-recovery`, `doctor-vpp-restart-method`, `doctor-vpp-outside-unit`, `doctor-vpp-not-ours`, `doctor-vpp-port-absent`) |
+| Data flow | `vpp` and `iface` import no protocol; BGP gains no subscription |
 | Operator errors and doctor codes | Every refusal is an `opererr` error with its fix on the last line, every `Warn`/`Error` line and raise names the code the Integration Checklist's doctor row lists, and each doctor check carries `Fix` at the phase that holds its state (`ai/rules/user-facing-errors.md`) |
 | Rule: `ai/rules/goroutine-lifecycle.md` | The state machine is one long-lived worker; no goroutine per probe, per loss or per event |
 | Rule: `ai/rules/no-layering.md` | `External`, the first-probe kill and the never-reset backoff are deleted, not kept beside the new path |
@@ -1836,20 +1655,20 @@ the recommendation in the options.
 
 | Deliverable | Verification method |
 |-------------|---------------------|
-| `external` is gone from the tree | A search for `external true` and `.External` over `internal`, `test`, `docs` and `ai` finds no VPP hit |
-| The four event types are registered and documented | A search for the four names in `internal/core/vpp/events/events.go` and `docs/architecture/api/process-protocol.md` |
+| `external` is gone from the tree | A search for `external true`, `.External`, and `GetActiveVPPExternal` over `internal`, `test`, `docs` and `ai` finds no VPP hit |
+| The four event types are registered and documented | A search for `lost`, `adopted`, `withdrawn`, `recovered` in `internal/core/vpp/events/events.go` and `docs/architecture/api/process-protocol.md` |
 | Each `.ci` and lab row runs | `./le test vpp` and the `vpplifecycle` deployment suite, run by the main thread |
-| The three doctor codes are registered | `./le doc check all` and the doctor inventory test |
+| The five doctor codes are registered | `./le doc check all` and the doctor inventory test |
 
 ### Security Review Checklist
 
 | Check | What to look for |
-|-------|-----------------|
-| The kill | It can only reach the process whose pidfd Ze holds from the API socket's peer credentials; no PID, name or path selects a target |
-| The unit name | It is passed to `systemctl` as one argument, never through a shell, and its YANG pattern admits only unit-name characters |
-| `startup-conf` and `ze.vpp.binary` | The first is an operator's config leaf with the path pattern `startup-cli-file` uses; the second is an environment variable only whoever starts Ze can set. Neither is reachable from a remote interface without commit rights |
-| The rights of C-1 | CAP_KILL and the polkit rule are no wider than the chosen option states, and the doctor check says when they are missing |
-| Report content | The foreign report prints a PID, a program path and a cgroup: nothing secret, and only to an operator allowed to run `ze doctor` |
+|-------|------------------|
+| The kill | It can only reach the process whose pidfd Ze holds from `/run/ze-vpp/api.sock`'s peer credentials and whose start record proves it is Ze's own VPP; no PID, name or path selects a target, and a VPP not Ze's own is never signalled |
+| The systemd unit | `ze-vpp@<release>.service` is passed to `systemctl` as one argument, never through a shell, with no operator-supplied unit-name leaf; root owns the unit file and it never runs VPP as root |
+| `startup-conf` and stub manifest hashes | `startup-conf` is an operator's config leaf with the path pattern `startup-cli-file` uses; no setting or environment variable of a shipped `ze` changes or disables the accepted bundle manifest digests (A-18) |
+| Privileges (D-9) | `ze.service` gains no extra kill capability; the polkit rule owned by `spec-vpp-embedded-runtime` limits user `ze` to `ze-vpp@<release>.service` alone; `ze-vpp@<release>.service` runs as user `ze` so a user-writable VPP bundle never executes as root |
+| Report content | `doctor-vpp-outside-unit` and `doctor-vpp-not-ours` print only PID, socket path, cgroup/unit when readable, and start-record/manifest status: nothing secret, no `/proc/<pid>/exe` access, and only to an operator allowed to run `ze doctor` |
 
 ### Failure Routing
 
@@ -1869,41 +1688,16 @@ the recommendation in the options.
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
 | The unit of a process is read from its cgroup under the held pidfd | `GetUnitByPIDFD` over D-Bus | One route on every systemd version, and it extends the `systemctl` use Ze has |
-| One sliding list of restarts drives the count, the backoff and the return | A stable time and a backoff reset of their own | One mechanism, and finding 8 disappears with it |
-| The withdrawal removes addresses, then takes interfaces down | `down` alone | Connected routes follow the address events only, and BGP and BFD bind to addresses |
+| One sliding list of restarts drives the crash-loop count and retry backoff (up to 60 s, B-7), paired with the 60 s to 600 s crash-loop stability wait (B-6) | Separate backoff reset; immediate return after crash-loop withdrawal | Finding 8 disappears with the sliding window, retry delay stays bounded at 60 s, and the stability wait prevents interface flapping during repeated crashes |
+| The withdrawal publishes `addr-removed` (`instance-addr-removed` for named instances), then `down` | `down` alone | `connected` reacts only to address events (`internal/plugins/connected/eventbus.go`), never to `interface/down`, so publishing address removals is required to withdraw connected routes from the Loc-RIB |
 | Form (1) replays and sweeps with its mark from the retired writer, and never dumps the FIB | The mark by dump, as on a reconnect; a replay with no sweep | V-5: the dump stops forwarding for its run. Without a sweep a route withdrawn while fenced would forward for ever (C-5) |
-| A restart inside the limits publishes no `down`; the IGP transports rebind on the `up` | `down` then `up` for every interface (review I-7) | A `down` is a withdrawal his row forbids, and it costs static routes, RSVP-TE LSPs and every IGP adjacency on each restart. The rebind keeps what the timers did not already take (C-8) |
+| A restart inside the limits publishes no `down`; the IGP and LDP transports rebind on the `up` | `down` then `up` for every interface (review I-7) | A `down` is a withdrawal his row forbids, and it costs static routes, RSVP-TE LSPs and every IGP adjacency on each restart. The rebind keeps what the timers did not already take (C-8) |
 | The kernel device of an interface is part of the resolver's binding | Each transport asks the VPP backend for its LCP pair | A transport then names no backend, and a kernel-socket consumer cannot take a data-plane index for a kernel one (finding 12) |
-| BGP is not changed here; the commit check and the dormant peer are one new spec | A peer state `address-wait` and an EventBus subscription in this spec (the design of 2026-11-23) | B-5 replaced that reaction, and it serves the kernel backend as much as VPP |
-| Ze's own VPP is told by the hash of the running program | The version VPP answers over the API | A patched and an unpatched VPP can answer the same version (B-3; the hash is an agent's reading) |
-
-### What the decisions of 2026-12-24 change in the older sections
-
-The sections named here were written on 2026-11-23. Where one still differs
-from this table, the table holds.
-
-| Section | What holds now |
-|---------|----------------|
-| Data flow, step 5 | The withdrawal publishes interface events only. There is no BGP event |
-| Boundaries, integration points and census rows that name BGP and BFD | BGP subscribes to nothing new. BFD reads `up` and `created` of the `interface` namespace, never `addr-removed` |
-| Phase 2, the lifecycle | `vpp/withdrawn` lands only after the new spec on the address that BGP uses, whose dormant peer it needs |
-| Phase 3, the interface backend | Gains D-12: the look for late ports, its unit test, `vpp-port-after-api.ci` and the lab of the same name. It uses the worker of `spec-iface-apply-on-device-appear.md` |
-| Phase 4, the systemd method | Gains the identity check of D-5. A-15 is settled first. The foreign rows are the outside-unit and not-ours rows |
-| Phase 5, the other VPP owners | Firewall, traffic control and static already apply again after a restart. IKE, and `adopted` for all four, are left |
-| Phase 6, BGP and BFD | The BFD loop reopen and `TestRestartOpenCarriesFBitZero` only. No change to the reactor |
-| Phase 7, the files, the checklists and the deliverables | Five doctor codes and checks, not three: those of D-10. None is named `doctor-vpp-foreign-process` |
-| Files to modify and to create | `reactor_iface.go` and `bfd/session_identity.go` are not touched. `vpp-loss-withdraw-bgp.ci` and `vpp-loss-withdraw-bfd.ci` are not written; `vpp-not-ours.ci` and `vpp-port-after-api.ci` are. The late-port look goes in `internal/plugins/iface/vpp/monitor.go`, and the hash check beside the foreign check in `unit_restart.go` |
-| Goal evidence for R-12 | `vpp-systemd-outside-unit` and `vpp-systemd-not-ours`, in place of `vpp-systemd-foreign` |
-| Mechanisms row "Process witness and lease", data-flow step 3, A-4 and the critical review | The manager's lease is not the first in production: the incarnation tracker holds others. "Foreign" means a VPP that is not Ze's own |
-| `docs/guide/operations.md` and `docs/guide/ze-install.md` | They gain the polkit rule and the VPP unit, never a CAP_KILL grant |
-| Documents departed from: `transaction-protocol.md`, `interfaces.md` and `bng-5-pppoe.md` on a foreign process | No longer departures: BGP gains no subscription, and the exit proof is missing only for a VPP that Ze may not signal |
-| Security, "The rights of C-1" | There is no CAP_KILL. Check instead that the unit does not run VPP as root, that the polkit rule names one unit and one user, and that no setting of a shipped `ze` changes the accepted hashes (A-18) |
+| BGP is not changed here; the commit check and the dormant peer live in `spec-bgp-local-address-lifecycle` (already landed) | A peer state and EventBus subscription in this spec | B-5 replaced that reaction, and it serves the kernel backend as much as VPP |
+| Ze's own VPP is proven by a start record under `/run/ze-vpp` carrying pidfs identity and bundle manifest digest | Reading `/proc/<pid>/exe` or trusting VPP's API version string | The kernel may refuse `/proc/<pid>/exe` across capabilities, and patched vs unpatched VPPs can answer the same API version (B-3, A-15) |
 
 ## Known Limitations
 
-- Design correction (2026-11-23): the two limitations recorded here (VPP's
-  behavior under API loss and systemd's start handling "ASSUMED until read")
-  no longer hold. Both are read: V-1 to V-11 and S-1 to S-6.
 - A VPP in another container has no method (C-12).
 - A hung main thread can leave the workers forwarding or stopped; Ze cannot
   tell which from the API (V-3) and does not try (A-4). The peers' own
@@ -1911,14 +1705,15 @@ from this table, the table holds.
 - PPPoE's reactions to `lost`, `adopted` and `reconnected` are built by
   `plan/post-release/features/spec-pppoe-vpp-dataplane.md`, which depends on
   this spec.
-- Where the `exec` program comes from on the appliance is
+- Where the VPP bundle, manifest, start command, `ze-vpp@<release>.service`,
+  and single-unit polkit rule come from is
   `plan/post-release/features/spec-vpp-embedded-runtime.md`.
 
 ### Owed work on the reapply after a restart (2026-12-22)
 
 The reapply of D-8 is built for `iface`, the firewall, traffic control and
-static, ahead of this design's approval. Every point below was read in the
-code. Nothing was run on a real VPP.
+static (`e2204e092f`, `99b7e21f43`), ahead of this design's approval. Every
+point below was read in the code. Nothing was run on a real VPP.
 
 - An interface restore can be missed. After a reconnect to the same process,
   the new interface backend remembers no process until its first call. If VPP
@@ -1946,59 +1741,54 @@ code. Nothing was run on a real VPP.
 - Packets pass unfiltered between a VPP restart and the new firewall apply:
   the interfaces are put back first, because an ACL binds to an interface that
   exists, and nothing holds the links down until then. How to close this
-  window is open here. The related decision and its state are in
-  `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`.
+  window is owned by
+  `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`, and
+  this spec counts an unanswered firewall apply or waiting links as keeping
+  recovery open (D-4, AC-43).
 - No lab scenario kills VPP while Ze runs and then reads back the interfaces,
   the static routes, traffic control or the firewall. `TestVPPSRv6ManagedProbe`
   kills the managed VPP, but it checks the new process and the SRv6 tables
   only.
 
-The rows of 2026-11-23 that say no owner but `iface` and `fib-vpp` reacts to a
-restart describe the code of that day: the digest constraint in Required
-Reading, the `fw-6-firewall-vpp.md` and `static-routes.md` rows of Design
-documents, the `none subscribes` row of the census, A-6 and phase 5. They still
-hold for `adopted` and for IKE.
-
 ## Independent design review (strongest tier, 2026-11-23)
 
-Verdict: not approvable as recorded. Three blocking findings, eleven
-important ones and seven notes. Each is applied above, or recorded as an open
-choice where only Thomas can answer it. Status, 2026-11-23: Thomas answered
-the owner choices the findings raised (A-1 to A-7); the Applied column says
-where each answer went. The design itself is still unwritten and unjudged.
+Historical record of the initial 2026-11-23 review (three blocking findings,
+eleven important ones, and seven notes), all resolved and folded into the
+settled design (D-1 through D-12) together with Thomas's 2026-12-24 rulings
+(B-1 through B-8).
 
-| # | Finding | Applied |
-|---|---------|---------|
-| B-1 | "Ze is the only restarter (Restart=no)" was proposal P-3 and Q-5 reverses it | R-8 removed; R-9 and P-3 rewritten; Task, steps 2, 2a and 3.3, choice 4; page row 9 added, row 6's removal listed for `decision-change`; the PPPoE spec and handover 61 corrected |
-| B-2 | The detect-and-adapt mechanism was missing | Step 2a |
-| B-3 | P-1, P-2 and "Ze stops restarting" are not in his words | Resolved: he adopted P-1 and P-2 (A-2, R-10, page row 12) and replaced "Ze stops restarting" with retrying (A-3, R-11, page row 13). Page rows 7 and 8 stay as committed until his `decision-change` removes them |
-| I-1 | Two readings of R-4 | Resolved: reading (b) (A-1, R-4, page row 10, which supersedes row 5) |
-| I-2 | Three states; a SIGSTOP does not exercise form (1) | Step 3.1 table, step 5, the functional test row, the PPPoE spec's lab row |
-| I-3 | Unknown outcomes concern every VPP owner | Step 3.1, choice 6 |
-| I-4 | The full readback and its bound | Resolved: no blocking readback; the presence of configured data adopts, and reconciliation runs in the background and repairs (A-4, R-7, step 3.1a, page row 11) |
-| I-5 | Form (1) must not end in `vpp/reconnected` | Narrowed by A-4: its resync reason no longer holds, its PPPoE reason stands (step 3.1a, choice 8) |
-| I-6 | R-6 reworded; Ze's own timers | Resolved: Ze's own timers run as their RFCs say (A-5, R-6, step 4, page row 14) |
-| I-7 | New TAP ifindexes and OSPF rebinding | Finding 10, step 3.3, functional test row |
-| I-8 | BGP's mechanism; originated routes over non-VPP sessions | Step 4 |
-| I-9 | A proven exit declares the loss at once | Task, step 3.1, data flow |
-| I-10 | Gaps against "manage" | Step 1 |
-| I-11 | The bucket | Resolved: post-release, not moved (A-7, header, choice 15) |
-| N-1 | `backoff` never resets | Finding 8 |
-| N-2 | `vpp/disconnected` on shutdown and replacement | Finding 9, step 3.2, choice 8 |
-| N-3 | The users of `external true` | Step 1 |
-| N-4 | "eight" choices against the table | Checklist |
+| # | Finding | Resolution in settled design |
+|---|---------|------------------------------|
+| B-1 | "Ze is the only restarter (Restart=no)" was proposal P-3 and Q-5 reverses it | R-8 removed; R-9 and D-6 adapt to the unit's live settings; page row 9 added |
+| B-2 | The detect-and-adapt mechanism was missing | D-3 and D-6 |
+| B-3 | P-1, P-2 and "Ze stops restarting" were not in his words | Resolved by A-2, A-3, R-10, R-11, and B-6/B-7 (60 s to 600 s crash-loop wait, 60 s retry cap) |
+| I-1 | Two readings of R-4 | Resolved: reading (b) (A-1, R-4, D-2) |
+| I-2 | Three states; a SIGSTOP does not exercise form (1) | D-4 state machine and D-11 lab mechanisms |
+| I-3 | Unknown outcomes concern every VPP owner | D-7 unknown-outcome reconciliation |
+| I-4 | The full readback and its bound | Resolved: presence checks adopt, background reconciliation repairs (A-4, R-7, D-7) |
+| I-5 | Form (1) must not end in `vpp/reconnected` | D-8 emits `vpp/adopted` on form (1) |
+| I-6 | R-6 reworded; Ze's own timers | Resolved: protocol timers run untouched (A-5, R-6, AC-12) |
+| I-7 | New TAP ifindexes and OSPF rebinding | Finding 10, finding 12, D-8 rebind table |
+| I-8 | BGP's mechanism; originated routes over non-VPP sessions | Resolved by B-5 (`spec-bgp-local-address-lifecycle` landed) and C-10 |
+| I-9 | A proven exit declares the loss at once | D-4 Lost -> Terminating immediately on `process-exit` |
+| I-10 | Gaps against "manage" | D-11 (including AC-45 planned upgrade restart) |
+| I-11 | The bucket | Resolved: post-release, not moved (A-7) |
+| N-1 | `backoff` never resets | Sliding window in D-6 |
+| N-2 | `vpp/disconnected` on shutdown and replacement | `vpp/lost` distinguishes declared losses (D-8) |
+| N-3 | The users of `external true` | Changed-Wire Census |
+| N-4 | "eight" choices against the table | Resolved by folding into Choices for Thomas |
 | N-5 | R-3's widening rests on the later quote | R-3 cites Q-3 |
-| N-6 | pidfd kill and SIGKILL are derived mechanisms in an owner row | R-5 |
-| N-7 | Required Reading cited only R-1 to R-3 | Required Reading |
+| N-6 | pidfd kill and SIGKILL are derived mechanisms in an owner row | R-5 notes derived mechanism |
+| N-7 | Required Reading cited only R-1 to R-3 | Required Reading updated to R-1 to R-12 and B-1 to B-8 |
 
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
 - [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] Every choice in "Choices the rules do not settle" answered and written into the design (A-1 to A-7 written in on 2026-11-23; open: choices 4, 7 and 8, and the values of P-1, P-2, P-4 and P-5, all proposed at design review)
-- [ ] VPP's source read for the ASSUMED facts
-- [ ] systemd's source read for the ASSUMED facts
-- [ ] Design documents table derived with `./le spec design documents`
+- [ ] All 2026-11-23 (A-1 to A-7) and 2026-12-24 (B-1 to B-8) rulings and shared contracts with `spec-vpp-embedded-runtime` folded into the design; remaining defaults listed in "Choices for Thomas"
+- [ ] VPP's source read for V-1 to V-11 (re-read at v26.06 `c3200b88dc`)
+- [ ] systemd's source read for S-1 to S-6
+- [ ] Design documents table derived with `./le spec design documents` and clean under `./le spec design check` (pending independent `ze-design-judge`)
 - [ ] No code snippets
 
 ### TDD
