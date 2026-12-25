@@ -916,10 +916,10 @@ func (s *Store) authorizeDetail(username string, loginNames []string, hasLoginNa
 		return authorizePluginIdentity(username, endpoint, command, isReadOnly), ""
 	}
 
-	// Shared API identity injected only after REST or gRPC has classified a
-	// validated shared-token caller or a no-auth caller. Match the complete
-	// identity rather than a prefix so no other reserved name gains this grant.
-	// No-auth mutations are rejected by the API read-only gate before this call.
+	// Shared API identity, injected after a transport validated its shared
+	// secret, and by an open looking glass, whose callers are read-only. Match
+	// the complete identity rather than a prefix so no other reserved name
+	// gains this grant.
 	if username == aaa.ReservedSharedAPIUsername {
 		authzLogger.Debug("authorized: shared API caller", "command", command)
 		return Allow, ""

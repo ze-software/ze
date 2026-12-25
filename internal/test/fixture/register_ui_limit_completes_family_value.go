@@ -103,6 +103,7 @@ bgp {
         cache-server 127.0.0.1 {
             trusted-network true
             port ` + strconv.Itoa(rtrPort) + `
+            source-address auto
         }
     }
     peer edge1 {

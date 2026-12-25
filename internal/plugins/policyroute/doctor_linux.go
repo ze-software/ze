@@ -52,7 +52,7 @@ var openRouteNetlink = func() (routeNetlinkHandle, error) {
 // Order 2080 reproduces the sequence the doctor runner printed before the check
 // moved onto the registry: after the conntrack check (2070,
 // internal/component/config/system) and before the clock-skew check (2100,
-// internal/component/doctor/doctor_checks.go).
+// internal/plugins/ntp/doctor.go).
 var policyRouteDoctorCheck = diagnostic.DoctorCheck{
 	Name:         "policyroute-netlink",
 	Phase:        diagnostic.DoctorPhasePostConfig,

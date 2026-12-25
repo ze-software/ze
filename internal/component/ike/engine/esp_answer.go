@@ -175,7 +175,7 @@ func answeredESPSPI(answer *wire.PayloadSA) (uint32, error) {
 }
 
 // answeredIKESPI is answeredESPSPI for the response to an IKE SA rekey.
-// RFC 7296 Section 3.3.6
+// RFC 7296 Section 3.3.6.
 func answeredIKESPI(answer *wire.PayloadSA) ([8]byte, error) {
 	if len(answer.Proposals) != 1 {
 		return [8]byte{}, fmt.Errorf("%w: it carries %d", errAnswerProposalCount, len(answer.Proposals))

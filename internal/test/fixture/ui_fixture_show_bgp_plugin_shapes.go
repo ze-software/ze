@@ -173,11 +173,13 @@ bgp {
             trusted-network true
             port 3323
             preference 10
+            source-address auto
         }
         cache-server 198.51.100.7 {
             trusted-network true
             port 3324
             preference 20
+            source-address auto
         }
     }
 }

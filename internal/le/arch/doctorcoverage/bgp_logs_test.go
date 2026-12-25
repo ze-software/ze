@@ -70,7 +70,7 @@ func checkBGPLogClasses(t *testing.T, sites []Site) {
 			"relay-stored-route: unparseable source peer",
 		},
 		"doctor-plugin-stop-cleanup-late":      {"bgp reactor cleanup failed", "bgp reactor detachment failed"},
-		"doctor-bgp-md5":                       {"md5-password configured but TCP MD5 is not supported on this platform; connections will fail"},
+		"doctor-bgp-md5":                       {"Ze cannot give the kernel the TCP MD5 password of this neighbor: on FreeBSD the kernel takes the key from setkey(8) and not from Ze, and on every other platform except Linux the dial and the listen fail"},
 		"doctor-bgp-bfd-strict-without-engine": {"peers ask for BFD strict mode and no BFD engine is configured, so they will never establish"},
 	}
 	for code, messages := range groups {

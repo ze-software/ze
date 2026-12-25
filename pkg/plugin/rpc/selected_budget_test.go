@@ -9,7 +9,8 @@ import (
 )
 
 // TestSelectedExchangeSizeMatchesWorstCaseWire checks actual JSON escaping,
-// a stale frontier wider than the requested revision, and widest correlation.
+// a refused route with its cause, a frontier wider than the requested revision, and
+// widest correlation.
 // Synthetic family text here tests byte accounting, not family admission.
 func TestSelectedExchangeSizeMatchesWorstCaseWire(t *testing.T) {
 	input := SelectRoutesInput{Destination: "192.0.2.7", DestinationSession: 3,
@@ -28,7 +29,7 @@ func TestSelectedExchangeSizeMatchesWorstCaseWire(t *testing.T) {
 	output := SelectRoutesOutput{Results: make([]SelectedRouteResult, len(input.Routes))}
 	for i, route := range input.Routes {
 		output.Results[i] = SelectedRouteResult{Family: route.Family, KeyNLRI: route.KeyNLRI,
-			Revision: route.Revision, CurrentRevision: math.MaxUint64, Outcome: SelectedStaleRevision}
+			Revision: route.Revision, CurrentRevision: math.MaxUint64, Outcome: SelectedRefused, Refusal: SelectedRefusalBuild}
 	}
 	encoded, err = json.Marshal(output)
 	if err != nil {
