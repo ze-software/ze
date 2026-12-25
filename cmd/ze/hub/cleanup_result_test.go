@@ -40,9 +40,9 @@ type cleanupResultService struct {
 	calls   *[]string
 }
 
-func (s *cleanupResultService) Name() string                              { return s.name }
-func (*cleanupResultService) Addresses() []string                         { return nil }
-func (*cleanupResultService) Reconfigure(context.Context, []string) error { return nil }
+func (s *cleanupResultService) Name() string                                  { return s.name }
+func (*cleanupResultService) Addresses() endpointList                         { return nil }
+func (*cleanupResultService) Reconfigure(context.Context, endpointList) error { return nil }
 func (s *cleanupResultService) Shutdown(context.Context) error {
 	*s.calls = append(*s.calls, s.name)
 	return s.failure

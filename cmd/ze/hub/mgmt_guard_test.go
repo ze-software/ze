@@ -235,7 +235,7 @@ func TestReloadListenersRefusesUnauthNonLoopback(t *testing.T) {
 // insecure web server keeps its loopback listener.
 // PREVENTS: a reload taking the last credential away from a loopback listener.
 func TestCheckServiceExposureOnLoopback(t *testing.T) {
-	loopback := []string{"127.0.0.1:8080"}
+	loopback := defaultEndpoints([]string{"127.0.0.1:8080"})
 	for name, fix := range map[string]string{
 		svcMCP: zeconfig.MCPAuthFix, svcREST: api.CredentialFix, svcGRPC: api.CredentialFix,
 	} {

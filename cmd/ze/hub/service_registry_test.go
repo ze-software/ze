@@ -21,10 +21,13 @@ type fakeService struct {
 	stopped bool
 }
 
-func (f *fakeService) Name() string                                    { return f.name }
-func (f *fakeService) Addresses() []string                             { return f.addrs }
-func (f *fakeService) Reconfigure(_ context.Context, a []string) error { f.addrs = a; return nil }
-func (f *fakeService) Shutdown(context.Context) error                  { f.stopped = true; return nil }
+func (f *fakeService) Name() string            { return f.name }
+func (f *fakeService) Addresses() endpointList { return defaultEndpoints(f.addrs) }
+func (f *fakeService) Reconfigure(_ context.Context, a endpointList) error {
+	f.addrs = endpointTexts(a)
+	return nil
+}
+func (f *fakeService) Shutdown(context.Context) error { f.stopped = true; return nil }
 
 // registeredServiceName reports whether a factory is registered under name in
 // the current build. Used by the build-tag present/absent tests.

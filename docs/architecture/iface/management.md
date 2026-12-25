@@ -727,6 +727,14 @@ Its text is the address alone for the default instance (`192.0.2.1:22`), and the
 follows the address for a named one (`192.0.2.1:22 in network instance mgmt`). An endpoint
 whose instance nobody stated is refused, and never read as the default instance.
 
+The hub moves the listeners of SSH, the web interface, the looking glass, REST, gRPC and MCP by
+these pairs, so an entry that changes only its instance is a move. These six servers open
+listeners in the default instance only. Each one refuses an endpoint of a named instance with an
+error that names the address and the instance, and opens nothing.
+<!-- source: cmd/ze/hub/listener_migrate.go -- Reconfigurable, listenerDiff, detectConflicts -->
+<!-- source: internal/core/network/instance_endpoints.go -- DefaultInstanceAddresses -->
+<!-- test: cmd/ze/hub/listener_named_instance_test.go TestServersRefuseANamedInstanceListener -->
+
 A socket that is bound to a VRF device is lost with the device. The listener that waits for the
 device and opens again is described in
 [BFD](../bfd.md#a-listener-follows-the-vrf-device-of-its-instance), beside the follower it uses.

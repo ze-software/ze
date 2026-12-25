@@ -18,8 +18,24 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/selfcert"
 )
+
+// boundAddrs answers the text of each listener srv reports. In the default
+// network instance that text is the address.
+func boundAddrs(srv *WebServer) []string {
+	var addrs []string
+	for _, endpoint := range srv.Addresses() {
+		addrs = append(addrs, endpoint.String())
+	}
+	return addrs
+}
+
+// reconfigureTo moves srv to addrs, each in the default network instance.
+func reconfigureTo(srv *WebServer, addrs []string) error {
+	return srv.Reconfigure(context.Background(), network.DefaultInstanceEndpoints(addrs))
+}
 
 // httpsGet fetches a URL with a TLS-InsecureSkipVerify client and returns the
 // body. Used by the multi-listener test to prove both endpoints serve.
@@ -89,7 +105,7 @@ func TestWebServer_MultiListener(t *testing.T) {
 	defer readyCancel()
 	require.NoError(t, srv.WaitReady(readyCtx))
 
-	addrs := srv.Addresses()
+	addrs := boundAddrs(srv)
 	require.Len(t, addrs, 2, "expected 2 bound addresses")
 	assert.NotEqual(t, addrs[0], addrs[1], "two listeners must bind distinct ports")
 	assert.Contains(t, addrs[0], "127.0.0.1:")
@@ -691,12 +707,12 @@ func TestListenerDiffKeepAddRemove(t *testing.T) {
 // VALIDATES: AC-3.
 func TestWebServerReconfigureNoop(t *testing.T) {
 	srv := newTestServer(t, 1)
-	origAddrs := srv.Addresses()
+	origAddrs := boundAddrs(srv)
 
-	err := srv.Reconfigure(context.Background(), origAddrs)
+	err := reconfigureTo(srv, origAddrs)
 	require.NoError(t, err)
 
-	assert.Equal(t, origAddrs, srv.Addresses(), "addresses must not change on no-op reconfigure")
+	assert.Equal(t, origAddrs, boundAddrs(srv), "addresses must not change on no-op reconfigure")
 
 	status, body := httpsGet(t, fmt.Sprintf("https://%s/ping", origAddrs[0]))
 	assert.Equal(t, http.StatusOK, status)
@@ -707,14 +723,14 @@ func TestWebServerReconfigureNoop(t *testing.T) {
 // VALIDATES: AC-6.
 func TestWebServerReconfigureAddresses(t *testing.T) {
 	srv := newTestServer(t, 1)
-	origAddrs := srv.Addresses()
+	origAddrs := boundAddrs(srv)
 	require.Len(t, origAddrs, 1)
 
 	newAddrs := []string{origAddrs[0], "127.0.0.1:0"}
-	err := srv.Reconfigure(context.Background(), newAddrs)
+	err := reconfigureTo(srv, newAddrs)
 	require.NoError(t, err)
 
-	addrs := srv.Addresses()
+	addrs := boundAddrs(srv)
 	assert.Len(t, addrs, 2, "must have two addresses after adding one")
 	assert.Equal(t, origAddrs[0], addrs[0], "original address must be first")
 }
@@ -723,13 +739,13 @@ func TestWebServerReconfigureAddresses(t *testing.T) {
 // VALIDATES: AC-4.
 func TestWebServerReconfigureAddListener(t *testing.T) {
 	srv := newTestServer(t, 1)
-	origAddrs := srv.Addresses()
+	origAddrs := boundAddrs(srv)
 
 	newAddrs := []string{origAddrs[0], "127.0.0.1:0"}
-	err := srv.Reconfigure(context.Background(), newAddrs)
+	err := reconfigureTo(srv, newAddrs)
 	require.NoError(t, err)
 
-	addrs := srv.Addresses()
+	addrs := boundAddrs(srv)
 	require.Len(t, addrs, 2)
 
 	for i, addr := range addrs {
@@ -743,13 +759,13 @@ func TestWebServerReconfigureAddListener(t *testing.T) {
 // VALIDATES: AC-5.
 func TestWebServerReconfigureRemoveListener(t *testing.T) {
 	srv := newTestServer(t, 2)
-	origAddrs := srv.Addresses()
+	origAddrs := boundAddrs(srv)
 	require.Len(t, origAddrs, 2)
 
-	err := srv.Reconfigure(context.Background(), origAddrs[:1])
+	err := reconfigureTo(srv, origAddrs[:1])
 	require.NoError(t, err)
 
-	addrs := srv.Addresses()
+	addrs := boundAddrs(srv)
 	require.Len(t, addrs, 1)
 	assert.Equal(t, origAddrs[0], addrs[0])
 
@@ -777,12 +793,12 @@ func TestWebServerReconfigureRemoveListener(t *testing.T) {
 // VALIDATES: AC-1 (new bound before old closed).
 func TestWebServerReconfigureSwapListener(t *testing.T) {
 	srv := newTestServer(t, 1)
-	origAddrs := srv.Addresses()
+	origAddrs := boundAddrs(srv)
 
-	err := srv.Reconfigure(context.Background(), []string{"127.0.0.1:0"})
+	err := reconfigureTo(srv, []string{"127.0.0.1:0"})
 	require.NoError(t, err)
 
-	newAddrs := srv.Addresses()
+	newAddrs := boundAddrs(srv)
 	require.Len(t, newAddrs, 1)
 	assert.NotEqual(t, origAddrs[0], newAddrs[0], "address must have changed")
 
@@ -795,7 +811,7 @@ func TestWebServerReconfigureSwapListener(t *testing.T) {
 // VALIDATES: AC-2.
 func TestWebServerReconfigureBindFails(t *testing.T) {
 	srv := newTestServer(t, 1)
-	origAddrs := srv.Addresses()
+	origAddrs := boundAddrs(srv)
 
 	squatter, listenErr := (&net.ListenConfig{}).Listen(context.Background(), "tcp4", "127.0.0.1:0")
 	require.NoError(t, listenErr)
@@ -806,11 +822,11 @@ func TestWebServerReconfigureBindFails(t *testing.T) {
 	}()
 	squattedAddr := squatter.Addr().String()
 
-	err := srv.Reconfigure(context.Background(), []string{squattedAddr})
+	err := reconfigureTo(srv, []string{squattedAddr})
 	require.Error(t, err, "reconfigure must fail when bind fails")
 	assert.Contains(t, err.Error(), "reconfigure bind")
 
-	assert.Equal(t, origAddrs, srv.Addresses(), "addresses must not change on failed reconfigure")
+	assert.Equal(t, origAddrs, boundAddrs(srv), "addresses must not change on failed reconfigure")
 
 	status, body := httpsGet(t, fmt.Sprintf("https://%s/ping", origAddrs[0]))
 	assert.Equal(t, http.StatusOK, status, "original listener must still serve")

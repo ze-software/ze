@@ -43,7 +43,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,11 +54,13 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/errorfragment"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/version"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 var (
@@ -752,12 +753,16 @@ func (s *LGServer) serveOne(ln *transportListener) {
 // call. An address with no record is refused before anything is bound: the
 // server does not choose a protocol the configuration never gave it. A
 // listener that stays bound keeps its socket and its protocol here.
-func (s *LGServer) Reconfigure(ctx context.Context, newAddrs []string) error {
-	if len(newAddrs) == 0 {
+//
+// It opens listeners in the default network instance only, and refuses an
+// endpoint of a named one.
+func (s *LGServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
+	if len(endpoints) == 0 {
 		return errLgServerAtLeastOneListen
 	}
-	if slices.Contains(newAddrs, "") {
-		return errLgServerListenAddressMustNot
+	newAddrs, err := network.DefaultInstanceAddresses("environment looking-glass", endpoints)
+	if err != nil {
+		return err
 	}
 
 	s.mu.Lock()
@@ -876,24 +881,22 @@ func closeAllLGListeners(listeners []*transportListener, log *slog.Logger) {
 	}
 }
 
-// Addresses returns every bound listen address, in the order they were
+// Addresses returns every bound listener, in the order they were
 // configured. After ListenAndServe binds, entries reflect the resolved
 // ip:port. Before ListenAndServe binds, Addresses returns the configured
-// addresses.
-func (s *LGServer) Addresses() []string {
+// addresses. Each one is in the default network instance.
+func (s *LGServer) Addresses() []vrfnet.Endpoint {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	if len(s.bound) > 0 {
-		out := make([]string, len(s.bound))
-		copy(out, s.bound)
-		return out
+		return network.DefaultInstanceEndpoints(s.bound)
 	}
-	out := make([]string, 0, len(s.configured))
+	configured := make([]string, 0, len(s.configured))
 	for _, listen := range s.configured {
-		out = append(out, listen.Addr)
+		configured = append(configured, listen.Addr)
 	}
-	return out
+	return network.DefaultInstanceEndpoints(configured)
 }
 
 // Address returns the first bound listen address. Retained for callers that
@@ -904,7 +907,7 @@ func (s *LGServer) Address() string {
 	if len(addrs) == 0 {
 		return ""
 	}
-	return addrs[0]
+	return addrs[0].Address()
 }
 
 // WaitReady blocks until the server has bound its listener and is ready

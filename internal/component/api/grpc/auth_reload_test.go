@@ -15,6 +15,7 @@ import (
 
 	zepb "github.com/ze-software/ze/api/proto"
 	"github.com/ze-software/ze/internal/component/api"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // startAuthReloadServer starts a real gRPC server on a bound loopback listener
@@ -105,12 +106,12 @@ func TestGRPCReconfigureRequiresTLSOffLoopback(t *testing.T) {
 	}, testEngine(), nil)
 	require.NoError(t, err)
 
-	err = srv.Reconfigure(t.Context(), []string{"0.0.0.0:50051"})
+	err = srv.Reconfigure(t.Context(), network.DefaultInstanceEndpoints([]string{"0.0.0.0:50051"}))
 	require.ErrorContains(t, err, "TLS")
 
 	unauthenticated := api.Authentication{}
 	live.Store(&unauthenticated)
-	err = srv.Reconfigure(t.Context(), []string{"0.0.0.0:50051"})
+	err = srv.Reconfigure(t.Context(), network.DefaultInstanceEndpoints([]string{"0.0.0.0:50051"}))
 	require.ErrorContains(t, err, "TLS", "the generation that refuses every RPC needs TLS off loopback too")
-	require.NoError(t, srv.Reconfigure(t.Context(), []string{"127.0.0.1:0"}))
+	require.NoError(t, srv.Reconfigure(t.Context(), network.DefaultInstanceEndpoints([]string{"127.0.0.1:0"})))
 }

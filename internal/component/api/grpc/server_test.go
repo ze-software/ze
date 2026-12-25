@@ -1059,7 +1059,7 @@ func TestGRPCServer_MultiListener(t *testing.T) {
 	// Give Serve a moment to bind both listeners.
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(srv.Addresses()) == 2 && srv.Addresses()[0] != "" {
+		if len(srv.Addresses()) == 2 && srv.Address() != "" {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -1069,7 +1069,7 @@ func TestGRPCServer_MultiListener(t *testing.T) {
 
 	// Dial each listener and confirm it accepts an Execute RPC.
 	for i, addr := range bound {
-		conn, dialErr := grpc.NewClient(addr, dialOptions("")...)
+		conn, dialErr := grpc.NewClient(addr.Address(), dialOptions("")...)
 		require.NoError(t, dialErr, "listener %d (%s)", i, addr)
 		client := zepb.NewZeServiceClient(conn)
 		resp, execErr := client.Execute(t.Context(), &zepb.CommandRequest{Command: "bgp summary"})

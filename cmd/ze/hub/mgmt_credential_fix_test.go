@@ -68,7 +68,7 @@ func TestCheckServiceExposureOffLoopbackNamesAFix(t *testing.T) {
 		svcREST: zeconfig.APICredentialFix,
 		svcGRPC: zeconfig.APICredentialFix,
 	} {
-		refusal, ok := opererrOf(checkServiceExposure(name, []string{"192.0.2.1:8080"}, false, true))
+		refusal, ok := opererrOf(checkServiceExposure(name, defaultEndpoints([]string{"192.0.2.1:8080"}), false, true))
 		require.True(t, ok, name)
 		assert.Equal(t, name+` listener "192.0.2.1:8080" cannot serve a non-loopback address without authentication`,
 			refusal.Problem())

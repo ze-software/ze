@@ -30,9 +30,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 var (
@@ -331,11 +333,11 @@ func (s *WebServer) serveAll(lns []*sourceaccess.Listener) error {
 
 // listenAddr binds a single address, choosing tcp4 or tcp6 based on the address format.
 func listenAddr(ctx context.Context, lc *net.ListenConfig, addr string) (net.Listener, error) {
-	network := "tcp4"
+	transport := "tcp4"
 	if strings.Contains(addr, "[") {
-		network = "tcp6"
+		transport = "tcp6"
 	}
-	return lc.Listen(ctx, network, addr)
+	return lc.Listen(ctx, transport, addr)
 }
 
 // webListenerDiff computes which addresses to keep, add, and remove when
@@ -367,17 +369,19 @@ func webListenerDiff(oldAddrs, newAddrs []string) (keep, add, remove []string) {
 	return keep, add, remove
 }
 
-// Reconfigure migrates the server's listeners to a new set of addresses.
+// Reconfigure migrates the server's listeners to a new set of endpoints.
 // New addresses are bound before old ones are closed, so there is no
 // downtime when the old and new sets do not conflict. If any new address
 // fails to bind, the error is returned and all original listeners remain
-// active (no partial state).
-func (s *WebServer) Reconfigure(ctx context.Context, newAddrs []string) error {
-	if len(newAddrs) == 0 {
+// active (no partial state). It opens listeners in the default network
+// instance only, and refuses an endpoint of a named one.
+func (s *WebServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
+	if len(endpoints) == 0 {
 		return errWebServerAtLeastOneListen
 	}
-	if slices.Contains(newAddrs, "") {
-		return errWebServerListenAddressMustNot
+	newAddrs, err := network.DefaultInstanceAddresses("environment web", endpoints)
+	if err != nil {
+		return err
 	}
 
 	s.mu.Lock()
@@ -475,22 +479,19 @@ func closeAllListeners(listeners []*sourceaccess.Listener, log *slog.Logger) {
 	}
 }
 
-// Addresses returns every bound listen address, in the order they were
+// Addresses returns every bound listener, in the order they were
 // configured. After ListenAndServe binds, entries reflect the resolved
 // ip:port (differing from the configured form when port was 0). Before
-// ListenAndServe binds, Addresses returns the configured addresses.
-func (s *WebServer) Addresses() []string {
+// ListenAndServe binds, Addresses returns the configured addresses. Each one
+// is in the default network instance.
+func (s *WebServer) Addresses() []vrfnet.Endpoint {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	if len(s.bound) > 0 {
-		out := make([]string, len(s.bound))
-		copy(out, s.bound)
-		return out
+		return network.DefaultInstanceEndpoints(s.bound)
 	}
-	out := make([]string, len(s.configured))
-	copy(out, s.configured)
-	return out
+	return network.DefaultInstanceEndpoints(s.configured)
 }
 
 // Address returns the first bound listen address. Retained for callers that
@@ -501,7 +502,7 @@ func (s *WebServer) Address() string {
 	if len(addrs) == 0 {
 		return ""
 	}
-	return addrs[0]
+	return addrs[0].Address()
 }
 
 // WaitReady blocks until every listener has bound and the server is ready

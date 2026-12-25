@@ -62,8 +62,8 @@ type failingReconfigurable struct {
 	err   error
 }
 
-func (f *failingReconfigurable) Addresses() []string { return f.addrs }
-func (f *failingReconfigurable) Reconfigure(context.Context, []string) error {
+func (f *failingReconfigurable) Addresses() endpointList { return defaultEndpoints(f.addrs) }
+func (f *failingReconfigurable) Reconfigure(context.Context, endpointList) error {
 	return f.err
 }
 
@@ -1010,9 +1010,9 @@ type authReloadTestLG struct {
 	tlsByAddr        map[string]bool
 }
 
-func (f *authReloadTestLG) Addresses() []string { return append([]string(nil), f.addrs...) }
-func (f *authReloadTestLG) Reconfigure(_ context.Context, newAddrs []string) error {
-	cp := append([]string(nil), newAddrs...)
+func (f *authReloadTestLG) Addresses() endpointList { return defaultEndpoints(f.addrs) }
+func (f *authReloadTestLG) Reconfigure(_ context.Context, endpoints endpointList) error {
+	cp := endpointTexts(endpoints)
 	f.reconfigureCalls = append(f.reconfigureCalls, cp)
 	f.addrs = cp
 	return nil
@@ -1333,7 +1333,7 @@ func TestLGAndGNMIAuthReloadRefusal(t *testing.T) {
 		require.NoError(t, runReloadContext(t.Context(), reloadSourceCommit, h.server, nil, h.provider, h.store, h.configPath, load, lm))
 		assert.Equal(t, int64(1), h.verifyCalls.Load(), "control plugin edit must invoke verify")
 		assert.Equal(t, int64(1), h.applyCalls.Load(), "control plugin edit must invoke apply")
-		assert.Equal(t, []string{"0.0.0.0:8444"}, lgSrv.Addresses(), "unchanged open-mode LG must migrate to non-loopback address")
+		assert.Equal(t, []string{"0.0.0.0:8444"}, boundAddresses(lgSrv), "unchanged open-mode LG must migrate to non-loopback address")
 	})
 
 	gnmiCases := []struct {

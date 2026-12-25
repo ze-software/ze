@@ -36,11 +36,13 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 var logger = slogutil.Logger("api.grpc")
@@ -349,14 +351,17 @@ func (s *GRPCServer) Stop() {
 	s.srv.GracefulStop()
 }
 
-// Reconfigure migrates listeners to a new set of addresses.
+// Reconfigure migrates listeners to a new set of endpoints.
 // Bind-before-close: new listeners start serving before old ones are removed.
-func (s *GRPCServer) Reconfigure(ctx context.Context, newAddrs []string) error {
-	if len(newAddrs) == 0 {
+// It opens listeners in the default network instance only, and refuses an
+// endpoint of a named one.
+func (s *GRPCServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
+	if len(endpoints) == 0 {
 		return errors.New("at least one listen address is required")
 	}
-	if slices.Contains(newAddrs, "") {
-		return errors.New("listen address must not be empty")
+	newAddrs, err := network.DefaultInstanceAddresses("environment api-server grpc", endpoints)
+	if err != nil {
+		return err
 	}
 
 	s.mu.Lock()
@@ -461,20 +466,17 @@ func isGRPCClosedConnError(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "use of closed network connection")
 }
 
-// Addresses returns every bound listen address in configured order.
-// Before Serve binds, Addresses returns the configured addresses.
-func (s *GRPCServer) Addresses() []string {
+// Addresses returns every bound listener in configured order.
+// Before Serve binds, Addresses returns the configured addresses. Each one is
+// in the default network instance.
+func (s *GRPCServer) Addresses() []vrfnet.Endpoint {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	if len(s.bound) > 0 {
-		out := make([]string, len(s.bound))
-		copy(out, s.bound)
-		return out
+		return network.DefaultInstanceEndpoints(s.bound)
 	}
-	out := make([]string, len(s.configured))
-	copy(out, s.configured)
-	return out
+	return network.DefaultInstanceEndpoints(s.configured)
 }
 
 // Address returns the first bound listen address. Retained for callers that
@@ -484,7 +486,7 @@ func (s *GRPCServer) Address() string {
 	if len(addrs) == 0 {
 		return ""
 	}
-	return addrs[0]
+	return addrs[0].Address()
 }
 
 // --- Auth interceptors ---

@@ -67,19 +67,17 @@ func (f *fakeHubManagedSSH) Stop(context.Context) error {
 	return nil
 }
 
-func (f *fakeHubManagedSSH) Addresses() []string {
+func (f *fakeHubManagedSSH) Addresses() endpointList {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]string, len(f.addrs))
-	copy(out, f.addrs)
-	return out
+	return defaultEndpoints(f.addrs)
 }
 
-func (f *fakeHubManagedSSH) Reconfigure(_ context.Context, newAddrs []string) error {
+func (f *fakeHubManagedSSH) Reconfigure(_ context.Context, endpoints endpointList) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reconfigureCalls++
-	f.addrs = append([]string(nil), newAddrs...)
+	f.addrs = endpointTexts(endpoints)
 	return nil
 }
 
@@ -195,7 +193,7 @@ func TestHubSSHIndependentOfBGPLifecycle(t *testing.T) {
 		return changedMap, changedTree, nil, nil
 	}, lm)
 	require.Error(t, err)
-	assert.Equal(t, []string{"127.0.0.1:2222"}, fakeSSH.Addresses(),
+	assert.Equal(t, []string{"127.0.0.1:2222"}, boundAddresses(fakeSSH),
 		"failed reload after Zone 2 -> 3 SSH migration must restore prior SSH listen address")
 
 	// Succeeding reload migrates SSH exactly once (not duplicated by reloadListenersExcludingSSH).
@@ -206,7 +204,7 @@ func TestHubSSHIndependentOfBGPLifecycle(t *testing.T) {
 	require.NoError(t, runReload(apiServer, cp, func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
 		return changedMap, changedTree, nil, nil
 	}, lm))
-	assert.Equal(t, []string{"127.0.0.1:2223"}, fakeSSH.Addresses())
+	assert.Equal(t, []string{"127.0.0.1:2223"}, boundAddresses(fakeSSH))
 	assert.Equal(t, 1, fakeSSH.reconfigureCalls, "SSH must migrate once at Zone 2 -> 3, never twice")
 
 	// Only stopping the hub plugin server tears down SSH.

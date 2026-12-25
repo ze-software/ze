@@ -180,7 +180,7 @@ func TestDoReloadRadiusRemovalLateBindFailurePreservesAccounting(t *testing.T) {
 	})
 	require.NoError(t, listener.WaitReady(ctx))
 	originalAddresses := listener.Addresses()
-	_, webPort, err := net.SplitHostPort(originalAddresses[0])
+	_, webPort, err := net.SplitHostPort(originalAddresses[0].Address())
 	require.NoError(t, err)
 	occupied, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 	require.NoError(t, err)

@@ -12,6 +12,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // startTransportTestServer starts a looking glass on the given listeners and
@@ -138,7 +140,7 @@ func TestLGServerServesHTTPAndHTTPSAtOnce(t *testing.T) {
 	if len(addrs) != 2 {
 		t.Fatalf("bound %d listeners, want 2", len(addrs))
 	}
-	plainAddr, tlsAddr := addrs[0], addrs[1]
+	plainAddr, tlsAddr := addrs[0].Address(), addrs[1].Address()
 
 	if got := statusOf(t, plainHTTPClient(), "http://"+plainAddr+statusPath); got != http.StatusOK {
 		t.Errorf("HTTP listener: status %d, want 200", got)
@@ -277,7 +279,7 @@ func TestLGServerReconfigureBindsRecordedProtocol(t *testing.T) {
 	if err := srv.UpdateListenerTLS(map[string]bool{recorded: false}); err != nil {
 		t.Fatalf("recording the protocol of an unbound address: %v", err)
 	}
-	if err := srv.Reconfigure(ctx, []string{first, recorded}); err != nil {
+	if err := srv.Reconfigure(ctx, network.DefaultInstanceEndpoints([]string{first, recorded})); err != nil {
 		t.Fatalf("adding the recorded address: %v", err)
 	}
 	if got := statusOf(t, plainHTTPClient(), "http://"+recorded+statusPath); got != http.StatusOK {
@@ -289,10 +291,10 @@ func TestLGServerReconfigureBindsRecordedProtocol(t *testing.T) {
 	}
 
 	// Removed, then put back as a rollback does: it serves HTTP again.
-	if err := srv.Reconfigure(ctx, []string{first}); err != nil {
+	if err := srv.Reconfigure(ctx, network.DefaultInstanceEndpoints([]string{first})); err != nil {
 		t.Fatalf("removing the HTTP listener: %v", err)
 	}
-	if err := srv.Reconfigure(ctx, []string{first, recorded}); err != nil {
+	if err := srv.Reconfigure(ctx, network.DefaultInstanceEndpoints([]string{first, recorded})); err != nil {
 		t.Fatalf("putting the HTTP listener back: %v", err)
 	}
 	if got := statusOf(t, plainHTTPClient(), "http://"+recorded+statusPath); got != http.StatusOK {
@@ -303,7 +305,7 @@ func TestLGServerReconfigureBindsRecordedProtocol(t *testing.T) {
 	// Never recorded: refused before anything is bound or closed.
 	before := srv.Addresses()
 	unrecorded := freeLoopbackAddr(t)
-	err := srv.Reconfigure(ctx, []string{first, unrecorded})
+	err := srv.Reconfigure(ctx, network.DefaultInstanceEndpoints([]string{first, unrecorded}))
 	if !errors.Is(err, errLgServerNoRecordedProtocol) {
 		t.Fatalf("adding an unrecorded address: got %v, want errLgServerNoRecordedProtocol", err)
 	}

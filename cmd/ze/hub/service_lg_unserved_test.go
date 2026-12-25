@@ -60,7 +60,7 @@ func TestStartLGServiceLeavesTLSTrueEntryDown(t *testing.T) {
 	if svc == nil {
 		t.Fatal("want a running looking glass, got nil")
 	}
-	addrs := svc.Addresses()
+	addrs := boundAddresses(svc)
 	if len(addrs) != 1 {
 		t.Fatalf("bound %d listeners, want only the tls false entry: %v", len(addrs), addrs)
 	}
@@ -99,7 +99,7 @@ func TestStartLGServiceUnresolvedNameLeavesTLSEntriesDown(t *testing.T) {
 	if svc == nil {
 		t.Fatal("want a running looking glass, got nil")
 	}
-	addrs := svc.Addresses()
+	addrs := boundAddresses(svc)
 	if len(addrs) != 1 {
 		t.Fatalf("bound %d listeners, want only the tls false entry: %v", len(addrs), addrs)
 	}

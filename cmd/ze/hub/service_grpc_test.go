@@ -217,7 +217,7 @@ system {
 	t.Cleanup(booted.server.Stop)
 	require.NotNil(t, booted.handle.Server)
 	require.Len(t, booted.handle.Server.Addresses(), 1)
-	_, port, err := net.SplitHostPort(booted.handle.Server.Addresses()[0])
+	_, port, err := net.SplitHostPort(booted.handle.Server.Addresses()[0].Address())
 	require.NoError(t, err)
 
 	conn, err := grpc.NewClient(net.JoinHostPort("127.0.0.1", port), grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{

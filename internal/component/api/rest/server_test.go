@@ -1674,7 +1674,7 @@ func TestRESTServer_MultiListener(t *testing.T) {
 
 	client := &http.Client{Timeout: 3 * time.Second}
 	for i, addr := range addrs {
-		req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+"/api/v1/commands", http.NoBody)
+		req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr.Address()+"/api/v1/commands", http.NoBody)
 		require.NoError(t, reqErr, "listener %d", i)
 		resp, doErr := client.Do(req)
 		require.NoError(t, doErr, "listener %d (%s)", i, addr)

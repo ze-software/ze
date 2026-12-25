@@ -81,16 +81,16 @@ type rollbackFailReconfigurable struct {
 	calls int
 }
 
-func (r *rollbackFailReconfigurable) Addresses() []string {
-	return append([]string(nil), r.addrs...)
+func (r *rollbackFailReconfigurable) Addresses() endpointList {
+	return defaultEndpoints(r.addrs)
 }
 
-func (r *rollbackFailReconfigurable) Reconfigure(_ context.Context, addrs []string) error {
+func (r *rollbackFailReconfigurable) Reconfigure(_ context.Context, endpoints endpointList) error {
 	r.calls++
 	if r.calls == 2 {
 		return assert.AnError
 	}
-	r.addrs = append([]string(nil), addrs...)
+	r.addrs = endpointTexts(endpoints)
 	return nil
 }
 
@@ -99,16 +99,16 @@ type retryRollbackFailReconfigurable struct {
 	calls int
 }
 
-func (r *retryRollbackFailReconfigurable) Addresses() []string {
-	return append([]string(nil), r.addrs...)
+func (r *retryRollbackFailReconfigurable) Addresses() endpointList {
+	return defaultEndpoints(r.addrs)
 }
 
-func (r *retryRollbackFailReconfigurable) Reconfigure(_ context.Context, addrs []string) error {
+func (r *retryRollbackFailReconfigurable) Reconfigure(_ context.Context, endpoints endpointList) error {
 	r.calls++
 	if r.calls > 1 {
 		return assert.AnError
 	}
-	r.addrs = append([]string(nil), addrs...)
+	r.addrs = endpointTexts(endpoints)
 	return nil
 }
 

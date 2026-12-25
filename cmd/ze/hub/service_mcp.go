@@ -35,20 +35,39 @@ import (
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zemcp "github.com/ze-software/ze/internal/component/mcp"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
-// mcpService adapts *mcpServerHandle to the Service interface. The handle
-// already satisfies Reconfigurable and Shutdown, so this type adds only Name.
+// mcpService adapts *mcpServerHandle to the Service interface. The handle opens
+// plain addresses, all in the default network instance, and this type names
+// them by instance and address for the listener migration.
 type mcpService struct {
 	*mcpServerHandle
 }
 
 func (mcpService) Name() string { return "mcp" }
+
+// Addresses returns every bound listener. Each one is in the default network
+// instance.
+func (s mcpService) Addresses() []vrfnet.Endpoint {
+	return network.DefaultInstanceEndpoints(s.mcpServerHandle.Addresses())
+}
+
+// Reconfigure migrates the MCP listeners to endpoints. It opens listeners in the
+// default network instance only, and refuses an endpoint of a named one.
+func (s mcpService) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
+	addrs, err := network.DefaultInstanceAddresses("environment mcp", endpoints)
+	if err != nil {
+		return err
+	}
+	return s.mcpServerHandle.Reconfigure(ctx, addrs)
+}
 
 var _ sourceAccessUpdatable = mcpService{}
 

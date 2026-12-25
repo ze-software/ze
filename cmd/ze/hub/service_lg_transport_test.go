@@ -107,7 +107,7 @@ func lgFreeAddr(t *testing.T) string {
 func lgOneListener(lm *listenerMigrator, entryTLS zeconfig.LGServerTLS, certName string) lgListenerConfig {
 	return lgListenerConfig{
 		authMode:  zeconfig.LGAuthModeOpen,
-		listeners: []lgListener{{addr: lm.lg.Addresses()[0], tls: entryTLS}},
+		listeners: []lgListener{{addr: boundAddresses(lm.lg)[0], tls: entryTLS}},
 		certName:  certName,
 	}
 }
@@ -143,7 +143,7 @@ func TestBuildLGServiceServesHTTPAndHTTPSAtOnce(t *testing.T) {
 	if !ok {
 		t.Fatalf("service = %T, want lgService", svc)
 	}
-	addrs := built.Addresses()
+	addrs := boundAddresses(built)
 	if len(addrs) != 2 {
 		t.Fatalf("bound %d listeners, want 2", len(addrs))
 	}
@@ -177,7 +177,7 @@ func TestReloadDroppingLGCertificateNameWithoutStore(t *testing.T) {
 		if lm.lgTransport == nil {
 			t.Fatal("a running looking glass must hold the protocol and certificate handle")
 		}
-		addrs := lm.lg.Addresses()
+		addrs := boundAddresses(lm.lg)
 		lgRequireHTTPS(t, addrs[0], "before the name is dropped")
 
 		logged := captureMigratorLog(lm)
@@ -190,7 +190,7 @@ func TestReloadDroppingLGCertificateNameWithoutStore(t *testing.T) {
 		}
 
 		lgRequireHTTP(t, addrs[0], "after the name is dropped")
-		if got := lm.lg.Addresses(); !slices.Equal(got, addrs) {
+		if got := boundAddresses(lm.lg); !slices.Equal(got, addrs) {
 			t.Fatalf("the looking glass moved from %v to %v: a protocol change must not rebind", addrs, got)
 		}
 		for _, want := range []string{"plain HTTP", addrs[0], "ze init", "tls false"} {
@@ -214,7 +214,7 @@ func TestReloadDroppingLGCertificateNameWithoutStore(t *testing.T) {
 		if !ok {
 			t.Fatalf("service = %T, want lgService", restarted)
 		}
-		lgRequireHTTP(t, restartedLG.Addresses()[0], "a start with the reloaded config")
+		lgRequireHTTP(t, boundAddresses(restartedLG)[0], "a start with the reloaded config")
 	})
 
 	t.Run("a written tls true refuses the reload and keeps its chain", func(t *testing.T) {
@@ -225,7 +225,7 @@ func TestReloadDroppingLGCertificateNameWithoutStore(t *testing.T) {
 			LGCertificate: "lg-cert",
 			Store:         nil,
 		})
-		addr := lm.lg.Addresses()[0]
+		addr := boundAddresses(lm.lg)[0]
 		cfg := lgOneListener(lm, zeconfig.LGServerTLSRequired, "")
 
 		if err := lm.checkLGTransport(cfg); err == nil {
@@ -278,7 +278,7 @@ func TestReloadNamingCertificateOnDowngradedLGServesHTTPS(t *testing.T) {
 	if lm.lgTransport == nil {
 		t.Fatal("a looking glass serving HTTP must hold the protocol and certificate handle too")
 	}
-	addrs := lm.lg.Addresses()
+	addrs := boundAddresses(lm.lg)
 	lgRequireHTTP(t, addrs[0], "before a certificate is named")
 
 	if err := lm.updateLGTransport(lgOneListener(lm, zeconfig.LGServerTLSInherited, "typo-cert")); err == nil {
@@ -293,7 +293,7 @@ func TestReloadNamingCertificateOnDowngradedLGServesHTTPS(t *testing.T) {
 	if chain := lgChainAt(t, addrs[0]); len(chain) != 2 {
 		t.Fatalf("served chain length = %d, want 2 (leaf + intermediate)", len(chain))
 	}
-	if got := lm.lg.Addresses(); !slices.Equal(got, addrs) {
+	if got := boundAddresses(lm.lg); !slices.Equal(got, addrs) {
 		t.Fatalf("the looking glass moved from %v to %v: a protocol change must not rebind", addrs, got)
 	}
 }
@@ -313,7 +313,7 @@ func TestReloadAddsHTTPEntry(t *testing.T) {
 		LGCertificate: "lg-cert",
 		Store:         nil,
 	})
-	secure := lm.lg.Addresses()[0]
+	secure := boundAddresses(lm.lg)[0]
 	public := lgFreeAddr(t)
 
 	entry := func(addr string, leaves map[string]any) map[string]any {
@@ -347,14 +347,14 @@ func TestReloadAddsHTTPEntry(t *testing.T) {
 
 	lgRequireHTTP(t, public, "the added tls false entry")
 	lgRequireHTTPS(t, secure, "the entry that was running")
-	if got := lm.lg.Addresses(); !slices.Contains(got, public) || !slices.Contains(got, secure) {
+	if got := boundAddresses(lm.lg); !slices.Contains(got, public) || !slices.Contains(got, secure) {
 		t.Fatalf("bound %v, want both %s and %s", got, secure, public)
 	}
 
 	if err := undo(); err != nil {
 		t.Fatalf("listener undo: %v", err)
 	}
-	if got := lm.lg.Addresses(); !slices.Equal(got, []string{secure}) {
+	if got := boundAddresses(lm.lg); !slices.Equal(got, []string{secure}) {
 		t.Fatalf("after the undo the looking glass binds %v, want %v", got, []string{secure})
 	}
 	lgRequireHTTPS(t, secure, "after the undo")
@@ -375,7 +375,7 @@ func TestRollbackRestoresLGListenerProtocol(t *testing.T) {
 		LGCertificate: "lg-cert",
 		Store:         nil,
 	})
-	addrs := lm.lg.Addresses()
+	addrs := boundAddresses(lm.lg)
 	running := &listenerCertificateNames{lg: lgOneListener(lm, zeconfig.LGServerTLSInherited, "lg-cert")}
 
 	if err := lm.updateLGTransport(lgOneListener(lm, zeconfig.LGServerTLSInherited, "")); err != nil {
@@ -387,7 +387,7 @@ func TestRollbackRestoresLGListenerProtocol(t *testing.T) {
 		t.Fatalf("restore the running config's protocol: %v", err)
 	}
 	lgRequireHTTPS(t, addrs[0], "after the rollback")
-	if got := lm.lg.Addresses(); !slices.Equal(got, addrs) {
+	if got := boundAddresses(lm.lg); !slices.Equal(got, addrs) {
 		t.Fatalf("the rollback moved the looking glass from %v to %v", addrs, got)
 	}
 }

@@ -46,7 +46,7 @@ func TestRESTShutdownJoinsActiveCommand(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, srv.Shutdown(context.Background())) })
 			t.Cleanup(unblock)
 			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
-				"http://"+srv.Addresses()[0]+"/api/v1/execute", strings.NewReader(`{"command":"show version"}`))
+				"http://"+srv.Address()+"/api/v1/execute", strings.NewReader(`{"command":"show version"}`))
 			require.NoError(t, err)
 			request.Header.Set("Content-Type", "application/json")
 			client := &http.Client{Timeout: 3 * time.Second}

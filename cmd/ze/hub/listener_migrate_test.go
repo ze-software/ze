@@ -46,10 +46,10 @@ func TestListenerDiff_MigratorLocal(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// VALIDATES: listenerDiff keeps listener migration independent from internal/component/web.
 			// PREVENTS: always-on hub listener reload pinning the web package into ze_core builds.
-			keep, add, remove := listenerDiff(tt.old, tt.new)
-			assert.Equal(t, tt.wantKeep, keep, "keep")
-			assert.Equal(t, tt.wantAdd, add, "add")
-			assert.Equal(t, tt.wantRemove, remove, "remove")
+			keep, add, remove := listenerDiff(defaultEndpoints(tt.old), defaultEndpoints(tt.new))
+			assert.Equal(t, tt.wantKeep, endpointTexts(keep), "keep")
+			assert.Equal(t, tt.wantAdd, endpointTexts(add), "add")
+			assert.Equal(t, tt.wantRemove, endpointTexts(remove), "remove")
 		})
 	}
 }
@@ -60,16 +60,16 @@ type recordingReconfigurable struct {
 	calls [][]string
 }
 
-func (r *recordingReconfigurable) Addresses() []string {
-	return append([]string(nil), r.addrs...)
+func (r *recordingReconfigurable) Addresses() endpointList {
+	return defaultEndpoints(r.addrs)
 }
 
-func (r *recordingReconfigurable) Reconfigure(_ context.Context, newAddrs []string) error {
-	r.calls = append(r.calls, append([]string(nil), newAddrs...))
+func (r *recordingReconfigurable) Reconfigure(_ context.Context, endpoints endpointList) error {
+	r.calls = append(r.calls, endpointTexts(endpoints))
 	if r.fail != nil {
 		return r.fail
 	}
-	r.addrs = append([]string(nil), newAddrs...)
+	r.addrs = endpointTexts(endpoints)
 	return nil
 }
 

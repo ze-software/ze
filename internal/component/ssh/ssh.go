@@ -44,10 +44,12 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
+	corenetwork "github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -725,29 +727,37 @@ func (s *Server) setListeners(addrs []string, listeners []net.Listener) {
 	s.extraListeners = slices.Clone(listeners[1:])
 }
 
-// Addresses answers the configured listen addresses the server is serving, in
-// config order, or nil when it is not running. The reload listener migration
-// compares them with the reloaded config (cmd/ze/hub/listener_migrate.go).
-// Safe for concurrent use.
-func (s *Server) Addresses() []string {
+// Addresses answers the configured listeners the server is serving, in
+// config order, or nil when it is not running. Each one is in the default
+// network instance. The reload listener migration compares them with the
+// reloaded config (cmd/ze/hub/listener_migrate.go). Safe for concurrent use.
+func (s *Server) Addresses() []vrfnet.Endpoint {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.addresses)
+	return corenetwork.DefaultInstanceEndpoints(s.addresses)
 }
 
-// Reconfigure moves the running server to newAddrs, all or none. It binds
+// Reconfigure moves the running server to endpoints, all or none. It binds
 // every added address before it closes any removed one, so on a bind failure
 // it closes what it bound and answers the error with the previous set still
-// serving; only then does it close the removed listeners. An empty newAddrs
+// serving; only then does it close the removed listeners. An empty list
 // is the built-in default, as at construction. It is the reload half of
 // Start: the hub's listener migration calls it (Reconfigurable,
 // cmd/ze/hub/listener_migrate.go), and rolls back the services it already
 // moved when this one fails.
 //
+// It opens listeners in the default network instance only, and refuses an
+// endpoint of a named one.
+//
 // An address that moves between families on one port (127.0.0.1:22 to
 // 0.0.0.0:22) cannot bind while the old listener holds the port, so that
 // change is refused and the old set keeps serving.
-func (s *Server) Reconfigure(ctx context.Context, newAddrs []string) error {
+func (s *Server) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
+	newAddrs, err := corenetwork.DefaultInstanceAddresses("environment ssh", endpoints)
+	if err != nil {
+		return err
+	}
+
 	s.lifecycle.Lock()
 	defer s.lifecycle.Unlock()
 	s.mu.Lock()

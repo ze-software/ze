@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // The migrator's name for each management surface. The boot classification
@@ -42,9 +43,15 @@ const (
 )
 
 // Reconfigurable is implemented by any server that supports live listener migration.
+//
+// A listener is named by its network instance and its address, because two
+// instances can hold the same address. A server that cannot open a listener in
+// the instance of an endpoint MUST refuse the whole list, with an error that
+// names the address and the instance: it MUST NOT open the address in another
+// instance.
 type Reconfigurable interface {
-	Addresses() []string
-	Reconfigure(ctx context.Context, newAddrs []string) error
+	Addresses() []vrfnet.Endpoint
+	Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error
 }
 
 // tlsUpdatable is implemented by any server that can replace its serving
@@ -118,10 +125,23 @@ type authReloader func(tree *zeconfig.Tree) (intent authIntent, ok bool, err err
 type serviceChange struct {
 	name    string
 	server  Reconfigurable
-	oldAddr []string
-	newAddr []string
-	add     []string
-	remove  []string
+	oldAddr []vrfnet.Endpoint
+	newAddr []vrfnet.Endpoint
+	add     []vrfnet.Endpoint
+	remove  []vrfnet.Endpoint
+}
+
+// endpointTexts answers the operator text of each endpoint, which a log line
+// shows. The text of an endpoint in the default network instance is its address.
+func endpointTexts(endpoints []vrfnet.Endpoint) []string {
+	if len(endpoints) == 0 {
+		return nil
+	}
+	texts := make([]string, 0, len(endpoints))
+	for _, endpoint := range endpoints {
+		texts = append(texts, endpoint.String())
+	}
+	return texts
 }
 
 // storePresence is whether the daemon runs with the database store, as the
@@ -869,12 +889,12 @@ func (m *listenerMigrator) reloadSSHListener(ctx context.Context, tree *zeconfig
 	if !ok {
 		return func(context.Context) error { return nil }, nil
 	}
-	m.log().Info("reconfiguring listeners", "service", svcSSH, "add", sc.add, "remove", sc.remove)
+	m.log().Info("reconfiguring listeners", "service", svcSSH, "add", endpointTexts(sc.add), "remove", endpointTexts(sc.remove))
 	if err := sc.server.Reconfigure(ctx, sc.newAddr); err != nil {
 		return func(context.Context) error { return nil }, fmt.Errorf("reconfigure %s: %w", svcSSH, err)
 	}
 	return func(rbCtx context.Context) error {
-		m.log().Warn("rolling back listener migration", "service", svcSSH, "addr", sc.oldAddr)
+		m.log().Warn("rolling back listener migration", "service", svcSSH, "addr", endpointTexts(sc.oldAddr))
 		if err := sc.server.Reconfigure(rbCtx, sc.oldAddr); err != nil {
 			return fmt.Errorf("rollback %s: %w", svcSSH, err)
 		}
@@ -1054,7 +1074,7 @@ func (m *listenerMigrator) checkReloadExposure(changes []serviceChange, intents 
 	return nil
 }
 
-func (m *listenerMigrator) serviceAddresses(name string) []string {
+func (m *listenerMigrator) serviceAddresses(name string) []vrfnet.Endpoint {
 	switch name {
 	case svcWeb:
 		return m.web.Addresses()
@@ -1075,7 +1095,7 @@ func (m *listenerMigrator) serviceAddresses(name string) []string {
 // without authentication: on a non-loopback address for every service, and on
 // any address for MCP, REST and gRPC, which serve nobody who did not log in. The
 // insecure web server alone may keep a loopback listener.
-func checkServiceExposure(name string, addrs []string, authenticated, known bool) error {
+func checkServiceExposure(name string, endpoints []vrfnet.Endpoint, authenticated, known bool) error {
 	if !known || authenticated {
 		return nil
 	}
@@ -1086,11 +1106,11 @@ func checkServiceExposure(name string, addrs []string, authenticated, known bool
 	case svcMCP:
 		fix = zeconfig.MCPAuthFix
 	}
-	for _, addr := range addrs {
-		if !network.ListenAddrIsLoopback(addr) {
+	for _, endpoint := range endpoints {
+		if !network.ListenAddrIsLoopback(endpoint.Address()) {
 			var problem textbuf.Buffer
 			return opererr.New(
-				problem.Str(name).Str(" listener ").Quoted(addr).
+				problem.Str(name).Str(" listener ").Quoted(endpoint.String()).
 					Str(" cannot serve a non-loopback address without authentication").String(),
 				"a non-loopback listener with no login serves anybody who can reach the address",
 				fix,
@@ -1116,9 +1136,13 @@ type migratedService struct {
 	block string
 	// server answers the running server, or nil when the daemon started none.
 	server func(m *listenerMigrator) Reconfigurable
-	// listens answers the addresses tree asks for. A false ok means that tree
+	// listens answers the listeners tree asks for. A false ok means that tree
 	// does not describe the service, which then keeps its listeners.
-	listens func(m *listenerMigrator, tree *zeconfig.Tree) (addrs []string, ok bool)
+	//
+	// Each one is in the default network instance: the configuration refuses a
+	// listener entry that names another one before a reload reads the tree
+	// here, and what the extractors answer holds no instance.
+	listens func(m *listenerMigrator, tree *zeconfig.Tree) (endpoints []vrfnet.Endpoint, ok bool)
 }
 
 // migratedServices is every service a reload moves, in the order it moves them.
@@ -1128,9 +1152,9 @@ var migratedServices = []migratedService{
 	{
 		name: svcWeb, block: blockPathWeb,
 		server: func(m *listenerMigrator) Reconfigurable { return m.web },
-		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]string, bool) {
+		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]vrfnet.Endpoint, bool) {
 			cfg, ok := zeconfig.ExtractWebConfig(tree)
-			return endpointsToAddrs(cfg.Servers), ok
+			return network.DefaultInstanceEndpoints(endpointsToAddrs(cfg.Servers)), ok
 		},
 	},
 	{
@@ -1141,31 +1165,31 @@ var migratedServices = []migratedService{
 	{
 		name: svcMCP, block: blockPathMCP,
 		server: func(m *listenerMigrator) Reconfigurable { return m.mcp },
-		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]string, bool) {
+		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]vrfnet.Endpoint, bool) {
 			cfg, ok := zeconfig.ExtractMCPConfig(tree)
-			return endpointsToAddrs(cfg.Servers), ok
+			return network.DefaultInstanceEndpoints(endpointsToAddrs(cfg.Servers)), ok
 		},
 	},
 	{
 		name: svcREST, block: blockPathREST,
 		server: func(m *listenerMigrator) Reconfigurable { return m.rest },
-		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]string, bool) {
+		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]vrfnet.Endpoint, bool) {
 			cfg, ok := zeconfig.ExtractAPIConfig(tree)
-			return apiListenToAddrs(cfg.REST), ok && cfg.RESTOn
+			return network.DefaultInstanceEndpoints(apiListenToAddrs(cfg.REST)), ok && cfg.RESTOn
 		},
 	},
 	{
 		name: svcGRPC, block: blockPathGRPC,
 		server: func(m *listenerMigrator) Reconfigurable { return m.grpc },
-		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]string, bool) {
+		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]vrfnet.Endpoint, bool) {
 			cfg, ok := zeconfig.ExtractAPIConfig(tree)
-			return apiListenToAddrs(cfg.GRPC), ok && cfg.GRPCOn
+			return network.DefaultInstanceEndpoints(apiListenToAddrs(cfg.GRPC)), ok && cfg.GRPCOn
 		},
 	},
 	{
 		name: svcSSH, block: blockPathSSH,
 		server: (*listenerMigrator).sshHandle,
-		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]string, bool) {
+		listens: func(_ *listenerMigrator, tree *zeconfig.Tree) ([]vrfnet.Endpoint, bool) {
 			return sshReloadAddrs(tree)
 		},
 	},
@@ -1185,23 +1209,23 @@ func migratesListenersOf(block string) bool {
 // (main_reload.go), so here it is reported and the looking glass keeps its
 // listeners. `ze doctor` reports the same value under the same code
 // (lg_doctor.go).
-func (m *listenerMigrator) lgReloadAddrs(tree *zeconfig.Tree) ([]string, bool) {
+func (m *listenerMigrator) lgReloadAddrs(tree *zeconfig.Tree) ([]vrfnet.Endpoint, bool) {
 	listeners, err := resolveLGListeners(tree)
 	if err != nil {
 		m.log().Warn("looking glass listeners not migrated", "code", codeDoctorLGListenUnreadable, "error", err)
 	}
-	return lgListenerAddrs(listeners), len(listeners) > 0
+	return network.DefaultInstanceEndpoints(lgListenerAddrs(listeners)), len(listeners) > 0
 }
 
 // sshReloadAddrs answers the SSH listen addresses of tree. A config without an
 // enabled SSH block, or with an empty server list, does not describe the
 // listeners, and the server keeps the ones it has.
-func sshReloadAddrs(tree *zeconfig.Tree) ([]string, bool) {
+func sshReloadAddrs(tree *zeconfig.Tree) ([]vrfnet.Endpoint, bool) {
 	cfg := infra.ExtractSSHConfig(tree)
 	if !cfg.HasConfig {
 		return nil, false
 	}
-	return cfg.ListenAddrs, len(cfg.ListenAddrs) > 0
+	return network.DefaultInstanceEndpoints(cfg.ListenAddrs), len(cfg.ListenAddrs) > 0
 }
 
 // buildChanges collects the listen-address change set the reloaded tree asks
@@ -1252,10 +1276,10 @@ func (m *listenerMigrator) migrateListeners(ctx context.Context, changes []servi
 			label += " (conflicting)"
 			m.log().Warn("sequenced listener migration (brief gap expected)",
 				"service", change.name,
-				"add", change.add, "remove", change.remove)
+				"add", endpointTexts(change.add), "remove", endpointTexts(change.remove))
 		} else {
 			m.log().Info("reconfiguring listeners", "service", change.name,
-				"add", change.add, "remove", change.remove)
+				"add", endpointTexts(change.add), "remove", endpointTexts(change.remove))
 		}
 		if err := change.server.Reconfigure(ctx, change.newAddr); err != nil {
 			rollbackErr := m.rollbackAppliedListeners(ctx, applied)
@@ -1279,7 +1303,7 @@ func (m *listenerMigrator) migrateListeners(ctx context.Context, changes []servi
 func (m *listenerMigrator) rollbackAppliedListeners(ctx context.Context, applied []serviceChange) error {
 	var rollbackErrs []error
 	for _, change := range slices.Backward(applied) {
-		m.log().Warn("rolling back listener migration", "service", change.name, "addr", change.oldAddr, "code", pluginserver.CodeDoctorConfigReloadRefused)
+		m.log().Warn("rolling back listener migration", "service", change.name, "addr", endpointTexts(change.oldAddr), "code", pluginserver.CodeDoctorConfigReloadRefused)
 		if err := change.server.Reconfigure(ctx, change.oldAddr); err != nil {
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("rollback %s: %w", change.name, err))
 		}
@@ -1287,7 +1311,7 @@ func (m *listenerMigrator) rollbackAppliedListeners(ctx context.Context, applied
 	return errors.Join(rollbackErrs...)
 }
 
-func (m *listenerMigrator) buildChange(name string, srv Reconfigurable, newAddrs []string) (serviceChange, bool) {
+func (m *listenerMigrator) buildChange(name string, srv Reconfigurable, newAddrs []vrfnet.Endpoint) (serviceChange, bool) {
 	oldAddrs := srv.Addresses()
 	_, add, remove := listenerDiff(oldAddrs, newAddrs)
 	if len(add) == 0 && len(remove) == 0 {
@@ -1303,12 +1327,15 @@ func (m *listenerMigrator) buildChange(name string, srv Reconfigurable, newAddrs
 	}, true
 }
 
-func listenerDiff(oldAddrs, newAddrs []string) (keep, add, remove []string) {
-	oldSet := make(map[string]struct{}, len(oldAddrs))
+// listenerDiff compares two sets of listeners. One address in two network
+// instances is two listeners, so an entry that changes only its instance is one
+// to add and one to remove.
+func listenerDiff(oldAddrs, newAddrs []vrfnet.Endpoint) (keep, add, remove []vrfnet.Endpoint) {
+	oldSet := make(map[vrfnet.Endpoint]struct{}, len(oldAddrs))
 	for _, a := range oldAddrs {
 		oldSet[a] = struct{}{}
 	}
-	newSet := make(map[string]struct{}, len(newAddrs))
+	newSet := make(map[vrfnet.Endpoint]struct{}, len(newAddrs))
 	for _, a := range newAddrs {
 		newSet[a] = struct{}{}
 	}
@@ -1337,11 +1364,12 @@ func apiListenToAddrs(configs []zeconfig.APIListenConfig) []string {
 
 // detectConflicts returns a set of service names that have address conflicts
 // with other services. A conflict occurs when an address in one service's
-// "remove" set appears in another service's "add" set.
+// "remove" set appears in another service's "add" set, in the same network
+// instance: the sockets of two instances never exclude each other.
 func detectConflicts(changes []serviceChange) map[string]bool {
-	addSets := make(map[string]map[string]bool, len(changes))
+	addSets := make(map[string]map[vrfnet.Endpoint]bool, len(changes))
 	for _, c := range changes {
-		s := make(map[string]bool, len(c.add))
+		s := make(map[vrfnet.Endpoint]bool, len(c.add))
 		for _, a := range c.add {
 			s[a] = true
 		}

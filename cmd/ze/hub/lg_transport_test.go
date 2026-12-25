@@ -258,9 +258,10 @@ type bindRecordingLG struct {
 	boundUnrecorded []string
 }
 
-func (f *bindRecordingLG) Addresses() []string { return slices.Clone(f.addrs) }
+func (f *bindRecordingLG) Addresses() endpointList { return defaultEndpoints(f.addrs) }
 
-func (f *bindRecordingLG) Reconfigure(_ context.Context, newAddrs []string) error {
+func (f *bindRecordingLG) Reconfigure(_ context.Context, endpoints endpointList) error {
+	newAddrs := endpointTexts(endpoints)
 	for _, addr := range newAddrs {
 		if slices.Contains(f.addrs, addr) {
 			continue

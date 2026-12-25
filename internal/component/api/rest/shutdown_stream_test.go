@@ -39,7 +39,7 @@ func TestRESTShutdownCancelsOpenStream(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	t.Cleanup(cancel)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"http://"+srv.Addresses()[0]+"/api/v1/execute/stream?command=monitor+event", http.NoBody)
+		"http://"+srv.Address()+"/api/v1/execute/stream?command=monitor+event", http.NoBody)
 	require.NoError(t, err)
 	client := &http.Client{}
 	t.Cleanup(client.CloseIdleConnections)

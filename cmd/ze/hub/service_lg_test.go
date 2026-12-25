@@ -88,7 +88,7 @@ func TestBuildLGService_NamesASThroughTheDispatcher(t *testing.T) {
 	if !ok {
 		t.Fatalf("service = %T, want lgService", svc)
 	}
-	addresses := lg.Addresses()
+	addresses := boundAddresses(lg)
 	if len(addresses) == 0 {
 		t.Fatal("the looking glass bound no address")
 	}

@@ -24,8 +24,10 @@ import (
 
 type configuredConformanceRejectListener struct{ calls int }
 
-func (*configuredConformanceRejectListener) Addresses() []string { return []string{"127.0.0.1:3443"} }
-func (l *configuredConformanceRejectListener) Reconfigure(context.Context, []string) error {
+func (*configuredConformanceRejectListener) Addresses() endpointList {
+	return defaultEndpoints([]string{"127.0.0.1:3443"})
+}
+func (l *configuredConformanceRejectListener) Reconfigure(context.Context, endpointList) error {
 	l.calls++
 	return assert.AnError
 }

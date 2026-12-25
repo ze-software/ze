@@ -30,10 +30,12 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -293,14 +295,17 @@ func (s *RESTServer) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// Reconfigure migrates listeners to a new set of addresses.
+// Reconfigure migrates listeners to a new set of endpoints.
 // Bind-before-close: new listeners start serving before old ones are removed.
-func (s *RESTServer) Reconfigure(ctx context.Context, newAddrs []string) error {
-	if len(newAddrs) == 0 {
+// It opens listeners in the default network instance only, and refuses an
+// endpoint of a named one.
+func (s *RESTServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
+	if len(endpoints) == 0 {
 		return errors.New("at least one listen address is required")
 	}
-	if slices.Contains(newAddrs, "") {
-		return errors.New("listen address must not be empty")
+	newAddrs, err := network.DefaultInstanceAddresses("environment api-server rest", endpoints)
+	if err != nil {
+		return err
 	}
 	for _, addr := range newAddrs {
 		if !api.IsLoopbackAddr(addr) {
@@ -403,20 +408,17 @@ func isRESTClosedConnError(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "use of closed network connection")
 }
 
-// Addresses returns every bound listen address in configured order.
-// Before ListenAndServe binds, Addresses returns the configured addresses.
-func (s *RESTServer) Addresses() []string {
+// Addresses returns every bound listener in configured order.
+// Before ListenAndServe binds, Addresses returns the configured addresses. Each
+// one is in the default network instance.
+func (s *RESTServer) Addresses() []vrfnet.Endpoint {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	if len(s.bound) > 0 {
-		out := make([]string, len(s.bound))
-		copy(out, s.bound)
-		return out
+		return network.DefaultInstanceEndpoints(s.bound)
 	}
-	out := make([]string, len(s.configured))
-	copy(out, s.configured)
-	return out
+	return network.DefaultInstanceEndpoints(s.configured)
 }
 
 // Address returns the first bound listen address. Retained for callers that
@@ -426,7 +428,7 @@ func (s *RESTServer) Address() string {
 	if len(addrs) == 0 {
 		return ""
 	}
-	return addrs[0]
+	return addrs[0].Address()
 }
 
 // Ready returns true when the server is listening.

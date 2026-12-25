@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	corenetwork "github.com/ze-software/ze/internal/core/network"
 )
 
 // unbindableIPv4 is TEST-NET-1 (RFC 5737): no host holds it, so a bind fails
@@ -81,6 +83,16 @@ func newListenerServer(t *testing.T, addrs ...string) *Server {
 	return srv
 }
 
+// servedAddresses answers the text of each listener srv reports, or nil when it
+// reports none. In the default network instance that text is the address.
+func servedAddresses(srv *Server) []string {
+	var addrs []string
+	for _, endpoint := range srv.Addresses() {
+		addrs = append(addrs, endpoint.String())
+	}
+	return addrs
+}
+
 // requireZeBanner dials addr and requires the SSH identification line Ze's
 // server sends, which proves this server, not another process, answers there.
 func requireZeBanner(t *testing.T, addr string) {
@@ -132,7 +144,7 @@ func TestStartFailsWhenExtraListenerFails(t *testing.T) {
 	if !strings.Contains(err.Error(), bad) {
 		t.Fatalf("Start error %q does not name %s", err, bad)
 	}
-	if got := srv.Addresses(); got != nil {
+	if got := servedAddresses(srv); got != nil {
 		t.Fatalf("Addresses after a failed Start = %v, want none", got)
 	}
 	var listen net.ListenConfig
@@ -168,7 +180,7 @@ func TestStartBindsSpecificAddressesOfBothFamilies(t *testing.T) {
 	v6 := net.JoinHostPort("::1", port)
 	srv := startListenerServer(t, v4, v6)
 
-	if got := srv.Addresses(); len(got) != 2 || got[0] != v4 || got[1] != v6 {
+	if got := servedAddresses(srv); len(got) != 2 || got[0] != v4 || got[1] != v6 {
 		t.Fatalf("Addresses = %v, want [%s %s]", got, v4, v6)
 	}
 	requireZeBanner(t, v4)
@@ -186,14 +198,14 @@ func TestReconfigureAllOrNone(t *testing.T) {
 	bad := net.JoinHostPort(unbindableIPv4, port)
 	srv := startListenerServer(t, old)
 
-	err := srv.Reconfigure(context.Background(), []string{old, bad})
+	err := srv.Reconfigure(context.Background(), corenetwork.DefaultInstanceEndpoints([]string{old, bad}))
 	if err == nil {
 		t.Fatal("Reconfigure succeeded with an address the host does not hold")
 	}
 	if !strings.Contains(err.Error(), bad) {
 		t.Fatalf("Reconfigure error %q does not name %s", err, bad)
 	}
-	if got := srv.Addresses(); len(got) != 1 || got[0] != old {
+	if got := servedAddresses(srv); len(got) != 1 || got[0] != old {
 		t.Fatalf("Addresses after a failed Reconfigure = %v, want [%s]", got, old)
 	}
 	requireZeBanner(t, old)
@@ -210,10 +222,10 @@ func TestReconfigureMovesListener(t *testing.T) {
 	moved := net.JoinHostPort("::1", port)
 	srv := startListenerServer(t, old)
 
-	if err := srv.Reconfigure(context.Background(), []string{moved}); err != nil {
+	if err := srv.Reconfigure(context.Background(), corenetwork.DefaultInstanceEndpoints([]string{moved})); err != nil {
 		t.Fatalf("Reconfigure to %s: %v", moved, err)
 	}
-	if got := srv.Addresses(); len(got) != 1 || got[0] != moved {
+	if got := servedAddresses(srv); len(got) != 1 || got[0] != moved {
 		t.Fatalf("Addresses = %v, want [%s]", got, moved)
 	}
 	requireZeBanner(t, moved)

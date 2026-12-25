@@ -38,7 +38,7 @@ func TestGRPCStopCancelsOpenStream(t *testing.T) {
 	serveErrors, err := srv.Start(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(srv.Stop)
-	connection, err := grpc.NewClient(srv.Addresses()[0], dialOptions("")...)
+	connection, err := grpc.NewClient(srv.Address(), dialOptions("")...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, connection.Close()) })
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)

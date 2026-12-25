@@ -36,7 +36,7 @@ import (
 // (so the listenerMigrator can drive it unchanged) and adds a name (for routing
 // to the right migrator slot) and shutdown.
 type Service interface {
-	Reconfigurable // Addresses() []string; Reconfigure(ctx, []string) error
+	Reconfigurable // names each listener by its network instance and address
 	Name() string
 	Shutdown(ctx context.Context) error
 }

@@ -789,7 +789,7 @@ func TestLGServer_MultiListener(t *testing.T) {
 	// Both endpoints should serve the status endpoint successfully.
 	client := &http.Client{Timeout: 5 * time.Second}
 	for i, addr := range addrs {
-		resp := doGet(t, client, "http://"+addr+"/api/looking-glass/status")
+		resp := doGet(t, client, "http://"+addr.Address()+"/api/looking-glass/status")
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("listener %d (%s): status = %d, want 200", i, addr, resp.StatusCode)
 		}

@@ -136,11 +136,7 @@ func lgBlobStorage(t *testing.T) storage.Storage {
 // served material is observable from outside the server.
 func lgServedChain(t *testing.T, svc Service) []*x509.Certificate {
 	t.Helper()
-	addressed, ok := svc.(interface{ Addresses() []string })
-	if !ok {
-		t.Fatalf("looking-glass service %T does not report its addresses", svc)
-	}
-	addrs := addressed.Addresses()
+	addrs := boundAddresses(svc)
 	if len(addrs) == 0 {
 		t.Fatal("the looking glass bound no address")
 	}

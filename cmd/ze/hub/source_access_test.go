@@ -38,9 +38,9 @@ type fakeSourceAccessServer struct {
 	swaps   int
 }
 
-func (f *fakeSourceAccessServer) Addresses() []string { return f.addrs }
+func (f *fakeSourceAccessServer) Addresses() endpointList { return defaultEndpoints(f.addrs) }
 
-func (f *fakeSourceAccessServer) Reconfigure(context.Context, []string) error { return nil }
+func (f *fakeSourceAccessServer) Reconfigure(context.Context, endpointList) error { return nil }
 
 func (f *fakeSourceAccessServer) SetSourceAccess(p *sourceaccess.Policy) {
 	f.mu.Lock()

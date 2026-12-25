@@ -85,6 +85,7 @@ var defaultScopeCallers = map[string]defaultScopeCaller{
 	"internal/component/plugin/server/startup_optional.go":        {1, untilCommit},
 	"internal/component/plugin/server/startup_removal.go":         {2, untilCommit},
 	"internal/core/instancekey/keytest/keytest.go":                {1, definition},
+	"internal/core/network/instance_endpoints.go":                 {1, "a service that opens its listeners in the default instance only names them there"},
 	"internal/test/plugins/flowspecdisconnect/register.go":        {1, testPlugin},
 }
 
