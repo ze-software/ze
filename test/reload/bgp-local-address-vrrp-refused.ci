@@ -1,0 +1,96 @@
+# Test: a commit that takes away the VRRP address a BGP peer uses is refused
+#
+# QUESTION: peer customer-b has 203.0.113.1 as its local ip, the virtual-address of the
+# VRRP group uplink. The operator deletes the group. Is the commit refused with a text
+# that names the group, and does the group run on? Is it accepted when the same commit
+# deletes the peer?
+# WHY NOT A UNIT TEST: no part of the interface section has this address. The VRRP plugin
+# has to say so to BGP, and only a daemon has both.
+#
+# VALIDATES: spec-bgp-local-address-lifecycle AC-3 for a VRRP group.
+# PREVENTS:  a session on a virtual address that a commit cuts for good.
+#
+# MUTATION: remove the registration of the VRRP addresses. The first
+# commit is then accepted, because no holder had the address before it.
+#
+# The editor wraps the refusal, so each `wait` looks for text that fits on one line.
+#
+# RUN: ./le test qemu ci test <this file>
+
+option=storage:value=disk
+option=needs-linux:caps=net-admin
+option=exclusive:group=iface-owned-macvlan
+option=timeout:value=120s
+
+tmpfs=vrrp-refused.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+interface {
+    backend kernel;
+    ethernet zeptrk0 {
+        unit 0 {
+            ipv4 {
+                address [ 203.0.113.251/24 ];
+                vrrp {
+                    group uplink {
+                        vrid 12;
+                        virtual-address [ 203.0.113.1 ];
+                        priority 200;
+                        advertise-interval-milliseconds 1000;
+                    }
+                }
+            }
+        }
+    }
+}
+
+bgp {
+    router-id 203.0.113.251;
+    session { asn { local 65000; } }
+    peer customer-b {
+        connection { local { ip 203.0.113.1; accept false; } remote { ip 203.0.113.2; port $PORT; } }
+        session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+        filter { import { final deny; } export { final deny; } }
+    }
+}
+EOF_CONF
+
+tmpfs=vrrp-refused.script:terminator=EOF_SCRIPT
+cli show vrrp | yaml
+has uplink
+has master
+send delete interface ethernet zeptrk0 unit 0 ipv4 vrrp group uplink
+send commit now
+wait this commit removes 203.0.113.1
+wait uplink
+cli show vrrp | yaml
+has uplink
+send delete bgp peer customer-b
+send commit now
+wait Session committed:
+cli show vrrp | yaml
+lacks uplink
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=le test fixture vrrp/vrrp-track-setup
+cmd=foreground:seq=2:exec=ze start vrrp-refused.conf:timeout=120s
+cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT2 vrrp-refused.conf vrrp-refused.script:timeout=90s
+expect=exit:code=0
+expect=file:path=vrrp-refused.conf:not-contains=uplink
