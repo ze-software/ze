@@ -216,6 +216,14 @@ func (p *Peer) run() {
 				}
 			}
 
+			// A session that ended after its local address left must park in
+			// awaitLocalAddress right away instead of sitting in reconnect
+			// backoff until the timer expires. wakeAddressWaits leaves an
+			// Established session alone, so addressWake is empty here.
+			if _, allows := p.localAddressAllowsStart(); !allows {
+				continue
+			}
+
 			// RFC 4271 Section 8.2.2, Connect and Active Event 18: the
 			// restarted initial-value retry survives the old session's cleanup.
 			var retry *connectionRetryFailure

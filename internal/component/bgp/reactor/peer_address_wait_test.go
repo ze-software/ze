@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -21,9 +22,13 @@ import (
 	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/plugin"
+	routepolicy "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -495,4 +500,133 @@ func TestAddressUnansweredLoggedOnce(t *testing.T) {
 	script.mu.Unlock()
 	ask(2)
 	assert.Len(t, rfc5882WarnLines(sink), 2, "a failure after an answer is news")
+}
+
+// TestDormantPeerKeepsRestartTime loses the TCP session of a GR-capable peer
+// while its local address is absent, through the real bgp-gr and bgp-rib
+// plugins.
+//
+// VALIDATES: spec-bgp-local-address-lifecycle AC-15 (RFC 4724 Section 4.2):
+// the peer enters address-wait once its session ends, its received route stays
+// retained and marked stale during the Restart Time, and the route is deleted
+// when the Restart Time ends while the peer stays dormant. Dormancy adds no
+// extra time to Graceful Restart retention.
+// PREVENTS: a dormant peer whose stale routes are purged early on address-wait
+// entry or held past the Restart Time because the peer never reconnects.
+//
+// MUTATION: stop Graceful Restart retention on address-wait entry, and the
+// stale route is already gone while the peer is dormant; extend the restart
+// timer while dormant, and the route survives past the Restart Time.
+func TestDormantPeerKeepsRestartTime(t *testing.T) {
+	const restartSec = 3
+	script := scriptLocalAddress(t, network.AddressPresent, nil)
+
+	r := New(&Config{Port: freePort(t)})
+	settings := lowLiveSettings("192.0.2.1", 65000, 65000)
+	settings.LocalAddress = netip.MustParseAddr(testWaitAddress)
+	grCaps, err := capability.Parse([]byte{64, 6, 0, 120, 0, 1, 1, 0x80})
+	require.NoError(t, err)
+	settings.Capabilities = append(settings.Capabilities, grCaps...)
+	for _, binding := range []struct{ name, receive string }{
+		{"bgp-gr", "open state eor"},
+		{"bgp-rib", "update state refresh"},
+		{"bgp-rs", "update-received state open-received"},
+		{"bgp-adj-rib-in", "update-received state"},
+	} {
+		addTestPeerBusGrant(settings, testPeerEndpointGrant{
+			Name:    binding.name,
+			Receive: strings.Fields(binding.receive),
+		})
+	}
+	require.NoError(t, r.AddPeer(settings))
+
+	srv := flowForwardPluginServer(t, r,
+		plugin.PluginConfig{Name: routepolicy.PluginName, Internal: true, Encoder: "json"},
+		plugin.PluginConfig{Name: "bgp-gr", Internal: true, Encoder: "json"})
+	r.SetPluginServer(srv)
+	require.NoError(t, r.StartWithContext(context.Background()))
+	t.Cleanup(func() { stopAndWait(t, r) })
+	startBorrowedPeers(t, r, srv)
+
+	peer := r.peers[settings.PeerKey()]
+	require.NotNil(t, peer)
+	t.Cleanup(func() {
+		r.notifyPeerClosed(peer, closeWithReason(rpc.ReasonPeerRemoved))
+	})
+
+	lowEventually(t, func() bool {
+		return peer.currentSession() != nil && peer.SessionState() == fsm.StateActive
+	}, "GR peer active")
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	remote, err := (&net.Dialer{}).DialContext(t.Context(), "tcp4", listener.Addr().String())
+	require.NoError(t, err)
+	server, err := listener.Accept()
+	require.NoError(t, err)
+	require.NoError(t, listener.Close())
+	capture := &lowLivePeer{peer: peer, remote: remote, stopped: make(chan struct{})}
+	capture.startCapture(t)
+	t.Cleanup(func() {
+		_ = remote.Close()
+		_ = server.Close()
+		<-capture.stopped
+	})
+
+	require.NoError(t, peer.acceptConnection(server))
+	params := []byte{
+		2, 6, 65, 4, 0, 0, 0xfd, 0xe8, // ASN4: 65000.
+		2, 6, 1, 4, 0, 1, 0, 1, // IPv4 unicast.
+		2, 8, 64, 6, 0, restartSec, 0, 1, 1, 0x80, // GR: Restart Time 3s, IPv4 unicast F=1.
+	}
+	capture.send(t, message.PackTo(&message.Open{
+		Version: 4, MyAS: 65000, HoldTime: 90,
+		BGPIdentifier: 0x0a000001, OptionalParams: params,
+	}, nil))
+	lowEventually(t, func() bool { return peer.SessionState() == fsm.StateOpenConfirm }, "GR OPEN accepted")
+	capture.send(t, message.PackTo(message.NewKeepalive(), nil))
+	lowEventually(t, func() bool { return peer.State() == PeerStateEstablished && !peer.pendingSync() }, "GR initial sync")
+
+	capture.send(t, message.PackTo(&message.Update{
+		PathAttributes: []byte{
+			0x40, 1, 1, 0, // ORIGIN: IGP.
+			0x40, 2, 0, // AS_PATH: empty iBGP path.
+			0x40, 3, 4, 192, 0, 2, 1, // NEXT_HOP.
+			0x40, 5, 4, 0, 0, 0, 100, // LOCAL_PREF.
+		},
+		NLRI: []byte{24, 10, 0, 3},
+	}, nil))
+	stored := func() []llgrWriterRoute { return llgrWriterRoutes(t, srv, "received", peer.addrString) }
+	lowEventually(t, func() bool {
+		rows := stored()
+		return len(rows) == 1 && rows[0].Prefix == "10.0.3.0/24" && rows[0].Attributes.StaleLevel == 0
+	}, "fresh received route")
+
+	var verdict atomic.Pointer[retention.Verdict]
+	stopVerdicts := r.api.Subscribe(retention.Namespace, retention.EventType, func(payload any) {
+		if v, ok := payload.(*retention.Verdict); ok && v.PeerAddress == peer.addrString {
+			verdict.Store(v)
+		}
+	})
+	t.Cleanup(stopVerdicts)
+
+	// The local address leaves while the session is Established, then TCP closes
+	// with no NOTIFICATION so Graceful Restart retains the route while the peer
+	// parks in address-wait.
+	script.answer(network.AddressAbsent)
+	require.Equal(t, PeerStateEstablished, peer.State())
+	require.NoError(t, capture.remote.Close())
+
+	lowEventually(t, func() bool { return verdict.Load() != nil }, "bgp-gr retention verdict")
+	require.Equal(t, []string{family.IPv4Unicast.String()}, verdict.Load().Families)
+	requireAddressWait(t, peer)
+
+	rows := stored()
+	require.Len(t, rows, 1, "the route stays retained during the Restart Time while the peer is dormant")
+	require.Equal(t, uint8(1), rows[0].Attributes.StaleLevel)
+
+	require.Eventually(t, func() bool { return len(stored()) == 0 },
+		6*time.Second, 20*time.Millisecond, "the retained route is deleted when the Restart Time ends")
+	requireAddressWait(t, peer)
 }

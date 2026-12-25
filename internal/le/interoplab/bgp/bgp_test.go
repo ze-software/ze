@@ -550,6 +550,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 	t.Run(labeledImplicitNullScenario, labeledImplicitNullCheckerBranches)
 	t.Run(bfdInstanceAuthScenario, bfdInstanceAuthCheckerBranches)
 	t.Run(niISISFRRScenario, niISISFRRCheckerBranches)
+	t.Run(localAddressDormantFRRScenario, localAddressDormantFRRCheckerBranches)
 
 	t.Run("bfd-frr", func(t *testing.T) {
 		const established = "BGP state = Established, up for 00:00:05\n  Connections established 1; dropped 0\n"

@@ -5,14 +5,22 @@
 package bgpconfig
 
 import (
+	"context"
 	"errors"
+	"net"
+	"net/netip"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 )
@@ -293,4 +301,121 @@ func TestLocalAddressRemovedWithVRRPGroupRefused(t *testing.T) {
 	assert.NoError(t, verifyLocalAddressKept(before, treeOf(t, keptOnEth0, onEth1, peerUsesIt,
 		"set interface ethernet eth0 unit 0 ipv4 vrrp group other virtual-address 192.0.2.1")), "another group has it")
 	assert.NoError(t, verifyLocalAddressKept(before, treeOf(t, bothOnEth0, onEth1, peerUsesIt)), "an interface has it")
+}
+
+// absentAddressListenerFactory refuses every bind with EADDRNOTAVAIL, as the
+// kernel does when no interface holds the configured address.
+type absentAddressListenerFactory struct{}
+
+func (absentAddressListenerFactory) Listen(_ context.Context, protocol, _ string) (net.Listener, error) {
+	return nil, &net.OpError{Op: "listen", Net: protocol, Err: os.NewSyscallError("bind", syscall.EADDRNOTAVAIL)}
+}
+
+// TestReturnThatAddsPeerOnAbsentAddress reverts a trial configuration that held
+// 192.0.2.1 on eth0 back to an earlier configuration where no interface has
+// 192.0.2.1 and peer customer-a names it as its local address.
+//
+// VALIDATES: spec-bgp-local-address-lifecycle AC-7: a return to an earlier
+// configuration is not refused by verifyLocalAddressKept, even when it removes
+// an address a peer names. When that peer listens and nothing brings its
+// address, the listener rule refuses the return with the address, port and
+// owner. The same return with `accept false` succeeds.
+// PREVENTS: a return refused by the commit check instead of the listener rule,
+// or an outbound-only peer whose return fails because its address is absent.
+//
+// MUTATION: pass running as previous on ReloadReverts in reloadConfig
+// (internal/component/plugin/server/reload.go), and both subtests fail with
+// config-bgp-local-address-removed instead of the listener error and success.
+func TestReturnThatAddsPeerOnAbsentAddress(t *testing.T) {
+	const listenPort = "17901"
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+	parse := func(lines ...string) *config.Tree {
+		t.Helper()
+		tree, parseErr := config.NewSetParser(schema).Parse(strings.Join(lines, "\n"))
+		require.NoError(t, parseErr)
+		return tree
+	}
+
+	trial := parse(
+		bothOnEth0,
+		"set bgp router-id 198.51.100.1",
+		"set bgp session asn local 65000",
+	)
+	earlierLines := func(accept bool) []string {
+		lines := []string{
+			keptOnEth0,
+			"set bgp router-id 198.51.100.1",
+			"set bgp session asn local 65000",
+			"set bgp peer customer-a connection local ip 192.0.2.1",
+			"set bgp peer customer-a connection local port " + listenPort,
+			"set bgp peer customer-a connection remote ip 192.0.2.2",
+			"set bgp peer customer-a session asn remote 65001",
+			"set bgp peer customer-a filter import final deny",
+			"set bgp peer customer-a filter export final deny",
+		}
+		if !accept {
+			lines = append(lines, "set bgp peer customer-a connection local accept false")
+		}
+		return lines
+	}
+
+	startTrial := func(t *testing.T) *reactor.Reactor {
+		t.Helper()
+		r, createErr := CreateReactorFromTree(trial, "", "", nil, nil, true)
+		require.NoError(t, createErr)
+		r.SetListenerFactory(absentAddressListenerFactory{})
+		require.NoError(t, r.StartWithContext(context.Background()))
+		t.Cleanup(func() {
+			r.Stop()
+			waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = r.Wait(waitCtx)
+		})
+		return r
+	}
+
+	revertCtx := transaction.WithReloadOrigin(context.Background(), transaction.ReloadOrigin{Cause: transaction.ReloadReverts})
+
+	t.Run("listening peer", func(t *testing.T) {
+		r := startTrial(t)
+		earlier := parse(earlierLines(true)...).ToRunningMap()
+
+		// Control: an ordinary commit of the same transition is refused by the
+		// local-address check, proving the verifier is active on this server.
+		commitErr := r.APIServer().ReloadConfig(context.Background(), earlier)
+		coded, isCoded := errors.AsType[*config.CodedError](commitErr)
+		require.True(t, isCoded, "ordinary commit should fail with a coded verifier error: %v", commitErr)
+		require.Equal(t, codeLocalAddressRemoved, coded.Code)
+
+		// The return skips the local-address check and hits the listener rule,
+		// naming the address, port and owner.
+		returnErr := r.APIServer().ReloadConfig(revertCtx, earlier)
+		require.Error(t, returnErr)
+		require.ErrorIs(t, returnErr, syscall.EADDRNOTAVAIL)
+		assert.Contains(t, returnErr.Error(), "cannot listen on 192.0.2.1:"+listenPort+" for bgp peer customer-a")
+		assert.NotContains(t, returnErr.Error(), "this commit removes")
+		returnCoded, hasCode := errors.AsType[*config.CodedError](returnErr)
+		assert.False(t, hasCode && returnCoded.Code == codeLocalAddressRemoved)
+	})
+
+	t.Run("accept false", func(t *testing.T) {
+		r := startTrial(t)
+		earlier := parse(earlierLines(false)...).ToRunningMap()
+
+		// Control: an ordinary commit is still refused by the local-address check.
+		commitErr := r.APIServer().ReloadConfig(context.Background(), earlier)
+		coded, isCoded := errors.AsType[*config.CodedError](commitErr)
+		require.True(t, isCoded, "ordinary commit should fail with a coded verifier error: %v", commitErr)
+		require.Equal(t, codeLocalAddressRemoved, coded.Code)
+
+		// The return succeeds because accept false opens no listener.
+		require.NoError(t, r.APIServer().ReloadConfig(revertCtx, earlier))
+		peers := r.Peers()
+		require.Len(t, peers, 1)
+		settings := peers[0].Settings()
+		assert.Equal(t, "customer-a", settings.Name)
+		assert.Equal(t, netip.MustParseAddr("192.0.2.1"), settings.LocalAddress)
+		assert.False(t, settings.Connection.Accept)
+	})
 }
