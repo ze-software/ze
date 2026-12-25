@@ -146,6 +146,7 @@ var interfaceUseExceptions = []struct{ leaf, reason string }{
 	// The setting belongs to the interface, so it follows it into its instance,
 	// or acts on the device below the instance.
 	{"network/instance/interface", "the membership itself"},
+	{"interface/wireguard/source-address", "accepted under backend vpp only, where Ze refuses every named instance"},
 	{"policy/interface-group/interface", "each registered use expands the group it names"},
 	{"policy/route/interface", "the rule of a member goes to the tables of its instance"},
 	{"interface/*/unit/*/address", "the address of the interface itself"},
