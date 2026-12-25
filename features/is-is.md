@@ -11,7 +11,7 @@
 | Scope gaps | non-congruent IPv4 and IPv6 topologies (RFC 5120 Multi-Topology), SPF and LSP timers (plan/post-release/features/spec-isis-spf-lsp-timers.md) |
 | Level | experimental |
 | Components | internal/plugins/isis |
-| Real-path tests | test/isis/isis-adjacency.ci, test/isis/isis-auth.ci, test/isis/isis-config.ci, test/isis/isis-dis.ci, test/isis/isis-flooding.ci, test/isis/isis-ipv6.ci, test/isis/isis-hostname-ascii.ci, test/isis/isis-redist-bgp.ci, test/isis/isis-route-install.ci, test/isis/isis-show.ci |
+| Real-path tests | test/isis/isis-adjacency.ci, test/isis/isis-auth.ci, test/isis/isis-config.ci, test/isis/isis-dis.ci, test/isis/isis-flooding.ci, test/isis/isis-ipv6.ci, test/isis/isis-hostname-ascii.ci, test/isis/isis-redist-bgp.ci, test/isis/isis-route-install.ci, test/isis/isis-show.ci, test/plugin/ni-isis.ci |
 | Interop | bgp/isis-p2p-frr, bgp/isis-lan-dis-frr, bgp/isis-auth-frr, bgp/isis-dualstack-frr, bgp/isis-convergence-frr, bgp/isis-redist-frr, bgp/ni-isis-frr |
 | RFCs | rfc1195, rfc5303, rfc5305, rfc2966, rfc5286, rfc5304, rfc5310 |
 | Docs | docs/guide/isis.md |

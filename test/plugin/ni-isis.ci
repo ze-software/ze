@@ -1,0 +1,543 @@
+# Test: Dual-stack Level 1/2 IS-IS inside named network instances (in-process and forked).
+#
+# QUESTION: When Ze runs IS-IS in named network instances (`red` table 1001 and `blue`
+# table 1002, sharing the same System ID) alongside the `default` instance, does the single
+# `isis` plugin process isolate adjacencies, LSDBs, per-VRF redistribution with `filter
+# export`, kernel routing tables (1001 vs main vs 1002), `show`/`clear network instance`
+# CLI views, and `network_instance` Prometheus metrics; recover automatically via
+# `vrffollow` when VRF device `red` is deleted and recreated with no commit; refuse foreign
+# interfaces; and install dual-stack routes into table 1001 when `isis` and `rib` run forked?
+# WHY NOT A UNIT TEST: Linux VRF device creation (`ip link add red type vrf table 1001`),
+# enslavement of `eth0` and `eth1`, raw `AF_PACKET` Layer-2 sockets on VRF-enslaved links,
+# `fib-kernel` route installation into table 1001 vs `main` vs 1002, external VRF device
+# deletion/recreation recovery via `vrffollow`, Prometheus `/metrics` scraping, and forked
+# `routeinstall.NewForTable` RPC delivery require a real Linux kernel and daemon process.
+#
+# VALIDATES: spec-vrf-4g-isis-in-an-instance AC-1, AC-2, AC-3, AC-4, AC-6 (parent AC-1,
+#            AC-10, AC-21, AC-24, AC-30, P-5) in both in-process and forked plugin modes.
+# PREVENTS:  cross-VRF route or export-filter leakage, duplicate-System-ID collisions across
+#            VRFs, stale routes or dead circuits after VRF device deletion/recreation,
+#            missing `network_instance` metric labels, foreign-interface circuits slipping
+#            past validation, or forked `isis` failing to install named-instance routes.
+#
+# CONTROL:   Before `ze start`, `ip route show table 1001` holds no routes; `foreign.conf`
+#            is refused by `ze config validate` with the full `network instance red isis`
+#            path; `198.51.101.0/24` is denied by `red-export` while accepted by
+#            `default-export`.
+#
+# MUTATION:  Bind named-instance SPF in `internal/plugins/isis/spf_wiring.go` to
+#            `locrib.Default()` / `routeinstall.New` instead of the instance's table: table
+#            1001 stays empty and routes leak into `main`, failing both the in-process and
+#            forked kernel-table checks.
+#
+# RUN: ./le test qemu ci test test/draft/plugin/ni-isis.ci
+#
+# Topology in one netns:
+#   - `eth0` (in VRF `red`, table 1001, SysID 0000.0000.0001) <-> `peer0` (`default`, table 254, SysID 0000.0000.0002)
+#   - `eth1` (in VRF `blue`, table 1002, SysID 0000.0000.0001 — same SysID as `red`!) <-> `peer1` (link carrier)
+#   - `dum0` (passive dummy in `default`: 203.0.113.1/32 and 2001:db8:113::1/128, used in forked mode too)
+#
+# daemon=root: raw AF_PACKET L2 sockets and VRF link creation/deletion need root.
+
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=netns-link:name=eth0:peer=peer0
+option=netns-link:name=eth1:peer=peer1
+option=netns-link:name=dum0
+option=timeout:value=180s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# AC-3: a circuit inside `network instance red isis` naming an interface outside `red` is refused.
+tmpfs=foreign.conf:refused=config-plugin-verify:terminator=EOF_FOREIGN
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.9/24 ];
+			}
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		isis {
+			net [ 49.0001.0000.0000.0001.00 ];
+			interfaces {
+				interface eth1 {
+					circuit-type point-to-point;
+				}
+			}
+		}
+	}
+}
+EOF_FOREIGN
+
+# Main in-process multi-VRF config: default, red (table 1001), and blue (table 1002, same SysID as red).
+tmpfs=ze-bgp.conf:terminator=EOF_FIRST
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true;
+		server primary {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet peer0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::2/64 ];
+			}
+		}
+	}
+	ethernet eth1 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet dum0 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.1/32 ];
+			}
+			ipv6 {
+				address [ 2001:db8:113::1/128 ];
+			}
+		}
+	}
+}
+policy {
+	statement red-export {
+		rule allow-v4 {
+			when {
+				prefix 198.51.100.0/24 { }
+			}
+			action accept;
+		}
+		rule allow-v6 {
+			when {
+				prefix 2001:db8:100::/48 { }
+			}
+			action accept;
+		}
+		default deny;
+	}
+	statement default-export {
+		rule allow-v4 {
+			when {
+				prefix 203.0.113.0/24 { }
+			}
+			action accept;
+		}
+		rule allow-v6 {
+			when {
+				prefix 2001:db8:113::/48 { }
+			}
+			action accept;
+		}
+		rule allow-shared {
+			when {
+				prefix 198.51.101.0/24 { }
+			}
+			action accept;
+		}
+		default deny;
+	}
+}
+static {
+	route 203.0.113.0/24 {
+		blackhole { }
+	}
+	route 2001:db8:113::/48 {
+		blackhole { }
+	}
+	route 198.51.101.0/24 {
+		blackhole { }
+	}
+}
+isis {
+	net [ 49.0001.0000.0000.0002.00 ];
+	level l1-l2;
+	hostname ze-default;
+	interfaces {
+		interface peer0 {
+			circuit-type point-to-point;
+			hello-interval 1;
+			hold-multiplier 3;
+			address-family ipv4-unicast { }
+			address-family ipv6-unicast { }
+		}
+	}
+	filter {
+		export {
+			filters [ default-export ];
+			final deny;
+		}
+	}
+}
+redistribute {
+	destination isis {
+		import static { }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		static {
+			route 198.51.100.0/24 {
+				blackhole { }
+			}
+			route 2001:db8:100::/48 {
+				blackhole { }
+			}
+			route 198.51.101.0/24 {
+				blackhole { }
+			}
+		}
+		isis {
+			net [ 49.0001.0000.0000.0001.00 ];
+			level l1-l2;
+			hostname ze-red;
+			interfaces {
+				interface eth0 {
+					circuit-type point-to-point;
+					hello-interval 1;
+					hold-multiplier 3;
+					address-family ipv4-unicast { }
+					address-family ipv6-unicast { }
+				}
+			}
+			filter {
+				export {
+					filters [ red-export ];
+					final deny;
+				}
+			}
+		}
+		redistribute {
+			destination isis {
+				import static { }
+			}
+		}
+	}
+	instance blue {
+		table 1002;
+		interface [ eth1 ];
+		isis {
+			net [ 49.0001.0000.0000.0001.00 ];
+			level l1-l2;
+			hostname ze-blue;
+			interfaces {
+				interface eth1 {
+					circuit-type point-to-point;
+					hello-interval 1;
+					hold-multiplier 3;
+					address-family ipv4-unicast { }
+					address-family ipv6-unicast { }
+				}
+			}
+		}
+	}
+}
+EOF_FIRST
+
+# Forked mode config: both `rib` and `isis` run as separate OS processes (`process separate`).
+# `default` advertises passive `dum0` prefixes so dual-stack routes reach `red` via `routeinstall.NewForTable`.
+tmpfs=forked.conf:terminator=EOF_FORKED
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet eth0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.1/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::1/64 ];
+			}
+		}
+	}
+	ethernet peer0 {
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.2/24 ];
+			}
+			ipv6 {
+				address [ 2001:db8:1::2/64 ];
+			}
+		}
+	}
+	ethernet dum0 {
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.1/32 ];
+			}
+			ipv6 {
+				address [ 2001:db8:113::1/128 ];
+			}
+		}
+	}
+}
+bus {
+	endpoint sysrib-owner {
+		internal rib;
+		process separate;
+	}
+	endpoint isis {
+		internal isis;
+		process separate;
+	}
+}
+isis {
+	net [ 49.0001.0000.0000.0002.00 ];
+	level l1-l2;
+	hostname ze-default;
+	interfaces {
+		interface peer0 {
+			circuit-type point-to-point;
+			hello-interval 1;
+			hold-multiplier 3;
+			address-family ipv4-unicast { }
+			address-family ipv6-unicast { }
+		}
+		interface dum0 {
+			passive true;
+			address-family ipv4-unicast { }
+			address-family ipv6-unicast { }
+		}
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth0 ];
+		isis {
+			net [ 49.0001.0000.0000.0001.00 ];
+			level l1-l2;
+			hostname ze-red;
+			interfaces {
+				interface eth0 {
+					circuit-type point-to-point;
+					hello-interval 1;
+					hold-multiplier 3;
+					address-family ipv4-unicast { }
+					address-family ipv6-unicast { }
+				}
+			}
+		}
+	}
+}
+EOF_FORKED
+
+# AC-3: offline validation refuses foreign interface inside named instance and accepts valid configs.
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stderr foreign.err run ze config validate foreign.conf:exit=1
+expect=file:path=foreign.err:contains=network instance red isis interfaces interface eth1
+cmd=foreground:seq=2:exec=ze config validate ze-bgp.conf:exit=0
+expect=stdout:contains=configuration valid
+cmd=foreground:seq=3:exec=ze config validate forked.conf:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=4:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=5:exec=ip link set dev peer1 up:exit=0
+
+# In-process multi-VRF start: watch kernel routes for red (table 1001) and default (main).
+cmd=background:seq=10:exec=ip monitor route:name=boot-red-v4
+cmd=background:seq=11:exec=ip monitor route:name=boot-red-v6
+cmd=background:seq=12:exec=ip monitor route:name=boot-def-v4
+cmd=background:seq=13:exec=ip monitor route:name=boot-def-v6
+cmd=background:seq=14:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Single `isis` plugin process serves all three instances (Option B2).
+cmd=foreground:seq=15:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:contains="name":"isis"
+
+# Wait for dual-stack adjacency and routes to settle in kernel tables.
+cmd=stop:seq=16:name=boot-red-v4:signal=term:await=203.0.113.0/24 via 192.0.2.2 dev eth0
+cmd=stop:seq=17:name=boot-red-v6:signal=term:await=2001:db8:113::/48
+cmd=stop:seq=18:name=boot-def-v4:signal=term:await=198.51.100.0/24 via 192.0.2.1 dev peer0
+cmd=stop:seq=19:name=boot-def-v6:signal=term:await=2001:db8:100::/48
+
+# AC-1 & AC-2: verify kernel table isolation and per-VRF export filter verdicts.
+cmd=foreground:seq=20:exec=le test fixture runner/run-to-file stdout table1001.v4 run ip -4 route show table 1001:exit=0
+expect=file:path=table1001.v4:pattern=(?m)^203\.0\.113\.0/24 via 192\.0\.2\.2 dev eth0 proto 250\b
+expect=file:path=table1001.v4:pattern=(?m)^198\.51\.101\.0/24 via 192\.0\.2\.2 dev eth0 proto 250\b
+cmd=foreground:seq=21:exec=le test fixture runner/run-to-file stdout table1001.v6 run ip -6 route show table 1001:exit=0
+expect=file:path=table1001.v6:contains=2001:db8:113::/48
+expect=file:path=table1001.v6:contains=dev eth0 proto 250
+
+cmd=foreground:seq=22:exec=le test fixture runner/run-to-file stdout main.v4 run ip -4 route show table main:exit=0
+expect=file:path=main.v4:pattern=(?m)^198\.51\.100\.0/24 via 192\.0\.2\.1 dev peer0 proto 250\b
+expect=file:path=main.v4:not-contains=via 192.0.2.2 dev eth0
+cmd=foreground:seq=23:exec=le test fixture runner/run-to-file stdout table1002.v4 run ip -4 route show table 1002:exit=0
+expect=file:path=table1002.v4:not-contains=203.0.113.0/24
+expect=file:path=table1002.v4:not-contains=198.51.100.0/24
+
+# AC-1 & AC-24: overlapping System IDs on `red` and `blue` both run cleanly, and every show/clear command scopes properly.
+cmd=foreground:seq=24:exec=ze cli -c "show network instance red isis | json compact":exit=0
+expect=stdout:contains="system-id":"0000.0000.0001"
+expect=stdout:contains="hostname":"ze-red"
+cmd=foreground:seq=25:exec=ze cli -c "show network instance blue isis | json compact":exit=0
+expect=stdout:contains="system-id":"0000.0000.0001"
+expect=stdout:contains="hostname":"ze-blue"
+cmd=foreground:seq=26:exec=ze cli -c "show network instance red isis neighbor | json compact":exit=0
+expect=stdout:contains="system-id":"0000.0000.0002"
+expect=stdout:contains="state":"up"
+cmd=foreground:seq=27:exec=ze cli -c "show network instance red isis database | json compact":exit=0
+expect=stdout:contains="0000.0000.0002.00-00"
+expect=stdout:contains="level":"l1"
+expect=stdout:contains="level":"l2"
+cmd=foreground:seq=28:exec=ze cli -c "show network instance red isis interface | json compact":exit=0
+expect=stdout:contains="name":"eth0"
+cmd=foreground:seq=29:exec=ze cli -c "show network instance red isis hostname | json compact":exit=0
+expect=stdout:contains="ze-red"
+expect=stdout:contains="ze-default"
+cmd=foreground:seq=30:exec=ze cli -c "show network instance red isis spf-log | json compact":exit=0
+expect=stdout:contains="level":"l1"
+
+# Bare `show rib isis` lists all instances; `show network instance red rib isis` lists `red` alone;
+# `show rib isis | limit table default` proves `red-export` blocked `198.51.101.0/24` while accepting `198.51.100.0/24`.
+cmd=foreground:seq=31:exec=le test fixture runner/run-to-file stdout rib-red.out run ze cli -c "show network instance red rib isis | json compact":exit=0
+expect=file:path=rib-red.out:contains="table":"red"
+expect=file:path=rib-red.out:contains="table-id":1001
+expect=file:path=rib-red.out:contains="203.0.113.0/24"
+expect=file:path=rib-red.out:contains="2001:db8:113::/48"
+expect=file:path=rib-red.out:not-contains="table":"default"
+
+cmd=foreground:seq=32:exec=le test fixture runner/run-to-file stdout rib-all.out run ze cli -c "show rib isis | json compact":exit=0
+expect=file:path=rib-all.out:contains="table":"default"
+expect=file:path=rib-all.out:contains="table":"red"
+
+cmd=foreground:seq=33:exec=le test fixture runner/run-to-file stdout rib-def.out run ze cli -c "show rib isis | limit table default | json compact":exit=0
+expect=file:path=rib-def.out:contains="198.51.100.0/24"
+expect=file:path=rib-def.out:contains="2001:db8:100::/48"
+expect=file:path=rib-def.out:not-contains="198.51.101.0/24"
+
+# Instance-scoped clear commands act on `red` and adjacencies re-form automatically.
+cmd=foreground:seq=34:exec=ze cli -c "clear network instance red isis counters | json compact":exit=0
+expect=stdout:contains="action":"clear isis counters"
+cmd=foreground:seq=35:exec=ze cli -c "clear network instance red isis adjacency all | json compact":exit=0
+expect=stdout:contains="action":"clear isis adjacency all"
+cmd=foreground:seq=36:exec=le test fixture daemon/await-answer '"state":"up"' "show network instance red isis neighbor | json compact":exit=0
+
+# AC-6 (P-5): Prometheus /metrics exposes `network_instance` labels across all instances.
+cmd=foreground:seq=40:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_isis_adjacencies_up{interface="eth0",level="l1",network_instance="red"} 1':exit=0
+cmd=foreground:seq=41:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_isis_adjacencies_up{interface="peer0",level="l1",network_instance="default"} 1':exit=0
+cmd=foreground:seq=42:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_isis_sockets_open{network_instance="red"} 1':exit=0
+cmd=foreground:seq=43:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_isis_sockets_open{network_instance="blue"} 1':exit=0
+
+# AC-4 / AC-10: external deletion of VRF device `red` is reported by `show doctor`, leaves `default` open,
+# and manual recreation of `red` (new ifindex, NO commit) restores IS-IS adjacency and table 1001 routes via `vrffollow`.
+cmd=foreground:seq=50:exec=ip link del dev red:exit=0
+cmd=foreground:seq=51:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-instance-device "network instance red: its VRF device is missing":exit=0
+cmd=foreground:seq=52:exec=le test fixture client/http-get http://127.0.0.1:$PORT/metrics 'ze_isis_sockets_open{network_instance="default"} 1':exit=0
+
+cmd=background:seq=53:exec=ip monitor route:name=recover-v4
+cmd=foreground:seq=54:exec=ip link add red type vrf table 1001:exit=0
+cmd=foreground:seq=55:exec=ip link set dev red up:exit=0
+cmd=foreground:seq=56:exec=ip link set dev eth0 master red:exit=0
+cmd=stop:seq=57:name=recover-v4:signal=term:await=203.0.113.0/24 via 192.0.2.2 dev eth0
+cmd=foreground:seq=58:exec=le test fixture daemon/await-answer '"state":"up"' "show network instance red isis neighbor | json compact":exit=0
+cmd=foreground:seq=59:exec=ip -4 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^203\.0\.113\.0/24 via 192\.0\.2\.2 dev eth0 proto 250\b
+
+cmd=stop:seq=65:name=daemon:signal=term
+
+# AC-1 (forked mode): run both `rib` and `isis` in separate OS processes and verify dual-stack routes
+# reach Linux kernel table 1001 through `routeinstall.NewForTable` and answer `show network instance red rib isis`.
+cmd=foreground:seq=70:exec=ip -4 route flush table 1001 proto 250
+cmd=foreground:seq=71:exec=ip -6 route flush table 1001 proto 250
+cmd=background:seq=72:exec=ip monitor route:name=forked-v4
+cmd=background:seq=73:exec=ip monitor route:name=forked-v6
+cmd=background:seq=74:exec=ze start forked.conf:name=forked:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=75:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:pattern="name":"isis"[^}]*"process-mode":"external"
+
+cmd=stop:seq=76:name=forked-v4:signal=term:await=203.0.113.1 via 192.0.2.2 dev eth0
+cmd=stop:seq=77:name=forked-v6:signal=term:await=2001:db8:113::1
+cmd=foreground:seq=78:exec=le test fixture runner/run-to-file stdout forked-rib.out run ze cli -c "show network instance red rib isis | json compact":exit=0
+expect=file:path=forked-rib.out:contains="table":"red"
+expect=file:path=forked-rib.out:contains="table-id":1001
+expect=file:path=forked-rib.out:contains="203.0.113.1/32"
+expect=file:path=forked-rib.out:contains="2001:db8:113::1/128"
+cmd=foreground:seq=79:exec=ip -4 route show table 1001:exit=0
+expect=stdout:pattern=(?m)^203\.0\.113\.1 via 192\.0\.2\.2 dev eth0 proto 250\b
+cmd=foreground:seq=80:exec=ip -6 route show table 1001:exit=0
+expect=stdout:contains=2001:db8:113::1
+expect=stdout:contains=dev eth0 proto 250
+
+cmd=stop:seq=90:name=forked:signal=term

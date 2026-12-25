@@ -12,7 +12,7 @@
 | Scope gaps | BGP and OSPF in a named instance, BFD for static routes and services other than SSH in a named instance, DHCP client in a named instance, firewall rules on an interface of a named instance, cross-VRF route leaking, VPP data plane |
 | Level | experimental |
 | Components | internal/core/networkinstance, internal/plugins/networkinstance |
-| Real-path tests | test/parse/ni-config-refusals.ci, test/reload/network-instance-reload.ci, test/plugin/ni-static.ci, test/plugin/ni-cli.ci |
+| Real-path tests | test/parse/ni-config-refusals.ci, test/reload/network-instance-reload.ci, test/plugin/ni-static.ci, test/plugin/ni-cli.ci, test/plugin/ni-isis.ci |
 | Docs | docs/guide/network-instances.md, docs/guide/policy-routing.md, docs/architecture/cli/command-namespacing.md |
 | Doc review | 2026-12-24: compared docs/guide/network-instances.md and docs/architecture/cli/command-namespacing.md with the config check (`validateNetworkInstanceTree`), the static routes of an instance (`parseInstanceStaticRoutes`), the reading of a command line (`resolveLine`) and `show network instance`. `ni-static.ci` and `ni-cli.ci` create instances on a Linux kernel; the two other tests prove the refusals and the row of `default` |
 
