@@ -1,13 +1,13 @@
-// Design: docs/architecture/testing/interop.md -- the twelve real VPP proof scenarios
+// Design: docs/architecture/testing/interop.md -- the thirteen real VPP proof scenarios
 // Overview: vppevidence.go -- the run that drives these configurations
 //
-// The constants and configurations are data shared by the twelve native scenarios.
+// The constants and configurations are data shared by the thirteen native scenarios.
 // The parity test compares every value and every written file.
 package testdeployment
 
 import "github.com/ze-software/ze/internal/core/textbuf"
 
-// The twelve producer scenarios, in execution order.
+// The thirteen producer scenarios, in execution order.
 const (
 	VPPScenarioIPsec             = "ipsec"
 	VPPScenarioIPv4FIB           = "ipv4-fib"
@@ -21,6 +21,7 @@ const (
 	VPPScenarioTrafficDSCP       = "traffic-dscp-class"
 	VPPScenarioTrafficMultiClass = "traffic-multi-class"
 	VPPScenarioFirewall          = "firewall-acl"
+	VPPScenarioFirewallNAT44     = "firewall-nat44"
 )
 
 // Values both the producer and the Go runner send to ze and VPP.

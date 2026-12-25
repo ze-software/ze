@@ -1,7 +1,7 @@
 // Design: docs/architecture/core-design.md -- the deployment area, as one command
 // Detail: l2tp.go -- the L2TP peer proof this table reaches
 // Detail: vppiface.go -- the VPP interface proof this table reaches
-// Detail: vppevidence.go -- the twelve real VPP deployment scenarios
+// Detail: vppevidence.go -- the thirteen real VPP deployment scenarios
 // Detail: l2tpppp.go -- the on-host L2TP PPP proof this table reaches
 // Detail: l2tpdiag.go -- the two gateless native L2TP diagnostics
 //
@@ -74,7 +74,7 @@ var actions = leaction.New(area,
 		Does:    doesRun,
 		Summary: "test ze driving a real VPP daemon",
 		Why: "ze driving a real VPP daemon, not a fake channel. Pass `scenario <name>`" +
-			" one or more times to run a subset in declaration order; omit it to run all twelve." +
+			" one or more times to run a subset in declaration order; omit it to run all thirteen." +
 			" Needs Docker and the host's /dev/net/tun and /dev/vhost-net",
 		Parameters: vppParameters(),
 		AnswerArgs: runVPPHere,
@@ -282,7 +282,7 @@ func runVPPIface(ctx context.Context, run proofRun[VPPIfaceReport]) (any, int) {
 	return report, 0
 }
 
-// runVPPHere proves the selected VPP deployment scenarios (all twelve when none
+// runVPPHere proves the selected VPP deployment scenarios (all thirteen when none
 // are named) over the checkout under one signal root.
 func runVPPHere(args leaction.Arguments) (any, int) {
 	scenarios := args.Values(vppScenarioKeyword)

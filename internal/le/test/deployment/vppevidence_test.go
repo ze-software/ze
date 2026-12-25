@@ -10,8 +10,8 @@ import (
 // ordered producer population.
 //
 // VALIDATES: the eight legacy effective-VPP scenarios, mpls-label-pop,
-// fib-ecmp, fib-stale-sweep and fib-vrf-table are represented as data, in
-// execution order.
+// fib-ecmp, fib-stale-sweep, fib-vrf-table and firewall-nat44 are represented
+// as data, in execution order.
 // PREVENTS: a scenario disappearing while the command still reports a pass.
 func TestVPPScenarioTableNamesEveryProducerScenario(t *testing.T) {
 	want := []string{
@@ -27,6 +27,7 @@ func TestVPPScenarioTableNamesEveryProducerScenario(t *testing.T) {
 		VPPScenarioTrafficDSCP,
 		VPPScenarioTrafficMultiClass,
 		VPPScenarioFirewall,
+		VPPScenarioFirewallNAT44,
 	}
 	got := make([]string, 0, len(want))
 	for _, step := range newVPP(t.TempDir()).scenarioRuns() {
@@ -35,8 +36,8 @@ func TestVPPScenarioTableNamesEveryProducerScenario(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("scenarioRuns() = %v, want %v", got, want)
 	}
-	if len(want) != 12 {
-		t.Fatalf("the absolute scenario count is %d, want 12", len(want))
+	if len(want) != 13 {
+		t.Fatalf("the absolute scenario count is %d, want 13", len(want))
 	}
 }
 
@@ -172,7 +173,7 @@ func TestVPPBuildErrorsStayOperatingErrors(t *testing.T) {
 // TestVPPSelectedScenariosFilterAndOrder validates scenario filtering,
 // declaration-order preservation, and conditional IPsec probe selection.
 //
-// VALIDATES: an empty selector runs all twelve scenarios; a non-empty selector
+// VALIDATES: an empty selector runs all thirteen scenarios; a non-empty selector
 // runs only the named scenarios in declaration order and drops the IPsec probe
 // build whenever ipsec is not selected.
 // PREVENTS: scenario filtering reordering steps, duplicating runs, or forcing
@@ -183,11 +184,14 @@ func TestVPPSelectedScenariosFilterAndOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("empty selection failed: %v", err)
 	}
-	if len(all) != 12 {
-		t.Fatalf("empty selection returned %d scenarios, want 12", len(all))
+	if len(all) != 13 {
+		t.Fatalf("empty selection returned %d scenarios, want 13", len(all))
 	}
 	if !needsIPsecProbe(all) {
 		t.Fatal("default selection did not request the IPsec probe")
+	}
+	if !needsNAT44Probe(all) {
+		t.Fatal("default selection did not request the NAT44 probe")
 	}
 
 	v.Scenarios = []string{VPPScenarioFIBStaleSweep, VPPScenarioIPv4FIB, VPPScenarioFIBECMP, VPPScenarioIPv4FIB}
@@ -205,6 +209,9 @@ func TestVPPSelectedScenariosFilterAndOrder(t *testing.T) {
 	}
 	if needsIPsecProbe(fibSteps) {
 		t.Fatal("FIB selection requested the IPsec probe without ipsec selected")
+	}
+	if needsNAT44Probe(fibSteps) {
+		t.Fatal("FIB selection requested the NAT44 probe without firewall-nat44 selected")
 	}
 
 	v.Scenarios = []string{VPPScenarioFirewall, VPPScenarioIPsec}
@@ -275,4 +282,82 @@ func removeOne(text, part string) string {
 		return text
 	}
 	return text[:at] + text[at+len(part):]
+}
+
+// TestVPPNAT44ConfigAndParsers validates the pure configuration renderer and
+// output parsers of the firewall-nat44 scenario.
+//
+// VALIDATES: vppNAT44Config renders exact masquerade, snat, dnat and filter
+// blocks; nat44ParsePeer, nat44ParseICMPSource, nat44ShowAddressesMatches and
+// nat44CleanStateFault distinguish translated, untranslated and leaked state.
+// PREVENTS: malformed scenario configs or parsers accepting untranslated
+// replies as translated NAT proof.
+func TestVPPNAT44ConfigAndParsers(t *testing.T) {
+	masq := vppNAT44Config(vppNAT44ConfigSpec{
+		source:          nat44SourceMasquerade,
+		withDNAT:        true,
+		withExtraFilter: true,
+	})
+	for _, want := range []string{
+		"output-interface tap42;",
+		"masquerade;",
+		"input-interface tap42;",
+		"destination-address 203.0.113.1/32;",
+		`dnat { to "10.44.1.2:8080"; }`,
+		"priority -101;",
+	} {
+		if !strings.Contains(masq, want) {
+			t.Fatalf("masquerade config missing %q:\n%s", want, masq)
+		}
+	}
+
+	flushFalse := false
+	snat := vppNAT44Config(vppNAT44ConfigSpec{
+		source:          nat44SourceSNAT,
+		snatRange:       nat44SNATPoolInitial,
+		flushOnShutdown: &flushFalse,
+	})
+	for _, want := range []string{
+		"flush-on-shutdown false;",
+		`snat { to "203.0.113.10-203.0.113.12"; }`,
+	} {
+		if !strings.Contains(snat, want) {
+			t.Fatalf("snat config missing %q:\n%s", want, snat)
+		}
+	}
+
+	peer, ok := nat44ParsePeer("noise\nNAT44-REPLY:outside peer=203.0.113.1 data=hello\n")
+	if !ok || peer != "203.0.113.1" {
+		t.Fatalf("nat44ParsePeer = (%q, %v), want (203.0.113.1, true)", peer, ok)
+	}
+	if _, ok := nat44ParsePeer("no reply marker"); ok {
+		t.Fatal("nat44ParsePeer accepted output without reply prefix")
+	}
+
+	icmpSrc, ok := nat44ParseICMPSource("NAT44-ICMP-SRC:203.0.113.10\n")
+	if !ok || icmpSrc != "203.0.113.10" {
+		t.Fatalf("nat44ParseICMPSource = (%q, %v), want (203.0.113.10, true)", icmpSrc, ok)
+	}
+	if _, ok := nat44ParseICMPSource("NAT44-ICMP-SRC:   "); ok {
+		t.Fatal("nat44ParseICMPSource accepted blank address")
+	}
+
+	if !nat44ShowAddressesMatches("203.0.113.10\n203.0.113.11\n", []string{nat44SNATAddr0, nat44SNATAddr1}, []string{nat44SNATAddr2}) {
+		t.Fatal("nat44ShowAddressesMatches rejected exact shrunk pool")
+	}
+	if nat44ShowAddressesMatches("203.0.113.10\n203.0.113.11\n203.0.113.12\n", []string{nat44SNATAddr0, nat44SNATAddr1}, []string{nat44SNATAddr2}) {
+		t.Fatal("nat44ShowAddressesMatches accepted leftover address")
+	}
+	if fault := nat44CleanStateFault("NAT44 pool addresses:\n", "NAT44 static mappings:\n", "NAT44 interfaces:\n"); fault != "" {
+		t.Fatalf("nat44CleanStateFault reported %q on empty state", fault)
+	}
+	if fault := nat44CleanStateFault("203.0.113.10", "", ""); fault == "" {
+		t.Fatal("nat44CleanStateFault missed leftover pool address")
+	}
+	if fault := nat44CleanStateFault("", "tag {ze-nat/pool}", ""); fault == "" {
+		t.Fatal("nat44CleanStateFault missed leftover ownership tag")
+	}
+	if fault := nat44CleanStateFault("", "", "tap42 output-feature"); fault == "" {
+		t.Fatal("nat44CleanStateFault missed leftover output interface")
+	}
 }

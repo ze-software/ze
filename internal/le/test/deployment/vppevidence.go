@@ -1,15 +1,16 @@
 // Design: docs/architecture/testing/interop.md -- ze against a real VPP daemon
 // Overview: actions.go -- the deployment action that reaches this run
-// Detail: vppevidencescenarios.go -- the twelve scenario inputs
+// Detail: vppevidencescenarios.go -- the thirteen scenario inputs
 // Detail: vppevidencerun.go -- the legacy scenario producers
 // Detail: vppevidencempls.go -- the mpls-label-pop producer, packet trace and show mpls forwarding
 // Detail: vppevidencefib.go -- the fib-ecmp and fib-stale-sweep producers
 // Detail: vppevidencefibtable.go -- the fib-vrf-table producer
+// Detail: vppevidencenat44.go -- the firewall-nat44 producer
 // Detail: vppevidencereport.go -- the structured result of each scenario
 // Related: vppiface.go -- the shared VPP container and command machinery
 //
 // This runner ports the legacy effective-VPP harness without starting it. One VPP container is
-// shared by twelve ordered scenarios. A proof failure stops the sequence because
+// shared by thirteen ordered scenarios. A proof failure stops the sequence because
 // the next scenario would inherit state that the failed scenario did not prove.
 package testdeployment
 
@@ -63,7 +64,7 @@ const (
 	vppDaemonKillWait = 30 * time.Second
 )
 
-// VPP is one run of the twelve deployment scenarios. It
+// VPP is one run of the thirteen deployment scenarios. It
 // embeds the existing VPP runner because both proofs use the same image,
 // container, sockets, vppctl path, daemon settings, and bounded process helpers.
 // When Scenarios is non-empty, Run validates every name against the declared
@@ -86,7 +87,7 @@ func newVPP(tree string) *VPP {
 	return &VPP{vppIface: newVPPIface(tree)}
 }
 
-// Run performs the selected scenarios (all twelve when Scenarios is empty) and
+// Run performs the selected scenarios (all thirteen when Scenarios is empty) and
 // returns the completed report.
 // Operating failures return an error. A VPP answer that disproves a claim is a
 // failed report with a nil error.
@@ -184,6 +185,7 @@ func (v *VPP) scenarioRuns() []vppEvidenceRunStep {
 		{name: VPPScenarioTrafficDSCP, run: v.runTrafficDSCP},
 		{name: VPPScenarioTrafficMultiClass, run: v.runTrafficMultiClass},
 		{name: VPPScenarioFirewall, run: v.runFirewall},
+		{name: VPPScenarioFirewallNAT44, run: v.runFirewallNAT44},
 	}
 }
 
@@ -205,7 +207,7 @@ func (v *VPP) selectedScenarioRuns() ([]vppEvidenceRunStep, error) {
 			return nil, opererr.New(
 				tb.Str("unknown VPP deployment scenario ").Quoted(name).String(),
 				tb.Reset().Str("valid scenarios are: ").Join(names, ", ").String(),
-				"pass declared names with `scenario <name>`, or omit `scenario` to run all twelve",
+				"pass declared names with `scenario <name>`, or omit `scenario` to run all thirteen",
 			)
 		}
 		wanted[name] = struct{}{}
@@ -222,6 +224,15 @@ func (v *VPP) selectedScenarioRuns() ([]vppEvidenceRunStep, error) {
 func needsIPsecProbe(steps []vppEvidenceRunStep) bool {
 	for _, step := range steps {
 		if step.name == VPPScenarioIPsec {
+			return true
+		}
+	}
+	return false
+}
+
+func needsNAT44Probe(steps []vppEvidenceRunStep) bool {
+	for _, step := range steps {
+		if step.name == VPPScenarioFirewallNAT44 {
 			return true
 		}
 	}
@@ -248,14 +259,25 @@ func (v *VPP) buildBinaries(steps []vppEvidenceRunStep) error {
 		errors.New("building the linux le (./cmd/ze) failed")); err != nil {
 		return err
 	}
-	if !needsIPsecProbe(steps) {
-		return nil
+	if needsIPsecProbe(steps) {
+		if err := v.runBuild([]string{
+			"test", "-c", goBuildTagsArg, "ze_core ze_vpp integration",
+			"-o", filepath.Join(v.Tree, vppIPsecProbeRel(v.Goarch)),
+			"./internal/component/ike/dataplane",
+		}, errors.New("go test -c ./internal/component/ike/dataplane failed")); err != nil {
+			return err
+		}
 	}
-	return v.runBuild([]string{
-		"test", "-c", goBuildTagsArg, "ze_core ze_vpp integration",
-		"-o", filepath.Join(v.Tree, vppIPsecProbeRel(v.Goarch)),
-		"./internal/component/ike/dataplane",
-	}, errors.New("go test -c ./internal/component/ike/dataplane failed"))
+	if needsNAT44Probe(steps) {
+		if err := v.runBuild([]string{
+			"test", "-c", goBuildTagsArg, "integration",
+			"-o", filepath.Join(v.Tree, vppNAT44ProbeRel(v.Goarch)),
+			"./internal/le/test/deployment",
+		}, errors.New("go test -c ./internal/le/test/deployment failed")); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (v *VPP) runBuild(argv []string, failed error) error {

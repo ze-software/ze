@@ -2,18 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Under `firewall backend vpp`, an snat pool config is accepted that VPP cannot apply, a failed apply leaves addresses pooled with no owner, a second apply of an unchanged snat term fails, and a removed term's addresses are never released: configuration and lifecycle correctness of a shipped backend. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 1/6 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-25 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -713,7 +713,7 @@ address change under load.
 | A-13 | A TCP packet that opens no connection and has no session is dropped when it leaves, and when it arrives for a static mapping. It passes when it arrives for the router | The error `NON_SYN` in `nat44_ed_in2out.c` and `nat44_ed_out2in.c`, and `create_bypass_for_fwd` | The guide states another difference | Second probe of 2026-12-24: a leaving ACK was dropped, and a leaving SYN arrived, as a control. An arriving ACK for a mapping was dropped. One for the router reached it, and its RST came back | confirmed |
 | A-14 | VPP answers ARP for a pool address and for the external address of a mapping on the outside subnet | `nat44_ed_add_fib_entry_reg` in `nat44_ed.c`, `arp_reply` in `src/vnet/arp/arp.c` | An address of the outside subnet needs another way to attract its packets, and the guide says so | Second probe of 2026-12-24: VPP answered for one pool address and for the external address of one mapping, and a connection to the mapping reached the inside host | confirmed |
 | A-15 | An entry survives the deletion of its interface, cannot be deleted while the index is free, and follows the next interface with that index | `vl_api_nat44_add_del_interface_addr_t_handler`, `nat44_ed_sw_interface_add_del` | The record of a deleted interface can go at once | Second probe of 2026-12-24: the entry stayed after its interface was deleted, and its delete answered -2. A new interface with the same index got its address into the pool. The entry could then be deleted, and the address left the pool with it | confirmed |
-| A-9 | No interface on VPP can be in a network instance today | `docs/features/interfaces.md` lists the network instance support of the VPP backend as absent | NAT must refuse an outside interface of an instance. VPP looks mappings up in table 0 alone | Parse test; the verifier refuses when that support arrives | unvalidated |
+| A-9 | No interface on VPP can be in a network instance today | `docs/features/interfaces.md` lists the network instance support of the VPP backend as absent | NAT must refuse an outside interface of an instance. VPP looks mappings up in table 0 alone | Source audit of 2026-12-25: `internal/plugins/networkinstance/dataplane.go` (`networkInstanceDataPlane`, `namedInstanceInUse`) declares `network/instance` as `Planes: []string{"kernel"}` and `register.go` (`init`) registers it in `DataPlaneFeatures` and `BootHoldRoots`; `internal/plugins/iface/vpp/fib_instance.go` (`refuseNamedInstance`) refuses named instances on VPP | confirmed |
 | A-16 | UDP, ESP and GRE that arrive for the router's own address reach it with the output feature on | `create_bypass_for_fwd` and `nat44_ed_out2in_slowpath_unknown_proto` in `nat44_ed_out2in.c` | Services of the router over that protocol stop beside NAT. For ESP, NAT beside IPsec on the outside interface is refused | Third probe of 2026-12-24: UDP was answered from the router's own address, and GRE arrived (3 of 3). VPP takes ESP itself, so Linux does not see it: VPP's IPsec input counted 3 of 3 ESP packets to the router without NAT, and 3 with it. No tunnel was configured, so decryption beside NAT was not measured | confirmed |
 | A-17 | UDP, ESP and GRE that the router sends through the outside interface leave with its own address when that address is the pool | `lcp_xc_inline` in `src/plugins/linux-cp/lcp_node.c`, `nat44_ed_in2out_slowpath_unknown_proto` in `nat44_ed_in2out.c` | The router's own traffic over that protocol needs an exception | Third probe of 2026-12-24: UDP that the router starts was answered, and the outside host saw the router's address. ESP and GRE arrived with that address (3 of 3 each) | confirmed |
 | A-18 | VPP drops every ICMP type except echo and errors, in both directions | The error `BAD_ICMP_TYPE` in both fast paths | The guide states one difference fewer | Third probe of 2026-12-24: a leaving and an arriving ICMP timestamp request were dropped, and echo passed both ways | confirmed |
