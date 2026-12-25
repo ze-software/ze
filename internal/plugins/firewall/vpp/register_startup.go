@@ -97,12 +97,16 @@ func init() {
 		Runtime: &vppcomp.StartupRuntime{
 			Messages: []api.Message{
 				(*nat44_ed.Nat44EdPluginEnableDisable)(nil), (*nat44_ed.Nat44EdPluginEnableDisableReply)(nil),
+				(*nat44_ed.Nat44ShowRunningConfig)(nil), (*nat44_ed.Nat44ShowRunningConfigReply)(nil),
+				(*nat44_ed.Nat44ForwardingEnableDisable)(nil), (*nat44_ed.Nat44ForwardingEnableDisableReply)(nil),
+				(*nat44_ed.Nat44AddressDump)(nil), (*nat44_ed.Nat44AddressDetails)(nil),
 				(*nat44_ed.Nat44AddDelAddressRange)(nil), (*nat44_ed.Nat44AddDelAddressRangeReply)(nil),
+				(*nat44_ed.Nat44InterfaceAddrDump)(nil), (*nat44_ed.Nat44InterfaceAddrDetails)(nil),
+				(*nat44_ed.Nat44AddDelInterfaceAddr)(nil), (*nat44_ed.Nat44AddDelInterfaceAddrReply)(nil),
 				(*nat44_ed.Nat44AddDelStaticMappingV2)(nil), (*nat44_ed.Nat44AddDelStaticMappingV2Reply)(nil),
 				(*nat44_ed.Nat44EdAddDelOutputInterface)(nil), (*nat44_ed.Nat44EdAddDelOutputInterfaceReply)(nil),
 				(*nat44_ed.Nat44InterfaceAddDelFeature)(nil), (*nat44_ed.Nat44InterfaceAddDelFeatureReply)(nil),
 				(*nat44_ed.Nat44StaticMappingDump)(nil), (*nat44_ed.Nat44StaticMappingDetails)(nil),
-				// An apply with a limit sends these to any VPP with the plugin.
 				(*nat44_ed.Nat44InterfaceDump)(nil), (*nat44_ed.Nat44InterfaceDetails)(nil),
 				(*nat44_ed.Nat44EdOutputInterfaceGet)(nil), (*nat44_ed.Nat44EdOutputInterfaceGetReply)(nil),
 				(*nat44_ed.Nat44EdOutputInterfaceDetails)(nil),

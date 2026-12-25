@@ -110,20 +110,22 @@ func (b *backend) programACLs(
 }
 
 // undoApply puts back what VPP held before a failed apply, and answers the error
-// the apply returns. The last step goes first: the ACLs come back before the
-// limits that the new ACLs rely on go away. It stops at a step that fails, so
-// what is left in VPP has every limit its ACLs need.
+// the apply returns. The last step goes first: the NAT state and ACLs come back
+// before the limits that the new ACLs rely on go away. It stops at a step that
+// fails, so what is left in VPP keeps ownership records and limits ahead of what
+// relies on them.
 //
-// complete says that undo holds every change. Without it, and after a failed
-// step, the previous config may not be back. The error then wraps
-// sdk.ErrRunningConfigLost, and the caller MUST apply the previous config again.
+// When any undo step fails, the previous config may not be back. The error then
+// wraps sdk.ErrRunningConfigLost, and the caller MUST apply the previous config
+// again.
 //
 // Called with b.mu held.
-func (b *backend) undoApply(cause error, undo []func() error, complete bool) error {
+func (b *backend) undoApply(cause error, undo []func() error) error {
 	if mayHaveTakenEffect(cause) {
 		// VPP can hold an object whose index this process never learned.
 		b.limits = nil
 	}
+	complete := true
 	cause = fmt.Errorf("firewall-vpp: %w", cause)
 	for _, step := range slices.Backward(undo) {
 		if err := step(); err != nil {
@@ -141,14 +143,16 @@ func (b *backend) undoApply(cause error, undo []func() error, complete bool) err
 		"correct what the error above names")
 }
 
-// removeReplaced takes out the ACLs and the limits that the new config does not
-// use. It MUST run only after every interface has the new ACLs.
+// removeReplaced takes out the ACLs, limits, and NAT objects that the new
+// config does not use. It MUST run only after every interface has the new ACLs
+// and every new NAT object is in place.
 func removeReplaced(
 	ops vppOps,
 	nameIndex map[string]interface_types.InterfaceIndex,
 	heldACLs map[uint32]aclDumpEntry,
 	newACLIndexes map[string]uint32,
 	previous, next *limitState,
+	natState *natReconcileState,
 ) error {
 	wanted := make(map[uint32]bool, len(newACLIndexes))
 	for _, index := range newACLIndexes {
@@ -164,6 +168,9 @@ func removeReplaced(
 	}
 	if err := removeLimits(ops, nameIndex, previous, next); err != nil {
 		return fmt.Errorf("remove the previous limits: %w", err)
+	}
+	if err := removeDepartedNAT(ops, natState); err != nil {
+		return fmt.Errorf("remove the departed NAT state: %w", err)
 	}
 	return nil
 }

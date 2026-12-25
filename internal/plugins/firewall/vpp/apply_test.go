@@ -15,12 +15,16 @@ import (
 	govppacl "go.fd.io/govpp/binapi/acl"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
+	"go.fd.io/govpp/binapi/nat_types"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 type fakeOps struct {
 	ifaces          map[string]interface_types.InterfaceIndex
+	ifaceTags       map[interface_types.InterfaceIndex]string
+	ifaceIPv4s      map[interface_types.InterfaceIndex][]netip.Addr
 	existingACL     []aclDumpEntry
 	ifaceLists      map[interface_types.InterfaceIndex]ifaceACLList
 	calls           []string
@@ -33,12 +37,16 @@ type fakeOps struct {
 	delFailOn       map[uint32]error
 	bindFailOn      map[interface_types.InterfaceIndex]error
 	natStaticFailOn map[string]error
+	natCfg          nat44Config
+	natMappings     []natStaticMapping
 	nextIdx         uint32
 }
 
 func newFakeOps(ifaces map[string]interface_types.InterfaceIndex) *fakeOps {
 	return &fakeOps{
 		ifaces:          ifaces,
+		ifaceTags:       make(map[interface_types.InterfaceIndex]string),
+		ifaceIPv4s:      make(map[interface_types.InterfaceIndex][]netip.Addr),
 		ifaceLists:      make(map[interface_types.InterfaceIndex]ifaceACLList),
 		addFailOn:       map[string]error{},
 		delFailOn:       map[uint32]error{},
@@ -48,14 +56,25 @@ func newFakeOps(ifaces map[string]interface_types.InterfaceIndex) *fakeOps {
 	}
 }
 
-func (f *fakeOps) dumpInterfaces() (map[string]interface_types.InterfaceIndex, error) {
+func (f *fakeOps) dumpInterfaces() ([]vppInterface, error) {
 	f.calls = append(f.calls, "dumpIfaces")
 	if f.dumpErr != nil {
 		return nil, f.dumpErr
 	}
-	out := make(map[string]interface_types.InterfaceIndex, len(f.ifaces))
-	maps.Copy(out, f.ifaces)
+	out := make([]vppInterface, 0, len(f.ifaces))
+	for _, name := range slices.Sorted(maps.Keys(f.ifaces)) {
+		idx := f.ifaces[name]
+		out = append(out, vppInterface{
+			Index: idx,
+			Name:  name,
+			Tag:   f.ifaceTags[idx],
+		})
+	}
 	return out, nil
+}
+
+func (f *fakeOps) interfaceIPv4Addrs(swIfIndex interface_types.InterfaceIndex) ([]netip.Addr, error) {
+	return slices.Clone(f.ifaceIPv4s[swIfIndex]), nil
 }
 
 func (f *fakeOps) aclAddReplace(req *govppacl.ACLAddReplace) (uint32, error) {
@@ -131,13 +150,43 @@ func (f *fakeOps) aclInterfaceSetACLList(swIfIndex interface_types.InterfaceInde
 	return nil
 }
 
+func (f *fakeOps) nat44RunningConfig() (nat44Config, error) {
+	return f.natCfg, nil
+}
+
 func (f *fakeOps) nat44Enable() error {
 	f.calls = append(f.calls, "nat44Enable")
+	f.natCfg.enabled = true
 	return nil
+}
+
+func (f *fakeOps) nat44Disable() error {
+	f.calls = append(f.calls, "nat44Disable")
+	f.natCfg.enabled = false
+	return nil
+}
+
+func (f *fakeOps) nat44SetForwarding(enable bool) error {
+	f.calls = append(f.calls, fmt.Sprintf("nat44Forwarding:enable=%v", enable))
+	f.natCfg.forwarding = enable
+	return nil
+}
+
+func (f *fakeOps) nat44AddressDump() ([]netip.Addr, error) {
+	return nil, nil
 }
 
 func (f *fakeOps) nat44AddDelAddressRange(first, last ip_types.IP4Address, isAdd bool) error {
 	f.calls = append(f.calls, fmt.Sprintf("nat44AddrRange:%v-%v:add=%v", first, last, isAdd))
+	return nil
+}
+
+func (f *fakeOps) nat44InterfaceAddrDump() ([]interface_types.InterfaceIndex, error) {
+	return nil, nil
+}
+
+func (f *fakeOps) nat44AddDelInterfaceAddr(swIfIndex interface_types.InterfaceIndex, isAdd bool) error {
+	f.calls = append(f.calls, fmt.Sprintf("nat44IfaceAddr:%d:add=%v", swIfIndex, isAdd))
 	return nil
 }
 
@@ -147,8 +196,17 @@ func (f *fakeOps) nat44AddDelStaticMapping(m natStaticMapping) error {
 		if err, ok := f.natStaticFailOn[m.Tag]; ok {
 			return err
 		}
+		f.natMappings = append(f.natMappings, m)
 	}
 	return nil
+}
+
+func (f *fakeOps) nat44InterfaceFeatureDump() ([]natIfaceFeature, error) {
+	return nil, nil
+}
+
+func (f *fakeOps) nat44OutputInterfaceDump() ([]interface_types.InterfaceIndex, error) {
+	return nil, nil
 }
 
 func (f *fakeOps) nat44AddDelOutputInterface(swIfIndex interface_types.InterfaceIndex, isAdd bool) error {
@@ -696,7 +754,7 @@ func TestApplyUpdateUsesReplaceIndex(t *testing.T) {
 func natMasqueradeTable() []firewall.Table {
 	return []firewall.Table{{
 		Name:   "nat",
-		Family: firewall.FamilyInet,
+		Family: firewall.FamilyIP,
 		Chains: []firewall.Chain{{
 			Name:   "postrouting",
 			IsBase: true,
@@ -705,6 +763,7 @@ func natMasqueradeTable() []firewall.Table {
 			Policy: firewall.PolicyAccept,
 			Terms: []firewall.Term{{
 				Name:    "masq",
+				Matches: []firewall.Match{firewall.MatchOutputInterface{Name: "eth0"}},
 				Actions: []firewall.Action{firewall.Masquerade{}},
 			}},
 		}},
@@ -714,25 +773,41 @@ func natMasqueradeTable() []firewall.Table {
 func natDNATTable() []firewall.Table {
 	return []firewall.Table{{
 		Name:   "nat",
-		Family: firewall.FamilyInet,
-		Chains: []firewall.Chain{{
-			Name:   "prerouting",
-			IsBase: true,
-			Type:   firewall.ChainNAT,
-			Hook:   firewall.HookPrerouting,
-			Policy: firewall.PolicyAccept,
-			Terms: []firewall.Term{{
-				Name: "forward-web",
-				Matches: []firewall.Match{
-					firewall.MatchProtocol{Protocol: "tcp"},
-					firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
-				},
-				Actions: []firewall.Action{firewall.DNAT{
-					Address: netip.MustParseAddr("10.0.0.1"),
-					Port:    8080,
+		Family: firewall.FamilyIP,
+		Chains: []firewall.Chain{
+			{
+				Name:   "postrouting",
+				IsBase: true,
+				Type:   firewall.ChainNAT,
+				Hook:   firewall.HookPostrouting,
+				Policy: firewall.PolicyAccept,
+				Terms: []firewall.Term{{
+					Name:    "masq",
+					Matches: []firewall.Match{firewall.MatchOutputInterface{Name: "eth0"}},
+					Actions: []firewall.Action{firewall.Masquerade{}},
 				}},
-			}},
-		}},
+			},
+			{
+				Name:   "prerouting",
+				IsBase: true,
+				Type:   firewall.ChainNAT,
+				Hook:   firewall.HookPrerouting,
+				Policy: firewall.PolicyAccept,
+				Terms: []firewall.Term{{
+					Name: "forward-web",
+					Matches: []firewall.Match{
+						firewall.MatchInputInterface{Name: "eth0"},
+						firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("203.0.113.10/32")}},
+						firewall.MatchProtocol{Protocol: "tcp"},
+						firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
+					},
+					Actions: []firewall.Action{firewall.DNAT{
+						Address: netip.MustParseAddr("10.0.0.1"),
+						Port:    8080,
+					}},
+				}},
+			},
+		},
 	}}
 }
 
@@ -747,8 +822,17 @@ func TestApplyNATMasquerade(t *testing.T) {
 	if fake.countPrefix("nat44Enable") != 1 {
 		t.Errorf("want 1 nat44Enable, got %d", fake.countPrefix("nat44Enable"))
 	}
-	if fake.countPrefix("nat44OutIface:") != 1 {
-		t.Errorf("want 1 output interface call, got %d", fake.countPrefix("nat44OutIface:"))
+	if fake.countPrefix("nat44Forwarding:enable=true") != 1 {
+		t.Errorf("want 1 nat44Forwarding, got %d", fake.countPrefix("nat44Forwarding:enable=true"))
+	}
+	if fake.countPrefix("nat44IfaceAddr:5:add=true") != 1 {
+		t.Errorf("want 1 interface-bound pool entry, got %d", fake.countPrefix("nat44IfaceAddr:5:add=true"))
+	}
+	if fake.countPrefix("nat44OutIface:5:add=true") != 1 {
+		t.Errorf("want 1 output interface call, got %d", fake.countPrefix("nat44OutIface:5:add=true"))
+	}
+	if fake.countPrefix("nat44Static:ze-nat/outside:add=true") != 1 {
+		t.Errorf("want 1 outside ownership record, got %d", fake.countPrefix("nat44Static:ze-nat/outside:add=true"))
 	}
 }
 
@@ -763,8 +847,22 @@ func TestApplyNATDNAT(t *testing.T) {
 	if fake.countPrefix("nat44Enable") != 1 {
 		t.Errorf("want 1 nat44Enable, got %d", fake.countPrefix("nat44Enable"))
 	}
-	if fake.countPrefix("nat44Static:") != 1 {
-		t.Errorf("want 1 static mapping, got %d", fake.countPrefix("nat44Static:"))
+	if fake.countPrefix("nat44Static:ze/nat/prerouting/forward-web:add=true") != 1 {
+		t.Errorf("want 1 DNAT static mapping, got %d", fake.countPrefix("nat44Static:ze/nat/prerouting/forward-web:add=true"))
+	}
+	var got natStaticMapping
+	for _, m := range fake.natMappings {
+		if m.Tag == "ze/nat/prerouting/forward-web" {
+			got = m
+		}
+	}
+	if got.ExternalAddr != addrToIP4(netip.MustParseAddr("203.0.113.10")) ||
+		got.ExternalPort != 80 ||
+		got.LocalAddr != addrToIP4(netip.MustParseAddr("10.0.0.1")) ||
+		got.LocalPort != 8080 ||
+		got.Protocol != 6 ||
+		got.Flags != nat_types.NAT_IS_OUT2IN_ONLY {
+		t.Errorf("unexpected DNAT mapping: %+v", got)
 	}
 }
 
@@ -774,12 +872,13 @@ func TestApplyNATSNAT(t *testing.T) {
 
 	tables := []firewall.Table{{
 		Name:   "nat",
-		Family: firewall.FamilyInet,
+		Family: firewall.FamilyIP,
 		Chains: []firewall.Chain{{
 			Name: "postrouting", IsBase: true, Type: firewall.ChainNAT,
 			Hook: firewall.HookPostrouting, Policy: firewall.PolicyAccept,
 			Terms: []firewall.Term{{
-				Name: "snat-pool",
+				Name:    "snat-pool",
+				Matches: []firewall.Match{firewall.MatchOutputInterface{Name: "eth0"}},
 				Actions: []firewall.Action{firewall.SNAT{
 					Address:    netip.MustParseAddr("1.2.3.4"),
 					AddressEnd: netip.MustParseAddr("1.2.3.6"),
@@ -795,8 +894,17 @@ func TestApplyNATSNAT(t *testing.T) {
 	if fake.countPrefix("nat44AddrRange:") != 1 {
 		t.Errorf("want 1 address range call, got %d", fake.countPrefix("nat44AddrRange:"))
 	}
-	if fake.countPrefix("nat44IfaceFeature:") != 1 {
-		t.Errorf("want 1 interface feature call, got %d", fake.countPrefix("nat44IfaceFeature:"))
+	if fake.countPrefix("nat44OutIface:5:add=true") != 1 {
+		t.Errorf("want 1 output interface call, got %d", fake.countPrefix("nat44OutIface:5:add=true"))
+	}
+	if fake.countPrefix("nat44IfaceFeature:") != 0 {
+		t.Errorf("SNAT must use output feature only, got %d inside/outside feature calls", fake.countPrefix("nat44IfaceFeature:"))
+	}
+	if fake.countPrefix("nat44Static:ze-nat/outside:add=true") != 1 {
+		t.Errorf("want 1 outside ownership record, got %d", fake.countPrefix("nat44Static:ze-nat/outside:add=true"))
+	}
+	if fake.countPrefix("nat44Static:ze-nat/pool:add=true") != 1 {
+		t.Errorf("want 1 pool ownership record, got %d", fake.countPrefix("nat44Static:ze-nat/pool:add=true"))
 	}
 }
 
@@ -821,53 +929,74 @@ func TestApplyNATDNATUndoOnPartialFailure(t *testing.T) {
 
 	tables := []firewall.Table{{
 		Name:   "nat",
-		Family: firewall.FamilyInet,
-		Chains: []firewall.Chain{{
-			Name:   "prerouting",
-			IsBase: true,
-			Type:   firewall.ChainNAT,
-			Hook:   firewall.HookPrerouting,
-			Policy: firewall.PolicyAccept,
-			Terms: []firewall.Term{
-				{
-					Name: "forward-http",
-					Matches: []firewall.Match{
-						firewall.MatchProtocol{Protocol: "tcp"},
-						firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
+		Family: firewall.FamilyIP,
+		Chains: []firewall.Chain{
+			{
+				Name:   "postrouting",
+				IsBase: true,
+				Type:   firewall.ChainNAT,
+				Hook:   firewall.HookPostrouting,
+				Policy: firewall.PolicyAccept,
+				Terms: []firewall.Term{{
+					Name:    "masq",
+					Matches: []firewall.Match{firewall.MatchOutputInterface{Name: "eth0"}},
+					Actions: []firewall.Action{firewall.Masquerade{}},
+				}},
+			},
+			{
+				Name:   "prerouting",
+				IsBase: true,
+				Type:   firewall.ChainNAT,
+				Hook:   firewall.HookPrerouting,
+				Policy: firewall.PolicyAccept,
+				Terms: []firewall.Term{
+					{
+						Name: "forward-http",
+						Matches: []firewall.Match{
+							firewall.MatchInputInterface{Name: "eth0"},
+							firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("203.0.113.10/32")}},
+							firewall.MatchProtocol{Protocol: "tcp"},
+							firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
+						},
+						Actions: []firewall.Action{firewall.DNAT{
+							Address: netip.MustParseAddr("10.0.0.1"),
+							Port:    8080,
+						}},
 					},
-					Actions: []firewall.Action{firewall.DNAT{
-						Address: netip.MustParseAddr("10.0.0.1"),
-						Port:    8080,
-					}},
-				},
-				{
-					Name: "forward-https",
-					Matches: []firewall.Match{
-						firewall.MatchProtocol{Protocol: "tcp"},
-						firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 443, Hi: 443}}},
+					{
+						Name: "forward-https",
+						Matches: []firewall.Match{
+							firewall.MatchInputInterface{Name: "eth0"},
+							firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("203.0.113.10/32")}},
+							firewall.MatchProtocol{Protocol: "tcp"},
+							firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 443, Hi: 443}}},
+						},
+						Actions: []firewall.Action{firewall.DNAT{
+							Address: netip.MustParseAddr("10.0.0.1"),
+							Port:    8443,
+						}},
 					},
-					Actions: []firewall.Action{firewall.DNAT{
-						Address: netip.MustParseAddr("10.0.0.1"),
-						Port:    8443,
-					}},
 				},
 			},
-		}},
+		},
 	}}
 
 	err := applyWithOpsLocked(b, fake, tables)
 	if err == nil {
 		t.Fatal("expected error from second DNAT")
 	}
+	if errors.Is(err, sdk.ErrRunningConfigLost) {
+		t.Fatalf("complete NAT undo must not report running config lost: %v", err)
+	}
 
 	undoCalls := 0
 	for _, c := range fake.calls {
-		if strings.HasPrefix(c, "nat44Static:") && strings.Contains(c, "add=false") {
+		if c == "nat44Static:ze/nat/prerouting/forward-http:add=false" {
 			undoCalls++
 		}
 	}
-	if undoCalls < 1 {
-		t.Errorf("want at least 1 undo call for the first DNAT, got %d", undoCalls)
+	if undoCalls != 1 {
+		t.Errorf("want 1 undo call for the first DNAT, got %d (calls: %v)", undoCalls, fake.calls)
 	}
 }
 

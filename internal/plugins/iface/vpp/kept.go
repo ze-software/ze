@@ -14,7 +14,6 @@ package ifacevpp
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"go.fd.io/govpp/api"
 	interfaces "go.fd.io/govpp/binapi/interface"
@@ -22,18 +21,18 @@ import (
 	"go.fd.io/govpp/binapi/ip_types"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // madeTagPrefix marks a tag as Ze's. An operator, and VPP's own startup.conf,
 // can tag an interface too.
-const madeTagPrefix = "ze:"
+const madeTagPrefix = vppcomp.InterfaceTagPrefix
 
 // madeName answers the Ze name that tag records, and false for a tag that Ze
 // did not write.
 func madeName(tag string) (string, bool) {
-	name, ours := strings.CutPrefix(trimCString(tag), madeTagPrefix)
-	return name, ours && name != ""
+	return vppcomp.InterfaceTagName(tag)
 }
 
 // finishCreate records in VPP that the interface at idx is Ze's name, then
@@ -43,7 +42,7 @@ func madeName(tag string) (string, bool) {
 func (b *vppBackendImpl) finishCreate(name, kind string, idx interface_types.InterfaceIndex) error {
 	b.recordMade(name)
 	reply := &interfaces.SwInterfaceTagAddDelReply{}
-	err := b.ch.SendRequest(&interfaces.SwInterfaceTagAddDel{IsAdd: true, SwIfIndex: idx, Tag: madeTagPrefix + name}).ReceiveReply(reply)
+	err := b.ch.SendRequest(&interfaces.SwInterfaceTagAddDel{IsAdd: true, SwIfIndex: idx, Tag: vppcomp.InterfaceTag(name)}).ReceiveReply(reply)
 	if err == nil {
 		err = api.RetvalToVPPApiError(reply.Retval)
 	}

@@ -10,6 +10,7 @@ import (
 	_ "go.fd.io/govpp/binapi/acl"
 	_ "go.fd.io/govpp/binapi/acl_types"
 	_ "go.fd.io/govpp/binapi/classify"
+	_ "go.fd.io/govpp/binapi/ip"
 	_ "go.fd.io/govpp/binapi/nat44_ed"
 	_ "go.fd.io/govpp/binapi/nat_types"
 	_ "go.fd.io/govpp/binapi/policer"

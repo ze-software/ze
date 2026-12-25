@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -22,9 +23,11 @@ import (
 	govppacl "go.fd.io/govpp/binapi/acl"
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
+	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/nat44_ed"
 	"go.fd.io/govpp/binapi/nat_types"
+	"go.fd.io/govpp/core"
 
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/iface"
@@ -63,6 +66,19 @@ type backend struct {
 	// restored applies the firewall again after a VPP restart. Nil when the
 	// process has no EventBus, as in a unit test.
 	restored *iface.RestoreFollower
+
+	// outsideIfaceName is the configured NAT outside interface name from the
+	// most recent successful apply, or empty when no NAT chain is active.
+	outsideIfaceName string
+
+	// pendingOutsideIface is non-empty when the configured NAT outside interface
+	// did not exist in VPP during the most recent apply.
+	pendingOutsideIface string
+
+	// hasStaleInterfaceRecord is true when a ze-nat/outside record and its
+	// interface-bound pool entry had to remain in VPP because the interface was
+	// deleted before the entry could be removed.
+	hasStaleInterfaceRecord bool
 }
 
 func newBackend() (firewall.Backend, error) {
@@ -154,17 +170,25 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	if err != nil {
 		return fmt.Errorf("firewall-vpp: %w", err)
 	}
-
-	nameIndex, err := ops.dumpInterfaces()
+	nat, err := planNAT(desired)
 	if err != nil {
 		return fmt.Errorf("firewall-vpp: %w", err)
 	}
+
+	ifaces, err := ops.dumpInterfaces()
+	if err != nil {
+		return fmt.Errorf("firewall-vpp: %w", err)
+	}
+	nameIndex := interfaceNameIndex(ifaces)
 
 	heldACLs, err := b.discoverACLs(ops, desired)
 	if err != nil {
 		if flushesAbsentACLPlugin(err, desired) {
 			b.aclIndexes = make(map[string]uint32)
 			b.lastApplied = nil
+			b.outsideIfaceName = ""
+			b.pendingOutsideIface = ""
+			b.hasStaleInterfaceRecord = false
 			return nil
 		}
 		return fmt.Errorf("firewall-vpp: %w", err)
@@ -185,24 +209,28 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 		previous.filtered[bindings[i].swIfIndex] = bindings[i].filtered
 	}
 
+	natState, err := readNATState(ops, nat, ifaces)
+	if err != nil {
+		return fmt.Errorf("firewall-vpp: %w", err)
+	}
+
 	next := newLimitState()
 	newACLIndexes := make(map[string]uint32, len(acls))
 	var undo []func() error
 	if err := addLimits(ops, nameIndex, limits, previous, next, &undo); err != nil {
-		return b.undoApply(err, undo, true)
+		return b.undoApply(err, undo)
 	}
 	if err := b.programACLs(ops, acls, heldACLs, newACLIndexes, &undo); err != nil {
-		return b.undoApply(err, undo, true)
+		return b.undoApply(err, undo)
 	}
 	if err := bindACLs(ops, bindings, acls, newACLIndexes, &undo); err != nil {
-		return b.undoApply(err, undo, true)
+		return b.undoApply(err, undo)
 	}
-	if err := b.applyNATChains(ops, desired, nameIndex); err != nil {
-		// A NAT apply deletes mappings and keeps no record of them.
-		return b.undoApply(err, undo, false)
+	if err := writeNAT(ops, natState, &undo); err != nil {
+		return b.undoApply(err, undo)
 	}
 
-	if err := removeReplaced(ops, nameIndex, heldACLs, newACLIndexes, previous, next); err != nil {
+	if err := removeReplaced(ops, nameIndex, heldACLs, newACLIndexes, previous, next, natState); err != nil {
 		b.limits = nil
 		return sdk.RunningConfigLost(fmt.Errorf("firewall-vpp: %w", err),
 			"backend vpp applied the new firewall rules, and could not remove the previous ones from VPP",
@@ -210,6 +238,9 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	}
 	b.aclIndexes = newACLIndexes
 	b.limits = next
+	b.outsideIfaceName = nat.OutsideInterface
+	b.pendingOutsideIface = natState.pendingOutsideIface
+	b.hasStaleInterfaceRecord = natState.hasStaleInterfaceRecord
 
 	cp := make([]firewall.Table, len(desired))
 	copy(cp, desired)
@@ -439,10 +470,10 @@ type govppOps struct {
 	openStream func(context.Context, ...api.StreamOption) (api.Stream, error)
 }
 
-func (g *govppOps) dumpInterfaces() (map[string]interface_types.InterfaceIndex, error) {
+func (g *govppOps) dumpInterfaces() ([]vppInterface, error) {
 	req := &interfaces.SwInterfaceDump{SwIfIndex: ^interface_types.InterfaceIndex(0)}
 	rctx := g.ch.SendMultiRequest(req)
-	out := make(map[string]interface_types.InterfaceIndex)
+	var out []vppInterface
 	for {
 		d := &interfaces.SwInterfaceDetails{}
 		last, err := rctx.ReceiveReply(d)
@@ -452,9 +483,35 @@ func (g *govppOps) dumpInterfaces() (map[string]interface_types.InterfaceIndex, 
 		if last {
 			break
 		}
-		out[d.InterfaceName] = d.SwIfIndex
+		out = append(out, vppInterface{
+			Index: d.SwIfIndex,
+			Name:  trimCString(d.InterfaceName),
+			Tag:   trimCString(d.Tag),
+		})
 	}
 	return out, nil
+}
+
+func (g *govppOps) interfaceIPv4Addrs(swIfIndex interface_types.InterfaceIndex) ([]netip.Addr, error) {
+	rctx := g.ch.SendMultiRequest(&ip.IPAddressDump{
+		SwIfIndex: swIfIndex,
+		IsIPv6:    false,
+	})
+	var addrs []netip.Addr
+	for {
+		d := &ip.IPAddressDetails{}
+		last, err := rctx.ReceiveReply(d)
+		if err != nil {
+			return nil, fmt.Errorf("IPAddressDump: %w", err)
+		}
+		if last {
+			return addrs, nil
+		}
+		if d.Prefix.Address.Af != ip_types.ADDRESS_IP4 {
+			continue
+		}
+		addrs = append(addrs, netip.AddrFrom4(d.Prefix.Address.Un.GetIP4()))
+	}
 }
 
 func (g *govppOps) aclAddReplace(req *govppacl.ACLAddReplace) (uint32, error) {
@@ -544,6 +601,26 @@ func (g *govppOps) aclInterfaceSetACLList(swIfIndex interface_types.InterfaceInd
 	return nil
 }
 
+func (g *govppOps) nat44RunningConfig() (nat44Config, error) {
+	reply := &nat44_ed.Nat44ShowRunningConfigReply{}
+	if err := g.ch.SendRequest(&nat44_ed.Nat44ShowRunningConfig{}).ReceiveReply(reply); err != nil {
+		if _, absent := errors.AsType[*adapter.UnknownMsgError](err); absent {
+			return nat44Config{pluginAbsent: true}, nil
+		}
+		return nat44Config{}, fmt.Errorf("Nat44ShowRunningConfig: %w", err)
+	}
+	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
+		return nat44Config{}, fmt.Errorf("Nat44ShowRunningConfig: %w", apiErr)
+	}
+	return nat44Config{
+		enabled:    reply.Sessions > 0 || reply.TranslationBuckets > 0 || reply.Flags != 0 || reply.ForwardingEnabled,
+		forwarding: reply.ForwardingEnabled,
+		flags:      reply.Flags,
+		insideVrf:  reply.InsideVrf,
+		outsideVrf: reply.OutsideVrf,
+	}, nil
+}
+
 func (g *govppOps) nat44Enable() error {
 	req := &nat44_ed.Nat44EdPluginEnableDisable{
 		Enable: true,
@@ -559,10 +636,53 @@ func (g *govppOps) nat44Enable() error {
 	return nil
 }
 
+func (g *govppOps) nat44Disable() error {
+	req := &nat44_ed.Nat44EdPluginEnableDisable{
+		Enable: false,
+	}
+	reply := &nat44_ed.Nat44EdPluginEnableDisableReply{}
+	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
+		return fmt.Errorf("Nat44EdPluginEnableDisable(disable): %w", err)
+	}
+	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
+		return fmt.Errorf("Nat44EdPluginEnableDisable(disable): %w", apiErr)
+	}
+	return nil
+}
+
+func (g *govppOps) nat44SetForwarding(enable bool) error {
+	req := &nat44_ed.Nat44ForwardingEnableDisable{Enable: enable}
+	reply := &nat44_ed.Nat44ForwardingEnableDisableReply{}
+	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
+		return fmt.Errorf("Nat44ForwardingEnableDisable: %w", err)
+	}
+	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
+		return fmt.Errorf("Nat44ForwardingEnableDisable: %w", apiErr)
+	}
+	return nil
+}
+
+func (g *govppOps) nat44AddressDump() ([]netip.Addr, error) {
+	rctx := g.ch.SendMultiRequest(&nat44_ed.Nat44AddressDump{})
+	var addrs []netip.Addr
+	for {
+		d := &nat44_ed.Nat44AddressDetails{}
+		last, err := rctx.ReceiveReply(d)
+		if err != nil {
+			return nil, fmt.Errorf("Nat44AddressDump: %w", err)
+		}
+		if last {
+			return addrs, nil
+		}
+		addrs = append(addrs, netip.AddrFrom4(d.IPAddress))
+	}
+}
+
 func (g *govppOps) nat44AddDelAddressRange(first, last ip_types.IP4Address, isAdd bool) error {
 	req := &nat44_ed.Nat44AddDelAddressRange{
 		FirstIPAddress: first,
 		LastIPAddress:  last,
+		VrfID:          ^uint32(0),
 		IsAdd:          isAdd,
 	}
 	reply := &nat44_ed.Nat44AddDelAddressRangeReply{}
@@ -575,15 +695,48 @@ func (g *govppOps) nat44AddDelAddressRange(first, last ip_types.IP4Address, isAd
 	return nil
 }
 
+func (g *govppOps) nat44InterfaceAddrDump() ([]interface_types.InterfaceIndex, error) {
+	rctx := g.ch.SendMultiRequest(&nat44_ed.Nat44InterfaceAddrDump{})
+	var out []interface_types.InterfaceIndex
+	for {
+		d := &nat44_ed.Nat44InterfaceAddrDetails{}
+		last, err := rctx.ReceiveReply(d)
+		if err != nil {
+			return nil, fmt.Errorf("Nat44InterfaceAddrDump: %w", err)
+		}
+		if last {
+			return out, nil
+		}
+		out = append(out, d.SwIfIndex)
+	}
+}
+
+func (g *govppOps) nat44AddDelInterfaceAddr(swIfIndex interface_types.InterfaceIndex, isAdd bool) error {
+	req := &nat44_ed.Nat44AddDelInterfaceAddr{
+		IsAdd:     isAdd,
+		SwIfIndex: swIfIndex,
+	}
+	reply := &nat44_ed.Nat44AddDelInterfaceAddrReply{}
+	if err := g.ch.SendRequest(req).ReceiveReply(reply); err != nil {
+		return fmt.Errorf("Nat44AddDelInterfaceAddr: %w", err)
+	}
+	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
+		return fmt.Errorf("Nat44AddDelInterfaceAddr: %w", apiErr)
+	}
+	return nil
+}
+
 func (g *govppOps) nat44AddDelStaticMapping(m natStaticMapping) error {
 	req := &nat44_ed.Nat44AddDelStaticMappingV2{
 		IsAdd:             m.IsAdd,
+		Flags:             m.Flags,
 		LocalIPAddress:    m.LocalAddr,
 		ExternalIPAddress: m.ExternalAddr,
 		Protocol:          m.Protocol,
 		LocalPort:         m.LocalPort,
 		ExternalPort:      m.ExternalPort,
 		ExternalSwIfIndex: m.ExternalSwIfIndex,
+		VrfID:             m.VrfID,
 		Tag:               m.Tag,
 	}
 	reply := &nat44_ed.Nat44AddDelStaticMappingV2Reply{}
@@ -645,14 +798,88 @@ func (g *govppOps) nat44StaticMappingDump() ([]natStaticMapping, error) {
 			break
 		}
 		entries = append(entries, natStaticMapping{
-			Tag:               d.Tag,
+			Flags:             d.Flags,
+			Tag:               trimCString(d.Tag),
 			Protocol:          d.Protocol,
 			LocalAddr:         d.LocalIPAddress,
 			LocalPort:         d.LocalPort,
 			ExternalAddr:      d.ExternalIPAddress,
 			ExternalPort:      d.ExternalPort,
 			ExternalSwIfIndex: d.ExternalSwIfIndex,
+			VrfID:             d.VrfID,
 		})
 	}
 	return entries, nil
+}
+
+func (g *govppOps) nat44InterfaceFeatureDump() ([]natIfaceFeature, error) {
+	rctx := g.ch.SendMultiRequest(&nat44_ed.Nat44InterfaceDump{})
+	var out []natIfaceFeature
+	for {
+		d := &nat44_ed.Nat44InterfaceDetails{}
+		last, err := rctx.ReceiveReply(d)
+		if err != nil {
+			return nil, fmt.Errorf("Nat44InterfaceDump: %w", err)
+		}
+		if last {
+			return out, nil
+		}
+		out = append(out, natIfaceFeature{
+			SwIfIndex: d.SwIfIndex,
+			Flags:     d.Flags,
+		})
+	}
+}
+
+func (g *govppOps) nat44OutputInterfaceDump() (out []interface_types.InterfaceIndex, err error) {
+	if g.openStream == nil {
+		return nil, fmt.Errorf("Nat44EdOutputInterfaceGet: stream opener not configured")
+	}
+	stream, err := g.openStream(context.Background(), core.WithReplyTimeout(vppReplyTimeout()))
+	if err != nil {
+		return nil, fmt.Errorf("Nat44EdOutputInterfaceGet: %w", err)
+	}
+	defer func() { err = errors.Join(err, stream.Close()) }()
+
+	request := &nat44_ed.Nat44EdOutputInterfaceGet{}
+	if err := stream.SendMsg(request); err != nil {
+		return nil, fmt.Errorf("Nat44EdOutputInterfaceGet: %w", err)
+	}
+	for {
+		message, err := stream.RecvMsg()
+		if err != nil {
+			return nil, fmt.Errorf("Nat44EdOutputInterfaceGet: %w", err)
+		}
+		switch reply := message.(type) {
+		case *nat44_ed.Nat44EdOutputInterfaceDetails:
+			out = append(out, reply.SwIfIndex)
+		case *nat44_ed.Nat44EdOutputInterfaceGetReply:
+			apiErr := api.RetvalToVPPApiError(reply.Retval)
+			if apiErr == nil {
+				return out, nil
+			}
+			if !errors.Is(apiErr, api.EAGAIN) {
+				return nil, fmt.Errorf("Nat44EdOutputInterfaceGet: %w", apiErr)
+			}
+			request.Cursor = reply.Cursor
+			if err := stream.SendMsg(request); err != nil {
+				return nil, fmt.Errorf("Nat44EdOutputInterfaceGet: %w", err)
+			}
+		default: // The messages of VPP are an open set, and no other one answers this.
+			return nil, fmt.Errorf("Nat44EdOutputInterfaceGet: unexpected reply %T", message)
+		}
+	}
+}
+
+func interfaceNameIndex(ifaces []vppInterface) map[string]interface_types.InterfaceIndex {
+	out := make(map[string]interface_types.InterfaceIndex, len(ifaces))
+	for _, iface := range ifaces {
+		out[iface.Name] = iface.Index
+	}
+	return out
+}
+
+func trimCString(s string) string {
+	before, _, _ := strings.Cut(s, "\x00")
+	return before
 }
