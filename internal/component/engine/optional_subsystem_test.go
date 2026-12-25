@@ -39,7 +39,7 @@ func startWithOptionalDown(t *testing.T) (*engine.Engine, *optionalSubsystem, *r
 	t.Helper()
 	rec := &recorder{}
 	eng := engine.NewEngine(stubBus(), stubConfig(), stubPlugins())
-	extra := &optionalSubsystem{stubSubsystem: stubSubsystem{name: "extra", recorder: rec}, startErr: errOptionalRefusal}
+	extra := &optionalSubsystem{name: "extra", recorder: rec, startErr: errOptionalRefusal}
 	answers := &[]error{}
 	if err := eng.RegisterSubsystem(newStubSubsystem("first", rec)); err != nil {
 		t.Fatalf("Register(first): %v", err)
@@ -87,7 +87,7 @@ func TestOptionalRefusalKeepsTheStart(t *testing.T) {
 func TestEssentialRefusalAfterOptionalRollsBack(t *testing.T) {
 	rec := &recorder{}
 	eng := engine.NewEngine(stubBus(), stubConfig(), stubPlugins())
-	extra := &optionalSubsystem{stubSubsystem: stubSubsystem{name: "extra", recorder: rec}, startErr: errOptionalRefusal}
+	extra := &optionalSubsystem{name: "extra", recorder: rec, startErr: errOptionalRefusal}
 	essential := errors.New("essential refusal")
 	if err := eng.RegisterSubsystem(newStubSubsystem("first", rec)); err != nil {
 		t.Fatalf("Register(first): %v", err)
@@ -95,7 +95,7 @@ func TestEssentialRefusalAfterOptionalRollsBack(t *testing.T) {
 	if err := eng.RegisterOptionalSubsystem(extra, func(error) {}); err != nil {
 		t.Fatalf("RegisterOptional(extra): %v", err)
 	}
-	if err := eng.RegisterSubsystem(&refusingSubsystem{stubSubsystem: stubSubsystem{name: "last", recorder: rec}, startErr: essential}); err != nil {
+	if err := eng.RegisterSubsystem(&refusingSubsystem{name: "last", recorder: rec, startErr: essential}); err != nil {
 		t.Fatalf("Register(last): %v", err)
 	}
 
@@ -113,7 +113,7 @@ func TestEssentialRefusalAfterOptionalRollsBack(t *testing.T) {
 func TestCanceledStartRollsBackAtOptionalSubsystem(t *testing.T) {
 	rec := &recorder{}
 	eng := engine.NewEngine(stubBus(), stubConfig(), stubPlugins())
-	extra := &optionalSubsystem{stubSubsystem: stubSubsystem{name: "extra", recorder: rec}, startErr: context.Canceled}
+	extra := &optionalSubsystem{name: "extra", recorder: rec, startErr: context.Canceled}
 	called := false
 	if err := eng.RegisterOptionalSubsystem(extra, func(error) { called = true }); err != nil {
 		t.Fatalf("RegisterOptional(extra): %v", err)
@@ -485,11 +485,10 @@ func TestFailedStopLeavesSubsystemDownAndIsTold(t *testing.T) {
 			ctx := context.Background()
 			rec := &recorder{}
 			extra := &failingStopSubsystem{
-				optionalSubsystem: optionalSubsystem{
-					stubSubsystem: stubSubsystem{name: "extra", recorder: rec},
-					startErr:      errOptionalRefusal,
-				},
-				stopErr: stopErr,
+				name:     "extra",
+				recorder: rec,
+				startErr: errOptionalRefusal,
+				stopErr:  stopErr,
 			}
 			var reported error
 			eng := engine.NewEngine(stubBus(), stubConfig(), stubPlugins())

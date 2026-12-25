@@ -93,7 +93,8 @@ func startRefusedPPPoE(t *testing.T) *refusedPPPoEDaemon {
 	d.reload = func(ctx context.Context, tree *zeconfig.Tree) error {
 		return runReloadContext(ctx, reloadSourceCommit, server, eng, provider, nil, "",
 			func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
-				return tree.ToPluginMap(), tree, nil, nil
+				pluginMap := tree.ToPluginMap()
+				return pluginMap, tree, nil, nil
 			}, nil)
 	}
 	d.requireDown(t)
@@ -233,7 +234,8 @@ func TestAcceptedReloadClearsFindingOfStartedPPPoE(t *testing.T) {
 	reload := func() error {
 		return runReloadContext(t.Context(), reloadSourceCommit, server, nil, provider, nil, "",
 			func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
-				return tree.ToPluginMap(), tree, nil, nil
+				pluginMap := tree.ToPluginMap()
+				return pluginMap, tree, nil, nil
 			}, nil)
 	}
 
