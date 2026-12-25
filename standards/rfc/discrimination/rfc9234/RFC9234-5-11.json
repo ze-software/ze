@@ -2,7 +2,7 @@
   {
     "rid": "RFC9234-5-11",
     "polarity": "positive",
-    "unit": "internal/component/bgp/config/peers_otc_insertion_test.go::TestOTCExportInsertionReachesRolelessDestination",
+    "unit": "internal/component/bgp/config/rfc9234_peers_otc_insertion_test.go::TestOTCExportInsertionReachesRolelessDestination",
     "unit-sha": "d589d9fa90a614b5",
     "claim-sha": "f14a5e6a265835da",
     "route": "mutant",

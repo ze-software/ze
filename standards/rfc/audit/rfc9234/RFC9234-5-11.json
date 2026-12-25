@@ -2,14 +2,14 @@
   "note": "Audited 2026-12-25 against RFC 9234 Section 5, by reading. Forbidden: an operator able to modify the procedures. TestOTCExportInsertionReachesRolelessDestination goes red when the egress member of otcInsertions loses Required: an export list that deactivates bgp-role:otc-egress is then accepted. The two role-member .ci files go red when the ingress member loses it. TestRFC9234OTCProceduresSurviveOperatorSettings goes red when strict or an export set switches off a procedure, and TestOTCEgressWireBytesCheck when the refusal needs a role on the source. The single-polarity annotation agrees with the code: no setting disables a procedure, and checkOTCEgress runs before the export set is read.",
   "requirement_sha": "78a1a888b502be21",
   "tests": {
-    "internal/component/bgp/config/peers_otc_insertion_test.go::TestOTCExportInsertionReachesRolelessDestination": "1670e8bf5f5019bb",
+    "internal/component/bgp/config/rfc9234_peers_otc_insertion_test.go::TestOTCExportInsertionReachesRolelessDestination": "1670e8bf5f5019bb",
     "internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings": "05328106438ca1b8",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "0be3991c3e1b7b74",
     "test/parse/role-member-inactive-refused.ci": "5444fccf678e94bb",
     "test/parse/role-member-named-refused.ci": "3efa27dff30f6cbe"
   },
   "units": {
-    "internal/component/bgp/config/peers_otc_insertion_test.go::TestOTCExportInsertionReachesRolelessDestination": "5e7d14e00fca03c6",
+    "internal/component/bgp/config/rfc9234_peers_otc_insertion_test.go::TestOTCExportInsertionReachesRolelessDestination": "5e7d14e00fca03c6",
     "internal/component/bgp/plugins/role/rfc9234_otc_procedures_test.go::TestRFC9234OTCProceduresSurviveOperatorSettings": "2615053717a3caac",
     "internal/component/bgp/plugins/role/rfc9234_otc_test.go::TestOTCEgressWireBytesCheck": "0768d947b0298e2e",
     "test/parse/role-member-inactive-refused.ci": "5444fccf678e94bb",
