@@ -673,7 +673,9 @@ func ValidateInteractiveDecls(commands []rpc.CommandDecl) error {
 	return nil
 }
 
-func validVerbList() string {
+// ValidVerbList returns a comma-separated list of valid CLI command verbs
+// derived from the command verb registry.
+func ValidVerbList() string {
 	return textbuf.Join(command.VerbList(), ", ")
 }
 
@@ -698,7 +700,7 @@ func ValidateCommandName(name string) error {
 		}
 	}
 	if !command.IsVerb(tokens[0]) {
-		return fmt.Errorf("command name %q has unknown verb %q (valid verbs: %s)", name, tokens[0], validVerbList())
+		return fmt.Errorf("command name %q has unknown verb %q (valid verbs: %s)", name, tokens[0], ValidVerbList())
 	}
 	if findings := grammar.CheckName(name); len(findings) > 0 {
 		f := findings[0]

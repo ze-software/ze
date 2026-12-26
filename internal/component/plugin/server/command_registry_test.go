@@ -581,7 +581,7 @@ func TestValidateCommandNameErrorNamesOffender(t *testing.T) {
 	}
 	assert.Contains(t, err.Error(), `"frob status"`, "names the offending command")
 	assert.Contains(t, err.Error(), `"frob"`, "names the bad verb")
-	assert.Contains(t, err.Error(), validVerbList(), "lists valid verbs from the registry")
+	assert.Contains(t, err.Error(), stage1.ValidVerbList(), "lists valid verbs from the registry")
 }
 
 // TestHiddenCommandExcludedFromCompletion verifies that hidden commands are
