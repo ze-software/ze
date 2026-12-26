@@ -115,11 +115,19 @@ const (
 	vppSRv6MissingTableLine = "VPP holds no IPv4 table 1003"
 )
 
-// vppSRv6ManagedConfig makes Ze run VPP itself. Its memory is on ordinary pages, so
-// the host needs no hugepage reservation. The main route table is in VPP table 7:
-// VPP's own default is table 0, so with table 0 the proof could not tell whether
-// VPP follows the table that Ze gives a policy.
-const vppSRv6ManagedConfig = `bus {
+// vppSRv6ManagedConfig makes Ze run VPP itself and configures the local SRv6
+// locator prefix for binding SID allocation. Its memory is on ordinary pages,
+// so the host needs no hugepage reservation. The main route table is in VPP
+// table 7: VPP's own default is table 0, so with table 0 the proof could not
+// tell whether VPP follows the table that Ze gives a policy.
+const vppSRv6ManagedConfig = `segment-routing {
+    srv6 {
+        locator local {
+            prefix ` + vppSRv6LocatorNet + `;
+        }
+    }
+}
+bus {
     endpoint srv6-evidence {
         external {
             run "exec /run/vpp/srv6-probe -test.run ^TestVPPSRv6ManagedProbe$ -test.v -test.timeout 140s -vpp-srv6-plugin > /run/vpp/srv6-managed.log 2>&1";

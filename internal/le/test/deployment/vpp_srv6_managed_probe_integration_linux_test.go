@@ -37,12 +37,16 @@ var vppSRv6Plugin = flag.Bool("vpp-srv6-plugin", false, "run the managed VPP pro
 // not a production test hook. The separate BGP probe covers the main-table
 // producer; this probe covers tenant identity and production reconnect replay.
 //
-// VALIDATES: spec-vrf-2-route-tables AC-22 on a real VPP. With `fib vpp table-id 7`
-// one prefix of the main table and of tables 1001 and 1002 is steered in VPP tables
-// 7, 1001 and 1002, and each policy looks its outer packet up in VPP table 7. Only
+// VALIDATES: spec-vrf-2-route-tables AC-22 and spec-vpp-srv6-service-policy
+// AC-6 on a real VPP. With `fib vpp table-id 7` and configured locator
+// vppSRv6LocatorNet, one prefix of the main table and of tables 1001 and 1002
+// is steered in VPP tables 7, 1001 and 1002, every policy and steering BSID
+// lies inside the configured locator prefix (excluding host offset 0 and the
+// remote SID), and each policy looks its outer packet up in VPP table 7. Only
 // that table has a route to the SIDs, so a packet that leaves proves the lookup.
 // PREVENTS: an outer lookup in VPP's default table 0, or in the table of the
-// steered prefix, and a withdrawal that takes the steering of another table.
+// steered prefix, a BSID outside the configured locator or at host offset 0,
+// and a withdrawal that takes the steering of another table.
 func TestVPPSRv6ManagedProbe(t *testing.T) {
 	if !*vppSRv6Plugin {
 		t.Skip("managed VPP plugin personality is started by the native harness")

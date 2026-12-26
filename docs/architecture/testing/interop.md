@@ -879,23 +879,33 @@ runs their real container and packet probes rather than substituting guest mocks
 <!-- source: internal/le/test/deployment/vppiface.go -- newVPPIface, containerSpec -->
 
 The compiled peer sends IPv4/unicast MP_REACH with an IPv6 next hop and an
-RFC 9252 L3 Service TLV through a real BGP session. Only Ze installs service
-policies and steering. The probe reads VPP's policy and steering dumps and CLI
-output. It requires an encapsulation policy whose single segment is the received
-SID, a distinct local BSID, and matching prefix steering in table zero. Two
-prefixes share a policy. A normal Ze restart against the still-running external
-VPP must retain the confirmed BSID identity without duplicates and resume packet
-forwarding. Withdrawal of one, replacement of one SID, last-user withdrawal,
-and reinstallation each have state and packet assertions.
-<!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- TestVPPSRv6ServiceRouteProbe, vppSRv6StateMatches -->
+RFC 9252 L3 Service TLV through a real BGP session. Both the external and
+managed phases configure `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }`
+(disjoint from the `2001:db8:94::/64` link network and `2001:db8:95::/64`
+remote SID network). Only Ze installs service policies and steering. The probe
+reads VPP's live `sr_policies_dump` and `sr_steering_pol_dump` and CLI output.
+It requires an encapsulation policy whose single segment is the received SID,
+matching prefix steering in table zero, and on every installed policy and
+steering entry a local BSID inside the configured locator prefix
+(`locatorPrefix.Contains(bsid)`), never equal to the locator network address
+(`bsid != locatorPrefix.Addr()`), and distinct from the received SID
+(`bsid != sid`). Two prefixes share a policy. A normal Ze restart against the
+still-running external VPP must retain the confirmed BSID identity without
+duplicates and resume packet forwarding. Withdrawal of one, replacement of one
+SID, last-user withdrawal, and reinstallation each have state and packet
+assertions.
+<!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- TestVPPSRv6ServiceRouteProbe, vppSRv6StateMatches, vppSRv6RoutesMatch -->
 
 The same harness then switches to Ze-managed VPP. A test-only external plugin
 uses the existing `sdk.Plugin.EmitEvent` ingress to publish best-change entries
 for the same prefix in the main table (254) and in tenant tables 1001 and 1002.
 This is a separate producer contract from the BGP/sysrib path above, not a claim
-of BGP VRF configuration. Ze runs with `fib vpp table-id 7`, so VPP must steer the
-prefix in its tables 7, 1001 and 1002, and every policy must look its outer packet
-up in table 7. Only table 7 has a route to the SIDs, and the probe checks that
+of BGP VRF configuration. Ze runs with `fib vpp table-id 7` and the same
+`2001:db8:96::/64` `segment-routing srv6 locator`, so VPP must steer the
+prefix in its tables 7, 1001 and 1002, every policy must look its outer packet
+up in table 7, and every policy and steering BSID in VPP's live dumps must
+satisfy `locatorPrefix.Contains(bsid)`, `bsid != locatorPrefix.Addr()`, and
+`bsid != sid`. Only table 7 has a route to the SIDs, and the probe checks that
 table 0 has none. Table 0 is VPP's own default, so a lookup there would lose the
 packet, and each packet that leaves proves the lookup in table 7. A route of table
 1003, which VPP does not hold, must steer nothing, and Ze must log its refusal.
@@ -964,7 +974,8 @@ reachability validation, remote decapsulation, or external-VPP reconnect support
 <!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- vppSRv6Underlay -->
 <!-- source: internal/le/test/deployment/vpp_srv6_pg_integration_linux_test.go -- vppSRv6PGUnderlay, vppSRv6PGPacket, vppSRv6PGGenerated -->
 
-Synthetic oracle tests check rejection of wrong policy bindings, tables, SIDs,
+Synthetic oracle tests check rejection of wrong policy bindings, BSIDs outside
+the configured locator or at host offset 0, reused Service SIDs, tables, SIDs,
 and packet fields. They are not dataplane evidence. A real proof requires an
 executed, non-skipped `TestVPPSRv6ServiceRoute` result. For discrimination, omit
 policy creation in `(*govppSRv6Backend).acquirePolicy`, rerun the command above
@@ -1878,11 +1889,12 @@ moves the Linux end of the TAP into the container at the other end. That needs
 | `bgp-named-netns` | A port gets its Linux side in a named namespace on the first commit after that namespace exists, and learns nothing from router advertisements there |
 | `bgp-over-tunnel` | BGP over GRE, IPIP, VXLAN and WireGuard, with a TTL of 1. VPP forwards to the WireGuard peer by the routes Ze keeps, for each form of `allowed-ips`, through commits and a restart of Ze, and with `lcp { enabled false; }` |
 | `bgp-far-neighbor` | Ze reports a neighbor that VPP has a route to and Linux has not, and the session comes up with `fib vpp` and `fib kernel` both set |
-| `bgp-srv6-change` | No packet is lost while Ze changes a prefix from IP to SRv6 and back, and SRv6 is used after a Ze that was killed left the IP route in VPP. A second Ze, in the container that sends the traffic, sends both routes, so FRR's own SRv6 encoding is not part of the proof |
+| `bgp-srv6-change` | Ze configures `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }`. No packet is lost while Ze changes a prefix from IP to SRv6 and back, SRv6 is used after a Ze that was killed left the IP route in VPP, and every SRv6 phase checks VPP's live `show sr policies` and `show sr steering-policies` output so every policy and steering BSID satisfies `locatorPrefix.Contains(bsid)`, `bsid != locatorPrefix.Addr()`, and `bsid != sid`. A second Ze, in the container that sends the traffic, sends both routes, so FRR's own SRv6 encoding is not part of the proof |
 <!-- source: internal/le/test/deployment/vppifacebgp.go -- bgpScenarios -->
 <!-- source: internal/le/test/deployment/vppifacebgpnetns.go -- proveSettingRefused, proveNamedNetns -->
 <!-- source: internal/le/test/deployment/vppifacebgptunnel.go -- proveOverTunnel, proveFarNeighbor -->
-<!-- source: internal/le/test/deployment/vppifacebgpsrv6.go -- proveSRv6Change, measureTable -->
+<!-- source: internal/le/test/deployment/vppifacebgpsrv6.go -- proveSRv6Change, checkVPPSRv6CLIState, measureTable -->
+<!-- source: internal/le/test/deployment/vpp_srv6_cli_test.go -- TestCheckVPPSRv6CLIState -->
 <!-- source: internal/le/test/deployment/vppifacebgpproofs.go -- proveRouteWins, proveSession, provePortWithoutPair, provePairLate, proveBondMove, proveVPPElsewhere -->
 
 The run stops at the first scenario that fails. To run only some, name them,
@@ -3953,15 +3965,23 @@ Two choices are load-bearing:
   `--host-record` per line, no upstream and no hosts file, then waits until
   `nslookup` over the lab network returns every record. So a scenario can boot Ze
   while DNS is down and bring it up later, the home CPE's "boot before DNS" case.
-- **Ze asks this server and nothing else.** The lab mounts a `resolv.conf` naming
-  172.28.0.8 alone (`options timeout:1 attempts:1`) over Ze's `/etc/resolv.conf`,
-  which replaces Docker's own file and its embedded resolver. While dnsmasq is down a
-  query is refused at once, so the DNS-down phase measures Ze's backoff rather than a
-  resolver timeout.
+- **Ze asks this server and nothing else.** Each DNS scenario's `ze.conf`
+  configures `system { name-server 172.28.0.8 { source-address auto; } dns { timeout 1; } }`,
+  so Ze resolves `vpn.example.net` strictly through its own DNS client and never
+  reads `/etc/resolv.conf`. The lab mounts a decoy `resolv.conf` naming
+  `172.28.0.9` alone over Ze's `/etc/resolv.conf` (replacing Docker's embedded
+  resolver) and starts a decoy dnsmasq listener on `172.28.0.9` verified live by
+  a canary query (`canary.decoy.invalid`) and answering `vpn.example.net` with a
+  wrong address (`172.28.0.99`). While dnsmasq on `172.28.0.8` is down a query is
+  refused at once, so the DNS-down phase measures Ze's backoff rather than a
+  resolver timeout, and the checker verifies at the end that the decoy received
+  zero queries from Ze.
 
 Ze's SPD catch-all DISCARD (`vpn ipsec unmatched discard`, the default) drops Ze's own
 DNS query like any other clear traffic, so each scenario's `ze.conf` carries a
-`policy lab-dns` bypass to 172.28.0.8 at order 1000, ahead of the tunnel's 2000. An
+`policy lab-dns` bypass to `172.28.0.8/32` at order 1000 (and a `policy lab-dns-decoy`
+bypass to `172.28.0.9/32` at order 1001 so any regression reading `/etc/resolv.conf`
+reaches the decoy instead of being silently dropped), ahead of the tunnel's 2000. An
 operator with a DNS-named peer writes the same entry for their resolver
 (`docs/guide/ipsec.md`, "The catch-all entry").
 
@@ -5143,14 +5163,14 @@ the CPE mounts the rendered file, so no scenario carries a CPE file of its
 own: the access chain's scenarios below run it too. A scenario that needs a case the VyOS source cannot state inserts lab-only text into the rendered file at an anchor the file holds once (`cpeAddition`, `home_lab_render.go`), so `ze-cpe.conf` and its record stay the conversion: `access-up` adds a subnet left on the `dns-source` default, because a VyOS subnet with no `option name-server` converts to `source configured`. The lab adds a `lan` link (VLAN 194, no prefix: the CPE numbers it,
 `br0` on `eth2`) and an `internet` link (VLAN 196, `198.51.100.0/24`) the LNS
 routes, beside the access chain's `access` (VLAN 193) and `core` (VLAN 195);
-`dns` (Knot, `192.0.2.53`) answers `vpn.example.net`. The prepare step also
-writes a `resolv.conf` naming the converted configuration's static
-`system name-server`, which the CPE mounts at `/etc/resolv.conf`: on the
-appliance that path links to `/tmp/resolv.conf`, the file Ze writes, so Go's
-resolver (the one IKE uses for the remote-address name) asks the configured
-server, while Docker's own file names only `127.0.0.11`, and Ze's write by
-rename cannot be followed by a bind mount. `access-up` proves Ze's own file
-names the same single server. The converted configuration sets
+`dns` (Knot, `192.0.2.53`) answers `vpn.example.net`. Ze resolves
+`vpn.example.net` exclusively through the converted configuration's
+`system name-server 192.0.2.53 { source-address auto; }` and never reads
+`/etc/resolv.conf`; the prepare step mounts a decoy `resolv.conf` naming
+`192.0.2.253` at `/etc/resolv.conf` (replacing Docker's `127.0.0.11`) so a
+regression reading `/etc/resolv.conf` cannot resolve `vpn.example.net`.
+`access-up` configures `resolv-conf-path /tmp/resolv.conf` and proves Ze's
+opt-in output writer writes `192.0.2.53` alone. The converted configuration sets
 `vpn ipsec unmatched bypass`, because VyOS installs no SPD catch-all and Ze's
 defaults to discard, which would drop the CPE's own DNS and ping in the
 clear. It names no `application-override`, so the default deny attaches

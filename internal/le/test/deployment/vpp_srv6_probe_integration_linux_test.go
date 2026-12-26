@@ -379,20 +379,25 @@ func vppSRv6State(ctx context.Context, api sr.RPCService) ([]*sr.SrPoliciesDetai
 	return gotPolicies, gotSteering, nil
 }
 
-// vppSRv6StateMatches treats dump payloads as untrusted data. A BSID's value is
-// deliberately unconstrained except that it must differ from the remote SID and
-// every steering entry must reference the policy with the matching SID segment.
+// vppSRv6StateMatches treats dump payloads as untrusted data. Every policy BSID
+// and steering BSID must lie inside the configured locator prefix
+// (vppSRv6LocatorNet), must never equal the locator network address (host
+// offset 0), must differ from the remote SID, and every steering entry must
+// reference the policy with the matching SID segment.
 func vppSRv6StateMatches(policies []*sr.SrPoliciesDetails, steering []*sr.SrSteeringPolDetails, want map[netip.Prefix]netip.Addr) error {
 	return vppSRv6RoutesMatch(policies, steering, 0, vppSRv6MainTable(want))
 }
 
 // vppSRv6RoutesMatch requires exactly the steering of want, whose keys name VPP
-// tables, and policies that look the outer packet up in VPP table outerTable.
+// tables, policies that look the outer packet up in VPP table outerTable, and
+// local BSIDs inside the configured locator prefix (excluding host offset 0 and
+// the remote SID) on every policy and steering dump entry.
 //
 // MUTATION: send FibTable 0 in (*govppSRv6Backend).acquirePolicy instead of
 // b.tableID; the managed probe, which runs with `fib vpp table-id 7`, fails here
 // on its first routes with "policy underlay table = 0, want 7".
 func vppSRv6RoutesMatch(policies []*sr.SrPoliciesDetails, steering []*sr.SrSteeringPolDetails, outerTable uint32, want map[vppSRv6RouteKey]netip.Addr) error {
+	locator := netip.MustParsePrefix(vppSRv6LocatorNet)
 	segments := make(map[netip.Addr]netip.Addr)
 	for _, policy := range policies {
 		if !policy.IsEncap {
@@ -409,6 +414,12 @@ func vppSRv6RoutesMatch(policies []*sr.SrPoliciesDetails, steering []*sr.SrSteer
 		}
 		bsid := netip.AddrFrom16(policy.Bsid)
 		sid := netip.AddrFrom16(policy.SidLists[0].Sids[0])
+		if !locator.Contains(bsid) {
+			return fmt.Errorf("policy BSID %s is outside configured locator %s", bsid, locator)
+		}
+		if bsid == locator.Addr() {
+			return fmt.Errorf("policy BSID %s uses reserved locator network address %s", bsid, locator.Addr())
+		}
 		if bsid == sid {
 			return errors.New("received SID was reused as the locally owned BSID")
 		}
@@ -442,7 +453,17 @@ func vppSRv6RoutesMatch(policies []*sr.SrPoliciesDetails, steering []*sr.SrSteer
 		if !exists {
 			return fmt.Errorf("unexpected steering prefix %s table %d", prefix, key.table)
 		}
-		if segments[netip.AddrFrom16(entry.Bsid)] != sid {
+		entryBSID := netip.AddrFrom16(entry.Bsid)
+		if !locator.Contains(entryBSID) {
+			return fmt.Errorf("steering prefix %s BSID %s is outside configured locator %s", prefix, entryBSID, locator)
+		}
+		if entryBSID == locator.Addr() {
+			return fmt.Errorf("steering prefix %s BSID %s uses reserved locator network address %s", prefix, entryBSID, locator.Addr())
+		}
+		if entryBSID == sid {
+			return fmt.Errorf("steering prefix %s reused received SID %s as BSID", prefix, sid)
+		}
+		if segments[entryBSID] != sid {
 			return fmt.Errorf("prefix %s does not bind to an owned policy with segment %s", prefix, sid)
 		}
 	}

@@ -143,9 +143,16 @@ func vppSRv6StopDaemon(t *testing.T, v *VPP, container string, daemon *running, 
 	}
 }
 
-// vppSRv6Config gives Ze the two routes that a service route needs. connected
-// publishes the network of VPP's interface, which holds the next hop, and the
-// static route leads to the network of the SIDs.
+// vppSRv6LocatorNet is the local SRv6 locator prefix configured for both the
+// external and managed phases of TestVPPSRv6ServiceRoute. It is disjoint from
+// the underlay link network (2001:db8:94::/64) and remote SID network
+// (2001:db8:95::/64).
+const vppSRv6LocatorNet = "2001:db8:96::/64"
+
+// vppSRv6Config gives Ze the two routes that a service route needs, plus the
+// local SRv6 locator from which fib-vpp allocates policy binding SIDs.
+// connected publishes the network of VPP's interface, which holds the next hop,
+// and the static route leads to the network of the SIDs.
 const vppSRv6Config = `connected {}
 static {
     table default {
@@ -153,6 +160,13 @@ static {
             next {
                 hop 2001:db8:94::2 { }
             }
+        }
+    }
+}
+segment-routing {
+    srv6 {
+        locator local {
+            prefix ` + vppSRv6LocatorNet + `;
         }
     }
 }

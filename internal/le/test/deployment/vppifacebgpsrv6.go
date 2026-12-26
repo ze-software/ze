@@ -8,6 +8,7 @@ package testdeployment
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -28,6 +29,20 @@ const (
 	// FRR takes the SRv6 header off the packets for this Service SID.
 	bgpServiceSID    = "2001:db8:5::1"
 	bgpServiceSIDNet = "2001:db8:5::/48"
+
+	// bgpSRv6LocatorNet is the local SRv6 locator prefix from which Ze allocates
+	// VPP policy binding SIDs in bgp-srv6-change. It is disjoint from all
+	// underlay, learned, and Service SID prefixes in the BGP lab.
+	bgpSRv6LocatorNet = "2001:db8:96::/64"
+
+	bgpSRv6LocatorBlock = `segment-routing {
+    srv6 {
+        locator local {
+            prefix ` + bgpSRv6LocatorNet + `;
+        }
+    }
+}
+`
 
 	// The two routes of the second Ze for the one prefix. Both lead to FRR.
 	bgpRouteIP   = "origin igp next-hop " + bgpNeighbor4 + " nlri add prefix " + bgpLearnedPort
@@ -113,7 +128,7 @@ func (l *bgpLab) rerouted(update, source string) bgpState {
 // for it cross VPP. FRR holds the prefix and answers either way, so a packet
 // without an answer was lost during a change.
 func (l *bgpLab) proveSRv6Change() error {
-	config := joined(bgpVPPBlock(""), "connected { }\n",
+	config := joined(bgpVPPBlock(""), bgpSRv6LocatorBlock, "connected { }\n",
 		bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry),
 		bgpStaticRoute(bgpServiceSIDNet, bgpNeighbor6), bgpBlock(bgpSenderPeer))
 	if err := l.startLab(); err != nil {
@@ -139,7 +154,9 @@ func (l *bgpLab) proveSRv6Change() error {
 		l.counts(l.encapsulated(), false, l.host, bgpLearnedPortIP),
 	}
 	bySRv6 := []bgpState{
-		l.rerouted(bgpRouteSRv6, fibSourceSteering), l.forwards(bgpLearnedPortIP),
+		l.rerouted(bgpRouteSRv6, fibSourceSteering),
+		l.srv6PoliciesMatch(bgpLearnedPort, bgpServiceSID, bgpSRv6LocatorNet),
+		l.forwards(bgpLearnedPortIP),
 		l.counts(l.encapsulated(), true, l.host, bgpLearnedPortIP),
 	}
 	if err := l.prove(
@@ -150,6 +167,10 @@ func (l *bgpLab) proveSRv6Change() error {
 		return err
 	}
 	if err := l.changeUnderTraffic(); err != nil {
+		return err
+	}
+	if err := l.await("VPP holds a locator-scoped SRv6 policy after traffic transitions",
+		l.srv6PoliciesMatch(bgpLearnedPort, bgpServiceSID, bgpSRv6LocatorNet)); err != nil {
 		return err
 	}
 	return l.prove(
@@ -164,6 +185,203 @@ func (l *bgpLab) proveSRv6Change() error {
 			act: func() error { return l.startZe(config) }, states: bySRv6},
 		bgpStep{name: "without the Service SID VPP uses the IP route of Ze", states: byIP},
 	)
+}
+
+type vppCLIPolicy struct {
+	bsid  netip.Addr
+	encap bool
+	sids  []netip.Addr
+}
+
+type vppCLISteering struct {
+	prefix netip.Prefix
+	bsid   netip.Addr
+}
+
+// srv6PoliciesMatch wants VPP's live SR policies and SR steering policies to
+// steer wantPrefix to wantSID via an encapsulating policy whose local BSID
+// lies inside locatorPrefix, excludes host offset 0, and differs from wantSID.
+func (l *bgpLab) srv6PoliciesMatch(wantPrefix, wantSID, locatorPrefix string) bgpState {
+	prefix := netip.MustParsePrefix(wantPrefix)
+	sid := netip.MustParseAddr(wantSID)
+	locator := netip.MustParsePrefix(locatorPrefix)
+	return func() string {
+		policies, ok := l.vppctl(l.vpp, "show sr policies")
+		if !ok {
+			return joined("VPP did not list SR policies: ", strings.TrimSpace(policies))
+		}
+		steering, ok := l.vppctl(l.vpp, "show sr steering-policies")
+		if !ok {
+			return joined("VPP did not list SR steering policies: ", strings.TrimSpace(steering))
+		}
+		if err := checkVPPSRv6CLIState(policies, steering, prefix, locator, sid); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
+}
+
+// checkVPPSRv6CLIState verifies VPP's live `show sr policies` and
+// `show sr steering-policies` CLI output. Every installed SR policy and
+// steering entry must carry a local BSID inside locatorPrefix, never host
+// offset 0 (locatorPrefix.Addr()), and never equal to wantSID.
+func checkVPPSRv6CLIState(policiesOutput, steeringOutput string, wantPrefix, locatorPrefix netip.Prefix, wantSID netip.Addr) error {
+	policies, err := parseVPPSRv6PoliciesCLI(policiesOutput)
+	if err != nil {
+		return err
+	}
+	if len(policies) == 0 {
+		return errors.New("VPP lists no SR policy: " + strings.TrimSpace(policiesOutput))
+	}
+	policyByBSID := make(map[netip.Addr]vppCLIPolicy, len(policies))
+	for _, policy := range policies {
+		if !policy.encap {
+			return fmt.Errorf("policy BSID %s is not encapsulation mode", policy.bsid)
+		}
+		if !locatorPrefix.Contains(policy.bsid) {
+			return fmt.Errorf("policy BSID %s is outside configured locator %s", policy.bsid, locatorPrefix)
+		}
+		if policy.bsid == locatorPrefix.Addr() {
+			return fmt.Errorf("policy BSID %s uses reserved locator network address %s", policy.bsid, locatorPrefix.Addr())
+		}
+		if policy.bsid == wantSID {
+			return fmt.Errorf("policy BSID %s reuses received Service SID %s", policy.bsid, wantSID)
+		}
+		if len(policy.sids) != 1 {
+			return fmt.Errorf("policy BSID %s has %d segments, want 1", policy.bsid, len(policy.sids))
+		}
+		if policy.sids[0] != wantSID {
+			return fmt.Errorf("policy BSID %s segment = %s, want %s", policy.bsid, policy.sids[0], wantSID)
+		}
+		policyByBSID[policy.bsid] = policy
+	}
+	if len(policies) != 1 {
+		return fmt.Errorf("VPP lists %d SR policies, want 1", len(policies))
+	}
+
+	entries, err := parseVPPSRv6SteeringCLI(steeringOutput)
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return errors.New("VPP lists no SR steering policy: " + strings.TrimSpace(steeringOutput))
+	}
+	for _, entry := range entries {
+		if entry.prefix != wantPrefix {
+			return fmt.Errorf("steering prefix = %s, want %s", entry.prefix, wantPrefix)
+		}
+		if !locatorPrefix.Contains(entry.bsid) {
+			return fmt.Errorf("steering BSID %s is outside configured locator %s", entry.bsid, locatorPrefix)
+		}
+		if entry.bsid == locatorPrefix.Addr() {
+			return fmt.Errorf("steering BSID %s uses reserved locator network address %s", entry.bsid, locatorPrefix.Addr())
+		}
+		if entry.bsid == wantSID {
+			return fmt.Errorf("steering BSID %s reuses received Service SID %s", entry.bsid, wantSID)
+		}
+		if _, ok := policyByBSID[entry.bsid]; !ok {
+			return fmt.Errorf("steering prefix %s references unknown policy BSID %s", entry.prefix, entry.bsid)
+		}
+	}
+	if len(entries) != 1 {
+		return fmt.Errorf("VPP lists %d SR steering policies, want 1", len(entries))
+	}
+	return nil
+}
+
+func parseVPPSRv6PoliciesCLI(output string) ([]vppCLIPolicy, error) {
+	var policies []vppCLIPolicy
+	for line := range strings.SplitSeq(output, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if _, after, found := strings.Cut(trimmed, "BSID:"); found {
+			fields := strings.Fields(after)
+			if len(fields) == 0 {
+				return nil, fmt.Errorf("missing BSID address in %q", trimmed)
+			}
+			bsid, err := netip.ParseAddr(strings.TrimRight(fields[0], ",;"))
+			if err != nil {
+				return nil, fmt.Errorf("parse policy BSID %q: %w", fields[0], err)
+			}
+			policies = append(policies, vppCLIPolicy{bsid: bsid})
+			continue
+		}
+		if len(policies) == 0 {
+			continue
+		}
+		current := &policies[len(policies)-1]
+		if _, after, found := strings.Cut(trimmed, "Behavior:"); found {
+			behavior := strings.ToLower(strings.TrimSpace(after))
+			if strings.HasPrefix(behavior, "encap") {
+				current.encap = true
+			}
+			continue
+		}
+		if _, after, found := strings.Cut(trimmed, "<"); found {
+			inside, _, closed := strings.Cut(after, ">")
+			if !closed {
+				return nil, fmt.Errorf("unterminated segment list in %q", trimmed)
+			}
+			for token := range strings.FieldsSeq(inside) {
+				cleaned := strings.TrimRight(token, ",")
+				if cleaned == "" {
+					continue
+				}
+				sid, err := netip.ParseAddr(cleaned)
+				if err != nil {
+					return nil, fmt.Errorf("parse policy segment %q: %w", cleaned, err)
+				}
+				current.sids = append(current.sids, sid)
+			}
+		}
+	}
+	return policies, nil
+}
+
+func parseVPPSRv6SteeringCLI(output string) ([]vppCLISteering, error) {
+	var entries []vppCLISteering
+	for line := range strings.SplitSeq(output, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		fields := strings.Fields(trimmed)
+		if len(fields) == 0 {
+			continue
+		}
+		if strings.EqualFold(fields[0], "L2") {
+			return nil, fmt.Errorf("unexpected L2 steering entry %q", trimmed)
+		}
+		if !strings.EqualFold(fields[0], "L3") {
+			continue
+		}
+		if len(fields) < 2 {
+			return nil, fmt.Errorf("malformed L3 steering entry %q", trimmed)
+		}
+		prefix, err := netip.ParsePrefix(fields[1])
+		if err != nil {
+			return nil, fmt.Errorf("parse steering prefix %q: %w", fields[1], err)
+		}
+		var bsid netip.Addr
+		for i := 2; i < len(fields)-1; i++ {
+			if !strings.EqualFold(fields[i], "BSID") {
+				continue
+			}
+			parsed, err := netip.ParseAddr(strings.TrimRight(fields[i+1], ",;"))
+			if err != nil {
+				return nil, fmt.Errorf("parse steering BSID %q: %w", fields[i+1], err)
+			}
+			bsid = parsed
+			break
+		}
+		if !bsid.IsValid() {
+			return nil, fmt.Errorf("steering entry %q carries no policy BSID", trimmed)
+		}
+		entries = append(entries, vppCLISteering{prefix: prefix, bsid: bsid})
+	}
+	return entries, nil
 }
 
 // changeUnderTraffic changes the prefix from IP to SRv6, back, and again, while

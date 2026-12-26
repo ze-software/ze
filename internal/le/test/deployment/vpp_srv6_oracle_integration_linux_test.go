@@ -17,12 +17,15 @@ import (
 )
 
 // TestVPPSRv6StateOracle proves that policy existence alone cannot certify a
-// route: table, encapsulation, ownership, segment and steering must all agree.
+// route: table, encapsulation, locator membership, ownership, segment and
+// steering must all agree.
 func TestVPPSRv6StateOracle(t *testing.T) {
 	first := netip.MustParsePrefix("10.94.1.0/24")
 	second := netip.MustParsePrefix("10.94.2.0/24")
 	sid := netip.MustParseAddr(vppSRv6SIDOne)
-	bsid := netip.MustParseAddr("fd00:94::1")
+	locator := netip.MustParsePrefix(vppSRv6LocatorNet)
+	bsid := locator.Addr().Next()
+	outsideBSID := netip.MustParseAddr("fd00:94::1")
 	want := map[netip.Prefix]netip.Addr{first: sid, second: sid}
 	for _, test := range []struct {
 		name   string
@@ -35,11 +38,26 @@ func TestVPPSRv6StateOracle(t *testing.T) {
 		{name: "wrong-remote-sid", mutate: func(policy *sr.SrPoliciesDetails, _ []*sr.SrSteeringPolDetails) {
 			policy.SidLists[0].Sids[0] = netip.MustParseAddr(vppSRv6SIDTwo).As16()
 		}},
+		{name: "bsid-outside-locator", mutate: func(policy *sr.SrPoliciesDetails, entries []*sr.SrSteeringPolDetails) {
+			policy.Bsid = outsideBSID.As16()
+			for _, entry := range entries {
+				entry.Bsid = policy.Bsid
+			}
+		}},
+		{name: "bsid-locator-network-addr", mutate: func(policy *sr.SrPoliciesDetails, entries []*sr.SrSteeringPolDetails) {
+			policy.Bsid = locator.Addr().As16()
+			for _, entry := range entries {
+				entry.Bsid = policy.Bsid
+			}
+		}},
 		{name: "remote-sid-used-as-bsid", mutate: func(policy *sr.SrPoliciesDetails, entries []*sr.SrSteeringPolDetails) {
 			policy.Bsid = sid.As16()
 			for _, entry := range entries {
 				entry.Bsid = policy.Bsid
 			}
+		}},
+		{name: "steering-bsid-outside-locator", mutate: func(_ *sr.SrPoliciesDetails, entries []*sr.SrSteeringPolDetails) {
+			entries[0].Bsid = outsideBSID.As16()
 		}},
 		{name: "wrong-steering-table", mutate: func(_ *sr.SrPoliciesDetails, entries []*sr.SrSteeringPolDetails) { entries[0].FibTable = 9 }},
 		{name: "wrong-traffic-type", mutate: func(_ *sr.SrPoliciesDetails, entries []*sr.SrSteeringPolDetails) {
@@ -81,6 +99,20 @@ func TestVPPSRv6StateOracle(t *testing.T) {
 			}
 		})
 	}
+	t.Run("remote-sid-inside-locator-used-as-bsid", func(t *testing.T) {
+		sidInLocator := bsid.Next()
+		wirePrefix, err := ip_types.ParsePrefix(first.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		policies := []*sr.SrPoliciesDetails{{Bsid: sidInLocator.As16(), IsEncap: true, NumSidLists: 1,
+			SidLists: []sr.Srv6SidList{{NumSids: 1, Sids: [16]ip_types.IP6Address{sidInLocator.As16()}}}}}
+		entries := []*sr.SrSteeringPolDetails{{TrafficType: sr_types.SR_STEER_API_IPV4,
+			Prefix: wirePrefix, Bsid: sidInLocator.As16()}}
+		if err := vppSRv6StateMatches(policies, entries, map[netip.Prefix]netip.Addr{first: sidInLocator}); err == nil {
+			t.Fatal("remote SID inside locator reused as BSID passed")
+		}
+	})
 	if err := vppSRv6StateMatches(nil, nil, nil); err != nil {
 		t.Fatal("empty withdrawal state: ", err)
 	}
