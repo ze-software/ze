@@ -196,10 +196,38 @@ targets say so in the target name.
 
 Real VPP daemon evidence is separate from the stub-backed VPP functional suite:
 `./le test deployment vpp` starts VPP in a Docker container that holds
-`NET_ADMIN`, `/dev/net/tun` and `/dev/vhost-net`, never
-`--privileged`, and
-proves `fib-vpp` add and withdraw against VPP's real FIB, traffic policers,
-and the IKE IPsec dataplane backend.
+`NET_ADMIN`, `/dev/net/tun` and `/dev/vhost-net` (adding `SYS_ADMIN` only when
+netns-backed scenarios such as `firewall-nat44`, `firewall-links-wait`, or
+`firewall-limit-rate` are selected), never `--privileged`, and proves
+`fib-vpp` add and withdraw against VPP's real FIB, traffic policers, the IKE
+IPsec dataplane backend, NAT44-ED (`firewall-nat44`), firewall link-hold
+enforcement (`firewall-links-wait`), and firewall `limit-rate` behavior
+(`firewall-limit-rate`).
+
+- `firewall-links-wait` drives a continuous 1 ms denied+permitted UDP sender
+  across VPP veth/AF_PACKET links to prove zero denied packets across boot
+  (with and without `snat`), commits enabling VPP or adding `firewall backend
+  vpp`, adding a third link (with and without new rules and under concurrent
+  BGP FlowSpec churn), killing VPP with `SIGKILL` (verifying the VPP link and
+  Linux LCP TAP stay down during wait), adding IPIP/GRE/WireGuard tunnels whose
+  far ends already send, external VPP commits keeping the same PID while
+  removing `limit-rate` or removing `firewall` (and leaving no `ze-hold/deny`
+  ACL), committing a link with IPv4 and IPv6 BGP sessions while the link is
+  down, OSPF reporting its interface down only after a firewall refusal, and
+  1 and 100 concurrent PPPoE subscribers (recording the maximum PPP-up to
+  first-permitted latency), plus an unprotected control confirming the same
+  sender delivers denied packets when no ACL is bound.
+- `firewall-limit-rate` verifies real-VPP `limit-rate` packet traces (ACL
+  before policer, NAT after ACL, and records the observed NAT vs policer order
+  and `ip4-unicast` feature arc), proves denied floods consume no permitted
+  rate, holds later IPv4 fragments and 802.1Q VLAN ID 0 frames on a main
+  interface within 10 % of the configured byte rate when offered twice the
+  rate, and confirms packets missing every classify table pass unthrottled.
+<!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioFirewallLinksWait, VPPScenarioFirewallLimitRate -->
+<!-- source: internal/le/test/deployment/vppevidencefirewallwait.go -- VPP.runFirewallLinksWait, vppFWWaitConfig, hasFlowSpecPassBetweenCommitParts -->
+<!-- source: internal/le/test/deployment/vppevidencefirewallwait_advanced.go -- VPP.checkFWWaitTunnels, VPP.checkFWWaitExternalVPP, VPP.checkFWWaitBGPDualStack, VPP.checkFWWaitOSPFRefusal, VPP.checkFWWaitPPPoE -->
+<!-- source: internal/le/test/deployment/vppevidencelimitrate.go -- VPP.runFirewallLimitRate, parseVPPTraceNodes, traceOrderFault, withinRateTolerance -->
+<!-- test: internal/le/test/deployment/vppevidencefirewallwait_test.go TestVPPFirewallWaitConfigsAndProbes, TestHasFlowSpecPassBetweenCommitParts, TestVPPTraceAndRateParsers, TestFWWaitCLIParsersAndPPPoELatency -->
 
 External L2TP peer evidence is separate from the in-tree L2TP fixture suite:
 `./le test deployment l2tp` starts Ze and a real `xl2tpd` LAC in a

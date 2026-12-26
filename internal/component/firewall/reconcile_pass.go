@@ -5,12 +5,16 @@
 package firewall
 
 import (
+	"context"
 	"errors"
+	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -147,7 +151,30 @@ func applyOnce(pass *reconcilePass, seen *passReport) (ReconcileResult, error) {
 	}
 	reportLinkHoldOutcome(pass, result, err, reached, seen.refusal, fellBack)
 	recordPassReports(pass, seen, result, err, reached)
+	if log := loggerPtr.Load(); log.Enabled(context.Background(), slog.LevelDebug) {
+		log.Debug("firewall: apply pass completed",
+			"owners", passCandidateOwners(pass),
+			"result", result,
+			"is-config-apply", pass.isConfigApply,
+			"err", err,
+		)
+	}
 	return result, err
+}
+
+func passCandidateOwners(pass *reconcilePass) string {
+	if pass.flush {
+		return "flush"
+	}
+	if len(pass.candidate) == 0 {
+		if pass.reapply {
+			return "reapply"
+		}
+		return "all"
+	}
+	owners := slices.Sorted(maps.Keys(pass.candidate))
+	var tb textbuf.Buffer
+	return tb.Join(owners, ",").String()
 }
 
 func reportLinkHoldOutcome(
