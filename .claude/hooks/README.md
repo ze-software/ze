@@ -560,12 +560,8 @@ Run the focused hook proof with:
 
 The behavioral category probes call their named producers; registered-name and
 allow/refusal separation tests detect a renamed producer or a non-discriminating
-probe. The source watch manifest also covers the runtime's non-test helper
-files and the session-summary implementation reached by the lifecycle hook.
-`TestHookSourcesCoverNativeProducers` discovers that population from source
-locations and package files, without a fixed file count.
+probe.
 <!-- source: internal/le/ai/hooks/fixture_grounding_test.go -- TestEveryProbeNamesARegisteredCheck, TestEveryProbeSeparatesItsAllowFromItsRefusal -->
-<!-- source: internal/le/ai/hooks/hook_population_test.go -- TestHookSourcesCoverNativeProducers -->
 
 A fixture site is a name with the exit and messages it expects. Two families
 of sites are also run through the whole `pretool-bash` action with a
@@ -581,16 +577,13 @@ here.
 <!-- source: internal/le/ai/hooks/reader_row_sites_test.go -- TestLooserBashRowsPassAsASubagentWithoutTheIdentityLine -->
 <!-- source: internal/le/hookruntime/postwrite_test.go -- TestSubagentEditFormatsAndSkipsLint -->
 
-A source seal is not a behavioral proof. Before replacing `hookSourcesDigest`,
-run the producer-bound category separation and every watched-file
-discrimination check, then get an independent review of the changed behavior
-and source population. Only then get the expected digest from
-`TestEveryStoredDigestMatchesTheTreeItRatchets` over the reviewed source.
-Its printed literal is a candidate, not permission to refresh a seal.
-`TestEveryWatchedHookSourceDiscriminates` uses an intact computed baseline,
-so an already stale expected digest cannot make its mutation checks pass.
-<!-- source: internal/le/ai/hooks/fixtures.go -- hookSourceContentDigest, checkHookSources -->
-<!-- source: internal/le/ai/hooks/hook_population_test.go -- TestEveryWatchedHookSourceDiscriminates -->
+Behavioral proof for native hooks rests on the 219 dispatcher golden rows, the
+574 expanded fixture checks, the 27 allow/refuse category probes, and each
+package's own unit tests (with catalog ratchets verified by
+`TestEveryStoredDigestMatchesTheTreeItRatchets`). The former source-file hash
+seal (`hookSourcesDigest`) was retired on 2026-12-26 by owner decision after
+empirical history showed 80 of 95 commits touching `fixtures.go` were hex-only
+reseals with zero unplanned omissions caught.
 <!-- source: internal/le/ai/hooks/parity_test.go -- TestEveryStoredDigestMatchesTheTreeItRatchets -->
 
 RFC ownership and weakening probes use isolated Git repositories with the

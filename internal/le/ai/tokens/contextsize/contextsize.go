@@ -7,11 +7,8 @@
 // Two readers need the figure. The token report (internal/le/ai/tokens) sums
 // it over every call of every transcript, and the agent-spawn hook
 // (internal/le/hookruntime) reads the last call of the main session's
-// transcript to tell the main thread it is past its handoff threshold. The
-// hook's output is under the hook source seal, so the code that decides it is
-// too: this package is listed in hookSourcePackages
-// (internal/le/ai/hooks/fixtures.go), and the token report calls Tokens rather
-// than summing the fields itself.
+// transcript to tell the main thread it is past its handoff threshold. Both
+// readers call this leaf package rather than duplicating the field sum.
 package contextsize
 
 import (

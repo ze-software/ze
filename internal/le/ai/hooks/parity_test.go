@@ -1,10 +1,10 @@
 // Related: parity.go -- every typed dispatcher row is judged in Go
-// Related: fixtures.go -- typed fixtures and actual-hook drift contracts
+// Related: fixtures.go -- typed fixtures and behavioral probe contracts
 //
 // VALIDATES: the native hook selftest owns all 219 dispatcher rows, all 413
 // Results.check sites, and their 574 concrete runtime fixture identities from
 // the typed native catalog.
-// PREVENTS: missing categories, fixtures, messages, exits, or hook source drift.
+// PREVENTS: missing categories, fixtures, messages, or exits.
 package aihooks
 
 import (
@@ -240,26 +240,12 @@ func TestNativeWeakeningProducerBindings(t *testing.T) {
 	if len(fixtureProducerBoundaries) != 3 {
 		t.Fatalf("native producer boundaries = %d, want 3", len(fixtureProducerBoundaries))
 	}
-	paths, err := hookSourceFiles(hookCheckout(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sourcePaths := make(map[string]struct{}, len(paths))
-	for _, path := range paths {
-		sourcePaths[path] = struct{}{}
-	}
 	for _, boundary := range fixtureProducerBoundaries {
 		if boundary.actionOwner != "internal/le/test/weakened/actions.go" ||
 			boundary.actionEvidence != `Verb:   "proposed"` ||
 			boundary.nativeOwner != "internal/le/test/weakened/proposed.go" ||
 			boundary.nativeEvidence == "" {
 			t.Errorf("%s native boundary = %+v", boundary.category, boundary)
-		}
-		if _, exists := sourcePaths[boundary.actionOwner]; !exists {
-			t.Errorf("%s action owner is absent from drift sources", boundary.category)
-		}
-		if _, exists := sourcePaths[boundary.nativeOwner]; !exists {
-			t.Errorf("%s native owner is absent from drift sources", boundary.category)
 		}
 	}
 }
@@ -432,56 +418,6 @@ func TestParityCatalogMutationsFailClosed(t *testing.T) {
 	}
 }
 
-func TestActualHookMessageAndExitMutationsFailClosed(t *testing.T) {
-	root := copyHookSources(t)
-	bashHook := filepath.Join(root, filepath.FromSlash("internal/le/hookruntime/bash.go"))
-	body, err := os.ReadFile(bashHook)
-	if err != nil {
-		t.Fatalf("read copied hook: %v", err)
-	}
-	original := string(body)
-	mutations := map[string]string{
-		"message": strings.Replace(original,
-			"✘ BLOCKED: go build without -o bin/",
-			"✘ BLOCKED: changed message", 1),
-		"exit": strings.Replace(original,
-			"return &verdict{2, red + bold + \"✘ BLOCKED: go build",
-			"return &verdict{1, red + bold + \"✘ BLOCKED: go build", 1),
-	}
-	for name, mutation := range mutations {
-		t.Run(name, func(t *testing.T) {
-			if mutation == original {
-				t.Fatalf("%s mutation did not match hook source", name)
-			}
-			if err := os.WriteFile(bashHook, []byte(mutation), 0o600); err != nil {
-				t.Fatalf("write mutated hook: %v", err)
-			}
-			if result := checkHookSources(root); result.Passed || result.Code != 2 {
-				t.Fatalf("mutated hook result = %+v, want code-2 failure", result)
-			}
-			if err := os.WriteFile(bashHook, body, 0o600); err != nil {
-				t.Fatalf("restore copied hook: %v", err)
-			}
-		})
-	}
-}
-
-func TestRunFailsClosedWhenHookPopulationIsMissing(t *testing.T) {
-	report, code := Run(t.TempDir())
-	if code != 2 {
-		t.Fatalf("Run code = %d, want 2", code)
-	}
-	found := false
-	for _, result := range report.Results {
-		if result.Name == "hook-source-drift" && !result.Passed {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("missing hook source report = %+v", report)
-	}
-}
-
 func TestActionOwnsUnitAndEveryRuntimeHook(t *testing.T) {
 	listing := Actions()
 	if listing.Area != area || len(listing.Actions) != 19 {
@@ -536,12 +472,6 @@ func TestEveryConfiguredHookUsesRegisteredNativeAction(t *testing.T) {
 	}
 }
 
-func copyHookSources(t *testing.T) string {
-	t.Helper()
-	root, _, _ := hookAuthorityFixture(t)
-	return root
-}
-
 // TestEveryStoredDigestMatchesTheTreeItRatchets recomputes each stored digest
 // from the data it ratchets and compares it with the constant in the package.
 // A stale constant is what `./le ai hooks unit` reports, and nothing in the
@@ -553,10 +483,6 @@ func copyHookSources(t *testing.T) string {
 // The failure prints the replacement literal, so re-baselining a ratchet is a
 // paste rather than a hand-written hex table.
 func TestEveryStoredDigestMatchesTheTreeItRatchets(t *testing.T) {
-	sources, err := hookSourceContentDigest(hookCheckout(t))
-	if err != nil {
-		t.Fatalf("read hook sources: %v", err)
-	}
 	ratchets := []struct {
 		name    string
 		current [32]byte
@@ -571,7 +497,6 @@ func TestEveryStoredDigestMatchesTheTreeItRatchets(t *testing.T) {
 			producerBoundaryDigest(fixtureProducerBoundaries[:]),
 			fixtureBoundaryDigest,
 		},
-		{"hookSourcesDigest", sources, hookSourcesDigest},
 	}
 	for _, ratchet := range ratchets {
 		if ratchet.current == ratchet.stored {

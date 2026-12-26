@@ -11,9 +11,8 @@
 // situation and range SituationalDecisions answers, so the two never disagree
 // on where a part begins or ends.
 //
-// It is its own package so the hook source seal (hookSourcePackages in
-// internal/le/ai/hooks/fixtures.go) watches exactly what decides an omitting
-// agent's start text, and not the rules generator around it.
+// It is its own leaf package so both the rules generator and hookruntime can
+// read the exact rule-set parts without pulling in the generator.
 
 package ruleset
 

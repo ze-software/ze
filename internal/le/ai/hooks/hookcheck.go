@@ -109,14 +109,14 @@ func Run(root string) (Report, int) {
 		return Report{Results: []Result{result}, Code: result.Code}, result.Code
 	}
 	report := Report{
-		Results: make([]Result, 0, len(parityCatalog)+len(fixtureCategories)+2),
+		Results: make([]Result, 0, len(parityCatalog)+len(fixtureCategories)+1),
 	}
 	parityResults, population, golden := runParity(root)
 	report.Population = population
 	report.Golden = golden
 	report.Results = append(report.Results, parityResults...)
 
-	fixtureResults, fixtureChecks := runFixtures(root)
+	fixtureResults, fixtureChecks := runFixtures()
 	report.Population.FixtureSites = len(fixtureSites)
 	report.Population.FixtureChecks = fixtureChecks
 	report.Population.FixtureSections = len(fixtureCategories)
