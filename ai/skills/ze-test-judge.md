@@ -61,16 +61,33 @@ the unit to another judge.
 
 ## Procedure
 
-1. Read the old test from HEAD (`git show HEAD:<path>`), and the new test from
-   the working tree or the diff. List what the old one asserts: each value,
-   each error, each input it drives the producer with.
-2. Read the producing code the test exercises: the function the assertion
+Separate **independence of reasoning** from the author's framing by working in
+two phases:
+
+### Phase 1 — Blind derivation from the authoritative source
+
+1. Read the authoritative requirement BEFORE inspecting the author's new test
+   or rationalizing the diff:
+   - For a unit carrying `RFC requirement: <id> <polarity>`, read the cited
+     section in `standards/rfc/full/<stem>.txt` (fetch it if absent, per
+     `ai/rules/rfc-conformance.md`). The `standards/rfc/short/` summary is never
+     the authority.
+   - For a non-RFC unit, read the governing spec acceptance criterion or
+     documented contract (`// Design:` page).
+2. Read the old test from HEAD (`git show HEAD:<path>`) and list what it
+   asserts: each value, each error, each input it drives the producer with.
+3. State what the authoritative source requires for those inputs, independent
+   of the author's one-paragraph reason and before reading the new test's
+   expectations.
+
+### Phase 2 — Comparison against the diff and producing code
+
+4. Read the producing code the test exercises: the function the assertion
    reaches, not its doc comment (`ai/rules/evidence.md`).
-3. For a unit carrying `RFC requirement: <id> <polarity>`, read the cited
-   section in `standards/rfc/full/<stem>.txt` (fetch it if absent, per
-   `ai/rules/rfc-conformance.md`). The `standards/rfc/short/` summary is never the
-   authority.
-4. Decide.
+5. Read the new test from the working tree or the diff and compare it against
+   both the old test's assertions and your Phase 1 derivation.
+6. Decide. Verify that the author's reason did not substitute for an independent
+   reading of the source.
 
 ## Verdict
 

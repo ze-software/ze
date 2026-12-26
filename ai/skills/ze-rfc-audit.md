@@ -15,32 +15,42 @@ audit; everything below serves it.
 
 ## Who runs this
 
-Instruction 7 (`./le rfc check`) and `./le rfc discriminate` are heavy, so
+Instruction 5 (`./le rfc check`) and `./le rfc discriminate` are heavy, so
 they run in the main thread (`ai/rules/commands.md`). An agent running this
-skill does instructions 1 to 6, `./le rfc audit-stamp` and `./le rfc reseal`
+skill does instructions 1 to 4, `./le rfc audit-stamp` and `./le rfc reseal`
 included, and hands the heavy lines back as owed commands: each exact line,
 what it proves and the result it expects.
 
 ## Instructions
 
 1. Use ULTRATHINK. This is judgement, not pattern-matching.
-2. READ `standards/rfc/short/$ARGUMENTS.md` — the requirement list with its ids.
-3. READ `standards/rfc/full/$ARGUMENTS.txt` — **the RFC itself**. Never audit against the summary
-   alone: the summary is the thing under audit. RFC 7606's own list once said an UPDATE
-   with no reachable NLRI must session-reset, dropping the RFC's "other than
-   MP_UNREACH_NLRI" clause — which made it demand a reset on every End-of-RIB.
-4. READ `standards/rfc/requirements/$ARGUMENTS.md` with a SHELL command, `cat` or `grep`. That file is
-   derived and untracked, and naming its path in a shell command is what rebuilds it from the
-   tree first (`preMaterializeDerived`, `internal/le/hookruntime/bash.go`). No regeneration
-   step is owed, and nothing here belongs in a commit. See "The ledger is DERIVED, never
-   committed" in `ai/skills/ze-rfc.md`.
-5. For EACH gated requirement, open every tagged test and judge it (see below).
-6. WRITE each new verdict to a pending file OUTSIDE `standards/rfc/audit/` (this session's scratch),
+2. **Phase 1 — Blind derivation from the RFC (before opening tests or code):**
+   - READ `standards/rfc/short/$ARGUMENTS.md` — the requirement list with its ids.
+   - READ `standards/rfc/full/$ARGUMENTS.txt` — **the RFC itself**. Never audit against the summary
+     alone: the summary is the thing under audit. RFC 7606's own list once said an UPDATE
+     with no reachable NLRI must session-reset, dropping the RFC's "other than
+     MP_UNREACH_NLRI" clause — which made it demand a reset on every End-of-RIB.
+   - Before reading any tagged test, implementation, or author comment, write down for each
+     gated requirement in your working notes (a) the exact normative rule from the RFC text,
+     (b) the positive input and observable outcome that MUST hold, (c) the negative boundary
+     input just outside the rule and the exact opposite outcome, and (d) any edge clause or
+     interaction that a naive test could miss. This preserves independence of reasoning so
+     an author's misreading cannot anchor your audit.
+3. **Phase 2 — Comparison against the tests and implementation:**
+   - READ `standards/rfc/requirements/$ARGUMENTS.md` with a SHELL command, `cat` or `grep`. That file is
+     derived and untracked, and naming its path in a shell command is what rebuilds it from the
+     tree first (`preMaterializeDerived`, `internal/le/hookruntime/bash.go`). No regeneration
+     step is owed, and nothing here belongs in a commit. See "The ledger is DERIVED, never
+     committed" in `ai/skills/ze-rfc.md`.
+   - For EACH gated requirement, open every tagged test and compare it against your Phase 1
+     blind expectations using the four questions below. Note every discrepancy where the test
+     follows the implementation rather than your RFC-derived expectation.
+4. WRITE each new verdict to a pending file OUTSIDE `standards/rfc/audit/` (this session's scratch),
    then run `./le rfc audit-stamp stem $ARGUMENTS from <pending file>`. It computes the
    fingerprints and writes each verdict to `standards/rfc/audit/$ARGUMENTS/<requirement-id>.json`. A verdict you
    re-made over a requirement that already has one goes in its own pending file, stamped with
    `mode rejudge` (see "Re-judging a recorded verdict").
-7. Run `./le rfc check`.
+5. Run `./le rfc check`.
 
 ## The judgement
 
