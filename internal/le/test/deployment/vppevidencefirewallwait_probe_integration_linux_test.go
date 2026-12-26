@@ -414,6 +414,26 @@ func wrapBGPMessage(msgType byte, body []byte) []byte {
 	return msg
 }
 
+func buildBGPUnicastCover(asn uint32) []byte {
+	var attrs []byte
+	// ORIGIN = IGP (0)
+	attrs = append(attrs, 0x40, 1, 1, 0)
+	// AS_PATH = AS_SEQUENCE(1, asn4)
+	asPath := []byte{0x40, 2, 6, 2, 1, 0, 0, 0, 0}
+	binary.BigEndian.PutUint32(asPath[5:9], asn)
+	attrs = append(attrs, asPath...)
+	// NEXT_HOP = 127.0.0.1
+	attrs = append(attrs, 0x40, 3, 4, 127, 0, 0, 1)
+
+	nlri := []byte{24, 198, 51, 100}
+	body := make([]byte, 4+len(attrs)+len(nlri))
+	binary.BigEndian.PutUint16(body[0:2], 0)
+	binary.BigEndian.PutUint16(body[2:4], uint16(len(attrs)))
+	copy(body[4:], attrs)
+	copy(body[4+len(attrs):], nlri)
+	return wrapBGPMessage(bgpTypeUpdate, body)
+}
+
 func buildBGPFlowSpecAnnounce(asn uint32, dstIP [4]byte) []byte {
 	// NLRI: length=6, type=1 (dest prefix), prefixlen=32, 4-byte IP.
 	nlri := []byte{6, 1, 32, dstIP[0], dstIP[1], dstIP[2], dstIP[3]}
@@ -526,6 +546,13 @@ func serveBGPConn(ctx context.Context, conn net.Conn, asn uint32, rid net.IP, ca
 		}
 	}
 
+	// Send an RFC 8955 covering IPv4 unicast route (198.51.100.0/24) before
+	// churning FlowSpec so Ze's FlowSpec validation selects every announcement.
+	cover := buildBGPUnicastCover(asn)
+	if _, err := conn.Write(cover); err != nil {
+		return
+	}
+
 	announce := buildBGPFlowSpecAnnounce(asn, [4]byte{198, 51, 100, 250})
 	withdraw := buildBGPFlowSpecWithdraw([4]byte{198, 51, 100, 250})
 	churn := time.NewTicker(fwWaitBGPChurnGap)
@@ -572,7 +599,7 @@ func runFWWaitBGPFlowSpec(t *testing.T) {
 	}
 	defer ln.Close() //nolint:errcheck // cleanup on exit
 
-	caps := [][]byte{bgpCapMP(1, 133), bgpCapAS4(uint32(*vppFWWaitBGPASN))}
+	caps := [][]byte{bgpCapMP(1, 1), bgpCapMP(1, 133), bgpCapAS4(uint32(*vppFWWaitBGPASN))}
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		<-ctx.Done()

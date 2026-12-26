@@ -52,7 +52,7 @@ const (
 	fwWaitRateRecvReady  = "FWWAIT-RATE-RECV-READY"
 	fwWaitRateStatsPref  = "FWWAIT-RATE-STATS:"
 	fwWaitPPPoEResultPre = "FWWAIT-PPPOE-RESULT:"
-	fwWaitBGPChurnGap    = 50 * time.Millisecond
+	fwWaitBGPChurnGap    = 10 * time.Millisecond
 
 	rateKindFlood      = "flood-denied-and-permit"
 	rateKindFragments  = "fragments"
@@ -478,7 +478,10 @@ bgp {
         session {
             asn { local 65001; remote 65002; }
             router-id 10.61.1.1;
-            family { ipv4/flow { prefix { maximum 1000; } } }
+            family {
+                ipv4/unicast { prefix { maximum 1000; } }
+                ipv4/flow { prefix { maximum 1000; } }
+            }
             capability { graceful-restart disable; }
         }
     }
@@ -1605,11 +1608,11 @@ func (v *VPP) checkFWWaitFlowSpecChurn(container, work string, topo *fwWaitTopol
 	}()
 
 	fsDeadline := time.Now().Add(20 * time.Second)
-	for !strings.Contains(strings.Join(seen.tailLines(), "\n"), fwWaitFlowSpecOwner) {
+	for strings.Count(strings.Join(seen.tailLines(), "\n"), fwWaitFlowSpecOwner) < 3 {
 		if !time.Now().Before(fsDeadline) {
 			return failVPPCheck(fwWaitCheckFlowSpec, "FlowSpec churn pass was not observed before commit", "", seen), nil
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 	}
 
 	recvFS, err := v.startFWWaitReceiver(container, fwWaitNewDeniedPort, 0, fwWaitStepDir+"/recv-fs.json")
@@ -1648,11 +1651,11 @@ func (v *VPP) checkFWWaitFlowSpecChurn(container, work string, topo *fwWaitTopol
 				return VPPCheck{}, err
 			}
 			waitFS := time.Now().Add(20 * time.Second)
-			for !strings.Contains(strings.Join(seen.tailLines(), "\n"), fwWaitFlowSpecOwner) {
+			for strings.Count(strings.Join(seen.tailLines(), "\n"), fwWaitFlowSpecOwner) < 3 {
 				if !time.Now().Before(waitFS) {
 					return failVPPCheck(fwWaitCheckFlowSpec, "FlowSpec churn pass was not observed before retry attempt", "", seen), nil
 				}
-				time.Sleep(200 * time.Millisecond)
+				time.Sleep(100 * time.Millisecond)
 			}
 		}
 		if err := v.resetFWWaitReceiver(topo.receiver); err != nil {
