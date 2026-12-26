@@ -16,6 +16,7 @@
 package ifacevpp
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -23,6 +24,7 @@ import (
 	"sync/atomic"
 
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/ethernet_types"
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
@@ -31,10 +33,12 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/component/vpp/incarnation"
+	"github.com/ze-software/ze/internal/core/identity"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -43,6 +47,10 @@ import (
 // (binapi field is a uint32 cast of ~0, matching the same convention used by
 // sw_interface_dump in query.go).
 const allSwIfIndex = interface_types.InterfaceIndex(^uint32(0))
+
+// loopbackMACDomain version-tags the SHA-256 input used to derive
+// deterministic locally-administered unicast MAC addresses for VPP loopbacks.
+const loopbackMACDomain = "ze:vpp:loopback-mac:v1"
 
 // nextBridgeDomainID is an auto-incrementing bridge domain ID counter.
 var nextBridgeDomainID atomic.Uint32
@@ -178,6 +186,14 @@ type backendState struct {
 	// wgRoutes records the routes to the peers of the WireGuard interfaces. It
 	// has a lock of its own (wireguard_routes.go).
 	wgRoutes wireguardRouteState
+
+	// machineIDFn and machineID cache the host identity used to derive VPP
+	// loopback MAC addresses. Guarded by opMu; shared by the backend and every
+	// OpenCommitView handle. Resolved lazily on first CreateDummy because
+	// statestore.SetStore runs during daemon startup after package init and
+	// backend construction.
+	machineIDFn func() string
+	machineID   string
 }
 
 // deleter deletes one interface through the handle and verified sw_if_index
@@ -246,6 +262,7 @@ func newVPPBackend() *vppBackendImpl {
 		names:         newNameMap(),
 		bridgeDomains: make(map[string]uint32),
 		deleters:      make(map[string]deleter),
+		machineIDFn:   defaultMachineID,
 	}}
 }
 
@@ -559,6 +576,47 @@ func (b *vppBackendImpl) resolveBridgeDomain(name string) (uint32, error) {
 
 // --- Interface lifecycle ---
 
+func defaultMachineID() string {
+	return identity.Resolve(statestore.Store())
+}
+
+// resolveMachineIDLocked returns the host machine identity used to derive VPP
+// loopback MAC addresses. It resolves lazily on first CreateDummy (never in
+// init or newVPPBackend) and caches only the first non-empty result on
+// backendState so every handle and commit view shares it. The caller MUST hold
+// opMu.
+func (b *vppBackendImpl) resolveMachineIDLocked() string {
+	if b.machineID != "" {
+		return b.machineID
+	}
+	fn := b.machineIDFn
+	if fn == nil {
+		fn = defaultMachineID
+	}
+	id := fn()
+	if id != "" {
+		b.machineID = id
+	}
+	return id
+}
+
+// deriveLoopbackMAC returns a deterministic, host-unique, locally-administered
+// unicast MAC address for a VPP loopback derived from machineID and name. VPP
+// v26.06 vnet_create_loopback_interface copies any non-zero mac_address
+// verbatim without checking unicast or locally-administered bits, so the IEEE
+// 802 bit mask is enforced here and guarantees the result is never all-zero.
+func deriveLoopbackMAC(machineID, name string) ethernet_types.MacAddress {
+	var tb textbuf.Buffer
+	tb.Str(loopbackMACDomain).Byte(0).Str(machineID).Byte(0).Str(name)
+	sum := sha256.Sum256(tb.Bytes())
+	var mac ethernet_types.MacAddress
+	copy(mac[:], sum[:6])
+	// IEEE 802: bit 1 of the first octet marks a locally administered address
+	// (guaranteeing a non-zero MAC), and bit 0 a multicast address.
+	mac[0] = (mac[0] | 0x02) &^ 0x01
+	return mac
+}
+
 func (b *vppBackendImpl) CreateDummy(name string) error {
 	b.opMu.Lock()
 	defer b.opMu.Unlock()
@@ -574,7 +632,8 @@ func (b *vppBackendImpl) CreateDummy(name string) error {
 	if _, exists := b.names.lookupIndex(name); exists {
 		return fmt.Errorf("ifacevpp: loopback %q: %w", name, iface.ErrInterfaceExists)
 	}
-	req := &interfaces.CreateLoopback{}
+	mac := deriveLoopbackMAC(b.resolveMachineIDLocked(), name)
+	req := &interfaces.CreateLoopback{MacAddress: mac}
 	reply := &interfaces.CreateLoopbackReply{}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
 		return fmt.Errorf("ifacevpp: CreateLoopback: %w", err)

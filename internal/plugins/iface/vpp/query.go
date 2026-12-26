@@ -353,9 +353,9 @@ func addrInfoOf(p ip_types.AddressWithPrefix) (iface.AddrInfo, error) {
 	return iface.AddrInfo{Address: addr.String(), PrefixLength: int(p.Len), Family: family}, nil
 }
 
-// GetMACAddress returns the L2 address of the named interface. Loopback/L3
-// interfaces have a zero MAC; callers receive "00:00:00:00:00:00" rather than
-// an error.
+// GetMACAddress returns the L2 address of the named interface. Ethernet and
+// loopback interfaces report their L2 MAC address, while L3-only interfaces
+// without an L2 address report "00:00:00:00:00:00" rather than an error.
 func (b *vppBackendImpl) GetMACAddress(name string) (string, error) {
 	info, err := b.GetLink(name)
 	if err != nil {
@@ -369,8 +369,11 @@ func (b *vppBackendImpl) GetMACAddress(name string) (string, error) {
 func (b *vppBackendImpl) LinkSpeedDuplex(_ string) (int, string) { return 0, "" }
 
 // SetMACAddress changes the L2 address of the named interface. The MAC is
-// parsed from the Ethernet-standard colon form ("aa:bb:cc:dd:ee:ff"). VPP
-// rejects multicast and broadcast MACs with a non-zero retval.
+// parsed from the Ethernet-standard colon form ("aa:bb:cc:dd:ee:ff"). In VPP
+// v26.06, sw_interface_set_mac_address returns a non-zero retval for an unknown
+// sw_if_index or an interface/driver that does not support MAC changes, and
+// copies the 6-byte address verbatim on loopbacks without checking unicast or
+// locally-administered bits.
 func (b *vppBackendImpl) SetMACAddress(ifaceName, mac string) error {
 	hw, err := net.ParseMAC(mac)
 	if err != nil {
