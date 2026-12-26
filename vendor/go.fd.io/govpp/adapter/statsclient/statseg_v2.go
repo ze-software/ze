@@ -17,6 +17,7 @@ package statsclient
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"sync/atomic"
 	"unsafe"
 
@@ -94,7 +95,7 @@ func (ss *statSegmentV2) CopyEntryData(segment dirSegment, index uint32) adapter
 	dirEntry := (*statSegDirectoryEntryV2)(segment)
 	typ := getStatType(dirEntry.directoryType, ss.getErrorVector() != nil)
 	// skip zero pointer value
-	if typ != adapter.ScalarIndex && typ != adapter.Empty && typ != adapter.ErrorIndex && dirEntry.unionData == 0 {
+	if typ != adapter.ScalarIndex && typ != adapter.Empty && typ != adapter.ErrorIndex && typ != adapter.Symlink && dirEntry.unionData == 0 {
 		debugf("data pointer not defined for %s", dirEntry.name)
 		return nil
 	}
@@ -148,11 +149,9 @@ func (ss *statSegmentV2) CopyEntryData(segment dirSegment, index uint32) adapter
 				}
 			} else {
 				data[i] = make([]adapter.Counter, 1) // expect single value
-				for j := uint32(0); j < counterVectorLength; j++ {
-					offset := uintptr(j) * unsafe.Sizeof(adapter.Counter(0))
-					if index == j {
-						data[i][0] = *(*adapter.Counter)(statSegPointer(counterVector, offset))
-						break
+				if index < counterVectorLength {
+					if ptr, ok := ss.elemInBounds(counterVector, index, unsafe.Sizeof(adapter.Counter(0))); ok {
+						data[i][0] = *(*adapter.Counter)(ptr)
 					}
 				}
 			}
@@ -183,11 +182,9 @@ func (ss *statSegmentV2) CopyEntryData(segment dirSegment, index uint32) adapter
 				}
 			} else {
 				data[i] = make([]adapter.CombinedCounter, 1) // expect single value pair
-				for j := uint32(0); j < counterVectorLength; j++ {
-					offset := uintptr(j) * unsafe.Sizeof(adapter.CombinedCounter{})
-					if index == j {
-						data[i][0] = *(*adapter.CombinedCounter)(statSegPointer(counterVector, offset))
-						break
+				if index < counterVectorLength {
+					if ptr, ok := ss.elemInBounds(counterVector, index, unsafe.Sizeof(adapter.CombinedCounter{})); ok {
+						data[i][0] = *(*adapter.CombinedCounter)(ptr)
 					}
 				}
 			}
@@ -236,11 +233,11 @@ func (ss *statSegmentV2) CopyEntryData(segment dirSegment, index uint32) adapter
 			debugf("received symlink with defined item index")
 			return nil
 		}
-		i1, i2 := ss.getSymlinkIndexes(dirEntry)
-		// use first index to get the stats directory the symlink points to
-		header := ss.loadSharedHeader(ss.sharedHeader)
-		dirVector := ss.adjust(dirVector(&header.dirVector))
-		statSegDir2 := dirSegment(uintptr(dirVector) + uintptr(i1)*unsafe.Sizeof(statSegDirectoryEntryV2{}))
+		statSegDir2, i2, ok := ss.resolveSymlink(dirEntry)
+		if !ok {
+			debugf("invalid symlink target for %s", trimDirName(dirEntry.name))
+			return nil
+		}
 
 		// retry with actual stats segment and use second index to get
 		// stats for the required item
@@ -255,6 +252,19 @@ func (ss *statSegmentV2) CopyEntryData(segment dirSegment, index uint32) adapter
 
 func (ss *statSegmentV2) UpdateEntryData(segment dirSegment, stat *adapter.Stat) error {
 	dirEntry := (*statSegDirectoryEntryV2)(segment)
+	index := ^uint32(0)
+	if getStatType(dirEntry.directoryType, ss.getErrorVector() != nil) == adapter.Symlink {
+		target, i2, ok := ss.resolveSymlink(dirEntry)
+		if !ok {
+			return fmt.Errorf("invalid symlink target for %s", trimDirName(dirEntry.name))
+		}
+		dirEntry = (*statSegDirectoryEntryV2)(target)
+		index = i2
+		targetType := getStatType(dirEntry.directoryType, ss.getErrorVector() != nil)
+		if *stat != nil && targetType != (*stat).Type() {
+			return fmt.Errorf("symlink target type %s does not match stat type %s", targetType, (*stat).Type())
+		}
+	}
 	switch (*stat).(type) {
 	case adapter.ScalarStat:
 		*stat = adapter.ScalarStat(dirEntry.unionData)
@@ -299,13 +309,33 @@ func (ss *statSegmentV2) UpdateEntryData(segment dirSegment, stat *adapter.Stat)
 				continue
 			}
 			counterVectorLength := *(*uint32)(vectorLen(counterVector))
-			data[i] = make([]adapter.Counter, counterVectorLength)
-			for j := uint32(0); j < counterVectorLength; j++ {
-				offset := uintptr(j) * unsafe.Sizeof(adapter.Counter(0))
-				val := *(*adapter.Counter)(statSegPointer(counterVector, offset))
-				data[i][j] = val
+			if index == ^uint32(0) {
+				if uint32(len(data[i])) != counterVectorLength {
+					data[i] = make([]adapter.Counter, counterVectorLength)
+				}
+				for j := uint32(0); j < counterVectorLength; j++ {
+					ptr, ok := ss.elemInBounds(counterVector, j, unsafe.Sizeof(adapter.Counter(0)))
+					if !ok {
+						break
+					}
+					data[i][j] = *(*adapter.Counter)(ptr)
+				}
+			} else {
+				if len(data[i]) != 1 {
+					data[i] = make([]adapter.Counter, 1)
+				}
+				if index < counterVectorLength {
+					if ptr, ok := ss.elemInBounds(counterVector, index, unsafe.Sizeof(adapter.Counter(0))); ok {
+						data[i][0] = *(*adapter.Counter)(ptr)
+					} else {
+						data[i][0] = 0
+					}
+				} else {
+					data[i][0] = 0
+				}
 			}
 		}
+		*stat = data
 
 	case adapter.CombinedCounterStat:
 		dirVector := ss.adjust(dirVector(&dirEntry.unionData))
@@ -326,13 +356,33 @@ func (ss *statSegmentV2) UpdateEntryData(segment dirSegment, stat *adapter.Stat)
 				continue
 			}
 			counterVectorLength := *(*uint32)(vectorLen(counterVector))
-			data[i] = make([]adapter.CombinedCounter, counterVectorLength)
-			for j := uint32(0); j < counterVectorLength; j++ {
-				offset := uintptr(j) * unsafe.Sizeof(adapter.CombinedCounter{})
-				val := *(*adapter.CombinedCounter)(statSegPointer(counterVector, offset))
-				data[i][j] = val
+			if index == ^uint32(0) {
+				if uint32(len(data[i])) != counterVectorLength {
+					data[i] = make([]adapter.CombinedCounter, counterVectorLength)
+				}
+				for j := uint32(0); j < counterVectorLength; j++ {
+					ptr, ok := ss.elemInBounds(counterVector, j, unsafe.Sizeof(adapter.CombinedCounter{}))
+					if !ok {
+						break
+					}
+					data[i][j] = *(*adapter.CombinedCounter)(ptr)
+				}
+			} else {
+				if len(data[i]) != 1 {
+					data[i] = make([]adapter.CombinedCounter, 1)
+				}
+				if index < counterVectorLength {
+					if ptr, ok := ss.elemInBounds(counterVector, index, unsafe.Sizeof(adapter.CombinedCounter{})); ok {
+						data[i][0] = *(*adapter.CombinedCounter)(ptr)
+					} else {
+						data[i][0] = adapter.CombinedCounter{}
+					}
+				} else {
+					data[i][0] = adapter.CombinedCounter{}
+				}
 			}
 		}
+		*stat = data
 
 	case adapter.NameStat:
 		dirVector := ss.adjust(dirVector(&dirEntry.unionData))
@@ -414,4 +464,53 @@ func (ss *statSegmentV2) getSymlinkIndexes(dirEntry *statSegDirectoryEntryV2) (i
 		index2 += uint32(b.Bytes()[i+4]) << (uint32(i) * 8)
 	}
 	return
+}
+
+func (ss *statSegmentV2) resolveSymlink(dirEntry *statSegDirectoryEntryV2) (dirSegment, uint32, bool) {
+	i1, i2 := ss.getSymlinkIndexes(dirEntry)
+	dirVec := ss.GetDirectoryVector()
+	if dirVec == nil || len(ss.sharedHeader) == 0 {
+		return nil, 0, false
+	}
+	if uintptr(dirVec) < uintptr(unsafe.Pointer(&ss.sharedHeader[0]))+unsafe.Sizeof(uint64(0)) {
+		return nil, 0, false
+	}
+	dirLen := *(*uint32)(vectorLen(dirVec))
+	if i1 >= dirLen {
+		return nil, 0, false
+	}
+	targetPtr, ok := ss.elemInBounds(dirVec, i1, unsafe.Sizeof(statSegDirectoryEntryV2{}))
+	if !ok {
+		return nil, 0, false
+	}
+	target := (*statSegDirectoryEntryV2)(targetPtr)
+	if getStatType(target.directoryType, ss.getErrorVector() != nil) == adapter.Symlink {
+		return nil, 0, false
+	}
+	return dirSegment(targetPtr), i2, true
+}
+
+func (ss *statSegmentV2) elemInBounds(base dirVector, index uint32, elemSize uintptr) (unsafe.Pointer, bool) {
+	if len(ss.sharedHeader) == 0 || elemSize == 0 {
+		return nil, false
+	}
+	start := uintptr(unsafe.Pointer(&ss.sharedHeader[0]))
+	end := start + uintptr(len(ss.sharedHeader))
+	b := uintptr(base)
+	if b < start || b >= end {
+		return nil, false
+	}
+	if uintptr(index) >= (end-b)/elemSize {
+		return nil, false
+	}
+	return unsafe.Add(unsafe.Pointer(base), uintptr(index)*elemSize), true
+}
+
+func trimDirName(raw [128]byte) []byte {
+	for i, b := range raw {
+		if b == 0 {
+			return raw[:i]
+		}
+	}
+	return raw[:]
 }

@@ -651,8 +651,14 @@ func (sc *StatsClient) updateStatOnIndex(entry *adapter.StatEntry, vector dirVec
 	dirPtr, dirName, dirType := sc.GetStatDirOnIndex(vector, entry.Index)
 	if len(dirName) == 0 ||
 		!bytes.Equal(dirName, entry.Name) ||
-		dirType != entry.Type ||
 		entry.Data == nil {
+		return nil
+	}
+	if entry.Symlink {
+		if dirType != adapter.Symlink {
+			return nil
+		}
+	} else if dirType != entry.Type {
 		return nil
 	}
 	if err := sc.UpdateEntryData(dirPtr, &entry.Data); err != nil {

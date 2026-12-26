@@ -267,12 +267,21 @@ func (c *StatsConnection) GetSystemStats(sysStats *api.SystemStats) (err error) 
 		case SystemStats_VectorRatePerWorker:
 			var vals []uint64
 			if ss, ok := stat.Data.(adapter.SimpleCounterStat); ok {
-				vals = make([]uint64, len(ss))
-				for w := range ss {
-					if ss[w] == nil {
-						continue
+				if len(ss) == 1 {
+					if len(ss[0]) > 0 {
+						vals = make([]uint64, len(ss[0]))
+						for w, v := range ss[0] {
+							vals[w] = uint64(v)
+						}
 					}
-					vals[w] = uint64(ss[w][0])
+				} else if len(ss) > 1 {
+					vals = make([]uint64, len(ss))
+					for w := range ss {
+						if len(ss[w]) == 0 {
+							continue
+						}
+						vals[w] = uint64(ss[w][0])
+					}
 				}
 			}
 			sysStats.VectorRatePerWorker = vals
