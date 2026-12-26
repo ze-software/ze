@@ -397,10 +397,14 @@ func behaviorSHA(path, text string) string {
 // them identically.
 func sealDiscrimination(tree string, covers map[Cover][]Tag,
 	unsealed *DiscriminationRecord) (DiscriminationRecord, error) {
+	return sealDiscriminationWithReader(newSourceReader(tree), covers, unsealed)
+}
+
+func sealDiscriminationWithReader(reader *sourceReader, covers map[Cover][]Tag,
+	unsealed *DiscriminationRecord) (DiscriminationRecord, error) {
 	// A deliberate copy: sealing answers a new record and never writes through to
 	// the caller's.
 	record := *unsealed
-	reader := newSourceReader(tree)
 	index := newScopeIndex()
 
 	unit, held, err := resolveKeyText(reader.read, index, record.Unit, record.Source)

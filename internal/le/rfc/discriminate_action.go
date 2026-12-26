@@ -67,6 +67,12 @@ const (
 	// on disk while pending removal are masked out of the observation overlay.
 	keyRemove     = "remove"
 	keyRemoveList = "remove-list"
+	// keyRecordFile, keyRecordFileList, and keyRecordHunks match `./le commit create`
+	// so an observation can isolate itself from unrelated dirty Go files on a shared
+	// checkout.
+	keyRecordFile     = "file"
+	keyRecordFileList = "file-list"
+	keyRecordHunks    = "hunks"
 )
 
 // How long one observation may take.
@@ -169,6 +175,13 @@ type recordRequest struct {
 	// touching the working tree.
 	removeDirect []string
 	removeLists  []string
+	// fileDirect, fileLists, and hunkSpecs optionally isolate the observation
+	// overlay to HEAD plus the caller's commit selection on a shared checkout.
+	fileDirect []string
+	fileLists  []string
+	hunkSpecs  []string
+	// scopeOverlay holds the resolved commit-isolation overlay once built.
+	scopeOverlay commitScopeOverlay
 }
 
 // discriminateRecordAnswer records one proof or one escape in this checkout.
@@ -193,6 +206,9 @@ func discriminateRecordAnswer(args leaction.Arguments) (any, int) {
 		zeStateExcluded: zeStateExclusionsOf(args.Values(keyZeStateExcluded)),
 		removeDirect:    args.Values(keyRemove),
 		removeLists:     args.Values(keyRemoveList),
+		fileDirect:      args.Values(keyRecordFile),
+		fileLists:       args.Values(keyRecordFileList),
+		hunkSpecs:       args.Values(keyRecordHunks),
 	})
 	if err != nil {
 		leaction.ReportError(err)
@@ -337,7 +353,11 @@ func recordDiscrimination(tree string, request recordRequest) (discriminationRec
 	if err != nil {
 		return discriminationRecordReport{}, err
 	}
-	reader := newSourceReader(tree)
+	scopeOverlay, err := buildCommitScopeOverlay(tree, &request)
+	if err != nil {
+		return discriminationRecordReport{}, err
+	}
+	reader := scopeOverlay.sourceReader(tree)
 	index := newScopeIndex()
 	covers, err := tagCovers(reader, index, collected.Tags)
 	if err != nil {
@@ -362,6 +382,10 @@ func recordDiscrimination(tree string, request recordRequest) (discriminationRec
 		ZeStateExcluded: request.zeStateExcluded,
 		Source:          discriminationRecordRel(stem, request.rid),
 	}
+	if err := scopeOverlay.validateUnitAndProducer(tag.File, record.Producer); err != nil {
+		return discriminationRecordReport{}, err
+	}
+	request.scopeOverlay = scopeOverlay
 	observed, err := observeFor(tree, reader, index, carrier, tag, &record, request,
 		setup.FunctionalHostPreflight)
 	if err != nil {
@@ -391,7 +415,7 @@ func recordDiscrimination(tree string, request recordRequest) (discriminationRec
 func sealAndStore(tree, stem string, reader *sourceReader, index *scopeIndex, table []Carrier,
 	covers map[Cover][]Tag, record *DiscriminationRecord,
 	observed ObservedRed) (discriminationRecordReport, error) {
-	sealed, err := sealDiscrimination(tree, covers, record)
+	sealed, err := sealDiscriminationWithReader(reader, covers, record)
 	if err != nil {
 		return discriminationRecordReport{}, err
 	}
@@ -542,15 +566,8 @@ func observeFor(tree string, reader *sourceReader, index *scopeIndex, carrier Ca
 	if err != nil {
 		return ObservedRed{}, err
 	}
-	removed, err := loadRemovedOverlayPaths(tree, request.removeDirect, request.removeLists)
-	if err != nil {
-		return ObservedRed{}, err
-	}
-	absent, err := absentOverlayFiles(tree, removed, tag.File, record.Producer)
-	if err != nil {
-		return ObservedRed{}, err
-	}
-	runner.absent = absent
+	runner.reader = reader
+	runner.absent = request.scopeOverlay.files
 	if err := runner.selectGuestImage(request.image); err != nil {
 		return ObservedRed{}, err
 	}

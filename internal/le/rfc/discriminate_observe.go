@@ -70,10 +70,11 @@ type observationRunner struct {
 	// root is true when the unit's test declares guestRootDirective, so its
 	// guest run is elevated (guestRunArgv).
 	root bool
-	// absent masks tracked files pending commit removal out of Go builds
-	// through -overlay so recording succeeds before the commit script deletes
-	// the untouched working-tree copies.
+	// absent masks tracked files pending commit removal (and unrelated dirty Go
+	// files when commit-isolated) through Go's -overlay without touching disk.
 	absent []testoverlay.File
+	// reader provides source contents consistent with absent/commit overlays.
+	reader *sourceReader
 }
 
 // newObservationRunner resolves everything one observation needs before any of
@@ -251,14 +252,23 @@ func (o *observationRunner) runAlone(alone PairedBreak, files []testoverlay.File
 		Seconds: int(time.Since(started).Seconds()), Green: o.greenLine(output)}, nil
 }
 
-// withAbsent merges pending commit-removal deletions ahead of break overlays
-// without mutating files.
+// withAbsent merges pending commit-removal and isolation overlays with break
+// overlays, letting break entries override any base entry for the same Rel.
 func (o *observationRunner) withAbsent(files []testoverlay.File) []testoverlay.File {
 	if len(o.absent) == 0 {
 		return files
 	}
+	overrides := make(map[string]bool, len(files))
+	for _, f := range files {
+		overrides[f.Rel] = true
+	}
 	merged := make([]testoverlay.File, 0, len(o.absent)+len(files))
-	merged = append(merged, o.absent...)
+	for _, base := range o.absent {
+		if overrides[base.Rel] {
+			continue
+		}
+		merged = append(merged, base)
+	}
 	merged = append(merged, files...)
 	return merged
 }
@@ -414,7 +424,11 @@ func (o *observationRunner) requireKeyReached(covered coverageSet, key string) e
 	if err != nil {
 		return err
 	}
-	lines, refusal := producerLineSpan(o.tree, rel, symbol)
+	reader := o.reader
+	if reader == nil {
+		reader = newSourceReader(o.tree)
+	}
+	lines, refusal := producerLineSpanWithReader(reader, rel, symbol)
 	if refusal != "" {
 		var tb textbuf.Buffer
 		return parseErr(tb.Str(key).Str(" does not resolve in this tree: ").Str(refusal).
@@ -699,15 +713,19 @@ func (o *observationRunner) environment(overlay string) []string {
 // the break disabled: `Type.Method` names that receiver's method, and a bare
 // name several methods share is refused rather than read as the first of them.
 func producerLineSpan(tree, rel, symbol string) (lineRange, string) {
+	return producerLineSpanWithReader(newSourceReader(tree), rel, symbol)
+}
+
+func producerLineSpanWithReader(reader *sourceReader, rel, symbol string) (lineRange, string) {
 	if symbol == "" {
 		return lineRange{}, "the key names the whole file, and coverage is judged over one function"
 	}
-	raw, err := os.ReadFile(treePath(tree, rel)) // #nosec G304 -- a repo-relative path fingerprintKey validated
-	if err != nil {
+	textPtr := reader.read(rel)
+	if textPtr == nil {
 		var tb textbuf.Buffer
-		return lineRange{}, tb.Str("cannot read ").Str(rel).Str(": ").Str(err.Error()).String()
+		return lineRange{}, tb.Str("cannot read ").Str(rel).String()
 	}
-	content := string(raw)
+	content := *textPtr
 	index := newScopeIndex()
 	text, refusal := index.keyText(rel, content, symbol)
 	if refusal != "" {

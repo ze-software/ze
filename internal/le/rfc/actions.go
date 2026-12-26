@@ -96,6 +96,11 @@ var actions = leaction.New(area,
 			// before the commit script deletes the working-tree copies.
 			{Keyword: keyRemove, Kind: leaction.KindPath, Help: "tracked path masked via overlay while pending removal", Value: keyPath, Requirement: leaction.Optional, Repeat: true},
 			{Keyword: keyRemoveList, Kind: leaction.KindPath, Help: "file of tracked paths masked via overlay while pending", Value: keyPath, Requirement: leaction.Optional, Repeat: true},
+			// Optional commit selection isolating the observation overlay from
+			// unrelated dirty Go files in a shared checkout.
+			{Keyword: keyRecordFile, Kind: leaction.KindPath, Help: "path included in commit-isolated record overlay", Value: keyPath, Requirement: leaction.Optional, Repeat: true},
+			{Keyword: keyRecordFileList, Kind: leaction.KindPath, Help: "file of paths for commit-isolated record overlay", Value: keyPath, Requirement: leaction.Optional, Repeat: true},
+			{Keyword: keyRecordHunks, Kind: leaction.KindString, Help: "patch for one shared path as '<path> <patch>'", Value: "path patch", Requirement: leaction.Optional, Repeat: true},
 		},
 		AnswerArgs: discriminateRecordAnswer},
 	leaction.Action{

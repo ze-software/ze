@@ -199,3 +199,45 @@ func TestAbsentOverlayHidesPendingRemovedFile(t *testing.T) {
 		t.Fatal("loadRemovedOverlayPaths accepted path escaping tree")
 	}
 }
+
+// VALIDATES: break overlays override any commit-isolation base entry for the
+// same producer path, and commitScopeOverlay.sourceReader serves overlay
+// content/deletions ahead of disk files without touching the working tree.
+// PREVENTS: a broken producer overlay colliding with its HEAD base entry when
+// `./le rfc record` runs commit-isolated on a shared checkout.
+func TestCommitScopeOverlayBreakOverridesBaseAndReader(t *testing.T) {
+	tree := t.TempDir()
+	prodPath := filepath.Join(tree, "internal", "pkg", "prod.go")
+	if err := os.MkdirAll(filepath.Dir(prodPath), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(prodPath, []byte("package pkg\nfunc Run() int { return 99 }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scope := commitScopeOverlayFromMap(map[string]testoverlay.File{
+		"internal/pkg/prod.go":  {Rel: "internal/pkg/prod.go", Content: "package pkg\nfunc Run() int { return 1 }\n"},
+		"internal/pkg/stale.go": {Rel: "internal/pkg/stale.go", Absent: true},
+	})
+	reader := scope.sourceReader(tree)
+	got := reader.read("internal/pkg/prod.go")
+	if got == nil || !strings.Contains(*got, "return 1") {
+		t.Fatalf("overlay sourceReader prod.go = %v, want HEAD overlay content", got)
+	}
+	if reader.read("internal/pkg/stale.go") != nil {
+		t.Fatal("overlay sourceReader returned content for Absent file")
+	}
+
+	runner := observationRunner{absent: scope.files}
+	merged := runner.withAbsent([]testoverlay.File{
+		{Rel: "internal/pkg/prod.go", Content: "package pkg\nfunc Run() int { panic(\"break\") }\n"},
+	})
+	if len(merged) != 2 {
+		t.Fatalf("withAbsent len = %d, want 2 (%+v)", len(merged), merged)
+	}
+	if merged[0].Rel != "internal/pkg/stale.go" || !merged[0].Absent {
+		t.Fatalf("merged[0] = %+v, want Absent stale.go", merged[0])
+	}
+	if merged[1].Rel != "internal/pkg/prod.go" || !strings.Contains(merged[1].Content, "panic") {
+		t.Fatalf("merged[1] = %+v, want broken prod.go overriding base", merged[1])
+	}
+}
