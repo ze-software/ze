@@ -385,8 +385,10 @@ Builds follow HEAD, never the working tree. Each build records the git object
 ids of its zone's active input paths at the commit it was built from. When
 HEAD's key differs from the newest build's, and that build landed 15 minutes ago
 or more (`build_young`), the call starts one detached build and still
-runs the newest; later calls see the lock (`bin/builds/.building`) and run the
-newest too. The builder exports HEAD with `git archive` into the lock directory
+runs the newest; later calls across every build zone (`bin/builds/` and
+`bin/builds-<zone>/`) share the single checkout lock (`bin/builds/.building`),
+so a `le`-zone build and a `ze`-zone build never compile in parallel on the
+same checkout. The builder exports HEAD with `git archive` into the lock directory
 (symlinking `vendor/` to the checkout's clean `HEAD` directory when its tree
 matches), builds the patched GOROOT first so `yang/glue/gen ensure` runs under
 it and reuses the build cache, compiles with `GOMAXPROCS` capped to `ncpu/4` and
@@ -2140,6 +2142,16 @@ another session's identical run, or ran inside a parent's slot, held no slot
 and writes no row; its quiet summary still shows its wait. The previous-run
 banner reads column 2 of the label's last row, whatever its width.
 <!-- source: internal/le/job/registry.go -- appendDuration, reportPrevious -->
+
+Compilation and lint work that intentionally runs outside job admission appends
+to a sibling file, `tmp/.ze-unadmitted-duration.txt`
+(`job.UnadmittedDurationFile`, `job.RecordUnadmitted`), with four tab-separated
+columns: `<kind>`, elapsed whole seconds, UTC timestamp, and detail (`ok`,
+`exit=N`, state, or package). The five recorded kinds are `le-build-<zone>`,
+`le-build-named`, `commit-compile`, `commit-lint` / `push-lint`, and
+`post-edit-lint`, keeping unadmitted compilation load measurable alongside
+`tmp/.ze-verify-duration.txt`.
+<!-- source: internal/le/job/unadmitted.go -- UnadmittedDurationFile, RecordUnadmitted -->
 
 A slow or silent run is not proof of a broken run. Admission waiters only
 observe other jobs: a live quiet holder keeps its slot, and an unreadable

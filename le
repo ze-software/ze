@@ -303,7 +303,8 @@ select_le_zone() {
 		esac
 		builds=$root/bin/builds-$le_zone
 		builds_rel=bin/builds-$le_zone
-		lock=$builds/.building
+		# Keep lock at $root/bin/builds/.building across all zones so two
+		# zone builds never compile in parallel on the same checkout.
 	fi
 }
 
@@ -669,6 +670,13 @@ take_lock() {
 		lock_unmade "$builds"
 		return 2
 	fi
+	lock_dir=$(dirname "$lock")
+	if [ "$lock_dir" != "$builds" ]; then
+		if ! lock_cause=$(mkdir -p "$lock_dir" 2>&1); then
+			lock_unmade "$lock_dir"
+			return 2
+		fi
+	fi
 	if lock_cause=$(mkdir "$lock" 2>&1); then
 		lock_gen=0
 	else
@@ -752,6 +760,19 @@ build_young() {
 	[ -n "$(find "$1" -prune -mmin -15 2>/dev/null)" ]
 }
 
+# Appends one tab-separated row to tmp/.ze-unadmitted-duration.txt:
+#   <kind>\t<seconds>\t<utc-rfc3339>\t<detail>
+# Matches internal/le/job/unadmitted.go so compilation work outside job
+# admission (HEAD launcher builds, --name builds, commit compile/lint,
+# post-edit lint) is visible beside tmp/.ze-verify-duration.txt. Never fails
+# the caller.
+record_unadmitted_duration() {
+	mkdir -p "$root/tmp" 2>/dev/null || return 0
+	unadmitted_ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || unadmitted_ts=unknown
+	printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$unadmitted_ts" "$3" \
+		>>"$root/tmp/.ze-unadmitted-duration.txt" 2>/dev/null || :
+}
+
 # Builds HEAD into bin/builds under the lock, which the caller holds, and keeps
 # the lock's time fresh for as long as that takes. $1 is the platform suffix.
 # The heartbeat holds none of the caller's output, so a caller reading this
@@ -763,9 +784,20 @@ build_head() {
 	read -r builder_pid <"$lock/pid" || return 1
 	lock_heartbeat "$builder_pid" </dev/null >/dev/null 2>&1 &
 	heartbeat_pid=$!
+	build_started=$(date +%s 2>/dev/null) || build_started=0
 	build_status=0
 	build_published "$1" || build_status=$?
 	kill "$heartbeat_pid" 2>/dev/null || :
+	build_ended=$(date +%s 2>/dev/null) || build_ended=$build_started
+	build_elapsed=$((build_ended - build_started))
+	if [ "$build_elapsed" -lt 0 ]; then
+		build_elapsed=0
+	fi
+	if [ "$build_status" -eq 0 ]; then
+		record_unadmitted_duration "le-build-$le_zone" "$build_elapsed" "ok"
+	else
+		record_unadmitted_duration "le-build-$le_zone" "$build_elapsed" "exit=$build_status"
+	fi
 	return "$build_status"
 }
 
@@ -1061,11 +1093,24 @@ if [ -n "$named" ]; then
 	# reads its own edits. It never writes bin/builds and never waits for a peer.
 	# The build lands beside the target and is renamed onto it, so a process
 	# running the old file keeps its inode and nobody execs a half-written one.
+	named_started=$(date +%s 2>/dev/null) || named_started=0
 	if ! build_le "$root" "$binary.new.$$"; then
+		named_ended=$(date +%s 2>/dev/null) || named_ended=$named_started
+		named_elapsed=$((named_ended - named_started))
+		if [ "$named_elapsed" -lt 0 ]; then
+			named_elapsed=0
+		fi
+		record_unadmitted_duration "le-build-named" "$named_elapsed" "name=$name exit=1"
 		rm -f "$binary.new.$$"
 		echo "le: the build failed, so $binary is unchanged" >&2
 		exit 1
 	fi
+	named_ended=$(date +%s 2>/dev/null) || named_ended=$named_started
+	named_elapsed=$((named_ended - named_started))
+	if [ "$named_elapsed" -lt 0 ]; then
+		named_elapsed=0
+	fi
+	record_unadmitted_duration "le-build-named" "$named_elapsed" "name=$name ok"
 	mv -f "$binary.new.$$" "$binary"
 	exec "$binary" "$@"
 fi

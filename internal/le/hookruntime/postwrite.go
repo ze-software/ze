@@ -182,10 +182,12 @@ func postFormatGo(ctx context) *verdict {
 	if refusal := postLintRelease(stdcontext.Background(), lintversion.Run, linter, module, pkg); refusal != nil {
 		return refusal
 	}
+	started := time.Now()
 	timeout, cancel := stdcontext.WithTimeout(stdcontext.Background(), postLintBudget)
 	output, runErr := postLintCommand(timeout, linter, module, relative).CombinedOutput()
 	expired := timeout.Err() != nil
 	cancel()
+	job.RecordUnadmitted(ctx.root, "post-edit-lint", pkg, time.Since(started))
 	return postLintVerdict(pkg, filepath.ToSlash(relative), string(output), runErr, expired)
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	golint "github.com/ze-software/ze/internal/le/go/lint"
+	"github.com/ze-software/ze/internal/le/job"
 	repocompiles "github.com/ze-software/ze/internal/le/repo/compiles"
 	"github.com/ze-software/ze/internal/le/repo/objects"
 )
@@ -109,8 +110,9 @@ func (l *LintState) scopeCommand() string {
 
 // lintChange lints the lines the change from before to after adds. tree is
 // an export that already holds after (the compile's), or "" to export one.
-// It never refuses: every outcome is a LintState.
-func lintChange(caller context.Context, root, before, after, tree string, bound time.Duration) LintState {
+// kind identifies the caller ("commit-lint" or "push-lint") for unadmitted
+// duration telemetry. It never refuses: every outcome is a LintState.
+func lintChange(caller context.Context, root, before, after, tree string, bound time.Duration, kind string) LintState {
 	ctx, cancel := context.WithTimeout(caller, bound)
 	defer cancel()
 	added, err := golint.AddedBetween(ctx, root, before, after)
@@ -122,8 +124,11 @@ func lintChange(caller context.Context, root, before, after, tree string, bound 
 	}
 	run := golint.AddedRun{Repo: root, Tree: tree, Added: added, Linter: golint.Linter}
 	if tree != "" {
+		started := time.Now()
 		verdict := lintAdded(ctx, run)
-		return lintStateOf(&verdict, bound, ctx.Err() != nil)
+		state := lintStateOf(&verdict, bound, ctx.Err() != nil)
+		job.RecordUnadmitted(root, kind, state.State, time.Since(started))
+		return state
 	}
 	packages := added.Packages()
 	// Asked of git before anything is exported, so a tree with no lint
@@ -137,6 +142,7 @@ func lintChange(caller context.Context, root, before, after, tree string, bound 
 		return LintState{State: lintNotJudged, Packages: packages,
 			Detail: "the tree holds no " + golint.ConfigName + ", so no configuration names what to lint"}
 	}
+	started := time.Now()
 	var state LintState
 	err = repocompiles.InspectTree(ctx, root, after, func(ctx context.Context, exported string) {
 		run.Tree = exported
@@ -144,9 +150,11 @@ func lintChange(caller context.Context, root, before, after, tree string, bound 
 		state = lintStateOf(&verdict, bound, ctx.Err() != nil)
 	})
 	if err == nil {
+		job.RecordUnadmitted(root, kind, state.State, time.Since(started))
 		return state
 	}
 	if ctx.Err() != nil {
+		job.RecordUnadmitted(root, kind, lintNotJudged, time.Since(started))
 		return LintState{State: lintNotJudged, Packages: packages, Detail: lintExpired(bound)}
 	}
 	return LintState{State: lintNotJudged, Packages: packages,

@@ -130,7 +130,7 @@ func pushLint(root string, prepared *pushPrepared) LintState {
 		return LintState{State: lintNotJudged,
 			Detail: "where the published range leaves the upstream could not be read: " + lintLine(err.Error())}
 	}
-	return lintChange(context.Background(), root, strings.TrimSpace(base), prepared.Target, "", pushLintBound)
+	return lintChange(context.Background(), root, strings.TrimSpace(base), prepared.Target, "", pushLintBound, "push-lint")
 }
 
 // requirePushTerminal is shared by root admission and the direct script writer.

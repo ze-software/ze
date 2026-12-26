@@ -387,6 +387,89 @@ func TestLeLauncherRoutesZoneCommandsToZoneBuilds(t *testing.T) {
 	}
 }
 
+// TestLauncherSerializesBuildsAcrossZonesAndRecordsUnadmittedDuration proves
+// that le-zone and ze-zone candidate builds share bin/builds/.building so they
+// never compile in parallel, and that both HEAD builds and --name builds append
+// rows to tmp/.ze-unadmitted-duration.txt.
+//
+// VALIDATES: a ze-zone call while an le-zone build holds bin/builds/.building
+// starts no second build and creates no bin/builds-ze/.building lock; after the
+// le-zone build releases the lock, the ze-zone call builds under the same lock
+// into bin/builds-ze/; and tmp/.ze-unadmitted-duration.txt records le-build-le,
+// le-build-ze, and le-build-named rows.
+// PREVENTS: concurrent background builds across zones doubling compilation load
+// and launcher builds remaining invisible to unadmitted duration telemetry.
+func TestLauncherSerializesBuildsAcrossZonesAndRecordsUnadmittedDuration(t *testing.T) {
+	fixture := launcherFixture(t, personalityRepoRoot(t), "le")
+	writeHeadGo(t, fixture)
+	writeMarker(t, fixture, "one")
+	commitFixture(t, fixture, "marker one")
+	writeBuild(t, fixture, "20200101T000000Z-aaaaaaa", recordingBuild("old-le"), "older inputs\n")
+	zeOld := filepath.Join(fixture, "bin", "builds-ze", "20200101T000000Z-aaaaaaa")
+	writeExecutable(t, filepath.Join(zeOld, "le"), recordingBuild("old-ze"))
+	if err := os.WriteFile(filepath.Join(zeOld, "inputs"), []byte("older inputs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(zeOld, "smoke"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ageBuild(t, zeOld, time.Hour)
+
+	launcher := filepath.Join(fixture, "le")
+	gate := filepath.Join(fixture, "build.gate")
+	env := headEnv(fixture, "ZE_GO_GATE="+gate)
+
+	// Start a gated le-zone background build holding bin/builds/.building.
+	if code, stderr := launcherRun(t, fixture, launcher, env, []string{"probe"}); code != 0 {
+		t.Fatalf("le-zone call exit %d: %s", code, stderr)
+	}
+	waitFor(t, "the le-zone candidate build started", func() bool { return len(goCount(t, fixture)) == 1 })
+
+	// While the le-zone build holds the shared lock, a ze-zone call must NOT
+	// start a second build or create a separate bin/builds-ze/.building lock.
+	if code, stderr := launcherRun(t, fixture, launcher, env, []string{"cli", "grammar"}); code != 0 {
+		t.Fatalf("ze-zone call while le-zone holds lock exit %d: %s", code, stderr)
+	}
+	if builds := goCount(t, fixture); len(builds) != 1 {
+		t.Fatalf("ze-zone call started a concurrent build while le-zone held the lock: %v", builds)
+	}
+	if _, err := os.Stat(filepath.Join(fixture, "bin", "builds-ze", ".building")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ze-zone created its own .building lock: %v", err)
+	}
+
+	// Release the gate and let the le-zone build finish.
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the le-zone build finished", lockGone(fixture))
+
+	// Now the ze-zone call starts its candidate build under the same lock.
+	if code, stderr := launcherRun(t, fixture, launcher, env, []string{"cli", "grammar"}); code != 0 {
+		t.Fatalf("second ze-zone call exit %d: %s", code, stderr)
+	}
+	waitFor(t, "the ze-zone build started", func() bool { return len(goCount(t, fixture)) == 2 })
+	waitFor(t, "the ze-zone build finished", lockGone(fixture))
+	if _, err := os.Stat(filepath.Join(fixture, "bin", "builds-ze", headBuildName(t, fixture), "le")); err != nil {
+		t.Fatalf("ze-zone candidate build was not published into bin/builds-ze/: %v", err)
+	}
+
+	// Also exercise a --name build to confirm its duration telemetry row.
+	if code, stderr := launcherRun(t, fixture, launcher, env, []string{"--name", "telemetry-probe", "probe"}); code != 0 {
+		t.Fatalf("--name call exit %d: %s", code, stderr)
+	}
+
+	telemetry, err := os.ReadFile(filepath.Join(fixture, "tmp", ".ze-unadmitted-duration.txt"))
+	if err != nil {
+		t.Fatalf("read tmp/.ze-unadmitted-duration.txt: %v", err)
+	}
+	text := string(telemetry)
+	for _, want := range []string{"le-build-le\t", "le-build-ze\t", "le-build-named\t", "\tname=telemetry-probe ok"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("unadmitted duration log missing %q:\n%s", want, text)
+		}
+	}
+}
+
 // TestLeLauncherNameBuildsPrivateBinary drives `./le --name <name>` through both
 // option spellings and proves the three things the option promises: the build
 // lands beside the shared binary rather than on it, it happens on every call so

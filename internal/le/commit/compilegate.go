@@ -10,9 +10,11 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/le/job"
 	repochanged "github.com/ze-software/ze/internal/le/repo/changed"
 	repocompiles "github.com/ze-software/ze/internal/le/repo/compiles"
 )
@@ -68,9 +70,11 @@ func (c CompileState) label() string {
 func compileRefusal(root string, options *Options, paths, removed, carriedWhole, hunkPaths []string, content prospectiveContent) (CompileState, LintState, error) {
 	if reason := strings.TrimSpace(options.NoCompile); reason != "" {
 		return CompileState{State: compileSkipped, Detail: keywordNoCompile + ": " + reason},
-			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound), nil
+			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound, "commit-lint"), nil
 	}
 	var lint LintState
+	var lintTook time.Duration
+	started := time.Now()
 	verdict := repocompiles.JudgeChange(context.Background(), repocompiles.Change{
 		Repo:   root,
 		Before: content.before,
@@ -80,9 +84,14 @@ func compileRefusal(root string, options *Options, paths, removed, carriedWhole,
 			return unselectedPaths(root, carriedWhole, removed, hunkPaths, content)
 		},
 		Inspect: func(ctx context.Context, tree string) {
-			lint = lintChange(ctx, root, content.before, content.tree, tree, createLintBound)
+			lintStart := time.Now()
+			lint = lintChange(ctx, root, content.before, content.tree, tree, createLintBound, "commit-lint")
+			lintTook = time.Since(lintStart)
 		},
 	})
+	if verdict.State != repocompiles.ChangeNotApplicable {
+		job.RecordUnadmitted(root, "commit-compile", compileTelemetryDetail(verdict.State), time.Since(started)-lintTook)
+	}
 	switch verdict.State {
 	case repocompiles.ChangeBreaks:
 		return CompileState{}, LintState{}, compileBreak(&verdict, hunkPaths)
@@ -90,7 +99,7 @@ func compileRefusal(root string, options *Options, paths, removed, carriedWhole,
 		if lint.State == "" {
 			// The export could not be put back to the tree the commit
 			// produces, so the lint exports its own.
-			lint = lintChange(context.Background(), root, content.before, content.tree, "", createLintBound)
+			lint = lintChange(context.Background(), root, content.before, content.tree, "", createLintBound, "commit-lint")
 		}
 		return CompileState{State: compileOK, Detail: compiledDetail(&verdict)}, lint, nil
 	case repocompiles.ChangeNotApplicable:
@@ -98,12 +107,29 @@ func compileRefusal(root string, options *Options, paths, removed, carriedWhole,
 			LintState{State: lintNotApplicable, Detail: verdict.Detail}, nil
 	case repocompiles.ChangeNotJudged:
 		return CompileState{State: compileNotJudged, Detail: verdict.Detail + ciCompiles},
-			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound), nil
+			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound, "commit-lint"), nil
 	case repocompiles.ChangeUnspecified:
 		return CompileState{State: compileNotJudged, Detail: "the compile answered no state" + ciCompiles},
-			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound), nil
+			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound, "commit-lint"), nil
 	}
 	panic("BUG: commit: the scoped compile answered a state compileRefusal does not name")
+}
+
+func compileTelemetryDetail(state repocompiles.ChangeState) string {
+	switch state {
+	case repocompiles.ChangeCompiles:
+		return compileOK
+	case repocompiles.ChangeBreaks:
+		return "breaks"
+	case repocompiles.ChangeNotJudged:
+		return compileNotJudged
+	case repocompiles.ChangeNotApplicable:
+		return compileNotApplicable
+	case repocompiles.ChangeUnspecified:
+		return "unspecified"
+	default:
+		return "unknown"
+	}
 }
 
 // unselectedPaths answers every path the working tree changed that neither
