@@ -114,10 +114,11 @@ func (v *VPP) checkFWWaitTunnels(container, work string, topo *fwWaitTopology) (
 	}
 	// refuse-by-default: guards appendVPPScenario -- the failed check is the answer, and it stops the run
 	if !ok {
+		diag := v.fwWaitVPPDiag(container, "show interface", "show interface address", "show acl-plugin interface", "show acl-plugin acl", "show errors", "show ipip tunnel", "show gre tunnel", "show wireguard interface")
 		return failVPPCheck(fwWaitCheckTunnels,
 			tbDetail("not all tunnels delivered permitted traffic (ipip=", u64Text(snap.BySource[fwWaitIPIPHostIP].Permitted),
 				", gre=", u64Text(snap.BySource[fwWaitGREHostIP].Permitted),
-				", wg=", u64Text(snap.BySource[fwWaitWGHostIP].Permitted), ")"), "", seen), nil
+				", wg=", u64Text(snap.BySource[fwWaitWGHostIP].Permitted), ")"), diag, seen), nil
 	}
 	for _, src := range tunnelSrcs {
 		if snap.BySource[src].Denied != 0 {
@@ -175,6 +176,19 @@ func (v *VPP) setupFWWaitFarTunnels(container string, topo *fwWaitTopology) erro
 		}
 	}
 	return nil
+}
+
+func (v *VPP) fwWaitVPPDiag(container string, cmds ...string) string {
+	var tb textbuf.Buffer
+	for _, cmd := range cmds {
+		out, ok := v.vppctl(container, cmd)
+		tb.Str("=== ").Str(cmd)
+		if !ok {
+			tb.Str(" (failed)")
+		}
+		tb.Str(" ===\n").Str(out).Str("\n")
+	}
+	return tb.String()
 }
 
 func (v *VPP) teardownFWWaitFarTunnels(container string) {
