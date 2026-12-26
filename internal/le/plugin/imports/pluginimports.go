@@ -773,10 +773,14 @@ func pkgSkipsCodegen(dir string) (bool, error) {
 }
 
 // compositionRootImporters answers every package that reaches the composition
-// root through module-internal imports, directly or through a chain of them.
+// root through module-internal imports, directly or through a chain of them,
+// including packages whose internal (white-box) *_test.go files reach it.
 //
 // The composition root MUST NOT name one of these: all.go importing a package
-// that imports all.go is a cycle the compiler refuses.
+// that imports all.go is a cycle the compiler refuses, and all.go importing a
+// package whose white-box test (package foo, not package foo_test) reaches
+// all.go is a test-time cycle (`import cycle not allowed in test`) when
+// `go test` compiles that package.
 // internal/component/cli/client imports it to reach every registered schema, so
 // internal/plugins/completion, which builds its completion tree through that
 // client, is one hop away and stays hand-wired in cmd/ze.
@@ -792,6 +796,7 @@ func pkgSkipsCodegen(dir string) (bool, error) {
 // believes is safe to name.
 func compositionRootImporters(root, module string) (map[string]bool, error) {
 	importers := map[string][]string{}
+	whiteBoxTestImports := map[string][]string{}
 
 	err := filepath.WalkDir(filepath.Join(root, "internal"), func(pathname string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -807,9 +812,6 @@ func compositionRootImporters(root, module string) (map[string]bool, error) {
 		if !strings.HasSuffix(name, ".go") {
 			return nil
 		}
-		if strings.HasSuffix(name, "_test.go") {
-			return nil
-		}
 
 		imp, relErr := importPathOf(root, module, pathname)
 		if relErr != nil {
@@ -821,6 +823,12 @@ func compositionRootImporters(root, module string) (map[string]bool, error) {
 		if parseErr != nil {
 			return parseErr
 		}
+		isTest := strings.HasSuffix(name, "_test.go")
+		if isTest && strings.HasSuffix(file.Name.Name, "_test") {
+			// External test packages (package foo_test) compile outside foo
+			// and do not create a cycle when plugin/all imports foo.
+			return nil
+		}
 		for _, spec := range file.Imports {
 			target, unquoteErr := strconv.Unquote(spec.Path.Value)
 			if unquoteErr != nil {
@@ -829,7 +837,11 @@ func compositionRootImporters(root, module string) (map[string]bool, error) {
 			if !strings.HasPrefix(target, module+"/") {
 				continue
 			}
-			importers[target] = append(importers[target], imp)
+			if isTest {
+				whiteBoxTestImports[imp] = append(whiteBoxTestImports[imp], target)
+			} else {
+				importers[target] = append(importers[target], imp)
+			}
 		}
 
 		return nil
@@ -841,10 +853,44 @@ func compositionRootImporters(root, module string) (map[string]bool, error) {
 	var tb textbuf.Buffer
 	allPkg := tb.Str(module).Byte('/').Str(allDir).String()
 
-	// The queue is bounded by the number of packages in the tree: reaching
+	// First pass: packages reaching allPkg through production imports.
+	// The queue is bounded by the number of packages in the tree: prodReaching
 	// guards every push, so a package enters it at most once.
-	reaching := map[string]bool{allPkg: true}
+	prodReaching := map[string]bool{allPkg: true}
 	queue := []string{allPkg}
+	for len(queue) > 0 {
+		one := queue[0]
+		queue = queue[1:]
+		for _, importer := range importers[one] {
+			if prodReaching[importer] {
+				continue
+			}
+			prodReaching[importer] = true
+			queue = append(queue, importer)
+		}
+	}
+
+	// Second pass: any package whose white-box *_test.go imports a package
+	// reaching allPkg through production imports (and every production importer
+	// of that package) would cycle during `go test` if all.go named it. Check
+	// against prodReaching (not the mutated reaching map) because `go test`
+	// compiles one package's white-box tests at a time.
+	reaching := make(map[string]bool, len(prodReaching))
+	for pkg := range prodReaching {
+		reaching[pkg] = true
+	}
+	for pkg, targets := range whiteBoxTestImports {
+		if reaching[pkg] {
+			continue
+		}
+		for _, target := range targets {
+			if prodReaching[target] {
+				reaching[pkg] = true
+				queue = append(queue, pkg)
+				break
+			}
+		}
+	}
 	for len(queue) > 0 {
 		one := queue[0]
 		queue = queue[1:]

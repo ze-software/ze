@@ -739,12 +739,29 @@ func TestPluginImportsDiscoversCandidateVerifier(t *testing.T) {
 	write(t, root, "internal/component/decoy/register.go",
 		"package decoy\n\nimport \""+module+"/internal/component/other\"\n\n"+
 			"func init() {\n\t_ = other.RegisterCandidateVerifier(\"decoy\", nil)\n}\n")
+	// Package whose white-box *_test.go imports plugin/all must be excluded so
+	// `go test` on that package does not hit an import cycle.
+	write(t, root, "internal/component/wbcyclic/register.go",
+		"package wbcyclic\n\nimport \""+configImport+"\"\n\n"+
+			"func init() {\n\t_ = config.RegisterCandidateVerifier(\"wb-cyclic\", nil)\n}\n")
+	write(t, root, "internal/component/wbcyclic/wbcyclic_test.go",
+		"package wbcyclic\n\nimport _ \""+module+"/"+allDir+"\"\n")
+	// Package whose external *_test.go (package ext_test) imports plugin/all
+	// does NOT cycle and MUST still be discovered.
+	write(t, root, "internal/component/extok/register.go",
+		"package extok\n\nimport \""+configImport+"\"\n\n"+
+			"func init() {\n\t_ = config.RegisterCandidateVerifier(\"ext-ok\", nil)\n}\n")
+	write(t, root, "internal/component/extok/extok_test.go",
+		"package extok_test\n\nimport _ \""+module+"/"+allDir+"\"\n")
 
 	found, err := derive(root)
 	if err != nil {
 		t.Fatalf("derive: %v", err)
 	}
-	wantUniversal := []string{module + "/internal/component/config/segmentrouting"}
+	wantUniversal := []string{
+		module + "/internal/component/config/segmentrouting",
+		module + "/internal/component/extok",
+	}
 	if !slices.Equal(found.ServiceBlocks, wantUniversal) {
 		t.Errorf("universal service blocks = %v, want %v", found.ServiceBlocks, wantUniversal)
 	}
