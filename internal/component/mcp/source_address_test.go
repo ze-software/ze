@@ -6,11 +6,20 @@
 package mcp
 
 import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"errors"
+	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/mcp/yang"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // VALIDATES: AC-43 -- MCP OAuth Option A resolution honors bind-remote false
@@ -178,4 +188,126 @@ func TestMCPOAuthClientSourceBinding(t *testing.T) {
 		_, errListener := oauthHTTPClientWithSource(time.Second, network.SourceAddressListener())
 		require.ErrorIs(t, errListener, network.ErrListenerSourceUnresolved)
 	})
+}
+
+// TestMCPOAuthResolvesHostnameViaSharedLookup proves oauthHTTPClient and
+// oauthHTTPClientWithSource both dial authorization-server hostnames through
+// Ze's shared lookup (network.RegisterDNSClient) and fail closed with
+// a no-DNS-server refusal when no DNS client is registered.
+//
+// VALIDATES: spec-names-never-through-resolv-conf Section 3 -- MCP OAuth HTTP
+// clients use network.CloneDefaultHTTPTransport and network.NewHTTPTransport.
+// PREVENTS: OAuth metadata discovery consulting Go's default resolver or
+// /etc/resolv.conf.
+func TestMCPOAuthResolvesHostnameViaSharedLookup(t *testing.T) {
+	const asHost = "as.ze-unit.invalid"
+
+	t.Cleanup(network.SetHostsFilePath(""))
+
+	cert, parsedCert := mcpSelfSignedCert(t, asHost)
+	var hits atomic.Int32
+	var issuer string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/oauth-authorization-server", func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer":   issuer,
+			"jwks_uri": issuer + "/jwks",
+		})
+	})
+
+	srv := httptest.NewUnstartedServer(mux)
+	srv.TLS = &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS12,
+	}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	_, port, err := net.SplitHostPort(srv.Listener.Addr().String())
+	require.NoError(t, err)
+	issuer = "https://" + net.JoinHostPort(asHost, port)
+
+	original := http.DefaultTransport
+	base, ok := original.(*http.Transport)
+	require.True(t, ok, "http.DefaultTransport = %T, want *http.Transport", original)
+	trusted := base.Clone()
+	if trusted.TLSClientConfig == nil {
+		trusted.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	if trusted.TLSClientConfig.RootCAs == nil {
+		trusted.TLSClientConfig.RootCAs = x509.NewCertPool()
+	} else {
+		trusted.TLSClientConfig.RootCAs = trusted.TLSClientConfig.RootCAs.Clone()
+	}
+	trusted.TLSClientConfig.RootCAs.AddCert(parsedCert)
+	http.DefaultTransport = trusted
+	t.Cleanup(func() {
+		http.DefaultTransport = original
+		trusted.CloseIdleConnections()
+	})
+
+	t.Run("oauthHTTPClient-and-with-source-route-through-registered-dns", func(t *testing.T) {
+		var queried atomic.Int32
+		restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+			assert.Equal(t, asHost, name)
+			queried.Add(1)
+			if qtype == network.DNSTypeA {
+				return []string{"127.0.0.1"}, 60, "NOERROR", nil
+			}
+			return nil, 60, "NOERROR", nil
+		}))
+		t.Cleanup(restore)
+
+		md, fetchErr := fetchASMetadata(t.Context(), nil, issuer)
+		require.NoError(t, fetchErr)
+		assert.Equal(t, issuer, md.Issuer)
+
+		srcClient, srcErr := oauthHTTPClientWithSource(2*time.Second, network.SourceAddressAuto())
+		require.NoError(t, srcErr)
+		md2, fetchErr2 := fetchASMetadata(t.Context(), srcClient, issuer)
+		require.NoError(t, fetchErr2)
+		assert.Equal(t, issuer, md2.Issuer)
+		assert.Positive(t, queried.Load())
+	})
+
+	t.Run("both-fail-closed-without-dns-client", func(t *testing.T) {
+		restore := network.RegisterDNSClient(nil)
+		t.Cleanup(restore)
+
+		before := hits.Load()
+		_, errDefault := fetchASMetadata(t.Context(), nil, issuer)
+		opDefault, okDefault := errors.AsType[*opererr.Error](errDefault)
+		require.True(t, okDefault, "expected *opererr.Error refusal, got %v", errDefault)
+		assert.Contains(t, opDefault.Problem(), "no DNS server")
+
+		srcClient, srcErr := oauthHTTPClientWithSource(2*time.Second, network.SourceAddressAuto())
+		require.NoError(t, srcErr)
+		_, errSource := fetchASMetadata(t.Context(), srcClient, issuer)
+		opSource, okSource := errors.AsType[*opererr.Error](errSource)
+		require.True(t, okSource, "expected *opererr.Error refusal, got %v", errSource)
+		assert.Contains(t, opSource.Problem(), "no DNS server")
+		assert.Equal(t, before, hits.Load())
+	})
+}
+
+func mcpSelfSignedCert(t *testing.T, host string) (tls.Certificate, *x509.Certificate) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: host},
+		DNSNames:     []string{host},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	parsed, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, parsed
 }

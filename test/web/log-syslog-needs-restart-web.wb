@@ -1,0 +1,62 @@
+# Test: web terminal `commit now` reports `doctor-log-syslog-restart` when `system log syslog` changes and clears it on revert
+# QUESTION: In the daemon-backed web `/cli` terminal, does committing a new `system log syslog`
+#           host emit `doctor-log-syslog-restart`, `run request restart`, and
+#           `ze.system.log.syslog.host` in the commit output, and does deleting `system log syslog`
+#           and committing again produce a clean commit output with `doctor-log-syslog-restart`
+#           absent?
+# Why not a unit test: proves the real browser `/cli` terminal, web EditorManager commit hook,
+#           live hub reload (`reconcileLogSyslogRestartFromTree`), and `AppendCommitWarnings`
+#           rendering end-to-end.
+# VALIDATES: spec-names-never-through-resolv-conf AC-36 (web interface commit answer).
+# PREVENTS: web commits silently dropping daemon post-reload `doctor-log-syslog-restart` warnings
+#           or leaving stale warnings after reverting `system log syslog`.
+#
+# Runs on a daemon (`option=server:kind=daemon`) because only a running daemon executes the
+# post-reload `system log` comparison. No step sleeps: every command waits for its own request
+# (`action=wait`) and every assertion polls DOM state.
+
+option=timeout:value=60s
+option=server:kind=daemon
+
+action=open:path=/cli
+expect=element:id=terminal-input
+
+action=fill:id=terminal-input:value=configure
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=ze#
+
+action=fill:id=terminal-input:value=set system log syslog enabled true
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=set system log syslog host 192.0.2.60 source-address auto
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=commit now
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=doctor-log-syslog-restart
+expect=element:text=run request restart
+expect=element:text=ze.system.log.syslog.host
+
+# Reopen /cli for a clean terminal buffer before reverting, so the negative check
+# inspects only the second commit's output.
+action=open:path=/cli
+expect=element:id=terminal-input
+
+action=fill:id=terminal-input:value=configure
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=ze#
+
+action=fill:id=terminal-input:value=delete system log syslog
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=commit now
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=commit successful
+expect=html:id=cli-output:not-contains=doctor-log-syslog-restart

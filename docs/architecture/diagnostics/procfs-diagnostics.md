@@ -30,14 +30,13 @@ lines for a build tag and flags the pair without one.
 <!-- source: internal/plugins/host-cmd/cmd/show_kernel_log_linux.go -- kernel log from /dev/kmsg -->
 
 **DNS lookup asks the resolve component's resolver when one is running, and
-the stdlib `net.Resolver` otherwise.** The lookup handler must work when the
-resolver component was never initialized. `dnsLookups` is the one Go
-declaration of the record types the command answers: each word selects the
-stdlib lookup that serves it, the RR type number comes from the `miekg/dns`
-registry, and `TestDNSLookupTypesMatchTheModel` holds the table to the
-`show dns lookup type` enumeration. Cache statistics come from
+Ze's shared `network` lookup seam otherwise, refusing when no DNS client is
+registered (never Go's stdlib `net.Resolver`).** `dnsLookups` is the one Go
+declaration of the record types the command answers: the RR type number comes
+from the `miekg/dns` registry, and `TestDNSLookupTypesMatchTheModel` holds the
+table to the `show dns lookup type` enumeration. Cache statistics come from
 `Resolver.CacheStats()`, which counts hits, misses and evictions.
-<!-- source: internal/component/resolve/cmd/show_dns.go -- dnsLookups, dnsLookupStdlib, getDNSCacheStats -->
+<!-- source: internal/component/resolve/cmd/show_dns.go -- dnsLookups, lookupViaNetwork, getDNSCacheStats -->
 
 **The concurrent-dump guard for `show system goroutines | limit mode full` is hand-written
 from a mutex, a flag and a channel.** Only `errgroup` is vendored from

@@ -5,29 +5,30 @@ package l2tpauthradius
 import (
 	"context"
 	"errors"
-	"net"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/radius"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/radius"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 var errTestResolve = errors.New("test: resolver failure")
 
-// restoreAuthSeams captures and restores the serverIPs test seams so an
+// restoreAuthSeams captures and restores the CoA resolver test seams so an
 // override does not leak into other tests. Tests using it MUST NOT call
 // t.Parallel().
 func restoreAuthSeams(t *testing.T) {
 	t.Helper()
-	origLookup := lookupIPAddr
 	origTimeout := coaResolveTimeout
+	origRefresh := coaRefreshInterval
 	t.Cleanup(func() {
-		lookupIPAddr = origLookup
+		closeCoAListener()
 		coaResolveTimeout = origTimeout
+		coaRefreshInterval = origRefresh
 	})
 }
 
@@ -42,11 +43,12 @@ func restoreAuthSeams(t *testing.T) {
 func TestServerIPsBoundedTimeout(t *testing.T) {
 	restoreAuthSeams(t)
 	coaResolveTimeout = 50 * time.Millisecond
-	lookupIPAddr = func(ctx context.Context, _ string) ([]net.IPAddr, error) {
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(ctx context.Context, _ string, _ uint16) ([]string, uint32, string, error) {
 		// Simulate a dead resolver: block until the bounded context expires.
 		<-ctx.Done()
-		return nil, ctx.Err()
-	}
+		return nil, 0, "", ctx.Err()
+	}))
+	t.Cleanup(restoreDNS)
 
 	servers := []radius.Server{{Address: "radius.example.invalid:1812"}}
 
@@ -72,10 +74,11 @@ func TestServerIPsBoundedTimeout(t *testing.T) {
 func TestServerIPsSharedDeadlineAcrossServers(t *testing.T) {
 	restoreAuthSeams(t)
 	coaResolveTimeout = 100 * time.Millisecond
-	lookupIPAddr = func(ctx context.Context, _ string) ([]net.IPAddr, error) {
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(ctx context.Context, _ string, _ uint16) ([]string, uint32, string, error) {
 		<-ctx.Done() // dead resolver: block until the shared deadline expires
-		return nil, ctx.Err()
-	}
+		return nil, 0, "", ctx.Err()
+	}))
+	t.Cleanup(restoreDNS)
 
 	servers := []radius.Server{
 		{Address: "a.example.invalid:1812"},
@@ -100,12 +103,16 @@ func TestServerIPsSharedDeadlineAcrossServers(t *testing.T) {
 // PREVENTS: a single bad hostname dropping every server from source filtering.
 func TestServerIPsSkipsUnresolvedHostname(t *testing.T) {
 	restoreAuthSeams(t)
-	lookupIPAddr = func(_ context.Context, host string) ([]net.IPAddr, error) {
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, host string, qtype uint16) ([]string, uint32, string, error) {
 		if host == "good.example.invalid" {
-			return []net.IPAddr{{IP: net.ParseIP("192.0.2.10")}}, nil
+			if qtype == network.DNSTypeA {
+				return []string{"192.0.2.10"}, 60, "NOERROR", nil
+			}
+			return nil, 0, "NOERROR", nil
 		}
-		return nil, errTestResolve
-	}
+		return nil, 0, "", errTestResolve
+	}))
+	t.Cleanup(restoreDNS)
 
 	servers := []radius.Server{
 		{Address: "bad.example.invalid:1812"},
@@ -126,10 +133,11 @@ func TestServerIPsSkipsUnresolvedHostname(t *testing.T) {
 func TestServerIPsIPLiteralNoResolver(t *testing.T) {
 	restoreAuthSeams(t)
 	var called atomic.Bool
-	lookupIPAddr = func(context.Context, string) ([]net.IPAddr, error) {
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(context.Context, string, uint16) ([]string, uint32, string, error) {
 		called.Store(true)
-		return nil, errTestResolve
-	}
+		return nil, 0, "", errTestResolve
+	}))
+	t.Cleanup(restoreDNS)
 
 	servers := []radius.Server{
 		{Address: "192.0.2.1:1812"},

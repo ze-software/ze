@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/resolve"
 	"github.com/ze-software/ze/internal/component/resolve/dns"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	dnsmock "github.com/ze-software/ze/internal/test/mock/dns"
 )
@@ -298,4 +300,100 @@ func TestResolveClassKDisplayCommandsLimitByKey(t *testing.T) {
 	// The fix carries the name kind's example, so it runs when pasted; the
 	// handler's own refusal (fixShowDNSCacheRecord) keeps the usage text.
 	assert.Equal(t, "show dns cache record | limit name name1", refusal.Fix())
+}
+
+// TestShowDNSLookupRefusesWithoutDNSClient verifies AC-16: when neither
+// resolvers.DNS nor a network.DNSClient is registered, `show dns lookup`
+// refuses with the structured reason and fix instead of falling back to Go's
+// stdlib resolver; when a network.DNSClient is registered, A, AAAA, TXT, and
+// PTR lookups route through it.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-16.
+// PREVENTS: `show dns lookup` falling back to net.Resolver / /etc/resolv.conf.
+func TestShowDNSLookupRefusesWithoutDNSClient(t *testing.T) {
+	old := resolvers
+	resolvers = nil
+	t.Cleanup(func() { resolvers = old })
+	restoreEmpty := network.RegisterDNSClient(nil)
+	t.Cleanup(restoreEmpty)
+
+	for _, args := range [][]string{
+		{"router1.example.test"},
+		{"router1.example.test", argType, "TXT"},
+		{"router1.example.test", argType, "MX"},
+		{"192.0.2.5", argType, "PTR"},
+	} {
+		resp, err := handleDNSLookup(nil, commandtest.Args(args...))
+		require.NoError(t, err)
+		assert.Equal(t, plugin.StatusError, resp.Status, "args %v must refuse without DNS client", args)
+		assert.Contains(t, resp.Error, "Ze asks only the DNS servers")
+		assert.Contains(t, resp.Error, "fix: set system name-server")
+	}
+
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		switch {
+		case name == "router1.example.test" && qtype == network.DNSTypeA:
+			return []string{"192.0.2.5"}, 60, "NOERROR", nil
+		case name == "router1.example.test" && qtype == network.DNSTypeTXT:
+			return []string{"v=ze"}, 60, "NOERROR", nil
+		case name == "5.2.0.192.in-addr.arpa." && qtype == network.DNSTypePTR:
+			return []string{"router1.example.test."}, 60, "NOERROR", nil
+		default:
+			return nil, 0, "NOERROR", nil
+		}
+	}))
+	t.Cleanup(restoreDNS)
+
+	respA, err := handleDNSLookup(nil, commandtest.Args("router1.example.test"))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, respA.Status)
+	dataA := dnsCacheMap(t, respA)
+	assert.Equal(t, []string{"192.0.2.5"}, dataA[keyRecords])
+
+	respTXT, err := handleDNSLookup(nil, commandtest.Args("router1.example.test", argType, "TXT"))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, respTXT.Status)
+	dataTXT := dnsCacheMap(t, respTXT)
+	assert.Equal(t, []string{"v=ze"}, dataTXT[keyRecords])
+
+	respPTR, err := handleDNSLookup(nil, commandtest.Args("192.0.2.5", argType, "PTR"))
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, respPTR.Status)
+	dataPTR := dnsCacheMap(t, respPTR)
+	assert.Equal(t, []string{"router1.example.test."}, dataPTR[keyRecords])
+}
+
+// TestShowDNSLookupRefusesWithEmptyResolver verifies AC-16 when the daemon
+// has initialized resolvers.DNS with zero configured or learned servers:
+// handleDNSLookup falls through to the shared lookup / registered no-server
+// refusal hook instead of returning a raw error inside StatusDone.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-16.
+// PREVENTS: a non-nil resolvers.DNS with 0 servers bypassing the Section 1
+// refusal and doctor-dns-no-server recording.
+func TestShowDNSLookupRefusesWithEmptyResolver(t *testing.T) {
+	emptyDNS := dns.NewResolver(dns.ResolverConfig{Timeout: 1})
+	t.Cleanup(emptyDNS.Close)
+
+	old := resolvers
+	resolvers = &resolve.Resolvers{DNS: emptyDNS}
+	t.Cleanup(func() { resolvers = old })
+
+	var recordedHost string
+	restoreRefusal := network.RegisterNoServerRefusal(func(target string) *opererr.Error {
+		recordedHost = target
+		return network.NoServerError(target, network.NoServerSpec{
+			Reason: network.NoServerNoneConfiguredOrLearned,
+		})
+	})
+	t.Cleanup(restoreRefusal)
+	restoreClient := network.RegisterDNSClient(nil)
+	t.Cleanup(restoreClient)
+
+	resp, err := handleDNSLookup(nil, commandtest.Args("peer.example.test"))
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, resp.Status)
+	assert.Equal(t, "peer.example.test", recordedHost)
+	assert.Contains(t, resp.Error, "Ze asks only the DNS servers")
+	assert.Contains(t, resp.Error, "fix: set system name-server")
 }

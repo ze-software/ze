@@ -467,31 +467,34 @@ func parseArchiveSource(ac *ArchiveConfig) (network.SourceAddress, error) {
 }
 
 // archiveHTTPClientForSource returns a copy of archiveClient whose transport
-// dials outbound TCP connections through network.RealDialer bound to src,
-// preserving refuseArchiveRedirect and any TLS settings installed via
-// WithArchiveClientForTest.
+// dials outbound TCP connections through network.NewHTTPTransport / RealDialer
+// bound to src, preserving refuseArchiveRedirect and any TLS settings
+// installed via WithArchiveClientForTest.
 func archiveHTTPClientForSource(src network.SourceAddress) (*http.Client, error) {
+	base := archiveClient
+	if base.Transport == nil {
+		tr, err := network.NewHTTPTransport(network.WithDialSource(src))
+		if err != nil {
+			return nil, err
+		}
+		cp := *base
+		cp.Transport = tr
+		cp.CheckRedirect = refuseArchiveRedirect
+		return &cp, nil
+	}
 	var dialer network.RealDialer
 	if err := dialer.SetSourceAddress(src); err != nil {
 		return nil, err
 	}
-	base := archiveClient
-	var baseTransport *http.Transport
-	if base.Transport != nil {
-		t, ok := base.Transport.(*http.Transport)
-		if !ok {
-			cp := *base
-			cp.CheckRedirect = refuseArchiveRedirect
-			return &cp, nil
-		}
-		baseTransport = t
-	} else if t, ok := http.DefaultTransport.(*http.Transport); ok {
-		baseTransport = t
-	} else {
-		return nil, errors.New("default HTTP transport is not *http.Transport")
+	t, ok := base.Transport.(*http.Transport)
+	if !ok {
+		cp := *base
+		cp.CheckRedirect = refuseArchiveRedirect
+		return &cp, nil
 	}
-	cloned := baseTransport.Clone()
+	cloned := t.Clone()
 	cloned.DialContext = dialer.DialContext
+	cloned.Dial = nil //nolint:staticcheck // clear deprecated Dial hook so DialContext always runs
 	cp := *base
 	cp.Transport = cloned
 	cp.CheckRedirect = refuseArchiveRedirect

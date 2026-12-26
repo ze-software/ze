@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -861,10 +862,71 @@ func collectFDs(opts *collectOptions) (any, error) {
 	return collectFDsInfo()
 }
 
-// collectDNS gathers DNS resolver configuration.
+// dnsSupportInfo mirrors `show system dns`: learned upstream records and every
+// dns-source consumer's active server selection, with the router ("system")
+// listed first. Ze never reads /etc/resolv.conf.
+type dnsSupportInfo struct {
+	Records   []dnssource.Record      `json:"records"`
+	Consumers []dnssource.Publication `json:"consumers"`
+}
+
+const dnsRouterConsumer = "system"
+
+// collectDNS gathers Ze's active DNS servers and where each came from,
+// matching `show system dns`. Never reads /etc/resolv.conf.
 func collectDNS(opts *collectOptions) (any, error) {
-	_ = opts
-	return collectDNSInfo()
+	return collectDNSFromResolvers(system.ProcessResolvers(), opts), nil
+}
+
+func collectDNSFromResolvers(registry *system.Resolvers, opts *collectOptions) dnsSupportInfo {
+	var snapshot dnssource.Snapshot
+	var consumers []dnssource.Publication
+	if registry != nil {
+		snapshot = registry.Snapshot()
+		consumers = registry.Consumers()
+	}
+	if snapshot.Sequence == 0 && opts != nil && opts.ConfigPath != "" {
+		if offline, ok := offlineDNSSnapshot(opts.ConfigPath); ok {
+			snapshot = offline
+		}
+	}
+	records := snapshot.Records
+	if records == nil {
+		records = []dnssource.Record{}
+	}
+	allConsumers := make([]dnssource.Publication, 0, len(consumers)+1)
+	allConsumers = append(allConsumers, dnssource.Publication{
+		Consumer:   dnsRouterConsumer,
+		Selections: []dnssource.ConsumerSelection{snapshot.Router},
+	})
+	allConsumers = append(allConsumers, consumers...)
+	return dnsSupportInfo{
+		Records:   records,
+		Consumers: allConsumers,
+	}
+}
+
+func offlineDNSSnapshot(configPath string) (dnssource.Snapshot, bool) {
+	data, err := cliio.ReadFile(configPath)
+	if err != nil {
+		return dnssource.Snapshot{}, false
+	}
+	result, err := config.ReadConfig(string(data), configPath, nil)
+	if err != nil {
+		return dnssource.Snapshot{}, false
+	}
+	if result == nil {
+		return dnssource.Snapshot{}, false
+	}
+	if result.Tree == nil {
+		return dnssource.Snapshot{}, false
+	}
+	sc := system.ExtractSystemConfig(result.Tree)
+	var offline system.Resolvers
+	if err := offline.Prepare(sc.NameServers, sc.DNSSource); err != nil {
+		return dnssource.Snapshot{}, false
+	}
+	return offline.Snapshot(), true
 }
 
 // collectFirewall gathers nftables tables and chains via netlink.

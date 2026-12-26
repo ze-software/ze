@@ -773,6 +773,9 @@ func applyPipesWithStyle(output string, ops []pipeOp, meta pipeChainMeta, style 
 			if !op.hasAddressFields() {
 				return "", addressOperatorRefusal("resolve")
 			}
+			if msg := resolveUnavailableRefusal(); msg != "" {
+				return "", msg
+			}
 			result = applyResolve(result, op.addressFields, op.allAddressFields)
 		case pipeOrigin:
 			if !op.hasAddressFields() {

@@ -622,7 +622,7 @@ func TestGeoIPMirrorWithoutMD5AndLocalRootNoFollow(t *testing.T) {
 	mock := newRIRMockServer(t, fixtures)
 	mock.setNoMD5("ripencc", true)
 
-	fetcher := newURLFetcher(nil, nil)
+	fetcher := newURLFetcher(nil)
 
 	// 1. verify-md5 true with missing .md5 fails.
 	specStrict := rirSourceSpec{Registry: "ripencc", URL: mock.srv.URL + "/ripencc", VerifyMD5: true, SourceAddress: network.SourceAddressAuto()}

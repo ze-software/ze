@@ -150,7 +150,7 @@ func assertAllSnapshotKinds(t *testing.T, ctx context.Context, conn *ipc.PluginC
 		}
 		found = true
 		require.Equal(t, testLogLevelWarn, entry.Level)
-		require.Equal(t, logComponent, entry.Component)
+		require.Equal(t, slogutil.CanonicalSubsystemName(logComponent), entry.Component)
 		require.Equal(t, testLogTag, entry.Attributes["tag"])
 		break
 	}
@@ -588,7 +588,7 @@ func TestRuntimeInspectTruncationAndLogFiltering(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, logOut.LogEntries, 1)
 	require.Equal(t, "error", logOut.LogEntries[0].Level)
-	require.Equal(t, comp, logOut.LogEntries[0].Component)
+	require.Equal(t, slogutil.CanonicalSubsystemName(comp), logOut.LogEntries[0].Component)
 
 	_, err = collectRuntimeLogRecent(rpc.RuntimeInspectInput{
 		Kind:     rpc.RuntimeInspectLogRecent,

@@ -5,6 +5,7 @@
 package ntp
 
 import (
+	"context"
 	"encoding/binary"
 	"net"
 	"net/netip"
@@ -128,4 +129,66 @@ func TestNTPUnusableServerHoldsOffDHCP(t *testing.T) {
 	synced := w.doSync(slogutil.DiscardLogger())
 	assert.False(t, synced)
 	assert.Empty(t, queried, "neither configured nor DHCP-offered server may be queried")
+}
+
+// TestNTPQueryAndDoctorUseSharedLookup verifies AC-2 and AC-24: queryWithinFrom
+// and probeNTPServer resolve hostnames exclusively via network.DialUDPContext,
+// refuse without a DNS client, and reach the address returned by Ze's DNS
+// client.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-2, AC-24.
+// PREVENTS: NTP queries or doctor probes falling back to net.Dialer / /etc/resolv.conf.
+func TestNTPQueryAndDoctorUseSharedLookup(t *testing.T) {
+	restoreEmpty := network.RegisterDNSClient(nil)
+	t.Cleanup(restoreEmpty)
+
+	_, err := queryWithinFrom("ntp.example.invalid:123", network.SourceAddressAuto(), 200*time.Millisecond)
+	require.Error(t, err)
+	err = probeNTPServer("ntp.example.invalid:123", network.SourceAddressAuto(), 200*time.Millisecond)
+	require.Error(t, err)
+
+	var lc net.ListenConfig
+	pc, err := lc.ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pc.Close() })
+	_, port, err := net.SplitHostPort(pc.LocalAddr().String())
+	require.NoError(t, err)
+
+	go func() {
+		buf := make([]byte, sntpPacketLen)
+		for {
+			n, raddr, readErr := pc.ReadFrom(buf)
+			if readErr != nil {
+				return
+			}
+			if n < sntpPacketLen {
+				continue
+			}
+			reply := make([]byte, sntpPacketLen)
+			reply[0] = (4 << 3) | 4
+			reply[1] = 2
+			copy(reply[24:32], buf[40:48])
+			const ntpEpochOffset = 2208988800
+			nowSec := uint32(time.Now().Unix() + ntpEpochOffset)
+			binary.BigEndian.PutUint32(reply[16:20], nowSec-1)
+			binary.BigEndian.PutUint32(reply[32:36], nowSec)
+			binary.BigEndian.PutUint32(reply[40:44], nowSec)
+			_, _ = pc.WriteTo(reply, raddr)
+		}
+	}()
+
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		if name == "ntp.example.test" && qtype == network.DNSTypeA {
+			return []string{"127.0.0.1"}, 60, "NOERROR", nil
+		}
+		return nil, 0, "NOERROR", nil
+	}))
+	t.Cleanup(restoreDNS)
+
+	target := net.JoinHostPort("ntp.example.test", port)
+	resp, err := queryWithinFrom(target, network.SourceAddressAuto(), time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, uint8(2), resp.Stratum)
+
+	require.NoError(t, probeNTPServer(target, network.SourceAddressAuto(), time.Second))
 }

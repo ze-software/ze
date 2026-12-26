@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -70,6 +71,9 @@ type Tree struct {
 	// plugin-map singleton view) is not in this set, because its values are not
 	// space-joined members and splitting them would corrupt them.
 	mirrored map[string]leafListMirror
+	// configuredSystemLog records `system { log { ... } }` as written in the
+	// configuration file before ApplyConfigPathOverrides overlays env/CLI vars.
+	configuredSystemLog *slogutil.SystemLogConfig
 	// storedSecrets keeps, for a ze:sensitive leaf the parser read in the $9$
 	// form, the exact text it read; values holds the decoded key. A printer
 	// writes this text back while it still decodes to the value held
@@ -2077,4 +2081,34 @@ func (t *Tree) entryOrderLocked(listName string, listMap map[string]any) []strin
 		return nil
 	}
 	return order
+}
+
+// SetConfiguredSystemLog records the file's pre-override `system { log { ... } }`
+// configuration on t so reload restart checks can compare the configured file
+// against running boot outputs even when env overrides are active.
+// Safe for concurrent use.
+func (t *Tree) SetConfiguredSystemLog(cfg slogutil.SystemLogConfig) {
+	if t == nil {
+		return
+	}
+	copied := cfg
+	t.mu.Lock()
+	t.configuredSystemLog = &copied
+	t.mu.Unlock()
+}
+
+// ConfiguredSystemLog returns the pre-override `system { log { ... } }`
+// recorded by SetConfiguredSystemLog, or (zero, false) when none was recorded.
+// Safe for concurrent use.
+func (t *Tree) ConfiguredSystemLog() (slogutil.SystemLogConfig, bool) {
+	if t == nil {
+		return slogutil.SystemLogConfig{}, false
+	}
+	t.mu.RLock()
+	cfg := t.configuredSystemLog
+	t.mu.RUnlock()
+	if cfg == nil {
+		return slogutil.SystemLogConfig{}, false
+	}
+	return *cfg, true
 }

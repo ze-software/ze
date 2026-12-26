@@ -26,8 +26,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/netip"
-	"strconv"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -232,9 +230,10 @@ func clockNoSyncMessage(platform *host.PlatformInfo) string {
 }
 
 // probeNTPServer sends one SNTP client request to addr from src and returns
-// nil when anything came back. It reads no timestamp: the question is
-// reachability, and the clock-skew check (doctor_clock_skew.go) is the one
-// that reads the answer.
+// nil when anything came back. Hostname targets resolve exclusively through
+// network.DialUDPContext. It reads no timestamp: the question is reachability,
+// and the clock-skew check (doctor_clock_skew.go) is the one that reads the
+// answer.
 func probeNTPServer(addr string, src network.SourceAddress, timeout time.Duration) error {
 	if !src.IsStated() {
 		return network.ErrUnstatedSource
@@ -242,40 +241,9 @@ func probeNTPServer(addr string, src network.SourceAddress, timeout time.Duratio
 	if src.IsListener() {
 		return network.ErrListenerSourceUnresolved
 	}
-	host, port, splitErr := net.SplitHostPort(addr)
-	if splitErr != nil {
-		return splitErr
-	}
-	var conn net.Conn
-	var err error
-	if ip, parseErr := netip.ParseAddr(host); parseErr == nil {
-		portNum, portErr := strconv.Atoi(port)
-		if portErr != nil {
-			return portErr
-		}
-		unmapped := ip.Unmap()
-		raddr := &net.UDPAddr{IP: unmapped.AsSlice(), Port: portNum}
-		nw := "udp4"
-		if !unmapped.Is4() {
-			nw = "udp6"
-		}
-		conn, err = network.DialUDP(nw, src, raddr)
-	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		defer cancel()
-		d := net.Dialer{Timeout: timeout}
-		nw := "udp"
-		if src.IsAddr() {
-			unmapped := src.Addr().Unmap()
-			d.LocalAddr = &net.UDPAddr{IP: unmapped.AsSlice()}
-			if unmapped.Is4() {
-				nw = "udp4"
-			} else {
-				nw = "udp6"
-			}
-		}
-		conn, err = d.DialContext(ctx, nw, addr)
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	conn, err := network.DialUDPContext(ctx, "udp", src, addr)
 	if err != nil {
 		return err
 	}

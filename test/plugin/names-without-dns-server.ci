@@ -1,0 +1,82 @@
+# Test: daemon starts cleanly without DNS servers, reports doctor-dns-no-server, and resolves after live commit
+# QUESTION: When Ze starts with no system name-server and none learned, does it
+#           start cleanly, refuse hostname lookups with the Section 1 cause and
+#           fix, surface doctor-dns-no-server naming the waiting host in show
+#           doctor, and after committing `set system name-server 127.0.0.1
+#           source-address auto` resolve names with no restart and clear
+#           doctor-dns-no-server?
+# Why not a unit test: proves live daemon startup, refusal propagation through
+# SSH CLI, runtime doctor check registration, live SSH commit reload without
+# restart, and report-bus clearing end to end.
+# VALIDATES: spec-names-never-through-resolv-conf AC-4, AC-5, User Story 2.
+# PREVENTS: missing DNS server crashing startup, falling back to /etc/resolv.conf,
+#           hiding waiting names in show doctor, or requiring a restart after commit.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=daemon.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=add-dns.script:terminator=EOF_SCRIPT
+send set system name-server 127.0.0.1 source-address auto
+send commit now
+wait Session committed:
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=dns:exec=le mock dns --port 53 --log-queries:ready=le mock dns: listening on port
+cmd=background:seq=3:name=daemon:exec=ze start daemon.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# 1. Hostname lookup before DNS is configured refuses with Section 1 cause and fix.
+cmd=foreground:seq=4:exec=ze cli -c "show tcp-check web.example.test $PORT3 timeout 2s | json":exit=0
+expect=stdout:contains=no DNS server is configured or learned
+expect=stdout:contains=set system name-server 192.0.2.53 source-address auto
+
+# 2. show doctor surfaces doctor-dns-no-server naming the waiting host and fix.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-dns-no-server web.example.test "set system name-server 192.0.2.53 source-address auto":exit=0
+expect=stdout:contains=OK:
+
+# 3. Commit system name-server live over SSH with no restart.
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT2 daemon.conf add-dns.script:exit=0
+
+# 4. Lookup now resolves through le mock dns with no restart, and doctor-dns-no-server clears.
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show dns lookup web.example.test type A | json" 203.0.113.10:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=8:exec=le test fixture daemon/await-absent doctor-dns-no-server "show doctor | json":exit=0
+
+cmd=stop:seq=9:name=daemon:signal=term
+cmd=stop:seq=10:name=dns:signal=term

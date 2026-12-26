@@ -1,23 +1,25 @@
 # Test: a container with explicit name-server writes those exact servers to
 #       its /etc/resolv.conf, and a container without name-server inherits
-#       system name-server (and any non-loopback host resolvers) with loopback
-#       addresses stripped; clean stop removes both per-instance resolver files.
-# Spec: spec-container-3-network, AC-17
+#       strictly the router's configured system name-server entries with
+#       loopback addresses stripped and zero host /etc/resolv.conf servers;
+#       clean stop removes both per-instance resolver files.
+# Spec: spec-container-3-network AC-17, spec-names-never-through-resolv-conf AC-14
 # QUESTION: do explicit name-server entries override inheritance exactly, and
-#   does inheritance strip loopback addresses from system name-server?
+#   does inheritance copy only the router's non-loopback system name-server
+#   entries without leaking host /etc/resolv.conf servers?
 # VALIDATES: resolveNameservers, writeResolverFile, and removeResolverFile
 #   (internal/plugins/container/network/resolver.go) mounted read-only into
 #   each container's /etc/resolv.conf.
-# PREVENTS: leaking host/system resolvers into an explicit-name-server
-#   container, writing unusable loopback addresses into a container's
-#   resolv.conf, or leaking stale resolver files under /run/ze-container/resolv.
+# PREVENTS: leaking host /etc/resolv.conf resolvers (such as the QEMU guest's
+#   8.8.8.8) or loopback addresses into an inheriting container, or leaking
+#   stale resolver files under /run/ze-container/resolv.
 # Why not a unit test: only a real daemon and container verify that the
 #   config-delivered system name-server section and the bind-mounted
 #   /etc/resolv.conf match inside the running container namespace.
 #
-# Note: the QEMU guest bootstrap writes nameserver 8.8.8.8 to host
-# /etc/resolv.conf (internal/le/test/qemu/run.go), so inherit-ns asserts
-# exact prefix ordering [192.0.2.53, 198.51.100.53] with no loopback entry.
+# Note: the QEMU guest bootstrap writes `nameserver 8.8.8.8` to host
+# /etc/resolv.conf (internal/le/test/qemu/run.go), so `exact 192.0.2.53
+# 198.51.100.53` proves host /etc/resolv.conf is never read or inherited.
 #
 # caps: sys-admin for containers, net-admin for bridge/veth/nft.
 
@@ -31,9 +33,15 @@ option=env:var=ze.ssh.port:value=$PORT
 
 tmpfs=running.conf:terminator=EOF_CONF
 system {
-	name-server 192.0.2.53
-	name-server 127.0.0.1
-	name-server 198.51.100.53
+	name-server 192.0.2.53 {
+		source-address auto;
+	}
+	name-server 127.0.0.1 {
+		source-address auto;
+	}
+	name-server 198.51.100.53 {
+		source-address auto;
+	}
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
 		user admin {
@@ -86,7 +94,7 @@ reject=stdout:contains=probe: FAIL
 
 cmd=foreground:seq=5:exec=ze-containerprobe resolver networked-explicit exact 203.0.113.10 203.0.113.11:exit=0
 expect=stdout:contains=probe: networked-explicit resolv.conf=
-cmd=foreground:seq=6:exec=ze-containerprobe resolver networked-inherit prefix 192.0.2.53 198.51.100.53:exit=0
+cmd=foreground:seq=6:exec=ze-containerprobe resolver networked-inherit exact 192.0.2.53 198.51.100.53:exit=0
 expect=stdout:contains=probe: networked-inherit resolv.conf=
 
 cmd=stop:seq=7:name=daemon:signal=term

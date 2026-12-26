@@ -19,7 +19,7 @@ import (
 	"github.com/gokrazy/updater"
 )
 
-func (pack *Pack) logicWrite(dnsCheck chan error) error {
+func (pack *Pack) logicWrite() error {
 	ctx := context.Background()
 	log := pack.Env.Logger()
 
@@ -195,13 +195,6 @@ func (pack *Pack) logicWrite(dnsCheck chan error) error {
 
 	if err := pack.printHowToInteract(cfg); err != nil {
 		return err
-	}
-
-	if err := <-dnsCheck; err != nil {
-		log.Printf("WARNING: if the above URL does not work, perhaps name resolution (DNS) is broken")
-		log.Printf("in your local network? Resolving your hostname failed: %v", err)
-		log.Printf("Did you maybe configure a DNS server other than your router?")
-		log.Printf("")
 	}
 
 	if newInstallation {

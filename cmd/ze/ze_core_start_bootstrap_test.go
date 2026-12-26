@@ -14,16 +14,22 @@ import (
 	"encoding/pem"
 	"errors"
 	"io/fs"
+	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	mdns "github.com/miekg/dns"
+
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/managed"
 	"github.com/ze-software/ze/internal/component/pki"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	resolveDNS "github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -741,6 +747,340 @@ func TestFirstBootPersistsInitialChainAnchor(t *testing.T) {
 		}
 		if unexpectedRPC.Load() != 0 {
 			t.Fatalf("steady-state current fetch sent %d unexpected config-ack RPCs", unexpectedRPC.Load())
+		}
+	})
+}
+
+func startTestDNSServer(t *testing.T, answerHost, answerIP string) (addr string, queries *atomic.Int32) {
+	t.Helper()
+	pc, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen UDP DNS server: %v", err)
+	}
+	count := &atomic.Int32{}
+	fqdn := mdns.Fqdn(answerHost)
+	mux := mdns.NewServeMux()
+	mux.HandleFunc(".", func(w mdns.ResponseWriter, req *mdns.Msg) {
+		count.Add(1)
+		resp := new(mdns.Msg)
+		resp.SetReply(req)
+		resp.Authoritative = true
+		for _, q := range req.Question {
+			if strings.EqualFold(q.Name, fqdn) && q.Qtype == mdns.TypeA {
+				resp.Answer = append(resp.Answer, &mdns.A{
+					Hdr: mdns.RR_Header{Name: q.Name, Rrtype: mdns.TypeA, Class: mdns.ClassINET, Ttl: 60},
+					A:   net.ParseIP(answerIP).To4(),
+				})
+			}
+		}
+		_ = w.WriteMsg(resp)
+	})
+	ready := make(chan struct{})
+	srv := &mdns.Server{
+		PacketConn:        pc,
+		Handler:           mux,
+		NotifyStartedFunc: func() { close(ready) },
+	}
+	go func() { _ = srv.ActivateAndServe() }()
+	<-ready
+	t.Cleanup(func() { _ = srv.Shutdown() })
+	return pc.LocalAddr().String(), count
+}
+
+func namedBootHub(t *testing.T, certDNSName string) (port string, root *pki.Root) {
+	t.Helper()
+	root, err := pki.LoadOrGenerateRootFor(bootStore(t), bootRootValidity)
+	if err != nil {
+		t.Fatalf("hub authority: %v", err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			cert, issueErr := root.IssueLeaf("ze-managed-hub", []string{certDNSName})
+			return &cert, issueErr
+		},
+	})
+	if err != nil {
+		t.Fatalf("tls.Listen: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go func() {
+				defer conn.Close() //nolint:errcheck // test cleanup
+				if _, readErr := readAuthLine(conn, 512); readErr != nil {
+					return
+				}
+				if _, writeErr := conn.Write([]byte("#0 ok\n")); writeErr != nil {
+					return
+				}
+				rc := rpc.NewConn(conn, conn)
+				req, reqErr := rc.ReadRequest(context.Background())
+				if reqErr != nil {
+					return
+				}
+				if req.Method == fleet.VerbConfigFetch {
+					_ = rc.SendResult(context.Background(), req.ID, fleet.ConfigFetchResponse{
+						Mode:    fleet.FetchModeFull,
+						Version: fleet.VersionHash([]byte(bootConfig)),
+						Config:  base64.StdEncoding.EncodeToString([]byte(bootConfig)),
+					})
+				}
+			}()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-done
+	})
+	_, p, splitErr := net.SplitHostPort(ln.Addr().String())
+	if splitErr != nil {
+		t.Fatalf("SplitHostPort: %v", splitErr)
+	}
+	return p, root
+}
+
+// TestManagedFirstStartDNSPrecedence proves that first-start DNS servers
+// resolve strictly in CLI > env (dot > underscore) > store order.
+//
+// VALIDATES: spec-names-never-through-resolv-conf Section 5 precedence.
+// PREVENTS: a stored first-start DNS server or underscore env var overriding
+// an explicit CLI or dotted environment setting.
+func TestManagedFirstStartDNSPrecedence(t *testing.T) {
+	t.Cleanup(env.ClearCLI)
+	t.Cleanup(env.ResetCache)
+
+	store := bootStore(t)
+	writeKey(t, store, zefs.KeyManagedHubAddress.Pattern, "hub.example.net:1791")
+	writeKey(t, store, zefs.KeyInstanceName.Pattern, bootClient)
+	writeKey(t, store, zefs.KeyManagedHubToken.Pattern, bootToken)
+	writeKey(t, store, zefs.KeyManagedFirstStartDNS.Pattern, "192.0.2.10 source-address auto")
+
+	t.Run("store fallback when CLI and env unset", func(t *testing.T) {
+		env.ClearCLI()
+		t.Setenv("ze.system.name-server", "")
+		t.Setenv("ZE_SYSTEM_NAME_SERVER", "")
+		env.ResetCache()
+
+		boot, err := readManagedBootstrap(store)
+		if err != nil {
+			t.Fatalf("readManagedBootstrap: %v", err)
+		}
+		if len(boot.dnsServers) != 1 || boot.dnsServers[0].Address != "192.0.2.10" {
+			t.Fatalf("dnsServers = %+v, want 192.0.2.10", boot.dnsServers)
+		}
+	})
+
+	t.Run("env beats store and dot beats underscore", func(t *testing.T) {
+		env.ClearCLI()
+		t.Setenv("ZE_SYSTEM_NAME_SERVER", "192.0.2.20 source-address auto")
+		t.Setenv("ze.system.name-server", "192.0.2.30 source-address auto")
+		env.ResetCache()
+
+		boot, err := readManagedBootstrap(store)
+		if err != nil {
+			t.Fatalf("readManagedBootstrap: %v", err)
+		}
+		if len(boot.dnsServers) != 1 || boot.dnsServers[0].Address != "192.0.2.30" {
+			t.Fatalf("dnsServers = %+v, want 192.0.2.30", boot.dnsServers)
+		}
+	})
+
+	t.Run("CLI beats env and store", func(t *testing.T) {
+		env.ClearCLI()
+		t.Setenv("ze.system.name-server", "192.0.2.30 source-address auto")
+		env.ResetCache()
+		env.SetCLI("ze.system.name-server", "192.0.2.40 source-address auto")
+
+		boot, err := readManagedBootstrap(store)
+		if err != nil {
+			t.Fatalf("readManagedBootstrap: %v", err)
+		}
+		if len(boot.dnsServers) != 1 || boot.dnsServers[0].Address != "192.0.2.40" {
+			t.Fatalf("dnsServers = %+v, want 192.0.2.40", boot.dnsServers)
+		}
+	})
+}
+
+// TestManagedFirstStartHubByNameFetchesAndClearsDNS proves AC-12 and AC-13:
+//   - AC-12: fetchInitialConfig resolves a hub written as a hostname through
+//     the stored KeyManagedFirstStartDNS server and fetches the initial config.
+//   - AC-13: once fetchInitialConfig returns, the temporary first-start DNS
+//     client is cleared so the stored first-start server is never queried again
+//     after first fetch.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-12, AC-13.
+// PREVENTS: first start failing to resolve a named hub or leaking the stored
+// first-start DNS server past initial configuration fetch.
+func TestManagedFirstStartHubByNameFetchesAndClearsDNS(t *testing.T) {
+	t.Cleanup(env.ClearCLI)
+	t.Cleanup(env.ResetCache)
+	env.ClearCLI()
+	t.Setenv("ze.system.name-server", "")
+	t.Setenv("ZE_SYSTEM_NAME_SERVER", "")
+	env.ResetCache()
+
+	restoreHosts := network.SetHostsFilePath("")
+	defer restoreHosts()
+	restoreClient := network.RegisterDNSClient(nil)
+	defer restoreClient()
+
+	const hubName = "hub.example.net"
+	firstDNSAddr, firstQueries := startTestDNSServer(t, hubName, "127.0.0.1")
+	hubPort, root := namedBootHub(t, hubName)
+
+	store := bootStore(t)
+	writeKey(t, store, zefs.KeyManagedHubAddress.Pattern, net.JoinHostPort(hubName, hubPort))
+	writeKey(t, store, zefs.KeyManagedFirstStartDNS.Pattern, firstDNSAddr+" source-address auto")
+	writeKey(t, store, zefs.KeyManagedHubCA.Pattern, string(root.CertificatePEM()))
+	writeKey(t, store, zefs.KeyInstanceName.Pattern, bootClient)
+	writeKey(t, store, zefs.KeyManagedHubToken.Pattern, bootToken)
+
+	boot, err := readManagedBootstrap(store)
+	if err != nil {
+		t.Fatalf("readManagedBootstrap: %v", err)
+	}
+	if err := checkFirstStartDNS(boot); err != nil {
+		t.Fatalf("checkFirstStartDNS: %v", err)
+	}
+
+	fetched, _, err := fetchInitialConfig(boot)
+	if err != nil {
+		t.Fatalf("fetchInitialConfig: %v", err)
+	}
+	if string(fetched) != bootConfig {
+		t.Fatalf("fetched config = %q, want %q", fetched, bootConfig)
+	}
+	if firstQueries.Load() == 0 {
+		t.Fatal("first-start DNS server received zero queries during fetchInitialConfig")
+	}
+
+	// AC-13: temporary first-start client MUST be cleared on return.
+	if network.CurrentDNSClient() != nil {
+		t.Fatal("temporary first-start DNS client remained registered after fetchInitialConfig")
+	}
+	queriesAfterFetch := firstQueries.Load()
+
+	// Subsequent lookups with the daemon's own configured DNS server must
+	// never touch the stored first-start server again.
+	cfgDNSAddr, cfgQueries := startTestDNSServer(t, hubName, "127.0.0.1")
+	cfgResolver := resolveDNS.NewResolver(resolveDNS.ResolverConfig{Timeout: 5})
+	defer cfgResolver.Close()
+	cfgResolver.SetServerEntries([]resolveDNS.Server{{Address: cfgDNSAddr, Source: network.SourceAddressAuto()}})
+	restoreDaemonDNS := network.RegisterDNSClient(network.DNSClientFunc(func(ctx context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		records, ttl, status, resolveErr := cfgResolver.ResolveWithTTLWithin(ctx, name, qtype)
+		if resolveErr != nil {
+			return nil, 0, "", resolveErr
+		}
+		return records, ttl, status.String(), nil
+	}))
+	defer restoreDaemonDNS()
+
+	addrs, err := network.LookupHost(t.Context(), hubName)
+	if err != nil {
+		t.Fatalf("post-fetch LookupHost: %v", err)
+	}
+	if len(addrs) == 0 {
+		t.Fatal("post-fetch LookupHost returned no addresses")
+	}
+	if cfgQueries.Load() == 0 {
+		t.Fatal("configured DNS server received zero queries after first fetch")
+	}
+	if firstQueries.Load() != queriesAfterFetch {
+		t.Fatalf("stored first-start DNS server received extra queries after first fetch: before=%d after=%d",
+			queriesAfterFetch, firstQueries.Load())
+	}
+}
+
+// TestManagedFirstStartLegacyWithoutDNSRefuses proves AC-35: a legacy device
+// provisioned with a hub hostname and no stored DNS server is refused before
+// connecting with the exact Section 5 message, keeping --server in the fix
+// line when --server was passed.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-35.
+// PREVENTS: a legacy managed device silently falling back to /etc/resolv.conf
+// or printing a wrapped error instead of the actionable Section 5 refusal.
+func TestManagedFirstStartLegacyWithoutDNSRefuses(t *testing.T) {
+	t.Cleanup(env.ClearCLI)
+	t.Cleanup(env.ResetCache)
+
+	restoreHosts := network.SetHostsFilePath("")
+	defer restoreHosts()
+
+	store := bootStore(t)
+	writeKey(t, store, zefs.KeyManagedHubAddress.Pattern, "hub.example.net:1791")
+	writeKey(t, store, zefs.KeyInstanceName.Pattern, bootClient)
+	writeKey(t, store, zefs.KeyManagedHubToken.Pattern, bootToken)
+
+	t.Run("stored hub hostname without DNS server", func(t *testing.T) {
+		env.ClearCLI()
+		t.Setenv("ze.system.name-server", "")
+		t.Setenv("ZE_SYSTEM_NAME_SERVER", "")
+		env.ResetCache()
+
+		boot, err := readManagedBootstrap(store)
+		if err != nil {
+			t.Fatalf("readManagedBootstrap: %v", err)
+		}
+		err = checkFirstStartDNS(boot)
+		if err == nil {
+			t.Fatal("expected refusal for legacy hub hostname without DNS server")
+		}
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+		}
+		if opErr.Problem() != "hub.example.net does not resolve: no DNS server was given" {
+			t.Errorf("problem = %q", opErr.Problem())
+		}
+		if opErr.Why() != "this device has no configuration yet, so Ze knows no DNS server" {
+			t.Errorf("why = %q", opErr.Why())
+		}
+		if opErr.Fix() != `ze --system-name-server "192.0.2.53 source-address auto" start` {
+			t.Errorf("fix = %q", opErr.Fix())
+		}
+
+		// Direct fetchInitialConfig + fetchRefusal must also preserve the exact refusal.
+		_, _, fetchErr := fetchInitialConfig(boot)
+		if fetchErr == nil {
+			t.Fatal("expected fetchInitialConfig refusal without DNS server")
+		}
+		rendered := fetchRefusal(boot, fetchErr).Error()
+		want := "hub.example.net does not resolve: no DNS server was given\n" +
+			"this device has no configuration yet, so Ze knows no DNS server\n" +
+			`fix: ze --system-name-server "192.0.2.53 source-address auto" start`
+		if rendered != want {
+			t.Errorf("fetchRefusal =\n%s\nwant:\n%s", rendered, want)
+		}
+	})
+
+	t.Run("with --server preserves flag in fix line", func(t *testing.T) {
+		env.ClearCLI()
+		t.Setenv("ze.system.name-server", "")
+		t.Setenv("ZE_SYSTEM_NAME_SERVER", "")
+		env.ResetCache()
+		env.SetCLI("ze.managed.server", "hub.example.net:1791")
+
+		boot, err := readManagedBootstrap(store)
+		if err != nil {
+			t.Fatalf("readManagedBootstrap: %v", err)
+		}
+		err = checkFirstStartDNS(boot)
+		if err == nil {
+			t.Fatal("expected refusal when --server names a host without DNS server")
+		}
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+		}
+		wantFix := `ze --server hub.example.net:1791 --system-name-server "192.0.2.53 source-address auto" start`
+		if opErr.Fix() != wantFix {
+			t.Errorf("fix = %q, want %q", opErr.Fix(), wantFix)
 		}
 	})
 }

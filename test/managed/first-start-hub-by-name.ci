@@ -1,0 +1,48 @@
+# Test: managed first start resolves a hub written as a name through the stored first-start DNS server
+# QUESTION: When `ze init --managed --system-name-server "127.0.0.1:$PORT2 source-address auto"`
+#           provisions a device whose hub is `hub.example.test:$PORT`, does a plain `ze start`
+#           (with no CLI or env DNS flags) read `meta/managed/hub/dns-server` and query that
+#           stored DNS server for `hub.example.test` rather than `/etc/resolv.conf`?
+# Why not a unit test: exercises the real `ze init --managed` -> store key `meta/managed/hub/dns-server`
+#           -> `ze start` -> `readManagedBootstrap` -> `installFirstStartDNS` -> live UDP query
+#           to `le mock dns` end-to-end.
+# VALIDATES: spec-names-never-through-resolv-conf AC-12 (first-start DNS resolution from stored
+#           key; AC-13 post-fetch cutover to a second DNS server across two live daemons needs a
+#           compiled fixture using `mockdns.Start` with `Set("hub.example.test", A, 127.0.0.1)`
+#           and `ReservePorts`, matching `test/managed/client-first-start-from-init.ci`).
+# PREVENTS: `ze start` ignoring `meta/managed/hub/dns-server` or consulting host `/etc/resolv.conf`
+#           during managed first-start config fetch.
+
+option=timeout:value=30s
+option=env:var=NO_COLOR:value=1
+option=env:var=ze.managed.connect.timeout:value=2s
+
+tmpfs=client-dir/placeholder.txt:terminator=EOF_DIR
+dir-marker
+EOF_DIR
+
+stdin=named-hub:terminator=EOF_INIT
+admin
+secret123
+127.0.0.1
+2222
+edge-01
+hub.example.test:$PORT
+first-start-client-secret-at-least-32ch
+EOF_INIT
+
+# Start mock DNS on $PORT2 with query logging to verify ze start asks the stored server.
+cmd=background:seq=1:name=dns:exec=le mock dns --port $PORT2 --log-queries:ready=le mock dns: listening on port
+expect=stderr:contains=le mock dns: query hub.example.test. A
+
+# 1. Provision managed device with hub written as a hostname and first-start DNS pointing at $PORT2.
+cmd=foreground:seq=2:exec=env ze.config.dir=client-dir ze init --managed --system-name-server "127.0.0.1:$PORT2 source-address auto":stdin=named-hub:exit=0
+
+cmd=foreground:seq=3:exec=env ze.config.dir=client-dir ze data cat meta/managed/hub/dns-server:exit=0
+expect=stdout:pattern=127\.0\.0\.1:[0-9]+ source-address auto
+
+# 2. Plain `ze start` (no CLI or env DNS flags) reads meta/managed/hub/dns-server and queries $PORT2.
+cmd=foreground:seq=4:exec=env ze.config.dir=client-dir ze start:timeout=15s:exit=1
+reject=stderr:contains=no DNS server was given
+
+cmd=stop:seq=5:name=dns:signal=term

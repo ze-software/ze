@@ -420,6 +420,24 @@ func (r *Resolver) ResolveAAAA(name string) ([]string, error) {
 	return r.Resolve(name, mdns.TypeAAAA)
 }
 
+// CheckResolve implements command.ResolveAvailabilityChecker so `| resolve`
+// refuses with Ze's structured operator error when the resolver holds no
+// configured or learned DNS server, and succeeds immediately once servers are
+// installed with no restart.
+func (r *Resolver) CheckResolve() error {
+	if r != nil {
+		if len(r.Servers()) > 0 {
+			return nil
+		}
+	}
+	if fn := network.CurrentNoServerRefusal(); fn != nil {
+		return fn("reverse lookup")
+	}
+	return network.NoServerError("reverse lookup", network.NoServerSpec{
+		Reason: network.NoServerNoneConfiguredOrLearned,
+	})
+}
+
 // ResolvePTR queries for PTR (reverse DNS) records.
 // The address parameter is an IP address; it is automatically converted to
 // the in-addr.arpa or ip6.arpa format.

@@ -106,13 +106,14 @@ Separate `ze.crash.syslog` settings would let the two diverge. Both `Init` and
 `InitSeed` read `ze.log.source-address` beside `ze.log.destination` under
 `CLI > env > default` precedence (using the auto-derived `--log-destination`
 and `--log-source-address` process options parsed before `crashlog.Init`). Host
-destinations dial through `slogutil.DialSyslogUDP` (using `source.DialUDP`,
-reconnecting with the same source after a failed write). When a host destination
-has no usable source (absent, `0.0.0.0`, `::`, invalid, or `listener`),
-crashlog opens no network socket, writes one line naming
-`ze.log.source-address` to the real stderr, and keeps both real stderr and the
-crash file intact. Empty, `stdout`, `stderr`, and `syslog` destinations open
-no socket.
+destinations dial through `slogutil.DialSyslogUDP`, which resolves hostnames
+strictly through `network/source.LookupHost` and `network/source.DialUDPContext`
+(never `/etc/resolv.conf` or `net.Dial` with a hostname, reconnecting with the
+same source after a failed write). When a host destination has no usable source
+(absent, `0.0.0.0`, `::`, invalid, or `listener`), crashlog opens no network
+socket, writes one line naming `ze.log.source-address` to the real stderr, and
+keeps both real stderr and the crash file intact. Empty, `stdout`, `stderr`,
+and `syslog` destinations open no socket.
 
 **The crash directory is autodetected. `ze.crash.dir` is an override, not a
 requirement.** The probe order is the explicit override, then the config

@@ -9,6 +9,7 @@ package system
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -19,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	mdns "github.com/miekg/dns"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/updatesig"
 )
 
@@ -858,4 +861,106 @@ func TestSystemDoctorChecksRegistered(t *testing.T) {
 			assert.NotNil(t, diagnostic.Lookup(code), "diagnostic code %q is not registered", code)
 		}
 	}
+}
+
+// TestDNSServerRespondsDirectUDP proves dnsEndpointResponds queries the target
+// server directly via miekg/dns over network.DialUDPContext without consulting
+// net.Resolver or /etc/resolv.conf, binds the configured source address, and
+// treats NXDOMAIN, SERVFAIL, and NOERROR as a responsive server.
+//
+// VALIDATES: system doctor DNS probe bypasses net.Resolver and /etc/resolv.conf
+// while honoring source-address binding and treating any DNS RCODE as responsive.
+// PREVENTS: ze doctor opening /etc/resolv.conf via net.Resolver during DNS probes.
+func TestDNSServerRespondsDirectUDP(t *testing.T) {
+	t.Cleanup(network.EnforceNoResolvConf())
+
+	pc, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pc.Close() })
+
+	var rcode atomic.Int32
+	rcode.Store(mdns.RcodeNameError)
+	var lastRemote atomic.Value
+
+	mux := mdns.NewServeMux()
+	mux.HandleFunc(".", func(w mdns.ResponseWriter, r *mdns.Msg) {
+		lastRemote.Store(w.RemoteAddr().String())
+		resp := new(mdns.Msg)
+		resp.SetReply(r)
+		resp.Rcode = int(rcode.Load())
+		_ = w.WriteMsg(resp)
+	})
+
+	started := make(chan struct{})
+	srv := &mdns.Server{
+		PacketConn:        pc,
+		Handler:           mux,
+		NotifyStartedFunc: func() { close(started) },
+	}
+	go func() { _ = srv.ActivateAndServe() }()
+	<-started
+	t.Cleanup(func() { _ = srv.Shutdown() })
+
+	addr := pc.LocalAddr().String()
+	for _, rc := range []int{mdns.RcodeNameError, mdns.RcodeServerFailure, mdns.RcodeSuccess} {
+		rcode.Store(int32(rc))
+		assert.True(t, dnsEndpointResponds(addr, network.SourceAddressAuto()), "rcode %d must count as responsive", rc)
+	}
+
+	src, err := network.ParseSourceAddress("127.0.0.2")
+	require.NoError(t, err)
+	assert.True(t, dnsEndpointResponds(addr, src))
+	remote, _ := lastRemote.Load().(string)
+	assert.True(t, strings.HasPrefix(remote, "127.0.0.2:"), "expected query from 127.0.0.2, got %q", remote)
+
+	assert.False(t, dnsEndpointResponds(addr, network.SourceAddress{}))
+	assert.False(t, dnsEndpointResponds(addr, network.SourceAddressListener()))
+}
+
+// TestDoctorUpdateCheckURL_NoDNSServerNotChecked verifies checkUpdateCheckURL
+// reports "not checked, ..." instead of "unreachable" when no DNS server is
+// available for the update-check host name.
+//
+// VALIDATES: AC-17 -- update-check doctor probe reports "not checked, ..." on
+// no-DNS-server refusals.
+// PREVENTS: offline ze doctor reporting update-check URLs as unreachable when
+// no DNS server is configured or configured servers state no source-address.
+func TestDoctorUpdateCheckURL_NoDNSServerNotChecked(t *testing.T) {
+	t.Cleanup(network.SetHostsFilePath(filepath.Join(t.TempDir(), "no-hosts")))
+	t.Cleanup(network.EnforceNoResolvConf())
+
+	t.Run("no dns server configured", func(t *testing.T) {
+		t.Cleanup(network.RegisterDNSClient(nil))
+		t.Cleanup(network.RegisterNoServerRefusal(nil))
+
+		diags := checkUpdateCheckURL(diagnostic.DoctorCheckContext{
+			Tree:     updateCheckTree("https://update.ze-unit.invalid/version.json"),
+			Platform: testPlatform(host.PlatformPlainLinux),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeUpdateCheckUnreachable, diags[0].Code)
+		assert.Contains(t, diags[0].Message, "not checked, no DNS server in the configuration")
+		assert.NotContains(t, diags[0].Message, "unreachable")
+		assert.Equal(t, "set system name-server 192.0.2.53 source-address auto", diags[0].Fix)
+	})
+
+	t.Run("sourceless configured name server", func(t *testing.T) {
+		t.Cleanup(network.RegisterDNSClient(nil))
+		t.Cleanup(network.RegisterNoServerRefusal(func(target string) *opererr.Error {
+			return network.NoServerError(target, network.NoServerSpec{
+				Reason:                network.NoServerConfiguredSourceless,
+				FirstSourcelessServer: "198.51.100.53",
+			})
+		}))
+
+		diags := checkUpdateCheckURL(diagnostic.DoctorCheckContext{
+			Tree:     updateCheckTree("https://update.ze-unit.invalid/version.json"),
+			Platform: testPlatform(host.PlatformPlainLinux),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeUpdateCheckUnreachable, diags[0].Code)
+		assert.Contains(t, diags[0].Message, "not checked, system name-server 198.51.100.53 states no source-address")
+		assert.NotContains(t, diags[0].Message, "unreachable")
+		assert.Equal(t, "set system name-server 198.51.100.53 source-address auto", diags[0].Fix)
+	})
 }

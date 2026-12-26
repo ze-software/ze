@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 var (
@@ -41,7 +42,7 @@ func HandleTCPCheck(_ *pluginserver.CommandContext, validated command.ValidatedA
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	start := time.Now()
 
-	dialer := net.Dialer{Timeout: timeout}
+	dialer := &network.RealDialer{Timeout: timeout}
 	if source != "" {
 		dialer.LocalAddr = &net.TCPAddr{IP: net.ParseIP(source)}
 	}
@@ -79,6 +80,9 @@ func HandleTCPCheck(_ *pluginserver.CommandContext, validated command.ValidatedA
 }
 
 func isTimeout(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
 	if netErr, ok := errors.AsType[net.Error](err); ok {
 		return netErr.Timeout()
 	}

@@ -7,12 +7,16 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/authorizedkeys"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -25,6 +29,7 @@ func init() {
 func runAssemble(args []string) int {
 	fs := flag.NewFlagSet("appliance assemble", flag.ContinueOnError)
 	keepFlag := fs.Bool("keep", false, "Retain database.zefs after assembly (contains plaintext secrets)")
+	systemNameServerFlag := fs.String(initFlagSystemNameServer, "", "First-start DNS server IP for managed mode (e.g. \"192.0.2.53 source-address auto\")")
 
 	fs.Usage = func() {
 		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).Str(" appliance assemble [options] <name>\n\n").StdErr() //nolint:errcheck // usage text
@@ -62,7 +67,7 @@ func runAssemble(args []string) int {
 	}
 
 	dbPath := databasePath(dir, name)
-	if code := assembleZeFS(dir, name, cfg, passphrase, dbPath); code != exitOK {
+	if code := assembleZeFS(dir, name, cfg, passphrase, dbPath, *systemNameServerFlag); code != exitOK {
 		return code
 	}
 
@@ -76,7 +81,12 @@ func runAssemble(args []string) int {
 	return exitOK
 }
 
-func assembleZeFS(baseDir, name string, cfg *applianceConfig, passphrase []byte, dbPath string) int {
+func assembleZeFS(baseDir, name string, cfg *applianceConfig, passphrase []byte, dbPath, dnsFlag string) int {
+	managedHub, managedDNS, code := resolveManagedAssemblyKeys(name, cfg, dnsFlag)
+	if code != exitOK {
+		return code
+	}
+
 	passwordHash, err := readSecret(secretFilePath(baseDir, name, "password.hash"), passphrase)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: read password hash: %v\n", err)
@@ -171,6 +181,18 @@ func assembleZeFS(baseDir, name string, cfg *applianceConfig, passphrase []byte,
 		})
 	}
 
+	if managedHub != "" {
+		entries = append(entries, struct{ key, value string }{
+			zefs.KeyManagedHubAddress.Pattern, managedHub,
+		})
+	}
+
+	if managedDNS != "" {
+		entries = append(entries, struct{ key, value string }{
+			zefs.KeyManagedFirstStartDNS.Pattern, managedDNS,
+		})
+	}
+
 	for _, e := range entries {
 		if writeErr := store.WriteKey(e.key, []byte(e.value)); writeErr != nil {
 			fmt.Fprintf(os.Stderr, "error: write %s: %v\n", e.key, writeErr)
@@ -199,6 +221,61 @@ func assembleZeFS(baseDir, name string, cfg *applianceConfig, passphrase []byte,
 	}
 
 	return exitOK
+}
+
+// resolveManagedAssemblyKeys validates managed hub and first-start DNS inputs
+// before staging database.zefs. A hostname hub without a DNS server is refused
+// with both ways out (IP address or --system-name-server).
+func resolveManagedAssemblyKeys(name string, cfg *applianceConfig, dnsFlag string) (hub, dns string, code int) {
+	if !cfg.Managed {
+		if strings.TrimSpace(dnsFlag) != "" {
+			return "", "", refuseModel(opererr.New(
+				"--system-name-server requires managed mode",
+				"a first-start DNS server applies only to a managed appliance",
+				kernelbuilder.HostDriver+" appliance assemble "+name,
+			))
+		}
+		return "", "", exitOK
+	}
+
+	hub = strings.TrimSpace(cfg.ManagedHub)
+	dnsSpec := resolveApplianceSystemNameServer(dnsFlag, cfg.SystemNameServer)
+	if dnsSpec != "" {
+		specs, err := network.ParseNameServerSpecs(dnsSpec)
+		if err != nil {
+			return "", "", refuseModel(opererr.Wrap(
+				err,
+				"invalid --system-name-server",
+				"a first-start DNS server must be an IP address, not a hostname",
+				kernelbuilder.HostDriver+" appliance assemble --system-name-server \"192.0.2.53 source-address auto\" "+name,
+			))
+		}
+		dns = network.FormatNameServerSpecs(specs)
+	}
+
+	if hub == "" {
+		return "", dns, exitOK
+	}
+
+	host, _, err := net.SplitHostPort(hub)
+	if err != nil {
+		return "", "", refuseModel(opererr.New(
+			"managed-hub must be host:port",
+			"got "+strconv.Quote(hub),
+			kernelbuilder.HostDriver+" appliance assemble "+name,
+		))
+	}
+	if host == "" {
+		return "", "", refuseModel(opererr.New(
+			"managed-hub host is empty",
+			"got "+strconv.Quote(hub),
+			kernelbuilder.HostDriver+" appliance assemble "+name,
+		))
+	}
+	if network.HostRequiresDNS(host) && dns == "" {
+		return "", "", refuseModel(managedHubDNSRefusal(host, hub, name))
+	}
+	return hub, dns, exitOK
 }
 
 func resolveSeedConfig(baseDir, name string, cfg *applianceConfig) (string, error) {

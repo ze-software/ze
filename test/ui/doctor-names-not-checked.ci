@@ -1,0 +1,50 @@
+# Test: offline `ze doctor` reports archive hostnames as "not checked" without DNS and queries configured DNS when supplied
+# QUESTION: When offline `ze doctor` checks a config with an HTTPS archive URL written as a
+#           hostname and no DNS server, does it report "not checked, no DNS server in the
+#           configuration" (not "location unreachable"), and once DNS is supplied via
+#           `--system-name-server`, does it resolve the archive hostname through that server?
+# Why not a unit test: exercises the real `ze doctor` offline CLI runner, archive-location
+#           validation, archive doctor check registration, and live UDP query to `le mock dns`.
+# VALIDATES: spec-names-never-through-resolv-conf AC-17.
+# PREVENTS: offline `ze doctor` silently consulting `/etc/resolv.conf` or misreporting an
+#           unchecked archive hostname as unreachable when no DNS server is configured.
+#
+# Note: archive-location validation permits plain `http://` only for loopback hosts, so a
+# hostname archive destination uses `https://`. Also `system name-server` in YANG is an IP
+# address with no port, so a non-53 mock DNS server is supplied via `--system-name-server`.
+# Step 3 is expected to stay RED until offline `ze doctor` (`internal/component/doctor/doctor.go`)
+# registers an offline DNS client from `--system-name-server` > `ze.system.name-server` > checked
+# config `system name-server` (per spec Section 1 and AC-17).
+
+option=timeout:value=30s
+option=env:var=NO_COLOR:value=1
+option=env:var=ze.test.doctor.platform:value=plain-linux
+
+tmpfs=archive-nodns.conf:terminator=EOF_CONF
+system {
+    archive remote {
+        location https://web.example.test:$PORT2/backup
+        source-address auto
+    }
+}
+environment {
+    ntp {
+        enabled true
+    }
+}
+EOF_CONF
+
+cmd=background:seq=1:name=dns:exec=le mock dns --port $PORT --log-queries:ready=le mock dns: listening on port
+expect=stderr:contains=le mock dns: query web.example.test. A
+
+# 1. Offline `ze doctor` without DNS reports "not checked, no DNS server in the configuration" (never unreachable).
+cmd=foreground:seq=2:exec=ze doctor config archive-nodns.conf | json:exit=0
+expect=stdout:contains=doctor-archive-unreachable
+expect=stdout:contains=not checked, no DNS server in the configuration
+reject=stdout:contains=location unreachable:
+
+# 2. Offline `ze doctor` with `--system-name-server` queries `le mock dns` instead of reporting "not checked".
+cmd=foreground:seq=3:exec=ze --system-name-server "127.0.0.1:$PORT source-address auto" doctor config archive-nodns.conf | json:exit=0
+reject=stdout:contains=not checked, no DNS server in the configuration
+
+cmd=stop:seq=4:name=dns:signal=term

@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -29,6 +31,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -37,12 +40,22 @@ import (
 	"github.com/ze-software/ze/pkg/ze"
 )
 
+type coaRefresher struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
 var (
-	authInstance = newRADIUSAuth()
-	acctInstance = newRADIUSAcct()
-	eventBusMu   sync.Mutex
-	storedBus    ze.EventBus
-	activeCoA    *coaListener
+	authInstance       = newRADIUSAuth()
+	acctInstance       = newRADIUSAcct()
+	eventBusMu         sync.Mutex
+	storedBus          ze.EventBus
+	coaMu              sync.Mutex
+	activeCoA          *coaListener
+	activeCoARefresher *coaRefresher
+	lastCoAResolved    map[string][]netip.Addr
+	lastCoAAllowed     []netip.Addr
+	lastCoASecrets     map[string][]byte
 )
 
 // configRootL2TP is the YANG container this plugin owns; configRootEnvironment
@@ -579,9 +592,13 @@ func activateRadiusConfig(cfg *radiusConfig, dispatch coaCommandDispatch) error 
 }
 
 // reconcileCoAListener updates the running CoA listener in place when only the
-// source access policy changed, avoiding a socket rebind; otherwise it closes
-// any previous listener and starts a new one when CoA is enabled.
+// source access policy or resolved server addresses changed, avoiding a socket
+// rebind; otherwise it closes any previous listener and starts a new one when
+// CoA is enabled. While any RADIUS server is written as a name, it runs one
+// long-lived background refresh goroutine every coaRefreshInterval to open the
+// listener or update the allow list and per-server secrets when answers change.
 func reconcileCoAListener(cfg *radiusConfig, bus ze.EventBus, dispatch coaCommandDispatch) {
+	stopCoARefresher()
 	if cfg.CoAPort <= 0 {
 		closeCoAListener()
 		return
@@ -590,6 +607,32 @@ func reconcileCoAListener(cfg *radiusConfig, bus ze.EventBus, dispatch coaComman
 		closeCoAListener()
 		return
 	}
+
+	servers := slices.Clone(cfg.Servers)
+	prevResolved := snapshotLastCoAResolved()
+
+	ctx, cancel := context.WithTimeout(context.Background(), coaResolveTimeout)
+	allowed, secrets, nextResolved, hasNamed := resolveCoAServers(ctx, servers, prevResolved)
+	cancel()
+
+	coaMu.Lock()
+	lastCoAResolved = nextResolved
+	applyCoAResolutionLocked(cfg, bus, dispatch, allowed, secrets, true)
+	coaMu.Unlock()
+
+	if hasNamed {
+		startCoARefresher(cfg, servers, cloneResolvedMap(nextResolved), bus, dispatch)
+	}
+}
+
+func applyCoAResolutionLocked(
+	cfg *radiusConfig,
+	bus ze.EventBus,
+	dispatch coaCommandDispatch,
+	allowed []net.IP,
+	secrets map[string][]byte,
+	logUnresolved bool,
+) {
 	// RFC 5176 Section 6.1: "A Dynamic Authorization Server MUST silently discard
 	// Disconnect-Request or CoA-Request packets from untrusted sources." The
 	// trusted sources are the configured RADIUS servers. When not one of their
@@ -597,41 +640,41 @@ func reconcileCoAListener(cfg *radiusConfig, bus ze.EventBus, dispatch coaComman
 	// would answer no to every packet. Binding the port anyway would give the
 	// operator a listener that can never serve anybody, with nothing above Debug
 	// to say why, so the reason is named here instead.
-	allowed := serverIPs(cfg.Servers)
 	if len(allowed) == 0 {
-		closeCoAListener()
-		logger().Warn("l2tp-auth-radius: CoA listener not started: no RADIUS server address resolved, so no dynamic authorization client is trusted",
-			"servers", len(cfg.Servers), "port", cfg.CoAPort)
+		closeActiveCoALocked()
+		if logUnresolved {
+			logger().Warn("l2tp-auth-radius: CoA listener not started: no RADIUS server address resolved, so no dynamic authorization client is trusted",
+				"servers", len(cfg.Servers), "port", cfg.CoAPort)
+		}
 		return
 	}
-	secrets := serverSecrets(cfg.Servers)
-	if activeCoA != nil && canUpdateCoAInPlace(activeCoA, cfg, secrets, bus) {
-		if err := activeCoA.setSourceAccess(allowed, cfg.SourceAccess); err != nil {
+	allowedAddrs := ipsToNetipAddrs(allowed)
+	if activeCoA != nil && canUpdateCoAInPlace(activeCoA, cfg, bus) {
+		if !logUnresolved && slices.Equal(lastCoAAllowed, allowedAddrs) && secretsEqual(lastCoASecrets, secrets) {
+			return
+		}
+		if err := activeCoA.setTrustedSources(allowed, secrets, cfg.SourceAccess); err != nil {
 			logger().Warn("l2tp-auth-radius: CoA source access update failed", "code", codeDoctorRADIUSCoAApply, "error", err)
 			return
 		}
+		lastCoAAllowed = allowedAddrs
+		lastCoASecrets = cloneSecretsMap(secrets)
 		logger().Info("l2tp-auth-radius: CoA source access policy updated",
 			"port", cfg.CoAPort, "trusted-sources", len(allowed))
 		return
 	}
-	closeCoAListener()
-	startCoAListener(cfg, allowed, secrets, bus, dispatch)
+	closeActiveCoALocked()
+	startCoAListenerLocked(cfg, allowed, allowedAddrs, secrets, bus, dispatch)
 }
 
-func canUpdateCoAInPlace(cl *coaListener, cfg *radiusConfig, secrets map[string][]byte, bus ze.EventBus) bool {
+func canUpdateCoAInPlace(cl *coaListener, cfg *radiusConfig, bus ze.EventBus) bool {
 	if cl.cfg.Port != cfg.CoAPort {
 		return false
 	}
 	if cl.cfg.CoARequireMessageAuthenticator != cfg.CoARequireMessageAuthenticator {
 		return false
 	}
-	if cl.cfg.Bus != bus {
-		return false
-	}
-	if !bytes.Equal(cl.cfg.DefaultSecret, cfg.Servers[0].SharedKey) {
-		return false
-	}
-	return secretsEqual(cl.cfg.Secrets, secrets)
+	return cl.cfg.Bus == bus
 }
 
 func secretsEqual(a, b map[string][]byte) bool {
@@ -650,14 +693,20 @@ func secretsEqual(a, b map[string][]byte) bool {
 	return true
 }
 
-// startCoAListener starts the RFC 5176 CoA/Disconnect listener and records it in
-// activeCoA. The caller holds the same lock every other writer of activeCoA
-// holds.
-func startCoAListener(cfg *radiusConfig, allowed []net.IP, secrets map[string][]byte, bus ze.EventBus, dispatch coaCommandDispatch) {
+// startCoAListenerLocked starts the RFC 5176 CoA/Disconnect listener and
+// records it in activeCoA. Caller MUST hold coaMu.
+func startCoAListenerLocked(
+	cfg *radiusConfig,
+	allowed []net.IP,
+	allowedAddrs []netip.Addr,
+	secrets map[string][]byte,
+	bus ze.EventBus,
+	dispatch coaCommandDispatch,
+) {
 	cl, coaErr := newCoAListener(coaListenerConfig{
 		Port:                           cfg.CoAPort,
 		Secrets:                        secrets,
-		DefaultSecret:                  cfg.Servers[0].SharedKey,
+		DefaultSecret:                  nil,
 		Bus:                            bus,
 		Dispatch:                       dispatch,
 		AllowedSources:                 allowed,
@@ -669,19 +718,124 @@ func startCoAListener(cfg *radiusConfig, allowed []net.IP, secrets map[string][]
 		return
 	}
 	activeCoA = cl
+	lastCoAAllowed = allowedAddrs
+	lastCoASecrets = cloneSecretsMap(secrets)
 	logger().Info("l2tp-auth-radius: CoA listener started",
 		"port", cfg.CoAPort,
 		"trusted-sources", len(allowed),
 		"coa-require-message-authenticator", cfg.CoARequireMessageAuthenticator)
 }
 
-func closeCoAListener() {
+func closeActiveCoALocked() {
 	if activeCoA != nil {
 		if err := activeCoA.Close(); err != nil {
 			logger().Warn("l2tp-auth-radius: CoA listener close failed", "error", err)
 		}
 		activeCoA = nil
 	}
+	lastCoAAllowed = nil
+	lastCoASecrets = nil
+}
+
+func closeCoAListener() {
+	stopCoARefresher()
+	coaMu.Lock()
+	closeActiveCoALocked()
+	lastCoAResolved = nil
+	coaMu.Unlock()
+}
+
+func startCoARefresher(
+	cfg *radiusConfig,
+	servers []radius.Server,
+	initial map[string][]netip.Addr,
+	bus ze.EventBus,
+	dispatch coaCommandDispatch,
+) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ref := &coaRefresher{
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+	coaMu.Lock()
+	activeCoARefresher = ref
+	coaMu.Unlock()
+	go runCoARefreshLoop(ctx, ref.done, cfg, servers, initial, bus, dispatch)
+}
+
+func stopCoARefresher() {
+	coaMu.Lock()
+	ref := activeCoARefresher
+	activeCoARefresher = nil
+	coaMu.Unlock()
+	if ref == nil {
+		return
+	}
+	ref.cancel()
+	<-ref.done
+}
+
+func runCoARefreshLoop(
+	ctx context.Context,
+	done chan struct{},
+	cfg *radiusConfig,
+	servers []radius.Server,
+	initial map[string][]netip.Addr,
+	bus ze.EventBus,
+	dispatch coaCommandDispatch,
+) {
+	defer close(done)
+	ticker := time.NewTicker(coaRefreshInterval)
+	defer ticker.Stop()
+
+	lastResolved := initial
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		lookupCtx, cancel := context.WithTimeout(ctx, coaResolveTimeout)
+		allowed, secrets, nextResolved, _ := resolveCoAServers(lookupCtx, servers, lastResolved)
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		lastResolved = nextResolved
+		coaMu.Lock()
+		if ctx.Err() == nil {
+			lastCoAResolved = cloneResolvedMap(nextResolved)
+			applyCoAResolutionLocked(cfg, bus, dispatch, allowed, secrets, false)
+		}
+		coaMu.Unlock()
+	}
+}
+
+func snapshotLastCoAResolved() map[string][]netip.Addr {
+	coaMu.Lock()
+	defer coaMu.Unlock()
+	return cloneResolvedMap(lastCoAResolved)
+}
+
+func cloneResolvedMap(in map[string][]netip.Addr) map[string][]netip.Addr {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string][]netip.Addr, len(in))
+	for k, v := range in {
+		out[k] = slices.Clone(v)
+	}
+	return out
+}
+
+func ipsToNetipAddrs(ips []net.IP) []netip.Addr {
+	out := make([]netip.Addr, 0, len(ips))
+	for _, ip := range ips {
+		if addr, ok := netip.AddrFromSlice(ip); ok {
+			out = append(out, addr.Unmap())
+		}
+	}
+	return out
 }
 
 // coaResolveTimeout is the TOTAL wall-clock budget for resolving every hostname
@@ -693,76 +847,83 @@ func closeCoAListener() {
 // (see startup-resilience FIX 2). A var (not const) so tests can shrink it.
 var coaResolveTimeout = 750 * time.Millisecond
 
-// lookupIPAddr resolves a hostname to IP addresses. It is a test seam over
-// net.Resolver.LookupIPAddr so unit tests can exercise the bounded-timeout and
-// skip-on-failure behavior without real DNS. Production code leaves it at the
-// real resolver.
-var lookupIPAddr = func(ctx context.Context, host string) ([]net.IPAddr, error) {
-	var r net.Resolver
-	return r.LookupIPAddr(ctx, host)
-}
+// coaRefreshInterval is how often named RADIUS servers are re-resolved for the
+// CoA allow list while any server is written as a hostname. A var so tests can
+// shorten it.
+var coaRefreshInterval = time.Minute
 
 // serverIPs extracts the IP addresses from the configured RADIUS servers
 // for CoA source address filtering. IP-literal addresses are used directly;
-// hostname addresses are resolved under a single shared deadline
-// (coaResolveTimeout) covering all of them, so total apply-path DNS work stays
-// under the plugin's ApplyBudget even with several dead-resolver hostnames.
+// hostname addresses are resolved via network.LookupHost under a single shared
+// deadline (coaResolveTimeout) covering all of them, so total apply-path DNS
+// work stays under the plugin's ApplyBudget even with several dead-resolver
+// hostnames.
 func serverIPs(servers []radius.Server) []net.IP {
 	ctx, cancel := context.WithTimeout(context.Background(), coaResolveTimeout)
 	defer cancel()
-	var ips []net.IP
+	allowed, _, _, _ := resolveCoAServers(ctx, servers, nil)
+	return allowed
+}
+
+// resolveCoAServers resolves every server entry in servers into the CoA
+// trusted IP list and per-IP shared secret map. IP literals use no DNS.
+// Hostname entries query network.LookupHost under ctx: on failure, any last
+// resolved addresses for that hostname in previous are kept (never widening
+// the list, and remaining fail-closed when never resolved). Every resolved IP
+// is bound to its own server's SharedKey in secrets.
+func resolveCoAServers(
+	ctx context.Context,
+	servers []radius.Server,
+	previous map[string][]netip.Addr,
+) (allowed []net.IP, secrets map[string][]byte, resolved map[string][]netip.Addr, hasNamed bool) {
+	secrets = make(map[string][]byte, len(servers))
 	for _, srv := range servers {
 		host, _, err := net.SplitHostPort(srv.Address)
 		if err != nil {
 			host = srv.Address
 		}
-		if ip := net.ParseIP(host); ip != nil {
-			ips = append(ips, ip)
+		if addr, parseErr := netip.ParseAddr(host); parseErr == nil {
+			unmapped := addr.Unmap()
+			allowed = append(allowed, net.IP(unmapped.AsSlice()))
+			secrets[unmapped.String()] = srv.SharedKey
 			continue
 		}
-		ips = append(ips, resolveCoAHost(ctx, host)...)
+		hasNamed = true
+		addrs := resolveCoAHost(ctx, host)
+		if len(addrs) == 0 {
+			addrs = previous[host]
+		}
+		if len(addrs) == 0 {
+			continue
+		}
+		if resolved == nil {
+			resolved = make(map[string][]netip.Addr)
+		}
+		resolved[host] = slices.Clone(addrs)
+		for _, addr := range addrs {
+			unmapped := addr.Unmap()
+			allowed = append(allowed, net.IP(unmapped.AsSlice()))
+			secrets[unmapped.String()] = srv.SharedKey
+		}
 	}
-	return ips
+	return allowed, secrets, resolved, hasNamed
 }
 
-// resolveCoAHost resolves a hostname RADIUS server address to IPs for the CoA
-// source-address allow list under the caller's shared deadline. An unresolved
-// (or timed-out) hostname is logged and skipped, so the allow list degrades to
-// the resolvable subset and apply is never blocked on a dead resolver.
-//
-// That degradation is fail-closed at every size INCLUDING zero, which is a
-// property of buildCoAServerPolicy and admitSource (coa.go) rather than of
-// this function. Until 2026-08-31 this comment claimed fail-closed while the
-// guard read an empty list as "allow every source", so an outage that left no
-// hostname resolvable opened the CoA port instead of shutting it. The claim is
-// true now because the guard was corrected, not because the wording was.
-func resolveCoAHost(ctx context.Context, host string) []net.IP {
-	addrs, err := lookupIPAddr(ctx, host)
-	// refuse-by-default: guards serverIPs -- returning nil drops the unresolved host from the trusted set, and buildCoAServerPolicy fails closed when empty.
+// resolveCoAHost resolves a hostname RADIUS server address to IPs through Ze's
+// shared LookupHost seam under the caller's shared deadline. An unresolved
+// (or timed-out) hostname is logged and returns nil, so resolveCoAServers keeps
+// any prior answer for that host or stays fail-closed when never resolved.
+func resolveCoAHost(ctx context.Context, host string) []netip.Addr {
+	addrs, err := network.LookupHost(ctx, host)
+	// refuse-by-default: guards resolveCoAServers -- returning nil drops the unresolved host when it has no prior answer, and buildCoAServerPolicy fails closed when empty.
 	if err != nil {
 		logger().Warn("l2tp-auth-radius: CoA server hostname unresolved, skipping from source filter",
 			"host", host, "error", err)
 		return nil
 	}
-	ips := make([]net.IP, 0, len(addrs))
+	out := make([]netip.Addr, 0, len(addrs))
 	for _, a := range addrs {
-		ips = append(ips, a.IP)
+		out = append(out, a.Unmap())
 	}
-	return ips
-}
-
-// serverSecrets builds a map of server IP -> shared secret for per-source
-// CoA/DM authenticator verification.
-func serverSecrets(servers []radius.Server) map[string][]byte {
-	secrets := make(map[string][]byte, len(servers))
-	for _, srv := range servers {
-		host, _, err := net.SplitHostPort(srv.Address)
-		if err != nil {
-			host = srv.Address
-		}
-		if ip := net.ParseIP(host); ip != nil {
-			secrets[ip.String()] = srv.SharedKey
-		}
-	}
-	return secrets
+	return out
 }

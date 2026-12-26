@@ -5,15 +5,19 @@ package registry
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/test/ociregistry"
 )
 
@@ -223,6 +227,89 @@ func TestRegistryClientSourceAddress(t *testing.T) {
 		}
 		if !sawCreds {
 			t.Errorf("registry saw no Basic credentials: %v", regAuths)
+		}
+	})
+}
+
+// TestRegistryClientResolvesHostnameViaSharedLookup proves registry HTTP
+// connections built by newOriginHTTP route hostnames through Ze's shared
+// lookup (network.RegisterDNSClient) and fail closed with a no-DNS-server
+// refusal when no DNS client is registered.
+//
+// VALIDATES: spec-names-never-through-resolv-conf Section 3 -- container
+// registry client uses network.NewHTTPTransport.
+// PREVENTS: bespoke http.Transport dialing hostnames through Go's default
+// resolver or /etc/resolv.conf.
+func TestRegistryClientResolvesHostnameViaSharedLookup(t *testing.T) {
+	const registryHost = "registry.ze-unit.invalid"
+
+	t.Cleanup(network.SetHostsFilePath(""))
+
+	backing := startRegistry(t, ociregistry.Options{Auth: ociregistry.AuthNone})
+	putImage(t, backing, "app", "1", []byte("layer-via-shared-lookup"))
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		backing.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, port, err := net.SplitHostPort(srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("split listener addr: %v", err)
+	}
+	hostPort := net.JoinHostPort(registryHost, port)
+
+	c, err := New(Config{
+		Registry:      hostPort,
+		Transport:     TransportHTTP,
+		Architecture:  ArchitectureAMD64,
+		SourceAddress: network.SourceAddressAuto(),
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	c.retryDelay = 1 // avoid 1s backoff in failure subcase
+	t.Cleanup(c.Close)
+
+	ref := mustReference(t, hostPort+"/app:1")
+
+	t.Run("routes-through-registered-dns-client", func(t *testing.T) {
+		var queried atomic.Int32
+		restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+			if name != registryHost {
+				t.Errorf("DNS queried %q, want %q", name, registryHost)
+			}
+			queried.Add(1)
+			if qtype == network.DNSTypeA {
+				return []string{"127.0.0.1"}, 60, "NOERROR", nil
+			}
+			return nil, 60, "NOERROR", nil
+		}))
+		t.Cleanup(restore)
+
+		if _, resolveErr := c.Resolve(t.Context(), ref); resolveErr != nil {
+			t.Fatalf("Resolve via registered DNS client failed: %v", resolveErr)
+		}
+		if queried.Load() == 0 {
+			t.Fatal("expected registered DNS client to be queried")
+		}
+	})
+
+	t.Run("fails-closed-without-dns-client", func(t *testing.T) {
+		c.Close() // drop idle keep-alive sockets from the prior subtest so Resolve dials fresh
+		restore := network.RegisterDNSClient(nil)
+		t.Cleanup(restore)
+
+		before := hits.Load()
+		_, resolveErr := c.Resolve(t.Context(), ref)
+		opErr, ok := errors.AsType[*opererr.Error](resolveErr)
+		if !ok || !strings.Contains(opErr.Problem(), "no DNS server") {
+			t.Fatalf("Resolve without DNS client err = %v, want no-DNS-server refusal", resolveErr)
+		}
+		if hits.Load() != before {
+			t.Fatalf("registry server received %d unexpected requests without DNS client", hits.Load()-before)
 		}
 	})
 }

@@ -484,9 +484,17 @@ func zeParseGlobalFlags(args []string) ([]string, int) {
 		}
 		if spec.configPath {
 			if err := config.ValidateCLIConfigFlagValue(spec.key, val); err != nil {
+				ex := config.CLIConfigFlagExample(spec.key)
+				if ex == "" {
+					ex = "<valid-value>"
+				} else if strings.ContainsAny(ex, " \t") {
+					ex = strconv.Quote(ex)
+				}
+				var fix textbuf.Buffer
+				fix.Str("ze ").Str(name).Byte(' ').Str(ex).Str(" start")
 				fmt.Fprintln(os.Stderr, opererr.New(name+" "+strconv.Quote(val)+" is invalid: "+err.Error(),
 					"the value does not satisfy the YANG configuration constraint for "+spec.key,
-					"ze "+name+" <valid-value> start").Error())
+					fix.String()).Error())
 				return nil, 1
 			}
 		} else if !validateEnvFlagValue(name, spec.key, spec.typ, val) {

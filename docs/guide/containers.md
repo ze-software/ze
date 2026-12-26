@@ -45,6 +45,15 @@ writable layers and persistent volumes are hard-capped with project quotas.
   `zcn-<name>` (up to 11 characters in `<name>`). Published ports add
   translation rules in Ze's own `ze_container` / `ze_container6` tables and
   still require an accepting rule in the operator's forward firewall policy.
+- **Containers inherit the router's DNS servers.** When
+  `container instance <name> name-server` is omitted, Ze populates the
+  container's `/etc/resolv.conf` from the router's selected DNS servers
+  (configured `system name-server` or learned via DHCP, PPPoE, or RA through
+  `dnssource.Follower`), deduplicated with loopback addresses stripped. Ze
+  never reads the host's `/etc/resolv.conf`. When no server is available, Ze
+  writes `# no resolvers configured` and raises
+  `doctor-container-resolver-empty`; a container started before a server is
+  learned picks it up on its next restart.
 - **Persistent volumes and writable layers are Ze-managed and capped.**
   Declared `volume` entries live under the store's `volumes/<instance>/<volume>/`
   directory (mode `0700`, default `size 64` MiB) and survive image updates.
@@ -311,6 +320,7 @@ and network (`798`–`805`) checks:
 | `container-unhealthy` | 811 | `doctor-container-unhealthy` | warning | Running container's `health-check` reached `retries` consecutive failures past `start-period` | `ze show container list \| limit name NAME \| extensive` |
 | `container-storage-usage` | 812 | `doctor-container-storage-full` | warning | Capped writable layer or persistent volume uses 90% or more of its storage cap. One large write to a very small cap can be refused below 90%, with no warning | Layer: `set container instance NAME storage MEBIBYTES` with the larger value the finding gives. A running container restarts and keeps its data. When the finding says a larger cap is already configured, `ze request container restart name NAME` applies it and keeps the data. When no larger cap helps, the finding says why and gives `ze clear container layer name NAME`, which deletes everything the container has written there. Volume: `set container instance NAME volume VOLUME size <SIZE>` |
 | `container-port-blocked` | 798 | `doctor-container-port-blocked` | warning | Forward-hook drop chain blocks a published port | `set firewall ...` term lines printed by the finding |
+| `container-resolver-empty` | 805 | `doctor-container-resolver-empty` | warning | Container started with neither `container instance NAME name-server` nor any usable non-loopback router DNS server | `set container instance NAME name-server <ip>` or `set system name-server <ip> source-address auto` |
 | `container-quota` | 791 (post-config) | `doctor-container-kernel-quota-unavailable`, `doctor-container-kernel-quota-unknown` | error / warning | Enabled container configured on a kernel without `CONFIG_QUOTA` (`/proc/sys/fs/quota`) or when `/proc/sys/fs` cannot be read | Run on a kernel built with `CONFIG_QUOTA` |
 | `container-storage-quota` | 792 (post-config) | `doctor-container-storage-quota-unavailable`, `doctor-container-storage-quota-unknown` | error / warning | Enabled container configured on a data directory that cannot enforce ext4 project quotas (or whose quota state could not be read) | `export ZE_DATA_DIR=<ext4-with-prjquota>` |
 

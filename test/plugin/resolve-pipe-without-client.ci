@@ -1,0 +1,66 @@
+# Test: show dns lookup and | resolve refuse with reason and fix when no DNS server exists
+# QUESTION: On a running daemon with no configured or learned DNS servers, do
+#           `show dns lookup example.com` and a command piped to `| resolve`
+#           both refuse with the Section 1 cause and `set system name-server`
+#           fix instead of falling back to Go's default resolver or silently
+#           returning empty hostnames?
+# Why not a unit test: proves live daemon hub wiring (resolvecmd.SetResolvers,
+# command.SetPTRResolver, network.RegisterNoServerRefusal, and SSH CLI dispatch)
+# rather than calling handlers with nil resolvers in isolation.
+# VALIDATES: spec-names-never-through-resolv-conf AC-16.
+# PREVENTS: show dns lookup returning a raw unactionable error or falling back
+#           to /etc/resolv.conf, and | resolve silently succeeding with blank
+#           PTR fields when the daemon has zero usable DNS servers.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=nodns.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start nodns.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# 1. show dns lookup refuses with Section 1 cause and set system name-server fix.
+cmd=foreground:seq=3:exec=ze cli -c "show dns lookup example.com":exit=1
+expect=stderr:contains=no DNS server is configured or learned
+expect=stderr:contains=set system name-server 192.0.2.53 source-address auto
+
+# 2. A command piped to | resolve refuses with Section 1 cause and set system name-server fix.
+# show audit runs on every daemon without an interface backend and declares remote-addr as an address field.
+cmd=foreground:seq=4:exec=ze cli -c "show audit | resolve":exit=1
+expect=stderr:contains=no DNS server is configured or learned
+expect=stderr:contains=set system name-server 192.0.2.53 source-address auto
+
+cmd=stop:seq=5:name=daemon:signal=term

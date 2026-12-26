@@ -8,13 +8,25 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/network"
 )
 
-// resolveRequestAddress preserves UDP4 destination selection while making DNS
-// part of the request's existing context, rather than an unbounded predecessor
-// to its retry budget. Numeric destinations take no resolver operation.
+// resolveRequestAddress resolves a RADIUS server destination through Ze's
+// shared LookupHost seam under auto source selection. Numeric destinations
+// take no DNS lookup.
 func resolveRequestAddress(ctx context.Context, address string) (*net.UDPAddr, error) {
+	return resolveRequestAddressForSource(ctx, address, network.SourceAddressAuto())
+}
+
+// resolveRequestAddressForSource preserves UDP4 destination selection while
+// routing hostnames exclusively through network.LookupHost and constraining
+// resolved candidates to src's address family via network.FilterAddrsForSource.
+// UDP uses the first matching IPv4-first candidate. Numeric destinations take
+// no DNS lookup.
+func resolveRequestAddressForSource(ctx context.Context, address string, src network.SourceAddress) (*net.UDPAddr, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -22,29 +34,25 @@ func resolveRequestAddress(ctx context.Context, address string) (*net.UDPAddr, e
 	if err != nil {
 		return nil, err
 	}
-	port, err := net.DefaultResolver.LookupPort(ctx, "udp", service)
+	port, err := network.LookupPort(ctx, "udp", service)
 	if err != nil {
 		return nil, err
 	}
 	if host == "" {
 		return &net.UDPAddr{Port: port}, nil
 	}
-	if parsed := net.ParseIP(host); parsed != nil {
-		if ipv4 := parsed.To4(); ipv4 != nil {
-			return &net.UDPAddr{IP: ipv4, Port: port}, nil
-		}
-		return nil, fmt.Errorf("radius: UDP4 server %s has no IPv4 destination", address)
+	if strings.IndexByte(host, 0) >= 0 {
+		return nil, fmt.Errorf("radius: invalid server host %q", host)
 	}
-	answers, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	addrs, err := network.LookupHost(ctx, host)
 	if err != nil {
 		return nil, err
 	}
-	for _, answer := range answers {
-		if ipv4 := answer.IP.To4(); ipv4 != nil {
-			return &net.UDPAddr{IP: ipv4, Port: port}, nil
-		}
+	candidates, err := network.FilterAddrsForSource(host, "udp4", src.Addr(), addrs)
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf("radius: server %s resolved without an IPv4 destination", address)
+	return &net.UDPAddr{IP: candidates[0].AsSlice(), Port: port}, nil
 }
 
 // writeRequest checks cancellation again at the actual serialized socket write.

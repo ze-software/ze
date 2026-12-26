@@ -15,10 +15,10 @@ cmd=background:seq=2:exec=le mock peeringdb --port $PORT2 --served-count:ready=l
 cmd=background:seq=3:exec=le mock cymru --port $PORT3 --zone asn.example.test:ready=le mock cymru: listening on port
 
 cmd=foreground:seq=4:exec=ze resolve irr as-set AS-EXAMPLE:exit=1
-expect=stderr:contains=ze resolve irr --server whois.radb.net as-set AS-EXAMPLE
+expect=stderr:contains=ze --system-name-server "192.0.2.53 source-address auto" resolve irr --server whois.radb.net as-set AS-EXAMPLE
 
 cmd=foreground:seq=5:exec=ze resolve peeringdb as-set 65001:exit=1
-expect=stderr:contains=ze resolve peeringdb --url https://www.peeringdb.com as-set 65001
+expect=stderr:contains=ze --system-name-server "192.0.2.53 source-address auto" resolve peeringdb --url https://www.peeringdb.com as-set 65001
 
 cmd=foreground:seq=6:exec=ze resolve cymru --dns-server 192.0.2.53 asn-name 65001:exit=1
 expect=stderr:contains=ze resolve cymru --zone asn.cymru.com --dns-server 192.0.2.53 asn-name 65001

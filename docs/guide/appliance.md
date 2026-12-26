@@ -1091,9 +1091,9 @@ The base config is read first, then per-appliance `ze.conf` is appended. Later `
 
 | Command | Purpose |
 |---------|---------|
-| `init [--model <model>] [--config <file>] [--managed] [--cert <file> --key <file>] <name>` | Create appliance with config + secrets (encrypted when a passphrase is set) |
-| `assemble [--keep] <name>` | Build ZeFS database only (auto-deletes; use `--keep` to retain) |
-| `build <name>` | Full image: assemble + gok + ext4 inject + checksum + manifest |
+| `init [--model <model>] [--config <file>] [--managed] [--hub <host:port>] [--system-name-server <servers>] [--cert <file> --key <file>] <name>` | Create appliance with config + secrets (encrypted when a passphrase is set). With `--managed` and a `--hub` written as a hostname, pass `--system-name-server` (for example `"192.0.2.53 source-address auto"`) so the first start can resolve the hub; hostnames as `--system-name-server` are refused |
+| `assemble [--keep] [--system-name-server <servers>] <name>` | Build ZeFS database only (auto-deletes; use `--keep` to retain). Stores `--system-name-server` (or the appliance config's `system-name-server`) in `meta/managed/hub/dns-server` for managed first-start lookup |
+| `build <name>` | Full image: assemble + gok + ext4 inject + checksum + manifest (carries `system-name-server` into the assembled ZeFS for managed images; gokrazy's packer performs no build-host DNS lookup) |
 | `build --all` | Build all appliances |
 | `kernel [--target] [--arch] [--profile] [--builder] [--version] [<name>]` | Download or build an installer or runtime kernel; with `<name>`, reads arch from appliance config, and for the installer target the profile it states or its hardware model's |
 | `initrd` | Download or build the installer initrd |

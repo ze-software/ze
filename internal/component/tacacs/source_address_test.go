@@ -9,6 +9,7 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // tacacsSourceTree builds the config tree shape ExtractConfig reads: one keyed
@@ -265,4 +267,66 @@ func TestTacacsPerServerSourceIPv4IPv6Failover(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("IPv6 failover server did not record client source address")
 	}
+}
+
+// TestTacacsClientResolvesHostnameViaSharedLookup proves TacacsClient dials
+// server hostnames through network.RealDialer / network.RegisterDNSClient and
+// fails closed with a no-DNS-server refusal when no DNS client is registered.
+//
+// VALIDATES: spec-names-never-through-resolv-conf Section 3 -- TACACS+ client
+// resolves server hostnames through Ze's shared dialer.
+// PREVENTS: TACACS+ dialing hostnames through Go's default resolver or
+// /etc/resolv.conf.
+func TestTacacsClientResolvesHostnameViaSharedLookup(t *testing.T) {
+	const tacacsHost = "tacacs.ze-unit.invalid"
+
+	t.Cleanup(network.SetHostsFilePath(""))
+
+	key := []byte("hostname-shared-secret")
+	srv := newTestServer(t, key, profileReplies(15))
+	t.Cleanup(srv.close)
+
+	_, port, err := net.SplitHostPort(srv.addr())
+	require.NoError(t, err)
+	hostPort := net.JoinHostPort(tacacsHost, port)
+
+	t.Run("routes-through-registered-dns-client", func(t *testing.T) {
+		var queried atomic.Int32
+		restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+			assert.Equal(t, tacacsHost, name)
+			queried.Add(1)
+			if qtype == network.DNSTypeA {
+				return []string{"127.0.0.1"}, 60, "NOERROR", nil
+			}
+			return nil, 60, "NOERROR", nil
+		}))
+		t.Cleanup(restore)
+
+		client := NewTacacsClient(TacacsClientConfig{
+			Servers: []TacacsServer{{Address: hostPort, Key: key, SourceAddress: "127.0.0.1"}},
+			Timeout: time.Second,
+		})
+		defer client.Close()
+
+		reply, authErr := client.Authenticate("alice", "pw", portSSH, "127.0.0.1")
+		require.NoError(t, authErr)
+		assert.Equal(t, uint8(AuthenStatusPass), reply.Status)
+		assert.Positive(t, queried.Load())
+	})
+
+	t.Run("fails-closed-without-dns-client", func(t *testing.T) {
+		restore := network.RegisterDNSClient(nil)
+		t.Cleanup(restore)
+
+		client := NewTacacsClient(TacacsClientConfig{
+			Servers: []TacacsServer{{Address: hostPort, Key: key, SourceAddress: "127.0.0.1"}},
+			Timeout: time.Second,
+		})
+		defer client.Close()
+
+		reply, authErr := client.Authenticate("alice", "pw", portSSH, "127.0.0.1")
+		require.Error(t, authErr)
+		assert.Contains(t, authErr.Error(), "no DNS server")
+		assert.Nil(t, reply)
+	})
 }

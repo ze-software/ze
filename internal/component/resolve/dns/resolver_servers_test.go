@@ -2,6 +2,7 @@ package dns
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -9,6 +10,9 @@ import (
 	mdns "github.com/miekg/dns"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // silentServer answers a UDP address that receives queries and never replies,
@@ -193,4 +197,62 @@ func TestResolverEveryServerFailing(t *testing.T) {
 	assert.Zero(t, ttl)
 	assert.Equal(t, int32(1), servfailCount.Load(), "the first server was asked")
 	assert.Equal(t, int32(1), refusedCount.Load(), "the second server was asked after the first failed")
+}
+
+// TestResolverCheckResolve verifies that *Resolver.CheckResolve refuses with
+// Ze's structured operator error whenever zero DNS servers are installed,
+// consults the registered daemon refusal hook when present, and returns nil
+// immediately once a DNS server is installed.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-16.
+// PREVENTS: `| resolve` succeeding silently when the daemon has zero DNS servers.
+func TestResolverCheckResolve(t *testing.T) {
+	restoreRefusal := network.RegisterNoServerRefusal(nil)
+	t.Cleanup(restoreRefusal)
+
+	r := NewResolver(ResolverConfig{Timeout: 1})
+	defer r.Close()
+
+	t.Run("zero servers refuses with default operator error", func(t *testing.T) {
+		err := r.CheckResolve()
+		require.Error(t, err)
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "expected *opererr.Error, got %T (%v)", err, err)
+		assert.Contains(t, opErr.Why(), "Ze asks only the DNS servers")
+		assert.Contains(t, opErr.Fix(), "set system name-server")
+	})
+
+	t.Run("zero servers invokes registered daemon refusal hook", func(t *testing.T) {
+		var recorded string
+		restore := network.RegisterNoServerRefusal(func(host string) *opererr.Error {
+			recorded = host
+			return network.NoServerError(host, network.NoServerSpec{
+				Reason: network.NoServerConfiguredOnlyNoneConfigured,
+			})
+		})
+		t.Cleanup(restore)
+
+		err := r.CheckResolve()
+		require.Error(t, err)
+		assert.Equal(t, "reverse lookup", recorded)
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "expected *opererr.Error, got %T (%v)", err, err)
+		assert.Contains(t, opErr.Why(), "Ze asks only the DNS servers")
+	})
+
+	t.Run("installing a server makes CheckResolve succeed immediately", func(t *testing.T) {
+		r.SetServers([]string{"192.0.2.53"})
+		require.NoError(t, r.CheckResolve())
+
+		r.SetServers(nil)
+		require.Error(t, r.CheckResolve())
+	})
+
+	t.Run("nil receiver refuses without panicking", func(t *testing.T) {
+		var nilResolver *Resolver
+		err := nilResolver.CheckResolve()
+		require.Error(t, err)
+		_, ok := errors.AsType[*opererr.Error](err)
+		assert.True(t, ok, "expected *opererr.Error, got %T (%v)", err, err)
+	})
 }

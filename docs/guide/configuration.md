@@ -5862,13 +5862,22 @@ or a lease or session that ends takes only its own servers out
 (`docs/features/dns-resolver.md`, "Where the router's servers come from").
 
 The internal resolver asks the servers in order, and passes a query to the
-next server when one gives no answer. It never falls back to a public
-recursive resolver: when no source supplies a server, DNS queries fail with
-`no DNS server configured` until a lease or the config provides one.
+next server when one gives no answer. Every Ze name lookup routes through this
+client (never `/etc/resolv.conf` at runtime), after answering IP literals,
+`localhost`, and `/etc/hosts` directly. It never falls back to a public
+recursive resolver: when no source supplies a usable server, DNS queries fail
+closed (and the daemon raises `doctor-dns-no-server`) until a lease or the
+config provides one. Offline CLI commands read `system name-server` from
+standard local `ze.conf` under `--system-name-server` > `ze.system.name-server`
+/ `ZE_SYSTEM_NAME_SERVER` > `ze.conf`; run `ze config import-host-dns [--dry-run]`
+when you want to import host `/etc/resolv.conf` servers into local `ze.conf`
+once on demand.
 
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system DNS config -->
 <!-- source: internal/component/resolve/dns/resolver.go -- NewResolver, Resolver.query -->
 <!-- source: internal/component/config/system/resolv.go -- routerDefault, Resolvers.refresh -->
+<!-- source: internal/core/network/source/lookup.go -- LookupHost, RegisterDNSClient -->
+<!-- source: internal/component/config/cli/import_host_dns.go -- cmdImportHostDNS -->
 <!-- source: cmd/ze/hub/main_system.go -- newResolvers -->
 
 ### Firmware Update Check and Self-Update

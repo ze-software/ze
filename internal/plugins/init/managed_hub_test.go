@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/pki"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -175,21 +176,21 @@ func TestManagedInitFromFlags(t *testing.T) {
 	}
 
 	t.Run("accepted", func(t *testing.T) {
-		fleet, err := managedInitFromFlags(true, rootPath, false)
+		fleet, err := managedInitFromFlags(true, rootPath, false, "")
 		if err != nil {
 			t.Fatalf("managedInitFromFlags: %v", err)
 		}
 		if !fleet.enabled || !bytes.Equal(fleet.hubCA, rootPEM) || fleet.trustFirstUse {
 			t.Errorf("fleet = %+v", fleet)
 		}
-		firstUse, err := managedInitFromFlags(true, "", true)
+		firstUse, err := managedInitFromFlags(true, "", true, "")
 		if err != nil {
 			t.Fatalf("managedInitFromFlags: %v", err)
 		}
 		if !firstUse.trustFirstUse || len(firstUse.hubCA) != 0 {
 			t.Errorf("fleet = %+v", firstUse)
 		}
-		plain, err := managedInitFromFlags(false, "", false)
+		plain, err := managedInitFromFlags(false, "", false, "")
 		if err != nil {
 			t.Fatalf("managedInitFromFlags: %v", err)
 		}
@@ -203,16 +204,20 @@ func TestManagedInitFromFlags(t *testing.T) {
 		managed       bool
 		hubCA         string
 		trustFirstUse bool
+		dnsServer     string
 	}{
-		{"hub root without managed", false, rootPath, false},
-		{"first use without managed", false, "", true},
-		{"hub root and first use", true, rootPath, true},
-		{"missing file", true, filepath.Join(dir, "absent.pem"), false},
-		{"not a certificate", true, notPEM, false},
-		{"two certificates", true, twoRoots, false},
+		{"hub root without managed", false, rootPath, false, ""},
+		{"first use without managed", false, "", true, ""},
+		{"system name server without managed", false, "", false, "192.0.2.53 source-address auto"},
+		{"hub root and first use", true, rootPath, true, ""},
+		{"missing file", true, filepath.Join(dir, "absent.pem"), false, ""},
+		{"not a certificate", true, notPEM, false, ""},
+		{"two certificates", true, twoRoots, false, ""},
+		{"hostname as dns server", true, "", false, "dns.example.net source-address auto"},
+		{"bare hostname as dns server", true, "", false, "dns.example.net"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if fleet, err := managedInitFromFlags(tc.managed, tc.hubCA, tc.trustFirstUse); err == nil {
+			if fleet, err := managedInitFromFlags(tc.managed, tc.hubCA, tc.trustFirstUse, tc.dnsServer); err == nil {
 				t.Errorf("accepted as %+v", fleet)
 			}
 		})
@@ -252,4 +257,107 @@ func TestInitForceRemovesBaseline(t *testing.T) {
 	store := openInitStore(t, dir)
 	assertAbsent(t, store, zefs.KeyManagedBaseVersion.Pattern)
 	assertStoreFile(t, store, zefs.KeyInstanceManaged.Pattern, "true")
+}
+
+// TestInitManagedHubByNameRequiresDNSServer proves AC-11:
+//   - a managed hub written as a hostname without --system-name-server or
+//     ze.system.name-server is refused before storing anything, and the
+//     diagnostic shows both ways out (IP address or --system-name-server);
+//   - a managed hub written as an IP address or localhost is accepted without
+//     a DNS server and writes no KeyManagedFirstStartDNS;
+//   - a managed hub written as a hostname with --system-name-server (or via
+//     ze.system.name-server / ZE_SYSTEM_NAME_SERVER) stores
+//     zefs.KeyManagedFirstStartDNS beside zefs.KeyManagedHubAddress.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-11.
+// PREVENTS: provisioning a managed device with a named hub that cannot resolve
+// on first start without consulting /etc/resolv.conf.
+func TestInitManagedHubByNameRequiresDNSServer(t *testing.T) {
+	t.Cleanup(env.ClearCLI)
+	t.Cleanup(env.ResetCache)
+
+	const namedHub = "hub.example.net:1791"
+	namedInput := "admin\nsecret123\n127.0.0.1\n2222\nedge-01\n" + namedHub + "\n" + testHubToken + "\n"
+
+	t.Run("hub by hostname without DNS is refused and stores nothing", func(t *testing.T) {
+		env.ClearCLI()
+		t.Setenv("ze.system.name-server", "")
+		t.Setenv("ZE_SYSTEM_NAME_SERVER", "")
+		env.ResetCache()
+
+		dir := t.TempDir()
+		fleet, err := managedInitFromFlags(true, "", false, "")
+		if err != nil {
+			t.Fatalf("managedInitFromFlags: %v", err)
+		}
+
+		stderr := captureStderr(t, func() {
+			if code := runInitFleet(strings.NewReader(namedInput), nil, dir, fleet, "", "", false, false); code == 0 {
+				t.Fatal("expected refusal for hub written by hostname without DNS server")
+			}
+		})
+		if !strings.Contains(stderr, "IP address") {
+			t.Errorf("refusal missing IP address alternative: %s", stderr)
+		}
+		if !strings.Contains(stderr, `--system-name-server "192.0.2.53 source-address auto"`) {
+			t.Errorf("refusal missing --system-name-server alternative: %s", stderr)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "database")); !os.IsNotExist(err) {
+			t.Errorf("refused init must store nothing, found database: %v", err)
+		}
+	})
+
+	t.Run("hub by localhost without DNS is accepted", func(t *testing.T) {
+		env.ClearCLI()
+		t.Setenv("ze.system.name-server", "")
+		t.Setenv("ZE_SYSTEM_NAME_SERVER", "")
+		env.ResetCache()
+
+		dir := t.TempDir()
+		localhostInput := "admin\nsecret123\n127.0.0.1\n2222\nedge-01\nlocalhost:1791\n" + testHubToken + "\n"
+		if code := runInitFleet(strings.NewReader(localhostInput), nil, dir, managedInit{enabled: true}, "", "", false, false); code != 0 {
+			t.Fatalf("exit = %d", code)
+		}
+		store := openInitStore(t, dir)
+		assertStoreFile(t, store, zefs.KeyManagedHubAddress.Pattern, "localhost:1791")
+		assertAbsent(t, store, zefs.KeyManagedFirstStartDNS.Pattern)
+	})
+
+	t.Run("hub by hostname with --system-name-server stores first-start DNS key", func(t *testing.T) {
+		env.ClearCLI()
+		t.Setenv("ze.system.name-server", "")
+		t.Setenv("ZE_SYSTEM_NAME_SERVER", "")
+		env.ResetCache()
+
+		dir := t.TempDir()
+		fleet, err := managedInitFromFlags(true, "", false, "192.0.2.53 source-address auto")
+		if err != nil {
+			t.Fatalf("managedInitFromFlags: %v", err)
+		}
+		if code := runInitFleet(strings.NewReader(namedInput), nil, dir, fleet, "", "", false, false); code != 0 {
+			t.Fatalf("exit = %d", code)
+		}
+		store := openInitStore(t, dir)
+		assertStoreFile(t, store, zefs.KeyManagedHubAddress.Pattern, namedHub)
+		assertStoreFile(t, store, zefs.KeyManagedFirstStartDNS.Pattern, "192.0.2.53 source-address auto")
+	})
+
+	t.Run("hub by hostname with ze.system.name-server env stores first-start DNS key", func(t *testing.T) {
+		env.ClearCLI()
+		t.Setenv("ZE_SYSTEM_NAME_SERVER", "198.51.100.53 source-address auto")
+		t.Setenv("ze.system.name-server", "192.0.2.53 source-address auto")
+		env.ResetCache()
+
+		dir := t.TempDir()
+		fleet, err := managedInitFromFlags(true, "", false, "")
+		if err != nil {
+			t.Fatalf("managedInitFromFlags: %v", err)
+		}
+		if code := runInitFleet(strings.NewReader(namedInput), nil, dir, fleet, "", "", false, false); code != 0 {
+			t.Fatalf("exit = %d", code)
+		}
+		store := openInitStore(t, dir)
+		assertStoreFile(t, store, zefs.KeyManagedHubAddress.Pattern, namedHub)
+		assertStoreFile(t, store, zefs.KeyManagedFirstStartDNS.Pattern, "192.0.2.53 source-address auto")
+	})
 }

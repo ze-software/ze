@@ -26,8 +26,10 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/fetch"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/resolve"
@@ -52,6 +54,12 @@ const (
 	// told how to authenticate its hub before it holds a config.
 	flagHubCA            = "--hub-ca"
 	flagHubTrustFirstUse = "--hub-trust-first-use"
+	// flagSystemNameServer supplies first-start DNS server(s) for --managed
+	// when the hub is written as a hostname.
+	flagSystemNameServer = "--system-name-server"
+	// envKeySystemNameServer is the canonical config-path override key for
+	// system { name-server } read from CLI overrides and OS environment.
+	envKeySystemNameServer = "ze.system.name-server"
 	// flagConfirm asks about each discovered interface before the initial
 	// config claims it.
 	flagConfirm = "--confirm"
@@ -70,6 +78,7 @@ func Run(args []string) int {
 	managedFlag := fs.Bool("managed", false, "Enable managed (fleet) mode")
 	hubCAFlag := fs.String("hub-ca", "", "With --managed: file holding the hub's certificate authority root (PEM), from 'ze show pki local-ca pem' on the hub")
 	hubTrustFirstUseFlag := fs.Bool("hub-trust-first-use", false, "With --managed: keep the certificate authority the hub presents on the first connection")
+	systemNameServerFlag := fs.String("system-name-server", "", "With --managed: DNS server(s) for the first start when the hub is named (e.g. \"192.0.2.53 source-address auto\")")
 	forceFlag := fs.Bool("force", false, "Replace existing database (moves old to .replaced-<date>)")
 	yesFlag := fs.Bool("yes", false, "Skip confirmation prompt (use with --force)")
 	webCertFlag := fs.String("web-cert", "", "Generate TLS certificate for web server (listen address, e.g. 0.0.0.0:8080)")
@@ -101,6 +110,7 @@ func Run(args []string) int {
 					{Name: flagManaged, Desc: "Enable managed (fleet) mode"},
 					{Name: flagHubCA + " <file>", Desc: "With --managed: the hub's certificate authority root (PEM), printed on the hub by 'ze show pki local-ca pem'"},
 					{Name: flagHubTrustFirstUse, Desc: "With --managed: keep the certificate authority the hub presents on the first connection, unverified"},
+					{Name: flagSystemNameServer + " <servers>", Desc: "With --managed: DNS server(s) for the first start when the hub is written as a name (e.g. \"192.0.2.53 source-address auto\")"},
 					{Name: "--force", Desc: "Replace existing database (moves old to .replaced-<date>)"},
 					{Name: "--yes", Desc: "Skip confirmation prompt (use with --force)"},
 					{Name: "--web-cert <addr>", Desc: "Generate TLS certificate for web server (e.g. 0.0.0.0:8080)"},
@@ -117,6 +127,7 @@ func Run(args []string) int {
 				"ze init --confirm  (ask before writing each discovered interface)",
 				"ze init --managed  (interactive prompts, managed mode)",
 				"ze init --managed --hub-ca hub-root.pem   (authenticate the hub against its root)",
+				`ze init --managed --system-name-server "192.0.2.53 source-address auto"   (when the hub is written as a hostname)`,
 				"ze init --force         (replace existing database)",
 				"ze init --force --yes   (replace without confirmation)",
 				"ze init --from database.zefs   (import a blob into the live store)",
@@ -137,7 +148,7 @@ func Run(args []string) int {
 		return runAutomaticCommand(fs)
 	}
 
-	fleet, fleetErr := managedInitFromFlags(*managedFlag, *hubCAFlag, *hubTrustFirstUseFlag)
+	fleet, fleetErr := managedInitFromFlags(*managedFlag, *hubCAFlag, *hubTrustFirstUseFlag, *systemNameServerFlag)
 	if fleetErr != nil {
 		fmt.Fprintln(os.Stderr, fleetErr.Error())
 		return 1
@@ -174,7 +185,7 @@ func Run(args []string) int {
 		for _, ignored := range []struct {
 			set  bool
 			name string
-		}{{*managedFlag, flagManaged}, {*webCertFlag != "", "--web-cert"}, {*webCertNameFlag != "", "--web-cert-name"}} {
+		}{{*managedFlag, flagManaged}, {*systemNameServerFlag != "", flagSystemNameServer}, {*webCertFlag != "", "--web-cert"}, {*webCertNameFlag != "", "--web-cert-name"}} {
 			if ignored.set {
 				fmt.Fprintf(os.Stderr, "error: --from imports a blob as it is; %s shapes a new store and cannot be combined with it\n", ignored.name)
 				return 1
@@ -253,11 +264,35 @@ type managedInit struct {
 	// trustFirstUse asks the first start to keep the authority the hub
 	// presents. It is never set together with hubCA.
 	trustFirstUse bool
+	// firstStartDNS is the canonical validated DNS server list stored under
+	// zefs.KeyManagedFirstStartDNS for the first configuration fetch when
+	// supplied with --managed.
+	firstStartDNS string
 }
 
-// managedInitFromFlags judges the managed flags together and reads the hub
-// root. Each refusal names the flags that fix it.
-func managedInitFromFlags(managed bool, hubCAPath string, trustFirstUse bool) (managedInit, error) {
+// resolveInitSystemNameServer returns the DNS server specification supplied
+// via the local --system-name-server flag, global CLI --system-name-server
+// override, or ze.system.name-server / ZE_SYSTEM_NAME_SERVER environment
+// variable, in strict CLI > env precedence.
+func resolveInitSystemNameServer(flagVal string) string {
+	if trimmed := strings.TrimSpace(flagVal); trimmed != "" {
+		return trimmed
+	}
+	target := env.Normalize(envKeySystemNameServer)
+	for _, entry := range env.CLIOverrideEntries() {
+		if env.Normalize(entry.Name) == target {
+			if trimmed := strings.TrimSpace(entry.Value); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return strings.TrimSpace(env.LookupIn(env.StartupEnviron(), envKeySystemNameServer))
+}
+
+// managedInitFromFlags judges the managed flags together, reads the hub root,
+// and validates any first-start DNS server specification. Each refusal names
+// the flags that fix it.
+func managedInitFromFlags(managed bool, hubCAPath string, trustFirstUse bool, systemNameServer string) (managedInit, error) {
 	if !managed {
 		if hubCAPath != "" {
 			return managedInit{}, opererr.New(flagHubCA+" was given without "+flagManaged,
@@ -267,9 +302,26 @@ func managedInitFromFlags(managed bool, hubCAPath string, trustFirstUse bool) (m
 			return managedInit{}, opererr.New(flagHubTrustFirstUse+" was given without "+flagManaged,
 				"only a managed client connects to a hub", "ze init --managed --hub-trust-first-use")
 		}
+		if strings.TrimSpace(systemNameServer) != "" {
+			return managedInit{}, opererr.New(flagSystemNameServer+" was given without "+flagManaged,
+				"ze init stores a first-start DNS server only for a managed client",
+				`ze init --managed --system-name-server "192.0.2.53 source-address auto"`)
+		}
 		return managedInit{}, nil
 	}
 	fleet := managedInit{enabled: true, trustFirstUse: trustFirstUse}
+	if rawDNS := resolveInitSystemNameServer(systemNameServer); rawDNS != "" {
+		specs, err := network.ParseNameServerSpecs(rawDNS)
+		if err != nil {
+			if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+				return managedInit{}, opErr
+			}
+			return managedInit{}, opererr.Wrap(err, "invalid --system-name-server value",
+				"ze init stores only IP addresses as first-start DNS servers",
+				`ze init --managed --system-name-server "192.0.2.53 source-address auto"`)
+		}
+		fleet.firstStartDNS = network.FormatNameServerSpecs(specs)
+	}
 	if hubCAPath == "" {
 		return fleet, nil
 	}
@@ -567,9 +619,18 @@ func runInitPublishedProfile(r io.Reader, promptW io.Writer, path string, fleet 
 	}
 
 	if hubAddress != "" {
-		if _, _, err := net.SplitHostPort(hubAddress); err != nil {
+		hubHost, _, err := net.SplitHostPort(hubAddress)
+		if err != nil {
 			fmt.Fprintln(os.Stderr, opererr.New("the hub address "+strconv.Quote(hubAddress)+" is not host:port",
 				"the first start connects to that address", "ze init --managed   (then enter the hub as host:port, such as 10.0.0.1:1791)"))
+			return 1
+		}
+		if network.HostRequiresDNS(hubHost) && fleet.firstStartDNS == "" {
+			fmt.Fprintln(os.Stderr, opererr.New(
+				"the hub address "+strconv.Quote(hubAddress)+" uses a hostname, and no DNS server was given",
+				"a managed device has no configuration on its first start, so Ze cannot resolve "+strconv.Quote(hubHost)+" without a DNS server",
+				`write the hub's IP address (such as 10.0.0.1:1791), or run: ze init --managed --system-name-server "192.0.2.53 source-address auto"`,
+			))
 			return 1
 		}
 	}
@@ -643,6 +704,9 @@ func runInitPublishedProfile(r io.Reader, promptW io.Writer, path string, fleet 
 		}
 		if fleet.trustFirstUse {
 			entries = append(entries, entry{zefs.KeyManagedHubTrust.Pattern, zefs.ManagedHubTrustFirstUse})
+		}
+		if fleet.firstStartDNS != "" {
+			entries = append(entries, entry{zefs.KeyManagedFirstStartDNS.Pattern, fleet.firstStartDNS})
 		}
 
 		for _, e := range entries {

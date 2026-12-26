@@ -7,10 +7,12 @@
 package source
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"strconv"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -27,6 +29,11 @@ const (
 	SourceListener
 	// SourceAddr pins outbound packets to a concrete local IP address.
 	SourceAddr
+)
+
+const (
+	protoUDP4 = "udp4"
+	protoUDP6 = "udp6"
 )
 
 var (
@@ -219,11 +226,11 @@ func resolveUDPLocalAddr(nw string, src SourceAddress) (*net.UDPAddr, error) {
 			return nil, unspecifiedSourceErr(src.addr.String())
 		}
 		unmapped := src.addr.Unmap()
-		if nw == "udp4" && !unmapped.Is4() {
+		if nw == protoUDP4 && !unmapped.Is4() {
 			return nil, fmt.Errorf("%w: source-address %s is not an IPv4 address for %s",
 				ErrSourceFamilyMismatch, unmapped, nw)
 		}
-		if nw == "udp6" && !unmapped.Is6() {
+		if nw == protoUDP6 && !unmapped.Is6() {
 			return nil, fmt.Errorf("%w: source-address %s is not an IPv6 address for %s",
 				ErrSourceFamilyMismatch, unmapped, nw)
 		}
@@ -286,4 +293,124 @@ func DialUDP(nw string, src SourceAddress, raddr *net.UDPAddr) (*net.UDPConn, er
 		return nil, err
 	}
 	return conn, nil
+}
+
+// FilterAddrsForSource filters resolved addresses for host against the IP
+// family implied by nw (trailing "4" or "6") and, when srcAddr is valid,
+// against srcAddr's own IP family. When no address remains for a concrete
+// srcAddr, the returned error wraps ErrSourceFamilyMismatch and names both
+// srcAddr and its IP family.
+func FilterAddrsForSource(host, nw string, srcAddr netip.Addr, addrs []netip.Addr) ([]netip.Addr, error) {
+	nwFamily := networkIPFamily(nw)
+	if srcAddr.IsValid() {
+		src := srcAddr.Unmap()
+		srcFamily := addrIPFamily(src)
+		srcLabel := ipFamilyLabel(srcFamily)
+		if nwFamily != 0 {
+			if nwFamily != srcFamily {
+				return nil, fmt.Errorf("%w: source-address %s (%s) does not match network %s",
+					ErrSourceFamilyMismatch, src, srcLabel, nw)
+			}
+		}
+		filtered := filterAddrsByFamily(addrs, srcFamily)
+		if len(filtered) == 0 {
+			return nil, fmt.Errorf("%w: %s has no %s address matching source-address %s (%s)",
+				ErrSourceFamilyMismatch, host, srcLabel, src, srcLabel)
+		}
+		return filtered, nil
+	}
+	if nwFamily == 0 {
+		return addrs, nil
+	}
+	filtered := filterAddrsByFamily(addrs, nwFamily)
+	if len(filtered) == 0 {
+		return nil, fmt.Errorf("lookup %s: no %s address for %s", host, ipFamilyLabel(nwFamily), nw)
+	}
+	return filtered, nil
+}
+
+func networkIPFamily(nw string) uint8 {
+	if nw == "" {
+		return 0
+	}
+	switch nw[len(nw)-1] {
+	case '4':
+		return 4
+	case '6':
+		return 6
+	default:
+		return 0
+	}
+}
+
+func addrIPFamily(addr netip.Addr) uint8 {
+	if addr.Unmap().Is4() {
+		return 4
+	}
+	return 6
+}
+
+func ipFamilyLabel(family uint8) string {
+	if family == 4 {
+		return "IPv4"
+	}
+	return "IPv6"
+}
+
+func filterAddrsByFamily(addrs []netip.Addr, family uint8) []netip.Addr {
+	wantV4 := family == 4
+	out := make([]netip.Addr, 0, len(addrs))
+	for _, addr := range addrs {
+		unmapped := addr.Unmap()
+		if unmapped.Is4() == wantV4 {
+			out = append(out, unmapped)
+		}
+	}
+	return out
+}
+
+// DialUDPContext resolves address through Ze's single LookupHost seam and opens
+// a connected UDP socket to the first matching address bound according to src.
+// SourceUnstated and SourceListener are refused before any lookup or socket
+// creation. Concrete source addresses constrain resolved targets to the same IP
+// family; auto/unspecified sources dial the first address (IPv4 before IPv6).
+func DialUDPContext(ctx context.Context, nw string, src SourceAddress, address string) (*net.UDPConn, error) {
+	switch nw {
+	case "udp", protoUDP4, protoUDP6:
+	default:
+		return nil, fmt.Errorf("dial udp: unsupported network %q", nw)
+	}
+	if _, err := resolveUDPLocalAddr(nw, src); err != nil {
+		return nil, err
+	}
+	host, portText, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.ParseUint(portText, 10, 16)
+	if err != nil {
+		return nil, fmt.Errorf("dial udp: invalid port %q: %w", portText, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	addrs, err := LookupHost(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	candidates, err := FilterAddrsForSource(host, nw, src.Addr(), addrs)
+	if err != nil {
+		return nil, err
+	}
+	target := candidates[0].Unmap()
+	dialNW := protoUDP6
+	if target.Is4() {
+		dialNW = protoUDP4
+	}
+	raddr := &net.UDPAddr{
+		IP:   target.AsSlice(),
+		Port: int(port),
+		Zone: target.Zone(),
+	}
+	return DialUDP(dialNW, src, raddr)
 }

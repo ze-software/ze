@@ -520,7 +520,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			exitStatus = 1
 			failure := opererr.Wrap(cleanupFailure, "Ze could not finish stopping its services",
 				"an incomplete stop cannot safely authorize an in-place restart or apply a pending full-store restore",
-				"ze doctor")
+				zeDoctorCommand)
 			var tb textbuf.Buffer
 			tb.Str("error: ").Err(failure).Byte('\n').StdErr() //nolint:errcheck // reporting failure cannot change the failed stop result
 			return
@@ -886,6 +886,12 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	loadResult.Tree = outcome.tree
 	data = outcome.data
 
+	// Capture the file's pre-override system log configuration before
+	// ze.<config-path> overrides mutate the in-memory tree so boot-time
+	// overrides and later reloads can be compared against what the running
+	// daemon actually opened (doctor-log-syslog-restart).
+	bootConfiguredLog := zeconfig.ExtractSystemLogConfig(loadResult.Tree)
+
 	// Apply schema-driven CLI and OS env ze.<config-path> overrides onto the
 	// post-evolution in-memory tree (so evolutions never write ephemeral overrides
 	// back to disk), publish system/log and environment settings once from the
@@ -893,6 +899,16 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// before any service dials or accepts traffic.
 	zeconfig.ApplyConfigPathOverrides(loadResult.Tree, nil)
 	zeconfig.PublishEnvironment(loadResult.Tree)
+	recordBootSystemLog(
+		slogutil.ActiveSystemLogConfig(),
+		bootConfiguredLog,
+		env.Get("ze.log.destination"),
+		env.Get("ze.log.source-address"),
+		slogutil.Logger("daemon.startup"),
+	)
+	restoreLogRestartCommitWarnings := registerLogSyslogCommitWarnings()
+	defer restoreLogRestartCommitWarnings()
+	defer resetLogRestartReport()
 	zeconfig.ReportBootEnvironmentScan(slogutil.Logger("config"), nil)
 
 	// A configuration that uses a subsystem this kernel cannot carry starts a
@@ -1260,8 +1276,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	defer resolvers.Close()
 	defer unwatchResolvers()
 	resolvecmd.SetResolvers(resolvers)
-	registerPluginDNSResolver(resolvers)
-	defer rpc.RegisterDNSResolver(nil)
+	stopDNSClient := registerPluginDNSResolver(resolvers, store)
+	defer stopDNSClient()
 	if resolvers.DNS != nil {
 		command.SetPTRResolver(resolvers.DNS)
 	}
@@ -1508,7 +1524,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	}); err != nil {
 		refusal := opererr.Wrap(err, "plugin startup initialization could not be registered",
 			"the startup runner must be bound once before plugins start; inspect the recorded cause before retrying startup",
-			"ze doctor")
+			zeDoctorCommand)
 		fmt.Fprintln(os.Stderr, "startup failed:", refusal)
 		logStartupFailure("preparing plugin startup", refusal)
 		return 1
@@ -1521,7 +1537,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if err := announceReadyAfterSubsystems(apiServer, eng); err != nil {
 		refusal := opererr.Wrap(err, "the plugins' ready callback could not be bound to the end of startup",
 			"it must be held once before plugins start and released once by the engine; inspect the recorded cause before retrying startup",
-			"ze doctor")
+			zeDoctorCommand)
 		fmt.Fprintln(os.Stderr, "startup failed:", refusal)
 		logStartupFailure("preparing plugin startup", refusal)
 		return 1

@@ -5,6 +5,8 @@ package system
 import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
+	// CodeDoctorDNSNoServer is the doctor diagnostic code "doctor-dns-no-server".
+	CodeDoctorDNSNoServer = "doctor-dns-no-server"
 	// CodeDoctorDNSSourceEmpty is the doctor diagnostic code "doctor-dns-source-empty".
 	CodeDoctorDNSSourceEmpty = "doctor-dns-source-empty"
 	// CodeDoctorDNSSourceInterfaceSilent is the doctor diagnostic code "doctor-dns-source-interface-silent".
@@ -87,6 +89,12 @@ const selfUpdateCode = "self-update"
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
+	{
+		Code:        CodeDoctorDNSNoServer,
+		Title:       "No usable DNS server for name lookups",
+		Description: "One or more host names needed DNS resolution while Ze had no usable DNS server to ask (none configured or learned, configured system name-server entries state no source-address, or system dns-source excludes usable servers). Ze never reads /etc/resolv.conf. The finding lists up to 16 waiting names (counting any further names), names the exact cause, and gives the configuration commands (or fleet leave/commit/rejoin sequence on a managed device) that restore resolution. It clears automatically once Ze has a usable DNS server.",
+		Examples:    []string{exampleShowDoctor, exampleShowSystemDNS, "ze show diagnostic doctor-dns-no-server"},
+	},
 	{
 		Code:        CodeDoctorDNSSourceEmpty,
 		Title:       "A dns-source list selected no resolver",
@@ -222,6 +230,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 }
 
 var doctorEventCodes = []diagnostic.EventCode{
+	{Code: CodeDoctorDNSNoServer},
 	{Code: codeUpdateConfigIncompatible},
 	{Code: codeUpdateHistoryPersistFailed},
 	{Code: codeUpdateSignatureInvalid},

@@ -5,10 +5,13 @@ package radius
 import (
 	"context"
 	"net"
+	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 func boundaryRequest(t *testing.T, client *Client) []byte {
@@ -107,8 +110,8 @@ func TestRequestAddressRefusesMalformedAndNonIPv4Destinations(t *testing.T) {
 	require.NoError(t, ctx.Err())
 }
 
-// An explicit empty host preserves the wildcard, while localhost traverses
-// the real system resolver and still returns an IPv4 loopback destination.
+// An explicit empty host preserves the wildcard, while localhost resolves
+// locally through Ze's shared LookupHost without DNS and returns IPv4 loopback.
 func TestRequestAddressPreservesWildcardAndResolvesLocalhost(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -122,6 +125,55 @@ func TestRequestAddressPreservesWildcardAndResolvesLocalhost(t *testing.T) {
 	require.True(t, local.IP.IsLoopback())
 	require.Equal(t, 1812, local.Port)
 	require.NoError(t, ctx.Err())
+}
+
+// TestRequestAddressUsesSharedLookupAndRespectsSourceFamily verifies AC-2 and
+// AC-24: hostname servers resolve through network.LookupHost (IPv4 first for
+// UDP), refuse when no DNS client exists, and report ErrSourceFamilyMismatch
+// when a concrete IPv4 source receives only IPv6 answers.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-2, AC-24.
+// PREVENTS: RADIUS falling back to Go's resolver or dialing an address outside
+// the server's source-address family.
+func TestRequestAddressUsesSharedLookupAndRespectsSourceFamily(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	restoreEmpty := network.RegisterDNSClient(nil)
+	t.Cleanup(restoreEmpty)
+	_, err := resolveRequestAddress(ctx, "radius.example.invalid:1812")
+	require.Error(t, err)
+
+	restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		switch name {
+		case "dual.example.test":
+			if qtype == network.DNSTypeA {
+				return []string{"192.0.2.10", "192.0.2.11"}, 60, "NOERROR", nil
+			}
+			if qtype == network.DNSTypeAAAA {
+				return []string{"2001:db8::10"}, 60, "NOERROR", nil
+			}
+		case "v6only.example.test":
+			if qtype == network.DNSTypeAAAA {
+				return []string{"2001:db8::20"}, 60, "NOERROR", nil
+			}
+		}
+		return nil, 0, "NOERROR", nil
+	}))
+	t.Cleanup(restore)
+
+	v4Src, err := network.SourceAddressFromAddr(netip.MustParseAddr("192.0.2.1"))
+	require.NoError(t, err)
+
+	resolved, err := resolveRequestAddressForSource(ctx, "dual.example.test:1812", v4Src)
+	require.NoError(t, err)
+	require.Equal(t, "192.0.2.10", resolved.IP.String())
+	require.Equal(t, 1812, resolved.Port)
+
+	_, err = resolveRequestAddressForSource(ctx, "v6only.example.test:1812", v4Src)
+	require.ErrorIs(t, err, network.ErrSourceFamilyMismatch)
+	require.ErrorContains(t, err, "192.0.2.1")
+	require.ErrorContains(t, err, "IPv4")
 }
 
 // A canceled operation authorizes neither address selection nor a native

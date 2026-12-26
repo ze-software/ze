@@ -60,9 +60,17 @@ func init() {
 		{Name: "--batch", Description: "batch init from a JSON manifest, with no other option and no name", ValueHint: registry.FlagValueFile},
 		{Name: "--cert", Description: "CA-signed certificate (PEM)", ValueHint: registry.FlagValueFile},
 		{Name: "--config", Description: "read a JSON config instead of prompting", ValueHint: registry.FlagValueFile},
+		{Name: "--hub", Description: "managed hub address host:port (requires --managed)", ValueHint: registry.FlagValueText},
 		{Name: "--key", Description: "CA-signed private key (PEM)", ValueHint: registry.FlagValueFile},
 		{Name: "--managed", Description: "enable managed (fleet) mode", ValueHint: registry.FlagValueNone},
 		{Name: "--model", Description: "hardware model of the box; appliance model list prints the names", ValueHint: registry.FlagValueText},
+		{Name: "--system-name-server", Description: "first-start DNS server IP for managed mode", ValueHint: registry.FlagValueText},
+	})
+
+	// The same mirror, of the FlagSet runAssemble (cmd_assemble.go) parses.
+	registry.RegisterCommandFlags("appliance assemble", []registry.FlagSpec{
+		{Name: "--keep", Description: "retain database.zefs after assembly (contains plaintext secrets)", ValueHint: registry.FlagValueNone},
+		{Name: "--system-name-server", Description: "first-start DNS server IP for managed mode", ValueHint: registry.FlagValueText},
 	})
 
 	registry.RegisterCommandFlags("appliance key generate", []registry.FlagSpec{

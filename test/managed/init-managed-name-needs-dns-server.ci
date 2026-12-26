@@ -1,0 +1,79 @@
+# Test: `ze init --managed` refuses a hub hostname without a first-start DNS server and stores nothing
+# QUESTION: When `ze init --managed` receives a hub written as a hostname (`hub.example.net:1791`)
+#           with no `--system-name-server` or `ze.system.name-server`, does it exit 1 showing both
+#           ways out (IP address or `--system-name-server`) and store nothing, while succeeding
+#           and storing `meta/managed/hub/dns-server` with `--system-name-server` (or accepting an
+#           IP hub with no DNS server)?
+# Why not a unit test: exercises the real `ze init --managed` CLI stdin prompts, flag parsing,
+#           managed store creation, and `ze data cat` key inspection on disk.
+# VALIDATES: spec-names-never-through-resolv-conf AC-11 (and AC-10 hostname DNS server refusal).
+# PREVENTS: provisioning a managed device with a named hub that cannot resolve on first start,
+#           leaving partial keys on refusal, or accepting a hostname as `--system-name-server`.
+
+option=timeout:value=30s
+option=env:var=NO_COLOR:value=1
+
+tmpfs=refused-dir/placeholder.txt:terminator=EOF_D1
+dir-marker
+EOF_D1
+
+tmpfs=dns-dir/placeholder.txt:terminator=EOF_D2
+dir-marker
+EOF_D2
+
+tmpfs=ip-dir/placeholder.txt:terminator=EOF_D3
+dir-marker
+EOF_D3
+
+tmpfs=bad-dns-dir/placeholder.txt:terminator=EOF_D4
+dir-marker
+EOF_D4
+
+stdin=named-hub:terminator=EOF_NAMED
+admin
+secret123
+127.0.0.1
+2222
+edge-01
+hub.example.net:1791
+first-start-client-secret-at-least-32ch
+EOF_NAMED
+
+stdin=ip-hub:terminator=EOF_IP
+admin
+secret123
+127.0.0.1
+2222
+edge-01
+127.0.0.1:1791
+first-start-client-secret-at-least-32ch
+EOF_IP
+
+# 1. Hostname hub without DNS server -> refuses with both ways out and stores nothing.
+cmd=foreground:seq=1:exec=env ze.config.dir=refused-dir ze init --managed:stdin=named-hub:exit=1
+expect=stderr:contains=the hub address "hub.example.net:1791" uses a hostname, and no DNS server was given
+expect=stderr:contains=write the hub's IP address
+expect=stderr:contains=ze init --managed --system-name-server "192.0.2.53 source-address auto"
+
+cmd=foreground:seq=2:exec=env ze.config.dir=refused-dir ze data cat meta/managed/hub/address:exit=2
+
+# 2. Hostname hub with --system-name-server -> succeeds and stores both hub address and first-start DNS server.
+cmd=foreground:seq=3:exec=env ze.config.dir=dns-dir ze init --managed --system-name-server "192.0.2.53 source-address auto":stdin=named-hub:exit=0
+
+cmd=foreground:seq=4:exec=env ze.config.dir=dns-dir ze data cat meta/managed/hub/address:exit=0
+expect=stdout:contains=hub.example.net:1791
+
+cmd=foreground:seq=5:exec=env ze.config.dir=dns-dir ze data cat meta/managed/hub/dns-server:exit=0
+expect=stdout:contains=192.0.2.53 source-address auto
+
+# 3. IP hub without --system-name-server -> succeeds and writes no first-start DNS key.
+cmd=foreground:seq=6:exec=env ze.config.dir=ip-dir ze init --managed:stdin=ip-hub:exit=0
+
+cmd=foreground:seq=7:exec=env ze.config.dir=ip-dir ze data cat meta/managed/hub/address:exit=0
+expect=stdout:contains=127.0.0.1:1791
+
+cmd=foreground:seq=8:exec=env ze.config.dir=ip-dir ze data cat meta/managed/hub/dns-server:exit=2
+
+# 4. Hostname passed to --system-name-server is refused.
+cmd=foreground:seq=9:exec=env ze.config.dir=bad-dns-dir ze init --managed --system-name-server "dns.example.net source-address auto":stdin=named-hub:exit=1
+expect=stderr:contains=192.0.2.53

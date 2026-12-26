@@ -21,6 +21,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/eap"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // The bounds on one post-authentication status fetch.
@@ -369,18 +370,21 @@ func postOCSPRequest(ctx context.Context, responder *url.URL, request []byte, cl
 // configured trust anchor, and an OCSP responder on a private address is a
 // normal deployment for the enterprise CA an EAP-TLS network runs on.
 func ocspClient() *http.Client {
+	tr, err := network.NewHTTPTransport(network.WithDialTimeout(ocspFetchTimeout))
+	if err != nil {
+		panic("BUG: ike ocsp: invalid transport configuration: " + err.Error())
+	}
+	tr.TLSClientConfig = certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12})
+	// net/http turns HTTP/2 off for a transport with a TLS configuration of
+	// its own unless it is asked for.
+	tr.ForceAttemptHTTP2 = true
+	tr.DisableKeepAlives = true
+	tr.MaxIdleConns = 1
+	tr.ResponseHeaderTimeout = ocspFetchTimeout
+	tr.MaxResponseHeaderBytes = ocspMaxHeaderBytes
 	return &http.Client{
-		Timeout: ocspFetchTimeout,
-		Transport: &http.Transport{
-			TLSClientConfig: certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12}),
-			// net/http turns HTTP/2 off for a transport with a TLS configuration of
-			// its own unless it is asked for.
-			ForceAttemptHTTP2:      true,
-			DisableKeepAlives:      true,
-			MaxIdleConns:           1,
-			ResponseHeaderTimeout:  ocspFetchTimeout,
-			MaxResponseHeaderBytes: ocspMaxHeaderBytes,
-		},
+		Timeout:   ocspFetchTimeout,
+		Transport: tr,
 		// Zero redirects. A redirect re-opens the scheme check above against a
 		// new location, and RFC 6960 needs none: the responder answers the POST.
 		CheckRedirect: func(*http.Request, []*http.Request) error {

@@ -22,6 +22,7 @@ import (
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/configupload"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -237,7 +238,7 @@ func sshExecReal(addr, user, command, stdin string) sshResult {
 		return sshResult{Err: errSshAuthSockNotSetStart}
 	}
 
-	var d net.Dialer
+	d := &network.RealDialer{Timeout: sshDialTimeout}
 	ctx, cancel := context.WithTimeout(context.Background(), sshDialTimeout)
 	defer cancel()
 

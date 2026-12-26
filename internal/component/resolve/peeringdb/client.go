@@ -94,9 +94,16 @@ func NewPeeringDB(baseURL string) (*PeeringDB, error) {
 		return nil, fmt.Errorf("peeringdb: url %q has no host", baseURL)
 	}
 
-	transport := &http.Transport{}
+	client := &PeeringDB{
+		baseURL:     baseURL,
+		prefixCache: cache.New[PrefixCounts](cacheTTL),
+		asSetCache:  cache.New[[]string](cacheTTL),
+	}
+
+	transport := &http.Transport{DialContext: client.dialContext}
 	if dt, ok := http.DefaultTransport.(*http.Transport); ok {
 		transport = dt.Clone()
+		transport.DialContext = client.dialContext
 	}
 
 	// Skip TLS verification for localhost only.
@@ -114,12 +121,6 @@ func NewPeeringDB(baseURL string) (*PeeringDB, error) {
 		}
 	}
 
-	client := &PeeringDB{
-		baseURL:     baseURL,
-		prefixCache: cache.New[PrefixCounts](cacheTTL),
-		asSetCache:  cache.New[[]string](cacheTTL),
-	}
-	transport.DialContext = client.dialContext
 	client.http = &http.Client{
 		Timeout:   defaultTimeout,
 		Transport: transport,

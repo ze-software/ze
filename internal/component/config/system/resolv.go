@@ -2,6 +2,7 @@
 // Design: docs/architecture/resolve.md -- Ze never reads or uses resolv.conf; opt-in writer off appliance
 // Related: resolv_linux.go -- the file write on Linux
 // Related: system.go -- ExtractSystemConfig, the static name-servers and the path
+// Related: dns_no_server.go -- doctor-dns-no-server waiting-name tracker and DaemonDNSState snapshot
 
 package system
 
@@ -188,16 +189,27 @@ var routerDefault = dnssource.StatedDefault(routerDNSSourcePath, dnssource.Famil
 // built-in default list until Configure hands it another. Safe for
 // concurrent use.
 type Resolvers struct {
-	mu            sync.Mutex
-	path          string                   // empty: writing disabled
-	static        []netip.Addr             // usable system { name-server } entries
-	staticSources map[netip.Addr]string    // source-address text per usable static entry
-	staticHeld    bool                     // true when any system { name-server } entry is configured
-	list          dnssource.List           // system dns-source; zero: the built-in default
-	leases        map[ResolverSource]lease // non-empty server lists only
+	mu              sync.Mutex
+	path            string                   // empty: writing disabled
+	static          []netip.Addr             // usable system { name-server } entries
+	staticSources   map[netip.Addr]string    // source-address text per usable static entry
+	staticPorts     map[netip.Addr]uint16    // optional non-default port per usable static entry
+	staticHeld      bool                     // true when any system { name-server } entry is configured
+	firstSourceless string                   // first configured system name-server entry lacking a usable source-address
+	list            dnssource.List           // system dns-source; zero: the built-in default
+	leases          map[ResolverSource]lease // non-empty server lists only
 	// holdWrites keeps startup selections and leases in memory until Configure
 	// runs after startup succeeds.
 	holdWrites bool
+
+	// fleetFrozenCheck, reportNoServer, and waiting* back doctor-dns-no-server
+	// (dns_no_server.go).
+	fleetFrozenCheck  func() bool
+	reportNoServer    bool
+	waitingNames      []string
+	waitingSeen       map[string]struct{}
+	waitingExtraSeen  map[string]struct{}
+	waitingExtraCount int
 
 	// written is a guard: an empty server set rewrites the file only once ze
 	// has written servers to it, so a resolv.conf ze never managed is never
@@ -251,15 +263,18 @@ func (r *Resolvers) Prepare(static []NameServer, list dnssource.List) error {
 	if list.IsZero() {
 		return errNoRouterList
 	}
-	usable, sources, held := parseConfiguredNameServers(static)
+	usable, sources, ports, held, firstSourceless := parseConfiguredNameServers(static)
 	r.mu.Lock()
 	r.holdWrites = true
 	r.list = list
 	r.static = usable
 	r.staticSources = sources
+	r.staticPorts = ports
 	r.staticHeld = held
-	err := r.refresh()
+	r.firstSourceless = firstSourceless
+	reportAction, err := r.refresh()
 	r.mu.Unlock()
+	r.syncNoServerReport(reportAction)
 	r.deliver()
 	return err
 }
@@ -279,7 +294,7 @@ func (r *Resolvers) Configure(path string, static []NameServer, list dnssource.L
 	if !resolvConfSupported {
 		path = ""
 	}
-	usable, sources, held := parseConfiguredNameServers(static)
+	usable, sources, ports, held, firstSourceless := parseConfiguredNameServers(static)
 	r.mu.Lock()
 	r.holdWrites = false
 	r.list = list
@@ -289,9 +304,12 @@ func (r *Resolvers) Configure(path string, static []NameServer, list dnssource.L
 	r.path = path
 	r.static = usable
 	r.staticSources = sources
+	r.staticPorts = ports
 	r.staticHeld = held
-	err := r.refresh()
+	r.firstSourceless = firstSourceless
+	reportAction, err := r.refresh()
 	r.mu.Unlock()
+	r.syncNoServerReport(reportAction)
 	r.deliver()
 	return err
 }
@@ -308,8 +326,9 @@ func (r *Resolvers) SetLease(source ResolverSource, servers []string, validity L
 	parsed := parseServers(servers, source.origin.name, source.iface)
 	r.mu.Lock()
 	r.setLeaseLocked(source, parsed, validity)
-	err := r.refresh()
+	reportAction, err := r.refresh()
 	r.mu.Unlock()
+	r.syncNoServerReport(reportAction)
 	r.deliver()
 	return err
 }
@@ -353,8 +372,9 @@ func (r *Resolvers) now() time.Time {
 func (r *Resolvers) expire() {
 	r.mu.Lock()
 	path := r.path
-	err := r.refresh()
+	reportAction, err := r.refresh()
 	r.mu.Unlock()
+	r.syncNoServerReport(reportAction)
 	if err != nil {
 		slogutil.Logger("dns.resolv").Warn("resolv.conf write failed after a lease expired", "code", "doctor-write-destination", "path", path, "err", err)
 	}
@@ -538,7 +558,7 @@ func (r *Resolvers) deliver() {
 // the next Sequence, replaces the current one only when its records or the
 // router's selection changed, so a Configure or SetLease that changes
 // nothing delivers and publishes nothing. The caller MUST hold r.mu.
-func (r *Resolvers) refresh() error {
+func (r *Resolvers) refresh() (noServerReportAction, error) {
 	now := r.now()
 	for source, held := range r.leases {
 		if held.end.expired(now) {
@@ -565,6 +585,7 @@ func (r *Resolvers) refresh() error {
 	selection := dnssource.SelectWithHeld(list, candidates, held)
 	router := dnssource.NewConsumerSelection(list, "", selection)
 	router.ServerSources = serverSourcesFor(list, candidates, selection, r.staticSources)
+	router.ServerPorts = serverPortsFor(list, candidates, selection, r.staticPorts)
 	// Sequence 0 is the zero Resolvers' snapshot, which was never delivered,
 	// so the first refresh always publishes.
 	if r.snapshot.Sequence == 0 || !dnssource.SameRecords(records, r.snapshot.Records) || !router.Equal(&r.snapshot.Router) {
@@ -574,7 +595,18 @@ func (r *Resolvers) refresh() error {
 			Router:   router,
 		}
 	}
-	return r.flush(serverTexts(selection.Servers))
+	reportAction := noServerReportNone
+	if len(selection.Servers) > 0 {
+		if len(r.waitingNames) > 0 {
+			r.clearWaitingNamesLocked()
+			if r.reportNoServer {
+				reportAction = noServerReportClear
+			}
+		}
+	} else if len(r.waitingNames) > 0 && r.reportNoServer {
+		reportAction = noServerReportRefresh
+	}
+	return reportAction, r.flush(serverTexts(selection.Servers))
 }
 
 // records answers every recorded lease as a fresh record, in received-class
@@ -623,18 +655,20 @@ func (r *Resolvers) flush(servers []string) error {
 }
 
 // parseConfiguredNameServers splits configured system name-server entries into
-// usable addresses and their source-address text. held is true whenever at
-// least one entry is configured (even if none has a usable source-address), so
-// ClassConfigured holds its position under ModeFirstUsable (AC-25).
-func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sources map[netip.Addr]string, held bool) {
+// usable addresses, their source-address text, whether any entry is configured
+// (held), and the first configured address lacking a usable source-address
+// (firstSourceless). held is true whenever at least one entry is configured
+// (even if none has a usable source-address), so ClassConfigured holds its
+// position under ModeFirstUsable (AC-25).
+func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sources map[netip.Addr]string, ports map[netip.Addr]uint16, held bool, firstSourceless string) {
 	if len(entries) == 0 {
-		return nil, nil, false
+		return nil, nil, nil, false, ""
 	}
 	held = true
 	usable = make([]netip.Addr, 0, len(entries))
 	sources = make(map[netip.Addr]string, len(entries))
 	for _, entry := range entries {
-		addr, err := netip.ParseAddr(strings.TrimSpace(entry.Address))
+		addr, port, err := parseConfiguredNameServerAddr(strings.TrimSpace(entry.Address))
 		if err != nil {
 			slogutil.Logger("dns.resolv").Warn("resolver server dropped: not an IP address",
 				"code", codeDoctorServiceNotStarted,
@@ -644,6 +678,9 @@ func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sour
 		addr = addr.Unmap()
 		src, err := network.ParseSourceAddress(entry.SourceAddress)
 		if err != nil {
+			if firstSourceless == "" {
+				firstSourceless = addr.String()
+			}
 			slogutil.Logger("dns.resolv").Warn("system name-server skipped: unusable source-address",
 				"code", codeDoctorServiceNotStarted,
 				"server", addr.String(), "source-address", entry.SourceAddress, "err", err,
@@ -651,6 +688,9 @@ func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sour
 			continue
 		}
 		if src.IsListener() {
+			if firstSourceless == "" {
+				firstSourceless = addr.String()
+			}
 			slogutil.Logger("dns.resolv").Warn("system name-server skipped: source-address listener is not supported",
 				"code", codeDoctorServiceNotStarted,
 				"server", addr.String(),
@@ -658,6 +698,9 @@ func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sour
 			continue
 		}
 		if err := network.CheckSourceFamily(src, addr.String()); err != nil {
+			if firstSourceless == "" {
+				firstSourceless = addr.String()
+			}
 			slogutil.Logger("dns.resolv").Warn("system name-server skipped: source-address family mismatch",
 				"code", codeDoctorServiceNotStarted,
 				"server", addr.String(), "source-address", src.String(), "err", err,
@@ -666,8 +709,73 @@ func parseConfiguredNameServers(entries []NameServer) (usable []netip.Addr, sour
 		}
 		usable = append(usable, addr)
 		sources[addr] = src.String()
+		if port != 0 {
+			if ports == nil {
+				ports = make(map[netip.Addr]uint16)
+			}
+			ports[addr] = port
+		}
 	}
-	return usable, sources, held
+	return usable, sources, ports, held, firstSourceless
+}
+
+func parseConfiguredNameServerAddr(raw string) (netip.Addr, uint16, error) {
+	if addr, err := netip.ParseAddr(raw); err == nil {
+		return addr, 0, nil
+	}
+	ap, err := netip.ParseAddrPort(raw)
+	if err != nil {
+		return netip.Addr{}, 0, err
+	}
+	if ap.Port() == 0 {
+		return netip.Addr{}, 0, errors.New("DNS server port must be 1-65535")
+	}
+	return ap.Addr(), ap.Port(), nil
+}
+
+// serverPortsFor aligns per-server non-default ports with selection.Servers.
+// Returns nil when every selected server uses default port 53.
+func serverPortsFor(list dnssource.List, candidates dnssource.Candidates, selection dnssource.Selection, staticPorts map[netip.Addr]uint16) []uint16 {
+	if len(selection.Servers) == 0 {
+		return nil
+	}
+	if len(staticPorts) == 0 {
+		return nil
+	}
+	if !slices.Contains(selection.Used, dnssource.ClassConfigured) {
+		return nil
+	}
+	portByAddr := make(map[netip.Addr]uint16, len(selection.Servers))
+	for _, class := range list.Sources() {
+		for _, addr := range candidates[class] {
+			if !dnssource.Usable(addr) {
+				continue
+			}
+			if _, seen := portByAddr[addr]; seen {
+				continue
+			}
+			if class == dnssource.ClassConfigured {
+				portByAddr[addr] = staticPorts[addr]
+			} else {
+				portByAddr[addr] = 0
+			}
+		}
+		if list.Mode() != dnssource.ModeMerge && slices.Contains(selection.Used, class) {
+			break
+		}
+	}
+	out := make([]uint16, len(selection.Servers))
+	hasPort := false
+	for i, addr := range selection.Servers {
+		out[i] = portByAddr[addr]
+		if out[i] != 0 {
+			hasPort = true
+		}
+	}
+	if !hasPort {
+		return nil
+	}
+	return out
 }
 
 // serverSourcesFor aligns per-server source-address text with selection.Servers.

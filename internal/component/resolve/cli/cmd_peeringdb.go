@@ -41,7 +41,11 @@ func cmdPeeringDB(ctx context.Context, args []string) int {
 	asnStr := remaining[1]
 
 	var fix textbuf.Buffer
-	fix.Str("ze resolve peeringdb --url ").Str(peeringdb.KnownURL).Byte(' ').Str(op).Byte(' ').Str(asnStr)
+	fix.Str("ze ")
+	if !HasOfflineDNSServer() {
+		fix.Str(`--system-name-server "`).Str(exampleNameServerFlagVal).Str(`" `)
+	}
+	fix.Str(formatOfflineResolveSubcommand("peeringdb", "--url", peeringdb.KnownURL, op, asnStr))
 
 	if strings.TrimSpace(*urlFlag) == "" {
 		refusal := opererr.New(
@@ -72,6 +76,20 @@ func cmdPeeringDB(ctx context.Context, args []string) int {
 		_, _ = os.Stderr.WriteString("error: " + refusal.Error() + "\n")
 		return exitError
 	}
+
+	subCmd := formatOfflineResolveSubcommand("peeringdb", "--url", *urlFlag, op, asnStr)
+	var addrCmd textbuf.Buffer
+	addrCmd.Str("ze resolve peeringdb --url https://192.0.2.1 ").Str(op).Byte(' ').Str(asnStr)
+	cleanupDNS, dnsErr := InitOfflineDNS(OfflineDNSOptions{
+		OfflineCommand:        subCmd,
+		OfflineAddressCommand: addrCmd.String(),
+	})
+	if dnsErr != nil {
+		_, _ = os.Stderr.WriteString("error: " + dnsErr.Error() + "\n")
+		return exitError
+	}
+	defer cleanupDNS()
+
 	// Offline commands run on the operator's workstation without router config.
 	c.SetSourceAddress("auto")
 
@@ -79,7 +97,7 @@ func cmdPeeringDB(ctx context.Context, args []string) int {
 	case "max-prefix":
 		counts, lookupErr := c.LookupASN(ctx, uint32(asn))
 		if lookupErr != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", lookupErr)
+			writeResolveCLIError(lookupErr)
 			return exitError
 		}
 		fmt.Printf("ipv4: %d\n", counts.IPv4)
@@ -91,7 +109,7 @@ func cmdPeeringDB(ctx context.Context, args []string) int {
 	case opASSet:
 		sets, lookupErr := c.LookupASSet(ctx, uint32(asn))
 		if lookupErr != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", lookupErr)
+			writeResolveCLIError(lookupErr)
 			return exitError
 		}
 		if len(sets) == 0 {

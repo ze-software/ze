@@ -56,3 +56,9 @@ var ListenUDP = source.ListenUDP
 
 // DialUDP opens a connected UDP socket to raddr bound according to src.
 var DialUDP = source.DialUDP
+
+// DialUDPContext resolves address through LookupHost and dials the first matching UDP address.
+var DialUDPContext = source.DialUDPContext
+
+// FilterAddrsForSource filters resolved addresses against a network and concrete source family.
+var FilterAddrsForSource = source.FilterAddrsForSource

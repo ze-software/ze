@@ -462,3 +462,79 @@ func TestCLISystemLogLevelAndDottedOverrideBeatUnderscoreShortEnv(t *testing.T) 
 		}
 	})
 }
+
+// VALIDATES: spec-names-never-through-resolv-conf AC-10 -- --system-name-server
+// and ze.system.name-server accept IP addresses with optional :port (IPv4 and
+// bracketed IPv6) and optional source-address, overlay them onto the config
+// tree without scan findings, and refuse hostnames with an IP-based example.
+// PREVENTS: --system-name-server "127.0.0.1:5353 source-address auto" being
+// rejected by YANG's bare-IP list key check, or hostnames being accepted.
+func TestSystemNameServerOverrideAllowsIPWithPortAndRefusesHostname(t *testing.T) {
+	t.Cleanup(env.ClearCLI)
+	t.Cleanup(env.ResetCache)
+
+	schema, err := YANGSchema()
+	if err != nil {
+		t.Fatalf("YANGSchema: %v", err)
+	}
+
+	for _, valid := range []string{
+		"127.0.0.1:5353 source-address auto",
+		"[::1]:5353 source-address auto",
+		"192.0.2.53 source-address auto",
+		"192.0.2.53",
+		"127.0.0.1:5353 source-address auto, [::1]:5353 source-address auto",
+	} {
+		if err := ValidateCLIConfigFlagValue("ze.system.name-server", valid); err != nil {
+			t.Errorf("ValidateCLIConfigFlagValue(%q) failed: %v", valid, err)
+		}
+	}
+
+	for _, invalid := range []string{
+		"dns.example.net source-address auto",
+		"dns.example.net",
+		"dns.example.net:53",
+		"127.0.0.1:0 source-address auto",
+	} {
+		err := ValidateCLIConfigFlagValue("ze.system.name-server", invalid)
+		if err == nil {
+			t.Errorf("ValidateCLIConfigFlagValue(%q) succeeded, want refusal", invalid)
+			continue
+		}
+		if strings.Contains(err.Error(), "fix:") {
+			t.Errorf("ValidateCLIConfigFlagValue(%q) error = %q must not embed nested fix lines", invalid, err.Error())
+		}
+	}
+
+	if ex := CLIConfigFlagExample("ze.system.name-server"); ex != "192.0.2.53 source-address auto" {
+		t.Errorf("CLIConfigFlagExample(ze.system.name-server) = %q, want %q", ex, "192.0.2.53 source-address auto")
+	}
+
+	env.ClearCLI()
+	t.Setenv("ze.system.name-server", "127.0.0.1:5353 source-address auto")
+	env.ResetCache()
+
+	tree, err := NewParser(schema).Parse("system { host test; }")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	findings := ApplyConfigPathOverrides(tree, schema)
+	if len(findings) != 0 {
+		t.Fatalf("ApplyConfigPathOverrides findings = %+v, want none", findings)
+	}
+	sys := tree.GetContainer("system")
+	if sys == nil {
+		t.Fatal("system container missing")
+	}
+	entries := sys.GetListOrdered("name-server")
+	if len(entries) != 1 {
+		t.Fatalf("system/name-server len = %d, want 1", len(entries))
+	}
+	if got := sys.ListEntryKey("name-server", entries[0].Key); got != "127.0.0.1:5353" {
+		t.Errorf("name-server key = %q, want 127.0.0.1:5353", got)
+	}
+	src, ok := entries[0].Value.Get("source-address")
+	if !ok || src != "auto" {
+		t.Errorf("source-address = %q (ok=%v), want auto", src, ok)
+	}
+}

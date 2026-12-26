@@ -7,30 +7,40 @@ package engine
 import (
 	"context"
 	"log/slog"
-	"net"
 	"net/netip"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // respondNameRefresh is how often the address worker resolves every `respond` peer's
-// remote-address name again. Go's resolver exposes no TTL, so the period is fixed, and it
-// is the reconnect backoff ceiling (reconnectMax): a name that moves is followed within
-// the time an initiator would take to retry.
+// remote-address name again. The shared lookup returns addresses without a TTL, so the
+// period is fixed, and it is the reconnect backoff ceiling (reconnectMax): a name that
+// moves is followed within the time an initiator would take to retry.
 const respondNameRefresh = 60 * time.Second
 
 // respondNameTimeout bounds one resolution, so a resolver that never answers holds the
 // address worker for this long and no longer.
 const respondNameTimeout = 5 * time.Second
 
-// lookupNameFn resolves a name to its IPv4 addresses. IKE over IPv6 is not supported, so
-// only A records are asked for. Swapped in unit tests, which count the calls to prove
-// that nothing resolves on the packet path.
+// lookupNameFn resolves a name to its IPv4 addresses through Ze's shared LookupHost
+// seam. IKE over IPv6 is not supported, so only IPv4 answers are kept. Swapped in unit
+// tests, which count the calls to prove that nothing resolves on the packet path.
 var lookupNameFn = func(ctx context.Context, name string) ([]netip.Addr, error) {
-	return net.DefaultResolver.LookupNetIP(ctx, "ip4", name)
+	addrs, err := network.LookupHost(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	v4 := make([]netip.Addr, 0, len(addrs))
+	for _, addr := range addrs {
+		if unmapped := addr.Unmap(); unmapped.Is4() {
+			v4 = append(v4, unmapped)
+		}
+	}
+	return v4, nil
 }
 
 // respondNameEntry is what one `respond` peer's name last resolved to.

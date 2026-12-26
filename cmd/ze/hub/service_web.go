@@ -29,11 +29,13 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/resolve"
+	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
 	resolvecmd "github.com/ze-software/ze/internal/component/resolve/cmd"
 	zeweb "github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/health"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	internalresolve "github.com/ze-software/ze/internal/core/resolve"
@@ -43,6 +45,24 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// liveCymruASNResolver delegates web ASN decoration to the hub's current
+// Cymru client so web pages follow live commits without restarting, and return
+// bare AS numbers with zero DNS queries when no zone is configured.
+type liveCymruASNResolver struct {
+	resolvers *resolve.Resolvers
+}
+
+func (r liveCymruASNResolver) LookupASNName(ctx context.Context, asn uint32) (string, error) {
+	if r.resolvers == nil {
+		return "", nil
+	}
+	client, _ := r.resolvers.CymruClient()
+	if client == nil {
+		return "", nil
+	}
+	return client.LookupASNName(ctx, asn)
+}
 
 type webService struct {
 	*zeweb.WebServer
@@ -189,6 +209,52 @@ func newWebOnlyResolvers() (*resolve.Resolvers, func()) {
 	})
 }
 
+// configureWebOnlyDNS configures DNS for `ze start --web-only` under strict
+// CLI (--system-name-server) > env (ze.system.name-server / ZE_SYSTEM_NAME_SERVER)
+// > standard local ze.conf precedence without consulting /etc/resolv.conf.
+// When servers exist, it installs them into resolvers.DNS,
+// network.RegisterDNSClient, and command.SetPTRResolver; when none exist, it
+// leaves resolvers.DNS empty, registers the offline refusal with no DNS client,
+// and clears command.SetPTRResolver so `| resolve` refuses cleanly instead of
+// returning empty hostnames.
+func configureWebOnlyDNS(store storage.Storage, resolvers *resolve.Resolvers) (func(), error) {
+	opts := resolvecli.OfflineDNSOptions{
+		OfflineCommand:        "start --web-only",
+		OfflineAddressCommand: "ze --config-file /etc/ze/ze.conf start --web-only",
+		Store:                 store,
+		Logger:                slogutil.Logger("web"),
+	}
+	res, err := resolvecli.ResolveOfflineNameServers(opts)
+	if err != nil {
+		return func() {}, err
+	}
+
+	refuseFn := resolvecli.OfflineNoServerRefusal(opts)
+	restoreRefusal := network.RegisterNoServerRefusal(refuseFn)
+
+	var restoreClient func()
+	if len(res.Servers) > 0 && resolvers != nil && resolvers.DNS != nil {
+		resolvers.DNS.SetServerEntries(res.Servers)
+		restoreClient = network.RegisterDNSClient(resolvecli.DNSClientAdapter(resolvers.DNS, refuseFn))
+		command.SetPTRResolver(resolvers.DNS)
+	} else {
+		if resolvers != nil && resolvers.DNS != nil {
+			resolvers.DNS.SetServerEntries(nil)
+		}
+		restoreClient = network.RegisterDNSClient(nil)
+		command.SetPTRResolver(nil)
+	}
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			command.SetPTRResolver(nil)
+			restoreClient()
+			restoreRefusal()
+		})
+	}, nil
+}
+
 func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exit int) {
 	resolvers, unwatchResolvers := newWebOnlyResolvers()
 	defer resolvers.Close()
@@ -200,9 +266,13 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 	}
 	resolvecmd.SetResolvers(resolvers)
 	defer resolvecmd.SetResolvers(nil)
-	if resolvers.DNS != nil {
-		command.SetPTRResolver(resolvers.DNS)
+	cleanupWebOnlyDNS, webDNSErr := configureWebOnlyDNS(store, resolvers)
+	if webDNSErr != nil {
+		var tb textbuf.Buffer
+		tb.Str("error: ").Err(webDNSErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return 1
 	}
+	defer cleanupWebOnlyDNS()
 	command.SetOriginResolver(cymruOriginAdapter{resolvers: resolvers})
 	defer command.SetOriginResolver(nil)
 

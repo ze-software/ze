@@ -657,7 +657,12 @@ func zeTestStartDaemonWebServer(ctx context.Context, zeBin, listenAddr string, e
 	if len(authUsers) == 0 {
 		args = append(args, "--insecure-web")
 	}
-	cmd := exec.CommandContext(ctx, zeBin, args...) //nolint:gosec // test binary path
+	binPath, binErr := resolveWebBinaryPath(zeBin)
+	if binErr != nil {
+		return nil, errors.Join(binErr, os.RemoveAll(tempDir))
+	}
+	cmd := exec.CommandContext(ctx, binPath, args...) //nolint:gosec // test binary path
+	cmd.Dir = tempDir
 	var tb textbuf.Buffer
 	cmd.Env = zeTestEnv(envVars, tb.Str("ze.config.dir=").Str(tempDir).String())
 
@@ -702,7 +707,12 @@ func zeTestStartWebServer(ctx context.Context, zeBin, listenAddr string, insecur
 	if insecure {
 		args = append(args, "--insecure-web")
 	}
-	cmd := exec.CommandContext(ctx, zeBin, args...) //nolint:gosec // test binary path
+	binPath, binErr := resolveWebBinaryPath(zeBin)
+	if binErr != nil {
+		return nil, errors.Join(binErr, os.RemoveAll(tempDir))
+	}
+	cmd := exec.CommandContext(ctx, binPath, args...) //nolint:gosec // test binary path
+	cmd.Dir = tempDir
 	var tb textbuf.Buffer
 	cmd.Env = zeTestEnv(envVars, tb.Str("ze.config.dir=").Str(tempDir).String())
 
@@ -717,6 +727,22 @@ func zeTestStartWebServer(ctx context.Context, zeBin, listenAddr string, insecur
 	}
 
 	return srv, nil
+}
+
+// resolveWebBinaryPath makes a relative binary path absolute before setting
+// cmd.Dir to the isolated tempDir; bare executable names are left for PATH.
+func resolveWebBinaryPath(zeBin string) (string, error) {
+	if filepath.IsAbs(zeBin) {
+		return zeBin, nil
+	}
+	if !strings.ContainsRune(zeBin, filepath.Separator) {
+		return zeBin, nil
+	}
+	abs, err := filepath.Abs(zeBin)
+	if err != nil {
+		return "", fmt.Errorf("resolve ze binary path %q: %w", zeBin, err)
+	}
+	return abs, nil
 }
 
 // zeTestSeedWebUsers writes a zefs local-admin credential into the temp config

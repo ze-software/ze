@@ -29,7 +29,7 @@ func init() {
 		Code:        codeDoctorFilterRestorePending,
 		Title:       "A selected configuration restore requires recovery",
 		Description: "Ze retained recovery data because its selected configuration or filter inputs could not be confirmed as a complete policy. On the next start it resolves the saved publication against the installed active version before starting the filters.",
-		Examples:    []string{"ze doctor", showDoctorCommand, "ze start"},
+		Examples:    []string{zeDoctorCommand, showDoctorCommand, "ze start"},
 	}); err != nil {
 		panic("BUG: filter restore doctor code registration failed: " + err.Error())
 	}

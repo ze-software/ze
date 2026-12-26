@@ -1,13 +1,14 @@
 // Design: docs/architecture/api/process-protocol.md -- plugin RPC dispatch
 // Related: dispatch_registry.go -- the engineOp entry that routes resolve-dns here
 //
-// The handler reaches the daemon's DNS resolver through the handler slot in
-// pkg/plugin/rpc rather than holding a *resolve.Resolvers of its own. That is
-// not indirection for its own sake: the Component Boundaries table in
-// docs/architecture/core-design.md admits aaa and audit into this package and
-// nothing else, so a resolver field here would be the boundary violation the
-// indirection exists to avoid. The hub owns the wiring, because the hub is
-// where the single resolver is built.
+// The handler reaches the daemon's DNS resolver through the process-wide
+// registration in internal/core/network rather than holding a *resolve.Resolvers
+// of its own. That is not indirection for its own sake: the Component Boundaries
+// table in docs/architecture/core-design.md admits aaa and audit into this
+// package and nothing else, so a resolver field here would be the boundary
+// violation the indirection exists to avoid. The hub owns the wiring, because
+// the hub is where the single resolver is built, and the dialer reads the same
+// registration.
 
 package server
 
@@ -16,6 +17,7 @@ import (
 	"encoding/json"
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -37,11 +39,11 @@ func (s *Server) opResolveDNS(ctx context.Context, _ *process.Process, params js
 	if input.Name == "" {
 		return nil, &rpc.RPCCallError{Message: "resolve-dns: no name given"}
 	}
-	fn := rpc.GetDNSResolver()
-	if fn == nil {
+	client := network.CurrentDNSClient()
+	if client == nil {
 		return nil, &rpc.RPCCallError{Message: "resolve-dns: no DNS resolver registered"}
 	}
-	records, ttl, status, err := fn(ctx, input.Name, input.Type)
+	records, ttl, status, err := client.Resolve(ctx, input.Name, input.Type)
 	if err != nil {
 		return nil, err
 	}

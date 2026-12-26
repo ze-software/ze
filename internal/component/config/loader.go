@@ -69,12 +69,14 @@ func LoadConfig(input, configPath string, cliPlugins []string) (*LoadConfigResul
 }
 
 // LoadReloadConfig keeps an accepted verifier when the same plaintext input
-// still occupies the same credential path in the daemon's source.
+// still occupies the same credential path in the daemon's source. It leaves
+// running syslog outputs untouched until restart while recording the file's
+// pre-override `system { log { ... } }` on the returned tree.
 func LoadReloadConfig(input, configPath string, cliPlugins []string, running map[string]any) (*LoadConfigResult, error) {
 	hash := func(path []string, plaintext string) (string, error) {
 		return reusePasswordHash(runningVerifier(running, path), path, plaintext)
 	}
-	return loadConfig(input, configPath, cliPlugins, PublishEnvironment, false, hash)
+	return loadConfig(input, configPath, cliPlugins, publishReloadEnvironment, false, hash)
 }
 
 // LoadConfigForStart parses and validates config for daemon startup. Unlike
@@ -213,10 +215,12 @@ func loadConfig(input, configPath string, cliPlugins []string, publish func(*Tre
 	}
 	// Validators use supplied values and registries, not candidate environment.
 	// Publish only after refusal is impossible at this validation boundary.
-	// Overlay ze.<config-path> first so PublishEnvironment extracts effective
-	// system/log settings after CLI > env > config > default resolution.
+	// Record the file's `system { log { ... } }` before overlaying
+	// ze.<config-path> so reload restart checks can compare the configured file
+	// against running boot outputs even when env overrides are active.
 	// refuse-by-default: guards ReadConfig -- a nil publish is the read that applies nothing
 	if publish != nil {
+		tree.SetConfiguredSystemLog(ExtractSystemLogConfig(tree))
 		ApplyConfigPathOverrides(tree, schema)
 		publish(tree)
 	}
@@ -332,6 +336,14 @@ func ParseTreeWithYANG(input string, resolved *yang.Resolved) (*Tree, error) {
 func PublishEnvironment(tree *Tree) {
 	sysLog := ExtractSystemLogConfig(tree)
 	slogutil.ApplySystemLogConfig(&sysLog)
+	envValues := ExtractEnvironment(tree)
+	ApplyEnvConfig(envValues)
+}
+
+// publishReloadEnvironment applies environment-block settings during reload
+// without replacing live syslog outputs (which stay on their boot connections
+// until restart, reported via doctor-log-syslog-restart).
+func publishReloadEnvironment(tree *Tree) {
 	envValues := ExtractEnvironment(tree)
 	ApplyEnvConfig(envValues)
 }

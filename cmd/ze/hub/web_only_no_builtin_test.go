@@ -1,8 +1,8 @@
 //go:build ze_web
 
 // Design: docs/architecture/resolve.md -- web-only mode constructs no outside resolution clients
-// Related: service_web.go -- newWebOnlyResolvers, runWebOnly, webOnlyDispatcher
-// Related: main_system.go -- cymruOriginAdapter, liveCymruASNResolver
+// Related: service_web.go -- newWebOnlyResolvers, runWebOnly, webOnlyDispatcher, liveCymruASNResolver
+// Related: main_system.go -- cymruOriginAdapter
 
 package hub
 

@@ -15,5 +15,4 @@ func collectSocketsInfo() (any, error)          { return unavailable() }
 func collectKernelModulesInfo() (any, error)    { return unavailable() }
 func collectConntrackInfo() (any, error)        { return unavailable() }
 func collectFDsInfo() (any, error)              { return unavailable() }
-func collectDNSInfo() (any, error)              { return unavailable() }
 func collectFirewallInfo() (any, error)         { return unavailable() }

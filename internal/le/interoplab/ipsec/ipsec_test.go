@@ -702,8 +702,8 @@ func TestScenarioPlansPreserveTopologyAndInputs(t *testing.T) {
 		} else if ipsecHasPeer(prepared.Peers, natPeer) {
 			t.Errorf("%s unexpectedly starts the NAT box", source.Name)
 		}
-		// The name server is keyed on dns.conf, starts with no server running, and is
-		// the only resolver Ze's container is given.
+		// The name server is keyed on dns.conf, starts with no server running, and
+		// Ze's container mounts the decoy resolv.conf so any /etc/resolv.conf lookup fails.
 		hasDNS := fileExists(filepath.Join(source.Directory, dnsConfigName))
 		if hasDNS {
 			dns := ipsecPeerByName(t, prepared.Peers, dnsPeer)
@@ -714,7 +714,7 @@ func TestScenarioPlansPreserveTopologyAndInputs(t *testing.T) {
 				t.Errorf("%s starts dnsmasq with the container, so it cannot boot Ze while DNS is down", source.Name)
 			}
 			if !ipsecHasMount(ze.Mounts, zeResolvConfTarget) {
-				t.Errorf("%s Ze mounts no %s, so it asks Docker's resolver rather than the lab name server", source.Name, zeResolvConfTarget)
+				t.Errorf("%s Ze mounts no decoy %s, so it would see Docker's resolver instead of the decoy", source.Name, zeResolvConfTarget)
 			}
 		} else {
 			if ipsecHasPeer(prepared.Peers, dnsPeer) {

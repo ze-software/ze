@@ -10,11 +10,11 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -549,18 +549,12 @@ func TestDoctorForwardingDisabled(t *testing.T) {
 // doctor-container-resolver-empty and clear on non-empty resolve or ended().
 // PREVENTS: silent DNS failure in containers or stale resolver warnings.
 func TestDoctorResolverEmptyAndRecovery(t *testing.T) {
-	prevDir, prevHost := resolvBaseDir, hostResolvPath
+	prevDir := resolvBaseDir
 	resolvBaseDir = t.TempDir()
-	hostResolvPath = filepath.Join(t.TempDir(), "resolv.conf")
-	t.Cleanup(func() {
-		resolvBaseDir = prevDir
-		hostResolvPath = prevHost
-	})
-	if err := os.WriteFile(hostResolvPath, []byte("# no nameservers\n"), 0o644); err != nil {
-		t.Fatalf("write empty host resolv.conf: %v", err)
-	}
+	t.Cleanup(func() { resolvBaseDir = prevDir })
 
 	m := newManager()
+	pushRouterSnapshot(t, m, 1, nil)
 	if findings, err := m.answerResolverEmpty(); err != nil || len(findings) != 0 {
 		t.Fatalf("initial resolver findings = %+v, err=%v", findings, err)
 	}
@@ -583,10 +577,8 @@ func TestDoctorResolverEmptyAndRecovery(t *testing.T) {
 		t.Errorf("fix = %q", f.Fix)
 	}
 
-	// Non-empty resolve clears it.
-	if err := os.WriteFile(hostResolvPath, []byte("nameserver 192.0.2.53\n"), 0o644); err != nil {
-		t.Fatalf("write populated host resolv.conf: %v", err)
-	}
+	// Non-empty router resolver snapshot clears it.
+	pushRouterSnapshot(t, m, 2, []netip.Addr{netip.MustParseAddr("192.0.2.53")}, dnssource.ClassReceived)
 	if _, err := m.contribute("web"); err != nil {
 		t.Fatalf("contribute populated: %v", err)
 	}
@@ -595,9 +587,7 @@ func TestDoctorResolverEmptyAndRecovery(t *testing.T) {
 	}
 
 	// Empty again, cleared by ended().
-	if err := os.WriteFile(hostResolvPath, []byte("# empty\n"), 0o644); err != nil {
-		t.Fatalf("rewrite empty host resolv.conf: %v", err)
-	}
+	pushRouterSnapshot(t, m, 3, nil)
 	if _, err := m.contribute("web"); err != nil {
 		t.Fatalf("contribute empty again: %v", err)
 	}

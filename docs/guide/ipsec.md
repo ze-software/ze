@@ -137,6 +137,16 @@ which its certificate must carry: here the address `198.51.100.1` in the
 `subjectAltName`. Without it, any certificate that `my-ca` issued authenticates
 as this peer.
 
+When a peer's `remote-address`, a certificate URL, or an OCSP responder is
+written as a hostname instead of an IP address, Ze resolves it strictly through
+Ze's own DNS client (never `/etc/resolv.conf`). Configure `system name-server`
+with an explicit `source-address` (or let DHCP/PPPoE/RA provide a learned
+server); without a usable DNS server, resolution fails closed and raises
+`doctor-dns-no-server` until a server is available.
+<!-- source: internal/component/ike/engine/cycle_addr.go -- resolveRemoteFn -->
+<!-- source: internal/component/ike/engine/respond_names.go -- lookupNameFn -->
+<!-- source: internal/component/ike/engine/certurl.go -- certURLClient -->
+
 Traffic selectors constrain which protected networks a peer negotiates.
 Route-based forwarding also needs a route through the bound XFRM interface.
 The generated [configuration reference](https://ze-software.net/release/master/reference/configuration/#interface/xfrm)

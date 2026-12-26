@@ -212,16 +212,54 @@ system {
 ```
 
 Every `syslog host` entry requires an explicit `source-address` (an IP address
-or `auto`). `local` and `socket` entries need no `source-address`. An
-unreachable or unresolved syslog host never stops `ze start`: records accumulate
-in the bounded `LogRing` and flush in chronological order with exponential
-backoff once the collector is reachable.
+or `auto`). `local` and `socket` entries need no `source-address`. Remote
+syslog hostnames resolve strictly through Ze's shared DNS client
+(`network/source.LookupHost` and `network/source.DialUDPContext`), never
+through `/etc/resolv.conf`. An unreachable or unresolved syslog host never
+stops `ze start`: records accumulate in the bounded `LogRing` (evicting
+`debug`/`info` before `warn`/`err` faults under `max-entries` and
+`max-memory`), raise `doctor-log-syslog-pending` on the report bus and in
+`ze show doctor` naming the host, whether it awaits DNS or connection, the
+buffered count, and the `system name-server` fix when no DNS server is
+configured or learned, and flush in chronological order with exponential
+backoff once the collector resolves and connects (automatically clearing
+`doctor-log-syslog-pending`).
+<!-- source: internal/core/slogutil/syslog.go -- dialSyslogUDPConn, PendingSyslogTargets, WakePendingSyslogDNS -->
+<!-- source: cmd/ze/hub/log_syslog_pending.go -- syncSyslogPendingReports, checkLogSyslogPending -->
 
 For early-boot `crashlog` and single-destination bootstrap overrides before
 config load, `ze.log.destination` (`--log-destination`) and
 `ze.log.source-address` (`--log-source-address`) obey `CLI > env > default`.
 With a host destination and an absent, `0.0.0.0`, `::`, invalid, or `listener`
 source, Ze opens no network socket and writes to stderr.
+
+### Restart Required for `system log` Output Changes (`doctor-log-syslog-restart`)
+
+The running daemon and its forked plugins keep the `system log` outputs (syslog
+collectors, local sockets, streams, and buffer settings) they opened at launch
+until Ze restarts; a live reload updates log levels and environment values
+without re-opening syslog sockets or replacing forked-plugin log destinations.
+
+After each accepted reload, Ze compares the boot-time active `system log`
+outputs against the newly committed configuration:
+
+- **Unchanged (or unconfigured router):** if the committed configuration matches
+  the running outputs, or if neither the boot configuration nor the reloaded
+  configuration sets `system log` (for example, logging set solely through
+  environment variables), Ze emits no warning and clears any active
+  `doctor-log-syslog-restart` finding.
+- **Changed (added, edited, deleted, or overridden at start by env/CLI):** Ze
+  emits one `WARN` log line per new difference with
+  `code=doctor-log-syslog-restart`, surfaces the finding in `ze show doctor`
+  until Ze restarts or the configuration is reverted, and appends the advisory
+  warning to both SSH (`commit now`, `commit confirmed`) and web commit
+  answers. The warning names the running outputs, the configured outputs,
+  `fix: run request restart`, and notes that a start-time `ze.system.log.*`
+  (or `ze.log.destination` / `ze.log.source-address`) environment or CLI
+  override wins over the configuration unless overridden on the CLI.
+<!-- source: cmd/ze/hub/log_restart_report.go -- recordBootSystemLog, reconcileLogSyslogRestartFromTree, checkLogSyslogRestart -->
+<!-- source: internal/component/cli/model_commands_commit.go -- RegisterPostReloadCommitWarnings, PostReloadCommitWarnings -->
+<!-- source: internal/component/web/editor.go -- commitWithOrigin -->
 
 ### Syslog facility and severity
 

@@ -67,3 +67,40 @@ func TestOwnedAliasPrefixIsTheInterfaceComponents(t *testing.T) {
 		t.Errorf("%s does not hold %q", path, want)
 	}
 }
+
+// VALIDATES: spec-names-never-through-resolv-conf Section 3 -- vrfnet.Dial
+// refuses any non-IP hostname before invoking net.Dialer so future callers must
+// resolve names through network.LookupHost first.
+// PREVENTS: A caller passing a hostname to vrfnet.Dial and silently invoking
+// Go's default resolver and /etc/resolv.conf.
+func TestDialRefusesHostName(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	cases := []struct {
+		network string
+		address string
+		want    string
+	}{
+		{network: "tcp", address: "router1.example.net:80", want: "router1.example.net"},
+		{network: "tcp4", address: "localhost:80", want: "localhost"},
+		{network: "udp", address: "radius.example.net:1812", want: "radius.example.net"},
+		{network: "tcp", address: ":80", want: `""`},
+		{network: "ip4:icmp", address: "probe.example.net", want: "probe.example.net"},
+	}
+
+	for _, tc := range cases {
+		conn, err := Dial(ctx, "", tc.network, tc.address)
+		if err == nil {
+			_ = conn.Close()
+			t.Errorf("Dial(%q, %q) succeeded, want hostname refusal", tc.network, tc.address)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Dial(%q, %q) error %q does not name %s", tc.network, tc.address, err, tc.want)
+		}
+		if !strings.Contains(err.Error(), "network.LookupHost") {
+			t.Errorf("Dial(%q, %q) error %q does not direct caller to network.LookupHost", tc.network, tc.address, err)
+		}
+	}
+}

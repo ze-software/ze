@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/cliio"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // Handler receives decoded MRT records. Set callbacks for the record types
@@ -151,17 +152,17 @@ func (d *decompressCloser) Close() error {
 	return firstErr
 }
 
-// newDumpClient builds the client that downloads an MRT file. It verifies an
-// HTTPS server against the system roots and applies the RFC 5280 path rules
-// crypto/x509 leaves out.
+// newDumpClient builds the client that downloads an MRT file. It dials through
+// Ze's shared lookup (never /etc/resolv.conf), verifies an HTTPS server against
+// the system roots, and applies the RFC 5280 path rules crypto/x509 leaves out.
 func newDumpClient() *http.Client {
-	return &http.Client{Transport: &http.Transport{
-		TLSClientConfig: certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12}),
-		// net/http turns HTTP/2 off for a transport with a TLS configuration of
-		// its own unless it is asked for.
-		ForceAttemptHTTP2:     true,
-		ResponseHeaderTimeout: 60 * time.Second,
-	}}
+	transport := network.CloneDefaultHTTPTransport()
+	transport.TLSClientConfig = certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12})
+	// net/http turns HTTP/2 off for a transport with a TLS configuration of
+	// its own unless it is asked for.
+	transport.ForceAttemptHTTP2 = true
+	transport.ResponseHeaderTimeout = 60 * time.Second
+	return &http.Client{Transport: transport}
 }
 
 func openHTTPReader(url string) (io.ReadCloser, error) {

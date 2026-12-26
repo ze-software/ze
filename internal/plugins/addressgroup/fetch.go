@@ -1,4 +1,4 @@
-// Design: docs/architecture/address-group-owner.md -- hardened HTTP/HTTPS fetcher with resolve:dns DialContext
+// Design: docs/architecture/address-group-owner.md -- hardened HTTP/HTTPS fetcher using shared network HTTP transport
 // Design: docs/architecture/resolve.md -- Ze never reads or uses /etc/resolv.conf
 // Related: parse_list.go -- parses complete 200 OK bodies
 // Related: owner.go -- invokes fetchURL on the schedule worker
@@ -10,16 +10,11 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
 	"strings"
 	"sync"
 	"time"
 
-	mdns "github.com/miekg/dns"
-
-	"github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/certpath"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -57,14 +52,8 @@ var (
 	errRedirectRefused     = errors.New("address-group: HTTP redirects are refused")
 	errUnexpectedEncoding  = errors.New("address-group: unexpected Content-Encoding header")
 	errBodyTruncated       = errors.New("address-group: response body reached the 64 MiB cap")
-	errNoResolvedAddress   = errors.New("address-group: hub DNS resolver returned no usable IP address")
 	errUnconditionalNotMod = errors.New("address-group: server returned 304 Not Modified to an unconditional GET")
 )
-
-// resolveFunc queries Ze's hub DNS resolver over RPC (resolve:dns). It is
-// shared by both the dns member source and the URL fetcher's custom DialContext
-// so Ze never reads /etc/resolv.conf.
-type resolveFunc func(ctx context.Context, name string, qtype uint16) (records []string, ttl uint32, status string, err error)
 
 // storedValidators carries the opaque HTTP validators from the currently stored
 // pointer for the same source identity.
@@ -89,7 +78,6 @@ type fetchResponse struct {
 // urlFetcher performs hardened HTTP/HTTPS GETs for URL-sourced address groups.
 // Safe for concurrent use once constructed.
 type urlFetcher struct {
-	resolve   resolveFunc
 	tlsConfig *tls.Config
 	transport *http.Transport
 	client    *http.Client
@@ -104,28 +92,45 @@ func listServerTLS() *tls.Config {
 	return certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12})
 }
 
+// newFetchTransport builds one hardened HTTP transport bound to src through
+// network.NewHTTPTransport so hostnames resolve exclusively via
+// network.LookupHost and sockets bind src with fetchDialTimeout.
+func newFetchTransport(src network.SourceAddress, tlsConfig *tls.Config) (*http.Transport, error) {
+	tr, err := network.NewHTTPTransport(
+		network.WithDialSource(src),
+		network.WithDialTimeout(fetchDialTimeout),
+	)
+	if err != nil {
+		return nil, err
+	}
+	// Never read HTTP_PROXY/HTTPS_PROXY environment variables so an
+	// environment variable cannot redirect or downgrade list fetches.
+	tr.Proxy = nil
+	// Disable transparent gzip decompression so a compressed response
+	// cannot expand past the 64 MiB cap as a decompression bomb.
+	tr.DisableCompression = true
+	tr.TLSHandshakeTimeout = fetchTLSHandshakeTimeout
+	tr.ResponseHeaderTimeout = fetchResponseHeaderTimeout
+	if tlsConfig != nil {
+		tr.TLSClientConfig = tlsConfig.Clone()
+	}
+	return tr, nil
+}
+
 // newURLFetcher builds a urlFetcher whose HTTP transport disables environment
 // proxies, disables automatic transparent decompression, refuses redirects,
 // enforces separate dial/TLS/header timeouts inside the 30s request context,
-// and resolves non-IP URL hostnames strictly through resolve (never
-// net.DefaultResolver or /etc/resolv.conf).
-func newURLFetcher(resolve resolveFunc, tlsConfig *tls.Config) *urlFetcher {
-	f := &urlFetcher{
-		resolve:   resolve,
-		tlsConfig: tlsConfig,
-		bySource:  make(map[network.SourceAddress]*http.Client),
+// and resolves non-IP URL hostnames strictly through Ze's shared lookup
+// (never net.DefaultResolver or /etc/resolv.conf).
+func newURLFetcher(tlsConfig *tls.Config) *urlFetcher {
+	tr, err := newFetchTransport(network.SourceAddressAuto(), tlsConfig)
+	if err != nil {
+		panic("BUG: address-group: build default HTTP transport: " + err.Error())
 	}
-	f.transport = &http.Transport{
-		// Never read HTTP_PROXY/HTTPS_PROXY environment variables so an
-		// environment variable cannot redirect or downgrade list fetches.
-		Proxy: nil,
-		// Disable transparent gzip decompression so a compressed response
-		// cannot expand past the 64 MiB cap as a decompression bomb.
-		DisableCompression:    true,
-		TLSHandshakeTimeout:   fetchTLSHandshakeTimeout,
-		ResponseHeaderTimeout: fetchResponseHeaderTimeout,
-		TLSClientConfig:       tlsConfig,
-		DialContext:           f.dialContext,
+	f := &urlFetcher{
+		tlsConfig: tlsConfig,
+		transport: tr,
+		bySource:  make(map[network.SourceAddress]*http.Client),
 	}
 	f.client = &http.Client{
 		Transport: f.transport,
@@ -136,14 +141,10 @@ func newURLFetcher(resolve resolveFunc, tlsConfig *tls.Config) *urlFetcher {
 	return f
 }
 
-// clientForSource returns an HTTP client whose DialContext binds src via
-// network.RealDialer.SetSourceAddress. Each concrete source owns its own
-// Transport so pooled keep-alive connections never cross source addresses.
+// clientForSource returns an HTTP client whose transport binds src via
+// network.NewHTTPTransport. Each concrete source owns its own Transport so
+// pooled keep-alive connections never cross source addresses.
 func (f *urlFetcher) clientForSource(src network.SourceAddress) (*http.Client, error) {
-	var check network.RealDialer
-	if err := check.SetSourceAddress(src); err != nil {
-		return nil, err
-	}
 	if src.IsAuto() {
 		return f.client, nil
 	}
@@ -154,19 +155,13 @@ func (f *urlFetcher) clientForSource(src network.SourceAddress) (*http.Client, e
 	}
 	var tlsCfg *tls.Config
 	if f.transport != nil && f.transport.TLSClientConfig != nil {
-		tlsCfg = f.transport.TLSClientConfig.Clone()
+		tlsCfg = f.transport.TLSClientConfig
 	} else if f.tlsConfig != nil {
-		tlsCfg = f.tlsConfig.Clone()
+		tlsCfg = f.tlsConfig
 	}
-	tr := &http.Transport{
-		Proxy:                 nil,
-		DisableCompression:    true,
-		TLSHandshakeTimeout:   fetchTLSHandshakeTimeout,
-		ResponseHeaderTimeout: fetchResponseHeaderTimeout,
-		TLSClientConfig:       tlsCfg,
-		DialContext: func(ctx context.Context, nw, addr string) (net.Conn, error) {
-			return f.dialContextWithSource(ctx, nw, addr, src)
-		},
+	tr, err := newFetchTransport(src, tlsCfg)
+	if err != nil {
+		return nil, err
 	}
 	client := &http.Client{
 		Transport: tr,
@@ -197,111 +192,6 @@ func (f *urlFetcher) closeIdleConnections() {
 			tr.CloseIdleConnections()
 		}
 	}
-}
-
-// dialContext dials IP literals directly and resolves non-IP hostnames
-// exclusively through f.resolve (resolve:dns), preserving the original URL
-// hostname for HTTP Host and TLS ServerName verification. Used when
-// source-address is auto.
-func (f *urlFetcher) dialContext(ctx context.Context, nw, addr string) (net.Conn, error) {
-	return f.dialContextWithSource(ctx, nw, addr, network.SourceAddressAuto())
-}
-
-// dialContextWithSource binds src through network.RealDialer, checks IP literal
-// targets against src's family, and resolves non-IP hostnames exclusively
-// through f.resolve (resolve:dns), dialing only addresses matching src's family.
-func (f *urlFetcher) dialContextWithSource(ctx context.Context, nw, addr string, src network.SourceAddress) (net.Conn, error) {
-	dialer := &network.RealDialer{Timeout: fetchDialTimeout}
-	if err := dialer.SetSourceAddress(src); err != nil {
-		return nil, err
-	}
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, err
-	}
-	if parsed, parseErr := netip.ParseAddr(host); parseErr == nil {
-		if famErr := network.CheckSourceFamily(src, parsed.Unmap().String()); famErr != nil {
-			return nil, famErr
-		}
-		return dialer.DialContext(ctx, nw, addr)
-	}
-	ips, resolveErr := f.resolveHostForSource(ctx, host, src)
-	if resolveErr != nil {
-		return nil, resolveErr
-	}
-	var lastErr error
-	for _, ip := range ips {
-		conn, dialErr := dialer.DialContext(ctx, nw, net.JoinHostPort(ip, port))
-		if dialErr == nil {
-			return conn, nil
-		}
-		lastErr = dialErr
-	}
-	if lastErr != nil {
-		return nil, lastErr
-	}
-	return nil, errNoResolvedAddress
-}
-
-// resolveHostForSource queries A and/or AAAA through f.resolve (resolve:dns)
-// matching src's address family. It never falls back to net.DefaultResolver or
-// /etc/resolv.conf.
-func (f *urlFetcher) resolveHostForSource(ctx context.Context, host string, src network.SourceAddress) ([]string, error) {
-	if f.resolve == nil {
-		return nil, errors.New("address-group: DNS resolver is not wired")
-	}
-	qtypes := []uint16{mdns.TypeA, mdns.TypeAAAA}
-	if src.IsAddr() {
-		if src.Addr().Is4() {
-			qtypes = []uint16{mdns.TypeA}
-		} else {
-			qtypes = []uint16{mdns.TypeAAAA}
-		}
-	}
-	var ips []string
-	seen := make(map[string]struct{})
-	var firstErr error
-	for _, qtype := range qtypes {
-		records, _, statusText, err := f.resolve(ctx, host, qtype)
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		status := dns.ParseStatus(statusText)
-		if status != dns.StatusSuccess {
-			continue
-		}
-		for _, rec := range records {
-			parsed, parseErr := netip.ParseAddr(rec)
-			if parseErr != nil {
-				continue
-			}
-			if parsed.Zone() != "" {
-				continue
-			}
-			unmapped := parsed.Unmap()
-			if err := network.CheckSourceFamily(src, unmapped.String()); err != nil {
-				continue
-			}
-			canonical := unmapped.String()
-			if _, dup := seen[canonical]; dup {
-				continue
-			}
-			seen[canonical] = struct{}{}
-			ips = append(ips, canonical)
-		}
-	}
-	if len(ips) > 0 {
-		return ips, nil
-	}
-	if firstErr != nil {
-		return nil, firstErr
-	}
-	var tb textbuf.Buffer
-	tb.Str("address-group: DNS resolver returned no address for ").Str(host)
-	return nil, errors.Join(errNoResolvedAddress, errors.New(tb.String()))
 }
 
 // fetchURL is a convenience entry point calling f.fetch without conditional validators.

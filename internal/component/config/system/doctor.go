@@ -33,6 +33,8 @@ import (
 	"strings"
 	"time"
 
+	mdns "github.com/miekg/dns"
+
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -288,37 +290,57 @@ func parseNameServerSource(entry NameServer) (network.SourceAddress, error) {
 	return src, nil
 }
 
-// dnsServerResponds probes a DNS server with a query bound to src. Returns
-// true if the server responds at all (including NXDOMAIN or SERVFAIL), false
-// only if the server is unreachable, times out, or src cannot be used.
+// dnsServerResponds probes a DNS server with a direct DNS query bound to src
+// via github.com/miekg/dns over network.DialUDPContext (never consulting
+// net.Resolver or /etc/resolv.conf). Returns true if the server responds at
+// all (including NXDOMAIN, SERVFAIL, or REFUSED), false only if the server is
+// unreachable, times out, or src cannot be used.
 func dnsServerResponds(addr string, src network.SourceAddress) bool {
+	return dnsEndpointResponds(strings.TrimSpace(addr), src)
+}
+
+func dnsEndpointResponds(addr string, src network.SourceAddress) bool {
 	if !src.IsStated() {
 		return false
 	}
-	dst, err := netip.ParseAddr(strings.TrimSpace(addr))
+	if src.IsListener() {
+		return false
+	}
+	host := addr
+	port := "53"
+	if h, p, err := net.SplitHostPort(addr); err == nil {
+		host = h
+		port = p
+	}
+	dst, err := netip.ParseAddr(host)
 	// refuse-by-default: guards probe -- unparseable server address cannot be dialed and reports unreachable.
 	if err != nil {
 		return false
 	}
-	raddr := &net.UDPAddr{IP: dst.Unmap().AsSlice(), Port: 53}
-	resolver := &net.Resolver{
-		PreferGo: true,
-		Dial: func(_ context.Context, _, _ string) (net.Conn, error) {
-			return network.DialUDP("udp", src, raddr)
-		},
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), diagnostic.DoctorProbeTimeout(dnsProbeTimeout))
+	target := net.JoinHostPort(dst.Unmap().String(), port)
+	timeout := diagnostic.DoctorProbeTimeout(dnsProbeTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	_, err = resolver.LookupHost(ctx, "_dns-probe.invalid.")
-	if err == nil {
-		return true
+
+	conn, err := network.DialUDPContext(ctx, "udp", src, target)
+	// refuse-by-default: guards dnsServerResponds -- dial failure reports the server unreachable.
+	if err != nil {
+		return false
 	}
-	// A DNS error (NXDOMAIN, SERVFAIL) means the server responded.
-	var dnsErr *net.DNSError
-	if errors.As(err, &dnsErr) && !dnsErr.IsTimeout && !dnsErr.IsTemporary {
-		return true
+	defer conn.Close() //nolint:errcheck // probe socket is discarded after the exchange
+
+	msg := new(mdns.Msg)
+	msg.SetQuestion("_dns-probe.invalid.", mdns.TypeA)
+	msg.RecursionDesired = true
+
+	client := &mdns.Client{Net: "udp", Timeout: timeout}
+	dnsConn := &mdns.Conn{Conn: conn, UDPSize: 4096}
+	resp, _, err := client.ExchangeWithConnContext(ctx, msg, dnsConn)
+	// refuse-by-default: guards dnsServerResponds -- exchange timeout or transport failure reports the server unreachable.
+	if err != nil {
+		return false
 	}
-	return false
+	return resp != nil
 }
 
 // checkUpdateCheckURL warns when the update-check URL answers no HTTP HEAD.
@@ -353,6 +375,15 @@ func checkUpdateCheckURL(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 	}
 
 	if err := updateCheckHTTPHead(url, src, diagnostic.DoctorProbeTimeout(updateCheckProbeTimeout)); err != nil {
+		if reason, fix, ok := diagnostic.DoctorNoDNSServerReason(err); ok {
+			return []diagnostic.Diagnostic{{
+				Code:     codeUpdateCheckUnreachable,
+				Severity: diagnostic.SeverityWarning,
+				Message:  "update-check URL " + reason,
+				Path:     url,
+				Fix:      fix,
+			}}
+		}
 		var tb textbuf.Buffer
 		return []diagnostic.Diagnostic{{
 			Code:     codeUpdateCheckUnreachable,

@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/version"
@@ -84,9 +85,10 @@ type contextRoutes struct {
 }
 
 // systemContextRoutes resolves the address the way `ze cli` does
-// (sshclient.DaemonAddress, which reads no credential) and dials over TCP.
+// (sshclient.DaemonAddress, which reads no credential) and dials over TCP
+// through Ze's shared dialer.
 func systemContextRoutes() contextRoutes {
-	var dialer net.Dialer
+	var dialer network.RealDialer
 	return contextRoutes{address: sshclient.DaemonAddress, dial: dialer.DialContext}
 }
 

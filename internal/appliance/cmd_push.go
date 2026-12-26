@@ -27,6 +27,7 @@ import (
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/certpath"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -433,10 +434,11 @@ func doPushUpdater(baseURL string, img *os.File, updateToken string, tlsConfig *
 	if err != nil {
 		return &protocolError{msg: "invalid appliance image: " + err.Error() + "; rebuild it with " + kernelbuilder.HostDriver + " appliance build <name>"}
 	}
-	network := &http.Transport{TLSClientConfig: tlsConfig}
-	defer network.CloseIdleConnections()
+	tr := network.CloneDefaultHTTPTransport()
+	tr.TLSClientConfig = tlsConfig
+	defer tr.CloseIdleConnections()
 	transport := &authTransport{
-		base:  network,
+		base:  tr,
 		token: updateToken,
 	}
 	client := &http.Client{Transport: transport, CheckRedirect: refusePushRedirect}

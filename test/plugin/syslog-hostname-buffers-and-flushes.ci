@@ -1,0 +1,110 @@
+# Test: syslog hostname target buffers before DNS is ready and flushes when system name-server is committed
+# QUESTION: When system log syslog configures a remote collector by hostname
+#           (syslog.example.test) before any DNS server is configured, does Ze
+#           start cleanly, report doctor-log-syslog-pending, expose buffered
+#           entries via `show log recent | limit state pending | limit host
+#           syslog.example.test`, and once `set system name-server 127.0.0.1
+#           source-address auto` is committed resolving syslog.example.test ->
+#           127.0.0.1, flush the buffered logs to the local UDP syslog receiver
+#           and clear doctor-log-syslog-pending?
+# Why not a unit test: proves live boot-time syslog buffering, report-bus and
+# runtime doctor wiring, WakePendingSyslogDNS on live config commit reload, and
+# real UDP syslog datagram delivery end to end.
+# VALIDATES: spec-names-never-through-resolv-conf AC-18, Wiring Test row 10, User Story 7.
+# PREVENTS: syslog hostname targets failing startup, failing to buffer before
+#           DNS is available, failing to wake and flush after system name-server
+#           is committed, or leaving doctor-log-syslog-pending stuck after flush.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=syslog-pending.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	dns {
+		resolv-conf-path "";
+	}
+	log {
+		level info;
+		buffer {
+			max-entries 256;
+			max-memory 262144;
+		}
+		stderr {
+			enabled true;
+			color false;
+		}
+		syslog {
+			enabled true;
+			facility daemon;
+			host syslog.example.test {
+				port $PORT3;
+				source-address 127.0.0.1;
+			}
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=add-dns.script:terminator=EOF_SCRIPT
+send set system name-server 127.0.0.1 source-address auto
+send commit now
+wait Session committed:
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=dns:exec=le test fixture dns/stub --listen 127.0.0.1:53 --record syslog.example.test=127.0.0.1 --log-file dns-queries.log:ready=READY
+cmd=background:seq=3:name=syslog:exec=le test fixture dns/udp-sink --listen 127.0.0.1:$PORT3 --log-file syslog-captured.log:ready=READY
+cmd=background:seq=4:name=daemon:exec=ze start syslog-pending.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# 1. Before DNS is configured, doctor-log-syslog-pending is reported and buffered entries are visible.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-log-syslog-pending syslog.example.test:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show log recent | limit state pending | limit host syslog.example.test | json compact" '"pending-count"' '"dropped-count"' '"host":"syslog.example.test"':exit=0
+expect=stdout:contains=OK:
+
+# Nothing has reached the UDP syslog receiver yet because DNS is unconfigured.
+cmd=foreground:seq=7:exec=le test fixture dns/check-file --empty syslog-captured.log:exit=0
+expect=stdout:contains=OK:
+
+# 2. Commit system name-server live -> syslog target resolves, flushes buffered logs, and clears doctor finding.
+cmd=foreground:seq=8:exec=le test fixture plugin/session-editor $PORT2 syslog-pending.conf add-dns.script:exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-absent doctor-log-syslog-pending "show doctor | json":exit=0
+
+# 3. Verify flushed syslog datagrams arrived at 127.0.0.1:$PORT3 and DNS stub answered syslog.example.test.
+cmd=foreground:seq=10:exec=le test fixture dns/check-file --non-empty syslog-captured.log --await 15:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=11:exec=le test fixture dns/check-file --non-empty dns-queries.log --contains "QUERY syslog.example.test" --await 10:exit=0
+expect=stdout:contains=OK:
+
+cmd=stop:seq=12:name=daemon:signal=term
+cmd=stop:seq=13:name=syslog:signal=term
+cmd=stop:seq=14:name=dns:signal=term

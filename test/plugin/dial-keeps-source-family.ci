@@ -1,0 +1,80 @@
+# Test: shared dialer keeps only addresses matching source-address IP family and refuses IPv6-only names with an IPv4 source
+# QUESTION: When Ze's DNS returns both IPv4 (127.0.0.1) and IPv6 (::1) for
+#           dual.example.test and only IPv6 (::1) for v6only.example.test,
+#           does `show tcp-check dual.example.test $PORT3 source 127.0.0.1`
+#           connect strictly over IPv4 without touching the IPv6 listener, and
+#           does `show tcp-check v6only.example.test $PORT3 source 127.0.0.1`
+#           refuse naming source-address 127.0.0.1 and IPv4?
+# Why not a unit test: proves live daemon lookup + FilterAddrsForSource +
+# RealDialer over real dual-stack TCP listeners through SSH CLI dispatch.
+# VALIDATES: spec-names-never-through-resolv-conf AC-24, Wiring Test row 17.
+# PREVENTS: an IPv4 source-address attempting IPv6 candidates or failing with
+#           an obscure kernel bind/connect errno instead of naming the source
+#           address and its family.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=family.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	name-server 127.0.0.1 {
+		source-address 127.0.0.1;
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=dns:exec=le test fixture dns/stub --listen 127.0.0.1:53 --record dual.example.test=127.0.0.1 --record dual.example.test=::1 --record v6only.example.test=::1 --log-file dns-queries.log:ready=READY
+cmd=background:seq=3:name=sink:exec=le test fixture dns/tcp-sink --listen 127.0.0.1:$PORT3 --listen-v6 [::1]:$PORT3 --log-file tcp-connections.log:ready=READY
+cmd=background:seq=4:name=daemon:exec=ze start family.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# 1. Dual-stack hostname with IPv4 source 127.0.0.1 connects strictly over IPv4.
+cmd=foreground:seq=5:exec=ze cli -c "show tcp-check dual.example.test $PORT3 source 127.0.0.1 timeout 3s | json":exit=0
+expect=stdout:contains="result": "connected"
+
+cmd=foreground:seq=6:exec=le test fixture dns/check-file --non-empty tcp-connections.log --contains "ACCEPT ipv4" --not-contains "ACCEPT ipv6" --await 10:exit=0
+expect=stdout:contains=OK:
+
+# 2. IPv6-only hostname with IPv4 source 127.0.0.1 refuses naming source-address 127.0.0.1 and IPv4.
+cmd=foreground:seq=7:exec=ze cli -c "show tcp-check v6only.example.test $PORT3 source 127.0.0.1 timeout 3s | json":exit=0
+expect=stdout:contains="result": "refused"
+expect=stdout:contains=v6only.example.test has no IPv4 address matching source-address 127.0.0.1 (IPv4)
+
+# Confirm the IPv6 listener still received zero connections.
+cmd=foreground:seq=8:exec=le test fixture dns/check-file --non-empty tcp-connections.log --contains "ACCEPT ipv4" --not-contains "ACCEPT ipv6":exit=0
+expect=stdout:contains=OK:
+
+cmd=stop:seq=9:name=daemon:signal=term
+cmd=stop:seq=10:name=sink:signal=term
+cmd=stop:seq=11:name=dns:signal=term

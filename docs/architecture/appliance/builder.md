@@ -61,14 +61,18 @@ destination. Named-build errors and the connection hint redact the token.
 
 The embedded gokrazy host packer returns errors through `gok.Context.Execute`.
 Ze carries that change as the stamped `gokrazy-packer-return-errors.patch`,
-including ELF validation and the privileged partition-helper path. An ordinary
+including ELF validation and the privileged partition-helper path. The same
+patch also removes the packer's build-host `net.LookupHost` check and its
+post-build DNS warning so `ze appliance build` never consults Go's default
+resolver or `/etc/resolv.conf`. An ordinary
 packing failure therefore reaches deferred working-directory restoration and
 prepared-credential cleanup. The cleanup regression invokes the actual packer
 in a child test process and checks cleanup before the test framework can remove
 its temporary directory.
 <!-- source: internal/appliance/gok_execute.go -- ExecuteGok, keepWorkingDir -->
 <!-- source: internal/appliance/gok_failure_cleanup_test.go -- TestGokPackingFailureReturnsAndCleansIdentity -->
-<!-- source: internal/le/vendorpatch/patches/gokrazy-packer-return-errors.patch -- embedded packer error boundary -->
+<!-- source: internal/appliance/gok_packer_no_dns_test.go -- TestGokrazyPackerAsksNoName -->
+<!-- source: internal/le/vendorpatch/patches/gokrazy-packer-return-errors.patch -- embedded packer error boundary and build-host DNS lookup removal -->
 
 A successful privileged partitioning helper returns a distinct typed
 completion through the public embedded API. It is not a completed image.
@@ -203,8 +207,16 @@ public-key line before publishing the seed, then stores the supplied bytes in
 `meta/auth/local/authorized-keys`. Unreadable files, malformed lines, SSH
 certificates and unsupported `authorized_keys` restrictions refuse assembly. An absent file
 means password-only recovery.
-<!-- source: internal/appliance/cmd_init.go -- runInit -->
-<!-- source: internal/appliance/cmd_assemble.go -- assembleZeFS -->
+
+A managed appliance (`--managed`) may also record its hub (`--hub <host:port>`)
+and first-start DNS server IP (`--system-name-server`). Both `ze appliance init`
+and `ze appliance assemble` refuse a hub given by hostname without a first-start
+DNS server (and refuse a hostname as the DNS server) before writing any
+directory or seed database, and assembly stores `meta/managed/hub/address`
+(`KeyManagedHubAddress`) and `meta/managed/hub/dns-server`
+(`KeyManagedFirstStartDNS`) in `database.zefs`.
+<!-- source: internal/appliance/cmd_init.go -- runInit, resolveApplianceSystemNameServer -->
+<!-- source: internal/appliance/cmd_assemble.go -- assembleZeFS, resolveManagedAssemblyKeys -->
 <!-- source: internal/core/authorizedkeys/authorizedkeys.go -- Parse -->
 
 The daemon's `usersFromStore` attaches those keys to the local bootstrap user

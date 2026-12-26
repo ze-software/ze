@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -576,5 +578,53 @@ func TestDoctorReportsChainUnreadableAndDrift(t *testing.T) {
 			UnreadableError: "decode meta/managed/chain-state: corrupt json",
 		}
 		assert.Nil(t, managedChainDriftDoctorCheck.Check(diagnostic.DoctorCheckContext{}))
+	})
+}
+
+// TestHubReachableResolvesHostnameViaSharedLookup proves hubReachable dials
+// hub hostnames through network.RealDialer / network.RegisterDNSClient and
+// fails closed without a DNS client.
+//
+// VALIDATES: spec-names-never-through-resolv-conf Section 3 -- managed doctor
+// hub probe uses network.RealDialer.
+// PREVENTS: hubReachable consulting Go's default resolver or /etc/resolv.conf.
+func TestHubReachableResolvesHostnameViaSharedLookup(t *testing.T) {
+	const hubHost = "hub-doctor.ze-unit.invalid"
+
+	t.Cleanup(network.SetHostsFilePath(""))
+	origTimeout := hubProbeTimeout
+	t.Cleanup(func() { hubProbeTimeout = origTimeout })
+	hubProbeTimeout = 2 * time.Second
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, err)
+	hostPort := net.JoinHostPort(hubHost, port)
+
+	t.Run("routes-through-registered-dns-client", func(t *testing.T) {
+		var queried atomic.Int32
+		restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+			assert.Equal(t, hubHost, name)
+			queried.Add(1)
+			if qtype == network.DNSTypeA {
+				return []string{"127.0.0.1"}, 60, "NOERROR", nil
+			}
+			return nil, 60, "NOERROR", nil
+		}))
+		t.Cleanup(restore)
+
+		assert.True(t, hubReachable(hostPort, "auto"))
+		assert.Positive(t, queried.Load())
+	})
+
+	t.Run("fails-closed-without-dns-client", func(t *testing.T) {
+		restore := network.RegisterDNSClient(nil)
+		t.Cleanup(restore)
+
+		assert.False(t, hubReachable(hostPort, "auto"))
 	})
 }

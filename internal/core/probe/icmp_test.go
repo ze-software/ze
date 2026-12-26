@@ -2,6 +2,7 @@ package probe
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -220,11 +222,60 @@ func TestFamilyAbsent(t *testing.T) {
 		{"server failure", &net.DNSError{Err: "server misbehaving", Name: "broken.example"}, false},
 		{"unrelated", errors.New("connection refused"), false},
 		{"wrapped not found", fmt.Errorf("lookup: %w", &net.DNSError{Err: "no such host", IsNotFound: true}), true},
+		{"shared host not found", fmt.Errorf("lookup: %w", network.ErrHostNotFound), true},
+		{"no dns server refusal", network.NoServerError("target.example", network.NoServerSpec{Reason: network.NoServerNoneConfiguredOrLearned}), false},
 	}
 	for _, tc := range cases {
 		if got := familyAbsent(tc.err); got != tc.want {
 			t.Errorf("familyAbsent(%s) = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// TestResolveTargetUsesSharedLookup verifies AC-1: hostname targets resolve
+// through network.LookupHost respecting the requested IP family and refuse
+// with the structured no-DNS-server error when no DNS client is registered.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-1.
+// PREVENTS: ping/traceroute target resolution falling back to /etc/resolv.conf.
+func TestResolveTargetUsesSharedLookup(t *testing.T) {
+	restoreEmpty := network.RegisterDNSClient(nil)
+	t.Cleanup(restoreEmpty)
+
+	_, err := ResolveTarget("probe.example.test", FamilyIPv4)
+	if _, ok := errors.AsType[*opererr.Error](err); !ok {
+		t.Fatalf("ResolveTarget without DNS client = %T (%v), want *opererr.Error", err, err)
+	}
+
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		switch name {
+		case "dual.example.test":
+			if qtype == network.DNSTypeA {
+				return []string{"192.0.2.9"}, 60, "NOERROR", nil
+			}
+			if qtype == network.DNSTypeAAAA {
+				return []string{"2001:db8::9"}, 60, "NOERROR", nil
+			}
+		case "v4only.example.test":
+			if qtype == network.DNSTypeA {
+				return []string{"192.0.2.10"}, 60, "NOERROR", nil
+			}
+		}
+		return nil, 0, "NOERROR", nil
+	}))
+	t.Cleanup(restoreDNS)
+
+	gotAny, err := ResolveTarget("dual.example.test", FamilyAny)
+	if err != nil || gotAny != netip.MustParseAddr("192.0.2.9") {
+		t.Fatalf("FamilyAny = (%v, %v), want 192.0.2.9", gotAny, err)
+	}
+	gotV6, err := ResolveTarget("dual.example.test", FamilyIPv6)
+	if err != nil || gotV6 != netip.MustParseAddr("2001:db8::9") {
+		t.Fatalf("FamilyIPv6 = (%v, %v), want 2001:db8::9", gotV6, err)
+	}
+	_, err = ResolveTarget("v4only.example.test", FamilyIPv6)
+	if !errors.Is(err, ErrFamilyMismatch) {
+		t.Fatalf("v4only as FamilyIPv6 = %v, want ErrFamilyMismatch", err)
 	}
 }
 

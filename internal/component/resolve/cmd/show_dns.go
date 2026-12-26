@@ -6,9 +6,8 @@ package cmd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
-	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/resolve/dns"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -37,27 +37,21 @@ const (
 )
 
 // dnsLookups is the one place Go names the record types `show dns lookup`
-// answers. Each word selects the standard-library lookup that serves it when
-// no Ze resolver is running, and its RR type number comes from the miekg/dns
-// registry (mdns.StringToType) rather than from a second copy here. The
-// enumeration at show/dns/lookup/type in ze-resolve-cmd.yang offers the same
-// words to an operator; TestDNSLookupTypesMatchTheModel holds the two
-// together, because neither side can be derived from the other
-// (ai/rules/principles.md).
+// answers. Each word's RR type number comes from the miekg/dns registry
+// (mdns.StringToType) rather than from a second copy here. The enumeration at
+// show/dns/lookup/type in ze-resolve-cmd.yang offers the same words to an
+// operator; TestDNSLookupTypesMatchTheModel holds the two together, because
+// neither side can be derived from the other (ai/rules/principles.md).
 // enumeration: gated by TestDNSLookupTypesMatchTheModel
-var dnsLookups = map[string]dnsStdlibLookup{
-	"A":     lookupA,
-	"AAAA":  lookupAAAA,
-	"CNAME": lookupCNAME,
-	"MX":    lookupMX,
-	"NS":    lookupNS,
-	"PTR":   lookupPTR,
-	"TXT":   lookupTXT,
+var dnsLookups = map[string]struct{}{
+	"A":     {},
+	"AAAA":  {},
+	"CNAME": {},
+	"MX":    {},
+	"NS":    {},
+	"PTR":   {},
+	"TXT":   {},
 }
-
-// dnsStdlibLookup answers the records of one type for name through the
-// standard-library resolver.
-type dnsStdlibLookup func(ctx context.Context, resolver *net.Resolver, name string) ([]string, error)
 
 // dnsLookupTypes answers the words dnsLookups holds, sorted, for a refusal
 // that names what an operator may write.
@@ -65,84 +59,67 @@ func dnsLookupTypes() []string {
 	return slices.Sorted(maps.Keys(dnsLookups))
 }
 
-// dnsLookupStdlib answers the records of qtype for name through the standard
-// library. A type dnsLookups does not hold is an error rather than an empty
-// answer, so a caller that skipped the table cannot read "no records" for a
-// type nothing looked up.
-func dnsLookupStdlib(name, qtype string) ([]string, error) {
-	lookup, ok := dnsLookups[qtype]
-	if !ok {
-		return nil, fmt.Errorf("dns lookup: unsupported type %s (use %s)", qtype, strings.Join(dnsLookupTypes(), ", "))
+func noDNSClientRefusal(target string) *opererr.Error {
+	if fn := network.CurrentNoServerRefusal(); fn != nil {
+		return fn(target)
 	}
+	return network.NoServerError(target, network.NoServerSpec{
+		Reason: network.NoServerNoneConfiguredOrLearned,
+	})
+}
+
+// lookupViaNetwork resolves name and qtype through Ze's shared network lookup
+// seam (never Go's default resolver). When no DNS client is registered, any
+// lookup requiring DNS returns a structured *opererr.Error refusal.
+func lookupViaNetwork(name, qtype string, qtypeNum uint16) ([]string, uint32, dns.Status, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), defaultDNSLookupTimeout)
 	defer cancel()
-	return lookup(ctx, &net.Resolver{}, name)
-}
 
-func lookupA(ctx context.Context, resolver *net.Resolver, name string) ([]string, error) {
-	return lookupIPFamily(ctx, resolver, name, true)
-}
-
-func lookupAAAA(ctx context.Context, resolver *net.Resolver, name string) ([]string, error) {
-	return lookupIPFamily(ctx, resolver, name, false)
-}
-
-// lookupIPFamily keeps the addresses of one family out of a dual-stack answer.
-func lookupIPFamily(ctx context.Context, resolver *net.Resolver, name string, ipv4 bool) ([]string, error) {
-	ips, err := resolver.LookupIPAddr(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, ip := range ips {
-		if (ip.IP.To4() != nil) == ipv4 {
-			out = append(out, ip.IP.String())
+	switch qtype {
+	case "A", "AAAA":
+		wantV4 := qtype == "A"
+		addrs, err := network.LookupHost(ctx, name)
+		if err != nil {
+			return nil, 0, dns.StatusUnspecified, err
 		}
+		out := make([]string, 0, len(addrs))
+		for _, addr := range addrs {
+			unmapped := addr.Unmap()
+			if unmapped.Is4() == wantV4 {
+				out = append(out, unmapped.String())
+			}
+		}
+		return out, 0, dns.StatusSuccess, nil
+	case "PTR":
+		if addr, err := netip.ParseAddr(name); err == nil {
+			names, lookupErr := network.LookupAddr(ctx, addr)
+			if lookupErr != nil {
+				return nil, 0, dns.StatusUnspecified, lookupErr
+			}
+			return names, 0, dns.StatusSuccess, nil
+		}
+		return lookupViaRegisteredClient(ctx, name, qtypeNum)
+	case "TXT":
+		records, err := network.LookupTXT(ctx, name)
+		if err != nil {
+			return nil, 0, dns.StatusUnspecified, err
+		}
+		return records, 0, dns.StatusSuccess, nil
+	default:
+		return lookupViaRegisteredClient(ctx, name, qtypeNum)
 	}
-	return out, nil
 }
 
-func lookupMX(ctx context.Context, resolver *net.Resolver, name string) ([]string, error) {
-	mxs, err := resolver.LookupMX(ctx, name)
+func lookupViaRegisteredClient(ctx context.Context, name string, qtypeNum uint16) ([]string, uint32, dns.Status, error) {
+	client := network.CurrentDNSClient()
+	if client == nil {
+		return nil, 0, dns.StatusUnspecified, noDNSClientRefusal(name)
+	}
+	records, ttl, statusStr, err := client.Resolve(ctx, name, qtypeNum)
 	if err != nil {
-		return nil, err
+		return nil, 0, dns.StatusUnspecified, err
 	}
-	var out []string
-	for _, mx := range mxs {
-		out = append(out, mx.Host)
-	}
-	return out, nil
-}
-
-func lookupNS(ctx context.Context, resolver *net.Resolver, name string) ([]string, error) {
-	nss, err := resolver.LookupNS(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, ns := range nss {
-		out = append(out, ns.Host)
-	}
-	return out, nil
-}
-
-func lookupTXT(ctx context.Context, resolver *net.Resolver, name string) ([]string, error) {
-	return resolver.LookupTXT(ctx, name)
-}
-
-func lookupCNAME(ctx context.Context, resolver *net.Resolver, name string) ([]string, error) {
-	cname, err := resolver.LookupCNAME(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	if cname != "" {
-		return []string{cname}, nil
-	}
-	return nil, nil
-}
-
-func lookupPTR(ctx context.Context, resolver *net.Resolver, name string) ([]string, error) {
-	return resolver.LookupAddr(ctx, name)
+	return records, ttl, dns.ParseStatus(statusStr), nil
 }
 
 func init() {
@@ -311,10 +288,14 @@ func handleDNSLookup(_ *pluginserver.CommandContext, validated command.Validated
 	var status dns.Status
 	var lookupErr error
 
-	if resolvers != nil && resolvers.DNS != nil {
+	if resolvers != nil && resolvers.DNS != nil && len(resolvers.DNS.Servers()) > 0 {
 		records, ttl, status, lookupErr = resolvers.DNS.ResolveWithTTL(name, qtypeNum)
 	} else {
-		records, lookupErr = dnsLookupStdlib(name, qtype)
+		records, ttl, status, lookupErr = lookupViaNetwork(name, qtype, qtypeNum)
+	}
+
+	if opErr, ok := errors.AsType[*opererr.Error](lookupErr); ok {
+		return plugin.OperatorErrorResponse(opErr), nil
 	}
 
 	queryTime := time.Since(start)
@@ -329,8 +310,7 @@ func handleDNSLookup(_ *pluginserver.CommandContext, validated command.Validated
 	}
 
 	if lookupErr != nil {
-		var dnsErr *net.DNSError
-		if errors.As(lookupErr, &dnsErr) && dnsErr.IsNotFound {
+		if errors.Is(lookupErr, network.ErrHostNotFound) {
 			result[resultKeyStatus] = "NXDOMAIN"
 		} else {
 			result["error"] = lookupErr.Error()
@@ -338,9 +318,7 @@ func handleDNSLookup(_ *pluginserver.CommandContext, validated command.Validated
 	}
 
 	// The Ze resolver answers a non-success RCODE with no error, so without the
-	// status this line reads exactly like a name that resolved to nothing. The
-	// stdlib path above reaches the same field through net.DNSError, which is
-	// the only signal it carries.
+	// status this line reads exactly like a name that resolved to nothing.
 	if lookupErr == nil && status != dns.StatusUnspecified && status != dns.StatusSuccess {
 		result[resultKeyStatus] = status.String()
 	}

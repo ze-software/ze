@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -21,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -33,12 +35,16 @@ const (
 	initCommand = "init"
 
 	// The options of init that runInit reads by name as well as by value.
-	initFlagBatch   = "batch"
-	initFlagCert    = "cert"
-	initFlagConfig  = "config"
-	initFlagKey     = "key"
-	initFlagManaged = "managed"
-	initFlagModel   = "model"
+	initFlagBatch            = "batch"
+	initFlagCert             = "cert"
+	initFlagConfig           = "config"
+	initFlagHub              = "hub"
+	initFlagKey              = "key"
+	initFlagManaged          = "managed"
+	initFlagModel            = "model"
+	initFlagSystemNameServer = "system-name-server"
+
+	envKeySystemNameServer = "ze.system.name-server"
 )
 
 var _ = env.MustRegister(env.EnvEntry{
@@ -56,6 +62,8 @@ func runInit(args []string) int {
 	certFile := fs.String(initFlagCert, "", "Path to CA-signed certificate (PEM)")
 	keyFile := fs.String(initFlagKey, "", "Path to CA-signed private key (PEM)")
 	managedFlag := fs.Bool(initFlagManaged, false, "Enable managed (fleet) mode")
+	hubFlag := fs.String(initFlagHub, "", "Managed hub address host:port (requires --managed)")
+	systemNameServerFlag := fs.String(initFlagSystemNameServer, "", "First-start DNS server IP for managed mode (e.g. \"192.0.2.53 source-address auto\")")
 	batchFile := fs.String(initFlagBatch, "", "Batch init from JSON manifest (array of entries); takes no other option and no name")
 	// The flag package would read a backquoted command as the value's name.
 	modelFlag := fs.String(initFlagModel, "", "Hardware model of the box; 'appliance model list' prints the names")
@@ -179,6 +187,43 @@ func runInit(args []string) int {
 		}
 	}
 
+	if given[initFlagHub] {
+		cfg.ManagedHub = strings.TrimSpace(*hubFlag)
+	}
+	if given[initFlagSystemNameServer] {
+		cfg.SystemNameServer = strings.TrimSpace(*systemNameServerFlag)
+	}
+	if cfg.Managed {
+		dnsSpec := resolveApplianceSystemNameServer(*systemNameServerFlag, cfg.SystemNameServer)
+		if dnsSpec != "" {
+			specs, parseErr := network.ParseNameServerSpecs(dnsSpec)
+			if parseErr != nil {
+				return refuseModel(opererr.Wrap(
+					parseErr,
+					"invalid --system-name-server",
+					"a first-start DNS server must be an IP address, not a hostname",
+					kernelbuilder.HostDriver+" appliance init --managed --hub <host:port> --system-name-server \"192.0.2.53 source-address auto\" "+name,
+				))
+			}
+			cfg.SystemNameServer = network.FormatNameServerSpecs(specs)
+		}
+	} else {
+		if given[initFlagHub] {
+			return refuseModel(opererr.New(
+				"--hub requires --managed",
+				"a managed hub address applies only in managed mode",
+				kernelbuilder.HostDriver+" appliance init --managed --hub "+cfg.ManagedHub+" "+name,
+			))
+		}
+		if given[initFlagSystemNameServer] {
+			return refuseModel(opererr.New(
+				"--system-name-server requires --managed",
+				"a first-start DNS server applies only in managed mode",
+				kernelbuilder.HostDriver+" appliance init --managed --hub <host:port> --system-name-server \"192.0.2.53 source-address auto\" "+name,
+			))
+		}
+	}
+
 	if err := cfg.Validate(); err != nil {
 		return reportInitRefusal(err, use)
 	}
@@ -283,11 +328,35 @@ func reportInitRefusal(err error, use modelUse) int {
 	if refusal, isModel := modelRefusal(err, use); isModel {
 		return refuseModel(refusal)
 	}
+	if refusal, isOper := errors.AsType[*opererr.Error](err); isOper {
+		return refuseModel(refusal)
+	}
 	if use.configPath != "" {
 		err = fmt.Errorf("%s: %w", use.configPath, err)
 	}
 	fmt.Fprintf(os.Stderr, "error: %v\n", err)
 	return exitError
+}
+
+// resolveApplianceSystemNameServer resolves the first-start DNS server spec for
+// a managed appliance with precedence: command flag > appliance config > global
+// CLI --system-name-server > ze.system.name-server / ZE_SYSTEM_NAME_SERVER env.
+func resolveApplianceSystemNameServer(flagVal, cfgVal string) string {
+	if trimmed := strings.TrimSpace(flagVal); trimmed != "" {
+		return trimmed
+	}
+	if trimmed := strings.TrimSpace(cfgVal); trimmed != "" {
+		return trimmed
+	}
+	target := env.Normalize(envKeySystemNameServer)
+	for _, entry := range env.CLIOverrideEntries() {
+		if env.Normalize(entry.Name) == target {
+			if trimmed := strings.TrimSpace(entry.Value); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return strings.TrimSpace(env.LookupIn(env.StartupEnviron(), envKeySystemNameServer))
 }
 
 // checkInitWords refuses anything after the name. The flag package stops at the

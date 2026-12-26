@@ -329,3 +329,14 @@ var KeyIfaceOpenWindow = MustRegister(KeyEntry{
 	Pattern:     "meta/iface/open-window",
 	Description: "Boot-scoped state of the interfaces before an open confirmed commit (JSON)",
 })
+
+// KeyManagedFirstStartDNS holds the DNS server specification(s) stored at
+// provisioning time (ze init --managed or appliance assembly) so a managed
+// client whose hub is written as a hostname can resolve it during its first
+// configuration fetch. Once the first configuration is fetched and the daemon
+// starts, this key is no longer consulted. Kept in its own declaration so
+// documentation drift checks isolate it from other key groups.
+var KeyManagedFirstStartDNS = MustRegister(KeyEntry{
+	Pattern:     "meta/managed/hub/dns-server",
+	Description: "DNS server(s) a managed client uses on its first start before it holds a configuration, written by ze init --managed",
+})

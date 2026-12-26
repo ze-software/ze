@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/environment.md -- multi-host syslog fan-out and offline pending buffer flush
-// Related: syslog.go -- syslogDispatcher, SetSyslogResolver, FlushSyslogNow
+// Related: syslog.go -- syslogDispatcher, FlushSyslogNow, PendingSyslogTargets
 // Related: ring.go -- LogRing, PendingSnapshot, targetStats
 
 package slogutil
@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/netip"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -17,6 +16,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/network/source"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // VALIDATES: AC-9, AC-11 -- multi-host syslog binds each collector with its
@@ -29,7 +31,6 @@ import (
 func TestSystemLogMultiHostSyslogBuffersAndFlushesOnOnline(t *testing.T) {
 	clearSyslogEnv(t)
 	t.Cleanup(ResetLevelRegistry)
-	t.Cleanup(func() { SetSyslogResolver(nil) })
 
 	// Collector 1 starts online immediately on 127.0.0.1 with explicit source 127.0.0.1.
 	collector1, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
@@ -46,12 +47,16 @@ func TestSystemLogMultiHostSyslogBuffersAndFlushesOnOnline(t *testing.T) {
 	require.True(t, ok)
 
 	var collector2Online atomic.Bool
-	SetSyslogResolver(func(_ context.Context, host string) ([]netip.Addr, error) {
-		if host != "collector2.example" || !collector2Online.Load() {
-			return nil, errors.New("collector offline")
+	restoreDNS := source.RegisterDNSClient(source.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		if name != "collector2.example" || !collector2Online.Load() {
+			return nil, 0, "SERVFAIL", errors.New("collector offline")
 		}
-		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
-	})
+		if qtype == source.DNSTypeA {
+			return []string{"127.0.0.1"}, 60, "NOERROR", nil
+		}
+		return nil, 0, "NOERROR", nil
+	}))
+	t.Cleanup(restoreDNS)
 
 	globalLogRing.Reset()
 	t.Setenv("ze.log", "info")
@@ -134,15 +139,167 @@ func TestSystemLogMultiHostSyslogBuffersAndFlushesOnOnline(t *testing.T) {
 }
 
 // VALIDATES: unresolved remote syslog hostnames never call /etc/resolv.conf
-// when no Ze DNS resolver is installed; instead they fail with
-// ErrSyslogHostnameUnresolved so LogRing buffers records cleanly.
+// when no Ze DNS client is registered; instead they fail with
+// ErrSyslogHostnameUnresolved wrapping the structured *opererr.Error
+// no-DNS-server refusal so LogRing buffers records cleanly.
 func TestSyslogHostnameWithoutResolverNeverReadsHostDNS(t *testing.T) {
-	SetSyslogResolver(nil)
+	restoreDNS := source.RegisterDNSClient(nil)
+	t.Cleanup(restoreDNS)
 	src, err := ParseSyslogSource("auto")
 	require.NoError(t, err)
 
 	_, err = DialSyslogUDP("syslog.example.invalid:514", src, 24, "ze")
 	require.ErrorIs(t, err, ErrSyslogHostnameUnresolved)
+	opErr, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "expected structured *opererr.Error no-DNS-server refusal, got %T: %v", err, err)
+	assert.Contains(t, opErr.Problem(), "syslog.example.invalid")
+	assert.Contains(t, opErr.Problem(), "no DNS server")
+	assert.Contains(t, opErr.Fix(), "system name-server")
+}
+
+// VALIDATES: AC-18 -- two remote syslog hosts (one reachable IP and one pending
+// hostname before Ze's DNS client is ready): the reachable host receives
+// entries immediately, the pending host buffers in LogRing and exposes
+// SyslogPendingDNS + NoDNSServer status, once Ze's DNS client registers the
+// hostname resolves and buffered entries flush in chronological order clearing
+// pending status, and an unreachable third host rotates oldest non-fault
+// debug/info entries before warn/error faults under max-entries/max-memory.
+// PREVENTS: syslog hostnames reading /etc/resolv.conf, dropping early-boot
+// logs, leaving pending status stuck after flush, or rotating faults before
+// info entries under memory pressure.
+func TestSyslogHostnameBuffersAndFlushes(t *testing.T) {
+	clearSyslogEnv(t)
+	t.Cleanup(ResetLevelRegistry)
+	t.Cleanup(ResetSystemLogConfig)
+
+	restoreDNS := source.RegisterDNSClient(nil)
+	t.Cleanup(restoreDNS)
+
+	reachable, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = reachable.Close() })
+	reachAddr, ok := reachable.LocalAddr().(*net.UDPAddr)
+	require.True(t, ok)
+
+	delayed, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = delayed.Close() })
+	delayAddr, ok := delayed.LocalAddr().(*net.UDPAddr)
+	require.True(t, ok)
+
+	globalLogRing.Reset()
+	t.Setenv("ze.log", "info")
+	resetEnvCache(t)
+
+	cfg := DefaultSystemLogConfig()
+	cfg.Configured = true
+	cfg.Level = "info"
+	cfg.Buffer = BufferConfig{MaxEntries: 12, MaxMemory: 65536}
+	cfg.Stderr.Enabled = false
+	cfg.Syslog = SyslogOutputConfig{
+		Enabled:  true,
+		Facility: "daemon",
+		Hosts: []SyslogHostConfig{
+			{
+				Address:       "127.0.0.1",
+				Port:          uint16(reachAddr.Port), //nolint:gosec // Ephemeral UDP port fits uint16.
+				SourceAddress: "127.0.0.1",
+			},
+			{
+				Address:       "delayed.syslog.invalid",
+				Port:          uint16(delayAddr.Port), //nolint:gosec // Ephemeral UDP port fits uint16.
+				SourceAddress: "auto",
+			},
+			{
+				Address:       "never-online.syslog.invalid",
+				Port:          514,
+				SourceAddress: "auto",
+			},
+		},
+	}
+	ApplySystemLogConfig(&cfg)
+
+	logger := Logger("daemon.startup")
+	// Emit 4 entries before DNS is ready: 2 warn/error faults + 2 info entries.
+	logger.Warn("boot-fault-0")
+	logger.Info("boot-info-1")
+	logger.Error("boot-fault-2")
+	logger.Info("boot-info-3")
+
+	require.NoError(t, FlushSyslogNow(t.Context()))
+
+	// Reachable IP collector received all 4 entries immediately.
+	reachMsgs := readUDPDatagrams(t, reachable, 4)
+	assert.Contains(t, reachMsgs[0], "boot-fault-0")
+	assert.Contains(t, reachMsgs[1], "boot-info-1")
+	assert.Contains(t, reachMsgs[2], "boot-fault-2")
+	assert.Contains(t, reachMsgs[3], "boot-info-3")
+
+	// Pending hostname collectors are reported awaiting DNS with NoDNSServer=true.
+	pendingBefore := PendingSyslogTargets()
+	require.Len(t, pendingBefore, 2)
+	byHost := make(map[string]SyslogTargetPendingStatus, len(pendingBefore))
+	for _, st := range pendingBefore {
+		byHost[st.Host] = st
+	}
+	delayedSt, ok := byHost["delayed.syslog.invalid"]
+	require.True(t, ok)
+	assert.Equal(t, SyslogPendingDNS, delayedSt.State)
+	assert.True(t, delayedSt.NoDNSServer)
+	assert.Equal(t, 4, delayedSt.PendingCount)
+	assert.Contains(t, delayedSt.Fix, "system name-server")
+
+	// Register Ze's DNS client resolving delayed.syslog.invalid (never-online stays NXDOMAIN).
+	restoreReadyDNS := source.RegisterDNSClient(source.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		if name == "delayed.syslog.invalid" {
+			if qtype == source.DNSTypeA {
+				return []string{"127.0.0.1"}, 60, "NOERROR", nil
+			}
+			return nil, 0, "NOERROR", nil
+		}
+		return nil, 0, "NXDOMAIN", nil
+	}))
+	t.Cleanup(restoreReadyDNS)
+
+	WakePendingSyslogDNS()
+	require.NoError(t, FlushSyslogNow(t.Context()))
+
+	// Delayed host receives all 4 buffered entries in chronological order.
+	delayMsgs := readUDPDatagrams(t, delayed, 4)
+	assert.Contains(t, delayMsgs[0], "boot-fault-0")
+	assert.Contains(t, delayMsgs[1], "boot-info-1")
+	assert.Contains(t, delayMsgs[2], "boot-fault-2")
+	assert.Contains(t, delayMsgs[3], "boot-info-3")
+
+	// Pending status clears for delayed.syslog.invalid while never-online remains pending.
+	pendingAfter := PendingSyslogTargets()
+	require.Len(t, pendingAfter, 1)
+	assert.Equal(t, "never-online.syslog.invalid", pendingAfter[0].Host)
+	assert.Equal(t, SyslogPendingDNS, pendingAfter[0].State)
+	assert.False(t, pendingAfter[0].NoDNSServer)
+
+	// Push 14 more info entries (> max-entries 12) so never-online rotates
+	// oldest non-fault info entries before the 2 earlier warn/error faults.
+	for i := range 14 {
+		logger.Info("overflow-info-" + strconv.Itoa(i))
+	}
+	require.NoError(t, FlushSyslogNow(t.Context()))
+
+	retained, pendingCount, droppedCount, snapErr := globalLogRing.PendingSnapshot(0, "", "", "", "never-online.syslog.invalid")
+	require.NoError(t, snapErr)
+	assert.Equal(t, 12, pendingCount)
+	assert.Equal(t, uint64(6), droppedCount, "18 total logged - 12 retained = 6 dropped")
+	var foundFault0, foundFault2 bool
+	for _, entry := range retained {
+		if entry.Message == "boot-fault-0" {
+			foundFault0 = true
+		}
+		if entry.Message == "boot-fault-2" {
+			foundFault2 = true
+		}
+	}
+	assert.True(t, foundFault0, "earliest warn fault must survive info rotation")
+	assert.True(t, foundFault2, "earliest error fault must survive info rotation")
 }
 
 func readUDPDatagrams(t *testing.T, conn net.PacketConn, count int) []string {

@@ -914,7 +914,7 @@ Under Option B2 (`plan/records/ruling-vrf-single-process-protocols.md`), plugin-
 |----------|--------|
 | What breaks if this is wrong? | Routes of a customer reach another customer, or a management service answers outside its instance. A mistake in 4e-1 or 4e-2 can also stop the BGP of the default instance |
 | How is it reverted? | Each child reverts alone. A configuration that uses the new blocks is then refused with the path of each block |
-| Who else touches this path? | `spec-env-cli-layering-and-system-log` (the variables made from a path, and `system { log }`; lands before 4b and 4c), `spec-outbound-source-address-explicit` (the same client entries, lands first), `plan/release/fixes/spec-names-never-through-resolv-conf.md` (the lookups), `spec-vrf-5-dynamic.md`, `spec-vrf-6-redistribution.md`, `spec-vrf-8b-l3vpn-pe.md` |
+| Who else touches this path? | `spec-env-cli-layering-and-system-log` (the variables made from a path, and `system { log }`; lands before 4b and 4c), `spec-outbound-source-address-explicit` (the same client entries, lands first), `spec-names-never-through-resolv-conf` (the lookups), `spec-vrf-5-dynamic.md`, `spec-vrf-6-redistribution.md`, `spec-vrf-8b-l3vpn-pe.md` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

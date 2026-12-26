@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -98,17 +99,23 @@ func (o *updateServeOwner) start(ctx context.Context, listen, archivePath string
 			Str(", and a daemon runs one at a time: stop it first with 'update serve stop'").String())
 	}
 
+	if err := validateUpdateServeListenFor(listen, true); err != nil {
+		return updateServeState{}, err
+	}
+
 	content, err := newUpdateServeContentForArchive(archivePath)
 	if err != nil {
 		return updateServeState{}, err
 	}
 
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", listen)
+	ln, err := network.Listen(ctx, "tcp", listen)
 	if err != nil {
+		if _, isOpErr := errors.AsType[*opererr.Error](err); isOpErr {
+			return updateServeState{}, err
+		}
 		var tb textbuf.Buffer
 		return updateServeState{}, errors.New(tb.Str("cannot listen on ").Str(listen).Str(": ").Str(err.Error()).
-			Str(": name a free address with 'update serve start listen <host:port>'").String())
+			Str(": name a free address with 'update serve start listen <address:port>'").String())
 	}
 
 	l := &updateServeListener{addr: ln.Addr().String(), done: make(chan struct{})}

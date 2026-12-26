@@ -681,11 +681,17 @@ editing text files and sending SIGHUP (though SIGHUP reload is also supported).
 
 ## System Configuration
 
-Ze contacts no outside server unless the configuration explicitly names it.
-There are no built-in default servers for DNS, IRR whois, PeeringDB, RIR
-delegation files, Flowtriq, container registries, NTP, or AS name lookup; each
-outbound server entry also requires an explicit `source-address` (`<ip>` or
-`auto`), and tab completion suggests known public servers with comments.
+Ze contacts no outside server unless the configuration explicitly names it, and
+Ze never reads `/etc/resolv.conf` at runtime on any platform. Every name lookup
+routes through Ze's own DNS client (`system name-server` entries or learned
+DHCP/PPPoE/RA servers; offline CLI commands read `system name-server` from
+local `ze.conf` under `--system-name-server` > `ze.system.name-server` /
+`ZE_SYSTEM_NAME_SERVER` > `ze.conf`, with explicit `ze config import-host-dns`
+for one-shot host import). There are no built-in default servers for DNS, IRR
+whois, PeeringDB, RIR delegation files, Flowtriq, container registries, NTP, or
+AS name lookup; each outbound server entry also requires an explicit
+`source-address` (`<ip>` or `auto`), and tab completion suggests known public
+servers with comments. <!-- source: internal/core/network/source/lookup.go -- LookupHost, RegisterDNSClient --> <!-- source: internal/component/config/cli/import_host_dns.go -- cmdImportHostDNS -->
 
 ```
 system {

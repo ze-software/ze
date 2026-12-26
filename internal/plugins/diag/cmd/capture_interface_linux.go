@@ -89,6 +89,12 @@ func handleCaptureInterface(_ *pluginserver.CommandContext, validated command.Va
 
 	var rawInsns []bpf.RawInstruction
 	if ca.filter != "" {
+		if refusal := validateCaptureFilterNoHostNames(ca.iface, ca.filter); refusal != nil {
+			if opErr, ok := errors.AsType[*opererr.Error](refusal); ok {
+				return plugin.OperatorErrorResponse(opErr), nil
+			}
+			return &plugin.Response{Status: plugin.StatusError, Error: refusal.Error()}, nil
+		}
 		var err error
 		rawInsns, err = compileBPF(ca.filter)
 		if err != nil {
@@ -235,6 +241,9 @@ func captureText(ctx context.Context, conn *packet.Conn, ca captureArgs) *plugin
 }
 
 func compileBPF(expr string) ([]bpf.RawInstruction, error) {
+	if err := validateCaptureFilterNoHostNames("", expr); err != nil {
+		return nil, err
+	}
 	parsed := filter.NewExpression(expr)
 	f := parsed.Compile()
 	insns, err := f.Compile()

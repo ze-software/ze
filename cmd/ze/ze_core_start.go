@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ze-software/ze/cmd/ze/hub"
@@ -31,9 +32,11 @@ import (
 	"github.com/ze-software/ze/internal/component/managed"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
+	resolveDNS "github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/privilege"
@@ -451,6 +454,9 @@ func cmdStartManaged(store storage.Storage, plugins []string, chaosSeed int64, c
 	if missing := boot.missing(); missing != nil {
 		return firstStartRefused(missing)
 	}
+	if dnsErr := checkFirstStartDNS(boot); dnsErr != nil {
+		return firstStartRefused(dnsErr)
+	}
 
 	var notice textbuf.Buffer
 	notice.Str("managed: first boot, connecting to hub ").Str(boot.server).Str(" as ").Str(boot.name).Byte('\n').
@@ -643,6 +649,9 @@ func firstStartRefused(refusal error) int {
 // ze init cannot repair a certificate of the hub.
 func fetchRefusal(boot managedBootstrap, cause error) error {
 	if refusal, ok := errors.AsType[*opererr.Error](cause); ok {
+		if refusal.Why() == managedFirstStartNoDNSWhy {
+			return refusal
+		}
 		return opererr.Wrap(refusal.Unwrap(), "fetch config from hub "+boot.server+" as "+boot.name+" failed: "+refusal.Problem(),
 			refusal.Why(), refusal.Fix())
 	}
@@ -661,19 +670,32 @@ func fetchRefusal(boot managedBootstrap, cause error) error {
 		"show doctor   (on the hub: it lists a client it refused and why)")
 }
 
+const (
+	envKeySystemNameServer    = "ze.system.name-server"
+	managedFirstStartNoDNSWhy = "this device has no configuration yet, so Ze knows no DNS server"
+)
+
 // managedBootstrap is what a managed client with no cached config connects
 // to its hub with. Each value comes from --server, --name or --token (the
 // ze.managed keys they set) when given, and from what ze init --managed
-// stored otherwise.
+// stored otherwise. First-start DNS servers follow CLI (--system-name-server)
+// > env (ze.system.name-server / ZE_SYSTEM_NAME_SERVER) > stored
+// zefs.KeyManagedFirstStartDNS, and are used only during fetchInitialConfig.
 type managedBootstrap struct {
 	server string // Hub address (host:port).
-	name   string // Client name.
-	token  string // Client secret.
+	// serverFlag is non-empty when --server was passed on the command line,
+	// so a missing-DNS refusal keeps "--server <hub>" in its fix line.
+	serverFlag string
+	name       string // Client name.
+	token      string // Client secret.
 	// root is the hub root ze init stored (--hub-ca). nil when none is stored.
 	root *x509.Certificate
 	// firstUse says the operator asked for the root the hub presents to be
 	// kept (ze init --hub-trust-first-use) and none is stored yet.
 	firstUse bool
+	// dnsServers holds validated first-start DNS servers used ONLY during
+	// fetchInitialConfig and cleared before hub startup.
+	dnsServers []resolveDNS.Server
 }
 
 // storeText reads the text of one store key, and "" when the store does not
@@ -690,6 +712,35 @@ func storeText(store storage.Storage, key string) (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
+// resolveFirstStartDNSSpec resolves first-start DNS server specs strictly as
+// CLI (--system-name-server) > env (ze.system.name-server /
+// ZE_SYSTEM_NAME_SERVER, dot > underscore) > store (KeyManagedFirstStartDNS).
+func resolveFirstStartDNSSpec(store storage.Storage) (string, error) {
+	target := env.Normalize(envKeySystemNameServer)
+	for _, entry := range env.CLIOverrideEntries() {
+		if env.Normalize(entry.Name) == target {
+			if trimmed := strings.TrimSpace(entry.Value); trimmed != "" {
+				return trimmed, nil
+			}
+		}
+	}
+	if fromEnv := strings.TrimSpace(env.LookupIn(env.StartupEnviron(), envKeySystemNameServer)); fromEnv != "" {
+		return fromEnv, nil
+	}
+	return storeText(store, zefs.KeyManagedFirstStartDNS.Pattern)
+}
+
+func dnsServersFromSpecs(specs []network.NameServerSpec) []resolveDNS.Server {
+	servers := make([]resolveDNS.Server, len(specs))
+	for i, spec := range specs {
+		servers[i] = resolveDNS.Server{
+			Address: spec.Address,
+			Source:  spec.Source,
+		}
+	}
+	return servers
+}
+
 // readManagedBootstrap gathers what the first start connects with.
 func readManagedBootstrap(store storage.Storage) (managedBootstrap, error) {
 	var boot managedBootstrap
@@ -698,6 +749,8 @@ func readManagedBootstrap(store storage.Storage) (managedBootstrap, error) {
 		if boot.server, err = storeText(store, zefs.KeyManagedHubAddress.Pattern); err != nil {
 			return managedBootstrap{}, err
 		}
+	} else if env.HasCLI("ze.managed.server") {
+		boot.serverFlag = boot.server
 	}
 	if boot.name = env.Get("ze.managed.name"); boot.name == "" {
 		if boot.name, err = storeText(store, zefs.KeyInstanceName.Pattern); err != nil {
@@ -708,6 +761,17 @@ func readManagedBootstrap(store storage.Storage) (managedBootstrap, error) {
 		if boot.token, err = storeText(store, zefs.KeyManagedHubToken.Pattern); err != nil {
 			return managedBootstrap{}, err
 		}
+	}
+	rawDNS, err := resolveFirstStartDNSSpec(store)
+	if err != nil {
+		return managedBootstrap{}, err
+	}
+	if rawDNS != "" {
+		specs, parseErr := network.ParseNameServerSpecs(rawDNS)
+		if parseErr != nil {
+			return managedBootstrap{}, parseErr
+		}
+		boot.dnsServers = dnsServersFromSpecs(specs)
 	}
 	rootPEM, err := storeText(store, zefs.KeyManagedHubCA.Pattern)
 	if err != nil {
@@ -725,6 +789,89 @@ func readManagedBootstrap(store storage.Storage) (managedBootstrap, error) {
 	}
 	boot.firstUse = trust == zefs.ManagedHubTrustFirstUse
 	return boot, nil
+}
+
+func managedFirstStartRefusal(serverFlag string) network.NoServerRefusalFunc {
+	return func(target string) *opererr.Error {
+		return network.NoServerError(target, network.NoServerSpec{
+			Reason:            network.NoServerManagedFirstStart,
+			ManagedServerFlag: serverFlag,
+		})
+	}
+}
+
+// checkFirstStartDNS refuses a first start whose hub is written as a hostname
+// (not an IP address, not localhost, and not in /etc/hosts) when no first-start
+// DNS server was given on the CLI, in the environment, or in the store.
+func checkFirstStartDNS(boot managedBootstrap) error {
+	if len(boot.dnsServers) > 0 {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(boot.server)
+	if err != nil {
+		host = boot.server
+	}
+	if !network.HostRequiresDNS(host) {
+		return nil
+	}
+	restoreRefusal := network.RegisterNoServerRefusal(managedFirstStartRefusal(boot.serverFlag))
+	restoreClient := network.RegisterDNSClient(nil)
+	defer func() {
+		restoreClient()
+		restoreRefusal()
+	}()
+	_, lookupErr := network.LookupHost(context.Background(), host)
+	return lookupErr
+}
+
+// installFirstStartDNS registers a temporary DNS resolver for
+// fetchInitialConfig only. Calling the returned cleanup restores the previous
+// process-wide DNS client and refusal hook so the stored first-start server is
+// never queried again after the initial configuration fetch finishes.
+func installFirstStartDNS(boot managedBootstrap) func() {
+	restoreRefusal := network.RegisterNoServerRefusal(managedFirstStartRefusal(boot.serverFlag))
+	if len(boot.dnsServers) == 0 {
+		restoreClient := network.RegisterDNSClient(nil)
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				restoreClient()
+				restoreRefusal()
+			})
+		}
+	}
+
+	resolver := resolveDNS.NewResolver(resolveDNS.ResolverConfig{Timeout: 5})
+	resolver.SetServerEntries(boot.dnsServers)
+	restoreClient := network.RegisterDNSClient(network.DNSClientFunc(func(ctx context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		records, ttl, status, err := resolver.ResolveWithTTLWithin(ctx, name, qtype)
+		if err != nil {
+			return nil, 0, "", err
+		}
+		return records, ttl, status.String(), nil
+	}))
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			restoreClient()
+			restoreRefusal()
+			resolver.Close()
+		})
+	}
+}
+
+func dialManagedBootstrapTLS(ctx context.Context, server string, tlsConf *tls.Config) (net.Conn, error) {
+	rawConn, err := (&network.RealDialer{}).DialContext(ctx, "tcp", server)
+	if err != nil {
+		return nil, err
+	}
+	tlsConn := tls.Client(rawConn, tlsConf)
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		_ = rawConn.Close() //nolint:errcheck // handshake failed; closing raw socket
+		return nil, err
+	}
+	return tlsConn, nil
 }
 
 // missing names the first value the first start cannot connect without, or
@@ -775,6 +922,7 @@ func storedHubRoot(store storage.Storage) *x509.Certificate {
 		return nil
 	}
 	root, err := parseHubRoot([]byte(rootPEM))
+	// refuse-by-default: guards extractManagedClientConfig -- unreadable hub root is logged at WARN (doctor-config-hub-invalid) and returns nil so startup does not trust a corrupted cert
 	if err != nil {
 		slog.Warn("managed: the stored hub root could not be read", "error", err, "code", diagnostic.CodeConfigHubInvalid)
 		return nil
@@ -811,6 +959,12 @@ func keepHubRoot(store storage.Storage, root *x509.Certificate) error {
 // running client: a large first configuration on an ordinary link takes
 // longer than reaching the hub does.
 func fetchInitialConfig(boot managedBootstrap) ([]byte, *x509.Certificate, error) {
+	if dnsErr := checkFirstStartDNS(boot); dnsErr != nil {
+		return nil, nil, dnsErr
+	}
+	restoreDNS := installFirstStartDNS(boot)
+	defer restoreDNS()
+
 	server, name, token := boot.server, boot.name, boot.token
 	connectCtx, cancel := context.WithTimeout(context.Background(), env.GetDuration("ze.managed.connect.timeout", 5*time.Second))
 	defer cancel()
@@ -840,8 +994,11 @@ func fetchInitialConfig(boot managedBootstrap) ([]byte, *x509.Certificate, error
 		}
 	}
 
-	conn, err := (&tls.Dialer{Config: tlsConf}).DialContext(connectCtx, "tcp", server)
+	conn, err := dialManagedBootstrapTLS(connectCtx, server, tlsConf)
 	if err != nil {
+		if refusal, ok := errors.AsType[*opererr.Error](err); ok && refusal.Why() == managedFirstStartNoDNSWhy {
+			return nil, nil, refusal
+		}
 		return nil, nil, fmt.Errorf("connect to %s: %w", server, err)
 	}
 	defer conn.Close() //nolint:errcheck // cleanup
@@ -932,6 +1089,7 @@ func readAuthLine(conn net.Conn, maxSize int) ([]byte, error) {
 func bootstrapConfigFromTemplate(store storage.Storage, configName string) bool {
 	templateKey := zefs.KeyFileTemplate.Key("ze.conf")
 	tmpl, err := store.ReadFile(templateKey)
+	// refuse-by-default: guards cmdStart -- missing template file skips first-boot template bootstrap cleanly
 	if err != nil {
 		return false
 	}

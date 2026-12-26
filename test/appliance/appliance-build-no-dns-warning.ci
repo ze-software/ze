@@ -1,0 +1,31 @@
+# Test: `ze appliance build` emits no DNS or hostname warning and sends zero queries to the `/etc/resolv.conf` decoy
+# QUESTION: On Linux with `/etc/resolv.conf` bind-mounted to the decoy server (`RunWithResolvDecoy`),
+#           does `ze appliance build` complete with zero DNS queries reaching the decoy and zero
+#           DNS or hostname-resolution warnings in its output?
+# Why not a unit test: exercises the real compiled `ze appliance build` CLI, vendored gokrazy
+#           packer execution (`internal/appliance/gok_execute.go`), and live mount-namespace
+#           decoy observation on the host architecture (`runtime.GOARCH`).
+# accept-only: the registered native fixture enforces this scenario's behavioral contract
+# VALIDATES: spec-names-never-through-resolv-conf AC-34 (paired with `TestGokrazyPackerAsksNoName`
+#           and `./le arch name-resolution` on every platform).
+# PREVENTS: unpatched gokrazy packer looking up the build machine's hostname through Go's default
+#           resolver and printing "Resolving your hostname failed" / "DNS may be broken" warnings
+#           or querying host `/etc/resolv.conf`.
+#
+# Linux-only (`option=needs-linux:caps=net-bind`, `option=exclusive:group=dns-stub-port-53`):
+# the compiled driver `le test fixture appliance/build-no-dns-warning` binds 127.0.0.53:53 via
+# `RunWithResolvDecoy` in a mount namespace and skips cleanly with exit 0 when build tools
+# (`e2fsprogs`, patched GOROOT, or runtime kernel) are absent on the host.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=260s
+option=env:var=NO_COLOR:value=1
+option=env:var=ze_appliance_ssh_password:value=secret
+
+cmd=foreground:seq=1:exec=le test fixture appliance/build-no-dns-warning:timeout=240s:exit=0
+reject=stdout:contains=Resolving your hostname failed
+reject=stderr:contains=Resolving your hostname failed
+reject=stdout:contains=DNS may be broken
+reject=stderr:contains=DNS may be broken
+reject=stderr:contains=resolv decoy received unexpected DNS query

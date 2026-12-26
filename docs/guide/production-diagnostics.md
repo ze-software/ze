@@ -216,11 +216,15 @@ unavailable, the start command reports why it could not start the capture.
 
 Replace `eth0` and `179` with the interface and TCP port used by the peer.
 Choose the text summary for a quick look or a timed capture for later analysis.
+Capture filters accept IPv4/IPv6 addresses, CIDR prefixes, port names (such as
+`bgp`), and hardware addresses, and refuse hostnames before BPF compilation so
+live capture never performs a DNS lookup.
 
 ```
 show capture interface eth0 format text tcp port 179 | first 20
 show capture interface eth0 duration 10s format pcap tcp port 179
 ```
+<!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- handleCaptureInterface, compileBPF -->
 
 ### 3. BGP Routes Not Received
 
@@ -754,6 +758,19 @@ Confirm that the client has an address. Then restore the log level with
 `request log level dhcpserver warn`.
 
 ### 12. DNS Resolution Failure
+
+Every Ze name lookup routes strictly through Ze's own DNS client (never
+`/etc/resolv.conf`). `show dns lookup` and `| resolve` refuse when no DNS
+client or usable server is configured rather than falling back to the host
+resolver. Inside the daemon, `show doctor` reports `doctor-dns-no-server` when
+one or more features need DNS with no usable server; `ze doctor` also probes
+each configured `system name-server` directly through Ze's DNS client
+(`doctor-dns-resolver`), and offline `ze doctor` reports hostname reachability
+targets as `"not checked, no DNS server in the configuration"` instead of
+unreachable when no usable DNS server is configured.
+<!-- source: internal/component/config/system/doctor.go -- dnsServerResponds -->
+<!-- source: internal/component/config/system/dns_no_server.go -- checkDNSNoServer -->
+<!-- source: internal/core/diagnostic/doctor_probe.go -- DoctorNoDNSServerReason -->
 
 **Test resolution directly:**
 

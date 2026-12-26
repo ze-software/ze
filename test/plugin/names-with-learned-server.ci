@@ -1,0 +1,60 @@
+# Test: names resolve through a learned DNS server (RA RDNSS) with no configured system name-server and a live /etc/resolv.conf decoy
+# QUESTION: With no system name-server configured and a bind-mounted
+#           /etc/resolv.conf decoy pointing at 127.0.0.53:53 (proven alive by
+#           its R-4 self-check), does Ze resolve web.example.test -> 203.0.113.10
+#           through an RA RDNSS server learned on veth zerdnss0 while sending
+#           zero queries to the /etc/resolv.conf decoy?
+# Why not a unit test: proves real netlink RTNLGRP_ND_USEROPT delivery,
+# raRDNSS -> system.Resolvers -> hub DNS client wiring, and real Linux mount-
+# namespace /etc/resolv.conf decoy silence together in one live daemon run.
+# VALIDATES: spec-names-never-through-resolv-conf AC-6, A-5.
+# PREVENTS: a daemon with no configured system name-server falling back to
+#           /etc/resolv.conf before or after a learned DNS server arrives.
+#
+# Requires Linux and CAP_NET_ADMIN (veth, dummy, accept_ra), CAP_NET_RAW (raw
+# ICMPv6) and CAP_NET_BIND_SERVICE (port 53 for both RDNSS stub and decoy).
+
+option=needs-linux:caps=net-admin,net-raw,net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=90s
+
+tmpfs=learned.conf:terminator=EOF_CONF
+system {
+	dns {
+		resolv-conf-path "";
+	}
+}
+
+bus {
+	endpoint dns-source-router-follows-ra-rdnss-test {
+		external {
+			run "le test fixture plugin/dns-source-router-follows-ra-rdnss";
+		}
+		encoding json;
+	}
+}
+
+interface {
+	backend kernel
+
+	veth zerdnss0 {
+		peer zerdnss1
+		unit 0 {
+			ipv6 {
+				accept-ra 2
+			}
+		}
+	}
+}
+EOF_CONF
+
+# dns/resolv-decoy --mount starts 127.0.0.53:53, runs its R-4 self-check,
+# bind-mounts /etc/resolv.conf inside a private mount namespace, runs ze until
+# the observer stops the daemon cleanly (exit 0), and fails if any query hits
+# the decoy.
+cmd=foreground:seq=1:exec=le test fixture dns/resolv-decoy --mount -- ze start learned.conf:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=web.example.test type A -> 203.0.113.10 through the RA RDNSS server, then withdrawn at Lifetime 0
+reject=stderr:contains=resolv decoy received unexpected DNS query
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

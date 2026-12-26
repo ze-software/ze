@@ -5,6 +5,7 @@
 // Related: checks_platform.go, checks_storage.go — check implementations
 // Related: checks_listener.go, checks_reach.go — check implementations
 // Related: checks_helpers.go — shared config-tree navigation helpers
+// Related: offline_dns.go — offline DNS client registration for post-config checks
 
 // Runner and output contract: config loading, the phase calls, and the
 // text/JSON drawing of the local route (answer.go reads the arguments). Check implementations live in the
@@ -245,6 +246,11 @@ func runChecksWithDaemon(configPath string, useDaemonStore bool) (diags []diagno
 		TargetStoreInspectErr: targetErr,
 		Platform:              platform,
 		DaemonConfig:          useDaemonStore && configPath == "" && daemonState != nil && daemonState.hasStore,
+	}
+
+	if !useDaemonStore {
+		restoreDNS := installOfflineDoctorDNS(tree, store)
+		defer restoreDNS()
 	}
 
 	diags = append(diags, runDoctorChecks(doctorCheckPhasePostConfig, checkCtx)...)

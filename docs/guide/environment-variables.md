@@ -76,7 +76,8 @@ ignored) and logs a `WARN` line — also reported by `ze show doctor` and
 | Variable | CLI Option | Purpose |
 |----------|------------|---------|
 | `ze.config.dir` | `--config-dir` | Override default config directory |
-| `ze.config.file` | `--config-file` | Override default config filename (env/CLI only; no config-file leaf) |
+| `ze.config.file` | `--config-file` | Override default config filename (env/CLI only; no config-file leaf). Also selects the standard local `ze.conf` that offline CLI commands read for `system { name-server }` |
+| `ze.system.name-server` (`ZE_SYSTEM_NAME_SERVER`) | `--system-name-server` | Override router and offline CLI DNS servers under `CLI > env > config` precedence using comma-separated entry specs (for example `"192.0.2.53 source-address auto"`). Never reads `/etc/resolv.conf`; hostnames as DNS servers are refused |
 | `ze.user` | `--user` | User to drop to after binding privileged ports |
 | `ze.pid.file` | `--pid-file` | Path to PID file written at startup, removed at clean shutdown |
 | `ze.pprof` | `--pprof` | Bind pprof HTTP server (e.g. `127.0.0.1:6060`). The host must be a loopback address. Empty disables |

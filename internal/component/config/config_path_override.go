@@ -17,6 +17,8 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/suggest"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -112,6 +114,20 @@ func ValidateCLIConfigFlagValue(envKey, value string) error {
 		return fmt.Errorf("unknown configuration path %s", envKey)
 	}
 	return validateConfigPathValue(schema, path, node, value)
+}
+
+// CLIConfigFlagExample returns a concrete example value derived from the linked
+// YANG schema for a ze.<config-path> CLI flag, or "" when none applies.
+func CLIConfigFlagExample(envKey string) string {
+	schema, err := YANGSchema()
+	if err != nil {
+		return ""
+	}
+	_, node, ok := resolveConfigPath(schema, envKey)
+	if !ok {
+		return ""
+	}
+	return exampleForNode(node)
 }
 
 // ScanFindingCode maps an env.ScanFindingKind to its registered diagnostic code.
@@ -884,6 +900,15 @@ func validateConfigPathValue(schema *Schema, path []string, node Node, raw strin
 		return nil
 
 	case *ListNode:
+		if isSystemNameServerPath(path) {
+			if _, err := network.ParseNameServerSpecs(raw); err != nil {
+				if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+					return errors.New(opErr.Problem())
+				}
+				return err
+			}
+			return nil
+		}
 		_, err := parseListOverrideEntries(schema, path, n, raw)
 		return err
 
@@ -1142,6 +1167,23 @@ func applyValidatedNodeOverride(tree *Tree, schema *Schema, path []string, node 
 
 	case *ListNode:
 		hadConfig = len(parent.GetList(name)) > 0
+		if isSystemNameServerPath(path) {
+			specs, err := network.ParseNameServerSpecs(raw)
+			if err != nil {
+				return false
+			}
+			parent.RemoveList(name)
+			for _, s := range specs {
+				entryTree := NewTree()
+				src := s.Source
+				if !src.IsStated() {
+					src = network.SourceAddressAuto()
+				}
+				entryTree.Set("source-address", src.String())
+				parent.AddListEntry(name, s.Address, entryTree)
+			}
+			return hadConfig
+		}
 		entries, err := parseListOverrideEntries(schema, path, n, raw)
 		if err != nil {
 			return false
@@ -1154,6 +1196,16 @@ func applyValidatedNodeOverride(tree *Tree, schema *Schema, path []string, node 
 	}
 
 	return false
+}
+
+func isSystemNameServerPath(path []string) bool {
+	if len(path) != 2 {
+		return false
+	}
+	if path[0] != "system" {
+		return false
+	}
+	return path[1] == "name-server"
 }
 
 func ensurePathContainers(root *Tree, segments []string) *Tree {
@@ -1529,7 +1581,12 @@ func invalidEnvValueFinding(rawName, canonicalKey string, secret bool, reason, e
 	if example == "" {
 		fix.Str("unset ").Str(rawName)
 	} else {
-		fix.Str("export ").Str(env.ShellName(canonicalKey)).Byte('=').Str(example)
+		fix.Str("export ").Str(env.ShellName(canonicalKey)).Byte('=')
+		if strings.ContainsAny(example, " \t") {
+			fix.Str(strconv.Quote(example))
+		} else {
+			fix.Str(example)
+		}
 	}
 
 	return env.ScanFinding{
@@ -1566,6 +1623,22 @@ func exampleForNode(node Node) string {
 		if n.Presence {
 			return configTrue
 		}
+	case *ListNode:
+		var keyEx string
+		switch n.KeyType {
+		case TypeIP, TypeIPv4:
+			keyEx = "192.0.2.53"
+		case TypeIPv6:
+			keyEx = "2001:db8::53"
+		case TypeString, TypePrefix, TypeASN, TypeUint16, TypeUint32, TypeUint64, TypeInt, TypeBool, TypeEmpty, TypeDuration, TypeDecimal64:
+			return ""
+		default:
+			return ""
+		}
+		if _, ok := n.Get("source-address").(*LeafNode); ok {
+			return keyEx + " source-address auto"
+		}
+		return keyEx
 	}
 	return ""
 }

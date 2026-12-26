@@ -1,0 +1,49 @@
+# Test: `ze update serve --listen` refuses hostnames and binds `localhost` to 127.0.0.1 without DNS
+# QUESTION: Does `ze update serve --listen router1.example.net:8080` exit 1 with the Section 3
+#           refusal naming the host and `fix: ze update serve --listen 192.0.2.1:8080`, while
+#           `ze update serve --listen localhost:$PORT` binds `127.0.0.1:$PORT` and serves
+#           `/version.json`?
+# Why not a unit test: proves the real CLI binary's `validateUpdateServeListen`, `network.Listen`
+#           loopback rewrite, signed archive sidecar loading, and live TCP listener binding.
+# VALIDATES: spec-names-never-through-resolv-conf AC-33.
+# PREVENTS: `ze update serve --listen` resolving a hostname through Go's default resolver or
+#           rejecting `localhost`.
+
+option=timeout:value=30s
+option=env:var=NO_COLOR:value=1
+option=env:var=ze_appliance_ssh_password:value=secret
+
+tmpfs=lab.json:terminator=EOF_JSON
+{
+  "identity": {"name": "lab", "hostname": "lab"},
+  "credentials": {"username": "admin", "admin-enabled": true},
+  "ssh": {"host": "0.0.0.0", "port": "22"},
+  "web": {"enabled": true, "host": "0.0.0.0", "port": "8080"},
+  "tls": {"cert-name": "lab", "validity-years": 10},
+  "managed": false,
+  "device": {"address": "192.0.2.10", "update-port": 443},
+  "image": {"arch": "amd64", "size-bytes": 2147483648},
+  "qemu": {"ssh-port": 2222, "web-port": 28080, "gokrazy-port": 18080}
+}
+EOF_JSON
+
+tmpfs=sample-ze.tar.gz:terminator=EOF_ARCHIVE
+ze-sample-release-archive-for-listener-test
+EOF_ARCHIVE
+
+# 1. Hostname listener is refused immediately before inspecting sidecars or opening a socket.
+cmd=foreground:seq=1:exec=ze update serve --listen router1.example.net:8080:exit=1
+expect=stderr:contains=update serve cannot listen on the name "router1.example.net"
+expect=stderr:contains=a listener opens an address of this machine, and Ze looks up no name for it
+expect=stderr:contains=fix: ze update serve --listen 192.0.2.1:8080
+
+# 2. Generate an ephemeral ECDSA P-384 signing key via `ze appliance init` and sign sample-ze.tar.gz.
+cmd=foreground:seq=2:exec=ze appliance --dir appliances init --config lab.json lab:exit=0
+cmd=foreground:seq=3:exec=ze appliance sign binary sample-ze.tar.gz version 26.12.02 key appliances/lab/secrets/image-signing.key:exit=0
+
+# 3. localhost:$PORT binds 127.0.0.1:$PORT without consulting DNS and serves /version.json.
+cmd=background:seq=4:name=serve:exec=ze update serve --archive sample-ze.tar.gz --listen localhost:$PORT:ready=serving update on 127.0.0.1:
+
+http=wait:seq=1:url=http://127.0.0.1:$PORT/version.json:status=200:timeout=10s
+http=get:seq=2:url=http://127.0.0.1:$PORT/version.json:status=200:contains=statement
+http=get:seq=3:url=http://127.0.0.1:$PORT/version.json:status=200:contains=signature

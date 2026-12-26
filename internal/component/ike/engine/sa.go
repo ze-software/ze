@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"net"
+	"net/netip"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -655,21 +657,46 @@ func (sa *SA) remoteUDPAddr() *net.UDPAddr {
 			Zone: sa.peerEndpoint.Zone,
 		}
 	}
-	// The address this cycle resolved, so a remote-address written as a DNS name is
-	// not resolved a second time, possibly to another address, mid-handshake.
-	host := sa.PeerCfg.RemoteAddress
+	// Accept numeric IPv4 addresses only: the connect cycle lookup (cycleRemote)
+	// is the single source for DNS resolution, and configured hostnames are never
+	// resolved here.
+	var addr netip.Addr
 	if sa.cycleRemote != nil {
-		host = sa.cycleRemote.String()
+		parsed, ok := netip.AddrFromSlice(sa.cycleRemote)
+		// refuse-by-default: guards maintainSA -- an invalid cycleRemote refuses to build a send destination.
+		if !ok {
+			return nil
+		}
+		addr = parsed.Unmap()
+	} else {
+		parsed, err := netip.ParseAddr(sa.PeerCfg.RemoteAddress)
+		// refuse-by-default: guards maintainSA -- a hostname without cycleRemote refuses to resolve or send.
+		if err != nil {
+			return nil
+		}
+		addr = parsed.Unmap()
 	}
-	destination := ikeAddr(host)
+	if !addr.Is4() {
+		return nil
+	}
+	destination := ikeAddr(addr.String())
 	if sa.localPort == transport.NATTPort {
-		destination = nattAddr(host)
+		destination = nattAddr(addr.String())
 	}
-	addr, err := net.ResolveUDPAddr("udp4", destination)
+	_, portText, err := net.SplitHostPort(destination)
+	// refuse-by-default: guards maintainSA -- a malformed IKE destination refuses to build a send address.
 	if err != nil {
 		return nil
 	}
-	return addr
+	port, err := strconv.Atoi(portText)
+	// refuse-by-default: guards maintainSA -- a non-numeric port refuses to build a send address.
+	if err != nil {
+		return nil
+	}
+	return &net.UDPAddr{
+		IP:   addr.AsSlice(),
+		Port: port,
+	}
 }
 
 // bindSockets gives the SA the two sockets its session owns. The session calls it

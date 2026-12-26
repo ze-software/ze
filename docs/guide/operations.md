@@ -1122,6 +1122,11 @@ ze cli -c "show system diagnostics"
 <!-- source: internal/component/cli/client/main.go -- runBGP -->
 <!-- source: internal/component/cmd/show/diagnostics.go -- handleShowSystemDiagnostics -->
 
+For a full bundle, run `ze request support archive`. Its `dns` collector
+records Ze's own active DNS servers and their origins (matching
+`show system dns`) and never reads or copies the host's `/etc/resolv.conf`.
+<!-- source: internal/component/support/support.go -- collectDNS, collectDNSFromResolvers -->
+
 For BGP problems, add `ze cli -c "show bgp peer"`. If you need goroutine
 stacks from a running daemon, use
 `ze cli -c "show system goroutines | limit mode full"`. Keep the dump private.

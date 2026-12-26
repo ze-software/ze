@@ -13,7 +13,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"testing"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // VALIDATES: Ze asks the servers of every unit in one order, and a renewal that
@@ -269,21 +269,21 @@ func TestAnUnreadableSavedTimeIsAWarning(t *testing.T) {
 // it, for as long as the resolver tries.
 func TestResolvingAServerNameIsBounded(t *testing.T) {
 	const limit = 500 * time.Millisecond
-	previous := net.DefaultResolver
-	t.Cleanup(func() { net.DefaultResolver = previous })
 	lookedUp := make(chan struct{}, 1)
 	release := make(chan struct{})
-	net.DefaultResolver = &net.Resolver{
-		PreferGo: true,
-		Dial: func(context.Context, string, string) (net.Conn, error) {
-			select {
-			case lookedUp <- struct{}{}:
-			default: // the first one is enough
-			}
-			<-release
-			return nil, errors.New("test: no DNS server")
-		},
-	}
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(ctx context.Context, _ string, _ uint16) ([]string, uint32, string, error) {
+		select {
+		case lookedUp <- struct{}{}:
+		default: // the first one is enough
+		}
+		select {
+		case <-ctx.Done():
+			return nil, 0, "", ctx.Err()
+		case <-release:
+			return nil, 0, "", errors.New("test: no DNS server")
+		}
+	}))
+	t.Cleanup(restoreDNS)
 
 	answered := make(chan error, 1)
 	returned := make(chan struct{})
@@ -294,7 +294,7 @@ func TestResolvingAServerNameIsBounded(t *testing.T) {
 	}()
 	t.Cleanup(func() {
 		close(release)
-		<-returned // it reads net.DefaultResolver, which the next cleanup restores
+		<-returned // it reads the registered DNS client, which the next cleanup restores
 	})
 
 	guard := time.After(10 * time.Second)

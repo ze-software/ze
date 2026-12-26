@@ -184,6 +184,17 @@ func checkArchiveDestinations(ctx diagnostic.DoctorCheckContext) []diagnostic.Di
 			})
 			continue
 		}
+		if reason, fix, ok := diagnostic.DoctorNoDNSServerReason(err); ok {
+			var tb textbuf.Buffer
+			diags = append(diags, diagnostic.Diagnostic{
+				Code:     codeArchiveUnreachable,
+				Severity: diagnostic.SeverityWarning,
+				Message:  tb.Str(archiveDiagPrefix).Str(ac.Name).Str(": location ").Str(reason).String(),
+				Path:     RedactURL(ac.Location),
+				Fix:      fix,
+			})
+			continue
+		}
 		var tb textbuf.Buffer
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     codeArchiveUnreachable,

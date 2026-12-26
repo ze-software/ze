@@ -1,0 +1,119 @@
+# Test: daemon services configured by hostname resolve through Ze's DNS server
+# QUESTION: When system name-server points at Ze's test DNS server returning
+#           127.0.0.1 for radius.example.test, tacacs.example.test, and
+#           ntp.example.test, do live daemon services (L2TP RADIUS CoA allow
+#           list, NTP clock-skew probe, and TCP check to mock TACACS+) reach
+#           the mock servers at 127.0.0.1 using Ze's DNS server from its
+#           configured source-address?
+# Why not a unit test: proves real YANG extraction, hub DNS registration, and
+# live daemon socket paths across RADIUS CoA, NTP, and TCP dialers together.
+# VALIDATES: spec-names-never-through-resolv-conf AC-2, Wiring Test row 2.
+# PREVENTS: RADIUS, NTP, or TCP dialers resolving configured hostnames through
+#           Go's default resolver or /etc/resolv.conf.
+#
+# Note: system authentication radius/tacacs list keys are zt:ip-address in YANG;
+# l2tp auth radius server address and environment ntp server address accept
+# hostnames, and show tcp-check exercises the shared TCP dialer to le mock tacacs.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=90s
+option=env:var=ze.l2tp.skip-kernel-probe:value=true
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=daemon.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	name-server 127.0.0.1 {
+		source-address 127.0.0.2;
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+l2tp {
+	enabled true;
+	shared-secret s3cr3t;
+	auth {
+		radius {
+			coa-port $PORT3;
+			server radius1 {
+				address radius.example.test;
+				port 1812;
+				key testing123;
+				source-address 127.0.0.1;
+			}
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	l2tp {
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+	ntp {
+		enabled false;
+		server local {
+			address "ntp.example.test:$PORT2";
+			source-address 127.0.0.1;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=dns:exec=le test fixture dns/stub --listen 127.0.0.1:53 --record radius.example.test=127.0.0.1 --record ntp.example.test=127.0.0.1 --record tacacs.example.test=127.0.0.1 --log-file dns-queries.log:ready=READY
+cmd=background:seq=3:name=ntp:exec=le test fixture ntp/mock-server --port $PORT2 --offset 1h --log ntp.log:ready=ntp-mock: listening on
+cmd=background:seq=4:name=tacacs:exec=le mock tacacs --listen 127.0.0.1 --port $PORT3 --key ze-mock-key --user admin:testpass:15:ready=le mock tacacs: listening on
+expect=stderr:pattern=tacacs-mock: connection #1 from 127\.0\.0\.1
+cmd=background:seq=5:name=daemon:exec=ze start daemon.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# 1. Wait for CoA's startup lookup of radius.example.test, then verify Disconnect-NAK.
+cmd=foreground:seq=6:exec=le test fixture dns/check-file --non-empty dns-queries.log --contains "QUERY radius.example.test" --contains " A FROM 127.0.0.2" --await 10:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=7:exec=le test fixture client/source-coa nak 127.0.0.1 127.0.0.1:$PORT3 testing123:exit=0
+expect=stdout:contains=OK: 127.0.0.1 got a Disconnect-NAK
+
+# 2. show doctor probes ntp.example.test:$PORT2 via Ze's DNS server and reaches the mock NTP server.
+cmd=foreground:seq=8:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=doctor-clock-skew
+cmd=foreground:seq=9:exec=le test fixture dns/check-file --non-empty ntp.log --await 10:exit=0
+expect=stdout:contains=OK:
+
+# 3. Shared TCP dialer resolves tacacs.example.test -> 127.0.0.1 via Ze's DNS server and connects to le mock tacacs.
+cmd=foreground:seq=10:exec=ze cli -c "show tcp-check tacacs.example.test $PORT3 timeout 3s | json":exit=0
+expect=stdout:contains="result": "connected"
+
+# 4. Every hostname lookup went to Ze's DNS server from configured source-address 127.0.0.2.
+cmd=foreground:seq=11:exec=le test fixture dns/check-file --non-empty dns-queries.log --contains "QUERY radius.example.test" --contains "QUERY ntp.example.test" --contains "QUERY tacacs.example.test" --contains " A FROM 127.0.0.2" --await 10:exit=0
+expect=stdout:contains=OK:
+
+cmd=stop:seq=12:name=daemon:signal=term
+cmd=stop:seq=13:name=tacacs:signal=term
+cmd=stop:seq=14:name=ntp:signal=term
+cmd=stop:seq=15:name=dns:signal=term

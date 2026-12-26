@@ -23,8 +23,10 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -317,18 +319,36 @@ func connFromEnv() (net.Conn, error) {
 		name = "go-plugin"
 	}
 
+	cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
+		OfflineCommand:        "plugin",
+		OfflineAddressCommand: "ZE_PLUGIN_HUB_HOST=192.0.2.1 ze plugin",
+	})
+	if dnsErr != nil {
+		return nil, dnsErr
+	}
+	defer cleanupDNS()
+
 	tlsConf, anchorErr := ipc.TLSConfigWithRoot([]byte(env.Get("ze.plugin.ca.pem")))
 	if anchorErr != nil {
 		return nil, fmt.Errorf("engine trust anchor: %w", anchorErr)
 	}
+	if tlsConf.ServerName == "" {
+		tlsConf = tlsConf.Clone()
+		tlsConf.ServerName = host
+	}
 
 	addr := net.JoinHostPort(host, port)
-	conn, dialErr := (&tls.Dialer{Config: tlsConf}).DialContext(
-		context.Background(), "tcp", addr,
-	)
+	dialCtx := context.Background()
+	rawConn, dialErr := (&network.RealDialer{}).DialContext(dialCtx, "tcp", addr)
 	if dialErr != nil {
 		return nil, fmt.Errorf("TLS dial %s: %w", addr, dialErr)
 	}
+	tlsConn := tls.Client(rawConn, tlsConf)
+	if hsErr := tlsConn.HandshakeContext(dialCtx); hsErr != nil {
+		rawConn.Close() //nolint:errcheck,gosec // cleanup
+		return nil, fmt.Errorf("TLS dial %s: %w", addr, hsErr)
+	}
+	var conn net.Conn = tlsConn
 
 	// Auth: send #0 auth, read response.
 	if authErr := ipc.SendAuth(context.Background(), conn, token, name); authErr != nil {

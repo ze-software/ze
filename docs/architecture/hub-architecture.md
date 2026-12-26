@@ -148,10 +148,11 @@ the cache.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: internal/component/config/system/resolv.go -- Prepare, Configure, flush -->
 
-The publication goes through a handler slot in `pkg/plugin/rpc` rather than a
-field on the plugin server, because that package's component boundary admits
-`aaa` and `audit` and nothing else. The hub is the one place authorized to
-carry both sides.
+The publication goes through the process-wide registration in
+`internal/core/network` (`network.RegisterDNSClient`) rather than a field on
+the plugin server, because that package's component boundary admits `aaa` and
+`audit` and nothing else, and the shared dialer reads the same registration.
+The hub is the one place authorized to carry both sides.
 
 ---
 
@@ -634,8 +635,8 @@ owners finish before the hub returns its store to the launcher.
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
 <!-- source: cmd/ze/hub/managed_owner.go -- managedClientOwner, shutdown -->
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer, prepareManagedReload -->
-<!-- source: internal/component/plugin/server/managed_apply.go -- ApplyManagedListeners -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- Stop -->
+<!-- source: internal/component/managed/hub/managed_apply.go -- ApplyManagedListeners -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- Stop -->
 
 Once the reload gate is closed, and before gNMI, the API servers or any plugin
 is stopped, the hub runs the drain phase: the plugin server sends one `drain`

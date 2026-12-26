@@ -6,6 +6,7 @@ package fetch
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/tftp"
 )
@@ -147,18 +149,26 @@ func tftpFile(path string) (string, error) {
 
 // tftpGet runs one read transfer of target into dest.
 func tftpGet(target tftpTarget, dest string) error {
-	server, err := net.ResolveUDPAddr("udp", net.JoinHostPort(target.host, strconv.Itoa(int(target.port))))
+	ctx, cancel := context.WithTimeout(context.Background(), tftpTimeout)
+	defer cancel()
+	addrs, err := network.LookupHost(ctx, target.host)
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", target.host, err)
 	}
-	network := "udp6"
-	if server.IP.To4() != nil {
-		network = "udp4"
+	targetAddr := addrs[0].Unmap()
+	server := &net.UDPAddr{
+		IP:   targetAddr.AsSlice(),
+		Port: int(target.port),
+		Zone: targetAddr.Zone(),
+	}
+	udpNet := "udp6"
+	if targetAddr.Is4() {
+		udpNet = "udp4"
 	}
 	// RFC 1350 Section 4: "each end of the connection chooses a TID for
 	// itself, to be used for the duration of that connection". The kernel
 	// picks a fresh ephemeral port for this socket.
-	conn, err := net.ListenUDP(network, nil)
+	conn, err := network.ListenUDP(udpNet, network.SourceAddressAuto())
 	if err != nil {
 		return fmt.Errorf("open a UDP socket: %w", err)
 	}

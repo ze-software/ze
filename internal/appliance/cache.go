@@ -24,6 +24,7 @@ import (
 
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -70,12 +71,15 @@ func defaultHTTPGet(url string) (*http.Response, error) {
 		cancel()
 		return nil, err
 	}
-	response, err := http.DefaultClient.Do(req) //nolint:bodyclose // caller closes
+	tr := network.CloneDefaultHTTPTransport()
+	client := &http.Client{Transport: tr}
+	response, err := client.Do(req) //nolint:bodyclose // caller closes
 	if err != nil {
+		tr.CloseIdleConnections()
 		cancel()
 		return nil, err
 	}
-	response.Body = &downloadBody{ReadCloser: response.Body, cancel: cancel}
+	response.Body = &downloadBody{ReadCloser: response.Body, cancel: cancel, closeIdle: tr.CloseIdleConnections}
 	return response, nil
 }
 
@@ -83,11 +87,15 @@ func defaultHTTPGet(url string) (*http.Response, error) {
 // Close after reading; only defaultHTTPGet constructs it with a live body.
 type downloadBody struct {
 	io.ReadCloser
-	cancel context.CancelFunc
+	cancel    context.CancelFunc
+	closeIdle func()
 }
 
 func (body *downloadBody) Close() error {
 	defer body.cancel()
+	if body.closeIdle != nil {
+		defer body.closeIdle()
+	}
 	return body.ReadCloser.Close()
 }
 

@@ -40,6 +40,9 @@ Retain local commit history and ship snapshots to `/perm` or an HTTPS archive en
 system {
     host router1;
     domain dc1.example.com;
+    name-server 192.0.2.53 {
+        source-address auto;
+    }
     commit-revisions 20;
 
     archive local-backup {
@@ -57,6 +60,7 @@ system {
     }
 }
 ```
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- name-server and source-address -->
 
 *(For writable Linux/systemd hosts rather than read-only gokrazy appliances, Ze also supports `system { update-check { url ...; source-address auto; maintenance-window { ... }; } }` with `update system firmware check|download|apply|restart|rollback`; see the [self-update guide](../../guides/self-update/).)*
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- update-check and maintenance-window -->

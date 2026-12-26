@@ -86,7 +86,7 @@ Three rules apply to this block:
   client under both blocks if it must reach both.
   Give the client the same labels under both blocks. The hub counts that
   client once toward its limit of 4,096 distinct devices.
-<!-- source: internal/component/plugin/server/managed_serve.go -- ManagedListener, handleConn -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ManagedListener, handleConn -->
 <!-- source: internal/component/plugin/doctor/check_managed_listener.go -- diagnoseManagedListener -->
 <!-- source: internal/component/config/loader_extract.go -- readManagedClientLabels, managedClientLabelAgreement -->
 
@@ -114,7 +114,7 @@ the hub:
 
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer, prepareManagedReload -->
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
-<!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
+<!-- source: internal/component/managed/hub/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/plugin/ipc/source_access.go -- forkedPluginSources, SetListenerSourceAccess -->
 
@@ -133,7 +133,7 @@ listener names a `certificate`, provide the CA that issued that named
 certificate instead. See [Local certificate authority](configuration.md#local-certificate-authority).
 
 <!-- source: internal/component/pki/show.go -- handleShowPKILocalCAPEM -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- managedCertificate -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- managedCertificate -->
 
 ## 2. Write Each Client's Configuration
 
@@ -207,8 +207,26 @@ First use never happens a second time. To trust a different hub, run
 
 With either choice, the client keeps the root in its store. Its configuration
 then needs no certificate settings at all.
+
+When the hub address is written as a hostname (for example
+`hub.example.net:1791`), supply a first-start DNS server with
+`--system-name-server` (or `ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER`):
+
+```bash
+ze init --managed --hub-ca hub-root.pem \
+    --system-name-server "192.0.2.53 source-address auto"
+```
+
+Ze never reads `/etc/resolv.conf` at runtime. Without a DNS server (and when
+the hub is a hostname), `ze init --managed` refuses and shows both ways out:
+write the hub's IP address, or pass `--system-name-server`. Ze stores the
+first-start server in `meta/managed/hub/dns-server` and uses it only during the
+first configuration fetch; after that fetch, the device uses the DNS servers of
+its own configuration (or learned servers, overridable via
+`--system-name-server` > `ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER`).
 <!-- source: internal/plugins/init/main.go -- managedInitFromFlags, runInitPublishedProfile -->
 <!-- source: internal/component/managed/tls.go -- clientTLSConfig, FirstUseTLSConfig -->
+<!-- source: pkg/zefs/keys.go -- KeyManagedFirstStartDNS -->
 
 To provision with no prompt, give the seven answers on standard input:
 
@@ -235,6 +253,14 @@ at the first start. The flags go before `start`:
 
 ```bash
 ze --server 10.0.0.1:1791 --token "edge-01-secret-of-at-least-32-chars" start
+```
+
+If `--server` or a previously provisioned store names the hub by hostname
+without a stored DNS server, pass `--system-name-server` before `start` (the
+refusal prints the exact command without requiring a new `ze init`):
+
+```bash
+ze --system-name-server "192.0.2.53 source-address auto" start
 ```
 
 When the first start lacks a value, it stops and names the value and the flag
@@ -280,8 +306,8 @@ replay if the diff cannot be verified or validated; first boot, operator
 revert, missing base history, and oversized diffs always deliver the full
 configuration. A client that holds a local edit never auto-resyncs over its
 change.
-<!-- source: internal/component/plugin/server/managed_serve.go -- NotifyConfigChanged, pushConfigChanged, handleRequest -->
-<!-- source: internal/component/plugin/server/managed.go -- HandleConfigFetch, buildDiffOrFullResponse -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- NotifyConfigChanged, pushConfigChanged, handleRequest -->
+<!-- source: internal/component/managed/hub/managed.go -- HandleConfigFetch, buildDiffOrFullResponse -->
 <!-- source: internal/component/managed/client.go -- fetchAndProcess, sendPing, handleDriftMismatchWithSampler, applyFullFetched -->
 <!-- source: pkg/fleet/chain.go -- FoldFull, FoldDiff -->
 <!-- source: pkg/fleet/diff.go -- ComputeDiff, ApplyDiff -->
@@ -358,6 +384,41 @@ The client waits 1 second before the first new attempt, then twice as long
 each time, up to 60 seconds.
 <!-- source: internal/component/managed/reconnect.go -- newBackoff -->
 <!-- source: internal/component/managed/client.go -- RunManagedClient -->
+
+### Correcting a Missing DNS Server on a Managed Client
+
+If a managed client's fetched configuration names its hub (or another server) by
+hostname with no usable DNS server, the hub connection fails with
+`doctor-dns-no-server` and retries until a server is configured or learned.
+Because the device follows a hub, its store freezes local commits until it
+leaves the fleet. While the hub connection still works, add
+`system name-server` in the device's configuration on the hub so there is no
+divergence to adopt. When the hub itself cannot be resolved, run the five lines
+printed by `ze show doctor` at the operational prompt:
+
+```text
+request fleet disable
+configure
+set system name-server 192.0.2.53 source-address auto
+commit now
+run request fleet enable
+```
+
+If your SSH session opens directly in configuration mode
+(`environment ssh login-mode`), prefix the first line with `run `
+(`run request fleet disable`) and omit `configure`.
+
+After `run request fleet enable`, the client resolves the hub and reconnects
+without a restart. Because its local configuration now differs from the hub's
+copy, it holds (`doctor-managed-diverged`). On the hub, find the device's
+version with `show fleet divergence | limit name edge-01` and adopt it so the
+hub does not overwrite the fix:
+
+```text
+update fleet divergence name edge-01 adopt version <device-version>
+```
+<!-- source: internal/component/config/system/dns_no_server.go -- RefuseNoServerLookup, DNSNoServerDiagnostic -->
+<!-- source: internal/core/network/source/refusal.go -- NoServerError, ClassifyDaemonNoServer -->
 
 ## Leave and Rejoin the Fleet
 
@@ -655,7 +716,7 @@ The client also tells the hub that it no longer holds, and the hub removes
 the `doctor-managed-client-rejected` row of that client from `show doctor`.
 <!-- source: internal/component/managed/client.go -- fetchAgainstBaseline, settleBaseline -->
 <!-- source: internal/component/config/storage/cli/main.go -- cmdCat, importConfigs -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- handleRequest -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- handleRequest -->
 
 **Discard the client's configuration.** Revert the client from the hub.
 Read the two hashes in the show, the copy's `device-version` and the
@@ -887,7 +948,7 @@ the device reports the sequence gap (`fleet.receipt.gap`) on reconnect.
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container audit -->
 <!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, parseAuditPipeQuery -->
-<!-- source: internal/component/plugin/server/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditDeviceConnect, FleetAuditReceiptGap -->
+<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditDeviceConnect, FleetAuditReceiptGap -->
 <!-- source: internal/component/managed/audit_receipts.go -- executeManagedModeChange, drainAuditReceipts, auditReceiptOutboxHealth -->
 <!-- source: pkg/fleet/envelope.go -- FleetAuditReceiptsOutboxMax, FleetAuditReceiptsBatchMax, VerbFleetAuditReceipts -->
 
@@ -964,10 +1025,10 @@ sessions.
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- handleFleetAlarm, handleFleetAlarmHistory -->
-<!-- source: internal/component/plugin/server/fleet_report.go -- handleReport, FleetHealthSummary -->
-<!-- source: internal/component/plugin/server/managed_history.go -- ManagedHistoryStore, Ingest, QueryLatest, QuerySeries, QueryStorage -->
-<!-- source: internal/component/plugin/server/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- managedMaxHandshakes, managedReadMax -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport, FleetHealthSummary -->
+<!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryStore, Ingest, QueryLatest, QuerySeries, QueryStorage -->
+<!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- managedMaxHandshakes, managedReadMax -->
 <!-- source: internal/component/plugin/types.go -- ManagedClientsMax, HubHistoryConfig, HubAlarmsConfig -->
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container alarms -->
 
@@ -998,7 +1059,7 @@ closing sessions already open.
      reports `doctor-managed-certificate-refused` naming that device's address
      and last-seen device names.
 <!-- source: internal/component/managed/client.go -- adoptEndpoint, errEndpointChanged -->
-<!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
+<!-- source: internal/component/managed/hub/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
 
 Changing `pki local-ca` requires an explicit restart. To move an existing CA to a
 new source, verify the same public certificate and matching key before restarting
@@ -1053,9 +1114,9 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `show fleet \| status` shows `managed` true and `client` `stopped`, and the configuration names a hub | The client left the fleet with `request fleet disable`, and `meta/instance/managed` was then written back to `true` with `ze data write` or `update data key`. A raw write starts no client | Run `ze request fleet enable` on the client |
 | `show fleet \| status` shows `managed` true and `client` `stopped`, and the client logged `config-hub-invalid` at start | The client could not read the `client` block of its configuration, so it started no hub client | Correct the `client` block in its configuration on the hub, and check it there with `ze config validate`. Then run `ze init --managed --force` on the client, and start it |
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedClientRejected, checkManagedListenerUnbound, checkManagedAlarmWrite, checkManagedAlarmCorrupt, checkManagedChainDrift, checkManagedChainUnreadable, checkManagedAuditWrite, checkManagedAuditDropped, checkManagedAuditCorrupt -->
-<!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorManagedAuditWriteFailed, CodeDoctorManagedAuditDropped, CodeDoctorManagedAuditCorrupt -->
+<!-- source: internal/component/managed/hub/doctor_codes.go -- CodeDoctorManagedAuditWriteFailed, CodeDoctorManagedAuditDropped, CodeDoctorManagedAuditCorrupt -->
 <!-- source: cmd/ze/hub/managed_owner.go -- startAtBoot, state -->
-<!-- source: internal/component/plugin/server/managed_doctor.go -- authRefused, notifyDropped, appendChainHealth -->
+<!-- source: internal/component/managed/hub/managed_doctor.go -- authRefused, notifyDropped, appendChainHealth -->
 <!-- source: internal/component/managed/doctor.go -- checkHubReachable, checkHubClientDeclared, checkManagedDiverged, checkManagedChain, checkManagedChainDrift, checkManagedAuditReceipts -->
 <!-- source: internal/component/managed/register_doctor_codes.go -- CodeDoctorManagedReportFailed, CodeDoctorManagedAuditReceiptGap -->
 <!-- source: internal/component/managed/report.go -- startSessionReporter, ProjectFleetHealth -->
@@ -1071,6 +1132,7 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `--managed` | Make this Ze a managed client |
 | `--hub-ca <file>` | The hub's root, one PEM certificate of a certificate authority. Needs `--managed` |
 | `--hub-trust-first-use` | Keep the certificate authority the hub presents on the first connection. Needs `--managed`, and cannot be given with `--hub-ca` |
+| `--system-name-server <servers>` | First-start DNS server(s) stored in `meta/managed/hub/dns-server` for initial config fetch when the hub is a hostname (for example `"192.0.2.53 source-address auto"`). Needs `--managed`; refuses hostnames |
 | `--force` | Replace an existing store, to provision again |
 <!-- source: internal/plugins/init/main.go -- Run, managedInitFromFlags -->
 
@@ -1084,6 +1146,7 @@ The flags go before the command: `ze --server 10.0.0.1:1791 start`.
 | `--name <name>` | `ze.managed.name` | Client name |
 | `--token <secret>` | `ze.managed.token` | Client secret |
 | `--connect-timeout <duration>` | `ze.managed.connect.timeout` | Time allowed to reach the hub, for each attempt: to connect, to check the hub's certificate and, at the first start, to authenticate. Fetching the configuration has its own bound of 30 seconds. Default `5s` |
+| `--system-name-server <servers>` | `ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` | Override DNS server(s) (`CLI > env > config`, for example `"192.0.2.53 source-address auto"`). Used on first start before config fetch and as a runtime override thereafter |
 | (none) | `ze.managed.tls.insecure` | Do not check the hub's certificate. For development only: the client then sends its secret to a hub it did not check |
 
 `--server`, `--name` and `--token` replace what `ze init` stored, and what the
@@ -1131,6 +1194,7 @@ MIIB...
 | `meta/managed/hub/token` | The client's secret, for the first start | `ze init --managed` |
 | `meta/managed/hub/ca` | The hub's root | `ze init --hub-ca`, or the first start with first use |
 | `meta/managed/hub/trust` | `first-use` when first use was chosen | `ze init --hub-trust-first-use` |
+| `meta/managed/hub/dns-server` | First-start DNS server(s) used only before the first configuration is fetched | `ze init --managed --system-name-server`, `ze-host appliance init --managed --system-name-server` |
 | `meta/managed/base-version` | The hash of the last configuration the hub gave this client. See [When a Client Holds](#when-a-client-holds) | The client: at its first start, each time it applies a configuration from the hub, and when the hub confirms that it holds the configuration the client runs |
 | `meta/managed/chain-state` | Persisted SHA-1 configuration hash chain state (`version` + 40-hex `chain`) | The client: at its first start, after applying a diff or full replay, and when re-anchoring on a `current` reply |
 | `meta/managed/audit-receipts` | Bounded offline outbox (up to 1,024 entries) of local `fleet.disable` and `fleet.enable` mode-change receipts awaiting hub acknowledgement | `request fleet disable`, `request fleet enable`, and the client receipt drain on reconnect |
@@ -1139,7 +1203,7 @@ MIIB...
 `meta/instance/managed` with no change to the client's configuration. See
 [Leave and Rejoin the Fleet](#leave-and-rejoin-the-fleet).
 <!-- source: internal/component/managed/cmd_fleet.go -- storeManagedFlag -->
-<!-- source: pkg/zefs/keys.go -- KeyManagedHubAddress, KeyManagedHubToken, KeyManagedHubCA, KeyManagedHubTrust, KeyManagedBaseVersion, KeyManagedChainState, KeyManagedAuditReceipts -->
+<!-- source: pkg/zefs/keys.go -- KeyManagedHubAddress, KeyManagedHubToken, KeyManagedHubCA, KeyManagedHubTrust, KeyManagedFirstStartDNS, KeyManagedBaseVersion, KeyManagedChainState, KeyManagedAuditReceipts -->
 <!-- source: internal/component/managed/baseline.go -- StoreBaseline -->
 <!-- source: cmd/ze/ze_core_start.go -- isManaged -->
 

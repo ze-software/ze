@@ -1,0 +1,55 @@
+# Test: explicit `ze config import-host-dns` imports non-loopback /etc/resolv.conf servers and warns on loopback stubs
+# QUESTION: Does `ze config import-host-dns --dry-run` preview imported servers and warn on
+#           loopback stub `127.0.0.53` without writing `ze.conf`, and does a real run write valid
+#           YANG `system { name-server <ip> { source-address auto; } }` atomically while refusing
+#           a loopback-only `/etc/resolv.conf`?
+# Why not a unit test: exercises the real `ze config import-host-dns` binary reading `/etc/resolv.conf`
+#           inside an isolated Linux mount namespace (`le test fixture dns/resolv-decoy --mount`)
+#           and publishing a validated `ze.conf` through atomic rename.
+# VALIDATES: spec-names-never-through-resolv-conf AC-37.
+# PREVENTS: `--dry-run` mutating `ze.conf`, silently importing loopback stub `127.0.0.53` as a
+#           router resolver, emitting invalid YANG syntax, or sending DNS queries to the decoy.
+#
+# Requires Linux mount namespaces and CAP_NET_BIND_SERVICE (`dns/resolv-decoy --mount`
+# binds 127.0.0.53:53 and bind-mounts /etc/resolv.conf without modifying the host file).
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=30s
+option=env:var=NO_COLOR:value=1
+
+tmpfs=base.conf:terminator=EOF_BASE
+system {
+    host import-test;
+}
+EOF_BASE
+
+# 1. --dry-run previews 192.0.2.53, warns on loopback stub 127.0.0.53, and writes nothing.
+cmd=foreground:seq=1:exec=le test fixture dns/resolv-decoy --mount --resolv-extra "nameserver 192.0.2.53" -- ze --config-file base.conf config import-host-dns --dry-run:exit=0
+expect=stdout:contains=dry-run: would import 1 DNS server(s) into
+expect=stdout:contains=192.0.2.53
+expect=stderr:contains=warning: skipping loopback stub nameserver 127.0.0.53 from /etc/resolv.conf
+
+# Verify --dry-run left base.conf unchanged.
+cmd=foreground:seq=2:exec=cat base.conf:exit=0
+reject=stdout:contains=name-server
+
+# 2. Real run writes valid system { name-server 192.0.2.53 { source-address auto; } } atomically and still warns on 127.0.0.53.
+cmd=foreground:seq=3:exec=le test fixture dns/resolv-decoy --mount --resolv-extra "nameserver 192.0.2.53" -- ze --config-file base.conf config import-host-dns:exit=0
+expect=stdout:contains=imported 1 DNS server(s) into
+expect=stdout:contains=192.0.2.53
+expect=stderr:contains=warning: skipping loopback stub nameserver 127.0.0.53 from /etc/resolv.conf
+
+# 3. Imported config validates cleanly under YANG and carries 192.0.2.53 with source-address auto, not 127.0.0.53.
+cmd=foreground:seq=4:exec=ze config validate base.conf:exit=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=5:exec=cat base.conf:exit=0
+expect=stdout:contains=name-server 192.0.2.53
+expect=stdout:contains=source-address auto
+reject=stdout:contains=127.0.0.53
+
+# 4. Loopback-only /etc/resolv.conf warns and refuses with exit 1.
+cmd=foreground:seq=6:exec=le test fixture dns/resolv-decoy --mount --expect-exit 1 -- ze --config-file base.conf config import-host-dns:exit=0
+expect=stderr:contains=warning: skipping loopback stub nameserver 127.0.0.53 from /etc/resolv.conf
+expect=stderr:contains=no usable non-loopback nameservers found in /etc/resolv.conf

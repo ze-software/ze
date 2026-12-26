@@ -57,8 +57,10 @@ func TestLogRingFilterLevel(t *testing.T) {
 
 func TestLogRingFilterComponent(t *testing.T) {
 	r := newLogRing(10)
+	r.syncSyslogTargets([]string{"192.0.2.50:514"})
 	r.append(LogEntry{Level: levelError, Component: "bgp", Message: "a"})
 	r.append(LogEntry{Level: levelWarn, Component: "l2tp", Message: "b"})
+	r.append(LogEntry{Level: levelWarn, Component: "bgp.gr", Message: "c"})
 
 	snap, err := r.Snapshot(0, "", "l2tp")
 	if err != nil {
@@ -69,6 +71,24 @@ func TestLogRingFilterComponent(t *testing.T) {
 	}
 	if snap[0].Component != "l2tp" {
 		t.Errorf("component = %s, want l2tp", snap[0].Component)
+	}
+
+	// Hyphenated and whitespace-padded subsystem filters match the canonical dot form.
+	for _, filter := range []string{"bgp-gr", " bgp-gr ", "bgp.gr"} {
+		snap, err = r.Snapshot(0, "", filter)
+		if err != nil {
+			t.Fatalf("Snapshot(component %q): %v", filter, err)
+		}
+		if len(snap) != 1 || snap[0].Component != "bgp.gr" {
+			t.Fatalf("Snapshot(component %q) = %+v, want 1 bgp.gr entry", filter, snap)
+		}
+		pending, _, _, pendErr := r.PendingSnapshot(0, "", filter, "", "192.0.2.50:514")
+		if pendErr != nil {
+			t.Fatalf("PendingSnapshot(component %q): %v", filter, pendErr)
+		}
+		if len(pending) != 1 || pending[0].Component != "bgp.gr" {
+			t.Fatalf("PendingSnapshot(component %q) = %+v, want 1 bgp.gr entry", filter, pending)
+		}
 	}
 }
 

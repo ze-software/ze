@@ -3,6 +3,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -41,7 +42,11 @@ func cmdIRR(ctx context.Context, args []string) int {
 
 	if strings.TrimSpace(*serverFlag) == "" {
 		var fix textbuf.Buffer
-		fix.Str("ze resolve irr --server ").Str(irr.SuggestedWhoisServer).Byte(' ').Str(op).Byte(' ').Str(name)
+		fix.Str("ze ")
+		if !HasOfflineDNSServer() {
+			fix.Str(`--system-name-server "`).Str(exampleNameServerFlagVal).Str(`" `)
+		}
+		fix.Str(formatOfflineResolveSubcommand("irr", "--server", irr.SuggestedWhoisServer, op, name))
 		refusal := opererr.New(
 			"ze resolve irr: --server is required",
 			"Ze contacts no whois server that the command does not name",
@@ -50,6 +55,19 @@ func cmdIRR(ctx context.Context, args []string) int {
 		_, _ = os.Stderr.WriteString("error: " + refusal.Error() + "\n")
 		return exitError
 	}
+
+	subCmd := formatOfflineResolveSubcommand("irr", "--server", *serverFlag, op, name)
+	var addrCmd textbuf.Buffer
+	addrCmd.Str("ze resolve irr --server 192.0.2.1 ").Str(op).Byte(' ').Str(name)
+	cleanupDNS, dnsErr := InitOfflineDNS(OfflineDNSOptions{
+		OfflineCommand:        subCmd,
+		OfflineAddressCommand: addrCmd.String(),
+	})
+	if dnsErr != nil {
+		_, _ = os.Stderr.WriteString("error: " + dnsErr.Error() + "\n")
+		return exitError
+	}
+	defer cleanupDNS()
 
 	c, err := irr.NewIRR(*serverFlag)
 	if err != nil {
@@ -63,7 +81,7 @@ func cmdIRR(ctx context.Context, args []string) int {
 	case opASSet:
 		asns, err := c.ResolveASSet(ctx, name)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			writeResolveCLIError(err)
 			return exitError
 		}
 		if len(asns) == 0 {
@@ -77,7 +95,7 @@ func cmdIRR(ctx context.Context, args []string) int {
 	case "prefix":
 		pl, err := c.LookupPrefixes(ctx, name)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			writeResolveCLIError(err)
 			return exitError
 		}
 		if pl.Empty() {
@@ -98,6 +116,14 @@ func cmdIRR(ctx context.Context, args []string) int {
 	}
 
 	return exitOK
+}
+
+func writeResolveCLIError(err error) {
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+		_, _ = os.Stderr.WriteString("error: " + opErr.Error() + "\n")
+		return
+	}
+	fmt.Fprintf(os.Stderr, "error: %v\n", err)
 }
 
 func irrUsage() {

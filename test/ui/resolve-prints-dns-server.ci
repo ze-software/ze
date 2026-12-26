@@ -1,0 +1,63 @@
+# Test: offline `ze resolve irr` and `ze resolve peeringdb` print runnable Section 4 fixes and use `--system-name-server`
+# QUESTION: Do offline `ze resolve irr` and `ze resolve peeringdb` include `--system-name-server`
+#           in their missing-server fix only when no offline DNS server exists, refuse with the
+#           top-of-Section-4 DNS refusal when given a hostname without DNS, and query the supplied
+#           `--system-name-server` (and succeed against a local IRR server) once provided?
+# Why not a unit test: proves real `ze` CLI dispatch, global `--system-name-server` flag binding,
+#           offline DNS resolver registration, and live exchanges against `le mock dns` and
+#           `le mock irr`.
+# VALIDATES: spec-names-never-through-resolv-conf AC-26.
+# PREVENTS: missing-server fixes that fail when typed without DNS, redundant `--system-name-server`
+#           when DNS is already supplied, or hostname lookups falling back to `/etc/resolv.conf`.
+#
+# Note: `le mock dns` currently serves only its built-in zone (no `--record` flag to answer
+# `whois.example.test -> 127.0.0.1`), so step 7 proves `ze resolve irr` queries `le mock dns`
+# on `$PORT` for `whois.example.test. A`, and step 8 proves end-to-end IRR expansion against
+# `le mock irr` on `localhost:$PORT2` with `--system-name-server` active.
+
+option=timeout:value=30s
+option=env:var=NO_COLOR:value=1
+option=env:var=ze.config.dir:value=.
+
+cmd=background:seq=1:name=dns:exec=le mock dns --port $PORT --log-queries:ready=le mock dns: listening on port
+expect=stderr:contains=le mock dns: query whois.example.test. A
+
+cmd=background:seq=2:name=irr:exec=le mock irr --port $PORT2:ready=le mock irr: listening on port
+
+# 1. Missing --server / --url with no offline DNS server -> exact Section 4 fix lines with --system-name-server.
+cmd=foreground:seq=3:exec=ze resolve irr as-set AS-EXAMPLE:exit=1
+expect=stderr:contains=fix: ze --system-name-server "192.0.2.53 source-address auto" resolve irr --server whois.radb.net as-set AS-EXAMPLE
+
+cmd=foreground:seq=4:exec=ze resolve peeringdb as-set 65001:exit=1
+expect=stderr:contains=fix: ze --system-name-server "192.0.2.53 source-address auto" resolve peeringdb --url https://www.peeringdb.com as-set 65001
+
+# 2. Missing --server / --url with --system-name-server already supplied -> omits --system-name-server from fix.
+cmd=foreground:seq=5:exec=ze --system-name-server "127.0.0.1:$PORT source-address auto" resolve irr as-set AS-EXAMPLE:exit=1
+expect=stderr:contains=fix: ze resolve irr --server whois.radb.net as-set AS-EXAMPLE
+reject=stderr:contains=--system-name-server
+
+cmd=foreground:seq=6:exec=ze --system-name-server "127.0.0.1:$PORT source-address auto" resolve peeringdb as-set 65001:exit=1
+expect=stderr:contains=fix: ze resolve peeringdb --url https://www.peeringdb.com as-set 65001
+reject=stderr:contains=--system-name-server
+
+# 3. Target server given as a hostname with no DNS server -> top-of-Section-4 3-way DNS refusal.
+cmd=foreground:seq=7:exec=ze resolve irr --server whois.example.test:$PORT2 as-set AS-TEST:exit=1
+expect=stderr:contains=whois.example.test does not resolve: no DNS server is configured
+expect=stderr:contains=Ze does not use the DNS servers of this computer (/etc/resolv.conf)
+expect=stderr:pattern=ze --system-name-server "192\.0\.2\.53 source-address auto" resolve irr --server whois\.example\.test:[0-9]+ as-set AS-TEST
+expect=stderr:contains=ze config import-host-dns
+
+cmd=foreground:seq=8:exec=ze resolve peeringdb --url https://peeringdb.example.test:$PORT3 as-set 65001:exit=1
+expect=stderr:contains=peeringdb.example.test does not resolve: no DNS server is configured
+expect=stderr:pattern=ze --system-name-server "192\.0\.2\.53 source-address auto" resolve peeringdb --url https://peeringdb\.example\.test:[0-9]+ as-set 65001
+
+# 4. With --system-name-server pointing at le mock dns, hostname query reaches le mock dns (not refused for missing DNS).
+cmd=foreground:seq=9:exec=ze --system-name-server "127.0.0.1:$PORT source-address auto" resolve irr --server whois.example.test:$PORT2 as-set AS-TEST:exit=1
+reject=stderr:contains=no DNS server is configured
+
+# 5. Live IRR expansion against le mock irr succeeds with --system-name-server active.
+cmd=foreground:seq=10:exec=ze --system-name-server "127.0.0.1:$PORT source-address auto" resolve irr --server localhost:$PORT2 as-set AS-TEST:exit=0
+expect=stdout:contains=65001
+
+cmd=stop:seq=11:name=dns:signal=term
+cmd=stop:seq=12:name=irr:signal=term

@@ -6,11 +6,11 @@ import (
 	"context"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -41,17 +41,12 @@ func TestNetworkParticipantIsRegistered(t *testing.T) {
 			func(context.Context, Config) error { return nil })
 	})
 
-	prevDir, prevHost := resolvBaseDir, hostResolvPath
+	prevDir := resolvBaseDir
 	resolvBaseDir = t.TempDir()
-	hostResolvPath = filepath.Join(t.TempDir(), "resolv.conf")
-	t.Cleanup(func() {
-		resolvBaseDir = prevDir
-		hostResolvPath = prevHost
-	})
-	if err := os.WriteFile(hostResolvPath, []byte("nameserver 192.0.2.53\n"), 0o644); err != nil {
-		t.Fatalf("write fake host resolv.conf: %v", err)
-	}
-	p := &participant{manager: newManager()}
+	t.Cleanup(func() { resolvBaseDir = prevDir })
+	m := newManager()
+	pushRouterSnapshot(t, m, 1, []netip.Addr{netip.MustParseAddr("192.0.2.53")}, dnssource.ClassConfigured)
+	p := &participant{manager: m}
 	mounts, err := p.Contribute(context.Background(), "web")
 	if err != nil {
 		t.Fatalf("contribute: %v", err)
@@ -96,19 +91,13 @@ func TestParticipantSkipsUnattachedInstances(t *testing.T) {
 // network entry nor one sharing the host's network namespace sends link
 // requests at Created or Ended, while both still get and clean up a resolver file.
 func TestParticipantSkipsHostAndUnattachedInstances(t *testing.T) {
-	prevDir, prevHost := resolvBaseDir, hostResolvPath
+	prevDir := resolvBaseDir
 	resolvBaseDir = t.TempDir()
-	hostResolvPath = filepath.Join(t.TempDir(), "resolv.conf")
-	t.Cleanup(func() {
-		resolvBaseDir = prevDir
-		hostResolvPath = prevHost
-	})
-	if err := os.WriteFile(hostResolvPath, []byte("nameserver 192.0.2.53\n"), 0o644); err != nil {
-		t.Fatalf("write fake host resolv.conf: %v", err)
-	}
+	t.Cleanup(func() { resolvBaseDir = prevDir })
 
 	engine := newFakeEngine()
 	m := newManager()
+	pushRouterSnapshot(t, m, 1, []netip.Addr{netip.MustParseAddr("192.0.2.53")}, dnssource.ClassConfigured)
 	m.receive(engine)
 	cfg := mustParse(t, `{"network":{"lan":{"prefix":["10.88.0.0/24"]}},"instance":{"web":{"network":[{"name":"lan"}]},"lone":{},"host":{"host-namespace":["network"],"name-server":["198.51.100.53"]}}}`)
 	if err := m.apply(context.Background(), cfg); err != nil {

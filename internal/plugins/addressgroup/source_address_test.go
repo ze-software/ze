@@ -7,6 +7,7 @@ package addressgroup
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -273,7 +274,7 @@ func TestURLFetchBindsSource(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	fetcher := newURLFetcher(nil, nil)
+	fetcher := newURLFetcher(nil)
 	defer fetcher.closeIdleConnections()
 
 	t.Run("concrete-loopback-source", func(t *testing.T) {
@@ -338,21 +339,23 @@ func TestURLFetchBindsSource(t *testing.T) {
 		}
 	})
 
-	t.Run("hostname-queries-only-source-family", func(t *testing.T) {
-		var sawAAAA atomic.Bool
-		var sawA atomic.Bool
+	t.Run("hostname-dials-only-source-family", func(t *testing.T) {
+		t.Cleanup(network.SetHostsFilePath(""))
 		_, port, err := net.SplitHostPort(srv.Listener.Addr().String())
 		if err != nil {
 			t.Fatalf("split listener addr: %v", err)
 		}
-		famFetcher := newURLFetcher(func(_ context.Context, _ string, qtype uint16) ([]string, uint32, string, error) {
+		var sawA atomic.Bool
+		restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, _ string, qtype uint16) ([]string, uint32, string, error) {
 			if qtype == mdns.TypeAAAA {
-				sawAAAA.Store(true)
 				return []string{"::1"}, 60, dns.StatusSuccess.String(), nil
 			}
 			sawA.Store(true)
 			return []string{"::1", "127.0.0.1"}, 60, dns.StatusSuccess.String(), nil
-		}, nil)
+		}))
+		t.Cleanup(restoreDNS)
+
+		famFetcher := newURLFetcher(nil)
 		defer famFetcher.closeIdleConnections()
 
 		v4Src, err := network.ParseSourceAddress("127.0.0.1")
@@ -367,8 +370,29 @@ func TestURLFetchBindsSource(t *testing.T) {
 		if !sawA.Load() {
 			t.Fatal("expected TypeA query for IPv4 source")
 		}
-		if sawAAAA.Load() {
-			t.Fatal("unexpected TypeAAAA query for IPv4 source")
+		if gotRemoteIP != "127.0.0.1" {
+			t.Fatalf("server observed source IP %q, want 127.0.0.1", gotRemoteIP)
+		}
+
+		// When DNS answers only IPv6 for an IPv4 source, RealDialer refuses
+		// without opening any socket. Close idle keep-alive connections from
+		// the preceding request so the transport dials fresh.
+		famFetcher.closeIdleConnections()
+		restoreV6Only := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, _ string, qtype uint16) ([]string, uint32, string, error) {
+			if qtype == mdns.TypeAAAA {
+				return []string{"::1"}, 60, dns.StatusSuccess.String(), nil
+			}
+			return nil, 60, dns.StatusSuccess.String(), nil
+		}))
+		t.Cleanup(restoreV6Only)
+
+		before := hits.Load()
+		v6OnlyRes := fetchURL(context.Background(), famFetcher, target, v4Src)
+		if !errors.Is(v6OnlyRes.err, network.ErrSourceFamilyMismatch) {
+			t.Fatalf("fetchURL(v6-only hostname, 127.0.0.1) err = %v, want ErrSourceFamilyMismatch", v6OnlyRes.err)
+		}
+		if hits.Load() != before {
+			t.Fatalf("server received %d unexpected requests", hits.Load()-before)
 		}
 	})
 }

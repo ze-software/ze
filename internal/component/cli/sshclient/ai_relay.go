@@ -19,6 +19,7 @@ import (
 
 	gossh "golang.org/x/crypto/ssh"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -288,16 +289,9 @@ func buildAIRelayHTTPClient(baseURL *url.URL, override *http.Client) *http.Clien
 }
 
 func newAIRelayTransport() http.RoundTripper {
-	if def, ok := http.DefaultTransport.(*http.Transport); ok {
-		cloned := def.Clone()
-		cloned.ResponseHeaderTimeout = aiResponseHeaderTimeout
-		return cloned
-	}
-	return &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		ForceAttemptHTTP2:     true,
-		ResponseHeaderTimeout: aiResponseHeaderTimeout,
-	}
+	cloned := network.CloneDefaultHTTPTransport()
+	cloned.ResponseHeaderTimeout = aiResponseHeaderTimeout
+	return cloned
 }
 
 func handleAIChannel(relayCtx context.Context, ch gossh.Channel, cfg *AIForwardConfig, httpClient *http.Client) {

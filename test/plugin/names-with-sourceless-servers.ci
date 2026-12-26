@@ -1,0 +1,83 @@
+# Test: sourceless system name-server refuses lookups with exact fix and recovers on live commit
+# QUESTION: When Ze starts with a system name-server entry that states no
+#           source-address, does a hostname lookup refuse with "states no
+#           source-address" and the fix naming that server, does show doctor
+#           report doctor-dns-no-server with that fix, and after committing
+#           `set system name-server 127.0.0.1 source-address auto` do names
+#           resolve with no restart and doctor-dns-no-server clear?
+# Why not a unit test: proves startup tolerance for an un-sourced entry, live
+# refusal classification across ProcessResolvers, doctor reporting, and live
+# commit recovery without restarting the daemon.
+# VALIDATES: spec-names-never-through-resolv-conf AC-25, Wiring Test row 7, User Story 5.
+# PREVENTS: sourceless name-server entries silently querying from an OS-chosen
+#           address, emitting the generic "none configured" fix instead of naming
+#           the offending server, or keeping doctor-dns-no-server after repair.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=sourceless.conf:refused=config-validator-unavailable:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	name-server 127.0.0.1 {
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=fix-source.script:terminator=EOF_SCRIPT
+send set system name-server 127.0.0.1 source-address auto
+send commit now
+wait Session committed:
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=dns:exec=le mock dns --port 53 --log-queries:ready=le mock dns: listening on port
+cmd=background:seq=3:name=daemon:exec=ze start sourceless.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# 1. Lookup refuses naming 127.0.0.1 and "states no source-address".
+cmd=foreground:seq=4:exec=ze cli -c "show tcp-check web.example.test $PORT3 timeout 2s | json":exit=0
+expect=stdout:contains=system name-server 127.0.0.1 states no source-address
+expect=stdout:contains=set system name-server 127.0.0.1 source-address auto
+
+# 2. show doctor reports doctor-dns-no-server with the exact fix.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-dns-no-server "states no source-address" web.example.test "set system name-server 127.0.0.1 source-address auto":exit=0
+expect=stdout:contains=OK:
+
+# 3. Committing source-address auto resolves names and clears doctor-dns-no-server with no restart.
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT2 sourceless.conf fix-source.script:exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show dns lookup web.example.test type A | json" 203.0.113.10:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=8:exec=le test fixture daemon/await-absent doctor-dns-no-server "show doctor | json":exit=0
+
+cmd=stop:seq=9:name=daemon:signal=term
+cmd=stop:seq=10:name=dns:signal=term

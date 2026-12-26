@@ -5,9 +5,13 @@
 package main
 
 import (
+	"net"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // TestIsLocalhostPprof verifies pprof address localhost validation.
@@ -43,4 +47,24 @@ func TestIsLocalhostPprof(t *testing.T) {
 			assert.Equal(t, tt.want, got, "isLocalhostPprof(%q)", tt.addr)
 		})
 	}
+}
+
+// TestListenPprofUsesSharedListener proves that pprof binds localhost:0 to
+// 127.0.0.1 through Ze's shared listener while EnforceNoResolvConf is active,
+// without consulting Go's default resolver.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-33 -- --pprof localhost
+// listens on 127.0.0.1 without invoking Go's resolver.
+// PREVENTS: http.ListenAndServe("localhost:...", nil) calling net.DefaultResolver.
+func TestListenPprofUsesSharedListener(t *testing.T) {
+	restore := network.EnforceNoResolvConf()
+	t.Cleanup(restore)
+
+	ln, err := listenPprof(t.Context(), "localhost:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { ln.Close() }) //nolint:errcheck // test cleanup
+
+	host, _, splitErr := net.SplitHostPort(ln.Addr().String())
+	require.NoError(t, splitErr)
+	assert.Equal(t, "127.0.0.1", host)
 }

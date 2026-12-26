@@ -189,13 +189,13 @@ func TestShowSystemSubsystemListIsTheOnlySubsystemList(t *testing.T) {
 	intProc := process.NewProcess(plugin.PluginConfig{Name: "in-daemon-sub", Internal: true})
 	intProc.SetRunning(true)
 	intProc.SetStage(plugin.StageRunning)
-	require.NoError(t, pm.AddProcess(intProc.Name(), intProc))
+	require.NoError(t, pm.Add(intProc.Key(), intProc))
 
 	extProc := process.NewProcess(plugin.PluginConfig{Name: "forked-sub"})
 	setShowProcessExternalForTest(t, extProc, forkedPID)
 	extProc.SetRunning(true)
 	extProc.SetStage(plugin.StageRunning)
-	require.NoError(t, pm.AddProcess(extProc.Name(), extProc))
+	require.NoError(t, pm.Add(extProc.Key(), extProc))
 
 	srv.SetProcessManagerForTest(pm)
 	ctx := &pluginserver.CommandContext{Server: srv}

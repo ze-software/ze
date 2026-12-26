@@ -16,6 +16,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -29,7 +30,14 @@ func containerSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: sysctlevents.Namespace + ":" + sysctlevents.EventDefault},
 		{Message: sysctlevents.Namespace + ":" + sysctlevents.EventClearSourceDefaults},
+		{Message: dnssource.Namespace + ":" + dnssource.SnapshotRequestEventType},
 		{Message: "cli:show firewall applied-destinations"},
+	}
+}
+
+func containerReceives() []rpc.MessageReceiveDecl {
+	return []rpc.MessageReceiveDecl{
+		{Message: dnssource.Namespace + ":" + dnssource.SnapshotEventType},
 	}
 }
 
@@ -97,6 +105,7 @@ func registerContainer() {
 		// starts after them when they are loaded. StartAfter loads neither: a
 		// config with no container network needs neither component.
 		StartAfter: []string{"interface", "firewall"},
+		Receives:   containerReceives(),
 		Sends:      containerSends(),
 		RunEngine:  runContainerEngine,
 		Commands:   commandDecls(),

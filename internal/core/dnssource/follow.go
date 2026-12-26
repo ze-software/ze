@@ -7,6 +7,7 @@ package dnssource
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -46,6 +47,7 @@ type Follower struct {
 	held     bool
 	sequence uint64
 	records  []Record
+	router   ConsumerSelection
 	// replay is closed once the consumer applied the replay the engine
 	// answers its snapshot-request with, or the replay can no longer arrive.
 	// nil when no replay is expected (the zero Follower, a test's): then
@@ -146,6 +148,8 @@ func (f *Follower) AcceptSnapshot(snapshot *Snapshot) (fresh bool) {
 	f.held = true
 	f.sequence = snapshot.Sequence
 	f.records = slices.Clone(snapshot.Records)
+	f.router = snapshot.Router
+	f.router.Servers = slices.Clone(snapshot.Router.Servers)
 	return true
 }
 
@@ -155,6 +159,15 @@ func (f *Follower) Records() []Record {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.records)
+}
+
+// RouterServers answers the router's selected DNS servers from the newest
+// snapshot kept, in selection order; nil before the first snapshot or when
+// the router holds no servers. The slice is a copy the caller may keep.
+func (f *Follower) RouterServers() []netip.Addr {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.router.Servers)
 }
 
 // Held reports whether any snapshot was kept. A consumer that evaluates a

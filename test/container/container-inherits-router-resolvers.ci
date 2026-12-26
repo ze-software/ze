@@ -1,0 +1,134 @@
+# Test: container without its own name-server inherits router resolvers only, and writes an empty resolver file + doctor-container-resolver-empty when none exist
+# QUESTION: Does a container with no `name-server` inherit strictly the router's configured
+#           non-loopback DNS servers (never host `/etc/resolv.conf`), and when the router has
+#           no DNS servers at all, does Ze write `# no resolvers configured` with zero `nameserver`
+#           lines and report `doctor-container-resolver-empty` in `show doctor`?
+# Why not a unit test: verifies the live daemon's `dnssource.Follower` snapshot propagation into
+#           `internal/plugins/container/network`, the bind-mounted container `/etc/resolv.conf`,
+#           and live `show doctor | json` reporting over SSH.
+# VALIDATES: spec-names-never-through-resolv-conf AC-14 (configured router server inheritance),
+#           AC-15 (empty resolver file and `doctor-container-resolver-empty` when no server exists).
+# PREVENTS: containers inheriting host `/etc/resolv.conf` servers (such as the QEMU guest's
+#           8.8.8.8) or starting silently with an empty resolver file and no doctor warning.
+#
+# caps: sys-admin for containers, net-admin for bridge/veth/nft.
+
+option=needs-linux:caps=net-admin,sys-admin
+option=exclusive:group=container
+option=timeout:value=240s
+option=env:var=ze.test.container.store:value=/run/ze-container-test-$PORT
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=configured.conf:terminator=EOF_CONF1
+system {
+	name-server 192.0.2.53 {
+		source-address auto;
+	}
+	name-server 127.0.0.1 {
+		source-address auto;
+	}
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance networked-inherit-configured {
+		image probe
+		network lan {
+		}
+	}
+}
+EOF_CONF1
+
+tmpfs=no-servers.conf:terminator=EOF_CONF2
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+interface {
+	backend kernel
+}
+firewall {
+	backend kernel
+}
+container {
+	network lan {
+		prefix 10.88.0.0/24
+	}
+	instance networked-inherit-empty {
+		image probe
+		network lan {
+		}
+	}
+}
+EOF_CONF2
+
+# Part 1 (AC-14): router has configured 192.0.2.53 + loopback 127.0.0.1; container inherits exact 192.0.2.53 (zero host /etc/resolv.conf servers).
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=2:exec=ze start configured.conf:name=daemon1:ready=Ze running.
+
+cmd=foreground:seq=3:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked-inherit-configured 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=4:exec=ze-containerprobe resolver networked-inherit-configured exact 192.0.2.53:exit=0
+expect=stdout:contains=probe: networked-inherit-configured resolv.conf=
+
+cmd=stop:seq=5:name=daemon1:signal=term
+cmd=foreground:seq=6:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-inherit-configured:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+
+# Part 2 (AC-15): router has zero DNS servers; container receives empty resolver file and doctor-container-resolver-empty is reported.
+cmd=foreground:seq=7:exec=ze-containerprobe reset /run/ze-container-test-$PORT:exit=0
+cmd=background:seq=8:exec=ze start no-servers.conf:name=daemon2:ready=Ze running.
+
+cmd=foreground:seq=9:exec=ze-containerprobe networked /run/ze-container-test-$PORT networked-inherit-empty 10.88.0.2/24 10.88.0.1 1500:timeout=45s:exit=0
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=10:exec=cat /run/ze-container/resolv/networked-inherit-empty.conf:exit=0
+expect=stdout:contains=# no resolvers configured
+reject=stdout:contains=nameserver
+
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer doctor-container-resolver-empty "show doctor | json":timeout=30s:exit=0
+
+cmd=stop:seq=12:name=daemon2:signal=term
+cmd=foreground:seq=13:exec=ze-containerprobe gone /run/ze-container-test-$PORT networked-inherit-empty:timeout=50s:exit=0
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=14:exec=ze-containerprobe absent /run/ze-container/resolv/networked-inherit-configured.conf /run/ze-container/resolv/networked-inherit-empty.conf:exit=0
+expect=stdout:contains=probe: /run/ze-container/resolv/networked-inherit-empty.conf is absent

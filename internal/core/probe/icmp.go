@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"strconv"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -150,7 +151,7 @@ func (f Family) String() string {
 	}
 }
 
-// network is the net.Resolver network name that holds a lookup to f.
+// network is the IP network name ("ip", "ip4", or "ip6") matching f.
 func (f Family) network() string {
 	switch f {
 	case FamilyIPv4:
@@ -194,13 +195,14 @@ func FamilyOf(addr netip.Addr) Family {
 // letting the conflict surface later as a socket bind failure naming neither.
 var ErrFamilyMismatch = errors.New("no address in the requested family")
 
-// ResolveTarget parses s as an IP address, or resolves it as a hostname and
-// returns the first address found. family holds both routes to one address
-// family; a target with no address in it returns ErrFamilyMismatch. An
-// IPv4-mapped IPv6 literal is unmapped, so the address that comes back always
-// names the socket family the probe opens. An IPv6 zone comes back as the name
-// of its interface, the form a reply's source carries, and a zone that selects
-// no interface is refused with an *opererr.Error.
+// ResolveTarget parses s as an IP address, or resolves it as a hostname via
+// Ze's shared LookupHost seam and returns the first matching address found.
+// family holds both routes to one address family; a target with no address in
+// it returns ErrFamilyMismatch. An IPv4-mapped IPv6 literal is unmapped, so the
+// address that comes back always names the socket family the probe opens. An
+// IPv6 zone comes back as the name of its interface, the form a reply's source
+// carries, and a zone that selects no interface is refused with an
+// *opererr.Error.
 func ResolveTarget(s string, family Family) (netip.Addr, error) {
 	if addr, err := netip.ParseAddr(s); err == nil {
 		addr = addr.Unmap()
@@ -209,20 +211,23 @@ func ResolveTarget(s string, family Family) (netip.Addr, error) {
 		}
 		return interfaceZone(addr)
 	}
-	ips, err := net.DefaultResolver.LookupNetIP(context.Background(), family.network(), s)
+	addrs, err := network.LookupHost(context.Background(), s)
 	if err != nil {
 		if family != FamilyAny && familyAbsent(err) {
 			return netip.Addr{}, familyMismatch(s)
 		}
 		return netip.Addr{}, err
 	}
-	if len(ips) == 0 {
-		if family != FamilyAny {
-			return netip.Addr{}, familyMismatch(s)
+	for _, addr := range addrs {
+		unmapped := addr.Unmap()
+		if family.holds(unmapped) {
+			return interfaceZone(unmapped)
 		}
-		return netip.Addr{}, fmt.Errorf("no addresses for %q", s)
 	}
-	return interfaceZone(ips[0].Unmap())
+	if family != FamilyAny {
+		return netip.Addr{}, familyMismatch(s)
+	}
+	return netip.Addr{}, fmt.Errorf("no addresses for %q", s)
 }
 
 // ResolveTargetFrom resolves target in the family of source, the address the
@@ -246,13 +251,14 @@ func ResolveTargetFrom(target string, source netip.Addr) (netip.Addr, error) {
 }
 
 // familyAbsent reports whether a family-constrained lookup failed because the
-// target carries no address in that family. LookupNetIP answers that in two
-// shapes: a name whose records are all of the other family gives *net.AddrError
-// ("no suitable address found"), and a name with no record at all in the asked
-// family gives *net.DNSError with IsNotFound. Every other failure (SERVFAIL, a
-// timeout, a refused query) says nothing about the family, so the caller
-// reports it as itself rather than blaming the source address for it.
+// target carries no address in that family. Every other failure (no DNS server
+// configured, SERVFAIL, a timeout, a refused query) says nothing about the
+// family, so the caller reports it as itself rather than blaming the source
+// address for it.
 func familyAbsent(err error) bool {
+	if errors.Is(err, network.ErrHostNotFound) {
+		return true
+	}
 	if _, ok := errors.AsType[*net.AddrError](err); ok {
 		return true
 	}

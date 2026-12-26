@@ -29,8 +29,17 @@ const (
 	// dnsHost is the name server's host octet on the lab network. 2 to 5 are the
 	// daemons and the NAT box, 6 and 7 the NAT box's public addresses.
 	dnsHost = 8
-	// dnsIP is dnsHost on the lab network: the one address Ze's resolv.conf names.
+	// dnsIP is dnsHost on the lab network: the address each DNS scenario configures
+	// under `system name-server 172.28.0.8 { source-address auto; }`.
 	dnsIP = "172.28.0.8"
+
+	// decoyDNSIP is the decoy name server address mounted in Ze's /etc/resolv.conf.
+	// The decoy dnsmasq answers every declared name with decoyWrongAnswerIP and logs
+	// every query to decoyDNSLogPath so AC-3 proves Ze never reads /etc/resolv.conf.
+	decoyDNSIP         = "172.28.0.9"
+	decoyWrongAnswerIP = "172.28.0.99"
+	decoyCanaryName    = "canary.decoy.invalid"
+	decoyDNSLogPath    = "/tmp/decoy-dns.log"
 
 	// dnsRecordsMax bounds a scenario's dns.conf. A scenario names the one or two
 	// peers it dials by name, so a longer file is a mistake rather than a need.
@@ -39,9 +48,9 @@ const (
 	// Section 2.3.4 limits a name to 255 octets on the wire, 253 in text).
 	dnsNameOctetsMax = 253
 
-	// zeResolvConfTarget is where Ze's resolver reads its servers. Docker mounts its
-	// own file there unless the container names a mount for that path, which the
-	// lab does, so Ze asks the lab name server and nothing else.
+	// zeResolvConfTarget is mounted over Docker's /etc/resolv.conf with the decoy
+	// server (decoyDNSIP), so any Ze lookup that reads /etc/resolv.conf hits the
+	// decoy instead of the configured system name-server (172.28.0.8).
 	zeResolvConfTarget = "/etc/resolv.conf"
 
 	// dnsAnswerTimeout bounds the wait for dnsmasq to answer once started. It binds
@@ -69,6 +78,7 @@ func readDNSConfig(directory string) ([]dnsRecord, error) {
 		return nil, fmt.Errorf("open %s: %w", dnsConfigName, err)
 	}
 	server := netip.MustParseAddr(dnsIP)
+	decoy := netip.MustParseAddr(decoyDNSIP)
 	records := make([]dnsRecord, 0, dnsRecordsMax)
 	for raw := range strings.SplitSeq(string(content), "\n") {
 		line := strings.TrimSpace(raw)
@@ -78,7 +88,7 @@ func readDNSConfig(directory string) ([]dnsRecord, error) {
 		if strings.HasPrefix(line, "#") {
 			continue
 		}
-		record, parseErr := parseDNSRecord(line, server)
+		record, parseErr := parseDNSRecord(line, server, decoy)
 		if parseErr != nil {
 			return nil, fmt.Errorf("%s in %s: %w", dnsConfigName, filepath.Base(directory), parseErr)
 		}
@@ -102,7 +112,7 @@ func readDNSConfig(directory string) ([]dnsRecord, error) {
 }
 
 // parseDNSRecord reads one non-comment line of dns.conf.
-func parseDNSRecord(line string, server netip.Addr) (dnsRecord, error) {
+func parseDNSRecord(line string, server, decoy netip.Addr) (dnsRecord, error) {
 	fields := strings.Fields(line)
 	if len(fields) != 2 {
 		return dnsRecord{}, fmt.Errorf("line %q is not <name> <ipv4>", line)
@@ -124,6 +134,9 @@ func parseDNSRecord(line string, server netip.Addr) (dnsRecord, error) {
 	}
 	if address == server {
 		return dnsRecord{}, fmt.Errorf("line %q: %s is the name server's own address", line, address)
+	}
+	if address == decoy {
+		return dnsRecord{}, fmt.Errorf("line %q: %s is the decoy name server's address", line, address)
 	}
 	return dnsRecord{name: name, address: address}, nil
 }
@@ -187,20 +200,99 @@ func dnsPeerConfig(container string) interoplab.PeerConfig {
 	}
 }
 
-// zeResolvConf writes the resolv.conf Ze's container mounts, naming the lab name
-// server alone, and answers the mount.
-//
-// One attempt with a one-second timeout: while the server is down a query is
-// refused at once (no listener on port 53), so a connect cycle fails fast and the
-// scenario's DNS-down phase measures Ze's backoff rather than the resolver's.
+// zeResolvConf writes the decoy resolv.conf mounted at /etc/resolv.conf in
+// Ze's container, naming decoyDNSIP (never dnsIP). Ze resolves names strictly
+// through `system name-server 172.28.0.8 { source-address auto; }`, so any
+// lookup reaching decoyDNSIP proves a regression to /etc/resolv.conf (AC-3).
 func zeResolvConf(workDir string) (interoplab.Mount, error) {
 	var tb textbuf.Buffer
-	content := tb.Str("nameserver ").Str(dnsIP).Str("\noptions timeout:1 attempts:1\n").String()
+	content := tb.Str("nameserver ").Str(decoyDNSIP).Str("\noptions timeout:1 attempts:1\n").String()
 	path := filepath.Join(workDir, "resolv.conf")
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil { //nolint:gosec // resolv.conf is world-readable by convention, and Ze may not run as the file's owner
-		return interoplab.Mount{}, fmt.Errorf("write Ze's resolv.conf: %w", err)
+		return interoplab.Mount{}, fmt.Errorf("write Ze's decoy resolv.conf: %w", err)
 	}
 	return interoplab.Mount{Source: path, Target: zeResolvConfTarget, ReadOnly: true}, nil
+}
+
+// decoyDNSMasqOptions are decoyDNSMasqCommand's fixed arguments. The decoy
+// binds only to decoyDNSIP, logs every query to decoyDNSLogPath, and answers
+// decoyCanaryName and each declared name with decoyWrongAnswerIP.
+var decoyDNSMasqOptions = []string{"dnsmasq", "--no-resolv", "--no-hosts", "--no-poll",
+	"--bind-interfaces", "--listen-address=" + decoyDNSIP, "--pid-file=/run/decoy-dnsmasq.pid",
+	"--log-queries", "--log-facility=" + decoyDNSLogPath,
+	"--host-record=" + decoyCanaryName + "," + decoyWrongAnswerIP}
+
+func decoyDNSMasqCommand(records []dnsRecord) []string {
+	command := make([]string, 0, len(decoyDNSMasqOptions)+len(records))
+	command = append(command, decoyDNSMasqOptions...)
+	var tb textbuf.Buffer
+	for _, record := range records {
+		command = append(command, tb.Reset().Str("--host-record=").Str(record.name).Byte(',').
+			Str(decoyWrongAnswerIP).String())
+	}
+	return command
+}
+
+// startDecoyDNS binds decoyDNSIP on the dns container, starts the decoy
+// dnsmasq listener, and sends one canary query (Risk R-4) to prove the decoy
+// recorder is live before checking that Ze sends nothing to it.
+func (l *scenarioLab) startDecoyDNS(ctx context.Context) error {
+	records, err := readDNSConfig(l.check.Source.Directory)
+	if err != nil {
+		return err
+	}
+	if _, err := l.exec(ctx, dnsPeer, "ip", "addr", "replace", decoyDNSIP+"/24", "dev", containerInterface); err != nil {
+		return fmt.Errorf("assign decoy DNS address %s: %w", decoyDNSIP, err)
+	}
+	if _, err := l.exec(ctx, dnsPeer, decoyDNSMasqCommand(records)...); err != nil {
+		return fmt.Errorf("start decoy dnsmasq on %s: %w", decoyDNSIP, err)
+	}
+	canaryAddr := netip.MustParseAddr(decoyWrongAnswerIP)
+	if err := l.waitDNSAnswerAt(ctx, dnsRecord{name: decoyCanaryName, address: canaryAddr}, decoyDNSIP); err != nil {
+		return fmt.Errorf("decoy DNS canary probe failed: %w", err)
+	}
+	logText, err := l.exec(ctx, dnsPeer, "cat", decoyDNSLogPath)
+	if err != nil {
+		return fmt.Errorf("read decoy DNS log after canary: %w", err)
+	}
+	if !strings.Contains(logText, decoyCanaryName) {
+		return interoplab.WithSearchedOutput(fmt.Errorf("decoy DNS log did not record canary query %s", decoyCanaryName), logText)
+	}
+	return nil
+}
+
+// requireDecoyUntouched proves AC-3: the decoy /etc/resolv.conf server
+// recorded the canary query and zero queries from Ze or for any scenario name.
+func (l *scenarioLab) requireDecoyUntouched(ctx context.Context) error {
+	records, err := readDNSConfig(l.check.Source.Directory)
+	if err != nil {
+		return err
+	}
+	logText, err := l.exec(ctx, dnsPeer, "cat", decoyDNSLogPath)
+	if err != nil {
+		return fmt.Errorf("read decoy DNS log: %w", err)
+	}
+	return decoyLogVerdict(logText, records)
+}
+
+func decoyLogVerdict(logText string, records []dnsRecord) error {
+	if !strings.Contains(logText, decoyCanaryName) {
+		return interoplab.WithSearchedOutput(fmt.Errorf("decoy DNS log lacks canary query %s; recorder was not active", decoyCanaryName), logText)
+	}
+	for line := range strings.SplitSeq(logText, "\n") {
+		if strings.Contains(line, decoyCanaryName) {
+			continue
+		}
+		if strings.Contains(line, "from "+zeIP) {
+			return interoplab.WithSearchedOutput(fmt.Errorf("decoy /etc/resolv.conf server received a DNS query from Ze (%s): %s", zeIP, line), logText)
+		}
+		for _, record := range records {
+			if strings.Contains(line, "query[") && strings.Contains(line, record.name) {
+				return interoplab.WithSearchedOutput(fmt.Errorf("decoy /etc/resolv.conf server received a query for %s: %s", record.name, line), logText)
+			}
+		}
+	}
+	return nil
 }
 
 // dnsmasqOptions are dnsmasqCommand's fixed arguments, ahead of the records.
@@ -244,8 +336,12 @@ func (l *scenarioLab) startDNS(ctx context.Context) error {
 // waitDNSAnswer waits until the name server answers record's name with its address,
 // asked over the lab network as Ze asks it.
 func (l *scenarioLab) waitDNSAnswer(ctx context.Context, record dnsRecord) error {
+	return l.waitDNSAnswerAt(ctx, record, dnsIP)
+}
+
+func (l *scenarioLab) waitDNSAnswerAt(ctx context.Context, record dnsRecord, serverIP string) error {
 	var tb textbuf.Buffer
-	description := tb.Str("lab name server answers ").Str(record.name).Str(" with ").
+	description := tb.Str("lab name server ").Str(serverIP).Str(" answers ").Str(record.name).Str(" with ").
 		Str(record.address.String()).String()
 	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
 		Timeout: dnsAnswerTimeout, Interval: time.Second, Description: description,
@@ -253,7 +349,7 @@ func (l *scenarioLab) waitDNSAnswer(ctx context.Context, record dnsRecord) error
 		// -type=a: a bare nslookup also asks for AAAA, which dnsmasq refuses for
 		// an IPv4-only host record, and busybox then exits 1 even though the A
 		// answer printed, so the wait never saw an answer it had.
-		return l.exec(probe, dnsPeer, "nslookup", "-type=a", record.name, dnsIP)
+		return l.exec(probe, dnsPeer, "nslookup", "-type=a", record.name, serverIP)
 	}, func(output string) bool {
 		return nslookupAnswers(output, record.address)
 	})

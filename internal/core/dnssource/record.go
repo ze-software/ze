@@ -199,6 +199,10 @@ type ConsumerSelection struct {
 	// on a configured entry, such as a learned server). Empty when a consumer
 	// supplies no per-server source metadata.
 	ServerSources []string `json:"server-sources,omitempty"`
+	// ServerPorts is optional per-server non-default UDP/TCP port aligned with
+	// Servers (0 means default port 53). Empty when every selected server uses
+	// default port 53.
+	ServerPorts []uint16 `json:"server-ports,omitempty"`
 	// Self are the Servers entries the self class contributed: Ze's own
 	// addresses, reachable only while some consumer Serves them.
 	Self []netip.Addr `json:"self,omitempty"`
@@ -238,6 +242,9 @@ func (c *ConsumerSelection) Equal(other *ConsumerSelection) bool {
 		return false
 	}
 	if !slices.Equal(c.ServerSources, other.ServerSources) {
+		return false
+	}
+	if !slices.Equal(c.ServerPorts, other.ServerPorts) {
 		return false
 	}
 	if !slices.Equal(c.Self, other.Self) {

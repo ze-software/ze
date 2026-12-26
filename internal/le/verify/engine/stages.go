@@ -331,6 +331,7 @@ func fullStages() []Stage {
 		stage("arch tier", "check"),
 		stage("rfc", "check"),
 		stage("arch iface-resolution"),
+		stage("arch name-resolution", "check"),
 		stage("plugin boundary", "check"),
 		stage("config coercion", "check"),
 		stage("deps", "check"),

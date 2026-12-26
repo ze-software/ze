@@ -130,6 +130,9 @@ func (m *Model) cmdCommitConfirmed(seconds int, force bool) (commandResult, erro
 	var reloadWarning string
 	if m.editor.HasReloadNotifier() {
 		reloadWarning = m.tryReload()
+		if reloadWarning == "" {
+			warnings = append(warnings, PostReloadCommitWarnings()...)
+		}
 	}
 
 	// Get the most recent backup path for potential rollback. The editor has

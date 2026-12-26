@@ -31,6 +31,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -270,15 +273,29 @@ func dialDaemon(creds Credentials) (*ssh.Client, error) {
 // words a refused login as text alone, so the accepted key is the typed fact
 // the two are told apart by.
 func dialDaemonContext(ctx context.Context, creds Credentials) (*ssh.Client, error) {
+	var subCmd textbuf.Buffer
+	subCmd.Str("cli --host ").Str(creds.Host)
+	cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
+		OfflineCommand:        subCmd.String(),
+		OfflineAddressCommand: "ze cli --host 192.0.2.1",
+	})
+	if dnsErr != nil {
+		return nil, dnsErr
+	}
+	defer cleanupDNS()
+
 	addr := net.JoinHostPort(creds.Host, creds.Port)
 	hkCb, err := hostKeyCallback(addr)
 	if err != nil {
 		return nil, err
 	}
 
-	dialer := net.Dialer{Timeout: dialTimeout}
+	dialer := &network.RealDialer{Timeout: dialTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
+		if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+			return nil, opErr
+		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, fmt.Errorf("connect to %s: %w", addr, ctxErr)
 		}

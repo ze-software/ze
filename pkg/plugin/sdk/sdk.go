@@ -35,11 +35,13 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -446,7 +448,7 @@ func dialAndAuth(ctx context.Context, name string) (net.Conn, error) {
 
 	addr := net.JoinHostPort(host, port)
 
-	conn, err := (&tls.Dialer{Config: tlsConf}).DialContext(ctx, "tcp", addr)
+	rawConn, err := (&network.RealDialer{}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("TLS dial %s: %w", addr, err)
 	}
@@ -454,10 +456,18 @@ func dialAndAuth(ctx context.Context, name string) (net.Conn, error) {
 	// Disable Nagle's algorithm for plugin IPC. Plugin RPCs are
 	// small request-response messages; Nagle adds latency without
 	// batching benefit.
-	if tc, ok := conn.(interface{ NetConn() net.Conn }); ok {
-		if tcp, ok := tc.NetConn().(*net.TCPConn); ok {
-			_ = tcp.SetNoDelay(true)
-		}
+	if tcp, ok := rawConn.(*net.TCPConn); ok {
+		_ = tcp.SetNoDelay(true)
+	}
+
+	cfg := tlsConf.Clone()
+	if cfg.ServerName == "" {
+		cfg.ServerName = strings.Trim(host, "[]")
+	}
+	conn := tls.Client(rawConn, cfg)
+	if err := conn.HandshakeContext(ctx); err != nil {
+		rawConn.Close() //nolint:errcheck,gosec // cleanup on handshake failure
+		return nil, fmt.Errorf("TLS dial %s: %w", addr, err)
 	}
 
 	// Send auth request directly (no rpc.Conn to avoid reader goroutine leak).
@@ -798,6 +808,16 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 	// the order the plugin reported them.
 	stopHeldReports := p.startHeldReports(ctx)
 	defer stopHeldReports()
+
+	// A forked external plugin runs in its own process and asks the hub for
+	// every DNS name through the resolve-dns RPC so the whole router keeps one
+	// resolver and one cache (AC-7). An in-process plugin (p.bridge != nil)
+	// shares the daemon's address space and MUST NOT overwrite the daemon's
+	// registered client.
+	if p.bridge == nil {
+		restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(p.ResolveDNS))
+		defer restoreDNS()
+	}
 
 	// Post-startup: safe to make engine calls.
 	// The engine's runtime handler starts reading after all plugins

@@ -209,25 +209,26 @@ type Client struct {
 }
 
 // newOriginHTTP builds a source-bound HTTP transport and client for one
-// origin (registry or mirror). No proxy is used and redirects are followed
-// manually by follow.
+// origin (registry or mirror) using network.NewHTTPTransport so hostnames
+// resolve exclusively through Ze's shared lookup. No proxy is used and
+// redirects are followed manually by follow.
 func newOriginHTTP(src network.SourceAddress, trustAnchor *x509.CertPool) (*http.Transport, *http.Client, error) {
-	dialer := &network.RealDialer{Timeout: dialTimeout}
-	if err := dialer.SetSourceAddress(src); err != nil {
+	transport, err := network.NewHTTPTransport(
+		network.WithDialSource(src),
+		network.WithDialTimeout(dialTimeout),
+	)
+	if err != nil {
 		return nil, nil, err
 	}
-	transport := &http.Transport{
-		// No proxy: the configuration names no proxy, and an environment
-		// variable is not a Ze setting.
-		Proxy:                 nil,
-		DialContext:           dialer.DialContext,
-		TLSClientConfig:       certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: trustAnchor}),
-		TLSHandshakeTimeout:   tlsHandshakeTimeout,
-		ResponseHeaderTimeout: responseHeaderTimeout,
-		IdleConnTimeout:       idleConnTimeout,
-		MaxIdleConns:          idleConnsMax,
-		ForceAttemptHTTP2:     true,
-	}
+	// No proxy: the configuration names no proxy, and an environment
+	// variable is not a Ze setting.
+	transport.Proxy = nil
+	transport.TLSClientConfig = certpath.Enforce(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: trustAnchor})
+	transport.TLSHandshakeTimeout = tlsHandshakeTimeout
+	transport.ResponseHeaderTimeout = responseHeaderTimeout
+	transport.IdleConnTimeout = idleConnTimeout
+	transport.MaxIdleConns = idleConnsMax
+	transport.ForceAttemptHTTP2 = true
 	client := &http.Client{
 		Transport:     transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

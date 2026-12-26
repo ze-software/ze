@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/updatesig"
@@ -35,6 +37,7 @@ import (
 // operator names none.
 const (
 	updateServeListenDefault = ":8080"
+	updateServeExampleIP     = "192.0.2.1"
 	sshSignaturePEMType      = "SSH SIGNATURE"
 )
 
@@ -399,8 +402,14 @@ func runUpdateServe(validated command.ValidatedArgs) int {
 	// In-memory pause state (toggled by SIGUSR1)
 	var signalPaused atomic.Bool
 
+	ln, err := network.Listen(context.Background(), "tcp", listen)
+	if err != nil {
+		writeUpdateServeError(err)
+		return 1
+	}
+
 	srv := &http.Server{
-		Addr:              listen,
+		Addr:              ln.Addr().String(),
 		Handler:           content.handler(signalPaused.Load),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -415,26 +424,43 @@ func runUpdateServe(validated command.ValidatedArgs) int {
 		payloadKind = "archive"
 	}
 	var tb textbuf.Buffer
-	tb.Str("serving update on ").Str(listen).Str(" (version ").Str(content.stmtVersion).
+	tb.Str("serving update on ").Str(ln.Addr().String()).Str(" (version ").Str(content.stmtVersion).
 		Str(", ").Str(payloadKind).Str(" at ").Str(content.archPath).Str(", sha256 ").Str(content.binaryHash[:12]).Str("...)\n")
 	os.Stdout.WriteString(tb.String()) //nolint:errcheck // best-effort startup status banner
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		writeUpdateServeError(err)
 		return 1
 	}
 	return 0
 }
 
-// validateUpdateServeListen rejects a malformed host:port or out-of-range TCP
-// port before inspecting sidecars or opening a socket.
+// validateUpdateServeListen rejects a malformed host:port, out-of-range TCP
+// port, or non-localhost hostname before inspecting sidecars or opening a
+// socket.
 func validateUpdateServeListen(listen string) error {
-	_, portStr, err := net.SplitHostPort(listen)
+	return validateUpdateServeListenFor(listen, false)
+}
+
+// validateUpdateServeListenFor validates listen for either the standalone CLI
+// (daemon == false) or the daemon RPC surface (daemon == true), emitting the
+// Section 3 refusal with the matching fix command for any hostname other than
+// localhost.
+func validateUpdateServeListenFor(listen string, daemon bool) error {
+	fixFor := func(addr string) string {
+		var tb textbuf.Buffer
+		if daemon {
+			return tb.Str("update serve start listen ").Str(addr).String()
+		}
+		return tb.Str("ze update serve --listen ").Str(addr).String()
+	}
+
+	host, portStr, err := net.SplitHostPort(listen)
 	if err != nil {
 		var tb textbuf.Buffer
 		return opererr.New(
 			tb.Str("invalid update serve listen address ").Str(listen).String(),
-			"the --listen value must be a valid host:port TCP address",
-			"ze update serve --listen 127.0.0.1:8080",
+			"the listen value must be a valid address:port TCP address",
+			fixFor("127.0.0.1:8080"),
 		)
 	}
 	port, err := strconv.Atoi(portStr)
@@ -443,7 +469,7 @@ func validateUpdateServeListen(listen string) error {
 		return opererr.New(
 			tb.Str("invalid TCP port ").Str(portStr).Str(" in listen address ").Str(listen).String(),
 			"the port must be a decimal TCP port between 0 and 65535",
-			"ze update serve --listen 127.0.0.1:8080",
+			fixFor("127.0.0.1:8080"),
 		)
 	}
 	if port < 0 {
@@ -451,7 +477,7 @@ func validateUpdateServeListen(listen string) error {
 		return opererr.New(
 			tb.Str("invalid TCP port ").Str(portStr).Str(" in listen address ").Str(listen).String(),
 			"the port must be between 0 and 65535",
-			"ze update serve --listen 127.0.0.1:8080",
+			fixFor("127.0.0.1:8080"),
 		)
 	}
 	if port > 65535 {
@@ -459,10 +485,26 @@ func validateUpdateServeListen(listen string) error {
 		return opererr.New(
 			tb.Str("invalid TCP port ").Str(portStr).Str(" in listen address ").Str(listen).String(),
 			"the port must be between 0 and 65535",
-			"ze update serve --listen 127.0.0.1:8080",
+			fixFor("127.0.0.1:8080"),
 		)
 	}
-	return nil
+	if host == "" {
+		return nil
+	}
+	if _, parseErr := netip.ParseAddr(host); parseErr == nil {
+		return nil
+	}
+	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+		return nil
+	}
+
+	var problem textbuf.Buffer
+	problem.Str(`update serve cannot listen on the name "`).Str(host).Byte('"')
+	return opererr.New(
+		problem.String(),
+		"a listener opens an address of this machine, and Ze looks up no name for it",
+		fixFor(net.JoinHostPort(updateServeExampleIP, portStr)),
+	)
 }
 
 // writeUpdateServeError prints err as the foreground command always did.

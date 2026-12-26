@@ -477,6 +477,7 @@ func (m *EditorManager) commitWithOrigin(username string, force bool, origin sou
 		_ = storage.ClearCandidate(m.store, m.configPath)
 		return nil, hookErr
 	}
+	result.Warnings = append(result.Warnings, cli.PostReloadCommitWarnings()...)
 	if err := us.editor.MarkCommittedContent(content); err != nil {
 		// The commit landed: what its cleanup left undone is a warning on it.
 		result.Warnings = append(result.Warnings, err.Error())

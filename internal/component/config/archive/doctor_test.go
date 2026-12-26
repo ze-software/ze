@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
 )
 
@@ -322,5 +324,53 @@ func TestDoctorProbeSource(t *testing.T) {
 		assert.Empty(t, diags)
 		remote, _ := seen.Load().(string)
 		assert.Contains(t, remote, "127.0.0.2:")
+	})
+}
+
+// TestDoctorArchiveDestinations_NoDNSServerNotChecked verifies AC-17: when an
+// archive URL names a host and Ze has no usable DNS server, checkArchiveDestinations
+// reports "not checked, no DNS server in the configuration" (or the sourceless
+// server cause) rather than reporting the destination as unreachable.
+//
+// VALIDATES: AC-17 -- offline archive probe reports "not checked, ..." instead
+// of "unreachable" when DNS resolution refuses due to no usable DNS server.
+// PREVENTS: offline ze doctor falsely reporting archive targets as unreachable
+// when no DNS server is configured or configured servers state no source-address.
+func TestDoctorArchiveDestinations_NoDNSServerNotChecked(t *testing.T) {
+	t.Cleanup(network.SetHostsFilePath(filepath.Join(t.TempDir(), "no-hosts")))
+	t.Cleanup(network.EnforceNoResolvConf())
+
+	t.Run("no dns server configured", func(t *testing.T) {
+		t.Cleanup(network.RegisterDNSClient(nil))
+		t.Cleanup(network.RegisterNoServerRefusal(nil))
+
+		diags := checkArchiveDestinations(diagnostic.DoctorCheckContext{
+			Tree: archiveTree("offsite", "https://archive.ze-unit.invalid/configs"),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeArchiveUnreachable, diags[0].Code)
+		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+		assert.Contains(t, diags[0].Message, "not checked, no DNS server in the configuration")
+		assert.NotContains(t, diags[0].Message, "unreachable")
+		assert.Equal(t, "set system name-server 192.0.2.53 source-address auto", diags[0].Fix)
+	})
+
+	t.Run("sourceless configured name server", func(t *testing.T) {
+		t.Cleanup(network.RegisterDNSClient(nil))
+		t.Cleanup(network.RegisterNoServerRefusal(func(target string) *opererr.Error {
+			return network.NoServerError(target, network.NoServerSpec{
+				Reason:                network.NoServerConfiguredSourceless,
+				FirstSourcelessServer: "198.51.100.53",
+			})
+		}))
+
+		diags := checkArchiveDestinations(diagnostic.DoctorCheckContext{
+			Tree: archiveTree("offsite", "https://archive.ze-unit.invalid/configs"),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeArchiveUnreachable, diags[0].Code)
+		assert.Contains(t, diags[0].Message, "not checked, system name-server 198.51.100.53 states no source-address")
+		assert.NotContains(t, diags[0].Message, "unreachable")
+		assert.Equal(t, "set system name-server 198.51.100.53 source-address auto", diags[0].Fix)
 	})
 }

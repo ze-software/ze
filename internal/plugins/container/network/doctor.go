@@ -36,7 +36,10 @@ const (
 	codeAddressOverlapLearned = "doctor-container-address-overlap-learned"
 	codeTranslationNotApplied = "doctor-container-translation-not-applied"
 	codeForwardingDisabled    = "doctor-container-forwarding-disabled"
-	codeResolverEmpty         = "doctor-container-resolver-empty"
+	// CodeDoctorContainerResolverEmpty reports a container started with neither
+	// its own name-server nor any non-loopback router DNS server available.
+	CodeDoctorContainerResolverEmpty = "doctor-container-resolver-empty"
+	codeResolverEmpty                = CodeDoctorContainerResolverEmpty
 )
 
 // Runtime sibling doctor check names and orders. Orders follow
@@ -518,7 +521,7 @@ func (m *manager) answerResolverEmpty() ([]rpc.DoctorCheckDiagnostic, error) {
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeResolverEmpty,
 			Severity: severityWarning,
-			Message:  msgContainerPrefix + instance + " has no resolver address: neither name-server nor any non-loopback host resolver was configured when it started",
+			Message:  msgContainerPrefix + instance + " has no resolver address: neither name-server nor any non-loopback router DNS server was available when it started",
 			Fix:      "set container instance " + instance + " name-server ADDRESS",
 		})
 	}
@@ -614,7 +617,7 @@ var diagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeResolverEmpty,
 		Title: "Container has no resolver addresses",
-		Description: "When the container started, neither its own name-server entries nor any non-loopback host resolver address was available. " +
+		Description: "When the container started, neither its own name-server entries nor any non-loopback router DNS server (configured or learned) was available. " +
 			"Its /etc/resolv.conf holds no nameserver lines.",
 		Examples: []string{exampleShowDoc, exampleShowDiag + codeResolverEmpty},
 	},

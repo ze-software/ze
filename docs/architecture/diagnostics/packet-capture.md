@@ -145,6 +145,7 @@ the filter compiler drops some words it does not know.
 <!-- source: internal/plugins/diag/cmd/capture_interface.go -- types, argument parser, text formatter -->
 <!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- AF_PACKET reader and BPF compilation -->
 <!-- source: internal/plugins/diag/cmd/capture_interface_other.go -- non-Linux stub -->
+<!-- source: internal/plugins/diag/cmd/capture_filter.go -- validateCaptureFilterNoHostNames -->
 
 - `mdlayher/packet` with `packetcap/go-pcap/filter` was chosen over gopacket
   and pcapgo. The pair is lighter, needs no cgo, and composes with the existing
@@ -171,3 +172,13 @@ which returns `[]bpf.Instruction`, then `bpf.Assemble()`, which returns
 `[]bpf.RawInstruction`. The intermediate types differ at each step. The
 expression parser does not cover every tcpdump form, and an unsupported filter
 fails at compile time with a named error.
+
+Before handing any filter expression to `go-pcap/filter`, Ze runs
+`validateCaptureFilterNoHostNames` (`capture_filter.go`, built on all platforms)
+to refuse hostnames wherever BPF expects a host, network, or gateway target
+(`host`, `src host`, `dst host`, `net`, `gateway`, or bare host tokens).
+Vendored `go-pcap/filter` constructs a `net.Resolver` of its own for hostnames,
+which would read `/etc/resolv.conf`. IPv4/IPv6 addresses, CIDR prefixes,
+hardware MAC addresses (`ether host aa:bb:cc:dd:ee:ff`), port numbers, IANA port
+names (`tcp port bgp`), protocol keywords, and slice expressions are accepted
+without touching the network.

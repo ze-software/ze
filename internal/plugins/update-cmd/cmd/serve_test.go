@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/updatesig"
 )
@@ -665,5 +666,71 @@ func TestUpdateServeArchiveRefusesMissingOrTampered(t *testing.T) {
 		var opErr *opererr.Error
 		require.True(t, errors.As(err, &opErr))
 		assert.Contains(t, opErr.Problem(), "digest does not match")
+	})
+}
+
+// TestUpdateServeListenAddressRules proves AC-33 for both CLI and daemon forms:
+// empty host, IPv4, IPv6, and localhost are accepted (with localhost binding
+// 127.0.0.1 under EnforceNoResolvConf without consulting Go's resolver), while
+// any other hostname is refused before opening a socket with the exact Section 3
+// problem, why, and CLI or daemon fix line preserving the operator's port.
+//
+// VALIDATES: spec-names-never-through-resolv-conf AC-33 -- update serve refuses
+// hostnames other than localhost and binds localhost without Go's resolver.
+// PREVENTS: update serve calling net.DefaultResolver for a listen address or
+// opening a socket before refusing a hostname.
+func TestUpdateServeListenAddressRules(t *testing.T) {
+	restore := network.EnforceNoResolvConf()
+	t.Cleanup(restore)
+
+	for _, addr := range []string{":8080", "127.0.0.1:8080", "192.0.2.1:9090", "[::1]:8080", "[2001:db8::1]:8080", "localhost:8080", "LOCALHOST:8080"} {
+		t.Run("valid_"+addr, func(t *testing.T) {
+			assert.NoError(t, validateUpdateServeListenFor(addr, false))
+			assert.NoError(t, validateUpdateServeListenFor(addr, true))
+		})
+	}
+
+	t.Run("cli refuses hostname with exact Section 3 message", func(t *testing.T) {
+		err := validateUpdateServeListen("router1.example.net:8080")
+		require.Error(t, err)
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "expected *opererr.Error, got %T", err)
+		assert.Equal(t, `update serve cannot listen on the name "router1.example.net"`, opErr.Problem())
+		assert.Equal(t, "a listener opens an address of this machine, and Ze looks up no name for it", opErr.Why())
+		assert.Equal(t, "ze update serve --listen 192.0.2.1:8080", opErr.Fix())
+	})
+
+	t.Run("daemon refuses hostname before opening socket with exact Section 3 message", func(t *testing.T) {
+		var onStopCalled atomic.Bool
+		var owner updateServeOwner
+		_, err := owner.start(t.Context(), "router1.example.net:9090", "", func(func() error) (func(), error) {
+			onStopCalled.Store(true)
+			return func() {}, nil
+		})
+		require.Error(t, err)
+		assert.False(t, onStopCalled.Load(), "OnStop must not be called when hostname is refused")
+		assert.Nil(t, owner.running, "no listener may be opened when hostname is refused")
+
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		require.True(t, ok, "expected *opererr.Error, got %T", err)
+		assert.Equal(t, `update serve cannot listen on the name "router1.example.net"`, opErr.Problem())
+		assert.Equal(t, "a listener opens an address of this machine, and Ze looks up no name for it", opErr.Why())
+		assert.Equal(t, "update serve start listen 192.0.2.1:9090", opErr.Fix())
+	})
+
+	t.Run("daemon localhost binds 127.0.0.1 without Go resolver", func(t *testing.T) {
+		setupSignedServeBinary(t)
+		var owner updateServeOwner
+		daemon := testDaemon(t)
+
+		started, err := owner.start(t.Context(), "localhost:0", "", daemon.OnStop)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			owner.stop() //nolint:errcheck // best-effort cleanup
+		})
+
+		host, _, splitErr := net.SplitHostPort(started.Listen)
+		require.NoError(t, splitErr)
+		assert.Equal(t, "127.0.0.1", host)
 	})
 }

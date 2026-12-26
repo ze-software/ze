@@ -30,6 +30,12 @@ func VisibleEntries() []CatalogEntry {
 	subs := slogutil.Subsystems()
 	entries := make([]CatalogEntry, 0, len(raw)+len(subs))
 	seen := make(map[string]bool, len(raw)+len(subs))
+	private := make(map[string]bool)
+	for _, e := range env.AllEntries() {
+		if e.Private {
+			private[e.Key] = true
+		}
+	}
 
 	var tb textbuf.Buffer
 
@@ -53,6 +59,9 @@ func VisibleEntries() []CatalogEntry {
 	for _, sub := range subs {
 		key := tb.Reset().Str("ze.log.").Str(sub.Name).String()
 		if seen[key] {
+			continue
+		}
+		if private[key] {
 			continue
 		}
 		desc := sub.Description

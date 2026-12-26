@@ -45,6 +45,7 @@ func init() {
 	registered.sweepPending = true
 	container.RegisterConfigSibling(participantName, parseSections, registered.apply)
 	container.RegisterEngineClientReceiver(registered.receive)
+	container.RegisterSiblingEvent(registered.eventListener())
 	container.RegisterParticipant(&participant{manager: registered})
 	config.RegisterListenerContributor(participantName, containerPortEndpoints)
 	container.RegisterSiblingCommand(&container.SiblingCommand{

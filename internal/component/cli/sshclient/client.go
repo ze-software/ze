@@ -23,7 +23,9 @@ import (
 	"golang.org/x/term"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -827,10 +829,25 @@ const daemonProbeTimeout = 2 * time.Second
 // caller runs it before it loads credentials and gives each failure its own
 // fix.
 func ProbeDaemon(address string) error {
+	host, _, splitErr := net.SplitHostPort(address)
+	if splitErr != nil {
+		host = address
+	}
+	var subCmd textbuf.Buffer
+	subCmd.Str("cli --host ").Str(host)
+	cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
+		OfflineCommand:        subCmd.String(),
+		OfflineAddressCommand: "ze cli --host 192.0.2.1",
+	})
+	if dnsErr != nil {
+		return dnsErr
+	}
+	defer cleanupDNS()
+
 	ctx, cancel := context.WithTimeout(context.Background(), daemonProbeTimeout)
 	defer cancel()
 
-	var dialer net.Dialer
+	dialer := &network.RealDialer{Timeout: daemonProbeTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		return err

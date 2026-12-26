@@ -14,13 +14,25 @@ package diagnostic
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/network/source"
+	"github.com/ze-software/ze/internal/core/opererr"
+)
+
+const (
+	doctorNoServerResolveSep   = " does not resolve: "
+	doctorNotCheckedPrefix     = "not checked, "
+	doctorNotCheckedNoConfig   = "not checked, no DNS server in the configuration"
+	doctorDefaultDNSFix        = "set system name-server 192.0.2.53 source-address auto"
+	doctorSourcelessPrefix     = "system name-server "
+	doctorSourcelessSuffix     = " states no source-address"
+	doctorDNSSourceCausePrefix = "system dns-source uses "
 )
 
 // DoctorProbeTimeoutEnv caps every external-service reachability probe timeout.
@@ -51,12 +63,13 @@ func DoctorProbeTimeout(def time.Duration) time.Duration {
 }
 
 // DoctorTCPReachable reports whether a TCP connection to addr completes inside
-// timeout. It opens and closes one connection and sends nothing, so a server
-// that answers the handshake counts as reachable whatever it speaks.
+// timeout through Ze's shared dialer (never consulting /etc/resolv.conf). It
+// opens and closes one connection and sends nothing, so a server that answers
+// the handshake counts as reachable whatever it speaks.
 func DoctorTCPReachable(addr string, timeout time.Duration) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	d := net.Dialer{Timeout: timeout}
+	d := network.RealDialer{Timeout: timeout}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return false
@@ -65,9 +78,10 @@ func DoctorTCPReachable(addr string, timeout time.Duration) bool {
 	return true
 }
 
-// DoctorHTTPReachable reports whether url answers an HTTP HEAD inside timeout.
-// Any answer counts, whatever its status: the probe asks whether the endpoint
-// is there, and a 404 from a live server is a fact about the path rather than
+// DoctorHTTPReachable reports whether url answers an HTTP HEAD inside timeout
+// through Ze's shared HTTP transport (never consulting /etc/resolv.conf). Any
+// answer counts, whatever its status: the probe asks whether the endpoint is
+// there, and a 404 from a live server is a fact about the path rather than
 // about reachability.
 func DoctorHTTPReachable(url string, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -76,7 +90,17 @@ func DoctorHTTPReachable(url string, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	var tr *http.Transport
+	if timeout > 0 {
+		tr, err = network.NewHTTPTransport(network.WithDialTimeout(timeout))
+		if err != nil {
+			return err
+		}
+	} else {
+		tr = network.CloneDefaultHTTPTransport()
+	}
+	client := &http.Client{Transport: tr}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -85,11 +109,16 @@ func DoctorHTTPReachable(url string, timeout time.Duration) error {
 }
 
 // DoctorHTTPReachableFrom reports whether url answers an HTTP HEAD inside
-// timeout using a TCP connection bound according to src. SourceUnstated,
+// timeout using a TCP connection bound according to src through Ze's shared
+// HTTP transport (never consulting /etc/resolv.conf). SourceUnstated,
 // SourceListener, invalid, unspecified, and family-mismatched values return an
 // error without opening a socket.
 func DoctorHTTPReachableFrom(url string, src source.SourceAddress, timeout time.Duration) error {
-	laddr, err := src.LocalTCPAddr()
+	opts := []network.HTTPTransportOption{network.WithDialSource(src)}
+	if timeout > 0 {
+		opts = append(opts, network.WithDialTimeout(timeout))
+	}
+	tr, err := network.NewHTTPTransport(opts...)
 	if err != nil {
 		return err
 	}
@@ -99,34 +128,57 @@ func DoctorHTTPReachableFrom(url string, src source.SourceAddress, timeout time.
 	if err != nil {
 		return err
 	}
-	transport, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		return errors.New("default HTTP transport is not *http.Transport")
-	}
-	cloned := transport.Clone()
-	dialer := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second, LocalAddr: laddr}
-	cloned.DialContext = func(dialCtx context.Context, nw, addr string) (net.Conn, error) {
-		if laddr != nil {
-			if famErr := source.CheckSourceFamily(src, addr); famErr != nil {
-				return nil, famErr
-			}
-			if nw == "tcp" {
-				if laddr.IP.To4() != nil {
-					nw = "tcp4"
-				} else {
-					nw = "tcp6"
-				}
-			}
-		}
-		return dialer.DialContext(dialCtx, nw, addr)
-	}
-	client := &http.Client{Transport: cloned}
+	client := &http.Client{Transport: tr}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
 	_ = resp.Body.Close()
 	return nil
+}
+
+// DoctorNoDNSServerReason reports whether err is a name-resolution refusal
+// caused by Ze having no usable DNS server to ask. Offline and daemon doctor
+// checks call it so a host name that could not be resolved because no DNS
+// server is usable is reported as "not checked, ..." instead of unreachable
+// (AC-17).
+func DoctorNoDNSServerReason(err error) (reason, fix string, ok bool) {
+	if err == nil {
+		return "", "", false
+	}
+	if opErr, isOp := errors.AsType[*opererr.Error](err); isOp {
+		if _, cause, found := strings.Cut(opErr.Problem(), doctorNoServerResolveSep); found {
+			reason, matched := doctorNotCheckedCause(cause)
+			if matched {
+				fix = opErr.Fix()
+				if fix == "" {
+					fix = doctorDefaultDNSFix
+				}
+				return reason, fix, true
+			}
+		}
+	}
+	if errors.Is(err, network.ErrNoDNSServer) {
+		return doctorNotCheckedNoConfig, doctorDefaultDNSFix, true
+	}
+	return "", "", false
+}
+
+func doctorNotCheckedCause(cause string) (string, bool) {
+	if strings.HasPrefix(cause, doctorSourcelessPrefix) && strings.HasSuffix(cause, doctorSourcelessSuffix) {
+		return doctorNotCheckedPrefix + cause, true
+	}
+	if strings.HasPrefix(cause, doctorDNSSourceCausePrefix) {
+		return doctorNotCheckedPrefix + cause, true
+	}
+	switch cause {
+	case "no DNS server is configured or learned",
+		"no DNS server is configured",
+		"no DNS server was given":
+		return doctorNotCheckedNoConfig, true
+	default:
+		return "", false
+	}
 }
 
 // DoctorProbeWritableDir reports whether the daemon will be able to write into

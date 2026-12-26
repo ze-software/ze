@@ -7,6 +7,7 @@ package fetch
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -159,5 +161,48 @@ func TestTFTPClientReacknowledgesDuplicateBlock(t *testing.T) {
 	want := append(block(1, 512), block(2, 5)...)
 	if !bytes.Equal(got, want) {
 		t.Fatalf("fetched %d bytes, want %d: the duplicate block was written again or lost", len(got), len(want))
+	}
+}
+
+// TestTFTPFetchHostnameUsesSharedLookup verifies that tftpGet resolves server
+// hostnames exclusively through network.LookupHost and refuses when no DNS
+// client is registered.
+//
+// VALIDATES: spec-names-never-through-resolv-conf Section 3 (TFTP).
+// PREVENTS: TFTP downloads falling back to net.ResolveUDPAddr / /etc/resolv.conf.
+func TestTFTPFetchHostnameUsesSharedLookup(t *testing.T) {
+	shortenTFTP(t)
+
+	restoreEmpty := network.RegisterDNSClient(nil)
+	t.Cleanup(restoreEmpty)
+	if err := tftpGet(tftpTarget{host: "tftp.example.invalid", port: 69, file: "f.bin"}, filepath.Join(t.TempDir(), "none")); err == nil {
+		t.Fatal("tftpGet succeeded without a registered DNS client")
+	}
+
+	content := []byte("named tftp payload")
+	target, wait := startTFTPScript(t, func(p *tftpPeer) {
+		p.data(1, content)
+		p.expectACK(1)
+	})
+
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		if name == "tftp.example.test" && qtype == network.DNSTypeA {
+			return []string{"127.0.0.1"}, 60, "NOERROR", nil
+		}
+		return nil, 0, "NOERROR", nil
+	}))
+	t.Cleanup(restoreDNS)
+
+	dest := filepath.Join(t.TempDir(), "named")
+	if err := tftpGet(tftpTarget{host: "tftp.example.test", port: target.port, file: "f.bin"}, dest); err != nil {
+		t.Fatalf("tftpGet via shared lookup: %v", err)
+	}
+	wait()
+	got, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, content) {
+		t.Fatalf("fetched %q, want %q", got, content)
 	}
 }

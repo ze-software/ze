@@ -19,7 +19,7 @@ func init() {
 		ShortHelp: "Initialize a live store or appliance seed with SSH credentials",
 		Mode:      "setup",
 		Section:   registry.SectionSystem,
-		Subs:      "--automatic --managed --hub-ca <file> --hub-trust-first-use --force --yes --web-cert <address> --web-cert-name <name> --seed --confirm --from <source> --sha256 <hex>",
+		Subs:      "--automatic --managed --hub-ca <file> --hub-trust-first-use --system-name-server <servers> --force --yes --web-cert <address> --web-cert-name <name> --seed --confirm --from <source> --sha256 <hex>",
 	})
 
 	// Flag inventory for shell completion (registration over hardcoding).
@@ -29,6 +29,7 @@ func init() {
 		{Name: flagManaged, Description: "enable managed (fleet) mode", ValueHint: registry.FlagValueNone},
 		{Name: flagHubCA, Description: "with --managed: file holding the hub's certificate authority root (PEM)", ValueHint: registry.FlagValueFile},
 		{Name: flagHubTrustFirstUse, Description: "with --managed: keep the certificate authority the hub presents on the first connection", ValueHint: registry.FlagValueNone},
+		{Name: flagSystemNameServer, Description: "with --managed: DNS server(s) for the first start when the hub is written as a name", ValueHint: registry.FlagValueText},
 		{Name: "--force", Description: "replace an existing store (moves the old one to .replaced-<date>)", ValueHint: registry.FlagValueNone},
 		{Name: "--yes", Description: "skip the confirmation prompt (use with --force)", ValueHint: registry.FlagValueNone},
 		{Name: "--web-cert", Description: "generate a TLS certificate for the web server listen address", ValueHint: registry.FlagValueText},

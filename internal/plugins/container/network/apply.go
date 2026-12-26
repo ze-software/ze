@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"sync"
 
+	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/container"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -35,8 +36,11 @@ type manager struct {
 	// host-end interface name returned by the interface component.
 	live map[string][]liveLink
 	// emptyResolvers tracks instances whose resolved nameserver list was empty
-	// at start (AC-17).
+	// at start (AC-15).
 	emptyResolvers map[string]bool
+	// follower tracks the router's selected DNS servers from system-dns
+	// snapshots (configured or learned), never reading /etc/resolv.conf.
+	follower *dnssource.Follower
 	// bridgeConflictErrs records foreign/unmarked device conflicts returned by
 	// OwnedBridgesReplace, keyed by bridge name (or "" when unnamed).
 	bridgeConflictErrs map[string]string
@@ -93,6 +97,7 @@ func newManager() *manager {
 		plans:          map[string][]linkPlan{},
 		live:           map[string][]liveLink{},
 		emptyResolvers: map[string]bool{},
+		follower:       &dnssource.Follower{},
 		attachErrs:     map[string]string{},
 	}
 }

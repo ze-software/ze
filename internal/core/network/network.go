@@ -9,6 +9,7 @@
 // Detail: md5_freebsd.go — TCP MD5 setsockopt for FreeBSD
 // Detail: md5_darwin.go — TCP MD5 unsupported on macOS
 // Detail: md5_other.go — TCP MD5 fallback for other platforms
+// Related: guard.go -- default HTTP transport and Go resolver guard
 package network
 
 import (
@@ -16,9 +17,13 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/network/source"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
@@ -62,16 +67,29 @@ const TCPMD5KeyMaxOctets = 80
 // listen (setTCPMD5Sig).
 func TCPMD5Supported() bool { return tcpMD5Supported() }
 
-// RealDialer implements Dialer using net.Dialer.
-// Supports optional local address binding, connection timeout,
-// TCP MD5 authentication (RFC 2385), and outgoing TTL / Hop Limit
-// control for GTSM (RFC 5082).
+const (
+	listenExampleIP         = "192.0.2.1"
+	listenLocalhostV4       = "127.0.0.1"
+	listenLocalhostV6       = "::1"
+	minCandidateDialTimeout = 50 * time.Millisecond
+	protoTCP                = "tcp"
+	protoTCP4               = "tcp4"
+	protoTCP6               = "tcp6"
+	protoUDP                = "udp"
+	protoUDP4               = "udp4"
+	protoUDP6               = "udp6"
+)
+
+// RealDialer implements Dialer using Ze's single LookupHost seam and net.Dialer.
+// Supports optional local address binding, connection timeout, per-candidate
+// address checks, raw socket Control hooks, TCP MD5 authentication (RFC 2385),
+// outgoing TTL / Hop Limit control for GTSM (RFC 5082), and VRF device binding.
 type RealDialer struct {
 	// LocalAddr is the local address to bind to for outgoing connections.
 	// If nil, the OS chooses the local address.
 	LocalAddr *net.TCPAddr
 
-	// Timeout is the maximum duration for the TCP connect.
+	// Timeout is the maximum duration for name lookup and connect combined.
 	// Zero means no timeout (context deadline controls).
 	Timeout time.Duration
 
@@ -91,31 +109,142 @@ type RealDialer struct {
 	// the default instance, and binds the socket to no device. A device that does
 	// not exist fails the dial.
 	Device string
+
+	// Control, if non-nil, is called after creating the raw socket and applying
+	// Ze's socket options (Device, MD5Key, OutTTL), before connecting.
+	Control func(network, address string, c syscall.RawConn) error
+
+	// CheckAddr, if non-nil, is called with each resolved numeric address
+	// before opening a socket to it. Returning an error skips that candidate
+	// without connecting.
+	CheckAddr func(addr netip.Addr) error
 }
 
-// DialContext creates a real TCP connection using net.Dialer.
-// If MD5Key, OutTTL or Device is set, applies socket options via the Control
-// callback before the TCP handshake begins.
+// DialContext resolves host names through LookupHost (never Go's default
+// resolver or /etc/resolv.conf) and dials the resulting numeric addresses
+// directly. Concrete LocalAddr values restrict candidates to that address
+// family. UDP dials the first matching address; TCP tries each candidate in
+// order, sharing the remaining deadline fairly across candidates.
 func (d *RealDialer) DialContext(ctx context.Context, nw, address string) (net.Conn, error) {
-	nd := net.Dialer{Timeout: d.Timeout}
+	proto, isIP := dialIPProto(nw)
+	if !isIP {
+		nd := d.buildNetDialer(nw, d.Timeout)
+		return nd.DialContext(ctx, nw, address)
+	}
+
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+
+	srcAddr, err := d.localSourceAddr()
+	if err != nil {
+		return nil, err
+	}
+
+	if err := checkSourceMatchesNetwork(nw, srcAddr); err != nil {
+		return nil, err
+	}
+
+	dialCtx := ctx
+	if d.Timeout > 0 {
+		var cancel context.CancelFunc
+		dialCtx, cancel = context.WithTimeout(ctx, d.Timeout)
+		defer cancel()
+	}
+
+	addrs, err := LookupHost(dialCtx, host)
+	if err != nil {
+		return nil, err
+	}
+
+	candidates, err := source.FilterAddrsForSource(host, nw, srcAddr, addrs)
+	if err != nil {
+		return nil, err
+	}
+
+	nd := d.buildNetDialer(proto, 0)
+	if proto == protoUDP {
+		return d.dialUDPFirst(dialCtx, &nd, candidates[0], port)
+	}
+	return d.dialTCPCandidates(dialCtx, &nd, candidates, port)
+}
+
+func dialIPProto(nw string) (string, bool) {
+	switch nw {
+	case protoTCP, protoTCP4, protoTCP6:
+		return protoTCP, true
+	case protoUDP, protoUDP4, protoUDP6:
+		return protoUDP, true
+	default:
+		return "", false
+	}
+}
+
+func (d *RealDialer) localSourceAddr() (netip.Addr, error) {
+	if d.LocalAddr == nil {
+		return netip.Addr{}, nil
+	}
+	if d.LocalAddr.IP == nil {
+		return netip.Addr{}, nil
+	}
+	addr, ok := netip.AddrFromSlice(d.LocalAddr.IP)
+	if !ok {
+		return netip.Addr{}, fmt.Errorf("invalid local address %v", d.LocalAddr.IP)
+	}
+	return addr.Unmap(), nil
+}
+
+func checkSourceMatchesNetwork(nw string, srcAddr netip.Addr) error {
+	if !srcAddr.IsValid() {
+		return nil
+	}
+	_, err := source.FilterAddrsForSource("", nw, srcAddr, []netip.Addr{srcAddr})
+	return err
+}
+
+func (d *RealDialer) needsSocketOpts() bool {
+	if d.MD5Key != "" {
+		return true
+	}
+	if d.OutTTL != 0 {
+		return true
+	}
+	return d.Device != ""
+}
+
+func (d *RealDialer) needsControl() bool {
+	if d.needsSocketOpts() {
+		return true
+	}
+	return d.Control != nil
+}
+
+func (d *RealDialer) buildNetDialer(proto string, timeout time.Duration) net.Dialer {
+	nd := net.Dialer{Timeout: timeout}
 	if d.LocalAddr != nil {
-		nd.LocalAddr = d.LocalAddr
-		if nw == "tcp" && d.LocalAddr.IP != nil {
-			if addr, ok := netip.AddrFromSlice(d.LocalAddr.IP); ok {
-				if addr.Unmap().Is4() {
-					nw = "tcp4"
-				} else if addr.Is6() {
-					nw = "tcp6"
-				}
+		if proto == protoUDP {
+			nd.LocalAddr = &net.UDPAddr{
+				IP:   d.LocalAddr.IP,
+				Port: d.LocalAddr.Port,
+				Zone: d.LocalAddr.Zone,
 			}
+		} else {
+			nd.LocalAddr = d.LocalAddr
 		}
 	}
-	if d.MD5Key != "" || d.OutTTL != 0 || d.Device != "" {
-		peerIP := d.PeerAddr
-		password := d.MD5Key
-		outTTL := d.OutTTL
-		device := d.Device
-		nd.Control = func(_, controlAddress string, c syscall.RawConn) error {
+	if !d.needsControl() {
+		return nd
+	}
+
+	peerIP := d.PeerAddr
+	password := d.MD5Key
+	outTTL := d.OutTTL
+	device := d.Device
+	hasSocketOpts := d.needsSocketOpts()
+	userControl := d.Control
+	nd.Control = func(ctrlNetwork, controlAddress string, c syscall.RawConn) error {
+		if hasSocketOpts {
 			var sysErr error
 			if err := c.Control(func(fd uintptr) {
 				if device != "" {
@@ -136,18 +265,118 @@ func (d *RealDialer) DialContext(ctx context.Context, nw, address string) (net.C
 						sysErr = fmt.Errorf("ttl peer address %q is not an IP address", controlAddress)
 						return
 					}
-					if err := setIPTTL(int(fd), ttlIP, outTTL); err != nil && !IsIPTTLUnsupported(err) {
-						sysErr = err
-						return
+					if err := setIPTTL(int(fd), ttlIP, outTTL); err != nil {
+						if !IsIPTTLUnsupported(err) {
+							sysErr = err
+							return
+						}
 					}
 				}
 			}); err != nil {
 				return fmt.Errorf("raw conn control: %w", err)
 			}
-			return sysErr
+			if sysErr != nil {
+				return sysErr
+			}
+		}
+		if userControl != nil {
+			return userControl(ctrlNetwork, controlAddress, c)
+		}
+		return nil
+	}
+	return nd
+}
+
+func candidateNetwork(proto string, addr netip.Addr) string {
+	if addr.Unmap().Is4() {
+		if proto == protoUDP {
+			return protoUDP4
+		}
+		return protoTCP4
+	}
+	if proto == protoUDP {
+		return protoUDP6
+	}
+	return protoTCP6
+}
+
+func (d *RealDialer) dialUDPFirst(ctx context.Context, nd *net.Dialer, addr netip.Addr, port string) (net.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	unmapped := addr.Unmap()
+	if d.CheckAddr != nil {
+		if err := d.CheckAddr(unmapped); err != nil {
+			return nil, err
 		}
 	}
-	return nd.DialContext(ctx, nw, address)
+	target := net.JoinHostPort(unmapped.String(), port)
+	return nd.DialContext(ctx, candidateNetwork(protoUDP, unmapped), target)
+}
+
+func (d *RealDialer) dialTCPCandidates(ctx context.Context, nd *net.Dialer, candidates []netip.Addr, port string) (net.Conn, error) {
+	deadline, hasDeadline := ctx.Deadline()
+	var firstErr error
+	for i, addr := range candidates {
+		if err := ctx.Err(); err != nil {
+			if firstErr != nil {
+				return nil, firstErr
+			}
+			return nil, err
+		}
+		unmapped := addr.Unmap()
+		if d.CheckAddr != nil {
+			if err := d.CheckAddr(unmapped); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+		}
+
+		attemptCtx := ctx
+		var attemptCancel context.CancelFunc
+		if hasDeadline {
+			attemptDeadline := candidateDialDeadline(time.Now(), deadline, len(candidates)-i)
+			if attemptDeadline.Before(deadline) {
+				attemptCtx, attemptCancel = context.WithDeadline(ctx, attemptDeadline)
+			}
+		}
+
+		target := net.JoinHostPort(unmapped.String(), port)
+		conn, err := nd.DialContext(attemptCtx, candidateNetwork(protoTCP, unmapped), target)
+		if attemptCancel != nil {
+			attemptCancel()
+		}
+		if err == nil {
+			return conn, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return nil, firstErr
+}
+
+// candidateDialDeadline divides remaining time across remainingCandidates so
+// one unresponsive address cannot consume the caller's entire deadline before
+// later candidates are tried.
+func candidateDialDeadline(now, deadline time.Time, remainingCandidates int) time.Time {
+	if remainingCandidates <= 1 {
+		return deadline
+	}
+	remaining := deadline.Sub(now)
+	if remaining <= 0 {
+		return now
+	}
+	share := remaining / time.Duration(remainingCandidates)
+	if share < minCandidateDialTimeout {
+		share = min(minCandidateDialTimeout, remaining/2)
+	}
+	if share <= 0 {
+		return deadline
+	}
+	return now.Add(share)
 }
 
 // SetSourceAddress configures the local source address for outgoing connections.
@@ -198,12 +427,51 @@ type RealListenerFactory struct {
 	Device string
 }
 
-// Listen creates a real TCP listener using net.ListenConfig.
-// If MD5Peers, ListenTTL or Device is configured, applies the matching socket options
-// via the Control callback before the socket is bound.
+// RefuseListenName builds the Section 3 operator refusal for a listener given
+// a hostname instead of an IP address. surface names the owning command or
+// service (defaulting to "listener" when empty); host and port preserve what
+// the operator wrote.
+func RefuseListenName(surface, host, port string) *opererr.Error {
+	subject := surface
+	if subject == "" {
+		subject = "listener"
+	}
+	var problem textbuf.Buffer
+	problem.Str(subject).Str(` cannot listen on the name "`).Str(host).Byte('"')
+
+	example := listenExampleIP
+	if port != "" {
+		example = net.JoinHostPort(listenExampleIP, port)
+	}
+	var fix textbuf.Buffer
+	fix.Str("listen on ").Str(example)
+
+	return opererr.New(
+		problem.String(),
+		"a listener opens an address of this machine, and Ze looks up no name for it",
+		fix.String(),
+	)
+}
+
+// Listen opens a listener through RealListenerFactory, admitting only an IP
+// literal, an empty host (such as ":8080"), or "localhost" (rewritten to a
+// numeric loopback address without consulting Go's resolver), and refusing any
+// other hostname before opening a socket.
+func Listen(ctx context.Context, nw, address string) (net.Listener, error) {
+	return (RealListenerFactory{}).Listen(ctx, nw, address)
+}
+
+// Listen creates a real listener using net.ListenConfig after checking address
+// so Go's resolver is never invoked. Empty hosts and IP literals pass through;
+// "localhost" is rewritten to 127.0.0.1 (or ::1 for tcp6/udp6); any other
+// hostname is refused before opening any socket.
 func (f RealListenerFactory) Listen(ctx context.Context, nw, address string) (net.Listener, error) {
+	resolvedAddress, err := prepareListenAddress(nw, address)
+	if err != nil {
+		return nil, err
+	}
 	lc := net.ListenConfig{}
-	if len(f.MD5Peers) > 0 || f.ListenTTL != 0 || f.Device != "" {
+	if f.needsControl() {
 		peers := f.MD5Peers
 		listenTTL := f.ListenTTL
 		device := f.Device
@@ -223,9 +491,11 @@ func (f RealListenerFactory) Listen(ctx context.Context, nw, address string) (ne
 					}
 				}
 				if listenTTL != 0 {
-					if err := setListenIPTTL(int(fd), listenTTL); err != nil && !IsIPTTLUnsupported(err) {
-						sysErr = err
-						return
+					if err := setListenIPTTL(int(fd), listenTTL); err != nil {
+						if !IsIPTTLUnsupported(err) {
+							sysErr = err
+							return
+						}
 					}
 				}
 			}); err != nil {
@@ -234,5 +504,65 @@ func (f RealListenerFactory) Listen(ctx context.Context, nw, address string) (ne
 			return sysErr
 		}
 	}
-	return lc.Listen(ctx, nw, address)
+	return lc.Listen(ctx, nw, resolvedAddress)
+}
+
+func (f RealListenerFactory) needsControl() bool {
+	if len(f.MD5Peers) > 0 {
+		return true
+	}
+	if f.ListenTTL != 0 {
+		return true
+	}
+	return f.Device != ""
+}
+
+func prepareListenAddress(nw, address string) (string, error) {
+	switch nw {
+	case "unix", "unixpacket", "unixgram":
+		return address, nil
+	case protoTCP, protoTCP4, protoTCP6, protoUDP, protoUDP4, protoUDP6:
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return "", err
+		}
+		if host == "" {
+			return address, nil
+		}
+		if _, err := netip.ParseAddr(host); err == nil {
+			return address, nil
+		}
+		if isLocalhostListenHost(host) {
+			return net.JoinHostPort(localhostListenIP(nw), port), nil
+		}
+		return "", RefuseListenName("", host, port)
+	default:
+		if address == "" {
+			return address, nil
+		}
+		if _, err := netip.ParseAddr(address); err == nil {
+			return address, nil
+		}
+		if isLocalhostListenHost(address) {
+			return localhostListenIP(nw), nil
+		}
+		return "", RefuseListenName("", address, "")
+	}
+}
+
+func isLocalhostListenHost(host string) bool {
+	trimmed := strings.TrimSuffix(host, ".")
+	return strings.EqualFold(trimmed, "localhost")
+}
+
+func localhostListenIP(nw string) string {
+	switch nw {
+	case protoTCP6, protoUDP6, "ip6":
+		return listenLocalhostV6
+	default:
+		if strings.HasPrefix(nw, "ip6:") {
+			return listenLocalhostV6
+		}
+		return listenLocalhostV4
+	}
 }

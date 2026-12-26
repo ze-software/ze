@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	// shipped binaries get it through internal/component/plugin/all.
 	tacacspkg "github.com/ze-software/ze/internal/component/tacacs"
 	_ "github.com/ze-software/ze/internal/component/tacacs/yang"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // writeProbeConfig writes a config naming one TACACS+ server at host:port with
@@ -184,4 +186,64 @@ func TestProbeAnswersEvenWhenNoServerIsReachable(t *testing.T) {
 	if got := showExitCode(results); got != exitAllUnreach {
 		t.Errorf("showExitCode = %d, want %d", got, exitAllUnreach)
 	}
+}
+
+// TestProbeResolvesHostnameViaSharedLookup proves ze tacacs show probes server
+// hostnames through network.RealDialer / network.RegisterDNSClient and fails
+// closed without a DNS client.
+//
+// VALIDATES: spec-names-never-through-resolv-conf Section 3 -- TACACS+ CLI
+// probe uses network.RealDialer.
+// PREVENTS: offline TACACS+ probe consulting Go's default resolver or
+// /etc/resolv.conf.
+func TestProbeResolvesHostnameViaSharedLookup(t *testing.T) {
+	const tacacsHost = "tacacs-cli.ze-unit.invalid"
+
+	t.Cleanup(network.SetHostsFilePath(""))
+
+	addr := listening(t)
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatalf("split listener addr: %v", err)
+	}
+	hostPort := net.JoinHostPort(tacacsHost, port)
+
+	t.Run("routes-through-registered-dns-client", func(t *testing.T) {
+		var queried atomic.Int32
+		restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+			if name != tacacsHost {
+				t.Errorf("DNS queried %q, want %q", name, tacacsHost)
+			}
+			queried.Add(1)
+			if qtype == network.DNSTypeA {
+				return []string{"127.0.0.1"}, 60, "NOERROR", nil
+			}
+			return nil, 60, "NOERROR", nil
+		}))
+		t.Cleanup(restore)
+
+		results := probeServers(tacacspkg.ExtractedConfig{
+			Servers: []tacacspkg.TacacsServer{{Address: hostPort, SourceAddress: "auto"}},
+			Timeout: time.Second,
+		})
+		if len(results) != 1 || !results[0].Reachable {
+			t.Fatalf("probeServers via registered DNS = %#v, want reachable", results)
+		}
+		if queried.Load() == 0 {
+			t.Fatal("expected registered DNS client to be queried")
+		}
+	})
+
+	t.Run("fails-closed-without-dns-client", func(t *testing.T) {
+		restore := network.RegisterDNSClient(nil)
+		t.Cleanup(restore)
+
+		results := probeServers(tacacspkg.ExtractedConfig{
+			Servers: []tacacspkg.TacacsServer{{Address: hostPort, SourceAddress: "auto"}},
+			Timeout: time.Second,
+		})
+		if len(results) != 1 || results[0].Reachable || !strings.Contains(results[0].Error, "no DNS server") {
+			t.Fatalf("probeServers without DNS = %#v, want unreachable with no DNS server error", results)
+		}
+	})
 }

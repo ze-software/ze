@@ -370,17 +370,6 @@ func parseFDLimits() (soft, hard int, ok bool) {
 	return 0, 0, false
 }
 
-func collectDNSInfo() (any, error) {
-	data, err := os.ReadFile("/etc/resolv.conf") //nolint:gosec // fixed system path
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return map[string]any{keyAvailable: false}, nil
-		}
-		return nil, err
-	}
-	return map[string]any{"content": string(data)}, nil
-}
-
 func collectFirewallInfo() (any, error) {
 	conn := &nftables.Conn{}
 

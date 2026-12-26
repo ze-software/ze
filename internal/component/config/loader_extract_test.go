@@ -1369,7 +1369,7 @@ environment {
 // split did not turn "no config at all" into a zero-value config that reads as
 // an instruction (ai/rules/evidence.md).
 func TestExtractMCPSettings_AbsentBlockIsNotAnInstruction(t *testing.T) {
-	tree := parseTreeForTest(t, "environment {\n\tlog {\n\t\tlevel warn;\n\t}\n}\n")
+	tree := parseTreeForTest(t, "system {\n\tlog {\n\t\tlevel warn;\n\t}\n}\n")
 	_, ok := ExtractMCPSettings(tree)
 	assert.False(t, ok)
 	_, listenOK := ExtractMCPConfig(tree)

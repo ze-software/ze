@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/kernelrelease"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -962,7 +963,10 @@ func downloadFirmwareBlob(rawURL, destPath string, blob kernelbuilder.FirmwareBl
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req) //nolint:bodyclose // closed below
+	tr := network.CloneDefaultHTTPTransport()
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr}
+	resp, err := client.Do(req) //nolint:bodyclose // closed below
 	if err != nil {
 		return firmwareDownloadFailed(ctx, rawURL, destPath, err)
 	}

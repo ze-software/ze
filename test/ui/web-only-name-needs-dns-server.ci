@@ -1,0 +1,63 @@
+# Test: `ze start --web-only` refuses `| resolve` and DNS lookups without DNS and answers through `--system-name-server`
+# QUESTION: In `ze start --web $PORT --web-only --insecure-web`, does a `| resolve` pipeline and
+#           `show dns lookup` refuse with reason and fix when no DNS server is configured, and
+#           succeed through `le mock dns` when `--system-name-server` is passed?
+# Why not a unit test: proves `runWebOnly` -> `configureWebOnlyDNS` wiring of `network.RegisterDNSClient`,
+#           `command.SetPTRResolver`, and `POST /cli/terminal` dispatch in the real `ze` binary.
+# VALIDATES: spec-names-never-through-resolv-conf AC-29.
+# PREVENTS: web-only mode falling back to host `/etc/resolv.conf` or silently returning empty
+#           hostnames for `| resolve` when no DNS server is configured.
+
+option=timeout:value=40s
+option=env:var=NO_COLOR:value=1
+
+tmpfs=web-nodns/placeholder.txt:terminator=EOF_P1
+dir-marker
+EOF_P1
+
+tmpfs=web-dns/placeholder.txt:terminator=EOF_P2
+dir-marker
+EOF_P2
+
+tmpfs=pipe-resolve.form:final-newline=false:terminator=EOF_PIPE
+command=show+audit+%7C+resolve+%7C+json&path=&mode=operational
+EOF_PIPE
+
+tmpfs=dns-lookup.form:final-newline=false:terminator=EOF_LOOKUP
+command=show+dns+lookup+web.example.test&path=&mode=operational
+EOF_LOOKUP
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+secret123
+127.0.0.1
+2222
+EOF_INIT
+
+# Initialize two separate config directories (neither has system name-server).
+cmd=foreground:seq=1:exec=env ze.config.dir=web-nodns ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=env ze.config.dir=web-dns ze init:stdin=init-answers:exit=0
+
+# Start deterministic mock DNS on $PORT3.
+cmd=background:seq=3:name=dns:exec=le mock dns --port $PORT3 --log-queries:ready=le mock dns: listening on port
+expect=stderr:contains=le mock dns: query web.example.test. A
+
+# Start web-only #1 on $PORT with NO DNS server, and web-only #2 on $PORT2 with --system-name-server.
+cmd=background:seq=4:name=web1:exec=env ze.config.dir=web-nodns ze start --web $PORT --web-only --insecure-web:ready=web server listening on
+cmd=background:seq=5:name=web2:exec=env ze.config.dir=web-dns ze --system-name-server "127.0.0.1:$PORT3 source-address auto" start --web $PORT2 --web-only --insecure-web:ready=web server listening on
+
+http=wait:seq=1:url=https://127.0.0.1:$PORT/cli:status=200:insecure-tls=true:timeout=15s
+http=wait:seq=2:url=https://127.0.0.1:$PORT2/cli:status=200:insecure-tls=true:timeout=15s
+
+# Without DNS: `| resolve` refuses with reason and fix naming `start --web-only`.
+http=post:seq=3:url=https://127.0.0.1:$PORT/cli/terminal:status=200:sendfile=pipe-resolve.form:content-type=application/x-www-form-urlencoded:insecure-tls=true:contains=no DNS server is configured
+http=post:seq=4:url=https://127.0.0.1:$PORT/cli/terminal:status=200:sendfile=pipe-resolve.form:content-type=application/x-www-form-urlencoded:insecure-tls=true:contains=start --web-only
+
+# Without DNS: `show dns lookup` also refuses with reason and fix.
+http=post:seq=5:url=https://127.0.0.1:$PORT/cli/terminal:status=200:sendfile=dns-lookup.form:content-type=application/x-www-form-urlencoded:insecure-tls=true:contains=no DNS server is configured
+
+# With --system-name-server: `| resolve` runs without missing-DNS refusal and returns audit JSON entries.
+http=post:seq=6:url=https://127.0.0.1:$PORT2/cli/terminal:status=200:sendfile=pipe-resolve.form:content-type=application/x-www-form-urlencoded:insecure-tls=true:contains=entries
+
+# With --system-name-server: `show dns lookup` queries le mock dns on $PORT3 and returns 203.0.113.10.
+http=post:seq=7:url=https://127.0.0.1:$PORT2/cli/terminal:status=200:sendfile=dns-lookup.form:content-type=application/x-www-form-urlencoded:insecure-tls=true:contains=203.0.113.10

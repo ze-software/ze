@@ -3,6 +3,7 @@ package managed
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -1093,4 +1096,110 @@ func TestManagedClientDynamicConfigChangedSampleInterval(t *testing.T) {
 			return
 		}
 	}
+}
+
+// TestManagedClientResolvesHostnameViaSharedLookup proves runConnection dials
+// hub hostnames through network.RealDialer / network.RegisterDNSClient (keeping
+// TLS ServerName verification and source-address binding) and fails closed with
+// a no-DNS-server refusal when no DNS client is registered.
+//
+// VALIDATES: spec-names-never-through-resolv-conf Section 3 -- managed client
+// dials hub hostnames through network.RealDialer.
+// PREVENTS: managed client resolving hub hostnames through Go's default
+// resolver or /etc/resolv.conf.
+func TestManagedClientResolvesHostnameViaSharedLookup(t *testing.T) {
+	const hubHost = "hub-client.ze-unit.invalid"
+
+	t.Cleanup(network.SetHostsFilePath(""))
+
+	root := testRoot(t)
+	leaf, err := root.IssueLeaf("ze-managed-hub", []string{hubHost})
+	require.NoError(t, err)
+
+	gotSNI := make(chan string, 2)
+	listener, err := tls.Listen("tcp4", "127.0.0.1:0", &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{leaf},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+
+	go func() {
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			tc, ok := conn.(*tls.Conn)
+			if !ok {
+				_ = conn.Close()
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			if hsErr := tc.HandshakeContext(ctx); hsErr == nil {
+				gotSNI <- tc.ConnectionState().ServerName
+			}
+			cancel()
+			_ = tc.Close()
+		}
+	}()
+
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	require.NoError(t, err)
+	hostPort := net.JoinHostPort(hubHost, port)
+
+	t.Run("fails-closed-without-dns-client", func(t *testing.T) {
+		restore := network.RegisterDNSClient(nil)
+		t.Cleanup(restore)
+
+		cfg := &ClientConfig{
+			Name:           "edge-01",
+			Server:         hostPort,
+			Token:          testHubToken,
+			HubRoot:        root.Certificate(),
+			SourceAddress:  "127.0.0.1",
+			ConnectTimeout: 2 * time.Second,
+		}
+		backoff := newBackoff(time.Millisecond, time.Second, 0)
+		connErr := runConnection(t.Context(), cfg, backoff)
+		opErr, ok := errors.AsType[*opererr.Error](connErr)
+		require.True(t, ok, "expected *opererr.Error refusal, got %v", connErr)
+		assert.Contains(t, opErr.Problem(), "no DNS server")
+	})
+
+	t.Run("routes-through-registered-dns-client", func(t *testing.T) {
+		var queried atomic.Int32
+		restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+			assert.Equal(t, hubHost, name)
+			queried.Add(1)
+			if qtype == network.DNSTypeA {
+				return []string{"127.0.0.1"}, 60, "NOERROR", nil
+			}
+			return nil, 60, "NOERROR", nil
+		}))
+		t.Cleanup(restore)
+
+		cfg := &ClientConfig{
+			Name:           "edge-01",
+			Server:         hostPort,
+			Token:          testHubToken,
+			HubRoot:        root.Certificate(),
+			SourceAddress:  "127.0.0.1",
+			ConnectTimeout: 2 * time.Second,
+		}
+		backoff := newBackoff(time.Millisecond, time.Second, 0)
+		// The listener closes right after TLS handshake, so runConnection fails
+		// at auth read rather than connect/handshake, proving DNS + TLS succeeded.
+		connErr := runConnection(t.Context(), cfg, backoff)
+		require.Error(t, connErr)
+		assert.NotContains(t, connErr.Error(), "no DNS server")
+		assert.Positive(t, queried.Load())
+
+		select {
+		case sni := <-gotSNI:
+			assert.Equal(t, hubHost, sni)
+		case <-time.After(2 * time.Second):
+			t.Fatal("TLS listener did not observe handshake via registered DNS client")
+		}
+	})
 }

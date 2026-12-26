@@ -5,6 +5,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -26,10 +27,12 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -138,8 +141,18 @@ func ephemeralDaemonArgv(exe string, extraArgs []string, configPath string) []st
 
 // probeAddr dials a host:port address to check reachability.
 func probeAddr(addr string, timeout time.Duration) bool {
-	d := net.Dialer{Timeout: timeout}
-	conn, dialErr := d.Dial("tcp", addr)
+	cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
+		OfflineCommand:        "config edit",
+		OfflineAddressCommand: cmdConfigEdit,
+	})
+	// refuse-by-default: guards startEphemeralDaemon -- returning false when offline DNS setup fails keeps the poll loop from accepting an unreachable endpoint
+	if dnsErr != nil {
+		return false
+	}
+	defer cleanupDNS()
+
+	d := &network.RealDialer{Timeout: timeout}
+	conn, dialErr := d.DialContext(context.Background(), "tcp", addr)
 	if dialErr != nil {
 		return false
 	}
@@ -188,9 +201,19 @@ func probeDaemonSSH(host, port string) bool {
 }
 
 func probeSSHWithTimeout(host, port string, timeout time.Duration) bool {
+	cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
+		OfflineCommand:        "config edit",
+		OfflineAddressCommand: cmdConfigEdit,
+	})
+	// refuse-by-default: guards startEphemeralDaemon -- returning false when offline DNS setup fails keeps the poll loop from accepting an unreachable SSH daemon
+	if dnsErr != nil {
+		return false
+	}
+	defer cleanupDNS()
+
 	addr := net.JoinHostPort(host, port)
-	d := net.Dialer{Timeout: timeout}
-	conn, err := d.Dial("tcp", addr)
+	d := &network.RealDialer{Timeout: timeout}
+	conn, err := d.DialContext(context.Background(), "tcp", addr)
 	if err != nil {
 		return false
 	}
@@ -278,6 +301,7 @@ func doPromptCreateConfig(path string, in io.Reader, errw io.Writer, timeout tim
 	}
 
 	if dir := filepath.Dir(path); dir != "." {
+		// refuse-by-default: guards promptCreateConfig -- returning false after printing the error stops the editor from opening an uncreated config file
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			fmt.Fprintf(errw, "error: cannot create directory: %v\n", err) //nolint:errcheck // terminal output
 			return false
@@ -289,6 +313,7 @@ func doPromptCreateConfig(path string, in io.Reader, errw io.Writer, timeout tim
 	// cmdEditWithStorage, so path is always a real file (never stdin), and cliio
 	// cannot express O_EXCL; keep the raw create.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // cliio:allow config path is a real file; edit rejects "-" upstream, and O_EXCL atomic-create has no cliio form
+	// refuse-by-default: guards promptCreateConfig -- returning false after printing the error stops the editor from opening an uncreated config file
 	if err != nil {
 		fmt.Fprintf(errw, "error: cannot create file: %v\n", err) //nolint:errcheck // terminal output
 		return false
@@ -386,7 +411,7 @@ func cmdEditWithStorage(store storage.Storage, args []string) int {
 
 	fs.Usage = func() {
 		p := helpfmt.Page{
-			Command:   "ze config edit",
+			Command:   cmdConfigEdit,
 			ShortHelp: "Interactive configuration editor with VyOS-like set commands",
 			Usage:     []string{"ze config edit [options] [config-file]", "ze config edit --backup <file> [config-name]"},
 			Sections: []helpfmt.HelpSection{

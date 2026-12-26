@@ -7,17 +7,43 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"net"
+	"net/netip"
+	"strconv"
 
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 // resolveRemoteFn resolves the remote-address leaf, an IPv4 literal or a DNS name, to
-// the address and port one connect cycle dials. IKE over IPv6 is not supported, so the
-// lookup is udp4. Swapped in unit tests, which cannot depend on a resolver.
+// the address and port one connect cycle dials, routing hostnames strictly through Ze's
+// shared LookupHost seam. IKE over IPv6 is not supported, so only IPv4 answers are kept.
+// Swapped in unit tests, which cannot depend on a resolver.
 var resolveRemoteFn = func(host string) (*net.UDPAddr, error) {
-	return net.ResolveUDPAddr("udp4", ikeAddr(host))
+	targetHost, portText, err := net.SplitHostPort(ikeAddr(host))
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), respondNameTimeout)
+	defer cancel()
+	addrs, err := network.LookupHost(ctx, targetHost)
+	if err != nil {
+		return nil, err
+	}
+	candidates, err := network.FilterAddrsForSource(targetHost, "udp4", netip.Addr{}, addrs)
+	if err != nil {
+		return nil, err
+	}
+	return &net.UDPAddr{
+		IP:   candidates[0].AsSlice(),
+		Port: port,
+	}, nil
 }
 
 // routeSourceFn is routeSourceTo, swapped in unit tests that cannot change the host's

@@ -24,6 +24,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestFetchSendsStoredValidators verifies conditional GET sends stored ETag in
@@ -45,7 +46,7 @@ func TestFetchSendsStoredValidators(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	fetcher := newURLFetcher(nil, nil)
+	fetcher := newURLFetcher(nil)
 	res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{
 		hasDataset:   true,
 		etag:         `"v1"`,
@@ -81,7 +82,7 @@ func TestNotModifiedRefreshesMatchingOnly(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		fetcher := newURLFetcher(nil, nil)
+		fetcher := newURLFetcher(nil)
 		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{
 			hasDataset: true,
 			etag:       `"same-tag"`,
@@ -102,7 +103,7 @@ func TestNotModifiedRefreshesMatchingOnly(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		fetcher := newURLFetcher(nil, nil)
+		fetcher := newURLFetcher(nil)
 		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{
 			hasDataset:   true,
 			lastModified: lm,
@@ -200,7 +201,7 @@ func TestNotModifiedMismatchFetchesUnconditionally(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		fetcher := newURLFetcher(nil, nil)
+		fetcher := newURLFetcher(nil)
 		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{
 			hasDataset: true,
 			etag:       `"a"`,
@@ -234,7 +235,7 @@ func TestNotModifiedMismatchFetchesUnconditionally(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		fetcher := newURLFetcher(nil, nil)
+		fetcher := newURLFetcher(nil)
 		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{
 			hasDataset: true,
 			etag:       `"a"`,
@@ -263,7 +264,7 @@ func TestRejectPartialAndRedirect(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		fetcher := newURLFetcher(nil, nil)
+		fetcher := newURLFetcher(nil)
 		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{})
 		if res.err == nil || res.outcome != outcomeFailedRedirect {
 			t.Fatalf("got (err=%v, outcome=%q), want failed-redirect", res.err, res.outcome)
@@ -277,7 +278,7 @@ func TestRejectPartialAndRedirect(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		fetcher := newURLFetcher(nil, nil)
+		fetcher := newURLFetcher(nil)
 		res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{})
 		if res.err == nil || res.outcome != outcomeFailedStatus {
 			t.Fatalf("got (err=%v, outcome=%q), want failed-status", res.err, res.outcome)
@@ -303,7 +304,7 @@ func TestBodyAtCapFails(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	fetcher := newURLFetcher(nil, nil)
+	fetcher := newURLFetcher(nil)
 	res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{})
 	if !errors.Is(res.err, errBodyTruncated) || res.outcome != outcomeFailedTruncated {
 		t.Fatalf("got (err=%v, outcome=%q), want errBodyTruncated/failed-truncated", res.err, res.outcome)
@@ -330,7 +331,7 @@ func TestFetchProxyDisabledAndDecompressedCap(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	fetcher := newURLFetcher(nil, nil)
+	fetcher := newURLFetcher(nil)
 
 	// Mode 0: plain 200 succeeds despite broken HTTP_PROXY env var.
 	res := fetcher.fetch(context.Background(), srv.URL, network.SourceAddressAuto(), storedValidators{})
@@ -347,15 +348,18 @@ func TestFetchProxyDisabledAndDecompressedCap(t *testing.T) {
 }
 
 // TestFetchURLResolvesHostnameViaResolveDNSNotResolvConf proves non-IP URL
-// hostnames are resolved exclusively through resolveFunc (resolve:dns), keeping
-// the original hostname in HTTP Host and TLS ServerName, and failing cleanly
-// when resolveFunc returns an error without touching OS DNS.
+// hostnames are resolved exclusively through Ze's shared lookup
+// (network.RegisterDNSClient), keeping the original hostname in HTTP Host and
+// TLS ServerName, and failing closed when the DNS client fails or is absent
+// without touching OS DNS.
 //
 // VALIDATES: docs/architecture/resolve.md no-/etc/resolv.conf invariant on URL
 // list downloads over HTTPS.
 // PREVENTS: net.DefaultResolver fallback or TLS ServerName/HTTP Host breakage.
 func TestFetchURLResolvesHostnameViaResolveDNSNotResolvConf(t *testing.T) {
 	const testHost = "lists.ze-unit.invalid"
+
+	t.Cleanup(network.SetHostsFilePath(""))
 
 	cert, pool := selfSignedCertForHost(t, testHost)
 	var gotHost, gotSNI string
@@ -380,7 +384,7 @@ func TestFetchURLResolvesHostnameViaResolveDNSNotResolvConf(t *testing.T) {
 	}
 
 	var queried atomic.Int32
-	resolver := func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
 		if name != testHost {
 			t.Errorf("resolve called for %q, want %q", name, testHost)
 		}
@@ -389,19 +393,22 @@ func TestFetchURLResolvesHostnameViaResolveDNSNotResolvConf(t *testing.T) {
 			return []string{"127.0.0.1"}, 60, dns.StatusSuccess.String(), nil
 		}
 		return nil, 60, dns.StatusSuccess.String(), nil
-	}
+	}))
+	t.Cleanup(restoreDNS)
 
-	fetcher := newURLFetcher(resolver, &tls.Config{
+	fetcher := newURLFetcher(&tls.Config{
 		RootCAs:    pool,
 		MinVersion: tls.VersionTLS12,
 	})
+	defer fetcher.closeIdleConnections()
+
 	targetURL := "https://" + net.JoinHostPort(testHost, port) + "/drop.txt"
 	res := fetchURL(context.Background(), fetcher, targetURL, network.SourceAddressAuto())
 	if res.err != nil {
-		t.Fatalf("HTTPS fetch via resolve:dns failed: %v", res.err)
+		t.Fatalf("HTTPS fetch via shared DNS client failed: %v", res.err)
 	}
 	if queried.Load() == 0 {
-		t.Fatal("expected resolveFunc to be queried for non-IP hostname")
+		t.Fatal("expected registered DNS client to be queried for non-IP hostname")
 	}
 	if gotSNI != testHost {
 		t.Errorf("TLS ServerName = %q, want %q", gotSNI, testHost)
@@ -410,13 +417,25 @@ func TestFetchURLResolvesHostnameViaResolveDNSNotResolvConf(t *testing.T) {
 		t.Errorf("HTTP Host = %q, want prefix %q", gotHost, testHost)
 	}
 
-	// Verify resolveFunc failure fails cleanly without falling back to OS DNS.
-	failFetcher := newURLFetcher(func(_ context.Context, _ string, _ uint16) ([]string, uint32, string, error) {
+	// Verify DNS client failure fails cleanly without falling back to OS DNS.
+	restoreFail := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, _ string, _ uint16) ([]string, uint32, string, error) {
 		return nil, 0, dns.StatusServerFailure.String(), errors.New("resolver unavailable")
-	}, &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})
-	failRes := failFetcher.fetch(context.Background(), "https://localhost:"+port+"/drop.txt", network.SourceAddressAuto(), storedValidators{})
+	}))
+	t.Cleanup(restoreFail)
+	failFetcher := newURLFetcher(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})
+	defer failFetcher.closeIdleConnections()
+	failRes := failFetcher.fetch(context.Background(), "https://missing.ze-unit.invalid:"+port+"/drop.txt", network.SourceAddressAuto(), storedValidators{})
 	if failRes.err == nil || failRes.outcome != outcomeFailedTransport {
-		t.Fatalf("expected failed-transport when resolve:dns fails, got (err=%v, outcome=%q)", failRes.err, failRes.outcome)
+		t.Fatalf("expected failed-transport when DNS client fails, got (err=%v, outcome=%q)", failRes.err, failRes.outcome)
+	}
+
+	// Verify absent DNS client fails closed with a structured no-DNS-server refusal.
+	restoreNil := network.RegisterDNSClient(nil)
+	t.Cleanup(restoreNil)
+	nilRes := failFetcher.fetch(context.Background(), "https://missing.ze-unit.invalid:"+port+"/drop.txt", network.SourceAddressAuto(), storedValidators{})
+	opErr, isOpErr := errors.AsType[*opererr.Error](nilRes.err)
+	if !isOpErr || !strings.Contains(opErr.Problem(), "no DNS server") || nilRes.outcome != outcomeFailedTransport {
+		t.Fatalf("expected no-DNS-server refusal/failed-transport without DNS client, got (err=%v, outcome=%q)", nilRes.err, nilRes.outcome)
 	}
 }
 

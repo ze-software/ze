@@ -18,7 +18,7 @@ func init() {
 		Phase:        diagnostic.DoctorPhaseRuntime,
 		Order:        configRescueOrder,
 		Component:    "hub",
-		Dependencies: []string{"service-configuration"},
+		Dependencies: []string{depServiceConfiguration},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codeDoctorConfigRescue},
 		Check:        checkConfigRescue,

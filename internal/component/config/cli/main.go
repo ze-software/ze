@@ -11,6 +11,7 @@
 // Detail: cmd_set.go — set subcommand handler
 // Detail: cmd_archive.go — archive subcommand handler
 // Detail: cmd_import.go — import subcommand handler
+// Detail: import_host_dns.go — import-host-dns subcommand handler
 // Detail: cmd_rename.go — rename subcommand handler
 //
 // Package config provides the ze config subcommand.
@@ -44,6 +45,8 @@ const (
 	helpFlagReload = "--reload"
 
 	helpDescSuccess = "Success"
+
+	cmdConfigEdit = "ze config edit"
 )
 
 // modeOffline marks a command that reads or writes config files without a
@@ -79,14 +82,15 @@ var storageHandlers = map[string]func(storage.Storage, []string) int{
 // Using a map avoids both if-else chains (gocritic lint) and switch default
 // (hook false positive for /config/ path).
 var subcommandHandlers = map[string]func([]string) int{
-	"validate":   cmdValidate,
-	"migrate":    cmdMigrate,
-	"fmt":        cmdFmt,
-	"dump":       cmdDump,
-	"completion": cmdCompletion,
-	"fix":        cmdFix,
-	"graph":      cmdGraph,
-	"show":       cmdShow,
+	"validate":        cmdValidate,
+	"migrate":         cmdMigrate,
+	"fmt":             cmdFmt,
+	"dump":            cmdDump,
+	"completion":      cmdCompletion,
+	"fix":             cmdFix,
+	"graph":           cmdGraph,
+	"show":            cmdShow,
+	"import-host-dns": cmdImportHostDNS,
 }
 
 // Run executes the config subcommand with filesystem storage (backward compat).
@@ -159,6 +163,7 @@ func usage() {
 				{Name: "set <file> <path> <val>", Desc: "Set a value by path"},
 				{Name: "deactivate <file> <path>", Desc: "Mark a node inactive (kept in file, skipped at apply)"},
 				{Name: "activate <file> <path>", Desc: "Clear the inactive flag on a node"},
+				{Name: "import-host-dns [--dry-run]", Desc: "Import non-loopback DNS servers from /etc/resolv.conf into local ze.conf"},
 			}},
 			{Title: "Storage", Entries: []helpfmt.HelpEntry{
 				{Name: "import [--dir folder] [--name n] [--yes] <file>...", Desc: "Import files into an initialized store; an existing config is replaced only when confirmed (--yes, or y on a terminal)"},
@@ -190,7 +195,7 @@ func usage() {
 			}},
 		},
 		Examples: []string{
-			"ze config edit",
+			cmdConfigEdit,
 			"ze config import router.conf",
 			"ze config import --name production.conf /etc/ze/router.conf",
 			"ze config import --yes --name router.conf candidate.conf",

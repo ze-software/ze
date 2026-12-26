@@ -102,7 +102,7 @@ wired to the hub's shared resolver in `cmd/ze/hub/main_system.go`).
 error, `Authoritative` distinguishing name-level answers from server errors) so
 a DNS outage never empties a live firewall rule.
 <!-- source: pkg/plugin/rpc/types.go -- MethodResolveDNS -->
-<!-- source: pkg/plugin/rpc/bridge.go -- RegisterDNSResolver, GetDNSResolver -->
+<!-- source: internal/core/network/lookup.go -- RegisterDNSClient, CurrentDNSClient -->
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- Plugin.ResolveDNS -->
 <!-- source: internal/component/plugin/server/dispatch_resolve.go -- opResolveDNS -->
 <!-- source: cmd/ze/hub/main_system.go -- registerPluginDNSResolver -->

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -37,6 +38,7 @@ import (
 	zestorage "github.com/ze-software/ze/internal/component/storage"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/dnssource"
 	coreenv "github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/identity"
@@ -44,7 +46,6 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -108,9 +109,16 @@ func newResolvers(tree *zeconfig.Tree, sc *system.SystemConfig) (resolvers *reso
 					src = parsed
 				}
 			}
-			servers[i] = resolveDNS.Server{Address: addr.String(), Source: src}
+			serverAddr := addr.String()
+			if i < len(snapshot.Router.ServerPorts) && snapshot.Router.ServerPorts[i] != 0 {
+				serverAddr = netip.AddrPortFrom(addr, snapshot.Router.ServerPorts[i]).String()
+			}
+			servers[i] = resolveDNS.Server{Address: serverAddr, Source: src}
 		}
 		dnsResolver.SetServerEntries(servers)
+		if len(servers) > 0 {
+			slogutil.WakePendingSyslogDNS()
+		}
 	})
 
 	res := &resolve.Resolvers{
@@ -269,24 +277,6 @@ func (a cymruOriginAdapter) LookupOrigin(ctx context.Context, ip string) (comman
 	}
 	o, err := client.LookupOrigin(ctx, ip)
 	return command.OriginResult{ASN: o.ASN, Prefix: o.Prefix, Name: o.Name}, err
-}
-
-// liveCymruASNResolver delegates web ASN decoration to the hub's current
-// Cymru client so web pages follow live commits without restarting, and return
-// bare AS numbers with zero DNS queries when no zone is configured.
-type liveCymruASNResolver struct {
-	resolvers *resolve.Resolvers
-}
-
-func (r liveCymruASNResolver) LookupASNName(ctx context.Context, asn uint32) (string, error) {
-	if r.resolvers == nil {
-		return "", nil
-	}
-	client, _ := r.resolvers.CymruClient()
-	if client == nil {
-		return "", nil
-	}
-	return client.LookupASNName(ctx, asn)
 }
 
 // applyConsole configures serial console devices via termios.
@@ -1157,9 +1147,12 @@ func parseDuration(s string) (time.Duration, bool) {
 	}
 }
 
-// registerPluginDNSResolver publishes the hub's single DNS resolver to the
-// plugin RPC layer, so a plugin asking for a name is answered from the same
-// resolver and the same cache that `show dns cache` reports.
+// registerPluginDNSResolver publishes the hub's single DNS resolver and live
+// no-server refusal hook into internal/core/network so the dialer, LookupHost,
+// and the plugin resolve-dns RPC all answer from the same resolver and cache
+// that `show dns cache` reports, and raise/clear doctor-dns-no-server on the
+// report bus with the exact cause and fix (including the 5-line fleet-frozen
+// sequence on managed devices).
 //
 // It sits beside resolvecmd.SetResolvers on purpose: both publish ONE instance
 // to a different consumer, and separating them is how two caches appear. A
@@ -1167,19 +1160,53 @@ func parseDuration(s string) (time.Duration, bool) {
 // give the two copies different views of the same TTL, which is the whole
 // argument for the resolve-dns RPC.
 //
-// A nil resolver registers nothing, so the plugin server refuses the call with
-// "no DNS resolver registered" rather than answering with an empty record list
-// that a firewall plugin would read as "this name holds no address".
-func registerPluginDNSResolver(resolvers *resolve.Resolvers) {
-	if resolvers == nil || resolvers.DNS == nil {
-		return
-	}
-	dnsResolver := resolvers.DNS
-	rpc.RegisterDNSResolver(func(ctx context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
-		records, ttl, status, err := dnsResolver.ResolveWithTTLWithin(ctx, name, qtype)
-		if err != nil {
-			return nil, 0, "", err
+// The returned cleanup restores the previous registrations and clears any
+// daemon no-server report state on shutdown.
+func registerPluginDNSResolver(resolvers *resolve.Resolvers, store configstorage.Storage) func() {
+	procResolvers := system.ProcessResolvers()
+	procResolvers.SetFleetFrozenCheck(func() bool {
+		if store == nil {
+			return false
 		}
-		return records, ttl, status.String(), nil
+		frozen, err := configstorage.OwnConfigFrozen(store)
+		if err != nil {
+			slogutil.Logger("dns.resolv").Warn("could not check fleet freeze state for DNS refusal",
+				"code", diagnostic.CodeDoctorStorageUnavailable, "err", err)
+			return false
+		}
+		return frozen
 	})
+	procResolvers.SetReportNoServer(true)
+
+	refuseFn := procResolvers.RefuseNoServerLookup
+	restoreRefusal := network.RegisterNoServerRefusal(refuseFn)
+
+	restoreClient := func() {}
+	if resolvers != nil && resolvers.DNS != nil {
+		dnsResolver := resolvers.DNS
+		restoreClient = network.RegisterDNSClient(network.DNSClientFunc(func(ctx context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+			if len(dnsResolver.Servers()) == 0 {
+				return nil, 0, "", refuseFn(name)
+			}
+			records, ttl, status, err := dnsResolver.ResolveWithTTLWithin(ctx, name, qtype)
+			if err != nil {
+				return nil, 0, "", err
+			}
+			return records, ttl, status.String(), nil
+		}))
+		if len(dnsResolver.Servers()) > 0 {
+			slogutil.WakePendingSyslogDNS()
+		}
+	}
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			restoreClient()
+			restoreRefusal()
+			procResolvers.ClearNoServerState()
+			procResolvers.SetReportNoServer(false)
+			procResolvers.SetFleetFrozenCheck(nil)
+		})
+	}
 }

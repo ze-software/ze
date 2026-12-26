@@ -992,6 +992,8 @@ func TestFormatBeforeRowTransformAlwaysUsesTheDocumentPath(t *testing.T) {
 // PREVENTS: fixing format-first order by collecting every chain containing both
 // a transform and a format.
 func TestTransformBeforeFormatStillStreams(t *testing.T) {
+	SetPTRResolver(&mockPTRResolver{})
+	t.Cleanup(func() { SetPTRResolver(nil) })
 	ResetShapesForTest()
 	ResetAddressFieldsForTest()
 	t.Cleanup(ResetShapesForTest)
@@ -1328,6 +1330,8 @@ func TestNDJSONLineTransformsTreatFaultsAsRenderedLines(t *testing.T) {
 }
 
 func TestRenderRecordsIntegerPrecision(t *testing.T) {
+	SetPTRResolver(&mockPTRResolver{})
+	t.Cleanup(func() { SetPTRResolver(nil) })
 	ResetShapesForTest()
 	t.Cleanup(ResetShapesForTest)
 	RegisterShape([]string{"show test integer records"}, ShapeTab)

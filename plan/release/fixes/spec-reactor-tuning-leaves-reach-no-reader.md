@@ -364,6 +364,7 @@ none
 ## Owned journal rows
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| `parser-refuses-a-form-its-producer-emits.md` | 2026-12-23 | `ParseExaBGPEnv`, `MapEnvToZe` (`internal/exabgp/migration/env.go`) — non-log ExaBGP env keys (moved from closed `spec-names-never-through-resolv-conf`) |
 
 ## Checklist
 

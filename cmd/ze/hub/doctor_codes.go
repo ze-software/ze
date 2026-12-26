@@ -18,6 +18,13 @@ const (
 	// codeDoctorConfigRescue reports that Ze refused the startup configuration
 	// text and runs an earlier configuration instead (rescue_report.go).
 	codeDoctorConfigRescue = "doctor-config-rescue"
+	// codeDoctorLogSyslogPending reports remote syslog collectors awaiting DNS
+	// resolution or connection while entries buffer in LogRing (log_syslog_pending.go).
+	codeDoctorLogSyslogPending = "doctor-log-syslog-pending"
+	// codeDoctorLogSyslogRestart reports that system log outputs changed after
+	// startup or were overridden by environment/CLI settings and require a
+	// restart to move running syslog handlers and forked plugins (log_restart_report.go).
+	codeDoctorLogSyslogRestart = "doctor-log-syslog-restart"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -56,7 +63,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"Ze can also keep a block that it cannot use as written. The finding then says what the block does. " +
 			"A reload with the same error is refused, except when L2TP could not start: ze then accepts the reload and L2TP waits for a restart. " +
 			"Apply the fix, and commit it if it changes the configuration. Then restart ze, unless the finding says that a commit or a reload starts the service.",
-		Examples: []string{"ze doctor", showDoctorCommand, "ze show diagnostic doctor-service-not-started"},
+		Examples: []string{zeDoctorCommand, showDoctorCommand, "ze show diagnostic doctor-service-not-started"},
 	},
 	{
 		Code:  codeDoctorMonitorSessionFailed,
@@ -73,7 +80,32 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "Ze refused the configuration text at startup and started the last configuration that ran on this router instead. " +
 			"The refused text stays untouched, no change made after that earlier version is in force, and configuration commits are refused until a corrected configuration is accepted. " +
 			"For an explicit file, correct the file and run ze signal reload. For a stored configuration, inspect it with ze config cat file/active/<name>, correct a copy, and run ze config import --name <name> <file>, or roll back when the earlier version runs whole.",
-		Examples: []string{"ze doctor", showDoctorCommand, "ze show diagnostic doctor-config-rescue"},
+		Examples: []string{zeDoctorCommand, showDoctorCommand, "ze show diagnostic doctor-config-rescue"},
+	},
+	{
+		Code:  codeDoctorLogSyslogPending,
+		Title: "Remote syslog collector is awaiting DNS resolution or connection",
+		Description: "A configured remote syslog host cannot yet be resolved through Ze's DNS client or reached over UDP. " +
+			"Log entries accumulate in the bounded memory buffer configured under system log buffer and flush in chronological order once the collector comes online; " +
+			"when no DNS server is configured or learned, add a system name-server entry. " +
+			"This finding clears automatically once the collector connects and flushes its backlog.",
+		Examples: []string{
+			showDoctorCommand,
+			"ze show log recent | limit state pending",
+			"ze show diagnostic doctor-log-syslog-pending",
+		},
+	},
+	{
+		Code:  codeDoctorLogSyslogRestart,
+		Title: "System log syslog configuration changed and needs a restart",
+		Description: "The running daemon keeps its launch-time syslog connections and forked-plugin log destinations until Ze restarts. " +
+			"Run request restart to move logging to the configured system log syslog outputs, or revert the configuration to match the running outputs. " +
+			"If the environment or CLI that starts Ze sets ze.system.log.syslog.host (or another ze.system.log.* / ze.log.destination / ze.log.source-address override), it wins over the configuration unless overridden on the CLI.",
+		Examples: []string{
+			showDoctorCommand,
+			"ze request restart",
+			"ze show diagnostic doctor-log-syslog-restart",
+		},
 	},
 }
 
@@ -91,6 +123,9 @@ func registerDoctorCodes() {
 // the error, and the line does.
 const monitorSessionFailedFix = "ze show log recent | limit level warn | limit component ssh"
 
+// zeDoctorCommand is the offline CLI command named as a fix or example.
+const zeDoctorCommand = "ze doctor"
+
 // showDoctorCommand is the command that lists every doctor finding, named as
 // the fix or the example of a finding.
 const showDoctorCommand = "ze show doctor"
@@ -98,3 +133,7 @@ const showDoctorCommand = "ze show doctor"
 // doctorCheckStorage names the storage doctor check: the component the checks
 // that read the store report under, and the dependency each of them declares.
 const doctorCheckStorage = "storage"
+
+// depServiceConfiguration names the service-configuration doctor check that
+// runtime hub checks depend on.
+const depServiceConfiguration = "service-configuration"

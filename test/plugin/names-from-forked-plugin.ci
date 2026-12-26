@@ -1,0 +1,95 @@
+# Test: forked (external-process) plugin resolves hostnames through the hub's DNS client via SDK lookup
+# QUESTION: When the address-group plugin runs in a separate OS process
+#           (`process separate`) and downloads a URL address-group from
+#           http://feed.example.test:$PORT3/prefixes.txt, does the forked
+#           process resolve feed.example.test through the hub's DNS client over
+#           the plugin SDK RPC (reaching Ze's DNS server from 127.0.0.2 and
+#           fetching from 127.0.0.1:$PORT3) instead of reading /etc/resolv.conf?
+# Why not a unit test: only a real daemon forking the plugin subprocess across
+# the TLS/RPC process boundary proves pkg/plugin/sdk registers the hub lookup
+# into the child process's network.LookupHost and RealDialer/HTTP transport.
+# VALIDATES: spec-names-never-through-resolv-conf AC-7, Wiring Test row 3.
+# PREVENTS: a forked plugin dialing with Go's default resolver or failing to
+#           install the SDK hub-lookup registration in child processes.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=feeds/prefixes.txt:terminator=EOF_FEED
+198.51.100.0/24
+203.0.113.0/24
+EOF_FEED
+
+tmpfs=forked.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	name-server 127.0.0.1 {
+		source-address 127.0.0.2;
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+bus {
+	endpoint address-group {
+		internal address-group;
+		process separate;
+	}
+}
+policy {
+	address-group feed {
+		url "http://feed.example.test:$PORT3/prefixes.txt";
+		source-address 127.0.0.1;
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=dns:exec=le test fixture dns/stub --listen 127.0.0.1:53 --record feed.example.test=127.0.0.1 --log-file dns-queries.log:ready=READY
+cmd=background:seq=3:name=httpd:exec=le mock httpd --bind 127.0.0.1:$PORT3 --directory feeds --peer-log feed-peers.log:ready=httpd: listening on
+cmd=background:seq=4:name=daemon:exec=ze start forked.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# 1. Confirm address-group is truly running as a forked external OS process.
+cmd=foreground:seq=5:exec=ze cli -c "show system subsystem list | json compact":exit=0
+expect=stdout:pattern="name":"address-group"[^}]*"process-mode":"external"
+
+# 2. Wait until the forked plugin downloads prefixes.txt via the hub DNS lookup.
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show policy address-group | json compact" '"name":"feed"' '"198.51.100.0/24"' '"203.0.113.0/24"':exit=0
+expect=stdout:contains=OK:
+
+# 3. Verify the HTTP fetch reached 127.0.0.1:$PORT3 and the DNS query left the hub from 127.0.0.2.
+cmd=foreground:seq=7:exec=le test fixture dns/check-file --non-empty feed-peers.log --contains "127.0.0.1 /prefixes.txt" --await 10:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=8:exec=le test fixture dns/check-file --non-empty dns-queries.log --contains "QUERY feed.example.test" --contains " A FROM 127.0.0.2" --await 10:exit=0
+expect=stdout:contains=OK:
+
+cmd=stop:seq=9:name=daemon:signal=term
+cmd=stop:seq=10:name=httpd:signal=term
+cmd=stop:seq=11:name=dns:signal=term

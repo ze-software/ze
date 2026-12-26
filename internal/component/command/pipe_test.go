@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -356,6 +357,8 @@ func TestApplyPipesIntegerPrecision(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.chain, func(t *testing.T) {
+			SetPTRResolver(&mockPTRResolver{})
+			t.Cleanup(func() { SetPTRResolver(nil) })
 			_, ops := ParsePipe("show test | " + tt.chain)
 			for i := range ops {
 				if isAddressOp(ops[i].kind) {
@@ -465,6 +468,8 @@ func TestApplyPipesRejectsTrailingJSON(t *testing.T) {
 }
 
 func TestStandalonePipesNDJSONFallbackKeepsIntegers(t *testing.T) {
+	SetPTRResolver(&mockPTRResolver{})
+	t.Cleanup(func() { SetPTRResolver(nil) })
 	const first = `{"bytes":18446744073709551615,"packets":9007199254740993}`
 	const second = `{"bytes":9007199254740993} trailing`
 	input := first + "\n" + second + "\n"
@@ -1347,15 +1352,24 @@ func TestApplyResolve_UsesSystemResolver(t *testing.T) {
 
 func TestApplyResolve_FallbackReverseLookup(t *testing.T) {
 	SetPTRResolver(nil)
-	input := `{"addr":"127.0.0.1"}`
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		if qtype == network.DNSTypePTR && name == "1.2.0.192.in-addr.arpa." {
+			return []string{"router1.example.test."}, 60, "NOERROR", nil
+		}
+		return nil, 0, "NOERROR", nil
+	}))
+	t.Cleanup(restoreDNS)
+
+	input := `{"addr":"192.0.2.1"}`
 	result := applyResolve(input, []string{"addr"}, false)
-	t.Logf("fallback result: %s", result)
-	if !strings.Contains(result, "addr-name") {
-		t.Errorf("should add addr-name field: %s", result)
+	if !strings.Contains(result, "addr-name") || !strings.Contains(result, "router1.example.test") {
+		t.Errorf("should resolve addr-name through shared network lookup: %s", result)
 	}
 }
 
 func TestApplyResolve_AddsNameField(t *testing.T) {
+	SetPTRResolver(&mockPTRResolver{results: map[string][]string{"127.0.0.1": {"localhost."}}})
+	t.Cleanup(func() { SetPTRResolver(nil) })
 	input := `{"hops":[{"ttl":1,"addr":"127.0.0.1","rtt-ms":0.1}]}`
 	result := applyResolve(input, []string{"addr"}, false)
 	if !strings.Contains(result, "addr-name") {
@@ -1372,6 +1386,8 @@ func TestApplyResolve_SkipsStar(t *testing.T) {
 }
 
 func TestApplyPipes_ResolveThenJSON(t *testing.T) {
+	SetPTRResolver(&mockPTRResolver{results: map[string][]string{"127.0.0.1": {"localhost."}}})
+	t.Cleanup(func() { SetPTRResolver(nil) })
 	input := `{"hops":[{"ttl":1,"addr":"127.0.0.1","rtt-ms":0.1}]}`
 	ops := []pipeOp{{kind: pipeResolve, addressFields: []string{"addr"}}, {kind: pipeJSON, arg: "compact"}}
 	result, errMsg := ApplyPipes(input, ops, nil, nil)
@@ -1387,6 +1403,8 @@ func TestApplyPipes_ResolveThenJSON(t *testing.T) {
 }
 
 func TestApplyPipes_JSONThenResolve(t *testing.T) {
+	SetPTRResolver(&mockPTRResolver{results: map[string][]string{"127.0.0.1": {"localhost."}}})
+	t.Cleanup(func() { SetPTRResolver(nil) })
 	input := `{"hops":[{"ttl":1,"addr":"127.0.0.1","rtt-ms":0.1},{"ttl":2,"addr":"127.0.0.1","rtt-ms":0.2}]}`
 	ops := []pipeOp{{kind: pipeJSON, arg: "compact"}, {kind: pipeResolve, addressFields: []string{"addr"}}}
 	result, errMsg := ApplyPipes(input, ops, nil, nil)

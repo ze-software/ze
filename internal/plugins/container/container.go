@@ -186,11 +186,15 @@ func runContainerEngine(conn net.Conn) int {
 	// which the engine answers only once the startup handshake ended, so the
 	// siblings' part of the boot configure is applied, and its containers
 	// start, from here.
-	p.OnStarted(func(context.Context) error {
+	p.OnStarted(func(startCtx context.Context) error {
 		_, inst, eng := ensureInitialized()
 		eng.open()
+		registeredSiblings.started(startCtx, eng)
 		return inst.begin()
 	})
+
+	registeredSiblings.beforeRun()
+	p.OnEvent(registeredSiblings.handleEvent)
 
 	// A whole-daemon stop closes the connection with no notice, so the drain
 	// is the one call that waits for the containers to stop.
@@ -260,6 +264,7 @@ func engineRegistration() *sdk.Registration {
 		WantsConfig:   []string{configRoot},
 		Commands:      commandDecls(),
 		Pipes:         containerPipeDecls(),
+		Receives:      containerReceives(),
 		Sends:         containerSends(),
 		DrainBudget:   drainBudgetSeconds,
 		FailurePolicy: rpc.FailureRestart,

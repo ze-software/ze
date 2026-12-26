@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -452,21 +451,6 @@ func filterGoEnv(env []string) []string {
 const programName = "gokrazy gok"
 
 func (pack *Pack) logic(ctx context.Context) error {
-	dnsCheck := make(chan error, 1)
-	go func() {
-		defer close(dnsCheck)
-		host, err := os.Hostname()
-		if err != nil {
-			dnsCheck <- fmt.Errorf("finding hostname: %v", err)
-			return
-		}
-		if _, err := net.LookupHost(host); err != nil {
-			dnsCheck <- err
-			return
-		}
-		dnsCheck <- nil
-	}()
-
 	if err := pack.logicPrepare(ctx); err != nil {
 		return err
 	}
@@ -482,7 +466,7 @@ func (pack *Pack) logic(ctx context.Context) error {
 	}
 	defer os.RemoveAll(pack.initTmp)
 
-	if err := pack.logicWrite(dnsCheck); err != nil {
+	if err := pack.logicWrite(); err != nil {
 		return err
 	}
 

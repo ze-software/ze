@@ -5,6 +5,7 @@
 package network
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -29,11 +32,65 @@ const (
 	codeCleanupIncomplete = "doctor-container-cleanup-incomplete"
 )
 
-// Package-level seam variables overridden in unit tests.
-var (
-	hostResolvPath = "/etc/resolv.conf"
-	resolvBaseDir  = "/run/ze-container/resolv"
-)
+// Package-level seam variable overridden in unit tests.
+var resolvBaseDir = "/run/ze-container/resolv"
+
+func (m *manager) eventListener() container.SiblingEventListener {
+	return container.SiblingEventListener{
+		Name:      participantName,
+		BeforeRun: m.resetFollowerForRun,
+		OnEvent:   m.acceptDNSSnapshot,
+		OnStarted: m.requestDNSSnapshot,
+	}
+}
+
+func (m *manager) resetFollowerForRun() {
+	f := &dnssource.Follower{}
+	f.ExpectReplay()
+	m.mu.Lock()
+	m.follower = f
+	m.mu.Unlock()
+}
+
+func (m *manager) currentFollower() *dnssource.Follower {
+	m.mu.Lock()
+	f := m.follower
+	if f == nil {
+		f = &dnssource.Follower{}
+		m.follower = f
+	}
+	m.mu.Unlock()
+	return f
+}
+
+// acceptDNSSnapshot keeps the manager's dnssource.Follower updated with the
+// router's latest DNS server selection (configured or learned). It returns nil
+// on malformed JSON so the SDK event batch loop continues to any newer event.
+func (m *manager) acceptDNSSnapshot(event string) error {
+	follower := m.currentFollower()
+	_, err := follower.Accept(event)
+	// refuse-by-default: guards sdk.Plugin.OnEvent -- the SDK's batch loop continues to newer snapshots only on nil; invalid payloads are logged at WARN.
+	if err != nil {
+		slogutil.Logger("container.network").Warn("container network: system-dns snapshot was not applied; keeping previous router resolvers",
+			"code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		return nil
+	}
+	follower.Replayed()
+	return nil
+}
+
+func (m *manager) requestDNSSnapshot(ctx context.Context, client container.EngineClient) {
+	follower := m.currentFollower()
+	if client == nil {
+		follower.Replayed()
+		return
+	}
+	if _, err := client.EmitEvent(ctx, dnssource.Namespace, dnssource.SnapshotRequestEventType, "", "", ""); err != nil {
+		slogutil.Logger("container.network").Warn("container network: router resolvers not requested at startup; they apply on the next snapshot",
+			"code", diagnostic.CodeDoctorInternalDefect, "error", err)
+		follower.Replayed()
+	}
+}
 
 // contribute resolves the container's nameservers, writes its resolver file
 // atomically under resolvBaseDir, and returns the read-only /etc/resolv.conf
@@ -42,15 +99,20 @@ func (m *manager) contribute(instance string) ([]container.FileMount, error) {
 	if err := checkInstanceName(instance); err != nil {
 		return nil, err
 	}
+	follower := m.currentFollower()
+	follower.AwaitReplay()
+
 	m.mu.Lock()
 	instanceServers := slices.Clone(m.cfg.Resolvers[instance])
 	systemServers := slices.Clone(m.cfg.SystemNameServers)
 	m.mu.Unlock()
 
-	servers, err := resolveNameservers(instanceServers, systemServers, hostResolvPath)
-	if err != nil {
-		return nil, err
+	routerServers := systemServers
+	if follower.Held() {
+		routerServers = follower.RouterServers()
 	}
+
+	servers := resolveNameservers(instanceServers, routerServers)
 	path, err := writeResolverFile(instance, servers)
 	if err != nil {
 		return nil, opererr.Wrap(err,
@@ -71,84 +133,30 @@ func (m *manager) contribute(instance string) ([]container.FileMount, error) {
 
 // resolveNameservers selects the resolver addresses for one container start:
 // (1) the instance's own name-server values as configured, or
-// (2) the router's system name-server values followed by non-loopback
-// nameserver entries from hostPath, deduplicated with loopback stripped.
-func resolveNameservers(instanceServers, systemServers []netip.Addr, hostPath string) ([]netip.Addr, error) {
+// (2) the router's selected DNS servers (configured or learned via
+// dnssource.Follower), deduplicated with loopback addresses stripped.
+// Ze never reads the host's /etc/resolv.conf.
+func resolveNameservers(instanceServers, routerServers []netip.Addr) []netip.Addr {
 	if len(instanceServers) > 0 {
-		return slices.Clone(instanceServers), nil
+		return slices.Clone(instanceServers)
 	}
-	hostServers, err := readHostResolvers(hostPath)
-	if err != nil {
-		return nil, err
+	seen := make(map[netip.Addr]bool, len(routerServers))
+	out := make([]netip.Addr, 0, len(routerServers))
+	for _, raw := range routerServers {
+		addr := raw.Unmap()
+		if !addr.IsValid() {
+			continue
+		}
+		if addr.IsLoopback() {
+			continue
+		}
+		if seen[addr] {
+			continue
+		}
+		seen[addr] = true
+		out = append(out, addr)
 	}
-	seen := make(map[netip.Addr]bool, len(systemServers)+len(hostServers))
-	out := make([]netip.Addr, 0, len(systemServers)+len(hostServers))
-	appendUniqueNonLoopback := func(list []netip.Addr) {
-		for _, raw := range list {
-			addr := raw.Unmap()
-			if !addr.IsValid() {
-				continue
-			}
-			if addr.IsLoopback() {
-				continue
-			}
-			if seen[addr] {
-				continue
-			}
-			seen[addr] = true
-			out = append(out, addr)
-		}
-	}
-	appendUniqueNonLoopback(systemServers)
-	appendUniqueNonLoopback(hostServers)
-	return out, nil
-}
-
-// readHostResolvers reads nameserver entries from the host resolv.conf path.
-// A missing file yields an empty list; any other read error is returned.
-func readHostResolvers(path string) ([]netip.Addr, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // configured host resolver path seam
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, opererr.Wrap(err,
-			"the host resolver file "+path+" could not be read",
-			"containers without their own name-server inherit non-loopback addresses from the router's resolver list",
-			"ze show doctor",
-		)
-	}
-	return parseResolvConf(string(data)), nil
-}
-
-// parseResolvConf extracts valid IP addresses from nameserver lines.
-func parseResolvConf(content string) []netip.Addr {
-	var servers []netip.Addr
-	for line := range strings.SplitSeq(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-		if trimmed[0] == '#' {
-			continue
-		}
-		if trimmed[0] == ';' {
-			continue
-		}
-		fields := strings.Fields(trimmed)
-		if len(fields) < 2 {
-			continue
-		}
-		if fields[0] != "nameserver" {
-			continue
-		}
-		addr, err := netip.ParseAddr(fields[1])
-		if err != nil {
-			continue
-		}
-		servers = append(servers, addr.Unmap())
-	}
-	return servers
+	return out
 }
 
 // formatResolvConf renders resolver addresses as resolv.conf content.

@@ -1,6 +1,7 @@
 // Design: docs/features/ai-first.md -- doctor check registration for the system component
 // Related: doctor.go -- the four checks registered here
 // Related: dns_source.go -- the router dns-source validator registered here
+// Detail: dns_no_server.go -- the runtime doctor-dns-no-server check registered here
 //
 // The system component is not a plugin, so it registers through the component
 // path (diagnostic.RegisterDoctorCheck) rather than a plugin Registration's
@@ -38,6 +39,9 @@ func init() {
 	// runtime phase: show doctor runs them, the local ze doctor never does.
 	if err := diagnostic.RegisterDoctorCheck(dnsSourceDoctorCheck); err != nil {
 		panic("BUG: dns-source doctor check registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterDoctorCheck(dnsNoServerDoctorCheck); err != nil {
+		panic("BUG: dns-no-server doctor check registration refused: " + err.Error())
 	}
 	// system/update-check is an additional service, so an invalid trusted-key
 	// or update-check block is isolated at ze start under doctor-service-not-started

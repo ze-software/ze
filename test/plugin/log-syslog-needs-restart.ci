@@ -1,0 +1,99 @@
+# Test: live SSH commit changing system log syslog host reports doctor-log-syslog-restart and reverting clears it
+# QUESTION: When a running daemon receives a live SSH `commit now` adding a
+#           system log syslog host, does the commit answer carry
+#           doctor-log-syslog-restart, `run request restart`, and
+#           `ze.system.log.syslog.host`, does `show doctor` report
+#           doctor-log-syslog-restart, and does reverting system log syslog
+#           via `commit now` emit no restart warning and clear the finding?
+# Why not a unit test: proves real SSH config-editor commit answer wiring
+# (RegisterPostReloadCommitWarnings -> AppendCommitWarnings), reload tracker
+# reconciliation, runtime doctor check, and revert clearing end to end.
+# VALIDATES: spec-names-never-through-resolv-conf AC-36, Wiring Test row 11.
+# PREVENTS: operators committing system log syslog changes without seeing that
+#           a restart is needed, or doctor-log-syslog-restart staying raised
+#           after the configuration is reverted to match boot state.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=syslog-restart.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	dns {
+		resolv-conf-path "";
+	}
+	log {
+		level info;
+		stderr {
+			enabled true;
+			color false;
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=change-and-revert.script:terminator=EOF_SCRIPT
+# 1. Add a remote syslog host and commit live over SSH.
+# The TUI status row clips long warnings at terminal width, so wait for the
+# leading code here and verify the full text on show doctor and daemon stderr.
+send set system log syslog enabled true
+send set system log syslog host 127.0.0.1 port $PORT3
+send set system log syslog host 127.0.0.1 source-address 127.0.0.1
+send commit now
+wait doctor-log-syslog-restart
+
+# 2. show doctor reports the full doctor-log-syslog-restart finding and fix.
+cli show doctor | json
+has doctor-log-syslog-restart
+has run request restart
+has ze.system.log.syslog.host
+
+# 3. Revert system log syslog to match boot state and commit live.
+send delete system log syslog
+send commit now
+wait Session committed:
+
+# 4. show doctor clears doctor-log-syslog-restart once reverted.
+cli show doctor | json
+lacks doctor-log-syslog-restart
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start syslog-restart.conf:ready=Ze running.
+expect=stderr:contains=doctor-log-syslog-restart
+expect=stderr:contains=run request restart
+expect=stderr:contains=ze.system.log.syslog.host
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Drive live SSH commit changing system log syslog host, verify warning + doctor, then revert.
+cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT2 syslog-restart.conf change-and-revert.script:exit=0
+
+# Confirm show doctor stays clean after revert.
+cmd=foreground:seq=4:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-log-syslog-restart
+
+cmd=stop:seq=5:name=daemon:signal=term

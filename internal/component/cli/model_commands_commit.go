@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -469,6 +470,46 @@ func (m *Model) commitSaveAndReload(force bool) (commandResult, error) {
 	return commandResult{statusMessage: tb.String(), refreshConfig: true, revalidate: true}, nil
 }
 
+var (
+	postReloadWarningsMu sync.RWMutex
+	postReloadWarningsFn = noPostReloadWarnings
+)
+
+// RegisterPostReloadCommitWarnings installs the daemon's provider of advisory
+// warnings appended to live SSH and web commit answers after an accepted
+// reload (such as doctor-log-syslog-restart). Passing nil clears the provider.
+// Returns a one-shot restore function. Safe for concurrent use.
+func RegisterPostReloadCommitWarnings(fn func() []string) func() {
+	postReloadWarningsMu.Lock()
+	prev := postReloadWarningsFn
+	if fn == nil {
+		fn = noPostReloadWarnings
+	}
+	postReloadWarningsFn = fn
+	postReloadWarningsMu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			postReloadWarningsMu.Lock()
+			postReloadWarningsFn = prev
+			postReloadWarningsMu.Unlock()
+		})
+	}
+}
+
+func noPostReloadWarnings() []string { return nil }
+
+// PostReloadCommitWarnings returns the daemon's current post-reload commit
+// warnings, or nil when no daemon provider is registered (offline edits).
+// Safe for concurrent use.
+func PostReloadCommitWarnings() []string {
+	postReloadWarningsMu.RLock()
+	fn := postReloadWarningsFn
+	postReloadWarningsMu.RUnlock()
+	return fn()
+}
+
 // AppendCommitWarnings writes one " (warning: <line>)" for each advisory line a
 // commit produced. Every caller of it has already succeeded: a warning tells the
 // operator what to look at and never says the commit failed.
@@ -500,6 +541,7 @@ func (m *Model) commitCandidateAndReload(detail string, force bool) (commandResu
 	if err := m.editor.notifyReloadWithOrigin(true, origin); err != nil {
 		return reloadFailure(err), nil
 	}
+	warnings = append(warnings, PostReloadCommitWarnings()...)
 	if err := m.editor.MarkCommittedContent(content); err != nil {
 		// The commit landed: what its cleanup left undone is a warning on it.
 		warnings = append(warnings, err.Error())
@@ -584,6 +626,7 @@ func (m *Model) runCommitSession(req contract.CommitRequest) (commandResult, boo
 		if err := m.editor.notifyReloadWithOrigin(true, origin); err != nil {
 			return reloadFailure(err), false, nil
 		}
+		commitResult.Warnings = append(commitResult.Warnings, PostReloadCommitWarnings()...)
 		if err := m.editor.MarkCommittedContent(content); err != nil {
 			// The commit landed: what its cleanup left undone is a warning on it.
 			commitResult.Warnings = append(commitResult.Warnings, err.Error())

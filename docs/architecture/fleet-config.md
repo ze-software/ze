@@ -3,7 +3,7 @@
 **Status:** Implemented. The client half (outbound connection, fetch, cache, reconnect) and the
 hub-serving half are both wired. The hub serves managed clients through a dedicated managed-config
 TLS listener that reuses the shared auth + MuxConn primitives (see "Architecture" below).
-<!-- source: internal/component/plugin/server/managed_serve.go -- ManagedServer (dedicated listener + serving loop) -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ManagedServer (dedicated listener + serving loop) -->
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer (wires ManagedServer from hub config) -->
 
 **Purpose:** Centralised configuration over TLS, with a local persistent cache for partition resilience.
@@ -131,7 +131,7 @@ processes register as waiters, so a managed client (which connects inbound at an
 waiter) would be dropped. Instead the hub runs a **dedicated managed-config TLS listener** bound
 to each `server` block that declares `client` entries. It reuses `AuthenticateWithLookup` (per-
 client secret) and MuxConn, so no new auth or wire protocol is introduced.
-<!-- source: internal/component/plugin/server/managed_serve.go -- ManagedServer -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ManagedServer -->
 
 Managed configuration adds:
 - Per-client secrets in `server` blocks (instead of one shared secret)
@@ -144,7 +144,7 @@ owner. Shutdown waits for `CheckManaged` and `CommitOver` callbacks already usin
 storage, including candidate writes before reload admission. A pending full-store
 restore cannot replace the store while these managed operations still use it.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- Stop -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- Stop -->
 <!-- source: internal/component/managed/client.go -- RunManagedClient -->
 
 ### Device registry
@@ -159,7 +159,7 @@ Removing a declaration before the device has any history drops its row.
 Devices with retained history remain available by name. Removing or restoring
 a declaration preserves unreadable record bytes until an authenticated event
 replaces them.
-<!-- source: internal/component/plugin/server/managed_registry.go -- ManagedDevice, ManagedDeviceRecord, ManagedRegistrySnapshot -->
+<!-- source: internal/component/managed/hub/managed_registry.go -- ManagedDevice, ManagedDeviceRecord, ManagedRegistrySnapshot -->
 
 The current hub version is the hash of the configuration file the hub serves
 that device. The first registry read computes it, and the storage observer
@@ -168,9 +168,9 @@ session lock. The device table lists the held-record keys once to determine
 which devices have diverged. A named detail reads only that device's
 configuration and held key. A held key counts even when its contents cannot
 be decoded. Name completion reads the sorted names from memory.
-<!-- source: internal/component/plugin/server/managed_registry_versions.go -- registrySnapshot, registryDevice, currentConfigVersion, MarkManagedConfigChanged -->
-<!-- source: internal/component/plugin/server/managed_registry.go -- ManagedDeviceNames -->
-<!-- source: internal/component/plugin/server/managed_held.go -- HeldClients -->
+<!-- source: internal/component/managed/hub/managed_registry_versions.go -- registrySnapshot, registryDevice, currentConfigVersion, MarkManagedConfigChanged -->
+<!-- source: internal/component/managed/hub/managed_registry.go -- ManagedDeviceNames -->
+<!-- source: internal/component/managed/hub/managed_held.go -- HeldClients -->
 <!-- source: internal/component/managed/cmd_devices.go -- rowForDevice, deviceConfigState -->
 
 Each `ManagedDeviceRecord` also holds optional pointers to immutable
@@ -189,8 +189,8 @@ summary classifies each
 declared device once into `healthy`, `degraded`, `down`, or `unreported`,
 retains a disconnected device's last reported health with `connected` set to
 false, and lists degraded or down devices in name order.
-<!-- source: internal/component/plugin/server/managed_registry.go -- ManagedInventorySnapshot, ManagedHealthSnapshot, recordInventoryReport, recordHealthReport -->
-<!-- source: internal/component/plugin/server/fleet_report.go -- ManagedFleetHealth, FleetHealthSummary -->
+<!-- source: internal/component/managed/hub/managed_registry.go -- ManagedInventorySnapshot, ManagedHealthSnapshot, recordInventoryReport, recordHealthReport -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- ManagedFleetHealth, FleetHealthSummary -->
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 
 ### Roles
@@ -216,15 +216,30 @@ config carries its own `client` block. CLI flags (`--server`, `--name`,
 | The client's secret, 32 characters or more | prompt, line 7 | `meta/managed/hub/token` |
 | The hub's certificate authority root | `--hub-ca <file>`, a PEM file | `meta/managed/hub/ca` |
 | Trust on first use | `--hub-trust-first-use` | `meta/managed/hub/trust` = `first-use` |
+| First-start DNS server IP(s) | `--system-name-server` or `ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` | `meta/managed/hub/dns-server` |
 
 The hub address and the secret may be left empty: nothing is stored, and the
 first start names them with `--server` and `--token`. `--hub-ca` and
 `--hub-trust-first-use` need `--managed` and exclude each other. `ze init`
 refuses an address that is not `host:port`, a secret shorter than a hub
-accepts, and a `--hub-ca` file that is not exactly one PEM certificate of a
-certificate authority.
-<!-- source: internal/plugins/init/main.go -- managedInitFromFlags, runInitPublishedProfile -->
-<!-- source: pkg/zefs/keys.go -- KeyManagedHubAddress, KeyManagedHubToken, KeyManagedHubCA, KeyManagedHubTrust -->
+accepts, a `--hub-ca` file that is not exactly one PEM certificate of a
+certificate authority, a `--system-name-server` value written as a hostname
+rather than an IP address, and a managed hub written as a hostname (anything
+other than an IP literal or `localhost`) when no first-start DNS server is
+supplied, showing both ways out before storing anything.
+
+On first start (before any configuration is cached), `ze start` resolves the
+first-start DNS server strictly as `--system-name-server` (CLI) >
+`ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` (env) >
+`meta/managed/hub/dns-server` (store). If the hub address is a hostname and no
+DNS server is available (such as on a legacy provisioned device), `ze start`
+refuses before dialing and names the `--system-name-server` command to run. The
+temporary DNS client is installed only for `fetchInitialConfig` and cleared
+before the daemon starts, so the first-start DNS server is never queried again
+once the fetched configuration takes over.
+<!-- source: internal/plugins/init/main.go -- managedInitFromFlags, resolveInitSystemNameServer, runInitPublishedProfile -->
+<!-- source: cmd/ze/ze_core_start.go -- resolveFirstStartDNSSpec, checkFirstStartDNS, installFirstStartDNS, fetchInitialConfig -->
+<!-- source: pkg/zefs/keys.go -- KeyManagedHubAddress, KeyManagedHubToken, KeyManagedHubCA, KeyManagedHubTrust, KeyManagedFirstStartDNS -->
 
 ### Per-Client Secrets
 
@@ -235,7 +250,7 @@ checks the label sets independently of each listener's authentication token.
 <!-- source: internal/component/config/loader_extract.go -- ExtractHubConfig, readManagedClientLabels -->
 
 At `#0 auth`, the hub looks up the token against the `client` entries nested under the `server` block whose listener accepted the connection. A client cannot use another client's token, and a client is admitted only on the address of the block that declares it: on any other managed listener it is an unknown name, whatever token it sends. A client that must be reachable through two blocks is declared under both.
-<!-- source: internal/component/plugin/server/managed_serve.go -- ManagedListener, handleConn -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ManagedListener, handleConn -->
 
 | Server config | Client config | Effect |
 |--------------|--------------|--------|
@@ -251,7 +266,7 @@ sends: an empty token would otherwise compare equal to it, and any name would
 connect. Every refusal is logged at WARN under `doctor-managed-client-rejected`
 and recorded for doctor (below) under the claimed name, never with the token.
 <!-- source: internal/component/plugin/ipc/tls.go -- AuthenticateWithLookup -->
-<!-- source: internal/component/plugin/server/managed_doctor.go -- authRefused -->
+<!-- source: internal/component/managed/hub/managed_doctor.go -- authRefused -->
 
 ### Device connections and configuration history
 
@@ -261,16 +276,16 @@ connection leaves the first session and its connection time intact. A
 successful admission records the client address without its TCP port. A
 disconnect records when that session ended. A reconnect preserves the time
 of the first connection and records the start of the new session.
-<!-- source: internal/component/plugin/server/managed_registry.go -- ManagedDeviceRecord, admitOnListener, disconnectDevice -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer, handleConn -->
+<!-- source: internal/component/managed/hub/managed_registry.go -- ManagedDeviceRecord, admitOnListener, disconnectDevice -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer, handleConn -->
 
 Each fetch records the version the device named and whether the hub served
 configuration, answered that the device is current, or encountered a read
 error. Each acknowledgement records its version and outcome. The hub
 records a holding acknowledgement when it has a copy of the version the
 device runs. It records a refusal when that copy is missing.
-<!-- source: internal/component/plugin/server/managed_registry.go -- recordFetch, recordAck -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- handleRequest, handleConfigAck, holdShownFromCopy -->
+<!-- source: internal/component/managed/hub/managed_registry.go -- recordFetch, recordAck -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- handleRequest, handleConfigAck, holdShownFromCopy -->
 
 ### What doctor reads from the managed listener
 
@@ -281,7 +296,7 @@ publishes its record after `Start` attempts its configured addresses, and
 A startup failure that prevents publication remains visible with its cause.
 When a configuration drops a client, its last named rejection clears.
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer -->
-<!-- source: internal/component/plugin/server/managed_doctor.go -- ManagedRuntimeHealth, managedDoctorState, notifyDropped, appendChainHealth, appendAuditHealth -->
+<!-- source: internal/component/managed/hub/managed_doctor.go -- ManagedRuntimeHealth, managedDoctorState, notifyDropped, appendChainHealth, appendAuditHealth -->
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedListenerUnbound, checkManagedClientRejected, checkManagedHistoryCheckpoint, checkManagedHistoryCapacity, checkManagedHistoryCorrupt, checkManagedChainDrift, checkManagedChainUnreadable, checkManagedAuditWrite, checkManagedAuditDropped, checkManagedAuditCorrupt -->
 
 | Event | Recorded as | Doctor code |
@@ -309,15 +324,15 @@ When a configuration drops a client, its last named rejection clears.
 | Hub fleet audit page or manifest persistence fails | failure count, timestamps, and error text. Previously published history remains readable until a later write succeeds | `doctor-managed-audit-write-failed` (error) |
 | Hub fleet audit admission queue drops events under load, or a device reports an offline receipt outbox overflow gap | drop count or gap count, last timestamp, and affected device | `doctor-managed-audit-dropped` (warning) |
 | Persisted hub fleet audit manifest or page keys fail startup read, size, or strict JSON decode | unreadable key count, timestamp, and last error. Healthy pages remain readable | `doctor-managed-audit-corrupt` (warning) |
-<!-- source: internal/component/plugin/server/managed_serve.go -- noteConfigFetchDeliveryFailure -->
-<!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorManagedConfigFetchUndelivered, CodeDoctorManagedAuditWriteFailed, CodeDoctorManagedAuditDropped, CodeDoctorManagedAuditCorrupt -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- noteConfigFetchDeliveryFailure -->
+<!-- source: internal/component/managed/hub/doctor_codes.go -- CodeDoctorManagedConfigFetchUndelivered, CodeDoctorManagedAuditWriteFailed, CodeDoctorManagedAuditDropped, CodeDoctorManagedAuditCorrupt -->
 
 ### Config Storage (Hub Side)
 
 Client configs are entries in the hub's live tree, keyed by client name at
 `file/active/client-<name>.conf` (the
 `client-` prefix avoids collision with the hub's own config file).
-<!-- source: internal/component/plugin/server/managed_serve.go -- ClientConfigKey -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ClientConfigKey -->
 
 The admin can edit these through a live SSH editor owned by the hub:
 `ze config edit client-<name>.conf` beside a running hub connects to the hub's
@@ -344,7 +359,7 @@ This rule decides which files a hub writes. It does not decide which users may
 open the editor.
 <!-- source: cmd/ze/hub/session_factory.go -- undeclaredClientSessionRefusal -->
 <!-- source: internal/component/config/storage/cli/data_rpc_config.go -- UnservedClientConfigRefusal, unservedClientRefusal -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- Serves -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- Serves -->
 
 A running hub also takes a client config from a file: `ze data import
 client-<name>.conf` beside it, or `update data config name client-<name>.conf
@@ -373,7 +388,7 @@ The hub's `Storage.SetWriteObserver` callback maps a written client-config key
 back to the client's name and marks that client as owed `config-changed`,
 without blocking the storage writer. A client fetches the updated configuration
 after the notification or on its next connection.
-<!-- source: internal/component/plugin/server/managed_serve.go -- Start -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- Start -->
 <!-- source: internal/component/config/storage/storage.go -- Storage -->
 
 A change is never lost between the write and the push. The mark is held per
@@ -389,14 +404,14 @@ tell it. Closing the connection makes it reconnect under "Reconnect" below,
 and a client fetches its config each time it connects. The event
 `doctor-managed-client-notify-dropped` records that it happened. A client that
 is not connected is owed nothing: it fetches when it connects.
-<!-- source: internal/component/plugin/server/managed_serve.go -- NotifyConfigChanged, takePending, pushConfigChanged -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- NotifyConfigChanged, takePending, pushConfigChanged -->
 
 The managed listener exposes Prometheus metrics: `ze_managed_clients_declared` (gauge),
 `ze_managed_clients_connected` (gauge), `ze_managed_handshakes_pending` (gauge),
 `ze_managed_config_fetch_total{result}`, `ze_managed_config_changed_pushed_total`,
 `ze_managed_device_records_written_total{result}`, `ze_managed_config_held_total{result}`,
 `ze_managed_chain_mismatches_total`, and `ze_managed_chain_resyncs_total{method,result}`.
-<!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer, metric registration -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer, metric registration -->
 
 ### Device history on the hub
 
@@ -435,7 +450,7 @@ value as immutable pointers so older records without either field load cleanly
 as unreported, restart validation applies the same strict report checks as live
 receivers, and operator deletion reconciliation retains reports that arrived
 after the deletion was observed while dropping earlier ones.
-<!-- source: internal/component/plugin/server/managed_record_store.go -- loadDeviceRecords, syncDeviceRecord, decodeDeviceRecord -->
+<!-- source: internal/component/managed/hub/managed_record_store.go -- loadDeviceRecords, syncDeviceRecord, decodeDeviceRecord -->
 
 ### Config Storage (Client Side)
 
@@ -639,10 +654,10 @@ was not holding sends none for a `current` answer.
 A holding client whose copy the hub does not keep (too large, refused, never
 sent, or a client built before `config-held`) stays on that row, so no hold
 is invisible on the hub.
-<!-- source: internal/component/plugin/server/managed_serve.go -- handleRequest, handleConfigAck, holdShownFromCopy -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- handleRequest, handleConfigAck, holdShownFromCopy -->
 <!-- source: internal/component/managed/client.go -- fetchAgainstBaseline -->
 <!-- test: internal/component/managed/client_hold_test.go TestHoldEndedOnCurrentTellsTheHub, TestFirstBaselineSendsNoAck -->
-<!-- test: internal/component/plugin/server/managed_held_test.go TestHoldingAckWithRecordClearsRefusal, TestHoldingAckWithoutRecordRecordsText -->
+<!-- test: internal/component/managed/hub/managed_held_test.go TestHoldingAckWithRecordClearsRefusal, TestHoldingAckWithoutRecordRecordsText -->
 
 **The hub's copy of a hold.** A client that holds sends its hub the
 configuration it runs, so the hub's operator can see the hold. The client
@@ -692,9 +707,9 @@ configuration names it as `held-version`. A record that does not decode is an
 error, never "no record"; the fetch then names no `held-version`, so the
 client's next copy replaces it. Each copy counts in
 `ze_managed_config_held_total{result}` (`stored`, `refused`).
-<!-- source: internal/component/plugin/server/managed_held.go -- handleConfigHeld, takeHeld, checkHeldConfig, heldRecords, ReadHeldRecord -->
-<!-- source: internal/component/plugin/server/managed.go -- HandleConfigFetch -->
-<!-- test: internal/component/plugin/server/managed_held_test.go TestHeldArmWritesRecordUnderAuthName, TestHeldArmRefusesOversize, TestHeldArmRefusesHashMismatch, TestHeldUploadMalformedRefused, TestHeldUploadRefusalQuotesNoConfiguration, TestHeldUploadUncheckedPluginSection, TestHeldArmReplacesRecord, TestHeldRecordDecodeStrict, TestFetchAnswersHeldVersion -->
+<!-- source: internal/component/managed/hub/managed_held.go -- handleConfigHeld, takeHeld, checkHeldConfig, heldRecords, ReadHeldRecord -->
+<!-- source: internal/component/managed/hub/managed.go -- HandleConfigFetch -->
+<!-- test: internal/component/managed/hub/managed_held_test.go TestHeldArmWritesRecordUnderAuthName, TestHeldArmRefusesOversize, TestHeldArmRefusesHashMismatch, TestHeldUploadMalformedRefused, TestHeldUploadRefusalQuotesNoConfiguration, TestHeldUploadUncheckedPluginSection, TestHeldArmReplacesRecord, TestHeldRecordDecodeStrict, TestFetchAnswersHeldVersion -->
 
 The record is removed when the hub answers `current` to that client, when
 the client acknowledges a configuration with `ok:true` (either proves the hub
@@ -704,9 +719,9 @@ ends), and by adopt. A rename of
 would be left under a name no client fetches. A rollback or an import of the
 same configuration is not refused: it keeps the name and changes only what
 the hub holds.
-<!-- source: internal/component/plugin/server/managed_serve.go -- handleConfigAck -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- handleConfigAck -->
 <!-- source: internal/component/config/storage/rename_config.go -- prepareConfigRename, heldRenameRefusal -->
-<!-- test: internal/component/plugin/server/managed_held_test.go TestFetchCurrentClearsRecord, TestAckOKClearsRecord -->
+<!-- test: internal/component/managed/hub/managed_held_test.go TestFetchCurrentClearsRecord, TestAckOKClearsRecord -->
 <!-- test: internal/component/config/storage/rename_config_test.go TestRenameRefusedWithHeldRecord -->
 <!-- test: internal/component/config/storage/rollback_config_test.go TestRollbackAndImportIgnoreHeldRecord -->
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- managedRejectedRow -->
@@ -742,7 +757,7 @@ refused, fix `ze start`: only the running hub records the audit action
 A copy over the 1 MiB bound is never sent, so the hub holds nothing to adopt,
 and the manual import of "End the Hold" in the guide stays the route.
 <!-- source: internal/component/managed/cmd_divergence.go -- handleDivergenceAdopt, adoptLocal, adoptHeld, adoptHeldLocked -->
-<!-- source: internal/component/plugin/server/managed_held.go -- ReadHeldRecordWithGuard -->
+<!-- source: internal/component/managed/hub/managed_held.go -- ReadHeldRecordWithGuard -->
 <!-- source: internal/component/config/storage/cli/data_rpc_config.go -- ServedClientRefusal -->
 <!-- test: internal/component/managed/cmd_divergence_adopt_test.go TestAdoptServesHeldBytes, TestAdoptRemovesHeldCopy, TestAdoptTakesOneGuard, TestAdoptNotifiesClient, TestAdoptRefusesStaleHash, TestAdoptRefusesStagedCandidate -->
 
@@ -809,11 +824,11 @@ dispatcher records the `fleet-divergence-revert` audit action, and a stopped
 hub offers nothing to a client anyway. Beside a running hub, the local command
 sends the line to it.
 <!-- source: internal/component/managed/cmd_divergence.go -- handleDivergenceRevert, revertLocal, revertHeld, revertHeldLocked -->
-<!-- source: internal/component/plugin/server/managed_held.go -- RevertDecision, HeldRecord.WithRevert, WriteHeldRecordWithGuard, heldRecords.offer -->
-<!-- source: internal/component/plugin/server/managed.go -- HandleConfigFetch -->
+<!-- source: internal/component/managed/hub/managed_held.go -- RevertDecision, HeldRecord.WithRevert, WriteHeldRecordWithGuard, heldRecords.offer -->
+<!-- source: internal/component/managed/hub/managed.go -- HandleConfigFetch -->
 <!-- source: internal/component/managed/client.go -- fetchAgainstBaseline, applyReverted -->
 <!-- source: internal/component/managed/cmd_divergence_show.go -- divergenceRowOf, revertVoidReason -->
-<!-- test: internal/component/plugin/server/managed_held_test.go TestFetchOffersDiscardOnlyForDAndV, TestHeldArmReplacesAndDropsDecision, TestHeldRecordKeepsDecision -->
+<!-- test: internal/component/managed/hub/managed_held_test.go TestFetchOffersDiscardOnlyForDAndV, TestHeldArmReplacesAndDropsDecision, TestHeldRecordKeepsDecision -->
 <!-- test: internal/component/managed/client_held_test.go TestDiscardAppliesWhenActiveMatches, TestDiscardIgnoredWhenActiveDiffers, TestDiscardRefusedApplyStillHolds -->
 <!-- test: internal/component/managed/cmd_divergence_revert_test.go TestRevertStoresDecisionAndNotifies, TestShowDivergenceReportsVoidDecision -->
 
@@ -1019,7 +1034,7 @@ the client side, `SendConfigAck` bounds `ConfigAck.Error` to `fleet.AckErrorMax`
 (1,024 UTF-8 bytes) with a truncation marker (`... (truncated)`). The client's
 inbound reader stays at `rpc.MaxMessageSize` (16 MiB) so the hub can serve
 configurations larger than `HeldConfigMax`.
-<!-- source: internal/component/plugin/server/managed_serve.go -- managedMaxHandshakes, managedReadMax, handleConn -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- managedMaxHandshakes, managedReadMax, handleConn -->
 <!-- source: pkg/fleet/envelope.go -- AckErrorMax, BoundAckError -->
 <!-- source: internal/component/managed/client.go -- SendConfigAck -->
 
@@ -1069,9 +1084,9 @@ superseded-session report returns an RPC error, leaves the previous accepted
 postpones the next permitted report interval. Each accepted report records the
 hub's UTC receipt time, marks the device record dirty for Fleet-1 persistence,
 and survives disconnect and hub restart.
-<!-- source: internal/component/plugin/server/managed_serve.go -- handleRequest -->
-<!-- source: internal/component/plugin/server/fleet_report.go -- ManagedReportReceiver, RegisterManagedReportReceiver, handleReport, managedInventoryMinInterval, managedHealthMinInterval -->
-<!-- source: internal/component/plugin/server/managed_registry.go -- ManagedInventorySnapshot, ManagedHealthSnapshot, recordInventoryReport, recordHealthReport -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- handleRequest -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- ManagedReportReceiver, RegisterManagedReportReceiver, handleReport, managedInventoryMinInterval, managedHealthMinInterval -->
+<!-- source: internal/component/managed/hub/managed_registry.go -- ManagedInventorySnapshot, ManagedHealthSnapshot, recordInventoryReport, recordHealthReport -->
 
 ### Device metric sampling and hub-side history
 
@@ -1138,7 +1153,7 @@ without importing `telemetry/collector`; CPU percentage and interface traffic
 rates skip their first tick until they have a monotonic baseline and reset on
 counter rollback or physical interface membership change.
 <!-- source: internal/component/managed/sample.go -- sessionSampler, SampleCollectorFunc, FleetSampleMetrics -->
-<!-- source: internal/component/plugin/server/fleet_sample_sources.go -- FleetSampleSourcePrefix, FleetSampleCollector, CollectFleetSampleReportFromServer -->
+<!-- source: internal/component/managed/hub/fleet_sample_sources.go -- FleetSampleSourcePrefix, FleetSampleCollector, CollectFleetSampleReport -->
 <!-- source: internal/component/host/fleet_samples_linux.go -- FleetSampler, SampleFleetMetrics -->
 <!-- source: internal/component/iface/fleet_samples.go -- FleetSourceCommand, fleetSampleTracker -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/fleet_samples.go -- handleFleetSourceBGPPeer -->
@@ -1193,9 +1208,9 @@ malformed payloads, replaced sessions, or backwards hub wall-clock steps.
   durable `meta/fleet/history/delete-intent/{name}` key, erasing latest and
   shard keys, and removing the intent (replayed first on `LoadFromStore` if
   interrupted by a crash).
-<!-- source: internal/component/plugin/server/managed_history.go -- ManagedHistoryStore, Ingest, QueryLatest, ReduceLatestRows, RankLatestRows, QuerySeries, QueryStorage, CheckpointOnce, FlushFinal, LoadFromStore, FenceForgetDevice -->
-<!-- source: internal/component/plugin/server/managed_record_store.go -- observeDeviceRecord, forgetDeviceRecordLocked -->
-<!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListenersWithHistory, ApplyManagedListeners -->
+<!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryStore, Ingest, QueryLatest, ReduceLatestRows, RankLatestRows, QuerySeries, QueryStorage, CheckpointOnce, FlushFinal, LoadFromStore, FenceForgetDevice -->
+<!-- source: internal/component/managed/hub/managed_record_store.go -- observeDeviceRecord, forgetDeviceRecordLocked -->
+<!-- source: internal/component/managed/hub/managed_apply.go -- PrepareManagedListenersWithHistory, ApplyManagedListeners -->
 <!-- source: pkg/zefs/keys.go -- KeyFleetHistoryLatest, KeyFleetHistoryShard, KeyFleetHistoryDeleteIntent -->
 
 #### Device-scope visibility projection and query commands
@@ -1231,7 +1246,7 @@ per-device rows through the same local scope.
 <!-- source: internal/component/managed/cmd_devices.go -- unheldDeviceRefusal, unknownDeviceRefusal -->
 <!-- source: internal/component/managed/register_value_kinds.go -- sample-figure, fleet-label, sample-time -->
 <!-- source: internal/component/aaa/command_args.go -- LocalScopeAuthorizer, AuthorizeLocalScope, FleetDeviceReadTokens -->
-<!-- source: internal/component/plugin/server/fleet_visibility.go -- FleetDeviceScope, ResolveFleetDeviceScope, AuthorizeFleetDevice -->
+<!-- source: internal/component/managed/hub/fleet_visibility.go -- FleetDeviceScope, ResolveFleetDeviceScope, AuthorizeFleetDevice -->
 <!-- source: internal/component/managed/cmd_history.go -- registerHistoryCommands, handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: cmd/ze/hub/aaa_lifecycle.go -- liveLocalAuthorizer, liveAAABundleAuthorizer -->
 <!-- test: test/managed/fleet-history-reconnect.ci -->
@@ -1289,7 +1304,7 @@ and all `copy` bounds, checks total reconstructed byte length against
 `maxOutput` (`rpc.MaxMessageSize`, 16 MiB) before allocating, and never
 modifies `base`.
 <!-- source: pkg/fleet/diff.go -- MaxDiffOps, DiffOpCopy, DiffOpInsert, DiffOp, ComputeDiff, ApplyDiff -->
-<!-- source: internal/component/plugin/server/managed_chain.go -- NewStoreBaseVersionReader -->
+<!-- source: internal/component/managed/hub/managed_chain.go -- NewStoreBaseVersionReader -->
 
 #### Resync flow, `Reanchor`, full-replay fallback, and hold precedence
 
@@ -1338,8 +1353,8 @@ mismatches follow one hub-to-client synchronization path:
    the current connection so subsequent 30-second pings do not loop (cleared on
    reconnect or when the hub publishes a new target), and raises a transient
    warning under `doctor-managed-chain-drift`.
-<!-- source: internal/component/plugin/server/managed.go -- HandleConfigFetch, handleCurrentFetch, buildDiffOrFullResponse, ExpectedChainHash, BuildConfigChanged -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- handleRequest, handleConfigAck, applyAckChainState, recordAckResyncFailure, clearChainResyncFailure, pushConfigChanged -->
+<!-- source: internal/component/managed/hub/managed.go -- HandleConfigFetch, handleCurrentFetch, buildDiffOrFullResponse, ExpectedChainHash, BuildConfigChanged -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- handleRequest, handleConfigAck, applyAckChainState, recordAckResyncFailure, clearChainResyncFailure, pushConfigChanged -->
 <!-- source: internal/component/managed/chain.go -- ChainAccess, reconstructAndVerifyDiff, checkReplyChain, persistChainState, recordChainDriftFailure -->
 <!-- source: internal/component/managed/client.go -- sendPing, handleDriftMismatchWithSampler, applyFullFetched, notificationLoopWithDrift -->
 
@@ -1355,7 +1370,7 @@ mismatches follow one hub-to-client synchronization path:
 - **Doctor checks and codes:** `CodeDoctorManagedChainDrift`
   (`doctor-managed-chain-drift`, warning) and
   `CodeDoctorManagedChainUnreadable` (`doctor-managed-chain-unreadable`,
-  warning) are declared once in `internal/component/plugin/server/doctor_codes.go`
+  warning) are declared once in `internal/component/managed/hub/doctor_codes.go`
   and reported by `managed-chain` (client post-config),
   `managed-client-chain-drift` (client runtime + transient report-bus warning),
   `managed-chain-drift` (hub runtime), and `managed-chain-unreadable` (hub
@@ -1373,8 +1388,8 @@ mismatches follow one hub-to-client synchronization path:
   `ze_managed_client_resyncs_total{method,result}` (`method`: `diff`|`full`,
   `result`: `applied`|`fallback`|`failed`).
 <!-- source: pkg/zefs/keys.go -- KeyManagedChainState, KeyManagedClientChain, ManagedChainStateValueMax, ManagedClientChainValueMax -->
-<!-- source: internal/component/plugin/server/managed_chain.go -- ManagedClientChainKey, managedChainStore, ManagedResyncFailure, ManagedChainDoctorEntry, ManagedChainUnreadableEntry -->
-<!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorManagedChainDrift, CodeDoctorManagedChainUnreadable -->
+<!-- source: internal/component/managed/hub/managed_chain.go -- ManagedClientChainKey, managedChainStore, ManagedResyncFailure, ManagedChainDoctorEntry, ManagedChainUnreadableEntry -->
+<!-- source: internal/component/managed/hub/doctor_codes.go -- CodeDoctorManagedChainDrift, CodeDoctorManagedChainUnreadable -->
 <!-- source: internal/component/managed/chain.go -- newClientChainMetrics, NewChainAccess, RecordActiveChainAnchor -->
 <!-- source: internal/component/managed/alarm_resync.go -- AlarmKindConfigResyncFailed, registerResyncFailedAlarm, evaluateResyncFailedAlarm -->
 
@@ -1406,8 +1421,8 @@ and managed components emit these built-in event types:
   commits an operator decision.
 - Offline device mode transitions: `fleet.disable`, `fleet.enable`, and
   `fleet.receipt.gap` ingested from authenticated device receipt batches.
-<!-- source: internal/component/plugin/server/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditQuery, ManagedAuditHealth, ValidFleetAuditEventType, FleetAuditQueueSize, FleetAuditPageMaxEntries, NewManagedAuditStore -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- ManagedAuditQuery, handleFleetAuditReceipts, recordConfigRejectAudit -->
+<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditQuery, ManagedAuditHealth, ValidFleetAuditEventType, FleetAuditQueueSize, FleetAuditPageMaxEntries, NewManagedAuditStore -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ManagedAuditQuery, handleFleetAuditReceipts, recordConfigRejectAudit -->
 
 #### Bounded async writer, immutable pages, and retention
 
@@ -1432,7 +1447,7 @@ reload updates it live through `PrepareManagedListenersWithHistoryAlarmsAndAudit
 and `ApplyManagedListeners`, trimming oldest entries on publication.
 <!-- source: internal/component/plugin/types.go -- DefaultAuditMaxEntries, MinAuditMaxEntries, MaxAuditMaxEntries, HubAuditConfig, DefaultHubAuditConfig, ValidateHubAuditConfig -->
 <!-- source: internal/component/config/loader_extract.go -- ExtractHubConfig, extractHubAuditConfig -->
-<!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListenersWithHistoryAlarmsAndAudit, ApplyManagedListeners -->
+<!-- source: internal/component/managed/hub/managed_apply.go -- PrepareManagedListenersWithHistoryAlarmsAndAudit, ApplyManagedListeners -->
 
 #### Offline device receipt outbox and write intent
 
@@ -1527,7 +1542,7 @@ fetch runs longer than 10 seconds fails on the hub, which closes the
 connection; the client fetches again when it reconnects, which delivers the
 change that notice announced.
 <!-- source: internal/component/managed/client.go -- configFetchTimeout, fetchConfigWithin, FetchConfig, handleConfigChangedRequest -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- ManagedPushTimeout -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ManagedPushTimeout -->
 <!-- test: internal/component/managed/client_fetch_deadline_test.go TestFetchDeadlineAtConnect, TestFetchDeadlineOnNotificationLoop, TestFetchDeadlineDropsLateAnswer, TestFetchAtConnectAfterHubDropsPush -->
 <!-- test: internal/component/managed/client_held_test.go TestFetchTimeoutDocumentsPushBoundTradeOff -->
 
@@ -1538,8 +1553,8 @@ keeps its connection. The panic is counted in
 `ze_task_panics_total{component="plugin",task="managed-client"}`, logged at
 ERROR and recorded for `ze show crashes` (`docs/guide/monitoring.md`,
 "Contained Panics").
-<!-- source: internal/component/plugin/server/managed_serve.go -- handleConn -->
-<!-- source: internal/component/plugin/server/panic_guard.go -- managedPanics -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- handleConn -->
+<!-- source: internal/component/managed/hub/panic_guard.go -- managedPanics -->
 
 ### Config Change (Two-Phase)
 
@@ -1741,7 +1756,7 @@ operator stored under that name, and first use works against it only when that
 chain ends in the issuing authority.
 <!-- source: cmd/ze/ze_core_start.go -- readManagedBootstrap, fetchInitialConfig, keepHubRoot, storedHubRoot -->
 <!-- source: internal/component/managed/tls.go -- clientTLSConfig, FirstUseTLSConfig, presentedAuthority -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- withAuthority -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- withAuthority -->
 
 Priority: CLI flag > env var > config block > store metadata. Store metadata
 is read for the hub address, name and secret only while no config is cached.
@@ -1820,7 +1835,7 @@ Changing the `pki local-ca` selection requires an explicit start.
 
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer, prepareManagedReload -->
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
-<!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
+<!-- source: internal/component/managed/hub/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
 
 A client authenticates the hub in one of two ways:
 
@@ -1878,12 +1893,12 @@ under `doctor-managed-certificate-refused` per remote address alongside any
 devices last seen from that address; any other pre-identification handshake
 failure is recorded under `doctor-managed-client-rejected`. Both sides clear
 their failure state as soon as a session authenticates.
-<!-- source: internal/component/plugin/server/managed_serve.go -- managedCertificate, managedLeafHosts -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- managedCertificate, managedLeafHosts -->
 <!-- source: internal/component/managed/tls.go -- clientTLSConfig, ClientTLSConfig -->
 <!-- source: internal/component/managed/session_failure.go -- classifySessionFailure, HubSessionFailure -->
 <!-- source: internal/component/managed/client.go -- logReconnectWarning -->
 <!-- test: internal/component/managed/session_failure_path_rules_test.go TestPathRuleRefusalGivesItsOwnFix -->
-<!-- source: internal/component/plugin/server/managed_doctor.go -- isCertRejectionAlert, recordCertRefused, recordUnidentified -->
+<!-- source: internal/component/managed/hub/managed_doctor.go -- isCertRejectionAlert, recordCertRefused, recordUnidentified -->
 <!-- source: internal/component/pki/show.go -- handleShowPKILocalCAPEM -->
 <!-- source: internal/component/config/retired.go -- retiredKeywords, RetiredKeywordHint -->
 
@@ -1923,8 +1938,8 @@ Reference spec: `plan/spec-fleet-config.md`
 | Package | Purpose |
 |---------|---------|
 | `pkg/fleet/` | Shared types: version hash, SHA-1 hash chain, deterministic line diff/patch, config envelope, RPC verbs |
-| `internal/component/plugin/server/` | Hub extensions: named server/client blocks, per-client auth, config-fetch diff/full handler, per-client chain store |
+| `internal/component/managed/hub/` | Hub extensions: named server/client blocks, per-client auth, config-fetch diff/full handler, per-client chain store |
 | `internal/component/managed/` | Client: connection manager, reconnect, heartbeat, hash-chain resync, status and doctor checks |
 | `cmd/ze/main.go` | cmdStart() extended for managed mode detection + CLI flag overrides |
-<!-- source: internal/component/plugin/server/ -- hub server infrastructure -->
+<!-- source: internal/component/managed/hub/ -- hub server infrastructure -->
 <!-- source: internal/component/config/storage/ -- shared live-store interface -->

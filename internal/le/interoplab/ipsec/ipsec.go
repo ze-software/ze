@@ -312,7 +312,8 @@ func prepareScenario(root string, source interoplab.ScenarioSource, state *scena
 
 	// The name server is keyed on dns.conf as the NAT box is on nat.conf. It starts with
 	// no server running (dnsPeerConfig), so its place in the order decides nothing; Ze
-	// asks it alone, through the resolv.conf mounted below.
+	// asks 172.28.0.8 via `system name-server` in ze.conf, while the mounted resolv.conf
+	// points at the decoy 172.28.0.9.
 	zeMounts := []interoplab.Mount{{Source: renderedConfig, Target: "/etc/ze/ze.conf", ReadOnly: true}}
 	if fileExists(filepath.Join(source.Directory, dnsConfigName)) {
 		if _, dnsErr := readDNSConfig(source.Directory); dnsErr != nil {
@@ -422,8 +423,8 @@ func prepareScenario(root string, source interoplab.ScenarioSource, state *scena
 		Container: containers.ze,
 		Image:     zeImage,
 		Host:      2,
-		// Mount only the input file (and, with a dns.conf, the resolv.conf naming the
-		// lab name server); /etc/ze remains container-owned and writable for the
+		// Mount only the input file (and, with a dns.conf, the decoy resolv.conf);
+		// /etc/ze remains container-owned and writable for the
 		// database tree created beside that explicit configuration.
 		Mounts:       zeMounts,
 		Environment:  environment,

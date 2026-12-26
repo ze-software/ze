@@ -128,6 +128,9 @@ func init() {
 		{Name: "--dir", Description: "destination store folder", ValueHint: registry.FlagValueFile},
 		{Name: "--yes", Description: "replace existing destination configs without asking", ValueHint: registry.FlagValueNone},
 	})
+	registry.RegisterCommandFlags("config import-host-dns", []registry.FlagSpec{
+		{Name: helpFlagDryRun, Description: "show planned config changes and warnings without writing", ValueHint: registry.FlagValueNone},
+	})
 
 	// File shortcuts read their explicit candidate/running config source.
 	// Each of these answers with DATA, so the operator's pipe chain renders it

@@ -35,9 +35,11 @@ infrastructure rather than for a router in production.";
                         length "3..261";
                         pattern '\S*:[0-9]{1,5}';
                     }
-                    description "The address the server listens on, as host:port, an IPv6 host in brackets.
-An empty host listens on every address. Without it, the server listens on :8080.";
-                    ze:help "Listen on this host:port (default :8080).";
+                    description "The TCP address the server listens on: an empty host (such as :8080) to listen on
+every address, an IPv4 or bracketed IPv6 address (such as 192.0.2.1:8080 or [::1]:8080),
+or localhost:port. Never a hostname: Ze resolves no DNS name for a listener. Without it,
+the server listens on :8080.";
+                    ze:help "Listen on this address:port (:8080, 192.0.2.1:8080, or localhost:8080; never a hostname).";
                 }
 
                 leaf archive {

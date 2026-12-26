@@ -7,7 +7,6 @@ package radius
 
 import (
 	"context"
-	"net"
 	"testing"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/core/eap"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/test/sim"
 )
 
@@ -401,16 +401,12 @@ func TestUnusableReplyIsNoAnswer(t *testing.T) {
 // when the login's time ends, with that cause.
 // PREVENTS: a DNS outage that costs every subscriber login its whole time.
 func TestHungLookupMarksServerDown(t *testing.T) {
-	saved := net.DefaultResolver
-	net.DefaultResolver = &net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			<-ctx.Done()
-			return nil, ctx.Err()
-		},
-	}
+	restoreDNS := network.RegisterDNSClient(network.DNSClientFunc(func(ctx context.Context, _ string, _ uint16) ([]string, uint32, string, error) {
+		<-ctx.Done()
+		return nil, 0, "", ctx.Err()
+	}))
 	// Registered before the client's cleanup, so it runs after the workers ended.
-	t.Cleanup(func() { net.DefaultResolver = saved })
+	t.Cleanup(restoreDNS)
 	client, _ := downTestClient(t, 1, "radius.invalid:1812")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*downTestTimeout)

@@ -178,11 +178,16 @@ func oauthHTTPSURL(raw string) (*url.URL, error) {
 }
 
 // oauthHTTPClient preserves the caller's transport and timeout while checking
-// redirects before any request leaves TLS. The caller's client is never mutated.
+// redirects before any request leaves TLS. When client or its transport is nil,
+// it installs network.CloneDefaultHTTPTransport so hostnames resolve through
+// Ze's shared lookup. The caller's client is never mutated.
 func oauthHTTPClient(client *http.Client, timeout time.Duration) *http.Client {
 	secured := http.Client{Timeout: timeout}
 	if client != nil {
 		secured = *client
+	}
+	if secured.Transport == nil {
+		secured.Transport = network.CloneDefaultHTTPTransport()
 	}
 	checkRedirect := secured.CheckRedirect
 	secured.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -203,31 +208,20 @@ func oauthHTTPClient(client *http.Client, timeout time.Duration) *http.Client {
 	return &secured
 }
 
-// oauthHTTPClientWithSource builds an HTTPS-checking client whose DialContext
-// binds outbound OAuth metadata and JWKS connections through network.RealDialer
-// using src. It refuses unstated, unresolved listener, unspecified, or invalid
-// source addresses before creating a transport.
+// oauthHTTPClientWithSource builds an HTTPS-checking client whose transport
+// binds outbound OAuth metadata and JWKS connections through
+// network.NewHTTPTransport using src. It refuses unstated, unresolved
+// listener, unspecified, or invalid source addresses before creating a
+// transport.
 func oauthHTTPClientWithSource(timeout time.Duration, src network.SourceAddress) (*http.Client, error) {
-	dialer := &network.RealDialer{}
-	if err := dialer.SetSourceAddress(src); err != nil {
+	tr, err := network.NewHTTPTransport(network.WithDialSource(src))
+	if err != nil {
 		return nil, err
 	}
-	baseClient := http.Client{Timeout: timeout}
-	var tr *http.Transport
-	switch t := baseClient.Transport.(type) {
-	case *http.Transport:
-		tr = t.Clone()
-	case nil:
-		if def, ok := http.DefaultTransport.(*http.Transport); ok {
-			tr = def.Clone()
-		} else {
-			tr = &http.Transport{}
-		}
-	default:
-		return nil, fmt.Errorf("oauth: cannot bind source-address on custom transport %T", baseClient.Transport)
+	baseClient := http.Client{
+		Timeout:   timeout,
+		Transport: tr,
 	}
-	tr.DialContext = dialer.DialContext
-	baseClient.Transport = tr
 	return oauthHTTPClient(&baseClient, timeout), nil
 }
 

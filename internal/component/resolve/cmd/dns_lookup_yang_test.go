@@ -46,10 +46,8 @@ func TestDNSLookupTypesMatchTheModel(t *testing.T) {
 	}
 }
 
-// TestDNSLookupRefusesATypeNoLeafHolds proves the refusal is closed on both
-// routes: the handler names the accepted words, and the standard-library path
-// answers an error rather than an empty record list for a type it never
-// looked up.
+// TestDNSLookupRefusesATypeNoLeafHolds proves the handler refuses any record
+// type no YANG leaf offers and names all accepted words in the refusal.
 func TestDNSLookupRefusesATypeNoLeafHolds(t *testing.T) {
 	resp, err := handleDNSLookup(nil, commandtest.Args("localhost", argType, "SRV"))
 	if err != nil {
@@ -62,10 +60,5 @@ func TestDNSLookupRefusesATypeNoLeafHolds(t *testing.T) {
 		if !strings.Contains(resp.Error, qtype) {
 			t.Errorf("the refusal %q does not name %s, which an operator may write", resp.Error, qtype)
 		}
-	}
-
-	records, err := dnsLookupStdlib("localhost", "SRV")
-	if err == nil {
-		t.Fatalf("dnsLookupStdlib answered %v for SRV with no error, which reads as a name with no records", records)
 	}
 }

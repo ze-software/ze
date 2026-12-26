@@ -274,7 +274,7 @@ func buildAppliance(name, command string) buildOutcome {
 	}
 
 	dbPath := databasePath(dir, name)
-	if code := assembleZeFS(dir, name, cfg, passphrase, dbPath); code != exitOK {
+	if code := assembleZeFS(dir, name, cfg, passphrase, dbPath, ""); code != exitOK {
 		return buildOutcome(code)
 	}
 	defer os.Remove(dbPath) //nolint:errcheck // cleanup after build

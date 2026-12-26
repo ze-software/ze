@@ -24,7 +24,7 @@ func init() {
 		Phase:        diagnostic.DoctorPhaseRuntime,
 		Order:        servicesNotStartedOrder,
 		Component:    "hub",
-		Dependencies: []string{"service-configuration"},
+		Dependencies: []string{depServiceConfiguration},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codeDoctorServiceNotStarted, zeconfig.CodeDoctorDataPlaneMismatch},
 		Check:        checkServicesNotStarted,

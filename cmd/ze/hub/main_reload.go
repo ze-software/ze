@@ -1420,6 +1420,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			}
 		}
 		clearKeptServicesNotStarted(slogutil.Logger("config"))
+		reconcileLogSyslogRestartFromTree(parsedTree, slogutil.Logger("daemon.reload"))
 		storeAcceptedConfigTree(parsedTree)
 		return acceptReload(true)
 	}

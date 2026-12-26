@@ -524,6 +524,9 @@ func (r *LogRing) PendingSnapshot(limit int, level, component, opID, target stri
 	droppedCount uint64,
 	err error,
 ) {
+	if component != "" {
+		component = CanonicalSubsystemName(component)
+	}
 	normalizedLevel := ""
 	if level != "" {
 		lvl, ok := parseLevel(level)
@@ -615,6 +618,9 @@ func (r *LogRing) Snapshot(limit int, level, component string) ([]LogEntry, erro
 // component, and operation correlation ID. Empty strings mean no filter.
 // Limit <= 0 returns all. When opID is empty, the result matches Snapshot.
 func (r *LogRing) SnapshotWithOp(limit int, level, component, opID string) ([]LogEntry, error) {
+	if component != "" {
+		component = CanonicalSubsystemName(component)
+	}
 	if level == "" {
 		return r.collect(limit, "", component, opID), nil
 	}

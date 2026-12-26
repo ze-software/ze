@@ -127,6 +127,11 @@ func applyPipesRecords(
 			}
 			continue
 		}
+		if op.kind == pipeResolve {
+			if msg := resolveUnavailableRefusal(); msg != "" {
+				return nil, fields, msg
+			}
+		}
 		if op.kind == pipeOrigin {
 			if msg := originUnavailableRefusal(); msg != "" {
 				return nil, fields, msg

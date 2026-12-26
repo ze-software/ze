@@ -35,10 +35,12 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
 	traceroutecmd "github.com/ze-software/ze/internal/component/traceroute/cmd" // init() registers traceroute RPCs; NewTracerouteSession used below
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -359,7 +361,8 @@ func runBGP(args []string) int {
 	)
 	user := fs.String("user", "", "SSH login username (overrides zefs super-admin)")
 	fs.StringVar(user, "u", "", "Short alias for --user")
-	remote := fs.String("remote", "", "Connect to remote daemon (host:port)")
+	remote := fs.String("remote", "", "Connect to remote daemon (host[:port])")
+	fs.StringVar(remote, "host", "", "Alias for --remote (host[:port])")
 	aiProfile := fs.String("ai-profile", "", "Select a named AI profile from ai.conf for this session")
 	noAI := fs.Bool("no-ai", false, "Disable AI forwarding for this session")
 	aiEndpoint := fs.String("ai-endpoint", "", "Override the active AI profile's base-url for this session")
@@ -406,6 +409,21 @@ func runBGP(args []string) int {
 		}
 	}
 
+	if *remote != "" {
+		var subCmd textbuf.Buffer
+		subCmd.Str("cli --host ").Str(*remote)
+		cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
+			OfflineCommand:        subCmd.String(),
+			OfflineAddressCommand: "ze cli --host 192.0.2.1",
+		})
+		if dnsErr != nil {
+			var tb textbuf.Buffer
+			tb.Str("error: ").Err(dnsErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+			return 1
+		}
+		defer cleanupDNS()
+	}
+
 	// Load SSH credentials to connect to daemon
 	var creds sshclient.Credentials
 	var err error
@@ -416,6 +434,18 @@ func runBGP(args []string) int {
 		creds, err = sshclient.LoadCredentialsForRemote(*user, host, port)
 	}
 	if err != nil {
+		if *remote != "" {
+			remoteHost, _ := parseRemote(*remote)
+			if network.HostRequiresDNS(remoteHost) {
+				if network.CurrentDNSClient() == nil {
+					if _, lookupErr := network.LookupHost(context.Background(), remoteHost); lookupErr != nil {
+						var tb textbuf.Buffer
+						tb.Str("error: ").Err(lookupErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+						return 1
+					}
+				}
+			}
+		}
 		// No usable credentials means this process cannot ask the daemon; it
 		// does not say whether a daemon runs. A read-only command that
 		// registered an in-process fallback is served locally, so host-local

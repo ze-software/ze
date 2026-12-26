@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/version"
 )
 
@@ -195,4 +197,55 @@ func TestAgentContextThroughTheDaemonCarriesNoPath(t *testing.T) {
 	assert.Contains(t, drawn, version.Short()+"\n")
 	assert.Contains(t, drawn, "daemon: reached")
 	assert.NotContains(t, drawn, "config directory")
+}
+
+// TestAgentContextDialsHostnameThroughSharedLookup proves systemContextRoutes
+// dials daemon hostnames through network.RealDialer / network.RegisterDNSClient
+// and fails closed without a DNS client rather than consulting host DNS.
+//
+// VALIDATES: spec-names-never-through-resolv-conf Section 3 -- show agent
+// context uses network.RealDialer.
+// PREVENTS: plain net.Dialer resolving daemon hostnames through /etc/resolv.conf.
+func TestAgentContextDialsHostnameThroughSharedLookup(t *testing.T) {
+	const daemonHost = "daemon.ze-unit.invalid"
+
+	t.Cleanup(network.SetHostsFilePath(""))
+
+	var listenConfig net.ListenConfig
+	listener, err := listenConfig.Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { listener.Close() }) //nolint:errcheck // test teardown
+
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	require.NoError(t, err)
+	hostPort := net.JoinHostPort(daemonHost, port)
+
+	routes := systemContextRoutes()
+	routes.address = fixedAddress(hostPort)
+
+	t.Run("routes-through-registered-dns-client", func(t *testing.T) {
+		var queried atomic.Int32
+		restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+			assert.Equal(t, daemonHost, name)
+			queried.Add(1)
+			if qtype == network.DNSTypeA {
+				return []string{"127.0.0.1"}, 60, "NOERROR", nil
+			}
+			return nil, 60, "NOERROR", nil
+		}))
+		t.Cleanup(restore)
+
+		state := routes.daemonState(context.Background())
+		assert.Equal(t, "answering at "+hostPort, state)
+		assert.Positive(t, queried.Load())
+	})
+
+	t.Run("fails-closed-without-dns-client", func(t *testing.T) {
+		restore := network.RegisterDNSClient(nil)
+		t.Cleanup(restore)
+
+		state := routes.daemonState(context.Background())
+		assert.Contains(t, state, "not answering at "+hostPort)
+		assert.Contains(t, state, "no DNS server")
+	})
 }

@@ -24,6 +24,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/network/source"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -48,46 +49,109 @@ const (
 	syslogFlushPassesMax   = 64
 	syslogRetryBackoffInit = 100 * time.Millisecond
 	syslogRetryBackoffMax  = 30 * time.Second
+	syslogDialTimeout      = 5 * time.Second
 	syslogDefaultHostname  = "localhost"
 )
 
 // ErrSyslogHostnameUnresolved is returned when a syslog host specifies a
-// hostname rather than an IP literal and no Ze DNS resolver is registered or
-// DNS cannot resolve it yet. Records remain buffered in LogRing until online.
+// hostname rather than an IP literal and Ze's shared lookup cannot resolve it
+// yet (no DNS server configured/learned or DNS lookup failed). Records remain
+// buffered in LogRing until online.
 var ErrSyslogHostnameUnresolved = errors.New("syslog hostname unresolved; records buffered until Ze DNS resolves it")
 
-// SyslogResolver resolves a remote syslog hostname using Ze's own DNS client
-// (wired by spec-names-never-through-resolv-conf; never /etc/resolv.conf).
-type SyslogResolver func(ctx context.Context, host string) ([]netip.Addr, error)
+// SyslogPendingState classifies why a configured syslog target currently has
+// buffered entries waiting to flush.
+type SyslogPendingState uint8
 
-var (
-	syslogResolverMu sync.RWMutex
-	syslogResolverFn SyslogResolver
+const (
+	// SyslogPendingUnspecified means the target is healthy and caught up.
+	SyslogPendingUnspecified SyslogPendingState = iota
+	// SyslogPendingDNS means a remote syslog hostname awaits DNS resolution through Ze's DNS client.
+	SyslogPendingDNS
+	// SyslogPendingConnect means the collector socket or write failed and awaits reconnection.
+	SyslogPendingConnect
 )
 
-// SetSyslogResolver installs or clears the DNS resolver used for remote syslog
-// hostnames. Safe for concurrent use.
-func SetSyslogResolver(fn SyslogResolver) {
-	syslogResolverMu.Lock()
-	syslogResolverFn = fn
-	syslogResolverMu.Unlock()
+// SyslogTargetPendingStatus describes one syslog collector currently pending
+// DNS resolution or connection.
+type SyslogTargetPendingStatus struct {
+	Target       string
+	Host         string
+	State        SyslogPendingState
+	NoDNSServer  bool
+	PendingCount int
+	DroppedCount uint64
+	LastError    string
+	Fix          string
 }
 
-func resolveSyslogHostname(ctx context.Context, host string) ([]netip.Addr, error) {
-	syslogResolverMu.RLock()
-	fn := syslogResolverFn
-	syslogResolverMu.RUnlock()
+type syslogPendingRecord struct {
+	host        string
+	state       SyslogPendingState
+	noDNSServer bool
+	lastError   string
+	fix         string
+}
+
+var (
+	syslogPendingHookMu sync.RWMutex
+	syslogPendingHookFn func([]SyslogTargetPendingStatus)
+)
+
+// SetSyslogPendingHook installs a callback invoked whenever a syslog collector
+// enters, updates, or clears a pending DNS/connection state, and returns a
+// one-shot restore function. Passing nil clears the hook. Callbacks MUST NOT
+// log through slogutil synchronously. Safe for concurrent use.
+func SetSyslogPendingHook(fn func([]SyslogTargetPendingStatus)) func() {
+	syslogPendingHookMu.Lock()
+	prev := syslogPendingHookFn
+	syslogPendingHookFn = fn
+	syslogPendingHookMu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			syslogPendingHookMu.Lock()
+			syslogPendingHookFn = prev
+			syslogPendingHookMu.Unlock()
+		})
+	}
+}
+
+func notifySyslogPendingHook() {
+	syslogPendingHookMu.RLock()
+	fn := syslogPendingHookFn
+	syslogPendingHookMu.RUnlock()
 	if fn == nil {
-		return nil, fmt.Errorf("%w: %s", ErrSyslogHostnameUnresolved, host)
+		return
 	}
-	addrs, err := fn(ctx, host)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrSyslogHostnameUnresolved, host, err)
+	fn(PendingSyslogTargets())
+}
+
+// PendingSyslogTargets returns a sorted snapshot of every syslog collector
+// currently pending DNS resolution or connection, populated with live buffered
+// and dropped counts from GlobalLogRing. Safe for concurrent use.
+func PendingSyslogTargets() []SyslogTargetPendingStatus {
+	globalSyslogMu.Lock()
+	disp := globalSyslogDisp
+	globalSyslogMu.Unlock()
+	if disp == nil {
+		return nil
 	}
-	if len(addrs) == 0 {
-		return nil, fmt.Errorf("%w: %s", ErrSyslogHostnameUnresolved, host)
+	return disp.pendingSnapshot()
+}
+
+// WakePendingSyslogDNS resets retry backoff on DNS-pending syslog collectors
+// and triggers an immediate non-blocking flush pass once Ze's DNS client has
+// servers ready. Safe for concurrent use.
+func WakePendingSyslogDNS() {
+	globalSyslogMu.Lock()
+	disp := globalSyslogDisp
+	globalSyslogMu.Unlock()
+	if disp == nil {
+		return
 	}
-	return addrs, nil
+	disp.wakeDNS()
 }
 
 var (
@@ -396,45 +460,27 @@ func dialSyslogUDPConn(addr string, src source.SourceAddress) (net.Conn, error) 
 		return nil, fmt.Errorf("syslog destination %q: port %d out of range", addr, port)
 	}
 
-	if dst, parseErr := netip.ParseAddr(host); parseErr == nil {
-		return dialSyslogAddr(dst, port, src)
+	ctx, cancel := context.WithTimeout(context.Background(), syslogDialTimeout)
+	defer cancel()
+
+	if _, parseErr := netip.ParseAddr(host); parseErr == nil {
+		return source.DialUDPContext(ctx, "udp", src, addr)
 	}
 
-	addrs, err := resolveSyslogHostname(context.Background(), host)
+	addrs, err := source.LookupHost(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("syslog destination %q: %w: %w", addr, ErrSyslogHostnameUnresolved, err)
+	}
+	candidates, err := source.FilterAddrsForSource(host, "udp", src.Addr(), addrs)
 	if err != nil {
 		return nil, fmt.Errorf("syslog destination %q: %w", addr, err)
 	}
-	var lastErr error
-	matched := 0
-	for _, dst := range addrs {
-		unmapped := dst.Unmap()
-		if err := source.CheckSourceFamily(src, unmapped.String()); err != nil {
-			continue
-		}
-		matched++
-		conn, dialErr := dialSyslogAddr(unmapped, port, src)
-		if dialErr == nil {
-			return conn, nil
-		}
-		lastErr = dialErr
+	target := candidates[0].Unmap()
+	dialNW := "udp6"
+	if target.Is4() {
+		dialNW = "udp4"
 	}
-	if matched == 0 {
-		return nil, fmt.Errorf("%w: syslog destination %q resolved no addresses matching source-address %s",
-			source.ErrSourceFamilyMismatch, addr, src)
-	}
-	return nil, lastErr
-}
-
-func dialSyslogAddr(dst netip.Addr, port int, src source.SourceAddress) (net.Conn, error) {
-	unmapped := dst.Unmap()
-	if err := source.CheckSourceFamily(src, unmapped.String()); err != nil {
-		return nil, err
-	}
-	nw := "udp4"
-	if unmapped.Is6() {
-		nw = "udp6"
-	}
-	return source.DialUDP(nw, src, &net.UDPAddr{IP: unmapped.AsSlice(), Port: port})
+	return source.DialUDPContext(ctx, dialNW, src, net.JoinHostPort(target.String(), portText))
 }
 
 // syslogSeverityWriter is implemented by both *syslog.Writer and *SyslogUDPWriter.
@@ -616,11 +662,15 @@ type syslogDispatcher struct {
 	dialHost  func(addr string, src source.SourceAddress) (net.Conn, error)
 	targets   []*syslogTargetRuntime
 	notify    chan struct{}
+	dnsWake   chan struct{}
 	flushReq  chan chan struct{}
 	stop      chan struct{}
 	done      chan struct{}
 	stopOnce  sync.Once
 	started   atomic.Bool
+
+	statusMu sync.Mutex
+	pending  map[string]syslogPendingRecord
 }
 
 func newSyslogDispatcher(ring *LogRing, specs []syslogTargetSpec) *syslogDispatcher {
@@ -644,9 +694,11 @@ func newSyslogDispatcher(ring *LogRing, specs []syslogTargetSpec) *syslogDispatc
 		dialHost:  dialSyslogUDPConn,
 		targets:   targets,
 		notify:    make(chan struct{}, 1),
+		dnsWake:   make(chan struct{}, 1),
 		flushReq:  make(chan chan struct{}, 1),
 		stop:      make(chan struct{}),
 		done:      make(chan struct{}),
+		pending:   make(map[string]syslogPendingRecord),
 	}
 }
 
@@ -665,6 +717,104 @@ func (d *syslogDispatcher) Notify() {
 	select {
 	case d.notify <- struct{}{}:
 	default:
+	}
+}
+
+// wakeDNS triggers an immediate retry of DNS-pending targets without blocking.
+func (d *syslogDispatcher) wakeDNS() {
+	select {
+	case d.dnsWake <- struct{}{}:
+	default:
+	}
+}
+
+func (d *syslogDispatcher) pendingSnapshot() []SyslogTargetPendingStatus {
+	d.statusMu.Lock()
+	if len(d.pending) == 0 {
+		d.statusMu.Unlock()
+		return nil
+	}
+	copied := maps.Clone(d.pending)
+	d.statusMu.Unlock()
+
+	ids := slices.Sorted(maps.Keys(copied))
+	out := make([]SyslogTargetPendingStatus, 0, len(ids))
+	for _, id := range ids {
+		rec := copied[id]
+		pendingCount, droppedCount, _ := d.ring.targetStats(id)
+		out = append(out, SyslogTargetPendingStatus{
+			Target:       id,
+			Host:         rec.host,
+			State:        rec.state,
+			NoDNSServer:  rec.noDNSServer,
+			PendingCount: pendingCount,
+			DroppedCount: droppedCount,
+			LastError:    rec.lastError,
+			Fix:          rec.fix,
+		})
+	}
+	return out
+}
+
+func (d *syslogDispatcher) setTargetPending(target *syslogTargetRuntime, err error) {
+	state := SyslogPendingConnect
+	if errors.Is(err, ErrSyslogHostnameUnresolved) {
+		state = SyslogPendingDNS
+	}
+	noDNS := errors.Is(err, source.ErrNoDNSServer)
+	fix := ""
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+		fix = opErr.Fix()
+		// source.LookupHost returns a structured *opererr.Error only for
+		// no-DNS-server refusals (not for NXDOMAIN, SERVFAIL, or timeouts).
+		if state == SyslogPendingDNS {
+			noDNS = true
+		}
+	}
+	host := target.spec.hostKey
+	if host == "" {
+		host = target.spec.id
+	}
+	rec := syslogPendingRecord{
+		host:        host,
+		state:       state,
+		noDNSServer: noDNS,
+		lastError:   err.Error(),
+		fix:         fix,
+	}
+	d.statusMu.Lock()
+	d.pending[target.spec.id] = rec
+	d.statusMu.Unlock()
+	notifySyslogPendingHook()
+}
+
+func (d *syslogDispatcher) clearTargetPending(targetID string) {
+	d.statusMu.Lock()
+	_, existed := d.pending[targetID]
+	if existed {
+		delete(d.pending, targetID)
+	}
+	d.statusMu.Unlock()
+	if existed {
+		notifySyslogPendingHook()
+	}
+}
+
+func (d *syslogDispatcher) resetDNSRetryTimers() {
+	d.statusMu.Lock()
+	dnsTargets := make(map[string]bool, len(d.pending))
+	for id, rec := range d.pending {
+		if rec.state == SyslogPendingDNS {
+			dnsTargets[id] = true
+		}
+	}
+	d.statusMu.Unlock()
+
+	for _, target := range d.targets {
+		if dnsTargets[target.spec.id] {
+			target.backoff = 0
+			target.nextRetry = time.Time{}
+		}
 	}
 }
 
@@ -736,6 +886,10 @@ func (d *syslogDispatcher) run() {
 		case <-d.notify:
 			wait := d.flushAll(false)
 			resetTimer(wait)
+		case <-d.dnsWake:
+			d.resetDNSRetryTimers()
+			wait := d.flushAll(false)
+			resetTimer(wait)
 		case <-timer.C:
 			wait := d.flushAll(false)
 			resetTimer(wait)
@@ -784,12 +938,14 @@ func (d *syslogDispatcher) flushTarget(target *syslogTargetRuntime, now time.Tim
 			return fmt.Errorf("%w: %s", ErrUnknownSyslogTarget, target.spec.id)
 		}
 		if len(entries) == 0 {
+			d.clearTargetPending(target.spec.id)
 			return nil
 		}
 		for i := range entries {
 			if err := d.sendEntry(target, &entries[i]); err != nil {
 				target.closeConn()
 				d.recordTargetFailure(target, now)
+				d.setTargetPending(target, err)
 				return err
 			}
 			target.backoff = 0
@@ -797,6 +953,7 @@ func (d *syslogDispatcher) flushTarget(target *syslogTargetRuntime, now time.Tim
 			d.ring.AdvanceCursor(target.spec.id, entries[i].Seq)
 		}
 		if len(entries) < syslogFlushBatchSize {
+			d.clearTargetPending(target.spec.id)
 			return nil
 		}
 	}
@@ -988,6 +1145,7 @@ func reconcileSyslogDispatcher(cfg *SystemLogConfig, warnWriter io.Writer) {
 		globalSyslogMu.Unlock()
 		if old != nil {
 			old.Stop()
+			notifySyslogPendingHook()
 		}
 		next.Start()
 		return
@@ -997,6 +1155,7 @@ func reconcileSyslogDispatcher(cfg *SystemLogConfig, warnWriter io.Writer) {
 	if old != nil {
 		old.Stop()
 	}
+	notifySyslogPendingHook()
 }
 
 // reconcileBootstrapSyslog ensures a CLI/env ze.log.destination override works
@@ -1046,4 +1205,5 @@ func StopSyslogDispatcher() {
 		old.Stop()
 	}
 	globalLogRing.syncSyslogTargets(nil)
+	notifySyslogPendingHook()
 }

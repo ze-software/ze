@@ -1,0 +1,113 @@
+# Test: system dns-source received-only refusal prints the exact fix and committing it resolves names
+# QUESTION: When system dns-source restricts Ze to learned servers (received)
+#           and none is learned, does doctor-dns-no-server print `delete system
+#           dns-source` alone when a usable system name-server exists and add
+#           `set system name-server ... source-address auto` when none exists,
+#           and does committing the printed fix resolve names and clear
+#           doctor-dns-no-server with no restart?
+# Why not a unit test: proves the real daemon classification, SSH commit flow,
+# live reload of system dns-source, DNS lookup recovery, and doctor clearing.
+# VALIDATES: spec-names-never-through-resolv-conf AC-32, Wiring Test row 15, User Story 9.
+# PREVENTS: a received-only dns-source refusal omitting `delete system dns-source`
+#           or suggesting a redundant second line when a usable server is already configured.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=dns-source.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	name-server 127.0.0.1 {
+		source-address auto;
+	}
+	dns-source {
+		source [ received ];
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=fix-case-a.script:terminator=EOF_FIX_A
+send delete system dns-source
+send commit now
+wait Session committed:
+EOF_FIX_A
+
+tmpfs=setup-case-b.script:terminator=EOF_SETUP_B
+send delete system name-server 127.0.0.1
+send set system dns-source source received
+send commit now
+wait Session committed:
+EOF_SETUP_B
+
+tmpfs=fix-case-b.script:terminator=EOF_FIX_B
+send delete system dns-source
+send set system name-server 127.0.0.1 source-address auto
+send commit now
+wait Session committed:
+EOF_FIX_B
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=dns:exec=le mock dns --port 53 --log-queries:ready=le mock dns: listening on port
+cmd=background:seq=3:name=daemon:exec=ze start dns-source.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Case A: usable name-server exists alongside received-only dns-source -> single-line fix.
+cmd=foreground:seq=4:exec=ze cli -c "show tcp-check web.example.test $PORT3 timeout 2s | json":exit=0
+expect=stdout:contains=system dns-source uses learned servers only, and none is learned
+expect=stdout:contains=delete system dns-source
+reject=stdout:contains=set system name-server
+
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-dns-no-server "delete system dns-source" web.example.test:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT2 dns-source.conf fix-case-a.script:exit=0
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show dns lookup web.example.test type A | json" 203.0.113.10:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=8:exec=le test fixture daemon/await-absent doctor-dns-no-server "show doctor | json":exit=0
+
+# Case B: no usable name-server + received-only dns-source -> two-line fix.
+cmd=foreground:seq=9:exec=le test fixture plugin/session-editor $PORT2 dns-source.conf setup-case-b.script:exit=0
+cmd=foreground:seq=10:exec=ze cli -c "show tcp-check v4only.example.test $PORT3 timeout 2s | json":exit=0
+expect=stdout:contains=system dns-source uses learned servers only, and none is learned
+expect=stdout:contains=delete system dns-source
+expect=stdout:contains=set system name-server 192.0.2.53 source-address auto
+
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-dns-no-server "delete system dns-source" "set system name-server 192.0.2.53 source-address auto" v4only.example.test:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=12:exec=le test fixture plugin/session-editor $PORT2 dns-source.conf fix-case-b.script:exit=0
+cmd=foreground:seq=13:exec=le test fixture daemon/await-answer-all "show dns lookup v4only.example.test type A | json" 198.51.100.10:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=14:exec=le test fixture daemon/await-absent doctor-dns-no-server "show doctor | json":exit=0
+
+cmd=stop:seq=15:name=daemon:signal=term
+cmd=stop:seq=16:name=dns:signal=term

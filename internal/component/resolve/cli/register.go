@@ -16,4 +16,9 @@ func init() {
 		Section:   registry.SectionSystem,
 		Subs:      "",
 	})
+
+	registry.RegisterCommandFlags("resolve cymru", []registry.FlagSpec{
+		{Name: "--dns-server", Description: "DNS server IP address for TXT queries", ValueHint: registry.FlagValueText},
+		{Name: "--zone", Description: "AS lookup DNS zone (required)", ValueHint: registry.FlagValueText},
+	})
 }

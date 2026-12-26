@@ -1,0 +1,69 @@
+# Test: managed device provisioned without a first-start DNS server refuses first start with runnable fix
+# QUESTION: When a managed device store holds a hub written as a hostname (`hub.example.net:$PORT`)
+#           and no `meta/managed/hub/dns-server` key (provisioned before this change), does
+#           `ze start` refuse with the exact Section 5 message and fix (preserving `--server` when
+#           passed), and once `--system-name-server` is passed as printed, does `ze start` query
+#           that DNS server?
+# Why not a unit test: exercises the real `ze init --managed` + `ze data rm` store setup and the
+#           real `ze start` bootstrap gate (`checkFirstStartDNS` and `installFirstStartDNS`) plus
+#           live UDP query delivery to `le mock dns`.
+# VALIDATES: spec-names-never-through-resolv-conf AC-35.
+# PREVENTS: an already-provisioned managed device with a named hub silently consulting
+#           `/etc/resolv.conf` on first start or printing a fix line that drops `--server`.
+
+option=timeout:value=30s
+option=env:var=NO_COLOR:value=1
+option=env:var=ze.managed.connect.timeout:value=2s
+
+tmpfs=legacy-dir/placeholder.txt:terminator=EOF_D1
+dir-marker
+EOF_D1
+
+tmpfs=flag-dir/placeholder.txt:terminator=EOF_D2
+dir-marker
+EOF_D2
+
+stdin=named-hub:terminator=EOF_NAMED
+admin
+secret123
+127.0.0.1
+2222
+edge-01
+hub.example.net:$PORT
+first-start-client-secret-at-least-32ch
+EOF_NAMED
+
+stdin=empty-hub:terminator=EOF_EMPTY
+admin
+secret123
+127.0.0.1
+2222
+edge-01
+
+
+EOF_EMPTY
+
+cmd=background:seq=1:name=dns:exec=le mock dns --port $PORT2 --log-queries:ready=le mock dns: listening on port
+expect=stderr:contains=le mock dns: query hub.example.net. A
+
+# 1. Simulate a device provisioned before this change: stored hub hostname with no first-start DNS key.
+cmd=foreground:seq=2:exec=env ze.config.dir=legacy-dir ze init --managed --system-name-server "192.0.2.53 source-address auto":stdin=named-hub:exit=0
+cmd=foreground:seq=3:exec=env ze.config.dir=legacy-dir ze data rm meta/managed/hub/dns-server:exit=0
+
+# 2. Plain `ze start` refuses with the exact Section 5 wording and fix.
+cmd=foreground:seq=4:exec=env ze.config.dir=legacy-dir ze start:timeout=15s:exit=1
+expect=stderr:contains=hub.example.net does not resolve: no DNS server was given
+expect=stderr:contains=this device has no configuration yet, so Ze knows no DNS server
+expect=stderr:contains=fix: ze --system-name-server "192.0.2.53 source-address auto" start
+
+# 3. When the hub comes from --server, the refusal keeps --server in its fix line.
+cmd=foreground:seq=5:exec=env ze.config.dir=flag-dir ze init --managed:stdin=empty-hub:exit=0
+cmd=foreground:seq=6:exec=env ze.config.dir=flag-dir ze --server hub.example.net:$PORT --name edge-01 --token first-start-client-secret-at-least-32ch start:timeout=15s:exit=1
+expect=stderr:contains=hub.example.net does not resolve: no DNS server was given
+expect=stderr:pattern=fix: ze --server hub\.example\.net:[0-9]+ --system-name-server "192\.0\.2\.53 source-address auto" start
+
+# 4. Passing `--system-name-server` as printed passes the DNS gate and queries `le mock dns` on $PORT2.
+cmd=foreground:seq=7:exec=env ze.config.dir=legacy-dir ze --system-name-server "127.0.0.1:$PORT2 source-address auto" start:timeout=15s:exit=1
+reject=stderr:contains=no DNS server was given
+
+cmd=stop:seq=8:name=dns:signal=term

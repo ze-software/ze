@@ -28,6 +28,11 @@ import (
 	"github.com/ze-software/ze/pkg/ze"
 )
 
+type coaTrustedSources struct {
+	policy  *sourceaccess.Policy
+	secrets map[string][]byte
+}
+
 // coaListener handles RADIUS CoA-Request and Disconnect-Request packets
 // per RFC 5176. It validates the authenticator using the RADIUS shared
 // secret, identifies the matching L2TP session, and either emits a
@@ -35,7 +40,7 @@ import (
 type coaListener struct {
 	conn     *net.UDPConn
 	cfg      coaListenerConfig
-	access   atomic.Pointer[sourceaccess.Policy]
+	trusted  atomic.Pointer[coaTrustedSources]
 	counters sourceaccess.Counters
 	done     chan struct{}
 	replayMu sync.Mutex
@@ -136,19 +141,50 @@ func newCoAListener(cfg coaListenerConfig) (*coaListener, error) {
 		done:     make(chan struct{}),
 		replay:   make(map[coaReplayKey]coaReplayEntry),
 	}
-	cl.access.Store(accessPolicy)
+	cl.trusted.Store(&coaTrustedSources{
+		policy:  accessPolicy,
+		secrets: cloneSecretsMap(cfg.Secrets),
+	})
 	go cl.serve()
 	return cl, nil
 }
 
-// setSourceAccess atomically replaces the composed source access policy
-// without rebinding the UDP socket. Safe for concurrent use.
+func cloneSecretsMap(in map[string][]byte) map[string][]byte {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string][]byte, len(in))
+	for k, v := range in {
+		cp := make([]byte, len(v))
+		copy(cp, v)
+		out[k] = cp
+	}
+	return out
+}
+
+// setSourceAccess atomically replaces the composed source access policy while
+// preserving the current per-IP secrets map. Safe for concurrent use.
 func (cl *coaListener) setSourceAccess(allowed []net.IP, operator *sourceaccess.Policy) error {
+	cur := cl.trusted.Load()
+	var secrets map[string][]byte
+	if cur != nil {
+		secrets = cur.secrets
+	}
+	return cl.setTrustedSources(allowed, secrets, operator)
+}
+
+// setTrustedSources atomically replaces both the composed source access policy
+// and the per-IP shared secrets map without rebinding the UDP socket. Safe for
+// concurrent use.
+func (cl *coaListener) setTrustedSources(allowed []net.IP, secrets map[string][]byte, operator *sourceaccess.Policy) error {
 	accessPolicy, err := composeCoAPolicy(allowed, operator)
 	if err != nil {
 		return err
 	}
-	cl.access.Store(accessPolicy)
+	cl.trusted.Store(&coaTrustedSources{
+		policy:  accessPolicy,
+		secrets: cloneSecretsMap(secrets),
+	})
 	return nil
 }
 
@@ -219,12 +255,14 @@ func (cl *coaListener) admitRequest(data []byte, from *net.UDPAddr) *radius.Pack
 		return nil
 	}
 
+	state := cl.trusted.Load()
+
 	// RFC 5176 Section 2.3: "The Dynamic Authorization Server MUST use the source
 	// IP address of the RADIUS UDP packet to decide which shared secret to use,
 	// so that requests can be proxied." Ze narrows that to the configured Dynamic
 	// Authorization Clients composed with the operator's source access lists: a
 	// source with no secret has no way to authenticate.
-	if !cl.admitSource(from) {
+	if !cl.admitSourceWith(state, from) {
 		logger().Debug("coa: source refused by access policy, discarding", "from", from)
 		return nil
 	}
@@ -232,7 +270,11 @@ func (cl *coaListener) admitRequest(data []byte, from *net.UDPAddr) *radius.Pack
 	// RFC 5176 Section 2.3: "The Request Authenticator is calculated the same way
 	// as for an Accounting-Request, specified in [RFC2866]." Verify it before any
 	// attribute is read.
-	secret := cl.secretForSource(from.IP)
+	secret := cl.secretForSourceWith(state, from.IP)
+	if len(secret) == 0 {
+		logger().Debug("coa: no shared secret for source, discarding", "from", from)
+		return nil
+	}
 	if !radius.VerifyCoARequestAuth(data, secret) {
 		logger().Debug("coa: invalid authenticator, discarding", "from", from)
 		return nil
@@ -418,8 +460,19 @@ func unsupportedAttrValue(pkt *radius.Packet) (uint8, bool) {
 // secretForSource returns the shared secret for the given source IP.
 // Falls back to the default secret if no per-source secret is configured.
 func (cl *coaListener) secretForSource(ip net.IP) []byte {
-	if s, ok := cl.cfg.Secrets[ip.String()]; ok {
-		return s
+	return cl.secretForSourceWith(cl.trusted.Load(), ip)
+}
+
+func (cl *coaListener) secretForSourceWith(state *coaTrustedSources, ip net.IP) []byte {
+	if state != nil && len(state.secrets) > 0 {
+		if addr, ok := netip.AddrFromSlice(ip); ok {
+			if s, found := state.secrets[addr.Unmap().String()]; found {
+				return s
+			}
+		}
+		if s, found := state.secrets[ip.String()]; found {
+			return s
+		}
 	}
 	return cl.cfg.DefaultSecret
 }
@@ -436,11 +489,19 @@ func (cl *coaListener) secretForSource(ip net.IP) []byte {
 // logs the failure and returns nil, and Compose with "none" discards every
 // packet even if the operator wrote an allow-from list.
 func (cl *coaListener) admitSource(from *net.UDPAddr) bool {
+	return cl.admitSourceWith(cl.trusted.Load(), from)
+}
+
+func (cl *coaListener) admitSourceWith(state *coaTrustedSources, from *net.UDPAddr) bool {
 	var src netip.Addr
 	if from != nil {
 		src = from.AddrPort().Addr()
 	}
-	return cl.counters.Admit(cl.access.Load(), src)
+	var policy *sourceaccess.Policy
+	if state != nil {
+		policy = state.policy
+	}
+	return cl.counters.Admit(policy, src)
 }
 
 func (cl *coaListener) handleCoA(pkt *radius.Packet, from *net.UDPAddr) {

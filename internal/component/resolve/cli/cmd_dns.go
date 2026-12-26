@@ -10,6 +10,7 @@ import (
 
 	resolveDNS "github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -22,7 +23,7 @@ func cmdDNS(args []string) int {
 	}
 
 	fs := flag.NewFlagSet("ze resolve dns", flag.ContinueOnError)
-	dnsServer := fs.String("server", "", "DNS server address (required offline)")
+	dnsServer := fs.String("server", "", "DNS server IP address (overrides --system-name-server, env, and local ze.conf)")
 	dnssec := fs.String("dnssec", "", "DNSSEC validation: "+strings.Join(resolveDNS.ValidationModes(), "|")+" (default off)")
 	fs.Usage = func() { dnsUsage() }
 
@@ -46,10 +47,40 @@ func cmdDNS(args []string) int {
 	op := remaining[0]
 	name := remaining[1]
 
-	cfg := resolveDNS.ResolverConfig{DNSSECValidation: *dnssec}
-	cfg.Servers = localServers(*dnsServer)
+	var servers []resolveDNS.Server
+	var addrCmd textbuf.Buffer
+	addrCmd.Str("ze resolve dns --server ").Str(exampleDNSServerIP).Byte(' ').Str(op).Byte(' ').Str(name)
 
+	if strings.TrimSpace(*dnsServer) == "" {
+		res, err := ResolveOfflineNameServers(OfflineDNSOptions{})
+		if err != nil {
+			_, _ = os.Stderr.WriteString("error: " + err.Error() + "\n")
+			return exitError
+		}
+		if len(res.Servers) == 0 {
+			var subCmd textbuf.Buffer
+			subCmd.Str("resolve dns ").Str(op).Byte(' ').Str(name)
+			refusal := network.NoServerError(name, network.NoServerSpec{
+				Reason:                network.NoServerOfflineCommand,
+				OfflineCommand:        subCmd.String(),
+				OfflineAddressCommand: addrCmd.String(),
+			})
+			_, _ = os.Stderr.WriteString("error: " + refusal.Error() + "\n")
+			return exitError
+		}
+		servers = res.Servers
+	} else {
+		srv, err := ValidateServerIPFlag(*dnsServer, addrCmd.String())
+		if err != nil {
+			_, _ = os.Stderr.WriteString("error: " + err.Error() + "\n")
+			return exitError
+		}
+		servers = []resolveDNS.Server{srv}
+	}
+
+	cfg := resolveDNS.ResolverConfig{DNSSECValidation: *dnssec}
 	resolver := resolveDNS.NewResolver(cfg)
+	resolver.SetServerEntries(servers)
 	defer resolver.Close()
 
 	var records []string
@@ -86,7 +117,7 @@ func dnsUsage() {
 	p := helpfmt.Page{
 		Command:   "ze resolve dns",
 		ShortHelp: "DNS record queries",
-		Usage:     []string{"ze resolve dns --server <host> <operation> <hostname|address>"},
+		Usage:     []string{"ze resolve dns [--server <ip>] <operation> <hostname|address>"},
 		Sections: []helpfmt.HelpSection{
 			{Title: usageSectionOperations, Entries: []helpfmt.HelpEntry{
 				{Name: "a <hostname>", Desc: "IPv4 address records"},
@@ -95,7 +126,7 @@ func dnsUsage() {
 				{Name: "ptr <address>", Desc: "Reverse DNS (PTR) records"},
 			}},
 			{Title: usageSectionFlags, Entries: []helpfmt.HelpEntry{
-				{Name: "--server <host>", Desc: "DNS server address (required offline)"},
+				{Name: "--server <ip>", Desc: "DNS server IP address (optional; overrides --system-name-server, env, and local ze.conf)"},
 				{Name: "--dnssec <mode>", Desc: "DNSSEC validation: off|permissive|strict (default off)"},
 			}},
 		},

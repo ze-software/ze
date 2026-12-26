@@ -5,13 +5,15 @@ package command
 
 import (
 	"context"
-	"net"
+	"errors"
 	"net/netip"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -34,6 +36,12 @@ type PTRResolver interface {
 	ResolvePTR(address string) ([]string, error)
 }
 
+// ResolveAvailabilityChecker is optionally implemented by a PTRResolver to
+// refuse `| resolve` before running lookups when no DNS server is available.
+type ResolveAvailabilityChecker interface {
+	CheckResolve() error
+}
+
 var (
 	ptrResolver   PTRResolver
 	ptrResolverMu sync.Mutex
@@ -42,30 +50,60 @@ var (
 
 // SetPTRResolver sets the system DNS resolver used by | resolve.
 // When set, reverse lookups use the system resolver (with its LRU+TTL cache).
-// When nil, falls back to net.DefaultResolver with a simple local cache.
+// When nil, lookups route through network.LookupAddr (never net.DefaultResolver).
 func SetPTRResolver(r PTRResolver) {
 	ptrResolverMu.Lock()
 	ptrResolver = r
 	ptrResolverMu.Unlock()
 }
 
-const (
-	dnsTimeout  = 500 * time.Millisecond
-	dnsCacheMax = 4096
-)
+const dnsTimeout = 500 * time.Millisecond
 
-var (
-	fallbackCache   = make(map[string]string)
-	fallbackCacheMu sync.Mutex
-)
+// resolveUnavailableRefusal returns the structured operator refusal text when
+// no DNS client is available for `| resolve` (neither a usable PTRResolver nor
+// a registered network.DNSClient).
+func resolveUnavailableRefusal() string {
+	ptrResolverMu.Lock()
+	r := ptrResolver
+	ptrResolverMu.Unlock()
+	if r != nil {
+		if checker, ok := r.(ResolveAvailabilityChecker); ok {
+			if err := checker.CheckResolve(); err != nil {
+				return err.Error()
+			}
+		}
+		return ""
+	}
+	if network.CurrentDNSClient() != nil {
+		return ""
+	}
+	return noDNSClientRefusal("resolve").Error()
+}
 
-// ReverseLookup returns the PTR hostname for an IP, or "" on failure.
-func ReverseLookup(ip string) string {
+func noDNSClientRefusal(target string) *opererr.Error {
+	if fn := network.CurrentNoServerRefusal(); fn != nil {
+		return fn(target)
+	}
+	return network.NoServerError(target, network.NoServerSpec{
+		Reason: network.NoServerNoneConfiguredOrLearned,
+	})
+}
+
+// ReverseLookupErr returns the PTR hostname for an IP through the configured
+// PTRResolver or Ze's shared network.LookupAddr seam. When no DNS client is
+// registered, it returns a structured *opererr.Error refusal rather than
+// falling back to Go's default resolver.
+func ReverseLookupErr(ip string) (string, error) {
 	ptrResolverMu.Lock()
 	r := ptrResolver
 	ptrResolverMu.Unlock()
 
 	if r != nil {
+		if checker, ok := r.(ResolveAvailabilityChecker); ok {
+			if err := checker.CheckResolve(); err != nil {
+				return "", err
+			}
+		}
 		records, err := r.ResolvePTR(ip)
 		if err != nil {
 			msg := report.FitMessage("reverse DNS lookup failed for " + ip + ": " + err.Error() + "; pipe resolve returned an empty hostname")
@@ -76,38 +114,43 @@ func ReverseLookup(ip string) string {
 					"ip", ip,
 					"error", err)
 			}
-			return ""
+			return "", err
 		}
 		if len(records) > 0 {
-			return strings.TrimSuffix(records[0], ".")
+			return strings.TrimSuffix(records[0], "."), nil
 		}
-		return ""
+		return "", nil
 	}
 
-	fallbackCacheMu.Lock()
-	if name, ok := fallbackCache[ip]; ok {
-		fallbackCacheMu.Unlock()
-		return name
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return "", err
 	}
-	fallbackCacheMu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), dnsTimeout)
 	defer cancel()
 
-	names, err := net.DefaultResolver.LookupAddr(ctx, ip)
-	result := ""
-	if err == nil && len(names) > 0 {
-		result = strings.TrimSuffix(names[0], ".")
+	names, err := network.LookupAddr(ctx, addr)
+	if err != nil {
+		if errors.Is(err, network.ErrHostNotFound) {
+			return "", nil
+		}
+		return "", err
 	}
-
-	fallbackCacheMu.Lock()
-	if len(fallbackCache) >= dnsCacheMax {
-		clear(fallbackCache)
+	if len(names) > 0 {
+		return strings.TrimSuffix(names[0], "."), nil
 	}
-	fallbackCache[ip] = result
-	fallbackCacheMu.Unlock()
+	return "", nil
+}
 
-	return result
+// ReverseLookup returns the PTR hostname for an IP, or "" on failure.
+func ReverseLookup(ip string) string {
+	name, err := ReverseLookupErr(ip)
+	// refuse-by-default: guards resolveJSON -- callers that need the structured refusal call resolveUnavailableRefusal or ReverseLookupErr.
+	if err != nil {
+		return ""
+	}
+	return name
 }
 
 func isIPAddress(s string) bool {

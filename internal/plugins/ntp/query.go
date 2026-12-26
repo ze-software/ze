@@ -11,7 +11,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"strconv"
 	"time"
 
 	"github.com/beevik/ntp"
@@ -94,9 +93,8 @@ func steppedBetween(sent, replied time.Time) bool {
 var errNotAnAddress = errors.New("BUG: ntp: a server name reached the query without a lookup")
 
 // queryServer asks one server for the time using auto source selection. It
-// takes an address, with or without a port, and refuses a name: the dialer
-// below would look that up at the DNS servers of the host, which Ze does not
-// use.
+// takes an address, with or without a port, and refuses a name so syncWorker
+// resolves through addressOf first.
 func queryServer(address string) (*ntp.Response, error) {
 	return queryServerFrom(address, network.SourceAddressAuto())
 }
@@ -131,7 +129,8 @@ func queryWithin(address string, partTimeout time.Duration) (*ntp.Response, erro
 
 // queryWithinFrom asks one server for the time bound to src. SourceUnstated
 // and SourceListener return an error without opening a socket or resolving any
-// name.
+// name. Hostname targets resolve exclusively through network.DialUDPContext
+// (IPv4 first, constrained to src's family when concrete).
 func queryWithinFrom(address string, src network.SourceAddress, partTimeout time.Duration) (*ntp.Response, error) {
 	if !src.IsStated() {
 		return nil, network.ErrUnstatedSource
@@ -148,38 +147,9 @@ func queryWithinFrom(address string, src network.SourceAddress, partTimeout time
 		// RFC 5905 Section 7.4: the times of a kiss-o'-death are discarded unread.
 		Extensions: []ntp.Extension{kissTimes{}},
 		Dialer: func(_, remoteAddress string) (net.Conn, error) {
-			rhost, rport, err := net.SplitHostPort(remoteAddress)
-			if err != nil {
-				return nil, err
-			}
-			if ip, parseErr := netip.ParseAddr(rhost); parseErr == nil {
-				portNum, portErr := strconv.Atoi(rport)
-				if portErr != nil {
-					return nil, portErr
-				}
-				unmapped := ip.Unmap()
-				raddr := &net.UDPAddr{IP: unmapped.AsSlice(), Port: portNum}
-				if unmapped.Is4() {
-					return network.DialUDP("udp4", src, raddr)
-				}
-				return network.DialUDP("udp6", src, raddr)
-			}
-			// Hostname target (used by clock-skew doctor check with auto).
 			ctx, cancel := context.WithTimeout(context.Background(), partTimeout)
 			defer cancel()
-			var dialer net.Dialer
-			if src.IsAddr() {
-				unmapped := src.Addr().Unmap()
-				dialer.LocalAddr = &net.UDPAddr{IP: unmapped.AsSlice()}
-				if unmapped.Is4() {
-					return dialer.DialContext(ctx, "udp4", remoteAddress)
-				}
-				return dialer.DialContext(ctx, "udp6", remoteAddress)
-			}
-			if conn, derr := dialer.DialContext(ctx, "udp4", remoteAddress); derr == nil {
-				return conn, nil
-			}
-			return dialer.DialContext(ctx, "udp", remoteAddress)
+			return network.DialUDPContext(ctx, "udp", src, remoteAddress)
 		},
 	})
 }

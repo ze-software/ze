@@ -346,7 +346,7 @@ func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe 
 	if len(secret) == 0 {
 		return nil, fmt.Errorf("radius: empty shared secret for %s", serverAddr)
 	}
-	sock, _, err := c.socketForServer(srv)
+	sock, src, err := c.socketForServer(srv)
 	if err != nil {
 		return nil, err
 	}
@@ -378,7 +378,7 @@ func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe 
 		return nil, err
 	}
 
-	addr, err := resolveRequestAddress(ctx, serverAddr)
+	addr, err := resolveRequestAddressForSource(ctx, serverAddr, src)
 	if err != nil {
 		return nil, fmt.Errorf("radius: resolve %s: %w", serverAddr, c.lookupFailed(ctx, err, firstAttempt))
 	}

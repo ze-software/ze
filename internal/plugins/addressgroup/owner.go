@@ -40,6 +40,10 @@ const (
 	clearBarrierTimeout = 30 * time.Second
 )
 
+// resolveFunc queries Ze's hub DNS resolver over RPC (resolve:dns) for
+// dns-sourced address groups so TTL and authoritative status stay intact.
+type resolveFunc func(ctx context.Context, name string, qtype uint16) (records []string, ttl uint32, status string, err error)
+
 // barrierCaller dispatches the hidden firewall clear-barrier command outside
 // store locks (wired to sdk.Plugin.DispatchCommandArgs in production).
 type barrierCaller interface {
@@ -130,7 +134,7 @@ func newOwner(state stateIO, notices noticeSink, resolve resolveFunc, barrier ba
 		state:      state,
 		notices:    notices,
 		resolve:    resolve,
-		fetcher:    newURLFetcher(resolve, listServerTLS()),
+		fetcher:    newURLFetcher(listServerTLS()),
 		barrier:    barrier,
 		issues:     issues,
 		clock:      time.Now,

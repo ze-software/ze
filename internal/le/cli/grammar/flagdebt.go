@@ -65,10 +65,6 @@ type flagPathDebt struct {
 //
 //nolint:goconst // a ledger of flag tokens and the sources that parse them: a
 var flagDeclarationDebt = map[string]flagPathDebt{
-	"appliance assemble": {
-		Reason: "the flags are parsed in internal/appliance/cmd_assemble.go and no RegisterCommandFlags call declares them",
-		Flags:  []string{"--keep"},
-	},
 	"appliance build": {
 		Reason: "the flags are parsed in internal/appliance/cmd_build.go and no RegisterCommandFlags call declares them",
 		Flags:  []string{"--all"},
@@ -132,10 +128,6 @@ var flagDeclarationDebt = map[string]flagPathDebt{
 	"plugin cli": {
 		Reason: "the flags are parsed in internal/component/bgp/cli/cmd_plugin.go and no RegisterCommandFlags call declares them",
 		Flags:  []string{"--name", "--user", "-u"},
-	},
-	"resolve cymru": {
-		Reason: "the flags are parsed in internal/component/resolve/cli/cmd_cymru.go and no RegisterCommandFlags call declares them",
-		Flags:  []string{"--dns-server"},
 	},
 	"resolve dns": {
 		Reason: "the flags are parsed in internal/component/resolve/cli/cmd_dns.go and no RegisterCommandFlags call declares them",

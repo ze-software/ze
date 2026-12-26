@@ -250,3 +250,23 @@ func TestSwanAuthVerdict(t *testing.T) {
 		}
 	}
 }
+
+// TestCPEResolvConfUsesDecoyServer proves the CPE's mounted /etc/resolv.conf
+// points at the decoy address rather than Knot (cpeStaticNameServer) or the
+// IPCP secondary, so vpn.example.net can resolve only through ze-cpe.conf's
+// configured system name-server.
+//
+// VALIDATES: home-lab CPE mounts a decoy /etc/resolv.conf distinct from
+// configured and learned DNS servers.
+// PREVENTS: a home-lab CPE test passing silently via /etc/resolv.conf.
+func TestCPEResolvConfUsesDecoyServer(t *testing.T) {
+	if !strings.Contains(cpeResolvConf, "nameserver "+cpeDecoyNameServer+"\n") {
+		t.Errorf("cpeResolvConf = %q, want decoy %s", cpeResolvConf, cpeDecoyNameServer)
+	}
+	if strings.Contains(cpeResolvConf, cpeStaticNameServer) {
+		t.Errorf("cpeResolvConf = %q must not name static server %s", cpeResolvConf, cpeStaticNameServer)
+	}
+	if strings.Contains(cpeResolvConf, dnsSecondary) {
+		t.Errorf("cpeResolvConf = %q must not name learned secondary %s", cpeResolvConf, dnsSecondary)
+	}
+}

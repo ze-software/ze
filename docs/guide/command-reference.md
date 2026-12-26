@@ -346,11 +346,22 @@ is exact from any position. The editor commands are in
 ze config import <file>...       # Import files into the database
 ze config import --name <n> <file>  # Import under a different name
 ze config import --yes <file>...  # Replace existing configs without asking
+ze config import-host-dns [--dry-run]  # One-shot import of host /etc/resolv.conf into local ze.conf
 ze config rename <old> <new>     # Rename a config in the database
 ze config list                   # List stored and nearby configuration files
 ze config list --backup <artifact>  # List the configs inside a backup
 ze config cat <key>              # Print database entry
 ```
+
+`ze config import-host-dns` is the explicit one-shot bootstrap for offline CLI
+name resolution. Running Ze never reads `/etc/resolv.conf` at runtime; invoking
+`ze config import-host-dns` reads IP `nameserver` entries from `/etc/resolv.conf`
+and writes `system { name-server <ip> { source-address auto; } }` into the
+located local `ze.conf` (selected by `--config-file` / `ze.config.file`,
+`--config-dir` / `ze.config.dir`, or defaults) via atomic rename. Pass
+`--dry-run` to preview without writing. Loopback stub addresses (such as
+`127.0.0.53`) emit a warning instead of being silently written.
+<!-- source: internal/component/config/cli/import_host_dns.go -- cmdImportHostDNS, runImportHostDNS, readHostResolvConf -->
 
 Configuration listing fails if the store or a searched directory cannot be
 read; it reports the cause and returns no partial list. A missing optional
@@ -1973,7 +1984,7 @@ only the running hub records the decision in its audit log and offers it.
 `fleet-divergence-revert`.
 
 <!-- source: internal/component/managed/cmd_divergence.go -- handleDivergenceRevert, requestDivergenceRevertLocal, revertLocal, revertThroughDaemon, revertHeld, revertHeldLocked -->
-<!-- source: internal/component/plugin/server/managed.go -- HandleConfigFetch -->
+<!-- source: internal/component/managed/hub/managed.go -- HandleConfigFetch -->
 <!-- source: internal/component/managed/register.go -- ze-managed:fleet-divergence-revert, request fleet divergence name revert registration -->
 <!-- test: internal/component/managed/cmd_divergence_revert_test.go TestRevertStoresDecisionAndNotifies, TestRevertRefusesStaleHash, TestRevertRefusesHubWrittenSinceShow, TestRevertThroughDaemonSendsBothHashes, TestRevertRefusesUndeclaredClient, TestRevertLocalOnStoppedHubRefused, TestShowDivergenceReportsVoidDecision -->
 <!-- test: internal/component/managed/cmd_fleet_test.go TestFleetStatusHeldFields -->
@@ -3513,10 +3524,13 @@ Live packet capture using AF_PACKET raw sockets with BPF filters. Replaces
 `base64 -d > capture.pcap` for Wireshark). `format text` produces one line per
 packet: `TIMESTAMP PROTO SRC:PORT -> DST:PORT FLAGS LEN HEX`. Limits: `| first`
 1-10000 packets (default 100), duration 1s-60s (default 10s), snap-len
-64-65535. One active capture per interface.
+64-65535. One active capture per interface. Capture filters accept IPv4/IPv6
+addresses, CIDR prefixes, port names (such as `bgp`), and hardware addresses,
+and refuse hostnames before BPF compilation so capture never performs DNS
+lookups.
 Linux only (requires CAP_NET_RAW). Pure Go, no libpcap/cgo dependency.
 
-<!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- handleCaptureInterface -->
+<!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- handleCaptureInterface, compileBPF -->
 
 ### show system file-descriptors
 
@@ -3541,9 +3555,11 @@ ze show dns lookup example.com type MX         # MX record
 ```
 
 Returns structured JSON with name, type, records, count, query-time-ms.
-Supported types: A, AAAA, MX, NS, TXT, CNAME, PTR.
+Supported types: A, AAAA, MX, NS, TXT, CNAME, PTR. Queries route strictly
+through Ze's registered DNS client and refuse when no DNS client or usable
+server is configured (never falling back to Go's resolver or `/etc/resolv.conf`).
 
-<!-- source: internal/component/resolve/cmd/show_dns.go -- handleDNSLookup -->
+<!-- source: internal/component/resolve/cmd/show_dns.go -- handleDNSLookup, lookupViaRegisteredClient -->
 
 ### show dns cache list / record
 
@@ -3952,13 +3968,16 @@ ze update serve stop                     # Stop the daemon's server; answers onc
 
 Both forms serve `GET /version.json`, the running binary at `GET /<goos>/<goarch>`
 and its digest at `GET /<goos>/<goarch>/sha256`, for build infrastructure rather
-than for a router in production. The `start`, `stop` and `pause` commands act on
+than for a router in production. `--listen` and `update serve start listen`
+accept an IP address (`192.0.2.1:8080`, `[2001:db8::1]:8080`), an empty host
+(`:8080`), or `localhost:<port>`, and refuse any other hostname without DNS
+lookup. The `start`, `stop` and `pause` commands act on
 the daemon's one server and reach it from every surface; a second `start` is
 refused until `stop`. A signal sent to the daemon reaches the daemon, so `pause`
 replaces `SIGUSR1` there. The `update-paused` file beside the binary pauses
 either form. See [self-update](self-update.md).
 
-<!-- source: internal/plugins/update-cmd/cmd/serve.go -- runUpdateServe -->
+<!-- source: internal/plugins/update-cmd/cmd/serve.go -- runUpdateServe, validateUpdateServeListenFor -->
 <!-- source: internal/plugins/update-cmd/cmd/serve_daemon.go -- updateServeOwner start, stop, pause -->
 
 ### show bgp
@@ -4658,6 +4677,7 @@ ze init --automatic              # Noninteractive package bootstrap (loopback-on
 ze init --confirm                # Ask before writing each discovered interface
 ze init --managed                # Fleet mode
 ze init --managed --hub-ca hub-root.pem   # Fleet mode, with the hub's root
+ze init --managed --system-name-server "192.0.2.53 source-address auto"  # Fleet mode when hub is a hostname
 ze init --force --yes             # Replace an unowned store with a backup
 ze init --from database.zefs      # Import a local blob into the live store
 ze init --from https://provision.example.net/install/database.zefs --sha256 <hex>
@@ -4682,6 +4702,7 @@ is written.
 | `--managed` | Enable managed configuration |
 | `--hub-ca <file>` | With `--managed`: the hub's root, one PEM certificate of a certificate authority. The client checks its hub against it |
 | `--hub-trust-first-use` | With `--managed`: keep the certificate authority the hub presents on the first connection. Cannot be given with `--hub-ca` |
+| `--system-name-server <servers>` | With `--managed`: DNS server(s) stored beside the hub address (`meta/managed/hub/dns-server`) for the first start only when the hub is written as a hostname (for example `"192.0.2.53 source-address auto"`). Required when the hub is a hostname and `ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` is not set; refused if a server is given as a hostname |
 | `--force` | Preserve the old store as `.replaced-<stamp>` before replacement |
 | `--yes` | Skip the replacement confirmation |
 | `--web-cert <address>` | Generate a web TLS certificate |
@@ -5572,7 +5593,7 @@ Shell completion offers env keys after `ze env get` and `ze env registered` via 
 
 ### ze resolve
 
-Query DNS, Team Cymru, PeeringDB, and IRR resolution services. Offline tool -- no running daemon required. No external server, URL, or DNS zone is built in: pass `--server`, `--url`, or `--zone` explicitly (omitting the required flag prints a refusal with the runnable command).
+Query DNS, Team Cymru, PeeringDB, and IRR resolution services. Offline tool -- no running daemon required. Ze never reads `/etc/resolv.conf` at runtime: offline commands load `system name-server` from standard local `ze.conf` under `--system-name-server` > `ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` > `ze.conf` (or populate local `ze.conf` once with `ze config import-host-dns`). No external server, URL, or DNS zone is built in: pass `--server`, `--url`, or `--zone` explicitly (omitting a required flag prints a refusal with the runnable command, including `--system-name-server` when no offline DNS server is configured).
 
 ```
 ze resolve dns --server 9.9.9.9 a example.com                                     # IPv4 address records
@@ -5589,11 +5610,11 @@ ze resolve rir 15169                                                            
 
 | Flag | Subcommand | Purpose |
 |------|------------|---------|
-| `--server <host>` | dns | DNS server to ask. Required |
-| `--server <host>` | irr | Whois server to query (for example `whois.radb.net`). Required |
+| `--server <ip[:port]>` | dns | DNS server IP address to ask (hostnames are refused). Falls back to `--system-name-server` > `ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` > local `ze.conf` when omitted |
+| `--server <host>` | irr | Whois server to query (for example `whois.radb.net`). Required; hostnames resolve through Ze's offline DNS server |
 | `--zone <domain>` | cymru | DNS zone for ASN/origin TXT queries (for example `asn.cymru.com`). Required |
-| `--dns-server <host>` | cymru | DNS server for TXT queries. Required |
-| `--url <url>` | peeringdb | PeeringDB API base URL (for example `https://www.peeringdb.com`). Required <!-- source: internal/component/resolve/cli/main.go -- Run --> <!-- source: internal/component/resolve/cli/cmd_cymru.go -- cmdCymru --> <!-- source: internal/component/resolve/cli/cmd_irr.go -- cmdIRR --> <!-- source: internal/component/resolve/cli/cmd_peeringdb.go -- cmdPeeringDB --> |
+| `--dns-server <ip[:port]>` | cymru | DNS server IP address for TXT queries (hostnames are refused). Falls back to `--system-name-server` > `ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` > local `ze.conf` when omitted |
+| `--url <url>` | peeringdb | PeeringDB API base URL (for example `https://www.peeringdb.com`). Required; hostnames resolve through Ze's offline DNS server <!-- source: internal/component/resolve/cli/main.go -- Run --> <!-- source: internal/component/resolve/cli/offline_dns.go -- ResolveOfflineNameServers, ValidateServerIPFlag --> <!-- source: internal/component/resolve/cli/cmd_cymru.go -- cmdCymru --> <!-- source: internal/component/resolve/cli/cmd_irr.go -- cmdIRR --> <!-- source: internal/component/resolve/cli/cmd_peeringdb.go -- cmdPeeringDB --> |
 
 ### le perf
 

@@ -75,8 +75,9 @@ ze show pki local-ca pem > hub-root.pem
 ze data import client-edge-01.conf
 ```
 
-2. Provision and start the managed device (or pass `--hub-trust-first-use` for initial lab setup):
+2. Provision and start the managed device (pass `--hub-trust-first-use` for initial lab setup, and add `--system-name-server "192.0.2.53 source-address auto"` when the hub is written as a hostname because Ze never reads `/etc/resolv.conf`):
 <!-- source: cmd/ze/ze_core_start.go -- cmdStartManaged, readManagedBootstrap -->
+<!-- source: internal/plugins/init/main.go -- managedInitFromFlags -->
 <!-- source: internal/component/managed/tls.go -- clientTLSConfig, FirstUseTLSConfig -->
 
 ```bash

@@ -157,9 +157,10 @@ the cache. The cache commands under it only read.";
             container lookup {
                 config false;
                 ze:command "ze-resolve:show-dns-lookup";
-                description "Resolves <hostname> using the daemon's DNS resolver (falls back to the system
-resolver if no DNS component is configured). Default type is A. Returns
-records, TTL, and query time. Supports A, AAAA, MX, NS, TXT, CNAME, and PTR.";
+                description "Resolves <hostname> using the daemon's DNS resolver (or the registered
+network DNS client; refuses with a configuration fix when no DNS client is available).
+Default type is A. Returns records, TTL, and query time. Supports A, AAAA, MX, NS,
+TXT, CNAME, and PTR.";
                 ze:help "Look up a DNS name from the router.";
                 uses zt:dns-hostname;
                 leaf type {

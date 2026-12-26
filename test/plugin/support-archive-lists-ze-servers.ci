@@ -1,0 +1,48 @@
+# Test: support archive dns module lists Ze's configured DNS servers and origins and never copies /etc/resolv.conf
+# QUESTION: When /etc/resolv.conf carries a distinctive marker and decoy
+#           nameserver (bind-mounted inside a private Linux mount namespace
+#           with readback verification and R-4 decoy self-check) while Ze's
+#           configuration defines `system name-server 192.0.2.53`, does
+#           `ze request support archive --module dns` write dns.json listing
+#           192.0.2.53 and its origin ("configured") while containing zero
+#           bytes of the host /etc/resolv.conf marker or decoy address?
+# Why not a unit test: proves the real CLI `ze request support archive` command,
+# archive tar.gz creation, offlineDNSSnapshot config loading, and Linux mount-
+# namespace /etc/resolv.conf isolation together end to end.
+# VALIDATES: spec-names-never-through-resolv-conf AC-19.
+# PREVENTS: support archives copying /etc/resolv.conf from the host instead of
+#           reporting Ze's own DNS server selection and origins.
+
+option=needs-linux:caps=net-bind
+option=exclusive:group=dns-stub-port-53
+option=timeout:value=60s
+
+tmpfs=support.conf:terminator=EOF_CONF
+system {
+	name-server 192.0.2.53 {
+		source-address auto;
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+EOF_CONF
+
+# Mount a decoy /etc/resolv.conf carrying marker text and decoy nameserver
+# 127.0.0.53, verify decoy readback and R-4 self-check, run support archive,
+# and verify zero queries hit the decoy.
+cmd=foreground:seq=1:exec=le test fixture dns/resolv-decoy --mount --resolv-extra "# DECOY-RESOLV-MARKER-AC19" -- ze request support archive --module dns --output . support.conf | json:exit=0
+expect=stdout:contains="dns"
+expect=stdout:contains="collected": true
+reject=stderr:contains=resolv decoy received unexpected DNS query
+
+# Extract dns.json from the generated archive and verify Ze's servers/origins
+# appear while zero bytes of /etc/resolv.conf marker or decoy IP appear.
+cmd=foreground:seq=2:exec=le test fixture dns/check-file --tar-glob "ze-support-*.tar.gz" --tar-member dns.json --contains 192.0.2.53 --contains configured --not-contains DECOY-RESOLV-MARKER-AC19 --not-contains 127.0.0.53:exit=0
+expect=stdout:contains=192.0.2.53
+expect=stdout:contains="configured"
+reject=stdout:contains=DECOY-RESOLV-MARKER-AC19
+reject=stdout:contains=127.0.0.53
+reject=stdout:contains="content":
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

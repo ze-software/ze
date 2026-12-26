@@ -15,6 +15,8 @@ appliance has its own update mechanism.
 <!-- source: internal/component/config/cli/validate_route.go -- judgeConfigWithLocal -->
 <!-- source: internal/component/config/system/update_verify.go -- fetchAndVerifyManifest, verifyManifestResponse, resolveTrustedKeys -->
 <!-- source: internal/plugins/update-cmd/cmd/serve.go -- the standalone update server that publishes the signed manifest and release archive; it answers each path itself and sends no redirect to another origin -->
+<!-- source: internal/plugins/update-cmd/cmd/serve_daemon.go -- daemon-managed update serve lifecycle using Ze's shared listener -->
+<!-- source: internal/plugins/update-cmd/yang/ze-update-serve-cmd.yang -- update serve command schema (address-only listen leaf) -->
 <!-- source: internal/plugins/update-cmd/cmd/firmware.go -- update system firmware CLI handlers -->
 <!-- source: internal/plugins/update-cmd/cmd/show.go -- update status CLI handler -->
 
@@ -107,7 +109,10 @@ appliance has its own update mechanism.
   for automatic discovery (falling back to `<exec>` when no archive is present).
   It validates both sidecars and the payload's SHA-256 before opening any
   listener and refuses to start without them, naming
-  `ze appliance sign binary <path> version <v>`.
+  `ze appliance sign binary <path> version <v>`. Both forms open the TCP socket
+  through `network.Listen` and accept only an empty host (`:8080`), an IP
+  address, or `localhost`, refusing any other hostname before opening a socket
+  so no listener consults DNS.
 - **Every update request follows a redirect only within the scheme and host it
   started at.** The manifest and archive requests share `newUpdateClient` with
   the version checker, whose `CheckRedirect` is `fetch.SameOrigin`, the policy

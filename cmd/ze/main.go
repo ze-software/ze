@@ -52,6 +52,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/certpath"
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 var (
@@ -82,6 +83,12 @@ func main() {
 	// is changed here because net/http reads it without a lock: no goroutine
 	// that sends a request exists yet.
 	certpath.EnforceDefaultTransport()
+
+	// Every name lookup goes through Ze's own DNS client, never /etc/resolv.conf.
+	// Installed here beside certpath.EnforceDefaultTransport while the process is
+	// still single-threaded: http.DefaultTransport and net.DefaultResolver are
+	// replaced before any goroutine can dial or resolve.
+	network.EnforceNoResolvConf()
 
 	code := dispatchMain(os.Args[1:])
 	flushCrashlog()

@@ -22,11 +22,16 @@ const (
 	renderedCPEConfig     = homecpe.ConvertedFile
 	renderedCPEResolvConf = "resolv.conf"
 	systemResolvConf      = "/etc/resolv.conf"
+	// cpeDecoyNameServer is a decoy address on link core mounted into the CPE's
+	// /etc/resolv.conf. Ze resolves vpn.example.net exclusively from ze-cpe.conf's
+	// `system name-server 192.0.2.53 { source-address auto; }` and never reads
+	// /etc/resolv.conf.
+	cpeDecoyNameServer = "192.0.2.253"
 )
 
-// cpeResolvConf names the converted configuration's static server, with one
-// one-second attempt, so mgmt-tunnel measures Ze's backoff, not resolver retries.
-const cpeResolvConf = "nameserver " + cpeStaticNameServer + "\noptions timeout:1 attempts:1\n"
+// cpeResolvConf mounts the decoy server over Docker's /etc/resolv.conf so a Ze
+// build that ever fell back to /etc/resolv.conf could not resolve vpn.example.net.
+const cpeResolvConf = "nameserver " + cpeDecoyNameServer + "\noptions timeout:1 attempts:1\n"
 
 // prepareHomeCPE answers the prepare step of a scenario whose CPE holds a key
 // of algorithm: it renders the CPE configuration, with the scenario's

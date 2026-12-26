@@ -57,6 +57,12 @@ system {
 
 Enabling authorization or accounting requires at least one server. A selected
 capability with no destination is refused at build, rather than silently omitted.
+A TACACS+ server written as a hostname resolves strictly through Ze's own DNS
+client (never `/etc/resolv.conf`) and dials only addresses matching its
+`source-address` family; configure `system name-server` (with an explicit
+`source-address`) or a learned DNS server whenever a server is named.
+<!-- source: internal/component/tacacs/client.go -- TacacsClient -->
+<!-- source: internal/core/network/source/lookup.go -- LookupHost -->
 
 The key is not optional. RFC 8907 Section 4.5 builds the obfuscation pad from
 the shared secret. Section 10.5.2 says "TACACS+ clients MUST NOT set

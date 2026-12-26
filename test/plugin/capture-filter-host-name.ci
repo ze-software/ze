@@ -1,0 +1,74 @@
+# Test: show capture interface refuses hostnames in BPF filters while allowing numeric IPs and port names
+# QUESTION: On Linux, does `show capture interface lo host router1` refuse
+#           before BPF compilation naming "router1" with the numeric-address
+#           fix `show capture interface lo host 192.0.2.1`, while numeric IP
+#           filters (`host 127.0.0.1`) and IANA port-name filters (`tcp port
+#           bgp`) are accepted and capture without hostname refusal?
+# Why not a unit test: proves the live SSH dispatch path through
+# handleCaptureInterface -> validateCaptureFilterNoHostNames -> compileBPF ->
+# AF_PACKET socket on a real Linux loopback device.
+# VALIDATES: spec-names-never-through-resolv-conf AC-27, Wiring Test row 9.
+# PREVENTS: the vendored go-pcap filter compiler invoking its own net.Resolver
+#           (and reading /etc/resolv.conf) when an operator writes a hostname,
+#           or over-broad rejection breaking numeric IPs or IANA port names.
+#
+# Live AF_PACKET packet capture is Linux-only and requires CAP_NET_RAW.
+
+option=needs-linux:caps=net-raw
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=capture.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+	dns {
+		resolv-conf-path "";
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=daemon:exec=ze start capture.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# 1. Hostname in capture filter is refused before BPF compilation naming router1 and the IP fix.
+cmd=foreground:seq=3:exec=ze cli -c "show capture interface lo host router1":exit=1
+expect=stderr:contains=the filter names the host "router1"
+expect=stderr:contains=a capture filter compares addresses, and Ze looks up no name for it
+expect=stderr:contains=show capture interface lo host 192.0.2.1
+
+# 2. Numeric IP filter is accepted (not refused as a hostname).
+cmd=foreground:seq=4:exec=ze cli -c "show capture interface lo duration 1s host 127.0.0.1 | json":exit=0
+expect=stdout:contains="packets"
+reject=stderr:contains=the filter names the host
+
+# 3. IANA port-name filter (tcp port bgp) uses local services, not DNS, and is accepted.
+cmd=foreground:seq=5:exec=ze cli -c "show capture interface lo duration 1s tcp port bgp | json":exit=0
+expect=stdout:contains="packets"
+reject=stderr:contains=the filter names the host
+
+cmd=stop:seq=6:name=daemon:signal=term

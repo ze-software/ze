@@ -62,6 +62,9 @@ const (
 // Red before spec-home-cpe-4: Ze built the NAT_DETECTION payloads only when the
 // configured remote-address parsed as an IP, so step 3 fails on the parsed request.
 func checkFQDNRemoteDynamicLocal(ctx context.Context, lab *scenarioLab) error {
+	if err := lab.startDecoyDNS(ctx); err != nil {
+		return err
+	}
 	if err := lab.requireUnresolvedRetries(ctx); err != nil {
 		return err
 	}
@@ -103,7 +106,10 @@ func checkFQDNRemoteDynamicLocal(ctx context.Context, lab *scenarioLab) error {
 	if _, err := lab.inboundXFRMState(ctx, swanPeer, zeIP, swanIP); err != nil {
 		return err
 	}
-	return lab.verifyTunnelTraffic(ctx, "traffic did not flow through the tunnel Ze dialed by name")
+	if err := lab.verifyTunnelTraffic(ctx, "traffic did not flow through the tunnel Ze dialed by name"); err != nil {
+		return err
+	}
+	return lab.requireDecoyUntouched(ctx)
 }
 
 // checkFQDNRemoteRealNAT proves Ze's NAT detection against a remote named by DNS across
@@ -119,6 +125,9 @@ func checkFQDNRemoteDynamicLocal(ctx context.Context, lab *scenarioLab) error {
 // Red before spec-home-cpe-4: with a name in remote-address Ze sent no NAT_DETECTION
 // payload and checked none, so charon logs no NAT and Ze's verdict reports none.
 func checkFQDNRemoteRealNAT(ctx context.Context, lab *scenarioLab) error {
+	if err := lab.startDecoyDNS(ctx); err != nil {
+		return err
+	}
 	if err := lab.startDNS(ctx); err != nil {
 		return err
 	}
@@ -166,9 +175,12 @@ func checkFQDNRemoteRealNAT(ctx context.Context, lab *scenarioLab) error {
 	if err := lab.natInnerAddress(ctx, swanPeer, natTunnelSwanInner, natTunnelZeInner); err != nil {
 		return err
 	}
-	return lab.verifyESPDirectionsToward(ctx,
+	if err := lab.verifyESPDirectionsToward(ctx,
 		"traffic did not cross the Child SA Ze dialed by name through the NAT",
-		pingProbe{peer: zePeer, target: natTunnelSwanInner, source: natTunnelZeInner}, natESPDirections)
+		pingProbe{peer: zePeer, target: natTunnelSwanInner, source: natTunnelZeInner}, natESPDirections); err != nil {
+		return err
+	}
+	return lab.requireDecoyUntouched(ctx)
 }
 
 // requireUnresolvedRetries is the DNS-down phase: Ze logs a failed cycle naming the name

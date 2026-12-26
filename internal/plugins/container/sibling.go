@@ -45,6 +45,17 @@ type siblingRegistry struct {
 	checks    []SiblingDoctorCheck
 	receivers []func(EngineClient)
 	details   []detailContributor
+	events    []SiblingEventListener
+}
+
+// SiblingEventListener hooks a sibling package into the container plugin's
+// event stream and startup replay lifecycle (for example, following system-dns
+// snapshots across both internal and forked plugin execution).
+type SiblingEventListener struct {
+	Name      string
+	BeforeRun func()
+	OnEvent   func(event string) error
+	OnStarted func(ctx context.Context, client EngineClient)
 }
 
 // DetailContributor enriches `show container list | extensive` for one
@@ -386,4 +397,50 @@ func (set *siblingRegistry) collectDetails(ctx context.Context, instance string)
 		maps.Copy(out, entry.contribute(ctx, instance))
 	}
 	return out
+}
+
+// RegisterSiblingEvent adds an event listener for a sibling package. It MUST
+// be called from a package init function. An empty name and a duplicate name
+// are Ze defects and panic.
+func RegisterSiblingEvent(listener SiblingEventListener) {
+	registeredSiblings.addEvent(listener)
+}
+
+func (set *siblingRegistry) addEvent(listener SiblingEventListener) {
+	if listener.Name == "" {
+		panic("BUG: container sibling event listener registered with an empty name")
+	}
+	for _, existing := range set.events {
+		if existing.Name == listener.Name {
+			panic("BUG: container sibling event listener " + listener.Name + " registered twice")
+		}
+	}
+	set.events = append(set.events, listener)
+}
+
+func (set *siblingRegistry) beforeRun() {
+	for i := range set.events {
+		if set.events[i].BeforeRun != nil {
+			set.events[i].BeforeRun()
+		}
+	}
+}
+
+func (set *siblingRegistry) handleEvent(event string) error {
+	for i := range set.events {
+		if set.events[i].OnEvent != nil {
+			if err := set.events[i].OnEvent(event); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (set *siblingRegistry) started(ctx context.Context, client EngineClient) {
+	for i := range set.events {
+		if set.events[i].OnStarted != nil {
+			set.events[i].OnStarted(ctx, client)
+		}
+	}
 }

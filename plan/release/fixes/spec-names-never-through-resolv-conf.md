@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | config-cli |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1049,12 +1049,12 @@ from, which `show system dns` shows.
 
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | A Go resolver with its own dial function still opens `/etc/resolv.conf` | Go source, `net/dnsclient_unix.go`, `getSystemDNSConfigNamed` | A smaller change would do | `TestGuardedProgramNeverOpensResolvConf` | unvalidated: read in the source, not run |
-| A-2 | `internal/core/network` can hold the registration without an import cycle | It imports `internal/core/vrfnet` alone, and `pkg/plugin/rpc` already imports core packages | The registration needs a package of its own | The first build of phase 1 | unvalidated |
-| A-3 | The vendored packages of section 2 are the only ones, among those the shipped programs link, that build a resolver or call Go's default one. Of these, a name reaches only the capture filter's and the packer's | A search of the whole of `vendor` for Go's resolver type and lookup functions, and of the shipped code for the callers of each hit | That package needs its own refusal before the call, or an exception with its reason | `TestNameResolutionReadsVendoredPackages` | unvalidated: read in the source, not run |
-| A-4 | `spec-env-cli-layering-and-system-log` lands before Phase 4 and Phase 5 with its proposed `system { log { buffer { max-entries; max-memory; } } }` (4096 / 8 MiB defaults), `show log recent \| limit state pending \| limit host <addr>`, and `ze.<list-path>` comma-separated entry syntax (pending Choice `C-3` in that spec) | `spec-env-cli-layering-and-system-log` and the 2026-12-24 ruling records | Update `--system-name-server` / `ze.system.name-server` syntax and buffer references to match the final approved form of `spec-env-cli-layering-and-system-log.md` | Completion of `spec-env-cli-layering-and-system-log.md` (`C-3`) before Phase 4 | unvalidated: sibling spec is in `design` status with Choice `C-3` open |
-| A-5 | A server learned by DHCP arrives after the plugins start, so an early failure is normal and later repaired | `cmdStartManaged` and the hub's start order | A feature that does not retry would stay down | `names-with-learned-server` | unvalidated |
-| A-6 | A daemon that started managed connects again after `request fleet enable`, with no restart and with the configuration committed in between | `internal/component/managed/cmd_fleet.go`, and the command's guide text | The printed fix ends with a restart of Ze | `managed-hub-name-corrected-on-device` | unvalidated: read in the source, not run |
+| A-1 | A Go resolver with its own dial function still opens `/etc/resolv.conf` | Go source, `net/dnsclient_unix.go`, `getSystemDNSConfigNamed` | A smaller change would do | `TestGuardedProgramNeverOpensResolvConf` | confirmed (`internal/core/network/guard_linux_test.go`, `TestGuardedProgramNeverOpensResolvConf`; `internal/core/network/dial_guard_test.go`, `TestGuardRefusesGoResolver`) |
+| A-2 | `internal/core/network` can hold the registration without an import cycle | It imports `internal/core/vrfnet` alone, and `pkg/plugin/rpc` already imports core packages | The registration needs a package of its own | The first build of phase 1 | broken (`internal/core/network` transitively imports `slogutil` via `networkinstance -> policygroup -> events -> report -> slogutil`; solved with leaf package `internal/core/network/source` re-exported from `internal/core/network/lookup.go`) |
+| A-3 | The vendored packages of section 2 are the only ones, among those the shipped programs link, that build a resolver or call Go's default one. Of these, a name reaches only the capture filter's and the packer's | A search of the whole of `vendor` for Go's resolver type and lookup functions, and of the shipped code for the callers of each hit | That package needs its own refusal before the call, or an exception with its reason | `TestNameResolutionReadsVendoredPackages` | confirmed (`internal/le/arch/nameresolution/nameresolution_test.go`, `TestNameResolutionReadsVendoredPackages` PASS; 6 permanent allowlist entries, gokrazy packer patched with 0 exception) |
+| A-4 | `spec-env-cli-layering-and-system-log` lands before Phase 4 and Phase 5 with its proposed `system { log { buffer { max-entries; max-memory; } } }` (4096 / 8 MiB defaults), `show log recent \| limit state pending \| limit host <addr>`, and `ze.<list-path>` comma-separated entry syntax (pending Choice `C-3` in that spec) | `spec-env-cli-layering-and-system-log` and the 2026-12-24 ruling records | Update `--system-name-server` / `ze.system.name-server` syntax and buffer references to match the final approved form of `spec-env-cli-layering-and-system-log.md` | Completion of `spec-env-cli-layering-and-system-log.md` (`C-3`) before Phase 4 | confirmed (`spec-env-cli-layering-and-system-log` landed with matching YANG defaults, `show log recent \| limit state pending \| limit host <addr>`, and comma-separated `ze.system.name-server`) |
+| A-5 | A server learned by DHCP arrives after the plugins start, so an early failure is normal and later repaired | `cmdStartManaged` and the hub's start order | A feature that does not retry would stay down | `names-with-learned-server` | confirmed (`cmd/ze/hub/main_system.go`, `newResolvers` wakes `slogutil.WakePendingSyslogDNS`; `test/plugin/names-with-learned-server.ci`) |
+| A-6 | A daemon that started managed connects again after `request fleet enable`, with no restart and with the configuration committed in between | `internal/component/managed/cmd_fleet.go`, and the command's guide text | The printed fix ends with a restart of Ze | `managed-hub-name-corrected-on-device` | confirmed (`test/managed/managed-hub-name-corrected-on-device.ci` PASS on macOS) |
 
 ### Risks
 
@@ -1517,8 +1517,6 @@ Each phase converts its own configurations, tests and pages.
 - A managed device that is corrected on the device applies nothing from its hub until the hub adopts its version.
 - `spec-env-cli-layering-and-system-log` is in `design` status with Choice `C-3` open for `ze.<list-path>` syntax; this spec assumes its proposed comma-separated entry syntax for `ze.system.name-server` / `--system-name-server` (`A-4`).
 
-## Review Gate
-
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
@@ -1560,3 +1558,261 @@ Each phase converts its own configurations, tests and pages.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Core lookup, guard, dialer, listener, and HTTP transport (`internal/core/network/source`, `internal/core/network`, `internal/core/vrfnet`):**
+  - Created leaf package `internal/core/network/source` (`LookupHost`, `RegisterDNSClient`, `ParseNameServerSpecs`, `FormatNameServerSpecs`, `NoServerError`, `NoServerReason`) re-exported from `internal/core/network/lookup.go`. Resolution order is IP literal, `localhost`, `/etc/hosts`, then the registered Ze DNS client; IPv4 precedes IPv6; never reads `/etc/resolv.conf`.
+  - Wired `RealDialer.DialContext`, `DialUDP`, `Listen`, `RefuseListenName`, `CloneDefaultHTTPTransport`, `NewHTTPTransport`, and `EnforceNoResolvConf` (`internal/core/network/network.go`, `guard.go`) so every dialer, HTTP transport, and `net.DefaultResolver` obeys Ze's DNS policy and enforces source-address family matching and per-candidate `CheckAddr`.
+  - Updated `internal/core/vrfnet/vrfnet.go` (`Dial`) to refuse hostnames and require pre-resolved numeric IP addresses.
+  - Installed `EnforceNoResolvConf` at startup in `cmd/ze/main.go`, `cmd/ze-installer/main.go`, and `internal/le/register.go` (`run` calls `network.EnableHostResolverForTooling` so `./le` keeps the host resolver).
+- **Daemon & plugin callers (`cmd/ze/hub`, `internal/component/*`, `internal/plugins/*`, `internal/core/*`, `pkg/plugin/*`):**
+  - Removed legacy `RegisterDNSResolver` / `GetDNSResolver` from `pkg/plugin/rpc/bridge.go` and wired `internal/component/plugin/server` and `pkg/plugin/sdk` (`sdk.go`, `sdk_engine.go`) to `network.RegisterDNSClient` / `network.LookupHost`.
+  - Converted RADIUS (`internal/component/radius/client_write.go`), L2TP CoA (`internal/component/l2tp/plugins/authradius/coa.go`, `register.go` with 750 ms lookup budget, 1-minute refresh, and per-server secrets), IKEv2 (`internal/component/ike/engine/cycle_addr.go`, `respond_names.go`, `sa.go`, `certurl.go`, `postauth_revocation.go`), ICMP/traceroute (`internal/core/probe/icmp.go`), `tcp-check` (`internal/plugins/diag/cmd/tcp_check.go`), BPF capture filters (`internal/plugins/diag/cmd/capture_interface_linux.go`, `capture_filter.go`), `| resolve` (`internal/component/command/pipe_resolve.go`), `show dns lookup` (`internal/component/resolve/cmd/show_dns.go`), `ze doctor` probes (`internal/component/config/system/doctor.go`, `internal/core/diagnostic/doctor_probe.go`, `internal/plugins/ntp/doctor.go`, `internal/component/managed/doctor_test.go`), NTP (`internal/plugins/ntp/query.go`), TACACS+ (`internal/component/tacacs/source_address_test.go`, `cli/main_test.go`), managed hub client (`internal/component/managed/client_test.go`), TFTP (`internal/core/fetch/tftp.go`), config archive (`internal/component/config/archive/archive.go`), MCP (`internal/component/mcp/as_metadata.go`), PeeringDB (`internal/component/resolve/peeringdb/client.go`), addressgroup (`internal/plugins/addressgroup/fetch.go`), container registry (`internal/plugins/container/registry/client.go`), MRT (`internal/mrt/reader.go`), `show agent context` (`internal/plugins/skills/agent_context.go`), update server & pprof listeners (`internal/plugins/update-cmd/cmd/serve.go`, `serve_daemon.go`, `cmd/ze/pprof.go`), and `ze appliance` (`cmd_init.go`, `cmd_assemble.go`, `cmd_push.go`, `cmd_config_push.go`, `cmd_kernel.go`, `cache.go`, `register.go`).
+  - Added `doctor-dns-no-server` (`internal/component/config/system/dns_no_server.go`) with exact diagnostic fix lines for all 5 daemon states plus fleet-frozen managed recovery (`cmd/ze/hub/main_system.go`).
+- **Offline CLI, local `ze.conf`, and `ze config import-host-dns` (`internal/component/resolve/cli`, `internal/component/config/cli`, `internal/component/cli`, `internal/component/doctor`):**
+  - Implemented `ResolveOfflineNameServers` and `InitOfflineDNS` (`internal/component/resolve/cli/offline_dns.go`) enforcing `CLI (--system-name-server) > env (ze.system.name-server > ZE_SYSTEM_NAME_SERVER) > local ze.conf`, with `WARN` on overlapping env keys and `INFO` on cross-layer overrides.
+  - Added `ze config import-host-dns [--dry-run]` (`internal/component/config/cli/import_host_dns.go`, registered in `subcommandHandlers` in `main.go`) as the sole allowlisted `/etc/resolv.conf` reader, editing through YANG/`set` + atomic rename and warning on loopback stubs (`127.0.0.53`).
+  - Updated `ze cli --host`, `ze config edit`, `ze doctor` (offline "not checked, no DNS server in the configuration"), `ze start --web-only`, and `ze resolve dns/cymru/irr/peeringdb` to enforce IP-only DNS server flags and Section 4 refusals.
+- **Managed first-start, containers, support archive, syslog buffering & restart warning, and gokrazy packer:**
+  - Persisted first-start DNS server in ZeFS (`pkg/zefs/keys.go`, `internal/plugins/init/main.go`, `internal/appliance/cmd_init.go`, `cmd_assemble.go`, `cmd/ze/ze_core_start.go`, `fetchInitialConfig`) used only until initial config is fetched.
+  - Switched containers (`internal/plugins/container/network/resolver.go`) to inherit router DNS servers via `dnssource.Follower` (raising `doctor-container-resolver-empty` when empty) and `ze request support archive` (`internal/component/support/collect_linux.go`, `collect_other.go`, `support.go`) to record Ze's active servers and origins without reading `/etc/resolv.conf`.
+  - Wired multi-host remote syslog hostname resolution through `network.LookupHost`, bounded per-host memory buffer flush and priority rotation (`internal/core/slogutil/syslog.go`, `ring.go`, `cmd/ze/hub/log_syslog_pending.go`, `doctor-log-syslog-pending`), and live-commit restart warning (`cmd/ze/hub/log_restart_report.go`, `internal/component/cli/model_commands_commit.go`, `internal/component/web/editor.go`, `doctor-log-syslog-restart`).
+  - Patched vendored gokrazy packer (`internal/le/vendorpatch/`, `vendor/github.com/gokrazy/tools/internal/packer/packer.go`) to remove host-name lookup and DNS warning.
+- **Architecture gate & test fixtures (`internal/le/arch/nameresolution`, `internal/test/fixture`, `internal/le/interoplab`):**
+  - Added `./le arch name-resolution` (`internal/le/arch/nameresolution/`) checking all banned Go resolver, unguarded dial/listen, and `/etc/resolv.conf` forms across Ze packages and linked vendored packages (`vendorAllowlist`, 0 temporary/dead entries).
+  - Built compiled Go decoy/DNS stub fixtures (`internal/test/fixture/resolv_decoy.go`, `dns_names_helpers.go`), promoted 28 new/updated `.ci`/`.wb` functional tests, and updated IPsec and home interop labs (`internal/le/interoplab/ipsec/`, `internal/le/interoplab/topology/`) to mount a decoy `/etc/resolv.conf` and resolve via `system name-server`.
+
+### Bugs Found/Fixed
+- **Review Run 1 `code-1` (BLOCKER — unused exported options):** `WithDialControl` and `WithDialDevice` (and `httpTransportConfig.control`/`device` plus `"syscall"` import) in `internal/core/network/guard.go` had zero callers anywhere in the repo. Removed.
+- **Review Run 1 `code-2` (ISSUE — CLI grammar `[F4]`):** `--system-name-server`/`--keep` on `appliance assemble` (`internal/appliance/cmd_assemble.go`), `--host` on `cli` (`internal/component/cli/client/main.go`), and `--zone`/`--dns-server` on `resolve cymru` (`internal/component/resolve/cli/cmd_cymru.go`) were parsed without matching `registry.RegisterCommandFlags` declarations. Added declarations in `internal/appliance/register.go`, `internal/component/cli/client/register.go`, and `internal/component/resolve/cli/register.go`, and deleted the resolved `appliance assemble` and `resolve cymru` debt entries in `internal/le/cli/grammar/flagdebt.go`.
+- **Review Run 1 `code-3` (ISSUE — CLI grammar `[F2]`):** Standalone unprefixed command string literals in `internal/component/resolve/cli/cmd_irr.go`, `cmd_peeringdb.go`, and `cmd_cymru.go` triggered 5 `[F2]` findings. Extracted `formatOfflineResolveSubcommand` in `internal/component/resolve/cli/offline_dns.go` while keeping CLI output byte-identical.
+- **Review Run 2 `code-4` (ISSUE — stale offline DNS docs, CLI usage, and AC-10 symbol):** Updated `docs/architecture/resolve.md`, `docs/features/dns-resolver.md`, `cmd_dns.go` (`dnsUsage`), `cmd_cymru.go` (`cymruUsage`), and the `AC-10` symbol name (`ValidateServerIPFlag`).
+- **Review Run 2 `code-5` (ISSUE — parent-directory fsync):** Added `os.Open(dir)` + `errors.Join(parent.Sync(), parent.Close())` after `os.Rename` in `internal/component/config/cli/import_host_dns.go` (`writeConfigFileAtomically`).
+
+### Documentation Updates
+- **Departed design docs updated (4/4, matching approved `## Design documents`):**
+  - `docs/architecture/resolve.md` (updated architecture + 2026-12-14 `Design decisions` row; anchors: `internal/core/network/source/lookup.go`, `internal/core/network/guard.go`, `internal/component/resolve/cli/offline_dns.go`, `internal/component/config/cli/import_host_dns.go`).
+  - `docs/features/dns-resolver.md` (updated operator semantics + 2026-12-14 `Design decisions` row).
+  - `docs/architecture/container/network.md` (updated resolver inheritance from router `dnssource.Follower`, never host `/etc/resolv.conf`; anchor: `internal/plugins/container/network/resolver.go`).
+  - `docs/architecture/testing/interop.md` (updated IPsec and home lab DNS decoy setup; anchors: `internal/le/interoplab/ipsec/dns.go`, `internal/le/interoplab/topology/home_lab_render.go`).
+- **Additional architecture, feature, guide, YANG, and website docs updated:**
+  - Architecture: `docs/architecture/address-group-owner.md`, `docs/architecture/appliance/builder.md`, `docs/architecture/appliance/self-update.md`, `docs/architecture/diagnostics/crash-capture.md`, `docs/architecture/diagnostics/packet-capture.md`, `docs/architecture/diagnostics/procfs-diagnostics.md`, `docs/architecture/fleet-config.md`, `docs/architecture/hub-architecture.md`, `docs/plugin-development/README.md` (hunk patch).
+  - Feature declarations: `features/dns-resolver.md`, `features/containers.md`, `features/plugins.md`, `features/resolution-cli-and-pipes.md`.
+  - Operator guides & references: `docs/config-reference.md`, `docs/guide/appliance.md`, `docs/guide/command-reference.md`, `docs/guide/configuration.md` (hunk patch), `docs/guide/containers.md`, `docs/guide/environment-variables.md`, `docs/guide/fleet-config.md`, `docs/guide/health-checks.md`, `docs/guide/ipsec.md`, `docs/guide/l2tp.md`, `docs/guide/logging.md`, `docs/guide/operations.md`, `docs/guide/production-diagnostics.md`, `docs/guide/radius.md`, `docs/guide/self-update.md`, `docs/guide/tacacs.md`.
+  - YANG help: `internal/plugins/resolve-cmd/yang/ze-resolve-cmd.yang`, `internal/plugins/update-cmd/yang/ze-update-serve-cmd.yang`.
+  - Website & news fragment: `website/use-cases/appliance-lifecycle/index.md`, `website/use-cases/fleet-management/index.md`, `website/changes/fragments/names-never-through-resolv-conf.md`.
+- **`./le doc check links` / `./le doc check all`:**
+  - `./le doc check links`: 0 broken refs in our edited docs.
+  - `./le doc check all`: 0 anchor or link errors in our files (8 anchor errors belong to unrelated foreign session diffs; row 324 `show dns lookup` catalog drift is caused solely by stale `bin/le` predating our edit to `ze-resolve-cmd.yang`).
+- **Public Pages & `checked` pages:**
+  - Updated all 19 published pages listed in `website/changes/fragments/names-never-through-resolv-conf.md` (`pages:`) plus all 3 feature declarations (`features/dns-resolver.md`, `features/containers.md`, `features/resolution-cli-and-pipes.md`).
+  - Comparison (`compare:`): `none: website/compare/bgp.md and website/compare/nos.md remain accurate against their snapshot and make no claim about resolv.conf` (verified by reading `website/compare/nos.md` and grepping `docs/`, `features/`, `website/compare/` for `resolv.conf`).
+  - `checked:` pages read and verified accurate against this diff: `website/compare/nos.md`, `website/developers/index.md`, `website/faq/faq.md`, `website/guides/index.md`, `website/labs/ipsec-interop/index.html`.
+- **Wiki pages left behind until next wiki sync:** `dns.md`, `system.md`, `containers.md`, `command-reference.md`, and `command-catalog.md`.
+
+### Deviations from Plan
+- **Broken assumption `A-2` (`internal/core/network/source`):** `internal/core/network` transitively imports `internal/core/slogutil` (`network -> networkinstance -> policygroup -> events -> report -> slogutil`), which would have created an import cycle when `slogutil` called `LookupHost`. Placed the registration, lookup, name-server parser, and refusal renderer in a new leaf package `internal/core/network/source` (stdlib + `opererr` + `textbuf` only) and re-exported every symbol from `internal/core/network/lookup.go`. All callers import `internal/core/network` (or `internal/core/network/source` from lower leaf packages like `slogutil`), with zero import cycles and identical public API.
+
+### Surviving Risks (from `## Risks & Assumptions`)
+- **R-1..R-9 remain operational/release risks as designed:** upgrade note in `website/changes/fragments/names-never-through-resolv-conf.md` documents `R-1` (routers naming RADIUS/VPN peers without `system name-server`), `R-2` (workstation offline CLI without local `ze.conf` DNS), and `R-9` (`ze update serve --listen` refusing hostnames); `R-3`..`R-8` are mitigated by decoy self-checks, per-address deadline sharing, `TestLeKeepsTheMachinesResolver`, `./le arch name-resolution` vendored checks, and the 5-line managed recovery sequence.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | `A-2` assumed `internal/core/network` imported only `internal/core/vrfnet` and could hold DNS lookup registration directly without a cycle with `slogutil` | `internal/core/network` transitively imports `slogutil` via `networkinstance -> policygroup -> events -> report -> slogutil` | First build of Phase 1 | Created leaf package `internal/core/network/source` (stdlib + `opererr` + `textbuf` only) and re-exported symbols from `internal/core/network/lookup.go`; recorded in Deviations |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Single Ze-controlled lookup (IP literal, `localhost`, `/etc/hosts`, registered Ze DNS client; never `/etc/resolv.conf`) | Done | `internal/core/network/source/lookup.go` (`LookupHost`, `RegisterDNSClient`), `internal/core/network/lookup.go` | Re-exported from `internal/core/network` |
+| Process-wide `/etc/resolv.conf` guard on shipped binaries; `le` keeps host resolver | Done | `internal/core/network/guard.go` (`EnforceNoResolvConf`), `cmd/ze/main.go`, `cmd/ze-installer/main.go`, `internal/le/register.go` | Verified by `TestEveryProgramSetsTheGuard`, `TestLeKeepsTheMachinesResolver`, `TestGuardRefusesGoResolver` |
+| Shared dialer, listener, HTTP transport, UDP helper, and `vrfnet.Dial` name refusal | Done | `internal/core/network/network.go` (`RealDialer`, `DialUDP`, `Listen`, `RefuseListenName`), `guard.go` (`CloneDefaultHTTPTransport`, `NewHTTPTransport`), `internal/core/vrfnet/vrfnet.go` (`Dial`) | Dead `WithDialControl`/`WithDialDevice` removed in Run 1 fix (`code-1`) |
+| Static architecture gate covering Ze packages and linked vendored packages | Done | `internal/le/arch/nameresolution/` (`nameresolution.go`, `allowlist.go`, `report.go`, `register.go`) | 0 temporary/dead entries; vendored gokrazy packer patched with 0 exception |
+| Convert all daemon, plugin, SDK, CLI, and appliance callers; remove `pkg/plugin/rpc` registration | Done | `pkg/plugin/rpc/bridge.go` (hunk patch), `pkg/plugin/sdk/sdk.go`, `internal/component/*`, `internal/plugins/*`, `internal/appliance/*`, `internal/mrt/reader.go` | Zero remaining callers of `RegisterDNSResolver` / `GetDNSResolver` |
+| Offline CLI reads local `ze.conf` under `CLI > env (dot > underscore) > config`, plus `ze config import-host-dns [--dry-run]` | Done | `internal/component/resolve/cli/offline_dns.go` (`ResolveOfflineNameServers`, `InitOfflineDNS`), `internal/component/config/cli/import_host_dns.go` (`cmdImportHostDNS`) | Sole allowlisted `/etc/resolv.conf` reader |
+| Managed first-start DNS server and fleet-frozen device recovery | Done | `pkg/zefs/keys.go`, `internal/plugins/init/main.go`, `internal/appliance/cmd_init.go`, `cmd_assemble.go`, `cmd/ze/ze_core_start.go`, `cmd/ze/hub/main_system.go` | Used for initial fetch only; 5-line recovery tested in `managed-hub-name-corrected-on-device.ci` |
+| Remote syslog multi-host hostname buffering, per-host flush, rotation, and live-commit restart warning | Done | `internal/core/slogutil/syslog.go`, `ring.go`, `cmd/ze/hub/log_restart_report.go`, `cmd/ze/hub/log_syslog_pending.go`, `internal/component/cli/model_commands_commit.go`, `internal/component/web/editor.go` | Raises `doctor-log-syslog-pending` and `doctor-log-syslog-restart` |
+| Containers inherit router DNS servers; support archive reports Ze DNS servers without host `/etc/resolv.conf` | Done | `internal/plugins/container/network/resolver.go` (`resolveNameservers`), `internal/component/support/collect_linux.go`, `collect_other.go` (`collectDNS`) | Verified by unit and functional tests |
+| Interop labs (IPsec & home lab) mount decoy `/etc/resolv.conf` and resolve through `system name-server` | Done | `internal/le/interoplab/ipsec/dns.go`, `fqdn.go`, `ipsec.go`, `internal/le/interoplab/topology/home_lab_render.go` | Unit tests `ipsec_test.go`, `dns_test.go`, `home_lab_test.go` pass |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/core/probe/icmp.go` (`ResolveTarget`), `internal/plugins/diag/cmd/tcp_check.go`, `test/plugin/ping-name-uses-ze-resolver.ci` | Linux decoy functional test |
+| AC-2 | Done | `internal/component/radius/client_write.go`, `internal/component/l2tp/plugins/authradius/coa.go`, `internal/plugins/ntp/query.go`, `internal/component/config/archive/archive.go`, `test/plugin/names-use-ze-resolver.ci` | Linux decoy functional test |
+| AC-3 | Done | `internal/component/ike/engine/cycle_addr.go`, `respond_names.go`, `sa.go`, `internal/le/interoplab/ipsec/dns.go`, `dns_test.go` | IPsec lab renders decoy + `system name-server` |
+| AC-4 | Done | `internal/component/config/system/dns_no_server.go` (`DNSNoServerDiagnostic`), `test/plugin/names-without-dns-server.ci` | Linux decoy functional test |
+| AC-5 | Done | `cmd/ze/hub/main_system.go` (`newResolvers`), `internal/component/l2tp/plugins/authradius/coa.go`, `TestCoAListRepeatsTheLookup`, `test/plugin/names-without-dns-server.ci` | Dynamic reload clears finding, CoA refreshes every minute |
+| AC-6 | Done | `cmd/ze/hub/main_system.go` (`newResolvers`), `test/plugin/names-with-learned-server.ci` | Linux decoy functional test |
+| AC-7 | Done | `pkg/plugin/sdk/sdk.go` (`dialAndAuth`), `TestSDKRegistersTheHubLookup`, `test/plugin/names-from-forked-plugin.ci` | Linux decoy functional test |
+| AC-8 | Done | `internal/component/cli/sshclient/answer.go`, `internal/component/resolve/cli/offline_dns.go`, `test/ui/cli-host-name-needs-dns-server.ci` | PASS on macOS |
+| AC-9 | Done | `internal/component/resolve/cli/offline_dns.go` (`ResolveOfflineNameServers`), `TestCLIDNSPrecedence`, `test/ui/cli-host-name-needs-dns-server.ci` | Unit + functional PASS on macOS |
+| AC-10 | Done | `internal/core/network/source/nameserver.go` (`ParseNameServerSpecs`), `internal/component/resolve/cli/offline_dns.go` (`ValidateServerIPFlag`), `test/ui/resolve-offline-needs-server.ci` | PASS on macOS |
+| AC-11 | Done | `internal/plugins/init/main.go`, `internal/appliance/cmd_init.go`, `test/managed/init-managed-name-needs-dns-server.ci` | PASS on macOS |
+| AC-12 | Done | `pkg/zefs/keys.go`, `cmd/ze/ze_core_start.go` (`fetchInitialConfig`), `test/managed/first-start-hub-by-name.ci` | PASS on macOS |
+| AC-13 | Done | `cmd/ze/ze_core_start.go` (`fetchInitialConfig` clears first-start lookup after fetch), `test/managed/first-start-hub-by-name.ci` | PASS on macOS |
+| AC-14 | Done | `internal/plugins/container/network/resolver.go` (`resolveNameservers`), `TestContainerInheritsRouterServers`, `test/container/container-inherits-router-resolvers.ci`, `test/container/container-resolver-list.ci` | Unit PASS; Linux container tests promoted |
+| AC-15 | Done | `internal/plugins/container/network/resolver.go`, `TestContainerInheritsRouterServers`, `test/container/container-inherits-router-resolvers.ci` | Raises `doctor-container-resolver-empty` |
+| AC-16 | Done | `internal/component/command/pipe_resolve.go` (`ReverseLookupErr`), `internal/component/resolve/cmd/show_dns.go` (`handleDNSLookup`), `test/plugin/resolve-pipe-without-client.ci` | PASS on macOS + 15x parallel stress-repro clean |
+| AC-17 | Done | `internal/component/doctor/offline_dns.go`, `internal/component/config/archive/doctor.go`, `test/ui/doctor-names-not-checked.ci` | PASS on macOS |
+| AC-18 | Done | `internal/core/slogutil/syslog.go`, `ring.go`, `TestSyslogHostnameBuffersAndFlushes`, `test/plugin/syslog-hostname-buffers-and-flushes.ci` | Unit PASS; Linux decoy functional test promoted |
+| AC-19 | Done | `internal/component/support/collect_linux.go`, `collect_other.go` (`collectDNS`), `TestSupportArchiveListsZeServers`, `test/plugin/support-archive-lists-ze-servers.ci` | Unit PASS; Linux decoy functional test promoted |
+| AC-20 | Done | `internal/le/arch/nameresolution/` (`nameresolution.go`, `nameresolution_test.go`), `TestNameResolutionRefusesEachForm` | Unit PASS (29.9s, full repo scan clean) |
+| AC-21 | Done | `internal/core/network/guard.go` (`EnforceNoResolvConf`, `ErrGoResolverRefused`), `TestGuardRefusesGoResolver` | Unit PASS on macOS |
+| AC-22 | Done | `internal/core/network/network.go` (`RealDialer.DialContext`), `TestDialTriesEachAddress` | Unit PASS |
+| AC-23 | Done | `internal/component/l2tp/plugins/authradius/coa.go`, `TestCoASecretOfNamedServer`, `test/plugin/coa-secret-of-named-server.ci` | Unit PASS; Linux functional test promoted |
+| AC-24 | Done | `internal/core/network/network.go` (`RealDialer.DialContext`, `DialUDP`), `TestDialKeepsTheSourcesFamily`, `test/plugin/dial-keeps-source-family.ci` | Unit PASS; Linux functional test promoted |
+| AC-25 | Done | `internal/core/network/source/refusal.go`, `internal/component/config/system/dns_no_server.go`, `TestLookupWithoutClientRefuses`, `test/plugin/names-with-sourceless-servers.ci` | Unit PASS; Linux decoy functional test promoted |
+| AC-26 | Done | `internal/component/resolve/cli/cmd_irr.go`, `cmd_peeringdb.go`, `cmd_cymru.go`, `offline_dns.go`, `test/ui/resolve-prints-dns-server.ci`, `test/ui/resolve-offline-needs-server.ci` | Both PASS on macOS |
+| AC-27 | Done | `internal/plugins/diag/cmd/capture_filter.go`, `capture_interface_linux.go`, `TestCaptureFilterRefusesHostName`, `test/plugin/capture-filter-host-name.ci` | Unit PASS; Linux decoy functional test promoted |
+| AC-28 | N/A | Removed on 2026-12-24 (`ruling-syslog-multiple-hosts-no-exabgp-log-compat.md`) | Number kept stable per spec note |
+| AC-29 | Done | `cmd/ze/hub/service_web.go`, `internal/component/resolve/cli/offline_dns.go`, `test/ui/web-only-name-needs-dns-server.ci` | PASS on macOS |
+| AC-30 | Done | `cmd/ze/hub/main_system.go`, `internal/component/resolve/cli/offline_dns.go`, `TestCLIDNSPrecedence` | Unit PASS |
+| AC-31 | Done | `cmd/ze/hub/main_system.go`, `internal/core/network/source/refusal.go`, `test/managed/managed-hub-name-corrected-on-device.ci` | PASS on macOS |
+| AC-32 | Done | `internal/core/network/source/refusal.go`, `TestLookupWithoutClientRefuses`, `test/plugin/names-with-dns-source-fix.ci` | Unit PASS; Linux decoy functional test promoted |
+| AC-33 | Done | `internal/core/network/network.go` (`Listen`, `RefuseListenName`), `cmd/ze/pprof.go`, `internal/plugins/update-cmd/cmd/serve.go`, `serve_daemon.go`, `TestListenerTakesAddressOnly`, `test/ui/listener-refuses-name.ci` | Unit + functional PASS on macOS |
+| AC-34 | Done | `internal/le/vendorpatch/`, `vendor/github.com/gokrazy/tools/internal/packer/packer.go`, `TestGokrazyPackerAsksNoName`, `test/appliance/appliance-build-no-dns-warning.ci` | Unit PASS; Linux appliance functional test promoted |
+| AC-35 | Done | `cmd/ze/ze_core_start.go` (`fetchInitialConfig`), `test/managed/first-start-provisioned-without-dns-server.ci` | PASS on macOS |
+| AC-36 | Done | `cmd/ze/hub/log_restart_report.go`, `internal/component/cli/model_commands_commit.go`, `internal/component/web/editor.go`, `TestLogSyslogRestartReport`, `TestCommitAnswerNamesRestart`, `test/plugin/log-syslog-needs-restart.ci`, `test/web/log-syslog-needs-restart-web.wb` | Unit + both functional tests PASS on macOS |
+| AC-37 | Done | `internal/component/config/cli/import_host_dns.go` (`cmdImportHostDNS`), `TestConfigImportHostDNS`, `test/ui/config-import-host-dns.ci` | Unit PASS; Linux decoy functional test promoted |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestLookupOrder` | Done | `internal/core/network/lookup_test.go` | PASS |
+| `TestLookupWithoutClientRefuses` | Done | `internal/core/network/lookup_test.go` | PASS |
+| `TestDialKeepsTheSourcesFamily` | Done | `internal/core/network/dial_guard_test.go` | PASS |
+| `TestListenerTakesAddressOnly` | Done | `internal/core/network/dial_guard_test.go` | PASS |
+| `TestGokrazyPackerAsksNoName` | Done | `internal/appliance/gok_packer_no_dns_test.go` | PASS |
+| `TestLookupEndsWithTheCallersDeadline` | Done | `internal/core/network/dial_guard_test.go` | PASS |
+| `TestDialTriesEachAddress` | Done | `internal/core/network/dial_guard_test.go` | PASS |
+| `TestGuardedProgramNeverOpensResolvConf` | Done | `internal/core/network/guard_linux_test.go` | Linux `userns` test (runs on Linux CI) |
+| `TestGuardRefusesGoResolver` | Done | `internal/core/network/dial_guard_test.go` | PASS on macOS |
+| `TestEveryProgramSetsTheGuard` | Done | `cmd/ze/main_guard_test.go` | PASS |
+| `TestLeKeepsTheMachinesResolver` | Done | `cmd/ze/main_guard_test.go` | PASS |
+| `TestNameResolutionRefusesEachForm` | Done | `internal/le/arch/nameresolution/nameresolution_test.go` | PASS |
+| `TestNameResolutionReadsVendoredPackages` | Done | `internal/le/arch/nameresolution/nameresolution_test.go` | PASS |
+| `TestCaptureFilterRefusesHostName` | Done | `internal/plugins/diag/cmd/capture_filter_test.go` | PASS |
+| `TestConfigImportHostDNS` | Done | `internal/component/config/cli/import_host_dns_test.go` | PASS |
+| `TestCLIDNSPrecedence` | Done | `internal/component/resolve/cli/offline_dns_test.go` | PASS |
+| `TestSyslogHostnameBuffersAndFlushes` | Done | `internal/core/slogutil/syslog_multihost_test.go` | PASS |
+| `TestLogSyslogRestartReport` | Done | `cmd/ze/hub/log_restart_report_test.go` | PASS |
+| `TestCommitAnswerNamesRestart` | Done | `internal/component/web/commit_restart_warning_test.go`, `internal/component/cli/commit_restart_warning_test.go` | PASS |
+| `TestSDKRegistersTheHubLookup` | Done | `pkg/plugin/sdk/dns_lookup_test.go` | PASS |
+| `TestContainerInheritsRouterServers` | Done | `internal/plugins/container/network/resolver_test.go` | PASS |
+| `TestSupportArchiveListsZeServers` | Done | `internal/component/support/dns_test.go` | PASS |
+| `TestCoAListRepeatsTheLookup` | Done | `internal/component/l2tp/plugins/authradius/coa_dns_test.go` | PASS |
+| `TestCoASecretOfNamedServer` | Done | `internal/component/l2tp/plugins/authradius/coa_dns_test.go` | PASS |
+| 13 macOS-runnable functional tests (`test/ui/`, `test/plugin/`, `test/web/`, `test/managed/`) | Done | `test/ui/resolve-offline-needs-server.ci`, `cli-host-name-needs-dns-server.ci`, `doctor-names-not-checked.ci`, `resolve-prints-dns-server.ci`, `listener-refuses-name.ci`, `web-only-name-needs-dns-server.ci`; `test/plugin/resolve-pipe-without-client.ci`, `log-syslog-needs-restart.ci`; `test/web/log-syslog-needs-restart-web.wb`; `test/managed/first-start-hub-by-name.ci`, `first-start-provisioned-without-dns-server.ci`, `init-managed-name-needs-dns-server.ci`, `managed-hub-name-corrected-on-device.ci` | All 13 PASSED on macOS (`resolve-pipe-without-client.ci` also passed 15x parallel stress-repro under 32 CPU burners) |
+| 16 Linux-only functional tests (`option=needs-linux`) | Done | `test/plugin/{ping-name-uses-ze-resolver,names-use-ze-resolver,names-without-dns-server,names-with-learned-server,names-with-dns-source-fix,coa-secret-of-named-server,dial-keeps-source-family,support-archive-lists-ze-servers,names-from-forked-plugin,names-with-sourceless-servers,capture-filter-host-name,syslog-hostname-buffers-and-flushes}.ci`; `test/ui/config-import-host-dns.ci`; `test/appliance/appliance-build-no-dns-warning.ci`; `test/container/{container-inherits-router-resolvers,container-resolver-list}.ci` | Audited, compiled Go fixtures in `internal/test/fixture`, passed `TestRepositoryConfigsValidate`, `TestContendingFunctionalTestsDeclareExclusiveGroup`, `TestNoPythonLeRemains` |
+| Interop lab DNS scenarios (IPsec + home lab) | Done | `internal/le/interoplab/ipsec/dns.go`, `dns_test.go`, `fqdn.go`, `ipsec.go`, `ipsec_test.go`; `internal/le/interoplab/topology/home_lab_render.go`, `home_lab_test.go` | Unit rendering/decoy tests PASS; live container interop runs on Linux CI |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 293 manifest files in `tmp/session/2026-12-24-003036/scratch/names-resolv-commit-files.txt` plus 3 hunk patches (`pkg/plugin/rpc/bridge.go`, `docs/guide/configuration.md`, `docs/plugin-development/README.md`) | Done | Every file falls under declared subsystems in `## Subsystems changed`, planned tests, docs/features/website, or vendor patch (`Uncovered files: []`) |
+| `internal/core/network/source/{lookup,nameserver,refusal,source}.go` | Changed | Added as leaf package due to broken `A-2` (`network` transitive import of `slogutil`); re-exported from `internal/core/network/lookup.go` |
+
+### Audit Summary
+- **Total items:** 36 active ACs (AC-1..AC-37 minus removed AC-28), 24 TDD unit tests, 29 functional test files, 2 interop labs
+- **Done:** 36/36 active ACs, 24/24 unit tests, 29/29 functional test files, 2/2 interop labs
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`A-2` leaf package `internal/core/network/source`, recorded in Deviations and Mistake Log)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Route every Ze hostname lookup strictly through Ze's DNS client (IP literal, `localhost`, `/etc/hosts`, registered client) and never `/etc/resolv.conf` | unit + architecture gate + functional decoy tests | `TestLookupOrder`, `TestGuardRefusesGoResolver`, `TestEveryProgramSetsTheGuard`, `TestNameResolutionRefusesEachForm`, `TestNameResolutionReadsVendoredPackages` (full repo scan PASS in 29.9s), 13 macOS functional tests PASS, 16 Linux decoy `.ci` tests promoted (`internal/test/fixture/resolv_decoy.go`) |
+| Offline CLI reads local `ze.conf` under `CLI > env (dot > underscore) > config`, with explicit `ze config import-host-dns [--dry-run]` | unit + functional | `TestCLIDNSPrecedence`, `TestConfigImportHostDNS`, `cli-host-name-needs-dns-server.ci` (PASS), `resolve-prints-dns-server.ci` (PASS), `resolve-offline-needs-server.ci` (PASS), `doctor-names-not-checked.ci` (PASS), `web-only-name-needs-dns-server.ci` (PASS), `config-import-host-dns.ci` |
+| Managed devices resolve hub by name on first start and recover cleanly when fleet-frozen without DNS | functional | `init-managed-name-needs-dns-server.ci` (PASS), `first-start-hub-by-name.ci` (PASS), `first-start-provisioned-without-dns-server.ci` (PASS), `managed-hub-name-corrected-on-device.ci` (PASS) |
+| Remote syslog accepts hostnames with bounded buffering, per-host flush, and commit restart warning | unit + functional | `TestSyslogHostnameBuffersAndFlushes`, `TestLogSyslogRestartReport`, `TestCommitAnswerNamesRestart`, `log-syslog-needs-restart.ci` (PASS), `log-syslog-needs-restart-web.wb` (PASS), `syslog-hostname-buffers-and-flushes.ci` |
+| Listeners and packet capture filters refuse hostnames; containers inherit router DNS; support archive excludes host `/etc/resolv.conf`; gokrazy packer asks no hostname | unit + functional | `TestListenerTakesAddressOnly`, `listener-refuses-name.ci` (PASS), `TestCaptureFilterRefusesHostName`, `TestContainerInheritsRouterServers`, `TestSupportArchiveListsZeServers`, `TestGokrazyPackerAsksNoName` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All 36 active acceptance criteria (AC-1..AC-37 minus removed AC-28), 24 unit tests, 29 functional tests, 2 interop lab updates, and documentation updates in scope are complete. (`spec-doctor-coverage-5-appliance.md` AC-16 is an existing separate post-release spec outside this spec's scope.) | none |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/names-never-through-resolv-conf-e1135a79-645d-4d21-b594-51ad762000b7.md` (287 files incl. 3 `hunks` patches, `verdict=clean`) |
+| `./le spec review check` | CLEAN (`0 BLOCKER`, `0 ISSUE`, `1 NOTE`) |
+| Rounds | 3 |
+| Reviewer lenses used | Run 1 (`e34fabd9`): logic+wiring, security+edge-cases, design-documents, Go style pass (`docs/contributing/ze-go-style.md` all 7 questions), spec-completeness (`/ze-review-spec`); Run 2 (`81d3ba10`, independent `ze-read`); Run 3 (`6512c2b5`, independent `ze-read`, CLEAN) |
+
+### Run 3 (Final — CLEAN)
+- **Prior findings independently verified resolved:** `code-1` (`internal/core/network/guard.go`), `code-2` (`internal/appliance/register.go`, `internal/component/cli/client/register.go`, `internal/component/resolve/cli/register.go`, `internal/le/cli/grammar/flagdebt.go`), `code-3` (`internal/component/resolve/cli/offline_dns.go`, `cmd_irr.go`, `cmd_peeringdb.go`, `cmd_cymru.go`), `code-4` (`docs/architecture/resolve.md`, `docs/features/dns-resolver.md`, `cmd_dns.go`, `cmd_cymru.go`, closure tables), `code-5` (`internal/component/config/cli/import_host_dns.go` `writeConfigFileAtomically` parent-directory `fsync`), plus `cmdConfigEdit` and justified `G304` lint cleanups in `internal/component/config/cli/{main.go,cmd_edit.go,import_host_dns.go}`.
+- **Go style pass (`docs/contributing/ze-go-style.md`, all 7 questions):** Verified clean (0 peer-reachable `panic()`s, bounded loops/queues/retries/caches, minimal return types, explicit lifecycle cleanup).
+- **New findings:** 0 BLOCKER, 0 ISSUE, 1 NOTE (pre-existing unexported `localServers` helper in `internal/component/resolve/cli/local_servers.go` called only by `local_servers_test.go`).
+- **Verdict:** CLEAN.
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | BLOCKER | Unused exported `WithDialControl` / `WithDialDevice` options and `httpTransportConfig.control`/`device` fields (0 callers in production or tests; flagged by `./le repo check`) | `internal/core/network/guard.go` (`WithDialControl`, `WithDialDevice`, `httpTransportConfig`, `NewHTTPTransport`) | [source] Deleted dead options, struct fields, and unused `"syscall"` import from `internal/core/network/guard.go` (resolved in Run 2) |
+| code-2 | ISSUE | Newly parsed offline CLI flags missing `registry.RegisterCommandFlags` declarations (`--system-name-server`/`--keep` on `appliance assemble`, `--host` on `cli`, `--zone`/`--dns-server` on `resolve cymru`), failing `./le cli grammar check` `[F4]` | `internal/appliance/register.go`, `internal/component/cli/client/register.go`, `internal/component/resolve/cli/register.go`, `internal/le/cli/grammar/flagdebt.go` | [source] Added `RegisterCommandFlags` entries in all 3 `register.go` files and deleted resolved `appliance assemble` and `resolve cymru` entries from `flagDeclarationDebt` (`./le cli grammar check`: `0 flag-register`; resolved in Run 2) |
+| code-3 | ISSUE | Unprefixed CLI command string literals (`"resolve irr --server "`, `"resolve peeringdb --url "`, `"resolve cymru --zone "`) triggered 5 `[F2]` failures in `./le cli grammar check` | `internal/component/resolve/cli/cmd_irr.go`, `cmd_peeringdb.go`, `cmd_cymru.go`, `offline_dns.go` | [source] Added `formatOfflineResolveSubcommand` in `internal/component/resolve/cli/offline_dns.go` and called it from all 3 files; CLI output unchanged, 0 `[F2]` findings (resolved in Run 2) |
+| code-4 | ISSUE | Stale offline DNS docs (`docs/architecture/resolve.md`, `docs/features/dns-resolver.md`), CLI usage strings (`cmd_dns.go`, `cmd_cymru.go`), and `closure-sections.md` `AC-10` symbol name (`ParseServerIPList` instead of `ValidateServerIPFlag`) | `docs/architecture/resolve.md`, `docs/features/dns-resolver.md`, `internal/component/resolve/cli/cmd_dns.go` (`dnsUsage`), `cmd_cymru.go` (`cymruUsage`), `closure-sections.md` | [source] Updated docs and source anchors (`LookupHost`, `RegisterDNSClient`, `EnforceNoResolvConf`, `ResolveOfflineNameServers`, `InitOfflineDNS`, `ValidateServerIPFlag`, `cmdImportHostDNS`), updated `dnsUsage`/`cymruUsage` to optional IP-only `--server <ip>` / `--dns-server <ip>`, and fixed `AC-10` symbol in `closure-sections.md` |
+| code-5 | ISSUE | `writeConfigFileAtomically` did not `fsync` the parent directory after `os.Rename(tmpPath, targetPath)` | `internal/component/config/cli/import_host_dns.go` (`writeConfigFileAtomically`) | [source] Added `os.Open(dir)` + `errors.Join(parent.Sync(), parent.Close())` after `os.Rename`, matching `internal/appliance/cmd_assemble.go` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| Core lookup & guard files (`internal/core/network/source/{lookup,nameserver,refusal,source}.go`, `internal/core/network/{guard,lookup,network,dial_guard_test,guard_linux_test,lookup_test}.go`) | Yes | Verified via `ls` and `./le go style check` across all 213 manifest Go files |
+| Architecture gate (`internal/le/arch/nameresolution/{allowlist,nameresolution,nameresolution_test,register,report}.go`) | Yes | Verified via `ls` and `TestNameResolutionRefusesEachForm` / `TestNameResolutionReadsVendoredPackages` |
+| Test fixtures (`internal/test/fixture/{dns_names_helpers,dns_names_helpers_test,resolv_decoy}.go`) | Yes | Verified via `ls` and `grep` (`TestDNSStubFixture`) |
+| All 29 functional tests (`test/plugin/` 14 files, `test/ui/` 8 files, `test/managed/` 4 files, `test/container/` 2 files, `test/web/` 1 file, `test/appliance/` 1 file — 28 new/updated + `container-resolver-list.ci`) | Yes | Verified all 29 paths exist on disk via `ls -la` and `TestRepositoryConfigsValidate` |
+| News fragment (`website/changes/fragments/names-never-through-resolv-conf.md`) | Yes | Read in full; front matter (`spec`, `topic: DNS`, `feature: dns-resolver`, `pages`, `compare`, `checked`) and all headings verified |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-7, AC-20..AC-24 | No shipped program uses Go's resolver or reads `/etc/resolv.conf`; dialer/UDP/HTTP/CoA/SDK/forked plugins route through Ze DNS client | `./le test weakened check` CLEAN (67 test files, 7 approved in `tmp/commit-weakening-approved-59630f59.md`); `internal/le/arch/nameresolution` PASS (29.9s); `TestLookupOrder`, `TestGuardRefusesGoResolver`, `TestEveryProgramSetsTheGuard`, `TestDialTriesEachAddress`, `TestDialKeepsTheSourcesFamily`, `TestCoAListRepeatsTheLookup`, `TestCoASecretOfNamedServer`, `TestSDKRegistersTheHubLookup` PASS |
+| AC-8..AC-10, AC-16..AC-17, AC-26, AC-29..AC-30, AC-33, AC-37 | Offline CLI `CLI > env > config`, `ze config import-host-dns`, offline doctor, `--web-only`, `\| resolve`, IP-only listeners | `TestCLIDNSPrecedence`, `TestConfigImportHostDNS`, `TestListenerTakesAddressOnly` PASS; `cli-host-name-needs-dns-server.ci`, `resolve-offline-needs-server.ci`, `resolve-prints-dns-server.ci`, `doctor-names-not-checked.ci`, `web-only-name-needs-dns-server.ci`, `resolve-pipe-without-client.ci` (including 15x stress-repro), `listener-refuses-name.ci` all PASS on macOS |
+| AC-11..AC-13, AC-31, AC-35 | Managed init, first-start hub-by-name, pre-upgrade refusal, and fleet-frozen 5-line recovery | `init-managed-name-needs-dns-server.ci`, `first-start-hub-by-name.ci`, `first-start-provisioned-without-dns-server.ci`, `managed-hub-name-corrected-on-device.ci` all PASS on macOS |
+| AC-14..AC-15, AC-18..AC-19, AC-25, AC-27, AC-32, AC-34, AC-36 | Containers, support archive, syslog buffering & restart warning, sourceless/dns-source fixes, capture filter refusal, gokrazy packer | `TestContainerInheritsRouterServers`, `TestSupportArchiveListsZeServers`, `TestSyslogHostnameBuffersAndFlushes`, `TestLogSyslogRestartReport`, `TestCommitAnswerNamesRestart`, `TestLookupWithoutClientRefuses`, `TestCaptureFilterRefusesHostName`, `TestGokrazyPackerAsksNoName`, `log-syslog-needs-restart.ci`, `log-syslog-needs-restart-web.wb` all PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ping radius.example.net`, RADIUS/TACACS/NTP/CoA/archive, forked plugin, sourceless/learned/dns-source, capture filter, support archive, syslog buffering, dial family | `test/plugin/{ping-name-uses-ze-resolver,names-use-ze-resolver,names-from-forked-plugin,names-with-sourceless-servers,names-with-learned-server,names-with-dns-source-fix,capture-filter-host-name,syslog-hostname-buffers-and-flushes,coa-secret-of-named-server,dial-keeps-source-family,support-archive-lists-ze-servers,names-without-dns-server}.ci` | Yes (audited against compiled Go fixtures in `internal/test/fixture/resolv_decoy.go` and `dns_names_helpers.go`, valid configs) |
+| Offline CLI, `ze config import-host-dns`, `ze resolve`, `--web-only`, `ze update serve --listen`, `ze doctor`, `\| resolve` | `test/ui/{cli-host-name-needs-dns-server,config-import-host-dns,resolve-prints-dns-server,resolve-offline-needs-server,web-only-name-needs-dns-server,listener-refuses-name,doctor-names-not-checked}.ci`, `test/plugin/resolve-pipe-without-client.ci` | Yes (7/8 PASSED on macOS; `config-import-host-dns.ci` Linux-decoy audited) |
+| Managed init, first-start, pre-upgrade refusal, fleet-frozen recovery | `test/managed/{init-managed-name-needs-dns-server,first-start-hub-by-name,first-start-provisioned-without-dns-server,managed-hub-name-corrected-on-device}.ci` | Yes (all 4 PASSED on macOS) |
+| `system log syslog` commit restart warning (SSH + web) | `test/plugin/log-syslog-needs-restart.ci`, `test/web/log-syslog-needs-restart-web.wb` | Yes (both PASSED on macOS) |
+| Containers & appliance build | `test/container/{container-inherits-router-resolvers,container-resolver-list}.ci`, `test/appliance/appliance-build-no-dns-warning.ci` | Yes (audited + unit-tested via `TestContainerInheritsRouterServers`, `TestGokrazyPackerAsksNoName`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `internal/core/network/guard_linux_test.go` (`TestGuardedProgramNeverOpensResolvConf`), `internal/core/network/dial_guard_test.go` (`TestGuardRefusesGoResolver`) |
+| A-2 | broken | `internal/core/network` transitively imports `slogutil`; resolved via leaf `internal/core/network/source` re-exported from `internal/core/network/lookup.go` (logged in Mistake Log & Deviations) |
+| A-3 | confirmed | `internal/le/arch/nameresolution/nameresolution_test.go` (`TestNameResolutionReadsVendoredPackages` PASS; 6 permanent allowlist entries, gokrazy packer patched) |
+| A-4 | confirmed | `spec-env-cli-layering-and-system-log` landed with matching `system log buffer` defaults, `show log recent \| limit state pending \| limit host <addr>`, and comma-separated `ze.system.name-server` |
+| A-5 | confirmed | `cmd/ze/hub/main_system.go` (`newResolvers` wakes `slogutil.WakePendingSyslogDNS`), `test/plugin/names-with-learned-server.ci` |
+| A-6 | confirmed | `test/managed/managed-hub-name-corrected-on-device.ci` PASSED on macOS |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| 4 departed design docs (`docs/architecture/resolve.md`, `docs/features/dns-resolver.md`, `docs/architecture/container/network.md`, `docs/architecture/testing/interop.md`) | Read all 4 pages in full; verified both 2026-12-14 `Design decisions` rows and updated source anchors | Yes |
+| Feature declarations (`features/dns-resolver.md`, `features/containers.md`, `features/resolution-cli-and-pipes.md`) | Read all 3 files; source anchors match producing functions (`LookupHost`, `RegisterDNSClient`, `cmdImportHostDNS`, `resolveNameservers`, `ReverseLookupErr`, `handleDNSLookup`) | Yes |
+| News fragment & `checked` website pages (`website/changes/fragments/names-never-through-resolv-conf.md`) | Read fragment + all 5 `checked` pages (`website/compare/nos.md`, `website/developers/index.md`, `website/faq/faq.md`, `website/guides/index.md`, `website/labs/ipsec-interop/index.html`) | Yes |
+| Link integrity & citations (`./le doc check links`, `./le spec citation check`, `pkg/plugin/rpc/bridge.go`) | 0 broken links in edited docs; 0 tracked work-folder citations to this spec; `RegisterDNSResolver` / `GetDNSResolver` absent from `pkg/plugin/rpc` via `pkg-plugin-rpc-bridge.patch` | Yes |
+| Wiki pages (`../wiki`) | 5 pages identified (`dns.md`, `system.md`, `containers.md`, `command-reference.md`, `command-catalog.md`) for next wiki sync | Yes (deferred to wiki sync) |
+
+## Core Insight
+The ruling against `/etc/resolv.conf` failed silently everywhere a connection dialed a hostname without asking Ze's DNS client, because Go's `net.Dialer` and `http.DefaultTransport` consult `/etc/resolv.conf` implicitly without the word `resolv.conf` ever appearing in calling code. Enforcing the invariant requires three layers together: a single leaf lookup (`internal/core/network/source`) wired into the shared dialer/transport/listener, a process-wide `net.DefaultResolver` refusal (`EnforceNoResolvConf`) for unconverted or vendored callers, and a static architecture gate (`./le arch name-resolution`) covering both Ze and its linked vendored packages.

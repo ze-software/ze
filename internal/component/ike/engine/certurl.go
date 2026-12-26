@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/ike/wire"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -547,16 +548,11 @@ func ipv4Compatible(addr netip.Addr) (netip.Addr, bool) {
 	return v4, true
 }
 
-// certURLDialControl builds the net.Dialer.Control hook enforcing certURLDenied
-// widened only by the operator-configured allow prefixes.
-func certURLDialControl(allow []netip.Prefix) func(string, string, syscall.RawConn) error {
-	return func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return errCertURLBlocked
-		}
-		addr, err := netip.ParseAddr(host)
-		if err != nil {
+// certURLCheckAddr builds the per-candidate dial address check enforcing
+// certURLDenied widened only by the operator-configured allow prefixes.
+func certURLCheckAddr(allow []netip.Prefix) func(netip.Addr) error {
+	return func(addr netip.Addr) error {
+		if !addr.IsValid() {
 			return errCertURLBlocked
 		}
 		for _, p := range allow {
@@ -571,28 +567,48 @@ func certURLDialControl(allow []netip.Prefix) func(string, string, syscall.RawCo
 	}
 }
 
+// certURLDialControl builds a raw-socket Control callback enforcing
+// certURLCheckAddr on a resolved host:port address.
+func certURLDialControl(allow []netip.Prefix) func(string, string, syscall.RawConn) error {
+	check := certURLCheckAddr(allow)
+	return func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return errCertURLBlocked
+		}
+		addr, err := netip.ParseAddr(host)
+		if err != nil {
+			return errCertURLBlocked
+		}
+		return check(addr)
+	}
+}
+
 // certURLClient builds the bounded HTTP client. Every control is set here so a reader can
 // audit them in one place, and so no caller can get a client missing one.
 //
 // allow names extra destinations an operator has permitted. It widens the deny list above,
 // which is otherwise absolute.
 func certURLClient(allow []netip.Prefix) *http.Client {
-	dialer := &net.Dialer{
-		Timeout: certURLTimeout,
-		Control: certURLDialControl(allow),
+	tr, err := network.NewHTTPTransport(
+		network.WithDialTimeout(certURLTimeout),
+		network.WithDialCheckAddr(certURLCheckAddr(allow)),
+	)
+	if err != nil {
+		panic("BUG: ike cert-url: invalid transport configuration: " + err.Error())
 	}
+	// Pre-authentication peer-supplied URLs must never be steered through an ambient proxy.
+	tr.Proxy = nil
+	tr.DisableKeepAlives = true
+	tr.MaxIdleConns = 1
+	tr.ResponseHeaderTimeout = certURLTimeout
+	// Go's default here is 10 MiB, which is 160 times the body cap and is
+	// what actually bounds a hostile response until it is set. Header bytes
+	// are read before certURLMaxBytes governs anything.
+	tr.MaxResponseHeaderBytes = certURLMaxHeaderBytes
 	return &http.Client{
-		Timeout: certURLTimeout,
-		Transport: &http.Transport{
-			DialContext:           dialer.DialContext,
-			DisableKeepAlives:     true,
-			MaxIdleConns:          1,
-			ResponseHeaderTimeout: certURLTimeout,
-			// Go's default here is 10 MiB, which is 160 times the body cap and is
-			// what actually bounds a hostile response until it is set. Header bytes
-			// are read before certURLMaxBytes governs anything.
-			MaxResponseHeaderBytes: certURLMaxHeaderBytes,
-		},
+		Timeout:   certURLTimeout,
+		Transport: tr,
 		// Zero redirects. A redirect is the standard scheme-and-host laundering step.
 		// The hash pins the CONTENT rather than the location, so a redirect gains
 		// nothing. And a redirect re-opens the destination check against a new host.

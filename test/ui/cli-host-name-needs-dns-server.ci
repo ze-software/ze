@@ -1,0 +1,66 @@
+# Test: offline `ze cli --host <name>` refuses without DNS and obeys CLI > env (dot > underscore) > local ze.conf precedence
+# QUESTION: Does `ze cli --host router1.example.net` refuse with all three Section 4 fixes when
+#           no DNS server is configured, and when DNS servers are supplied across CLI, dotted env,
+#           underscore env, and local ze.conf, does precedence strictly obey
+#           --system-name-server > ze.system.name-server > ZE_SYSTEM_NAME_SERVER > local ze.conf
+#           with WARN on overlapping env keys and INFO on cross-layer overrides?
+# Why not a unit test: proves the real `ze` CLI argv parser, global `--system-name-server` and
+#           `--config-file` flag binding, OS env overlap scanner, local `ze.conf` lookup, and live
+#           UDP DNS query dispatch to `le mock dns` end-to-end.
+# VALIDATES: spec-names-never-through-resolv-conf AC-8, AC-9.
+# PREVENTS: `ze cli --host` falling back to host `/etc/resolv.conf`, env beating CLI, underscore
+#           env beating dotted env, or silent env-key overlap without WARN.
+
+option=timeout:value=30s
+option=env:var=NO_COLOR:value=1
+option=env:var=ze.config.dir:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+
+tmpfs=local.conf:terminator=EOF_LOCAL
+system {
+    name-server 192.0.2.53 {
+        source-address auto;
+    }
+}
+EOF_LOCAL
+
+# Winning DNS server on $PORT logs every query it receives; shadowed/overridden
+# layers point to $PORT2 (unbound) or local.conf (192.0.2.53), so every query
+# logged by dns1 proves that the winning layer was queried and not a lower one.
+cmd=background:seq=1:name=dns1:exec=le mock dns --port $PORT --log-queries:ready=le mock dns: listening on port
+expect=stderr:contains=le mock dns: query env-under.example.net. A
+expect=stderr:contains=le mock dns: query dot-wins.example.net. A
+expect=stderr:contains=le mock dns: query cli-wins.example.net. A
+reject=stderr:contains=le mock dns: query router1.example.net.
+
+# 1. AC-8: no local ze.conf DNS server -> refuses with exit 1 and all three Section 4 fixes.
+cmd=foreground:seq=2:exec=ze cli --host router1.example.net -c "show version":exit=1
+expect=stderr:contains=router1.example.net does not resolve: no DNS server is configured
+expect=stderr:contains=Ze does not use the DNS servers of this computer (/etc/resolv.conf)
+expect=stderr:contains=ze cli --host 192.0.2.1
+expect=stderr:contains=ze --system-name-server "192.0.2.53 source-address auto" cli --host router1.example.net
+expect=stderr:contains=ze config import-host-dns
+
+# 2. AC-9: ZE_SYSTEM_NAME_SERVER overrides local ze.conf, logs INFO, and queries $PORT.
+cmd=foreground:seq=3:exec=env ze.log=info ZE_SYSTEM_NAME_SERVER="127.0.0.1:$PORT source-address auto" ze --config-file local.conf cli --host env-under.example.net -c "show version":exit=1
+expect=stderr:contains=setting overridden by higher-priority layer
+expect=stderr:contains=winning_layer=env
+expect=stderr:contains=overridden_layer=config
+reject=stderr:contains=no DNS server is configured
+
+# 3. AC-9: both ze.system.name-server and ZE_SYSTEM_NAME_SERVER set -> emits WARN overlap, dot ($PORT) wins over underscore ($PORT2).
+cmd=foreground:seq=4:exec=env ze.log=info ze.system.name-server="127.0.0.1:$PORT source-address auto" ZE_SYSTEM_NAME_SERVER="127.0.0.1:$PORT2 source-address auto" ze --config-file local.conf cli --host dot-wins.example.net -c "show version":exit=1
+expect=stderr:contains=doctor-env-key-overlap
+expect=stderr:contains=overlapping environment variables for ze.system.name-server; using ze.system.name-server
+reject=stderr:contains=no DNS server is configured
+
+# 4. AC-9: --system-name-server ($PORT) overrides ze.system.name-server ($PORT2) and local ze.conf -> logs INFO cross-layer overrides.
+cmd=foreground:seq=5:exec=env ze.log=info ze.system.name-server="127.0.0.1:$PORT2 source-address auto" ze --config-file local.conf --system-name-server "127.0.0.1:$PORT source-address auto" cli --host cli-wins.example.net -c "show version":exit=1
+expect=stderr:contains=setting overridden by higher-priority layer
+expect=stderr:contains=winning_layer=cli
+expect=stderr:contains=overridden_layer=env
+expect=stderr:contains=overridden_layer=config
+reject=stderr:contains=no DNS server is configured
+
+cmd=stop:seq=6:name=dns1:signal=term

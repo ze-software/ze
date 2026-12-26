@@ -12,9 +12,10 @@ Return packing, ELF validation and privileged-helper errors through every Main
 caller. Preserve successful helper completion as a distinct typed result through
 the public embedded API and all image/VM postwork; only the enclosing command
 may map it to success after deferred cleanup. Join the sudo child in the
-ordinary return path. Buffer the single DNS result so a packing error cannot
-strand its sender. Runtime log.Fatal calls inside the generated appliance init
-template are unchanged.
+ordinary return path. Remove the build-host os.Hostname / net.LookupHost check
+and its post-build DNS warning so embedded builds never consult Go's default
+resolver or /etc/resolv.conf. Runtime log.Fatal calls inside the generated
+appliance init template are unchanged.
 
 The interaction hint redacts URL passwords rather than printing the updater
 credential to the build log, including after successful image preparation.
@@ -95,16 +96,45 @@ diff --git a/vendor/github.com/gokrazy/tools/internal/packer/packer.go b/vendor/
 index 7a4b41a92b..e200e7e840 100644
 --- a/vendor/github.com/gokrazy/tools/internal/packer/packer.go
 +++ b/vendor/github.com/gokrazy/tools/internal/packer/packer.go
-@@ -452,7 +452,7 @@ func filterGoEnv(env []string) []string {
+@@ -8,7 +8,6 @@ import (
+ 	"context"
+ 	"fmt"
+ 	"io"
+-	"net"
+ 	"os"
+ 	"path/filepath"
+ 	"sort"
+@@ -452,21 +451,6 @@ func filterGoEnv(env []string) []string {
  const programName = "gokrazy gok"
  
  func (pack *Pack) logic(ctx context.Context) error {
 -	dnsCheck := make(chan error)
-+	dnsCheck := make(chan error, 1)
- 	go func() {
- 		defer close(dnsCheck)
- 		host, err := os.Hostname()
-@@ -489,11 +489,8 @@ func (pack *Pack) logic(ctx context.Context) error {
+-	go func() {
+-		defer close(dnsCheck)
+-		host, err := os.Hostname()
+-		if err != nil {
+-			dnsCheck <- fmt.Errorf("finding hostname: %v", err)
+-			return
+-		}
+-		if _, err := net.LookupHost(host); err != nil {
+-			dnsCheck <- err
+-			return
+-		}
+-		dnsCheck <- nil
+-	}()
+-
+ 	if err := pack.logicPrepare(ctx); err != nil {
+ 		return err
+ 	}
+@@ -482,18 +466,15 @@ func (pack *Pack) logic(ctx context.Context) error {
+ 	}
+ 	defer os.RemoveAll(pack.initTmp)
+ 
+-	if err := pack.logicWrite(dnsCheck); err != nil {
++	if err := pack.logicWrite(); err != nil {
+ 		return err
+ 	}
+ 
  	return nil
  }
  
@@ -169,7 +199,30 @@ diff --git a/vendor/github.com/gokrazy/tools/internal/packer/packerwrite.go b/ve
 index eed09287c7..bf26afa76e 100644
 --- a/vendor/github.com/gokrazy/tools/internal/packer/packerwrite.go
 +++ b/vendor/github.com/gokrazy/tools/internal/packer/packerwrite.go
-@@ -403,7 +403,7 @@ func (pack *Pack) printHowToInteract(cfg *config.Struct) error {
+@@ -19,7 +19,7 @@ import (
+ 	"github.com/gokrazy/updater"
+ )
+ 
+-func (pack *Pack) logicWrite(dnsCheck chan error) error {
++func (pack *Pack) logicWrite() error {
+ 	ctx := context.Background()
+ 	log := pack.Env.Logger()
+ 
+@@ -196,13 +196,6 @@ func (pack *Pack) logicWrite(dnsCheck chan error) error {
+ 	if err := pack.printHowToInteract(cfg); err != nil {
+ 		return err
+ 	}
+-
+-	if err := <-dnsCheck; err != nil {
+-		log.Printf("WARNING: if the above URL does not work, perhaps name resolution (DNS) is broken")
+-		log.Printf("in your local network? Resolving your hostname failed: %v", err)
+-		log.Printf("Did you maybe configure a DNS server other than your router?")
+-		log.Printf("")
+-	}
+ 
+ 	if newInstallation {
+ 		return nil
+@@ -403,7 +396,7 @@ func (pack *Pack) printHowToInteract(cfg *config.Struct) error {
  	log.Printf("")
  	log.Printf("To interact with the device, gokrazy provides a web interface reachable at:")
  	log.Printf("")

@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/core/crashlog"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	_ "github.com/ze-software/ze/internal/le/ai"
 	_ "github.com/ze-software/ze/internal/le/ai/digest"
@@ -24,6 +25,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/arch/errorwrap"
 	_ "github.com/ze-software/ze/internal/le/arch/fspersistence"
 	_ "github.com/ze-software/ze/internal/le/arch/ifaceresolution"
+	_ "github.com/ze-software/ze/internal/le/arch/nameresolution"
 	_ "github.com/ze-software/ze/internal/le/arch/operatorerror"
 	_ "github.com/ze-software/ze/internal/le/arch/refusebydefault"
 	_ "github.com/ze-software/ze/internal/le/arch/tier"
@@ -214,6 +216,13 @@ func init() {
 // selects the patched standard library, then runs before-dispatch hooks, in
 // that order and outside the hook contract. Shell callbacks run none of them.
 func run(_ *registry.RuntimeContext, args []string) int {
+	// Developer tooling (./le and `ze le`) resolves names using the developer
+	// machine's own resolver rather than Ze's no-resolv.conf guard (R-6).
+	// Shipped ze binaries never link internal/le, and calling restore on return
+	// leaves the guard active for non-le commands in tagged ze builds and tests.
+	restoreResolver := network.EnableHostResolverForTooling()
+	defer restoreResolver()
+
 	program := leaction.InvocationName()
 	// A shell callback runs on a keystroke: the repair and the hooks below can
 	// print or start work, and the shell reads stdout as candidates.

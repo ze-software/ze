@@ -28,6 +28,7 @@ func TestDNSConfigRefusesWhatCannotAnswer(t *testing.T) {
 		"ipv6 address":              "vpn.example.net fd00::3\n",
 		"outside the lab":           "vpn.example.net 10.0.0.3\n",
 		"the server's own address":  "vpn.example.net " + dnsIP + "\n",
+		"the decoy server address":  "vpn.example.net " + decoyDNSIP + "\n",
 		"the same name twice":       "vpn.example.net 172.28.0.3\nvpn.example.net 172.28.0.7\n",
 		"more records than allowed": "x.example.net 172.28.0.3\n" + manyDNSRecords(dnsRecordsMax),
 	} {
@@ -94,7 +95,9 @@ func TestNSLookupAnswersReadsTheAnswerLine(t *testing.T) {
 	}
 }
 
-// VALIDATES: Ze's resolv.conf names the lab name server alone.
+// VALIDATES: Ze's mounted resolv.conf names the decoy server alone (never dnsIP).
+// PREVENTS: a scenario mounting the real DNS server in /etc/resolv.conf instead
+// of configuring system name-server and keeping /etc/resolv.conf as a decoy.
 func TestZeResolvConfNamesTheLabServer(t *testing.T) {
 	mount, err := zeResolvConf(t.TempDir())
 	if err != nil {
@@ -107,8 +110,44 @@ func TestZeResolvConfNamesTheLabServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(content), "nameserver ") != 1 || !strings.Contains(string(content), "nameserver "+dnsIP+"\n") {
-		t.Errorf("resolv.conf = %q", content)
+	text := string(content)
+	if strings.Count(text, "nameserver ") != 1 || !strings.Contains(text, "nameserver "+decoyDNSIP+"\n") {
+		t.Errorf("resolv.conf = %q, want decoy %s", text, decoyDNSIP)
+	}
+	if strings.Contains(text, dnsIP) {
+		t.Errorf("resolv.conf = %q must not name real DNS server %s", text, dnsIP)
+	}
+}
+
+// VALIDATES: decoyDNSMasqCommand binds decoyDNSIP with query logging and wrong
+// answers, and decoyLogVerdict enforces canary liveness while failing on any
+// query from Ze.
+// PREVENTS: a decoy check passing silently when the recorder is dead or queried.
+func TestDecoyDNSMasqAndLogVerdict(t *testing.T) {
+	records := []dnsRecord{{name: "vpn.example.net", address: netip.MustParseAddr("172.28.0.3")}}
+	decoyCmd := decoyDNSMasqCommand(records)
+	for _, want := range []string{
+		"--listen-address=" + decoyDNSIP,
+		"--log-queries",
+		"--log-facility=" + decoyDNSLogPath,
+		"--host-record=" + decoyCanaryName + "," + decoyWrongAnswerIP,
+		"--host-record=vpn.example.net," + decoyWrongAnswerIP,
+	} {
+		if !slices.Contains(decoyCmd, want) {
+			t.Errorf("decoy dnsmasq command %v lacks %s", decoyCmd, want)
+		}
+	}
+
+	canaryOnly := "dnsmasq: query[A] canary.decoy.invalid from 172.28.0.8\n"
+	if err := decoyLogVerdict(canaryOnly, records); err != nil {
+		t.Errorf("canary-only log rejected: %v", err)
+	}
+	if err := decoyLogVerdict("", records); err == nil {
+		t.Error("empty decoy log without canary must fail")
+	}
+	fromZe := canaryOnly + "dnsmasq: query[A] vpn.example.net from " + zeIP + "\n"
+	if err := decoyLogVerdict(fromZe, records); err == nil {
+		t.Error("decoy log with query from Ze must fail")
 	}
 }
 

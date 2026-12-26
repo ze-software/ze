@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/cpulist"
 	"github.com/ze-software/ze/internal/core/crashlog"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -136,16 +138,18 @@ type QEMUConfig struct {
 }
 
 type applianceConfig struct {
-	Identity    IdentityConfig    `json:"identity"`
-	Credentials CredentialsConfig `json:"credentials"`
-	SSH         SSHConfig         `json:"ssh"`
-	Web         WebConfig         `json:"web"`
-	TLS         TLSConfig         `json:"tls"`
-	Managed     bool              `json:"managed"`
-	Device      DeviceConfig      `json:"device"`
-	ConfigBase  string            `json:"config-base,omitempty"`
-	Image       ImageConfig       `json:"image"`
-	QEMU        QEMUConfig        `json:"qemu"`
+	Identity         IdentityConfig    `json:"identity"`
+	Credentials      CredentialsConfig `json:"credentials"`
+	SSH              SSHConfig         `json:"ssh"`
+	Web              WebConfig         `json:"web"`
+	TLS              TLSConfig         `json:"tls"`
+	Managed          bool              `json:"managed"`
+	ManagedHub       string            `json:"managed-hub,omitempty"`
+	SystemNameServer string            `json:"system-name-server,omitempty"`
+	Device           DeviceConfig      `json:"device"`
+	ConfigBase       string            `json:"config-base,omitempty"`
+	Image            ImageConfig       `json:"image"`
+	QEMU             QEMUConfig        `json:"qemu"`
 
 	// model is the hardware model resolveModel found, nil for generic and
 	// before it ran. otherModels are the refusals of the malformed files of
@@ -356,7 +360,82 @@ func (c *applianceConfig) Validate() error {
 	if err := c.validateCrashDump(); err != nil {
 		return err
 	}
+	if err := c.validateManagedBootstrap(); err != nil {
+		return err
+	}
 	return nil
+}
+
+// validateManagedBootstrap enforces managed-mode hub and first-start DNS
+// constraints so a hostname hub without a DNS server is refused before any
+// appliance directory or seed database is written.
+func (c *applianceConfig) validateManagedBootstrap() error {
+	hub := strings.TrimSpace(c.ManagedHub)
+	dnsSpec := strings.TrimSpace(c.SystemNameServer)
+	if !c.Managed {
+		if hub != "" {
+			return opererr.New(
+				"managed-hub requires managed mode",
+				"a managed hub address applies only when managed is true",
+				kernelbuilder.HostDriver+" appliance init --managed --hub "+hub+" <name>",
+			)
+		}
+		if dnsSpec != "" {
+			return opererr.New(
+				"system-name-server requires managed mode",
+				"a first-start DNS server applies only when managed is true",
+				kernelbuilder.HostDriver+" appliance init --managed --hub <host:port> --system-name-server \"192.0.2.53 source-address auto\" <name>",
+			)
+		}
+		return nil
+	}
+	if dnsSpec != "" {
+		if _, err := network.ParseNameServerSpecs(dnsSpec); err != nil {
+			return opererr.Wrap(
+				err,
+				"invalid system-name-server",
+				"a first-start DNS server must be an IP address, not a hostname",
+				kernelbuilder.HostDriver+" appliance init --managed --hub <host:port> --system-name-server \"192.0.2.53 source-address auto\" <name>",
+			)
+		}
+	}
+	if hub == "" {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(hub)
+	if err != nil {
+		return opererr.New(
+			"managed-hub must be host:port",
+			"got "+strconv.Quote(hub),
+			kernelbuilder.HostDriver+" appliance init --managed --hub 192.0.2.1:1791 <name>",
+		)
+	}
+	if host == "" {
+		return opererr.New(
+			"managed-hub host is empty",
+			"got "+strconv.Quote(hub),
+			kernelbuilder.HostDriver+" appliance init --managed --hub 192.0.2.1:1791 <name>",
+		)
+	}
+	if network.HostRequiresDNS(host) && dnsSpec == "" {
+		return managedHubDNSRefusal(host, hub, c.Identity.Name)
+	}
+	return nil
+}
+
+// managedHubDNSRefusal returns the operator refusal when a managed appliance
+// specifies its hub by hostname without a first-start DNS server, showing both
+// ways out: writing the hub's IP address or supplying --system-name-server.
+func managedHubDNSRefusal(host, hub, name string) *opererr.Error {
+	if name == "" {
+		name = "<name>"
+	}
+	return opererr.New(
+		"hub address "+host+" is a hostname, and no first-start DNS server was given",
+		"a newly provisioned managed device has no configuration yet, so it cannot resolve "+host+
+			" on first start; either write the hub's IP address or supply a first-start DNS server",
+		kernelbuilder.HostDriver+" appliance init --managed --hub "+hub+" --system-name-server \"192.0.2.53 source-address auto\" "+name,
+	)
 }
 
 const (

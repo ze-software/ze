@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -40,8 +41,9 @@ func TestShowLogRecentPendingBufferAndRotation(t *testing.T) {
 	t.Cleanup(ring.Reset)
 
 	// Configure a small bounded ring with an offline hostname collector (never
-	// resolves while no DNS resolver is registered, so every record stays pending).
-	slogutil.SetSyslogResolver(nil)
+	// resolves while no DNS client is registered, so every record stays pending).
+	restoreDNS := network.RegisterDNSClient(nil)
+	t.Cleanup(restoreDNS)
 	cfg := slogutil.DefaultSystemLogConfig()
 	cfg.Configured = true
 	cfg.Level = "info"

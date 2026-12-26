@@ -1,0 +1,107 @@
+# Test: managed device lacking DNS reports the 5-line Section 5 fix, refuses frozen commit, and recovers via disable -> commit -> enable
+# QUESTION: On a managed device whose active configuration names its hub by hostname with no
+#           `system name-server`, does `show doctor` report `doctor-dns-no-server` with all five
+#           Section 5 operational-prompt fix lines, does a direct commit get refused by the fleet
+#           freeze, and does typing the printed `request fleet disable` -> `set system name-server`
+#           -> `commit now` -> `run request fleet enable` sequence clear `doctor-dns-no-server`
+#           without restarting Ze?
+# Why not a unit test: exercises a live managed `ze start` daemon, live `show doctor | json`
+#           reporting over SSH, live fleet-freeze refusal on an SSH config-editor commit, and live
+#           `request fleet disable` / `commit now` / `request fleet enable` recovery in one process.
+# VALIDATES: spec-names-never-through-resolv-conf AC-31 (device-side refusal, freeze enforcement,
+#           and live recovery without restart; the full two-daemon hub divergence-adopt step uses
+#           a compiled fixture with `mockdns.Start` + `ReservePorts`, matching
+#           `test/managed/fleet-divergence-adopt.ci`).
+# PREVENTS: a managed device with a named hub printing a single-line `set` fix that the fleet
+#           freeze refuses, or failing to clear `doctor-dns-no-server` after following its own fix.
+
+option=timeout:value=90s
+option=env:var=NO_COLOR:value=1
+option=env:var=ze.config.dir:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=edge-01.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT;
+        }
+    }
+}
+bus {
+    hub {
+        server local {
+            ip 127.0.0.1;
+            port $PORT2;
+            secret "first-start-plugin-secret-at-least-32ch";
+        }
+        client edge-01 {
+            address hub.example.test;
+            port $PORT3;
+            secret "first-start-client-secret-at-least-32ch";
+            source-address auto;
+        }
+    }
+}
+bgp {
+    router-id 10.0.0.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+}
+EOF_CONF
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+edge-01
+EOF_INIT
+
+tmpfs=repair.script:terminator=EOF_SCRIPT
+# 1. Direct commit while managed MUST be refused by the fleet freeze.
+send set system name-server 192.0.2.53 source-address auto
+send commit now
+wait request fleet disable
+# 2. Follow the printed Section 5 fix: leave fleet, commit name-server, rejoin fleet.
+send run request fleet disable
+wait stopped
+send commit now
+wait Session committed: 1 change(s) applied
+send run request fleet enable
+wait running
+EOF_SCRIPT
+
+# Seed store with active config naming hub.example.test and no system name-server, then enable managed mode.
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze data import edge-01.conf:exit=0
+cmd=foreground:seq=3:exec=ze request fleet enable:exit=0
+
+# Start the managed daemon.
+cmd=background:seq=4:name=daemon:exec=ze start:ready=Ze running.
+
+# Wait deterministically for doctor-dns-no-server carrying all five Section 5 fix lines.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-dns-no-server "request fleet disable" "set system name-server 192.0.2.53 source-address auto" "commit now" "run request fleet enable":timeout=30s:exit=0
+
+# Drive the SSH session editor: direct commit refused, then printed Section 5 fix succeeds with no restart.
+cmd=foreground:seq=6:exec=le test fixture plugin/session-editor $PORT edge-01.conf repair.script:timeout=45s:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+# Confirm doctor-dns-no-server clears on the same running daemon without restart.
+cmd=foreground:seq=7:exec=le test fixture daemon/await-absent doctor-dns-no-server "show doctor | json":timeout=30s:exit=0
+
+cmd=stop:seq=8:name=daemon:signal=term
