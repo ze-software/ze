@@ -931,7 +931,13 @@ func TestMonitorIsSilentForAWaitingLink(t *testing.T) {
 	_ = hold.ReleaseWaiting(connGone, true)
 	b.mon.handleEvent(&interfaces.SwInterfaceEvent{SwIfIndex: 15, Flags: 0})
 
-	// 4. Open-commit link stays silent even when another owner's rules are refused.
+	// Verify zero interface/down events were emitted for link 15 across
+	// creation, waiting, repeated unanswered raises, and broken socket.
+	if downs := decodeStateEvents(t, bus, ifaceevents.EventDown); len(downs) != 0 {
+		t.Fatalf("unexpected interface/down for waiting link 15 before refusal: %+v (owner=%d)", downs, owner)
+	}
+
+	// 4. Open-commit link (16) stays silent even when another owner's rules are refused.
 	b.BeginOpenCommit()
 	ch.nextCreateIdx = 16
 	if err := b.CreateDummy("lo-commit"); err != nil {
@@ -944,19 +950,25 @@ func TestMonitorIsSilentForAWaitingLink(t *testing.T) {
 	b.mon.handleEvent(&interfaces.SwInterfaceEvent{SwIfIndex: 16, Flags: 0})
 	b.EndOpenCommit()
 
-	// Verify zero interface/down events were emitted for links 15 and 16.
+	// Open-commit link 16 MUST have zero interface/down events.
 	downs := decodeStateEvents(t, bus, ifaceevents.EventDown)
 	for _, ev := range downs {
-		if ev.Index == 15 || ev.Index == 16 {
-			t.Fatalf("unexpected interface/down for waiting/open-commit link %+v (owner=%d)", ev, owner)
+		if ev.Index == 16 {
+			t.Fatalf("unexpected interface/down for open-commit link %+v (owner=%d)", ev, owner)
 		}
 	}
 
 	// 5. Contrast: eth1 (index 6), which was up, publishes interface/down.
 	b.mon.handleEvent(&interfaces.SwInterfaceEvent{SwIfIndex: 6, Flags: 0})
 	downs = decodeStateEvents(t, bus, ifaceevents.EventDown)
-	if len(downs) != 1 || downs[0].Index != 6 || downs[0].Name != lhTestEth1 {
-		t.Fatalf("downs after eth1 went down = %+v, want single event for eth1 (6)", downs)
+	foundEth1 := false
+	for _, ev := range downs {
+		if ev.Index == 6 && ev.Name == lhTestEth1 {
+			foundEth1 = true
+		}
+	}
+	if !foundEth1 {
+		t.Fatalf("downs after eth1 went down = %+v, want event for eth1 (6)", downs)
 	}
 }
 

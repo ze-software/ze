@@ -274,10 +274,11 @@ func (h *retryHarness) assertNoApply(t *testing.T) {
 }
 
 func findReapplyWarnings() []report.Issue {
+	warnings := report.Warnings()
 	var out []report.Issue
-	for _, w := range report.Warnings() {
-		if w.Code == testReapplyDoctorCode {
-			out = append(out, w)
+	for i := range warnings {
+		if warnings[i].Code == testReapplyDoctorCode {
+			out = append(out, warnings[i])
 		}
 	}
 	return out
