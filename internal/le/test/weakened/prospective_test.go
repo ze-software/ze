@@ -179,3 +179,92 @@ func TestWeakenedTestsRefusesAMalformedHunksEntry(t *testing.T) {
 		t.Fatalf("the refusal does not name the malformed entry: %q", problems)
 	}
 }
+
+// TestCrossDirectoryMoveKeysDroppedUnitByOriginPath proves that when a Go test
+// file moves across directories and splits a test out of the moved file, the
+// dropped unit is keyed by its origin package and path so
+// `./le test weakened approve` can resolve and admit it cleanly.
+//
+// VALIDATES: comparePath keys Go units removed in a cross-directory rename by oldPath/oldPkg.
+// PREVENTS: a cross-directory test split demanding an approval unit that has no carrier.
+func TestCrossDirectoryMoveKeysDroppedUnitByOriginPath(t *testing.T) {
+	root := t.TempDir()
+	const (
+		oldPath  = "pkg/server/split_test.go"
+		newPath  = "pkg/stage1/split_test.go"
+		livePath = "pkg/server/live_test.go"
+	)
+	baseline := strings.Join([]string{
+		"package server",
+		"func TestPure(t *testing.T) {",
+		"\trequire.NoError(t, err)",
+		"\trequire.Equal(t, 1, got)",
+		"\trequire.Equal(t, 2, got)",
+		"\trequire.Equal(t, 3, got)",
+		"\trequire.Equal(t, 4, got)",
+		"}",
+		"func TestLive(t *testing.T) {",
+		"\trequire.NoError(t, err)",
+		"}",
+		"",
+	}, "\n")
+	writeProspectiveFile(t, root, oldPath, baseline)
+	runProspectiveGit(t, root, "init", "-q")
+	runProspectiveGit(t, root, "add", "-A")
+	auditCommit(t, root, "baseline")
+
+	// Leave oldPath untouched on disk (commit removes it), write pure part to stage1
+	// and live part to server/live_test.go.
+	writeProspectiveFile(t, root, newPath, strings.Join([]string{
+		"package stage1",
+		"func TestPure(t *testing.T) {",
+		"\trequire.NoError(t, err)",
+		"\trequire.Equal(t, 1, got)",
+		"\trequire.Equal(t, 2, got)",
+		"\trequire.Equal(t, 3, got)",
+		"\trequire.Equal(t, 4, got)",
+		"}",
+		"",
+	}, "\n"))
+	writeProspectiveFile(t, root, livePath, strings.Join([]string{
+		"package server",
+		"func TestLive(t *testing.T) {",
+		"\trequire.NoError(t, err)",
+		"}",
+		"",
+	}, "\n"))
+
+	prospective, problems := ProspectiveCommit(root, []string{newPath, livePath}, []string{oldPath}, nil)
+	if len(problems) != 0 {
+		t.Fatalf("ProspectiveCommit problems = %q", problems)
+	}
+	if len(prospective.RenamePairs) != 1 || prospective.RenamePairs[0].OldPath != oldPath || prospective.RenamePairs[0].NewPath != newPath {
+		t.Fatalf("RenamePairs = %#v, want %q -> %q", prospective.RenamePairs, oldPath, newPath)
+	}
+
+	unapproved := Check(Request{
+		Root: root, ApprovalSession: fixtureSession,
+		Paths: []string{newPath, livePath}, Removed: []string{oldPath}, RenamePairs: prospective.RenamePairs,
+	})
+	if unapproved.ExitCode() != 1 || len(unapproved.Findings) != 1 {
+		t.Fatalf("unapproved = code %d, findings %#v, problems %q", unapproved.ExitCode(), unapproved.Findings, unapproved.Problems)
+	}
+	if got := unapproved.Findings[0]; got.Path != oldPath || got.Unit() != "server.TestLive" {
+		t.Fatalf("finding = %#v, want path %q unit server.TestLive", got, oldPath)
+	}
+
+	if _, err := ApproveIn(root, fixtureSession, "server.TestLive", oldPath, "moved verbatim to server/live_test.go"); err != nil {
+		t.Fatalf("ApproveIn(server.TestLive, %s) failed: %v", oldPath, err)
+	}
+
+	approved := Check(Request{
+		Root: root, ApprovalSession: fixtureSession,
+		Paths: []string{newPath, livePath}, Removed: []string{oldPath}, RenamePairs: prospective.RenamePairs,
+	})
+	if approved.ExitCode() != 0 || len(approved.Problems) != 0 {
+		t.Fatalf("approved = code %d, problems %q", approved.ExitCode(), approved.Problems)
+	}
+	if len(approved.Approvals.Trailers) != 1 || !strings.Contains(approved.Approvals.Trailers[0], "server.TestLive:") {
+		t.Fatalf("trailers = %#v, want server.TestLive trailer", approved.Approvals.Trailers)
+	}
+}

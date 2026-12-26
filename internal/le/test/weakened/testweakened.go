@@ -538,6 +538,11 @@ func comparePath(root, oldPath, newPath, anchor string, selection hunks.Selectio
 	if strings.TrimSpace(oldText) == "" {
 		return nil, nil, testFileChange{}, ""
 	}
+	oldDir := filepath.Dir(oldPath)
+	oldPkg := filepath.Base(oldDir)
+	if oldDir == "." {
+		oldPkg = ""
+	}
 	newText := ""
 	path := oldPath
 	if newPath != "" {
@@ -553,11 +558,29 @@ func comparePath(root, oldPath, newPath, anchor string, selection hunks.Selectio
 	if packageDir == "." {
 		packageName = ""
 	}
+	// When a Go test file moves across directories, a unit removed from the
+	// moved file never existed in the destination directory. Key its finding
+	// and changed-unit identity by its origin path and package so
+	// `./le test weakened approve` can resolve its carrier at HEAD and any
+	// file qualifier matches finding.Path.
+	crossDirGoMove := newPath != "" && oldDir != packageDir && strings.HasSuffix(path, ".go")
+	var oldGoUnits, newGoUnits []namedUnit
+	if crossDirGoMove {
+		oldGoUnits = unitsByName(executableTestText(oldPath, oldText))
+		newGoUnits = unitsByName(executableTestText(path, newText))
+	}
+	unitOwner := func(name string) (string, string) {
+		if crossDirGoMove && name != "" && unitText(oldGoUnits, name) != "" && unitText(newGoUnits, name) == "" {
+			return oldPath, oldPkg
+		}
+		return path, packageName
+	}
 	verdicts := weakenedUnits(path, oldText, newText)
 	findings := make([]Finding, 0, len(verdicts))
 	for _, verdict := range verdicts {
+		findingPath, findingPkg := unitOwner(verdict.name)
 		findings = append(findings, Finding{
-			Path: path, Package: packageName, Name: verdict.name, Details: verdict.details,
+			Path: findingPath, Package: findingPkg, Name: verdict.name, Details: verdict.details,
 		})
 	}
 	changed := make([]Finding, 0)
@@ -566,7 +589,8 @@ func comparePath(root, oldPath, newPath, anchor string, selection hunks.Selectio
 		return findings, nil, testFileChange{}, err.Error()
 	}
 	for _, name := range names {
-		changed = append(changed, changedUnit(path, packageName, name))
+		changePath, changePkg := unitOwner(name)
+		changed = append(changed, changedUnit(changePath, changePkg, name))
 	}
 	if !strings.HasSuffix(path, ".go") {
 		return findings, changed, testFileChange{}, ""
