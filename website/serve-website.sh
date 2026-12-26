@@ -20,7 +20,8 @@ if [[ ! $ZE_PREVIEW_PORT =~ ^[0-9]+$ ]] || (( ZE_PREVIEW_PORT < 1 || ZE_PREVIEW_
 fi
 export ZE_PREVIEW_NIGHTLY_PORT=$((ZE_PREVIEW_PORT + 1))
 
-addresses=$(ip -o -4 address show up scope global | awk '{sub(/\/.*/, "", $4); print $4}' | sort -u)
+# No "scope global": the ip command on macOS (iproute2mac) refuses it.
+addresses=$(ip -o -4 address show up | awk '$4 !~ /^127\./ {sub(/\/.*/, "", $4); print $4}' | sort -u)
 names=DNS:localhost,IP:127.0.0.1
 urls=("https://localhost:${ZE_PREVIEW_PORT}/")
 nightly_urls=("https://localhost:${ZE_PREVIEW_NIGHTLY_PORT}/")
