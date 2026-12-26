@@ -100,7 +100,7 @@ func (v *VPP) checkFWWaitTunnels(container, work string, topo *fwWaitTopology) (
 	}
 
 	tunnelSrcs := []string{fwWaitIPIPHostIP, fwWaitGREHostIP, fwWaitWGHostIP}
-	snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, 45*time.Second,
+	snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, 45*time.Second,
 		func(s fwWaitRecvSnapshot) bool {
 			for _, src := range tunnelSrcs {
 				if s.BySource[src].Permitted < 10 {
@@ -403,7 +403,7 @@ func (v *VPP) runFWWaitExternalSubcase(container, work string, topo *fwWaitTopol
 	}
 
 	srcs := []string{fwWaitInHostIP, fwWaitVLANHostIP, fwWaitIPIPHostIP}
-	snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, 30*time.Second,
+	snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, 30*time.Second,
 		func(s fwWaitRecvSnapshot) bool {
 			for _, src := range srcs {
 				if s.BySource[src].Permitted < 10 {

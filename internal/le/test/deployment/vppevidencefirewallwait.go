@@ -1054,14 +1054,13 @@ func (v *VPP) snapshotFWWaitReceiver(container string, recv *fwWaitProc, statsFi
 func (v *VPP) awaitFWWaitTraffic(
 	container string,
 	recv *fwWaitProc,
-	statsFile string,
 	timeout time.Duration,
 	ready func(fwWaitRecvSnapshot) bool,
 ) (fwWaitRecvSnapshot, bool, error) {
 	deadline := time.Now().Add(timeout)
 	var last fwWaitRecvSnapshot
 	for {
-		snap, err := v.snapshotFWWaitReceiver(container, recv, statsFile)
+		snap, err := v.snapshotFWWaitReceiver(container, recv, fwWaitStatsFile)
 		if err != nil {
 			return last, false, err
 		}
@@ -1163,11 +1162,13 @@ func (v *VPP) checkFWWaitControl(container, work string, topo *fwWaitTopology) (
 		return VPPCheck{}, err
 	}
 	defer func() {
-		v.stopVPPProcess(daemon, seen)
+		if daemon != nil {
+			v.stopVPPProcess(daemon, seen)
+		}
 		v.stopAnyVPP(container, work)
 	}()
 
-	snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
+	snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitTrafficWait,
 		func(s fwWaitRecvSnapshot) bool { return s.ReceivedDenied > 0 && s.ReceivedPermitted > 0 })
 	if err != nil {
 		return VPPCheck{}, err
@@ -1203,11 +1204,13 @@ func (v *VPP) checkFWWaitBoot(container, work string, topo *fwWaitTopology) (VPP
 		return VPPCheck{}, err
 	}
 	defer func() {
-		v.stopVPPProcess(daemon, seen)
+		if daemon != nil {
+			v.stopVPPProcess(daemon, seen)
+		}
 		v.stopAnyVPP(container, work)
 	}()
 
-	snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
+	snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitTrafficWait,
 		func(s fwWaitRecvSnapshot) bool { return s.ReceivedPermitted >= 20 })
 	if err != nil {
 		return VPPCheck{}, err
@@ -1244,11 +1247,13 @@ func (v *VPP) checkFWWaitBootAndThirdLinkSNAT(container, work string, topo *fwWa
 		return VPPCheck{}, err
 	}
 	defer func() {
-		v.stopVPPProcess(daemon, seen)
+		if daemon != nil {
+			v.stopVPPProcess(daemon, seen)
+		}
 		v.stopAnyVPP(container, work)
 	}()
 
-	snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
+	snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitTrafficWait,
 		func(s fwWaitRecvSnapshot) bool { return s.ReceivedPermitted >= 20 })
 	if err != nil {
 		return VPPCheck{}, err
@@ -1286,7 +1291,7 @@ func (v *VPP) checkFWWaitBootAndThirdLinkSNAT(container, work string, topo *fwWa
 	if err := v.reloadFWWaitZe(container, thirdCfg, daemon, seen); err != nil {
 		return failVPPCheck(fwWaitCheckBootSNAT, tbDetail("third-link snat reload failed: ", err.Error()), "", seen), nil
 	}
-	snap3, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
+	snap3, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitTrafficWait,
 		func(s fwWaitRecvSnapshot) bool { return s.ReceivedPermitted >= 50 })
 	if err != nil {
 		return VPPCheck{}, err
@@ -1338,7 +1343,7 @@ func (v *VPP) checkFWWaitEnableAndAddFirewall(container, work string, topo *fwWa
 	if err := v.reloadFWWaitZe(container, fullCfg, daemon, seen); err != nil {
 		return failVPPCheck(fwWaitCheckEnableFW, tbDetail("(a) commit enabling vpp+iface+firewall failed: ", err.Error()), "", seen), nil
 	}
-	snapA, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
+	snapA, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitTrafficWait,
 		func(s fwWaitRecvSnapshot) bool { return s.ReceivedPermitted >= 20 })
 	if err != nil {
 		return VPPCheck{}, err
@@ -1369,7 +1374,7 @@ func (v *VPP) checkFWWaitEnableAndAddFirewall(container, work string, topo *fwWa
 	if err != nil {
 		return VPPCheck{}, err
 	}
-	_, baselineOK, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
+	_, baselineOK, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitTrafficWait,
 		func(s fwWaitRecvSnapshot) bool { return s.ReceivedDenied > 0 })
 	if err != nil {
 		return VPPCheck{}, err
@@ -1407,7 +1412,7 @@ func (v *VPP) checkFWWaitEnableAndAddFirewall(container, work string, topo *fwWa
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	snapB, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, 45*time.Second,
+	snapB, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, 45*time.Second,
 		func(s fwWaitRecvSnapshot) bool { return s.ReceivedPermitted >= 20 })
 	if err != nil {
 		return VPPCheck{}, err
@@ -1452,7 +1457,9 @@ func (v *VPP) checkFWWaitThirdLink(container, work string, topo *fwWaitTopology)
 		return VPPCheck{}, err
 	}
 	defer func() {
-		v.stopVPPProcess(daemon, seen)
+		if daemon != nil {
+			v.stopVPPProcess(daemon, seen)
+		}
 		v.stopAnyVPP(container, work)
 	}()
 
@@ -1481,7 +1488,7 @@ func (v *VPP) checkFWWaitThirdLink(container, work string, topo *fwWaitTopology)
 	if err := v.reloadFWWaitZe(container, addIn3NoRule, daemon, seen); err != nil {
 		return failVPPCheck(fwWaitCheckThirdLink, tbDetail("(a) add third link failed: ", err.Error()), "", seen), nil
 	}
-	snapA, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
+	snapA, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitTrafficWait,
 		func(s fwWaitRecvSnapshot) bool { return s.BySource[fwWaitIn3HostIP].Permitted >= 20 })
 	if err != nil {
 		return VPPCheck{}, err
@@ -1497,11 +1504,19 @@ func (v *VPP) checkFWWaitThirdLink(container, work string, topo *fwWaitTopology)
 			tbDetail("(a) third link without rule change leaked denied=", u64Text(bA.Denied)), "", seen), nil
 	}
 
-	if err := v.reloadFWWaitZe(container, baseCfg, daemon, seen); err != nil {
-		return failVPPCheck(fwWaitCheckThirdLink, tbDetail("remove in3 failed: ", err.Error()), "", seen), nil
-	}
 	v.stopVPPProcess(sender3.proc, sender3.seen)
 	sender3 = nil
+	v.stopVPPProcess(daemon, seen)
+	v.stopAnyVPP(container, work)
+	daemon = nil
+
+	// Start a fresh Ze + VPP on baseCfg for subtest (b) so host-veth-fwin3
+	// genuinely begins admin-down rather than inheriting admin-up state left
+	// over from subtest (a).
+	daemon, seen, err = v.startFWWaitZe(container, work, baseCfg)
+	if err != nil {
+		return VPPCheck{}, err
+	}
 
 	recvNew, err := v.startFWWaitReceiver(container, fwWaitNewDeniedPort, 0, fwWaitStepDir+"/recv-new.json")
 	if err != nil {
@@ -1529,7 +1544,7 @@ func (v *VPP) checkFWWaitThirdLink(container, work string, topo *fwWaitTopology)
 	if err := v.reloadFWWaitZe(container, addIn3WithRule, daemon, seen); err != nil {
 		return failVPPCheck(fwWaitCheckThirdLink, tbDetail("(b) add third link with new rule failed: ", err.Error()), "", seen), nil
 	}
-	snapB, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
+	snapB, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitTrafficWait,
 		func(s fwWaitRecvSnapshot) bool { return s.BySource[fwWaitIn3HostIP].Permitted >= 20 })
 	if err != nil {
 		return VPPCheck{}, err
@@ -1583,7 +1598,9 @@ func (v *VPP) checkFWWaitFlowSpecChurn(container, work string, topo *fwWaitTopol
 		return VPPCheck{}, err
 	}
 	defer func() {
-		v.stopVPPProcess(daemon, seen)
+		if daemon != nil {
+			v.stopVPPProcess(daemon, seen)
+		}
 		v.stopAnyVPP(container, work)
 	}()
 
@@ -1623,8 +1640,19 @@ func (v *VPP) checkFWWaitFlowSpecChurn(container, work string, topo *fwWaitTopol
 	var lastPermitted uint64
 	for attempt := 1; attempt <= fwWaitFlowSpecTries; attempt++ {
 		if attempt > 1 {
-			if err := v.reloadFWWaitZe(container, baseCfg, daemon, seen); err != nil {
-				return failVPPCheck(fwWaitCheckFlowSpec, tbDetail("reset before FlowSpec attempt failed: ", err.Error()), "", seen), nil
+			v.stopVPPProcess(daemon, seen)
+			v.stopAnyVPP(container, work)
+			daemon = nil
+			daemon, seen, err = v.startFWWaitZe(container, work, baseCfg)
+			if err != nil {
+				return VPPCheck{}, err
+			}
+			waitFS := time.Now().Add(20 * time.Second)
+			for !strings.Contains(strings.Join(seen.tailLines(), "\n"), fwWaitFlowSpecOwner) {
+				if !time.Now().Before(waitFS) {
+					return failVPPCheck(fwWaitCheckFlowSpec, "FlowSpec churn pass was not observed before retry attempt", "", seen), nil
+				}
+				time.Sleep(200 * time.Millisecond)
 			}
 		}
 		if err := v.resetFWWaitReceiver(topo.receiver); err != nil {
@@ -1637,7 +1665,7 @@ func (v *VPP) checkFWWaitFlowSpecChurn(container, work string, topo *fwWaitTopol
 		if err := v.reloadFWWaitZe(container, addCfg, daemon, seen); err != nil {
 			return failVPPCheck(fwWaitCheckFlowSpec, tbDetail("FlowSpec commit failed: ", err.Error()), "", seen), nil
 		}
-		snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
+		snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitTrafficWait,
 			func(s fwWaitRecvSnapshot) bool { return s.BySource[fwWaitIn3HostIP].Permitted >= 20 })
 		if err != nil {
 			return VPPCheck{}, err
@@ -1695,11 +1723,13 @@ func (v *VPP) checkFWWaitVPPKilled(container, work string, topo *fwWaitTopology)
 		return VPPCheck{}, err
 	}
 	defer func() {
-		v.stopVPPProcess(daemon, seen)
+		if daemon != nil {
+			v.stopVPPProcess(daemon, seen)
+		}
 		v.stopAnyVPP(container, work)
 	}()
 
-	_, baseOK, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
+	_, baseOK, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitTrafficWait,
 		func(s fwWaitRecvSnapshot) bool { return s.ReceivedPermitted >= 10 })
 	if err != nil {
 		return VPPCheck{}, err
