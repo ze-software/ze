@@ -119,9 +119,13 @@ type backendState struct {
 	namesErr  error
 	nameReads atomic.Uint64
 
-	// process is the VPP process this backend programmed. DataplaneRestarted
-	// compares it with the one connected after a reconnect.
-	process incarnation.Tracker
+	// hold is the LinkHold coordinating whether links wait before going admin
+	// up. Nil means vppcomp.ActiveLinkHold(). Tests inject an isolated hold.
+	hold      *vppcomp.LinkHold
+	linkOwner vppcomp.LinkOwner
+	// Test-only hooks for deny-ACL binding and hold-off release.
+	bindDenyACLFn func(swIfIndex uint32) error
+	releaseConnFn func() *vppcomp.Connector
 
 	names         *nameMap
 	bridgeDomains map[string]uint32 // bridge name -> BD ID (separate from SwIfIndex space)
@@ -130,17 +134,22 @@ type backendState struct {
 	// an earlier Ze included (kept.go). Guarded by delMu. Lazily initialized.
 	made map[string]struct{}
 
-	// delMu guards deleters and made. Tunnels, VXLAN, WireGuard, and LCP pairs each
-	// need a kind-specific VPP delete message (there is no generic
-	// "delete interface" in VPP). Each Create* method records a closure that
-	// performs the matching teardown; DeleteInterface looks the name up here
-	// before falling back to the loopback/sub-interface delete path.
-	delMu    sync.Mutex
-	deleters map[string]deleter // ze name -> kind-specific delete
+	// delMu guards deleters, made, denyACLTunnels, and vlanParents. Tunnels,
+	// VXLAN, WireGuard, and LCP pairs each need a kind-specific VPP delete
+	// message (there is no generic "delete interface" in VPP). Each Create*
+	// method records a closure that performs the matching teardown;
+	// DeleteInterface looks the name up here before falling back to the
+	// loopback/sub-interface delete path.
+	delMu          sync.Mutex
+	deleters       map[string]deleter // ze name -> kind-specific delete
+	denyACLTunnels map[uint32]bool    // sw_if_index -> tunnel requiring deny ACL while waiting
+	vlanParents    map[uint32]uint32  // sub-interface sw_if_index -> parent sw_if_index
 
-	// monMu guards mon; the pointer is only mutated under the lock.
-	monMu sync.Mutex
-	mon   *monitor
+	// monMu guards mon and waitedBeforeMonitor; both are only mutated under
+	// the lock.
+	monMu               sync.Mutex
+	mon                 *monitor
+	waitedBeforeMonitor map[uint32]string
 	// addressMu serializes monitor seeding with complete address API changes,
 	// including publication. It MUST be acquired before monMu.
 	addressMu sync.Mutex
@@ -304,8 +313,13 @@ func (b *vppBackendImpl) acquireChannel() error {
 		if first, err = connection(); err != nil {
 			return fmt.Errorf("ifacevpp: VPP connector not ready: %w: %w", iface.ErrBackendNotReady, err)
 		}
-		if err := b.process.Record(source); err != nil {
+		lease, err := source.RetainProcessForGeneration(first)
+		if err != nil {
 			reportUnidentified(err)
+		} else if lease != nil {
+			if closeErr := lease.Close(); closeErr != nil {
+				logger().Warn("ifacevpp: close checked process lease", "code", codeDoctorVPPIdentity, "err", closeErr)
+			}
 		}
 	}
 
@@ -318,7 +332,7 @@ func (b *vppBackendImpl) acquireChannel() error {
 	if b.closed {
 		b.chMu.Unlock()
 		ch.Close()
-		return errors.Join(errBackendClosed, b.process.Close())
+		return errBackendClosed
 	}
 	// Another goroutine may have won the race while we were dialing.
 	if b.chReady {
@@ -341,16 +355,11 @@ func (b *vppBackendImpl) acquireChannel() error {
 var errBackendClosed = errors.New("ifacevpp: this backend is closed, a newer one replaced it")
 
 // DataplaneRestarted reports whether the VPP connected now is another process
-// than the one this backend programmed. It answers true when it cannot tell,
-// because the caller then applies everything again.
+// than the one this backend programmed. It delegates to the shared LinkHold so
+// the interface component and the link hold never disagree.
 func (b *vppBackendImpl) DataplaneRestarted() bool {
-	source, ok := getActiveConnector().(incarnation.Source)
-	return !ok || !sameVPPProcess(&b.process, source)
+	return dataplaneRestarted(b.linkHold())
 }
-
-// sameVPPProcess compares a recorded process with the connected one. A process
-// lease needs a live VPP, so a test replaces the comparison.
-var sameVPPProcess = (*incarnation.Tracker).Same
 
 // readNames seeds the name map with the interfaces VPP holds, until VPP has
 // answered that read once. A read VPP leaves unanswered is an error, and the
@@ -463,12 +472,18 @@ func (b *vppBackendImpl) matchesOccupant(expectedZeName string, details *interfa
 // evictMissingLocked drops all cached state for an interface whose sw_if_index
 // is confirmed absent from VPP.
 func (b *vppBackendImpl) evictMissingLocked(zeName string, idx interface_types.InterfaceIndex) {
-	b.names.evictNameOnly(zeName, uint32(idx))
+	rawIdx := uint32(idx)
+	b.names.evictNameOnly(zeName, rawIdx)
 	b.delMu.Lock()
 	delete(b.deleters, zeName)
 	delete(b.made, zeName)
+	delete(b.denyACLTunnels, rawIdx)
+	delete(b.vlanParents, rawIdx)
 	b.delMu.Unlock()
 	b.hostSides.forget(idx)
+	b.forgetWaitedBeforeMonitor(rawIdx)
+	b.clearMonitorSeenUp(rawIdx)
+	b.linkHold().OnDeleted(rawIdx)
 }
 
 // evictStaleNameLocked drops only the stale zeName mapping and its Ze-creation
@@ -673,9 +688,13 @@ func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
 		return fmt.Errorf("ifacevpp: CreateVlanSubif retval=%d", reply.Retval)
 	}
 	subIdx := reply.SwIfIndex
-	// Record identity, stamp the "ze:" tag, and scrub any stale per-index input
-	// features BEFORE MTU, QoS, SetAdminUp, or any error-path DeleteInterface
-	// so every subsequent resolveVerifiedLocked check succeeds.
+	// Drop any filtered mark left on a reused sw_if_index, record identity,
+	// stamp the "ze:" tag, and scrub any stale per-index input features BEFORE
+	// MTU, QoS, SetAdminUp, or any error-path DeleteInterface so every
+	// subsequent resolveVerifiedLocked check succeeds.
+	b.linkHold().OnCreated(uint32(subIdx))
+	b.clearMonitorSeenUp(uint32(subIdx))
+	b.recordVLANParent(uint32(subIdx), uint32(parentIdx))
 	b.names.Add(subName, uint32(subIdx), subName)
 	b.recordMade(subName)
 	if err := b.tagCreatedLocked(subName, subIdx); err != nil {
@@ -832,11 +851,11 @@ func (b *vppBackendImpl) SetAdminUp(ifaceName string) error {
 }
 
 func (b *vppBackendImpl) setAdminUpLocked(ifaceName string) error {
-	idx, _, err := b.resolveVerifiedLocked(ifaceName)
+	idx, details, err := b.resolveVerifiedLocked(ifaceName)
 	if err != nil {
 		return err
 	}
-	return b.setAdminFlagsLocked("SetAdminUp", idx, interface_types.IF_STATUS_API_FLAG_ADMIN_UP)
+	return b.requestAdminUpLocked(ifaceName, idx, details)
 }
 
 func (b *vppBackendImpl) SetAdminDown(ifaceName string) error {
@@ -850,6 +869,8 @@ func (b *vppBackendImpl) setAdminDownLocked(ifaceName string) error {
 	if err != nil {
 		return err
 	}
+	b.linkHold().SetDown(uint32(idx))
+	b.forgetWaitedBeforeMonitor(uint32(idx))
 	return b.setAdminFlagsLocked("SetAdminDown", idx, 0)
 }
 
@@ -993,7 +1014,7 @@ func (b *vppBackendImpl) Close() error {
 	if ch != nil {
 		ch.Close()
 	}
-	return b.process.Close()
+	return nil
 }
 
 // --- Helpers ---

@@ -108,7 +108,7 @@ func (b *vppBackendImpl) raiseStoppedLinkLocked(ifaceName string, details *inter
 			"and setting it down failed: %w", ifaceName, err)
 	}
 	raised := b.setLinkMTU(idx, mtu)
-	if err := b.setAdminFlagsLocked("SetAdminUp", idx, interface_types.IF_STATUS_API_FLAG_ADMIN_UP); err != nil {
+	if err := b.requestAdminUpLocked(ifaceName, idx, details); err != nil {
 		return fmt.Errorf("ifacevpp: interface %s is left admin down: it was set down to raise its link MTU to %d, "+
 			"and setting it up again failed: %w; commit again to bring it up", ifaceName, mtu, err)
 	}

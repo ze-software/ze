@@ -37,4 +37,9 @@ func init() {
 	if err := vppcomp.RegisterInterfaceRoleProvider(interfaceRoleProviderName, interfaceRoleUsages); err != nil {
 		panic("BUG: iface-vpp: interface role provider registration failed: " + err.Error())
 	}
+	owner, err := vppcomp.RegisterLinkRaiser(ifaceLinkOwnerName, raiseInterfaceLink)
+	if err != nil {
+		panic("BUG: iface-vpp: link raiser registration failed: " + err.Error())
+	}
+	ifaceLinkOwner = owner
 }

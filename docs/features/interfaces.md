@@ -2405,10 +2405,27 @@ each is applied again once this pass has ended, even when it failed, because the
 interfaces that exist still need their filters. `iface.FollowDataplaneRestored`
 is how they wait for it.
 
+Under `firewall backend vpp`, the VPP interface backend asks `vpp.LinkHold`
+before raising any interface: newly created or restarted VPP links stay admin
+down until the firewall binds its ACLs (with parents raised before their VLAN
+sub-interfaces), and newly created IPIP, GRE, and WireGuard tunnels receive a
+waiting deny ACL before returning from creation so no packet crosses while the
+tunnel is down. Every interface creation and deletion invalidates any filtered
+mark on a reused `sw_if_index`, `DataplaneRestarted` reads the same-process
+verdict directly from `vpp.LinkHold`, and the interface monitor suppresses
+`interface/down` while Ze still has a try to come (emitting `interface/down`
+once on refusal and catching up `interface/up` for links raised while no monitor
+was listening). When the hold turns off, `ReleaseWaitingLinksWhenHoldOff` sweeps
+leftover deny ACLs and raises waiting links.
+
 <!-- source: internal/component/iface/config_apply.go -- applyConfig, applyOwedConfig, reconcileOnVPPConnected, reconcileOnVPPReady, dataplaneRestarted -->
 <!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, notifyDataplaneRestored -->
-<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- DataplaneRestarted -->
+<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- DataplaneRestarted, CreateVLAN, SetAdminUp, SetAdminDown -->
+<!-- source: internal/plugins/iface/vpp/link_hold.go -- raiseInterfaceLink, requestAdminUpLocked, bindTunnelDenyACLLocked, BeginOpenCommit, EndOpenCommit, HasWaitingLinks, ReleaseWaitingLinksWhenHoldOff -->
+<!-- source: internal/plugins/iface/vpp/kept.go -- finishCreateLocked, forgetDeleted -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, handleEvent, shouldSuppressDown, handleTerminalDown, collectMissedUpsLocked -->
 <!-- test: internal/plugins/iface/vpp/restored_test.go TestDataplaneRestartedWhenTheProcessIsUnknown, TestClosedBackendRefusesACall -->
+<!-- test: internal/plugins/iface/vpp/link_hold_test.go TestSetAdminUpWaitsForTheFilter, TestEveryCreateDropsTheMark, TestRaiseUsesTheConnectionOfTheMoment, TestUnansweredRaiseIsAMissingAnswer, TestMonitorIsSilentForAWaitingLink, TestLinkLeftDownIsPublishedDown, TestMonitorThatStartsReadsTheWaitingLinks -->
 
 An MTU on a NIC goes to its link first (`hw_interface_set_mtu`), which hands
 the frame size to the driver, so a NIC that takes no larger frame refuses it and

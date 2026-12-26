@@ -46,19 +46,31 @@ func (b *vppBackendImpl) tagCreatedLocked(name string, idx interface_types.Inter
 	return err
 }
 
-// finishCreateLocked records in VPP that the interface at idx is Ze's name,
-// scrubs any residual MPLS input or IPv4 uRPF state on idx, and announces it.
-// The caller MUST hold opMu, have added name to the name map, and have
-// recorded its deleter when its kind needs one. An interface that cannot be
-// recorded or scrubbed is deleted again, because a later Ze could not tell
-// that it is this one.
+// finishCreateLocked invalidates any reused sw_if_index mark in LinkHold,
+// records in VPP that the interface at idx is Ze's name, scrubs any residual
+// MPLS input or IPv4 uRPF state on idx, binds the waiting-tunnel deny ACL when
+// applicable, and announces the new interface. The caller MUST hold opMu, have
+// added name to the name map, and have recorded its deleter when its kind
+// needs one. An interface that cannot be recorded, scrubbed, or protected is
+// deleted again, because a later Ze could not tell what it is or traffic could
+// bypass the firewall.
 func (b *vppBackendImpl) finishCreateLocked(name, kind string, idx interface_types.InterfaceIndex) error {
+	b.linkHold().OnCreated(uint32(idx))
+	b.clearMonitorSeenUp(uint32(idx))
+	if isTunnelNeedsDenyACL(kind) {
+		b.recordDenyACLTunnel(uint32(idx))
+	}
 	b.recordMade(name)
 	if err := b.tagCreatedLocked(name, idx); err != nil {
 		return errors.Join(fmt.Errorf("ifacevpp: record the name of %q in VPP: %w", name, err), b.deleteUntaggedCreatedLocked(name, idx))
 	}
 	if err := b.clearNewInputFeaturesLocked(idx); err != nil {
 		return errors.Join(fmt.Errorf("scrub input features on %q: %w", name, err), b.deleteInterfaceLocked(name))
+	}
+	if isTunnelNeedsDenyACL(kind) {
+		if err := b.bindTunnelDenyACLLocked(name, idx); err != nil {
+			return errors.Join(fmt.Errorf("bind deny ACL on tunnel %q: %w", name, err), b.deleteInterfaceLocked(name))
+		}
 	}
 	b.emitCreated(name, kind, idx)
 	return nil
@@ -70,6 +82,12 @@ func (b *vppBackendImpl) finishCreateLocked(name, kind string, idx interface_typ
 func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceDetails) error {
 	idx := details.SwIfIndex
 	b.recordMade(name)
+	if details.Type == interface_types.IF_API_TYPE_SUB && details.SupSwIfIndex != uint32(idx) {
+		b.recordVLANParent(uint32(idx), details.SupSwIfIndex)
+	}
+	if tunnelDetailsNeedsDenyACL(details) {
+		b.recordDenyACLTunnel(uint32(idx))
+	}
 	switch vppInterfaceType(details) {
 	case vppDevTypeGRE:
 		b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
@@ -138,19 +156,34 @@ func (b *vppBackendImpl) madeByZe(name string) bool {
 // VPP deleted, and for its sub-interfaces, which VPP deletes with it.
 func (b *vppBackendImpl) forgetDeleted(idx interface_types.InterfaceIndex, subs []interface_types.InterfaceIndex) {
 	b.delMu.Lock()
-	defer b.delMu.Unlock()
 	dropOne := func(gone interface_types.InterfaceIndex) {
+		raw := uint32(gone)
 		b.hostSides.forget(gone) // VPP deletes the pair of an interface with it.
-		if name, known := b.names.lookupName(uint32(gone)); known {
+		if name, known := b.names.lookupName(raw); known {
 			delete(b.made, name)
 			delete(b.deleters, name)
 		}
-		b.names.release(uint32(gone))
+		delete(b.denyACLTunnels, raw)
+		delete(b.vlanParents, raw)
+		b.names.release(raw)
 	}
 	for _, sub := range subs {
 		dropOne(sub)
 	}
 	dropOne(idx)
+	b.delMu.Unlock()
+
+	hold := b.linkHold()
+	for _, sub := range subs {
+		raw := uint32(sub)
+		b.forgetWaitedBeforeMonitor(raw)
+		b.clearMonitorSeenUp(raw)
+		hold.OnDeleted(raw)
+	}
+	rawIdx := uint32(idx)
+	b.forgetWaitedBeforeMonitor(rawIdx)
+	b.clearMonitorSeenUp(rawIdx)
+	hold.OnDeleted(rawIdx)
 }
 
 // subInterfacesOf answers the indexes of the sub-interfaces of idx. It asks VPP

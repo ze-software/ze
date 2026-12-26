@@ -718,9 +718,9 @@ func TestStoredDeleteOutlivesItsView(t *testing.T) {
 func TestCommitViewAfterLostConnection(t *testing.T) {
 	sameProcess := func(t *testing.T, same bool) {
 		t.Helper()
-		previous := sameVPPProcess
-		sameVPPProcess = func(*incarnation.Tracker, incarnation.Source) bool { return same }
-		t.Cleanup(func() { sameVPPProcess = previous })
+		previous := dataplaneRestarted
+		dataplaneRestarted = func(*vppcomp.LinkHold) bool { return !same }
+		t.Cleanup(func() { dataplaneRestarted = previous })
 	}
 
 	t.Run("lost after a missing answer", func(t *testing.T) {

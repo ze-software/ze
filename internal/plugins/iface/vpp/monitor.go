@@ -21,6 +21,7 @@ import (
 	"go.fd.io/govpp/binapi/interface_types"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
@@ -48,6 +49,12 @@ type monitor struct {
 	stopOnce          sync.Once
 	replay            chan struct{} // Depth one: simultaneous requests coalesce.
 	unsubscribeReplay func()
+	unsubscribeDown   func()
+	// seenUpMu guards seenUp, which records interfaces observed admin up so
+	// handleEvent only suppresses pre-SetAdminUp creation down events while
+	// LinkHold is enabled, never genuine down transitions of links that were up.
+	seenUpMu sync.Mutex
+	seenUp   map[uint32]bool
 	// publicationMu orders replay, address mutations and interface deletion.
 	// addresses holds only addresses on current VPP interfaces, seeded from
 	// the API and reclaimed on removal or deletion. Zero monitor has no cache.
@@ -173,13 +180,15 @@ func (m *monitor) clearAddresses(idx interface_types.InterfaceIndex) {
 
 // emitCreated announces an interface the backend has just created.
 //
-// VPP sends no sw_interface_event when an interface is created, only when its
-// state changes or it is deleted, so no monitor event can report a create. The
-// create call is synchronous, so the backend announces the interface itself,
-// once every step of the create has succeeded. Without it, the config
-// transaction waits for (interface, created) on an add-interface operation
-// until its settlement timeout and rolls the whole reload back, and the
-// interface resolver never learns that the link appeared.
+// VPP sends a sw_interface_event without the ADMIN_UP flag when an interface is
+// created, which handleEvent treats as a link-down notification rather than a
+// creation event (and suppresses while the link waits in the VPP link hold).
+// Because no sw_interface_event distinguishes creation from an admin-down
+// transition, the backend announces EventCreated itself once every step of the
+// create has succeeded. Without it, the config transaction waits for
+// (interface, created) on an add-interface operation until its settlement
+// timeout and rolls the whole reload back, and the interface resolver never
+// learns that the link appeared.
 //
 // The name is the full ze name ("xe0.100" for a VLAN unit, unit 0), which is
 // how ifacenetlink names a created link. kind is the ze interface type.
@@ -239,15 +248,15 @@ func (b *vppBackendImpl) StartMonitor(eb ze.EventBus) error {
 // startMonitor is StartMonitor on the shared handle, whose channel is ready.
 func (b *vppBackendImpl) startMonitor(eb ze.EventBus) error {
 	b.addressMu.Lock()
-	defer b.addressMu.Unlock()
+	b.monMu.Lock()
 	// Idempotent: a second StartMonitor after a first success is a no-op.
 	// This is important because the iface register-time code retries
 	// StartMonitor on vppevents.EventConnected when the initial attempt
 	// fired too early (backend not ready); the retry must not error out
 	// after the backend has reconnected and monitor was already installed.
-	b.monMu.Lock()
-	defer b.monMu.Unlock()
 	if b.mon != nil {
+		b.monMu.Unlock()
+		b.addressMu.Unlock()
 		return nil
 	}
 
@@ -258,11 +267,14 @@ func (b *vppBackendImpl) startMonitor(eb ze.EventBus) error {
 		stopped:   make(chan struct{}),
 		done:      make(chan struct{}),
 		replay:    make(chan struct{}, 1),
+		seenUp:    make(map[uint32]bool),
 		addresses: make(map[addressKey]addrEventPayload),
 	}
 	b.names.forgetReleased()
 	sub, err := b.ch.SubscribeNotification(m.notif, &interfaces.SwInterfaceEvent{})
 	if err != nil {
+		b.monMu.Unlock()
+		b.addressMu.Unlock()
 		return fmt.Errorf("ifacevpp: SubscribeNotification: %w", err)
 	}
 	m.sub = sub
@@ -271,24 +283,40 @@ func (b *vppBackendImpl) startMonitor(eb ze.EventBus) error {
 	reply := &interfaces.WantInterfaceEventsReply{}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
 		_ = sub.Unsubscribe() //nolint:errcheck // cleanup path
+		b.monMu.Unlock()
+		b.addressMu.Unlock()
 		return fmt.Errorf("ifacevpp: WantInterfaceEvents enable: %w", err)
 	}
 	if reply.Retval != 0 {
 		_ = sub.Unsubscribe() //nolint:errcheck // cleanup path
+		b.monMu.Unlock()
+		b.addressMu.Unlock()
 		return fmt.Errorf("ifacevpp: WantInterfaceEvents retval=%d", reply.Retval)
 	}
 
-	if err := m.seedAddresses(); err != nil {
+	details, err := m.seedAddresses()
+	if err != nil {
 		disable := &interfaces.WantInterfaceEvents{EnableDisable: 0}
 		_ = b.ch.SendRequest(disable).ReceiveReply(&interfaces.WantInterfaceEventsReply{}) //nolint:errcheck // failed startup releases its notification request
 		_ = sub.Unsubscribe()                                                              //nolint:errcheck // failed startup releases its subscription
+		b.monMu.Unlock()
+		b.addressMu.Unlock()
 		return opererr.Wrap(err, "The VPP interface monitor could not read its initial addresses",
 			"Connected routes need a complete interface address inventory", "ze show errors")
 	}
+	m.seedSeenUp(details)
+	pendingUps := m.collectMissedUpsLocked(details)
 	m.unsubscribeReplay = ifaceevents.AddressReplayRequest.Subscribe(eb, m.requestReplay)
+	m.unsubscribeDown = b.linkHold().RegisterTerminalDownListener(m.handleTerminalDown)
 	b.mon = m
 
 	go m.run()
+	b.monMu.Unlock()
+	b.addressMu.Unlock()
+
+	for _, payload := range pendingUps {
+		m.emit(ifaceevents.EventUp, payload)
+	}
 	return nil
 }
 
@@ -299,6 +327,9 @@ func (b *vppBackendImpl) StopMonitor() {
 	defer b.addressMu.Unlock()
 	b.monMu.Lock()
 	m := b.mon
+	if m != nil {
+		b.snapshotWaitingOnMonitorStopLocked()
+	}
 	b.mon = nil
 	b.monMu.Unlock()
 	if m == nil {
@@ -316,7 +347,12 @@ func (m *monitor) stop() {
 		m.publicationMu.Lock()
 		close(m.stopped)
 		m.publicationMu.Unlock()
-		m.unsubscribeReplay()
+		if m.unsubscribeReplay != nil {
+			m.unsubscribeReplay()
+		}
+		if m.unsubscribeDown != nil {
+			m.unsubscribeDown()
+		}
 		// Tell VPP to stop emitting. Ignore errors: the channel may
 		// already be closed by the time Stop is called.
 		req := &interfaces.WantInterfaceEvents{EnableDisable: 0}
@@ -335,7 +371,14 @@ func (m *monitor) stop() {
 // not close notif. A closed producer channel also ends dispatch.
 func (m *monitor) run() {
 	defer close(m.done)
-	defer m.unsubscribeReplay()
+	defer func() {
+		if m.unsubscribeReplay != nil {
+			m.unsubscribeReplay()
+		}
+		if m.unsubscribeDown != nil {
+			m.unsubscribeDown()
+		}
+	}()
 	for {
 		// Prefer the stop signal even if a failed unsubscribe left a
 		// producer continuously ready to send.
@@ -417,6 +460,8 @@ func (m *monitor) handleEvent(ev *interfaces.SwInterfaceEvent) {
 			m.b.evictStaleAtLiveIndex(ev.SwIfIndex, details)
 			return
 		}
+		m.clearSeenUp(idx)
+		m.b.linkHold().OnDeleted(idx)
 		m.publicationMu.Lock()
 		defer m.publicationMu.Unlock()
 		for key, payload := range m.addresses {
@@ -438,9 +483,13 @@ func (m *monitor) handleEvent(ev *interfaces.SwInterfaceEvent) {
 		return
 	}
 	if ev.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0 {
+		m.markSeenUp(idx)
 		m.emit(ifaceevents.EventUp, stateEventPayload{
 			Name: name, Index: int(idx),
 		})
+		return
+	}
+	if m.shouldSuppressDown(idx) {
 		return
 	}
 	m.emit(ifaceevents.EventDown, stateEventPayload{
@@ -448,17 +497,151 @@ func (m *monitor) handleEvent(ev *interfaces.SwInterfaceEvent) {
 	})
 }
 
+func (b *vppBackendImpl) clearMonitorSeenUp(idx uint32) {
+	b.monMu.Lock()
+	m := b.mon
+	b.monMu.Unlock()
+	if m == nil {
+		return
+	}
+	m.clearSeenUp(idx)
+}
+
+func (m *monitor) seedSeenUp(details []interfaces.SwInterfaceDetails) {
+	m.seenUpMu.Lock()
+	defer m.seenUpMu.Unlock()
+	if m.seenUp == nil {
+		m.seenUp = make(map[uint32]bool)
+	}
+	for i := range details {
+		if details[i].Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0 {
+			m.seenUp[uint32(details[i].SwIfIndex)] = true
+		}
+	}
+}
+
+func (m *monitor) markSeenUp(idx uint32) {
+	m.seenUpMu.Lock()
+	if m.seenUp == nil {
+		m.seenUp = make(map[uint32]bool)
+	}
+	m.seenUp[idx] = true
+	m.seenUpMu.Unlock()
+}
+
+func (m *monitor) clearSeenUp(idx uint32) {
+	m.seenUpMu.Lock()
+	delete(m.seenUp, idx)
+	m.seenUpMu.Unlock()
+}
+
+func (m *monitor) isSeenUp(idx uint32) bool {
+	m.seenUpMu.Lock()
+	defer m.seenUpMu.Unlock()
+	return m.seenUp[idx]
+}
+
+// shouldSuppressDown reports whether a non-deleted SwInterfaceEvent without
+// ADMIN_UP must stay silent while Ze still has a try to raise idx. It
+// suppresses waiting links via LinkHold.ShouldSuppressDown and also covers
+// VPP's creation notification that can arrive between Create* and SetAdminUp
+// for a freshly created link that has never been up.
+func (m *monitor) shouldSuppressDown(idx uint32) bool {
+	hold := m.b.linkHold()
+	if hold.ShouldSuppressDown(idx) {
+		return true
+	}
+	if !hold.DesiredHold() {
+		return false
+	}
+	if m.isSeenUp(idx) {
+		return false
+	}
+	if !hold.ShouldWait(idx) {
+		return false
+	}
+	for _, link := range hold.WaitingLinks(false) {
+		if link.SwIfIndex == idx {
+			// Already in waiting and ShouldSuppressDown returned false:
+			// LinkHold marked it terminal-down.
+			return false
+		}
+	}
+	return true
+}
+
+// handleTerminalDown emits one interface/down event when LinkHold reports that
+// Ze has no further try to raise link (rules refused or raise refused).
+func (m *monitor) handleTerminalDown(link vppcomp.WaitingLink) {
+	if link.Owner != m.b.linkOwnerID() {
+		return
+	}
+	m.publicationMu.Lock()
+	defer m.publicationMu.Unlock()
+	select {
+	case <-m.stopped:
+		return
+	default:
+	}
+	name, hasName := m.b.names.lookupName(link.SwIfIndex)
+	if !hasName {
+		if link.Name == "" {
+			var bIdx textbuf.Buffer
+			name = bIdx.Reset().Str("sw_if_index_").Int(int64(link.SwIfIndex)).String()
+		} else {
+			name = link.Name
+		}
+	}
+	m.emit(ifaceevents.EventDown, stateEventPayload{
+		Name: name, Index: int(link.SwIfIndex),
+	})
+}
+
+// collectMissedUpsLocked checks live VPP interface flags from details against
+// links that waited before this monitor started, returning EventUp payloads
+// for any link that went admin up while no monitor was listening. The caller
+// MUST hold b.monMu.
+func (m *monitor) collectMissedUpsLocked(details []interfaces.SwInterfaceDetails) []stateEventPayload {
+	waited := m.b.drainWaitedBeforeMonitorLocked()
+	if len(waited) == 0 {
+		return nil
+	}
+	var ups []stateEventPayload
+	for i := range details {
+		idx := uint32(details[i].SwIfIndex)
+		savedName, ok := waited[idx]
+		if !ok {
+			continue
+		}
+		if details[i].Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP == 0 {
+			continue
+		}
+		name, hasName := m.b.names.lookupName(idx)
+		if !hasName {
+			if savedName == "" {
+				name = trimCString(details[i].InterfaceName)
+			} else {
+				name = savedName
+			}
+		}
+		ups = append(ups, stateEventPayload{
+			Name: name, Index: int(idx),
+		})
+	}
+	return ups
+}
+
 // seedAddresses MUST run while addressMu excludes complete Add/Remove calls.
 // No event is emitted until the monitor is installed and a consumer asks.
-func (m *monitor) seedAddresses() error {
+func (m *monitor) seedAddresses() ([]interfaces.SwInterfaceDetails, error) {
 	details, err := m.b.dumpAllRaw()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for i := range details {
 		var info iface.InterfaceInfo
 		if err := m.b.fillAddresses(&info, details[i].SwIfIndex); err != nil {
-			return err
+			return nil, err
 		}
 		name, found := m.b.names.lookupName(uint32(details[i].SwIfIndex))
 		if !found {
@@ -468,7 +651,7 @@ func (m *monitor) seedAddresses() error {
 		for _, address := range info.Addresses {
 			ip, err := netip.ParseAddr(address.Address)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			ip = ip.Unmap()
 			if ip.IsUnspecified() {
@@ -479,7 +662,7 @@ func (m *monitor) seedAddresses() error {
 			}
 			prefix := netip.PrefixFrom(ip, address.PrefixLength)
 			if !prefix.IsValid() {
-				return fmt.Errorf("ifacevpp: invalid address prefix %q/%d in interface dump", address.Address, address.PrefixLength)
+				return nil, fmt.Errorf("ifacevpp: invalid address prefix %q/%d in interface dump", address.Address, address.PrefixLength)
 			}
 			m.addresses[addressKey{index: details[i].SwIfIndex, prefix: prefix}] = addrEventPayload{
 				Name: parent, Unit: unit, Index: int(details[i].SwIfIndex),
@@ -487,7 +670,7 @@ func (m *monitor) seedAddresses() error {
 			}
 		}
 	}
-	return nil
+	return details, nil
 }
 
 func (m *monitor) requestReplay() {
