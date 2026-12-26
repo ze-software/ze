@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
-	"os"
 	"os/signal"
 	"sync"
 	"syscall"
@@ -291,14 +290,14 @@ func buildPPPoEDiscovery(code byte, sid uint16, hostUniq, cookie []byte) []byte 
 	var tags []byte
 	// Service-Name = "internet"
 	svc := "internet"
-	tags = append(tags, byte(pppoeTagService>>8), byte(pppoeTagService), 0, byte(len(svc)))
+	tags = append(tags, byte(pppoeTagService>>8), byte(pppoeTagService&0xff), 0, byte(len(svc)))
 	tags = append(tags, svc...)
 	if len(hostUniq) > 0 {
-		tags = append(tags, byte(pppoeTagHostUniq>>8), byte(pppoeTagHostUniq), 0, byte(len(hostUniq)))
+		tags = append(tags, byte(pppoeTagHostUniq>>8), byte(pppoeTagHostUniq&0xff), 0, byte(len(hostUniq)))
 		tags = append(tags, hostUniq...)
 	}
 	if len(cookie) > 0 {
-		tags = append(tags, byte(pppoeTagACCookie>>8), byte(pppoeTagACCookie), byte(len(cookie)>>8), byte(len(cookie)))
+		tags = append(tags, byte(pppoeTagACCookie>>8), byte(pppoeTagACCookie&0xff), byte(len(cookie)>>8), byte(len(cookie)))
 		tags = append(tags, cookie...)
 	}
 	pkt := make([]byte, 6+len(tags))
@@ -541,17 +540,6 @@ func markPPPoEUpIfReady(s *fwWaitPPPoESession) {
 }
 
 // --- IPv4 / UDP / Fragment / VLAN-0 packet builders & AC-14 rate probes ---
-
-func ipv4HeaderChecksum(hdr []byte) uint16 {
-	var sum uint32
-	for i := 0; i+1 < len(hdr); i += 2 {
-		sum += uint32(binary.BigEndian.Uint16(hdr[i : i+2]))
-	}
-	for sum>>16 != 0 {
-		sum = (sum & 0xffff) + (sum >> 16)
-	}
-	return ^uint16(sum)
-}
 
 func buildIPv4UDPPacket(src, dst [4]byte, srcPort, dstPort uint16, seq uint64, tag string) []byte {
 	const payloadLen = 32

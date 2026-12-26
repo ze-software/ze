@@ -200,4 +200,41 @@ func TestVPPStubInjectRefusesOneReplyWhileItsFileExists(t *testing.T) {
 	if len(state.acls.snapshotACLs(^uint32(0))) != 1 {
 		t.Fatal("recovered acl_add_replace did not store the ACL")
 	}
+
+	// refuse-once refuses one request and consumes its trigger file so the very
+	// next request succeeds automatically (used for late-refusal fallback).
+	oncePath := filepath.Join(t.TempDir(), "refuse-once")
+	if err := os.WriteFile(oncePath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state.silent = make(vppStubSilence)
+	if err := state.silent.add(message + vppStubInjectRefuseOnce + oncePath); err != nil {
+		t.Fatalf("add refuse-once injection: %v", err)
+	}
+	if err := state.silent.check(state.messages); err != nil {
+		t.Fatalf("check refuse-once injection: %v", err)
+	}
+	frames, err = vppStubNativeExchange(t, state,
+		vppStubNativeRequest{message: req, context: 13},
+		vppStubNativeRequest{message: req, context: 14},
+	)
+	if err != nil {
+		t.Fatalf("refuse-once exchange: %v", err)
+	}
+	if len(frames) != 2 {
+		t.Fatalf("refuse-once frames = %d, want 2", len(frames))
+	}
+	var firstReply, secondReply govppacl.ACLAddReplaceReply
+	if err := firstReply.Unmarshal(frames[0].body); err != nil {
+		t.Fatal(err)
+	}
+	if err := secondReply.Unmarshal(frames[1].body); err != nil {
+		t.Fatal(err)
+	}
+	if firstReply.Retval != int32(api.UNSPECIFIED) {
+		t.Fatalf("refuse-once first retval = %d, want %d", firstReply.Retval, api.UNSPECIFIED)
+	}
+	if secondReply.Retval != 0 {
+		t.Fatalf("refuse-once second retval = %d, want 0", secondReply.Retval)
+	}
 }

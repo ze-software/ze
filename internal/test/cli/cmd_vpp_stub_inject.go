@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	vppStubInjectNoReply = ":no-reply:while="
-	vppStubInjectRefuse  = ":refuse:while="
+	vppStubInjectNoReply    = ":no-reply:while="
+	vppStubInjectRefuse     = ":refuse:while="
+	vppStubInjectRefuseOnce = ":refuse-once:while="
 )
 
 // vppStubFaultKind identifies the fault injected for one message while its
@@ -27,6 +28,7 @@ const (
 	vppStubFaultUnspecified vppStubFaultKind = iota
 	vppStubFaultNoReply
 	vppStubFaultRefuse
+	vppStubFaultRefuseOnce
 )
 
 type vppStubFault struct {
@@ -59,11 +61,14 @@ func parseVPPStubFault(value string) (string, vppStubFault, error) {
 	if name, path, found := strings.Cut(value, vppStubInjectNoReply); found {
 		return validateVPPStubFault(name, vppStubFaultNoReply, path, vppStubInjectNoReply)
 	}
+	if name, path, found := strings.Cut(value, vppStubInjectRefuseOnce); found {
+		return validateVPPStubFault(name, vppStubFaultRefuseOnce, path, vppStubInjectRefuseOnce)
+	}
 	if name, path, found := strings.Cut(value, vppStubInjectRefuse); found {
 		return validateVPPStubFault(name, vppStubFaultRefuse, path, vppStubInjectRefuse)
 	}
-	return "", vppStubFault{}, fmt.Errorf("want <message>%s<path> or <message>%s<path>",
-		vppStubInjectNoReply, vppStubInjectRefuse)
+	return "", vppStubFault{}, fmt.Errorf("want <message>%s<path>, <message>%s<path>, or <message>%s<path>",
+		vppStubInjectNoReply, vppStubInjectRefuse, vppStubInjectRefuseOnce)
 }
 
 func validateVPPStubFault(name string, kind vppStubFaultKind, path, marker string) (string, vppStubFault, error) {
@@ -89,7 +94,7 @@ func (silence vppStubSilence) check(messages map[string]vppStubMessage) error {
 		if !ok {
 			return fmt.Errorf("--inject: %s has no %s_reply to intercept", name, name)
 		}
-		if rule.kind == vppStubFaultRefuse {
+		if rule.kind == vppStubFaultRefuse || rule.kind == vppStubFaultRefuseOnce {
 			if _, err := refusalReplyBody(replyMsg); err != nil {
 				return fmt.Errorf("--inject: %s cannot be refused: %w", name, err)
 			}
@@ -112,6 +117,10 @@ func (silence vppStubSilence) active(name string) (vppStubFaultKind, error) {
 	}
 	if err != nil {
 		return vppStubFaultUnspecified, fmt.Errorf("look up the fault file of %s: %w", name, err)
+	}
+	if rule.kind == vppStubFaultRefuseOnce {
+		_ = os.Remove(rule.path)
+		return vppStubFaultRefuse, nil
 	}
 	return rule.kind, nil
 }
