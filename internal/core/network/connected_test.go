@@ -58,3 +58,35 @@ func TestSharesSubnet(t *testing.T) {
 		})
 	}
 }
+
+// TestInterfaceReadersUnknownInstanceFailsClosed verifies that querying an
+// absent named network instance returns empty results without falling back to
+// the default instance, while "" and "default" read the default instance.
+//
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-40 -- unknown/absent VRF fails
+// closed on InterfaceAddrsInInstance, InterfacePrefixesInInstance, and
+// AddressInDetectionInInstance across Linux and non-Linux builds.
+// PREVENTS: An absent VRF reading host default-instance addresses.
+func TestInterfaceReadersUnknownInstanceFailsClosed(t *testing.T) {
+	defaultPrefixes, err := InterfacePrefixesInInstance("default")
+	require.NoError(t, err)
+	require.NotEmpty(t, defaultPrefixes, "default instance reports no interface prefixes")
+	assert.True(t, SharesSubnet(defaultPrefixes, netip.MustParseAddr("127.0.0.1")))
+
+	emptyDefault, err := InterfacePrefixesInInstance("")
+	require.NoError(t, err)
+	assert.Equal(t, defaultPrefixes, emptyDefault)
+
+	const absent = "ze-nonexistent-vrf-999"
+	addrs, err := InterfaceAddrsInInstance(absent)
+	require.NoError(t, err)
+	assert.Empty(t, addrs, "absent VRF must not fall back to default addresses")
+
+	prefixes, err := InterfacePrefixesInInstance(absent)
+	require.NoError(t, err)
+	assert.Empty(t, prefixes, "absent VRF must not fall back to default prefixes")
+
+	detecting, err := AddressInDetectionInInstance(absent, netip.MustParseAddr("::1"))
+	require.NoError(t, err)
+	assert.False(t, detecting, "absent VRF must fail closed for DAD")
+}

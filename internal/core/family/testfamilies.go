@@ -8,37 +8,30 @@ import "log/slog"
 // Call from TestMain in packages that need Family.String() or LookupFamily().
 // Safe to call multiple times (re-registration with same values is a no-op).
 func RegisterTestFamilies() {
-	families := []struct {
-		afi      AFI
-		safi     SAFI
-		afiName  string
-		safiName string
-	}{
-		{AFIIPv4, SAFIUnicast, afiNameIPv4, "unicast"},
-		{AFIIPv6, SAFIUnicast, afiNameIPv6, "unicast"},
-		{AFIIPv4, SAFIMulticast, afiNameIPv4, "multicast"},
-		{AFIIPv6, SAFIMulticast, afiNameIPv6, "multicast"},
-		{AFIIPv4, SAFIMPLSLabel, afiNameIPv4, "mpls-label"},
-		{AFIIPv6, SAFIMPLSLabel, afiNameIPv6, "mpls-label"},
-		{AFIIPv4, SAFIVPN, afiNameIPv4, "mpls-vpn"},
-		{AFIIPv6, SAFIVPN, afiNameIPv6, "mpls-vpn"},
-		{AFIL2VPN, SAFIEVPN, afiNameL2VPN, "evpn"},
-		{AFIIPv4, SAFIFlowSpec, afiNameIPv4, "flow"},
-		{AFIIPv6, SAFIFlowSpec, afiNameIPv6, "flow"},
-		{AFIIPv4, SAFIFlowSpecVPN, afiNameIPv4, "flow-vpn"},
-		{AFIIPv6, SAFIFlowSpecVPN, afiNameIPv6, "flow-vpn"},
-		{AFIIPv4, SAFIMVPN, afiNameIPv4, "mvpn"},
-		{AFIIPv6, SAFIMVPN, afiNameIPv6, "mvpn"},
-		{AFIL2VPN, SAFIVPLS, afiNameL2VPN, "vpls"},
-		{AFIIPv4, SAFIRTC, afiNameIPv4, "rtc"},
-		{AFIIPv4, SAFIMUP, afiNameIPv4, "mup"},
-		{AFIIPv6, SAFIMUP, afiNameIPv6, "mup"},
-		{AFIBGPLS, SAFIBGPLinkState, afiNameBGPLS, "bgp-ls"},
-		{AFIBGPLS, SAFIBGPLinkStateVPN, afiNameBGPLS, "bgp-ls-vpn"},
+	families := []FamilyRegistration{
+		{AFI: AFIIPv4, SAFI: SAFIUnicast, AFIName: afiNameIPv4, SAFIName: "unicast", SupportsNetworkInstance: true},
+		{AFI: AFIIPv6, SAFI: SAFIUnicast, AFIName: afiNameIPv6, SAFIName: "unicast", SupportsNetworkInstance: true},
+		{AFI: AFIIPv4, SAFI: SAFIMulticast, AFIName: afiNameIPv4, SAFIName: "multicast"},
+		{AFI: AFIIPv6, SAFI: SAFIMulticast, AFIName: afiNameIPv6, SAFIName: "multicast"},
+		{AFI: AFIIPv4, SAFI: SAFIMPLSLabel, AFIName: afiNameIPv4, SAFIName: "mpls-label"},
+		{AFI: AFIIPv6, SAFI: SAFIMPLSLabel, AFIName: afiNameIPv6, SAFIName: "mpls-label"},
+		{AFI: AFIIPv4, SAFI: SAFIVPN, AFIName: afiNameIPv4, SAFIName: "mpls-vpn"},
+		{AFI: AFIIPv6, SAFI: SAFIVPN, AFIName: afiNameIPv6, SAFIName: "mpls-vpn"},
+		{AFI: AFIL2VPN, SAFI: SAFIEVPN, AFIName: afiNameL2VPN, SAFIName: "evpn"},
+		{AFI: AFIIPv4, SAFI: SAFIFlowSpec, AFIName: afiNameIPv4, SAFIName: "flow"},
+		{AFI: AFIIPv6, SAFI: SAFIFlowSpec, AFIName: afiNameIPv6, SAFIName: "flow"},
+		{AFI: AFIIPv4, SAFI: SAFIFlowSpecVPN, AFIName: afiNameIPv4, SAFIName: "flow-vpn"},
+		{AFI: AFIIPv6, SAFI: SAFIFlowSpecVPN, AFIName: afiNameIPv6, SAFIName: "flow-vpn"},
+		{AFI: AFIIPv4, SAFI: SAFIMVPN, AFIName: afiNameIPv4, SAFIName: "mvpn"},
+		{AFI: AFIIPv6, SAFI: SAFIMVPN, AFIName: afiNameIPv6, SAFIName: "mvpn"},
+		{AFI: AFIL2VPN, SAFI: SAFIVPLS, AFIName: afiNameL2VPN, SAFIName: "vpls"},
+		{AFI: AFIIPv4, SAFI: SAFIRTC, AFIName: afiNameIPv4, SAFIName: "rtc"},
+		{AFI: AFIIPv4, SAFI: SAFIMUP, AFIName: afiNameIPv4, SAFIName: "mup"},
+		{AFI: AFIIPv6, SAFI: SAFIMUP, AFIName: afiNameIPv6, SAFIName: "mup"},
+		{AFI: AFIBGPLS, SAFI: SAFIBGPLinkState, AFIName: afiNameBGPLS, SAFIName: "bgp-ls"},
+		{AFI: AFIBGPLS, SAFI: SAFIBGPLinkStateVPN, AFIName: afiNameBGPLS, SAFIName: "bgp-ls-vpn"},
 	}
-	for _, f := range families {
-		if _, err := RegisterFamily(f.afi, f.safi, f.afiName, f.safiName); err != nil {
-			slog.Error("RegisterTestFamilies failed", "afi", f.afi, "safi", f.safi, "error", err)
-		}
+	if _, err := RegisterFamilyBatch(families); err != nil {
+		slog.Error("RegisterTestFamilies failed", "error", err)
 	}
 }

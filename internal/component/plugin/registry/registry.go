@@ -32,6 +32,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -255,6 +256,15 @@ type Registration struct {
 	// receives, and is checked against that send grant. Without the
 	// declaration the fast path cannot tell which process's grants to read.
 	RelaysOnRSFastPath bool
+
+	// SupportsNetworkInstance declares that this plugin isolates and serves
+	// named network instances in one multi-VRF process (Option B2). A plugin
+	// whose ConfigRoots or ConfigReads carries a `network/instance/*/` wildcard
+	// root satisfies PluginSupportsNetworkInstance automatically without
+	// setting this field; plugins with no per-instance config root (such as
+	// stateless attribute, decorator, or bus-only plugins) set it explicitly.
+	// Unmarked plugins run in the default instance only.
+	SupportsNetworkInstance bool
 
 	YANG *model.Module // immutable linked declaration, nil if the plugin has no YANG
 
@@ -1767,6 +1777,40 @@ func NeedsDataPlane(name string) bool {
 
 	reg, ok := plugins[name]
 	return ok && reg.NeedsDataPlane
+}
+
+// networkInstanceRootPrefix is the declared-root prefix identifying a
+// per-network-instance configuration block (`network/instance/*/<block>`).
+const networkInstanceRootPrefix = ni.ConfigRoot + "/" + ni.InstanceListKey + "/" + AnyEntry + "/"
+
+// PluginSupportsNetworkInstance reports whether the registered plugin named
+// name runs across named network instances. A plugin qualifies when its
+// Registration sets SupportsNetworkInstance or declares a `network/instance/*/`
+// wildcard root in ConfigRoots or ConfigReads. Unregistered and unmarked
+// plugins answer false (fail closed: default instance only). Safe for
+// concurrent use.
+func PluginSupportsNetworkInstance(name string) bool {
+	mu.RLock()
+	reg := plugins[name]
+	mu.RUnlock()
+	return registrationSupportsNetworkInstance(reg)
+}
+
+func registrationSupportsNetworkInstance(reg *Registration) bool {
+	if reg == nil {
+		return false
+	}
+	if reg.SupportsNetworkInstance {
+		return true
+	}
+	if slices.ContainsFunc(reg.ConfigRoots, hasNetworkInstanceRootPrefix) {
+		return true
+	}
+	return slices.ContainsFunc(reg.ConfigReads, hasNetworkInstanceRootPrefix)
+}
+
+func hasNetworkInstanceRootPrefix(root string) bool {
+	return strings.HasPrefix(root, networkInstanceRootPrefix)
 }
 
 // ExitConfirmsCleanup reports whether the named plugin declares

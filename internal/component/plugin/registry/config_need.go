@@ -32,23 +32,27 @@ const AnyValue = "*"
 
 // ConfigNeed is one config value of the owner's that needs a provider plugin.
 //
-// A config holds the need when the leaf at Path carries Value (or, when Value
-// is AnyValue, holds any present non-empty leaf, non-empty leaf-list, or
-// container). The build meets the need when any plugin Providers names is
-// registered in it. The config component refuses a config that holds a need its
-// build does not meet (internal/component/config/optional_provider.go).
+// A config holds the need when the leaf at Path carries Value, when Path ends
+// at a YANG list (not followed by AnyEntry) and the list holds an entry keyed
+// by Value, or when Value is AnyValue and Path holds any present non-empty
+// leaf, non-empty leaf-list, or container. The build meets the need when any
+// plugin Providers names is registered in it. The config component refuses a
+// config that holds a need its build does not meet
+// (internal/component/config/optional_provider.go).
 //
 // The registry stays a leaf: it holds the declaration only. The config
 // component reads it through All() and evaluates it over the parsed tree.
 type ConfigNeed struct {
-	// Path is the leaf as the operator writes it, one keyword per element:
-	// {"flow-export", "enrichment", "bgp"}. It MUST NOT be empty, and no
-	// element may be empty. A list on the path is followed by AnyEntry, so
-	// AnyEntry MUST NOT be the first or the last element.
+	// Path is the leaf or trailing YANG list as the operator writes it, one
+	// keyword per element: {"flow-export", "enrichment", "bgp"} or
+	// {"redistribute", "destination", AnyEntry, "import"}. It MUST NOT be empty,
+	// and no element may be empty. A list crossed mid-path is followed by
+	// AnyEntry, so AnyEntry MUST NOT be the first or the last element.
 	Path []string
-	// Value is the leaf's config text that needs a provider: "true" for a
-	// boolean, "vpp" for a backend name, or AnyValue to match any present
-	// non-empty leaf, non-empty leaf-list, or container. It MUST NOT be empty.
+	// Value is the leaf's config text (or trailing list entry key) that needs a
+	// provider: "true" for a boolean, "vpp" for a backend name, "connected" for
+	// an import list key, or AnyValue to match any present non-empty leaf,
+	// non-empty leaf-list, or container. It MUST NOT be empty.
 	Value string
 	// Providers are plugin names, any one of which meets the need. There MUST
 	// be at least one, and each MUST also be in the owner's

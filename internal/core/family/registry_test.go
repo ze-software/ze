@@ -422,6 +422,61 @@ func TestSuggestedFamilyName(t *testing.T) {
 	assert.Empty(t, name)
 }
 
+// TestSupportsNetworkInstance verifies the per-family network-instance mark on
+// base families, dynamic registrations, and batch rollback.
+//
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-20, AC-52 -- only IPv4Unicast and
+// IPv6Unicast carry the instance-capable mark by default; multicast, plugin
+// families, and newly registered families without the mark return false, and
+// UnregisterFamilyBatch clears both the registration and its instance mark.
+// PREVENTS: Central allowlists drifting from the family registry, or stale
+// instance marks surviving a failed plugin startup rollback.
+func TestSupportsNetworkInstance(t *testing.T) {
+	assert.True(t, SupportsNetworkInstance(IPv4Unicast), "IPv4Unicast must support network instances")
+	assert.True(t, SupportsNetworkInstance(IPv6Unicast), "IPv6Unicast must support network instances")
+	assert.False(t, SupportsNetworkInstance(IPv4Multicast), "IPv4Multicast must not support network instances")
+	assert.False(t, SupportsNetworkInstance(IPv6Multicast), "IPv6Multicast must not support network instances")
+	assert.False(t, SupportsNetworkInstance(Family{AFI: AFIL2VPN, SAFI: SAFIEVPN}), "EVPN must not support network instances")
+	assert.False(t, SupportsNetworkInstance(Family{AFI: 65001, SAFI: 201}), "unregistered family must return false")
+
+	withCleanRegistry(t, func() {
+		RegisterTestFamilies()
+		assert.True(t, SupportsNetworkInstance(IPv4Unicast))
+		assert.True(t, SupportsNetworkInstance(IPv6Unicast))
+		assert.False(t, SupportsNetworkInstance(IPv4Multicast))
+		assert.False(t, SupportsNetworkInstance(IPv6Multicast))
+		assert.False(t, SupportsNetworkInstance(Family{AFI: AFIL2VPN, SAFI: SAFIEVPN}))
+		assert.False(t, SupportsNetworkInstance(Family{AFI: AFIIPv4, SAFI: SAFIFlowSpec}))
+		assert.False(t, SupportsNetworkInstance(Family{AFI: AFIIPv4, SAFI: SAFIVPN}))
+		assert.False(t, SupportsNetworkInstance(Family{AFI: AFIBGPLS, SAFI: SAFIBGPLinkState}))
+
+		unmarked, err := RegisterFamily(AFIIPv4, SAFI(240), afiNameIPv4, "test-unmarked")
+		require.NoError(t, err)
+		assert.False(t, SupportsNetworkInstance(unmarked), "family registered without the mark must return false")
+
+		batchReqs := []FamilyRegistration{
+			{AFI: AFIIPv4, SAFI: SAFI(241), AFIName: afiNameIPv4, SAFIName: "test-batch-unmarked"},
+			{AFI: AFIIPv6, SAFI: SAFI(242), AFIName: afiNameIPv6, SAFIName: "test-batch-marked", SupportsNetworkInstance: true},
+		}
+		added, err := RegisterFamilyBatch(batchReqs)
+		require.NoError(t, err)
+		require.Len(t, added, 2)
+
+		batchUnmarked := Family{AFI: AFIIPv4, SAFI: SAFI(241)}
+		batchMarked := Family{AFI: AFIIPv6, SAFI: SAFI(242)}
+		assert.False(t, SupportsNetworkInstance(batchUnmarked))
+		assert.True(t, SupportsNetworkInstance(batchMarked))
+
+		UnregisterFamilyBatch(added)
+		_, ok := LookupFamily("ipv4/test-batch-unmarked")
+		assert.False(t, ok, "unmarked batch family must be removed on unregister")
+		_, ok = LookupFamily("ipv6/test-batch-marked")
+		assert.False(t, ok, "marked batch family must be removed on unregister")
+		assert.False(t, SupportsNetworkInstance(batchMarked), "instance mark must be cleared on unregister")
+		assert.True(t, SupportsNetworkInstance(IPv4Unicast), "unrelated instance marks must survive rollback")
+	})
+}
+
 // BenchmarkFamilyString verifies the read path is zero-allocation for registered families.
 //
 // VALIDATES: AC-11 -- Family.String() zero allocation for registered families.

@@ -53,31 +53,34 @@ func afiSlot(a AFI) int {
 // Old snapshots are kept alive by the GC as long as any string returned via
 // unsafe.String references their pack buffer.
 type registry struct {
-	pack         []byte                     // [spans N*4][string data] contiguous
-	idx          [familyAFISlots][256]uint8 // [afiSlot][SAFI] -> 1-based span index
-	afiNames     map[AFI]string             // immutable snapshot for AFI.String()
-	safiNames    map[SAFI]string            // immutable snapshot for SAFI.String()
-	familyByName map[string]Family          // immutable snapshot for LookupFamily()
-	afiByName    map[string]AFI             // immutable snapshot for LookupAFI()
-	safiByName   map[string]SAFI            // immutable snapshot for LookupSAFI()
+	pack            []byte                     // [spans N*4][string data] contiguous
+	idx             [familyAFISlots][256]uint8 // [afiSlot][SAFI] -> 1-based span index
+	afiNames        map[AFI]string             // immutable snapshot for AFI.String()
+	safiNames       map[SAFI]string            // immutable snapshot for SAFI.String()
+	familyByName    map[string]Family          // immutable snapshot for LookupFamily()
+	afiByName       map[string]AFI             // immutable snapshot for LookupAFI()
+	safiByName      map[string]SAFI            // immutable snapshot for LookupSAFI()
+	instanceCapable map[Family]struct{}        // immutable snapshot for SupportsNetworkInstance()
 }
 
 // familyRegistration holds one entry collected by RegisterFamily.
 type familyRegistration struct {
-	afi      AFI
-	safi     SAFI
-	afiName  string
-	safiName string
+	afi                     AFI
+	safi                    SAFI
+	afiName                 string
+	safiName                string
+	supportsNetworkInstance bool
 }
 
 // FamilyRegistration describes one runtime family registration request.
 // RegisterFamilyBatch uses this value type so callers can validate and commit
 // a plugin's declared families as one atomic batch.
 type FamilyRegistration struct {
-	AFI      AFI
-	SAFI     SAFI
-	AFIName  string
-	SAFIName string
+	AFI                     AFI
+	SAFI                    SAFI
+	AFIName                 string
+	SAFIName                string
+	SupportsNetworkInstance bool
 }
 
 var (
@@ -104,11 +107,12 @@ func initEmptyState() bool {
 
 func newEmptyState() *registry {
 	return &registry{
-		afiNames:     map[AFI]string{},
-		safiNames:    map[SAFI]string{},
-		familyByName: map[string]Family{},
-		afiByName:    map[string]AFI{},
-		safiByName:   map[string]SAFI{},
+		afiNames:        map[AFI]string{},
+		safiNames:       map[SAFI]string{},
+		familyByName:    map[string]Family{},
+		afiByName:       map[string]AFI{},
+		safiByName:      map[string]SAFI{},
+		instanceCapable: map[Family]struct{}{},
 	}
 }
 
@@ -118,14 +122,14 @@ func newEmptyState() *registry {
 // implementation supports. They live in the family package (not in a plugin)
 // because they are protocol-defined, not feature-defined.
 //
-// Plugin-specific families (FlowSpec, EVPN, MVPN, etc.) live in their plugins
-// per the registration ownership pattern.
+// Only IPv4 unicast and IPv6 unicast carry the network-instance mark; multicast
+// and every plugin family without the mark are refused inside named instances.
 //
 // Declaration order matters: these vars must be initialized AFTER initEmptyState
 // above so that MustRegister sees a non-nil state pointer.
 var (
-	IPv4Unicast   = MustRegister(AFIIPv4, SAFIUnicast, afiNameIPv4, "unicast")
-	IPv6Unicast   = MustRegister(AFIIPv6, SAFIUnicast, afiNameIPv6, "unicast")
+	IPv4Unicast   = mustRegisterInstanceCapable(AFIIPv4, SAFIUnicast, afiNameIPv4, "unicast")
+	IPv6Unicast   = mustRegisterInstanceCapable(AFIIPv6, SAFIUnicast, afiNameIPv6, "unicast")
 	IPv4Multicast = MustRegister(AFIIPv4, SAFIMulticast, afiNameIPv4, "multicast")
 	IPv6Multicast = MustRegister(AFIIPv6, SAFIMulticast, afiNameIPv6, "multicast")
 )
@@ -136,54 +140,80 @@ var (
 // Re-registration with identical values is a no-op.
 // Re-registration with conflicting AFI or SAFI names returns an error.
 //
+// Families registered through RegisterFamily do not carry the network-instance
+// mark; validators refuse them inside named network instances unless registered
+// with SupportsNetworkInstance set.
+//
 // Called from plugin init() for internal plugins, and at runtime for external plugins.
 //
 // Concurrency: writers serialize through writeMu. Readers never block on
 // RegisterFamily because they read state.Load() instead of taking writeMu.
 func RegisterFamily(afi AFI, safi SAFI, afiName, safiName string) (Family, error) {
+	return registerFamily(FamilyRegistration{
+		AFI:      afi,
+		SAFI:     safi,
+		AFIName:  afiName,
+		SAFIName: safiName,
+	})
+}
+
+func registerFamily(req FamilyRegistration) (Family, error) {
 	writeMu.Lock()
 	defer writeMu.Unlock()
 
-	if afiName == "" || safiName == "" {
-		return Family{}, fmt.Errorf("%w: AFI %d SAFI %d", ErrEmptyName, afi, safi)
+	if req.AFIName == "" {
+		return Family{}, fmt.Errorf("%w: AFI %d SAFI %d", ErrEmptyName, req.AFI, req.SAFI)
+	}
+	if req.SAFIName == "" {
+		return Family{}, fmt.Errorf("%w: AFI %d SAFI %d", ErrEmptyName, req.AFI, req.SAFI)
 	}
 
 	cur := state.Load()
 
-	if existing, ok := cur.afiNames[afi]; ok {
-		if existing != afiName {
-			return Family{}, fmt.Errorf("%w: AFI %d is %q, got %q", ErrAFIConflict, afi, existing, afiName)
+	if existing, ok := cur.afiNames[req.AFI]; ok {
+		if existing != req.AFIName {
+			return Family{}, fmt.Errorf("%w: AFI %d is %q, got %q", ErrAFIConflict, req.AFI, existing, req.AFIName)
 		}
 	}
 
-	if existing, ok := cur.safiNames[safi]; ok {
-		if existing != safiName {
-			return Family{}, fmt.Errorf("%w: SAFI %d is %q, got %q", ErrSAFIConflict, safi, existing, safiName)
+	if existing, ok := cur.safiNames[req.SAFI]; ok {
+		if existing != req.SAFIName {
+			return Family{}, fmt.Errorf("%w: SAFI %d is %q, got %q", ErrSAFIConflict, req.SAFI, existing, req.SAFIName)
 		}
 	}
 
-	f := Family{AFI: afi, SAFI: safi}
+	f := Family{AFI: req.AFI, SAFI: req.SAFI}
 	var tb textbuf.Buffer
-	canonical := tb.Str(afiName).Byte('/').Str(safiName).String()
+	canonical := tb.Str(req.AFIName).Byte('/').Str(req.SAFIName).String()
 	if _, ok := cur.familyByName[canonical]; ok {
 		return f, nil
 	}
 
 	// Record in the write-only workspace, then build a fresh snapshot.
-	registrations = append(registrations, familyRegistration{afi: afi, safi: safi, afiName: afiName, safiName: safiName})
+	registrations = append(registrations, familyRegistration{
+		afi:                     req.AFI,
+		safi:                    req.SAFI,
+		afiName:                 req.AFIName,
+		safiName:                req.SAFIName,
+		supportsNetworkInstance: req.SupportsNetworkInstance,
+	})
 
 	next := &registry{
-		afiNames:     maps.Clone(cur.afiNames),
-		safiNames:    maps.Clone(cur.safiNames),
-		familyByName: maps.Clone(cur.familyByName),
-		afiByName:    maps.Clone(cur.afiByName),
-		safiByName:   maps.Clone(cur.safiByName),
+		afiNames:        maps.Clone(cur.afiNames),
+		safiNames:       maps.Clone(cur.safiNames),
+		familyByName:    maps.Clone(cur.familyByName),
+		afiByName:       maps.Clone(cur.afiByName),
+		safiByName:      maps.Clone(cur.safiByName),
+		instanceCapable: maps.Clone(cur.instanceCapable),
 	}
-	next.afiNames[afi] = afiName
-	next.safiNames[safi] = safiName
+	next.afiNames[req.AFI] = req.AFIName
+	next.safiNames[req.SAFI] = req.SAFIName
 	next.familyByName[canonical] = f
-	next.afiByName[afiName] = afi
-	next.safiByName[safiName] = safi
+	next.afiByName[req.AFIName] = req.AFI
+	next.safiByName[req.SAFIName] = req.SAFI
+	if req.SupportsNetworkInstance {
+		next.instanceCapable[f] = struct{}{}
+	}
 	next.pack, next.idx = buildPack(registrations)
 
 	state.Store(next)
@@ -200,24 +230,32 @@ func RegisterFamilyBatch(reqs []FamilyRegistration) ([]FamilyRegistration, error
 
 	cur := state.Load()
 	next := &registry{
-		afiNames:     maps.Clone(cur.afiNames),
-		safiNames:    maps.Clone(cur.safiNames),
-		familyByName: maps.Clone(cur.familyByName),
-		afiByName:    maps.Clone(cur.afiByName),
-		safiByName:   maps.Clone(cur.safiByName),
+		afiNames:        maps.Clone(cur.afiNames),
+		safiNames:       maps.Clone(cur.safiNames),
+		familyByName:    maps.Clone(cur.familyByName),
+		afiByName:       maps.Clone(cur.afiByName),
+		safiByName:      maps.Clone(cur.safiByName),
+		instanceCapable: maps.Clone(cur.instanceCapable),
 	}
 	nextRegistrations := append([]familyRegistration(nil), registrations...)
 	added := make([]FamilyRegistration, 0, len(reqs))
 
 	for _, req := range reqs {
-		if req.AFIName == "" || req.SAFIName == "" {
+		if req.AFIName == "" {
 			return nil, fmt.Errorf("%w: AFI %d SAFI %d", ErrEmptyName, req.AFI, req.SAFI)
 		}
-		if existing, ok := next.afiNames[req.AFI]; ok && existing != req.AFIName {
-			return nil, fmt.Errorf("%w: AFI %d is %q, got %q", ErrAFIConflict, req.AFI, existing, req.AFIName)
+		if req.SAFIName == "" {
+			return nil, fmt.Errorf("%w: AFI %d SAFI %d", ErrEmptyName, req.AFI, req.SAFI)
 		}
-		if existing, ok := next.safiNames[req.SAFI]; ok && existing != req.SAFIName {
-			return nil, fmt.Errorf("%w: SAFI %d is %q, got %q", ErrSAFIConflict, req.SAFI, existing, req.SAFIName)
+		if existing, ok := next.afiNames[req.AFI]; ok {
+			if existing != req.AFIName {
+				return nil, fmt.Errorf("%w: AFI %d is %q, got %q", ErrAFIConflict, req.AFI, existing, req.AFIName)
+			}
+		}
+		if existing, ok := next.safiNames[req.SAFI]; ok {
+			if existing != req.SAFIName {
+				return nil, fmt.Errorf("%w: SAFI %d is %q, got %q", ErrSAFIConflict, req.SAFI, existing, req.SAFIName)
+			}
 		}
 
 		f := Family{AFI: req.AFI, SAFI: req.SAFI}
@@ -232,8 +270,15 @@ func RegisterFamilyBatch(reqs []FamilyRegistration) ([]FamilyRegistration, error
 		next.familyByName[canonical] = f
 		next.afiByName[req.AFIName] = req.AFI
 		next.safiByName[req.SAFIName] = req.SAFI
+		if req.SupportsNetworkInstance {
+			next.instanceCapable[f] = struct{}{}
+		}
 		nextRegistrations = append(nextRegistrations, familyRegistration{
-			afi: req.AFI, safi: req.SAFI, afiName: req.AFIName, safiName: req.SAFIName,
+			afi:                     req.AFI,
+			safi:                    req.SAFI,
+			afiName:                 req.AFIName,
+			safiName:                req.SAFIName,
+			supportsNetworkInstance: req.SupportsNetworkInstance,
 		})
 		added = append(added, req)
 	}
@@ -265,7 +310,13 @@ func UnregisterFamilyBatch(reqs []FamilyRegistration) {
 	filtered := make([]familyRegistration, 0, len(registrations))
 	changed := false
 	for _, reg := range registrations {
-		req := FamilyRegistration{AFI: reg.afi, SAFI: reg.safi, AFIName: reg.afiName, SAFIName: reg.safiName}
+		req := FamilyRegistration{
+			AFI:                     reg.afi,
+			SAFI:                    reg.safi,
+			AFIName:                 reg.afiName,
+			SAFIName:                reg.safiName,
+			SupportsNetworkInstance: reg.supportsNetworkInstance,
+		}
 		if _, ok := remove[req]; ok {
 			changed = true
 			continue
@@ -290,6 +341,9 @@ func registryFromRegistrations(regs []familyRegistration) *registry {
 		next.familyByName[canonical] = f
 		next.afiByName[reg.afiName] = reg.afi
 		next.safiByName[reg.safiName] = reg.safi
+		if reg.supportsNetworkInstance {
+			next.instanceCapable[f] = struct{}{}
+		}
 	}
 	next.pack, next.idx = buildPack(regs)
 	return next
@@ -304,6 +358,29 @@ func MustRegister(afi AFI, safi SAFI, afiName, safiName string) Family {
 		panic("BUG: family.MustRegister: " + err.Error())
 	}
 	return f
+}
+
+func mustRegisterInstanceCapable(afi AFI, safi SAFI, afiName, safiName string) Family {
+	f, err := registerFamily(FamilyRegistration{
+		AFI:                     afi,
+		SAFI:                    safi,
+		AFIName:                 afiName,
+		SAFIName:                safiName,
+		SupportsNetworkInstance: true,
+	})
+	if err != nil {
+		panic("BUG: family.mustRegisterInstanceCapable: " + err.Error())
+	}
+	return f
+}
+
+// SupportsNetworkInstance reports whether f was registered as supported inside
+// named network instances. Families without the mark (and unregistered families)
+// return false so validators fail closed without a central allowlist.
+// Lock-free: reads from the current state snapshot.
+func SupportsNetworkInstance(f Family) bool {
+	_, ok := state.Load().instanceCapable[f]
+	return ok
 }
 
 // RegisteredFamilyNames returns all registered canonical family names.

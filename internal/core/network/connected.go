@@ -8,7 +8,16 @@ package network
 import (
 	"net"
 	"net/netip"
+
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
+
+func isDefaultInstance(instance string) bool {
+	if instance == "" {
+		return true
+	}
+	return instance == networkinstance.DefaultName
+}
 
 // ConnectedPrefixes returns the masked prefix of every address assigned to a
 // local interface of the default network instance, both families, in the order the
@@ -46,7 +55,19 @@ func ConnectedPrefixes() []netip.Prefix {
 // The host bits identify the local address; callers MUST preserve them when
 // checking whether a next hop belongs to this host. Read at lifecycle boundaries.
 func InterfacePrefixes() ([]netip.Prefix, error) {
-	addrs, err := InterfaceAddrs()
+	return InterfacePrefixesInInstance("")
+}
+
+// InterfacePrefixesInInstance returns each address of instance with its prefix
+// length. An empty instance or networkinstance.DefaultName reads the default
+// network instance; a named instance reads only that VRF device and its
+// enslaved member interfaces. An unknown or absent named instance returns an
+// empty slice without falling back to the default instance.
+//
+// The host bits identify the local address; callers MUST preserve them when
+// checking whether a next hop belongs to this host. Read at lifecycle boundaries.
+func InterfacePrefixesInInstance(instance string) ([]netip.Prefix, error) {
+	addrs, err := InterfaceAddrsInInstance(instance)
 	if err != nil {
 		return nil, err
 	}
@@ -61,16 +82,20 @@ func InterfacePrefixes() ([]netip.Prefix, error) {
 			continue
 		}
 		ones, bits := ipNet.Mask.Size()
-		if ones == 0 && bits == 0 {
-			// Size reports 0,0 for a non-canonical mask it cannot describe as a
-			// prefix length. Such an address names no subnet.
-			continue
+		if ones == 0 {
+			if bits == 0 {
+				// Size reports 0,0 for a non-canonical mask it cannot describe as a
+				// prefix length. Such an address names no subnet.
+				continue
+			}
 		}
 		addr = addr.Unmap()
-		if addr.Is4() && bits == 128 {
-			// A 4-byte address carrying a 16-byte mask: the length counts bits
-			// of the IPv4-mapped form, so rebase it on the 4-byte address.
-			ones -= 96
+		if addr.Is4() {
+			if bits == 128 {
+				// A 4-byte address carrying a 16-byte mask: the length counts bits
+				// of the IPv4-mapped form, so rebase it on the 4-byte address.
+				ones -= 96
+			}
 		}
 		prefix := netip.PrefixFrom(addr, ones)
 		if !prefix.IsValid() {

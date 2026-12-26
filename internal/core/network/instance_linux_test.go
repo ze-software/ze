@@ -361,3 +361,80 @@ func TestConnectedPrefixesLeaveOutMembers(t *testing.T) {
 		t.Error("the subnet is not connected although an interface of the default instance has it")
 	}
 }
+
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-40 -- InterfacePrefixesInInstance
+// and InterfaceAddrsInInstance isolate default, named VRFs with overlapping
+// addresses, and unknown/unowned VRFs on a real Linux netns.
+// PREVENTS: A named VRF reading default or sibling VRF addresses, or an absent
+// VRF falling back to the default instance.
+func TestInstanceAddressReadersIsolateVRFs(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	hand := vrftest.AddDevice(t, "hand", 900, "")
+	vrftest.AddDummy(t, "handmem", hand, "203.0.113.9/24")
+	vrftest.AddDummy(t, "outside", nil, "192.0.2.1/24", "198.51.100.1/24")
+
+	red := vrftest.AddDevice(t, "red", 1001, vrfnet.OwnedAliasPrefix+"red")
+	vrftest.AddAddress(t, red, "10.255.1.1/32")
+	vrftest.AddDummy(t, "redmem", red, "192.0.2.1/24", "2001:db8:1::1/64")
+
+	blue := vrftest.AddDevice(t, "blue", 1002, vrfnet.OwnedAliasPrefix+"blue")
+	vrftest.AddAddress(t, blue, "10.255.2.1/32")
+	vrftest.AddDummy(t, "bluemem", blue, "192.0.2.1/24", "2001:db8:2::1/64")
+
+	readGlobal := func(instance string) []string {
+		t.Helper()
+		prefixes, err := InterfacePrefixesInInstance(instance)
+		if err != nil {
+			t.Fatalf("InterfacePrefixesInInstance(%q): %v", instance, err)
+		}
+		out := make([]string, 0, len(prefixes))
+		for _, prefix := range prefixes {
+			if !prefix.Addr().IsLinkLocalUnicast() {
+				out = append(out, prefix.String())
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	defEmpty := readGlobal("")
+	defNamed := readGlobal("default")
+	if !slices.Equal(defEmpty, defNamed) {
+		t.Errorf("default instance mismatch: %v vs %v", defEmpty, defNamed)
+	}
+	for _, want := range []string{"192.0.2.1/24", "198.51.100.1/24", "203.0.113.9/24"} {
+		if !slices.Contains(defEmpty, want) {
+			t.Errorf("default instance missing %s: %v", want, defEmpty)
+		}
+	}
+	for _, forbidden := range []string{"10.255.1.1/32", "10.255.2.1/32", "2001:db8:1::1/64", "2001:db8:2::1/64"} {
+		if slices.Contains(defEmpty, forbidden) {
+			t.Errorf("default instance leaked VRF prefix %s: %v", forbidden, defEmpty)
+		}
+	}
+
+	wantRed := []string{"10.255.1.1/32", "192.0.2.1/24", "2001:db8:1::1/64"}
+	if gotRed := readGlobal("red"); !slices.Equal(gotRed, wantRed) {
+		t.Errorf("red prefixes = %v, want %v", gotRed, wantRed)
+	}
+
+	wantBlue := []string{"10.255.2.1/32", "192.0.2.1/24", "2001:db8:2::1/64"}
+	if gotBlue := readGlobal("blue"); !slices.Equal(gotBlue, wantBlue) {
+		t.Errorf("blue prefixes = %v, want %v", gotBlue, wantBlue)
+	}
+
+	for _, absent := range []string{"missing", "hand"} {
+		if got := readGlobal(absent); len(got) != 0 {
+			t.Errorf("absent/unowned instance %q returned %v, want empty", absent, got)
+		}
+		detecting, err := AddressInDetectionInInstance(absent, netip.MustParseAddr("2001:db8:1::1"))
+		if err != nil {
+			t.Errorf("AddressInDetectionInInstance(%q): %v", absent, err)
+		}
+		if detecting {
+			t.Errorf("absent/unowned instance %q reported DAD running", absent)
+		}
+	}
+}
