@@ -28,7 +28,7 @@ and all eight network sibling runtime doctor checks and diagnostic codes.
 | `masquerade` | `container network` | Default true: outbound traffic is source-translated |
 | `network NAME`, `address`, `mac-address` | `container instance` | An attachment, `ordered-by user`: the first entry is `eth0` inside the container |
 | `host-namespace network` | `container instance` | Shares the host network namespace. Refused beside `network`, `port`, or a `net.*` `sysctl` (V-1), with or without configured networks; `name-server` remains allowed |
-| `name-server` | `container instance` | Resolver addresses written into the container's `/etc/resolv.conf`; when absent, inherits `system name-server` followed by non-loopback `nameserver` entries from `/etc/resolv.conf`, deduplicated |
+| `name-server` | `container instance` | Resolver addresses written into the container's `/etc/resolv.conf`; when absent, inherits the router's selected DNS servers (configured `system name-server` or learned via DHCP/PPPoE/RA through `dnssource.Follower`), deduplicated with loopback addresses stripped; never reads the host's `/etc/resolv.conf` |
 | `enabled` | `container instance` | Default true, read as the runtime reads it. A disabled instance keeps its attachments and its addresses, and its ports are judged at verify but not translated |
 | `port NAME`: `protocol`, `public-address`, `public-port`, `container-port` | `container instance` | A published port: `protocol` tcp (the default) or udp; `public-address`, at most 16, the router addresses it is published on, none meaning every address in each family the instance's first network has a prefix of; `public-port` and `container-port`, one port or a first-last range from 1 to 65535, mandatory. At most 256 ports in one config |
 
@@ -265,7 +265,7 @@ The package registers two commands in the container plugin's command module:
 
 | Call | What it does |
 |------|--------------|
-| Contribute | Validates the instance name, resolves its nameservers (configured `name-server`, else `system name-server` followed by non-loopback entries from `/etc/resolv.conf`, deduplicated; empty writes `# no resolvers configured` and records `emptyResolvers`), atomically writes `/run/ze-container/resolv/<instance>.conf`, and returns it as a read-only `/etc/resolv.conf` mount |
+| Contribute | Validates the instance name, resolves its nameservers (configured `name-server`, else the router's selected DNS servers from `dnssource.Follower` with loopback stripped and deduplicated; empty writes `# no resolvers configured` and records `emptyResolvers` for `doctor-container-resolver-empty`), atomically writes `/run/ze-container/resolv/<instance>.conf`, and returns it as a read-only `/etc/resolv.conf` mount |
 | Created | For an attached instance: removes any link still recorded under the instance's name, reads the inode of `/proc/PID/ns/net`, then asks for one link per attachment in order (bridge, slot, process id, inode, `ethN`, hardware address, mtu, addresses with the prefix length, gateways), keeping each returned host-end name in `live`. A refusal removes what it made, on a context of its own, and fails the start. An instance with no attachment returns at once |
 | Ended | Always removes `/run/ze-container/resolv/<instance>.conf` and clears its `emptyResolvers` entry (host-network and unattached instances included). Removes the links of an instance whose created call made them. A refused removal is logged at info: the kernel removes a pair with its namespace and the next start removes the record first. No address is released |
 
@@ -280,7 +280,7 @@ The production manager sweeps stale `.conf` and `.tmp` files from `/run/ze-conta
 <!-- source: internal/plugins/container/network/register.go -- init, registered -->
 <!-- source: internal/plugins/container/network/register_tables.go -- init -->
 <!-- source: internal/plugins/container/network/verify.go -- parseSections, parseInstancesWithoutNetwork, checkHostNetworkConflict, parseSystemNameServers, parseNameServers, Config, Network, Instance, Attachment, checkComponents, checkInterfaceConfig, checkNetworkAttachments -->
-<!-- source: internal/plugins/container/network/resolver.go -- manager.contribute, resolveNameservers, readHostResolvers, writeResolverFile, removeResolverFile, sweepResolversOnce, checkInstanceName -->
+<!-- source: internal/plugins/container/network/resolver.go -- manager.contribute, resolveNameservers, writeResolverFile, removeResolverFile, sweepResolversOnce, checkInstanceName -->
 <!-- source: internal/plugins/container/network/command.go -- networkListDecl, interfaceListDecl, InstanceNetworkSummary, manager.handleShowNetworkList, manager.handleShowInterfaceList -->
 <!-- source: internal/plugins/container/network/backend.go -- checkBackends, resolveFirewallBackend -->
 <!-- source: internal/plugins/container/network/address.go -- assign, lowestFree, addressRecord, decodeRecord -->

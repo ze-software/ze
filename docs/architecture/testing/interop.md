@@ -4000,7 +4000,7 @@ only when `remote-address` parsed as an IP, so a named remote sent none: the fir
 scenario goes red on the parsed request and the second on charon's NAT lines and Ze's
 verdict.
 
-<!-- source: internal/le/interoplab/ipsec/dns.go -- readDNSConfig, dnsPeerConfig, zeResolvConf, dnsmasqCommand, startDNS, nslookupAnswers -->
+<!-- source: internal/le/interoplab/ipsec/dns.go -- readDNSConfig, dnsPeerConfig, zeResolvConf, dnsmasqCommand, decoyDNSMasqCommand, startDNS, startDecoyDNS, requireDecoyUntouched, decoyLogVerdict, nslookupAnswers -->
 <!-- source: internal/le/interoplab/ipsec/fqdn.go -- checkFQDNRemoteDynamicLocal, checkFQDNRemoteRealNAT, requireUnresolvedRetries, requireNATDetectionExchanged -->
 <!-- source: internal/le/interoplab/ipsec/register_dns.go -- the dns image and both checkers -->
 <!-- source: test/interop-ipsec/Dockerfile.dns -- dnsmasq -->

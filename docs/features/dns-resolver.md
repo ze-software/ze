@@ -45,11 +45,12 @@ rather than falling back to DHCP-learned servers.
 <!-- source: internal/component/config/system/register_known_servers.go -- knownDNSServerValues -->
 <!-- source: internal/component/resolve/dns/resolver.go -- Resolver.query, unansweredError, queryTries, timedOut -->
 
-## Design decisions
-
-| Decision | It forbids | Source | Date |
-|----------|------------|--------|------|
-| Ze itself never reads or uses `resolv.conf` on any platform: it obtains DNS servers exclusively from configured `name-server` entries and dynamically learned sources (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS) through the in-memory registry (or explicit `--server` / `--dns-server` for offline `ze resolve`). `system dns resolv-conf-path` exists solely as an opt-in output writer for other programs on non-appliance Linux hosts, defaults to empty (disabled), is compiled out on the appliance (`ze_appliance`), and startup preparation performs no file read or write. | Reading `/etc/resolv.conf` anywhere in Ze, registering a `host` `resolv.conf` fallback origin, writing any `resolv.conf` file on the appliance build (`ze_appliance`), defaulting `resolv-conf-path` to `/tmp/resolv.conf`, or reading or writing `resolv.conf` during `Resolvers.Prepare`. | plan/records/ruling-appliance-no-resolv-conf.md | 2026-12-14 |
+The governing DNS resolution decisions (never reading `/etc/resolv.conf` at
+runtime, reading standard local `ze.conf` for offline CLI commands under
+`--system-name-server` > `ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` >
+`ze.conf`, explicit `ze config import-host-dns`, managed first-start DNS, and
+opt-in `resolv-conf-path` off the appliance) are recorded in
+[Resolve Architecture — Design decisions](../architecture/resolve.md#design-decisions).
 
 ## Configuration
 
@@ -204,10 +205,16 @@ own lookups can reach it.
 <!-- source: internal/core/dnssource/select.go -- Select, Usable -->
 <!-- source: internal/plugins/iface/dhcp/resolv_linux.go -- setV4Resolvers, setV6Resolvers -->
 
-Ze itself never reads or uses `/etc/resolv.conf` on any platform. Its DNS
-servers come exclusively from configured `name-server` entries and dynamically
-learned leases (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS) through the in-memory
-registry; with none present, queries fail closed (`no DNS server configured`).
+Ze itself never reads or uses `/etc/resolv.conf` at runtime on any platform.
+The daemon obtains DNS servers from configured `name-server` entries and
+dynamically learned leases (DHCPv4, DHCPv6, PPPoE IPCP, RA RDNSS) through the
+in-memory registry; offline CLI commands obtain servers from standard local
+`ze.conf` under `--system-name-server` > `ze.system.name-server` /
+`ZE_SYSTEM_NAME_SERVER` > `ze.conf` (and `ze config import-host-dns` imports
+host DNS into `ze.conf` only on explicit operator demand); and `ze init
+--managed` stores a first-start DNS server (`meta/managed/hub/dns-server`) used
+only until the initial configuration is fetched. With none present, queries
+fail closed (`no DNS server configured`).
 `system dns resolv-conf-path` exists solely to write a `resolv.conf` file for
 other programs on non-appliance Linux hosts when configured explicitly; writing
 is disabled by default (`""`) and compiled out on the appliance build
@@ -234,11 +241,16 @@ The selection is the one source of truth for every reader:
 <!-- source: cmd/ze/hub/main.go -- PublishOn -->
 
 The local commands `ze resolve dns` and `ze resolve cymru` run without a
-daemon, so they cannot see a lease. They ask the server that `--server`
-(`--dns-server` for cymru, together with an explicit `--zone <domain>`) names
-and never read `/etc/resolv.conf`; without an explicit server they fail closed
-with `no DNS server configured`.
-<!-- source: internal/component/resolve/cli/local_servers.go -- localServers -->
+daemon, so they cannot see a lease. When `--server` (`--dns-server` for cymru,
+together with an explicit `--zone <domain>`) is given, it accepts an IP address
+only (`ValidateServerIPFlag`) and overrides every other layer. When omitted,
+both commands obtain DNS servers under `--system-name-server` >
+`ze.system.name-server` / `ZE_SYSTEM_NAME_SERVER` > standard local `ze.conf`
+(`ResolveOfflineNameServers`), never reading `/etc/resolv.conf`; with no server
+supplied or configured, they fail closed with a refusal showing the address
+form, `--system-name-server`, and `ze config import-host-dns`.
+<!-- source: internal/component/resolve/cli/offline_dns.go -- ResolveOfflineNameServers, ValidateServerIPFlag -->
+<!-- source: internal/component/resolve/cli/cmd_dns.go -- cmdDNS -->
 <!-- source: internal/component/resolve/cli/cmd_cymru.go -- cmdCymru -->
 
 ### The `dns-source` list and the learned record
