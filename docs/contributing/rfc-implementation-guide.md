@@ -768,10 +768,12 @@ never sums the two, because a nightly tier is not merge-gate proof.
 
 An author cannot approve their own change, and the question is never put to
 Thomas. An independent agent running the `ze-test-judge` skill
-(`ai/skills/ze-test-judge.md`) reads the old and new test, the producing code
-and the cited RFC text, and approves only when the old expectation is wrong
-against the RFC sentence it quotes, or the new test proves at least what the
-old one did. On APPROVE the judge records its verdict, once:
+(`ai/skills/ze-test-judge.md`) on the primary model (`inherit`) uses staged
+disclosure: it reads the cited RFC text and the HEAD test first to derive
+expected behavior, then evaluates the proposed diff, producing code, and author
+explanation, approving only when the old expectation is wrong against the RFC
+sentence it quotes, or the new test proves at least what the old one did. On
+APPROVE the judge records its verdict, once:
 
 ```
 ./le rfc approve unit <package>.<TestName> reason "<the judge's verdict>"

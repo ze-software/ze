@@ -664,7 +664,7 @@ an approval from an independent agent running `/ze-test-judge`** (why:
 | Situation | Do |
 |-----------|-----|
 | A tagged test fails after your change | Fix YOUR code. The test is the requirement |
-| You believe the test is genuinely wrong | STOP. Hand the RFC text, the test and your diff to an independent agent running `/ze-test-judge`, never to Thomas. Do not edit and explain afterwards |
+| You believe the test is genuinely wrong | STOP. Run `/ze-test-judge` via staged disclosure on the primary model (`inherit`), never put it to Thomas: send Stage 1 (unit, RFC section, and HEAD test without your diff or explanation) first, then Stage 2/3 (proposed diff, producing code, and explanation) after Stage 1 returns. Do not edit and explain afterwards |
 | The RFC text itself was misquoted | Fix the summary line (keep the ID), then re-run `/ze-rfc-audit` |
 | Refactor/rename/format only | Allowed — behavior must be unchanged |
 

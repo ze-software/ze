@@ -53,8 +53,10 @@ phase itself.
   (`ai/rules/interop-and-goal-validation.md`), or `./le rfc record` for an
   RFC-tagged unit.
 - **A phase that owes several test judgments sends them to ONE `ze-test-judge`
-  agent in ONE brief**, one verdict per unit, unless a judgment must not see
-  another's context (`ai/skills/ze-test-judge.md`, "Several units in one run").
+  agent in ONE staged exchange** (Stage 1 blinded brief without diffs or
+  reasons first, then Stage 2/3 diffs and author reasons after Stage 1
+  returns), one verdict per unit, unless a judgment must not see another's
+  context (`ai/skills/ze-test-judge.md`, "Several units in one run").
 - **Resolve every symbol BEFORE you spawn, and put `file + symbol + line range`
   in the agent's prompt.** This is an optimisation, not a precondition: an agent
   can resolve symbols itself, by the LSP tool where its registry carries one and

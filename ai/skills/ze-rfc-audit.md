@@ -82,8 +82,9 @@ For each requirement, answer four questions in order. A `no` at any point is a f
 
 Question 2 has a machine answer where one has been recorded. `./le rfc discriminate stem
 <stem>` names the tags of that RFC that carry a discrimination record: a break of the
-producing code under which the tagged unit was OBSERVED to go red, replayed by
-`./le rfc check` on every run. A tag with a verified record has answered question 2 for
+producing code under which the tagged unit was OBSERVED to go red, whose stored
+fingerprints (`unit-sha` and `claim-sha`) `./le rfc check` verifies on every run without
+re-running the break. A tag with a verified record has answered question 2 for
 the break it names, and for nothing else. Questions 1, 3 and 4 stay yours, and so does
 question 2 for every tag with no record, which is most of the corpus. Reading a record as
 a verdict is the substitution this skill exists to prevent.
@@ -99,7 +100,7 @@ in the findings/worklist and contributes zero whole-requirement credit.
 Then the polarity pair:
 
 - **positive** must show Ze doing what the clause requires, in the case the clause describes. For a clause about malformed input, that case is the malformed input.
-- **negative** must be the case just outside *this* clause, where the correct answer is the opposite one, not a case of a neighbouring clause.
+- **negative** must be the nearest boundary case just outside *this* clause, asserting what the governing specification requires, permits, or leaves unspecified for that case (do not infer an opposite obligation simply because the original condition no longer applies), not a case of a neighbouring clause.
 - Many older tags on clauses about malformed input use the two words the other way round. That alone is not a failed pair: note it, and judge what the tests check.
 - If both tags point at the same assertion wearing two hats, that is one test, not a pair.
 

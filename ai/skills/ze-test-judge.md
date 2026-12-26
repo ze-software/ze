@@ -85,9 +85,11 @@ writes the brief. A unit you find mid-batch to rest on another unit's change is
 handed back for a judge of its own, and is not refused.
 
 A handed-back unit gets the verdict HANDED BACK with its reason (you authored
-part of its diff, or it rests on another unit's change). HANDED BACK is not a
-refusal: it records no approval and decides nothing, and the main thread sends
-the unit to another judge.
+part of its diff, it rests on another unit's change, or the caller bypassed
+staged disclosure on an RFC-tagged or security-critical unit by supplying the
+diff or author's explanation upfront). HANDED BACK is not a refusal: it records
+no approval and decides nothing, and the main thread sends the unit to another
+judge.
 
 ## Procedure
 
@@ -144,8 +146,9 @@ both an order of disclosure and an order of reasoning:
 the input no longer reached, the outcome now accepted that was refused. "The
 new output looks right", "the code changed", "the test was flaky" and the
 author's reason restated are not (a) or (b). HANDED BACK is given only for the
-two reasons in "Several units in one run"; any other unit you cannot approve
-is REFUSED.
+three reasons listed above (you authored part of its diff, it rests on another
+unit's change, or the caller bypassed staged disclosure on an RFC-tagged or
+security-critical unit); any other unit you cannot approve is REFUSED.
 
 A refusal stands. The author fixes the code; the test stays. Never ask Thomas,
 and never soften a refusal into a question.
