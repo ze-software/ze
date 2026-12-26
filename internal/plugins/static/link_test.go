@@ -23,7 +23,7 @@ import (
 type fakeLinks struct {
 	mu       sync.Mutex
 	up       map[string]bool
-	index    map[string]int
+	id       map[string]iface.LinkIdentity
 	subs     map[string]chan iface.LinkEvent
 	canceled map[string]int
 }
@@ -31,7 +31,7 @@ type fakeLinks struct {
 func newFakeLinks() *fakeLinks {
 	return &fakeLinks{
 		up:       map[string]bool{},
-		index:    map[string]int{},
+		id:       map[string]iface.LinkIdentity{},
 		subs:     map[string]chan iface.LinkEvent{},
 		canceled: map[string]int{},
 	}
@@ -56,14 +56,14 @@ func (f *fakeLinks) subscribe(name string) (<-chan iface.LinkEvent, func()) {
 	}
 }
 
-func (f *fakeLinks) state(name string) (bool, int) {
+func (f *fakeLinks) state(name string) (bool, iface.LinkIdentity) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.up[name], f.index[name]
+	return f.up[name], f.id[name]
 }
 
-// send delivers one event for name. It holds f.mu across the send so a
-// concurrent cancel cannot close the channel under it.
+// send delivers one kernel-backend event for name. It holds f.mu across the
+// send so a concurrent cancel cannot close the channel under it.
 func (f *fakeLinks) send(t *testing.T, name string, kind iface.LinkEventKind, index int) {
 	t.Helper()
 	f.mu.Lock()
@@ -72,7 +72,19 @@ func (f *fakeLinks) send(t *testing.T, name string, kind iface.LinkEventKind, in
 	if !ok {
 		t.Fatalf("no live subscription for %q: the route manager is not watching it", name)
 	}
-	ch <- iface.LinkEvent{Name: name, Kind: kind, Index: index}
+	ch <- iface.NewTestLinkEvent(name, kind, "kernel", index)
+}
+
+// sendBackend delivers one event carrying explicit backend provenance.
+func (f *fakeLinks) sendBackend(t *testing.T, name string, kind iface.LinkEventKind, backend string, index int) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ch, ok := f.subs[name]
+	if !ok {
+		t.Fatalf("no live subscription for %q: the route manager is not watching it", name)
+	}
+	ch <- iface.NewTestLinkEvent(name, kind, backend, index)
 }
 
 func (f *fakeLinks) subscribed(name string) bool {

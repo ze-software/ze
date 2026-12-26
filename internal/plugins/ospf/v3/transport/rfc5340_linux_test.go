@@ -32,7 +32,9 @@ func TestRFC5340TransportUsesOSPFProtocolNumber(t *testing.T) {
 	}
 
 	withFakeResolver(t,
-		func(string) (iface.Binding, error) { return iface.Binding{OsName: "eth0", Ifindex: 7}, nil },
+		func(string) (iface.LinuxControlDevice, error) {
+			return iface.LinuxControlDevice{Name: "eth0", Index: 7}, nil
+		},
 		func(string) ([]iface.AddrInfo, error) {
 			return []iface.AddrInfo{{Address: "fe80::1", Family: "ipv6", LinkLocal: true}}, nil
 		},

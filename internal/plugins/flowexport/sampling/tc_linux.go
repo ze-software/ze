@@ -14,15 +14,20 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 )
 
-// resolveIfaceIndex maps a logical interface name to its kernel ifindex via the
-// shared iface resolver, honoring the os-name / mac-match selectors so sampling
-// attaches to the right device even when the logical name differs from it.
+// resolveIfaceIndex maps a logical interface name to its Linux kernel ifindex
+// via the shared iface resolver, honoring the os-name / mac-match selectors so
+// sampling attaches to the right device even when the logical name differs from
+// it. Refuses non-kernel backends so VPP indices never reach Linux tc.
 func resolveIfaceIndex(ifaceName string) (int, error) {
-	b, err := iface.Resolve(ifaceName)
+	b, err := iface.ResolveForBackend("kernel", ifaceName)
 	if err != nil {
 		return 0, fmt.Errorf("sampling: interface %q not found: %w", ifaceName, err)
 	}
-	return b.Ifindex, nil
+	idx, err := b.KernelIndex()
+	if err != nil {
+		return 0, fmt.Errorf("sampling: interface %q not found: %w", ifaceName, err)
+	}
+	return idx, nil
 }
 
 // SetupSampling installs a tc sample action on the named interface.

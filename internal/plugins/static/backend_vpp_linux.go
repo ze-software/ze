@@ -119,16 +119,15 @@ func (v *vppStaticBackend) close() error {
 
 // toVPPRoute translates a parent staticRoute into the static/vpp Route type.
 // An interface-only next-hop (no gateway address) is resolved to a VPP
-// sw_if_index through the SAME shared iface.Resolve the kernel backend uses:
-// the VPP iface backend publishes its sw_if_index through iface.Resolve's
-// Binding.Ifindex (query.go detailsToInfo -> resolve.go bindingFromInfo), so no
-// second resolver is needed (spec-fixit-static-interface-nexthops C-3, A-3a).
+// sw_if_index through iface.ResolveVPPIndex (which enforces backend "vpp" and
+// valid sw_if_index bounds via Binding.VPPIndex), so no second resolver is
+// needed (spec-fixit-static-interface-nexthops C-3, A-3a).
 //
 // Resolution is gated on the active iface backend being vpp (C-4/R-7):
-// iface.Resolve reports whatever backend is loaded, and a kernel backend would
-// return a KERNEL ifindex, which must never be programmed as a VPP sw_if_index.
-// An unresolved or invalid index is rejected rather than emitting index 0
-// (the wrong-path trap the original rejection guarded).
+// a kernel backend would return a KERNEL ifindex, which must never be
+// programmed as a VPP sw_if_index. An unresolved or invalid index is rejected
+// rather than emitting index 0 (the wrong-path trap the original rejection
+// guarded).
 func toVPPRoute(r staticRoute) (staticvpp.Route, error) {
 	out := staticvpp.Route{
 		Prefix: r.Prefix,

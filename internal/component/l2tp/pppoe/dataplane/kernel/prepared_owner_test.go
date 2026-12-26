@@ -117,7 +117,7 @@ func TestPreparedKernelAccessClosesBackendOnSnapshotRefusal(t *testing.T) {
 		return backend, nil
 	}, func(string) (iface.Binding, error) {
 		binding := preparedOwnerBinding()
-		binding.Ifindex = 0
+		binding.MTU = 0
 		return binding, nil
 	})
 	if access != nil {
@@ -126,11 +126,53 @@ func TestPreparedKernelAccessClosesBackendOnSnapshotRefusal(t *testing.T) {
 	if !errors.Is(err, wantClose) {
 		t.Fatalf("snapshot cleanup cause lost: %v", err)
 	}
-	if !strings.Contains(err.Error(), "discovery interface index") {
+	if !strings.Contains(err.Error(), "positive MTU") {
 		t.Fatalf("expected snapshot validation, got %v", err)
 	}
 	if backend.closes != 1 {
 		t.Fatalf("invalid snapshot backend closes=%d, want 1", backend.closes)
+	}
+}
+
+// TestPreparedKernelAccessClosesBackendOnInvalidKernelIndex proves a zero
+// kernel index or a non-kernel (VPP) binding is refused by Binding.KernelIndex
+// before NewAccess and still closes the acquired backend once.
+// VALIDATES: AC-1, AC-5 -- kernel PPPoE prepare rejects zero index and VPP bindings.
+// PREVENTS: VPP sw_if_index or invalid index leaking into kernel PPPoE access.
+func TestPreparedKernelAccessClosesBackendOnInvalidKernelIndex(t *testing.T) {
+	cases := []struct {
+		name    string
+		backend string
+		index   int
+	}{
+		{name: "zero-index", backend: Name, index: 0},
+		{name: "vpp-backend", backend: "vpp", index: 42},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wantClose := errors.New("invalid kernel index backend close failed")
+			backend := &preparedOwnerBackend{closeFailure: wantClose}
+			access, err := prepareModelWithResolver(t.Context(), func() (iface.Backend, error) {
+				return backend, nil
+			}, func(string) (iface.Binding, error) {
+				b := iface.NewTestBinding("logical", "actual0.10", tc.backend, tc.index)
+				b.OperMAC = "02:03:04:05:06:07"
+				b.MTU = 1500
+				return b, nil
+			})
+			if access != nil {
+				t.Fatal("invalid binding published an access")
+			}
+			if err == nil {
+				t.Fatal("invalid binding was accepted")
+			}
+			if !errors.Is(err, wantClose) {
+				t.Fatalf("cleanup cause lost: %v", err)
+			}
+			if backend.closes != 1 {
+				t.Fatalf("backend closes=%d, want 1", backend.closes)
+			}
+		})
 	}
 }
 
@@ -240,6 +282,8 @@ func (b *preparedOwnerBackend) Close() error {
 }
 
 func preparedOwnerBinding() iface.Binding {
-	return iface.Binding{OsName: "actual0.10", Ifindex: 42,
-		OperMAC: "02:03:04:05:06:07", MTU: 1500}
+	b := iface.NewTestBinding("logical", "actual0.10", Name, 42)
+	b.OperMAC = "02:03:04:05:06:07"
+	b.MTU = 1500
+	return b
 }

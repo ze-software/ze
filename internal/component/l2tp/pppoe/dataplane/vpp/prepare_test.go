@@ -91,7 +91,7 @@ func TestVPPPrepareUsesReportedNamespace(t *testing.T) {
 // A malformed resolved pairing or mismatched Linux readback cannot install
 // a map. A constructor refusal after an add must release the confirmed owner.
 func TestVPPPrepareRefusalsLeaveNoOwnedMapping(t *testing.T) {
-	for _, stage := range []string{"resolve", "index", "same-pair", "control-name", "control-index", "control-mac", "data-mac", "mtu", "data-mtu", "namespace-path"} {
+	for _, stage := range []string{"resolve", "index", "zero-index", "kernel-backend", "same-pair", "control-name", "control-index", "control-mac", "data-mac", "mtu", "data-mtu", "namespace-path"} {
 		t.Run(stage, func(t *testing.T) {
 			fixture := newAccessPreparationFixture()
 			want := errors.New("actual LCP lookup failed")
@@ -100,6 +100,16 @@ func TestVPPPrepareRefusalsLeaveNoOwnedMapping(t *testing.T) {
 				fixture.resolveError = want
 			case "index":
 				fixture.pair.DataplaneIndex = 99
+			case "zero-index":
+				b := iface.NewTestBinding("wan", "Ethernet0.100", "vpp", 0)
+				b.OperMAC = "02:01:01:01:01:01"
+				b.MTU = 1600
+				fixture.binding = b
+			case "kernel-backend":
+				b := iface.NewTestBinding("wan", "Ethernet0.100", "kernel", 11)
+				b.OperMAC = "02:01:01:01:01:01"
+				b.MTU = 1600
+				fixture.binding = b
 			case "same-pair":
 				fixture.pair.ControlPlaneIndex = 11
 			case "control-name":
@@ -344,9 +354,12 @@ type accessPreparationFixture struct {
 
 func newAccessPreparationFixture() *accessPreparationFixture {
 	wire := newAccessMapFixture()
+	binding := iface.NewTestBinding("wan", "Ethernet0.100", "vpp", 11)
+	binding.OperMAC = "02:01:01:01:01:01"
+	binding.MTU = 1600
 	return &accessPreparationFixture{wire: wire, connection: wire.api(),
 		preparations: &accessPreparations{records: make(map[string]*accessPreparation)}, maps: newControlMapOwners(),
-		binding: iface.Binding{OsName: "Ethernet0.100", Ifindex: 11, OperMAC: "02:01:01:01:01:01", MTU: 1600},
+		binding: binding,
 		pair:    iface.LCPPair{DataplaneIndex: 11, ControlPlaneIndex: 42, LinuxIndex: 73, ControlDevice: "cp0.100", Namespace: "dataplane"},
 		control: controlLink{name: "cp0.100", index: 73, mac: [6]byte{2, 1, 1, 1, 1, 1}, mtu: 1500}}
 }

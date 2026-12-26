@@ -102,8 +102,8 @@ func namedTableFwd(prefix, nh string) staticRoute {
 const isolationTable uint32 = 100
 
 // ifaceNextHop is a route whose only next-hop names an interface. No iface
-// backend is loaded in a unit test, so iface.ResolveIndex refuses the name and
-// the route is refused before any Path is inserted. It is the main-table
+// backend is loaded in a unit test, so iface.CheckResolvable refuses the name
+// and the route is refused before any Path is inserted. It is the main-table
 // counterpart of a backend that will not program: the failure an operator meets
 // when a next-hop device is absent (test/static/static-interface-nexthop-no-backend.ci).
 func ifaceNextHop(prefix string) staticRoute {

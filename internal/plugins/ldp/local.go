@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // localFECs returns the FECs this LSR originates: the LSR-ID as a host route
@@ -144,6 +145,11 @@ const ifaceBackendFix = "configure an interface backend: interface { backend ker
 func ifaceReadFix(err error, ifName string) string {
 	if errors.Is(err, errIfaceBackendUnavailable) {
 		return ifaceBackendFix
+	}
+	if oe, ok := errors.AsType[*opererr.Error](err); ok {
+		if fix := oe.Fix(); fix != "" {
+			return fix
+		}
 	}
 	return "check that the interface is configured and its device exists: ip link show " + ifName
 }

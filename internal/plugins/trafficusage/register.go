@@ -6,6 +6,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -26,7 +27,15 @@ func init() {
 		// which only runs when an interface{} section is present. Declaring the
 		// dependency makes configuring traffic-usage alone enough to start it.
 		Dependencies: []string{dependencyInterface},
-		RunEngine:    runEngine,
+		DataPlaneFeatures: []registry.DataPlaneFeature{{
+			ConfigPath:   "traffic usage",
+			Why:          "traffic usage attaches Linux kernel eBPF TCX programs that see none of the traffic VPP forwards",
+			Planes:       []string{"kernel"},
+			InUseKind:    registry.DataPlaneInUsePredicate,
+			InUse:        trafficUsageDataPlaneInUse,
+			DisablePaths: []string{configRoot},
+		}},
+		RunEngine: runEngine,
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
@@ -41,6 +50,25 @@ func init() {
 		panic("BUG: traffic-usage: registration failed: " + err.Error())
 	}
 	registerTrafficUsageDiagnosticCodes()
+}
+
+// trafficUsageDataPlaneInUse reports whether tree enables eBPF TCX byte
+// accounting (`traffic usage enabled true`), which attaches to Linux kernel
+// interfaces only. An absent `enabled` leaf keeps its YANG default (`false`).
+func trafficUsageDataPlaneInUse(tree map[string]any) registry.DataPlaneFeatureUse {
+	tu := configvalue.Section(configRoot, tree)
+	if tu == nil {
+		return registry.DataPlaneFeatureUse{}
+	}
+	if enabled, ok := configvalue.Bool(tu["enabled"]); ok {
+		if enabled {
+			return registry.DataPlaneFeatureUse{
+				InUse:     true,
+				SecondFix: "set traffic usage enabled false",
+			}
+		}
+	}
+	return registry.DataPlaneFeatureUse{}
 }
 
 // registerTrafficUsageDiagnosticCodes publishes the codes doctor.go declares,

@@ -22,8 +22,7 @@ func TestPrepareKeepsResolvedLinuxDevice(t *testing.T) {
 			if name != "logical" {
 				t.Errorf("resolver input=%q", name)
 			}
-			return iface.Binding{OsName: "actual0.10", Ifindex: 42,
-				OperMAC: "02:03:04:05:06:07", MTU: 1500}, nil
+			return testKernelBinding("logical", "actual0.10", 42, "02:03:04:05:06:07", 1500), nil
 		})
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +60,7 @@ func TestPrepareKeepsResolvedLinuxDevice(t *testing.T) {
 // their identity and absent or malformed link facts never become an access.
 func TestPrepareRefusesUnreadableBinding(t *testing.T) {
 	want := errors.New("lookup refused")
-	for _, stage := range []string{"backend", "resolve", "device", "index", "MAC", "EUI64", "MTU", "canceled"} {
+	for _, stage := range []string{"backend", "resolve", "device", "index", "vpp-backend", "MAC", "EUI64", "MTU", "canceled"} {
 		t.Run(stage, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -72,14 +71,18 @@ func TestPrepareRefusesUnreadableBinding(t *testing.T) {
 				return &prepareBackend{}, nil
 			}
 			access, err := prepareModelWithResolver(ctx, acquireBackend, func(string) (iface.Binding, error) {
-				binding := iface.Binding{OsName: "eth0", Ifindex: 42, OperMAC: "02:03:04:05:06:07", MTU: 1500}
+				binding := testKernelBinding("logical", "eth0", 42, "02:03:04:05:06:07", 1500)
 				switch stage {
 				case "resolve":
 					return iface.Binding{}, want
 				case "device":
 					binding.OsName = ""
 				case "index":
-					binding.Ifindex = 0
+					binding = testKernelBinding("logical", "eth0", 0, "02:03:04:05:06:07", 1500)
+				case "vpp-backend":
+					binding = iface.NewTestBinding("logical", "eth0", "vpp", 42)
+					binding.OperMAC = "02:03:04:05:06:07"
+					binding.MTU = 1500
 				case "MAC":
 					binding.OperMAC = "malformed"
 				case "EUI64":
@@ -121,6 +124,13 @@ func TestPrepareRefusesUnreadableBinding(t *testing.T) {
 type prepareBackend struct{ iface.Backend }
 
 func (*prepareBackend) Close() error { return nil }
+
+func testKernelBinding(logical, osName string, index int, mac string, mtu int) iface.Binding {
+	b := iface.NewTestBinding(logical, osName, Name, index)
+	b.OperMAC = mac
+	b.MTU = mtu
+	return b
+}
 
 // prepareModelWithResolver retains the original resolution/parent-close test
 // questions through the private preflight port. The uninitialized creator is

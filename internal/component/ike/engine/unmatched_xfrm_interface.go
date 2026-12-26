@@ -205,7 +205,11 @@ func readXFRMInterface(name string) (xfrmInterfaceFacts, error) {
 	// EnsureBackend first, for the reason resolveInterfaceAddr gives: without an
 	// `interfaces` block nothing else loads one, and every read then fails.
 	_ = iface.EnsureBackend()
-	index, err := iface.ResolveIndex(name)
+	b, err := iface.ResolveForBackend("kernel", name)
+	if err != nil {
+		return xfrmInterfaceFacts{}, err
+	}
+	index, err := b.KernelIndex()
 	if err != nil {
 		return xfrmInterfaceFacts{}, err
 	}

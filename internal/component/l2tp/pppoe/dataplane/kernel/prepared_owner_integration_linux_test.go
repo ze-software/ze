@@ -268,8 +268,10 @@ func newPreparedNativeAccess(t *testing.T) *preparedNativeAccess {
 			return iface.Binding{}, err
 		}
 		attrs := actual.Attrs()
-		return iface.Binding{OsName: attrs.Name, Ifindex: attrs.Index,
-			OperMAC: attrs.HardwareAddr.String(), MTU: attrs.MTU}, nil
+		b := iface.NewTestBinding(logical, attrs.Name, Name, attrs.Index)
+		b.OperMAC = attrs.HardwareAddr.String()
+		b.MTU = attrs.MTU
+		return b, nil
 	})
 	if err != nil {
 		t.Fatal(err)

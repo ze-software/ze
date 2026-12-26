@@ -14,14 +14,19 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 )
 
-// ResolveLink answers the interface that has a logical name, or an error when
-// Ze cannot export samples from its type.
+// ResolveLink answers the Linux kernel interface that has a logical name, or an
+// error when the active backend is not "kernel" or Ze cannot export samples
+// from its type.
 func ResolveLink(ifaceName string) (Link, error) {
-	binding, err := iface.Resolve(ifaceName)
+	binding, err := iface.ResolveForBackend("kernel", ifaceName)
 	if err != nil {
 		return Link{}, fmt.Errorf("sampling: interface %q not found: %w", ifaceName, err)
 	}
-	found, err := netlink.LinkByIndex(binding.Ifindex)
+	idx, err := binding.KernelIndex()
+	if err != nil {
+		return Link{}, fmt.Errorf("sampling: interface %q not found: %w", ifaceName, err)
+	}
+	found, err := netlink.LinkByIndex(idx)
 	if err != nil {
 		return Link{}, fmt.Errorf("sampling: read the type of interface %q: %w", ifaceName, err)
 	}

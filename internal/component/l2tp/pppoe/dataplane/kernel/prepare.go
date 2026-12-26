@@ -92,6 +92,10 @@ func prepareWithCreator(ctx context.Context, name string, acquireBackend func() 
 	if err != nil {
 		return nil, err
 	}
+	idx, err := binding.KernelIndex()
+	if err != nil {
+		return nil, err
+	}
 	mac, err := net.ParseMAC(binding.OperMAC)
 	if err != nil {
 		return nil, fmt.Errorf("pppoe: parse access %q MAC address: %w", name, err)
@@ -103,7 +107,7 @@ func prepareWithCreator(ctx context.Context, name string, acquireBackend func() 
 		return nil, err
 	}
 	info := dataplane.AccessInfo{Device: binding.OsName, ControlDevice: binding.OsName,
-		DiscoveryIfIndex: binding.Ifindex, MTU: binding.MTU}
+		DiscoveryIfIndex: idx, MTU: binding.MTU}
 	copy(info.HWAddr[:], mac)
 	owner.info = info
 	// NewAccess consumes the owner even when snapshot validation refuses it.

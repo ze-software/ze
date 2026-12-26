@@ -269,23 +269,26 @@ func joinMulticast(fd, ifindex int, mac [MACLen]byte) error {
 	return unix.SetsockoptPacketMreq(fd, unix.SOL_PACKET, unix.PACKET_ADD_MEMBERSHIP, &mreq)
 }
 
-// resolveInterface resolves a logical IS-IS interface name to its kernel index,
-// operational MAC, and MTU via the shared iface resolver. The resolver
-// translates the logical name to its OS device through the os-name selector, so
-// IS-IS no longer resolves the kernel device itself (and no longer duplicates
-// the SIOCGIF* ioctl wrapper): the name it is given is the logical interface
-// name, which may differ from the kernel device name.
+// resolveInterface resolves a logical IS-IS interface name to its Linux
+// control-plane index, operational MAC, and MTU via the shared iface resolver.
+// On a non-kernel backend such as VPP, ResolveLinuxControl returns the LCP TAP
+// Linux ifindex in Ze's network namespace (refusing cleanly when no LCP pair
+// exists), while Resolve supplies the operational MAC and MTU.
 func resolveInterface(name string) (ifindex int, hwaddr [MACLen]byte, mtu int, err error) {
 	// An IS-IS-only config has no interface{} block, and the iface component
 	// loads its backend from THAT block alone (register.go OnConfigure). Without
-	// one, iface.Resolve fails "iface: no backend loaded" and every circuit fails
-	// to open, so IS-IS never forms an adjacency on a config that names its
-	// interfaces only under isis{}. EnsureBackend loads the build-time default
-	// and is a no-op when an explicit interface{} backend already loaded one, so
-	// `interface { backend vpp }` still wins. OSPF resolves the same way
+	// one, iface.ResolveLinuxControl fails "iface: no backend loaded" and every
+	// circuit fails to open, so IS-IS never forms an adjacency on a config that
+	// names its interfaces only under isis{}. EnsureBackend loads the build-time
+	// default and is a no-op when an explicit interface{} backend already loaded
+	// one, so `interface { backend vpp }` still wins. OSPF resolves the same way
 	// (internal/plugins/ospf/transport/backend_linux.go resolveOSPFInterface).
 	if eerr := ensureIfaceBackend(); eerr != nil {
 		return 0, hwaddr, 0, fmt.Errorf("isis/transport: interface %s: %w", name, eerr)
+	}
+	dev, derr := iface.ResolveLinuxControl(name)
+	if derr != nil {
+		return 0, hwaddr, 0, fmt.Errorf("isis/transport: resolve %s: %w", name, derr)
 	}
 	b, rerr := iface.Resolve(name)
 	if rerr != nil {
@@ -301,7 +304,7 @@ func resolveInterface(name string) (ifindex int, hwaddr [MACLen]byte, mtu int, e
 		}
 		copy(hwaddr[:], mac)
 	}
-	return b.Ifindex, hwaddr, b.MTU, nil
+	return dev.Index, hwaddr, b.MTU, nil
 }
 
 func closeFD(fd int) {

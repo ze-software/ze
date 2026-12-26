@@ -92,7 +92,7 @@ func TestNativeAccessFirstWorkerSharesGuardedRollbackTransport(t *testing.T) {
 	waitNativeAccessInitialization(t, entered, "synchronous guarded rollback factory")
 	workerStarted = true
 	go func() {
-		_, workerErr = b.CaptureNativeVLAN(t.Context(), iface.Binding{OsName: target.Name, Ifindex: target.Index})
+		_, workerErr = b.CaptureNativeVLAN(t.Context(), iface.NewTestBinding(target.Name, target.Name, "kernel", target.Index))
 		close(workerDone)
 	}()
 	gate := time.NewTimer(5 * time.Second)

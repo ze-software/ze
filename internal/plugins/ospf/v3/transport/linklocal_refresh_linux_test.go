@@ -30,7 +30,9 @@ func TestLinkLocalSourceRefreshesWhileTentative(t *testing.T) {
 	var calls atomic.Int32
 
 	withFakeResolver(t,
-		func(string) (iface.Binding, error) { return iface.Binding{OsName: "ens3", Ifindex: 7}, nil },
+		func(string) (iface.LinuxControlDevice, error) {
+			return iface.LinuxControlDevice{Name: "ens3", Index: 7}, nil
+		},
 		func(string) ([]iface.AddrInfo, error) {
 			calls.Add(1)
 			return []iface.AddrInfo{{

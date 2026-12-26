@@ -19,8 +19,9 @@ type linkSource interface {
 	// that ends the subscription and closes the channel. The caller MUST call
 	// that function.
 	subscribe(name string) (<-chan iface.LinkEvent, func())
-	// state reads the device as it is now: whether it is up, and its ifindex.
-	state(name string) (up bool, index int)
+	// state reads the device as it is now: whether it is up, and its backend-scoped
+	// link identity.
+	state(name string) (up bool, id iface.LinkIdentity)
 }
 
 // ifaceLinks is the production linkSource: the shared iface resolver.
@@ -33,13 +34,13 @@ func (ifaceLinks) subscribe(name string) (<-chan iface.LinkEvent, func()) {
 // state answers from iface.Resolve, the read every other consumer makes. A
 // name that does not resolve has no device to program a route through: no
 // backend is loaded, or the session that creates the device is not up.
-func (ifaceLinks) state(name string) (bool, int) {
+func (ifaceLinks) state(name string) (bool, iface.LinkIdentity) {
 	b, err := iface.Resolve(name)
 	// refuse-by-default: guards ensureLinkLocked -- an unresolvable name is an absent device, and a member through it waits
 	if err != nil {
-		return false, 0
+		return false, iface.LinkIdentity{}
 	}
-	return b.State == iface.LinkStateUp, b.Ifindex
+	return b.State == iface.LinkStateUp, b.LinkIdentity()
 }
 
 // linkWatch follows one declared on-demand interface for every committed
@@ -52,7 +53,7 @@ func (ifaceLinks) state(name string) (bool, int) {
 type linkWatch struct {
 	name   string
 	up     bool
-	index  int
+	id     iface.LinkIdentity
 	cancel func()
 	done   chan struct{}
 }
@@ -69,7 +70,7 @@ func (rm *routeManager) ensureLinkLocked(name string) *linkWatch {
 	}
 	events, cancel := rm.links.subscribe(name)
 	w := &linkWatch{name: name, cancel: cancel, done: make(chan struct{})}
-	w.up, w.index = rm.links.state(name)
+	w.up, w.id = rm.links.state(name)
 	rm.watches[name] = w
 	rm.linkWG.Add(1)
 	go rm.watchLink(w, events)
@@ -143,11 +144,11 @@ func (rm *routeManager) onLinkEvent(w *linkWatch, ev iface.LinkEvent) {
 	defer rm.endPassLocked()
 	switch ev.Kind {
 	case iface.LinkUp:
-		rm.setLinkLocked(w, true, ev.Index)
+		rm.setLinkLocked(w, true, ev.LinkIdentity())
 	case iface.LinkDown:
 		// A deleted device arrives as down too (the iface monitor maps
 		// RTM_DELLINK onto its down event).
-		rm.setLinkLocked(w, false, ev.Index)
+		rm.setLinkLocked(w, false, ev.LinkIdentity())
 	case iface.LinkAppeared:
 		// A created device is not yet known to be up: the monitor follows its
 		// creation with the up or the down event, which decides.
@@ -155,19 +156,21 @@ func (rm *routeManager) onLinkEvent(w *linkWatch, ev iface.LinkEvent) {
 }
 
 // setLinkLocked records the device state and reprograms each route whose
-// membership changed. A device that is up again under a new ifindex (deleted
-// and recreated, with the down event lost to a full subscriber channel)
-// reprograms its routes even though the member was already active: the
-// kernel flushed the old install with the old device.
+// membership changed. A device that is up again under a new link identity
+// (deleted and recreated, with the down event lost to a full subscriber
+// channel, or moved across backends) reprograms its routes even though the
+// member was already active: the old install was flushed with the old device.
 //
 // REQUIRES: the caller holds rm.mu.
-func (rm *routeManager) setLinkLocked(w *linkWatch, up bool, index int) {
-	moved := up && w.up && index != w.index
-	if up == w.up && !moved {
-		return
+func (rm *routeManager) setLinkLocked(w *linkWatch, up bool, id iface.LinkIdentity) {
+	moved := up && w.up && id != w.id
+	if up == w.up {
+		if !moved {
+			return
+		}
 	}
 	w.up = up
-	w.index = index
+	w.id = id
 	for _, rs := range rm.routes {
 		if !markDevice(rs, w.name, up, moved) {
 			continue
@@ -181,7 +184,7 @@ func (rm *routeManager) setLinkLocked(w *linkWatch, up bool, index int) {
 
 // markDevice sets the waiting input of every member of rs that names the
 // device, and reports whether rs needs reprogramming: a member's activity
-// changed, or an active member's device moved to a new ifindex.
+// changed, or an active member's device moved to a new link identity.
 //
 // REQUIRES: the caller holds the route manager's lock.
 func markDevice(rs *routeState, name string, up, moved bool) bool {

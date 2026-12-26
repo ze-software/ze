@@ -187,7 +187,11 @@ func (rig *nativeAccessRig) create(t *testing.T, id int) iface.Binding {
 			continue
 		}
 		if vlan.VlanId == id {
-			return iface.Binding{OsName: name, Ifindex: vlan.Index, Alias: vlan.Alias, MTU: 1500, OperMAC: "02:00:00:00:00:01"}
+			b := iface.NewTestBinding(name, name, "kernel", vlan.Index)
+			b.Alias = vlan.Alias
+			b.MTU = 1500
+			b.OperMAC = "02:00:00:00:00:01"
+			return b
 		}
 	}
 	t.Fatal("created VLAN has no native readback")
@@ -341,7 +345,11 @@ func TestNativeAccessCaptureRejectsForeignBirth(t *testing.T) {
 	if got.Birth != originalBirth {
 		t.Fatalf("original birth changed: %+v", got)
 	}
-	if got.Index != binding.Ifindex {
+	wantIndex, err := binding.KernelIndex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Index != wantIndex {
 		t.Fatalf("original index changed: %+v", got)
 	}
 }
@@ -407,7 +415,8 @@ func TestNativeAccessRetainsUncertainCreationBeforeMutation(t *testing.T) {
 	if link.Attrs().Alias != "" {
 		t.Fatal("fake minted the alias ignored by native CREATE")
 	}
-	binding := iface.Binding{OsName: "p0.106", Ifindex: link.Attrs().Index, Alias: link.Attrs().Alias}
+	binding := iface.NewTestBinding("p0.106", "p0.106", "kernel", link.Attrs().Index)
+	binding.Alias = link.Attrs().Alias
 	if _, err := rig.backend.CaptureNativeVLAN(t.Context(), binding); !errors.Is(err, iface.ErrNativeAccessUnsupported) {
 		t.Fatalf("unmarked access granted mutation authority: %v", err)
 	}
@@ -631,5 +640,24 @@ func TestNativeAccessBorrowCapacityDoesNotWrapCustody(t *testing.T) {
 	}
 	if err := rig.backend.Close(); !errors.Is(err, iface.ErrNativeAccessPending) {
 		t.Fatalf("exhaustion discarded custody: %v", err)
+	}
+}
+
+// VALIDATES: AC-1 -- captureNativeVLANDirect extracts the kernel index via
+// Binding.KernelIndex and refuses a non-kernel binding even when the alias and
+// numeric index match a live native VLAN record.
+// PREVENTS: a VPP sw_if_index colliding numerically with a kernel ifindex and
+// capturing a kernel native VLAN lease.
+func TestNativeAccessCaptureRejectsNonKernelBinding(t *testing.T) {
+	rig := newNativeAccessRig(t)
+	binding := rig.create(t, 112)
+	wantIndex, err := binding.KernelIndex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	vppBinding := iface.NewTestBinding(binding.OsName, binding.OsName, "vpp", wantIndex)
+	vppBinding.Alias = binding.Alias
+	if _, err := rig.backend.CaptureNativeVLAN(t.Context(), vppBinding); err == nil {
+		t.Fatal("CaptureNativeVLAN accepted a vpp binding")
 	}
 }

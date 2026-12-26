@@ -16,17 +16,17 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 )
 
-func withFakeResolver(t *testing.T, bind func(string) (iface.Binding, error), addrs func(string) ([]iface.AddrInfo, error)) {
+func withFakeResolver(t *testing.T, control func(string) (iface.LinuxControlDevice, error), addrs func(string) ([]iface.AddrInfo, error)) {
 	t.Helper()
-	oldBind, oldAddr := resolveIfaceBinding, resolveIfaceAddresses
+	oldControl, oldAddr := resolveLinuxControl, resolveIfaceAddresses
 	oldEnsure := ensureIfaceBackend
 	t.Cleanup(func() {
-		resolveIfaceBinding, resolveIfaceAddresses = oldBind, oldAddr
+		resolveLinuxControl, resolveIfaceAddresses = oldControl, oldAddr
 		ensureIfaceBackend = oldEnsure
 	})
-	resolveIfaceBinding = bind
+	resolveLinuxControl = control
 	resolveIfaceAddresses = addrs
-	// resolveOSPFv3Interface loads the iface backend first (backend_linux.go:56).
+	// resolveOSPFv3Interface loads the iface backend first (backend_linux.go).
 	// A unit-test binary registers no backend, so the real iface.EnsureBackend
 	// fails with `unknown backend "kernel" (registered: [])` before either stub
 	// above is consulted.
@@ -35,7 +35,9 @@ func withFakeResolver(t *testing.T, bind func(string) (iface.Binding, error), ad
 
 func TestOSPFv3ResolveInterfaceUsesIfaceResolver(t *testing.T) {
 	withFakeResolver(t,
-		func(string) (iface.Binding, error) { return iface.Binding{OsName: "ens3", Ifindex: 7}, nil },
+		func(string) (iface.LinuxControlDevice, error) {
+			return iface.LinuxControlDevice{Name: "ens3", Index: 7}, nil
+		},
 		func(string) ([]iface.AddrInfo, error) {
 			return []iface.AddrInfo{
 				{Address: "2001:db8::1", Family: "ipv6"},              // global -- skipped
@@ -58,7 +60,9 @@ func TestOSPFv3ResolveInterfaceUsesIfaceResolver(t *testing.T) {
 
 func TestOSPFv3ResolveInterfaceNoLinkLocalIsPending(t *testing.T) {
 	withFakeResolver(t,
-		func(string) (iface.Binding, error) { return iface.Binding{OsName: "ens3", Ifindex: 7}, nil },
+		func(string) (iface.LinuxControlDevice, error) {
+			return iface.LinuxControlDevice{Name: "ens3", Index: 7}, nil
+		},
 		func(string) ([]iface.AddrInfo, error) {
 			return []iface.AddrInfo{{Address: "2001:db8::1", Family: "ipv6"}}, nil // no link-local yet (DAD)
 		},
@@ -72,7 +76,9 @@ func TestOSPFv3ResolveInterfaceSkipsTentativeLinkLocal(t *testing.T) {
 	// A DAD-incomplete (IFA_F_TENTATIVE) link-local is not a usable source; the resolver must
 	// skip it and pick a ready one instead of binding to the tentative address.
 	withFakeResolver(t,
-		func(string) (iface.Binding, error) { return iface.Binding{OsName: "ens3", Ifindex: 7}, nil },
+		func(string) (iface.LinuxControlDevice, error) {
+			return iface.LinuxControlDevice{Name: "ens3", Index: 7}, nil
+		},
 		func(string) ([]iface.AddrInfo, error) {
 			return []iface.AddrInfo{
 				{Address: "fe80::dad", Family: "ipv6", LinkLocal: true, Tentative: true}, // DAD-incomplete -- skipped
@@ -94,7 +100,9 @@ func TestOSPFv3ResolveInterfaceFallsBackToTentative(t *testing.T) {
 	// environments IPv6 DAD never completes and the address stays tentative yet is usable, so a
 	// tentative source beats never forming an adjacency.
 	withFakeResolver(t,
-		func(string) (iface.Binding, error) { return iface.Binding{OsName: "ens3", Ifindex: 7}, nil },
+		func(string) (iface.LinuxControlDevice, error) {
+			return iface.LinuxControlDevice{Name: "ens3", Index: 7}, nil
+		},
 		func(string) ([]iface.AddrInfo, error) {
 			return []iface.AddrInfo{{Address: "fe80::dad", Family: "ipv6", LinkLocal: true, Tentative: true}}, nil
 		},

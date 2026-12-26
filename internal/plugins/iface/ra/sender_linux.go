@@ -54,17 +54,34 @@ type Sender struct {
 	once    sync.Once
 }
 
+// resolveRAInterface resolves the logical interface name to its Linux
+// control-plane device (name and kernel ifindex) and source link-layer address.
+// On a non-kernel backend such as VPP, ResolveLinuxControl returns the LCP TAP
+// in Ze's network namespace or refuses with an *opererr.Error naming
+// `vpp lcp enabled true`, before any raw ICMPv6 socket is opened.
+func resolveRAInterface(name string) (iface.LinuxControlDevice, []byte, error) {
+	dev, err := iface.ResolveLinuxControl(name)
+	if err != nil {
+		return iface.LinuxControlDevice{}, nil, fmt.Errorf("iface-ra: resolve %q: %w", name, err)
+	}
+	binding, err := iface.Resolve(name)
+	if err != nil {
+		return iface.LinuxControlDevice{}, nil, fmt.Errorf("iface-ra: resolve %q: %w", name, err)
+	}
+	return dev, parseMAC(binding.OperMAC), nil
+}
+
 // NewSender starts a Router Advertisement sender for spec. It returns an error
 // when the interface cannot be resolved or the raw socket cannot be opened. The
 // interface component logs that and treats the unit as not advertising, rather
 // than failing the whole config apply.
 func NewSender(spec iface.RASenderSpec, log *slog.Logger) (*Sender, error) {
-	binding, err := iface.Resolve(spec.Interface)
+	dev, sourceMAC, err := resolveRAInterface(spec.Interface)
 	if err != nil {
-		return nil, fmt.Errorf("iface-ra: resolve %q: %w", spec.Interface, err)
+		return nil, err
 	}
 
-	conn, pc, err := openRASocket(binding, log)
+	conn, pc, err := openRASocket(dev, log)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +97,7 @@ func NewSender(spec iface.RASenderSpec, log *slog.Logger) (*Sender, error) {
 
 	solicitations := make(chan struct{}, 1)
 	go readSolicitations(ctx, pc, solicitations)
-	go s.run(ctx, conn, pc, binding, solicitations)
+	go s.run(ctx, conn, pc, dev, sourceMAC, solicitations)
 	return s, nil
 }
 
@@ -109,10 +126,10 @@ func (s *Sender) Stop() {
 	})
 }
 
-// openRASocket opens the raw ICMPv6 socket, binds it to the resolved device,
-// sets the hop limit RFC 4861 requires, joins the all-routers group, and
-// filters everything except Router Solicitations.
-func openRASocket(binding iface.Binding, log *slog.Logger) (net.PacketConn, *ipv6.PacketConn, error) {
+// openRASocket opens the raw ICMPv6 socket, binds it to the resolved Linux
+// control-plane device, sets the hop limit RFC 4861 requires, joins the
+// all-routers group, and filters everything except Router Solicitations.
+func openRASocket(dev iface.LinuxControlDevice, log *slog.Logger) (net.PacketConn, *ipv6.PacketConn, error) {
 	conn, err := (&net.ListenConfig{}).ListenPacket(context.Background(), "ip6:ipv6-icmp", "::")
 	if err != nil {
 		return nil, nil, fmt.Errorf("iface-ra: open ICMPv6 socket: %w", err)
@@ -126,8 +143,8 @@ func openRASocket(binding iface.Binding, log *slog.Logger) (net.PacketConn, *ipv
 		return nil, nil, err
 	}
 
-	if err := bindToDevice(conn, binding.OsName); err != nil {
-		return fail(fmt.Errorf("iface-ra: bind to %q: %w", binding.OsName, err))
+	if err := bindToDevice(conn, dev.Name); err != nil {
+		return fail(fmt.Errorf("iface-ra: bind to %q: %w", dev.Name, err))
 	}
 
 	// RFC 4861 Section 4.2: an advertisement is sent with Hop Limit 255, and
@@ -141,15 +158,15 @@ func openRASocket(binding iface.Binding, log *slog.Logger) (net.PacketConn, *ipv
 		return fail(fmt.Errorf("iface-ra: set hop limit: %w", err))
 	}
 
-	// The multicast join and the send both address the device by index, which
-	// the resolver already read. Building the struct here keeps every
-	// interface-name lookup inside iface.Resolve.
-	dev := &net.Interface{Index: binding.Ifindex, Name: binding.OsName}
+	// The multicast join and the send both address the Linux control device by
+	// index, which ResolveLinuxControl already read. Building the struct here
+	// keeps every interface-name lookup inside the iface resolver.
+	netDev := &net.Interface{Index: dev.Index, Name: dev.Name}
 
 	// RFC 4861 Section 6.1.1: a router joins the all-routers multicast address
 	// so it receives Router Solicitations.
-	if err := pc.JoinGroup(dev, &net.IPAddr{IP: net.ParseIP(allRoutersGroup)}); err != nil {
-		return fail(fmt.Errorf("iface-ra: join %s on %s: %w", allRoutersGroup, binding.OsName, err))
+	if err := pc.JoinGroup(netDev, &net.IPAddr{IP: net.ParseIP(allRoutersGroup)}); err != nil {
+		return fail(fmt.Errorf("iface-ra: join %s on %s: %w", allRoutersGroup, dev.Name, err))
 	}
 
 	var filter ipv6.ICMPFilter
@@ -160,7 +177,7 @@ func openRASocket(binding iface.Binding, log *slog.Logger) (net.PacketConn, *ipv
 		// of a message, never its content, so a socket without the filter
 		// still behaves correctly, at a higher cost.
 		log.Warn("iface-ra: ICMP6_FILTER not set, reading every ICMPv6 message",
-			"iface", binding.OsName, "error", err)
+			"iface", dev.Name, "error", err)
 	}
 	return conn, pc, nil
 }
@@ -221,7 +238,7 @@ type senderState struct {
 }
 
 // run owns the socket and every timer for one sender.
-func (s *Sender) run(ctx context.Context, conn net.PacketConn, pc *ipv6.PacketConn, binding iface.Binding, solicitations <-chan struct{}) {
+func (s *Sender) run(ctx context.Context, conn net.PacketConn, pc *ipv6.PacketConn, dev iface.LinuxControlDevice, sourceMAC []byte, solicitations <-chan struct{}) {
 	defer close(s.done)
 	defer func() {
 		if err := conn.Close(); err != nil {
@@ -229,20 +246,16 @@ func (s *Sender) run(ctx context.Context, conn net.PacketConn, pc *ipv6.PacketCo
 		}
 	}()
 
-	dst := &net.UDPAddr{IP: net.ParseIP(allNodesGroup), Zone: binding.OsName}
-	control := &ipv6.ControlMessage{IfIndex: binding.Ifindex, HopLimit: ndp.MessageHopLimit}
+	dst := &net.UDPAddr{IP: net.ParseIP(allNodesGroup), Zone: dev.Name}
+	control := &ipv6.ControlMessage{IfIndex: dev.Index, HopLimit: ndp.MessageHopLimit}
 
 	adv := &advertiser{spec: s.spec}
-	// RFC 4861 Section 4.6.1: the advertisement carries the sending
-	// interface's link-layer address, which saves each receiver a neighbor
-	// solicitation. The resolver already read it, so no second lookup happens.
-	sourceMAC := parseMAC(binding.OperMAC)
 
 	// The buffer grows when an update adds options: control-plane rate, at
 	// most once per larger advertisement.
 	var buf []byte
 	//nolint:gosec // the seed drives timer jitter, never a security decision
-	random := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(binding.Ifindex)))
+	random := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(dev.Index)))
 
 	links, unsubscribe := iface.Subscribe(s.spec.Interface)
 	defer unsubscribe()
@@ -570,13 +583,13 @@ func newWANResolver(lan string, log *slog.Logger) *wanResolver {
 func (r *wanResolver) holdsDefault(wans []string, defaults *wanDefaults) bool {
 	held := false
 	for _, name := range wans {
-		binding, err := iface.Resolve(name)
+		idx, err := iface.ResolveLinuxIndex(name)
 		if err != nil {
 			r.failed(name, err)
 			continue
 		}
 		r.resolved(name)
-		if defaults.holds(binding.Ifindex) {
+		if defaults.holds(idx) {
 			held = true
 		}
 	}

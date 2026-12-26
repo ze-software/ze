@@ -35,7 +35,8 @@ func TestNativeAccessVLANLeaseProtectsActualKernelResource(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		binding := iface.Binding{OsName: actual.OsName, Ifindex: actual.Index, Alias: actual.Alias}
+		binding := iface.NewTestBinding(actual.OsName, actual.OsName, "kernel", actual.Index)
+		binding.Alias = actual.Alias
 		held, err := backend.CaptureNativeVLAN(t.Context(), binding)
 		if err != nil {
 			t.Fatal(err)
@@ -132,7 +133,9 @@ func TestNativeAccessForeignBackendCannotDeleteLeasedParent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		held, err := original.CaptureNativeVLAN(t.Context(), iface.Binding{OsName: link.OsName, Ifindex: link.Index, Alias: link.Alias})
+		binding := iface.NewTestBinding(link.OsName, link.OsName, "kernel", link.Index)
+		binding.Alias = link.Alias
+		held, err := original.CaptureNativeVLAN(t.Context(), binding)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -206,7 +209,9 @@ func TestNativeAccessConfirmedParentDeletionAllowsFreshChild(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		held, err := backend.CaptureNativeVLAN(t.Context(), iface.Binding{OsName: second.OsName, Ifindex: second.Index, Alias: second.Alias})
+		binding := iface.NewTestBinding(second.OsName, second.OsName, "kernel", second.Index)
+		binding.Alias = second.Alias
+		held, err := backend.CaptureNativeVLAN(t.Context(), binding)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -265,7 +270,9 @@ func TestNativeAccessCreatorStampsAfterKernelIgnoresCreateAlias(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		held, err := backend.CaptureNativeVLAN(t.Context(), iface.Binding{OsName: stamped.OsName, Ifindex: stamped.Index, Alias: stamped.Alias})
+		binding := iface.NewTestBinding(stamped.OsName, stamped.OsName, "kernel", stamped.Index)
+		binding.Alias = stamped.Alias
+		held, err := backend.CaptureNativeVLAN(t.Context(), binding)
 		if err != nil {
 			t.Fatal(err)
 		}

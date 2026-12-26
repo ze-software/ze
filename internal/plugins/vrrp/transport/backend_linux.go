@@ -82,7 +82,11 @@ type linuxInstance struct {
 }
 
 func (linuxBackend) OpenInstance(spec InstanceSpec, sink rxSink) (InstanceHandle, error) {
-	pb, err := iface.Resolve(spec.Parent)
+	pb, err := iface.ResolveForBackend("kernel", spec.Parent)
+	if err != nil {
+		return nil, fmt.Errorf("vrrp/transport: resolve parent %s: %w", spec.Parent, err)
+	}
+	parentIf, err := pb.KernelIndex()
 	if err != nil {
 		return nil, fmt.Errorf("vrrp/transport: resolve parent %s: %w", spec.Parent, err)
 	}
@@ -102,7 +106,7 @@ func (linuxBackend) OpenInstance(spec InstanceSpec, sink rxSink) (InstanceHandle
 		parentRxFD:  -1,
 		txFD:        -1,
 		annFD:       -1,
-		parentIf:    pb.Ifindex,
+		parentIf:    parentIf,
 		parentName:  parentOS,
 		macvlanIf:   mvi.Index,
 		macvlanName: spec.MacvlanDevice,

@@ -20,27 +20,27 @@ import (
 // on it as a /32, so the address this reads is the donor's (RFC 2328 section
 // 8.1, exercised in rfc2328_unnumbered_source_linux_test.go).
 func TestResolveOSPFInterfaceUsesIfaceResolverOSName(t *testing.T) {
-	oldBinding := resolveIfaceBinding
+	oldControl := resolveLinuxControl
 	oldAddresses := resolveIfaceAddresses
 	oldEnsure := ensureIfaceBackend
 	t.Cleanup(func() {
-		resolveIfaceBinding = oldBinding
+		resolveLinuxControl = oldControl
 		resolveIfaceAddresses = oldAddresses
 		ensureIfaceBackend = oldEnsure
 	})
 
 	// resolveOSPFInterface loads the iface backend before resolving
-	// (backend_linux.go:47). No backend is registered in a unit-test binary, so
+	// (backend_linux.go). No backend is registered in a unit-test binary, so
 	// without this seam the real iface.EnsureBackend fails with
 	// `unknown backend "kernel" (registered: [])` and the resolver stubs below
 	// are never reached.
 	ensureIfaceBackend = func() error { return nil }
 
-	resolveIfaceBinding = func(name string) (iface.Binding, error) {
+	resolveLinuxControl = func(name string) (iface.LinuxControlDevice, error) {
 		if name != "uplink" {
 			t.Fatalf("resolve name = %q, want uplink", name)
 		}
-		return iface.Binding{Ifindex: 77, OsName: "eth-kernel"}, nil
+		return iface.LinuxControlDevice{Index: 77, Name: "eth-kernel"}, nil
 	}
 	resolveIfaceAddresses = func(name string) ([]iface.AddrInfo, error) {
 		if name != "uplink" {

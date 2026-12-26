@@ -431,11 +431,11 @@ func livePlatform() enginePlatform {
 		reassertDataplane: reassertDataplaneSysctls,
 		revertDataplane:   revertDataplaneSysctls,
 		parentIfindex: func(parent string) (int, error) {
-			b, err := iface.Resolve(parent)
+			b, err := iface.ResolveForBackend("kernel", parent)
 			if err != nil {
 				return 0, err
 			}
-			return b.Ifindex, nil
+			return b.KernelIndex()
 		},
 		// The one answer to a hardware selector (iface/dispatch.go). Every
 		// by-name dispatch op takes it too, so VRRP's macvlan parent and its

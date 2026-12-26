@@ -457,7 +457,11 @@ func (b *netlinkBackend) captureNativeVLANDirect(ctx context.Context, binding if
 		}
 		return nil, errors.New("native access creation is not confirmed")
 	}
-	if binding.Ifindex != record.identity.Index {
+	ifindex, err := binding.KernelIndex()
+	if err != nil {
+		return nil, err
+	}
+	if ifindex != record.identity.Index {
 		return nil, errors.New("native access binding names another index")
 	}
 	if binding.OsName != record.identity.Device {

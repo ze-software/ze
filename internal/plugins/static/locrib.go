@@ -213,7 +213,7 @@ func checkNextHopResolvable(nh nextHop) error {
 		}
 		return nil
 	}
-	if _, err := iface.ResolveIndex(nh.Interface); err != nil {
+	if err := iface.CheckResolvable(nh.Interface); err != nil {
 		return err
 	}
 	return nil

@@ -495,14 +495,19 @@ var activeMonitor atomic.Pointer[Monitor]
 // getMonitor returns the active monitor, or nil if the plugin is unconfigured.
 func getMonitor() *Monitor { return activeMonitor.Load() }
 
-// resolveBinding resolves a ze interface name to its OS device via the shared
-// iface resolver, which honors the os-name / mac-match selectors. It returns the
-// OS ifindex, whether the device is up, and whether it is present. Returns
-// (0,false,false) when no backend is loaded or the device is absent.
+// resolveBinding resolves a ze interface name to its Linux kernel device via
+// the shared iface resolver, which honors the os-name / mac-match selectors.
+// It returns the kernel ifindex, whether the device is up, and whether it is
+// present. Returns (0, false, false) when the active backend is not "kernel",
+// no backend is loaded, the device is absent, or the kernel index is invalid.
 func resolveBinding(name string) (index int, up, present bool) {
-	b, err := iface.Resolve(name)
-	if err != nil || b.Ifindex <= 0 {
+	b, err := iface.ResolveForBackend("kernel", name)
+	if err != nil {
 		return 0, false, false
 	}
-	return b.Ifindex, b.State == "up", true
+	idx, err := b.KernelIndex()
+	if err != nil {
+		return 0, false, false
+	}
+	return idx, b.State == "up", true
 }

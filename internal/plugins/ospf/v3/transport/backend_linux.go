@@ -40,7 +40,7 @@ func NewBackend() Backend {
 }
 
 var (
-	resolveIfaceBinding   = iface.Resolve
+	resolveLinuxControl   = iface.ResolveLinuxControl
 	resolveIfaceAddresses = iface.Addresses
 	ensureIfaceBackend    = iface.EnsureBackend
 )
@@ -56,9 +56,10 @@ type resolvedInterface struct {
 }
 
 // resolveOSPFv3Interface resolves a logical OSPFv3 interface name through the
-// shared iface resolver (os-name / mac selectors) to its kernel device index/name
-// and link-local source address. A missing link-local source (IPv6 DAD not yet
-// complete) returns ErrNoLinkLocal so the orchestrator marks the open pending.
+// shared iface resolver to its Linux control-plane device (name and kernel
+// index) and link-local source address. A missing link-local source (IPv6 DAD
+// not yet complete) returns ErrNoLinkLocal so the orchestrator marks the open
+// pending.
 func resolveOSPFv3Interface(name string) (resolvedInterface, error) {
 	// An OSPFv3-only config has no interface{} block to load the iface backend,
 	// but the resolver below needs it. Ensure a default backend is loaded (no-op
@@ -67,13 +68,9 @@ func resolveOSPFv3Interface(name string) (resolvedInterface, error) {
 	if err := ensureIfaceBackend(); err != nil {
 		return resolvedInterface{}, fmt.Errorf("ospfv3/transport: interface %s: %w", name, err)
 	}
-	b, err := resolveIfaceBinding(name)
+	dev, err := resolveLinuxControl(name)
 	if err != nil {
 		return resolvedInterface{}, fmt.Errorf("ospfv3/transport: resolve interface %s: %w", name, err)
-	}
-	osName := b.OsName
-	if osName == "" {
-		osName = name
 	}
 	ll, tentative, err := interfaceLinkLocal(name)
 	if err != nil {
@@ -82,7 +79,7 @@ func resolveOSPFv3Interface(name string) (resolvedInterface, error) {
 	// A minimal *net.Interface (index + name) is all ipv6.PacketConn needs for
 	// JoinGroup / SetMulticastInterface / the WriteTo ControlMessage; avoid a
 	// net.InterfaceByName lookup so resolution stays driven by the iface resolver.
-	return resolvedInterface{ifi: &net.Interface{Index: b.Ifindex, Name: osName}, linkLocal: ll, tentative: tentative}, nil
+	return resolvedInterface{ifi: &net.Interface{Index: dev.Index, Name: dev.Name}, linkLocal: ll, tentative: tentative}, nil
 }
 
 // interfaceLinkLocal returns the interface's IPv6 link-local (fe80::/10) source, using the

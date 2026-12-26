@@ -428,7 +428,9 @@ func TestNativeAccessLateCreateKeepsOriginalOutcomeAndForwardingSurvivor(t *test
 		if err != nil {
 			t.Fatal(err)
 		}
-		prepared, err := backend.CaptureNativeVLAN(t.Context(), iface.Binding{OsName: actual.OsName, Ifindex: actual.Index, Alias: actual.Alias})
+		binding := iface.NewTestBinding(actual.OsName, actual.OsName, "kernel", actual.Index)
+		binding.Alias = actual.Alias
+		prepared, err := backend.CaptureNativeVLAN(t.Context(), binding)
 		if err != nil {
 			t.Fatal(err)
 		}

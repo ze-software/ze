@@ -146,13 +146,11 @@ func prepareAccess(ctx context.Context, name string, ops accessPreparationOps,
 }
 
 func validateControlPair(binding iface.Binding, pair iface.LCPPair) (controlPair, error) {
-	if binding.Ifindex <= 0 {
-		return controlPair{}, errors.New("VPP access has no actual data-plane index")
+	vppIdx, err := binding.VPPIndex()
+	if err != nil {
+		return controlPair{}, err
 	}
-	if uint64(binding.Ifindex) >= uint64(noInterface) {
-		return controlPair{}, errors.New("VPP data-plane index exceeds its API range")
-	}
-	if pair.DataplaneIndex != uint32(binding.Ifindex) {
+	if pair.DataplaneIndex != vppIdx {
 		return controlPair{}, errors.New("LCP pair does not belong to the resolved VPP access")
 	}
 	if pair.ControlPlaneIndex == 0 {

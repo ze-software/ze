@@ -28,22 +28,25 @@ type InterfaceBinding struct {
 }
 
 // resolveInterface looks up a logical interface name through the shared iface
-// resolver. It replaces the per-package SIOCGIF ioctl wrapper (the twin of the
-// one IS-IS dropped) so a PPPoE interface honors the os-name / mac-match
-// selectors instead of assuming name == kernel device. Cross-platform: on a
-// host with no iface backend loaded, iface.Resolve returns the error
-// (mirroring the old non-Linux stub) rather than a bogus zero binding.
+// resolver on the Linux kernel backend. It replaces the per-package SIOCGIF
+// ioctl wrapper (the twin of the one IS-IS dropped) so a PPPoE interface honors
+// the os-name / mac-match selectors instead of assuming name == kernel device,
+// and fails closed when a non-kernel backend (such as VPP) is active.
 func resolveInterface(name string) (InterfaceBinding, error) {
-	b, rerr := iface.Resolve(name)
+	b, rerr := iface.ResolveForBackend("kernel", name)
 	if rerr != nil {
 		return InterfaceBinding{}, fmt.Errorf("pppoe: resolve %s: %w", name, rerr)
+	}
+	idx, ierr := b.KernelIndex()
+	if ierr != nil {
+		return InterfaceBinding{}, fmt.Errorf("pppoe: resolve %s: %w", name, ierr)
 	}
 	// A binding with no device name cannot name the session socket's device.
 	// Falling back to the logical name is the defect this type exists to stop.
 	if b.OsName == "" {
 		return InterfaceBinding{}, fmt.Errorf("pppoe: resolve %s: the resolver named no kernel device", name)
 	}
-	binding := InterfaceBinding{Device: b.OsName, Ifindex: b.Ifindex, MTU: b.MTU}
+	binding := InterfaceBinding{Device: b.OsName, Ifindex: idx, MTU: b.MTU}
 	if b.OperMAC != "" {
 		mac, perr := net.ParseMAC(b.OperMAC)
 		if perr != nil {

@@ -838,23 +838,36 @@ func waitForInterface(ctx context.Context, log *slog.Logger, ifName string, retr
 	}
 }
 
-// resolveDiscoveryInterface returns the kernel device that backs the logical
-// interface ifName, as the *net.Interface the stdlib multicast calls need.
+// lookupDiscoveryInterface overrides net.InterfaceByName in unit tests so
+// control-plane resolution tests can verify the resolved Linux device name
+// without creating a kernel TAP interface.
+var lookupDiscoveryInterface func(name string) (*net.Interface, error)
+
+// resolveDiscoveryInterface returns the Linux control-plane device that backs
+// the logical interface ifName, as the *net.Interface the stdlib multicast
+// calls need. On VPP this resolves the LCP TAP's Linux device name in Ze's
+// network namespace and refuses cleanly when no LCP pair exists.
 func resolveDiscoveryInterface(ifName string) (*net.Interface, error) {
 	// An LDP-only config has no interface{} block, and the iface component
-	// loads its backend from THAT block alone. Without one, iface.Resolve fails
-	// "iface: no backend loaded" on every retry and LDP sends no Hello. See
-	// interfacePrefixes (local.go) for the full reasoning.
+	// loads its backend from THAT block alone. Without one,
+	// iface.ResolveLinuxControl fails "iface: no backend loaded" on every retry
+	// and LDP sends no Hello. See interfacePrefixes (local.go) for the full
+	// reasoning.
 	if err := ensureIfaceBackend(); err != nil {
 		return nil, fmt.Errorf("interface %s: %w: %w", ifName, errIfaceBackendUnavailable, err)
 	}
-	b, err := iface.Resolve(ifName)
+	dev, err := iface.ResolveLinuxControl(ifName)
 	if err != nil {
 		return nil, fmt.Errorf("resolve interface %s: %w", ifName, err)
 	}
-	ifi, err := net.InterfaceByName(b.OsName)
+	var ifi *net.Interface
+	if lookupDiscoveryInterface == nil {
+		ifi, err = net.InterfaceByName(dev.Name)
+	} else {
+		ifi, err = lookupDiscoveryInterface(dev.Name)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("interface %s (device %s): %w", ifName, b.OsName, err)
+		return nil, fmt.Errorf("interface %s (device %s): %w", ifName, dev.Name, err)
 	}
 	return ifi, nil
 }
