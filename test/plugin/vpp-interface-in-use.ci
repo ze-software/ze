@@ -512,7 +512,8 @@ wait Session changes discarded
 
 # AC-18 (spec-vpp-nat44-pool-ownership): delete interface referenced by a VPP
 # firewall NAT term is refused, and deleting the NAT term together with the
-# interface passes verify and reaches iface apply.
+# interface passes verify and reaches plugin apply (stopping only because no
+# live VPP runs).
 send set firewall backend vpp
 send set firewall table wan-nat family ip
 send set firewall table wan-nat chain srcnat type nat
@@ -529,7 +530,8 @@ wait cannot delete VPP interface "eth2"
 wait wan-nat
 send delete firewall table wan-nat chain srcnat term out
 send commit now
-wait ifacevpp: VPP connector not ready
+wait commit failed:
+wait firewall-vpp: vpp not
 send discard all
 wait Session changes discarded
 

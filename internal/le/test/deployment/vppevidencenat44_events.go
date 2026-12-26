@@ -299,7 +299,8 @@ func (v *VPP) checkNAT44AddressFollow(
 		return VPPCheck{}, nil, nil, err
 	}
 	nextDaemon, nextSeen, err := v.startEvidenceDaemonWithEnv(container, vppNAT44ConfigFile, 0, []interoplab.EnvironmentVariable{
-		{Name: "ZE_LOG_IFACE", Value: zeLogDebug},
+		{Name: "ZE_LOG_INTERFACE", Value: zeLogDebug},
+		{Name: "ZE_LOG_IFACE_VPP", Value: zeLogDebug},
 	})
 	if err != nil {
 		return VPPCheck{}, nil, nil, err
