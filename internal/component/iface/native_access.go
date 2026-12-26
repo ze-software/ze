@@ -243,7 +243,7 @@ func ResolvePreparedAccess(ctx context.Context, required, name string) (*Prepare
 			if identity.Device != binding.OsName {
 				return nil, errors.Join(errors.New("native VLAN provider returned another device"), lease.Close())
 			}
-			if identity.Index != binding.Ifindex {
+			if identity.Index != binding.ifindex {
 				return nil, errors.Join(errors.New("native VLAN provider returned another native index"), lease.Close())
 			}
 			originalBirth, birthErr := ParseNativeVLANBirth(binding.Alias)

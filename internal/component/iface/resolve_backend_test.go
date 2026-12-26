@@ -75,7 +75,7 @@ func TestResolveForBackendBypassesForeignCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	globalResolver.setMapping(map[string]string{"logical": "actual0"}, nil, nil)
-	globalResolver.cache["logical"] = cachedBinding{binding: Binding{OsName: "foreign0", Ifindex: 999}}
+	globalResolver.cache["logical"] = cachedBinding{binding: Binding{OsName: "foreign0", ifindex: 999}}
 	got, err := ResolveForBackend(selected, "logical")
 	if err != nil {
 		t.Fatal(err)
@@ -83,8 +83,8 @@ func TestResolveForBackendBypassesForeignCache(t *testing.T) {
 	if got.OsName != "actual0" {
 		t.Fatalf("device=%q", got.OsName)
 	}
-	if got.Ifindex != 7 {
-		t.Fatalf("index=%d", got.Ifindex)
+	if got.ifindex != 7 {
+		t.Fatalf("index=%d", got.ifindex)
 	}
 	if reads != 1 {
 		t.Fatalf("backend reads=%d", reads)
@@ -123,8 +123,8 @@ func TestResolveForBackendUsesCapturedMACListing(t *testing.T) {
 	if got.OsName != "actual0" {
 		t.Fatalf("device=%q", got.OsName)
 	}
-	if got.Ifindex != 7 {
-		t.Fatalf("index=%d", got.Ifindex)
+	if got.ifindex != 7 {
+		t.Fatalf("index=%d", got.ifindex)
 	}
 	if lists != 1 {
 		t.Fatalf("interface listings=%d", lists)

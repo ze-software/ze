@@ -338,10 +338,10 @@ type AddrInfo struct {
 // backend-typed index (reachable via VPPIndex, KernelIndex, or LinkIdentity)
 // plus the os-name, hardware addresses, MTU, and operational state.
 type Binding struct {
-	// Ifindex is the resolved interface index within backend's namespace.
+	// ifindex is the resolved interface index within backend's namespace.
 	// Callers MUST extract typed indices via VPPIndex, KernelIndex, or
-	// LinkIdentity rather than reading this field directly.
-	Ifindex int
+	// LinkIdentity.
+	ifindex int
 	logical string
 	backend string
 	// OsName is the kernel device name the logical name resolved to via the
@@ -373,7 +373,7 @@ type LinkIdentity struct {
 // device name, backend name, and index for tests outside package iface.
 func NewTestBinding(logical, osName, backend string, index int) Binding {
 	return Binding{
-		Ifindex: index,
+		ifindex: index,
 		logical: logical,
 		backend: backend,
 		OsName:  osName,
@@ -405,15 +405,15 @@ func (b Binding) VPPIndex() (uint32, error) {
 		return 0, fmt.Errorf("iface: interface %q needs backend %q for VPP index, got backend %q",
 			b.interfaceLabel(), vppBackendName, b.backend)
 	}
-	if b.Ifindex <= 0 {
+	if b.ifindex <= 0 {
 		return 0, fmt.Errorf("iface: interface %q on backend %q has invalid VPP sw_if_index %d (must be > 0)",
-			b.interfaceLabel(), b.backend, b.Ifindex)
+			b.interfaceLabel(), b.backend, b.ifindex)
 	}
-	if int64(b.Ifindex) >= vppUnsetIndex {
+	if int64(b.ifindex) >= vppUnsetIndex {
 		return 0, fmt.Errorf("iface: interface %q on backend %q has out-of-range VPP sw_if_index %d (must be < %d)",
-			b.interfaceLabel(), b.backend, b.Ifindex, vppUnsetIndex)
+			b.interfaceLabel(), b.backend, b.ifindex, vppUnsetIndex)
 	}
-	return uint32(b.Ifindex), nil
+	return uint32(b.ifindex), nil
 }
 
 // KernelIndex returns the Linux kernel interface index carried by b. It rejects
@@ -423,22 +423,22 @@ func (b Binding) KernelIndex() (int, error) {
 		return 0, fmt.Errorf("iface: interface %q needs backend %q for kernel index, got backend %q",
 			b.interfaceLabel(), kernelBackendName, b.backend)
 	}
-	if b.Ifindex <= 0 {
+	if b.ifindex <= 0 {
 		return 0, fmt.Errorf("iface: interface %q on backend %q has invalid kernel ifindex %d (must be > 0)",
-			b.interfaceLabel(), b.backend, b.Ifindex)
+			b.interfaceLabel(), b.backend, b.ifindex)
 	}
-	return b.Ifindex, nil
+	return b.ifindex, nil
 }
 
 // LinkIdentity returns the backend-scoped identity of b.
 func (b Binding) LinkIdentity() LinkIdentity {
-	return LinkIdentity{backend: b.backend, index: b.Ifindex}
+	return LinkIdentity{backend: b.backend, index: b.ifindex}
 }
 
 // SameLink reports whether ev refers to the same backend link as b. Returns
 // false when either side carries an invalid (<= 0) index or another backend.
 func (b Binding) SameLink(ev LinkEvent) bool {
-	if b.Ifindex <= 0 {
+	if b.ifindex <= 0 {
 		return false
 	}
 	if ev.Index <= 0 {

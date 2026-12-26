@@ -22,8 +22,8 @@ func TestResolveBackendReturnsProducingOwner(t *testing.T) {
 	if actual != owner {
 		t.Fatal("binding was returned with a different backend owner")
 	}
-	if binding.Ifindex != 7 {
-		t.Fatalf("binding index = %d", binding.Ifindex)
+	if binding.ifindex != 7 {
+		t.Fatalf("binding index = %d", binding.ifindex)
 	}
 }
 

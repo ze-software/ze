@@ -297,7 +297,7 @@ Named routing tables also admit the `local { interface <name>; }` route action
 under top-level `static { table default }` and in a network instance, and
 `parseRoute` plus `staticPath` refuse it there as defense in depth). On Linux, `buildRoute` installs a
 `local` route as `RTN_LOCAL` with `Protocol: rtproto.Static` (251), `LinkIndex`
-resolved via `iface.ResolveIndex`, and `Scope: SCOPE_HOST` for IPv4
+resolved via `iface.ResolveLinuxIndex`, and `Scope: SCOPE_HOST` for IPv4
 (`SCOPE_UNIVERSE` for IPv6); `removeLocalRoute` deletes it directly while the
 interface resolves, or scans `RouteListFiltered` in `Table` for matching
 `RTN_LOCAL` / `rtproto.Static` entries when the interface is already deleted.
@@ -316,15 +316,16 @@ interface reconciles the route on reload.
 <!-- test: internal/plugins/static/local_route_integration_linux_test.go TestStaticLocalRouteNetNS -->
 
 An interface next hop is resolved TWICE for a main-table route, and the two
-resolutions answer different questions. The static plugin resolves the name at
-APPLY, in `staticPath`, not at verify, so a name that cannot be resolved does not
-fail the transaction: the route is skipped with its reason, the rest of the
+resolutions answer different questions. The static plugin checks resolvability
+at APPLY, in `staticPath` (`checkNextHopResolvable`, calling
+`iface.CheckResolvable`), not at verify, so a name that cannot be resolved does
+not fail the transaction: the route is skipped with its reason, the rest of the
 section commits, and the route is retried on the next apply ("One bad route does
-not drop the section"). The FIB plugin resolves it again when it programs the
-route, because the Loc-RIB carries the device NAME and an ifindex is not stable
-across a device replacement. Both call `iface.ResolveIndex`, or
-`iface.ResolveVPPIndex` on a VPP data plane, so they cannot disagree about what
-resolves.
+not drop the section"). The FIB plugin resolves the typed index when it programs
+the route (`iface.ResolveLinuxIndex` on kernel or `iface.ResolveVPPIndex` on
+VPP), because the Loc-RIB carries the device NAME and an index is not stable
+across a device replacement.
+<!-- source: internal/plugins/static/locrib.go -- staticPath, checkNextHopResolvable -->
 
 Some interfaces have no device for part of their configured life: iface creates
 a pppoe-client's device only while its session is up. Static learns which names
@@ -356,16 +357,19 @@ resolve-or-skip path above.
 The route manager watches each declared name a held route uses, once per name
 however many routes and members use it (`linkWatch`, `link.go`). It subscribes
 through `iface.Subscribe`, then reads the device's first state through
-`iface.Resolve`, so a change between the two still arrives as an event.
+`iface.Resolve`, tracking the device's opaque `iface.LinkIdentity`
+(`b.LinkIdentity()` and `ev.LinkIdentity()`) rather than a raw integer index,
+so a change between the two still arrives as an event.
 `LinkUp` makes the members naming the device active, and `LinkDown`, which the
 iface monitor also sends when the device is deleted, makes them wait again. Each
 change reprograms the routes whose membership moved, under the lock BFD's
 watchers take. A main-table route is re-inserted into the Loc-RIB, and the FIB
 plugin resolves the device again when it writes, so a session that comes back
-under a new ifindex is followed with no reload. A named-table route is rewritten
-by static's backend, which resolves the device at that write. A device that is
-up again under a new ifindex, with the down event lost to a full subscriber
-channel, still reprograms its routes.
+under a new link identity is followed with no reload. A named-table route is
+rewritten by static's backend, which resolves the device at that write. A device
+that is up again under a new link identity, with the down event lost to a full
+subscriber channel, still reprograms its routes.
+<!-- source: internal/plugins/static/link.go -- linkWatch, ifaceLinks.state, routeManager.setLinkLocked -->
 
 When the device is deleted, the kernel flushes every route through it, so the
 withdrawal that follows finds nothing. Both removal owners answer that ESRCH as
@@ -392,9 +396,10 @@ VPP limit, so a caller translating from the parent's `uint16` weight caps it.
 <!-- source: internal/plugins/static/vpp/backend.go -- VPP route programming, toFibPath -->
 <!-- source: internal/plugins/static/backend_other.go -- rejecting backend for non-Linux -->
 
-Both backends resolve an interface next hop through the same `iface.Resolve`.
-The kernel backend reads `Binding.Ifindex` as a kernel ifindex and the VPP
-backend reads it as a VPP `sw_if_index`.
+Both backends resolve an interface next hop through the single `iface` resolver
+using backend-typed accessors: the kernel backend calls
+`iface.ResolveLinuxIndex` for the Linux kernel ifindex and the VPP backend calls
+`iface.ResolveVPPIndex` for the VPP `sw_if_index`.
 
 A VPP path via a next-hop address alone names no interface, and carries
 `staticvpp.NoInterface` (~0), never 0. VPP reads `sw_if_index` 0 as `local0`:
@@ -412,10 +417,8 @@ the Linux kernel: if no VPP connector is active or opening the channel fails,
 static returns an operator error naming `doctor-static-vpp-channel`, logs and
 raises that code on the report bus, and isolates the named-table route in
 `skipped` so it retries on the next apply while main-table routes keep their
-Loc-RIB path unaffected. As defense in depth, the VPP backend still gates
-interface-only resolution on `iface.ActiveBackendName() == "vpp"` and rejects a
-zero or invalid index. Any future VPP-aware consumer of `iface.Resolve` needs
-the same gate.
+Loc-RIB path unaffected. As defense in depth, `iface.ResolveVPPIndex` atomically enforces the `"vpp"`
+backend and rejects `0` (`local0`) or `^uint32(0)` through `Binding.VPPIndex()`.
 
 A VPP that restarts while Ze runs holds no route. Once the interface component
 has put the interfaces back (`iface.FollowDataplaneRestored`), static closes the

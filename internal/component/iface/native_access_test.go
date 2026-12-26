@@ -138,7 +138,7 @@ func TestPreparedAccessKeepsExplicitUnsupportedDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if binding.Ifindex != 7 {
+	if binding.ifindex != 7 {
 		t.Fatal("ordinary discovery was lost")
 	}
 	if _, err := prepared.BorrowNativeVLAN(t.Context()); !errors.Is(err, ErrNativeAccessUnsupported) {

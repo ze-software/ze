@@ -2294,6 +2294,45 @@ can be deleted by a later call.
 <!-- source: internal/plugins/iface/vpp/delete.go -- deleteByKind -->
 <!-- test: internal/plugins/iface/vpp/channels_test.go TestCommitViewKeepsFirstMissingAnswer, TestStoredDeleteOutlivesItsView -->
 
+Under `opMu`, every VPP mutating operation, `GetLink`/`detailsByName`, and
+`DeleteInterface` (with parameterized `b.deleters`) verifies the cached
+`sw_if_index` against a live `SwInterfaceDump` (`resolveVerified` /
+`resolveVerifiedLocked`) before touching VPP. A Ze-created interface must carry
+tag `"ze:" + name`; a native port must match its native name with no `"ze:"`
+tag. A clean 0-row dump evicts the stale alias and returns
+`iface.ErrInterfaceNotFound`. When another live interface now occupies that
+`sw_if_index`, Ze evicts only the stale name mapping (preserving the live
+occupant), sends zero mutating or delete RPCs, and returns an `*opererr.Error`
+wrapping `iface.ErrStaleInterfaceIndex`, which `takenAway` (`already_gone.go`)
+preserves rather than hiding as already-gone.
+
+To protect reused indices from delayed delete notifications, `DeleteInterface`
+clears cached monitor addresses synchronously and marks the index released.
+`monitor.handleEvent` checks `consumeReleased` (`wasReleased` from
+`nameMap.removeReported`) and probes live occupants (`evictStaleAtLiveIndex`)
+when an unexpected delete arrives, so delayed `ev.Deleted` events never wipe a
+live occupant's addresses or emit a spurious `EventDown`.
+
+Rolling back the removal of a managed interface (such as a VPP dummy) calls
+`remakeHostSide` unconditionally in `wholeDevices.remake` after `makeAgain` and
+before `giveBack` restores addresses, followed by `finishRemadeHostSides`, so
+the LCP TAP pair and its synced addresses are restored even when an earlier undo
+step already recreated the VPP device.
+
+Whenever VPP allocates a fresh `sw_if_index` (in `finishCreateLocked` and in
+`CreateVLAN` before `inheritParentMTU` and `setAdminUpLocked`),
+`clearNewInputFeaturesLocked` queries live VPP MPLS input
+(`mplsEnabledInterfaces`) and IPv4 uRPF (`urpfInstalledIPv4`) state and sends
+disable RPCs only when VPP reports that index enabled, preventing stale state
+from an external delete or crash from leaking onto a reused index.
+<!-- source: internal/plugins/iface/vpp/ifacevpp.go -- resolveVerified, resolveVerifiedLocked, evictStaleAtLiveIndex, CreateVLAN -->
+<!-- source: internal/plugins/iface/vpp/delete.go -- DeleteInterface, clearNewInputFeaturesLocked -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- handleEvent -->
+<!-- source: internal/plugins/iface/vpp/naming.go -- removeReported, consumeReleased -->
+<!-- source: internal/component/iface/already_gone.go -- takenAway -->
+<!-- source: internal/component/iface/remade_device.go -- wholeDevices.remake -->
+<!-- source: internal/component/iface/host_side_apply.go -- remakeHostSide, finishRemadeHostSides -->
+
 A commit fails at the first request that VPP leaves unanswered, whatever that request
 was. A step of the commit works on a view of the backend (`CommitView`), which keeps
 the first missing answer and then sends nothing more, so no write follows a read that

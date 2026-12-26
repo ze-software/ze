@@ -17,50 +17,66 @@ The resolver lives in the iface component, not in a standalone service and not
 as per-consumer translation. iface already owns interface knowledge and the
 Monitor event source.
 
-`Binding` is a pure value type: `Ifindex`, `OsName`, `OperMAC`, `PermMAC`,
-`MTU`, `State`. It is not a `netlink.Link` and not a `*net.Interface`, so a
-consumer does not couple to `vishvananda/netlink`. It carries exactly what the
-older per-consumer ioctl wrappers produced, which is what let those wrappers be
-deleted.
+`Binding` is a pure value type exposing `OsName`, `Alias`, `OperMAC`, `PermMAC`,
+`MTU`, and `State`. It keeps `ifindex` and `backend` unexported behind
+`VPPIndex()`, `KernelIndex()`, `LinkIdentity()`, and `SameLink(LinkEvent)`, so
+callers outside `internal/component/iface` cannot read an untyped integer index
+without proving which data plane they program (preserving the single resolver of
+decision D-2). It is not a `netlink.Link` and not a `*net.Interface`, so a
+consumer does not couple to `vishvananda/netlink`. It carries what the older
+per-consumer ioctl wrappers produced, which let those wrappers be deleted.
 
-A `Binding` holds no address, so `Resolve`, `ResolveIndex` and `ResolveDevice`
-read the device's link alone (`GetLink`): an address dump that fails, or keeps
-changing past its retries, cannot make a present device unresolvable.
-`Addresses` and `ReadAddressState` read the addresses too (`GetInterface`) and
-report that failure. A `mac/match` selector still scans the full interface
-listing, addresses included.
+A `Binding` holds no address, so `Resolve`, `CheckResolvable`, and
+`ResolveDevice` read the device's link alone (`GetLink`): an address dump that
+fails, or keeps changing past its retries, cannot make a present device
+unresolvable. `Addresses` and `ReadAddressState` read the addresses too
+(`GetInterface`) and report that failure. A `mac/match` selector still scans
+the full interface listing, addresses included.
 
-<!-- source: internal/component/iface/resolve.go -- resolve, addresses, osDeviceFor -->
+<!-- source: internal/component/iface/resolve.go -- resolve, resolveCaptured, CheckResolvable, ResolveVPPIndex, addresses, osDeviceFor -->
 
-<!-- source: internal/component/iface/iface.go -- Binding, AddrInfo, LinkEvent -->
+<!-- source: internal/component/iface/iface.go -- Binding, Binding.VPPIndex, Binding.KernelIndex, LinkIdentity, Binding.LinkIdentity, Binding.SameLink, AddrInfo, LinkEvent -->
 
 The kernel device is never renamed. The binding is a map only.
 
-`ResolveForBackend(required, name)` resolves for a consumer that must distinguish
-a Linux ifindex from a userspace data-plane index. It checks the selected backend
-name and captures its owner and generation together. Both an `os-name` read and
-a `mac/match` listing use that captured owner and the same selector rules as
-`Resolve`. This read bypasses the ordinary cache, whose entries carry no backend
-generation. A successful backend swap or close during the read refuses the
+Ordinary resolver cache entries (`cachedBinding`) carry `activeBackendGeneration`
+beside each `Binding`. `resolveCaptured` captures `(backend, backendName,
+generation)` atomically under `backendsMu`, evicts stale-generation hits, and
+verifies the generation before caching or returning across `LoadBackend` and
+`CloseBackend`. `ResolveForBackend(required, name)` checks the selected backend
+name, captures its owner and generation together, and bypasses the ordinary
+cache to read directly from that captured owner. Both an `os-name` read and a
+`mac/match` listing use the captured owner and the same selector rules as
+`Resolve`. A successful backend swap or close during the read refuses the
 result, including a swap back to the same owner; no stale binding is published.
-The check does not extend the backend's lifetime after returning.
-`ResolveBackend` also returns the captured owner for backend-specific readback,
-so a caller does not pair a binding with a separate active-backend observation.
+`ResolveVPPIndex(name)` routes through `ResolveForBackend("vpp", name)` and
+`Binding.VPPIndex()`, rejecting `0` (`local0`) and `^uint32(0)`. The check does
+not extend the backend's lifetime after returning. `ResolveBackend` also returns
+the captured owner for backend-specific readback, so a caller does not pair a
+binding with a separate active-backend observation.
 
 <!-- source: internal/component/iface/resolve_backend.go -- ResolveForBackend, ResolveBackend -->
-<!-- source: internal/component/iface/backend.go -- loadBackendLocked, CloseBackend -->
-<!-- source: internal/component/iface/resolve.go -- selectedDeviceFor, matchByMACFrom -->
+<!-- source: internal/component/iface/backend.go -- captureActiveBackend, loadBackendLocked, CloseBackend -->
+<!-- source: internal/component/iface/resolve.go -- cachedBinding, resolveCaptured, ResolveVPPIndex, selectedDeviceFor, matchByMACFrom -->
 
-`ResolveIndex` answers an index of the active backend. With `backend vpp` that is
-VPP's number, and in Linux the same number is another device, often the loopback.
-A caller that programs the Linux kernel therefore uses `ResolveLinuxIndex`. It
-asks a backend whose interfaces live outside Linux (`LinuxIndexBackend`) for the
-index of the Linux device of the interface. An interface with no Linux device in
-Ze's network namespace is an error, and `ze show doctor` says why it has none.
-`fib kernel`, which can run beside `fib vpp`, needs this for each next hop.
+Untyped `ResolveIndex` is deleted; existence-only checks call
+`CheckResolvable(name)`. Callers that bind Linux control-plane sockets (OSPFv2,
+OSPFv3, IS-IS, LDP, and Router Advertisement) call `ResolveLinuxControl(name)`,
+which returns `LinuxControlDevice{Name, Index}` in Ze's network namespace: on
+`"kernel"` it validates `Binding.KernelIndex()` (`> 0`) and non-empty `OsName`;
+on non-kernel backends it queries `LinuxControlBackend.LinuxControlDevice(index)`
+(which VPP answers from `hostSideState.ownLinuxDevice` only for settled
+`placeOwn` LCP TAP pairs in Ze's network namespace, refusing with an
+`*opererr.Error` naming `vpp lcp enabled true` and `ze show doctor` when absent).
+Callers that need only the Linux kernel ifindex (`fib kernel`, which can run
+beside `fib vpp`, and RA default-route inspection) call
+`ResolveLinuxIndex(name)`, which validates `Binding.KernelIndex()` (`> 0`) on
+`"kernel"`, delegates to `LinuxControlBackend` on non-kernel backends, and fails
+closed when no `LinuxControlBackend` exists or the returned index is `<= 0`.
 
-<!-- source: internal/component/iface/resolve_kernel.go -- ResolveLinuxIndex, LinuxIndexBackend -->
-<!-- source: internal/plugins/iface/vpp/host_side_state.go -- ownLinuxIndex -->
+<!-- source: internal/component/iface/resolve_kernel.go -- LinuxControlDevice, LinuxControlBackend, ResolveLinuxControl, ResolveLinuxIndex -->
+<!-- source: internal/plugins/iface/vpp/host_side.go -- LinuxControlDevice -->
+<!-- source: internal/plugins/iface/vpp/host_side_state.go -- ownLinuxDevice -->
 
 ## The config apply path translates, and does not go through the resolver
 
@@ -485,8 +501,8 @@ the host's interfaces on such a config, as `ze show interface` does in the
 caller's own process. A backend loaded this way stays loaded until the daemon
 stops or a config selects another, so every later reader finds it. A static or
 kernel FIB route whose next hop names an interface is one such reader:
-`iface.ResolveIndex` refuses that name while no backend is loaded, and resolves
-it when the route is next tried after one is. After a restart the name is
+`iface.CheckResolvable` and `iface.ResolveLinuxIndex` refuse that name while no
+backend is loaded, and resolve it when the route is next tried after one is. After a restart the name is
 refused again until something loads a backend.
 
 <!-- source: internal/component/iface/backend.go -- EnsureBackend -->

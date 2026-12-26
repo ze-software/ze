@@ -19,11 +19,11 @@ type outsideBackend struct {
 
 var errOutside = errors.New("no Linux device")
 
-func (b *outsideBackend) LinuxIndex(index int) (int, error) {
+func (b *outsideBackend) LinuxControlDevice(index int) (LinuxControlDevice, error) {
 	if linux, found := b.linux[index]; found {
-		return linux, nil
+		return LinuxControlDevice{Name: "tap-lin", Index: linux}, nil
 	}
-	return 0, errOutside
+	return LinuxControlDevice{}, errOutside
 }
 
 // VALIDATES: a caller that programs the kernel gets the index of the Linux device, and an error

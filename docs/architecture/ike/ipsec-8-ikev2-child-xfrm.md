@@ -1658,7 +1658,8 @@ interface reports). A backend whose `CatchAllSupported` answers
 catch-all.
 
 `planXFRMInterfaceEntries` reads the interface through the iface resolver
-(`iface.ResolveIndex`, `iface.Addresses`) and its if_id, and answers each entry
+(`readXFRMInterface` calling `iface.ResolveForBackend("kernel", name)` and
+`Binding.KernelIndex()`, plus `iface.Addresses`) and its if_id, and answers each entry
 with its `dataplane.PolicyRole`: `interface-catch-all` always,
 `interface-exemption` only under DISCARD. It keeps the held entries of an
 interface whose read fails, the exemptions only while the catch-all still
@@ -1676,6 +1677,7 @@ catch-all on a reload and prunes stale ones after it; the address worker
 (`followAddress`, on `addr-added`, `addr-removed` and `created`) rebuilds them,
 and `releaseSPD` removes them through the SPD ledger after the Child SA policies
 (`stopAllPeers` ran first) and before the node catch-all.
+<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- readXFRMInterface, planXFRMInterfaceEntries -->
 
 The IPv6 source entry would also pass a packet from that address routed out of
 another interface, so under DISCARD each source address gets a tunnel-source

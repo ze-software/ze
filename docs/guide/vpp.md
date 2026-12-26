@@ -223,6 +223,27 @@ SSH, the web interface and every other service that listens on all addresses are
 reachable through these devices too, as through a Linux port. Restrict them with
 their logins and source lists.
 
+Control-plane protocols that bind Linux sockets directly -- OSPFv2, OSPFv3,
+IS-IS, LDP, and IPv6 Router Advertisement -- resolve their configured interfaces
+through `iface.ResolveLinuxControl`. On VPP, that binds the settled `placeOwn`
+LCP TAP device in Ze's network namespace; when no LCP pair exists in Ze's
+namespace, the protocol refuses cleanly with a fix naming
+`set vpp lcp enabled true` and `ze show doctor` rather than binding an unrelated
+Linux device.
+<!-- source: internal/component/iface/resolve_kernel.go -- ResolveLinuxControl -->
+<!-- source: internal/plugins/ospf/transport/backend_linux.go -- resolveOSPFInterface -->
+<!-- source: internal/plugins/ospf/v3/transport/backend_linux.go -- resolveOSPFv3Interface -->
+<!-- source: internal/plugins/isis/transport/backend_linux.go -- resolveInterface -->
+<!-- source: internal/plugins/ldp/register.go -- resolveDiscoveryInterface -->
+<!-- source: internal/plugins/iface/ra/sender_linux.go -- resolveRAInterface -->
+
+Kernel-only dataplane features -- including `traffic usage`, which registers
+kernel-only `DataPlaneFeatures` -- are refused at commit, reload, and
+`ze config validate` while `interface backend vpp` is selected, and fail closed
+at runtime when a non-kernel backend is active.
+<!-- source: internal/plugins/trafficusage/register.go -- trafficUsageDataPlaneInUse -->
+<!-- source: internal/plugins/trafficusage/monitor.go -- resolveBinding -->
+
 With `firewall backend vpp`, a chain on `forward` also filters the packets for the
 router itself, because VPP has [one chain for everything that
 arrives](firewall.md#chains-on-vpp). If the chain drops by default, it blocks BGP and

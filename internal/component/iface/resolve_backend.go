@@ -8,10 +8,10 @@ import "fmt"
 
 // ResolveForBackend resolves a logical name through the active backend only
 // when its registered name equals required. It bypasses the ordinary resolver
-// cache: those bindings carry no backend generation. Both selector reads use
-// the captured owner, and a replacement or close during the read refuses the
-// result without publishing a learned binding. Safe for concurrent use; this
-// snapshot does not extend the backend's lifetime after the call returns.
+// cache to read directly from the captured backend owner. Both selector reads
+// use the captured owner, and a replacement or close during the read refuses
+// the result without publishing a learned binding. Safe for concurrent use;
+// this snapshot does not extend the backend's lifetime after the call returns.
 func ResolveForBackend(required, name string) (Binding, error) {
 	_, binding, err := ResolveBackend(required, name)
 	return binding, err

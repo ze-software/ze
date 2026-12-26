@@ -103,7 +103,7 @@ func (b *addressDumpFailingResolveBackend) GetInterface(string) (*InterfaceInfo,
 
 // TestResolveAnswersWhenAddressDumpFails proves the resolve path reads the
 // link alone. Method: eth0 is present and every address read fails. resolve,
-// which Resolve, ResolveIndex and ResolveDevice share, must still answer the
+// which Resolve, CheckResolvable and ResolveDevice share, must still answer the
 // full Binding, while addresses, which needs the address read, must report
 // the failure.
 //
@@ -118,7 +118,7 @@ func TestResolveAnswersWhenAddressDumpFails(t *testing.T) {
 
 	b, err := r.resolve("eth0")
 	require.NoError(t, err, "resolve reads the link, not the addresses")
-	require.Equal(t, Binding{Ifindex: 7, logical: "eth0", OsName: "eth0", OperMAC: "02:00:00:00:00:01", MTU: 1500, State: "up"}, b)
+	require.Equal(t, Binding{ifindex: 7, logical: "eth0", OsName: "eth0", OperMAC: "02:00:00:00:00:01", MTU: 1500, State: "up"}, b)
 
 	_, err = r.addresses("eth0")
 	require.ErrorIs(t, err, errResolveAddressDump, "addresses still need the address read")
@@ -165,7 +165,7 @@ func TestResolveExisting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if b.Ifindex != 7 || b.OperMAC != "02:00:00:00:00:01" || b.MTU != 1500 {
+	if b.ifindex != 7 || b.OperMAC != "02:00:00:00:00:01" || b.MTU != 1500 {
 		t.Errorf("AC-2 wrapper shape wrong: %+v", b)
 	}
 	if b.OsName != "eth0" || b.PermMAC != "aa:bb:cc:dd:ee:ff" || b.State != "up" {
@@ -202,7 +202,7 @@ func TestResolveByOsName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve uplink: %v", err)
 	}
-	if b.Ifindex != 9 || b.OsName != "eth0" {
+	if b.ifindex != 9 || b.OsName != "eth0" {
 		t.Errorf("logical->os mapping wrong: %+v", b)
 	}
 	// A name with no override resolves to itself.
@@ -336,7 +336,7 @@ func TestBindEventsDeliversRemappedEvent(t *testing.T) {
 	gen := activeBackendGeneration
 	backendsMu.Unlock()
 	r.mu.Lock()
-	r.cache["uplink"] = cachedBinding{binding: Binding{Ifindex: 99, OsName: "eth0"}, generation: gen}
+	r.cache["uplink"] = cachedBinding{binding: Binding{ifindex: 99, OsName: "eth0"}, generation: gen}
 	r.mu.Unlock()
 
 	ch, cancel := r.subscribe("uplink")
@@ -379,7 +379,7 @@ func TestPublicResolveWiring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("public Resolve: %v", err)
 	}
-	if b.Ifindex != 1 {
+	if b.ifindex != 1 {
 		t.Errorf("public Resolve returned wrong binding: %+v", b)
 	}
 }
@@ -421,7 +421,7 @@ func TestResolveByPermMAC(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve uplink: %v", err)
 	}
-	if b.Ifindex != 10 || b.OsName != "eth1" {
+	if b.ifindex != 10 || b.OsName != "eth1" {
 		t.Errorf("mac/match bound wrong device: %+v (want eth1/10)", b)
 	}
 }
@@ -441,7 +441,7 @@ func TestResolveByPermMACPrefersPermanentOverCurrent(t *testing.T) {
 		"oper": "02:00:00:00:00:99", // overridden current -> must NOT bind
 	}, nil)
 
-	if b, err := r.resolve("perm"); err != nil || b.Ifindex != 7 {
+	if b, err := r.resolve("perm"); err != nil || b.ifindex != 7 {
 		t.Errorf("match on permanent MAC must bind eth0: b=%+v err=%v", b, err)
 	}
 	if _, err := r.resolve("oper"); err == nil {
@@ -462,7 +462,7 @@ func TestResolveByPermMACFallsBackToCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve lab: %v", err)
 	}
-	if b.Ifindex != 12 || b.OsName != "veth9" {
+	if b.ifindex != 12 || b.OsName != "veth9" {
 		t.Errorf("current-MAC fallback bound wrong device: %+v", b)
 	}
 }
@@ -485,7 +485,7 @@ func TestResolveByPermMACPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve uplink: %v", err)
 	}
-	if b.Ifindex != 4 || b.OsName != "eth1" {
+	if b.ifindex != 4 || b.OsName != "eth1" {
 		t.Errorf("mac/match must take precedence over os-name: %+v (want eth1/4)", b)
 	}
 }

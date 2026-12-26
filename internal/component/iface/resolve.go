@@ -1,7 +1,7 @@
 // Design: docs/architecture/iface/logical-name-resolution.md -- shared logical-name resolver
 // Overview: iface.go -- Binding / LinkEvent value types
 // Related: dispatch.go -- GetLink / GetInterface backend dispatch this builds on
-// Related: resolve_kernel.go -- ResolveLinuxIndex, for a caller that programs the kernel
+// Related: resolve_kernel.go -- ResolveLinuxControl, ResolveLinuxIndex, for callers that program Linux
 // Related: package internal/core/iface/events -- monitor event namespace and constants
 
 package iface
@@ -94,19 +94,6 @@ func CheckResolvable(name string) error {
 		return fmt.Errorf("interface %q: no interface backend loaded; add an `interface { backend ... }` stanza so a route next-hop interface can be resolved: %w", name, err)
 	}
 	return fmt.Errorf("interface %q: %w", name, err)
-}
-
-// ResolveIndex returns the index that the active backend gives the logical
-// interface name. Temporary bridge until caller migration completes in Phase 4.
-func ResolveIndex(name string) (int, error) {
-	_, _, b, _, err := globalResolver.resolveCaptured(name)
-	if err == nil {
-		return b.Ifindex, nil
-	}
-	if errors.Is(err, ErrNoBackendLoaded) {
-		return 0, fmt.Errorf("interface %q: no interface backend loaded; add an `interface { backend ... }` stanza so a route next-hop interface can be resolved: %w", name, err)
-	}
-	return 0, fmt.Errorf("interface %q: %w", name, err)
 }
 
 // ResolveVPPIndex returns the VPP sw_if_index of the logical interface name, for
@@ -408,7 +395,7 @@ func (r *resolver) recordBinding(name, osDevice string) {
 // given logical name, OS device name, and backend name.
 func bindingFromInfo(logical, osName, backend string, info *InterfaceInfo) Binding {
 	return Binding{
-		Ifindex: info.Index,
+		ifindex: info.Index,
 		logical: logical,
 		backend: backend,
 		OsName:  osName,
@@ -499,7 +486,7 @@ func (r *resolver) onLinkEvent(kernelName string, kind LinkEventKind, index int)
 			delete(r.cache, logical)
 			continue
 		}
-		if entry.binding.Ifindex != index {
+		if entry.binding.ifindex != index {
 			continue
 		}
 		if entry.binding.OsName != kernelName {

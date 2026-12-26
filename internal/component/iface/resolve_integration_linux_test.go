@@ -52,8 +52,12 @@ func TestResolveRemapsLogicalNameToOSDevice(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetInterface(%s): %v", osDev, err)
 		}
-		if b.Ifindex == 0 || b.Ifindex != info.Index {
-			t.Errorf("Ifindex = %d, want real %d", b.Ifindex, info.Index)
+		idx, err := b.KernelIndex()
+		if err != nil {
+			t.Fatalf("KernelIndex(): %v", err)
+		}
+		if idx == 0 || idx != info.Index {
+			t.Errorf("KernelIndex = %d, want real %d", idx, info.Index)
 		}
 		if b.MTU != info.MTU {
 			t.Errorf("MTU = %d, want %d", b.MTU, info.MTU)
@@ -159,8 +163,12 @@ func TestResolveByMACBindsToDevice(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetInterface(%s): %v", osDev, err)
 		}
-		if b.Ifindex == 0 || b.Ifindex != info.Index {
-			t.Errorf("Ifindex = %d, want real %d", b.Ifindex, info.Index)
+		idx, err := b.KernelIndex()
+		if err != nil {
+			t.Fatalf("KernelIndex(): %v", err)
+		}
+		if idx == 0 || idx != info.Index {
+			t.Errorf("KernelIndex = %d, want real %d", idx, info.Index)
 		}
 
 		// A MAC no device carries is a deferred binding, not a stale hit.

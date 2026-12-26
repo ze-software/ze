@@ -35,16 +35,6 @@ type LinuxControlBackend interface {
 	LinuxControlDevice(index int) (LinuxControlDevice, error)
 }
 
-// LinuxIndexBackend is the legacy index-only capability kept temporarily until
-// the VPP backend migrates to LinuxControlBackend in Phase 3 and callers finish
-// migration in Phase 4.
-type LinuxIndexBackend interface {
-	// LinuxIndex answers the index of the Linux device that stands for the
-	// interface at index, which is the backend's own. It MUST answer an error,
-	// and never index, when there is none in the network namespace Ze runs in.
-	LinuxIndex(index int) (int, error)
-}
-
 // ResolveLinuxControl resolves the logical interface name to the Linux
 // control-plane device (name and kernel ifindex) in Ze's network namespace.
 //
@@ -77,7 +67,7 @@ func ResolveLinuxControl(name string) (LinuxControlDevice, error) {
 			"set interface backend kernel",
 		)
 	}
-	dev, err := cb.LinuxControlDevice(binding.Ifindex)
+	dev, err := cb.LinuxControlDevice(binding.ifindex)
 	if err != nil {
 		return LinuxControlDevice{}, wrapInterfaceErr(name, err)
 	}
@@ -97,8 +87,7 @@ func ResolveLinuxControl(name string) (LinuxControlDevice, error) {
 // name, for a caller that programs the Linux kernel (such as fib kernel or RA
 // default-route inspection). It captures backend, name, and generation
 // atomically, enforces ifindex > 0 on "kernel", delegates to
-// LinuxControlBackend (or legacy LinuxIndexBackend during Phase 3 migration)
-// on non-kernel backends, and fails closed otherwise.
+// LinuxControlBackend on non-kernel backends, and fails closed otherwise.
 func ResolveLinuxIndex(name string) (int, error) {
 	backend, backendName, binding, generation, err := globalResolver.resolveCaptured(name)
 	if err != nil {
@@ -111,7 +100,7 @@ func ResolveLinuxIndex(name string) (int, error) {
 		return binding.KernelIndex()
 	}
 	if cb, ok := backend.(LinuxControlBackend); ok {
-		dev, err := cb.LinuxControlDevice(binding.Ifindex)
+		dev, err := cb.LinuxControlDevice(binding.ifindex)
 		if err != nil {
 			return 0, wrapInterfaceErr(name, err)
 		}
@@ -122,19 +111,6 @@ func ResolveLinuxIndex(name string) (int, error) {
 			return 0, fmt.Errorf("interface %q: backend %q returned invalid Linux ifindex %d (must be > 0)", name, backendName, dev.Index)
 		}
 		return dev.Index, nil
-	}
-	if legacy, ok := backend.(LinuxIndexBackend); ok {
-		linux, err := legacy.LinuxIndex(binding.Ifindex)
-		if err != nil {
-			return 0, wrapInterfaceErr(name, err)
-		}
-		if backendGenerationChanged(generation) {
-			return 0, fmt.Errorf("iface: backend %q changed while resolving Linux index for %q; retry after interface reload completes", backendName, name)
-		}
-		if linux <= 0 {
-			return 0, fmt.Errorf("interface %q: backend %q returned invalid Linux ifindex %d (must be > 0)", name, backendName, linux)
-		}
-		return linux, nil
 	}
 	var problem textbuf.Buffer
 	problem.Str("interface \"").Str(name).Str("\" has no Linux interface index on backend \"").Str(backendName).Byte('"')

@@ -630,15 +630,23 @@ already report, and disables once an interface the set no longer names. The
 enable is reference-counted in VPP, which is why it is never sent twice. VPP
 also reports the host TAP of an LCP pair as enabled, because linux-cp copies the
 interface's state to it, so the backend reads the pairs and never disables
-their TAPs. The
-kernel backend accepts the set and installs nothing, because the sysctl
-already enables the kernel.
+their TAPs. Whenever VPP allocates a fresh `sw_if_index` (in
+`finishCreateLocked` and `CreateVLAN`), `clearNewInputFeaturesLocked` queries
+`mplsEnabledInterfaces` and clears any residual MPLS input enablement left on a
+reused index by an external delete or crash before `ReplaceMPLSInput` runs. LDP
+control-plane discovery resolves its Linux socket interface through
+`iface.ResolveLinuxControl`, binding the settled `placeOwn` LCP TAP device in
+Ze's network namespace on VPP and refusing with `vpp lcp enabled true` when no
+LCP pair exists. The kernel backend accepts the set and installs nothing,
+because the sysctl already enables the kernel.
 
 <!-- source: internal/plugins/fib/vpp/mplsentry.go -- the VPP label consumer -->
 <!-- source: internal/plugins/fib/vpp/mpls.go -- the two S routes, table 0, uniform labels -->
 <!-- source: internal/plugins/fib/vpp/register.go -- subscribeFibVPPLabels -->
 <!-- source: internal/plugins/iface/vpp/mplsinput.go -- ReplaceMPLSInput -->
+<!-- source: internal/plugins/iface/vpp/delete.go -- clearNewInputFeaturesLocked -->
 <!-- source: internal/plugins/iface/vpp/lcp_taps.go -- lcpHostTAPs -->
+<!-- source: internal/plugins/ldp/register.go -- resolveDiscoveryInterface -->
 
 ## Operator surface
 
