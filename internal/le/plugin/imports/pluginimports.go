@@ -12,9 +12,10 @@
 //   - an event namespace: a file calling .RegisterNamespace(
 //   - a CLI command owner: a file calling a command or command/registry
 //     registrar, resolved through its imports
-//   - a service-block owner: a file under internal/component/ calling
-//     config.RegisterServiceBlock or config.RegisterServiceChildren, resolved
-//     through its imports
+//   - a service-block or candidate-verifier owner: a file under
+//     internal/component/ calling config.RegisterServiceBlock,
+//     config.RegisterServiceChildren, or config.RegisterCandidateVerifier,
+//     resolved through its imports
 //
 // A package feature-gates.txt gates leaves the universal all.go for a generated
 // all_<tag>.go carrying that tag's //go:build line, so a build without the tag
@@ -636,15 +637,18 @@ var commandRegistrars = map[string][]string{
 }
 
 // serviceBlockRegistrars names the config registrars that bind a component's
-// startup exclusion block. A component that calls one of them without being a
-// plugin or RPC owner (the hub's gated surfaces: SSH, web, REST, gRPC, MCP,
-// looking glass, Prometheus exporter) must be blank-imported by plugin/all
-// under its feature tag so schema and startup-exclusion checks run against the
-// same registered blocks the daemon links.
+// startup exclusion block or whole-tree candidate verifier. A component that
+// calls one of them without being a plugin or RPC owner (the hub's gated
+// surfaces such as SSH, web, REST, gRPC, MCP, looking glass, and Prometheus
+// exporter, or shared config verifiers such as config/segmentrouting) must be
+// blank-imported by plugin/all under its feature tag (or universally when
+// ungated) so schema, startup-exclusion, and candidate-verifier checks run
+// against the same registered hooks the daemon links.
 var serviceBlockRegistrars = map[string][]string{
 	"internal/component/config": {
 		"RegisterServiceBlock",
 		"RegisterServiceChildren",
+		"RegisterCandidateVerifier",
 	},
 }
 
@@ -660,9 +664,10 @@ func callsCommandRegistrar(pathname, module string) (bool, error) {
 }
 
 // callsServiceBlockRegistrar reports whether pathname holds a call to
-// config.RegisterServiceBlock or config.RegisterServiceChildren, resolved
-// through the file's imports. The config package itself does not import
-// itself, so its own definitions never match.
+// config.RegisterServiceBlock, config.RegisterServiceChildren, or
+// config.RegisterCandidateVerifier, resolved through the file's imports. The
+// config package itself does not import itself, so its own definitions never
+// match.
 func callsServiceBlockRegistrar(pathname, module string) (bool, error) {
 	return callsRegisteredFuncs(pathname, module, serviceBlockRegistrars)
 }
@@ -948,9 +953,10 @@ func discoverRootHandlers(root, module string, cycling map[string]bool) ([]strin
 }
 
 // discoverServiceBlocks finds production packages under internal/component/
-// that call config.RegisterServiceBlock or config.RegisterServiceChildren.
-// Packages that reach plugin/all or carry codegen:skip are excluded. Feature-
-// gated components land in their own all_<tag>.go via filterTagged.
+// that call config.RegisterServiceBlock, config.RegisterServiceChildren, or
+// config.RegisterCandidateVerifier. Packages that reach plugin/all or carry
+// codegen:skip are excluded. Feature-gated components land in their own
+// all_<tag>.go via filterTagged.
 func discoverServiceBlocks(root, module string, cycling map[string]bool) ([]string, error) {
 	dir := filepath.Join(root, rpcRoot)
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
@@ -1035,8 +1041,7 @@ type imports struct {
 	// imports.
 	RootHandlers []string
 	// ServiceBlocks are component packages whose init() registers a startup
-	// service block with config.RegisterServiceBlock or
-	// config.RegisterServiceChildren.
+	// service block or whole-tree candidate verifier with config.
 	ServiceBlocks []string
 	// ByTag holds the gated imports, keyed by the build tag that gates them.
 	ByTag map[string][]string
@@ -1171,7 +1176,7 @@ func allSource(in imports) []byte {
 	}
 
 	if len(in.ServiceBlocks) > 0 {
-		b.Str("\n\t// Service block packages -- config.RegisterServiceBlock / RegisterServiceChildren registration.\n")
+		b.Str("\n\t// Service block packages -- config.RegisterServiceBlock / RegisterServiceChildren / RegisterCandidateVerifier registration.\n")
 		for _, imp := range in.ServiceBlocks {
 			b.Str("\t_ \"").Str(imp).Str("\"\n")
 		}

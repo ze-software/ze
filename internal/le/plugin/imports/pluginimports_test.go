@@ -162,7 +162,7 @@ func TestGeneratedAllGoIsByteExact(t *testing.T) {
 		"\t_ \"m/r/cmd\"\n\n" +
 		"\t// CLI command packages -- command/registry registration.\n" +
 		"\t_ \"m/c/cli\"\n\n" +
-		"\t// Service block packages -- config.RegisterServiceBlock / RegisterServiceChildren registration.\n" +
+		"\t// Service block packages -- config.RegisterServiceBlock / RegisterServiceChildren / RegisterCandidateVerifier registration.\n" +
 		"\t_ \"m/b/svc\"\n" +
 		")\n"
 
@@ -708,5 +708,48 @@ func TestServiceBlockOwnerIsFoundByResolution(t *testing.T) {
 	wantGated := []string{module + "/internal/component/web"}
 	if !slices.Equal(found.ByTag["ze_web"], wantGated) {
 		t.Errorf("ze_web group = %v, want %v", found.ByTag["ze_web"], wantGated)
+	}
+}
+
+// VALIDATES: production component packages calling
+// config.RegisterCandidateVerifier are discovered automatically by import
+// resolution, placed in universal all.go when ungated and in all_<tag>.go when
+// gated, while decoys, declaring config, codegen:skip, and cyclic packages are
+// excluded.
+// PREVENTS: a shared candidate verifier such as config/segmentrouting from
+// missing its init() blank import in plugin/all across all build flavors.
+func TestPluginImportsDiscoversCandidateVerifier(t *testing.T) {
+	root := fixture(t)
+	write(t, root, "feature-gates.txt",
+		"ze_lg internal/plugins/looking\n"+
+			"ze_gated internal/component/gated\n")
+
+	// Universal candidate verifier package (mirrors config/segmentrouting).
+	write(t, root, "internal/component/config/segmentrouting/register.go",
+		"package segmentrouting\n\nimport \""+configImport+"\"\n\n"+
+			"func init() {\n\t_ = config.RegisterCandidateVerifier(\"segment-routing-srv6\", nil)\n}\n")
+	// Gated candidate verifier package using an aliased config import.
+	write(t, root, "internal/component/gated/register.go",
+		"package gated\n\nimport zeconfig \""+configImport+"\"\n\n"+
+			"func init() {\n\t_ = zeconfig.RegisterCandidateVerifier(\"gated-check\", nil)\n}\n")
+	// Declaring package itself must not be discovered.
+	write(t, root, "internal/component/config/plugin_verify.go",
+		"package config\n\nfunc RegisterCandidateVerifier(name string, fn any) error { return nil }\n")
+	// Unrelated package with same function name must not match.
+	write(t, root, "internal/component/decoy/register.go",
+		"package decoy\n\nimport \""+module+"/internal/component/other\"\n\n"+
+			"func init() {\n\t_ = other.RegisterCandidateVerifier(\"decoy\", nil)\n}\n")
+
+	found, err := derive(root)
+	if err != nil {
+		t.Fatalf("derive: %v", err)
+	}
+	wantUniversal := []string{module + "/internal/component/config/segmentrouting"}
+	if !slices.Equal(found.ServiceBlocks, wantUniversal) {
+		t.Errorf("universal service blocks = %v, want %v", found.ServiceBlocks, wantUniversal)
+	}
+	wantGated := []string{module + "/internal/component/gated"}
+	if !slices.Equal(found.ByTag["ze_gated"], wantGated) {
+		t.Errorf("ze_gated group = %v, want %v", found.ByTag["ze_gated"], wantGated)
 	}
 }
