@@ -420,15 +420,19 @@ raises that code on the report bus, and isolates the named-table route in
 Loc-RIB path unaffected. As defense in depth, `iface.ResolveVPPIndex` atomically enforces the `"vpp"`
 backend and rejects `0` (`local0`) or `^uint32(0)` through `Binding.VPPIndex()`.
 
-A VPP that restarts while Ze runs holds no route. Once the interface component
-has put the interfaces back (`iface.FollowDataplaneRestored`), static closes the
+A VPP that restarts while Ze runs holds no route, and a named-table route
+committed before VPP connected for the first time is skipped until VPP is up.
+Once the interface component finishes its pass on either the first VPP
+connection or a reconnect (`iface.FollowDataplaneRestored`), static closes the
 channel of the ended connection, opens a new one and programs every named-table
 route again (`reinstallAfterVPPRestart`). A route VPP refuses is recorded as
-skipped, as at a commit, and a route skipped before is tried again. Main-table
-routes need nothing here, because `fib-vpp` programs them from the Loc-RIB. Under
-`kernel` a VPP reconnect changes nothing.
+skipped, as at a commit, and a route skipped before is tried again; when the
+first connection takes it, `doctor-static-route-skipped` clears with no commit.
+Main-table routes need nothing here, because `fib-vpp` programs them from the
+Loc-RIB. Under `kernel` a VPP connect or reconnect changes nothing.
 <!-- source: internal/plugins/static/restored.go -- reinstallAfterVPPRestart -->
-<!-- test: internal/plugins/static/restored_test.go TestStaticVPPRestartProgramsNamedTableRoutesAgain, TestStaticVPPRestartRecordsARouteItCouldNotProgram, TestStaticVPPRestartLeavesTheKernelPlaneAlone -->
+<!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, notifyDataplaneRestored -->
+<!-- test: internal/plugins/static/restored_test.go TestStaticVPPRestartProgramsNamedTableRoutesAgain, TestStaticVPPRestartRecordsARouteItCouldNotProgram, TestStaticVPPRestartLeavesTheKernelPlaneAlone, TestStaticSkippedRouteGoesInAtTheFirstConnection -->
 
 ### A VPP that does not answer
 

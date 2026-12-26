@@ -14,6 +14,7 @@ import (
 	"go.fd.io/govpp/api"
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 )
 
 // session owns both the VPP interface and its one polled control socket. PPP
@@ -48,6 +49,8 @@ type session struct {
 	ready       bool // transport readiness; each negotiated family gates separately
 	closed      bool
 	closeErr    error
+	hold        *vppcomp.LinkHold
+	linkOwner   vppcomp.LinkOwner
 	release     func()
 	retain      func(error)
 }
@@ -70,6 +73,10 @@ func (s *session) Close() error {
 		return s.closeErr
 	}
 	s.closed = true
+	unregisterPPPoESession(s)
+	hold := s.linkHold()
+	hold.SetDown(s.identity.NativeIndex)
+	hold.OnDeleted(s.identity.NativeIndex)
 	clear(s.stagedRoutes)
 	s.closeErr = s.socket.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
@@ -155,7 +162,11 @@ func (s *session) Connect() error {
 				continue
 			}
 		}
-		err = errors.Join(err, s.api.setIP(ctx, s.identity.NativeIndex, ipv6, s.addressFamilyCount(ipv6) != 0))
+		open := s.addressFamilyCount(ipv6) != 0
+		if open && s.linkHold().ShouldWait(s.identity.NativeIndex) {
+			open = false
+		}
+		err = errors.Join(err, s.api.setIP(ctx, s.identity.NativeIndex, ipv6, open))
 	}
 	return err
 }
@@ -198,7 +209,34 @@ func (s *session) SetAdminUp() error {
 	if s.closed {
 		return io.ErrClosedPipe
 	}
-	return s.api.setAdmin(context.Background(), s.identity.NativeIndex, true)
+	waiting := vppcomp.WaitingLink{
+		SwIfIndex:     s.identity.NativeIndex,
+		Name:          s.identity.InterfaceName,
+		Owner:         s.linkOwnerID(),
+		OutsideCommit: true,
+	}
+	hold := s.linkHold()
+	if hold.RequestUp(waiting) {
+		hold.NotifyWake()
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
+	defer cancel()
+	if s.ready {
+		for family := range 2 {
+			ipv6 := family == 1
+			if s.hasWithdrawalFamily(ipv6) {
+				continue
+			}
+			if s.addressFamilyCount(ipv6) == 0 {
+				continue
+			}
+			if err := s.api.setIP(ctx, s.identity.NativeIndex, ipv6, true); err != nil {
+				return err
+			}
+		}
+	}
+	return s.api.setAdmin(ctx, s.identity.NativeIndex, true)
 }
 
 // counterReader answers one created interface's counters from a statistics

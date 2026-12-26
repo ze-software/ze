@@ -502,6 +502,8 @@ func runEngine(conn net.Conn) int {
 	var activeJournal *sdk.Journal
 	operationJournals := make(map[string]*sdk.Journal)
 	holds := commitHolds{}
+	var linkCommitHold openCommitHold
+	var releaseRetry *waitingReleaseRetry
 	var operationMu sync.Mutex
 
 	// busSubOnce and vppReadyOnce guard the one-shot EventBus subscriptions
@@ -594,12 +596,15 @@ func runEngine(conn net.Conn) int {
 	// step of a commit before it writes: a commit can be what restarted VPP, and
 	// it must build on the restored interfaces and not on a closed backend. It
 	// reports whether there was a reconnect. The caller MUST hold operationMu.
-	settleVPPReconnect := func() bool {
+	settleVPPReconnect := func(commitOpen bool) bool {
 		if !vppReconnected.Swap(false) {
 			return false
 		}
 		reconcileOnVPPReady(&activeCfg)
 		nonBlockingNotify(unnumberedCh)
+		if !commitOpen {
+			_ = releaseWaitingLinks(GetBackend(), releaseRetry)
+		}
 		notifyDataplaneRestored()
 		return true
 	}
@@ -699,6 +704,8 @@ func runEngine(conn net.Conn) int {
 			// call nonBlockingNotify(vppReconcileCh) without panicking.
 			close(vppReconcileStop)
 			<-vppReconcileDone
+
+			releaseRetry.stopAndWait()
 
 			// Stop the registry reconcile worker. Deliberately does NOT call
 			// setAddressOwnerReconcileTrigger(nil) here: addressOwnerTrigger is a
@@ -827,17 +834,26 @@ func runEngine(conn net.Conn) int {
 		pppoeSet = set
 		activePPPoE, pppoeMu = set.active, set.mu
 
+		releaseRetry = newWaitingReleaseRetry(waitingReleaseRetryInterval, func() error {
+			operationMu.Lock()
+			defer operationMu.Unlock()
+			if members.reloads.any() {
+				return nil
+			}
+			return releaseWaitingLinks(GetBackend(), nil)
+		}, nil)
+
 		go runVPPReconcileWorker(vppReconcileCh, vppReconcileStop, vppReconcileDone, func() {
 			operationMu.Lock()
 			defer operationMu.Unlock()
-			if settleVPPReconnect() {
+			if settleVPPReconnect(members.reloads.any()) {
 				return
 			}
 			if members.reloads.any() {
 				vppWaits = true
 				return
 			}
-			reconcileOnVPPConnected(&activeCfg)
+			reconcileOnVPPConnectedWith(&activeCfg, releaseRetry)
 		})
 
 		// activeCfg is the config that goes until a reload applied the next one, so a pass between
@@ -1044,6 +1060,9 @@ func runEngine(conn net.Conn) int {
 		// is said only of an apply that reached the dataplane.
 		if !applyIsOwed() {
 			log.Info("interface config applied")
+			if hasWaitingLinks(b) {
+				notifyDataplaneRestored()
+			}
 		}
 
 		eb := GetEventBus()
@@ -1299,6 +1318,9 @@ func runEngine(conn net.Conn) int {
 		if switched {
 			backendLoaded.Store(true)
 			initialized.Store(true)
+			if members.reloads.any() {
+				linkCommitHold.begin(b)
+			}
 			was := ""
 			if previousCfg != nil {
 				was = previousCfg.Backend
@@ -1443,8 +1465,10 @@ func runEngine(conn net.Conn) int {
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
 		operationMu.Lock()
 		defer operationMu.Unlock()
-		members.reloads.open(sectionReload)
-		settleVPPReconnect()
+		if members.reloads.open(sectionReload) {
+			linkCommitHold.begin(GetBackend())
+		}
+		settleVPPReconnect(true)
 		activeJournal = nil          // A rollback of this apply must not replay the one before it.
 		delete(holds, sectionReload) // Nothing tells the end of a section apply that another one follows.
 		if err := settleOwedUndo(pendingCfg, GetBackend()); err != nil {
@@ -1470,7 +1494,7 @@ func runEngine(conn net.Conn) int {
 			applied.begin(&activeCfg)
 		}
 		applied = nil
-		settleVPPReconnect()
+		settleVPPReconnect(members.reloads.any())
 		j := activeJournal
 		activeJournal = nil
 		if j == nil {
@@ -1494,8 +1518,10 @@ func runEngine(conn net.Conn) int {
 		defer operationMu.Unlock()
 		// The lock is free between two operations, so the lock alone does not
 		// keep the members and the lost addresses out of the change.
-		members.reloads.open(input.TransactionID)
-		settleVPPReconnect()
+		if members.reloads.open(input.TransactionID) {
+			linkCommitHold.begin(GetBackend())
+		}
+		settleVPPReconnect(true)
 		b := GetBackend()
 		if b == nil {
 			return nil, errInterfaceConfigApplyNoBackendLoaded
@@ -1557,7 +1583,7 @@ func runEngine(conn net.Conn) int {
 			applied.begin(&activeCfg)
 			applied = nil
 		}
-		settleVPPReconnect()
+		settleVPPReconnect(members.reloads.any())
 		others := otherOperations{journals: operationJournals, txID: input.TransactionID}
 		var result error
 		for i := range input.Operations {
@@ -1603,7 +1629,7 @@ func runEngine(conn net.Conn) int {
 		defer operationMu.Unlock()
 		// First, whatever the answer below: an undo that never ran stays in
 		// operationJournals, and the reload is over all the same.
-		members.completed(input.TransactionID, input.Accepted)
+		endedLast := members.completed(input.TransactionID, input.Accepted)
 		applied = nil
 		if !members.reloads.any() {
 			// The next reload can apply the same config, and reads the interfaces again.
@@ -1633,6 +1659,14 @@ func runEngine(conn net.Conn) int {
 		// The clients start on what this gives back. It can hold operationMu for three seconds,
 		// while the kernel looks for a duplicate of the source address of a route.
 		holds.end(input.TransactionID, input.Accepted, GetBackend())
+		if endedLast {
+			b := GetBackend()
+			linkCommitHold.end(b)
+			_ = releaseWaitingLinks(b, releaseRetry)
+			if hasWaitingLinks(b) {
+				notifyDataplaneRestored()
+			}
+		}
 		if running := activeCfg.Load(); clientsReleased && !input.Accepted && running != nil {
 			startReleased(running)
 		}

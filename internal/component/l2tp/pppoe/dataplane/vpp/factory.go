@@ -27,6 +27,8 @@ type factoryOps struct {
 	access   func(context.Context, dataplane.Request) (preparedSessionAccess, error)
 	socket   func(context.Context, dataplane.Request) (*controlSocket, error)
 	counters func(*binaryAPI) counterReader
+	hold     *vppcomp.LinkHold
+	owner    vppcomp.LinkOwner
 }
 
 func openWithOps(ctx context.Context, request dataplane.Request, ops factoryOps) (opened dataplane.OpenedSession, err error) {
@@ -115,10 +117,26 @@ func openWithOps(ctx context.Context, request dataplane.Request, ops factoryOps)
 	// RFC 2516 Section 5.4: "When the Access Concentrator receives a PADR packet, it prepares to begin a PPP session."
 	receipt, err = access.api.create(ctx, request.SessionID, request.PeerMAC, table)
 	if receipt.confirmed && receipt.index != 0 && receipt.index != noInterface {
-		owner = &session{identity: ppp.SessionIdentity{NativeIndex: receipt.index}, api: access.api, socket: socket, tables: tables, source: source, sid: request.SessionID, mac: request.PeerMAC, routes: make(map[sessionRoute]struct{}), addresses: make(map[netip.Prefix]sessionRoute), release: reservation.release}
+		owner = &session{
+			identity:  ppp.SessionIdentity{NativeIndex: receipt.index},
+			api:       access.api,
+			socket:    socket,
+			tables:    tables,
+			source:    source,
+			sid:       request.SessionID,
+			mac:       request.PeerMAC,
+			routes:    make(map[sessionRoute]struct{}),
+			addresses: make(map[netip.Prefix]sessionRoute),
+			hold:      ops.hold,
+			linkOwner: ops.owner,
+			release:   reservation.release,
+		}
 		owner.retain = func(failure error) {
 			reservation.retain(pendingMutation{api: access.api, request: request, table: table, access: access.dpIndex, local: access.localMAC, session: owner, failure: failure})
 		}
+		// Invalidate any prior filtered mark on a reused sw_if_index without
+		// binding this runtime session to an open configuration commit.
+		owner.linkHold().OnCreatedOutsideCommit(receipt.index)
 	}
 	if err != nil {
 		return nil, err
@@ -160,6 +178,7 @@ func openWithOps(ctx context.Context, request dataplane.Request, ops factoryOps)
 	// VPP has confirmed the created index above, so every dump from now on
 	// carries its row; an earlier one cannot answer for this session.
 	owner.created = time.Now()
+	registerPPPoESession(owner)
 	// NewOpenedSession consumes both roles even if validation or an accessor
 	// panics. The allocation rollback above relinquishes authority before it.
 	transferred = true

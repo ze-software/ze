@@ -2868,11 +2868,12 @@ func reconcileOnVPPReady(activeCfg *atomic.Pointer[ifaceConfig]) {
 // reconcileOnVPPConnected is invoked from the register.go worker when
 // vppevents.EventConnected fires, and once after the vpp-ready subscription
 // when an apply is owed. It runs the apply a not-ready backend deferred
-// (applyOwedConfig), or reconcileOnReady when no apply is owed. It also
-// retries b.StartMonitor so a monitor deferred at startup (backend not ready
-// at OnConfigure time) installs as soon as the backend becomes live. No-op
-// when no config has been applied yet, when the backend is still
-// unregistered, or when the active backend is not vpp.
+// (applyOwedConfig), or reconcileOnReady when no apply is owed, then releases
+// waiting links if the hold is off and signals followers via
+// notifyDataplaneRestored. It also retries b.StartMonitor so a monitor
+// deferred at startup (backend not ready at OnConfigure time) installs as soon
+// as the backend becomes live. No-op when no config has been applied yet, when
+// the backend is still unregistered, or when the active backend is not vpp.
 //
 // It keeps the backend it finds. The first connection of the process leaves
 // nothing stale behind, and the backend may already hold the loopbacks this
@@ -2880,7 +2881,15 @@ func reconcileOnVPPReady(activeCfg *atomic.Pointer[ifaceConfig]) {
 // name ze gave it only through its own name map, so a fresh instance would
 // re-create every loopback on the next apply.
 func reconcileOnVPPConnected(activeCfg *atomic.Pointer[ifaceConfig]) {
-	reconcileOnVPPEvent(activeCfg, false)
+	reconcileOnVPPConnectedWith(activeCfg, nil)
+}
+
+func reconcileOnVPPConnectedWith(activeCfg *atomic.Pointer[ifaceConfig], retry *waitingReleaseRetry) {
+	if !reconcileOnVPPEvent(activeCfg, false) {
+		return
+	}
+	_ = releaseWaitingLinks(GetBackend(), retry)
+	notifyDataplaneRestored()
 }
 
 // dataplaneRestartReporter is implemented by a backend that can tell a VPP that
@@ -2905,12 +2914,14 @@ func dataplaneRestarted(b Backend) bool {
 
 // reconcileOnVPPEvent is the body of reconcileOnVPPReady and
 // reconcileOnVPPConnected. reloadBackend says whether the event means the
-// backend's channel belongs to a vpp instance that is gone.
-func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend bool) {
+// backend's channel belongs to a vpp instance that is gone. It returns true
+// when the VPP interface pass ran (succeeded or failed with a non-deferred
+// error), and false when skipped or deferred because the backend is not ready.
+func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend bool) bool {
 	log := loggerPtr.Load()
 	cfg := activeCfg.Load()
 	if cfg == nil {
-		return
+		return false
 	}
 	// Guard against firing against a non-vpp backend. A reload that flipped
 	// the backend from vpp to kernel would otherwise call the kernel backend's
@@ -2918,7 +2929,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 	// fresh monitor goroutine per event (the kernel backend's StartMonitor is not
 	// idempotent -- see internal/plugins/iface/netlink/monitor_linux.go).
 	if cfg.Backend != vppBackendName {
-		return
+		return false
 	}
 
 	// Reload the backend to clear stale state (dead GoVPP channel, stale
@@ -2937,7 +2948,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 
 	b := GetBackend()
 	if b == nil {
-		return
+		return false
 	}
 
 	// Retry the monitor install if it was deferred at OnConfigure time.
@@ -2947,7 +2958,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 		if err := b.StartMonitor(eb); err != nil {
 			if errors.Is(err, ErrBackendNotReady) {
 				log.Debug("iface monitor still deferred after vpp event")
-				return
+				return false
 			}
 			log.Warn("iface monitor start on vpp ready", "err", err)
 		}
@@ -2959,7 +2970,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 	if errs, owed := applyOwedConfig(b); owed {
 		if len(errs) > 0 && undoing && !restoring {
 			reportUndoOwed(errors.Join(errs...), undoOwedFix)
-			return
+			return true
 		}
 		if len(errs) > 0 && restoring {
 			err := errors.Join(errs...)
@@ -2968,7 +2979,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 			report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceVPPRestore, restoreSubject,
 				report.FitMessage("VPP restarted and the interface config could not be applied again, so the interfaces Ze made are missing: "+err.Error()),
 				restoreFix)
-			return
+			return true
 		}
 		if len(errs) > 0 {
 			// The commit that asked for this config already reported
@@ -2980,29 +2991,29 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 			report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceVPPRestore, restoreSubject,
 				report.FitMessage("The interface config committed before VPP connected could not be applied, so the dataplane still runs the earlier one: "+err.Error()),
 				restoreFix)
-			return
+			return true
 		}
 		if applyIsOwed() {
 			log.Debug("iface config: apply still deferred after vpp event")
-			return
+			return false
 		}
 		if restoring {
 			log.Info("iface config: vpp restarted; the whole interface config is applied again")
-			return
+			return true
 		}
 		if undoing {
 			log.Info("iface config: vpp connected again, and the interface config from before the refused commit is back")
-			return
+			return true
 		}
 		log.Info("iface config: deferred apply performed, vpp connected; interface config applied")
-		return
+		return true
 	}
 
 	// Before the addresses, as in an apply.
 	sidesErr := giveHostSidesOnConnect(cfg, b)
 	if errors.Is(sidesErr, ErrBackendNotReady) {
 		log.Debug("iface linux sides still deferred after vpp event")
-		return
+		return false
 	}
 	if sidesErr == nil {
 		clearHostSidesFailure()
@@ -3016,11 +3027,12 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 	errs, deferred := reconcileOnReady(cfg, b)
 	if deferred {
 		log.Debug("iface reconcile still deferred after vpp event")
-		return
+		return false
 	}
 	for _, e := range errs {
 		log.Warn("iface reconcile on vpp ready", "err", e)
 	}
+	return true
 }
 
 // reconcileOnRegistryChange re-runs address reconciliation after
@@ -3053,5 +3065,8 @@ func reconcileOnRegistryChange(activeCfg *atomic.Pointer[ifaceConfig]) {
 	recordRegistryReconcileOutcome(errs)
 	for _, e := range errs {
 		log.Warn("iface reconcile on registry change", "err", e)
+	}
+	if hasWaitingLinks(b) {
+		notifyDataplaneRestored()
 	}
 }

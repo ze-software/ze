@@ -690,8 +690,27 @@ and transport roles share the same idempotent session owner. Its close gates
 the control endpoint, confirms all four receive gates closed, and removes
 retained routes. It deletes the VPP session only after that cleanup succeeds;
 later operations refuse the closed owner.
-<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/session.go -- session.Connect, session.Disconnect, session.Close -->
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/session.go -- session.Connect, session.Disconnect, session.SetAdminUp, session.Close -->
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/socket_linux.go -- socketFile.Read, socketFile.Close -->
+
+When `firewall backend vpp` enables the VPP link hold (`vpp.LinkHold`), a newly
+created PPPoE session calls `OnCreatedOutsideCommit` so any reused `sw_if_index`
+drops its prior filtered mark while staying outside any open interface commit.
+`Connect` publishes staged routes as usual but leaves receive gates closed while
+`LinkHold.ShouldWait` holds. `SetAdminUp` registers the session as waiting with
+`OutsideCommit: true` and wakes the firewall worker through `LinkHold.NotifyWake`
+without sending `sw_interface_set_flags` admin-up (leaving traffic control and
+static routes unwoken). Once firewall ACLs bind and mark the session filtered,
+the registered `pppoe-vpp` link raiser (`raisePPPoESession`) runs outside
+`LinkHold.mu`, takes `session.mu`, opens a fresh stream on the VPP connection of
+the moment (never the creation connection), opens confirmed receive gates, and
+sets the session admin up within one `apiTimeout` budget, classifying deadline
+expiry as `RaiseNoAnswer`, disconnect/EOF as `RaiseNotConnected`, and VPP API
+refusals as `RaiseRefused`. Closing the session unregisters it and calls
+`SetDown` and `OnDeleted` so a closed session is never raised.
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/register.go -- init -->
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/link_hold.go -- raisePPPoESession, classifyPPPoERaiseError, registerPPPoESession, unregisterPPPoESession -->
+<!-- test: internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go TestSessionWaitsForItsFilter, TestRaiseUsesTheConnectionOfTheMoment, TestUnansweredRaiseIsAMissingAnswer -->
 
 Peer addresses become host routes to the created interface; framed routes
 use that same index and the table selected for their address family. These

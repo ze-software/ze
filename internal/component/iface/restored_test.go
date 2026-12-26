@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -405,4 +406,575 @@ func waitRan(t *testing.T, ran <-chan bool) bool {
 		t.Fatal("the follower did not run")
 		return false
 	}
+}
+
+// waitingCommitBackend wraps fakeVPPCalls with a mutex and implements
+// WaitingLinkBackend so unit tests can run concurrently with the rate tracker
+// under -race and record the exact order of BeginOpenCommit, EndOpenCommit,
+// ReleaseWaitingLinksWhenHoldOff, and follower signals.
+type waitingCommitBackend struct {
+	*fakeVPPCalls
+	mu         sync.Mutex
+	openCommit int
+	holdOn     bool
+	waiting    int
+	released   int
+	releaseErr func() error
+	events     []string
+}
+
+const (
+	waitEvBegin   = "begin"
+	waitEvEnd     = "end"
+	waitEvRelease = "release"
+	waitEvSignal  = "signal"
+)
+
+func (b *waitingCommitBackend) record(ev string) {
+	b.events = append(b.events, ev)
+}
+
+func (b *waitingCommitBackend) BeginOpenCommit() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.openCommit++
+	b.record(waitEvBegin)
+}
+
+func (b *waitingCommitBackend) EndOpenCommit() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.openCommit > 0 {
+		b.openCommit--
+	}
+	b.record(waitEvEnd)
+}
+
+func (b *waitingCommitBackend) HasWaitingLinks() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.openCommit > 0 {
+		return false
+	}
+	return b.waiting > 0
+}
+
+func (b *waitingCommitBackend) ReleaseWaitingLinksWhenHoldOff() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.record(waitEvRelease)
+	if b.holdOn {
+		return nil
+	}
+	if b.releaseErr != nil {
+		if err := b.releaseErr(); err != nil {
+			return err
+		}
+	}
+	b.released += b.waiting
+	b.waiting = 0
+	return nil
+}
+
+func (b *waitingCommitBackend) SetAdminUp(name string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.fakeBackend.SetAdminUp(name); err != nil {
+		return err
+	}
+	if b.holdOn {
+		b.waiting++
+	}
+	return nil
+}
+
+func (b *waitingCommitBackend) snapshotEvents() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.events)
+}
+
+// notReadyVPPBackend returns ErrBackendNotReady until ready is set to true.
+type notReadyVPPBackend struct {
+	*waitingCommitBackend
+	ready atomic.Bool
+}
+
+func (b *notReadyVPPBackend) CreateDummy(name string) error {
+	if !b.ready.Load() {
+		return ErrBackendNotReady
+	}
+	return b.waitingCommitBackend.CreateDummy(name)
+}
+
+func (b *notReadyVPPBackend) GetLink(name string) (*InterfaceInfo, error) {
+	if !b.ready.Load() {
+		return nil, ErrBackendNotReady
+	}
+	return b.waitingCommitBackend.GetLink(name)
+}
+
+func (b *notReadyVPPBackend) ListInterfaces() ([]InterfaceInfo, error) {
+	if !b.ready.Load() {
+		return nil, ErrBackendNotReady
+	}
+	return b.waitingCommitBackend.ListInterfaces()
+}
+
+func (b *notReadyVPPBackend) AddAddress(name, cidr string) error {
+	if !b.ready.Load() {
+		return ErrBackendNotReady
+	}
+	return b.waitingCommitBackend.AddAddress(name, cidr)
+}
+
+func (b *notReadyVPPBackend) SetAdminUp(name string) error {
+	if !b.ready.Load() {
+		return ErrBackendNotReady
+	}
+	return b.waitingCommitBackend.SetAdminUp(name)
+}
+
+func startWaitingEngine(t *testing.T, wb *waitingCommitBackend) (*engineBus, func(method string, input any) error) {
+	t.Helper()
+	record := adoptions.Swap(nil)
+	routesForLease.drop()
+	t.Cleanup(func() {
+		adoptions.Store(record)
+		routesForLease.drop()
+	})
+	newDHCPClientRecorder(t)
+	resetAddressOwners(t)
+	clearOwedApply(t)
+	t.Cleanup(clearRestoreFailure)
+	require.NoError(t, RegisterBackend(vppBackendName, func() (Backend, error) {
+		return wb, nil
+	}))
+	t.Cleanup(func() {
+		_ = CloseBackend()
+		backendsMu.Lock()
+		delete(backends, vppBackendName)
+		backendsMu.Unlock()
+	})
+	bus := &engineBus{recordingEventBus: newRecordingEventBus()}
+	initCfg := `{"interface":{"backend":"` + vppBackendName + `","dummy":{"dum0":{"unit":{"default":{"ipv4":{"address":"` + earlierAddress + `"}}}}}}}`
+	bridge := startEngineWith(t, bus, initCfg)
+	return bus, func(method string, input any) error {
+		t.Helper()
+		data, err := json.Marshal(input)
+		require.NoError(t, err)
+		return engineAnswer(bridge.SendCallback(t.Context(), method, data))
+	}
+}
+
+func newWaitingBackend(holdOn bool) *waitingCommitBackend {
+	fb := &fakeBackend{ifaces: map[string]fakeIface{
+		"eth0": {name: "eth0", linkType: zeTypeEthernet, mtu: 1500},
+	}}
+	fb.ensureMaps()
+	wb := &waitingCommitBackend{holdOn: holdOn}
+	wb.fakeVPPCalls = &fakeVPPCalls{
+		fakeBackend: fb,
+		ask: func(_ string, change func() error) error {
+			wb.mu.Lock()
+			defer wb.mu.Unlock()
+			return change()
+		},
+	}
+	return wb
+}
+
+// TestFirstConnectionTellsTheFollowers checks that the first VPP connection
+// signals followers after the interface pass finishes, both with and without
+// an owed apply, and that FollowDataplaneRestored hears EventConnected directly
+// when no interface engine runs.
+//
+// VALIDATES: AC-12 -- first VPP connection wakes followers after the interface pass.
+// PREVENTS: skipped static routes or waiting firewall rules staying unapplied after first connect.
+func TestFirstConnectionTellsTheFollowers(t *testing.T) {
+	t.Run("without owed apply", func(t *testing.T) {
+		wb := newWaitingBackend(false)
+		restartedVPP(t, func(_ int, _ *fakeBackend) Backend { return wb })
+		cfg := &ifaceConfig{
+			Backend: vppBackendName,
+			Dummy:   []ifaceEntry{{Name: "dum0", Units: []unitEntry{{Label: "default", Addresses: []string{"10.9.0.1/24"}}}}},
+		}
+		require.Empty(t, applyConfig(cfg, nil, GetBackend()))
+		var activeCfg atomic.Pointer[ifaceConfig]
+		activeCfg.Store(cfg)
+
+		bus := newRecordingEventBus()
+		remove := addRestoringEngine()
+		t.Cleanup(remove)
+		ran := make(chan bool, 4)
+		f := FollowDataplaneRestored(bus, func() {
+			wb.mu.Lock()
+			created := wb.created["dum0"]
+			wb.mu.Unlock()
+			ran <- created
+		})
+		t.Cleanup(func() { f.Stop(); f.Wait() })
+
+		reconcileOnVPPConnected(&activeCfg)
+		require.True(t, waitRan(t, ran), "follower must run after the first-connection interface pass")
+	})
+
+	t.Run("with owed apply", func(t *testing.T) {
+		wb := newWaitingBackend(false)
+		nr := &notReadyVPPBackend{waitingCommitBackend: wb}
+		restartedVPP(t, func(_ int, _ *fakeBackend) Backend { return nr })
+		cfg := &ifaceConfig{
+			Backend: vppBackendName,
+			Dummy:   []ifaceEntry{{Name: "dum0", Units: []unitEntry{{Label: "default", Addresses: []string{"10.9.0.1/24"}}}}},
+		}
+		require.Empty(t, applyConfig(cfg, nil, GetBackend()))
+		require.True(t, applyIsOwed(), "initial apply must be owed while backend is not ready")
+		var activeCfg atomic.Pointer[ifaceConfig]
+		activeCfg.Store(cfg)
+
+		bus := newRecordingEventBus()
+		remove := addRestoringEngine()
+		t.Cleanup(remove)
+		ran := make(chan bool, 4)
+		f := FollowDataplaneRestored(bus, func() {
+			wb.mu.Lock()
+			created := wb.created["dum0"]
+			wb.mu.Unlock()
+			ran <- created
+		})
+		t.Cleanup(func() { f.Stop(); f.Wait() })
+
+		// While backend is still not ready, no signal fires.
+		reconcileOnVPPConnected(&activeCfg)
+		select {
+		case <-ran:
+			t.Fatal("follower must not run while backend is still not ready")
+		case <-time.After(50 * time.Millisecond):
+		}
+
+		// Once backend becomes ready, owed apply runs and then followers hear the signal.
+		nr.ready.Store(true)
+		reconcileOnVPPConnected(&activeCfg)
+		require.True(t, waitRan(t, ran), "follower must see interfaces created by the owed apply")
+		require.False(t, applyIsOwed())
+	})
+
+	t.Run("FollowDataplaneRestored hears EventConnected with no interface engine", func(t *testing.T) {
+		bus := newRecordingEventBus()
+		ran := make(chan bool, 4)
+		f := FollowDataplaneRestored(bus, func() { ran <- true })
+		t.Cleanup(func() { f.Stop(); f.Wait() })
+
+		remove := addRestoringEngine()
+		_, err := bus.Emit(vppevents.Namespace, vppevents.EventConnected, "")
+		require.NoError(t, err)
+		select {
+		case <-ran:
+			t.Fatal("follower must wait for interface engine when one runs")
+		case <-time.After(50 * time.Millisecond):
+		}
+
+		remove()
+		_, err = bus.Emit(vppevents.Namespace, vppevents.EventConnected, "")
+		require.NoError(t, err)
+		require.True(t, waitRan(t, ran))
+	})
+}
+
+// TestWaitingLinksSignalAtTheEndOfTheCommit checks that no signal fires for
+// waiting links while a commit is open, that the signal fires once the commit
+// ends, and that a non-commit pass with waiting links signals immediately.
+//
+// VALIDATES: AC-3, AC-4 -- waiting links signal at commit end, never mid-commit.
+// PREVENTS: a follower applying previous-commit rules while a commit is still open.
+func TestWaitingLinksSignalAtTheEndOfTheCommit(t *testing.T) {
+	wb := newWaitingBackend(true)
+	bus, send := startWaitingEngine(t, wb)
+
+	signaled := make(chan struct{}, 8)
+	f := FollowDataplaneRestored(bus, func() { signaled <- struct{}{} })
+	t.Cleanup(func() { f.Stop(); f.Wait() })
+
+	// Drain any startup signal before starting the commit.
+	wb.mu.Lock()
+	wb.waiting = 0
+	wb.events = nil
+	wb.mu.Unlock()
+	for len(signaled) > 0 {
+		<-signaled
+	}
+
+	const txID = "add-dum1"
+	deadline := time.Now().Add(engineWait).UnixMilli()
+	cfgJSON := `{"interface":{"backend":"` + vppBackendName + `","dummy":{"dum0":{"unit":{"default":{"ipv4":{"address":"` + earlierAddress + `"}}}},"dum1":{"unit":{"default":{"ipv4":{"address":"` + newAddress + `"}}}}}}}`
+	require.NoError(t, send(engineVerifyMethod, rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{
+		{Root: configRootInterface, Data: cfgJSON},
+	}}))
+	require.NoError(t, send(engineApplyMethod, rpc.ConfigOperationApplyInput{
+		TransactionID: txID,
+		Operation:     ifaceInterfaceOperation(operationAddInterface, refusedDummy, TypeDummy),
+		DeadlineMS:    deadline,
+	}))
+	require.NoError(t, send(engineApplyMethod, rpc.ConfigOperationApplyInput{
+		TransactionID: txID,
+		Operation:     ifaceConfigureOperation(nil),
+		DeadlineMS:    deadline,
+	}))
+
+	// While the commit is open, no follower signal may fire.
+	select {
+	case <-signaled:
+		t.Fatal("follower was signaled while commit was still open")
+	case <-time.After(80 * time.Millisecond):
+	}
+
+	// Completing the commit ends the open commit and signals the follower.
+	require.NoError(t, send(engineCompleteMethod, rpc.ConfigCompleteInput{
+		TransactionID: txID,
+		Accepted:      true,
+		DeadlineMS:    deadline,
+	}))
+	select {
+	case <-signaled:
+	case <-time.After(engineWait):
+		t.Fatal("follower was not signaled after commit ended with waiting links")
+	}
+
+	// Outside an open commit, a non-commit registry reconcile pass signals when links wait.
+	var activeCfg atomic.Pointer[ifaceConfig]
+	activeCfg.Store(&ifaceConfig{Backend: vppBackendName})
+	wb.mu.Lock()
+	wb.waiting = 1
+	wb.mu.Unlock()
+	reconcileOnRegistryChange(&activeCfg)
+	select {
+	case <-signaled:
+	case <-time.After(engineWait):
+		t.Fatal("non-commit reconcile pass did not signal for waiting links")
+	}
+}
+
+// TestOpenCommitEndsForTheHold verifies that BeginOpenCommit and EndOpenCommit
+// bracket accepted commits, undone commits, and interface-only commits, and
+// that EndOpenCommit always precedes ReleaseWaitingLinksWhenHoldOff and
+// notifyDataplaneRestored.
+//
+// VALIDATES: AC-4 -- open commit ends for the hold on accepted, undone, and interface-only commits.
+// PREVENTS: links stuck permanently in openCommitLinks or signaled before EndOpenCommit.
+func TestOpenCommitEndsForTheHold(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		accepted bool
+		section  bool
+	}{
+		{name: "accepted operation commit", accepted: true},
+		{name: "undone operation commit", accepted: false},
+		{name: "section reload without firewall part", accepted: true, section: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wb := newWaitingBackend(true)
+			bus, send := startWaitingEngine(t, wb)
+
+			wb.mu.Lock()
+			wb.waiting = 0
+			wb.events = nil
+			wb.mu.Unlock()
+
+			signaled := make(chan struct{}, 8)
+			f := FollowDataplaneRestored(bus, func() {
+				wb.mu.Lock()
+				wb.record(waitEvSignal)
+				wb.mu.Unlock()
+				signaled <- struct{}{}
+			})
+			t.Cleanup(func() { f.Stop(); f.Wait() })
+
+			const txID = "tx-open-commit"
+			deadline := time.Now().Add(engineWait).UnixMilli()
+			cfgJSON := `{"interface":{"backend":"` + vppBackendName + `","dummy":{"dum0":{"unit":{"default":{"ipv4":{"address":"` + earlierAddress + `"}}}},"` + refusedDummy + `":{"unit":{"default":{"ipv4":{"address":"` + newAddress + `"}}}}}}}`
+			require.NoError(t, send(engineVerifyMethod, rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{
+				{Root: configRootInterface, Data: cfgJSON},
+			}}))
+
+			if tc.section {
+				require.NoError(t, send("ze-plugin-callback:config-apply", rpc.ConfigApplyInput{
+					Sections: []rpc.ConfigDiffSection{{Root: configRootInterface}},
+				}))
+			} else {
+				addOp := ifaceInterfaceOperation(operationAddInterface, refusedDummy, TypeDummy)
+				cfgOp := ifaceConfigureOperation(nil)
+				require.NoError(t, send(engineApplyMethod, rpc.ConfigOperationApplyInput{
+					TransactionID: txID, Operation: addOp, DeadlineMS: deadline,
+				}))
+				require.NoError(t, send(engineApplyMethod, rpc.ConfigOperationApplyInput{
+					TransactionID: txID, Operation: cfgOp, DeadlineMS: deadline,
+				}))
+				if !tc.accepted {
+					require.NoError(t, send("ze-plugin-callback:config-operation-rollback", rpc.ConfigOperationRollbackInput{
+						TransactionID: txID, Operations: []rpc.ConfigOperation{cfgOp, addOp}, DeadlineMS: deadline,
+					}))
+					// Keep one waiting link so the end-of-commit signal runs on undone commit too.
+					wb.mu.Lock()
+					wb.waiting = 1
+					wb.mu.Unlock()
+				}
+			}
+
+			// BeginOpenCommit must have fired exactly once across all operations of the commit.
+			require.Equal(t, []string{waitEvBegin}, wb.snapshotEvents())
+
+			require.NoError(t, send(engineCompleteMethod, rpc.ConfigCompleteInput{
+				TransactionID: txID, Accepted: tc.accepted, DeadlineMS: deadline,
+			}))
+			select {
+			case <-signaled:
+			case <-time.After(engineWait):
+				t.Fatal("follower signal did not fire after EndOpenCommit")
+			}
+
+			require.Equal(t, []string{waitEvBegin, waitEvEnd, waitEvRelease, waitEvSignal}, wb.snapshotEvents())
+			wb.mu.Lock()
+			require.Equal(t, 0, wb.openCommit)
+			wb.mu.Unlock()
+		})
+	}
+}
+
+// TestHoldTurnedOffReleasesTheWaitingLinks proves AC-9(b): waiting links are
+// released after the interface pass and commit end when the hold is off, an
+// undone commit releases nothing, and a timeout retries every 30s until success.
+//
+// VALIDATES: AC-9(b) -- hold-off release order, undone commit safety, and 30s timeout retry.
+// PREVENTS: waiting links left down when firewall leaves VPP or released early before rollback.
+func TestHoldTurnedOffReleasesTheWaitingLinks(t *testing.T) {
+	t.Run("released after commit ends, not while commit is open", func(t *testing.T) {
+		wb := newWaitingBackend(true)
+		_, send := startWaitingEngine(t, wb)
+
+		wb.mu.Lock()
+		wb.waiting = 2
+		wb.released = 0
+		wb.events = nil
+		wb.mu.Unlock()
+
+		const txID = "hold-off"
+		deadline := time.Now().Add(engineWait).UnixMilli()
+		cfgJSON := `{"interface":{"backend":"` + vppBackendName + `","dummy":{"dum0":{"unit":{"default":{"ipv4":{"address":"` + earlierAddress + `"}}}}}}}`
+		require.NoError(t, send(engineVerifyMethod, rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{
+			{Root: configRootInterface, Data: cfgJSON},
+		}}))
+		require.NoError(t, send(engineApplyMethod, rpc.ConfigOperationApplyInput{
+			TransactionID: txID, Operation: ifaceConfigureOperation(nil), DeadlineMS: deadline,
+		}))
+
+		// Simulate the firewall leaving VPP during the commit.
+		wb.mu.Lock()
+		wb.holdOn = false
+		require.Equal(t, 0, wb.released, "links must not be released while commit is still open")
+		wb.mu.Unlock()
+
+		require.NoError(t, send(engineCompleteMethod, rpc.ConfigCompleteInput{
+			TransactionID: txID, Accepted: true, DeadlineMS: deadline,
+		}))
+
+		wb.mu.Lock()
+		require.Equal(t, 2, wb.released, "all waiting links must be released at commit end")
+		require.Equal(t, 0, wb.waiting)
+		wb.mu.Unlock()
+	})
+
+	t.Run("undone commit turns hold back on and releases nothing", func(t *testing.T) {
+		wb := newWaitingBackend(true)
+		_, send := startWaitingEngine(t, wb)
+
+		wb.mu.Lock()
+		wb.waiting = 2
+		wb.released = 0
+		wb.mu.Unlock()
+
+		const txID = "hold-off-undone"
+		deadline := time.Now().Add(engineWait).UnixMilli()
+		cfgJSON := `{"interface":{"backend":"` + vppBackendName + `","dummy":{"dum0":{"unit":{"default":{"ipv4":{"address":"` + earlierAddress + `"}}}}}}}`
+		require.NoError(t, send(engineVerifyMethod, rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{
+			{Root: configRootInterface, Data: cfgJSON},
+		}}))
+		cfgOp := ifaceConfigureOperation(nil)
+		require.NoError(t, send(engineApplyMethod, rpc.ConfigOperationApplyInput{
+			TransactionID: txID, Operation: cfgOp, DeadlineMS: deadline,
+		}))
+		// Hold flips off mid-commit, then rollback restores holdOn=true before completion.
+		wb.mu.Lock()
+		wb.holdOn = false
+		wb.mu.Unlock()
+		require.NoError(t, send("ze-plugin-callback:config-operation-rollback", rpc.ConfigOperationRollbackInput{
+			TransactionID: txID, Operations: []rpc.ConfigOperation{cfgOp}, DeadlineMS: deadline,
+		}))
+		wb.mu.Lock()
+		wb.holdOn = true
+		wb.mu.Unlock()
+		require.NoError(t, send(engineCompleteMethod, rpc.ConfigCompleteInput{
+			TransactionID: txID, Accepted: false, DeadlineMS: deadline,
+		}))
+
+		wb.mu.Lock()
+		require.Equal(t, 0, wb.released, "undone commit must release nothing")
+		require.Equal(t, 2, wb.waiting)
+		wb.mu.Unlock()
+	})
+
+	t.Run("timeout retries every 30s with fake clock and stops on success", func(t *testing.T) {
+		type fakeTimerReq struct {
+			d  time.Duration
+			ch chan time.Time
+		}
+		timerReqs := make(chan fakeTimerReq, 4)
+		origTimer := newWaitingReleaseTimer
+		newWaitingReleaseTimer = func(d time.Duration) (<-chan time.Time, func()) {
+			ch := make(chan time.Time, 1)
+			timerReqs <- fakeTimerReq{d: d, ch: ch}
+			return ch, func() {}
+		}
+		t.Cleanup(func() { newWaitingReleaseTimer = origTimer })
+
+		wb := newWaitingBackend(false)
+		wb.waiting = 1
+		var attempts atomic.Int32
+		wb.releaseErr = func() error {
+			if attempts.Add(1) <= 2 {
+				return ErrBackendTimeout
+			}
+			return nil
+		}
+
+		retry := newWaitingReleaseRetry(waitingReleaseRetryInterval, func() error {
+			return releaseWaitingLinks(wb, nil)
+		}, nil)
+		t.Cleanup(retry.stopAndWait)
+
+		// First attempt times out and arms the 30s timer.
+		err := releaseWaitingLinks(wb, retry)
+		require.ErrorIs(t, err, ErrBackendTimeout)
+
+		req1 := <-timerReqs
+		require.Equal(t, 30*time.Second, req1.d)
+		req1.ch <- time.Now()
+
+		// Second attempt also times out and arms another 30s timer.
+		req2 := <-timerReqs
+		require.Equal(t, 30*time.Second, req2.d)
+		req2.ch <- time.Now()
+
+		// Third attempt succeeds and releases the link; no further timer is created.
+		require.Eventually(t, func() bool {
+			wb.mu.Lock()
+			defer wb.mu.Unlock()
+			return wb.released == 1 && wb.waiting == 0
+		}, engineWait, enginePoll)
+		require.Equal(t, int32(3), attempts.Load())
+		select {
+		case <-timerReqs:
+			t.Fatal("retry worker armed a timer after release succeeded")
+		case <-time.After(50 * time.Millisecond):
+		}
+	})
 }

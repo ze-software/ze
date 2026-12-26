@@ -39,17 +39,21 @@ const (
 // first. NOT safe for concurrent use.
 type openReloads struct{ ids []string }
 
-func (r *openReloads) open(id string) {
+func (r *openReloads) open(id string) bool {
+	wasEmpty := len(r.ids) == 0
 	if !slices.Contains(r.ids, id) {
 		r.ids = append(r.ids, id)
 	}
+	return wasEmpty && len(r.ids) > 0
 }
 
-// complete ends the reload id. An accepted one also ends each reload before it, because it
-// was built on their result: one whose completion got lost does not stay open for good. A
-// section reload ends with any completion. It is one apply, so nothing can come between its
-// parts.
-func (r *openReloads) complete(id string, accepted bool) {
+// complete ends the reload id and reports whether this call closed the last
+// open reload. An accepted one also ends each reload before it, because it was
+// built on their result: one whose completion got lost does not stay open for
+// good. A section reload ends with any completion. It is one apply, so nothing
+// can come between its parts.
+func (r *openReloads) complete(id string, accepted bool) bool {
+	wasOpen := len(r.ids) > 0
 	at := slices.Index(r.ids, id)
 	switch {
 	case at < 0:
@@ -59,6 +63,7 @@ func (r *openReloads) complete(id string, accepted bool) {
 		r.ids = slices.Delete(r.ids, at, at+1)
 	}
 	r.ids = slices.DeleteFunc(r.ids, func(open string) bool { return open == sectionReload })
+	return wasOpen && len(r.ids) == 0
 }
 
 func (r *openReloads) any() bool { return len(r.ids) > 0 }
@@ -228,11 +233,13 @@ type memberKeeper struct {
 	taken map[string]bool
 }
 
-// completed ends the reload id. The undo of one that is not accepted can have failed to put a
-// member back.
-func (k *memberKeeper) completed(id string, accepted bool) {
-	k.reloads.complete(id, accepted)
+// completed ends the reload id and reports whether this closed the last open
+// reload. The undo of one that is not accepted can have failed to put a member
+// back.
+func (k *memberKeeper) completed(id string, accepted bool) bool {
+	ended := k.reloads.complete(id, accepted)
 	k.undone = !accepted
+	return ended
 }
 
 // hold takes the lock unless a reload is open or has the lock. It never waits: the list of
