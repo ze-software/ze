@@ -19,8 +19,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +29,6 @@ import (
 
 const (
 	lrConfigFile    = "firewall-limit-rate.conf"
-	lrPortsCLIPath  = "/run/vpp/fwlr-ports.cli"
 	lrNSIn          = "fw-lr-in"
 	lrNSOut         = "fw-lr-out"
 	lrVethIn        = "veth-lrin"
@@ -67,13 +64,6 @@ const (
 	lrCheckVLAN0           = "vlan0-rate-limited"
 	lrCheckClassifyMiss    = "classify-miss-passes"
 )
-
-func vppLimitRatePortsCLI() string {
-	return joined(
-		"create host-interface name ", lrVethIn, " hw-addr ", lrMACIn, "\n",
-		"create host-interface name ", lrVethOut, " hw-addr ", lrMACOut, "\n",
-	)
-}
 
 func vppLimitRateConfig() string {
 	var tb textbuf.Buffer
@@ -382,14 +372,18 @@ func (v *VPP) setupLimitRateTopology(container, work string) error {
 	}
 
 	// Start external VPP with ONLY the two AF_PACKET interfaces (zero loopbacks,
-	// zero tunnels) so limit-rate applies cleanly.
-	if err := os.WriteFile(filepath.Join(work, "fwlr-ports.cli"), []byte(vppLimitRatePortsCLI()), 0o644); err != nil { //nolint:gosec // scratch VPP startup CLI
-		return err
-	}
-	if err := v.writeVPPStartupConf(work, vppFWWaitExtStartupConf(lrPortsCLIPath)); err != nil {
+	// zero tunnels) so limit-rate applies cleanly. Create the host-interfaces
+	// synchronously via vppctl so they are guaranteed present before Ze connects.
+	if err := v.writeVPPStartupConf(work, vppFWWaitExtStartupConf("")); err != nil {
 		return err
 	}
 	if err := v.startVPP(container, work); err != nil {
+		return err
+	}
+	if err := v.createVPPHostInterfaces(container, [][2]string{
+		{lrVethIn, lrMACIn},
+		{lrVethOut, lrMACOut},
+	}); err != nil {
 		return err
 	}
 	// Seed VPP's static ARP entry for peer-lrout so forwarded packets never stall

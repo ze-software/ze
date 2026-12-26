@@ -199,16 +199,17 @@ func runFWWaitPPPoEClient(t *testing.T) {
 				if now.Sub(s.lastAction) < 700*time.Millisecond {
 					continue
 				}
-				if s.sid == 0 && len(s.cookie) == 0 {
+				switch {
+				case s.sid == 0 && len(s.cookie) == 0:
 					sendPADI(s)
-				} else if s.sid == 0 && len(s.cookie) > 0 {
+				case s.sid == 0 && len(s.cookie) > 0:
 					padr := buildPPPoEDiscovery(pppoeCodePADR, 0, s.hostUniq[:], s.cookie)
 					_ = sendRawEth(discFD, ifIndex, pppoeEthDisc, s.serverMAC, s.mac, padr)
 					s.lastAction = now
-				} else if !s.lcpAcked {
+				case !s.lcpAcked:
 					sendLCPConfReq(sessFD, ifIndex, s)
 					s.lastAction = now
-				} else if s.chapDone && !s.ipcpAcked {
+				case s.chapDone && !s.ipcpAcked:
 					sendIPCPConfReq(sessFD, ifIndex, s)
 					s.lastAction = now
 				}
@@ -563,11 +564,11 @@ func buildIPv4UDPPacket(src, dst [4]byte, srcPort, dstPort uint16, seq uint64, t
 	return pkt
 }
 
-func buildIPv4SizedUDPPacket(src, dst [4]byte, srcPort, dstPort uint16, ipTotalLen int, seq uint64) []byte {
-	if ipTotalLen < 40 {
-		ipTotalLen = 40
-	}
-	udpLen := ipTotalLen - 20
+const rateProbeIPBytes = 1000
+
+func buildIPv4SizedUDPPacket(src, dst [4]byte, srcPort, dstPort uint16, seq uint64) []byte {
+	const ipTotalLen = rateProbeIPBytes
+	const udpLen = ipTotalLen - 20
 	pkt := make([]byte, ipTotalLen)
 	pkt[0] = 0x45
 	binary.BigEndian.PutUint16(pkt[2:4], uint16(ipTotalLen))
@@ -675,7 +676,7 @@ func runFWWaitRateSender(t *testing.T) {
 	ctx, cancel := context.WithTimeout(ctx, dur)
 	defer cancel()
 
-	const pktIPBytes = 1000
+	const pktIPBytes = rateProbeIPBytes
 	sendPaced := func(rateBPS uint64, build func(seq uint64) []byte) {
 		if rateBPS == 0 {
 			return
@@ -713,13 +714,13 @@ func runFWWaitRateSender(t *testing.T) {
 		var wg sync.WaitGroup
 		wg.Go(func() {
 			sendPaced(*vppFWWaitRateBPS, func(seq uint64) []byte {
-				ipPkt := buildIPv4SizedUDPPacket(extraSrc4, dst4, 42001, uint16(*vppFWWaitDeniedPort), pktIPBytes, seq)
+				ipPkt := buildIPv4SizedUDPPacket(extraSrc4, dst4, 42001, uint16(*vppFWWaitDeniedPort), seq)
 				return buildEthFrame(dstMAC6, srcMAC6, false, ipPkt)
 			})
 		})
 		wg.Go(func() {
 			sendPaced(*vppFWWaitPermitBPS, func(seq uint64) []byte {
-				ipPkt := buildIPv4SizedUDPPacket(src4, dst4, 42002, uint16(*vppFWWaitPermitPort), pktIPBytes, seq)
+				ipPkt := buildIPv4SizedUDPPacket(src4, dst4, 42002, uint16(*vppFWWaitPermitPort), seq)
 				return buildEthFrame(dstMAC6, srcMAC6, false, ipPkt)
 			})
 		})
@@ -731,12 +732,12 @@ func runFWWaitRateSender(t *testing.T) {
 		})
 	case rateKindVLAN0:
 		sendPaced(*vppFWWaitRateBPS, func(seq uint64) []byte {
-			ipPkt := buildIPv4SizedUDPPacket(src4, dst4, 42004, uint16(*vppFWWaitPermitPort), pktIPBytes, seq)
+			ipPkt := buildIPv4SizedUDPPacket(src4, dst4, 42004, uint16(*vppFWWaitPermitPort), seq)
 			return buildEthFrame(dstMAC6, srcMAC6, true, ipPkt)
 		})
 	case rateKindClassifyMs:
 		sendPaced(*vppFWWaitRateBPS, func(seq uint64) []byte {
-			ipPkt := buildIPv4SizedUDPPacket(src4, dst4, 42005, uint16(*vppFWWaitMissPort), pktIPBytes, seq)
+			ipPkt := buildIPv4SizedUDPPacket(src4, dst4, 42005, uint16(*vppFWWaitMissPort), seq)
 			return buildEthFrame(dstMAC6, srcMAC6, false, ipPkt)
 		})
 	default:
@@ -808,11 +809,11 @@ func runFWWaitRateReceiver(t *testing.T) {
 			if tpid, tci, hasVLAN := parsePacketAuxVLAN(oob[:oobn]); hasVLAN {
 				frame = reconstructAuxVLANFrame(frame, tpid, tci)
 			}
-			ipOff, ethType := 14, uint16(0)
 			if len(frame) < 14 {
 				continue
 			}
-			ethType = binary.BigEndian.Uint16(frame[12:14])
+			ipOff := 14
+			ethType := binary.BigEndian.Uint16(frame[12:14])
 			if ethType == 0x8100 {
 				if len(frame) < 18 {
 					continue

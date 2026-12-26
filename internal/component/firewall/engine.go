@@ -708,6 +708,24 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 	return nil
 }
 
+// resolveReloadBackend chooses the firewall backend for a reload apply.
+// Removing the `firewall {}` block (`!cfg.Configured`) must keep the currently
+// loaded backend so the empty table set flushes existing rules on that
+// dataplane (e.g., VPP) instead of switching to the default kernel backend.
+func resolveReloadBackend(cfg, previousCfg *firewallConfig, previousBackend string) string {
+	if !cfg.Configured && previousBackend != "" {
+		return previousBackend
+	}
+	desiredBackend := cfg.Backend
+	if desiredBackend == "" && previousCfg != nil {
+		desiredBackend = previousCfg.Backend
+	}
+	if desiredBackend == "" {
+		desiredBackend = defaultBackendName
+	}
+	return desiredBackend
+}
+
 // runEngine is the engine-mode entry point for the firewall plugin.
 // Mirrors the traffic plugin's 5-stage lifecycle: Step A applies static tables
 // in OnConfigure; Step B binds the state reader in OnStarted to lower sourced
@@ -813,13 +831,7 @@ func runEngine(conn net.Conn) int {
 		previousCfg := activeCfg.Load()
 		previousBackend := ActiveBackendName()
 
-		desiredBackend := cfg.Backend
-		if desiredBackend == "" && previousCfg != nil {
-			desiredBackend = previousCfg.Backend
-		}
-		if desiredBackend == "" {
-			desiredBackend = defaultBackendName
-		}
+		desiredBackend := resolveReloadBackend(cfg, previousCfg, previousBackend)
 		if desiredBackend == "" {
 			return errFirewallConfigApplyNoBackendAvailable
 		}

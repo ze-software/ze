@@ -63,7 +63,6 @@ const (
 const (
 	fwWaitConfigFile   = "firewall-links-wait.conf"
 	fwWaitPortsCLIPath = "/run/vpp/fwwait-ports.cli"
-	fwWaitExtPortsCLI  = "/run/vpp/fwwait-ext-ports.cli"
 	fwWaitStepDir      = "/run/ze/firewall-links-wait-steps"
 	fwWaitStatsFile    = fwWaitStepDir + "/recv-stats.json"
 	fwWaitSSHAddrFile  = zeRunDir + "/" + fwWaitConfigFile + "/ssh.addr"
@@ -298,9 +297,33 @@ func vppFWWaitPortsCLI() string {
 }
 
 func vppFWWaitExtStartupConf(portsCLI string) string {
-	base := strings.Replace(vppIfaceStartupConfig, "unix {\n", "unix {\n  startup-config "+portsCLI+"\n", 1)
+	base := vppIfaceStartupConfig
+	if portsCLI != "" {
+		base = strings.Replace(base, "unix {\n", "unix {\n  startup-config "+portsCLI+"\n", 1)
+	}
 	return strings.Replace(base, "  plugin dpdk_plugin.so { disable }\n",
 		"  plugin dpdk_plugin.so { disable }\n  plugin af_packet_plugin.so { enable }\n  plugin acl_plugin.so { enable }\n  plugin policer_plugin.so { enable }\n  plugin nat_plugin.so { enable }\n  plugin pppoe_plugin.so { enable }\n", 1)
+}
+
+func (v *VPP) createVPPHostInterfaces(container string, ports [][2]string) error {
+	for _, p := range ports {
+		cmd := vppCommand("create host-interface name", p[0], "hw-addr", p[1])
+		out, ok := v.vppctl(container, cmd)
+		if !ok {
+			return errors.New(tbDetail("vppctl ", cmd, " failed: ", out))
+		}
+	}
+	showOut, err := v.query(container, "show interface")
+	if err != nil {
+		return err
+	}
+	for _, p := range ports {
+		want := "host-" + p[0]
+		if !strings.Contains(showOut, want) {
+			return errors.New(tbDetail("expected VPP interface ", want, " after create host-interface; show interface:\n", showOut))
+		}
+	}
+	return nil
 }
 
 func vppFWWaitConfig(spec fwWaitConfigSpec) string {

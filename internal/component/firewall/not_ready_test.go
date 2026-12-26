@@ -756,3 +756,20 @@ func TestQueuedTextsNameTheReason(t *testing.T) {
 		require.NoError(t, restore.Settle())
 	})
 }
+
+// VALIDATES: AC-9 -- removing `firewall { backend vpp; }` on reload keeps the
+// previously loaded backend ("vpp") so empty tables flush VPP instead of
+// switching to the default "kernel" backend.
+// PREVENTS: deleting `firewall { backend vpp; }` on a VPP router attempting to
+// load nftables and failing the commit.
+func TestRemovingFirewallBlockKeepsPreviousBackend(t *testing.T) {
+	prev := &firewallConfig{Configured: true, Backend: "vpp"}
+	removed := &firewallConfig{Configured: false, Backend: defaultBackendName}
+	require.Equal(t, "vpp", resolveReloadBackend(removed, prev, "vpp"))
+
+	explicitKernel := &firewallConfig{Configured: true, Backend: "kernel"}
+	require.Equal(t, "kernel", resolveReloadBackend(explicitKernel, prev, "vpp"))
+
+	noPrev := &firewallConfig{Configured: false, Backend: defaultBackendName}
+	require.Equal(t, defaultBackendName, resolveReloadBackend(noPrev, nil, ""))
+}

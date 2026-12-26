@@ -8,8 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -250,15 +248,20 @@ func (v *VPP) setupFWWaitIPIPFarOnly(container string) error {
 	return nil
 }
 
-func (v *VPP) startExternalVPP(container, work, startupCLI string) (string, error) {
+func (v *VPP) startExternalVPP(container, work string) (string, error) {
 	v.stopAnyVPP(container, work)
-	if err := os.WriteFile(filepath.Join(work, "fwwait-ext-ports.cli"), []byte(startupCLI), 0o644); err != nil { //nolint:gosec // scratch VPP startup CLI
-		return "", err
-	}
-	if err := v.writeVPPStartupConf(work, vppFWWaitExtStartupConf(fwWaitExtPortsCLI)); err != nil {
+	if err := v.writeVPPStartupConf(work, vppFWWaitExtStartupConf("")); err != nil {
 		return "", err
 	}
 	if err := v.startVPP(container, work); err != nil {
+		return "", err
+	}
+	if err := v.createVPPHostInterfaces(container, [][2]string{
+		{fwWaitVethIn, fwWaitMACIn},
+		{fwWaitVethOut, fwWaitMACOut},
+		{fwWaitVethIn3, fwWaitMACIn3},
+		{fwWaitVethPPPoE, fwWaitMACPPPoE},
+	}); err != nil {
 		return "", err
 	}
 	pid, ok := v.vppPID(container)
@@ -273,7 +276,7 @@ func (v *VPP) runFWWaitExternalSubcase(container, work string, topo *fwWaitTopol
 	if removeFirewall {
 		label = "(b) remove firewall"
 	}
-	pidBefore, err := v.startExternalVPP(container, work, vppFWWaitPortsCLI())
+	pidBefore, err := v.startExternalVPP(container, work)
 	if err != nil {
 		return nil, "", err
 	}

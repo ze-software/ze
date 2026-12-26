@@ -770,14 +770,7 @@ func (s *Server) autoLoadForReload(
 	}
 
 	pm := s.procManager.Load()
-	var immediate []AutoLoadedEndpoint
-	for i := range entries {
-		if pm != nil && preflightStopped[entries[i].Config.Name] && pm.Get(entries[i].Config.Name) != nil {
-			deferred = append(deferred, entries[i])
-			continue
-		}
-		immediate = append(immediate, entries[i])
-	}
+	immediate, deferred := partitionReloadAutoLoad(pm, entries, addedRoots, preflightStopped)
 	if len(immediate) == 0 {
 		return nil, deferred, nil
 	}
@@ -791,6 +784,92 @@ func (s *Server) autoLoadForReload(
 		return nil, nil, err
 	}
 	return started, deferred, nil
+}
+
+// partitionReloadAutoLoad splits reload auto-load entries into those that can
+// start before the config transaction and those that must wait until after it:
+//  1. Same-name replacements colliding with a running process in preflightStopped.
+//  2. Entries that transitively depend (hard or optional) on an already-running
+//     non-stopped plugin whose WantsConfigRoots subscribes to a root in
+//     addedRoots (for example, `firewall` depending on a running `vpp` that must
+//     restart with acl_plugin.so during the transaction before `firewall`
+//     connects to VPP).
+func partitionReloadAutoLoad(
+	pm *process.ProcessManager,
+	entries []AutoLoadedEndpoint,
+	addedRoots []string,
+	preflightStopped map[string]bool,
+) (immediate, deferred []AutoLoadedEndpoint) {
+	if pm == nil {
+		return entries, nil
+	}
+	if len(entries) == 0 {
+		return entries, nil
+	}
+	addedSet := make(map[string]bool, len(addedRoots))
+	for _, r := range addedRoots {
+		addedSet[r] = true
+	}
+
+	var runningCfgs []plugin.PluginConfig
+	deferRoots := make(map[string]bool)
+	for _, proc := range pm.AllProcesses() {
+		name := proc.Name()
+		if preflightStopped[name] {
+			continue
+		}
+		runningCfgs = append(runningCfgs, proc.Config())
+		reg := proc.Registration()
+		if reg == nil {
+			continue
+		}
+		for _, root := range reg.WantsConfigRoots {
+			if addedSet[root] {
+				deferRoots[name] = true
+				break
+			}
+		}
+	}
+	for i := range entries {
+		name := entries[i].Config.Name
+		if preflightStopped[name] && pm.Get(name) != nil {
+			deferRoots[name] = true
+		}
+	}
+	if len(deferRoots) == 0 {
+		return entries, nil
+	}
+
+	graph := selectedPluginGraph(runningCfgs, autoLoadedConfigs(entries))
+	reachesDeferred := func(start string) bool {
+		if deferRoots[start] {
+			return true
+		}
+		visited := map[string]bool{start: true}
+		queue := append([]string(nil), graph[start]...)
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			if deferRoots[cur] {
+				return true
+			}
+			if visited[cur] {
+				continue
+			}
+			visited[cur] = true
+			queue = append(queue, graph[cur]...)
+		}
+		return false
+	}
+
+	for i := range entries {
+		if reachesDeferred(entries[i].Config.Name) {
+			deferred = append(deferred, entries[i])
+			continue
+		}
+		immediate = append(immediate, entries[i])
+	}
+	return immediate, deferred
 }
 
 // stopOrderGraph builds the dependency graph for stopCollectedProcesses,

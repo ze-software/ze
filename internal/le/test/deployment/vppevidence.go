@@ -304,7 +304,7 @@ func (v *VPP) buildBinaries(steps []vppEvidenceRunStep) error {
 	}
 	if needsIPsecProbe(steps) {
 		if err := v.runBuild([]string{
-			"test", "-c", goBuildTagsArg, "ze_core ze_vpp integration",
+			leTestArea, "-c", goBuildTagsArg, "ze_core ze_vpp integration",
 			"-o", filepath.Join(v.Tree, vppIPsecProbeRel(v.Goarch)),
 			"./internal/component/ike/dataplane",
 		}, errors.New("go test -c ./internal/component/ike/dataplane failed")); err != nil {
@@ -313,7 +313,7 @@ func (v *VPP) buildBinaries(steps []vppEvidenceRunStep) error {
 	}
 	if needsNAT44Probe(steps) {
 		if err := v.runBuild([]string{
-			"test", "-c", goBuildTagsArg, "integration",
+			leTestArea, "-c", goBuildTagsArg, "integration",
 			"-o", filepath.Join(v.Tree, vppNAT44ProbeRel(v.Goarch)),
 			"./internal/le/test/deployment",
 		}, errors.New("go test -c ./internal/le/test/deployment failed")); err != nil {
@@ -322,7 +322,7 @@ func (v *VPP) buildBinaries(steps []vppEvidenceRunStep) error {
 	}
 	if needsFirewallWaitProbe(steps) {
 		if err := v.runBuild([]string{
-			"test", "-c", goBuildTagsArg, "integration",
+			leTestArea, "-c", goBuildTagsArg, "integration",
 			"-o", filepath.Join(v.Tree, vppFirewallWaitProbeRel(v.Goarch)),
 			"./internal/le/test/deployment",
 		}, errors.New("go test -c ./internal/le/test/deployment failed for firewall-wait probe")); err != nil {

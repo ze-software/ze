@@ -179,7 +179,7 @@ func newFWWaitRecvState() *fwWaitRecvState {
 	return &fwWaitRecvState{bySource: make(map[string]*fwWaitRecvBucket, 128)}
 }
 
-func (s *fwWaitRecvState) record(srcIP string, denied bool, bytesLen uint64, seq uint64, nowNs int64) {
+func (s *fwWaitRecvState) record(srcIP string, denied bool, bytesLen, seq uint64, nowNs int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, ok := s.bySource[srcIP]
@@ -446,22 +446,22 @@ func buildBGPFlowSpecWithdraw(dstIP [4]byte) []byte {
 	return wrapBGPMessage(bgpTypeUpdate, body)
 }
 
-func readBGPMessage(r io.Reader) (byte, []byte, error) {
+func readBGPMessage(r io.Reader) (byte, error) {
 	var hdr [bgpHeaderLen]byte
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	length := int(binary.BigEndian.Uint16(hdr[16:18]))
 	if length < bgpHeaderLen || length > 4096 {
-		return 0, nil, errors.New("invalid BGP message length")
+		return 0, errors.New("invalid BGP message length")
 	}
 	body := make([]byte, length-bgpHeaderLen)
 	if len(body) > 0 {
 		if _, err := io.ReadFull(r, body); err != nil {
-			return 0, nil, err
+			return 0, err
 		}
 	}
-	return hdr[18], body, nil
+	return hdr[18], nil
 }
 
 func serveBGPConn(ctx context.Context, conn net.Conn, asn uint32, rid net.IP, caps [][]byte, churnFlowSpec bool) {
@@ -475,7 +475,7 @@ func serveBGPConn(ctx context.Context, conn net.Conn, asn uint32, rid net.IP, ca
 	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		return
 	}
-	msgType, _, err := readBGPMessage(conn)
+	msgType, err := readBGPMessage(conn)
 	if err != nil || msgType != bgpTypeOpen {
 		return
 	}
@@ -483,7 +483,7 @@ func serveBGPConn(ctx context.Context, conn net.Conn, asn uint32, rid net.IP, ca
 		return
 	}
 	// Wait for peer KEEPALIVE so session is Established.
-	msgType, _, err = readBGPMessage(conn)
+	msgType, err = readBGPMessage(conn)
 	if err != nil || msgType != bgpTypeKeepalve {
 		return
 	}
@@ -493,7 +493,7 @@ func serveBGPConn(ctx context.Context, conn net.Conn, asn uint32, rid net.IP, ca
 	go func() {
 		defer closed.Store(true)
 		for {
-			if _, _, readErr := readBGPMessage(conn); readErr != nil {
+			if _, readErr := readBGPMessage(conn); readErr != nil {
 				return
 			}
 		}
