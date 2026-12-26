@@ -91,6 +91,11 @@ var actions = leaction.New(area,
 			{Keyword: keyKernelFunction, Kind: leaction.KindString, Help: "one Linux function a kernel-producer escape names", Value: keyKernelFunction, Requirement: leaction.Optional, Repeat: true},
 			{Keyword: keyZeStateExcluded, Kind: leaction.KindString, Help: "one Ze producer and why its state decides nothing", Value: "producer reason", Requirement: leaction.Optional, Repeat: true},
 			{Keyword: keyLaterRoute, Kind: leaction.KindString, Help: "the unbuilt route that could prove a kernel-producer escape", Value: keyLaterRoute, Requirement: leaction.Optional},
+			// Pending commit deletions left on disk per git-safety rules: hidden
+			// from the observation's Go build via -overlay so recording works
+			// before the commit script deletes the working-tree copies.
+			{Keyword: keyRemove, Kind: leaction.KindPath, Help: "tracked path hidden from Go builds via overlay while pending commit removal", Value: keyPath, Requirement: leaction.Optional, Repeat: true},
+			{Keyword: keyRemoveList, Kind: leaction.KindPath, Help: "file listing tracked paths hidden from Go builds via overlay while pending commit removal", Value: keyPath, Requirement: leaction.Optional, Repeat: true},
 		},
 		AnswerArgs: discriminateRecordAnswer},
 	leaction.Action{

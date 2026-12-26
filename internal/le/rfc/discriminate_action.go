@@ -23,6 +23,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -62,6 +63,10 @@ const (
 	// keyPath is the value word for a filesystem path, shared by every action
 	// that takes one.
 	keyPath = "path"
+	// keyRemove and keyRemoveList match `./le commit create`: tracked files left
+	// on disk while pending removal are masked out of the observation overlay.
+	keyRemove     = "remove"
+	keyRemoveList = "remove-list"
 )
 
 // How long one observation may take.
@@ -159,6 +164,11 @@ type recordRequest struct {
 	kernelFunctions []string
 	zeStateExcluded []ZeStateExclusion
 	laterRoute      string
+	// removeDirect and removeLists hold tracked files pending commit deletion
+	// that must be masked as absent in the observation's Go -overlay without
+	// touching the working tree.
+	removeDirect []string
+	removeLists  []string
 }
 
 // discriminateRecordAnswer records one proof or one escape in this checkout.
@@ -181,6 +191,8 @@ func discriminateRecordAnswer(args leaction.Arguments) (any, int) {
 		kernel: args.One(keyKernel), image: args.One(keyImage),
 		kernelFunctions: args.Values(keyKernelFunction), laterRoute: args.One(keyLaterRoute),
 		zeStateExcluded: zeStateExclusionsOf(args.Values(keyZeStateExcluded)),
+		removeDirect:    args.Values(keyRemove),
+		removeLists:     args.Values(keyRemoveList),
 	})
 	if err != nil {
 		leaction.ReportError(err)
@@ -199,6 +211,116 @@ func zeStateExclusionsOf(values []string) []ZeStateExclusion {
 		out = append(out, ZeStateExclusion{Producer: producer, Reason: strings.TrimSpace(reason)})
 	}
 	return out
+}
+
+// loadRemovedOverlayPaths collects paths from `remove` and `remove-list`
+// arguments, skipping blank lines and `#` comments in list files.
+func loadRemovedOverlayPaths(tree string, direct, lists []string) ([]string, error) {
+	out := make([]string, 0, len(direct))
+	seen := make(map[string]bool, len(direct))
+	add := func(raw string) error {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return nil
+		}
+		rel, err := normalizeOverlayRemovePath(tree, trimmed)
+		if err != nil {
+			return err
+		}
+		if !seen[rel] {
+			seen[rel] = true
+			out = append(out, rel)
+		}
+		return nil
+	}
+	for _, path := range direct {
+		if err := add(path); err != nil {
+			return nil, err
+		}
+	}
+	for _, listPath := range lists {
+		full := listPath
+		if !filepath.IsAbs(full) {
+			full = filepath.Join(tree, filepath.FromSlash(listPath))
+		}
+		raw, err := os.ReadFile(full) // #nosec G304 -- user-supplied remove-list file path
+		if err != nil {
+			var tb textbuf.Buffer
+			return nil, parseErr(tb.Str("cannot read remove-list ").Str(listPath).Str(": ").Err(err))
+		}
+		for line := range strings.Lines(string(raw)) {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" {
+				continue
+			}
+			if strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			if err := add(trimmed); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+// normalizeOverlayRemovePath resolves raw relative to tree and rejects paths
+// that escape the checkout or name a directory.
+func normalizeOverlayRemovePath(tree, raw string) (string, error) {
+	var tb textbuf.Buffer
+	full := raw
+	if !filepath.IsAbs(full) {
+		full = filepath.Join(tree, filepath.FromSlash(raw))
+	}
+	rel, err := filepath.Rel(tree, filepath.Clean(full))
+	if err != nil {
+		return "", parseErr(tb.Str("remove path ").Quoted(raw).Str(" escapes the repository tree"))
+	}
+	if rel == "." {
+		return "", parseErr(tb.Str("remove path ").Quoted(raw).Str(" escapes the repository tree"))
+	}
+	if rel == ".." {
+		return "", parseErr(tb.Str("remove path ").Quoted(raw).Str(" escapes the repository tree"))
+	}
+	if strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", parseErr(tb.Str("remove path ").Quoted(raw).Str(" escapes the repository tree"))
+	}
+	info, err := os.Stat(filepath.Join(tree, rel))
+	if err != nil {
+		return "", parseErr(tb.Str("remove path ").Quoted(raw).Str(" cannot be read: ").Err(err))
+	}
+	if info.IsDir() {
+		return "", parseErr(tb.Str("remove path ").Quoted(raw).Str(" is a directory; name individual files"))
+	}
+	return filepath.ToSlash(rel), nil
+}
+
+// absentOverlayFiles builds Go -overlay deletion entries for pending removed
+// paths while refusing to hide the tagged unit or broken producer itself.
+func absentOverlayFiles(tree string, removed []string, unitFile, producer string) ([]testoverlay.File, error) {
+	if len(removed) == 0 {
+		return nil, nil
+	}
+	producerFile := keyFile(producer)
+	files := make([]testoverlay.File, 0, len(removed))
+	for _, raw := range removed {
+		rel, err := normalizeOverlayRemovePath(tree, raw)
+		if err != nil {
+			return nil, err
+		}
+		if rel == unitFile {
+			var tb textbuf.Buffer
+			return nil, parseErr(tb.Str("remove path ").Quoted(rel).
+				Str(" cannot hide the tagged unit or broken producer being recorded"))
+		}
+		if producerFile != "" && rel == producerFile {
+			var tb textbuf.Buffer
+			return nil, parseErr(tb.Str("remove path ").Quoted(rel).
+				Str(" cannot hide the tagged unit or broken producer being recorded"))
+		}
+		files = append(files, testoverlay.File{Rel: rel, Absent: true})
+	}
+	return files, nil
 }
 
 // recordDiscrimination is the whole record mode: check, observe, seal, write.
@@ -420,6 +542,15 @@ func observeFor(tree string, reader *sourceReader, index *scopeIndex, carrier Ca
 	if err != nil {
 		return ObservedRed{}, err
 	}
+	removed, err := loadRemovedOverlayPaths(tree, request.removeDirect, request.removeLists)
+	if err != nil {
+		return ObservedRed{}, err
+	}
+	absent, err := absentOverlayFiles(tree, removed, tag.File, record.Producer)
+	if err != nil {
+		return ObservedRed{}, err
+	}
+	runner.absent = absent
 	if err := runner.selectGuestImage(request.image); err != nil {
 		return ObservedRed{}, err
 	}

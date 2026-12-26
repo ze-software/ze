@@ -144,3 +144,58 @@ func TestInteropBreakLeavesSourceUntouched(t *testing.T) {
 		t.Fatalf("shared source after break = %q, %v; want %q", content, err, original)
 	}
 }
+
+// VALIDATES: `remove` and `remove-list` resolve tracked paths into Go -overlay
+// deletions (`Absent: true`), merge them into observation overlays without
+// touching files on disk, and refuse paths that escape the tree or hide the
+// tagged unit or producer.
+// PREVENTS: `./le rfc record` failing to compile when a commit relocates files
+// via `./le commit create remove-list` and leaves the untouched originals on
+// disk per git-safety rules.
+func TestAbsentOverlayHidesPendingRemovedFile(t *testing.T) {
+	tree := t.TempDir()
+	stale := filepath.Join(tree, "internal", "pkg", "stale.go")
+	unit := filepath.Join(tree, "internal", "pkg", "unit_test.go")
+	if err := os.MkdirAll(filepath.Dir(stale), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, []byte("package pkg\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unit, []byte("package pkg\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listFile := filepath.Join(tree, "remove.txt")
+	if err := os.WriteFile(listFile, []byte("# pending deletions\n\ninternal/pkg/stale.go\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := loadRemovedOverlayPaths(tree, []string{"internal/pkg/stale.go"}, []string{listFile})
+	if err != nil {
+		t.Fatalf("loadRemovedOverlayPaths: %v", err)
+	}
+	if len(got) != 1 || got[0] != "internal/pkg/stale.go" {
+		t.Fatalf("loaded paths = %v, want [internal/pkg/stale.go]", got)
+	}
+
+	absent, err := absentOverlayFiles(tree, got, "internal/pkg/unit_test.go", "internal/pkg/prod.go::Run")
+	if err != nil {
+		t.Fatalf("absentOverlayFiles: %v", err)
+	}
+	if len(absent) != 1 || absent[0].Rel != "internal/pkg/stale.go" || !absent[0].Absent {
+		t.Fatalf("absent entries = %+v, want single Absent entry for internal/pkg/stale.go", absent)
+	}
+
+	runner := observationRunner{absent: absent}
+	merged := runner.withAbsent([]testoverlay.File{{Rel: "internal/pkg/prod.go", Content: "package pkg\n"}})
+	if len(merged) != 2 || !merged[0].Absent || merged[1].Rel != "internal/pkg/prod.go" {
+		t.Fatalf("withAbsent = %+v, want absent entry followed by break entry", merged)
+	}
+
+	if _, err := absentOverlayFiles(tree, []string{"internal/pkg/unit_test.go"}, "internal/pkg/unit_test.go", "internal/pkg/prod.go::Run"); err == nil {
+		t.Fatal("absentOverlayFiles accepted hiding the tagged unit file")
+	}
+	if _, err := loadRemovedOverlayPaths(tree, []string{"../escape.go"}, nil); err == nil {
+		t.Fatal("loadRemovedOverlayPaths accepted path escaping tree")
+	}
+}

@@ -70,6 +70,10 @@ type observationRunner struct {
 	// root is true when the unit's test declares guestRootDirective, so its
 	// guest run is elevated (guestRunArgv).
 	root bool
+	// absent masks tracked files pending commit removal out of Go builds
+	// through -overlay so recording succeeds before the commit script deletes
+	// the untouched working-tree copies.
+	absent []testoverlay.File
 }
 
 // newObservationRunner resolves everything one observation needs before any of
@@ -223,7 +227,7 @@ func (o *observationRunner) requireSoloGreen(solos [][]testoverlay.File) ([]Solo
 
 // runAlone applies one break of a pair by itself and answers its green run.
 func (o *observationRunner) runAlone(alone PairedBreak, files []testoverlay.File) (SoloGreen, error) {
-	overlay, err := testoverlay.Write(o.tree, discriminationArea, files...)
+	overlay, err := testoverlay.Write(o.tree, discriminationArea, o.withAbsent(files)...)
 	if err != nil {
 		return SoloGreen{}, err
 	}
@@ -245,6 +249,18 @@ func (o *observationRunner) runAlone(alone PairedBreak, files []testoverlay.File
 	}
 	return SoloGreen{Producer: alone.Producer, Break: alone.Break,
 		Seconds: int(time.Since(started).Seconds()), Green: o.greenLine(output)}, nil
+}
+
+// withAbsent merges pending commit-removal deletions ahead of break overlays
+// without mutating files.
+func (o *observationRunner) withAbsent(files []testoverlay.File) []testoverlay.File {
+	if len(o.absent) == 0 {
+		return files
+	}
+	merged := make([]testoverlay.File, 0, len(o.absent)+len(files))
+	merged = append(merged, o.absent...)
+	merged = append(merged, files...)
+	return merged
 }
 
 // breaks answers every break one broken run applies, Producer's first.
@@ -310,7 +326,15 @@ func (o *observationRunner) requireCleanGreen() error {
 		var name textbuf.Buffer
 		profile = filepath.Join(scratch, name.Str("cover-").Int(int64(os.Getpid())).Str(".out").String())
 	}
-	passed, output, err := o.run("", profile)
+	overlay := ""
+	if len(o.absent) > 0 {
+		var err error
+		overlay, err = testoverlay.Write(o.tree, discriminationArea, o.absent...)
+		if err != nil {
+			return err
+		}
+	}
+	passed, output, err := o.run(overlay, profile)
 	if err != nil {
 		return err
 	}
@@ -414,7 +438,7 @@ func (o *observationRunner) requireKeyReached(covered coverageSet, key string) e
 // flake each turn a run red, and none of them says the break was discriminated
 // by the claim's own test.
 func (o *observationRunner) requireRed(broken ...testoverlay.File) (ObservedRed, error) {
-	overlay, err := testoverlay.Write(o.tree, discriminationArea, broken...)
+	overlay, err := testoverlay.Write(o.tree, discriminationArea, o.withAbsent(broken)...)
 	if err != nil {
 		return ObservedRed{}, err
 	}
