@@ -6,7 +6,7 @@ package network
 import (
 	"fmt"
 
-	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/vrfnet"
@@ -23,7 +23,7 @@ func DefaultInstanceEndpoints(addresses []string) []vrfnet.Endpoint {
 	}
 	endpoints := make([]vrfnet.Endpoint, 0, len(addresses))
 	for _, address := range addresses {
-		endpoint, err := vrfnet.NewEndpoint(instancekey.Default(), address)
+		endpoint, err := vrfnet.NewEndpoint(networkinstance.DefaultScope(), address)
 		if err != nil {
 			panic("BUG: network: a listener of the default network instance: " + err.Error())
 		}

@@ -7,7 +7,6 @@ package config
 import (
 	"sync"
 
-	"github.com/ze-software/ze/internal/core/instancekey"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/core/vrfnet"
@@ -24,7 +23,7 @@ func (e ServerEndpoint) Endpoint() (vrfnet.Endpoint, error) {
 	if e.Instance != "" {
 		named = &e.Instance
 	}
-	scope, err := instancekey.FromWire(named)
+	scope, err := ni.ScopeFromWire(named)
 	if err != nil {
 		return vrfnet.Endpoint{}, err
 	}

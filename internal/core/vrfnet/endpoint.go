@@ -7,7 +7,7 @@ package vrfnet
 import (
 	"errors"
 
-	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -23,13 +23,13 @@ var errNoAddress = errors.New("a socket has a network instance and no address")
 //
 // The zero Endpoint is no socket, and never one of the default instance: Validate refuses it.
 type Endpoint struct {
-	scope   instancekey.Scope
+	scope   networkinstance.Scope
 	address string
 }
 
 // NewEndpoint is the endpoint of address, a host and a port, in the instance scope. It
 // refuses a scope that nobody stated and an empty address. It does not parse the address.
-func NewEndpoint(scope instancekey.Scope, address string) (Endpoint, error) {
+func NewEndpoint(scope networkinstance.Scope, address string) (Endpoint, error) {
 	endpoint := Endpoint{scope: scope, address: address}
 	if err := endpoint.Validate(); err != nil {
 		return Endpoint{}, err
@@ -49,7 +49,7 @@ func (e Endpoint) Validate() error {
 }
 
 // Scope is the network instance of the socket.
-func (e Endpoint) Scope() instancekey.Scope { return e.scope }
+func (e Endpoint) Scope() networkinstance.Scope { return e.scope }
 
 // Address is the host and the port, with no instance in it.
 func (e Endpoint) Address() string { return e.address }

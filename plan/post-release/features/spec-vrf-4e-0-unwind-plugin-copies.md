@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | daemon |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-25 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -677,7 +677,7 @@ none — every derived `## Design decisions` row across all 42 derived pages (23
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Disposition of `internal/test/plugins/fakecopy/` from `cf6f27bf43` (currently has zero callers outside its own tree and `internal/test/plugins/all/all.go`; `TestDefaultInstanceKeepsItsBytes` does not import it; `fakecopy.go` explicitly rejects non-default `NetworkInstance` sections; `fakecopy-provider`/`fakecopy-shared` exist solely for Option A per-copy dependency ordering) | (a) [recommended] Remove `internal/test/plugins/fakecopy/` completely (including its blank imports in `internal/test/plugins/all/all.go`, its section in `docs/architecture/testing/runner-architecture.md`, and its bullets in `internal/test/README.md`), since Option B2 runs no plugin copies and `4e-1` tests VRF-pinned external endpoints with real BGP/protocol messages or existing external fixtures (`fakefilter` / `le mock plugin-external`); (b) Remove only `compiledin/`, `dependency/`, `yang/`, and `internal/test/plugins/all/all.go` blank imports, keeping `fakecopy` + `cmd/ze-fakecopy` as a standalone external-program fixture for `4e-1` | Pending owner choice |
+| C-1 | Disposition of `internal/test/plugins/fakecopy/` from `cf6f27bf43` (currently has zero callers outside its own tree and `internal/test/plugins/all/all.go`; `TestDefaultInstanceKeepsItsBytes` does not import it; `fakecopy.go` explicitly rejects non-default `NetworkInstance` sections; `fakecopy-provider`/`fakecopy-shared` exist solely for Option A per-copy dependency ordering) | (a) [recommended] Remove `internal/test/plugins/fakecopy/` completely (including its blank imports in `internal/test/plugins/all/all.go`, its section in `docs/architecture/testing/runner-architecture.md`, and its bullets in `internal/test/README.md`), since Option B2 runs no plugin copies and `4e-1` tests VRF-pinned external endpoints with real BGP/protocol messages or existing external fixtures (`fakefilter` / `le mock plugin-external`); (b) Remove only `compiledin/`, `dependency/`, `yang/`, and `internal/test/plugins/all/all.go` blank imports, keeping `fakecopy` + `cmd/ze-fakecopy` as a standalone external-program fixture for `4e-1` | Decided: (a) remove `internal/test/plugins/fakecopy/` completely (owner reply `all (a)`, 2026-12-26) |
 
 ## Implementation Steps
 

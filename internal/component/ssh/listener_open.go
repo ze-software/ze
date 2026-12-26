@@ -12,7 +12,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -69,7 +69,7 @@ func (w *waitingListeners) has(endpoint vrfnet.Endpoint) bool {
 // placedListener is a listener that knows the network instance it is in, for the log.
 type placedListener struct {
 	net.Listener
-	scope instancekey.Scope
+	scope networkinstance.Scope
 }
 
 // listenerText is the address that listener is bound to, with its network instance when that is
@@ -98,7 +98,7 @@ func (s *Server) configuredEndpoints() ([]vrfnet.Endpoint, error) {
 
 // defaultInstanceEndpoints is the listener set of a config that names no listener.
 func defaultInstanceEndpoints(address string) ([]vrfnet.Endpoint, error) {
-	endpoint, err := vrfnet.NewEndpoint(instancekey.Default(), address)
+	endpoint, err := vrfnet.NewEndpoint(networkinstance.DefaultScope(), address)
 	if err != nil {
 		return nil, err
 	}

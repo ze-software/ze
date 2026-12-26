@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
@@ -42,7 +42,7 @@ func TestDefaultInstanceEndpointsKeepTheAddresses(t *testing.T) {
 // PREVENTS: a listener that opens in the default instance when the operator chose another.
 // MUTATION: remove the IsDefault condition of DefaultInstanceAddresses, or its Validate.
 func TestDefaultInstanceAddressesRefusesANamedInstance(t *testing.T) {
-	scope, err := instancekey.Named("mgmt")
+	scope, err := networkinstance.NamedScope("mgmt")
 	require.NoError(t, err)
 	named, err := vrfnet.NewEndpoint(scope, "192.0.2.1:443")
 	require.NoError(t, err)
@@ -54,6 +54,6 @@ func TestDefaultInstanceAddressesRefusesANamedInstance(t *testing.T) {
 	assert.Contains(t, err.Error(), "delete environment web server <name> network-instance")
 
 	got, err = DefaultInstanceAddresses("environment web", []vrfnet.Endpoint{{}})
-	require.ErrorIs(t, err, instancekey.ErrUnstated)
+	require.ErrorIs(t, err, networkinstance.ErrUnstatedScope)
 	assert.Nil(t, got)
 }

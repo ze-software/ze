@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
@@ -31,7 +31,7 @@ func boundAddresses(server interface{ Addresses() endpointList }) []string {
 // namedEndpoint is a listener at address in the network instance instance.
 func namedEndpoint(t *testing.T, instance, address string) vrfnet.Endpoint {
 	t.Helper()
-	scope, err := instancekey.Named(instance)
+	scope, err := networkinstance.NamedScope(instance)
 	require.NoError(t, err)
 	endpoint, err := vrfnet.NewEndpoint(scope, address)
 	require.NoError(t, err)

@@ -16,7 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
@@ -159,14 +159,14 @@ func (h *listenHost) socket(t *testing.T, i int) *fakeSocket {
 // inputs are those of a Listener in red at address.
 func (h *listenHost) inputs(t *testing.T, address string) ListenerInputs {
 	t.Helper()
-	red, err := instancekey.Named("red")
+	red, err := networkinstance.NamedScope("red")
 	if err != nil {
 		t.Fatal(err)
 	}
 	return h.inputsIn(t, red, address)
 }
 
-func (h *listenHost) inputsIn(t *testing.T, scope instancekey.Scope, address string) ListenerInputs {
+func (h *listenHost) inputsIn(t *testing.T, scope networkinstance.Scope, address string) ListenerInputs {
 	t.Helper()
 	endpoint, err := vrfnet.NewEndpoint(scope, address)
 	if err != nil {
@@ -447,8 +447,8 @@ func TestListenerNeedsANamedInstance(t *testing.T) {
 		inputs ListenerInputs
 		want   error // nil for any error
 	}{
-		"the default instance": {h.inputsIn(t, instancekey.Default(), "192.0.2.1:22"), errDefaultInstance},
-		"no instance":          {unstated, instancekey.ErrUnstated},
+		"the default instance": {h.inputsIn(t, networkinstance.DefaultScope(), "192.0.2.1:22"), errDefaultInstance},
+		"no instance":          {unstated, networkinstance.ErrUnstatedScope},
 		"a host name":          {h.inputs(t, "router.example:22"), nil},
 	} {
 		for way, listen := range map[string]func(ListenerInputs) (*Listener, error){

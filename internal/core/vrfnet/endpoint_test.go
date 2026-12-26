@@ -4,13 +4,13 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/instancekey"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // endpointIn is the endpoint of address in the instance with this name.
 func endpointIn(t *testing.T, instance, address string) Endpoint {
 	t.Helper()
-	scope, err := instancekey.FromWire(&instance)
+	scope, err := networkinstance.ScopeFromWire(&instance)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,10 +71,10 @@ func TestEndpointIsAKey(t *testing.T) {
 		t.Error("an endpoint made again is not found")
 	}
 
-	if _, err := NewEndpoint(instancekey.Scope{}, address); !errors.Is(err, instancekey.ErrUnstated) {
-		t.Errorf("an endpoint with no instance gives %v, want %v", err, instancekey.ErrUnstated)
+	if _, err := NewEndpoint(networkinstance.Scope{}, address); !errors.Is(err, networkinstance.ErrUnstatedScope) {
+		t.Errorf("an endpoint with no instance gives %v, want %v", err, networkinstance.ErrUnstatedScope)
 	}
-	if _, err := NewEndpoint(instancekey.Default(), ""); !errors.Is(err, errNoAddress) {
+	if _, err := NewEndpoint(networkinstance.DefaultScope(), ""); !errors.Is(err, errNoAddress) {
 		t.Errorf("an endpoint with no address gives %v, want %v", err, errNoAddress)
 	}
 	if err := (Endpoint{}).Validate(); err == nil {

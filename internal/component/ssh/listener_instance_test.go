@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/clock"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	corenetwork "github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
@@ -37,7 +37,7 @@ func defaultListeners(addrs ...string) []vrfnet.Endpoint {
 // mgmtListener is a listener at address in the network instance mgmt.
 func mgmtListener(t *testing.T, address string) vrfnet.Endpoint {
 	t.Helper()
-	scope, err := instancekey.Named("mgmt")
+	scope, err := networkinstance.NamedScope("mgmt")
 	require.NoError(t, err)
 	endpoint, err := vrfnet.NewEndpoint(scope, address)
 	require.NoError(t, err)
