@@ -507,5 +507,6 @@ ze-update:update-serve
 ze-update:update-serve-pause
 ze-update:update-serve-start
 ze-update:update-serve-stop
+ze-vpp:show-vpp
 ze-vrrp:clear-statistics
 ze-vrrp:show-vrrp

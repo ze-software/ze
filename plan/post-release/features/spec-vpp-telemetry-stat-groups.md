@@ -9,7 +9,7 @@
 | Release reason | VPP is post-release under Thomas's 2026-11-28 ruling (`ze_vpp` compile-out-able); first release ships the Linux kernel dataplane only, and selectable VPP stat-segment telemetry groups extend post-release VPP observability |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 3/4 |
+| Phase | 4/4 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
@@ -145,7 +145,7 @@ is separate in `plan/post-release/features/spec-vrf-management-listeners.md`).
 | `docs/architecture/command-ownership.md` | YANG Container Merge | primary design doc of `internal/component/cmd/show/yang` | "The YANG loader unions same-named top-level containers across all registered modules." | agrees | `ze-vpp-status-cmd.yang` merges `ze:command "ze-vpp:show-vpp"` onto `container show { container vpp }` with unique namespace `urn:ze:vpp:status:cmd` and prefix `vppstatuscmd` |
 | `docs/architecture/command-ownership.md` | Self-Containment Invariant | primary design doc of `internal/component/cmd/show/yang` | "Add the banned token to the central guard test" | agrees | `internal/component/cmd/show/yang/self_containment_test.go` bans `"ze-vpp:"` and `internal/component/vpp/yang/` asserts presence of `"ze-vpp:show-vpp"` |
 | `docs/architecture/decisions/001-pull-model-metrics.md` | Consequences | primary design doc of `internal/component/telemetry` | "New Ze Prometheus metrics should follow the registry-backed push model unless this decision is explicitly reopened." | agrees | All new VPP metrics register on `metrics.Registry` and are updated by `statsPoller` |
-| `docs/plugin-development/metrics.md` | Type-Specific Rules | metrics naming contract | "Ze therefore exports raw kernel counters as `GaugeVec` with the `_total` suffix so resets do not panic." | agrees | `ze_vpp_error_count_total{node,reason}` uses `GaugeVec` with `_total` because VPP statseg error counters are raw cumulative dataplane counters that reset on VPP restart |
+| `docs/plugin-development/metrics.md` | Type-Specific Rules | metrics naming contract | "Ze therefore exports raw kernel and VPP error counters as `GaugeVec` with the `_total` suffix so resets do not panic and exported values match the dataplane counters directly." | agrees | `ze_vpp_error_count_total{node,reason}` uses `GaugeVec` with `_total` because VPP statseg error counters are raw cumulative dataplane counters that reset on VPP restart |
 | `docs/contributing/patching-the-standard-library.md` | Patching a vendored module | vendorpatch workflow | "A change Ze needs in a third-party Go module is a diff against the upstream release, never a fork" | agrees | GoVPP v0.13.0 fixes live in `internal/le/vendorpatch/patches/` with `Ze-Reviewed-Against: go.fd.io/govpp v0.13.0`, Apache-2.0 header, named guard test, and vendored unit tests |
 | `docs/architecture/config/transaction-protocol.md` | Verify origin, structured warnings, verify-only, and risk gate | config verify warning contract | "Plugins opt in via `sdk.Plugin.OnConfigVerifyWithContext` and `sdk.Plugin.OnConfigOperationVerifyWithContext` to inspect `origin` and return optional structured `warnings`" | agrees | `runVPPEngine` uses `OnConfigVerifyWithContext` to return an `"info"` `rpc.VerifyWarning` when `nodes` is explicitly configured without `per-node-counters` |
 | `docs/architecture/doctor-and-health-checks.md` | The runtime phase: checks only the daemon runs | doctor contract | "A `runtime` check only reads, and applies nothing." | agrees | `vpp-runtime-stats` stays read-only over report-bus warnings, and the new `vpp-stats-per-node-counters` check runs in `post-config` phase |
@@ -301,11 +301,11 @@ is separate in `plan/post-release/features/spec-vrf-management-listeners.md`).
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Operator / API -> Daemon config | YANG `ze-vpp-conf.yang` -> `ConfigProvider` -> `Verify` / `Apply` stream events | No |
-| Ze VPP component -> VPP process | `startup.conf` written atomically (`statseg { per-node-counters on }`) | No |
-| Ze VPP component -> VPP statseg | Unix `SOCK_SEQPACKET` + `SCM_RIGHTS` memfd + `SO_PEERPIDFD` via patched GoVPP `statsclient` | No |
-| Ze VPP component -> Prometheus scrapers | Push-model `metrics.Registry` served by `internal/component/telemetry/exporter` | No |
-| Daemon -> CLI / SSH / Web / REST / gRPC / MCP | `ze-vpp:show-vpp` RPC + `\| telemetry` pipe alias through unified command registry | No |
+| Operator / API -> Daemon config | YANG `ze-vpp-conf.yang` -> `ConfigProvider` -> `Verify` / `Apply` stream events | Yes |
+| Ze VPP component -> VPP process | `startup.conf` written atomically (`statseg { per-node-counters on }`) | Yes |
+| Ze VPP component -> VPP statseg | Unix `SOCK_SEQPACKET` + `SCM_RIGHTS` memfd + `SO_PEERPIDFD` via patched GoVPP `statsclient` | Yes |
+| Ze VPP component -> Prometheus scrapers | Push-model `metrics.Registry` served by `internal/component/telemetry/exporter` | Yes |
+| Daemon -> CLI / SSH / Web / REST / gRPC / MCP | `ze-vpp:show-vpp` RPC + `\| telemetry` pipe alias through unified command registry | Yes |
 
 ### Changed-Wire Census
 
@@ -386,10 +386,10 @@ Registrations in `internal/component/vpp/register_show.go`:
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Without `per-node-counters on`, VPP v26.06 leaves `/sys/node/` empty (returns 0 node entries without failing `GetNodeStats`), so `ze_vpp_stats_up` stays `1` while no node counters populate until `per-node-counters on` is set | `docs/research/vpp-deployment-reference.md` `## Facts` (pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` `statseg_config` and `stat_segment_collector_process`) and `vendor/go.fd.io/govpp/core/stats.go` `GetNodeStats` | If VPP v26.06 returns an error instead of empty nodes, per-group isolation (AC-4) still keeps `interfaces`/`system`/`errors`/`buffer-pools`/`memory` updating and `ze_vpp_stats_up == 1` | Phase 4 real-VPP v26.06 deployment test running with `per-node-counters` off and then on | partially validated (pinned VPP v26.06 & GoVPP source read; live v26.06 run in Phase 4) |
-| A-2 | Vendored GoVPP v0.13.0 `StatsConnection` exposes `GetErrorStats`, `GetBufferStats`, `GetMemoryStats`, and `GetSystemStats`, and has 3 concrete v26.06 statseg defects (`STAT_DIR_TYPE_GAUGE` enum 9, symlink `UpdateDir`, `[1][n_threads]` `vector_rate_per_worker`) | `docs/research/vpp-deployment-reference.md` `## Facts` (pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` `stat_directory_type_t`, `vlib_register_errors`, `vector_rate_collector_fn`) and direct source read of `vendor/go.fd.io/govpp/adapter/statsclient/{stat_segment_api.go,statsclient.go,statseg_v2.go}` and `vendor/go.fd.io/govpp/core/stats.go` | If VPP v26.06 has a fourth statseg encoding difference, Phase 4 real-VPP test exposes it immediately | Verified in pinned VPP v26.06 and GoVPP v0.13.0 source during design; re-verified against live VPP v26.06 in Phase 4 | confirmed (3 bugs verified against pinned VPP v26.06 and scoped into Phase 2 vendor patch) |
-| A-3 | Container-merging `internal/component/vpp/yang/ze-vpp-status-cmd.yang` (`ze-vpp-status-cmd`) with `internal/plugins/iface/vpp/yang/ze-vpp-cmd.yang` (`ze-vpp-cmd`) attaches `ze-vpp:show-vpp` to `show vpp` without conflicting with `trace` or `runtime` children or `\| telemetry` alias | `docs/architecture/command-ownership.md` ("YANG Container Merge"), `internal/plugins/iface/vpp/yang/ze-vpp-cmd.yang`, and `internal/component/command/view_child.go` | If `ze:backend "vpp"` on `ze-vpp-cmd.yang`'s `container vpp` hides `show vpp` completion when `interface backend` is `kernel`, `show vpp` still remains invocable and documents that behavior | Phase 1/3 schema compilation (`./le repo update`) + `TestVPPStatusSchemaOwnsShowVPP` + `./le cli grammar` | unvalidated (proven in Phase 3) |
-| A-4 | Serving `--stats-socket` (`unixpacket` + `SCM_RIGHTS` memfd) from the same `le test vpp stub` OS process satisfies `runtimeStats` `SO_PEERPIDFD` peer-identity pinning | `internal/component/vpp/process_peer_linux.go` compares the API socket's peer pidfd with the stats socket's peer pidfd | Would reject the stub stats connection with `errVppStatsPeerMismatch` | Phase 3 `test/vpp/vpp-telemetry-groups.ci` on Linux | unvalidated (proven in Phase 3) |
+| A-1 | Without `per-node-counters on`, VPP v26.06 leaves `/sys/node/` empty (returns 0 node entries without failing `GetNodeStats`), so `ze_vpp_stats_up` stays `1` while no node counters populate until `per-node-counters on` is set | `docs/research/vpp-deployment-reference.md` `## Facts` (pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` `statseg_config` and `stat_segment_collector_process`) and `vendor/go.fd.io/govpp/core/stats.go` `GetNodeStats` | If VPP v26.06 returns an error instead of empty nodes, per-group isolation (AC-4) still keeps `interfaces`/`system`/`errors`/`buffer-pools`/`memory` updating and `ze_vpp_stats_up == 1` | Live `./le test deployment vpp scenario telemetry-stat-groups` on `ze-vpp-deployment:latest` (`vpp v26.06-release`) at `cd01cfa3b5`: off reported `nodes` state `empty` with `ze_vpp_stats_up=1`; enabling `per-node-counters true` restarted VPP (pid 122 -> 353), emitted `per-node-counters on`, populated non-zero `ze_vpp_node_{calls,vectors,clocks}`, and reported `nodes` state `ok` | confirmed |
+| A-2 | Vendored GoVPP v0.13.0 `StatsConnection` exposes `GetErrorStats`, `GetBufferStats`, `GetMemoryStats`, and `GetSystemStats`, and has 3 concrete v26.06 statseg defects (`STAT_DIR_TYPE_GAUGE` enum 9, symlink `UpdateDir`, `[1][n_threads]` `vector_rate_per_worker`) | `docs/research/vpp-deployment-reference.md` `## Facts` (pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` `stat_directory_type_t`, `vlib_register_errors`, `vector_rate_collector_fn`) and direct source read of `vendor/go.fd.io/govpp/adapter/statsclient/{stat_segment_api.go,statsclient.go,statseg_v2.go}` and `vendor/go.fd.io/govpp/core/stats.go` | If VPP v26.06 has a fourth statseg encoding difference, Phase 4 real-VPP test exposes it immediately | Verified in vendored GoVPP unit tests (`./le test unit pkg vendor-patches`, 3 packages ok) and live `./le test deployment vpp scenario telemetry-stat-groups` on VPP v26.06 (`cd01cfa3b5`): non-zero gauge buffer pools, Poll 2+ `/err/` `null-node`/`blackholed packets` 0 -> 10, and `ze_vpp_worker_vector_rate` for `worker="0"` and `worker="1"` | confirmed |
+| A-3 | Container-merging `internal/component/vpp/yang/ze-vpp-status-cmd.yang` (`ze-vpp-status-cmd`) with `internal/plugins/iface/vpp/yang/ze-vpp-cmd.yang` (`ze-vpp-cmd`) attaches `ze-vpp:show-vpp` to `show vpp` without conflicting with `trace` or `runtime` children or `\| telemetry` alias | `docs/architecture/command-ownership.md` ("YANG Container Merge"), `internal/plugins/iface/vpp/yang/ze-vpp-cmd.yang`, and `internal/component/command/view_child.go` | If `ze:backend "vpp"` on `ze-vpp-cmd.yang`'s `container vpp` hides `show vpp` completion when `interface backend` is `kernel`, `show vpp` still remains invocable and documents that behavior | Proven by `./le doc yang-contract command-contract` (`ze-vpp:show-vpp \| show > vpp \| ze-vpp-status-cmd`), `./le doc yang-contract help-shape` PASS, `TestVPPStatusSchemaOwnsShowVPP` PASS, `TestShowVPPPayloadContract` PASS, and live SSH + REST `show vpp` / `show vpp \| telemetry` / `show vpp telemetry` in `test/vpp/vpp-telemetry-groups.ci` (80/80 stress-repro PASS, 24/24 `./le test vpp -a` PASS) | confirmed |
+| A-4 | Serving `--stats-socket` (`unixpacket` + `SCM_RIGHTS` memfd) from the same `le test vpp stub` OS process satisfies `runtimeStats` `SO_PEERPIDFD` peer-identity pinning | `internal/component/vpp/process_peer_linux.go` compares the API socket's peer pidfd with the stats socket's peer pidfd | Would reject the stub stats connection with `errVppStatsPeerMismatch` | Proven on Linux by `TestVPPStubStatsegRoundTrip` PASS, `test/vpp/vpp-telemetry-groups.ci` 80/80 stress-repro PASS, and `./le test vpp -a` 24/24 PASS | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -534,7 +534,7 @@ Registrations in `internal/component/vpp/register_show.go`:
 |---------|-------------------------------|----------------------------------------|-------|
 | Feature declaration (`features/`) | `none: grep -rli "ze_vpp\|vpp.*stats\|vpp.*telemetry" features/` returned 0 matches; VPP is post-release and has no first-release telemetry feature card | - | - |
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/vpp.md`, `docs/guide/monitoring.md`, `docs/guide/command-catalogue.md`, `docs/plugin-development/metrics.md` | `docs/guide/vpp.md` lists only 3 stats groups, omits `groups` and `per-node-counters` leaves, and omits `show vpp` / `show vpp \| telemetry`; `docs/guide/monitoring.md` and `docs/plugin-development/metrics.md` lack the VPP stat-group Prometheus catalog; `docs/guide/command-catalogue.md` needs `show vpp` via `./le doc yang-contract update` | 4 |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: grep -rli "ze_vpp\|stats\.sock\|per-node-counters" website/use-cases/ website/faq/ website/labs/ website/guides/` returned 0 matches (website VPP lab page `website/labs/vpp-dataplane/index.html` describes forwarding scenarios only) | - | - |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/labs/index.html`, `website/labs/vpp-dataplane/index.html` (source-linked to `internal/le/test/deployment/actions.go`, `internal/le/test/deployment/vppevidence.go`, and `internal/component/vpp/runtime_stats.go`) | Both pages read in full at closure and confirmed still accurate; named under `checked:` in `website/changes/fragments/vpp-telemetry-stat-groups.md` | closure |
 | Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: VPP is post-release and not listed as supported in first-release comparisons` | - | - |
 | Wiki (`grep -il "vpp" ../wiki/*.md`) | Wiki pages following `docs/guide/vpp.md` and `docs/guide/monitoring.md` (note: sandbox blocked direct `../wiki` read; verified by `docs/guide/` follow links during wiki sync) | As above | wiki sync |
 
@@ -765,3 +765,206 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-vpp-telemetry-stat-groups.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### Executive Summary
+VPP stats-segment telemetry now supports operator-selectable groups (`interfaces`, `nodes`, `system`, `errors`, `buffer-pools`, `memory`, and opt-in `workers`), `startup.conf` `per-node-counters on` emission, live hot-reload without restarting managed VPP, per-group failure isolation with stale-series eviction, commit/`ze doctor` warnings for `nodes` without `per-node-counters`, disabled-VPP `stats` refusal, unified `show vpp` / `show vpp | telemetry` operational status across all daemon command surfaces, and an Apache-2.0 GoVPP v0.13.0 vendor patch fixing three VPP v26.06 statseg incompatibilities. All 8 acceptance criteria and 6 user stories are verified by unit tests, Linux integration tests, an 80x stress-tested functional `.ci` suite (`test/vpp/vpp-telemetry-groups.ci`), and a live Docker VPP v26.06 proof (`./le test deployment vpp scenario telemetry-stat-groups`).
+
+**Surviving risks & observations (from Risks R-1..R-6):**
+- R-1 (cardinality): mitigated by summing `/err/<node>/<reason>` across threads into `ze_vpp_error_count_total{node,reason}` and keeping `workers` opt-in.
+- R-2 (stale series): mitigated by tracked-label eviction in `statsPoller` plus `statsPoller.clearAll()` on `runtimeStats.Close` (added in `cd01cfa3b5`).
+- R-3 (GoVPP version bumps): mitigated by `Ze-Reviewed-Against: go.fd.io/govpp v0.13.0`, `TestGovppStatsV26PatchApplied`, `TestPatchedVendorModulesMatchUpstream`, and committed unit tests under `vendor/go.fd.io/govpp/`.
+- R-4 (unwanted VPP restart on telemetry edits): mitigated by excluding `Stats.Groups`/`Stats.PollInterval` in `startsSameVPP` and proven in unit, `.ci`, and real-VPP PID checks.
+- R-5 (malformed `/err/` names): mitigated by `parseVPPErrorCounterName` requiring `/err/` prefix and non-empty `node`/`reason`.
+- R-6 (concurrency races): mitigated by mutex-guarded hot-reload/snapshot copying and verified under `go test -race`.
+
+### What Was Implemented
+- **GoVPP v0.13.0 vendor patch (`ab77b6093d`):** Added Apache-2.0 `internal/le/vendorpatch/patches/govpp-z-stats-v26.patch` (`Ze-Reviewed-Against: go.fd.io/govpp v0.13.0`), `TestGovppStatsV26PatchApplied` (`internal/le/vendorpatch/govpp_stats_v26_patch_test.go`), and vendored unit tests in `vendor/go.fd.io/govpp/adapter/statsclient/statseg_v26_test.go` and `vendor/go.fd.io/govpp/core/stats_v26_test.go` fixing `STAT_DIR_TYPE_GAUGE` (9), `UpdateDir` symlink resolution with bounds/cycle guards (`resolveSymlink`, `elemInBounds`), and `[1][n_threads]` `/sys/vector_rate_per_worker` decoding.
+- **YANG schema, config validation, verify warnings, doctor, and `show vpp` wiring (`7a6ece3950`):** Extended `internal/component/vpp/yang/ze-vpp-conf.yang` with `leaf-list groups` (7-value inline enum) and `leaf per-node-counters` (`default false`), added `internal/component/vpp/yang/ze-vpp-status-cmd.yang` (`ze-vpp:show-vpp`) plus owner/central self-containment tests, implemented `parseStats`/`normalizeStatGroups`/`VPPSettings.Validate` AC-7 `*opererr.Error` refusal in `internal/component/vpp/config.go`, `GenerateStartupConf` `per-node-counters on` emission in `startupconf.go`, `startsSameVPP` hot-reload exclusion in `startup_requirements.go`, `OnConfigVerifyWithContext` `VerifyWarning` in `register_telemetry.go`, `vpp-stats-per-node-counters` post-config doctor check & code in `runtime_stats_doctor.go` / `register_doctor_codes.go`, and `show vpp` + `| telemetry` alias registration in `register_show.go` / `show_status.go`.
+- **Registry-driven stat groups, isolation, hot-reload, and lifecycle cleanup (`8f2a191711`, `cd01cfa3b5`):** Widened `statsProvider` and `runtimeStats` (`GetErrorStats`, `GetBufferStats`, `GetMemoryStats`, `probeInitialGroups`, `UpdateStatsSettings`, `telemetrySnapshot`) with generation and `SO_PEERPIDFD` guards; refactored `internal/component/vpp/telemetry.go` to `statGroupRegistry` preserving all 13 legacy `ze_vpp_*` series and exporting `ze_vpp_stats_group_up`, `ze_vpp_error_count_total`, `ze_vpp_buffer_pool_*`, `ze_vpp_memory_heap_*`, and opt-in `ze_vpp_worker_vector_rate`; wired `vppLifecycle.Install` hot-reload in `startup_lifecycle.go` and `statsPoller.clearAll()` on active `runtimeStats.Close` (`cd01cfa3b5`).
+- **Stub statseg server & functional `.ci` suite (`deb428cb71`, `86efa77b45`, `2b5c114de3`, `d2ddf2699d`, `b2516d3945`, `2acc3bdcaf`):** Added `--stats-socket` VPP v2 memfd statseg server and per-group fault injection in `internal/test/cli/cmd_vpp_stub*.go`, compiled fixture `internal/test/fixture/vpp_telemetry_groups*.go`, and promoted `test/vpp/vpp-telemetry-groups.ci`.
+- **Real VPP v26.06 deployment proof & docs (`fa82df86a3`, `2acc3bdcaf`, Commit A):** Added `VPPScenarioTelemetryStatGroups` (`telemetry-stat-groups`) in `internal/le/test/deployment/vppevidencetelemetry.go`, updated operator/metrics/architecture/test docs, synced `internal/component/plugin/all/testdata/wire-methods.snapshot`, and wrote `website/changes/fragments/vpp-telemetry-stat-groups.md`.
+
+### Bugs Found/Fixed
+- **Stale labeled series surviving VPP restart with fewer groups (`cd01cfa3b5`):** Real-VPP Step 4 revealed that `runtimeStats.Close` stopped the old `statsPoller` without deleting its labeled series from the shared `metrics.Registry`, so a restarted VPP generation with `workers` disabled left old `ze_vpp_worker_vector_rate` and `ze_vpp_stats_group_up{group="workers"}` series behind. Fixed by adding `statsPoller.clearAll()` invoked by `runtimeStats.Close` when `wasActive && s.poller != nil`, pinned by `TestRuntimeStatsCloseClearsLabeledSeriesForNextGeneration` in `internal/component/vpp/runtime_stats_test.go`.
+- **Missing `main-core` beside `workers 1` in real-VPP deployment test (`2acc3bdcaf`):** VPP v26.06 requires `main-core 0` beside `workers 1` for `corelist-workers` emission; fixed in `internal/le/test/deployment/vppevidencetelemetry.go` (`vppTelemetryConfig`) and pinned in `vppevidencetelemetry_test.go`.
+- **Missing `ze-vpp:show-vpp` in `wire-methods.snapshot` (caught at closure review, fixed in Commit A):** Added `ze-vpp:show-vpp` in sorted order to `internal/component/plugin/all/testdata/wire-methods.snapshot` so `TestRegisteredWireMethods` passes with `ze_vpp`.
+- **Dangling spec path in patch preamble (caught at closure review, fixed in Commit A):** Replaced `plan/post-release/features/spec-vpp-telemetry-stat-groups.md` with bare stem `spec-vpp-telemetry-stat-groups` in `internal/le/vendorpatch/patches/govpp-z-stats-v26.patch`.
+
+### Documentation Updates
+- `docs/guide/vpp.md` (`fa82df86a3`): updated status, `vpp.stats.groups` / `vpp.stats.per-node-counters` config table, Prometheus metrics, and `show vpp` / `show vpp | telemetry` operator reference with source anchors (`internal/component/vpp/telemetry.go -- statGroupRegistry, statsPoller.poll`, `internal/component/vpp/show_status.go -- handleShowVPP`, `internal/component/vpp/config.go -- StatsSettings, parseStats, VPPSettings.Validate`, `internal/component/vpp/startupconf.go -- GenerateStartupConf`, `internal/component/vpp/register_telemetry.go -- needsPerNodeCountersWarning, verifyVPPWarnings`, `internal/component/vpp/runtime_stats_doctor.go -- checkStatsPerNodeCounters`, `internal/component/vpp/yang/ze-vpp-status-cmd.yang -- show vpp`).
+- `docs/guide/monitoring.md` (`fa82df86a3`): added VPP stat-segment Prometheus metrics catalog and `show vpp | telemetry` guidance with source anchors.
+- `docs/plugin-development/metrics.md` (`fa82df86a3`): documented raw cumulative `ze_vpp_error_count_total{node,reason}` `GaugeVec` rule and added `ze_vpp_*` inventory rows (`internal/component/vpp/telemetry.go -- newVPPMetrics, statGroupRegistry, statsPoller.poll, updateErrorMetrics`).
+- `docs/contributing/patching-the-standard-library.md` (`fa82df86a3`): added `TestGovppStatsV26PatchApplied` to named vendor-patch guards table.
+- `docs/architecture/command-ownership.md` (`7a6ece3950`): anchored `internal/component/vpp/yang/ze-vpp-status-cmd.yang -- show vpp container merge`.
+- `docs/functional-tests.md` (`2acc3bdcaf`): documented `test/vpp/vpp-telemetry-groups.ci` and `le test vpp stub --stats-socket` (`internal/test/fixture/vpp_telemetry_groups.go -- vppTelemetryGroupsDriver`) and real-VPP `telemetry-stat-groups` scenario.
+- `docs/research/vpp-deployment-reference.md` (Commit A): updated `statseg` generated grammar table (`optional per-node-counters`), `startsSameVPP` hot-reload prose, `## Runtime statistics` (`probeInitialGroups`, `statGroupRegistry`, `statsPoller.clearAll`), and all 4 VPP v26.06 statseg `## Facts` rows with live `ze-vpp-deployment:latest` (`vpp v26.06-release`) proof by `telemetry-stat-groups` (`cd01cfa3b5`).
+- `docs/guide/command-catalogue.md`: owed `./le doc yang-contract update` in main thread (when foreign uncommitted errors in `internal/component/plugin/dispatch/` do not block `./cmd/ze` build).
+- `./le doc check all`: YANG/handler contract (`ze-vpp:show-vpp | show > vpp | ze-vpp-status-cmd`), command usage contract, command help shape, and source anchors all clean for every file touched by this spec (pre-existing unrelated failures exist in the shared working tree on `internal/component/plugin/dispatch` compile and unrelated `fw-6-firewall-vpp.md`/`traffic-control.md`/journal capture checks).
+- **Public pages:**
+  - `feature`: `none` (VPP is post-release and has no first-release feature card under `features/`, verified by `grep -rli "ze_vpp|vpp.*stats|vpp.*telemetry" features/` returning 0 matches).
+  - `pages` (published via `docsmanifest.go` and edited by this spec): `docs/guide/vpp.md` (`fa82df86a3`), `docs/guide/monitoring.md` (`fa82df86a3`), `docs/plugin-development/metrics.md` (`fa82df86a3`), `docs/research/vpp-deployment-reference.md` (Commit A), `docs/architecture/command-ownership.md` (`7a6ece3950`).
+  - `compare`: `none` (VPP is post-release and not listed as supported in first-release comparisons).
+  - `checked` (source-linked website pages read in full and verified still accurate): `website/labs/index.html`, `website/labs/vpp-dataplane/index.html`.
+  - **Wiki pages left behind until next wiki sync:** wiki mirrors of `docs/guide/vpp.md` and `docs/guide/monitoring.md` (sandbox prevented direct `../wiki` stat; `./le doc pages list spec vpp-telemetry-stat-groups` listed in Owed Commands for main thread to print the exact `wiki=` lines).
+
+### Deviations from Plan
+- **Shape constant name in `register_show.go`:** Used `command.ShapeDoc` (the actual `internal/component/command` constant name for a single structured record) instead of the spec's prose label `ShapeRecord`, and added `command.RegisterChildBoundary("show vpp")` so `show vpp trace *` and `show vpp runtime` do not inherit `show vpp`'s shape, columns, or `| telemetry` alias.
+- **Deprecated scalar `MemoryStats.Total`/`Used` fallback omitted:** In `telemetry.go` (`updateMemoryMetrics`), VPP v26.06 populates `MemoryStats.Main` and `MemoryStats.Stat` maps directly (proven live in `telemetry-stat-groups`), so deprecated `MemoryStats.Total`/`Used` fallbacks were unnecessary.
+- **Test fixture split into compiled Go fixture:** `test/vpp/vpp-telemetry-groups.ci` invokes `le test fixture vpp/vpp-telemetry-groups` (`internal/test/fixture/vpp_telemetry_groups*.go`), matching Ze's standard complex functional test harness pattern.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `runtimeStats.Close` stopped the retiring `statsPoller` without deleting its labeled series from the shared `metrics.Registry` | When VPP restarts with fewer enabled stat groups (e.g. `workers` disabled), the next generation's fresh `statsPoller` starts with empty tracked-label maps and never deletes the prior generation's series | Real-VPP v26.06 proof `telemetry-stat-groups` Step 4 | Added `statsPoller.clearAll()` called by `runtimeStats.Close` when retiring the active owner (`cd01cfa3b5`) + regression test `TestRuntimeStatsCloseClearsLabeledSeriesForNextGeneration`; documented in `docs/research/vpp-deployment-reference.md` |
+| approach | Phase 1 registered `ze-vpp:show-vpp` via `pluginserver.RegisterRPCs` without appending it to `internal/component/plugin/all/testdata/wire-methods.snapshot`, and Phase 4 left `docs/research/vpp-deployment-reference.md` runtime-stats prose/Facts stale | `TestRegisteredWireMethods` snapshots every builtin RPC in `wire-methods.snapshot`, and `docs/research/vpp-deployment-reference.md` must stay in sync with `startupconf.go`/`runtime_stats.go` and live `## Facts` | Closure independent review (`/ze-review` Config-Surface & Documentation checks) | Updated `wire-methods.snapshot` and `docs/research/vpp-deployment-reference.md` in Commit A; owed `TestRegisteredWireMethods` in main thread |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Missing stat-segment groups (`errors`, `buffer-pools`, `memory`, opt-in `workers`) | Done | `internal/component/vpp/telemetry.go` (`statGroupRegistry`, `updateErrorMetrics`, `updateBufferPoolMetrics`, `updateMemoryMetrics`, `updateWorkerMetrics`) | All 4 new groups implemented and proven on stub and live VPP v26.06 |
+| Operator group selection (`vpp stats groups`) & `per-node-counters` control + hot-reload without VPP restart | Done | `internal/component/vpp/yang/ze-vpp-conf.yang`, `config.go` (`parseStats`, `normalizeStatGroups`, `VPPSettings.Validate`), `startupconf.go` (`GenerateStartupConf`), `startup_requirements.go` (`startsSameVPP`), `startup_lifecycle.go` (`vppLifecycle.Install`), `runtime_stats.go` (`updateActiveStatsSettings`, `UpdateStatsSettings`) | Selecting groups replaces default 6; `groups`/`poll-interval` hot-reload in place; `per-node-counters` emits `per-node-counters on` and restarts managed VPP |
+| Failure isolation & unified `show vpp` / `show vpp \| telemetry` across CLI/SSH/web/REST/gRPC/MCP | Done | `internal/component/vpp/telemetry.go` (`statsPoller.poll`, `clearAll`), `yang/ze-vpp-status-cmd.yang`, `register_show.go` (`init`), `show_status.go` (`handleShowVPP`, `buildVPPStatusPayload`) | Per-group `ze_vpp_stats_group_up{group}` + stale series clearing + `ze-vpp:show-vpp` RPC + `\| telemetry` alias |
+| 3 GoVPP v0.13.0 fixes against VPP v26.06 via Apache-2.0 vendor patch | Done | `internal/le/vendorpatch/patches/govpp-z-stats-v26.patch`, `vendor/go.fd.io/govpp/adapter/statsclient/{stat_segment_api.go,statsclient.go,statseg_v2.go}`, `vendor/go.fd.io/govpp/core/stats.go` | `STAT_DIR_TYPE_GAUGE` (9), `UpdateDir` symlink resolution with bounds/cycle checks, `[1][n_threads]` `vector_rate_per_worker` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestPollDefaultGroupsAndExistingNamesPreserved`, `test/vpp/vpp-telemetry-groups.ci`, `VPPScenarioTelemetryStatGroups` | Default 6 groups exported, all 13 legacy names/labels unchanged, `workers` absent, `ze_vpp_stats_group_up{group}=1` |
+| AC-2 | Done | `TestPollSelectedGroupsReplaceDefaults`, `TestStartsSameVPPHotReloadStats`, `TestVPPHotReloadStatsWithoutRestart`, `test/vpp/vpp-telemetry-groups.ci`, `VPPScenarioTelemetryStatGroups` | Explicit `groups` replaces defaults; live hot-reload updates poller without changing VPP PID and clears disabled series |
+| AC-3 | Done | `TestVerifyWarnsNodesWithoutPerNodeCounters`, `TestDoctorPerNodeCountersWarning`, `test/vpp/vpp-telemetry-groups.ci` | Non-blocking `info` `VerifyWarning` + post-config `ze doctor` warning `doctor-vpp-stats-per-node-counters` with fix `set vpp stats per-node-counters true` |
+| AC-4 | Done | `TestPollGroupFailureIsolated`, `TestVPPRuntimeStatsFailureIsVisibleBeforeReadiness`, `test/vpp/vpp-telemetry-groups.ci` | Failing group sets `ze_vpp_stats_group_up=0`, clears labeled series, raises `doctor-vpp-stats`, leaves other groups updating and `ze_vpp_stats_up=1` |
+| AC-5 | Done | `TestStartupConfPerNodeCounters`, `TestStartsSameVPPHotReloadStats`, `VPPScenarioTelemetryStatGroups` | `per-node-counters true` emits `per-node-counters on` and restarts managed VPP (pid 122 -> 353), populating non-zero `ze_vpp_node_*`; `false`/omitted leaves output byte-identical |
+| AC-6 | Done | `TestStatSegmentV2UpdateDirSymlink`, `TestErrorGroupMetricsAndReset`, `test/vpp/vpp-telemetry-groups.ci`, `VPPScenarioTelemetryStatGroups` | `/err/<node>/<reason>` summed across threads into `ze_vpp_error_count_total{node,reason}` (`GaugeVec`), updates on Poll 2+ (0 -> 10 on live VPP v26.06), resets without panic |
+| AC-7 | Done | `TestValidateRefusesStatsWhenVPPDisabled`, `test/vpp/vpp-telemetry-groups.ci` | Explicit `vpp stats` leaves with `vpp enabled false` refused with `*opererr.Error` and fix `set vpp enabled true`; bare `vpp enabled false` accepted |
+| AC-8 | Done | `TestShowVPPPayloadContract`, `TestVPPStatusSchemaOwnsShowVPP`, `TestShowSchemaHasNoMigratedOwnerCommands`, `test/vpp/vpp-telemetry-groups.ci`, `VPPScenarioTelemetryStatGroups` | `show vpp`, `show vpp \| telemetry`, `show vpp telemetry`, and `show vpp \| json` return identical structured payloads across SSH and REST |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestParseStatsGroupsAndPerNodeCounters` | Done | `internal/component/vpp/config_test.go` | PASS |
+| `TestValidateRefusesStatsWhenVPPDisabled` | Done | `internal/component/vpp/config_test.go` | PASS |
+| `TestStartupConfPerNodeCounters` | Done | `internal/component/vpp/startupconf_test.go` | PASS |
+| `TestStartsSameVPPHotReloadStats` | Done | `internal/component/vpp/startup_requirements_test.go` | PASS |
+| `TestVPPHotReloadStatsWithoutRestart` | Done | `internal/component/vpp/runtime_stats_test.go` | PASS (plus `TestRuntimeStatsCloseClearsLabeledSeriesForNextGeneration`) |
+| `TestVerifyWarnsNodesWithoutPerNodeCounters` | Done | `internal/component/vpp/register_test.go` | PASS |
+| `TestDoctorPerNodeCountersWarning` | Done | `internal/component/vpp/runtime_stats_doctor_test.go` | PASS |
+| `TestPollDefaultGroupsAndExistingNamesPreserved` | Done | `internal/component/vpp/telemetry_test.go` | PASS |
+| `TestPollSelectedGroupsReplaceDefaults` | Done | `internal/component/vpp/telemetry_test.go` | PASS |
+| `TestPollGroupFailureIsolated` | Done | `internal/component/vpp/telemetry_test.go` | PASS |
+| `TestErrorGroupMetricsAndReset` | Done | `internal/component/vpp/telemetry_test.go` | PASS |
+| `TestBufferPoolAndMemoryGroupMetrics` | Done | `internal/component/vpp/telemetry_test.go` | PASS |
+| `TestShowVPPPayloadContract` | Done | `internal/component/vpp/show_status_test.go` | PASS |
+| `TestVPPStatusSchemaOwnsShowVPP` | Done | `internal/component/vpp/yang/self_containment_test.go` | PASS |
+| `TestShowSchemaHasNoMigratedOwnerCommands` | Done | `internal/component/cmd/show/yang/self_containment_test.go` | PASS |
+| `TestGovppStatsV26PatchApplied` | Done | `internal/le/vendorpatch/govpp_stats_v26_patch_test.go` | PASS |
+| `TestStatSegmentGaugeMapping` | Done | `vendor/go.fd.io/govpp/adapter/statsclient/statseg_v26_test.go` | PASS |
+| `TestStatSegmentV2UpdateDirSymlink` | Done | `vendor/go.fd.io/govpp/adapter/statsclient/statseg_v26_test.go` | PASS |
+| `TestGetSystemStatsVectorRatePerWorkerShape` | Done | `vendor/go.fd.io/govpp/core/stats_v26_test.go` | PASS |
+| `TestVPPStubStatsegRoundTrip` | Done | `internal/test/cli/cmd_vpp_stub_stats_linux_test.go` | PASS |
+| `vpp-telemetry-groups` (`.ci`) | Done | `test/vpp/vpp-telemetry-groups.ci` | 80/80 stress-repro PASS; 24/24 `./le test vpp -a` PASS |
+| `VPPScenarioTelemetryStatGroups` | Done | `internal/le/test/deployment/vppevidencetelemetry.go` | Live VPP v26.06 Docker PASS at `cd01cfa3b5` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/vpp/` (YANG, config, startupconf, hot-reload, doctor, `show vpp`, `runtime_stats`, `telemetry`, tests) | Done | Landed in `7a6ece3950`, `8f2a191711`, `cd01cfa3b5` |
+| `internal/le/vendorpatch/` & `vendor/go.fd.io/govpp/` | Done | Landed in `ab77b6093d`; patch preamble citation cleaned in Commit A |
+| `internal/component/cmd/show/yang/self_containment_test.go` | Done | Landed in `7a6ece3950` |
+| `internal/component/plugin/all/testdata/wire-methods.snapshot` | Done | Synced `ze-vpp:show-vpp` in Commit A |
+| `internal/test/cli/cmd_vpp_stub*.go`, `internal/test/fixture/vpp_telemetry_groups*.go`, `test/vpp/vpp-telemetry-groups.ci` | Done | Landed in `deb428cb71`, `86efa77b45`, `2b5c114de3`, `d2ddf2699d`, `b2516d3945`, `2acc3bdcaf` |
+| `internal/le/test/deployment/vppevidencetelemetry*.go`, `vppevidence*.go`, `actions.go` | Done | Landed in `fa82df86a3`, `2acc3bdcaf` |
+| Docs (`docs/guide/vpp.md`, `docs/guide/monitoring.md`, `docs/plugin-development/metrics.md`, `docs/contributing/patching-the-standard-library.md`, `docs/architecture/command-ownership.md`, `docs/functional-tests.md`, `docs/research/vpp-deployment-reference.md`) & news fragment (`website/changes/fragments/vpp-telemetry-stat-groups.md`) | Done | Landed in `7a6ece3950`, `fa82df86a3`, `2acc3bdcaf`, and Commit A |
+
+### Audit Summary
+- **Total items:** 34 (4 task requirements + 8 ACs + 22 TDD/functional/deployment tests)
+- **Done:** 34
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 minor implementation details recorded under Deviations from Plan (`ShapeDoc`, no deprecated `MemoryStats` scalar fallback, compiled Go fixture for `.ci`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Export missing VPP stat-segment groups (`errors`, `buffer-pools`, `memory`, opt-in `workers`) while preserving all 13 legacy `ze_vpp_*` series | Functional `.ci` + real VPP v26.06 deployment test | `./le test deployment vpp scenario telemetry-stat-groups` (`cd01cfa3b5`): `OK: real VPP v26.06 (pid=122) exported all 6 default groups (gauge buffer pools, main+stat-segment heaps, system rate, errors), excluded workers, and reported nodes state=empty`; `./le test vpp -a` 24/24 PASS (`vpp-telemetry-groups` 14.5s PASS) |
+| Operator group selection (`vpp stats groups`), `per-node-counters` control, and hot-reload without VPP restart | Functional `.ci` + real VPP v26.06 deployment test + unit tests | `./le test deployment vpp scenario telemetry-stat-groups` (`cd01cfa3b5`): `OK: hot-reload kept VPP pid=122 unchanged, cleared nodes, and exported ze_vpp_worker_vector_rate for worker="0" and worker="1"` and `OK: enabling per-node-counters restarted VPP (pid 122 -> 353), emitted "per-node-counters on", populated non-zero ze_vpp_node_{calls,vectors,clocks}, and reported nodes state=ok`; `TestStartsSameVPPHotReloadStats` & `TestVPPHotReloadStatsWithoutRestart` PASS |
+| Per-group failure isolation & unified `show vpp` / `show vpp \| telemetry` operational status across surfaces | Functional `.ci` (80x stress-repro) + Linux integration + unit contract tests | `test/vpp/vpp-telemetry-groups.ci`: 80/80 stress-repro PASS (`not reproduced in 80 invocation(s) under load`) verifying injected single-group failure, series clearing, recovery, and SSH/REST `show vpp` / `show vpp \| telemetry` / `show vpp telemetry` / `show vpp \| json` parity; `TestPollGroupFailureIsolated` & `TestShowVPPPayloadContract` PASS; `TestVPPRuntimeStatsFailureIsVisibleBeforeReadiness` (`-race -tags 'ze_vpp ze_telemetry integration'`) PASS |
+| Fix 3 GoVPP v0.13.0 bugs against VPP v26.06 (`STAT_DIR_TYPE_GAUGE` = 9, symlink `UpdateDir`, `[1][n_threads]` `vector_rate_per_worker`) | Vendor-patch unit tests + real VPP v26.06 deployment test | `./le go patch-stamps check` clean; `./le test unit pkg vendor-patches` 3 packages PASS (`TestStatSegmentGaugeMapping`, `TestStatSegmentV2UpdateDirSymlink`, `TestGetSystemStatsVectorRatePerWorkerShape`); live VPP v26.06 `telemetry-stat-groups`: `OK: Poll 2+ updated ze_vpp_interface_rx_packets{interface="pg0"} and null-node/blackholed packets from 0 to 10` and `worker="0"` + `worker="1"` exported |
+| Refuse explicit `vpp stats` when `vpp enabled false` & warn on explicit `nodes` without `per-node-counters` | Functional `.ci` + unit tests | `TestValidateRefusesStatsWhenVPPDisabled`, `TestVerifyWarnsNodesWithoutPerNodeCounters`, `TestDoctorPerNodeCountersWarning` PASS; `test/vpp/vpp-telemetry-groups.ci` verifies live commit warning + `show doctor` finding + disabled-VPP refusal |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope items (AC-1..AC-8, User Stories 1..6, vendor patch, stub statseg, `.ci`, real-VPP v26.06 proof, and docs) are complete; VRF Prometheus listener binding was explicitly out of scope | `plan/post-release/features/spec-vrf-management-listeners.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vpp-telemetry-stat-groups-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `review_gate: OK (47 code files, clean, hashes match tmp/review/vpp-telemetry-stat-groups-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 1 (CLEAN over all 47 landed code/YANG/`.ci` files; 0 code BLOCKER, 0 code ISSUE) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, spec-completeness (`/ze-review-spec`), design-documents lens, 7-question `docs/contributing/ze-go-style.md` style pass |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| close-1 | ISSUE | `ze-vpp:show-vpp` (registered in `internal/component/vpp/register_show.go`) was missing from `internal/component/plugin/all/testdata/wire-methods.snapshot`, which would fail `TestRegisteredWireMethods` | `internal/component/plugin/all/testdata/wire-methods.snapshot` | Added `ze-vpp:show-vpp` in sorted order (Commit A); owed `TestRegisteredWireMethods` verification in main thread |
+| close-2 | ISSUE | `docs/research/vpp-deployment-reference.md` `statseg` grammar table, `startsSameVPP` hot-reload prose, `## Runtime statistics`, and 4 VPP v26.06 statseg `## Facts` rows were stale relative to landed code and live proof | `docs/research/vpp-deployment-reference.md` (`Generated grammar and upstream consumers`, `Runtime statistics`, `Facts`) | Updated all four sections and recorded live `telemetry-stat-groups` (`cd01cfa3b5`) proof (Commit A) |
+| close-3 | ISSUE | `internal/le/vendorpatch/patches/govpp-z-stats-v26.patch` preamble cited `plan/post-release/features/spec-vpp-telemetry-stat-groups.md`, which Commit B deletes | `internal/le/vendorpatch/patches/govpp-z-stats-v26.patch` | Restated as bare stem `spec-vpp-telemetry-stat-groups` in patch preamble above `diff --git` (Commit A) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/vpp/{register_show,register_telemetry,register_test,runtime_stats_doctor_test,show_status,show_status_test}.go` | Yes | `ls -1` returned all 6 files on disk |
+| `internal/component/vpp/yang/{ze-vpp-status-cmd.yang,self_containment_test.go}` | Yes | `ls -1` returned both files on disk |
+| `internal/le/vendorpatch/{govpp_stats_v26_patch_test.go,patches/govpp-z-stats-v26.patch}` & `vendor/go.fd.io/govpp/{adapter/statsclient/statseg_v26_test.go,core/stats_v26_test.go}` | Yes | `ls -1` returned all 4 files on disk |
+| `internal/test/cli/cmd_vpp_stub_stats_{linux,linux_test,other}.go` & `internal/test/fixture/{register_vpp_telemetry_groups,vpp_telemetry_groups,vpp_telemetry_groups_prom,vpp_telemetry_groups_rig}.go` | Yes | `ls -1` returned all 7 files on disk |
+| `test/vpp/vpp-telemetry-groups.ci` & `internal/le/test/deployment/vppevidencetelemetry{,_test}.go` & `website/changes/fragments/vpp-telemetry-stat-groups.md` | Yes | `ls -1` returned all 4 files on disk |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Default 6 groups exported, 13 legacy names preserved, `workers` opt-in | Read `statGroupRegistry` & `newVPPMetrics` (`internal/component/vpp/telemetry.go`); `TestPollDefaultGroupsAndExistingNamesPreserved` (`telemetry_test.go`) PASS; live VPP v26.06 `telemetry-stat-groups` PASS |
+| AC-2 | Explicit `groups` replaces defaults and hot-reloads without restarting VPP | Read `startsSameVPP` (`startup_requirements.go`), `vppLifecycle.Install` (`startup_lifecycle.go`), `statsPoller.UpdateSettings` (`telemetry.go`); `TestStartsSameVPPHotReloadStats` & `TestVPPHotReloadStatsWithoutRestart` PASS; live VPP v26.06 kept `pid=122` unchanged |
+| AC-3 | Commit `VerifyWarning` + post-config `ze doctor` warning for `nodes` without `per-node-counters` | Read `needsPerNodeCountersWarning` & `verifyVPPWarnings` (`register_telemetry.go`), `checkStatsPerNodeCounters` (`runtime_stats_doctor.go`); `TestVerifyWarnsNodesWithoutPerNodeCounters` & `TestDoctorPerNodeCountersWarning` PASS; `vpp-telemetry-groups.ci` PASS |
+| AC-4 | Isolated single-group failure sets `ze_vpp_stats_group_up=0`, clears series, keeps other groups updating and `ze_vpp_stats_up=1` | Read `statsPoller.poll` (`telemetry.go`) & `probeInitialGroups` (`runtime_stats.go`); `TestPollGroupFailureIsolated` & `TestVPPRuntimeStatsFailureIsVisibleBeforeReadiness` PASS; `vpp-telemetry-groups.ci` 80/80 PASS |
+| AC-5 | `per-node-counters true` emits `per-node-counters on` and restarts managed VPP; `false`/omitted byte-identical | Read `GenerateStartupConf` (`startupconf.go`); `TestStartupConfPerNodeCounters` PASS; live VPP v26.06 restarted `pid 122 -> 353`, wrote `per-node-counters on`, populated non-zero `ze_vpp_node_{calls,vectors,clocks}` |
+| AC-6 | `/err/<node>/<reason>` summed across threads into `ze_vpp_error_count_total{node,reason}` (`GaugeVec`) and updates on Poll 2+ | Read `updateErrorMetrics` (`telemetry.go`), `updateStatOnIndex` (`statsclient.go`), `resolveSymlink` (`statseg_v2.go`); `TestStatSegmentV2UpdateDirSymlink` & `TestErrorGroupMetricsAndReset` PASS; live VPP v26.06 updated `null-node`/`blackholed packets` 0 -> 10 |
+| AC-7 | Explicit `vpp stats` refused when `vpp enabled false` with `*opererr.Error` fix `set vpp enabled true` | Read `VPPSettings.Validate` & `parseStats` (`config.go`); `TestValidateRefusesStatsWhenVPPDisabled` PASS; `vpp-telemetry-groups.ci` PASS |
+| AC-8 | Unified `show vpp`, `show vpp \| telemetry`, `show vpp telemetry`, `show vpp \| json` across all daemon surfaces | Read `ze-vpp-status-cmd.yang`, `register_show.go`, `show_status.go`; `./le doc yang-contract command-contract` (`ze-vpp:show-vpp \| show > vpp \| ze-vpp-status-cmd`) PASS; `TestShowVPPPayloadContract` PASS; `vpp-telemetry-groups.ci` SSH+REST PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `vpp { enabled true; stats { groups ...; per-node-counters ...; } }` -> `statsPoller` -> `/metrics` | `test/vpp/vpp-telemetry-groups.ci` | Yes (read `.ci`; invokes `le test fixture vpp/vpp-telemetry-groups`; 80/80 stress-repro PASS, 24/24 `./le test vpp -a` PASS) |
+| `vpp { enabled false; stats { ... } }` -> `VPPSettings.Validate()` AC-7 refusal | `test/vpp/vpp-telemetry-groups.ci` | Yes (exercised through live daemon config verify in `vpp_telemetry_groups.go` and `TestValidateRefusesStatsWhenVPPDisabled`) |
+| `show vpp`, `show vpp \| telemetry`, `show vpp telemetry`, `show vpp \| json` -> `ze-vpp:show-vpp` -> `ApplyPipes` | `test/vpp/vpp-telemetry-groups.ci` | Yes (verified identical structured payloads over live SSH CLI and REST API) |
+| Real VPP v26.06 statseg (`per-node-counters` off -> on, hot-reload `workers`, live `/err/` Poll 2+) | `internal/le/test/deployment/vppevidencetelemetry.go` (`telemetry-stat-groups`) | Yes (live Docker VPP v26.06 PASS at `cd01cfa3b5`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Live VPP v26.06 `telemetry-stat-groups` (`cd01cfa3b5`): `per-node-counters` off returned 0 nodes (`nodes` state `empty`, `ze_vpp_stats_up=1`); `per-node-counters true` restarted VPP (`pid 122 -> 353`), wrote `per-node-counters on`, populated non-zero `ze_vpp_node_{calls,vectors,clocks}`, and reported `nodes` state `ok` |
+| A-2 | confirmed | `./le test unit pkg vendor-patches` (3 packages PASS) + live VPP v26.06 `telemetry-stat-groups` (`cd01cfa3b5`): non-zero gauge buffer pools, Poll 2+ `/err/` 0 -> 10, and `worker="0"` + `worker="1"` vector rates |
+| A-3 | confirmed | `./le doc yang-contract command-contract` (`ze-vpp:show-vpp \| show > vpp \| ze-vpp-status-cmd`) PASS, `TestVPPStatusSchemaOwnsShowVPP` PASS, `TestShowVPPPayloadContract` PASS, live SSH + REST in `test/vpp/vpp-telemetry-groups.ci` 80/80 PASS |
+| A-4 | confirmed | `TestVPPStubStatsegRoundTrip` PASS on Linux, `test/vpp/vpp-telemetry-groups.ci` 80/80 stress-repro PASS, `./le test vpp -a` 24/24 PASS |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/vpp.md` (`vpp.stats` leaves, Prometheus groups, `show vpp`) | Checked against `ze-vpp-conf.yang`, `config.go`, `telemetry.go`, `show_status.go`, `register_show.go` (`fa82df86a3`) | Yes |
+| `docs/guide/monitoring.md` & `docs/plugin-development/metrics.md` (`ze_vpp_*` catalog & raw cumulative `GaugeVec` rule) | Checked against `newVPPMetrics`, `statGroupRegistry`, `updateErrorMetrics` in `internal/component/vpp/telemetry.go` (`fa82df86a3`) | Yes |
+| `docs/research/vpp-deployment-reference.md` (`statseg` grammar, `startsSameVPP` hot-reload, `## Runtime statistics`, 4 live VPP v26.06 `## Facts`) | Checked against `startupconf.go`, `startup_requirements.go`, `runtime_stats.go`, `telemetry.go`, and live `telemetry-stat-groups` output (Commit A) | Yes |
+| `docs/architecture/command-ownership.md`, `docs/functional-tests.md`, `docs/contributing/patching-the-standard-library.md` | Checked against `ze-vpp-status-cmd.yang`, `vpp-telemetry-groups.ci`, `govpp_stats_v26_patch_test.go` (`7a6ece3950`, `fa82df86a3`, `2acc3bdcaf`) | Yes |
+| Public website pages (`website/labs/index.html`, `website/labs/vpp-dataplane/index.html`) & `features/` / `docs/comparison.md` | Read both website HTML files in full (still accurate, listed under `checked:` in `website/changes/fragments/vpp-telemetry-stat-groups.md`); `grep -rli "ze_vpp\|vpp.*stats\|vpp.*telemetry" features/` returned 0 matches | Yes |

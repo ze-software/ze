@@ -5,8 +5,7 @@ Licensed under the Apache License, Version 2.0 (matching go.fd.io/govpp).
 Upstream pull request: none opened yet.
 
 Fix three GoVPP v0.13.0 stats-segment incompatibilities against VPP v26.06
-recorded in docs/research/vpp-deployment-reference.md and required by
-plan/post-release/features/spec-vpp-telemetry-stat-groups.md:
+recorded in docs/research/vpp-deployment-reference.md (spec-vpp-telemetry-stat-groups):
 
 1. Map VPP v26.06 STAT_DIR_TYPE_GAUGE (enum value 9) to adapter.ScalarIndex
    in dirTypeMapping so /buffer-pools/*/{cached,used,available},

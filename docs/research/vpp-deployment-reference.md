@@ -77,7 +77,7 @@ directives. These links are release-pinned; they cover every section emitted by
 | `linux-cp` | Optional `lcp-sync`, `lcp-auto-subint`, `default netns` | [`lcp_itf_pair_config`](https://github.com/FDio/vpp/blob/v26.06/src/plugins/linux-cp/lcp_interface.c) |
 | `linux-nl` | `nl-rx-buffer-size 67108864` | [`lcp_itf_pair_config`](https://github.com/FDio/vpp/blob/v26.06/src/plugins/linux-cp/lcp_nl.c) |
 | `memory` | `main-heap-size` | [`main` early configuration pass](https://github.com/FDio/vpp/blob/v26.06/src/vpp/vnet/main.c) |
-| `statseg` | `size`, `page-size`, optional `socket-name` | [`statseg_config`](https://github.com/FDio/vpp/blob/v26.06/src/vlib/stats/init.c) |
+| `statseg` | `size`, `page-size`, optional `socket-name`, optional `per-node-counters` | [`statseg_config`](https://github.com/FDio/vpp/blob/v26.06/src/vlib/stats/init.c) |
 
 Both page-size directives use
 [`unformat_log2_page_size`](https://github.com/FDio/vpp/blob/v26.06/src/vppinfra/std-formats.c):
@@ -199,15 +199,20 @@ Selected startup settings contain immutable requirements; registry predicates
 are used during selection and do not make equal settings compare unequal.
 
 A candidate that differs only in which features need the plugins already
-loaded starts the same VPP, so it restarts nothing. The lifecycle checks the
-candidate's messages on the live VPP and then adopts its requirements, which a
-later crash restart checks as well. Missing messages refuse the commit, and the
+loaded, or in telemetry polling settings (`vpp.stats.groups` and
+`vpp.stats.poll-interval`), starts the same VPP, so it restarts nothing. The
+lifecycle checks the candidate's messages on the live VPP, adopts its
+requirements (which a later crash restart checks as well), and hot-reloads the
+active telemetry poller in place. Changing `vpp.stats.segment-size`,
+`vpp.stats.socket-path`, or `vpp.stats.per-node-counters` alters `startup.conf`
+and takes the ordinary replacement. Missing messages refuse the commit, and the
 running VPP keeps its settings. When the live VPP cannot be asked, the
 lifecycle takes the ordinary replacement.
 <!-- source: internal/component/vpp/startup_requirements.go -- startupRequirements.adopt, startsSameVPP -->
-<!-- test: internal/component/vpp/startup_requirements_test.go TestVPPMovedPluginNeedKeepsRunningVPP, TestVPPMovedPluginNeedRefusedKeepsPreviousSettings -->
+<!-- test: internal/component/vpp/startup_requirements_test.go TestVPPMovedPluginNeedKeepsRunningVPP, TestVPPMovedPluginNeedRefusedKeepsPreviousSettings, TestStartsSameVPPHotReloadStats -->
 <!-- source: internal/component/vpp/register.go -- runVPPEngine, runConfiguredVPP -->
 <!-- source: internal/component/vpp/startup_lifecycle.go -- newVPPConfigTx, vppLifecycle.Install, vppLifecycle.replace -->
+<!-- source: internal/component/vpp/runtime_stats.go -- updateActiveStatsSettings, runtimeStats.UpdateStatsSettings -->
 <!-- source: internal/component/vpp/cleanup_outcome.go -- nativeCleanupReceipt.retry -->
 
 VPP's startup.conf uses a custom format (not INI, not YAML):
@@ -232,15 +237,27 @@ Dev entries use PCI address as the key with a nested block for per-device option
 
 The VPP manager connects the statistics segment after the binary API handshake
 and the configured managed bootstrap's successful completion,
-even when no metrics exporter is configured. It reads interface statistics
-before publishing the connection and emitting `connected` or `reconnected`.
-Subscriber accounting therefore has the same counter source with or without
-telemetry. A failed connection or read remains explicitly unavailable; it is
-never interpreted as zero traffic or idle time. The runtime doctor and health
-row retain `doctor-vpp-stats`, with the underlying failure in `show warnings`.
-An unavailable statistics segment does not restart an otherwise usable VPP API.
-<!-- source: internal/component/vpp/runtime_stats.go -- VPPManager.activateRuntimeStats -->
-<!-- source: internal/component/vpp/runtime_stats_doctor.go -- checkRuntimeStats, reportRuntimeStatsFailure -->
+even when no metrics exporter is configured. Before publishing the connection
+and emitting `connected` or `reconnected`, it probes the active enabled stat
+groups (`probeInitialGroups`): a singly failing or unselected group does not
+prevent publication when another enabled group succeeds, while generation,
+disconnect, or `SO_PEERPIDFD` mismatch aborts immediately. Subscriber
+accounting therefore has the same counter source with or without telemetry. A
+failed connection or group read remains explicitly unavailable; it is never
+interpreted as zero traffic or idle time. Each enabled stat group in
+`statGroupRegistry` (`interfaces`, `nodes`, `system`, `errors`, `buffer-pools`,
+`memory`, and opt-in `workers`) is polled independently so one failing group
+sets its own `ze_vpp_stats_group_up{group}` to `0`, clears its labeled series,
+and raises `doctor-vpp-stats` for its subject while every other enabled group
+continues updating. The runtime doctor and health row retain
+`doctor-vpp-stats`, with the underlying failure in `show warnings`, and the
+companion post-config check `vpp-stats-per-node-counters` reports
+`doctor-vpp-stats-per-node-counters` when `nodes` is explicitly selected while
+`per-node-counters` is `false`. An unavailable statistics segment does not
+restart an otherwise usable VPP API.
+<!-- source: internal/component/vpp/runtime_stats.go -- VPPManager.activateRuntimeStats, runtimeStats.probeInitialGroups -->
+<!-- source: internal/component/vpp/telemetry.go -- statGroupRegistry, statsPoller.poll, statsPoller.clearAll -->
+<!-- source: internal/component/vpp/runtime_stats_doctor.go -- checkRuntimeStats, reportRuntimeStatsFailure, checkStatsPerNodeCounters -->
 
 A session retains its binary API connector and connection generation.
 `InterfaceCountersForGeneration` accepts only the statistics connection published
@@ -248,10 +265,12 @@ for that pair and checks the generation again after reading. A replaced VPP
 process cannot answer an older session's counter request. Statistics reads are
 serialized because GoVPP updates cached statistics directories. When telemetry
 is configured, its one poller uses that same owner. Shutdown cancels and joins
-the poller, withdraws the statistics publication and disconnects it before
-closing the binary API connection. A success clears only the same live owner's
-statistics category, and a confirmed new statistics connection clears its own
-connection failure.
+the poller, withdraws the statistics publication, deletes the active poller's
+labeled Prometheus series (`statsPoller.clearAll`) so a replacement generation
+with fewer enabled groups never inherits orphaned series on the shared registry,
+and disconnects the stats client before closing the binary API connection. A
+success clears only the same live owner's statistics category, and a confirmed
+new statistics connection clears its own connection failure.
 <!-- source: internal/component/vpp/runtime_stats.go -- statsForGeneration, runtimeStats.readLocked, runtimeStats.read, runtimeStats.Close -->
 
 Per-session counters come from one shared snapshot, not one dump per session.
@@ -801,10 +820,10 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 | In VPP v26.06, deleting an interface without first turning off MPLS input and receive IPv4 uRPF leaves the per-`sw_if_index` MPLS enable count and uRPF mode populated in VPP's tables while VPP tears down the interface's feature-arc nodes (`mpls-not-enabled`, `ip4-not-enabled`); a later interface allocated that reused `sw_if_index` then appears enabled in `mpls_interface_dump` and `urpf_interface_dump`, so `ReplaceMPLSInput` and `ReplaceIPv4RPF` skip programming it until `clearNewInputFeaturesLocked` scrubs it. Sending `sw_interface_set_mpls_enable(enable=false)` on a `sw_if_index` whose enable count is already zero returns `retval: -3` (`VNET_API_ERROR_NO_SUCH_FIB`) when MPLS table 0 does not exist, and with MPLS table 0 present returns `retval: 0` while underflowing the per-index enable count so `mpls_interface_dump` reports the clean interface as enabled; scrubbing must therefore query `mpls_interface_dump` first and disable only indices reported enabled. | internal/plugins/iface/vpp/delete.go clearNewInputFeaturesLocked, internal/plugins/iface/vpp/delete.go releaseInputFeatures, internal/plugins/iface/vpp/mplsinput.go ReplaceMPLSInput, internal/plugins/iface/vpp/rpf.go ReplaceIPv4RPF, internal/le/test/deployment/vppifacedelete.go proveInterfaceDelete, plan/journal/identifier-reused-after-its-owner-is-gone.md | verified: measured live on `ze-vpp-deployment:latest` (`vpp v26.06-release`) via `vat2` + `vppctl`: after enabling MPLS and `URPF_API_MODE_STRICT` on `loop0` (`sw_if_index 1`), externally deleting `loop0`, and recreating a loopback reusing `sw_if_index 1`, `show interface features loop0` reported `mpls-not-enabled` and `ip4-not-enabled` while `mpls_interface_dump` still returned `sw_if_index 1` and `urpf_interface_dump` still returned `URPF_API_MODE_STRICT`, and scrubbing with `sw_interface_set_mpls_enable(enable=false)` and `urpf_update(URPF_API_MODE_OFF)` cleared both (`retval: 0`); on clean `loop1` (`sw_if_index 2`, count 0), `sw_interface_set_mpls_enable(enable=false)` returned `retval: -3` without MPLS table 0 and `retval: 0` with MPLS table 0 while causing `sw_if_index 2` to appear in `mpls_interface_dump` | 2026-12-26 |
 | In VPP v26.06, `ethernet_vlan_header_get_priority_net_order` returns `bytes[0] >> 4` — the 4-bit `(PCP << 1) \| DEI` value (`0..15`) rather than 3-bit PCP alone — and `ethernet_vlan_header_set_priority_net_order` writes `(qos0 & 0xf) << 4` back into the 802.1Q TCI; VLAN QoS egress map rows therefore key and emit `(PCP << 1) \| DEI`. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ethernet/packet.h, internal/plugins/iface/vpp/qos_vlan.go installVLANQoSMark, internal/le/test/deployment/vppifaceqos.go proveVLANQoSReload | verified: read `src/vnet/ethernet/packet.h` (lines 109-124) at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`, and observed on live VPP v26.06 in `vlan-qos-reload` that writing `row.Outputs[5] = 3` left slot `10` (`5<<1`) at `0` and emitted wire tag `8100 00c9` (`PCP=0`) | 2026-12-26 |
 | In VPP v26.06 with `lcp-auto-subint` on and `linux_nl_plugin.so` loaded, `lcp_itf_pair_delete_by_index` removes a VLAN pair from VPP's pair table before calling `lcp_netlink_del_link` (`rtnl_link_delete`) on the Linux VLAN device. Deleting an administratively up Linux VLAN emits `RTM_NEWLINK` (down) before `RTM_DELLINK`; because `linux-nl` batches notifications (`NL_BATCH_DELAY_MS_DEF` = 50 ms), when `DeleteSubif` removes the VPP sub-interface before `nl-route-process` drains `RTM_NEWLINK`, `lcp_router_link_add` finds no pair for the vif, sees a VLAN on the still-paired parent, and calls `vnet_create_sub_interface`, which triggers `lcp_interface_sync` to recreate the VPP sub-interface, host sub-TAP, and a new Linux VLAN device. Bringing the Linux VLAN down while its pair still exists and waiting for `linux-nl` to clear `ADMIN_UP` on the VPP sub-interface lets `linux-nl` consume `RTM_NEWLINK` before pair deletion, so `rtnl_link_delete` emits only `RTM_DELLINK`. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface.c lcp_itf_pair_delete_by_index, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_router.c lcp_router_link_add, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_interface_sync.c lcp_itf_interface_add_del, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/linux-cp/lcp_nl.c, internal/plugins/iface/vpp/host_side.go quiesceVLANPairHost | verified: read all four files at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`, and observed live in `interface-delete` (`vpp v26.06-release`) where `pair_del` of `loop0.200` (`vif:13`) was followed 15 ms later by `failed create vlan: gone0.200 on tap4096` and a resurrected down `loop0.200` paired with a new Linux `gone0.200` (`vif:15`) | 2026-12-26 |
-| In VPP v26.06, `stat_directory_type_t` defines `STAT_DIR_TYPE_GAUGE` as enum value `9`, sharing the scalar `uint64_t value` union slot with `STAT_DIR_TYPE_SCALAR_INDEX` (`1`). VPP registers `/buffer-pools/%v/{cached,used,available}`, `/sys/vector_rate`, and `/sys/num_worker_threads` (`n_vlib_mains - 1`) via `vlib_stats_add_gauge`. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/shared.h stat_directory_type_t, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/buffer.c vlib_buffer_main_init, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c vlib_stats_init, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/threads.c vlib_thread_init | verified: read from source at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`; not yet run on a live VPP | 2026-12-26 |
-| In VPP v26.06, every per-node error counter `/err/%v/%U` is registered as a statseg symlink (`STAT_DIR_TYPE_SYMLINK = 6`) via `vlib_stats_add_symlink(em->stats_err_entry_index, n->error_heap_index + i, ...)` pointing into the shared error counter vector. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/error.c vlib_register_errors, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/shared.h stat_directory_type_t | verified: read from source at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`; not yet run on a live VPP | 2026-12-26 |
-| In VPP v26.06, `/sys/vector_rate_per_worker` is a `STAT_DIR_TYPE_COUNTER_VECTOR_SIMPLE` (`2`) validated at `vlib_stats_validate(d->entry_index, 0, n_threads - 1)` — a `[1][n_threads]` layout where `counters[0][i]` holds thread `i` (`0` = main thread, `1..n_threads-1` = worker threads). | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c vector_rate_collector_fn, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c vlib_stats_init | verified: read from source at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`; not yet run on a live VPP | 2026-12-26 |
-| In VPP v26.06, `statseg_config` accepts `per-node-counters on` (`sm->node_counters_enabled = 1`) and `per-node-counters off` (`0`), defaulting to `0` (off). `stat_segment_collector_process` creates `/sys/node/names` and `/sys/node/{clocks,vectors,calls,suspends}` only when `sm->node_counters_enabled != 0`; when off, `/sys/node/` holds zero entries so `GetNodeStats` succeeds with an empty `Nodes` slice. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c statseg_config, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/collector.c stat_segment_collector_process | verified: read from source at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`; not yet run on a live VPP | 2026-12-26 |
+| In VPP v26.06, `stat_directory_type_t` defines `STAT_DIR_TYPE_GAUGE` as enum value `9`, sharing the scalar `uint64_t value` union slot with `STAT_DIR_TYPE_SCALAR_INDEX` (`1`). VPP registers `/buffer-pools/%v/{cached,used,available}`, `/sys/vector_rate`, and `/sys/num_worker_threads` (`n_vlib_mains - 1`) via `vlib_stats_add_gauge`. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/shared.h stat_directory_type_t, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/buffer.c vlib_buffer_main_init, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c vlib_stats_init, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/threads.c vlib_thread_init, internal/le/test/deployment/vppevidencetelemetry.go runTelemetryStatGroups | verified: read from source at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` and proven live on `ze-vpp-deployment:latest` (`vpp v26.06-release`) by `./le test deployment vpp scenario telemetry-stat-groups` (`cd01cfa3b5`), which exported non-zero gauge buffer pools, main+stat-segment heaps, and system rate | 2026-12-26 |
+| In VPP v26.06, every per-node error counter `/err/%v/%U` is registered as a statseg symlink (`STAT_DIR_TYPE_SYMLINK = 6`) via `vlib_stats_add_symlink(em->stats_err_entry_index, n->error_heap_index + i, ...)` pointing into the shared error counter vector. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/error.c vlib_register_errors, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/shared.h stat_directory_type_t, internal/le/test/deployment/vppevidencetelemetry.go runTelemetryStatGroups | verified: read from source at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` and proven live on `ze-vpp-deployment:latest` (`vpp v26.06-release`) by `./le test deployment vpp scenario telemetry-stat-groups` (`cd01cfa3b5`), where Poll 2+ updated `null-node`/`blackholed packets` from 0 to 10 after injecting 10 frames on `pg0` | 2026-12-26 |
+| In VPP v26.06, `/sys/vector_rate_per_worker` is a `STAT_DIR_TYPE_COUNTER_VECTOR_SIMPLE` (`2`) validated at `vlib_stats_validate(d->entry_index, 0, n_threads - 1)` — a `[1][n_threads]` layout where `counters[0][i]` holds thread `i` (`0` = main thread, `1..n_threads-1` = worker threads). | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c vector_rate_collector_fn, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c vlib_stats_init, internal/le/test/deployment/vppevidencetelemetry.go runTelemetryStatGroups | verified: read from source at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` and proven live on `ze-vpp-deployment:latest` (`vpp v26.06-release`) by `./le test deployment vpp scenario telemetry-stat-groups` (`cd01cfa3b5`), which exported `ze_vpp_worker_vector_rate` for both `worker="0"` and `worker="1"` after hot-reload | 2026-12-26 |
+| In VPP v26.06, `statseg_config` accepts `per-node-counters on` (`sm->node_counters_enabled = 1`) and `per-node-counters off` (`0`), defaulting to `0` (off). `stat_segment_collector_process` creates `/sys/node/names` and `/sys/node/{clocks,vectors,calls,suspends}` only when `sm->node_counters_enabled != 0`; when off, `/sys/node/` holds zero entries so `GetNodeStats` succeeds with an empty `Nodes` slice. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/init.c statseg_config, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vlib/stats/collector.c stat_segment_collector_process, internal/le/test/deployment/vppevidencetelemetry.go runTelemetryStatGroups | verified: read from source at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` and proven live on `ze-vpp-deployment:latest` (`vpp v26.06-release`) by `./le test deployment vpp scenario telemetry-stat-groups` (`cd01cfa3b5`): off reported `nodes` state `empty` with `ze_vpp_stats_up=1`; enabling `per-node-counters true` restarted VPP (pid 122 -> 353), wrote `per-node-counters on`, populated non-zero `ze_vpp_node_{calls,vectors,clocks}`, and reported `nodes` state `ok` | 2026-12-26 |
 
 ## Design decisions
 
