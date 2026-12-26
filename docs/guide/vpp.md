@@ -9,11 +9,13 @@ production use.
 **Status:** the VPP component manages the VPP process lifecycle (startup,
 crash recovery, DPDK NIC binding, GoVPP connection), the `fib-vpp` plugin
 programs routes from ze's system RIB directly into VPP's FIB via the
-GoVPP binary API, and the stats segment is polled for per-interface,
-per-node and system-wide Prometheus metrics.
+GoVPP binary API, and the stats segment is polled for selectable stat groups
+(`interfaces`, `nodes`, `system`, `errors`, `buffer-pools`, `memory`, and
+opt-in `workers`) exported to Prometheus and reported by `show vpp`.
 <!-- source: internal/component/vpp/vpp.go -- VPPManager lifecycle -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processEvent installs, updates, withdraws -->
-<!-- source: internal/component/vpp/telemetry.go -- stats poller -->
+<!-- source: internal/component/vpp/telemetry.go -- statGroupRegistry, statsPoller.poll -->
+<!-- source: internal/component/vpp/show_status.go -- handleShowVPP -->
 
 The FIB plugin also programs MPLS label stacks on IP routes. The VPP-native
 interface backend is registered as `vpp`. The
@@ -765,9 +767,11 @@ defaults do not fit the workload.
 | `vpp.dpdk.interface[pci-address].name` | string | (required) | Short interface name used in ze (e.g. `xe0`). Must start with a letter, max 15 chars. |
 | `vpp.dpdk.interface[pci-address].rx-queues` | uint8 | VPP default | Receive queues. Omit unless the NIC needs more. |
 | `vpp.dpdk.interface[pci-address].tx-queues` | uint8 | VPP default | Transmit queues. Omit unless the NIC needs more. |
-| `vpp.stats.segment-size` | size string | `512M` | Stats segment shared memory size. |
-| `vpp.stats.socket-path` | string | `/run/vpp/stats.sock` | Stats Unix socket path. Separate from the API socket. |
-| `vpp.stats.poll-interval` | uint16 seconds, 1..3600 | `30` | How often ze reads the stats segment for Prometheus metrics. |
+| `vpp.stats.segment-size` | size string | `512M` | Stats segment shared memory size. Changing it changes `startup.conf` and restarts managed VPP. |
+| `vpp.stats.socket-path` | string | `/run/vpp/stats.sock` | Stats Unix socket path. Separate from the API socket. Changing it changes `startup.conf` and restarts managed VPP. |
+| `vpp.stats.poll-interval` | uint16 seconds, 1..3600 | `30` | How often ze reads the stats segment for Prometheus metrics. Changes hot-reload in place without restarting managed VPP. |
+| `vpp.stats.groups` | leaf-list (`interfaces`, `nodes`, `system`, `errors`, `buffer-pools`, `memory`, `workers`) | `[interfaces, nodes, system, errors, buffer-pools, memory]` | Stat-segment groups polled into Prometheus. Selecting any group replaces the default six; `workers` is opt-in. Changes hot-reload in place without restarting managed VPP. Any explicit `vpp stats` setting is refused at validate, boot, commit, and reload when `vpp.enabled` is `false` (fix: `set vpp enabled true`). <!-- source: internal/component/vpp/config.go -- StatsSettings, parseStats, VPPSettings.Validate --> <!-- source: internal/component/vpp/startup_requirements.go -- startsSameVPP --> |
+| `vpp.stats.per-node-counters` | boolean | `false` | When `true`, writes `per-node-counters on` inside `statseg { ... }` in `startup.conf` so VPP populates `/sys/node/` graph-node counters (`ze_vpp_node_*`). Omitted from `startup.conf` when `false`. Changing this leaf restarts managed VPP. Explicitly selecting `nodes` in `vpp.stats.groups` while this leaf is `false` commits with a non-blocking `info` warning and raises the post-config `vpp-stats-per-node-counters` check (`doctor-vpp-stats-per-node-counters`, fix: `set vpp stats per-node-counters true`). <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf --> <!-- source: internal/component/vpp/register_telemetry.go -- needsPerNodeCountersWarning, verifyVPPWarnings --> <!-- source: internal/component/vpp/runtime_stats_doctor.go -- checkStatsPerNodeCounters --> |
 | `vpp.lcp.enabled` | boolean | `true` | Whether ze asks VPP to load `tap_plugin.so`, `linux_cp_plugin.so`, and `linux_nl_plugin.so`. Leave on when BGP uses VPP-owned NICs. `ze doctor` reports `doctor-vpp-lcp-plugin` when this is on and the running VPP does not load the plugin. |
 | `vpp.lcp.sync` | boolean | `true` | Mirror VPP state changes (link, MTU, IP) into the Linux TAPs. When `false`, no address reaches Linux, so BGP cannot use the interfaces of VPP. |
 | `vpp.lcp.auto-subint` | boolean | `true` | Give each VLAN a Linux device of its own. When `false`, a VLAN has none and BGP cannot use its addresses. |
@@ -1101,13 +1105,55 @@ only and does not yet bind Mellanox NICs.
 
 ## Observing what VPP is doing
 
-Two places expose VPP state through ze:
+Three places expose VPP state through ze:
 
-1. **Prometheus metrics.** The stats poller exports per-interface
-   counters (rx/tx packets, bytes, drops, errors), per-node clocks and
-   vectors-per-call, and system-wide vector and input rates. Poll
-   interval is configurable via `vpp.stats.poll-interval`.
-<!-- source: internal/component/vpp/telemetry.go -- newVPPMetrics, poller.run -->
+1. **Prometheus metrics.** The stats poller reads VPP's shared-memory stats
+   segment and publishes selectable stat groups into Ze's Prometheus registry
+   (see [VPP Metrics](monitoring.md#vpp-metrics) for the complete metric
+   catalog):
+
+   - **Default six groups (enabled when `vpp.stats.groups` is omitted):**
+     `interfaces`, `nodes`, `system`, `errors`, `buffer-pools`, and `memory`.
+   - **Opt-in group:** `workers` (per-worker vector rates, excluded by default
+     to bound scrape cardinality).
+
+   Selecting any group in `vpp.stats.groups` replaces the default set. Each
+   enabled group polls independently: if one group read fails, Ze sets
+   `ze_vpp_stats_group_up{group="<name>"}` to `0`, clears that group's stale
+   labeled series, and raises `doctor-vpp-stats` for that subject while every
+   other healthy group keeps updating and `ze_vpp_stats_up` stays `1`
+   (`ze_vpp_stats_up` drops to `0` only when the stats connection is down or
+   every enabled group fails).
+
+   ```ze
+   vpp {
+     enabled true;
+     stats {
+       groups [ interfaces errors buffer-pools memory system workers ];
+       per-node-counters false;
+       poll-interval 15;
+     }
+   }
+   ```
+
+   Changing `vpp.stats.groups` or `vpp.stats.poll-interval` hot-reloads the
+   running poller in place without restarting managed VPP. Changing
+   `vpp.stats.segment-size`, `vpp.stats.socket-path`, or
+   `vpp.stats.per-node-counters` changes `startup.conf` and restarts managed
+   VPP. Configuring any `vpp.stats` leaf while `vpp.enabled` is `false` is
+   refused at `ze config validate`, boot, commit, and reload with fix
+   `set vpp enabled true`. Explicitly selecting `nodes` while
+   `vpp.stats.per-node-counters` is `false` succeeds with a non-blocking
+   `info` commit warning and a `ze doctor` finding
+   (`vpp-stats-per-node-counters`, code `doctor-vpp-stats-per-node-counters`,
+   fix `set vpp stats per-node-counters true`); when `per-node-counters` is
+   `false`, VPP leaves `/sys/node/` empty and `show vpp` reports the `nodes`
+   group as `empty` while `ze_vpp_stats_up` remains `1`.
+<!-- source: internal/component/vpp/telemetry.go -- newVPPMetrics, statGroupRegistry, statsPoller.poll, statsPoller.UpdateSettings -->
+<!-- source: internal/component/vpp/runtime_stats.go -- runtimeStats.UpdateStatsSettings, probeInitialGroups -->
+<!-- source: internal/component/vpp/startup_lifecycle.go -- vppLifecycle.Install -->
+<!-- source: internal/component/vpp/register_telemetry.go -- needsPerNodeCountersWarning, verifyVPPWarnings -->
+<!-- source: internal/component/vpp/runtime_stats_doctor.go -- checkStatsPerNodeCounters -->
 2. **The `show fib vpp` command.** Dumps the routes `fib-vpp` believes
    it has installed in VPP, as JSON
    `[{"prefix": ..., "next-hop": ..., "table-id": ...}, ...]`. `table-id` is the
@@ -1121,15 +1167,23 @@ Two places expose VPP state through ze:
    they do not show that VPP is down.
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- showInstalled -->
 <!-- source: internal/plugins/fib/vpp/register.go -- answerShowFibVPP -->
-3. **The `show vpp` commands.** Each one runs a VPP CLI command and
-   returns its text in `output`. They need a running VPP.
+3. **The `show vpp` commands.** `show vpp` reports structured VPP lifecycle
+   and stats-segment telemetry status across CLI, SSH, web, REST, gRPC, and
+   MCP; the `runtime` and `trace` subcommands run VPP CLI commands and return
+   their text in `output` (requiring a running VPP).
 
    | Command | Purpose |
    |---------|---------|
+   | `show vpp` | Structured VPP lifecycle state (`enabled`, `external`, `connected`, `api-socket`) and `telemetry` health (`connected`, `socket-path`, `poll-interval`, `per-node-counters`, and per-group `name`, `enabled`, `state`, `last-poll`, `last-error`) |
+   | `show vpp \| telemetry` (shorthand `show vpp telemetry`) | Narrow `show vpp` to the `telemetry` subtree and per-group status table (`ok`, `empty`, `error`, `disabled`, `pending`, or `disconnected`) |
+   | `show vpp \| json` | Identical structured JSON payload across CLI, SSH, web, REST, gRPC, and MCP |
    | `show vpp runtime` | Statistics for each graph node, to find the node that limits throughput |
    | `show vpp trace start [node <node>] [packets <n>]` | Trace the next `<n>` packets that enter at `<node>`: 1 to 10000, 100 by default, at `dpdk-input` by default |
    | `show vpp trace show` | Show the packets captured since the start |
    | `show vpp trace clear` | Discard them |
+<!-- source: internal/component/vpp/show_status.go -- VPPStatusPayload, handleShowVPP -->
+<!-- source: internal/component/vpp/register_show.go -- init -->
+<!-- source: internal/component/vpp/yang/ze-vpp-status-cmd.yang -- show vpp -->
 <!-- source: internal/plugins/iface/vpp/cmd_show.go -- handleVPPRuntime, handleVPPTraceStart, handleVPPTraceShow, handleVPPTraceClear -->
 
    A trace costs forwarding capacity while it captures, so start it for one
