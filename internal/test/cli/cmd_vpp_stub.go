@@ -3,6 +3,7 @@
 // Related: cmd_vpp_stub_acl.go -- acknowledged ACL state readback.
 // Related: cmd_vpp_stub_srv6.go -- acknowledged SRv6 policy, steering, and IP table state readback.
 // Related: cmd_vpp_stub_inject.go -- fault injection (no-reply and refuse).
+// Related: cmd_vpp_stub_stats_linux.go -- VPP v2 memfd stats segment server.
 
 package cli
 
@@ -42,13 +43,103 @@ import (
 	_ "go.fd.io/govpp/binapi/sr"
 
 	"github.com/ze-software/ze/internal/core/cliio"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
 	sockCreateMessageID     = 15
 	negotiatedIDBase        = 100
 	vppStubFieldClientIndex = "client_index"
+	vppStubErrPrefix        = "vpp stub: "
+	vppStubReqFlagsErr      = "--socket and --log are required"
+
+	vppStubStatsInjectPrefix = "stats:"
+	vppStubStatsInjectFail   = ":fail:while="
+
+	vppStubStatsGroupInterfaces  = "interfaces"
+	vppStubStatsGroupNodes       = "nodes"
+	vppStubStatsGroupSystem      = "system"
+	vppStubStatsGroupErrors      = "errors"
+	vppStubStatsGroupBufferPools = "buffer-pools"
+	vppStubStatsGroupMemory      = "memory"
+	vppStubStatsGroupWorkers     = "workers"
 )
+
+// vppStubStatsFaults maps a canonical VPP telemetry stat group name to the
+// trigger file path that injects a failure into that group's statseg entries.
+type vppStubStatsFaults map[string]string
+
+// vppStubStatsConfig holds optional VPP v2 statseg server settings.
+type vppStubStatsConfig struct {
+	socketPath      string
+	perNodeCounters bool
+	errorBumpFile   string
+	faults          vppStubStatsFaults
+}
+
+func isKnownVPPStubStatsGroup(group string) bool {
+	switch group {
+	case vppStubStatsGroupInterfaces,
+		vppStubStatsGroupNodes,
+		vppStubStatsGroupSystem,
+		vppStubStatsGroupErrors,
+		vppStubStatsGroupBufferPools,
+		vppStubStatsGroupMemory,
+		vppStubStatsGroupWorkers:
+		return true
+	default:
+		return false
+	}
+}
+
+func (faults vppStubStatsFaults) add(value string) error {
+	rest, ok := strings.CutPrefix(value, vppStubStatsInjectPrefix)
+	if !ok {
+		return fmt.Errorf("want %s<group>%s<path>", vppStubStatsInjectPrefix, vppStubStatsInjectFail)
+	}
+	group, path, found := strings.Cut(rest, vppStubStatsInjectFail)
+	if !found {
+		return fmt.Errorf("want %s<group>%s<path>", vppStubStatsInjectPrefix, vppStubStatsInjectFail)
+	}
+	if !isKnownVPPStubStatsGroup(group) {
+		return fmt.Errorf("unknown stats group %q in --inject %s", group, value)
+	}
+	if path == "" {
+		return fmt.Errorf("want %s<group>%s<path>, and the path is empty", vppStubStatsInjectPrefix, vppStubStatsInjectFail)
+	}
+	if _, twice := faults[group]; twice {
+		return fmt.Errorf("stats group %s is named twice", group)
+	}
+	faults[group] = path
+	return nil
+}
+
+func (cfg *vppStubStatsConfig) validate() error {
+	if cfg.socketPath == "" {
+		if len(cfg.faults) > 0 {
+			return errors.New("--inject stats:<group>:fail requires --stats-socket")
+		}
+		if cfg.perNodeCounters {
+			return errors.New("--stats-per-node-counters requires --stats-socket")
+		}
+		if cfg.errorBumpFile != "" {
+			return errors.New("--stats-error-bump-file requires --stats-socket")
+		}
+		return nil
+	}
+	if _, hasNodesFault := cfg.faults[vppStubStatsGroupNodes]; hasNodesFault {
+		if !cfg.perNodeCounters {
+			return errors.New("--inject stats:nodes:fail requires --stats-per-node-counters")
+		}
+	}
+	return nil
+}
+
+func writeVPPStubStderr(prefix, msg string) {
+	var tb textbuf.Buffer
+	tb.Str(prefix).Str(msg).Byte('\n')
+	_, _ = os.Stderr.Write(tb.Bytes()) //nolint:errcheck // best-effort diagnostic stderr output
+}
 
 // messageSockclntCreate is the VPP binapi message that opens a socket client
 // session, and the one message whose id is fixed rather than negotiated.
@@ -91,17 +182,44 @@ func CmdVPPStub(args []string) int {
 	deadlineSeconds := flags.Float64("deadline", 30, "maximum lifetime in seconds")
 	verbose := flags.Bool("verbose", false, "log requests to stderr")
 	flags.BoolVar(verbose, "v", false, "log requests to stderr")
+	statsSocket := flags.String("stats-socket", "", "optional Unix SOCK_SEQPACKET path serving VPP v2 memfd statseg")
+	statsPerNode := flags.Bool("stats-per-node-counters", false, "populate /sys/node/ counters in the statseg")
+	statsErrorBump := flags.String("stats-error-bump-file", "", "optional file path whose presence/integer contents advance /err/ counters")
 	silent := make(vppStubSilence)
-	flags.Func("inject", "a fault, <message>:no-reply:while=<path> or <message>:refuse:while=<path> (repeatable)", silent.add)
+	statsFaults := make(vppStubStatsFaults)
+	flags.Func("inject", "a fault, <message>:no-reply|refuse|refuse-once:while=<path> or stats:<group>:fail:while=<path> (repeatable)", func(value string) error {
+		if strings.HasPrefix(value, vppStubStatsInjectPrefix) {
+			return statsFaults.add(value)
+		}
+		return silent.add(value)
+	})
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
-	if *socketPath == "" || *logPath == "" || flags.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "vpp stub: --socket and --log are required")
+	if *socketPath == "" {
+		writeVPPStubStderr(vppStubErrPrefix, vppStubReqFlagsErr)
 		return 2
 	}
-	if err := runVPPStub(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, silent); err != nil {
-		fmt.Fprintf(os.Stderr, "vpp stub: %v\n", err)
+	if *logPath == "" {
+		writeVPPStubStderr(vppStubErrPrefix, vppStubReqFlagsErr)
+		return 2
+	}
+	if flags.NArg() != 0 {
+		writeVPPStubStderr(vppStubErrPrefix, vppStubReqFlagsErr)
+		return 2
+	}
+	statsCfg := vppStubStatsConfig{
+		socketPath:      *statsSocket,
+		perNodeCounters: *statsPerNode,
+		errorBumpFile:   *statsErrorBump,
+		faults:          statsFaults,
+	}
+	if err := statsCfg.validate(); err != nil {
+		writeVPPStubStderr(vppStubErrPrefix, err.Error())
+		return 2
+	}
+	if err := runVPPStub(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, silent, &statsCfg); err != nil {
+		writeVPPStubStderr(vppStubErrPrefix, err.Error())
 		return 1
 	}
 	return 0
@@ -149,13 +267,32 @@ func newVPPStubState(logPath string, verbose bool) (*vppStubState, error) {
 	return &vppStubState{messages: messages, names: byID, log: logFile, verbose: verbose}, nil
 }
 
-func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose bool, silent vppStubSilence) error {
+func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose bool, silent vppStubSilence, statsCfg *vppStubStatsConfig) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if deadline > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, deadline)
 		defer cancel()
+	}
+	state, err := newVPPStubState(logPath, verbose)
+	if err != nil {
+		return err
+	}
+	defer state.log.Close() //nolint:errcheck // shutdown cleanup
+	if err := silent.check(state.messages); err != nil {
+		return err
+	}
+	state.silent = silent
+	// Start the stats segment before listening on the binary API socket so a
+	// client that connects to the stats socket as soon as the API socket
+	// appears finds the stats listener already bound.
+	if statsCfg != nil && statsCfg.socketPath != "" {
+		statsCloser, statsErr := startVPPStubStats(ctx, statsCfg, verbose)
+		if statsErr != nil {
+			return statsErr
+		}
+		defer statsCloser.Close() //nolint:errcheck // shutdown cleanup
 	}
 	_ = os.Remove(socketPath)
 	var listenConfig net.ListenConfig
@@ -170,18 +307,15 @@ func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose bool
 	if err := os.Chmod(socketPath, 0o600); err != nil {
 		return err
 	}
-	state, err := newVPPStubState(logPath, verbose)
-	if err != nil {
-		return err
-	}
-	defer state.log.Close() //nolint:errcheck // shutdown cleanup
-	if err := silent.check(state.messages); err != nil {
-		return err
-	}
-	state.silent = silent
 	go func() { <-ctx.Done(); listener.Close() }() //nolint:errcheck // unblocks Accept on shutdown
 	if verbose {
-		fmt.Fprintf(os.Stderr, "vpp stub: listening on %s (log=%s, deadline=%s)\n", socketPath, logPath, deadline)
+		var tb textbuf.Buffer
+		tb.Str("vpp stub: listening on ").Str(socketPath).Str(" (")
+		if statsCfg != nil && statsCfg.socketPath != "" {
+			tb.Str("stats=").Str(statsCfg.socketPath).Str(", ")
+		}
+		tb.Str("log=").Str(logPath).Str(", deadline=").Str(deadline.String()).Str(")\n")
+		_, _ = os.Stderr.Write(tb.Bytes()) //nolint:errcheck // best-effort diagnostic stderr output
 	}
 	for {
 		connection, err := listener.Accept()
@@ -192,7 +326,7 @@ func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose bool
 			return err
 		}
 		if err := serveVPPClient(state, connection); err != nil && verbose {
-			fmt.Fprintf(os.Stderr, "vpp stub: client error: %v\n", err)
+			writeVPPStubStderr("vpp stub: client error: ", err.Error())
 		}
 		connection.Close() //nolint:errcheck // per-connection cleanup
 	}
