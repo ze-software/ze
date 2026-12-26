@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_aspath_empty_test.go::TestForwardPresentEmptyASPath",
     "unit-sha": "63ee663f8280fab3",
     "claim-sha": "d15d3f244e2c22a3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/aspath.go::Prepend",
     "producer-sha": "a7056e828b8927aa",
-    "break": "body of Prepend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 276: \"p.Segments = append([]ASPathSegment{seg}, p.Segments...)\" -\u003e \"if len(p.Segments) \u003e 0 { p.Segments = append([]ASPathSegment{seg}, p.Segments...) }\""
   },
   {
     "rid": "RFC4271-5.1.2-3",
@@ -48,10 +48,10 @@
     "unit": "internal/component/bgp/wireu/rfc4271_aspath_slot_test.go::TestASPathSlotPrependsBeforeALeadingASSet",
     "unit-sha": "c67a744713dc355e",
     "claim-sha": "df23ad2138b496c7",
-    "route": "revert",
-    "producer": "internal/component/bgp/wireu/aspath_slot.go::recordPrepend",
-    "producer-sha": "2f371da5a96ab9b7",
-    "break": "body of recordPrepend replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/wireu/aspath_slot.go::tryShift",
+    "producer-sha": "ac898c716618f90e",
+    "break": "line 493: \"if attribute.ASPathSegmentType(val[0]) != attribute.ASSequence ||\" -\u003e \"if (attribute.ASPathSegmentType(val[0]) != attribute.ASSequence \u0026\u0026 false) ||\""
   },
   {
     "rid": "RFC4271-5.1.2-3",
@@ -59,10 +59,10 @@
     "unit": "internal/component/bgp/wireu/rfc4271_aspath_slot_test.go::TestASPathSlotStartsANewSegmentWhenTheLeadingOneIsFull",
     "unit-sha": "f3b4e5a0d42285df",
     "claim-sha": "2f8ba6d86d081716",
-    "route": "revert",
-    "producer": "internal/component/bgp/wireu/aspath_slot.go::recordPrepend",
-    "producer-sha": "2f371da5a96ab9b7",
-    "break": "body of recordPrepend replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/wireu/aspath_slot.go::tryShift",
+    "producer-sha": "ac898c716618f90e",
+    "break": "line 494: \"int(val[1]) \u003e= attribute.MaxASPathSegmentLength {\" -\u003e \"int(val[1]) \u003e attribute.MaxASPathSegmentLength {\""
   },
   {
     "rid": "RFC4271-5.1.2-3",

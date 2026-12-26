@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271LocRIBHoldsOnlyTheReplacingRoute",
     "unit-sha": "00ee933620ea92d4",
     "claim-sha": "4d277bd41dbbdf76",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_remote.go::insertLocRIB",
-    "producer-sha": "886c895c7cc400f9",
-    "break": "body of insertLocRIB replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "02cb5d9a338025fd",
+    "break": "line 273: \"path.Instance = locInst\" -\u003e \"path.Instance = locInst; if path.NextHop.Is4() { path.Instance = uint32(path.NextHop.As4()[3]) }\""
   },
   {
     "rid": "RFC4271-9.1.2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271SelectedRouteReplacesTheLocRIBRoute",
     "unit-sha": "459abef9637e9441",
     "claim-sha": "475b6234df695877",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_remote.go::insertLocRIB",
-    "producer-sha": "886c895c7cc400f9",
-    "break": "body of insertLocRIB replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "02cb5d9a338025fd",
+    "break": "line 274: \"r.insertLocRIBInstance(locFam, prefix, path, forward)\" -\u003e \"if loc := r.locRIB.Load(); loc != nil { if _, ok := loc.Best(locFam, prefix); ok { return } }; r.insertLocRIBInstance(locFam, prefix, path, forward)\""
   }
 ]

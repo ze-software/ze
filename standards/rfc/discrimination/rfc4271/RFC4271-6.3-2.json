@@ -12,36 +12,25 @@
   },
   {
     "rid": "RFC4271-6.3-2",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go::TestRFC4271SemanticallyIncorrectNextHopIsLoggedAndIgnored",
-    "unit-sha": "6931d67fef07787e",
-    "claim-sha": "c73cc7e6906854e2",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_next_hop.go::invalidReceiveNextHop",
-    "producer-sha": "745716a752c5e3a5",
-    "break": "body of invalidReceiveNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC4271-6.3-2",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go::TestRFC4271SemanticallyIncorrectNextHopIsLoggedAndIgnored",
     "unit-sha": "6931d67fef07787e",
     "claim-sha": "18d42359941b83d4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_next_hop.go::invalidReceiveNextHop",
     "producer-sha": "745716a752c5e3a5",
-    "break": "body of invalidReceiveNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 279: \"return !network.SharesSubnet(scope.addresses, nextHop)\" -\u003e \"return !network.SharesSubnet(scope.addresses, nextHop) || true\""
   },
   {
     "rid": "RFC4271-6.3-2",
     "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go::TestRFC4271SemanticallyIncorrectNextHopIsLoggedAtTheDefaultLevel",
-    "unit-sha": "69af954a99b6cb1e",
-    "claim-sha": "1af6d84c4351b1bc",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_next_hop.go::logIgnoredNextHopRoute",
-    "producer-sha": "d8adb18448ead193",
-    "break": "body of logIgnoredNextHopRoute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "unit": "internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go::TestRFC4271SemanticallyIncorrectNextHopIsLoggedAndIgnored",
+    "unit-sha": "6931d67fef07787e",
+    "claim-sha": "c73cc7e6906854e2",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_next_hop.go::invalidReceiveNextHop",
+    "producer-sha": "745716a752c5e3a5",
+    "break": "line 279: \"return !network.SharesSubnet(scope.addresses, nextHop)\" -\u003e \"return !network.SharesSubnet(scope.addresses, nextHop) \u0026\u0026 false\""
   },
   {
     "rid": "RFC4271-6.3-2",
@@ -49,9 +38,20 @@
     "unit": "internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go::TestRFC4271SemanticallyIncorrectNextHopIsLoggedAtTheDefaultLevel",
     "unit-sha": "69af954a99b6cb1e",
     "claim-sha": "3bb81810e1f6e5a4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_next_hop.go::invalidReceiveNextHop",
     "producer-sha": "745716a752c5e3a5",
-    "break": "body of invalidReceiveNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 279: \"return !network.SharesSubnet(scope.addresses, nextHop)\" -\u003e \"return !network.SharesSubnet(scope.addresses, nextHop) || true\""
+  },
+  {
+    "rid": "RFC4271-6.3-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_nexthop_semantic_test.go::TestRFC4271SemanticallyIncorrectNextHopIsLoggedAtTheDefaultLevel",
+    "unit-sha": "69af954a99b6cb1e",
+    "claim-sha": "1af6d84c4351b1bc",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_next_hop.go::logIgnoredNextHopRoute",
+    "producer-sha": "930bb474621f91e3",
+    "break": "line 311: \"lg.Warn(message,\" -\u003e \"lg.Debug(message,\""
   }
 ]

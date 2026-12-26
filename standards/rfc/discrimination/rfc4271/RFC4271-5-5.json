@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271TheNonTransitiveDropSparesEveryOtherClass",
     "unit-sha": "a281e12a14ca0b66",
     "claim-sha": "ebd9d3e81453534b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc4271_nontransitive.go::UnrecognizedNonTransitiveRanges",
     "producer-sha": "fff1813657e02d96",
-    "break": "body of UnrecognizedNonTransitiveRanges replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 70: \"if optionalNonTransitive \u0026\u0026 !code.Recognized() {\" -\u003e \"if optionalNonTransitive \u0026\u0026 code \u003e= 0 {\""
   },
   {
     "rid": "RFC4271-5-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271UnrecognizedNonTransitiveIsNotPassedAlong",
     "unit-sha": "7949d664810f250b",
     "claim-sha": "c63a8b7f6c926725",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc4271_nontransitive.go::UnrecognizedNonTransitiveRanges",
     "producer-sha": "fff1813657e02d96",
-    "break": "body of UnrecognizedNonTransitiveRanges replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 70: \"if optionalNonTransitive \u0026\u0026 !code.Recognized() {\" -\u003e \"if optionalNonTransitive \u0026\u0026 !code.Recognized() \u0026\u0026 false {\""
   }
 ]

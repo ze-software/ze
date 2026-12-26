@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List",
     "unit-sha": "eb8f9681b85ba55d",
     "claim-sha": "b2635bae469362dd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/fsm/timer.go::fireHold",
     "producer-sha": "e5bd69b76f532126",
-    "break": "body of fireHold replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 326: \"if cb != nil {\" -\u003e \"if cb != nil \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-8.2.2-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerFedByKeepalivesNeverExpires",
     "unit-sha": "934232f225f3d47c",
     "claim-sha": "47c39c5bf233979f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/fsm/timer.go::ResetHoldTimer",
-    "producer-sha": "870bb55e4ee29c6f",
-    "break": "body of ResetHoldTimer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "469c32875f604028",
+    "break": "line 358: \"if !t.holdRunning {\" -\u003e \"if !t.holdRunning || true {\""
   },
   {
     "rid": "RFC4271-8.2.2-4",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/session_wedge_test.go::TestHoldExpiryClosesBehindStuckWriter",
     "unit-sha": "8ef4b7e01b679b73",
     "claim-sha": "53a6d80154447ffc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_connection.go::dropConn",
     "producer-sha": "b5b570d4e65290cd",
-    "break": "body of dropConn replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1005: \"closeConnQuietly(conn)\" -\u003e \"_ = conn\""
   }
 ]

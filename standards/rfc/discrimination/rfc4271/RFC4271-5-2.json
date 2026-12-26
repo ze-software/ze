@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc4271_ipv4_route_ipv6_nexthop_test.go::TestBuildUnicastRefusesIPv4RouteWithNoUsableNextHop",
     "unit-sha": "5e6c66981d211e72",
     "claim-sha": "79a4b8bb3123dca5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::checkUnicastNextHop",
     "producer-sha": "357deadeb55bacc6",
-    "break": "body of checkUnicastNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 387: \"if !p.UseExtendedNextHop {\" -\u003e \"if !p.UseExtendedNextHop \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-5-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc4271_mandatory_send_test.go::TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes",
     "unit-sha": "50666b7f6a59a32f",
     "claim-sha": "7a2e17e4006969db",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::BuildUnicast",
     "producer-sha": "9a2131cf7338716b",
-    "break": "body of BuildUnicast replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 260: \"if isUnicast \u0026\u0026 p.Prefix.Addr().Is4() \u0026\u0026 p.NextHop.Is4() {\" -\u003e \"if isUnicast \u0026\u0026 p.Prefix.Addr().Is4() \u0026\u0026 p.NextHop.Is4() \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-5-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/message/rfc4271_mandatory_send_test.go::TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes",
     "unit-sha": "50666b7f6a59a32f",
     "claim-sha": "6148b2a52570ce72",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::BuildUnicast",
     "producer-sha": "9a2131cf7338716b",
-    "break": "body of BuildUnicast replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 254: \"attrs = ub.appendASPath(attrs, p.ASPath)\" -\u003e \"if len(p.ASPath) \u003e 0 { attrs = ub.appendASPath(attrs, p.ASPath) }\""
   },
   {
     "rid": "RFC4271-5-2",

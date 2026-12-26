@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go::TestRFC4271NextHopRecursionIsLoggedOnce",
     "unit-sha": "9c773c5b1f9b24dc",
     "claim-sha": "e57da07980e92d43",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_next_hop.go::logNextHopLoops",
     "producer-sha": "8163f82f496aa38a",
-    "break": "body of logNextHopLoops replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 84: \"for i := range looped {\" -\u003e \"for i := range looped[:0] {\""
   },
   {
     "rid": "RFC4271-9.1.2.1-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_next_hop_recursion_log_test.go::TestRFC4271UncoveredNextHopIsNotLoggedAsRecursion",
     "unit-sha": "a7bfa18ffa207967",
     "claim-sha": "1fc83a28e2d071fb",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_next_hop.go::RIBManager.candidateNextHopResolved",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_next_hop.go::candidateNextHopResolved",
     "producer-sha": "bb72433ab9c201ce",
-    "break": "body of RIBManager.candidateNextHopResolved replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 33: \"return distance.Resolved, distance.RecursionLoop\" -\u003e \"return distance.Resolved, !distance.Resolved || distance.RecursionLoop\""
   }
 ]

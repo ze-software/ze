@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_criteria_order_test.go::TestRFC4271AdjacentCriteriaApplyInTheOrderSpecified",
     "unit-sha": "15bd3f82151bea88",
     "claim-sha": "ff5c22e2f5b70940",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/bestpath.go::comparePair",
     "producer-sha": "1c7a1fc9c4f27ccb",
-    "break": "body of comparePair replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 446: \"if sameNeighborAS(a, b) {\" -\u003e \"if sameNeighborAS(a, b) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-9.1.2.2-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go::TestRFC4271WholeSetMEDBeforeLaterCriteria",
     "unit-sha": "3beef40856345ce6",
     "claim-sha": "375acbb9fbb889dd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/bestpath_selection.go::retainLowestMED",
     "producer-sha": "a95b8595178403d9",
-    "break": "body of retainLowestMED replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 100: \"if candidate.MED \u003e lowest.MED {\" -\u003e \"if candidate.MED \u003e lowest.MED \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-9.1.2.2-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go::TestRFC4271WholeSetMEDEarlierCriteria",
     "unit-sha": "bbaf454c738e3f96",
     "claim-sha": "a3ab2d133ec0011b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/bestpath_selection.go::selectBestCandidates",
     "producer-sha": "2f1d07c11c858e50",
-    "break": "body of selectBestCandidates replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 36: \"if result, _ := compareBeforeMED(candidate, beforeMED); result != 0 {\" -\u003e \"if result, _ := compareBeforeMED(candidate, beforeMED); result != 0 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-9.1.2.2-1",

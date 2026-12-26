@@ -1,25 +1,25 @@
 [
   {
     "rid": "RFC4271-5.1.4-1",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/forward_med_test.go::TestForwardSuppressesReceivedMEDToAnotherAS",
-    "unit-sha": "1d4b524adc60867b",
-    "claim-sha": "2a20ea4ddd784fc8",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_med.go::applyFactsMED",
-    "producer-sha": "7a8d013aec5b5395",
-    "break": "body of applyFactsMED replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC4271-5.1.4-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/forward_med_test.go::TestForwardSuppressesReceivedMEDToAnotherAS",
     "unit-sha": "1d4b524adc60867b",
     "claim-sha": "45355047b58fb864",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_med.go::applyFactsMED",
     "producer-sha": "7a8d013aec5b5395",
-    "break": "body of applyFactsMED replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 157: \"if medPropagationAllowedTo(f.isEBGP, f.rsClient) {\" -\u003e \"if medPropagationAllowedTo(f.isEBGP, f.rsClient) \u0026\u0026 false {\""
+  },
+  {
+    "rid": "RFC4271-5.1.4-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/forward_med_test.go::TestForwardSuppressesReceivedMEDToAnotherAS",
+    "unit-sha": "1d4b524adc60867b",
+    "claim-sha": "2a20ea4ddd784fc8",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_med.go::applyFactsMED",
+    "producer-sha": "7a8d013aec5b5395",
+    "break": "line 185: \"mods.Op(uint8(attribute.AttrMED), filterapi.AttrModSuppress, nil)\" -\u003e \"_ = mods\""
   },
   {
     "rid": "RFC4271-5.1.4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_originated_med_established_test.go::TestRFC4271OriginatedMEDEstablishedBuildUnicast",
     "unit-sha": "5f5de2a592642ebb",
     "claim-sha": "93055cf61a7c19e7",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/update_build.go::UpdateBuilder.BuildUnicast",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_build.go::BuildUnicast",
     "producer-sha": "9a2131cf7338716b",
-    "break": "body of UpdateBuilder.BuildUnicast replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 265: \"attrs = appendMED(attrs, p.MED, p.HasMED)\" -\u003e \"attrs = appendMED(attrs, p.MED, p.HasMED \u0026\u0026 ub.IsIBGP)\""
   },
   {
     "rid": "RFC4271-5.1.4-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_originated_med_established_test.go::TestRFC4271OriginatedMEDEstablishedPlanBatchAttrs",
     "unit-sha": "b8ee0a34aa8e3f67",
     "claim-sha": "303709071027e832",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_api_batch.go::planBatchAttrs",
-    "producer-sha": "9b9701055243ba16",
-    "break": "body of planBatchAttrs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "31ba94c65a5d4d21",
+    "break": "line 2439: \"if attr.Code() == attribute.AttrLocalPref \u0026\u0026 !localPrefAllowed {\" -\u003e \"if (attr.Code() == attribute.AttrLocalPref || attr.Code() == attribute.AttrMED) \u0026\u0026 !localPrefAllowed {\""
   },
   {
     "rid": "RFC4271-5.1.4-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_originated_med_established_test.go::TestRFC4271OriginatedMEDEstablishedWriteAnnounceUpdate",
     "unit-sha": "6fe475da0ffa9c37",
     "claim-sha": "98eaeea2e655762b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_wire.go::writeAnnounceUpdate",
-    "producer-sha": "faf3ed4513e2d69c",
-    "break": "body of writeAnnounceUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b03f3f808f3c31fe",
+    "break": "line 530: \"if med != nil {\" -\u003e \"if med != nil \u0026\u0026 isIBGP {\""
   },
   {
     "rid": "RFC4271-5.1.4-1",

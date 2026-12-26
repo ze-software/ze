@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_hold_time_config_test.go::TestRFC4271HoldTimeConfiguredPerPeerFromConfig",
     "unit-sha": "7bbdee97c8d21e9e",
     "claim-sha": "db4330a4b63b9cbd",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/config.go::parsePeerFromTree",
-    "producer-sha": "c636ff5424758858",
-    "break": "body of parsePeerFromTree replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/config.go::parsePeerSettings",
+    "producer-sha": "c1c254cda0dd4995",
+    "break": "line 295: \"ps.ReceiveHoldTime = time.Duration(v) * time.Second\" -\u003e \"ps.ReceiveHoldTime = DefaultReceiveHoldTime\""
   },
   {
     "rid": "RFC4271-10-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_hold_time_config_test.go::TestRFC4271HoldTimeUnconfiguredPeerKeepsTheDefault",
     "unit-sha": "e085215dd8edc8a3",
     "claim-sha": "4218739f7108c49b",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/config.go::parsePeerFromTree",
-    "producer-sha": "c636ff5424758858",
-    "break": "body of parsePeerFromTree replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/config.go::parsePeerSettings",
+    "producer-sha": "c1c254cda0dd4995",
+    "break": "line 292: \"if v \u003e= 1 \u0026\u0026 v \u003c= 2 {\" -\u003e \"if v \u003e= 1 \u0026\u0026 v \u003c= 2 \u0026\u0026 false {\""
   }
 ]

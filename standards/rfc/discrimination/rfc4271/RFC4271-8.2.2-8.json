@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271OpenSentManualStopReleasesTheConnection",
     "unit-sha": "8a5ced855751ed48",
     "claim-sha": "56bbefaec2007825",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_connection.go::teardown",
     "producer-sha": "dea977caee9990b5",
-    "break": "body of teardown replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 501: \"return s.teardownWith(ceaseNotice(subcode, shutdownMsg), stopEvent)\" -\u003e \"_, _ = subcode, shutdownMsg; return s.teardownSession(nil, stopEvent)\""
   },
   {
     "rid": "RFC4271-8.2.2-8",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection",
     "unit-sha": "2e4357718a773a5e",
     "claim-sha": "aa2b1a03a0a704d9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/fsm/fsm.go::handleOpenSent",
     "producer-sha": "294d78b7ebd30de1",
-    "break": "body of handleOpenSent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 899: \"f.change(StateOpenConfirm)\" -\u003e \"f.crc.Reset(); f.change(StateOpenConfirm)\""
   },
   {
     "rid": "RFC4271-8.2.2-8",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go::TestShutdownNotifySendsCeaseFromEveryConnectedState",
     "unit-sha": "9ecf268c07e1e1a6",
     "claim-sha": "f611ebbf1edf6183",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer.go::shutdownNotify",
     "producer-sha": "7a38d0a2625b7d2d",
-    "break": "body of shutdownNotify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 2725: \"_ = session.Teardown(message.NotifyCeaseAdminShutdown, \\\"\\\")\" -\u003e \"if session.State() == fsm.StateOpenSent { session.closeConn(); return }; _ = session.Teardown(message.NotifyCeaseAdminShutdown, \\\"\\\")\""
   },
   {
     "rid": "RFC4271-8.2.2-8",

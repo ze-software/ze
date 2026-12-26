@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_degree_of_preference_test.go::TestRFC4271ExternalRoutePreferenceFromPolicyReachesRIBAndInternalPeers",
     "unit-sha": "2fa87857c264b3e6",
     "claim-sha": "44f895ca5a61a13c",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/filter_ordered.go::Reactor.runIngressPolicyChainMeta",
-    "producer-sha": "1434aa47d5cd0c08",
-    "break": "body of Reactor.runIngressPolicyChainMeta replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_ordered.go::runIngressPolicyChainMeta",
+    "producer-sha": "0558dca08a96416c",
+    "break": "line 241: \"modifiedPayload: res.modifiedPayload,\" -\u003e \"modifiedPayload: nil,\""
   },
   {
     "rid": "RFC4271-5.1.5-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_degree_of_preference_test.go::TestRFC4271ExternalRouteWithoutPolicyStillAdvertisesAPreferenceInternally",
     "unit-sha": "46cd518d2e801276",
     "claim-sha": "7ca18856a0a6195b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_local_pref.go::applyFactsLocalPref",
     "producer-sha": "7ff68f32e189ebc3",
-    "break": "body of applyFactsLocalPref replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 113: \"mods.Op(uint8(attribute.AttrLocalPref), filterapi.AttrModSet, localPrefDefault[:])\" -\u003e \"_ = localPrefDefault\""
   }
 ]

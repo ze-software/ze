@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go::TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes",
     "unit-sha": "6752b7f7985f2085",
     "claim-sha": "b28af858e84b6ebf",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib.go::handleStructuredState",
-    "producer-sha": "59fac541331988a0",
-    "break": "body of handleStructuredState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "3cd61b01568949c4",
+    "break": "line 1969: \"wasUp, seenBefore := r.peerUp[peerOwner]\" -\u003e \"wasUp, seenBefore := false, false\""
   },
   {
     "rid": "RFC4271-8.2.2-14",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go::TestRFC4271EstablishedGoodMessagesKeepTheConnection",
     "unit-sha": "c82355aedd14737c",
     "claim-sha": "6c3377db0723346b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_read.go::processMessage",
     "producer-sha": "b8f9c0b0e31225b2",
-    "break": "body of processMessage replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 411: \"validation = s.classifyRFC7606(body)\" -\u003e \"validation = s.classifyRFC7606(body[:0])\""
   },
   {
     "rid": "RFC4271-8.2.2-14",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go::TestRFC4271EstablishedUpdateErrorReleasesTheConnection",
     "unit-sha": "c9c6d3b7b88457e2",
     "claim-sha": "173d6281ca156776",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/fsm/fsm.go::handleEstablished",
     "producer-sha": "3e7bb5debdb37d11",
-    "break": "body of handleEstablished replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1360: \"f.crc.Increment()\" -\u003e \"_ = f.crc\""
   }
 ]

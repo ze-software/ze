@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc4271_attr_order_send_test.go::TestRFC4271SentAttributesAscendEvenWithRawConfigAttributes",
     "unit-sha": "631afce9de265df4",
     "claim-sha": "41aee17651bdb4e4",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/update_build.go::appendRawAttributes",
-    "producer-sha": "8a9b759b4109bb5c",
-    "break": "body of appendRawAttributes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/origin.go::WriteAttributesOrdered",
+    "producer-sha": "13f27d177fe6d789",
+    "break": "line 285: \"ordered := OrderAttributes(attrs)\" -\u003e \"ordered := attrs\""
   },
   {
     "rid": "RFC4271-5-7",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc4271_attr_order_send_test.go::TestRFC4271SentAttributesAscendEvenWithRawConfigAttributes",
     "unit-sha": "631afce9de265df4",
     "claim-sha": "c7168c08620f6569",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/update_build.go::appendRawAttributes",
-    "producer-sha": "8a9b759b4109bb5c",
-    "break": "body of appendRawAttributes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/origin.go::WriteAttributesOrdered",
+    "producer-sha": "13f27d177fe6d789",
+    "break": "line 285: \"ordered := OrderAttributes(attrs)\" -\u003e \"ordered := OrderAttributes(attrs); if len(ordered) \u003e 2 { ordered[1], ordered[2] = ordered[2], ordered[1] }\""
   },
   {
     "rid": "RFC4271-5-7",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/message/rfc4271_update_split_attr_order_test.go::TestSplitMP_PreservesAscendingAttributeOrder",
     "unit-sha": "0f567f5eb5a52dcd",
     "claim-sha": "1d01afc728cce1e6",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/update_split.go::splitUpdateWithMP",
-    "producer-sha": "8b4096a039d1534a",
-    "break": "body of splitUpdateWithMP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_split.go::emitMPChunk",
+    "producer-sha": "1c31eb0350ce0638",
+    "break": "line 533: \"PathAttributes: s.scratch[start:end:end],\" -\u003e \"PathAttributes: append(append([]byte(nil), s.scratch[mpRegion:end]...), s.scratch[start:mpRegion]...),\""
   },
   {
     "rid": "RFC4271-5-7",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_reactor_api_batch_attr_order_test.go::TestAnnounceQueuedRail_AscendingTypeCodeOrder",
     "unit-sha": "cce79f53a51296b7",
     "claim-sha": "01074b6d80e47efa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "3f86f9f49b4aa5c6",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "5cf1557fcf39c889",
+    "break": "line 63: \"return update\" -\u003e \"update.PathAttributes = append(update.PathAttributes, 0x40, 0x01, 0x01, 0x00); return update\""
   }
 ]

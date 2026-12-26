@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_keepalive_session_test.go::TestRFC4271NonZeroNegotiatedHoldSendsPeriodicKeepalives",
     "unit-sha": "6a96829addb5c839",
     "claim-sha": "7df8fbe9376aa8b9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_negotiate.go::publishNegotiation",
-    "producer-sha": "7352831e1ec1c9b2",
-    "break": "body of publishNegotiation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "35dbe234a1b15d21",
+    "break": "line 171: \"s.timers.SetHoldTime(negotiatedHold)\" -\u003e \"s.timers.SetHoldTime(0)\""
   },
   {
     "rid": "RFC4271-4.4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_keepalive_session_test.go::TestRFC4271ZeroNegotiatedHoldSendsNoPeriodicKeepalive",
     "unit-sha": "1de6cf8a8eeac830",
     "claim-sha": "efc4f1d4936ac393",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/fsm/timer.go::StartKeepaliveTimer",
     "producer-sha": "a58c0cf48deaf681",
-    "break": "body of StartKeepaliveTimer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 426: \"if t.holdTime == 0 {\" -\u003e \"if t.holdTime == 0 \u0026\u0026 false {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go::TestRFC4271ActiveAutomaticStopReleasesThePeer",
     "unit-sha": "a708fa551614abbc",
     "claim-sha": "2dd7d719b5236da9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/fsm/fsm.go::handleActive",
     "producer-sha": "dc1980572e51e2bc",
-    "break": "body of handleActive replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 726: \"f.change(StateIdle)\" -\u003e \"_ = StateIdle\""
   },
   {
     "rid": "RFC4271-8.2.2-21",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_active_any_other_event_peer_test.go::TestRFC4271ActiveDuplicateStartKeepsThePeer",
     "unit-sha": "4409825a237c4774",
     "claim-sha": "85aea8b655158ef6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/fsm/fsm.go::handleActive",
     "producer-sha": "dc1980572e51e2bc",
-    "break": "body of handleActive replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 713: \"case EventManualStart, EventAutomaticStart, EventAutomaticStartWithDampPeerOscillations:\" -\u003e \"case EventManualStart, EventAutomaticStart, EventAutomaticStartWithDampPeerOscillations: f.crc.Increment(); f.change(StateIdle)\""
   }
 ]

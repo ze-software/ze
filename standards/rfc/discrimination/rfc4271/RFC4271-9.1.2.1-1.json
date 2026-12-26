@@ -5,10 +5,10 @@
     "unit": "internal/component/sysrib/rfc4271_nexthop_resolution_test.go::TestRFC4271BGPNextHopResolvedToTheImmediateNextHop",
     "unit-sha": "b53c2440eb12cd48",
     "claim-sha": "a17c5c75a234c55c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/sysrib/sysrib.go::resolveMember",
-    "producer-sha": "f952d0dbe8cf8f63",
-    "break": "body of resolveMember replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7117ce3413fa01aa",
+    "break": "line 911: \"path.NextHop = resolved.DirectNH\" -\u003e \"_ = resolved.DirectNH\""
   },
   {
     "rid": "RFC4271-9.1.2.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/sysrib/rfc4271_nexthop_resolution_test.go::TestRFC4271BGPRouteWithAnUnresolvedNextHopLeavesTheFIB",
     "unit-sha": "af685f2a7da0229c",
     "claim-sha": "0d4252f0532bf8ba",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/sysrib/sysrib.go::cascadeRecompute",
-    "producer-sha": "413cd97e190021d5",
-    "break": "body of cascadeRecompute replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "a08a0e3bfc3b395c",
+    "break": "line 758: \"if verdict == fibUnproved \u0026\u0026 s.installed[key].proved {\" -\u003e \"if verdict == fibUnproved \u0026\u0026 s.installed[key].proved \u0026\u0026 false {\""
   }
 ]

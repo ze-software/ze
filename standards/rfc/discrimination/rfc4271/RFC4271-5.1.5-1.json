@@ -1,25 +1,25 @@
 [
   {
     "rid": "RFC4271-5.1.5-1",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardAddsLocalPrefTowardInternalPeer",
-    "unit-sha": "5bcc19241b394cbb",
-    "claim-sha": "45117385af08d1ba",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_local_pref.go::applyFactsLocalPref",
-    "producer-sha": "7ff68f32e189ebc3",
-    "break": "body of applyFactsLocalPref replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC4271-5.1.5-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardAddsLocalPrefTowardInternalPeer",
     "unit-sha": "5bcc19241b394cbb",
     "claim-sha": "b27e40e1f1ee8674",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_local_pref.go::applyFactsLocalPref",
     "producer-sha": "7ff68f32e189ebc3",
-    "break": "body of applyFactsLocalPref replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 105: \"if localPrefAllowedTo(!f.isEBGP) {\" -\u003e \"if localPrefAllowedTo(!f.isEBGP) || true {\""
+  },
+  {
+    "rid": "RFC4271-5.1.5-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardAddsLocalPrefTowardInternalPeer",
+    "unit-sha": "5bcc19241b394cbb",
+    "claim-sha": "45117385af08d1ba",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_local_pref.go::applyFactsLocalPref",
+    "producer-sha": "7ff68f32e189ebc3",
+    "break": "line 112: \"if !baseHasLocalPref \u0026\u0026 !modsTouchLocalPref(mods) {\" -\u003e \"if !baseHasLocalPref \u0026\u0026 !modsTouchLocalPref(mods) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-5.1.5-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go::TestAnnounceStripsLocalPrefTowardExternalPeer",
     "unit-sha": "190440c875ae1bb3",
     "claim-sha": "afb72dca8718102f",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "ce8d2c5849ccd410",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildQueuedRoutesUpdate",
+    "producer-sha": "b9b53616acf6ac7e",
+    "break": "line 227: \"if localPrefAllowedTo(isIBGP) {\" -\u003e \"if localPrefAllowedTo(isIBGP) \u0026\u0026 false {\""
   }
 ]

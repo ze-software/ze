@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict",
     "unit-sha": "44f62494c6dd1ef2",
     "claim-sha": "7848e429beb6afde",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/filter_ordered.go::Reactor.runEgressPolicyChainASN4",
-    "producer-sha": "6b3dc11ea44379b1",
-    "break": "body of Reactor.runEgressPolicyChainASN4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_ordered.go::runEgressPolicyChainASN4ForPeer",
+    "producer-sha": "b2646883db6ccd84",
+    "break": "line 343: \"asPathEditable: !destInternal,\" -\u003e \"asPathEditable: destPeerAS != destLocalAS,\""
   },
   {
     "rid": "RFC4271-5.1.2-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ExportPrependNeverModifiesAnInternalPeersASPath",
     "unit-sha": "318fd57418d27624",
     "claim-sha": "8852d314d99ba33e",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/filter_ordered.go::Reactor.runEgressPolicyChainASN4",
-    "producer-sha": "6b3dc11ea44379b1",
-    "break": "body of Reactor.runEgressPolicyChainASN4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_ordered.go::runEgressPolicyChainASN4ForPeer",
+    "producer-sha": "b2646883db6ccd84",
+    "break": "line 343: \"asPathEditable: !destInternal,\" -\u003e \"asPathEditable: true,\""
   },
   {
     "rid": "RFC4271-5.1.2-2",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271PolicyDryRunAgreesNoASPathEditTowardAnInternalPeer",
     "unit-sha": "4c6a6af37a23b867",
     "claim-sha": "550f1f8c9257b9b9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/filter_library.go::libraryASPathOps",
-    "producer-sha": "2c103f63c024f73d",
-    "break": "body of libraryASPathOps replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5efd4a147f67b918",
+    "break": "line 1016: \"if !intent.asPathEditable {\" -\u003e \"if !intent.asPathEditable \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-5.1.2-2",

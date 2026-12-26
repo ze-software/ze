@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC4271-6.2-8",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc4271_session_open_error_test.go::TestRFC4271OpenErrorSubcodes",
-    "unit-sha": "4a9c96647ef297b7",
-    "claim-sha": "f47f299b132e1a0c",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_open_validation.go::validateOpenIdentifier",
-    "producer-sha": "1fb85f8abe553e4f",
-    "break": "body of validateOpenIdentifier replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC4271-6.2-8",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_session_open_error_test.go::TestRFC4271OpenErrorSubcodes",
     "unit-sha": "4a9c96647ef297b7",
     "claim-sha": "64b229a89758901c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_open_validation.go::validateOpenIdentifier",
     "producer-sha": "1fb85f8abe553e4f",
-    "break": "body of validateOpenIdentifier replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 53: \"if err == nil {\" -\u003e \"if err == nil \u0026\u0026 false {\""
+  },
+  {
+    "rid": "RFC4271-6.2-8",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_session_open_error_test.go::TestRFC4271OpenErrorSubcodes",
+    "unit-sha": "4a9c96647ef297b7",
+    "claim-sha": "f47f299b132e1a0c",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_open_validation.go::validateOpenIdentifier",
+    "producer-sha": "1fb85f8abe553e4f",
+    "break": "line 53: \"if err == nil {\" -\u003e \"if err == nil || true {\""
   }
 ]

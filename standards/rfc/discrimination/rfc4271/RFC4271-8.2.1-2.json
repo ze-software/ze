@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271DefaultBGPPortIs179",
     "unit-sha": "ee9319d06f196d8e",
     "claim-sha": "02f9922ce34c9d31",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_settings.go::PeerSettings.PeerKey",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_settings.go::PeerKey",
     "producer-sha": "6092b854e41ba04b",
-    "break": "body of PeerSettings.PeerKey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 974: \"return peerKeyFromAddrPort(n.Address, port)\" -\u003e \"if port == DefaultBGPPort { port = 0 }; return peerKeyFromAddrPort(n.Address, port)\""
   },
   {
     "rid": "RFC4271-8.2.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ExplicitPortOverridesDefault",
     "unit-sha": "e9269296ee46e702",
     "claim-sha": "3871d94c28047aa4",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_settings.go::PeerSettings.PeerKey",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_settings.go::PeerKey",
     "producer-sha": "6092b854e41ba04b",
-    "break": "body of PeerSettings.PeerKey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 971: \"if port == 0 {\" -\u003e \"if port == 0 || true {\""
   }
 ]

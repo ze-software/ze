@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go::TestRFC4271CollisionClosesExactlyOneConnection",
     "unit-sha": "66cb1181d534ceee",
     "claim-sha": "f4f56f0cc004030e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session.go::detectCollision",
-    "producer-sha": "4133c391d0244790",
-    "break": "body of detectCollision replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "d41ba9aebb73c68f",
+    "break": "line 1495: \"if localID \u003c remoteBGPID {\" -\u003e \"if localID \u003e remoteBGPID {\""
   }
 ]

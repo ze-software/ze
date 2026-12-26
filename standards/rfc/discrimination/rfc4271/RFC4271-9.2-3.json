@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute",
     "unit-sha": "4df9f834316d05a9",
     "claim-sha": "66125f5a06d9c3ee",
-    "route": "revert",
-    "producer": "pkg/plugin/sdk/sdk_selected.go::Plugin.SelectRoutes",
+    "route": "mutant",
+    "producer": "pkg/plugin/sdk/sdk_selected.go::SelectRoutes",
     "producer-sha": "a2f26bc1d112152b",
-    "break": "body of Plugin.SelectRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 33: \"result, err = p.engineMux.CallRPCCancellable(ctx, rpc.MethodSelectRoutes, \u0026input)\" -\u003e \"for i := range input.Routes { if input.Routes[i].Kind == rpc.SelectedRouteAbsent { input.Routes = append(input.Routes[:i], input.Routes[i+1:]...); break } }; result, err = p.engineMux.CallRPCCancellable(ctx, rpc.MethodSelectRoutes, \u0026input)\""
   },
   {
     "rid": "RFC4271-9.2-3",

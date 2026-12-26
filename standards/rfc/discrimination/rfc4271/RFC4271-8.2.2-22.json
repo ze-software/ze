@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go::TestRFC4271OpenConfirmManualStopReleasesTheConnection",
     "unit-sha": "183d84bfb5937f46",
     "claim-sha": "e736ee9e9e5e8b37",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer.go::shutdownNotify",
     "producer-sha": "7a38d0a2625b7d2d",
-    "break": "body of shutdownNotify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 2725: \"_ = session.Teardown(message.NotifyCeaseAdminShutdown, \\\"\\\")\" -\u003e \"if session.State() == fsm.StateOpenConfirm { session.closeConn(); return }; _ = session.Teardown(message.NotifyCeaseAdminShutdown, \\\"\\\")\""
   },
   {
     "rid": "RFC4271-8.2.2-22",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_manualstop_peer_test.go::TestRFC4271OpenConfirmWithoutManualStopKeepsTheConnection",
     "unit-sha": "9d9b248ac85bbc63",
     "claim-sha": "033c1568bb6cb47d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/fsm/fsm.go::handleOpenConfirm",
     "producer-sha": "95af8b6f8f8ee7f7",
-    "break": "body of handleOpenConfirm replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1128: \"f.change(StateEstablished)\" -\u003e \"f.crc.Reset(); f.change(StateEstablished)\""
   },
   {
     "rid": "RFC4271-8.2.2-22",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_shutdown_notify_test.go::TestShutdownNotifySendsCeaseFromEveryConnectedState",
     "unit-sha": "9ecf268c07e1e1a6",
     "claim-sha": "1aabc441c8784661",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer.go::shutdownNotify",
     "producer-sha": "7a38d0a2625b7d2d",
-    "break": "body of shutdownNotify replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 2725: \"_ = session.Teardown(message.NotifyCeaseAdminShutdown, \\\"\\\")\" -\u003e \"if session.State() == fsm.StateOpenConfirm { session.closeConn(); return }; _ = session.Teardown(message.NotifyCeaseAdminShutdown, \\\"\\\")\""
   }
 ]

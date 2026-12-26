@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder",
     "unit-sha": "cc98377211d78eea",
     "claim-sha": "a18d42a3c3d8cd5d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/peerrib.go::InsertEntry",
     "producer-sha": "0f012d1964f08c71",
-    "break": "body of InsertEntry replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 132: \"rib.InsertEntry(nlriBytes, entry, fp, attrLen)\" -\u003e \"if _, exists := rib.lookupEntry(nlriBytes); !exists { rib.InsertEntry(nlriBytes, entry, fp, attrLen) }\""
   },
   {
     "rid": "RFC4271-9-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter",
     "unit-sha": "2be0caa2e35002de",
     "claim-sha": "39df211394cc91a3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/peerrib.go::InsertEntry",
     "producer-sha": "0f012d1964f08c71",
-    "break": "body of InsertEntry replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 132: \"rib.InsertEntry(nlriBytes, entry, fp, attrLen)\" -\u003e \"if _, exists := rib.lookupEntry(nlriBytes); !exists { rib.InsertEntry(nlriBytes, entry, fp, attrLen) }\""
   },
   {
     "rid": "RFC4271-9-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_denied_replacement_test.go::TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath",
     "unit-sha": "8007c414f12874bd",
     "claim-sha": "35e021f1e0d5228a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_notify.go::enqueueFilteredIngress",
     "producer-sha": "fc2e1a784302d0c3",
-    "break": "body of enqueueFilteredIngress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 497: \"if firstN \u003e 0 {\" -\u003e \"if firstN \u003e 0 \u0026\u0026 retain {\""
   }
 ]

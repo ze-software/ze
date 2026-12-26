@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported",
     "unit-sha": "aa6e7555421f1cb2",
     "claim-sha": "a53fbee201e8a155",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_read.go::notifyHeaderErr",
     "producer-sha": "ae809d392da3b39f",
-    "break": "body of notifyHeaderErr replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 376: \"if errors.Is(err, message.ErrInvalidMarker) {\" -\u003e \"if errors.Is(err, message.ErrInvalidMarker) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-6.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection",
     "unit-sha": "2e4357718a773a5e",
     "claim-sha": "ce535e9c6830b12c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_handlers.go::handleOpen",
     "producer-sha": "45b04fd61eb6c854",
-    "break": "body of handleOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 60: \"return admitted.advance()\" -\u003e \"s.logNotifyErr(s.Conn(), message.NotifyMessageHeader, message.NotifyHeaderConnectionNotSync, nil); s.closeConn(); _ = admitted; return ErrInvalidMessage\""
   }
 ]

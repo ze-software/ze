@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_session_update_error_test.go::TestRFC4271UpdateMalformedAttributeList",
     "unit-sha": "574a04ab71acf83f",
     "claim-sha": "07c96ff50def4bc3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 493: \"duplicateRanges = append(duplicateRanges, AttrRange{Start: attrStart, End: pos})\" -\u003e \"_ = append(duplicateRanges, AttrRange{Start: attrStart, End: pos})\""
   },
   {
     "rid": "RFC4271-6.3-15",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_session_update_error_test.go::TestRFC4271UpdateMalformedAttributeList",
     "unit-sha": "574a04ab71acf83f",
     "claim-sha": "69fa694a96474321",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 613: \"if mpReachCount \u003e 1 || mpUnreachCount \u003e 1 {\" -\u003e \"if (mpReachCount \u003e 1 \u0026\u0026 false) || mpUnreachCount \u003e 1 {\""
   },
   {
     "rid": "RFC4271-6.3-15",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/session_dupmp_unreach_wire_test.go::TestSessionRFC7606DuplicateMPUnreachNotificationOnTheWire",
     "unit-sha": "a4d6dc143c98a5d2",
     "claim-sha": "b570629e4fc30447",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::duplicateMPAttributeReset",
+    "producer-sha": "cf96fb52b195a989",
+    "break": "line 1240: \"Action:      RFC7606ActionSessionReset,\" -\u003e \"Action:      RFC7606ActionSessionReset, Notification: \u0026Notification{ErrorCode: NotifyUpdateMessage, ErrorSubcode: NotifyUpdateAttrLength},\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_relay_partial_test.go::TestRFC4271PartialClearedOnTheRelayedWire",
     "unit-sha": "2bb87a33c5e0bbcf",
     "claim-sha": "4ee1ccb23011dd99",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/partial.go::ClearPartialOnWellKnownAndNonTransitive",
     "producer-sha": "4f5ecaa367c3b95c",
-    "break": "body of ClearPartialOnWellKnownAndNonTransitive replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 68: \"if flags\u0026FlagPartial != 0 \u0026\u0026 flags\u0026optionalTransitive != optionalTransitive {\" -\u003e \"if flags\u0026FlagPartial != 0 \u0026\u0026 flags\u0026optionalTransitive != optionalTransitive \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-4.3-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/rib/rfc4271_partial_test.go::TestRFC4271PartialClearedWhenTheRailReadvertises",
     "unit-sha": "a307744d73773bde",
     "claim-sha": "0249026c16def459",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/rib/commit.go::packAttributesWithASPath",
-    "producer-sha": "30c62c042f464c65",
-    "break": "body of packAttributesWithASPath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "b0be9e26183dc117",
+    "break": "line 451: \"off += attribute.WriteAttrTo(origin, buf, off)\" -\u003e \"off += attribute.WriteAttrTo(origin, buf, off); buf[off-attribute.AttrWireLen(origin)] |= byte(attribute.FlagPartial)\""
   }
 ]

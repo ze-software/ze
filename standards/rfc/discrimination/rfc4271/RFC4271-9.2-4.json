@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271OverlappingReceivedRoutesAreBothInstalled",
     "unit-sha": "569816f12b5d9e98",
     "claim-sha": "102463e5427a435a",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange",
-    "producer-sha": "184a3ec3f6b97352",
-    "break": "body of checkRouteBestChange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::electRoute",
+    "producer-sha": "7af5a699852ae260",
+    "break": "line 1337: \"if !prefixOK {\" -\u003e \"if !prefixOK || pfx.Bits() \u003e 8 {\""
   },
   {
     "rid": "RFC4271-9.2-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271OverlappingRouteArrivalDisplacesNeither",
     "unit-sha": "39696687b4e91cf5",
     "claim-sha": "6f5a3b4534472341",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange",
-    "producer-sha": "184a3ec3f6b97352",
-    "break": "body of checkRouteBestChange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::electRoute",
+    "producer-sha": "7af5a699852ae260",
+    "break": "line 1800: \"action := ribevents.BestChangeAdd\" -\u003e \"action := ribevents.BestChangeWithdraw\""
   },
   {
     "rid": "RFC4271-9.2-4",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go::TestRFC4271OverlappingRouteRejectedByPolicyIsNotConsidered",
     "unit-sha": "f13c5483534ce28a",
     "claim-sha": "8e40cd69978e2e40",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/filter_ordered.go::Reactor.runIngressPolicyChainMeta",
-    "producer-sha": "dcf4a7e12ad9c7ef",
-    "break": "body of Reactor.runIngressPolicyChainMeta replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_ordered.go::runIngressPolicyChainMeta",
+    "producer-sha": "0558dca08a96416c",
+    "break": "line 223: \"if res.outcome.Action != policychain.OutcomeAccept {\" -\u003e \"if res.outcome.Action != policychain.OutcomeAccept \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-9.2-4",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_overlap_acceptance_test.go::TestRFC4271OverlappingRoutesAcceptedByPolicyBothReachTheDecisionProcess",
     "unit-sha": "59502c8654532e84",
     "claim-sha": "603abba3fd4b331d",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyMessageReceiverFrom",
-    "producer-sha": "8bde3790af22b2ea",
-    "break": "body of Reactor.notifyMessageReceiverFrom replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_notify.go::notifyMessageReceiverFrom",
+    "producer-sha": "d808acb91f8ea48f",
+    "break": "line 402: \"kept = r.notifyOneMessage(originalPeer, captured, peerAddr, msgType, rawBytes, wireUpdate, ctxID, direction, buf, meta, sentSourcePeerStr, sourceMessageID, ingressPolicyUndecided, 0, false, \\\"\\\", \u0026follow)\" -\u003e \"if wireUpdate != nil { if nlri, err := wireUpdate.NLRI(); err == nil \u0026\u0026 len(nlri) \u003e 0 \u0026\u0026 nlri[0] \u003e 8 { return false } }; kept = r.notifyOneMessage(originalPeer, captured, peerAddr, msgType, rawBytes, wireUpdate, ctxID, direction, buf, meta, sentSourcePeerStr, sourceMessageID, ingressPolicyUndecided, 0, false, \\\"\\\", \u0026follow)\""
   }
 ]

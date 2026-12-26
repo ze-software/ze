@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator",
     "unit-sha": "204eba4c90757a80",
     "claim-sha": "1f5160b606bb399f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateAtomic",
     "producer-sha": "0519c45467a000d2",
-    "break": "body of aggregateAtomic replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 602: \"if contributors[i].HasAtomicAggregate {\" -\u003e \"if contributors[i].HasAtomicAggregate \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-9.2.2.2-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator",
     "unit-sha": "204eba4c90757a80",
     "claim-sha": "8299800a873778da",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateAtomic",
     "producer-sha": "0519c45467a000d2",
-    "break": "body of aggregateAtomic replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 606: \"return false\" -\u003e \"return true\""
   }
 ]

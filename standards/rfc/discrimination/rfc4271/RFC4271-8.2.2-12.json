@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go::TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes",
     "unit-sha": "6752b7f7985f2085",
     "claim-sha": "a6c41744b5bc4d53",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib.go::handleStructuredState",
-    "producer-sha": "59fac541331988a0",
-    "break": "body of handleStructuredState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "3cd61b01568949c4",
+    "break": "line 1970: \"isUp := state == rpc.SessionStateUp\" -\u003e \"isUp := state == rpc.SessionStateUp || true\""
   },
   {
     "rid": "RFC4271-8.2.2-12",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go::TestRFC4271EstablishedGoodMessagesKeepTheConnection",
     "unit-sha": "c82355aedd14737c",
     "claim-sha": "1f13c3c8e5f0a146",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_handlers.go::handleKeepalive",
-    "producer-sha": "9dd7a60ec68c7312",
-    "break": "body of handleKeepalive replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "0139f6904928d773",
+    "break": "line 363: \"return s.fsmMessageEvent(fsm.EventKeepaliveMsg, msgtype.TypeKEEPALIVE)\" -\u003e \"return s.fsmMessageEvent(fsm.EventNotifMsg, msgtype.TypeKEEPALIVE)\""
   },
   {
     "rid": "RFC4271-8.2.2-12",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go::TestRFC4271EstablishedNotificationOrTCPFailureReleasesTheConnection",
     "unit-sha": "11e35f25a25b5a78",
     "claim-sha": "059ca36f817dbdfb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_notify.go::notifyPeerClosed",
-    "producer-sha": "9abb823ebd54cf98",
-    "break": "body of notifyPeerClosed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "e1eee9f25e340131",
+    "break": "line 294: \"obs.OnPeerClosed(peer, closed)\" -\u003e \"_, _ = obs, closed\""
   }
 ]

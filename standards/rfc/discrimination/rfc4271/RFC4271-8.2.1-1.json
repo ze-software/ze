@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271PerPeerFSMDoesNotShareTimers",
     "unit-sha": "a11b903233f7c333",
     "claim-sha": "1bc4ad06b5a4ee1e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session.go::NewSession",
     "producer-sha": "453ca86071234505",
-    "break": "body of NewSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1181: \"s.timers.SetHoldTime(settings.ReceiveHoldTime)\" -\u003e \"s.timers.SetHoldTime(DefaultReceiveHoldTime)\""
   },
   {
     "rid": "RFC4271-8.2.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271SeparateFSMPerPeer",
     "unit-sha": "bc3516bcb1d5ab88",
     "claim-sha": "7b8a04480ec14893",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session.go::NewSession",
     "producer-sha": "453ca86071234505",
-    "break": "body of NewSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1174: \"s.fsm.SetPassive(!settings.Connection.IsActive())\" -\u003e \"_ = s.fsm.Event(fsm.EventManualStart); s.fsm.SetPassive(!settings.Connection.IsActive())\""
   }
 ]

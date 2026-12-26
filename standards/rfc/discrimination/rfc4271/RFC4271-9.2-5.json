@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271OverlappingReceivedRoutesAreBothInstalled",
     "unit-sha": "569816f12b5d9e98",
     "claim-sha": "b22e7a9a8d0ff2f6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_remote.go::insertLocRIB",
-    "producer-sha": "886c895c7cc400f9",
-    "break": "body of insertLocRIB replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "02cb5d9a338025fd",
+    "break": "line 274: \"r.insertLocRIBInstance(locFam, prefix, path, forward)\" -\u003e \"if prefix.Bits() \u003e 8 { return }; r.insertLocRIBInstance(locFam, prefix, path, forward)\""
   },
   {
     "rid": "RFC4271-9.2-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271OverlappingRouteArrivalDisplacesNeither",
     "unit-sha": "39696687b4e91cf5",
     "claim-sha": "670ffe16a44d16a8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_remote.go::insertLocRIB",
-    "producer-sha": "886c895c7cc400f9",
-    "break": "body of insertLocRIB replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "02cb5d9a338025fd",
+    "break": "line 274: \"r.insertLocRIBInstance(locFam, prefix, path, forward)\" -\u003e \"if prefix.Bits() == 24 { r.removeLocRIBInstance(locFam, netip.PrefixFrom(prefix.Addr(), 8).Masked(), locInst) }; r.insertLocRIBInstance(locFam, prefix, path, forward)\""
   }
 ]

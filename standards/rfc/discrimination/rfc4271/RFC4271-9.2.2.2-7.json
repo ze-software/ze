@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go::TestRFC4271AggregateASPathDropsUnsharedTuples",
     "unit-sha": "2f0b6ccb9ae0cf0f",
     "claim-sha": "b2b44f30fad55d43",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateBriefASPath",
     "producer-sha": "0ff1f552c73b84db",
-    "break": "body of aggregateBriefASPath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 562: \"for match \u003c limit \u0026\u0026 common[match] == other[match] {\" -\u003e \"for match \u003c limit \u0026\u0026 (common[match] == other[match] || true) {\""
   },
   {
     "rid": "RFC4271-9.2.2.2-7",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_aspath_test.go::TestRFC4271AggregateASPathKeepsSharedTuples",
     "unit-sha": "c59b52b3535f7fb9",
     "claim-sha": "949fc534b1d1f59a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateBriefASPath",
     "producer-sha": "0ff1f552c73b84db",
-    "break": "body of aggregateBriefASPath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 581: \"return slices.Clone(common[:rightMost+1]), excluded, nil\" -\u003e \"return slices.Clone(common[:1]), excluded || true, nil\""
   }
 ]

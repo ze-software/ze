@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go::TestAnnounceStripsLocalPrefTowardExternalPeer",
     "unit-sha": "190440c875ae1bb3",
     "claim-sha": "60e4ca966739aef2",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "ce8d2c5849ccd410",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildQueuedRoutesUpdate",
+    "producer-sha": "b9b53616acf6ac7e",
+    "break": "line 227: \"if localPrefAllowedTo(isIBGP) {\" -\u003e \"if localPrefAllowedTo(isIBGP) || true {\""
   },
   {
     "rid": "RFC4271-5.1.5-2",

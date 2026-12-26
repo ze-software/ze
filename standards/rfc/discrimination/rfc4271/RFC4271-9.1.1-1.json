@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_test.go::TestRFC4271DegreeOfPreferenceIgnoresOtherRoutes",
     "unit-sha": "b996135b3e0b8ad4",
     "claim-sha": "f89de4a63933345b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/bestpath.go::SelectBest",
     "producer-sha": "a049a8f03195997a",
-    "break": "body of SelectBest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 194: \"return best\" -\u003e \"if len(candidates) \u003e 1 { return candidates[1] }; return best\""
   }
 ]

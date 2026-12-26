@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go::TestRFC4271RecognizedAttributeErrorsBeyondTheFirst",
     "unit-sha": "ddf47ecc0e1db9e3",
     "claim-sha": "2bca8d9ed6d99fde",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::validateCommunityAttr",
     "producer-sha": "a3827acae04b28a7",
-    "break": "body of validateCommunityAttr replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 965: \"if length == 0 || length%4 != 0 {\" -\u003e \"if (length == 0 || length%4 != 0) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-6.3-14",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_recognized_attribute_errors_test.go::TestRFC4271RecognizedAttributeErrorsBeyondTheFirst",
     "unit-sha": "ddf47ecc0e1db9e3",
     "claim-sha": "a5c6fcee86e83ccf",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::validateCommunityAttr",
     "producer-sha": "a3827acae04b28a7",
-    "break": "body of validateCommunityAttr replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 965: \"if length == 0 || length%4 != 0 {\" -\u003e \"if length == 0 || length%4 != 0 || true {\""
   }
 ]

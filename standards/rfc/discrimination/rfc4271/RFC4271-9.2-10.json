@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc4271_test.go::TestRFC4271FittingRouteIsAdvertised",
     "unit-sha": "3be749c45a420c10",
     "claim-sha": "8523d4741a6b0959",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_split.go::Split",
     "producer-sha": "29038baefcc96e30",
-    "break": "body of Split replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 185: \"return emit(u)\" -\u003e \"return ErrAttributesTooLarge\""
   },
   {
     "rid": "RFC4271-9.2-10",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc4271_test.go::TestRFC4271OversizeSingleRouteNotAdvertised",
     "unit-sha": "d4fd6b2e5cf42a66",
     "claim-sha": "f449a0b89c18dd09",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_split.go::Split",
     "producer-sha": "29038baefcc96e30",
-    "break": "body of Split replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 184: \"if currentSize \u003c= maxSize {\" -\u003e \"if currentSize \u003c= maxSize || true {\""
   },
   {
     "rid": "RFC4271-9.2-10",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go::TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld",
     "unit-sha": "7e0752a53d3597ae",
     "claim-sha": "ce244d04e596457e",
-    "route": "revert",
-    "producer": "internal/component/bgp/wireu/split.go::buildCombinedUpdates",
-    "producer-sha": "194adddebb8b1b64",
-    "break": "body of buildCombinedUpdates replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/wireu/split.go::SplitWireUpdate",
+    "producer-sha": "94408f0fdb63fbc9",
+    "break": "line 47: \"if len(payload) \u003c= maxBodySize \u0026\u0026 !wu.MixesNLRIFields() {\" -\u003e \"if (len(payload) \u003c= maxBodySize || true) \u0026\u0026 !wu.MixesNLRIFields() {\""
   },
   {
     "rid": "RFC4271-9.2-10",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_forward_oversize_route_test.go::TestRFC4271RelayedRouteTooLargeForThePeerIsWithheld",
     "unit-sha": "7e0752a53d3597ae",
     "claim-sha": "71b8db6f0dd25d93",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_body.go::buildFwdBody",
-    "producer-sha": "46b79738a3236d93",
-    "break": "body of buildFwdBody replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "c551dd87523d1091",
+    "break": "line 424: \"result.rawBodies = append(result.rawBodies, bodyOut)\" -\u003e \"return result, false\""
   }
 ]

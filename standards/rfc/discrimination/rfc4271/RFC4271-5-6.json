@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc4271_out_of_order_receive_test.go::TestRFC4271OutOfOrderAttributesReachTheReceivePathIntact",
     "unit-sha": "0dd5324d50dce0b7",
     "claim-sha": "52caabbd4614a5a6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/wire.go::Get",
     "producer-sha": "3b6b5118dd14f1f6",
-    "break": "body of Get replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 114: \"if i \u003c 0 {\" -\u003e \"if i \u003c 0 || (i \u003e 0 \u0026\u0026 a.index.At(i).Code \u003c a.index.At(i-1).Code) {\""
   },
   {
     "rid": "RFC4271-5-6",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/message/rfc4271_out_of_order_receive_test.go::TestRFC4271OutOfOrderAttributesReachTheReceivePathIntact",
     "unit-sha": "0dd5324d50dce0b7",
     "claim-sha": "7b3a1c8846e03119",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/wire.go::Get",
     "producer-sha": "3b6b5118dd14f1f6",
-    "break": "body of Get replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 114: \"if i \u003c 0 {\" -\u003e \"if i \u003c 0 || (i \u003e 1 \u0026\u0026 a.index.At(0).Code \u003e a.index.At(1).Code \u0026\u0026 a.index.At(1).Code \u003e a.index.At(2).Code) {\""
   }
 ]

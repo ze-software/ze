@@ -1,25 +1,25 @@
 [
   {
     "rid": "RFC4271-9.1.1-2",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers",
-    "unit-sha": "2b5a2353cd70f9d1",
-    "claim-sha": "5999be82693d79f5",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_local_pref.go::applyFactsLocalPref",
-    "producer-sha": "7ff68f32e189ebc3",
-    "break": "body of applyFactsLocalPref replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC4271-9.1.1-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers",
     "unit-sha": "2b5a2353cd70f9d1",
     "claim-sha": "679e6067e1b473dc",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/filter_ordered.go::Reactor.runIngressPolicyChainMeta",
-    "producer-sha": "1434aa47d5cd0c08",
-    "break": "body of Reactor.runIngressPolicyChainMeta replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/filter_ordered.go::runIngressPolicyChainMeta",
+    "producer-sha": "0558dca08a96416c",
+    "break": "line 241: \"modifiedPayload: res.modifiedPayload,\" -\u003e \"modifiedPayload: nil,\""
+  },
+  {
+    "rid": "RFC4271-9.1.1-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers",
+    "unit-sha": "2b5a2353cd70f9d1",
+    "claim-sha": "5999be82693d79f5",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_local_pref.go::applyFactsLocalPref",
+    "producer-sha": "7ff68f32e189ebc3",
+    "break": "line 113: \"mods.Op(uint8(attribute.AttrLocalPref), filterapi.AttrModSet, localPrefDefault[:])\" -\u003e \"mods.Op(uint8(attribute.AttrLocalPref), filterapi.AttrModSet, []byte{0, 0, 0, 200})\""
   },
   {
     "rid": "RFC4271-9.1.1-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers",
     "unit-sha": "91aee891bdd42af1",
     "claim-sha": "02f730ce7c1d594e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_wire.go::writeAnnounceUpdate",
     "producer-sha": "b03f3f808f3c31fe",
-    "break": "body of writeAnnounceUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 537: \"lpVal := uint32(100)\" -\u003e \"lpVal := uint32(0)\""
   }
 ]

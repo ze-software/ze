@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator",
     "unit-sha": "204eba4c90757a80",
     "claim-sha": "c7910e9a8bda4e11",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateNextHop",
     "producer-sha": "96cca8c64677d046",
-    "break": "body of aggregateNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 478: \"if allSame {\" -\u003e \"if allSame || firstNH.IsValid() {\""
   },
   {
     "rid": "RFC4271-9.2.2.2-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator",
     "unit-sha": "204eba4c90757a80",
     "claim-sha": "b7c31512b4b63d2d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateNextHop",
     "producer-sha": "96cca8c64677d046",
-    "break": "body of aggregateNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 478: \"if allSame {\" -\u003e \"if allSame \u0026\u0026 false {\""
   }
 ]

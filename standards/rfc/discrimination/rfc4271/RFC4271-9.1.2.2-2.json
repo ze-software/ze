@@ -1,25 +1,25 @@
 [
   {
     "rid": "RFC4271-9.1.2.2-2",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go::TestRFC4271OrdinarySelectedMEDSurvivesRawEgressRemoval",
-    "unit-sha": "6c8a95f0262002d2",
-    "claim-sha": "81c3367aa3e46696",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_med.go::applyFactsMED",
-    "producer-sha": "7a8d013aec5b5395",
-    "break": "body of applyFactsMED replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC4271-9.1.2.2-2",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go::TestRFC4271OrdinarySelectedMEDSurvivesRawEgressRemoval",
     "unit-sha": "6c8a95f0262002d2",
     "claim-sha": "a71e02e5e8ae37de",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_med.go::applyFactsMED",
     "producer-sha": "7a8d013aec5b5395",
-    "break": "body of applyFactsMED replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 163: \"if src.present \u0026\u0026 !base.present \u0026\u0026 !modsSetMED(mods) \u0026\u0026 wireu.PayloadAdvertisesNLRI(basePayload) {\" -\u003e \"if src.present \u0026\u0026 wireu.PayloadAdvertisesNLRI(basePayload) {\""
+  },
+  {
+    "rid": "RFC4271-9.1.2.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_ordinary_med_readvertisement_test.go::TestRFC4271OrdinarySelectedMEDSurvivesRawEgressRemoval",
+    "unit-sha": "6c8a95f0262002d2",
+    "claim-sha": "81c3367aa3e46696",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_med.go::applyFactsMED",
+    "producer-sha": "7a8d013aec5b5395",
+    "break": "line 163: \"if src.present \u0026\u0026 !base.present \u0026\u0026 !modsSetMED(mods) \u0026\u0026 wireu.PayloadAdvertisesNLRI(basePayload) {\" -\u003e \"if src.present \u0026\u0026 !base.present \u0026\u0026 !modsSetMED(mods) \u0026\u0026 wireu.PayloadAdvertisesNLRI(basePayload) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-9.1.2.2-2",

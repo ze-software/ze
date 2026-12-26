@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go::TestRFC4271EstablishedUpdateErrorReleasesTheConnection",
     "unit-sha": "c9c6d3b7b88457e2",
     "claim-sha": "f2a877189e36b533",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::rfc7606ResetNotification",
-    "producer-sha": "40d1d1c9b91bf58f",
-    "break": "body of rfc7606ResetNotification replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "95a30aa6ab56ee0d",
+    "break": "line 792: \"s.logNotifyErr(conn, notification.ErrorCode, notification.ErrorSubcode, notification.Data)\" -\u003e \"s.logNotifyErr(conn, message.NotifyCease, notification.ErrorSubcode, notification.Data)\""
   },
   {
     "rid": "RFC4271-6.7-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go::TestRFC4271OpenConfirmUpdateIsAnFSMError",
     "unit-sha": "20db3ed37590dd8e",
     "claim-sha": "00a7273186d027b3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_handlers.go::fsmMessageEvent",
     "producer-sha": "23a69cb33f865b9a",
-    "break": "body of fsmMessageEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 423: \"s.notifyFSMMessageError(state, received)\" -\u003e \"s.logNotifyErr(s.Conn(), message.NotifyCease, 0, nil)\""
   },
   {
     "rid": "RFC4271-6.7-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go::TestRFC4271OpenSentUnexpectedMessageIsAnFSMError",
     "unit-sha": "9b6e3d58dc4a91a9",
     "claim-sha": "817cf792310d4ae8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_handlers.go::fsmMessageEvent",
     "producer-sha": "23a69cb33f865b9a",
-    "break": "body of fsmMessageEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 423: \"s.notifyFSMMessageError(state, received)\" -\u003e \"s.logNotifyErr(s.Conn(), message.NotifyCease, 0, nil)\""
   },
   {
     "rid": "RFC4271-6.7-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List",
     "unit-sha": "eb8f9681b85ba55d",
     "claim-sha": "49dedd0f7efdd40d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/fsm/timer.go::fireHold",
     "producer-sha": "e5bd69b76f532126",
-    "break": "body of fireHold replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 326: \"if cb != nil {\" -\u003e \"if cb != nil \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-6.7-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported",
     "unit-sha": "aa6e7555421f1cb2",
     "claim-sha": "1f7e39d6207323e2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_read.go::notifyHeaderErr",
     "producer-sha": "ae809d392da3b39f",
-    "break": "body of notifyHeaderErr replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 387: \"s.logNotifyErr(conn, message.NotifyMessageHeader, message.NotifyHeaderBadLength, header[16:18])\" -\u003e \"s.logNotifyErr(conn, message.NotifyCease, message.NotifyHeaderBadLength, header[16:18])\""
   },
   {
     "rid": "RFC4271-6.7-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentErrorReleasesTheConnection",
     "unit-sha": "1727c565db21ca95",
     "claim-sha": "4163c6c4b332e6b8",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_handlers.go::handleOpen",
-    "producer-sha": "45b04fd61eb6c854",
-    "break": "body of handleOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_handlers.go::validateOpenLocked",
+    "producer-sha": "c18f3b8e6fbdbb2f",
+    "break": "line 199: \"message.NotifyOpenMessage,\" -\u003e \"message.NotifyCease,\""
   },
   {
     "rid": "RFC4271-6.7-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease",
     "unit-sha": "1448456242c71469",
     "claim-sha": "6dc57ce0c7010c6c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_prefix.go::checkPrefixLimits",
-    "producer-sha": "7bcb2d1439b79d0f",
-    "break": "body of checkPrefixLimits replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "6e99930d558328ce",
+    "break": "line 646: \"if n, d := s.applyPrefixCheck(sec.fk, delta); n != nil || d {\" -\u003e \"if n, d := s.applyPrefixCheck(sec.fk, delta); (n != nil || d) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-6.7-1",
@@ -82,9 +82,9 @@
     "unit": "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire",
     "unit-sha": "8a3a72595adb2e68",
     "claim-sha": "9215fc4795a8e6f5",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_handlers.go::handleOpen",
-    "producer-sha": "45b04fd61eb6c854",
-    "break": "body of handleOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_handlers.go::refuseUnexpectedOpenLocked",
+    "producer-sha": "3c71b2a3dd9bd718",
+    "break": "line 138: \"s.notifyFSMMessageError(s.fsm.State(), msgtype.TypeOPEN)\" -\u003e \"s.logNotifyErr(s.Conn(), message.NotifyCease, 0, nil)\""
   }
 ]

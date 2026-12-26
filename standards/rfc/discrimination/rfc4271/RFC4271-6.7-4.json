@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease",
     "unit-sha": "1448456242c71469",
     "claim-sha": "b3a50cb3a38d1cb9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_prefix.go::checkPrefixLimits",
-    "producer-sha": "7bcb2d1439b79d0f",
-    "break": "body of checkPrefixLimits replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "6e99930d558328ce",
+    "break": "line 642: \"if delta \u003c 0 || !hasLimits {\" -\u003e \"if delta \u003c 0 || !hasLimits || true {\""
   },
   {
     "rid": "RFC4271-6.7-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitWithoutTeardownSendsNoCease",
     "unit-sha": "9fd564337f83f938",
     "claim-sha": "e81d1c921eefc18e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_prefix.go::checkPrefixLimits",
-    "producer-sha": "7bcb2d1439b79d0f",
-    "break": "body of checkPrefixLimits replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "6e99930d558328ce",
+    "break": "line 647: \"return n, d\" -\u003e \"if n == nil { n = buildPrefixNotification(sec.fk, 0) }; return n, d\""
   }
 ]

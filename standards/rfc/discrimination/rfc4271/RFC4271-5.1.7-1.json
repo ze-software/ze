@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator",
     "unit-sha": "204eba4c90757a80",
     "claim-sha": "2735491707d3cf53",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateOwnAggregator",
     "producer-sha": "76e38e70a6a717b9",
-    "break": "body of aggregateOwnAggregator replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 613: \"if !rule.IncludeAggregator {\" -\u003e \"if !rule.IncludeAggregator || true {\""
   },
   {
     "rid": "RFC4271-5.1.7-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator",
     "unit-sha": "204eba4c90757a80",
     "claim-sha": "f945a4445354d50c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateOwnAggregator",
     "producer-sha": "76e38e70a6a717b9",
-    "break": "body of aggregateOwnAggregator replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 613: \"if !rule.IncludeAggregator {\" -\u003e \"if !rule.IncludeAggregator \u0026\u0026 false {\""
   },
   {
     "rid": "RFC4271-5.1.7-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/rfc4271_aggregate_wire_test.go::TestRFC4271AggregateWireEncodingFor2Byte4ByteEBGPAndIPv6",
     "unit-sha": "97d100fe33693d88",
     "claim-sha": "cc09acb9492c1721",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::reactorAPIAdapter.planBatchAttrs",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::planBatchAttrs",
     "producer-sha": "31ba94c65a5d4d21",
-    "break": "body of reactorAPIAdapter.planBatchAttrs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 2457: \"if srcASN4 \u0026\u0026 !facts.asn4 {\" -\u003e \"if srcASN4 \u0026\u0026 !facts.asn4 \u0026\u0026 false {\""
   }
 ]
