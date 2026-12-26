@@ -473,10 +473,13 @@ verdict.
 The route, in order:
 
 1. Hand ONLY the unit, its authoritative source (RFC + section, spec AC, or
-   contract doc), and the HEAD test to a fresh agent running `ze-test-judge`
-   (without your diff or explanation). Once the judge returns its independently
-   derived expectations, send the proposed diff and your one-paragraph reason
-   for its verdict.
+   contract doc), and the HEAD test to a fresh agent running `ze-test-judge` on
+   the primary model (`inherit`, never a lightweight model), without your diff
+   or explanation. Once the judge returns its independently derived
+   expectations, send the proposed diff for a provisional verdict and then your
+   one-paragraph reason and producing code (for RFC-tagged or security-critical
+   tests, send the diff before the explanation). Stage 1's derived obligation
+   cannot be overturned without a verbatim normative quote that Stage 1 missed.
 2. On APPROVE the judge records its verdict, for one test at a time:
    `./le test weakened approve unit <package>.<TestName> reason "<the judge's verdict>"`.
    The row goes to `tmp/commit-weakening-approved-<session>.md`, keyed on the

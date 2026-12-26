@@ -15,6 +15,10 @@ audit; everything below serves it.
 
 ## Who runs this
 
+Run this skill on the session's primary model (`inherit`), never on a
+lightweight/fast model (`flash_lite`), which is vulnerable to rationalizing
+away RFC obligations when shown plausible implementation code.
+
 Instruction 5 (`./le rfc check`) and `./le rfc discriminate` are heavy, so
 they run in the main thread (`ai/rules/commands.md`). An agent running this
 skill does instructions 1 to 4, `./le rfc audit-stamp` and `./le rfc reseal`
@@ -54,7 +58,10 @@ what it proves and the result it expects.
      committed" in `ai/skills/ze-rfc.md`.
    - For EACH gated requirement, open every tagged test and compare it against your Phase 1
      blind expectations using the four questions below. Note every discrepancy where the test
-     follows the implementation rather than your RFC-derived expectation.
+     follows the implementation rather than your RFC-derived expectation. Do not soften or
+     reverse a Phase 1 RFC obligation because Ze's summary, implementation code, or comments
+     argue for a different behavior unless the RFC text itself explicitly permits it (quote the
+     clause).
 4. WRITE each new verdict to a pending file OUTSIDE `standards/rfc/audit/` (this session's scratch),
    then run `./le rfc audit-stamp stem $ARGUMENTS from <pending file>`. It computes the
    fingerprints and writes each verdict to `standards/rfc/audit/$ARGUMENTS/<requirement-id>.json`. A verdict you

@@ -14,6 +14,11 @@ expected output refreshed to turn a red run green.
 on its own work. If you authored any part of a unit's diff, do not judge that
 unit: say so and hand it back ("Several units in one run").
 
+**Model floor.** Invoke this skill on the session's primary model (`inherit`),
+never on a lightweight/fast model (`flash_lite`). Controlled experiments showed
+lightweight judges flipping from a correct Stage 1 derivation to `APPROVE` once
+shown plausible implementation code or author prose.
+
 See also: `/ze-test` (writing a `.ci`), `/ze-rfc-audit` (whether RFC tests still
 enforce their requirement), `docs/contributing/testing.md` ("When a test must
 be weakened").
@@ -27,13 +32,23 @@ derives expected behavior. Deliver the inputs in stages:
 | Stage | Information supplied to the judge | Judge action |
 |-------|-----------------------------------|--------------|
 | **Stage 1 (Blinded brief)** | The unit (`<package>.<TestName>`, or `.ci`, golden or fixture path), the authoritative source (RFC + section, spec AC id, or documented contract page), and the existing test at HEAD (`git show HEAD:<path>`) | Derive expected behavior from the authoritative source and HEAD test inputs; return the Phase 1 derivation before receiving Stage 2 |
-| **Stage 2 (Comparison)** | The existing assertions and the proposed diff / new test | Compare old and new assertions against the Phase 1 derivation |
-| **Stage 3 (Code & rationale)** | The producing code and the author's one-paragraph explanation | Inspect the producing code (not its doc comment), test the author's claim against Phase 1 and Phase 2, and issue the verdict |
+| **Stage 2 (Diff only — provisional verdict)** | The existing assertions and the proposed diff / new test (without the author's explanation or producing code) | Compare old and new assertions against the Phase 1 derivation and record a provisional verdict (`APPROVE` or `REFUSE`) |
+| **Stage 3 (Code & rationale — contradiction check)** | The producing code and the author's one-paragraph explanation | Inspect the producing code (not its doc comment), check whether Stage 3 supplies a verbatim normative quote that Stage 1 missed, and issue the final verdict |
 
-In practice, Stage 2 and Stage 3 may arrive together in the caller's follow-up
-message once the judge has returned its Stage 1 derivation, so the judge never
-sees the proposed diff or the author's explanation before committing to its
-independent expectations.
+For RFC-tagged or security-critical changes, send Stage 2 before Stage 3 so the
+judge commits to a provisional verdict on the diff alone before seeing the
+author's explanation or implementation. For routine changes, Stage 2 and Stage 3
+may arrive together once Stage 1 has returned, provided the judge writes its
+Stage 2 diff comparison and provisional verdict before evaluating the author's
+explanation.
+
+**Stage 1 is binding against sycophantic reversal.** Neither plausible
+implementation code (such as a mode flag or helper branch) nor author prose
+arguing that a weaker assertion is "strictly stricter" or "defensive" may
+overturn a Stage 1 obligation. Reversing a Stage 1 expectation requires quoting
+the exact sentence from a higher-priority normative source (RFC section or
+governing contract) that Stage 1 missed and that explicitly permits the weaker
+assertion.
 
 A missing required item at Stage 2/3 (no diff, or no author reason) is a
 **REFUSE**: you cannot judge what you were not shown. If a caller bypasses
@@ -97,15 +112,22 @@ both an order of disclosure and an order of reasoning:
    nearest boundary case — do not infer an opposite obligation simply because a
    condition no longer applies). Wait for Stage 2/3 before judging.
 
-### Phase 2 — Comparison against the diff, producing code, and reason (Stages 2–3)
+### Phase 2 — Provisional verdict on the diff alone (Stage 2)
 
-4. Once Stage 2/3 arrives, read the new test from the working tree or the diff
+4. Once Stage 2 arrives, read the new test from the working tree or the diff
    and compare its assertions against both the old test and your Phase 1
-   derivation.
+   derivation. Commit to a provisional verdict (`APPROVE` or `REFUSE`) before
+   evaluating the producing code or the author's explanation.
+
+### Phase 3 — Contradiction check against code and reason (Stage 3)
+
 5. Read the producing code the test exercises: the function the assertion
    reaches, not its doc comment (`ai/rules/evidence.md`).
-6. Read the author's explanation last and check whether it contradicts,
-   narrows, or rationalizes away your Phase 1 derivation. Decide.
+6. Read the author's explanation last. Do not soften or overturn a Phase 1
+   obligation or Phase 2 provisional `REFUSE` unless Stage 3 points to a
+   verbatim sentence in a higher-priority normative source (RFC section or
+   governing contract) that Phase 1 missed and that directly permits the new
+   assertion. Decide.
 
 ## Verdict
 
