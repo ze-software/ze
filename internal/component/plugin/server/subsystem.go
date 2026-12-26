@@ -15,11 +15,17 @@ import (
 	"sync/atomic"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+var (
+	_ dispatch.SubsystemRouter = (*SubsystemManager)(nil)
+	_ dispatch.SubsystemTarget = (*SubsystemHandler)(nil)
 )
 
 var errSubsystemConnectionClosedBeforeProtocol = errors.New("subsystem connection closed before protocol")
@@ -518,6 +524,26 @@ func (m *SubsystemManager) FindHandler(command string) *SubsystemHandler {
 	return findHandlerByCommand(m.handlers, command)
 }
 
+// FindSubsystemHandler implements dispatch.SubsystemRouter. It returns a true
+// nil interface when no subsystem handles command.
+func (m *SubsystemManager) FindSubsystemHandler(command string) dispatch.SubsystemTarget {
+	h := m.FindHandler(command)
+	if h == nil {
+		return nil
+	}
+	return h
+}
+
+// MaxCommandTokens implements dispatch.SubsystemRouter.
+func (m *SubsystemManager) MaxCommandTokens() int {
+	return m.maxCommandTokens()
+}
+
+// HasCommandPath implements dispatch.SubsystemRouter.
+func (m *SubsystemManager) HasCommandPath(path string) bool {
+	return m.hasCommandPath(path)
+}
+
 // maxCommandTokens returns the maximum token count among all commands declared
 // by registered subsystems. After Freeze(), uses lock-free atomic.Load on the
 // frozen snapshot. Before Freeze(), computes directly under RLock without
@@ -554,7 +580,7 @@ func (h *SubsystemHandler) maxCommandTokens() int {
 	defer h.mu.RUnlock()
 	maxTok := 0
 	for _, cmd := range h.commands {
-		if n := commandTokenCount(cmd); n > maxTok {
+		if n := dispatch.CommandTokenCount(cmd); n > maxTok {
 			maxTok = n
 		}
 	}
@@ -607,6 +633,11 @@ func findHandlerByCommand(handlers map[string]*SubsystemHandler, command string)
 		}
 	}
 	return nil
+}
+
+// MatchCommand implements dispatch.SubsystemTarget.
+func (h *SubsystemHandler) MatchCommand(input string) string {
+	return h.matchCommand(input)
 }
 
 // matchCommand answers the longest command this subsystem declares that

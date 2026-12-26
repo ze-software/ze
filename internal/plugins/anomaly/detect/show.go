@@ -10,7 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/anomalyevent"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -24,15 +24,15 @@ func init() {
 	})
 	command.RegisterAddressFields([]string{cmdShowAnomalyDetect}, "entity")
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-anomaly:show-anomaly",
 			Handler:    handleShowAnomaly,
 		},
 	)
 }
 
-func handleShowAnomaly(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowAnomaly(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := loadGlobalDetector()
 	if d == nil {
 		return &plugin.Response{

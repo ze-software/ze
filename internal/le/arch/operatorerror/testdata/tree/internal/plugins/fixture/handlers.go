@@ -8,14 +8,14 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/rpc"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-var handlers []pluginserver.Handler
+var handlers []plugindispatch.Handler
 
-func handlePlain(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func handlePlain(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	if args.Len() == 0 {
 		return nil, errors.New("peer not found")
 	}
@@ -26,22 +26,22 @@ func handlePlain(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*p
 	return nil, &opererr.Error{}
 }
 
-func handleTyped(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func handleTyped(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	if args.Len() == 0 {
 		return nil, opererr.New("peer not found", "no session is configured", "ze config edit")
 	}
 	return nil, opererr.Wrap(errors.New("eof"), "peer refused", "the session is down", "show bgp peer")
 }
 
-func handlePassThrough(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handlePassThrough(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	if err := work(); err != nil {
 		return nil, err
 	}
 	return nil, nil
 }
 
-func forward(name string) pluginserver.Handler {
-	return func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forward(name string) plugindispatch.Handler {
+	return func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return nil, errors.New("forward refused: " + name)
 	}
 }

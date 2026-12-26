@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -27,7 +28,7 @@ const (
 // registerDeclaredCommands runs a Stage 1 command list through the path the
 // daemon takes: the conversion of the declaration, then the registration of
 // the process's commands.
-func registerDeclaredCommands(t *testing.T, registry *CommandRegistry, commands []rpc.CommandDecl) {
+func registerDeclaredCommands(t *testing.T, registry *dispatch.CommandRegistry, commands []rpc.CommandDecl) {
 	t.Helper()
 	require.NoError(t, stage1.ValidateTimeoutDecls(commands))
 	proc := process.NewProcess(plugin.PluginConfig{Name: "query"})
@@ -40,13 +41,13 @@ func registerDeclaredCommands(t *testing.T, registry *CommandRegistry, commands 
 //
 // VALIDATES: CommandDecl.Timeout, in whole seconds, becomes the registered
 // command's Timeout through registrationFromRPC and registerProcessCommands,
-// and a command that declares none gets DefaultCommandTimeout.
+// and a command that declares none gets dispatch.DefaultCommandTimeout.
 // PREVENTS: a plugin command cut at 30 seconds whatever bound it declared.
 //
 // MUTATION: drop Timeout from the CommandDef registerProcessCommands builds.
-// The bounded command then reads DefaultCommandTimeout.
+// The bounded command then reads dispatch.DefaultCommandTimeout.
 func TestDeclaredCommandTimeoutReachesTheRegistry(t *testing.T) {
-	registry := newCommandRegistry()
+	registry := dispatch.NewCommandRegistry()
 	registerDeclaredCommands(t, registry, []rpc.CommandDecl{
 		{Name: boundedCommand, Timeout: rpc.CommandTimeoutCeilingSeconds},
 		{Name: unboundedCommand},
@@ -58,7 +59,7 @@ func TestDeclaredCommandTimeoutReachesTheRegistry(t *testing.T) {
 
 	unbounded := registry.Lookup(unboundedCommand)
 	require.NotNil(t, unbounded)
-	assert.Equal(t, DefaultCommandTimeout, unbounded.Timeout)
+	assert.Equal(t, dispatch.DefaultCommandTimeout, unbounded.Timeout)
 }
 
 // TestDeclaredCommandTimeoutBounds judges the bound at each edge of its range.
@@ -93,10 +94,10 @@ const (
 )
 
 // declaredBoundBudget is the budget a proxy to boundedCommand needs: its
-// declared hour plus proxyDeadlineMargin.
-const declaredBoundBudget = time.Duration(rpc.CommandTimeoutCeilingSeconds)*time.Second + proxyDeadlineMargin
+// declared hour plus dispatch.ProxyDeadlineMargin.
+const declaredBoundBudget = time.Duration(rpc.CommandTimeoutCeilingSeconds)*time.Second + dispatch.ProxyDeadlineMargin
 
-func answerNothing(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+func answerNothing(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{}, nil
 }
 
@@ -104,8 +105,8 @@ func answerNothing(*CommandContext, command.ValidatedArgs) (*plugin.Response, er
 // proxy to the bounded command, to the undeclared one and to one no plugin
 // registers, a proxy whose registration states its own hook, and a builtin
 // that proxies to nothing.
-func queryProxyRegistrations() []RPCRegistration {
-	return []RPCRegistration{
+func queryProxyRegistrations() []dispatch.RPCRegistration {
+	return []dispatch.RPCRegistration{
 		{WireMethod: proxyBoundedMethod, Handler: answerNothing, PluginCommand: boundedCommand},
 		{WireMethod: "ze-query:show-image", Handler: answerNothing, PluginCommand: unboundedCommand},
 		{WireMethod: "ze-query:create-other", Handler: answerNothing, PluginCommand: proxyAbsentName},
@@ -127,7 +128,7 @@ func queryProxyPaths() map[string]string {
 	}
 }
 
-func registerQueryPlugin(t *testing.T, d *Dispatcher) {
+func registerQueryPlugin(t *testing.T, d *dispatch.Dispatcher) {
 	t.Helper()
 	registerDeclaredCommands(t, d.Registry(), []rpc.CommandDecl{
 		{Name: boundedCommand, Timeout: rpc.CommandTimeoutCeilingSeconds},
@@ -136,11 +137,11 @@ func registerQueryPlugin(t *testing.T, d *Dispatcher) {
 }
 
 // budgetOf resolves the budget of the command d registered under name.
-func budgetOf(t *testing.T, d *Dispatcher, ctx *CommandContext, name string) time.Duration {
+func budgetOf(t *testing.T, d *dispatch.Dispatcher, ctx *dispatch.CommandContext, name string) time.Duration {
 	t.Helper()
 	cmd := d.Lookup(name)
 	require.NotNil(t, cmd, "the loader did not register %q", name)
-	return d.resolveHandlerTimeout(ctx, cmd, command.ValidatedArgs{})
+	return d.ResolveHandlerTimeout(ctx, cmd, command.ValidatedArgs{})
 }
 
 // binaryCommandSchema answers the YANG command model linked into this test
@@ -167,8 +168,8 @@ func binaryCommandPaths(t *testing.T) map[string][]string {
 	return paths
 }
 
-func pluginCaller() *CommandContext {
-	return &CommandContext{Process: process.NewProcess(plugin.PluginConfig{Name: "caller"})}
+func pluginCaller() *dispatch.CommandContext {
+	return &dispatch.CommandContext{Process: process.NewProcess(plugin.PluginConfig{Name: "caller"})}
 }
 
 // TestLoadBuiltinsGivesAProxyTheDeclaredBound loads builtin proxies through
@@ -176,7 +177,7 @@ func pluginCaller() *CommandContext {
 // each registered command.
 //
 // VALIDATES: an operator dispatch of a proxy to a plugin command declaring one
-// hour runs under that hour plus proxyDeadlineMargin; a proxy to a command
+// hour runs under that hour plus dispatch.ProxyDeadlineMargin; a proxy to a command
 // with no declared bound, or to one no plugin registered, keeps the operator
 // default; a plugin-originated dispatch of a proxy runs unbounded, its
 // forwarded call bounded by routeToProcess alone; a hook the registration
@@ -188,21 +189,20 @@ func pluginCaller() *CommandContext {
 // MUTATION: drop ProxyTimeout from the RegisterOptions LoadBuiltins builds.
 // The bounded proxy's operator budget is then the 60-second default.
 func TestLoadBuiltinsGivesAProxyTheDeclaredBound(t *testing.T) {
-	saved := registeredRPCs
-	t.Cleanup(func() { registeredRPCs = saved })
-	registeredRPCs = append(append([]RPCRegistration(nil), saved...), queryProxyRegistrations()...)
+	saved := dispatch.AllBuiltinRPCs()
+	t.Cleanup(dispatch.SwapBuiltinRPCs(append(saved, queryProxyRegistrations()...)))
 
 	schema := binaryCommandSchema(t)
 	paths := yang.WireMethodToPath(schema)
 	maps.Copy(paths, queryProxyPaths())
-	d := NewDispatcher()
-	require.NoError(t, LoadBuiltins(d, paths, nil, nil, yang.PathToArgDefs(schema), yang.BuildCommandTree(schema)))
+	d := dispatch.NewDispatcher()
+	require.NoError(t, dispatch.LoadBuiltins(d, paths, nil, nil, yang.PathToArgDefs(schema), yang.BuildCommandTree(schema)))
 	registerQueryPlugin(t, d)
 
 	assert.Equal(t, declaredBoundBudget, budgetOf(t, d, nil, proxyBoundedName))
-	assert.Equal(t, defaultHandlerTimeout, budgetOf(t, d, nil, proxyUndeclared))
-	assert.Equal(t, defaultHandlerTimeout, budgetOf(t, d, nil, proxyAbsentName))
-	assert.Equal(t, defaultHandlerTimeout, budgetOf(t, d, nil, plainBuiltinName))
+	assert.Equal(t, dispatch.DefaultHandlerTimeout, budgetOf(t, d, nil, proxyUndeclared))
+	assert.Equal(t, dispatch.DefaultHandlerTimeout, budgetOf(t, d, nil, proxyAbsentName))
+	assert.Equal(t, dispatch.DefaultHandlerTimeout, budgetOf(t, d, nil, plainBuiltinName))
 	assert.Equal(t, hookedProxyBudget, budgetOf(t, d, nil, hookedProxyName))
 
 	caller := pluginCaller()
@@ -215,7 +215,7 @@ func TestLoadBuiltinsGivesAProxyTheDeclaredBound(t *testing.T) {
 // two YANG paths through loadBuiltinsWithAliases.
 //
 // VALIDATES: every alias of a proxy to a plugin command declaring one hour runs
-// an operator dispatch under that hour plus proxyDeadlineMargin, and a
+// an operator dispatch under that hour plus dispatch.ProxyDeadlineMargin, and a
 // plugin-originated one unbounded.
 // PREVENTS: the aliased loader registering a proxy with the operator default
 // while LoadBuiltins honors the declared bound.
@@ -224,10 +224,10 @@ func TestLoadBuiltinsGivesAProxyTheDeclaredBound(t *testing.T) {
 // builds. Both aliases then read the 60-second default.
 func TestAliasedBuiltinsGiveAProxyTheDeclaredBound(t *testing.T) {
 	const alias = "create query picture reference"
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	paths := binaryCommandPaths(t)
 	paths[proxyBoundedMethod] = []string{proxyBoundedName, alias}
-	require.NoError(t, loadBuiltinsWithAliases(d, queryProxyRegistrations()[:1], paths, nil, nil, nil, nil))
+	require.NoError(t, dispatch.LoadBuiltinsWithAliases(d, queryProxyRegistrations()[:1], paths, nil, nil, nil, nil))
 	registerQueryPlugin(t, d)
 
 	for _, name := range []string{proxyBoundedName, alias} {
@@ -239,25 +239,25 @@ func TestAliasedBuiltinsGiveAProxyTheDeclaredBound(t *testing.T) {
 // TestPluginProxyBudgetFollowsTheOperatorDefault resolves a proxy's budget
 // under an operator default set below and above the declared bound.
 //
-// VALIDATES: the declared bound plus proxyDeadlineMargin raises the operator
+// VALIDATES: the declared bound plus dispatch.ProxyDeadlineMargin raises the operator
 // default in force (effectiveHandlerTimeout), never the constant 60 seconds:
 // a default of 10 seconds is raised to 35 for a command bound by the 30-second
-// DefaultCommandTimeout, and a default of two hours is kept over the declared
+// dispatch.DefaultCommandTimeout, and a default of two hours is kept over the declared
 // hour.
 // PREVENTS: a proxy's budget cutting an operator default longer than the
 // declared bound, or a default shorter than 60 seconds cutting the bound.
 //
 // MUTATION: in operatorHandlerTimeout, answer the proxy budget only when it
-// passes defaultHandlerTimeout, and the operator default otherwise. The
+// passes dispatch.DefaultHandlerTimeout, and the operator default otherwise. The
 // two-hour default then reads one hour and five seconds for the bounded proxy,
 // and the 10-second default reads 10 seconds for the undeclared one.
 func TestPluginProxyBudgetFollowsTheOperatorDefault(t *testing.T) {
-	d := NewDispatcher()
-	require.NoError(t, loadBuiltinsWithAliases(d, queryProxyRegistrations(), binaryCommandPaths(t), nil, nil, nil, nil))
+	d := dispatch.NewDispatcher()
+	require.NoError(t, dispatch.LoadBuiltinsWithAliases(d, queryProxyRegistrations(), binaryCommandPaths(t), nil, nil, nil, nil))
 	registerQueryPlugin(t, d)
 
 	d.setHandlerTimeout(10 * time.Second)
-	assert.Equal(t, DefaultCommandTimeout+proxyDeadlineMargin, budgetOf(t, d, nil, proxyUndeclared))
+	assert.Equal(t, dispatch.DefaultCommandTimeout+dispatch.ProxyDeadlineMargin, budgetOf(t, d, nil, proxyUndeclared))
 	assert.Equal(t, 10*time.Second, budgetOf(t, d, nil, proxyAbsentName))
 	assert.Equal(t, 10*time.Second, budgetOf(t, d, nil, plainBuiltinName))
 
@@ -265,5 +265,5 @@ func TestPluginProxyBudgetFollowsTheOperatorDefault(t *testing.T) {
 	assert.Equal(t, 2*time.Hour, budgetOf(t, d, nil, proxyBoundedName))
 	assert.Equal(t, 2*time.Hour, budgetOf(t, d, nil, proxyUndeclared))
 
-	assert.Nil(t, d.proxyHandlerTimeout(&RPCRegistration{WireMethod: "ze-query:show"}))
+	assert.Nil(t, d.proxyHandlerTimeout(&dispatch.RPCRegistration{WireMethod: "ze-query:show"}))
 }

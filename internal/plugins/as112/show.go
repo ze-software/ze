@@ -8,7 +8,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // handleShowAS112 answers `show as112`. It reads the published state
@@ -18,7 +18,7 @@ import (
 // signature.
 //
 //nolint:unparam // handler signature fixed by pluginserver.RPCRegistration
-func handleShowAS112(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowAS112(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	st := loadState()
 	if st == nil {
 		data := plugin.Map{"enabled": false}

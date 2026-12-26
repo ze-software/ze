@@ -15,6 +15,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -250,7 +251,7 @@ func TestRPKIActivationDoesNotPollAnAbsentStore(t *testing.T) {
 	var sent []string
 	bridge.SetDispatchCommandArgs(func(_ context.Context, command string, args []string, peer string) (*rpc.DispatchCommandOutput, error) {
 		sent = append(sent, command)
-		_, err := server.Dispatcher().ForwardToPlugin(&pluginserver.CommandContext{Server: server}, command, args, peer)
+		_, err := server.Dispatcher().ForwardToPlugin(&plugindispatch.CommandContext{Server: server}, command, args, peer)
 		if err == nil {
 			return nil, errors.New("a server with no plugin answered " + command)
 		}

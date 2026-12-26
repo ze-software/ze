@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestDaemonRestartCommandRegistration proves that every command adapter can
@@ -43,13 +44,13 @@ func TestDaemonRestartDispatchRefusalIsAccounted(t *testing.T) {
 	accountant := &fakeAccountant{}
 	d.SetAccountingHook(accountant)
 	s := &Server{dispatcher: d}
-	ctx := &CommandContext{
+	ctx := &dispatch.CommandContext{
 		Server: s, RequestContext: context.Background(),
 		Username: "admin", RemoteAddr: "192.0.2.10:2200",
 	}
 	resp, err := d.Dispatch(ctx, "request restart")
 	require.Error(t, err, "an unwired lifecycle action must be refused")
-	require.NotErrorIs(t, err, ErrUnknownCommand, "restart must reach its registered owner")
+	require.NotErrorIs(t, err, dispatch.ErrUnknownCommand, "restart must reach its registered owner")
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "restart")
@@ -73,7 +74,7 @@ func TestDaemonRestartAuthorizationDeniesReader(t *testing.T) {
 	accountant := &fakeAccountant{}
 	d.SetAccountingHook(accountant)
 	s := &Server{dispatcher: d}
-	ctx := &CommandContext{
+	ctx := &dispatch.CommandContext{
 		Server: s, RequestContext: context.Background(),
 		Username: "reader", RemoteAddr: "192.0.2.11:2200",
 	}
@@ -81,7 +82,7 @@ func TestDaemonRestartAuthorizationDeniesReader(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, read.Status)
 	resp, err := d.Dispatch(ctx, "request restart")
-	require.ErrorIs(t, err, ErrUnauthorized)
+	require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Equal(t, []string{"show version", "request restart"}, accountant.starts)

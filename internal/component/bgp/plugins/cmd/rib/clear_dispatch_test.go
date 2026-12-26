@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -21,13 +22,13 @@ import (
 
 // ribClearDispatcher answers a dispatcher loaded the way the daemon loads its
 // builtins, and the argument definitions the same schema declares per path.
-func ribClearDispatcher(t *testing.T) (*pluginserver.Dispatcher, map[string][]command.ArgDef) {
+func ribClearDispatcher(t *testing.T) (*plugindispatch.Dispatcher, map[string][]command.ArgDef) {
 	t.Helper()
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load the embedded YANG modules")
 	defs := yang.PathToArgDefs(loader)
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(d, yang.WireMethodToPath(loader),
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(d, yang.WireMethodToPath(loader),
 		yang.PathToDescription(loader), yang.PathToHelp(loader), defs, yang.BuildCommandTree(loader)))
 	return d, defs
 }
@@ -47,7 +48,7 @@ func TestClearBgpRibBareIsRefused(t *testing.T) {
 	d, _ := ribClearDispatcher(t)
 	for _, line := range []string{cmdRibClearIn, cmdRibClearOut} {
 		t.Run(line, func(t *testing.T) {
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, line)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, line)
 			require.Error(t, err)
 			// A lone missing selector is the validator's held refusal, answered
 			// as an error response carrying the same text, as
@@ -85,7 +86,7 @@ func TestClearBgpRibUnkeyedValuesAreRefused(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.line, func(t *testing.T) {
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, tt.line)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, tt.line)
 			require.Error(t, err)
 			assert.Nil(t, resp)
 			assertSelectorRefusal(t, err, tt.path, tt.why, tt.path+" <selector>")
@@ -99,9 +100,9 @@ func TestClearBgpRibUnkeyedValuesAreRefused(t *testing.T) {
 // does not take, whose why says path takes no such word (followed by whyTail,
 // empty when the refusal carries no keyword hint), and whose fix is exactly
 // fix, alone on the last line.
-func assertLeftoverRefusal(t *testing.T, d *pluginserver.Dispatcher, line, path, refused, whyTail, fix string) {
+func assertLeftoverRefusal(t *testing.T, d *plugindispatch.Dispatcher, line, path, refused, whyTail, fix string) {
 	t.Helper()
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, line)
+	resp, err := d.Dispatch(&plugindispatch.CommandContext{}, line)
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -167,7 +168,7 @@ func TestClearBgpRibWholeFormsReachThePlugin(t *testing.T) {
 	require.NoError(t, err)
 	d := srv.Dispatcher()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
-	for _, result := range d.Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdRibClearIn}, {Name: cmdRibClearOut}}) {
+	for _, result := range d.Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdRibClearIn}, {Name: cmdRibClearOut}}) {
 		require.True(t, result.OK, "register %s: %s", result.Name, result.Error)
 	}
 	for _, line := range []string{
@@ -178,11 +179,11 @@ func TestClearBgpRibWholeFormsReachThePlugin(t *testing.T) {
 		cmdRibClearOut + " * family ipv4/unicast",
 	} {
 		t.Run(line, func(t *testing.T) {
-			resp, err := d.Dispatch(&pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}, line)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}, line)
 			if resp != nil {
 				assert.Empty(t, resp.Error)
 			}
-			require.ErrorIs(t, err, pluginserver.ErrPluginProcessNotRunning)
+			require.ErrorIs(t, err, plugindispatch.ErrPluginProcessNotRunning)
 		})
 	}
 }
@@ -214,7 +215,7 @@ func TestClearBgpRibArgs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			validated, err := command.ValidateArgs(tt.tail, defs[tt.path], nil)
 			require.NoError(t, err)
-			ctx := &pluginserver.CommandContext{Selectors: map[string]string{"selector": tt.tail[0]}, Peer: tt.tail[0]}
+			ctx := &plugindispatch.CommandContext{Selectors: map[string]string{"selector": tt.tail[0]}, Peer: tt.tail[0]}
 			args, refusal := ribClearArgs(ctx, validated, tt.path)
 			require.Nil(t, refusal)
 			assert.Equal(t, tt.want, args)
@@ -235,7 +236,7 @@ func TestClearBgpRibArgsExtraToken(t *testing.T) {
 	_, defs := ribClearDispatcher(t)
 	validated, err := command.ValidateArgs([]string{"*", "ipv4/unicast"}, defs[cmdRibClearOut], nil)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Peer: "*"}
+	ctx := &plugindispatch.CommandContext{Peer: "*"}
 	args, refusal := ribClearArgs(ctx, validated, cmdRibClearOut)
 	assert.Nil(t, args)
 	require.NotNil(t, refusal)
@@ -250,7 +251,7 @@ func TestClearBgpRibArgsExtraToken(t *testing.T) {
 // PREVENTS: the silent everything default the explicit-all rule removed.
 func TestClearBgpRibArgsNoSelector(t *testing.T) {
 	for _, path := range []string{cmdRibClearIn, cmdRibClearOut} {
-		args, refusal := ribClearArgs(&pluginserver.CommandContext{}, command.ValidatedArgs{}, path)
+		args, refusal := ribClearArgs(&plugindispatch.CommandContext{}, command.ValidatedArgs{}, path)
 		assert.Nil(t, args)
 		require.NotNil(t, refusal)
 		assert.Equal(t, plugin.StatusError, refusal.Status)

@@ -18,7 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
@@ -37,9 +37,9 @@ const (
 func init() {
 	registerFleetSourceBGPPeer()
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: wireBgpOverview, Handler: handleBgpOverview},
-		pluginserver.RPCRegistration{WireMethod: wireBgpPeers, Handler: handleBgpPeers},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: wireBgpOverview, Handler: handleBgpOverview},
+		plugindispatch.RPCRegistration{WireMethod: wireBgpPeers, Handler: handleBgpPeers},
 	)
 }
 
@@ -214,7 +214,7 @@ func ribStatusLine(famFilter string, selected []netip.Addr) string {
 // admit the line gets the same answer without the line being dispatched: the
 // plugin asked for the peers and not for the RIB, so a refusal logged against
 // it would report a request it never made.
-func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string, selected []netip.Addr) ribSummary {
+func fetchRIBSummary(ctx *plugindispatch.CommandContext, famFilter string, selected []netip.Addr) ribSummary {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return ribSummary{}
@@ -223,7 +223,7 @@ func fetchRIBSummary(ctx *pluginserver.CommandContext, famFilter string, selecte
 	if !pluginMayRun(ctx.Username, line) {
 		return ribSummary{}
 	}
-	subCtx := &pluginserver.CommandContext{
+	subCtx := &plugindispatch.CommandContext{
 		Server:               ctx.Server,
 		RequestContext:       ctx.Context(),
 		Sender:               plugin.OperatorSender(),
@@ -356,7 +356,7 @@ func mergeRibRouteCounts(row map[string]any, key string, counts map[string]ribRo
 // every `| limit` value before this runs. A name, IP or ASN selector that
 // selects no peer the caller may see is refused here, on every view, because
 // only the handler holds the peers (selector_refusal.go).
-func handleBgpPeers(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpPeers(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	families, errResp, err := parseLimitFamilies(validated)
 	if err != nil {
 		return errResp, err
@@ -407,7 +407,7 @@ func handleBgpPeers(ctx *pluginserver.CommandContext, validated command.Validate
 // each over every configured peer the caller may see. It takes no peer word
 // and no `| limit` key (docs/architecture/api/commands.md, Design decisions,
 // the second and third 2026-12-14 rows).
-func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpOverview(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	view, viewFault := selectViewPipe(validated, cmdBgp, pipeOpSummary, pipeOpStatus)
 	if viewFault != nil {
 		return plugin.OperatorErrorResponse(viewFault), viewFault
@@ -768,7 +768,7 @@ func liveAddresses(entries []*sessionFactEntry) []netip.Addr {
 // fetchSelectedRIBSummary asks the RIB for the figures of the live peers of a
 // selection alone, in the family the answer is scoped to. A selection with no
 // live peer asks nothing: the RIB holds no route of a peer with no session.
-func fetchSelectedRIBSummary(ctx *pluginserver.CommandContext, entries []*sessionFactEntry, selected family.Family) ribSummary {
+func fetchSelectedRIBSummary(ctx *plugindispatch.CommandContext, entries []*sessionFactEntry, selected family.Family) ribSummary {
 	addrs := liveAddresses(entries)
 	if len(addrs) == 0 {
 		return ribSummary{}
@@ -783,7 +783,7 @@ func fetchSelectedRIBSummary(ctx *pluginserver.CommandContext, entries []*sessio
 // buildPeerRows builds one row per entry: the full row of a live peer and the
 // configured-only row of a configured static peer with no live session. rib
 // holds the RIB figures of the entries' peers.
-func buildPeerRows(ctx *pluginserver.CommandContext, entries []*sessionFactEntry, opts peerRowOptions, rib *ribSummary) plugin.Slice[plugin.Map] {
+func buildPeerRows(ctx *plugindispatch.CommandContext, entries []*sessionFactEntry, opts peerRowOptions, rib *ribSummary) plugin.Slice[plugin.Map] {
 	rows := make(plugin.Slice[plugin.Map], 0, len(entries))
 	var historyProvider plugin.FSMHistoryProvider
 	if opts.history {
@@ -944,7 +944,7 @@ func addPeerMemoryFigures(figures plugin.Map, stats plugin.ReactorStats, entries
 // buildBgpOverviewResponse builds bare `show bgp`: the speaker figures, the
 // peer counts and the RIB figures over every configured peer, and every
 // configured peer's full row under "peers".
-func buildBgpOverviewResponse(ctx *pluginserver.CommandContext, entries []*sessionFactEntry, opts peerRowOptions) *plugin.Response {
+func buildBgpOverviewResponse(ctx *plugindispatch.CommandContext, entries []*sessionFactEntry, opts peerRowOptions) *plugin.Response {
 	stats := ctx.Reactor().Stats()
 	counts := countPeers(entries)
 	data := speakerFigures(stats)
@@ -963,7 +963,7 @@ func buildBgpOverviewResponse(ctx *pluginserver.CommandContext, entries []*sessi
 // router id, the local AS, the table version, the RIB entries, and the peers
 // configured, established, down and administratively down) above the compact
 // table of every configured peer.
-func buildBgpSummaryResponse(ctx *pluginserver.CommandContext, entries []*sessionFactEntry) *plugin.Response {
+func buildBgpSummaryResponse(ctx *plugindispatch.CommandContext, entries []*sessionFactEntry) *plugin.Response {
 	stats := ctx.Reactor().Stats()
 	counts := countPeers(entries)
 	rib := fetchRIBSummary(ctx, "", nil)

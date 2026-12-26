@@ -37,9 +37,9 @@ import (
 //
 // PREVENTS: Missing command handlers causing silent failures.
 func TestDispatcherRegister(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
@@ -62,16 +62,16 @@ func TestDispatcherRegister(t *testing.T) {
 //
 // PREVENTS: Command misdirection or lost arguments.
 func TestDispatcherDispatch(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var receivedArgs []string
-	handler := func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		receivedArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("alpha show", handler, "Show alpha", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+	if err := d.RegisterWithOptions("alpha show", handler, "Show alpha", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -114,9 +114,9 @@ func TestDispatchRejectsFlagShapedArgs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			called := false
-			if err := d.Register("alpha show", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+			if err := d.Register("alpha show", func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 				called = true
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}, "Show alpha"); err != nil {
@@ -165,13 +165,13 @@ func TestDispatchAllowsNonFlagArgs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			var got []string
-			if err := d.RegisterWithOptions("alpha show", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			if err := d.RegisterWithOptions("alpha show", func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				args := validated.Tokens()
 				got = args
 				return &plugin.Response{Status: plugin.StatusDone}, nil
-			}, "Show alpha", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+			}, "Show alpha", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -189,10 +189,10 @@ func TestDispatchAllowsNonFlagArgs(t *testing.T) {
 //
 // PREVENTS: Nil slice causing panics in handlers.
 func TestDispatcherDispatchNoArgs(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var receivedArgs []string
-	handler := func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		receivedArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
@@ -210,15 +210,15 @@ func TestDispatcherDispatchNoArgs(t *testing.T) {
 
 // TestDispatcherUnknownCommand verifies error for unknown commands.
 //
-// VALIDATES: Unknown commands return ErrUnknownCommand.
+// VALIDATES: Unknown commands return dispatch.ErrUnknownCommand.
 //
 // PREVENTS: Silent failures on typos or unsupported commands.
 func TestDispatcherUnknownCommand(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	resp, err := d.Dispatch(nil, "unknown command")
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrUnknownCommand))
+	assert.True(t, errors.Is(err, dispatch.ErrUnknownCommand))
 	assert.Nil(t, resp)
 }
 
@@ -228,7 +228,7 @@ func TestDispatcherUnknownCommand(t *testing.T) {
 //
 // PREVENTS: Panics or undefined behavior on empty input.
 func TestDispatcherEmptyCommand(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	resp, err := d.Dispatch(nil, "")
 	require.Error(t, err)
@@ -245,22 +245,22 @@ func TestDispatcherEmptyCommand(t *testing.T) {
 //
 // PREVENTS: "alpha show" matching when "alpha show extensive" is meant.
 func TestDispatcherLongestMatch(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var matched string
-	if err := d.RegisterWithOptions("alpha", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("alpha", func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		matched = "alpha"
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+	}, "", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.RegisterWithOptions("alpha show", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("alpha show", func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		matched = "alpha show"
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+	}, "", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Register("alpha show extensive", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("alpha show extensive", func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		matched = "alpha show extensive"
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, ""); err != nil {
@@ -305,7 +305,7 @@ func TestDispatcherTokenize(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			tokens, err := tokenize(tt.input)
+			tokens, err := dispatch.Tokenize(tt.input)
 			require.NoError(t, err)
 			assert.Equal(t, tt.tokens, tokens)
 		})
@@ -329,9 +329,9 @@ func TestTokenizeRejectsBackslash(t *testing.T) {
 	}
 	for _, input := range inputs {
 		t.Run(input.line, func(t *testing.T) {
-			tokens, err := tokenize(input.line)
+			tokens, err := dispatch.Tokenize(input.line)
 			if input.want == nil {
-				require.ErrorIs(t, err, errBackslashInCommand)
+				require.ErrorIs(t, err, dispatch.ErrBackslashInCommand)
 				return
 			}
 			require.NoError(t, err)
@@ -346,10 +346,10 @@ func TestTokenizeRejectsBackslash(t *testing.T) {
 //
 // PREVENTS: Swallowed errors hiding failures.
 func TestDispatcherHandlerError(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	handlerErr := errors.New("handler failed")
-	if err := d.Register("fail", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("fail", func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		return nil, handlerErr
 	}, ""); err != nil {
 		t.Fatal(err)
@@ -367,7 +367,7 @@ func TestDispatcherHandlerError(t *testing.T) {
 //
 // PREVENTS: Help command missing available commands.
 func TestDispatcherListCommands(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	if err := d.Register("daemon shutdown", nil, "Shutdown the daemon"); err != nil {
 		t.Fatal(err)
@@ -397,21 +397,21 @@ func TestDispatcherListCommands(t *testing.T) {
 // VALIDATES: Nil-safe accessors return nil/zero when Server is not set.
 // PREVENTS: Nil pointer panics in tests or handlers that don't need a full Server.
 func TestCommandContextNilServer(t *testing.T) {
-	ctx := &CommandContext{}
+	ctx := &dispatch.CommandContext{}
 
 	assert.Nil(t, ctx.Reactor(), "Reactor() should return nil when Server is nil")
-	assert.Nil(t, ctx.Dispatcher(), "Dispatcher() should return nil when Server is nil")
+	assert.Nil(t, ctx.Dispatcher(), "dispatch.Dispatcher() should return nil when Server is nil")
 	assert.Nil(t, ctx.CommitManager(), "CommitManager() should return nil when Server is nil")
 	assert.Nil(t, ctx.Subscriptions(), "Subscriptions() should return nil when Server is nil")
 }
 
 // TestCommandContextAccessors verifies accessor methods delegate to Server fields correctly.
 //
-// VALIDATES: Accessor methods on CommandContext return the corresponding Server fields.
+// VALIDATES: Accessor methods on dispatch.CommandContext return the corresponding Server fields.
 // PREVENTS: Accessor methods returning wrong or stale values.
 func TestCommandContextAccessors(t *testing.T) {
 	reactor := &mockReactor{}
-	dispatcher := NewDispatcher()
+	dispatcher := dispatch.NewDispatcher()
 	cm := transaction.NewCommitManager()
 	subs := newSubscriptionManager()
 
@@ -422,15 +422,15 @@ func TestCommandContextAccessors(t *testing.T) {
 		subscriptions: subs,
 	}
 
-	ctx := &CommandContext{Server: srv}
+	ctx := &dispatch.CommandContext{Server: srv}
 
 	assert.Equal(t, reactor, ctx.Reactor(), "Reactor() should return server's reactor")
-	assert.Equal(t, dispatcher, ctx.Dispatcher(), "Dispatcher() should return server's dispatcher")
+	assert.Equal(t, dispatcher, ctx.Dispatcher(), "dispatch.Dispatcher() should return server's dispatcher")
 	assert.Equal(t, cm, ctx.CommitManager(), "CommitManager() should return server's commitManager")
 	assert.Equal(t, subs, ctx.Subscriptions(), "Subscriptions() should return server's subscriptions")
 }
 
-// VALIDATES: AC-1 -- CommandContext.Context uses request -> server -> background fallback.
+// VALIDATES: AC-1 -- dispatch.CommandContext.Context uses request -> server -> background fallback.
 // PREVENTS: request cancellation being dropped before dispatch reaches handlers.
 func TestCommandContextContextFallback(t *testing.T) {
 	serverCtx, serverCancel := context.WithCancel(t.Context())
@@ -441,10 +441,10 @@ func TestCommandContextContextFallback(t *testing.T) {
 
 	srv := &Server{ctx: serverCtx}
 
-	assert.Same(t, requestCtx, (&CommandContext{Server: srv, RequestContext: requestCtx}).Context())
-	assert.Same(t, serverCtx, (&CommandContext{Server: srv}).Context())
+	assert.Same(t, requestCtx, (&dispatch.CommandContext{Server: srv, RequestContext: requestCtx}).Context())
+	assert.Same(t, serverCtx, (&dispatch.CommandContext{Server: srv}).Context())
 
-	backgroundCtx := (&CommandContext{}).Context()
+	backgroundCtx := (&dispatch.CommandContext{}).Context()
 	require.NotNil(t, backgroundCtx)
 	assert.NoError(t, backgroundCtx.Err())
 }
@@ -482,7 +482,7 @@ func TestDispatchSubsystemUsesCommandContextContext(t *testing.T) {
 	parentCtx, cancelParent := context.WithCancel(context.Background())
 	cancelParent()
 
-	resp, err := NewDispatcher().dispatchSubsystem(&CommandContext{RequestContext: parentCtx}, handler, "show version")
+	resp, err := dispatch.NewDispatcher().DispatchSubsystem(&dispatch.CommandContext{RequestContext: parentCtx}, handler, "show version")
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -533,8 +533,8 @@ func TestDispatchSubsystemRefusesACommandNoLongerDeclared(t *testing.T) {
 				read <- err
 			}()
 
-			resp, err := NewDispatcher().dispatchSubsystem(&CommandContext{RequestContext: ctx}, handler, "show version")
-			require.ErrorIs(t, err, ErrUnknownCommand)
+			resp, err := dispatch.NewDispatcher().DispatchSubsystem(&dispatch.CommandContext{RequestContext: ctx}, handler, "show version")
+			require.ErrorIs(t, err, dispatch.ErrUnknownCommand)
 			assert.Nil(t, resp)
 			assert.Contains(t, err.Error(), `unknown command "show version"`)
 
@@ -557,7 +557,7 @@ func TestRouteToProcessUsesParentContextTimeout(t *testing.T) {
 	proc.SetConn(muxPluginConn(t, engineSide))
 	markProcessRunning(t, proc)
 
-	cmd := &RegisteredCommand{
+	cmd := &dispatch.RegisteredCommand{
 		Name:      "plugin command",
 		LowerName: "plugin command",
 		Timeout:   time.Second,
@@ -582,7 +582,7 @@ func TestRouteToProcessUsesParentContextTimeout(t *testing.T) {
 	parentCtx, cancelParent := context.WithCancel(context.Background())
 	cancelParent()
 
-	resp, err := NewDispatcher().routeToProcess(&CommandContext{RequestContext: parentCtx}, cmd, nil, "*")
+	resp, err := dispatch.NewDispatcher().routeToProcess(&dispatch.CommandContext{RequestContext: parentCtx}, cmd, nil, "*")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -605,20 +605,20 @@ func TestRouteToProcessUsesParentContextTimeout(t *testing.T) {
 // VALIDATES: Plugin commands are matched by the dispatcher's plugin registry path.
 // PREVENTS: Plugin commands unreachable through normal dispatch.
 func TestDispatcherPluginMatch(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	// Register plugin command with full prefix — plugins that handle
 	// commands arriving via update-route RPC must include the verb and domain
 	// prefix (e.g., "request bgp watchdog announce", not bare "announce").
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-watchdog"})
-	d.Registry().Register(proc, []CommandDef{
+	d.Registry().Register(proc, []dispatch.CommandDef{
 		{Name: "request bgp watchdog announce"},
 	})
 
-	// Prefixed command matches (process not running → error, but not ErrUnknownCommand)
+	// Prefixed command matches (process not running → error, but not dispatch.ErrUnknownCommand)
 	_, err := d.Dispatch(nil, "request bgp watchdog announce dnsr")
 	require.Error(t, err)
-	assert.False(t, errors.Is(err, ErrUnknownCommand),
+	assert.False(t, errors.Is(err, dispatch.ErrUnknownCommand),
 		"plugin command should match, got: %v", err)
 }
 
@@ -628,10 +628,10 @@ func TestDispatcherPluginMatch(t *testing.T) {
 //
 // PREVENTS: Users typing "Alpha Show" failing when "alpha show" works.
 func TestDispatcherCaseInsensitive(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	called := false
-	if err := d.Register("alpha show", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("alpha show", func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		called = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, ""); err != nil {
@@ -652,18 +652,18 @@ func TestDispatcherCaseInsensitive(t *testing.T) {
 // TestDispatchTypedSelectorMissingValue verifies keyworded selectors fail cleanly
 // when the selector value is omitted.
 func TestDispatchTypedSelectorMissingValue(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
-	if err := d.RegisterWithOptions("show demo name detail", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show demo name detail", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("handler should not be called without selector value")
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Show demo detail", RegisterOptions{
+	}, "Show demo detail", dispatch.RegisterOptions{
 		ArgDefs: []command.ArgDef{commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true}))},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{}
+	ctx := &dispatch.CommandContext{}
 	_, err := d.Dispatch(ctx, "show demo name detail")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "required argument missing: name")
@@ -681,24 +681,24 @@ func demoSectionArg() command.ArgDef {
 }
 
 // TestDispatchTypedSelectorExtractsValue verifies generic typed selectors populate
-// CommandContext.Selector and still allow trailing handler args.
+// dispatch.CommandContext.Selector and still allow trailing handler args.
 //
 // VALIDATES: the value typed after the selector keyword inside the path fills
 // the selector leaf, and the word after the command reaches the leaf the
 // grammar declares for it, never the already-filled selector leaf.
 // PREVENTS: a trailing word read as the selector's value.
 func TestDispatchTypedSelectorExtractsValue(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var calledName, calledSection string
 	var calledArgs []string
-	if err := d.RegisterWithOptions("show demo name detail", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show demo name detail", func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		calledName = ctx.Selector("name")
 		calledSection, _ = validated.Value("section")
 		calledArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Show demo detail", RegisterOptions{
+	}, "Show demo detail", dispatch.RegisterOptions{
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true})),
 			demoSectionArg(),
@@ -707,7 +707,7 @@ func TestDispatchTypedSelectorExtractsValue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{}
+	ctx := &dispatch.CommandContext{}
 	resp, err := d.Dispatch(ctx, "show demo name node-1 detail counters")
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
@@ -723,17 +723,17 @@ func TestDispatchTypedSelectorExtractsValue(t *testing.T) {
 // the word after the command reaches the leaf the grammar declares for it.
 // PREVENTS: a trailing word read as the selector's value.
 func TestDispatchImplicitSelectorExtractsValue(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var calledSelector, calledSection string
 	var calledArgs []string
-	if err := d.RegisterWithOptions("show demo entry detail", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show demo entry detail", func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		calledSelector = ctx.Selector("selector")
 		calledSection, _ = validated.Value("section")
 		calledArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Show entry detail", RegisterOptions{
+	}, "Show entry detail", dispatch.RegisterOptions{
 		RequiresSelector: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true})),
@@ -743,7 +743,7 @@ func TestDispatchImplicitSelectorExtractsValue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{}
+	ctx := &dispatch.CommandContext{}
 	resp, err := d.Dispatch(ctx, "show demo entry node-1 detail counters")
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
@@ -755,19 +755,19 @@ func TestDispatchImplicitSelectorExtractsValue(t *testing.T) {
 // TestDispatchImplicitSelectorMissingValue verifies missing positional selectors
 // fail cleanly for generic commands that require them.
 func TestDispatchImplicitSelectorMissingValue(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
-	if err := d.RegisterWithOptions("show demo entry detail", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show demo entry detail", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("handler should not be called without selector")
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Show entry detail", RegisterOptions{
+	}, "Show entry detail", dispatch.RegisterOptions{
 		RequiresSelector: true,
 		ArgDefs:          []command.ArgDef{commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true}))},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{}
+	ctx := &dispatch.CommandContext{}
 	_, err := d.Dispatch(ctx, "show demo entry detail")
 	require.Error(t, err)
 	assert.Equal(t, "show demo entry detail requires a selector\n"+
@@ -777,17 +777,17 @@ func TestDispatchImplicitSelectorMissingValue(t *testing.T) {
 
 // TestDispatchNoSelectorNeeded verifies commands without selectors dispatch normally.
 func TestDispatchNoSelectorNeeded(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
-	if err := d.RegisterWithOptions("show demo brief", func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show demo brief", func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		assert.Empty(t, ctx.Selector("name"))
 		assert.Empty(t, ctx.Selector("selector"))
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Show demo brief", RegisterOptions{}); err != nil {
+	}, "Show demo brief", dispatch.RegisterOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{}
+	ctx := &dispatch.CommandContext{}
 	resp, err := d.Dispatch(ctx, "show demo brief")
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
@@ -796,16 +796,16 @@ func TestDispatchNoSelectorNeeded(t *testing.T) {
 // TestForwardToPluginNotRegistered verifies ForwardToPlugin returns error
 // when the plugin command is not registered (plugin not running).
 //
-// VALIDATES: ForwardToPlugin returns wrapped ErrUnknownCommand for missing commands.
+// VALIDATES: ForwardToPlugin returns wrapped dispatch.ErrUnknownCommand for missing commands.
 // PREVENTS: Silent failures when proxy handlers call ForwardToPlugin before plugin starts.
 func TestForwardToPluginNotRegistered(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	resp, err := d.ForwardToPlugin(nil, "request bgp rib query-routes", nil, "*")
 	require.Error(t, err)
 	assert.Nil(t, resp)
-	assert.True(t, errors.Is(err, ErrUnknownCommand),
-		"expected ErrUnknownCommand, got: %v", err)
+	assert.True(t, errors.Is(err, dispatch.ErrUnknownCommand),
+		"expected dispatch.ErrUnknownCommand, got: %v", err)
 	assert.Contains(t, err.Error(), "request bgp rib query-routes")
 }
 
@@ -815,22 +815,22 @@ func TestForwardToPluginNotRegistered(t *testing.T) {
 // VALIDATES: ForwardToPlugin looks up commands by exact name in the registry.
 // PREVENTS: Proxy handlers unable to reach plugin commands after registration.
 func TestForwardToPluginRegistered(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	// Register a plugin command (process not running)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
-	d.Registry().Register(proc, []CommandDef{
+	d.Registry().Register(proc, []dispatch.CommandDef{
 		{Name: "request bgp rib query-routes"},
 	})
 
 	// ForwardToPlugin should find the command but fail because process isn't running
 	resp, err := d.ForwardToPlugin(nil, "request bgp rib query-routes", nil, "*")
 	require.Error(t, err)
-	assert.False(t, errors.Is(err, ErrUnknownCommand),
+	assert.False(t, errors.Is(err, dispatch.ErrUnknownCommand),
 		"command should be found in registry, got: %v", err)
-	// routeToProcess returns ErrPluginProcessNotRunning
-	assert.True(t, errors.Is(err, ErrPluginProcessNotRunning),
-		"expected ErrPluginProcessNotRunning, got: %v", err)
+	// routeToProcess returns dispatch.ErrPluginProcessNotRunning
+	assert.True(t, errors.Is(err, dispatch.ErrPluginProcessNotRunning),
+		"expected dispatch.ErrPluginProcessNotRunning, got: %v", err)
 	assert.Nil(t, resp)
 }
 
@@ -847,8 +847,8 @@ func TestForwardToPluginUsesParentContext(t *testing.T) {
 	proc.SetConn(muxPluginConn(t, engineSide))
 	markProcessRunning(t, proc)
 
-	d := NewDispatcher()
-	d.Registry().Register(proc, []CommandDef{
+	d := dispatch.NewDispatcher()
+	d.Registry().Register(proc, []dispatch.CommandDef{
 		{Name: "request bgp rib query-routes"},
 	})
 
@@ -870,7 +870,7 @@ func TestForwardToPluginUsesParentContext(t *testing.T) {
 	parentCtx, cancelParent := context.WithCancel(context.Background())
 	cancelParent()
 
-	resp, err := d.ForwardToPlugin(&CommandContext{RequestContext: parentCtx}, "request bgp rib query-routes", nil, "*")
+	resp, err := d.ForwardToPlugin(&dispatch.CommandContext{RequestContext: parentCtx}, "request bgp rib query-routes", nil, "*")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -897,10 +897,10 @@ func TestForwardToPluginUsesParentContext(t *testing.T) {
 // VALIDATES: Builtin proxy "show rib rpf" blocks plugin registration of same name.
 // PREVENTS: Duplicate command name confusion in dispatch.
 func TestForwardToPluginBuiltinConflict(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	// Register builtin "show rib rpf" (the proxy handler)
-	if err := d.Register("show rib rpf", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("show rib rpf", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, "RIB reverse-path check"); err != nil {
 		t.Fatal(err)
@@ -908,7 +908,7 @@ func TestForwardToPluginBuiltinConflict(t *testing.T) {
 
 	// Plugin tries to register same name -- should be rejected
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
-	results := d.Registry().Register(proc, []CommandDef{
+	results := d.Registry().Register(proc, []dispatch.CommandDef{
 		{Name: "show rib rpf"},
 	})
 	assert.False(t, results[0].OK, "plugin 'show rib rpf' should conflict with builtin 'show rib rpf'")
@@ -926,21 +926,21 @@ func (m *mockAuthorizer) Authorize(_, _, _ string, _ bool) bool {
 
 // TestDispatcherAuthorizationAllow verifies authorized commands execute.
 //
-// VALIDATES: AC-1 — Dispatcher permits command when authorizer returns Allow.
+// VALIDATES: AC-1 — dispatch.Dispatcher permits command when authorizer returns Allow.
 // PREVENTS: Authorization blocking all commands.
 func TestDispatcherAuthorizationAllow(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	d.SetAuthorizer(&mockAuthorizer{allow: true})
 
 	called := false
-	if err := d.Register("alpha show", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("alpha show", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		called = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, ""); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{Username: "noc-user"}
+	ctx := &dispatch.CommandContext{Username: "noc-user"}
 	resp, err := d.Dispatch(ctx, "alpha show")
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
@@ -949,23 +949,23 @@ func TestDispatcherAuthorizationAllow(t *testing.T) {
 
 // TestDispatcherAuthorizationDeny verifies denied commands return error.
 //
-// VALIDATES: AC-2 — Dispatcher blocks command when authorizer returns Deny.
+// VALIDATES: AC-2 — dispatch.Dispatcher blocks command when authorizer returns Deny.
 // PREVENTS: Authorization bypass allowing all commands.
 func TestDispatcherAuthorizationDeny(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	d.SetAuthorizer(&mockAuthorizer{allow: false})
 
-	if err := d.Register("restart", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("restart", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("handler should not be called when denied")
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, ""); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{Username: "noc-user"}
+	ctx := &dispatch.CommandContext{Username: "noc-user"}
 	resp, err := d.Dispatch(ctx, "restart")
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrUnauthorized))
+	assert.True(t, errors.Is(err, dispatch.ErrUnauthorized))
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, plugin.UnauthorizedMessage)
 	assert.Contains(t, resp.Error, "restart", "the denial must name the command it refused")
@@ -976,11 +976,11 @@ func TestDispatcherAuthorizationDeny(t *testing.T) {
 // VALIDATES: AC-5 — No authorizer set = all commands allowed.
 // PREVENTS: Nil authorizer causing panics or denials.
 func TestDispatcherNoAuthorizerAllowsAll(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	// No SetAuthorizer call
 
 	called := false
-	if err := d.Register("restart", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("restart", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		called = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, ""); err != nil {
@@ -998,24 +998,24 @@ func TestDispatcherNoAuthorizerAllowsAll(t *testing.T) {
 // VALIDATES: ReadOnly flag from Command is used for section selection.
 // PREVENTS: All commands evaluated against wrong section.
 func TestDispatcherAuthorizationUsesReadOnly(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var capturedReadOnly bool
 	d.SetAuthorizer(&readOnlyCapture{captured: &capturedReadOnly})
 
-	if err := d.RegisterWithOptions("alpha show", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("alpha show", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "", RegisterOptions{ReadOnly: true}); err != nil {
+	}, "", dispatch.RegisterOptions{ReadOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := d.RegisterWithOptions("config set", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("config set", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "", RegisterOptions{ReadOnly: false}); err != nil {
+	}, "", dispatch.RegisterOptions{ReadOnly: false}); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{Username: "user1"}
+	ctx := &dispatch.CommandContext{Username: "user1"}
 
 	// ReadOnly command
 	resp, err := d.Dispatch(ctx, "alpha show")
@@ -1033,16 +1033,16 @@ func TestDispatcherAuthorizationUsesReadOnly(t *testing.T) {
 // VALIDATES: AC-8 -- daemon lifecycle commands are write commands for API read-only enforcement.
 // PREVENTS: no-auth API callers running daemon reload/shutdown because the daemon prefix was treated as read-only.
 func TestIsReadOnlyPathDaemonLifecycle(t *testing.T) {
-	assert.True(t, IsReadOnlyPath("show status"), "show status is read-only")
+	assert.True(t, dispatch.IsReadOnlyPath("show status"), "show status is read-only")
 
 	for _, path := range []string{"request reload", "request shutdown", "request reboot", "request halt"} {
 		t.Run(path, func(t *testing.T) {
-			assert.False(t, IsReadOnlyPath(path), "%s mutates daemon state", path)
+			assert.False(t, dispatch.IsReadOnlyPath(path), "%s mutates daemon state", path)
 		})
 	}
 }
 
-// VALIDATES: IsReadOnlyPath answers for a verb exactly what command.Verbs says
+// VALIDATES: dispatch.IsReadOnlyPath answers for a verb exactly what command.Verbs says
 // its role is, for every verb the registry holds.
 // PREVENTS: the second verb list this function held until 2026-09-14, which
 // named eight words where the registry names three reads. A verb added to
@@ -1056,39 +1056,39 @@ func TestIsReadOnlyPathTracksTheVerbRegistry(t *testing.T) {
 		if want {
 			reads++
 		}
-		assert.Equal(t, want, IsReadOnlyPath(verb+" anything"),
-			"verb %q carries role %d, so IsReadOnlyPath must answer %v", verb, role, want)
+		assert.Equal(t, want, dispatch.IsReadOnlyPath(verb+" anything"),
+			"verb %q carries role %d, so dispatch.IsReadOnlyPath must answer %v", verb, role, want)
 	}
 	assert.Positive(t, reads, "the registry cannot hold zero read verbs")
-	assert.True(t, IsReadOnlyPath("resolve dns a"),
+	assert.True(t, dispatch.IsReadOnlyPath("resolve dns a"),
 		"resolve carries command.RoleRead, so a read-only operator reaches it")
 }
 
 // VALIDATES: the legacy noun-first roots stay reads and hold no canonical verb.
-// PREVENTS: a verb being spelled again inside legacyReadRoots, which would put
+// PREVENTS: a verb being spelled again inside dispatch.LegacyReadRoots, which would put
 // the registry's answer and this map's answer in two places again.
 func TestLegacyReadRootsHoldNoVerb(t *testing.T) {
-	for root := range legacyReadRoots {
+	for root := range dispatch.LegacyReadRoots {
 		assert.False(t, command.IsVerb(root),
 			"%q is a canonical verb: its role belongs in command.Verbs, not here", root)
-		assert.True(t, IsReadOnlyPath(root+" anything"), "%q roots a read", root)
+		assert.True(t, dispatch.IsReadOnlyPath(root+" anything"), "%q roots a read", root)
 	}
 }
 
 // VALIDATES: AC-11 -- Daemon reload through dispatcher emits an audit record with actor, surface, and action.
 // PREVENTS: Lifecycle operations bypassing the unified audit trail.
 func TestDispatcherDaemonReloadAuditRecord(t *testing.T) {
-	d := NewDispatcher()
-	if err := d.RegisterWithOptions("request reload", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	if err := d.RegisterWithOptions("request reload", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"result": "ok"}}, nil
-	}, "reload", RegisterOptions{AuditAction: audit.ActionDaemonReload}); err != nil {
+	}, "reload", dispatch.RegisterOptions{AuditAction: audit.ActionDaemonReload}); err != nil {
 		t.Fatal(err)
 	}
 	recorder, err := audit.NewMemory(100)
 	require.NoError(t, err)
 	d.SetAuditRecorder(recorder)
 
-	resp, err := d.Dispatch(&CommandContext{
+	resp, err := d.Dispatch(&dispatch.CommandContext{
 		Username:   "alice",
 		RemoteAddr: "192.0.2.10:2222",
 		Surface:    audit.SSH,
@@ -1116,21 +1116,21 @@ func (r *readOnlyCapture) Authorize(_, _, _ string, readOnly bool) bool {
 
 // TestDispatcherAuthorizationUsesUsername verifies Username from context is passed.
 //
-// VALIDATES: AC-12 — CommandContext.Username passed to authorizer.
+// VALIDATES: AC-12 — dispatch.CommandContext.Username passed to authorizer.
 // PREVENTS: Authorization using wrong or empty username.
 func TestDispatcherAuthorizationUsesUsername(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var capturedUsername string
 	d.SetAuthorizer(&usernameCapture{captured: &capturedUsername})
 
-	if err := d.Register("alpha show", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("alpha show", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, ""); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{Username: "admin-user"}
+	ctx := &dispatch.CommandContext{Username: "admin-user"}
 	resp, err := d.Dispatch(ctx, "alpha show")
 	require.NoError(t, err)
 	assert.Equal(t, "done", resp.Status)
@@ -1150,7 +1150,7 @@ func (u *usernameCapture) Authorize(username, _, _ string, _ bool) bool {
 // TestDispatcherWithAuthzStore verifies the authz.Store integrates with the dispatcher.
 // This is the wiring test: authz.Store satisfies server.Authorizer and controls dispatch.
 //
-// VALIDATES: AC-3 — authz.Store plugs into Dispatcher as Authorizer.
+// VALIDATES: AC-3 — authz.Store plugs into dispatch.Dispatcher as Authorizer.
 // PREVENTS: Type mismatch or interface incompatibility at integration boundary.
 func TestDispatcherWithAuthzStore(t *testing.T) {
 	store := authz.NewStore()
@@ -1168,26 +1168,26 @@ func TestDispatcherWithAuthzStore(t *testing.T) {
 	})
 	store.AssignProfiles("operator", []string{"noc"})
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	d.SetAuthorizer(authz.StoreAuthorizer{Store: store})
 
 	showCalled := false
-	if err := d.RegisterWithOptions("alpha show", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("alpha show", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		showCalled = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "", RegisterOptions{ReadOnly: true}); err != nil {
+	}, "", dispatch.RegisterOptions{ReadOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 
 	restartCalled := false
-	if err := d.RegisterWithOptions("restart", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("restart", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		restartCalled = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "", RegisterOptions{ReadOnly: true}); err != nil {
+	}, "", dispatch.RegisterOptions{ReadOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{Username: "operator"}
+	ctx := &dispatch.CommandContext{Username: "operator"}
 
 	// Allowed command
 	resp, err := d.Dispatch(ctx, "alpha show")
@@ -1198,21 +1198,21 @@ func TestDispatcherWithAuthzStore(t *testing.T) {
 	// Denied command
 	resp, err = d.Dispatch(ctx, "restart")
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrUnauthorized))
+	assert.True(t, errors.Is(err, dispatch.ErrUnauthorized))
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.False(t, restartCalled)
 
 	// Empty username denied when user assignments exist (fail closed)
-	noAuthCtx := &CommandContext{Username: ""}
+	noAuthCtx := &dispatch.CommandContext{Username: ""}
 	_, err = d.Dispatch(noAuthCtx, "restart")
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrUnauthorized))
+	assert.True(t, errors.Is(err, dispatch.ErrUnauthorized))
 
 	// Unassigned user denied when user assignments exist (fail closed)
-	unknownCtx := &CommandContext{Username: "unknown-user"}
+	unknownCtx := &dispatch.CommandContext{Username: "unknown-user"}
 	_, err = d.Dispatch(unknownCtx, "restart")
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrUnauthorized))
+	assert.True(t, errors.Is(err, dispatch.ErrUnauthorized))
 }
 
 // TestDispatcherAuthorizationAppliesToPluginCommands verifies that authorization
@@ -1226,29 +1226,29 @@ func TestDispatcherWithAuthzStore(t *testing.T) {
 //
 //	the builtin authorization check in Dispatch.
 func TestDispatcherAuthorizationAppliesToPluginCommands(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	d.SetAuthorizer(&mockAuthorizer{allow: false})
 
 	// Register as a PLUGIN command, so it resolves on the plugin path and is not
 	// a builtin. Authorization must still deny it before it routes to the process.
 	const pluginCmd = "show custom-probe"
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
-	results := d.registry.Register(proc, []CommandDef{
+	results := d.registry.Register(proc, []dispatch.CommandDef{
 		{Name: pluginCmd},
 	})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, "plugin command registration must succeed: %s", results[0].Error)
 
-	ctx := &CommandContext{Username: "noc-user"}
+	ctx := &dispatch.CommandContext{Username: "noc-user"}
 	resp, err := d.Dispatch(ctx, pluginCmd)
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrUnauthorized))
+	assert.True(t, errors.Is(err, dispatch.ErrUnauthorized))
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, plugin.UnauthorizedMessage)
 }
 
 // TestDispatcherUnknownCommandNotReportedAsUnauthorized verifies that a command
-// registered nowhere reports ErrUnknownCommand even when the authorizer denies
+// registered nowhere reports dispatch.ErrUnknownCommand even when the authorizer denies
 // everything. Nothing can execute, so there is no authorization to bypass, and
 // reporting a denial would send an operator to debug their RBAC profile for what
 // is really a typo.
@@ -1258,14 +1258,14 @@ func TestDispatcherAuthorizationAppliesToPluginCommands(t *testing.T) {
 //
 //	profiles, whose Edit section denies this path by default.
 func TestDispatcherUnknownCommandNotReportedAsUnauthorized(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	d.SetAuthorizer(&mockAuthorizer{allow: false})
 
-	ctx := &CommandContext{Username: "noc-user"}
+	ctx := &dispatch.CommandContext{Username: "noc-user"}
 	_, err := d.Dispatch(ctx, "no such command anywhere")
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrUnknownCommand), "want ErrUnknownCommand, got %v", err)
-	assert.False(t, errors.Is(err, ErrUnauthorized), "a command that exists nowhere is not an authorization failure")
+	assert.True(t, errors.Is(err, dispatch.ErrUnknownCommand), "want dispatch.ErrUnknownCommand, got %v", err)
+	assert.False(t, errors.Is(err, dispatch.ErrUnauthorized), "a command that exists nowhere is not an authorization failure")
 }
 
 // fakeAccountant records accounting calls for testing.
@@ -1296,17 +1296,17 @@ func (f *fakeAccountant) CommandStop(_, username, remoteAddr, command string) {
 // VALIDATES: AC-8 -- accounting START/STOP records sent around command execution.
 // PREVENTS: accounting hook never firing after being wired.
 func TestDispatcherAccountingHook(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	acct := &fakeAccountant{}
 	d.SetAccountingHook(acct)
 
-	if err := d.Register("show version", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("show version", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"version": "v1.0"}}, nil
 	}, "Show version"); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{Username: "admin", RemoteAddr: "10.0.0.1:12345"}
+	ctx := &dispatch.CommandContext{Username: "admin", RemoteAddr: "10.0.0.1:12345"}
 	resp, err := d.Dispatch(ctx, "show version")
 
 	require.NoError(t, err)
@@ -1317,18 +1317,18 @@ func TestDispatcherAccountingHook(t *testing.T) {
 
 // RFC requirement: RFC8907-8.3-4 positive -- commands without a username are accounted as entered, without inventing an authenticated identity.
 func TestDispatcherAccountingWithoutUsername(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	acct := &fakeAccountant{}
 	d.SetAccountingHook(acct)
 
-	if err := d.Register("show version", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("show version", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, "Show version"); err != nil {
 		t.Fatal(err)
 	}
 
 	// An absent identity is distinct from an absent command.
-	for _, ctx := range []*CommandContext{{}, nil} {
+	for _, ctx := range []*dispatch.CommandContext{{}, nil} {
 		_, err := d.Dispatch(ctx, "show version")
 		require.NoError(t, err)
 	}
@@ -1342,16 +1342,16 @@ func TestDispatcherAccountingWithoutUsername(t *testing.T) {
 // VALIDATES: AC-5 -- no accounting hook = no crash, normal operation.
 // PREVENTS: nil pointer dereference when accounting is disabled.
 func TestDispatcherAccountingNilHook(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	// No accounting hook set.
 
-	if err := d.Register("show version", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.Register("show version", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, "Show version"); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{Username: "admin"}
+	ctx := &dispatch.CommandContext{Username: "admin"}
 	resp, err := d.Dispatch(ctx, "show version")
 
 	require.NoError(t, err)
@@ -1364,11 +1364,11 @@ func TestDispatcherAccountingNilHook(t *testing.T) {
 // VALIDATES: streaming handlers can emit AAA START/STOP records.
 // PREVENTS: SSH streaming commands bypassing TACACS+ accounting.
 func TestDispatcherBeginAccounting(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	acct := &fakeAccountant{}
 	d.SetAccountingHook(acct)
 
-	ctx := &CommandContext{Username: "admin", RemoteAddr: "10.0.0.1:12345"}
+	ctx := &dispatch.CommandContext{Username: "admin", RemoteAddr: "10.0.0.1:12345"}
 	stop := d.BeginAccounting(ctx, "monitor event")
 	assert.Equal(t, []string{"monitor event"}, acct.starts)
 	assert.Equal(t, []string{"admin"}, acct.startUsers)
@@ -1382,17 +1382,17 @@ func TestDispatcherBeginAccounting(t *testing.T) {
 // RFC requirement: RFC8907-8.3-4 negative -- denied, unknown and malformed commands cannot bypass accounting at the dispatch entry point.
 func TestDispatcherAccountsRefusedCommands(t *testing.T) {
 	for _, input := range []string{"show version", "unknown command", `show \\bad`} {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		acct := &fakeAccountant{}
 		d.SetAccountingHook(acct)
 		d.SetAuthorizer(&mockAuthorizer{allow: false})
-		if err := d.Register("show version", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		if err := d.Register("show version", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			t.Fatal("denied handler ran")
 			return nil, errors.New("denied handler ran")
 		}, ""); err != nil {
 			t.Fatal(err)
 		}
-		_, err := d.Dispatch(&CommandContext{Username: "alice"}, input)
+		_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, input)
 		require.Error(t, err)
 		assert.Equal(t, []string{input}, acct.starts)
 		assert.Equal(t, []string{input}, acct.stops)
@@ -1402,10 +1402,10 @@ func TestDispatcherAccountsRefusedCommands(t *testing.T) {
 // The same context can be reused or updated by a handler. STOP retains the
 // identity under which START was issued.
 func TestDispatcherAccountingCapturesIdentityAtEntry(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	acct := &fakeAccountant{}
 	d.SetAccountingHook(acct)
-	ctx := &CommandContext{Username: "alice", RemoteAddr: "192.0.2.1"}
+	ctx := &dispatch.CommandContext{Username: "alice", RemoteAddr: "192.0.2.1"}
 	stop := d.BeginAccounting(ctx, "show version")
 	ctx.Username = "bob"
 	ctx.RemoteAddr = "192.0.2.2"
@@ -1422,15 +1422,15 @@ func TestDispatcherAccountingCapturesIdentityAtEntry(t *testing.T) {
 //
 // VALIDATES: AC-7, AC-8 -- valid args pass, invalid enum rejected before handler.
 func TestDispatcherArgValidation(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var called bool
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		called = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("test arg validation", handler, "Show goroutines", RegisterOptions{
+	if err := d.RegisterWithOptions("test arg validation", handler, "Show goroutines", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewEnumArg("mode", []string{"blocked", "full", "summary"}, command.ArgOptions{})),
@@ -1458,16 +1458,16 @@ func TestDispatcherArgValidation(t *testing.T) {
 //
 // VALIDATES: AC-13, AC-14 -- keyword-value pairs matched and validated.
 func TestDispatcherKeywordExtraction(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var receivedArgs []string
-	handler := func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		receivedArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("show ping", handler, "Ping", RegisterOptions{
+	if err := d.RegisterWithOptions("show ping", handler, "Ping", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewUintArg("count", 32, nil, command.ArgOptions{})),
@@ -1498,13 +1498,13 @@ func TestDispatcherKeywordExtraction(t *testing.T) {
 //
 // VALIDATES: AC-15 -- unmatched positional args validated against enum types.
 func TestDispatcherPositionalMatching(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("show fixture goroutines", handler, "Goroutines", RegisterOptions{
+	if err := d.RegisterWithOptions("show fixture goroutines", handler, "Goroutines", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewEnumArg("mode", []string{"blocked", "full", "summary"}, command.ArgOptions{})),
@@ -1528,16 +1528,16 @@ func TestDispatcherPositionalMatching(t *testing.T) {
 //
 // VALIDATES: AC-16 -- mixed positional and keyword args parsed correctly.
 func TestDispatcherMixedArgs(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var receivedArgs []string
-	handler := func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		receivedArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("show ping", handler, "Ping", RegisterOptions{
+	if err := d.RegisterWithOptions("show ping", handler, "Ping", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewUintArg("count", 32, nil, command.ArgOptions{})),
@@ -1558,13 +1558,13 @@ func TestDispatcherMixedArgs(t *testing.T) {
 //
 // VALIDATES: AC-17 -- required argument missing rejected.
 func TestDispatcherMandatoryMissing(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("show tcp-check", handler, "TCP check", RegisterOptions{
+	if err := d.RegisterWithOptions("show tcp-check", handler, "TCP check", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewStringArg("host", nil, nil, command.ArgOptions{Mandatory: true})),
@@ -1593,10 +1593,10 @@ func TestDispatcherMandatoryMissing(t *testing.T) {
 // PREVENTS: a word the command never declared reaching a handler that ignores
 // it, the pass-through this test pinned before that row.
 func TestDispatcherNoArgDefsRefusesWords(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	called := false
-	handler := func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		called = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
@@ -1619,15 +1619,15 @@ func TestDispatcherNoArgDefsRefusesWords(t *testing.T) {
 //
 // VALIDATES: AC-11, AC-12 -- union accepts enum and uint members.
 func TestDispatcherArgValidationUnion(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var called bool
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		called = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("set system file-descriptors", handler, "Set FD limit", RegisterOptions{
+	if err := d.RegisterWithOptions("set system file-descriptors", handler, "Set FD limit", dispatch.RegisterOptions{
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewUnionArg("limit", []command.ArgDef{commandtest.Must(command.NewUintArg("limit", 64, nil, command.ArgOptions{})), commandtest.Must(command.NewEnumArg("limit", []string{"max"}, command.ArgOptions{}))}, command.ArgOptions{})),
 		},
@@ -1661,13 +1661,13 @@ func TestDispatcherArgValidationUnion(t *testing.T) {
 //
 // VALIDATES: Review fix -- duplicate keywords like "count 5 count 10" are rejected.
 func TestDispatcherDuplicateKeywordRejected(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("show ping", handler, "Ping", RegisterOptions{
+	if err := d.RegisterWithOptions("show ping", handler, "Ping", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewUintArg("count", 32, nil, command.ArgOptions{})),
@@ -1687,13 +1687,13 @@ func TestDispatcherDuplicateKeywordRejected(t *testing.T) {
 //
 // VALIDATES: Review fix -- positionalError lists keyword names instead of empty enum.
 func TestDispatcherPositionalErrorMessage(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("show ping", handler, "Ping", RegisterOptions{
+	if err := d.RegisterWithOptions("show ping", handler, "Ping", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewUintArg("count", 32, nil, command.ArgOptions{})),
@@ -1720,12 +1720,12 @@ func TestDispatcherPositionalErrorMessage(t *testing.T) {
 // netip.ParseAddr used to answer, and the keyword list replaced it with a list
 // of one (plan/journal/guard-addition-drops-what-it-refuses.md).
 func TestPositionalErrorNamesTheOneOpenDefinition(t *testing.T) {
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	d := NewDispatcher()
-	if err := d.RegisterWithOptions("show route lookup", handler, "Route lookup", RegisterOptions{
+	d := dispatch.NewDispatcher()
+	if err := d.RegisterWithOptions("show route lookup", handler, "Route lookup", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewStringArg("ip", nil, []*regexp.Regexp{regexp.MustCompile(`^[0-9a-fA-F:.]+$`)}, command.ArgOptions{Mandatory: true})),
@@ -1758,12 +1758,12 @@ func TestPositionalErrorNamesTheOneOpenDefinition(t *testing.T) {
 // TestPositionalErrorNamesTheOneOpenDefinition, where one token stands against
 // one open definition and the value refusal is the answer.
 func TestMissingMandatoryOutranksAnUnplaceableToken(t *testing.T) {
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	d := NewDispatcher()
-	if err := d.RegisterWithOptions("show policy test peer", handler, "Policy dry run", RegisterOptions{
+	d := dispatch.NewDispatcher()
+	if err := d.RegisterWithOptions("show policy test peer", handler, "Policy dry run", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true})),
@@ -1801,12 +1801,12 @@ func TestMissingMandatoryOutranksAnUnplaceableToken(t *testing.T) {
 // take a second value, so naming it as a keyword advertises a spelling the
 // dispatcher answers with "duplicate keyword".
 func TestPositionalErrorSkipsAFilledDefinition(t *testing.T) {
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	d := NewDispatcher()
-	if err := d.RegisterWithOptions("show ping", handler, "Ping", RegisterOptions{
+	d := dispatch.NewDispatcher()
+	if err := d.RegisterWithOptions("show ping", handler, "Ping", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewUintArg("count", 32, nil, command.ArgOptions{})),
@@ -1864,16 +1864,16 @@ func TestTakesInlineSelector(t *testing.T) {
 
 	// The predicate is only useful if the spliced form really dispatches, so
 	// drive it through Dispatch rather than trusting the boolean alone.
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var gotSelector string
-	if err := d.RegisterWithOptions("show bgp peer detail", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show bgp peer detail", func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		gotSelector = ctx.PeerSelector()
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Peer detail", RegisterOptions{ArgDefs: selectorDef}); err != nil {
+	}, "Peer detail", dispatch.RegisterOptions{ArgDefs: selectorDef}); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{}
+	ctx := &dispatch.CommandContext{}
 	resp, err := d.Dispatch(ctx, "show bgp peer 10.0.0.1 detail")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
@@ -1892,7 +1892,7 @@ func TestTakesInlineSelector(t *testing.T) {
 // caller the WRONG peer. That is the shape the refusal exists to stop, and a
 // three-peer fixture would hide it behind an ambiguity error.
 //
-// VALIDATES: ResolveSinglePeer accepts every selector form the YANG leaf
+// VALIDATES: dispatch.ResolveSinglePeer accepts every selector form the YANG leaf
 // advertises (an address, a peer name or an AS pattern), returns exactly one peer or a named error, and
 // refuses set-valued selectors (`*`, `!<sel>`) rather than resolving them.
 // PREVENTS: two regressions. (1) the one this replaced --
@@ -1921,33 +1921,33 @@ func TestResolveSinglePeer(t *testing.T) {
 		{"other peer name", "edge2", edge2, nil, ""},
 		{"ip literal still works", "10.0.0.1", edge1, nil, ""},
 		{"asn selector", "as65002", edge2, nil, ""},
-		{"wildcard refused", "*", netip.Addr{}, errNoSpecificPeer, `"*"`},
-		{"empty refused", "", netip.Addr{}, errNoSpecificPeer, `"*"`},
-		{"unknown name", "nope", netip.Addr{}, errNoPeerMatchesSelector, `"nope"`},
+		{"wildcard refused", "*", netip.Addr{}, dispatch.ErrNoSpecificPeer, `"*"`},
+		{"empty refused", "", netip.Addr{}, dispatch.ErrNoSpecificPeer, `"*"`},
+		{"unknown name", "nope", netip.Addr{}, dispatch.ErrNoPeerMatchesSelector, `"nope"`},
 		// An address that matches no current peer passes through: the handler
 		// downstream owns "no such peer". Only a non-address selector must
 		// resolve here, since nothing downstream could interpret one.
 		{"unknown address passes through", "192.0.2.9", netip.MustParseAddr("192.0.2.9"), nil, ""},
-		{"ambiguous glob", "10.0.0.*", netip.Addr{}, errAmbiguousPeerSelector, `"10.0.0.*"`},
+		{"ambiguous glob", "10.0.0.*", netip.Addr{}, dispatch.ErrAmbiguousPeerSelector, `"10.0.0.*"`},
 		// Exclusion selectors name a SET. Each of these would otherwise resolve
 		// to exactly one peer in this two-peer topology -- the wrong one for the
 		// name/ASN arms, the complement for the address/glob arms -- and would
 		// change meaning the day a third peer is configured.
-		{"exclude by name refused", "!edge1", netip.Addr{}, errExcludePeerSelector, `"!edge1"`},
-		{"exclude by asn refused", "!as65001", netip.Addr{}, errExcludePeerSelector, `"!as65001"`},
-		{"exclude by address refused", "!10.0.0.1", netip.Addr{}, errExcludePeerSelector, `"!10.0.0.1"`},
-		{"exclude by glob refused", "!10.0.0.2*", netip.Addr{}, errExcludePeerSelector, `"!10.0.0.2*"`},
+		{"exclude by name refused", "!edge1", netip.Addr{}, dispatch.ErrExcludePeerSelector, `"!edge1"`},
+		{"exclude by asn refused", "!as65001", netip.Addr{}, dispatch.ErrExcludePeerSelector, `"!as65001"`},
+		{"exclude by address refused", "!10.0.0.1", netip.Addr{}, dispatch.ErrExcludePeerSelector, `"!10.0.0.1"`},
+		{"exclude by glob refused", "!10.0.0.2*", netip.Addr{}, dispatch.ErrExcludePeerSelector, `"!10.0.0.2*"`},
 		// Parse rejects "!*" outright, so ParseDefault falls back to
 		// PeerName("!*") and IsExclude() is false. The raw-string half of the
 		// guard is what refuses it with usable advice instead of sending the
 		// operator to look for a peer named "!*".
-		{"exclude-all refused", "!*", netip.Addr{}, errExcludePeerSelector, `"!*"`},
-		{"bare bang refused", "!", netip.Addr{}, errExcludePeerSelector, `"!"`},
+		{"exclude-all refused", "!*", netip.Addr{}, dispatch.ErrExcludePeerSelector, `"!*"`},
+		{"bare bang refused", "!", netip.Addr{}, dispatch.ErrExcludePeerSelector, `"!"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := &CommandContext{Server: srv, Peer: tt.selector}
-			got, resp, err := ResolveSinglePeer(ctx, "raw")
+			ctx := &dispatch.CommandContext{Server: srv, Peer: tt.selector}
+			got, resp, err := dispatch.ResolveSinglePeer(ctx, "raw")
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				require.NotNil(t, resp)
@@ -2016,10 +2016,10 @@ func TestSelectorMatchesPeerPolarity(t *testing.T) {
 // STRING leaf (`source`), and Phase 3 then rejected the fully-formed command
 // with "required argument missing: port".
 func TestDispatcherPositionalTypedLeaf(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var receivedArgs []string
-	handler := func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		receivedArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
@@ -2028,7 +2028,7 @@ func TestDispatcherPositionalTypedLeaf(t *testing.T) {
 	// Same ArgDef shape the YANG produces for `show tcp-check`
 	// (internal/plugins/diag/yang/ze-diag-cmd.yang): two mandatory leaves, the
 	// second of them a uint16, followed by two optional string leaves.
-	if err := d.RegisterWithOptions("show tcp-check", handler, "TCP check", RegisterOptions{
+	if err := d.RegisterWithOptions("show tcp-check", handler, "TCP check", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewStringArg("host", nil, nil, command.ArgOptions{Mandatory: true})),
@@ -2071,15 +2071,15 @@ func TestDispatcherPositionalTypedLeaf(t *testing.T) {
 // string swallow a token the mandatory `port` needed and then reports the
 // command as incomplete.
 func TestDispatcherPositionalPrefersMandatory(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
-	handler := func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
 	// `source` is declared BEFORE the mandatory `port` and accepts any string,
 	// so declaration order alone would bind the numeric token to it.
-	if err := d.RegisterWithOptions("show demo probe", handler, "Probe", RegisterOptions{
+	if err := d.RegisterWithOptions("show demo probe", handler, "Probe", dispatch.RegisterOptions{
 		ReadOnly: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewStringArg("source", nil, nil, command.ArgOptions{})),
@@ -2106,25 +2106,25 @@ func TestDispatcherPositionalPrefersMandatory(t *testing.T) {
 // with "delete bgp peer requires a selector" -- the root cause of
 // test/plugin/api-peer-remove.ci.
 func TestDispatchTerminalNounSelector(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var gotPeer string
 	var gotArgs []string
-	handler := func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		gotPeer = ctx.PeerSelector()
 		gotArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	if err := d.RegisterWithOptions("delete bgp peer", handler, "Remove a peer", RegisterOptions{
+	if err := d.RegisterWithOptions("delete bgp peer", handler, "Remove a peer", dispatch.RegisterOptions{
 		RequiresSelector: true,
 		ArgDefs:          []command.ArgDef{commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true}))},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := &CommandContext{}
+	ctx := &dispatch.CommandContext{}
 	resp, err := d.Dispatch(ctx, "delete bgp peer 127.0.0.1")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
@@ -2135,7 +2135,7 @@ func TestDispatchTerminalNounSelector(t *testing.T) {
 		"the tail is still handed to the handler unchanged")
 
 	// A configured peer NAME is a selector too, not only an address.
-	ctx = &CommandContext{}
+	ctx = &dispatch.CommandContext{}
 	_, err = d.Dispatch(ctx, "delete bgp peer edge1")
 	require.NoError(t, err)
 	assert.Equal(t, "edge1", gotPeer)
@@ -2155,15 +2155,15 @@ func TestDispatchTerminalNounSelectorBoundaries(t *testing.T) {
 	selectorDefs := []command.ArgDef{commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true}))}
 
 	t.Run("multi-token payload is not a selector", func(t *testing.T) {
-		d := NewDispatcher()
-		if err := d.RegisterWithOptions("announce", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		d := dispatch.NewDispatcher()
+		if err := d.RegisterWithOptions("announce", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			t.Fatal("handler must not run without a selector")
 			return &plugin.Response{Status: plugin.StatusDone}, nil
-		}, "Announce", RegisterOptions{RequiresSelector: true, ArgDefs: selectorDefs}); err != nil {
+		}, "Announce", dispatch.RegisterOptions{RequiresSelector: true, ArgDefs: selectorDefs}); err != nil {
 			t.Fatal(err)
 		}
 
-		_, err := d.Dispatch(&CommandContext{}, "announce unicast 10.0.0.0/24 next-hop 192.0.2.1")
+		_, err := d.Dispatch(&dispatch.CommandContext{}, "announce unicast 10.0.0.0/24 next-hop 192.0.2.1")
 		require.Error(t, err)
 		assert.Equal(t, "announce requires a selector\n"+
 			"unicast 10.0.0.0/24 next-hop 192.0.2.1 are 4 values typed without a keyword, so none is taken as the selector."+
@@ -2172,15 +2172,15 @@ func TestDispatchTerminalNounSelectorBoundaries(t *testing.T) {
 	})
 
 	t.Run("no trailing token still reports the selector as missing", func(t *testing.T) {
-		d := NewDispatcher()
-		if err := d.RegisterWithOptions("delete bgp peer", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		d := dispatch.NewDispatcher()
+		if err := d.RegisterWithOptions("delete bgp peer", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			t.Fatal("handler must not run without a selector")
 			return &plugin.Response{Status: plugin.StatusDone}, nil
-		}, "Remove a peer", RegisterOptions{RequiresSelector: true, ArgDefs: selectorDefs}); err != nil {
+		}, "Remove a peer", dispatch.RegisterOptions{RequiresSelector: true, ArgDefs: selectorDefs}); err != nil {
 			t.Fatal(err)
 		}
 
-		_, err := d.Dispatch(&CommandContext{}, "delete bgp peer")
+		_, err := d.Dispatch(&dispatch.CommandContext{}, "delete bgp peer")
 		require.Error(t, err)
 		assert.Equal(t, "delete bgp peer requires a selector\n"+
 			"The command definition makes selector mandatory and supplies no further explanation\n"+
@@ -2188,19 +2188,19 @@ func TestDispatchTerminalNounSelectorBoundaries(t *testing.T) {
 	})
 
 	t.Run("an out-of-band selector wins over the trailing token", func(t *testing.T) {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		var gotPeer string
 		var gotArgs []string
-		if err := d.RegisterWithOptions("peer raw", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+		if err := d.RegisterWithOptions("peer raw", func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 			args := validated.Tokens()
 			gotPeer = ctx.PeerSelector()
 			gotArgs = args
 			return &plugin.Response{Status: plugin.StatusDone}, nil
-		}, "Raw bytes", RegisterOptions{RequiresSelector: true, ArgDefs: selectorDefs}); err != nil {
+		}, "Raw bytes", dispatch.RegisterOptions{RequiresSelector: true, ArgDefs: selectorDefs}); err != nil {
 			t.Fatal(err)
 		}
 
-		ctx := &CommandContext{Peer: "10.0.0.9"}
+		ctx := &dispatch.CommandContext{Peer: "10.0.0.9"}
 		_, err := d.Dispatch(ctx, "peer raw deadbeef")
 		require.NoError(t, err)
 		assert.Equal(t, "10.0.0.9", gotPeer, "the caller-supplied selector must not be replaced by the payload")
@@ -2208,16 +2208,16 @@ func TestDispatchTerminalNounSelectorBoundaries(t *testing.T) {
 	})
 
 	t.Run("a command that needs no selector is untouched", func(t *testing.T) {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		var gotPeer string
-		if err := d.RegisterWithOptions("show demo record", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		if err := d.RegisterWithOptions("show demo record", func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			gotPeer = ctx.PeerSelector()
 			return &plugin.Response{Status: plugin.StatusDone}, nil
-		}, "Record", RegisterOptions{ReadOnly: true, ArgDefs: selectorDefs}); err != nil {
+		}, "Record", dispatch.RegisterOptions{ReadOnly: true, ArgDefs: selectorDefs}); err != nil {
 			t.Fatal(err)
 		}
 
-		ctx := &CommandContext{}
+		ctx := &dispatch.CommandContext{}
 		_, err := d.Dispatch(ctx, "show demo record whatever")
 		require.NoError(t, err)
 		assert.Equal(t, "*", gotPeer, "no RequiresSelector means no trailing-positional adoption")
@@ -2225,7 +2225,7 @@ func TestDispatchTerminalNounSelectorBoundaries(t *testing.T) {
 }
 
 // noopHandler answers every dispatch-guard test that only cares about routing.
-func noopHandler(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func noopHandler(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{Status: plugin.StatusDone}, nil
 }
 
@@ -2244,7 +2244,7 @@ func noopHandler(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, 
 // therefore exercised here at the guard, and end to end against plugin names in
 // TestShowBgpDoesNotSwallowPluginSubcommands.
 func TestMatchBuiltinRefusesWhenLongerPathMatches(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	if err := d.Register("show demo", noopHandler, "Demo"); err != nil {
 		t.Fatal(err)
 	}
@@ -2253,11 +2253,11 @@ func TestMatchBuiltinRefusesWhenLongerPathMatches(t *testing.T) {
 	}
 
 	tokens := []string{"show", "demo", "detail"}
-	assert.True(t, d.longerCommandPath(tokens, 2), "the child path must be visible past the parent match")
-	assert.False(t, d.longerCommandPath(tokens, 3), "an exhausted input leaves no longer path to find")
+	assert.True(t, d.LongerCommandPath(tokens, 2), "the child path must be visible past the parent match")
+	assert.False(t, d.LongerCommandPath(tokens, 3), "an exhausted input leaves no longer path to find")
 
 	upper := []string{"SHOW", "DEMO", "DETAIL"}
-	assert.True(t, d.longerCommandPath(upper, 2), "registration keys are lowercase, so the walk must lower its tokens")
+	assert.True(t, d.LongerCommandPath(upper, 2), "registration keys are lowercase, so the walk must lower its tokens")
 }
 
 // TestMatchBuiltinServesWhenNoLongerPathMatches verifies the guard refuses
@@ -2269,7 +2269,7 @@ func TestMatchBuiltinRefusesWhenLongerPathMatches(t *testing.T) {
 // PREVENTS: R-1, a guard eager enough to break every command on the dispatch
 // path it sits on.
 func TestMatchBuiltinServesWhenNoLongerPathMatches(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	if err := d.Register("show demo", noopHandler, "Demo"); err != nil {
 		t.Fatal(err)
 	}
@@ -2277,13 +2277,13 @@ func TestMatchBuiltinServesWhenNoLongerPathMatches(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd, args, _, ok := d.matchBuiltinTokens([]string{"show", "demo"})
+	cmd, args, _, ok := d.MatchBuiltinTokens([]string{"show", "demo"})
 	require.True(t, ok, "an exact match must be served")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "show demo", cmd.Name)
 	assert.Empty(t, args)
 
-	cmd, args, _, ok = d.matchBuiltinTokens([]string{"show", "other", "detail"})
+	cmd, args, _, ok = d.MatchBuiltinTokens([]string{"show", "other", "detail"})
 	require.True(t, ok, "a longer key that matches must be served by the walk itself")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "show other detail", cmd.Name)
@@ -2299,18 +2299,18 @@ func TestMatchBuiltinServesWhenNoLongerPathMatches(t *testing.T) {
 // tokens over. Leftovers are how every argument-taking command works, so that
 // rule would break `show bgp ipv4`.
 func TestMatchBuiltinKeepsArgumentsForLeftoverValues(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	if err := d.Register("show demo summary", noopHandler, "Demo summary"); err != nil {
 		t.Fatal(err)
 	}
 
-	cmd, args, _, ok := d.matchBuiltinTokens([]string{"show", "demo", "summary", "ipv4"})
+	cmd, args, _, ok := d.MatchBuiltinTokens([]string{"show", "demo", "summary", "ipv4"})
 	require.True(t, ok, "a value argument must not be read as a command path")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "show demo summary", cmd.Name)
 	assert.Equal(t, []string{"ipv4"}, args)
 
-	cmd, args, _, ok = d.matchBuiltinTokens([]string{"show", "demo", "summary", "ipv4", "unicast"})
+	cmd, args, _, ok = d.MatchBuiltinTokens([]string{"show", "demo", "summary", "ipv4", "unicast"})
 	require.True(t, ok, "two value arguments must not be read as a command path")
 	require.NotNil(t, cmd)
 	assert.Equal(t, []string{"ipv4", "unicast"}, args)
@@ -2326,7 +2326,7 @@ func TestMatchBuiltinKeepsArgumentsForLeftoverValues(t *testing.T) {
 // still sends `show bgp rpki status` to handleBgpSummary, which rejects "rpki"
 // as an address family.
 func TestShowBgpDoesNotSwallowPluginSubcommands(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	// The plugin registry holds no leaves: its commands' grammar is the model's.
 	withModelFreeText(t, "show bgp rpki roa")
 	if err := d.Register("show bgp", noopHandler, "BGP overview"); err != nil {
@@ -2337,7 +2337,7 @@ func TestShowBgpDoesNotSwallowPluginSubcommands(t *testing.T) {
 	}
 
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-subtrees"})
-	results := d.Registry().Register(proc, []CommandDef{
+	results := d.Registry().Register(proc, []dispatch.CommandDef{
 		{Name: "show bgp rpki status"},
 		{Name: "show bgp rpki roa"},
 		// The rpki plugin owns a command whose leaf token is the word
@@ -2368,27 +2368,27 @@ func TestShowBgpDoesNotSwallowPluginSubcommands(t *testing.T) {
 	}
 	for _, input := range plugins {
 		t.Run(input, func(t *testing.T) {
-			_, _, _, ok := d.matchBuiltinTokens(strings.Fields(input))
+			_, _, _, ok := d.MatchBuiltinTokens(strings.Fields(input))
 			assert.False(t, ok, "the builtin parent must refuse a path the plugin registry owns")
 
 			_, err := d.Dispatch(nil, input)
 			require.Error(t, err, "the plugin process is not running in this test")
-			assert.ErrorIs(t, err, ErrPluginProcessNotRunning,
+			assert.ErrorIs(t, err, dispatch.ErrPluginProcessNotRunning,
 				"the command must reach the plugin route, not the builtin handler")
 		})
 	}
 
-	cmd, args, _, ok := d.matchBuiltinTokens([]string{"show", "bgp"})
+	cmd, args, _, ok := d.MatchBuiltinTokens([]string{"show", "bgp"})
 	require.True(t, ok, "the bare parent must still resolve")
 	assert.Equal(t, "show bgp", cmd.Name)
 	assert.Empty(t, args)
 
-	cmd, args, _, ok = d.matchBuiltinTokens([]string{"show", "bgp", "ipv4"})
+	cmd, args, _, ok = d.MatchBuiltinTokens([]string{"show", "bgp", "ipv4"})
 	require.True(t, ok, "a family argument must still reach the overview handler")
 	assert.Equal(t, "show bgp", cmd.Name)
 	assert.Equal(t, []string{"ipv4"}, args)
 
-	cmd, args, _, ok = d.matchBuiltinTokens([]string{"show", "bgp", "peer", "list"})
+	cmd, args, _, ok = d.MatchBuiltinTokens([]string{"show", "bgp", "peer", "list"})
 	require.True(t, ok, "a longer builtin path must resolve to itself")
 	assert.Equal(t, "show bgp peer list", cmd.Name)
 	assert.Empty(t, args)
@@ -2402,7 +2402,7 @@ func TestShowBgpDoesNotSwallowPluginSubcommands(t *testing.T) {
 // PREVENTS: a forked subsystem's command being swallowed by a parent container
 // the way the plugin subtrees were.
 func TestGuardSeesSubsystemCommands(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	if err := d.Register("show demo", noopHandler, "Demo"); err != nil {
 		t.Fatal(err)
 	}
@@ -2410,13 +2410,13 @@ func TestGuardSeesSubsystemCommands(t *testing.T) {
 	manager := NewSubsystemManager()
 	manager.handlers["forked"] = &SubsystemHandler{commands: []string{"show demo trace"}}
 
-	assert.False(t, d.longerCommandPath([]string{"show", "demo", "trace"}, 2),
+	assert.False(t, d.LongerCommandPath([]string{"show", "demo", "trace"}, 2),
 		"an empty subsystem manager declares no command below the parent")
 
 	d.setSubsystems(manager)
-	assert.True(t, d.longerCommandPath([]string{"show", "demo", "trace"}, 2),
+	assert.True(t, d.LongerCommandPath([]string{"show", "demo", "trace"}, 2),
 		"a subsystem command below the parent must refuse the parent match")
-	assert.False(t, d.longerCommandPath([]string{"show", "demo", "tracer"}, 2),
+	assert.False(t, d.LongerCommandPath([]string{"show", "demo", "tracer"}, 2),
 		"the subsystem comparison is exact, never a prefix")
 }
 
@@ -2442,8 +2442,8 @@ func TestBuiltinPathsResolveToTheirOwnHandler(t *testing.T) {
 	assert.NotContains(t, wireToPaths["ze-bgp:overview"], "show bgp peer", "the child subject is not the parent's path")
 	assert.Contains(t, wireToPaths["ze-bgp:peers"], "show bgp peer", "the peer subject must produce its own path")
 
-	d := NewDispatcher()
-	if err := loadBuiltinsWithAliases(d, AllBuiltinRPCs(), wireToPaths, yang.PathToDescription(loader), yang.PathToHelp(loader),
+	d := dispatch.NewDispatcher()
+	if err := dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), wireToPaths, yang.PathToDescription(loader), yang.PathToHelp(loader),
 		yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
 		t.Fatal(err)
 	}
@@ -2467,7 +2467,7 @@ func TestBuiltinPathsResolveToTheirOwnHandler(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.input, func(t *testing.T) {
-			cmd, args, _, ok := d.matchBuiltinTokens(strings.Fields(tc.input))
+			cmd, args, _, ok := d.MatchBuiltinTokens(strings.Fields(tc.input))
 			require.True(t, ok, "must resolve to a builtin")
 			require.NotNil(t, cmd)
 			assert.Equal(t, tc.key, cmd.Name, "must resolve to the command registered at its own path")
@@ -2499,7 +2499,7 @@ func TestBuiltinPathsResolveToTheirOwnHandler(t *testing.T) {
 // `show bgp | summary`, with a wire method and a path of its own.
 //
 // The registration half of the retirement, the method gone from
-// AllBuiltinRPCs, is held by TestRegisteredWireMethods
+// dispatch.AllBuiltinRPCs, is held by TestRegisteredWireMethods
 // (internal/component/plugin/all/all_test.go) against its snapshot, because the
 // handler registers in a package this one cannot import.
 //
@@ -2516,22 +2516,22 @@ func TestShowBgpSummaryIsNotRegistered(t *testing.T) {
 			"no wire method may produce the retired path (%s)", method)
 	}
 
-	d := NewDispatcher()
-	if err := loadBuiltinsWithAliases(d, AllBuiltinRPCs(), wireToPaths, yang.PathToDescription(loader), yang.PathToHelp(loader),
+	d := dispatch.NewDispatcher()
+	if err := dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), wireToPaths, yang.PathToDescription(loader), yang.PathToHelp(loader),
 		yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
 		t.Fatal(err)
 	}
 
 	assert.Nil(t, d.Lookup("show bgp summary"), "no dispatcher key answers the retired path")
 
-	cmd, args, _, ok := d.matchBuiltinTokens([]string{"show", "bgp", "summary"})
+	cmd, args, _, ok := d.MatchBuiltinTokens([]string{"show", "bgp", "summary"})
 	require.True(t, ok, "the tokens still reach a builtin: the parent")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "show bgp", cmd.Name, "the parent takes the match")
 	assert.Equal(t, []string{"summary"}, args, "`summary` arrives as an argument, not as a command path")
 
 	assert.Nil(t, d.Lookup("show bgp peer summary"), "no dispatcher key answers summary below the peer subject")
-	cmd, args, _, ok = d.matchBuiltinTokens([]string{"show", "bgp", "peer", "summary"})
+	cmd, args, _, ok = d.MatchBuiltinTokens([]string{"show", "bgp", "peer", "summary"})
 	require.True(t, ok, "the tokens reach a builtin: the peer subject")
 	require.NotNil(t, cmd)
 	assert.Equal(t, "show bgp peer", cmd.Name, "the peer subject takes the match")
@@ -2542,13 +2542,13 @@ func TestShowBgpSummaryIsNotRegistered(t *testing.T) {
 // with the longer-path guard left out. It is the control the AC-7 sweep
 // compares against. A guard that changed an answer it must not change is then
 // visible as a difference rather than as an absence.
-func unguardedMatch(d *Dispatcher, tokens []string) (*Command, []string) {
+func unguardedMatch(d *dispatch.Dispatcher, tokens []string) (*Command, []string) {
 	for _, key := range d.sortedKeys {
 		cmd := d.commands[key]
 		if cmd == nil {
 			continue
 		}
-		args, _, ok := matchCommandTokens(tokens, key, cmd.ArgDefs)
+		args, _, ok := dispatch.MatchCommandTokens(tokens, key, cmd.ArgDefs)
 		if ok {
 			return cmd, args
 		}
@@ -2574,8 +2574,8 @@ func TestNoArgTakingKeyIsAPrefixOfAnotherPath(t *testing.T) {
 	require.NoError(t, err, "load YANG")
 
 	pathToArgDefs := yang.PathToArgDefs(loader)
-	d := NewDispatcher()
-	if err := loadBuiltinsWithAliases(d, AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader), yang.PathToHelp(loader),
+	d := dispatch.NewDispatcher()
+	if err := dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader), yang.PathToHelp(loader),
 		pathToArgDefs, yang.BuildCommandTree(loader)); err != nil {
 		t.Fatal(err)
 	}
@@ -2601,11 +2601,11 @@ func TestNoArgTakingKeyIsAPrefixOfAnotherPath(t *testing.T) {
 			}
 			collisions++
 			tokens := append(strings.Fields(key), value) //nolint:gocritic // a fresh slice per case is the point
-			assert.False(t, d.longerCommandPath(tokens, len(strings.Fields(key))),
+			assert.False(t, d.LongerCommandPath(tokens, len(strings.Fields(key))),
 				"%q: a value must not be read as a step toward %q", key, other)
 
 			wantCmd, wantArgs := unguardedMatch(d, tokens)
-			gotCmd, gotArgs, _, ok := d.matchBuiltinTokens(tokens)
+			gotCmd, gotArgs, _, ok := d.MatchBuiltinTokens(tokens)
 			if wantCmd == nil {
 				assert.False(t, ok, "%q: the guard must not invent a match", key)
 				continue
@@ -2627,8 +2627,8 @@ func BenchmarkMatchBuiltinTokens(b *testing.B) {
 	loader, err := yang.DefaultLoader()
 	require.NoError(b, err, "load YANG")
 
-	d := NewDispatcher()
-	if err := loadBuiltinsWithAliases(d, AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader), yang.PathToHelp(loader),
+	d := dispatch.NewDispatcher()
+	if err := dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader), yang.PathToHelp(loader),
 		yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
 		b.Fatal(err)
 	}
@@ -2642,7 +2642,7 @@ func BenchmarkMatchBuiltinTokens(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
 			for range b.N {
-				if _, _, _, ok := d.matchBuiltinTokens(tokens); !ok {
+				if _, _, _, ok := d.MatchBuiltinTokens(tokens); !ok {
 					b.Fatal("no match")
 				}
 			}
@@ -2656,7 +2656,7 @@ func BenchmarkMatchBuiltinTokens(b *testing.B) {
 			consumed := 3
 			b.ReportAllocs()
 			for range b.N {
-				if d.longerCommandPath(tokens, consumed) {
+				if d.LongerCommandPath(tokens, consumed) {
 					b.Fatal("no longer path exists for these tokens")
 				}
 			}
@@ -2746,8 +2746,8 @@ func startRecordAnsweringPlugin(t *testing.T, ctx context.Context, key string, r
 }
 
 // command is the registered command a test routes to this plugin.
-func (p *recordAnsweringPlugin) command() *RegisteredCommand {
-	return &RegisteredCommand{
+func (p *recordAnsweringPlugin) command() *dispatch.RegisteredCommand {
+	return &dispatch.RegisteredCommand{
 		Name:      "show plugin peers",
 		LowerName: "show plugin peers",
 		Timeout:   10 * time.Second,
@@ -2822,7 +2822,7 @@ func TestRouteToProcessBuildsRecords(t *testing.T) {
 
 	peer := startRecordAnsweringPlugin(t, ctx, "peers", peerRows(rows))
 
-	resp, err := NewDispatcher().routeToProcess(&CommandContext{RequestContext: ctx}, peer.command(), nil, "*")
+	resp, err := dispatch.NewDispatcher().routeToProcess(&dispatch.CommandContext{RequestContext: ctx}, peer.command(), nil, "*")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -2879,7 +2879,7 @@ func TestRouteToProcessRefusesARowThatIsNotJSON(t *testing.T) {
 
 	peer := startRecordAnsweringPlugin(t, ctx, "peers", walk)
 
-	resp, err := NewDispatcher().routeToProcess(&CommandContext{RequestContext: ctx}, peer.command(), nil, "*")
+	resp, err := dispatch.NewDispatcher().routeToProcess(&dispatch.CommandContext{RequestContext: ctx}, peer.command(), nil, "*")
 	require.NoError(t, err)
 	records, generated := plugin.RecordRows(resp)
 	require.True(t, generated)
@@ -2919,7 +2919,7 @@ func TestAnchoredSelectorResolvesThePeerScopedPath(t *testing.T) {
 		commandtest.Must(command.NewStringArg("prefix", nil, nil, command.ArgOptions{Mandatory: true})),
 	}
 
-	args, selectors, ok := matchCommandTokens(
+	args, selectors, ok := dispatch.MatchCommandTokens(
 		[]string{"peer", "192.0.2.9", "announce", "unicast", "198.51.100.0/24", "next-hop", "self"},
 		"peer announce unicast", defs)
 	require.True(t, ok, "the peer-scoped path resolves")
@@ -2928,7 +2928,7 @@ func TestAnchoredSelectorResolvesThePeerScopedPath(t *testing.T) {
 
 	// The bare path is the same command with no peer named, which reads as
 	// every peer. Its own defs carry no selector, so none is bound.
-	bareArgs, bareSelectors, ok := matchCommandTokens(
+	bareArgs, bareSelectors, ok := dispatch.MatchCommandTokens(
 		[]string{"announce", "unicast", "198.51.100.0/24", "next-hop", "self"},
 		"announce unicast", defs[1:])
 	require.True(t, ok, "the bare path resolves")
@@ -2949,35 +2949,35 @@ func TestAnchoredDefAnswersNilWhenTheModelDoesNotSayWhich(t *testing.T) {
 		commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true, Anchor: "peer"})),
 		commandtest.Must(command.NewStringArg("other", nil, nil, command.ArgOptions{Mandatory: true, Anchor: "peer"})),
 	}
-	assert.Nil(t, anchoredDef("peer", two, nil), "two leaves on one keyword name none")
+	assert.Nil(t, dispatch.AnchoredDef("peer", two, nil), "two leaves on one keyword name none")
 
 	one := []command.ArgDef{
 		commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true, Anchor: "peer"})),
 		commandtest.Must(command.NewStringArg("prefix", nil, nil, command.ArgOptions{Mandatory: true})),
 	}
-	require.NotNil(t, anchoredDef("peer", one, nil))
-	assert.Equal(t, "selector", anchoredDef("peer", one, nil).Name(), "the anchored leaf wins over an unanchored one")
-	assert.Nil(t, anchoredDef("announce", one, nil), "a keyword no leaf names answers nil")
-	assert.Nil(t, anchoredDef("peer", one, map[string]string{"selector": "192.0.2.9"}), "a matched leaf takes no second value")
+	require.NotNil(t, dispatch.AnchoredDef("peer", one, nil))
+	assert.Equal(t, "selector", dispatch.AnchoredDef("peer", one, nil).Name(), "the anchored leaf wins over an unanchored one")
+	assert.Nil(t, dispatch.AnchoredDef("announce", one, nil), "a keyword no leaf names answers nil")
+	assert.Nil(t, dispatch.AnchoredDef("peer", one, map[string]string{"selector": "192.0.2.9"}), "a matched leaf takes no second value")
 }
 
 // A refused configuration command is displayed to the operator and may become
 // transcript output. Its response and accounting records must hide every word
 // of a quoted credential while retaining the path that was refused.
 func TestDispatcherRedactsDeniedSecretCommand(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	d.SetAuthorizer(&mockAuthorizer{allow: false})
 	accountant := &fakeAccountant{}
 	d.SetAccountingHook(accountant)
-	if err := d.RegisterWithOptions("set", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("set", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("denied command executed")
 		return nil, errors.New("denied command executed")
-	}, "Set configuration", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+	}, "Set configuration", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 	input := `set system authentication tacacs server 192.0.2.1 key "private first middle tail-value"`
-	response, err := d.Dispatch(&CommandContext{Username: "alice"}, input)
-	require.ErrorIs(t, err, ErrUnauthorized)
+	response, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, input)
+	require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 	require.NotNil(t, response)
 	require.Len(t, accountant.starts, 1)
 	require.Len(t, accountant.stops, 1)
@@ -2992,11 +2992,11 @@ func TestDispatcherRedactsDeniedSecretCommand(t *testing.T) {
 // Peer scoping adds a prefix to typed accounting. It must not prevent the
 // schema from recognizing an assignment to a credential leaf.
 func TestPeerScopedAccountingMasksCredential(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	accountant := &fakeAccountant{}
 	d.SetAccountingHook(accountant)
 	args := []string{"system", "authentication", "tacacs", "server", "192.0.2.1", "key", "private middle tail-value"}
-	finish := d.beginAccountingArgs(&CommandContext{Username: "alice"}, "set", args, "192.0.2.2")
+	finish := d.beginAccountingArgs(&dispatch.CommandContext{Username: "alice"}, "set", args, "192.0.2.2")
 	finish()
 	require.Len(t, accountant.starts, 1)
 	require.Len(t, accountant.stops, 1)
@@ -3016,24 +3016,24 @@ func TestPeerScopedAccountingMasksCredential(t *testing.T) {
 // PREVENTS: the matcher refusing the match for a bad value, which answered
 // "unknown command" for `show metrics name` with 129 characters.
 func TestDispatchNamesTheBoundOfAKeywordBoundValue(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var got map[string]string
-	handler := func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		got = ctx.Selectors
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 	defs := []command.ArgDef{commandtest.Must(command.NewStringArg("name", []command.UintRange{{Min: 1, Max: 4}}, nil, command.ArgOptions{Mandatory: true}))}
-	require.NoError(t, d.RegisterWithOptions("show demo name", handler, "Demo", RegisterOptions{ArgDefs: defs, ReadOnly: true}))
+	require.NoError(t, d.RegisterWithOptions("show demo name", handler, "Demo", dispatch.RegisterOptions{ArgDefs: defs, ReadOnly: true}))
 
-	_, err := d.Dispatch(&CommandContext{}, "show demo name abcde")
+	_, err := d.Dispatch(&dispatch.CommandContext{}, "show demo name abcde")
 	require.Error(t, err)
-	assert.NotErrorIs(t, err, ErrUnknownCommand)
+	assert.NotErrorIs(t, err, dispatch.ErrUnknownCommand)
 	assert.Contains(t, err.Error(), `"abcde" is outside the accepted length (5 characters)`)
 	assert.Contains(t, err.Error(), "\nname accepts 1..4 characters\n")
 	assert.Contains(t, err.Error(), "<1..4 characters>", "the fix holds the placeholder in place of the value")
 	assert.Nil(t, got, "the over-long value reached the handler")
 
-	_, err = d.Dispatch(&CommandContext{}, "show demo name abcd")
+	_, err = d.Dispatch(&dispatch.CommandContext{}, "show demo name abcd")
 	require.NoError(t, err)
 	assert.Equal(t, "abcd", got["name"])
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -35,7 +36,7 @@ import (
 // refuses a line with neither before the handler runs, as it does for
 // `system command help <name>`.
 func init() {
-	RegisterRPCs(RPCRegistration{
+	dispatch.RegisterRPCs(dispatch.RPCRegistration{
 		WireMethod: "ze-plugin:system-plugin-restart",
 		Handler:    handlePluginRestart,
 		Complete:   completePluginRestart,
@@ -51,7 +52,7 @@ const (
 // completePluginRestart offers every configured plugin, exactly the names
 // handlePluginRestart accepts, saying which run. A name nothing configured is
 // never offered.
-func completePluginRestart(s *Server, completed []string) []Completion {
+func completePluginRestart(s dispatch.Runtime, completed []string) []dispatch.Completion {
 	// This command takes one name. Once that value is complete, no second
 	// argument is permitted and no name belongs at the next position.
 	if len(completed) > 0 {
@@ -66,19 +67,19 @@ func completePluginRestart(s *Server, completed []string) []Completion {
 	if s == nil {
 		return nil
 	}
-	pm := s.procManager.Load()
+	pm := s.ProcessManager()
 	// refuse-by-default: guards handleArgComplete -- before startup hands plugins to a manager none is configured yet
 	if pm == nil {
 		return nil
 	}
 	names := pm.ConfiguredNames()
-	candidates := make([]Completion, 0, len(names))
+	candidates := make([]dispatch.Completion, 0, len(names))
 	for _, name := range names {
 		help := completionNotRunning
 		if proc := pm.Get(name); proc != nil && proc.Running() {
 			help = completionRunning
 		}
-		candidates = append(candidates, Completion{Value: name, ShortHelp: help})
+		candidates = append(candidates, dispatch.Completion{Value: name, ShortHelp: help})
 	}
 	return candidates
 }
@@ -120,7 +121,7 @@ const (
 // reload.go). A plugin whose removal a refused reload left pending is refused
 // under the lock, because the removal attempt and its recovery own that
 // process until they settle.
-func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handlePluginRestart(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	names := ctx.ArgsOrSelector(validated.Tokens(), pluginRestartLeaf)
 	// The model declares one mandatory name leaf, and the dispatcher refuses a
 	// line without it (ValidateArgs) or with a second word (the tail judgment)
@@ -133,18 +134,19 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 			"ze request plugin restart <name>, with one name from ze show doctor")), nil
 	}
 	name := names[0]
-	if ctx.Server == nil {
+	srv := serverOf(ctx)
+	if srv == nil {
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" cannot be restarted: no plugin server runs here",
 			"the restart is run by the daemon's plugin server",
 			"ze start")), nil
 	}
-	pm := ctx.Server.procManager.Load()
+	pm := srv.procManager.Load()
 	if pm == nil {
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" cannot be restarted: plugin startup has not begun",
 			"the daemon has not handed its plugins to a process manager yet",
 			"ze show doctor")), nil
 	}
-	if !ctx.Server.startupComplete() {
+	if !srv.startupComplete() {
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" cannot be restarted while startup is in progress",
 			"plugin startup has not finished wiring runtime supervision yet",
 			"wait for startup to finish, run ze show doctor, then run "+process.RestartCommand(name))), nil
@@ -155,25 +157,25 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 				"so it would never end; type the command at the CLI instead",
 			process.RestartCommand(name))), nil
 	}
-	holder, acquired := ctx.Server.txLock.tryAcquireFor(txHolder{work: txWorkPluginRestart, plugin: name})
+	holder, acquired := srv.txLock.tryAcquireFor(txHolder{work: txWorkPluginRestart, plugin: name})
 	if !acquired {
-		if ctx.Server.stopUnderWay() {
+		if srv.stopUnderWay() {
 			return plugin.OperatorErrorResponse(pluginRestartFailure(name,
 				fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping))), nil
 		}
-		if errors.Is(ctx.Server.txLock.admissionError(), transaction.ErrShutdown) {
+		if errors.Is(srv.txLock.admissionError(), transaction.ErrShutdown) {
 			return plugin.OperatorErrorResponse(pluginRestartFailure(name,
 				fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping))), nil
 		}
 		return plugin.OperatorErrorResponse(restartBusyRefusal(name, holder)), nil
 	}
-	unlock := sync.OnceFunc(ctx.Server.txLock.release)
+	unlock := sync.OnceFunc(srv.txLock.release)
 	defer unlock()
 
 	if refusal := pluginRestartRefusal(pm, name); refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
-	if ctx.Server.removalPendingOf(name) {
+	if srv.removalPendingOf(name) {
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" was not restarted: its removal is still pending",
 			"a reload removed it and the removal has not settled (the plugin has not acknowledged it, or putting it back failed), "+
 				"and a restart would replace the process that removal is acting on; a reload retries the removal's recovery",
@@ -184,7 +186,7 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 	if proc := pm.Get(name); proc != nil {
 		wasRunning = proc.Running()
 	}
-	replacement, err := ctx.Server.restartPluginReplacementMode(name, true)
+	replacement, err := srv.restartPluginReplacementMode(name, true)
 	// Reconciliation may have deferred this exact replacement to release.
 	// The caller MUST join release before reading its restoration outcome.
 	unlock()

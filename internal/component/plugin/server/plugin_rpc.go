@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -54,15 +55,15 @@ const (
 )
 
 func init() {
-	RegisterRPCs(
-		RPCRegistration{WireMethod: "ze-plugin:help", Handler: handlePluginHelp},
-		RPCRegistration{WireMethod: "ze-plugin:command-help", Handler: handlePluginCommandHelp},
-		RPCRegistration{WireMethod: "ze-plugin:command-complete", Handler: handlePluginCommandComplete},
+	dispatch.RegisterRPCs(
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:help", Handler: handlePluginHelp},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:command-help", Handler: handlePluginCommandHelp},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:command-complete", Handler: handlePluginCommandComplete},
 	)
 }
 
 // handlePluginHelp returns list of plugin subcommands.
-func handlePluginHelp(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handlePluginHelp(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
@@ -72,7 +73,7 @@ func handlePluginHelp(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Respo
 }
 
 // handlePluginCommandHelp returns details for a plugin-registered command.
-func handlePluginCommandHelp(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handlePluginCommandHelp(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	// Every word of the name, as the model bound the rest-of-line leaf: an
 	// unquoted multi-word name is looked up whole, not by its first word.
 	name := boundLeafText(ctx, validated, leafName)
@@ -105,7 +106,7 @@ func handlePluginCommandHelp(ctx *CommandContext, validated command.ValidatedArg
 }
 
 // handlePluginCommandComplete returns completions for plugin commands.
-func handlePluginCommandComplete(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handlePluginCommandComplete(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	// Every word of the partial line, as the model bound the rest-of-line
 	// leaf: an unquoted partial of several words is completed whole. The leaf
 	// is mandatory, so a bound empty partial asks for every command.
@@ -117,7 +118,7 @@ func handlePluginCommandComplete(ctx *CommandContext, validated command.Validate
 		}, errMissingPartialInput
 	}
 
-	var completions []Completion
+	var completions []dispatch.Completion
 
 	if ctx.Dispatcher() != nil {
 		completions = ctx.Dispatcher().Registry().Complete(partial)

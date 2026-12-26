@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // VALIDATES: spec-vrf-4a AC-13 and D-4: a TACACS+ server is asked once for a line
@@ -40,10 +40,10 @@ func TestTacacsJudgesTheBareCommandOfAnInstanceLine(t *testing.T) {
 	}))
 	t.Cleanup(command.EmptyInstanceCommandsForTest())
 	command.RegisterInstanceCommand(bare)
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions(bare, func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions(bare, func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
-	}, "the test command", pluginserver.RegisterOptions{ReadOnly: true}))
+	}, "the test command", plugindispatch.RegisterOptions{ReadOnly: true}))
 
 	store := authz.NewStore()
 	store.AddProfile(authz.Profile{Name: profile, Run: authz.Section{Default: authz.Deny, Entries: []authz.Entry{
@@ -82,13 +82,13 @@ func TestTacacsJudgesTheBareCommandOfAnInstanceLine(t *testing.T) {
 				newTacacsAuthorizerWithFallback(client, authz.StoreAuthorizer{Store: store}, nil, true),
 				aaa.AuthResult{Authenticated: true, Source: backendName, Profiles: []string{profile}})
 
-			_, err := d.Dispatch(&pluginserver.CommandContext{
+			_, err := d.Dispatch(&plugindispatch.CommandContext{
 				Username: "noc", RemoteAddr: "198.51.100.10:22", Authorizer: session,
 			}, tc.line)
 			if tc.allowed {
 				require.NoError(t, err)
 			} else {
-				require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+				require.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 			}
 			require.Len(t, asked, 1, "the server is asked once")
 			assert.Equal(t, []string{"service=shell", "cmd=show", "cmd-arg=testinstance"}, <-asked)

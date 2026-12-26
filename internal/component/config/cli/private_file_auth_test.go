@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -73,7 +74,7 @@ func privateConfigServer(t *testing.T) *pluginserver.Server {
 
 func privateConfigDispatch(t *testing.T, server *pluginserver.Server, line string, edit bool) (*plugin.Response, error) {
 	t.Helper()
-	return server.Dispatcher().Dispatch(&pluginserver.CommandContext{
+	return server.Dispatcher().Dispatch(&plugindispatch.CommandContext{
 		Server: server, Username: "reader", Authorizer: privateConfigPolicy{edit: edit},
 		RequestContext: t.Context(), Sender: plugin.OperatorSender(),
 	}, line)
@@ -89,7 +90,7 @@ func TestPrivateConfigFileAnswersRequireEditAuthorization(t *testing.T) {
 			server := privateConfigServer(t)
 			for _, path := range []string{file, filepath.Join(filepath.Dir(file), "missing.conf")} {
 				response, err := privateConfigDispatch(t, server, test.invocation(path), false)
-				require.ErrorIs(t, err, pluginserver.ErrUnauthorized, test.operation)
+				require.ErrorIs(t, err, plugindispatch.ErrUnauthorized, test.operation)
 				require.NotNil(t, response)
 				require.Equal(t, plugin.StatusError, response.Status)
 				require.Nil(t, response.Data, "a refused read must return no source bytes")
@@ -156,7 +157,7 @@ func TestPrivateConfigFilePolicyKeepsCallerBytesAndMaskedSourceReadable(t *testi
 func TestShowConfigCatRequiresEditAuthorization(t *testing.T) {
 	server := privateConfigServer(t)
 	response, err := privateConfigDispatch(t, server, "show config cat | limit id active.conf", false)
-	require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 	require.NotNil(t, response)
 	require.Equal(t, plugin.StatusError, response.Status)
 	require.Nil(t, response.Data, "a refused show config cat must return no bytes")
@@ -164,7 +165,7 @@ func TestShowConfigCatRequiresEditAuthorization(t *testing.T) {
 	// An edit-authorized caller reaches the handler (which rejects bare calls with
 	// an actionable refusal naming | limit id <id>, not ErrUnauthorized).
 	bareResp, bareErr := privateConfigDispatch(t, server, "show config cat", true)
-	require.NotErrorIs(t, bareErr, pluginserver.ErrUnauthorized)
+	require.NotErrorIs(t, bareErr, plugindispatch.ErrUnauthorized)
 	require.NotNil(t, bareResp)
 	require.Equal(t, plugin.StatusError, bareResp.Status)
 	require.Contains(t, bareResp.Error, wantShowConfigCatFix)

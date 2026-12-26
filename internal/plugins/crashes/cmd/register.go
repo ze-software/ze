@@ -5,7 +5,7 @@ package cmd
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/plugins/crashes"
 )
 
@@ -13,10 +13,10 @@ import (
 const cmdShowCrashes = "show crashes"
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-crashes:show-crashes",
-			Handler: func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			Handler: func(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				return handleShowCrashes(validated)
 			},
 		},

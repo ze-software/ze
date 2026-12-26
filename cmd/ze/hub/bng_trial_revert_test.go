@@ -25,7 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/engine"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	zepki "github.com/ze-software/ze/internal/component/pki"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -71,7 +71,7 @@ func startRefusedPPPoE(t *testing.T) *refusedPPPoEDaemon {
 	require.NoError(t, zepki.Load(nil))
 	t.Cleanup(func() {
 		resetServicesNotStarted()
-		pluginserver.SetSubsystemStartRefused(subjectPPPoE, false)
+		plugindispatch.SetSubsystemStartRefused(subjectPPPoE, false)
 		require.NoError(t, zepki.Load(nil))
 	})
 
@@ -105,7 +105,7 @@ func startRefusedPPPoE(t *testing.T) *refusedPPPoEDaemon {
 // corrects the boot configuration.
 func (d *refusedPPPoEDaemon) requireDown(t *testing.T) {
 	t.Helper()
-	require.True(t, pluginserver.SubsystemStartRefused(subjectPPPoE))
+	require.True(t, plugindispatch.SubsystemStartRefused(subjectPPPoE))
 	down := servicesNotStartedSnapshot()
 	require.Len(t, down, 1)
 	require.Equal(t, serviceNamePPPoE, down[0].service)
@@ -164,7 +164,7 @@ func TestConfirmedCommitThatRaisedPPPoEIsReverted(t *testing.T) {
 				Snapshot: func() ([]byte, error) { return []byte("boot"), nil },
 				Apply: func() error {
 					err := d.reload(context.Background(), d.trial)
-					raised = !pluginserver.SubsystemStartRefused(subjectPPPoE)
+					raised = !plugindispatch.SubsystemStartRefused(subjectPPPoE)
 					return err
 				},
 			}))
@@ -261,7 +261,7 @@ func TestAcceptedReloadClearsFindingOfStartedPPPoE(t *testing.T) {
 func TestEarlyReloadFailureKeepsRaisedPPPoE(t *testing.T) {
 	d := startRefusedPPPoE(t)
 	require.NoError(t, d.reload(t.Context(), d.trial))
-	require.False(t, pluginserver.SubsystemStartRefused(subjectPPPoE))
+	require.False(t, plugindispatch.SubsystemStartRefused(subjectPPPoE))
 
 	d.identityErr = errors.New("the login users cannot be read")
 	err := d.reload(t.Context(), d.boot)
@@ -269,7 +269,7 @@ func TestEarlyReloadFailureKeepsRaisedPPPoE(t *testing.T) {
 	_, incomplete := errors.AsType[*transaction.IncompleteRollbackError](err)
 	require.False(t, incomplete, "rollback: %v", err)
 
-	require.False(t, pluginserver.SubsystemStartRefused(subjectPPPoE))
+	require.False(t, plugindispatch.SubsystemStartRefused(subjectPPPoE))
 	require.Empty(t, servicesNotStartedSnapshot())
 	d.requireEnabled(t, "false")
 }

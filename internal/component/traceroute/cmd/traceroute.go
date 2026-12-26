@@ -20,7 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/probe"
 )
@@ -52,7 +52,7 @@ const (
 // handleTraceroute is the RPC handler for `show traceroute`
 // (ze-traceroute:show-traceroute). It is the daemon route of
 // tracerouteResults, the producer `ze show traceroute` runs with no daemon.
-func handleTraceroute(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleTraceroute(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	result, err := tracerouteResults(validated)
 	if err != nil {
 		return plugin.OperatorErrorResponse(err), nil

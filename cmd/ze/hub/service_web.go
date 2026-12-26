@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/system"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/resolve"
 	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
@@ -372,7 +373,7 @@ func webOnlyDispatcher(server *pluginserver.Server) zeweb.CommandDispatcher {
 	dispatch := serverDispatcher(server, audit.Web)
 	return func(ctx context.Context, caller plugin.CallerIdentity, input string) (*plugin.Response, error) {
 		response, err := dispatch(ctx, caller, input)
-		if errors.Is(err, pluginserver.ErrUnknownCommand) {
+		if errors.Is(err, plugindispatch.ErrUnknownCommand) {
 			return nil, errWebOnlyUnavailable
 		}
 		return response, err

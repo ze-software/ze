@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -62,7 +63,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	var runtimeCalls atomic.Int32
-	require.NoError(t, s.Dispatcher().Register("ready-restart-probe", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, s.Dispatcher().Register("ready-restart-probe", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		runtimeCalls.Add(1)
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, "restoration runtime probe"))
@@ -203,7 +204,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 	} else {
 		started = true
 		go func() {
-			response, err := s.Dispatcher().Dispatch(&CommandContext{Server: s}, "request plugin restart "+name)
+			response, err := s.Dispatcher().Dispatch(&dispatch.CommandContext{Server: s}, "request plugin restart "+name)
 			if err != nil {
 				ended <- err
 				return

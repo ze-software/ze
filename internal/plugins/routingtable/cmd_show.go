@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	rt "github.com/ze-software/ze/internal/core/routingtable"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -84,7 +84,7 @@ func routingRuleFamilyTokens() []string {
 	return []string{familyNameIPv4, familyNameIPv6}
 }
 
-func forwardShowRoutingRule(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRoutingRule(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

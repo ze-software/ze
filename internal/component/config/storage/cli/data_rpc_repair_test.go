@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -33,7 +33,7 @@ func repairArgs(t *testing.T, tokens ...string) command.ValidatedArgs {
 // repairCall runs the repair handler on tokens judged by repairArgs.
 func repairCall(t *testing.T, tokens ...string) *zePlugin.Response {
 	t.Helper()
-	response, err := handleDataRepair(&pluginserver.CommandContext{}, repairArgs(t, tokens...))
+	response, err := handleDataRepair(&plugindispatch.CommandContext{}, repairArgs(t, tokens...))
 	require.NoError(t, err)
 	return response
 }

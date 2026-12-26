@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -275,7 +275,7 @@ func TestStaticProviderDeclaration(t *testing.T) {
 	assert.True(t, node.Hidden, "the hidden command's node is not hidden")
 	assert.Equal(t, "ze-static:show-rib", node.WireMethod)
 
-	found := slices.ContainsFunc(pluginserver.AllBuiltinRPCs(), func(r pluginserver.RPCRegistration) bool {
+	found := slices.ContainsFunc(plugindispatch.AllBuiltinRPCs(), func(r plugindispatch.RPCRegistration) bool {
 		return r.WireMethod == "ze-static:show-rib" && r.PluginCommand == cmdShowRIBProvider && r.Handler != nil
 	})
 	assert.True(t, found, "no builtin RPC fronts the hidden command")
@@ -295,7 +295,7 @@ func TestShowStaticUnknownCommand(t *testing.T) {
 		assert.Empty(t, node.WireMethod, "show static is still a command")
 		assert.True(t, node.Hidden, "show static is offered to operators")
 	}
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		assert.NotEqual(t, "ze-static:show-static", r.WireMethod, "the deleted show static RPC is still registered")
 		assert.NotEqual(t, "show static", r.PluginCommand, "a builtin RPC still fronts show static")
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
@@ -768,7 +768,7 @@ func peerBranch(t *testing.T, row plugin.Map, branch string) map[string]any {
 
 // peerRowHandler is the shape of a `show bgp` handler that builds one row
 // for each matched peer.
-type peerRowHandler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+type peerRowHandler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 
 // answerSpelling describes the externally visible spelling of an answer: its
 // sorted top-level keys and the number of rows `| count` finds in its encoded

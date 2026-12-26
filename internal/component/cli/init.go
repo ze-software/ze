@@ -3,12 +3,12 @@
 package cli
 
 import (
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-cli:editor-mode-command"},
-		pluginserver.RPCRegistration{WireMethod: "ze-cli:editor-mode-edit"},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-cli:editor-mode-command"},
+		plugindispatch.RPCRegistration{WireMethod: "ze-cli:editor-mode-edit"},
 	)
 }

@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -57,11 +58,11 @@ var rowsDocument = plugin.Map{"peers": []any{
 
 // rowsTarget builds a dispatcher with one builtin, "test rows", answering
 // rowsDocument, and counts the handler's calls.
-func rowsTarget(t *testing.T) (*Dispatcher, *atomic.Int32) {
+func rowsTarget(t *testing.T) (*dispatch.Dispatcher, *atomic.Int32) {
 	t.Helper()
 	calls := &atomic.Int32{}
-	d := NewDispatcher()
-	require.NoError(t, d.Register("test rows", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	require.NoError(t, d.Register("test rows", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		calls.Add(1)
 		return &plugin.Response{Status: plugin.StatusDone, Data: rowsDocument}, nil
 	}, "test rows"))
@@ -104,17 +105,17 @@ func TestDispatchHandsDeclaredOperationsToHandler(t *testing.T) {
 		command.PipeFilter{Name: "received", Description: "received routes", Argument: command.ArgNone},
 		command.PipeFilter{Name: "count", Description: "count the routes", Argument: command.ArgNone},
 	)
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var fromContext, fromArgs []command.PipeOperation
 	var args []string
-	require.NoError(t, d.Register("test rib", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.Register("test rib", func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		fromContext = ctx.PipeOperations()
 		fromArgs = validated.PipeOperations()
 		args = validated.Tokens()
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"count": 2}}, nil
 	}, "test rib"))
 
-	resp, err := d.Dispatch(&CommandContext{Username: "alice"}, "test rib | received | count")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test rib | received | count")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -142,7 +143,7 @@ func TestDispatchAppliesResidualChainForDataCaller(t *testing.T) {
 	t.Run("generic chain", func(t *testing.T) {
 		t.Parallel()
 		d, calls := rowsTarget(t)
-		resp, err := d.Dispatch(&CommandContext{Username: "alice"}, "test rows | match up | count")
+		resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test rows | match up | count")
 		require.NoError(t, err)
 		assert.Equal(t, int32(1), calls.Load())
 		var answer map[string]any
@@ -157,7 +158,7 @@ func TestDispatchAppliesResidualChainForDataCaller(t *testing.T) {
 			t.Parallel()
 			d, _ := rowsTarget(t)
 			line := "test rows | " + format
-			resp, err := d.Dispatch(&CommandContext{Username: "alice"}, line)
+			resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, line)
 			require.NoError(t, err)
 			assert.Equal(t, plugin.StatusDone, resp.Status)
 			var text string
@@ -169,7 +170,7 @@ func TestDispatchAppliesResidualChainForDataCaller(t *testing.T) {
 	t.Run("no chain answers as today", func(t *testing.T) {
 		t.Parallel()
 		d, _ := rowsTarget(t)
-		resp, err := d.Dispatch(&CommandContext{Username: "alice"}, "test rows")
+		resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test rows")
 		require.NoError(t, err)
 		assert.Equal(t, rowsDocument, resp.Data, "the handler's own data, untouched (AC-10)")
 	})
@@ -184,7 +185,7 @@ func TestDispatchAppliesResidualChainForDataCaller(t *testing.T) {
 func TestDispatchLeavesResidualToRenderingCaller(t *testing.T) {
 	t.Parallel()
 	d, calls := rowsTarget(t)
-	resp, err := d.Dispatch(&CommandContext{Username: "alice", RendersResidualChain: true}, "test rows | match up | count")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice", RendersResidualChain: true}, "test rows | match up | count")
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), calls.Load())
 	assert.Equal(t, rowsDocument, resp.Data, "the rendering caller applies the chain itself")
@@ -197,8 +198,8 @@ func TestDispatchLeavesResidualToRenderingCaller(t *testing.T) {
 // PREVENTS: a streamed answer reaching a data caller with its chain dropped.
 func TestDispatchAppliesResidualChainToStreamedRows(t *testing.T) {
 	t.Parallel()
-	d := NewDispatcher()
-	require.NoError(t, d.Register("test stream", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	require.NoError(t, d.Register("test stream", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		var rows iter.Seq[rpc.RowRecord] = func(yield func(rpc.RowRecord) bool) {
 			for i := range 3 {
 				if !yield(rpc.RowRecord{Item: rpc.RawRow(`{"name":"r` + strconv.Itoa(i) + `"}`)}) {
@@ -209,7 +210,7 @@ func TestDispatchAppliesResidualChainToStreamedRows(t *testing.T) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Records{Key: "routes", Rows: rows}}, nil
 	}, "test stream"))
 
-	resp, err := d.Dispatch(&CommandContext{Username: "alice"}, "test stream | count")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test stream | count")
 	require.NoError(t, err)
 	var answer map[string]any
 	require.NoError(t, json.Unmarshal([]byte(dataOf(t, resp)), &answer))
@@ -227,7 +228,7 @@ func TestGenericRowOperatorsOnUndeclaredCommand(t *testing.T) {
 			t.Parallel()
 			d, _ := rowsTarget(t)
 			line := "test rows | " + chain
-			resp, err := d.Dispatch(&CommandContext{Username: "alice"}, line)
+			resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, line)
 			require.NoError(t, err)
 			assert.JSONEq(t, surfaceAnswer(t, line+" | json", rowsDocument), dataOf(t, resp))
 		})
@@ -247,7 +248,7 @@ func TestDispatchRefusesResidualChainItCannotApply(t *testing.T) {
 	for _, line := range []string{"test rows | save out.txt", "test rows | bogus", "test rows | table | received"} {
 		t.Run(line, func(t *testing.T) {
 			d, calls := rowsTarget(t)
-			resp, err := d.Dispatch(&CommandContext{Username: "alice"}, line)
+			resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, line)
 			require.Error(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
@@ -274,29 +275,29 @@ func TestDispatchRefusesPipeOperationWordAsArgument(t *testing.T) {
 		command.PipeFilter{Name: "received", Description: "received rows", Argument: command.ArgNone},
 	)
 	d, calls := rowsTarget(t)
-	resp, err := d.Dispatch(&CommandContext{Username: "alice"}, "test rows extra received")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test rows extra received")
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, err.Error(), "test rows extra | received", "the fix is the pipe form")
 	assert.Equal(t, int32(0), calls.Load())
 
-	lone := NewDispatcher()
+	lone := dispatch.NewDispatcher()
 	var operations []command.PipeOperation
 	var tokens []string
-	require.NoError(t, lone.Register("test rows", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, lone.Register("test rows", func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		operations = ctx.PipeOperations()
 		tokens = validated.Tokens()
 		return &plugin.Response{Status: plugin.StatusDone, Data: rowsDocument}, nil
 	}, "test rows"))
-	resp, err = lone.Dispatch(&CommandContext{Username: "alice"}, "test rows received")
+	resp, err = lone.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test rows received")
 	require.NoError(t, err, "a lone view word runs as its view")
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	assert.Equal(t, []command.PipeOperation{{Name: "received"}}, operations,
 		"the handler is handed the declared operation")
 	assert.Empty(t, tokens, "the view word reaches no argument")
-	piped, err := lone.Dispatch(&CommandContext{Username: "alice"}, "test rows | received")
+	piped, err := lone.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test rows | received")
 	require.NoError(t, err)
 	assert.JSONEq(t, dataOf(t, piped), dataOf(t, resp), "the lone word answers as the pipe form does")
 }
@@ -311,7 +312,7 @@ func TestDispatchRefusesOverrideAnswerOfWrongShape(t *testing.T) {
 		command.PipeFilter{Name: "count", Description: "count rows", Argument: command.ArgNone},
 	)
 	d, _ := rowsTarget(t)
-	_, err := d.Dispatch(&CommandContext{Username: "alice"}, "test rows | count")
+	_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test rows | count")
 	_, isOperatorError := errors.AsType[*opererr.Error](err)
 	assert.True(t, isOperatorError, "rows answered for a count override are refused by name, got %v", err)
 }
@@ -330,7 +331,7 @@ func TestDispatchRefusesOverrideAnswerOfWrongShape(t *testing.T) {
 // sent for a line that holds none.
 func TestDispatchCarriesPipeOperationsToThePluginRequest(t *testing.T) {
 	resetPipeOperationRegistries(t)
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var requested [2]rpc.ExecuteCommandInput
 	done := registerExecuteCommandTarget(t, d, "request target echo", 2, func(call int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 		requested[call] = *input
@@ -340,9 +341,9 @@ func TestDispatchCarriesPipeOperationsToThePluginRequest(t *testing.T) {
 		command.PipeFilter{Name: "received", Description: "received rows", Argument: command.ArgNone},
 	)
 
-	_, err := d.Dispatch(&CommandContext{Username: "alice"}, "request target echo | received")
+	_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "request target echo | received")
 	require.NoError(t, err)
-	_, err = d.Dispatch(&CommandContext{Username: "alice"}, "request target echo")
+	_, err = d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "request target echo")
 	require.NoError(t, err)
 	require.NoError(t, <-done)
 
@@ -460,14 +461,14 @@ func TestDispatchKeepsQuotedPipeArgument(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			var handled []string
-			require.NoError(t, d.RegisterWithOptions("test echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			require.NoError(t, d.RegisterWithOptions("test echo", func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				handled = slices.Clone(validated.Tokens())
 				return &plugin.Response{Status: plugin.StatusDone}, nil
-			}, "test echo", RegisterOptions{ArgDefs: freeTextArgs()}))
+			}, "test echo", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}))
 
-			resp, err := d.Dispatch(&CommandContext{Username: "alice"}, tt.line)
+			resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, tt.line)
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -498,16 +499,16 @@ func TestTypedAuthorizerReceivesChainTokens(t *testing.T) {
 
 	t.Run("typed", func(t *testing.T) {
 		t.Parallel()
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		var handled []string
-		require.NoError(t, d.RegisterWithOptions("test echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+		require.NoError(t, d.RegisterWithOptions("test echo", func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 			handled = slices.Clone(validated.Tokens())
 			return &plugin.Response{Status: plugin.StatusDone, Data: rowsDocument}, nil
-		}, "test echo", RegisterOptions{ReadOnly: true, ArgDefs: freeTextArgs()}))
+		}, "test echo", dispatch.RegisterOptions{ReadOnly: true, ArgDefs: freeTextArgs()}))
 		authorizer := &captureCommandArgsAuthorizer{allow: true}
 		d.SetAuthorizer(authorizer)
 
-		_, err := d.Dispatch(&CommandContext{Username: "alice"}, `test echo alpha | match "a b" | count`)
+		_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, `test echo alpha | match "a b" | count`)
 		require.NoError(t, err)
 		assert.True(t, authorizer.structuredCalled)
 		assert.Equal(t, "test", authorizer.command)
@@ -522,7 +523,7 @@ func TestTypedAuthorizerReceivesChainTokens(t *testing.T) {
 		authorizer := &stringAuthorizerCapture{allow: true}
 		d.SetAuthorizer(authorizer)
 		const line = `test rows | match "a b" | count`
-		_, err := d.Dispatch(&CommandContext{Username: "alice"}, line)
+		_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, line)
 		require.NoError(t, err)
 		assert.Equal(t, []string{line}, authorizer.lines, "a string authorizer receives the typed line")
 	})
@@ -536,8 +537,8 @@ func TestPipedLineUnauthorizedRefused(t *testing.T) {
 	t.Parallel()
 	d, calls := rowsTarget(t)
 	d.SetAuthorizer(&captureCommandArgsAuthorizer{allow: false})
-	resp, err := d.Dispatch(&CommandContext{Username: "alice"}, "test rows | count")
-	require.ErrorIs(t, err, ErrUnauthorized)
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test rows | count")
+	require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Equal(t, int32(0), calls.Load())
@@ -555,13 +556,13 @@ func TestAuthorizerTokensKeepChainBackslash(t *testing.T) {
 	authorizer := &captureCommandArgsAuthorizer{allow: true}
 	d.SetAuthorizer(authorizer)
 
-	_, err := d.Dispatch(&CommandContext{Username: "alice"}, `test rows | match a\b`)
+	_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, `test rows | match a\b`)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"rows", "|", "match", `a\b`}, authorizer.args)
 	assert.Equal(t, int32(1), calls.Load(), "the allowed line runs")
 
-	_, err = d.Dispatch(&CommandContext{Username: "alice"}, `test ro\ws | count`)
-	require.ErrorIs(t, err, errBackslashInCommand, "a backslash in the command part stays refused")
+	_, err = d.Dispatch(&dispatch.CommandContext{Username: "alice"}, `test ro\ws | count`)
+	require.ErrorIs(t, err, dispatch.ErrBackslashInCommand, "a backslash in the command part stays refused")
 	assert.Equal(t, int32(1), calls.Load())
 }
 
@@ -575,7 +576,7 @@ func TestAccountantTokensKeepChainBackslash(t *testing.T) {
 	d, _ := rowsTarget(t)
 	accountant := &typedAccountingCapture{}
 	d.SetAccountingHook(accountant)
-	_, err := d.Dispatch(&CommandContext{Username: "alice"}, `test rows | match a\b`)
+	_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, `test rows | match a\b`)
 	require.NoError(t, err)
 	want := [][]string{{"test", "rows", "|", "match", `a\b`}}
 	assert.Equal(t, want, accountant.startTokens)
@@ -593,7 +594,7 @@ func TestDispatchAccountsTypedLineWithMaskedSecret(t *testing.T) {
 	d, _ := pipeChainTarget(t)
 	accountant := &typedAccountingCapture{}
 	d.SetAccountingHook(accountant)
-	_, _ = d.Dispatch(&CommandContext{Username: "alice"}, "test command password "+secret+" | match up | count")
+	_, _ = d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test command password "+secret+" | match up | count")
 	want := [][]string{{"test", "command", "password", redact.Placeholder, "|", "match", "up", "|", "count"}}
 	assert.Equal(t, want, accountant.startTokens, "the masked line, chain intact")
 	assert.Equal(t, want, accountant.stopTokens)
@@ -601,16 +602,16 @@ func TestDispatchAccountsTypedLineWithMaskedSecret(t *testing.T) {
 
 // echoTarget builds a dispatcher with one builtin, "test echo", answering
 // rowsDocument, and records the arguments its handler was handed.
-func echoTarget(t *testing.T) (*Dispatcher, *atomic.Int32, *[]string) {
+func echoTarget(t *testing.T) (*dispatch.Dispatcher, *atomic.Int32, *[]string) {
 	t.Helper()
 	calls := &atomic.Int32{}
 	handled := &[]string{}
-	d := NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions("test echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions("test echo", func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		calls.Add(1)
 		*handled = slices.Clone(validated.Tokens())
 		return &plugin.Response{Status: plugin.StatusDone, Data: rowsDocument}, nil
-	}, "test echo", RegisterOptions{ArgDefs: freeTextArgs()}))
+	}, "test echo", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}))
 	return d, calls, handled
 }
 
@@ -639,7 +640,7 @@ func TestDispatchReadsJoinedPipeAsChain(t *testing.T) {
 		t.Run(line, func(t *testing.T) {
 			t.Parallel()
 			d, calls := rowsTarget(t)
-			resp, err := d.Dispatch(&CommandContext{Username: "alice"}, line)
+			resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, line)
 			require.NoError(t, err)
 			assert.Equal(t, int32(1), calls.Load(), "the command part runs once")
 			assert.Equal(t, float64(3), chainCountOf(t, resp), "the three rows are counted")
@@ -657,8 +658,8 @@ func TestDispatchReadsJoinedPipeAsChain(t *testing.T) {
 func TestDispatchRefusesChainWithNoCommand(t *testing.T) {
 	t.Parallel()
 	d, calls := rowsTarget(t)
-	_, err := d.Dispatch(&CommandContext{Username: "alice"}, "| count")
-	require.ErrorIs(t, err, ErrEmptyCommand)
+	_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "| count")
+	require.ErrorIs(t, err, dispatch.ErrEmptyCommand)
 	assert.Equal(t, int32(0), calls.Load(), "no handler runs")
 }
 
@@ -674,7 +675,7 @@ func TestDispatchRefusesChainWithNoCommand(t *testing.T) {
 func TestDispatchTrailingPipeAnswersTheCommand(t *testing.T) {
 	t.Parallel()
 	d, calls, handled := echoTarget(t)
-	resp, err := d.Dispatch(&CommandContext{Username: "alice"}, "test echo |")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test echo |")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, int32(1), calls.Load())
@@ -694,7 +695,7 @@ func TestDispatchTrailingPipeAnswersTheCommand(t *testing.T) {
 func TestDispatchQuotedPipeArgumentWithChain(t *testing.T) {
 	t.Parallel()
 	d, _, handled := echoTarget(t)
-	resp, err := d.Dispatch(&CommandContext{Username: "alice"}, `test echo "a|b" | count`)
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, `test echo "a|b" | count`)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a|b"}, *handled, "the quoted pipe is the handler's argument")
 	assert.Equal(t, float64(3), chainCountOf(t, resp), "the chain after the quoted value runs")
@@ -712,14 +713,14 @@ func TestDispatchQuotedPipeArgumentWithChain(t *testing.T) {
 // PREVENTS: a chain handed to a plugin process as arguments.
 func TestDispatchPluginCommandReceivesCommandPartOnly(t *testing.T) {
 	t.Parallel()
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var requested rpc.ExecuteCommandInput
 	done := registerExecuteCommandTarget(t, d, "request target echo", 1, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 		requested = *input
 		return &rpc.ExecuteCommandOutput{Status: plugin.StatusDone, Data: json.RawMessage(`{"peers":[{"name":"a"},{"name":"b"}]}`)}, nil
 	})
 
-	resp, err := d.Dispatch(&CommandContext{Username: "alice"}, "request target echo | count")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "request target echo | count")
 	require.NoError(t, err)
 	require.NoError(t, <-done)
 	assert.Equal(t, "request target echo", requested.Command, "the request names the command part")
@@ -741,7 +742,7 @@ func TestDispatchAccountsRefusedChain(t *testing.T) {
 	d, calls := rowsTarget(t)
 	accountant := &typedAccountingCapture{}
 	d.SetAccountingHook(accountant)
-	_, err := d.Dispatch(&CommandContext{Username: "alice"}, "test rows | save out.txt")
+	_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, "test rows | save out.txt")
 	require.Error(t, err, "the daemon refuses | save")
 	assert.Equal(t, int32(0), calls.Load(), "no handler runs")
 	want := [][]string{{"test", "rows", "|", "save", "out.txt"}}
@@ -772,7 +773,7 @@ func TestPipeRefusalsMaskSecrets(t *testing.T) {
 	} {
 		t.Run(line, func(t *testing.T) {
 			d, calls := rowsTarget(t)
-			resp, err := d.Dispatch(&CommandContext{Username: "alice"}, line)
+			resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, line)
 			require.Error(t, err)
 			assert.Equal(t, int32(0), calls.Load(), "no handler runs")
 			assert.NotContains(t, err.Error(), secret, "the refusal masks the secret")
@@ -909,8 +910,8 @@ func TestDispatchCommandAnswerRefusesPipeOperationWord(t *testing.T) {
 		tokens     []string
 	}
 	handedLine := make(chan handed, 1)
-	lone := NewDispatcher()
-	require.NoError(t, lone.Register("test rows", func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	lone := dispatch.NewDispatcher()
+	require.NoError(t, lone.Register("test rows", func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		select {
 		case handedLine <- handed{operations: ctx.PipeOperations(), tokens: validated.Tokens()}:
 		default:

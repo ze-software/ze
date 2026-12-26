@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -36,7 +36,7 @@ func commandDecls() []sdk.CommandDecl {
 // (command.ValidateModelArgs, on the proxy's route and the dispatcher's), and
 // the handlers read no argument.
 func executeNTPCommand(_, name string, _ []string, _ string, _ []sdk.PipeOperation) (string, any, error) {
-	var handler pluginserver.Handler
+	var handler plugindispatch.Handler
 	switch name {
 	case commandNTPStatus:
 		handler = handleShowSystemNTP
@@ -65,18 +65,18 @@ func executeNTPCommand(_, name string, _ []string, _ string, _ []sdk.PipeOperati
 // declares a leaf, so the dispatcher refuses every such word before a proxy
 // runs, and the worker (executeNTPCommand) reads none.
 
-func forwardShowSystemNTP(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowSystemNTP(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardNTPCommand(ctx, commandNTPStatus)
 }
 
-func forwardShowSystemNTPPeers(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowSystemNTPPeers(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardNTPCommand(ctx, commandNTPPeers)
 }
 
 // forwardNTPCommand permits an inactive answer only from the accepted config.
 // An active client is read through its runtime command, never daemon-local
 // state. The command carries no word to the worker.
-func forwardNTPCommand(ctx *pluginserver.CommandContext, name string) (*plugin.Response, error) {
+func forwardNTPCommand(ctx *plugindispatch.CommandContext, name string) (*plugin.Response, error) {
 	cfg, refusal := commandNTPConfig(ctx)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -151,7 +151,7 @@ func forwardNTPCommand(ctx *pluginserver.CommandContext, name string) (*plugin.R
 
 // commandNTPConfig reads the daemon's accepted configuration. The coordinator
 // holds it even when no BGP reactor is loaded. Missing authority is not disabled.
-func commandNTPConfig(ctx *pluginserver.CommandContext) (ntpConfig, *opererr.Error) {
+func commandNTPConfig(ctx *plugindispatch.CommandContext) (ntpConfig, *opererr.Error) {
 	if ctx == nil {
 		return ntpConfig{}, ntpConfigurationUnavailable()
 	}

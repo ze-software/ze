@@ -18,7 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -208,8 +208,8 @@ func TestShowPKICertBundlePEMRequiresConfirmAndPreservesOutput(t *testing.T) {
 	}
 
 	t.Run("RPC registration declares explicit authz, not read-only, and audit action", func(t *testing.T) {
-		var bundleReg, pemReg *pluginserver.RPCRegistration
-		rpcs := pluginserver.AllBuiltinRPCs()
+		var bundleReg, pemReg *plugindispatch.RPCRegistration
+		rpcs := plugindispatch.AllBuiltinRPCs()
 		for i := range rpcs {
 			switch rpcs[i].WireMethod {
 			case "ze-pki:show-certificate-bundle-pem":
@@ -403,7 +403,7 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 
 		for _, tc := range []struct {
 			name    string
-			handler pluginserver.Handler
+			handler plugindispatch.Handler
 			args    command.ValidatedArgs
 			wantFix string
 		}{
@@ -430,7 +430,7 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	t.Run("retired name positional tokens are refused", func(t *testing.T) {
 		for _, tc := range []struct {
 			name    string
-			handler pluginserver.Handler
+			handler plugindispatch.Handler
 			tokens  []string
 		}{
 			{"detail", handleShowPKICertificate, []string{"name", "dev-1"}},

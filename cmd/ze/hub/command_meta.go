@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -147,8 +148,8 @@ type yangCommandMeta struct {
 // Pure so the merge can be tested without standing up a plugin server; the
 // caller supplies the YANG-derived maps, any of which may be nil.
 func buildCommandMeta(
-	dispatcherCmds []*pluginserver.Command,
-	pluginCmds []*pluginserver.RegisteredCommand,
+	dispatcherCmds []*plugindispatch.Command,
+	pluginCmds []*plugindispatch.RegisteredCommand,
 	paramsByPath map[string][]commandParam,
 	taskSupportByPath map[string]string,
 	uiResourceByPath map[string]yangloader.UIResourceEntry,
@@ -237,7 +238,7 @@ func buildCommandMeta(
 			Name:        cmd.Name,
 			ShortHelp:   cmd.ShortHelp,
 			Description: cmd.Description,
-			ReadOnly:    pluginserver.IsReadOnlyPath(cmd.Name),
+			ReadOnly:    plugindispatch.IsReadOnlyPath(cmd.Name),
 			Params:      anchoredParams(paramsByPath[cmd.Name], nil),
 			TaskSupport: taskSupportByPath[cmd.Name],
 		}

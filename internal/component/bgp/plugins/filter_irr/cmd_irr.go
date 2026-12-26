@@ -6,7 +6,7 @@ package filter_irr
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -31,13 +31,13 @@ var (
 func init() {
 	registerIRRShapes()
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-bgp:show-irr-status",
 			Handler:       forwardShowIRR,
 			PluginCommand: cmdShowIRR,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-bgp:show-irr-check",
 			Handler:       forwardShowIRRCheck,
 			PluginCommand: cmdShowIRRCheck,
@@ -65,11 +65,11 @@ func registerIRRShapes() {
 // after the command: the dispatcher has rewritten one word into
 // `| limit peer <word>` or a view, or refused it, before this
 // handler runs (commandDecls, DefaultSelector).
-func forwardShowIRR(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowIRR(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRR, nil, ctx.PeerSelector())
 }
 
-func forwardShowIRRCheck(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowIRRCheck(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRRCheck, args, ctx.PeerSelector())
 }

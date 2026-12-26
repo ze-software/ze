@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -103,7 +104,22 @@ var nextEventMonitorID atomic.Uint64
 // context is canceled.
 // Registration: called from internal/component/bgp/plugins/cmd/monitor/monitor.go init()
 // via RegisterStreamingHandler(EventMonitorCommand, ..., StreamEventMonitor).
-func StreamEventMonitor(ctx context.Context, s *Server, w io.Writer, _ string, args command.ValidatedArgs) error {
+func StreamEventMonitor(ctx context.Context, rt dispatch.Runtime, w io.Writer, _ string, args command.ValidatedArgs) error {
+	s, ok := rt.(*Server)
+	if !ok {
+		return opererr.New(
+			"event monitor is unavailable",
+			"the daemon plugin server is not running in this context",
+			dispatch.ShowSubsystemListFix,
+		)
+	}
+	if s == nil {
+		return opererr.New(
+			"event monitor is unavailable",
+			"the daemon plugin server is not running in this context",
+			dispatch.ShowSubsystemListFix,
+		)
+	}
 	opts, err := ParseMonitorLimits(EventMonitorCommand, args.PipeOperations())
 	if err != nil {
 		return err

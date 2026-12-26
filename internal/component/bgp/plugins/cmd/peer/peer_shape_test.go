@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -212,7 +212,7 @@ func showBgpPaths(t *testing.T) []string {
 	wireToPaths := yang.WireMethodToPaths(loader)
 
 	paths := make([]string, 0, 16)
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		for _, path := range wireToPaths[rpc.WireMethod] {
 			if strings.HasPrefix(path, "show bgp ") {
 				paths = append(paths, path)
@@ -309,7 +309,7 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 
 	// The record `show bgp` declares one order for is answered in three parts:
 	// bare `show bgp`, `| summary` and `| status` each write some of its keys.
-	bgpRecords := func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	bgpRecords := func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		union := plugin.Map{}
 		for _, args := range []command.ValidatedArgs{commandtest.Args(), peerViewArgs(pipeOpSummary), peerViewArgs(pipeOpStatus)} {
 			resp, err := handleBgpOverview(ctx, args)

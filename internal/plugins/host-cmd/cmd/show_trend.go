@@ -10,7 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/host/trend"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -37,8 +37,8 @@ func registerShowTrend() {
 	)
 	command.RegisterAddressFields([]string{cmdShowHostTrend})
 	command.RegisterPipeFilters([]string{cmdShowHostTrend})
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-host:show-trend",
 			Handler:    handleShowTrend,
 		},
@@ -69,7 +69,7 @@ type trendRuleAnswer struct {
 // process and host-cmd's handlers are builtin RPCs the daemon's dispatcher
 // serves, so trend.Rules reads the daemon's own monitor. With no monitor
 // running it refuses, and never answers an empty list.
-func handleShowTrend(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowTrend(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	statuses, err := trend.Rules()
 	if err != nil {
 		return plugin.OperatorErrorResponse(trendReadRefusal(err)), nil

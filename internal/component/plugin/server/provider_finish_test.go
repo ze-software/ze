@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -62,7 +63,7 @@ func answerThroughProvider(t *testing.T, resp *plugin.Response, handlerErr error
 	t.Helper()
 	d, _ := openForwardCommand(t)
 	registerForwardProvider(t, forwardEngineRPC)
-	require.NoError(t, d.Register(forwardEngineRPC, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.Register(forwardEngineRPC, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return resp, handlerErr
 	}, "the provider's hidden command"))
 	return d.Dispatch(operatorContext(), forwardSelection)
@@ -99,7 +100,7 @@ func TestProviderForwardAppliesRegisteredFinisher(t *testing.T) {
 		d, _ := openForwardCommand(t)
 		useFinisher(t)
 		registerForwardProvider(t, forwardEngineRPC)
-		require.NoError(t, d.Register(forwardEngineRPC, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		require.NoError(t, d.Register(forwardEngineRPC, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Records{Key: "rows", Rows: rowsOf([]string{`{"n":1}`, `{"n":2}`})}}, nil
 		}, "the provider's hidden command"))
 		resp, err := d.Dispatch(operatorContext(), forwardSelection)
@@ -126,7 +127,7 @@ func TestProviderForwardAppliesRegisteredFinisher(t *testing.T) {
 		registerForwardProvider(t, "show cleanup answer")
 		s := cleanupAnswerDispatcher(t, rpc.AnswerTail{}, cleanupAnswerRows(count, 1, nil))
 		if s.dispatcher.Lookup(forwardCommand) == nil {
-			require.NoError(t, s.dispatcher.Register(forwardCommand, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			require.NoError(t, s.dispatcher.Register(forwardCommand, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 				return nil, errors.New("the command's own handler answered a provider's line")
 			}, "the command's own table"))
 		}
@@ -224,7 +225,7 @@ func TestProviderFinisherStatesNothingOnABrokenWalk(t *testing.T) {
 		registerForwardProvider(t, "show cleanup answer")
 		s := cleanupAnswerDispatcher(t, tail, rows)
 		if s.dispatcher.Lookup(forwardCommand) == nil {
-			require.NoError(t, s.dispatcher.Register(forwardCommand, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			require.NoError(t, s.dispatcher.Register(forwardCommand, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 				return nil, errors.New("the command's own handler answered a provider's line")
 			}, "the command's own table"))
 		}

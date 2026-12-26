@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -66,8 +66,8 @@ const (
 // RFC 4271 Section 4.5: "The contents of the Data field depend upon the Error
 // Code and Error Subcode." Any value an octet holds is accepted, as ExaBGP
 // accepts it, including codes and subcodes IANA has not assigned.
-func handlePeerNotify(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if _, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange); err != nil {
+func handlePeerNotify(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if _, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange); err != nil {
 		return errResp, err
 	}
 	free := validated.PositionalTokens()
@@ -85,7 +85,7 @@ func handlePeerNotify(ctx *pluginserver.CommandContext, validated command.Valida
 		var tb textbuf.Buffer
 		return notifyUsageRefusal(tb.Str("a word that fills no argument, got '").Str(free[0]).Str("'").String())
 	}
-	addr, errResp, err := pluginserver.ResolveSinglePeer(ctx, "notify")
+	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "notify")
 	if err != nil {
 		return errResp, err
 	}

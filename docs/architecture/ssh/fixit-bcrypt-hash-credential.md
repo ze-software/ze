@@ -187,7 +187,7 @@ private-key bytes never reach logs, command history, transcript files, or kernel
 command-line views.
 
 <!-- source: internal/component/config/mask.go -- DisplayCommand -->
-<!-- source: internal/component/plugin/server/command.go -- BeginAccounting, beginAccountingArgs, recordCommandAudit, recordCommandAuditOutcome -->
+<!-- source: internal/component/plugin/dispatch/command.go -- BeginAccounting, beginAccountingArgs, recordCommandAudit, recordCommandAuditOutcome -->
 <!-- source: internal/component/ssh/passwordauth.go -- loggedCommand -->
 
 **A daemon command that carries caller bytes names them `content`, and

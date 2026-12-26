@@ -9,6 +9,7 @@ import (
 
 	bgpupdate "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/update"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
@@ -19,7 +20,7 @@ import (
 // newFlowTextPeer returns an Established peer that negotiated fam, with ADD-PATH
 // send for it when addPath is set, and a command context whose server drives a
 // reactor holding that peer.
-func newFlowTextPeer(t *testing.T, fam family.Family, addPath bool) (*pluginserver.CommandContext, *recordingConn) {
+func newFlowTextPeer(t *testing.T, fam family.Family, addPath bool) (*plugindispatch.CommandContext, *recordingConn) {
 	t.Helper()
 	peer, conn := newGroupUpdatesPeer(t, "10.0.0.2", "absent")
 	peer.Settings().Capabilities = peerOffering(fam)
@@ -45,14 +46,14 @@ func newFlowTextPeer(t *testing.T, fam family.Family, addPath bool) (*pluginserv
 
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, groupUpdatesReactor([]*Peer{peer}, false))
 	require.NoError(t, err)
-	return &pluginserver.CommandContext{
+	return &plugindispatch.CommandContext{
 		Server: server, Sender: plugin.OperatorSender(), Peer: "*", RequestContext: t.Context(),
 	}, conn
 }
 
 // sendUpdateText runs the words after `update text` through the command's parser
 // and dispatcher, as the command handler does.
-func sendUpdateText(t *testing.T, ctx *pluginserver.CommandContext, words string) {
+func sendUpdateText(t *testing.T, ctx *plugindispatch.CommandContext, words string) {
 	t.Helper()
 	parsed, err := bgpupdate.ParseUpdateText(strings.Fields(words))
 	require.NoError(t, err)

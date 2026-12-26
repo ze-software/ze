@@ -13,8 +13,8 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/cli"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -192,12 +192,12 @@ func registeredShowBGPPaths(t *testing.T) []string {
 			paths[path] = true
 		}
 	}
-	for _, registration := range pluginserver.AllBuiltinRPCs() {
+	for _, registration := range plugindispatch.AllBuiltinRPCs() {
 		for _, path := range wireToPaths[registration.WireMethod] {
 			add(path)
 		}
 	}
-	for _, path := range pluginserver.StreamingPrefixes() {
+	for _, path := range plugindispatch.StreamingPrefixes() {
 		add(path)
 	}
 	for _, registration := range command.ListLocal() {

@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // testCommandTree builds a static command tree for admin handler tests. One
@@ -649,12 +649,12 @@ func TestAdminExecuteBindsAnAnchoredValueThroughTheDispatcher(t *testing.T) {
 		}},
 	}}
 
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	var gotSelector, gotInput string
-	if err := d.RegisterWithOptions("send bgp withdraw all", func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("send bgp withdraw all", func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		gotSelector = ctx.PeerSelector()
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"withdrawn": "all"}), nil
-	}, "Withdraw every announcement", pluginserver.RegisterOptions{
+	}, "Withdraw every announcement", plugindispatch.RegisterOptions{
 		RequiresSelector: true,
 		ArgDefs:          []command.ArgDef{selector},
 	}); err != nil {
@@ -662,7 +662,7 @@ func TestAdminExecuteBindsAnAnchoredValueThroughTheDispatcher(t *testing.T) {
 	}
 	dispatch := func(_ context.Context, _ plugin.CallerIdentity, input string) (*plugin.Response, error) {
 		gotInput = input
-		return d.Dispatch(&pluginserver.CommandContext{}, input)
+		return d.Dispatch(&plugindispatch.CommandContext{}, input)
 	}
 
 	handler := HandleAdminExecute(renderer, dispatch, StaticCommandTree(tree))
@@ -691,18 +691,18 @@ func TestAdminExecutePreservesAQuoteInAValue(t *testing.T) {
 			"open": {Name: "open", ArgDefs: []command.ArgDef{label}},
 		}},
 	}}
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	calls := 0
-	require.NoError(t, d.RegisterWithOptions("socket open", func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("socket open", func(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		value, found := args.Value("label")
 		require.True(t, found)
 		require.Equal(t, `a"b`, value)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, "Open a socket", pluginserver.RegisterOptions{ArgDefs: []command.ArgDef{label}, ReadOnly: true}))
+	}, "Open a socket", plugindispatch.RegisterOptions{ArgDefs: []command.ArgDef{label}, ReadOnly: true}))
 	dispatch := func(_ context.Context, _ plugin.CallerIdentity, input string) (*plugin.Response, error) {
 		require.Equal(t, `socket open label "a\"b"`, input)
-		return d.Dispatch(&pluginserver.CommandContext{}, input)
+		return d.Dispatch(&plugindispatch.CommandContext{}, input)
 	}
 	handler := HandleAdminExecute(renderer, dispatch, StaticCommandTree(tree))
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/admin/socket/open", strings.NewReader(`label=a%22b`))

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -16,12 +17,12 @@ import (
 // its builtins: every registered handler, under the path, help and argument
 // definitions the real YANG tree gives it. It is built before any test resets
 // the plugin registry, so the schema it reads is the full one.
-func restartLineDispatcher(t *testing.T) *Dispatcher {
+func restartLineDispatcher(t *testing.T) *dispatch.Dispatcher {
 	t.Helper()
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load YANG")
-	d := NewDispatcher()
-	require.NoError(t, loadBuiltinsWithAliases(d, AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader),
+	d := dispatch.NewDispatcher()
+	require.NoError(t, dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader),
 		yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)))
 	return d
 }
@@ -43,7 +44,7 @@ func TestRestartCommandRunsFromTheOperatorLine(t *testing.T) {
 	d := restartLineDispatcher(t)
 	const name = "restart-line"
 	s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
-	ctx := &CommandContext{Server: s}
+	ctx := &dispatch.CommandContext{Server: s}
 
 	for _, line := range []string{
 		"request plugin restart " + name,
@@ -78,7 +79,7 @@ func TestRestartCommandLineRefusalsAndCompletion(t *testing.T) {
 	d := restartLineDispatcher(t)
 	s := &Server{dispatcher: d}
 	s.procManager.Store(process.NewProcessManager([]plugin.PluginConfig{{Name: "alpha"}, {Name: "beta"}}))
-	ctx := &CommandContext{Server: s}
+	ctx := &dispatch.CommandContext{Server: s}
 
 	t.Run("bare", func(t *testing.T) {
 		resp, err := d.Dispatch(ctx, "request plugin restart")
@@ -111,7 +112,7 @@ func TestRestartCommandLineRefusalsAndCompletion(t *testing.T) {
 		require.Equal(t, plugin.StatusDone, resp.Status, "answer: %s", resp.Error)
 		data, ok := resp.Data.(plugin.Map)
 		require.True(t, ok, "data: %#v", resp.Data)
-		candidates, ok := data[fieldCompletions].([]Completion)
+		candidates, ok := data[fieldCompletions].([]dispatch.Completion)
 		require.True(t, ok, "completions: %#v", data[fieldCompletions])
 		names := make([]string, 0, len(candidates))
 		for _, candidate := range candidates {

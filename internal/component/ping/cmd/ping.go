@@ -15,7 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/probe"
@@ -163,7 +163,7 @@ func monitorPingArgsOf(validated command.ValidatedArgs) (monitorPingArgs, error)
 // batch of ICMP echo requests sent from the router, returning per-reply RTT
 // and an aggregate summary. It is the daemon route of pingResults, the
 // producer `ze show ping` runs with no daemon, so the two answer alike.
-func handleShowPing(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowPing(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	results, err := pingResults(validated)
 	if err != nil {
 		return plugin.OperatorErrorResponse(err), nil

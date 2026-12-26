@@ -12,8 +12,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/grammar"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -167,7 +167,7 @@ func checkDisplayPipeGates(commandTree *command.Node, tree string, result *Resul
 // deterministic sorted slice, matching clicatalog.Collect's discovery scope.
 func collectVisibleCommands(commandTree *command.Node) []visibleCommand {
 	handledWire := make(map[string]bool)
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.Handler != nil {
 			handledWire[reg.WireMethod] = true
 		}

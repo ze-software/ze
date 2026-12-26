@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	_ "github.com/ze-software/ze/internal/component/l2tp/subscriber/cmd/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/show"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -64,8 +64,8 @@ func init() {
 			Argument:    command.ArgNone,
 		},
 	)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:subscriber-summary", Handler: handleSummary},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:subscriber-summary", Handler: handleSummary},
 	)
 }
 
@@ -79,7 +79,7 @@ func registerSubscriberSelector() {
 // handleSummary lists every subscriber session, or the one `| limit id`
 // selects; `| extensive` answers full detail. Every word typed after the
 // command reached the dispatcher first, so the handler reads only pipes.
-func handleSummary(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSummary(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := subscriber.LookupService()
 	if svc == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

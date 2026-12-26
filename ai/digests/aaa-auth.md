@@ -103,13 +103,13 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
     its fallback (`cmd/ze/hub/infra_setup.go`, `authz/register.go`,
     `tacacs/register.go`). If the bundle has no authorizer but local profiles
     exist, the dispatcher receives `liveLocalAuthorizer` directly.
-14. **Per-command check.** `Dispatcher.Dispatch` (`internal/component/plugin/server/command.go`)
+14. **Per-command check.** `Dispatcher.Dispatch` (`internal/component/plugin/dispatch/command.go`)
     resolves the builtin command, then calls `isAuthorized(ctx, input,
-    matchedCmd.ReadOnly)` (`internal/component/plugin/server/command.go`) which delegates to
+    matchedCmd.ReadOnly)` (`internal/component/plugin/dispatch/command.go`) which delegates to
     `authorizer.Authorize(username, remoteAddr, command, isReadOnly)`. A nil
     authorizer allows everything. Typed inter-plugin dispatch (peer-scoped RPCs)
     goes through `isAuthorizedCommandArgs`
-    (`internal/component/plugin/server/command.go`, called from
+    (`internal/component/plugin/dispatch/command.go`, called from
     `internal/component/plugin/server/dispatch.go`), which prefers
     `aaa.CommandArgsAuthorizer` (`aaa/command_args.go`) over the
     reconstructed legacy string so selector scoping survives; see
@@ -125,7 +125,7 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
     and only calls the local fallback on server error or
     unreachability (`strictFallback` flips that to deny). It asks a server
     that is down only when the local fallback may not decide (`serverChoice`).
-16. **Accounting.** `BeginAccounting` (`internal/component/plugin/server/command.go`)
+16. **Accounting.** `BeginAccounting` (`internal/component/plugin/dispatch/command.go`)
     calls `Accountant.CommandStart`/`CommandStop` around the handler. When TACACS+ accounting is enabled
     (`tacacs/register.go`), `TacacsAccountant.CommandStart`/`CommandStop`
     (`tacacs/accounting.go`) enqueue START/STOP records to a buffered
@@ -170,7 +170,7 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
 | `cmd/ze/hub/infra_setup.go` | `buildAAABundle`, `infraSetup`: bundle and optional SSH wiring |
 | `cmd/ze/hub/aaa_lifecycle.go` | `acceptedLocalIdentityState`, atomic generation publication, accepted users, and live local authorizer |
 | `cmd/ze/hub/main_servers.go` | `usersFromStore`/`liveLocalUsers`: zefs and configured candidate-user assembly |
-| `internal/component/plugin/server/command.go` | `Dispatcher.isAuthorized`/`isAuthorizedCommandArgs`, `BeginAccounting`, `SetAuthorizer`/`SetAccountingHook` |
+| `internal/component/plugin/dispatch/command.go` | `Dispatcher.isAuthorized`/`isAuthorizedCommandArgs`, `BeginAccounting`, `SetAuthorizer`/`SetAccountingHook` |
 | `internal/plugins/init/main.go` | `ze init`: writes the bootstrap super-admin credentials into the `database/` store |
 | `pkg/zefs/keys.go` | `meta/auth/local/{username,password}` and `meta/instance/admin-disabled` key registration |
 
@@ -208,7 +208,7 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
   `meta/instance/admin-disabled=true` result remains a separate, deliberate
   disable (`cmd/ze/hub/main_servers.go`).
 - **Authorizer nil-safety is layered, not accidental.** Dispatcher `nil`
-  authorizer allows all (`internal/component/plugin/server/command.go`);
+  authorizer allows all (`internal/component/plugin/dispatch/command.go`);
   `StoreAuthorizer{Store:nil}` allows all (`authz/register.go`); the
   local backend only contributes an `Authorizer` when `params.LocalAuthorizer`
   is non-nil, specifically so "no RBAC configured" is never silently promoted
@@ -227,10 +227,10 @@ registry; the flow below shows where boot, request-time reads, and reload meet.
   8.3 wants a start packet for every command, so `TacacsAccountant.enqueue`
   waits on a full queue and refuses only after `Stop` (`tacacs/accounting.go`).
   `Dispatcher.BeginAccounting` is a no-op closure when no accountant is wired
-  (`internal/component/plugin/server/command.go`).
+  (`internal/component/plugin/dispatch/command.go`).
 - **Two authorization call shapes must stay consistent.** CLI-typed commands
   use the legacy string form (`isAuthorized`,
-  `internal/component/plugin/server/command.go`); peer-scoped plugin
+  `internal/component/plugin/dispatch/command.go`); peer-scoped plugin
   dispatch uses the typed form (`isAuthorizedCommandArgs`).
   `aaa.CanonicalCommand` (`aaa/command_args.go`) is what keeps the two
   RBAC/TACACS+ match strings equivalent; changing one without the other

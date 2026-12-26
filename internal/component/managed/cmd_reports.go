@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -81,7 +81,7 @@ type fleetHealthSummaryDoc struct {
 }
 
 func lookupManagedDevice(
-	ctx *pluginserver.CommandContext,
+	ctx *plugindispatch.CommandContext,
 	path, purpose string,
 	validated command.ValidatedArgs,
 ) (managedhub.ManagedDevice, *plugin.Response) {
@@ -103,7 +103,7 @@ func lookupManagedDevice(
 	return device, nil
 }
 
-func handleFleetDeviceInventory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetDeviceInventory(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	device, refusal := lookupManagedDevice(
 		ctx,
 		fleetDeviceInventoryPath,
@@ -143,7 +143,7 @@ func handleFleetDeviceInventory(ctx *pluginserver.CommandContext, validated comm
 	return plugin.NewResponse(plugin.StatusDone, doc), nil
 }
 
-func handleFleetDeviceHealth(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetDeviceHealth(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	device, refusal := lookupManagedDevice(
 		ctx,
 		fleetDeviceHealthPath,
@@ -190,7 +190,7 @@ func fleetHealthRowFromDevice(device *managedhub.ManagedDevice) fleetHealthDevic
 	}
 }
 
-func handleFleetHealth(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetHealth(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	scope := managedhub.ResolveFleetDeviceScope(ctx)
 	devices, err := managedhub.ManagedRegistrySnapshot()
 	if err != nil {

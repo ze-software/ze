@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -59,9 +60,9 @@ func TestAcceptedOriginRegisteredEntryRefusesReplayMarker(t *testing.T) {
 			}
 			raw, err := json.Marshal(values)
 			require.NoError(t, err)
-			dispatcher := NewDispatcher()
+			dispatcher := dispatch.NewDispatcher()
 			calls := 0
-			handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+			handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 				calls++
 				require.Equal(t, "192.0.2.80", ctx.Peer)
 				require.Equal(t, strings.Fields(wantArgs), args.Tokens())
@@ -71,8 +72,8 @@ func TestAcceptedOriginRegisteredEntryRefusesReplayMarker(t *testing.T) {
 				}
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}
-			require.NoError(t, dispatcher.RegisterWithOptions("send bgp", handler, "send test route", RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
-			require.NoError(t, dispatcher.RegisterWithOptions("request peer", handler, "request test marker", RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
+			require.NoError(t, dispatcher.RegisterWithOptions("send bgp", handler, "send test route", dispatch.RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
+			require.NoError(t, dispatcher.RegisterWithOptions("request peer", handler, "request test marker", dispatch.RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
 			host := &Server{ctx: t.Context(), dispatcher: dispatcher, subscriptions: newSubscriptionManager()}
 			proc := nativeOwnerProcess(t, host)
 			op := lookupEngineOp(rpc.MethodUpdateRoute)

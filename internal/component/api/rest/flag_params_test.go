@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestRESTMixedParametersNeverEnableFalseFlags uses REST, APIEngine and the
@@ -36,11 +36,11 @@ func TestRESTMixedParametersNeverEnableFalseFlags(t *testing.T) {
 				commandtest.Must(command.NewEnumArg("enabled", []string{"true", "false"}, command.ArgOptions{})),
 				commandtest.Must(command.NewStringArg("label", nil, nil, command.ArgOptions{})),
 			}
-			dispatcher := pluginserver.NewDispatcher()
+			dispatcher := plugindispatch.NewDispatcher()
 			calls, forced := 0, 0
 			var gotSelector, enabled, label string
 			var executed string
-			require.NoError(t, dispatcher.RegisterWithOptions(shape.path, func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+			require.NoError(t, dispatcher.RegisterWithOptions(shape.path, func(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 				calls++
 				if args.Flag("force") {
 					forced++
@@ -49,10 +49,10 @@ func TestRESTMixedParametersNeverEnableFalseFlags(t *testing.T) {
 				enabled, _ = args.Value("enabled")
 				label, _ = args.Value("label")
 				return plugin.NewResponse(plugin.StatusDone, plugin.Map{"selected": gotSelector}), nil
-			}, "Apply fixture", pluginserver.RegisterOptions{ArgDefs: defs}))
+			}, "Apply fixture", plugindispatch.RegisterOptions{ArgDefs: defs}))
 			engine := api.NewAPIEngine(func(_ context.Context, _ api.CallerIdentity, input string) (*plugin.Response, error) {
 				executed = input
-				return dispatcher.Dispatch(&pluginserver.CommandContext{}, input)
+				return dispatcher.Dispatch(&plugindispatch.CommandContext{}, input)
 			}, func() ([]api.CommandMeta, error) {
 				return []api.CommandMeta{{Name: shape.path, ArgDefs: defs, Params: []api.ParamMeta{
 					{Name: shape.selector.Name(), Type: "string", Required: true},

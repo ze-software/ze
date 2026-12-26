@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/policygroup"
@@ -140,7 +140,7 @@ func init() {
 	}
 	// The command is declared in YANG, so the dispatcher judges the words typed
 	// after it against its node (cmd_dump.go).
-	pluginserver.RegisterRPCs(dumpRIBRPC())
+	plugindispatch.RegisterRPCs(dumpRIBRPC())
 
 	// Self-register the reactor bridges into the leaf registry seam. The BGP
 	// reactor factory (bgp/config) reads them via registry.GetMRTMessageCallback /

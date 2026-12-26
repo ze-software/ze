@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -974,7 +975,7 @@ func TestIgnoredExitRetiresGeneration(t *testing.T) {
 	// applyFailurePolicy releases name-keyed registrations.
 	var cleanupRan atomic.Bool
 	var registryPresentDuringCleanup atomic.Bool
-	RegisterPluginCleanup(func(got string) {
+	dispatch.RegisterPluginCleanup(func(got string) {
 		if got != spec.name {
 			return
 		}

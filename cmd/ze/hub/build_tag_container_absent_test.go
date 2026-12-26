@@ -20,6 +20,7 @@ import (
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginreg "github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -93,9 +94,9 @@ func TestContainerRootRefusedWithoutTheGate(t *testing.T) {
 		if len(r.Commands) == 0 {
 			continue
 		}
-		defs := make([]pluginserver.CommandDef, 0, len(r.Commands))
+		defs := make([]plugindispatch.CommandDef, 0, len(r.Commands))
 		for i := range r.Commands {
-			defs = append(defs, pluginserver.CommandDef{Name: r.Commands[i].Name})
+			defs = append(defs, plugindispatch.CommandDef{Name: r.Commands[i].Name})
 		}
 		d.Registry().Register(process.NewProcess(plugin.PluginConfig{Name: r.Name}), defs)
 	}
@@ -105,7 +106,7 @@ func TestContainerRootRefusedWithoutTheGate(t *testing.T) {
 	if d.RecognizesCommand("show container list") {
 		t.Fatal("non-ze_container build unexpectedly recognizes show container list")
 	}
-	if _, err := d.Dispatch(&pluginserver.CommandContext{}, "show container list"); err == nil {
+	if _, err := d.Dispatch(&plugindispatch.CommandContext{}, "show container list"); err == nil {
 		t.Fatal("non-ze_container build unexpectedly dispatched show container list")
 	} else if !strings.Contains(strings.ToLower(err.Error()), "unknown") {
 		t.Fatalf("show container list error = %q, want unknown command refusal", err.Error())
@@ -134,9 +135,9 @@ func TestShellAbsentWithoutContainerGate(t *testing.T) {
 		if len(r.Commands) == 0 {
 			continue
 		}
-		defs := make([]pluginserver.CommandDef, 0, len(r.Commands))
+		defs := make([]plugindispatch.CommandDef, 0, len(r.Commands))
 		for i := range r.Commands {
-			defs = append(defs, pluginserver.CommandDef{Name: r.Commands[i].Name})
+			defs = append(defs, plugindispatch.CommandDef{Name: r.Commands[i].Name})
 		}
 		d.Registry().Register(process.NewProcess(plugin.PluginConfig{Name: r.Name}), defs)
 	}
@@ -150,16 +151,16 @@ func TestShellAbsentWithoutContainerGate(t *testing.T) {
 		if d.RecognizesCommand(cmd) {
 			t.Fatalf("non-ze_container build unexpectedly recognizes %q", cmd)
 		}
-		if pluginserver.IsInteractiveCommand(cmd) {
+		if plugindispatch.IsInteractiveCommand(cmd) {
 			t.Fatalf("non-ze_container build unexpectedly marks %q as interactive", cmd)
 		}
-		if _, err := d.Dispatch(&pluginserver.CommandContext{}, cmd); err == nil {
+		if _, err := d.Dispatch(&plugindispatch.CommandContext{}, cmd); err == nil {
 			t.Fatalf("non-ze_container build unexpectedly dispatched %q", cmd)
 		} else if !strings.Contains(strings.ToLower(err.Error()), "unknown") {
 			t.Fatalf("%q error = %q, want unknown command refusal", cmd, err.Error())
 		}
 	}
-	for _, prefix := range pluginserver.InteractivePrefixes() {
+	for _, prefix := range plugindispatch.InteractivePrefixes() {
 		if strings.Contains(strings.ToLower(prefix), "container") {
 			t.Fatalf("non-ze_container build unexpectedly registered interactive prefix %q", prefix)
 		}

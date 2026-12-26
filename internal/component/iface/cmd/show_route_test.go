@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // kernelRouteKeysBackend answers `show route` with two gatewayed routes on two
@@ -150,7 +150,7 @@ func TestShowRouteDeclaredColumnsAndAddressFields(t *testing.T) {
 // methods are gone (the kernel FIB read is now `show route`).
 func TestShowRoute_RegisteredWireMethod(t *testing.T) {
 	foundRoute := false
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		switch r.WireMethod {
 		case "ze-iface:show-route":
 			require.NotNil(t, r.Handler, "ze-iface:show-route handler must not be nil")

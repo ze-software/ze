@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -49,18 +50,10 @@ func declareInstance(t *testing.T, path string) {
 }
 
 // onlyStream registers one streaming command for one test, on an empty registry.
-func onlyStream(t *testing.T, prefix string, handler StreamingHandler) {
+func onlyStream(t *testing.T, prefix string, handler dispatch.StreamingHandler) {
 	t.Helper()
-	streamingHandlersMu.Lock()
-	saved := streamingHandlers
-	streamingHandlers = make(map[string]streamingRegistration)
-	streamingHandlersMu.Unlock()
-	t.Cleanup(func() {
-		streamingHandlersMu.Lock()
-		streamingHandlers = saved
-		streamingHandlersMu.Unlock()
-	})
-	RegisterStreamingHandler(prefix, OneShotStreamingOnly, handler)
+	dispatch.RegisterStreamingHandler(prefix, dispatch.OneShotStreamingOnly, handler)
+	t.Cleanup(func() { dispatch.UnregisterStreamingHandler(prefix) })
 }
 
 // emptyDocument is the answer of a test plugin command.
@@ -83,7 +76,7 @@ func TestInstanceFormForEachVerb(t *testing.T) {
 		t.Run(verb, func(t *testing.T) {
 			path := verb + " testproto table"
 			declareInstance(t, path)
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			var received []rpc.ExecuteCommandInput
 			done := registerExecuteCommandTarget(t, d, path, 2, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 				received = append(received, *input)
@@ -106,16 +99,16 @@ func TestInstanceFormForEachVerb(t *testing.T) {
 		const prefix = "monitor testproto"
 		declareInstance(t, prefix)
 		var received []string
-		onlyStream(t, prefix, func(_ context.Context, _ *Server, _ io.Writer, _ string, args command.ValidatedArgs) error {
+		onlyStream(t, prefix, func(_ context.Context, _ dispatch.Runtime, _ io.Writer, _ string, args command.ValidatedArgs) error {
 			received = append(received, args.Instance())
 			return nil
 		})
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		for _, line := range []string{"monitor network instance red testproto", prefix} {
-			assert.True(t, IsStreamingCommand(line), line)
+			assert.True(t, dispatch.IsStreamingCommand(line), line)
 			stream, err := d.ReadStreamLine(line, command.StreamRenderingEngine)
 			require.NoError(t, err)
-			handler, args, err := GetStreamingHandlerRendered(&stream)
+			handler, args, err := dispatch.GetStreamingHandlerRendered(&stream)
 			require.NoError(t, err)
 			require.NotNil(t, handler)
 			require.NoError(t, handler(t.Context(), nil, &bytes.Buffer{}, instanceUser, args))
@@ -126,16 +119,16 @@ func TestInstanceFormForEachVerb(t *testing.T) {
 
 // instanceDispatcher answers a dispatcher whose builtin `show testrib` answers in
 // an instance and counts its calls.
-func instanceDispatcher(t *testing.T) (*Dispatcher, *int) {
+func instanceDispatcher(t *testing.T) (*dispatch.Dispatcher, *int) {
 	t.Helper()
 	knownInstances(t)
 	declareInstance(t, instanceBareLine)
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	calls := 0
-	require.NoError(t, d.RegisterWithOptions(instanceBareLine, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions(instanceBareLine, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
-	}, "the test table", RegisterOptions{ReadOnly: true, AuditAction: "test-table"}))
+	}, "the test table", dispatch.RegisterOptions{ReadOnly: true, AuditAction: "test-table"}))
 	return d, &calls
 }
 
@@ -206,7 +199,7 @@ func TestInstanceCommandUsesBareAuthorization(t *testing.T) {
 					assert.Equal(t, 1, *calls, line)
 					continue
 				}
-				require.ErrorIs(t, err, ErrUnauthorized, line)
+				require.ErrorIs(t, err, dispatch.ErrUnauthorized, line)
 				assert.Zero(t, *calls, line)
 			}
 		})
@@ -245,7 +238,7 @@ func TestInstanceCommandUsesBareAuthorization(t *testing.T) {
 		d, calls := instanceDispatcher(t)
 		d.SetAuthorizer(&captureAuthorizer{allow: true})
 		_, err := d.Dispatch(operatorContext(), instanceRedLine)
-		require.ErrorIs(t, err, ErrUnauthorized)
+		require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 		assert.Zero(t, *calls)
 	})
 }
@@ -265,14 +258,14 @@ func TestInstanceCommandUsesBareAuthorizationOnEachRoute(t *testing.T) {
 		bare = "request testproto echo"
 		red  = "request network instance red testproto echo"
 	)
-	routes := map[string]func(t *testing.T, d *Dispatcher) error{
-		"argument completion": func(t *testing.T, d *Dispatcher) error {
+	routes := map[string]func(t *testing.T, d *dispatch.Dispatcher) error{
+		"argument completion": func(t *testing.T, d *dispatch.Dispatcher) error {
 			t.Helper()
-			ctx := &CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context(), Username: instanceUser}
+			ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context(), Username: instanceUser}
 			_, err := handleArgComplete(ctx, red, nil, "")
 			return err
 		},
-		"plugin": func(t *testing.T, d *Dispatcher) error {
+		"plugin": func(t *testing.T, d *dispatch.Dispatcher) error {
 			t.Helper()
 			s := &Server{dispatcher: d}
 			s.ctx, s.cancel = context.WithCancel(t.Context())
@@ -288,18 +281,18 @@ func TestInstanceCommandUsesBareAuthorizationOnEachRoute(t *testing.T) {
 			t.Run(name+map[bool]string{true: " denied", false: " allowed"}[denies], func(t *testing.T) {
 				knownInstances(t)
 				declareInstance(t, bare)
-				d := NewDispatcher()
+				d := dispatch.NewDispatcher()
 				policy := &secondLookAuthorizer{denies: denies}
 				d.SetAuthorizer(policy)
 				accountant := &fakeAccountant{}
 				d.SetAccountingHook(accountant)
 				err := run(t, d)
 				if denies {
-					require.ErrorIs(t, err, ErrUnauthorized)
+					require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 				} else {
 					// No plugin serves the command here, so an allowed line ends
 					// after the authorizer, for another reason or for none.
-					assert.NotErrorIs(t, err, ErrUnauthorized)
+					assert.NotErrorIs(t, err, dispatch.ErrUnauthorized)
 				}
 				require.NotEmpty(t, policy.first)
 				assert.Equal(t, bare, policy.first[0])
@@ -317,25 +310,25 @@ func TestInstanceCommandUsesBareAuthorizationOnEachRoute(t *testing.T) {
 		knownInstances(t)
 		declareInstance(t, prefix)
 		var opened []string
-		require.NoError(t, RegisterInteractiveHandler(prefix, InteractiveOneShotBounded, func(_ context.Context, _ *Server, req InteractiveRequest, output InteractiveSessionIO) (InteractiveSessionHandle, error) {
+		require.NoError(t, dispatch.RegisterInteractiveHandler(prefix, dispatch.InteractiveOneShotBounded, func(_ context.Context, _ dispatch.Runtime, req dispatch.InteractiveRequest, output dispatch.InteractiveSessionIO) (dispatch.InteractiveSessionHandle, error) {
 			opened = append(opened, req.Instance)
-			return newFakeInteractiveHandle(DefaultInteractiveLimits(), output), nil
+			return newFakeInteractiveHandle(dispatch.DefaultInteractiveLimits(), output), nil
 		}))
-		t.Cleanup(func() { UnregisterInteractiveHandler(prefix) })
+		t.Cleanup(func() { dispatch.UnregisterInteractiveHandler(prefix) })
 		srv, err := NewServer(&ServerConfig{}, nil)
 		require.NoError(t, err)
 		t.Cleanup(srv.Stop)
 		policy := &secondLookAuthorizer{denies: true}
 		srv.Dispatcher().SetAuthorizer(policy)
-		ctx := &CommandContext{Server: srv, Username: instanceUser, Surface: audit.SSH, Sender: plugin.OperatorSender()}
-		assert.True(t, IsInteractiveCommand(redSession))
-		_, err = srv.Sessions().Open(ctx, InteractiveOpenOptions{CommandLine: redSession})
-		require.ErrorIs(t, err, ErrUnauthorized)
+		ctx := &dispatch.CommandContext{Server: srv, Username: instanceUser, Surface: audit.SSH, Sender: plugin.OperatorSender()}
+		assert.True(t, dispatch.IsInteractiveCommand(redSession))
+		_, err = srv.Sessions().Open(ctx, dispatch.InteractiveOpenOptions{CommandLine: redSession})
+		require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 		assert.Empty(t, opened)
 		policy.denies = false
-		session, err := srv.Sessions().Open(ctx, InteractiveOpenOptions{CommandLine: redSession})
+		session, err := srv.Sessions().Open(ctx, dispatch.InteractiveOpenOptions{CommandLine: redSession})
 		require.NoError(t, err)
-		require.NoError(t, session.Close(InteractiveEndExited))
+		require.NoError(t, session.Close(dispatch.InteractiveEndExited))
 		assert.Equal(t, []string{"red"}, opened)
 		assert.Equal(t, []string{prefix, prefix}, policy.first)
 
@@ -344,8 +337,8 @@ func TestInstanceCommandUsesBareAuthorizationOnEachRoute(t *testing.T) {
 		// MUTATION: hand `tokens` in place of `command.WithInstance(bare,
 		// instance)` to aaa.DeniesFullLine in deniesInstance.
 		policy.denies = true
-		_, err = srv.Sessions().Open(ctx, InteractiveOpenOptions{CommandLine: "show NETWORK Instance red test interactive instance"})
-		require.ErrorIs(t, err, ErrUnauthorized)
+		_, err = srv.Sessions().Open(ctx, dispatch.InteractiveOpenOptions{CommandLine: "show NETWORK Instance red test interactive instance"})
+		require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 		assert.Equal(t, []string{redSession, redSession, redSession}, policy.second)
 	})
 }
@@ -407,16 +400,16 @@ func TestInstanceCommandRefusedWithoutSupport(t *testing.T) {
 			Default: authz.Deny, Entries: []authz.Entry{allow(instanceBareLine)},
 		}})
 		store.AddProfile(authz.Profile{Name: "and-the-list", Run: authz.Section{
-			Default: authz.Deny, Entries: []authz.Entry{allow(instanceBareLine), allow(showInstancesFix)},
+			Default: authz.Deny, Entries: []authz.Entry{allow(instanceBareLine), allow(dispatch.ShowInstancesFix)},
 		}})
 		store.AssignProfiles("narrow", []string{"one-command"})
 		store.AssignProfiles("lists", []string{"and-the-list"})
-		routes := map[string]func(*CommandContext) error{
-			"dispatch": func(ctx *CommandContext) error {
+		routes := map[string]func(*dispatch.CommandContext) error{
+			"dispatch": func(ctx *dispatch.CommandContext) error {
 				_, err := d.Dispatch(ctx, unknown)
 				return err
 			},
-			"completion": func(ctx *CommandContext) error {
+			"completion": func(ctx *dispatch.CommandContext) error {
 				_, err := handleArgComplete(ctx, unknown, nil, "")
 				return err
 			},
@@ -429,14 +422,14 @@ func TestInstanceCommandRefusedWithoutSupport(t *testing.T) {
 		}
 		for route, run := range routes {
 			t.Run(route, func(t *testing.T) {
-				caller := func(user string) *CommandContext {
-					return &CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context(), Username: user, Sender: plugin.OperatorSender()}
+				caller := func(user string) *dispatch.CommandContext {
+					return &dispatch.CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context(), Username: user, Sender: plugin.OperatorSender()}
 				}
 				d.SetAuthorizer(authz.StoreAuthorizer{Store: store})
 				noNames(t, refusalOf(t, run(caller("narrow"))))
 				listed := refusalOf(t, run(caller("lists")))
 				assert.Contains(t, listed.Why(), "default, blue, red")
-				assert.Equal(t, showInstancesFix, listed.Fix())
+				assert.Equal(t, dispatch.ShowInstancesFix, listed.Fix())
 
 				d.SetAuthorizer(nil)
 				noNames(t, refusalOf(t, run(caller("narrow"))))
@@ -447,7 +440,7 @@ func TestInstanceCommandRefusedWithoutSupport(t *testing.T) {
 
 	t.Run("plugin", func(t *testing.T) {
 		knownInstances(t)
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		done := registerExecuteCommandTarget(t, d, "clear testproto table", 1, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 			assert.Zero(t, input.NamedInstance())
 			return emptyDocument(), nil
@@ -461,10 +454,10 @@ func TestInstanceCommandRefusedWithoutSupport(t *testing.T) {
 
 	t.Run("stream", func(t *testing.T) {
 		knownInstances(t)
-		onlyStream(t, "monitor testproto", func(context.Context, *Server, io.Writer, string, command.ValidatedArgs) error { return nil })
-		stream, err := NewDispatcher().ReadStreamLine("monitor network instance red testproto", command.StreamRenderingEngine)
+		onlyStream(t, "monitor testproto", func(context.Context, dispatch.Runtime, io.Writer, string, command.ValidatedArgs) error { return nil })
+		stream, err := dispatch.NewDispatcher().ReadStreamLine("monitor network instance red testproto", command.StreamRenderingEngine)
 		require.NoError(t, err)
-		handler, _, err := GetStreamingHandlerRendered(&stream)
+		handler, _, err := dispatch.GetStreamingHandlerRendered(&stream)
 		assert.Contains(t, refusalOf(t, err).Problem(), "monitor testproto")
 		assert.Nil(t, handler)
 	})
@@ -505,14 +498,14 @@ func TestInstanceNamesNeedTheRightToListThem(t *testing.T) {
 	const list = "show network instance"
 	knownInstances(t)
 	declareInstance(t, "clear testproto peer")
-	d := NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions(list, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions(list, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
-	}, "the instances", RegisterOptions{ReadOnly: true, Complete: func(*Server, []string) []Completion {
-		return []Completion{{Value: "blue"}, {Value: "red"}}
+	}, "the instances", dispatch.RegisterOptions{ReadOnly: true, Complete: func(dispatch.Runtime, []string) []dispatch.Completion {
+		return []dispatch.Completion{{Value: "blue"}, {Value: "red"}}
 	}}))
 	require.NoError(t, d.RegisterWithOptions("system command complete", handleSystemCommandComplete, "Complete command arguments",
-		RegisterOptions{ReadOnly: true, ArgDefs: systemCompleteArgs()}))
+		dispatch.RegisterOptions{ReadOnly: true, ArgDefs: systemCompleteArgs()}))
 	store := authz.NewStore()
 	store.AddProfile(authz.Profile{Name: "lists", Run: authz.Section{Default: authz.Allow}})
 	store.AddProfile(authz.Profile{Name: "lists-none", Run: authz.Section{
@@ -529,7 +522,7 @@ func TestInstanceNamesNeedTheRightToListThem(t *testing.T) {
 		}}}},
 	}}
 	complete := func(user, line string) ([]command.Suggestion, error) {
-		ctx := &CommandContext{Server: server, RequestContext: t.Context(), Username: user, Sender: plugin.OperatorSender()}
+		ctx := &dispatch.CommandContext{Server: server, RequestContext: t.Context(), Username: user, Sender: plugin.OperatorSender()}
 		overlay := server.WithArgCompletion(tree, func(query string) (string, error) {
 			response, err := d.Dispatch(ctx, query)
 			return plugin.ResponseJSON(response, err)
@@ -562,7 +555,7 @@ func TestInstanceArgumentCompletionNamesInstance(t *testing.T) {
 	const bare = "clear testproto peer"
 	knownInstances(t)
 	declareInstance(t, bare)
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var received []rpc.CommandInstance
 	done := registerExecuteCommandTarget(t, d, bare, 1, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 		received = append(received, input.NamedInstance())
@@ -571,7 +564,7 @@ func TestInstanceArgumentCompletionNamesInstance(t *testing.T) {
 	registered := d.Registry().Lookup(bare)
 	require.NotNil(t, registered)
 	registered.Completable = true
-	ctx := &CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context()}
+	ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context()}
 	_, err := handleArgComplete(ctx, "clear network instance red testproto peer", nil, "")
 	require.NoError(t, err)
 	require.NoError(t, <-done)

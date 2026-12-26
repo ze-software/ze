@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -29,8 +30,8 @@ const (
 // internal/plugins/config-cli, and hanging a centrally-handled command off a
 // plugin's schema inverts the removal test.
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-reload",
 			Handler:    handleShowSystemReload,
 		},
@@ -69,7 +70,7 @@ func init() {
 // narrow the history.
 // A word typed after the command is its `| limit operation` value, rewritten
 // by the dispatcher (the default selector in register_limit_kinds.go).
-func handleShowSystemReload(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemReload(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()
 	opID, _, refusal := extractLimitOperationTarget(validated, reloadHistoryOpExample)
 	if refusal != nil {
@@ -123,15 +124,19 @@ func handleShowSystemReload(ctx *pluginserver.CommandContext, validated command.
 // correctly left this alone" has nothing else to wait on. It reads the
 // generation, triggers the reload, polls until the generation advances, then
 // asserts. See internal/component/plugin/server/reload_generation.go.
-func reloadStatusData(ctx *pluginserver.CommandContext) (plugin.Map, *plugin.Response) {
+func reloadStatusData(ctx *plugindispatch.CommandContext) (plugin.Map, *plugin.Response) {
 	if ctx == nil {
 		return nil, reloadDaemonRefusal()
 	}
-	if ctx.Server == nil {
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	if !ok {
+		return nil, reloadDaemonRefusal()
+	}
+	if srv == nil {
 		return nil, reloadDaemonRefusal()
 	}
 
-	generation, outcome, at, opID := ctx.Server.ReloadStatusWithOp()
+	generation, outcome, at, opID := srv.ReloadStatusWithOp()
 	data := plugin.Map{
 		"generation":   generation,
 		"last-outcome": outcome,
@@ -155,16 +160,21 @@ func reloadStatusData(ctx *pluginserver.CommandContext) (plugin.Map, *plugin.Res
 // an unknown ID is never answered with an empty history. With no daemon there
 // is no history to judge against: the history view then answers empty and
 // the status view refuses through reloadStatusData.
-func reloadOperationRefusal(ctx *pluginserver.CommandContext, opID string) *plugin.Response {
+func reloadOperationRefusal(ctx *plugindispatch.CommandContext, opID string) *plugin.Response {
 	if ctx == nil {
 		// refuse-by-default: guards handleShowSystemReload -- no daemon, no history to judge
 		return nil
 	}
-	if ctx.Server == nil {
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	// refuse-by-default: guards handleShowSystemReload -- non-server runtime has no reload history to judge
+	if !ok {
+		return nil
+	}
+	if srv == nil {
 		// refuse-by-default: guards handleShowSystemReload -- no daemon, no history to judge
 		return nil
 	}
-	records := ctx.Server.ReloadHistory(0, "")
+	records := srv.ReloadHistory(0, "")
 	held := make([]string, 0, len(records))
 	for i := range records {
 		held = append(held, records[i].OpID)

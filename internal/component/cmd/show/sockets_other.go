@@ -8,15 +8,15 @@ package show
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-cmd:show-system-sockets", Handler: handleShowSystemSockets},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-cmd:show-system-sockets", Handler: handleShowSystemSockets},
 	)
 }
 
-func handleShowSystemSockets(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemSockets(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{Status: plugin.StatusError, Error: msgPlatformUnsupported}, nil
 }

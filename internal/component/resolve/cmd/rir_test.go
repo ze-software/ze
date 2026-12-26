@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/system"
 	_ "github.com/ze-software/ze/internal/component/config/system/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -48,7 +49,7 @@ func useDelegationEntries(t *testing.T, entries map[string]system.RIRDelegationE
 	t.Helper()
 
 	previous := readDelegationEntries
-	readDelegationEntries = func(_ *pluginserver.CommandContext) (map[string]system.RIRDelegationEntry, error) {
+	readDelegationEntries = func(_ *plugindispatch.CommandContext) (map[string]system.RIRDelegationEntry, error) {
 		return entries, nil
 	}
 	t.Cleanup(func() { readDelegationEntries = previous })
@@ -90,9 +91,9 @@ func serveDelegation(body string) irr.DelegationFetch {
 // handlerFor finds the handler the command tree reaches for a wire method. It
 // asks the registry rather than naming the Go function, so a handler that was
 // written but never registered fails here instead of passing.
-func handlerFor(t *testing.T, wireMethod string) pluginserver.Handler {
+func handlerFor(t *testing.T, wireMethod string) plugindispatch.Handler {
 	t.Helper()
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == wireMethod {
 			return reg.Handler
 		}
@@ -341,7 +342,7 @@ func TestRefreshReadsTheSourcesCommittedAfterStartup(t *testing.T) {
 		return io.NopCloser(strings.NewReader(fixtureDelegation)), nil
 	})
 
-	resp, err := handlerFor(t, "ze-resolve:update-rir")(&pluginserver.CommandContext{Server: srv}, commandtest.Args())
+	resp, err := handlerFor(t, "ze-resolve:update-rir")(&plugindispatch.CommandContext{Server: srv}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -390,7 +391,7 @@ func TestRefreshNamesAConfiguredSourceItCannotRead(t *testing.T) {
 	// A table is stored first, so the assertion is about what a failed refresh
 	// LEAVES rather than about an empty store.
 	useDelegationFetch(t, serveDelegation(fixtureDelegation))
-	if resp, refreshErr := handlerFor(t, "ze-resolve:update-rir")(&pluginserver.CommandContext{Server: srv}, commandtest.Args()); refreshErr != nil || resp.Status != plugin.StatusDone {
+	if resp, refreshErr := handlerFor(t, "ze-resolve:update-rir")(&plugindispatch.CommandContext{Server: srv}, commandtest.Args()); refreshErr != nil || resp.Status != plugin.StatusDone {
 		t.Fatalf("the first refresh did not store: %v, %q", refreshErr, resp.Error)
 	}
 	stored, held := statestore.Get(zefs.KeyRIRDelegation.Pattern)
@@ -405,7 +406,7 @@ func TestRefreshNamesAConfiguredSourceItCannotRead(t *testing.T) {
 		return io.NopCloser(strings.NewReader(fixtureDelegation)), nil
 	})
 
-	resp, err := handlerFor(t, "ze-resolve:update-rir")(&pluginserver.CommandContext{Server: srv}, commandtest.Args())
+	resp, err := handlerFor(t, "ze-resolve:update-rir")(&plugindispatch.CommandContext{Server: srv}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -457,7 +458,7 @@ func TestRefreshRefusesASourceTheFetchRuleRefuses(t *testing.T) {
 		return io.NopCloser(strings.NewReader(fixtureDelegation)), nil
 	})
 
-	resp, err := handlerFor(t, "ze-resolve:update-rir")(&pluginserver.CommandContext{Server: srv}, commandtest.Args())
+	resp, err := handlerFor(t, "ze-resolve:update-rir")(&plugindispatch.CommandContext{Server: srv}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -490,7 +491,7 @@ func TestRefreshStopsWhenTheConfigCannotBeRead(t *testing.T) {
 		return io.NopCloser(strings.NewReader(fixtureDelegation)), nil
 	})
 
-	resp, err := handlerFor(t, "ze-resolve:update-rir")(&pluginserver.CommandContext{Server: srv}, commandtest.Args())
+	resp, err := handlerFor(t, "ze-resolve:update-rir")(&plugindispatch.CommandContext{Server: srv}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -526,7 +527,7 @@ func TestTheConfigFileSourceReachesTheRefreshReader(t *testing.T) {
 		t.Fatalf("plugin server: %v", err)
 	}
 
-	sources, err := configuredDelegationSources(&pluginserver.CommandContext{Server: srv})
+	sources, err := configuredDelegationSources(&plugindispatch.CommandContext{Server: srv})
 	if err != nil {
 		t.Fatalf("read the committed sources: %v", err)
 	}
@@ -569,7 +570,7 @@ func TestTheBootConfigReachesTheRefreshReaderBeforeItIsRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plugin server: %v", err)
 	}
-	sources, err := configuredDelegationSources(&pluginserver.CommandContext{Server: srv})
+	sources, err := configuredDelegationSources(&plugindispatch.CommandContext{Server: srv})
 	if err != nil {
 		t.Fatalf("read the boot sources before the record: %v", err)
 	}

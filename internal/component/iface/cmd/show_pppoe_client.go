@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -27,7 +27,7 @@ var forwardPPPoEClients = forwardToIfacePlugin(iface.PPPoEClientCommand)
 
 // handleShowInterfacePPPoEClient serves `show interface pppoe-client`: one
 // object per configured PPPoE client, sorted by name, wrapped in `{"sessions": [...]}`.
-func handleShowInterfacePPPoEClient(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowInterfacePPPoEClient(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	statuses, err := ifacePluginList[iface.PPPoEClientStatus](ctx, forwardPPPoEClients,
 		"PPPoE client status", "which runs the PPPoE clients")
 	if err != nil {
@@ -46,8 +46,8 @@ func handleShowInterfacePPPoEClient(ctx *pluginserver.CommandContext, _ command.
 
 // forwardToIfacePlugin returns a forwarder that reaches the iface plugin's
 // command name through the dispatcher, in whichever process the plugin runs.
-func forwardToIfacePlugin(name string) func(*pluginserver.CommandContext) (*plugin.Response, error) {
-	return func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+func forwardToIfacePlugin(name string) func(*plugindispatch.CommandContext) (*plugin.Response, error) {
+	return func(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
 		if ctx == nil {
 			return nil, errNoDispatcher
 		}
@@ -63,9 +63,9 @@ func forwardToIfacePlugin(name string) func(*pluginserver.CommandContext) (*plug
 // it answers. subject names the status in every refusal, and owner says why
 // the plugin is the one that holds it. A refusal carries the text the
 // operator reads.
-func ifacePluginList[T any](ctx *pluginserver.CommandContext, forward func(*pluginserver.CommandContext) (*plugin.Response, error), subject, owner string) ([]T, error) {
+func ifacePluginList[T any](ctx *plugindispatch.CommandContext, forward func(*plugindispatch.CommandContext) (*plugin.Response, error), subject, owner string) ([]T, error) {
 	resp, err := forward(ctx)
-	if errors.Is(err, pluginserver.ErrUnknownCommand) {
+	if errors.Is(err, plugindispatch.ErrUnknownCommand) {
 		var tb textbuf.Buffer
 		return nil, errors.New(tb.Str(subject).Str(" unavailable: the interface plugin, ").Str(owner).Str(", is not running. ").
 			Str("Ze starts it only when the configuration holds an interface section. ").

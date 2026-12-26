@@ -7,7 +7,7 @@ package peer
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // cmdBgpUpdateDelay is the command path an operator types.
@@ -43,8 +43,8 @@ const (
 //
 // A daemon whose BGP reactor has not attached answers "not configured", from
 // its Coordinator (Coordinator.UpdateDelayStatus). So the guards below are for
-// a process with no daemon behind it, and are not pluginserver.RequireBGP.
-func handleBgpUpdateDelay(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+// a process with no daemon behind it, and are not plugindispatch.RequireBGP.
+func handleBgpUpdateDelay(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	if ctx == nil {
 		return refuseUpdateDelay()
 	}

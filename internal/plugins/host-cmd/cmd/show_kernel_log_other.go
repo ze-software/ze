@@ -7,19 +7,19 @@ package cmd
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func registerShowKernelLog() {
 	registerKernelLogMetadata()
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-host:show-system-kernel-log", Handler: handleShowSystemKernelLog},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-host:show-system-kernel-log", Handler: handleShowSystemKernelLog},
 	)
 }
 
 // handleShowSystemKernelLog answers that this platform has no kernel log. The
 // dispatcher judges every word typed after the command (show_kernel_log.go),
 // so the handler reads none.
-func handleShowSystemKernelLog(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemKernelLog(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{Status: plugin.StatusError, Error: "not available on this platform"}, nil
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
@@ -181,14 +182,14 @@ func TestRouteToProcessCarriesPipe(t *testing.T) {
 		[]command.PluginPipeFilter{{Command: path, Filter: command.PipeFilter{Name: "top", Argument: command.ArgCount}}}))
 	t.Cleanup(func() { command.UnregisterPluginPipeFilters(owner) })
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var requested rpc.ExecuteCommandInput
 	done := registerExecuteCommandTarget(t, d, path, 1, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 		requested = *input
 		return &rpc.ExecuteCommandOutput{Status: plugin.StatusDone, Data: json.RawMessage(`{"peers":[{"name":"a"},{"name":"b"}]}`)}, nil
 	})
 
-	resp, err := d.Dispatch(&CommandContext{Username: "alice"}, path+" | top 3 | count")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, path+" | top 3 | count")
 	require.NoError(t, err)
 	require.NoError(t, <-done)
 	assert.Equal(t, path, requested.Command)

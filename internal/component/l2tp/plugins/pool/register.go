@@ -20,8 +20,8 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -134,7 +134,7 @@ func init() {
 	}
 	// The command is declared in YANG, so the dispatcher judges the words typed
 	// after it against its node (cmd_show.go).
-	pluginserver.RegisterRPCs(showPoolRPC())
+	plugindispatch.RegisterRPCs(showPoolRPC())
 	// The daemon serves this plugin's commands through builtin proxies whether
 	// or not the plugin has run, so their answer shapes are declared here too,
 	// from the same commandDecls() Stage 1 sends: the Stage 1 restatement is

@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
@@ -226,7 +227,7 @@ func TestInteractiveMonitorBGPRefusedByProfile(t *testing.T) {
 	refused, err := sessions("alice", "192.0.2.25:1234", authorizer)(t.Context(), line)
 	require.Error(t, err, "a user whose profile denies `monitor bgp` started the monitor")
 	assert.Nil(t, refused, "a refused line answered a session")
-	assert.ErrorIs(t, err, pluginserver.ErrUnauthorized, "the refusal is not the authorization error")
+	assert.ErrorIs(t, err, plugindispatch.ErrUnauthorized, "the refusal is not the authorization error")
 	assert.Equal(t, plugin.UnauthorizedMessage, err.Error(), "the operator does not read the authorization refusal")
 	assert.Zero(t, server.Monitors().Count(), "a refused line registered a monitor client")
 	assert.Equal(t, []string{"alice|192.0.2.25:1234|" + line}, accounting.starts,
@@ -268,13 +269,13 @@ func TestInteractiveMonitorProviderRefusedByProfile(t *testing.T) {
 	const line = prefix + " alpha"
 	withModelFreeText(t, prefix)
 	var handlerRuns, providerRuns atomic.Int32
-	pluginserver.RegisterStreamingHandler(prefix, pluginserver.OneShotStreamingOnly,
-		func(context.Context, *pluginserver.Server, io.Writer, string, command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(prefix, plugindispatch.OneShotStreamingOnly,
+		func(context.Context, plugindispatch.Runtime, io.Writer, string, command.ValidatedArgs) error {
 			handlerRuns.Add(1)
 			return nil
 		})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(prefix) })
-	pluginserver.RegisterMonitorProvider(pluginserver.MonitorProvider{
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(prefix) })
+	plugindispatch.RegisterMonitorProvider(plugindispatch.MonitorProvider{
 		Prefix: prefix,
 		CreateFn: func(context.Context, []string) (<-chan string, func(w, h int) string, func(), error) {
 			providerRuns.Add(1)
@@ -283,7 +284,7 @@ func TestInteractiveMonitorProviderRefusedByProfile(t *testing.T) {
 			return events, func(int, int) string { return "" }, func() {}, nil
 		},
 	})
-	t.Cleanup(func() { pluginserver.UnregisterMonitorProvider(prefix) })
+	t.Cleanup(func() { plugindispatch.UnregisterMonitorProvider(prefix) })
 
 	server, accounting := startedMonitorServer(t)
 	installMonitorProfiles(t, prefix)
@@ -293,7 +294,7 @@ func TestInteractiveMonitorProviderRefusedByProfile(t *testing.T) {
 	refused, err := sessions("alice", "192.0.2.25:1234", authorizer)(t.Context(), line)
 	require.Error(t, err, "a user whose profile denies the provider's command started it")
 	assert.Nil(t, refused, "a refused line answered a session")
-	assert.ErrorIs(t, err, pluginserver.ErrUnauthorized, "the refusal is not the authorization error")
+	assert.ErrorIs(t, err, plugindispatch.ErrUnauthorized, "the refusal is not the authorization error")
 	assert.Equal(t, plugin.UnauthorizedMessage, err.Error(), "the operator does not read the authorization refusal")
 	assert.Zero(t, providerRuns.Load(), "the full-screen provider ran for a refused line")
 	assert.Zero(t, handlerRuns.Load(), "the streaming handler ran for a refused line")

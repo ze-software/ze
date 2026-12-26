@@ -4,7 +4,7 @@ package policy
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -46,12 +46,12 @@ func init() {
 	// default selector runs.
 	command.RegisterDefaultSelector([]string{cmdShowPolicyChain, cmdShowPolicyTest},
 		command.SelectByKey(limitKeyPeer))
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-bgp:show-policy-chain",
 			Handler:    handleShowPolicyChain,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-bgp:show-policy-test",
 			Handler:    handleShowPolicyTest,
 		},

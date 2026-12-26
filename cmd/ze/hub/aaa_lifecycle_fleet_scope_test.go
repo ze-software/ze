@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -125,7 +125,7 @@ func TestHubAAAWrappersLocalScopeMixedAllowDeny(t *testing.T) {
 
 	for name, wrapper := range wrappers {
 		t.Run(name, func(t *testing.T) {
-			ctx := &pluginserver.CommandContext{Username: fleetScopeUser, Authorizer: wrapper}
+			ctx := &plugindispatch.CommandContext{Username: fleetScopeUser, Authorizer: wrapper}
 			scope := managedhub.ResolveFleetDeviceScope(ctx)
 			assert.True(t, scope.AllowsDevice(fleetScopeDeviceEdge), "%s must allow edge-*", name)
 			assert.False(t, scope.AllowsDevice(fleetScopeDeviceCore), "%s must deny core-*", name)
@@ -160,14 +160,14 @@ func TestLiveAAABundleProfileAuthorizerProjects4096DevicesWithOneRemoteCall(t *t
 		devices = append(devices, fmt.Sprintf("edge-%04d", i), fmt.Sprintf("core-%04d", i))
 	}
 
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	var visible []string
-	require.NoError(t, d.RegisterWithOptions(fleetScopeHistoryCmd, func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions(fleetScopeHistoryCmd, func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		visible = managedhub.ResolveFleetDeviceScope(ctx).FilterDeviceNames(devices)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, fleetScopeHistoryCmd, pluginserver.RegisterOptions{ReadOnly: true}))
+	}, fleetScopeHistoryCmd, plugindispatch.RegisterOptions{ReadOnly: true}))
 
-	resp, err := d.Dispatch(&pluginserver.CommandContext{
+	resp, err := d.Dispatch(&plugindispatch.CommandContext{
 		Username:   "remote-west",
 		RemoteAddr: "198.51.100.20:22",
 		Authorizer: sessionAuth,
@@ -196,38 +196,38 @@ func TestHubAAAWrappersRemoteMappingFailClosed(t *testing.T) {
 	publishAcceptedLocalIdentity(newAcceptedLocalIdentity(nil, fleetScopeStoreForTest(), nil, ""))
 
 	t.Run("unbound remote bundle evaluates local, internal-RPC, and shared-API callers locally", func(t *testing.T) {
-		ctxLocal := &pluginserver.CommandContext{Username: fleetScopeUser, Authorizer: liveAAABundleAuthorizer{}}
+		ctxLocal := &plugindispatch.CommandContext{Username: fleetScopeUser, Authorizer: liveAAABundleAuthorizer{}}
 		assert.True(t, managedhub.AuthorizeFleetDevice(ctxLocal, fleetScopeDeviceEdge))
 		assert.False(t, managedhub.AuthorizeFleetDevice(ctxLocal, fleetScopeDeviceCore))
 
-		ctxUnassigned := &pluginserver.CommandContext{Username: "remote-user", Authorizer: liveAAABundleAuthorizer{}}
+		ctxUnassigned := &plugindispatch.CommandContext{Username: "remote-user", Authorizer: liveAAABundleAuthorizer{}}
 		assert.False(t, managedhub.AuthorizeFleetDevice(ctxUnassigned, fleetScopeDeviceEdge))
 
-		ctxInternal := &pluginserver.CommandContext{Username: aaa.ReservedInternalRPCIdentity, Authorizer: liveAAABundleAuthorizer{}}
+		ctxInternal := &plugindispatch.CommandContext{Username: aaa.ReservedInternalRPCIdentity, Authorizer: liveAAABundleAuthorizer{}}
 		assert.True(t, managedhub.AuthorizeFleetDevice(ctxInternal, fleetScopeDeviceEdge))
 
-		ctxSharedAPI := &pluginserver.CommandContext{Username: aaa.ReservedSharedAPIUsername, Authorizer: liveAAABundleAuthorizer{}}
+		ctxSharedAPI := &plugindispatch.CommandContext{Username: aaa.ReservedSharedAPIUsername, Authorizer: liveAAABundleAuthorizer{}}
 		assert.True(t, managedhub.AuthorizeFleetDevice(ctxSharedAPI, fleetScopeDeviceEdge))
 	})
 
 	t.Run("empty remote profile list denies", func(t *testing.T) {
 		for _, empty := range [][]string{nil, {}} {
 			bound := aaa.BindProfiles(liveAAABundleAuthorizer{}, empty)
-			ctx := &pluginserver.CommandContext{Username: fleetScopeUser, Authorizer: bound}
+			ctx := &plugindispatch.CommandContext{Username: fleetScopeUser, Authorizer: bound}
 			assert.False(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceEdge))
 		}
 	})
 
 	t.Run("unknown remote profile denies", func(t *testing.T) {
 		bound := aaa.BindProfiles(liveAAABundleAuthorizer{}, []string{"unknown-profile"})
-		ctx := &pluginserver.CommandContext{Username: "remote-user", Authorizer: bound}
+		ctx := &plugindispatch.CommandContext{Username: "remote-user", Authorizer: bound}
 		assert.False(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceEdge))
 	})
 
 	t.Run("missing local store denies remote profile even when bundle is live", func(t *testing.T) {
 		publishAcceptedLocalIdentity(newAcceptedLocalIdentity(nil, nil, nil, ""))
 		bound := aaa.BindProfiles(liveAAABundleAuthorizer{}, []string{fleetScopeProfileWest})
-		ctx := &pluginserver.CommandContext{Username: "remote-user", Authorizer: bound}
+		ctx := &plugindispatch.CommandContext{Username: "remote-user", Authorizer: bound}
 		assert.False(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceEdge))
 	})
 
@@ -246,17 +246,17 @@ func TestHubAAAWrappersRetiredAndGenerationChangeFailClosed(t *testing.T) {
 			"liveAAABundleProfileAuthorizer":    liveAAABundleProfileAuthorizer{profiles: []string{fleetScopeProfileWest}},
 			"acceptedLocalGenerationAuthorizer": acceptedLocalGenerationAuthorizer{store: fleetScopeStoreForTest()},
 		} {
-			ctx := &pluginserver.CommandContext{Username: fleetScopeUser, Authorizer: wrapper}
+			ctx := &plugindispatch.CommandContext{Username: fleetScopeUser, Authorizer: wrapper}
 			assert.False(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceEdge),
 				"%s must deny when AAA bundle is nil", name)
 		}
 	})
 
 	t.Run("absent local identity denies local wrappers", func(t *testing.T) {
-		ctxLocal := &pluginserver.CommandContext{Username: fleetScopeUser, Authorizer: liveLocalAuthorizer{}}
+		ctxLocal := &plugindispatch.CommandContext{Username: fleetScopeUser, Authorizer: liveLocalAuthorizer{}}
 		assert.False(t, managedhub.AuthorizeFleetDevice(ctxLocal, fleetScopeDeviceEdge))
 
-		ctxProfile := &pluginserver.CommandContext{
+		ctxProfile := &plugindispatch.CommandContext{
 			Username:   fleetScopeUser,
 			Authorizer: liveLocalProfileAuthorizer{profiles: []string{fleetScopeProfileWest}},
 		}
@@ -269,14 +269,14 @@ func TestHubAAAWrappersRetiredAndGenerationChangeFailClosed(t *testing.T) {
 		publishAcceptedLocalIdentity(newAcceptedLocalIdentity(nil, store, nil, ""))
 		swapAAABundle(&aaa.Bundle{Authorizer: liveLocalAuthorizer{}}, nil)
 
-		zeroGen := &pluginserver.CommandContext{
+		zeroGen := &plugindispatch.CommandContext{
 			Username:   fleetScopeUser,
 			Authorizer: acceptedLocalGenerationAuthorizer{store: store, generation: 0},
 		}
 		assert.False(t, managedhub.AuthorizeFleetDevice(zeroGen, fleetScopeDeviceEdge),
 			"acceptedLocalGenerationAuthorizer with generation 0 must fail closed")
 
-		zeroFallback := &pluginserver.CommandContext{
+		zeroFallback := &plugindispatch.CommandContext{
 			Username: fleetScopeUser,
 			Authorizer: acceptedLocalGenerationProfileFallback{
 				store:      store,
@@ -297,7 +297,7 @@ func TestHubAAAWrappersRetiredAndGenerationChangeFailClosed(t *testing.T) {
 		caller, ok := apiAuth.Authenticate("Bearer tok-1", "rest")
 		require.True(t, ok)
 
-		ctx := &pluginserver.CommandContext{Username: caller.Username, Authorizer: caller.Authorizer}
+		ctx := &plugindispatch.CommandContext{Username: caller.Username, Authorizer: caller.Authorizer}
 		assert.True(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceEdge),
 			"live generation must authorize permitted device")
 
@@ -326,7 +326,7 @@ func TestHubAAAWrappersRetiredAndGenerationChangeFailClosed(t *testing.T) {
 			Profiles:       []string{aaa.ReservedRecoveryProfile},
 			UserGeneration: users[0].UserGeneration,
 		})
-		ctx := &pluginserver.CommandContext{Username: fleetScopeRecoveryUser, Authorizer: grant}
+		ctx := &plugindispatch.CommandContext{Username: fleetScopeRecoveryUser, Authorizer: grant}
 		assert.True(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceEdge))
 		assert.True(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceCore))
 
@@ -351,14 +351,14 @@ func TestHubAAAWrappersNoRBACAndUnsupportedProvider(t *testing.T) {
 
 	t.Run("live bundle with nil authorizer enforces plugin bus profiles and restricts profile wrapper", func(t *testing.T) {
 		swapAAABundle(&aaa.Bundle{Authorizer: nil}, nil)
-		ctx := &pluginserver.CommandContext{Username: "operator", Authorizer: liveAAABundleAuthorizer{}}
+		ctx := &plugindispatch.CommandContext{Username: "operator", Authorizer: liveAAABundleAuthorizer{}}
 		assert.True(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceEdge))
 		assert.True(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceCore))
 
-		internalCtx := &pluginserver.CommandContext{Username: aaa.ReservedInternalRPCIdentity, Authorizer: liveAAABundleAuthorizer{}}
+		internalCtx := &plugindispatch.CommandContext{Username: aaa.ReservedInternalRPCIdentity, Authorizer: liveAAABundleAuthorizer{}}
 		assert.True(t, managedhub.AuthorizeFleetDevice(internalCtx, fleetScopeDeviceEdge))
 
-		pluginCtx := &pluginserver.CommandContext{
+		pluginCtx := &plugindispatch.CommandContext{
 			Username:   aaa.ReservedInternalPluginPrefix + "unregistered-plugin",
 			Authorizer: liveAAABundleAuthorizer{},
 		}
@@ -366,7 +366,7 @@ func TestHubAAAWrappersNoRBACAndUnsupportedProvider(t *testing.T) {
 			"nil bundle authorizer must still enforce compiled bus command profiles on plugin identities")
 
 		for _, profiles := range [][]string{nil, {}, {fleetScopeProfileWest}} {
-			profileCtx := &pluginserver.CommandContext{
+			profileCtx := &plugindispatch.CommandContext{
 				Username:   "operator",
 				Authorizer: liveAAABundleProfileAuthorizer{profiles: profiles},
 			}
@@ -374,7 +374,7 @@ func TestHubAAAWrappersNoRBACAndUnsupportedProvider(t *testing.T) {
 				"liveAAABundleProfileAuthorizer with nil bundle authorizer must fail closed for non-recovery profiles")
 		}
 
-		recoveryCtx := &pluginserver.CommandContext{
+		recoveryCtx := &plugindispatch.CommandContext{
 			Username:   fleetScopeRecoveryUser,
 			Authorizer: liveAAABundleProfileAuthorizer{profiles: []string{aaa.ReservedRecoveryProfile}},
 		}
@@ -388,12 +388,12 @@ func TestHubAAAWrappersNoRBACAndUnsupportedProvider(t *testing.T) {
 		require.NoError(t, err)
 		swapAAABundle(bundle, nil)
 
-		ctx := &pluginserver.CommandContext{Username: "operator", Authorizer: liveAAABundleAuthorizer{}}
+		ctx := &plugindispatch.CommandContext{Username: "operator", Authorizer: liveAAABundleAuthorizer{}}
 		assert.True(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceEdge))
 
 		apiCaller, ok := liveAcceptedAPIAuthentication().Authenticate("Bearer tok-policy-free", "rest")
 		require.True(t, ok)
-		apiCtx := &pluginserver.CommandContext{Username: apiCaller.Username, Authorizer: apiCaller.Authorizer}
+		apiCtx := &plugindispatch.CommandContext{Username: apiCaller.Username, Authorizer: apiCaller.Authorizer}
 		assert.True(t, managedhub.AuthorizeFleetDevice(apiCtx, fleetScopeDeviceEdge))
 
 		closeAAABundle(nil)
@@ -408,7 +408,7 @@ func TestHubAAAWrappersNoRBACAndUnsupportedProvider(t *testing.T) {
 		unsupported := &unsupportedBundleAuthorizer{}
 		swapAAABundle(&aaa.Bundle{Authorizer: unsupported}, nil)
 
-		ctx := &pluginserver.CommandContext{Username: "operator", Authorizer: liveAAABundleAuthorizer{}}
+		ctx := &plugindispatch.CommandContext{Username: "operator", Authorizer: liveAAABundleAuthorizer{}}
 		assert.False(t, managedhub.AuthorizeFleetDevice(ctx, fleetScopeDeviceEdge))
 		assert.Equal(t, 0, unsupported.calls, "unsupported provider must not have Authorize called")
 	})

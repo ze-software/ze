@@ -17,7 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/ext4fs"
 	"github.com/ze-software/ze/internal/core/gptdisk"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -53,8 +53,8 @@ type storageGrowResult struct {
 }
 
 func registerStorageGrow() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-host:request-system-storage-grow",
 			Handler:    handleStorageGrow,
 		},
@@ -74,7 +74,7 @@ func refuseStorageGrowNotAppliance() *plugin.Response {
 // mounted on /perm, extends its GPT entry to the end of its disk, updates the
 // kernel's partition size from sysfs's current PartBytes, and grows the
 // mounted ext4 filesystem online.
-func handleStorageGrow(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleStorageGrow(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	start := time.Now()
 
 	plat, err := storageGrowDetectPlatform()

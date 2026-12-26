@@ -23,7 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// Trigger every module and RPC registration, so the tree under test is the
 	// one the daemon assembles.
@@ -522,7 +522,7 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			var gotArgs []string
 			var gotSelectors map[string]string
 			var gotPipeOps []command.PipeOperation
-			handler := func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			handler := func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				args := validated.Tokens()
 				gotArgs = args
 				gotSelectors = ctx.Selectors
@@ -530,15 +530,15 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}
 
-			d := pluginserver.NewDispatcher()
-			if err := d.RegisterWithOptions(c.path, handler, "under test", pluginserver.RegisterOptions{
+			d := plugindispatch.NewDispatcher()
+			if err := d.RegisterWithOptions(c.path, handler, "under test", plugindispatch.RegisterOptions{
 				RequiresSelector: c.requiresSelector,
 				ArgDefs:          defs,
 			}); err != nil {
 				t.Fatal(err)
 			}
 
-			ctx := &pluginserver.CommandContext{Peer: c.peer}
+			ctx := &plugindispatch.CommandContext{Peer: c.peer}
 			resp, dispatchErr := d.Dispatch(ctx, c.input)
 			require.NoError(t, dispatchErr)
 			require.NotNil(t, resp)
@@ -636,19 +636,19 @@ func TestModifierGroupsLeaveDispatchUntouched(t *testing.T) {
 
 			var gotArgs []string
 			var gotSelectors map[string]string
-			handler := func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			handler := func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				args := validated.Tokens()
 				gotArgs = args
 				gotSelectors = ctx.Selectors
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}
 
-			d := pluginserver.NewDispatcher()
-			if err := d.RegisterWithOptions(c.path, handler, "under test", pluginserver.RegisterOptions{ArgDefs: defs}); err != nil {
+			d := plugindispatch.NewDispatcher()
+			if err := d.RegisterWithOptions(c.path, handler, "under test", plugindispatch.RegisterOptions{ArgDefs: defs}); err != nil {
 				t.Fatal(err)
 			}
 
-			resp, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, c.input)
+			resp, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{}, c.input)
 			require.NoError(t, dispatchErr)
 			require.NotNil(t, resp)
 			assert.Equal(t, "done", resp.Status)
@@ -802,19 +802,19 @@ func TestCommandsThatTakeNoInheritedValueKeepTheirBareForm(t *testing.T) {
 
 			var gotArgs []string
 			var gotSelectors map[string]string
-			handler := func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			handler := func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				args := validated.Tokens()
 				gotArgs = args
 				gotSelectors = ctx.Selectors
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}
 
-			d := pluginserver.NewDispatcher()
-			if err := d.RegisterWithOptions(path, handler, "under test", pluginserver.RegisterOptions{ArgDefs: argDefs[path]}); err != nil {
+			d := plugindispatch.NewDispatcher()
+			if err := d.RegisterWithOptions(path, handler, "under test", plugindispatch.RegisterOptions{ArgDefs: argDefs[path]}); err != nil {
 				t.Fatal(err)
 			}
 
-			resp, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, path)
+			resp, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{}, path)
 			require.NoError(t, dispatchErr)
 			require.NotNil(t, resp)
 			assert.Equal(t, "done", resp.Status)
@@ -842,20 +842,20 @@ func TestInheritedSelectorReachesThePeerBridge(t *testing.T) {
 	assert.Equal(t, "peer", defs[0].Anchor(), "the selector is anchored to the container that declares it")
 
 	var gotPeer string
-	handler := func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		gotPeer = ctx.Peer
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 
-	d := pluginserver.NewDispatcher()
-	if err := d.RegisterWithOptions("request peer flush", handler, "under test", pluginserver.RegisterOptions{
+	d := plugindispatch.NewDispatcher()
+	if err := d.RegisterWithOptions("request peer flush", handler, "under test", plugindispatch.RegisterOptions{
 		RequiresSelector: true,
 		ArgDefs:          defs,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	_, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, "request peer edge1 flush")
+	_, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{}, "request peer edge1 flush")
 	require.NoError(t, dispatchErr)
 	assert.Equal(t, "edge1", gotPeer)
 }

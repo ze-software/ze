@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -36,7 +37,7 @@ func TestHandleShowReloadStatusNilServer(t *testing.T) {
 // vacuously or hanging.
 func TestHandleShowReloadStatusBeforeReload(t *testing.T) {
 	srv := &pluginserver.Server{}
-	ctx := &pluginserver.CommandContext{Server: srv}
+	ctx := &plugindispatch.CommandContext{Server: srv}
 
 	resp, err := reloadStatusView(ctx, commandtest.Args())
 	require.NoError(t, err)
@@ -75,7 +76,7 @@ func TestHandleShowReloadStatusReportsRejectedReload(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := &pluginserver.Server{}
-			ctx := &pluginserver.CommandContext{Server: srv}
+			ctx := &plugindispatch.CommandContext{Server: srv}
 
 			srv.MarkReloadProcessed(tt.applied)
 
@@ -102,7 +103,7 @@ func TestHandleShowReloadStatusReportsRejectedReload(t *testing.T) {
 // read.
 func TestHandleShowReloadStatusTracksMultipleReloads(t *testing.T) {
 	srv := &pluginserver.Server{}
-	ctx := &pluginserver.CommandContext{Server: srv}
+	ctx := &plugindispatch.CommandContext{Server: srv}
 
 	for i := 1; i <= 3; i++ {
 		srv.MarkReloadProcessed(false)
@@ -130,7 +131,7 @@ func TestHandleShowReloadStatusTracksMultipleReloads(t *testing.T) {
 // side, an answer holding the history the status view replaces.
 func TestShowSystemReloadStatusAfterHistoryAnswersTheStatus(t *testing.T) {
 	srv := &pluginserver.Server{}
-	ctx := &pluginserver.CommandContext{Server: srv}
+	ctx := &plugindispatch.CommandContext{Server: srv}
 	srv.MarkReloadProcessed(true)
 
 	resp, err := handleShowSystemReload(ctx, withPipes(commandtest.Args(),
@@ -147,13 +148,13 @@ func TestShowSystemReloadStatusAfterHistoryAnswersTheStatus(t *testing.T) {
 // reloadStatusView drives `show system reload | status`, the view the
 // retired `show system reload status` path answered, so the status tests keep
 // proving the same answer through the consolidated handler.
-func reloadStatusView(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func reloadStatusView(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	return handleShowSystemReload(ctx, withPipes(args, []command.PipeOperation{{Name: pipeOpStatus}}))
 }
 
 // reloadHistoryView drives `show system reload | history`, the
 // view the retired `show system reload history` path answered.
-func reloadHistoryView(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func reloadHistoryView(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	return handleShowSystemReload(ctx, withPipes(args, []command.PipeOperation{{Name: pipeOpHistory}}))
 }
 

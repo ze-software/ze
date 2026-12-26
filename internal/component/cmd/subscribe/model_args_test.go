@@ -13,8 +13,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	_ "github.com/ze-software/ze/internal/component/config/yang" // Registers the model's argument definitions every route judges against.
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // The two commands whose leaves the handlers read.
@@ -24,7 +24,7 @@ const (
 )
 
 // subscriptionHandler is the shape of handleSubscribe and handleUnsubscribe.
-type subscriptionHandler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+type subscriptionHandler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 
 // boundArgs binds words to the leaves of the command at path, as every route
 // does before it calls the handler. The test fails when the model refuses them.
@@ -53,7 +53,7 @@ func assertSubscriptionRefused(t *testing.T, path string, handler subscriptionHa
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
-	assert.Equal(t, 0, ctx.Subscriptions().Count(proc), "a refused line adds no subscription")
+	assert.Equal(t, 0, testSubscriptions(ctx).Count(proc), "a refused line adds no subscription")
 }
 
 // TestSubscribeRefusesAStrayWord proves a word past the declared grammar is
@@ -86,7 +86,7 @@ func TestSubscribeRefusesAStrayWord(t *testing.T) {
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 			assert.Contains(t, resp.Error, `"sent"`, "the refusal names the stray word")
-			assert.Equal(t, 0, ctx.Subscriptions().Count(proc))
+			assert.Equal(t, 0, testSubscriptions(ctx).Count(proc))
 		})
 	}
 }

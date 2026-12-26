@@ -13,12 +13,13 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 type pppoeUnavailableCase struct {
 	name    string
-	handler pluginserver.Handler
+	handler plugindispatch.Handler
 	args    []string
 	limitID string
 	pipeOp  string
@@ -60,7 +61,7 @@ func runPPPoEUnavailable(t *testing.T, server *pluginserver.Server, test pppoeUn
 	} else if test.pipeOp != "" {
 		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: test.pipeOp}})
 	}
-	resp, err := test.handler(&pluginserver.CommandContext{Server: server}, validated)
+	resp, err := test.handler(&plugindispatch.CommandContext{Server: server}, validated)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	lines := strings.Split(resp.Error, "\n")

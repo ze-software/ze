@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/metrics"
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
@@ -27,7 +27,7 @@ func TestMetricsShowWithRegistry(t *testing.T) {
 	registry.SetMetricsRegistry(reg)
 	defer registry.SetMetricsRegistry(old)
 
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 	resp, err := handleMetricsValues(ctx, commandtest.Args())
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -48,7 +48,7 @@ func TestMetricsShowNoRegistry(t *testing.T) {
 	registry.SetMetricsRegistry(nil)
 	defer registry.SetMetricsRegistry(old)
 
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 	resp, err := handleMetricsValues(ctx, commandtest.Args())
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -69,7 +69,7 @@ func TestMetricsListWithRegistry(t *testing.T) {
 	registry.SetMetricsRegistry(reg)
 	defer registry.SetMetricsRegistry(old)
 
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 	resp, err := handleMetricsList(ctx, commandtest.Args())
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -92,7 +92,7 @@ func TestMetricsListNoRegistry(t *testing.T) {
 	registry.SetMetricsRegistry(nil)
 	defer registry.SetMetricsRegistry(old)
 
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 	resp, err := handleMetricsList(ctx, commandtest.Args())
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)

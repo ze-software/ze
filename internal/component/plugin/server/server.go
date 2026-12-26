@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -77,7 +78,7 @@ type Server struct {
 	pluginReports     pluginReportRate // each plugin's report-issue raise bound (dispatch_report.go)
 	committed         committedRecord  // the daemon's last committed config transaction (doctor_delivery.go)
 	reactor           plugin.ReactorLifecycle
-	dispatcher        *Dispatcher
+	dispatcher        *dispatch.Dispatcher
 	rpcDispatcher     *ipc.RPCDispatcher                            // Wire method dispatch for socket clients
 	rpcHandlers       map[string]func(json.RawMessage) (any, error) // Lazily collected from registry
 	rpcHandlersOnce   sync.Once
@@ -238,9 +239,8 @@ type Server struct {
 	// reload sequence completes, applied or rejected. See reload_generation.go.
 	reloadGen reloadGeneration
 
-	// hungHandlers tracks timed-out builtin command handlers under a leaf lock,
-	// and watchdogUnregs holds unregister callbacks for Server's liveness probes.
-	hungHandlers        hungHandlerTracker
+	// txLockStallOverride overrides the watchdog stall threshold in tests, and
+	// watchdogUnregs holds unregister callbacks for Server's liveness probes.
 	txLockStallOverride atomic.Int64
 	watchdogUnregs      []func()
 
@@ -307,14 +307,38 @@ type Server struct {
 	driftSubsystems map[*process.Process][]string
 }
 
-// wrapHandler adapts a Handler to an ipc.RPCHandler for the RPC dispatcher.
+// Compile-time check that *Server satisfies dispatch.Runtime.
+var _ dispatch.Runtime = (*Server)(nil)
+
+// runtimeOf avoids boxing a typed nil (*Server)(nil) into a non-nil
+// dispatch.Runtime interface.
+func runtimeOf(s *Server) dispatch.Runtime {
+	if s == nil {
+		return nil
+	}
+	return s
+}
+
+// serverOf unwraps *Server from a CommandContext's Runtime interface.
+func serverOf(ctx *dispatch.CommandContext) *Server {
+	if ctx == nil {
+		return nil
+	}
+	if ctx.Server == nil {
+		return nil
+	}
+	s, _ := ctx.Server.(*Server)
+	return s
+}
+
+// wrapHandler adapts a dispatch.Handler to an ipc.RPCHandler for the RPC dispatcher.
 // Creates a CommandContext from the server state and extracts args from JSON params.
 // The cliCommand and readOnly parameters enable authorization checks on the RPC path
 // (same checks that Dispatch() applies on the text protocol path).
-func (s *Server) wrapHandler(handler Handler, cliCommand string, readOnly bool) ipc.RPCHandler {
+func (s *Server) wrapHandler(handler dispatch.Handler, cliCommand string, readOnly bool) ipc.RPCHandler {
 	return func(_ string, params json.RawMessage) (any, error) {
-		ctx := &CommandContext{
-			Server:         s,
+		ctx := &dispatch.CommandContext{
+			Server:         runtimeOf(s),
 			RequestContext: s.Context(),
 			Peer:           "*",
 			// Inject the reserved trusted internal identity (spec-fixit-authz-admin-
@@ -348,9 +372,9 @@ func (s *Server) wrapHandler(handler Handler, cliCommand string, readOnly bool) 
 		if s.dispatcher != nil {
 			if cmd := s.dispatcher.Lookup(cliCommand); cmd != nil && cmd.RequireExplicitAuthz {
 				typedTokens := aaa.CanonicalCommandTokens(cmd.Name, rpcParams.Args, ctx.Peer)
-				if !s.dispatcher.isAuthorizedExplicit(ctx, cmd.Name, typedTokens, readOnly) {
+				if !s.dispatcher.IsAuthorizedExplicit(ctx, cmd.Name, typedTokens, readOnly) {
 					auditInput := aaa.CanonicalCommand(cmd.Name, rpcParams.Args, ctx.Peer)
-					s.dispatcher.recordCommandAuditOutcome(ctx, cmd.AuditAction, auditInput, audit.OutcomeDenied)
+					s.dispatcher.RecordCommandAuditOutcome(ctx, cmd.AuditAction, auditInput, audit.OutcomeDenied)
 					return nil, rpc.NewCodedError("unauthorized", plugin.UnauthorizedMessage)
 				}
 			} else if !s.dispatcher.IsAuthorized(ctx, cliCommand, readOnly) {
@@ -367,13 +391,13 @@ func (s *Server) wrapHandler(handler Handler, cliCommand string, readOnly bool) 
 		// runs only on the judged tokens.
 		var bound map[string]string
 		if rpcParams.Selector != "" {
-			bound = map[string]string{selectorLeaf: rpcParams.Selector}
+			bound = map[string]string{dispatch.SelectorLeaf: rpcParams.Selector}
 		}
 		validated, argErr := command.ValidateModelArgs(cliCommand, rpcParams.Args, bound)
 		input := strings.Join(append([]string{cliCommand}, rpcParams.Args...), " ")
 		// A flag is the client's, and the daemon reads none, so a flag-shaped
 		// word is refused by name before the argument verdict, as Dispatch
-		// refuses it (firstFlagToken, flagRefusal). The tail judgment keeps a
+		// refuses it (FirstFlagToken, FlagRefusal). The tail judgment keeps a
 		// line that holds a flag the command does not declare as typed, and
 		// leaves that flag to this refusal: without it, a word beside such a
 		// flag would reach the handler unread. Keyword and rest-of-line values
@@ -383,31 +407,31 @@ func (s *Server) wrapHandler(handler Handler, cliCommand string, readOnly bool) 
 		if argErr == nil {
 			flagArgs = validated.PositionalTokens()
 		}
-		if flag := firstFlagToken(flagArgs); flag != "" {
-			return nil, rpc.NewCodedError("invalid-params", flagRefusal(cliCommand, flag, input).Error())
+		if flag := dispatch.FirstFlagToken(flagArgs); flag != "" {
+			return nil, rpc.NewCodedError("invalid-params", dispatch.FlagRefusal(cliCommand, flag, input).Error())
 		}
 		if argErr != nil {
 			return nil, rpc.NewCodedError("invalid-params", argErr.Error())
 		}
 		// A wire call answers once, as Dispatch does, so a streaming-only
 		// command is refused here the same way.
-		if refusal := streamingOnlyRefusal(cliCommand, input); refusal != nil {
+		if refusal := dispatch.StreamingOnlyRefusal(cliCommand, input); refusal != nil {
 			return nil, rpc.NewCodedError("streaming-only", refusal.Error())
 		}
 
 		// The operations the judgment staged (a view word, a default
 		// selector's value) are this call's declared list, as Dispatch sets
 		// the line's: a proxy handler forwards ctx.PipeOperations() to its
-		// plugin (routeToProcess), so a list held only in validated would
+		// plugin (RouteToProcess), so a list held only in validated would
 		// reach the plugin as no narrowing at all.
-		ctx.pipeOperations = validated.PipeOperations()
+		ctx.SetPipeOperations(validated.PipeOperations())
 		resp, err := handler(ctx, validated)
 		if err != nil {
 			// The code stays command-not-available (wire contract); the text
 			// is the refusal the CLI route gives the same command, which names
 			// the plugin that serves it and how to run it.
-			if errors.Is(err, ErrUnknownCommand) {
-				return nil, rpc.NewCodedError("command-not-available", absentCommandRefusal(ctx, cliCommand, err).Error())
+			if errors.Is(err, dispatch.ErrUnknownCommand) {
+				return nil, rpc.NewCodedError("command-not-available", dispatch.AbsentCommandRefusal(ctx, cliCommand, err).Error())
 			}
 			return nil, err
 		}
@@ -434,7 +458,7 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 	s := &Server{
 		config:            config,
 		reactor:           reactor,
-		dispatcher:        NewDispatcher(),
+		dispatcher:        dispatch.NewDispatcher(),
 		rpcDispatcher:     ipc.NewRPCDispatcher(),
 		subscriptions:     newSubscriptionManager(),
 		engineSubscribers: newEngineEventSubscribers(),
@@ -455,6 +479,8 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 		s.hasRunningSelection = true
 	}
 
+	s.dispatcher.SetSubsystems(NewSubsystemManager())
+
 	// Register the reactor's forward pool as a quiescer so `request quiesce`
 	// drains queued routes to peer sockets (see quiesce.go).
 	registerReactorQuiescer(s, reactor)
@@ -462,7 +488,7 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 	registerPluginEventQuiescer(s)
 	// Interactive command sessions end before Stop returns, after context
 	// cancellation and plugin teardown hooks.
-	if _, err := s.OnStop(s.dispatcher.sessions.Stop); err != nil {
+	if _, err := s.OnStop(s.dispatcher.Sessions().Stop); err != nil {
 		return nil, fmt.Errorf("interactive session stop hook: %w", err)
 	}
 
@@ -481,7 +507,7 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 		})
 		setPluginPanicMetrics(config.MetricsRegistry)
 		pluginipc.SetFilterMetrics(config.MetricsRegistry)
-		SetBusSendRefusedMetrics(config.MetricsRegistry)
+		dispatch.SetBusSendRefusedMetrics(config.MetricsRegistry)
 	}
 
 	// Build WireMethod -> CLI path mapping from shared YANG loader. The maps
@@ -506,12 +532,12 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 	// including all YANG command aliases. Two builtins holding one command
 	// name or one wire method is a collision, and the server refuses to serve
 	// rather than let the later init() win in silence.
-	if err := loadBuiltinsWithAliases(s.dispatcher, AllBuiltinRPCs(), commands.WireToPaths, commands.Descriptions, commands.Help, commands.ArgDefs, commands.Tree); err != nil {
+	if err := dispatch.LoadBuiltinsWithAliases(s.dispatcher, dispatch.AllBuiltinRPCs(), commands.WireToPaths, commands.Descriptions, commands.Help, commands.ArgDefs, commands.Tree); err != nil {
 		return nil, fmt.Errorf("builtin commands: %w", err)
 	}
 
 	// Register all builtin RPCs with wire method dispatcher (for socket clients)
-	for _, reg := range AllBuiltinRPCs() {
+	for _, reg := range dispatch.AllBuiltinRPCs() {
 		if reg.Handler == nil {
 			continue // Skip editor-internal RPCs with nil handlers
 		}
@@ -519,7 +545,7 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 		if cliPath == "" {
 			continue // Skip RPCs without YANG path (no authz possible)
 		}
-		if err := s.rpcDispatcher.Register(reg.WireMethod, s.wrapHandler(reg.Handler, cliPath, IsReadOnlyPath(cliPath) && !reg.NotReadOnly)); err != nil {
+		if err := s.rpcDispatcher.Register(reg.WireMethod, s.wrapHandler(reg.Handler, cliPath, dispatch.IsReadOnlyPath(cliPath) && !reg.NotReadOnly)); err != nil {
 			return nil, fmt.Errorf("builtin wire methods: %w", err)
 		}
 	}
@@ -699,7 +725,7 @@ func (s *Server) Reactor() plugin.ReactorLifecycle {
 }
 
 // Dispatcher returns the command dispatcher.
-func (s *Server) Dispatcher() *Dispatcher {
+func (s *Server) Dispatcher() *dispatch.Dispatcher {
 	return s.dispatcher
 }
 
@@ -780,7 +806,7 @@ func (s *Server) SetMetricsRegistry(reg metrics.Registry) {
 	if reg != nil {
 		setPluginPanicMetrics(reg)
 		pluginipc.SetFilterMetrics(reg)
-		SetBusSendRefusedMetrics(reg)
+		dispatch.SetBusSendRefusedMetrics(reg)
 	}
 	if setter, ok := s.spawner.(interface{ SetMetricsRegistry(metrics.Registry) }); ok && reg != nil {
 		setter.SetMetricsRegistry(reg)
@@ -1416,35 +1442,6 @@ func (s *Server) cleanup() {
 		// installed behind; the next local `ze doctor` names it.
 		recordLateEngines(pm.LateCleanups())
 	}
-}
-
-// encodeAlphaSerial converts a number to alpha serial by shifting digits.
-// 0->a, 1->b, ..., 9->j. Example: 123 -> "bcd", 0 -> "a", 99 -> "jj".
-// Used by PendingRequests for engine-initiated request serials.
-func encodeAlphaSerial(n uint64) string {
-	if n == 0 {
-		return "a"
-	}
-	var result []byte
-	for n > 0 {
-		digit := n % 10
-		result = append([]byte{byte('a' + digit)}, result...)
-		n /= 10
-	}
-	return string(result)
-}
-
-// isAlphaSerial returns true if serial uses alpha encoding (a-j digits).
-func isAlphaSerial(serial string) bool {
-	if serial == "" {
-		return false
-	}
-	for _, c := range serial {
-		if c < 'a' || c > 'j' {
-			return false
-		}
-	}
-	return true
 }
 
 // GetPluginCapabilitiesForSelectors returns plugin-declared capabilities for one

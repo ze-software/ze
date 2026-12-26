@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -27,7 +27,7 @@ func TestShowFirewall_RegisteredWireMethods(t *testing.T) {
 		"ze-firewall:show-ruleset": false,
 		"ze-firewall:show-group":   false,
 	}
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if _, ok := wanted[r.WireMethod]; ok {
 			require.NotNil(t, r.Handler, "%s handler must not be nil", r.WireMethod)
 			wanted[r.WireMethod] = true

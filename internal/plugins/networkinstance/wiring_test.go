@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -138,7 +139,7 @@ func newServerWithConfig(t *testing.T, running map[string]any) *pluginserver.Ser
 // answer as JSON.
 func dispatchShow(t *testing.T, server *pluginserver.Server) string {
 	t.Helper()
-	ctx := &pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}
+	ctx := &plugindispatch.CommandContext{Server: server, Sender: plugin.OperatorSender()}
 	response, err := server.Dispatcher().Dispatch(ctx, cmdShowNetworkInstance)
 	require.NoError(t, err)
 	require.NotNil(t, response)
@@ -166,7 +167,7 @@ func registerProcess(t *testing.T, server *pluginserver.Server, reply func(param
 	proc := process.NewProcess(plugin.PluginConfig{Name: pluginName})
 	proc.SetConn(ipc.NewMuxPluginConn(mux))
 	proc.SetRunning(true)
-	results := server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdShowNetworkInstance}})
+	results := server.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdShowNetworkInstance}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 

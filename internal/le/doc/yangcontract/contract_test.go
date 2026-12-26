@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aihelp"
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -389,7 +389,7 @@ func TestPublishedRPCsRefuseALoaderThatPublishesNoRPC(t *testing.T) {
 // served, and this test passed having judged no declaration.
 func TestEveryPublishedMethodHasAHandler(t *testing.T) {
 	served := map[string]bool{}
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		served[rpc.WireMethod] = true
 	}
 	schemaReg, err := aihelp.SchemaRegistry()

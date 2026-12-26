@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -17,9 +18,9 @@ import (
 
 // newDispatchContext creates a CommandContext with all init()-registered RPCs,
 // simulating the production dispatch chain.
-func newDispatchContext(reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
+func newDispatchContext(reactor plugin.ReactorLifecycle) *plugindispatch.CommandContext {
 	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
-	return &pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}
+	return &plugindispatch.CommandContext{Server: server, Sender: plugin.OperatorSender()}
 }
 
 // TestDispatchPeerListRequiresShowVerb verifies "peer list" requires the show verb.

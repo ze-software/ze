@@ -10,7 +10,7 @@ package fibvpp
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -23,8 +23,8 @@ const (
 
 // showVPPRPC is the builtin that serves the `show fib vpp` YANG node by
 // forwarding to the fib-vpp process.
-func showVPPRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func showVPPRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireShowVPP,
 		Handler:       forwardShowVPP,
 		PluginCommand: cmdShowVPP,
@@ -34,7 +34,7 @@ func showVPPRPC() pluginserver.RPCRegistration {
 // forwardShowVPP forwards `show fib vpp` to the fib-vpp process. It reads no
 // word typed after the command: the YANG node declares no leaf, so the
 // dispatcher refuses every such word before this runs.
-func forwardShowVPP(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowVPP(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

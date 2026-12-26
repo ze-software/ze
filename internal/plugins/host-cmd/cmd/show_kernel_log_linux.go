@@ -14,7 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -31,15 +31,15 @@ const (
 
 func registerShowKernelLog() {
 	registerKernelLogMetadata()
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-host:show-system-kernel-log", Handler: handleShowSystemKernelLog},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-host:show-system-kernel-log", Handler: handleShowSystemKernelLog},
 	)
 }
 
 // handleShowSystemKernelLog answers `show system kernel-log`. A word typed
 // after the command is its `| limit level` value, judged and rewritten by the dispatcher (show_kernel_log.go), so the handler
 // reads only pipes.
-func handleShowSystemKernelLog(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemKernelLog(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	count, maxLevel, refusal, fault := parseKernelLogPipeOps(validated.PipeOperations())
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), refusal

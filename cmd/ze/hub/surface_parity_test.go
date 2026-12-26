@@ -21,6 +21,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/config/yang/cli" // show yang ...: local-data commands only cmd/ze links otherwise
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginreg "github.com/ze-software/ze/internal/component/plugin/registry"
@@ -358,7 +359,7 @@ func completionSummary(complete func(string) []cli.Completion, path string) stri
 
 // dispatcherServes answers whether the daemon dispatcher routes a path to a
 // handler: a builtin it holds, or a plugin command its registry holds.
-func dispatcherServes(d *pluginserver.Dispatcher) func(path string) bool {
+func dispatcherServes(d *plugindispatch.Dispatcher) func(path string) bool {
 	builtins := make(map[string]bool)
 	for _, c := range d.Commands() {
 		builtins[strings.ToLower(c.Name)] = true
@@ -565,23 +566,23 @@ func bashRootNames(t *testing.T, script string) map[string]bool {
 // command declarations, and the fixture plugin, into the dispatcher's command
 // registry, as plugin startup does (startup.go). A name a builtin already
 // holds is refused there, as in the daemon.
-func registerStage1Commands(t *testing.T, d *pluginserver.Dispatcher) {
+func registerStage1Commands(t *testing.T, d *plugindispatch.Dispatcher) {
 	t.Helper()
 	for _, r := range pluginreg.All() {
 		if len(r.Commands) == 0 {
 			continue
 		}
-		defs := make([]pluginserver.CommandDef, 0, len(r.Commands))
+		defs := make([]plugindispatch.CommandDef, 0, len(r.Commands))
 		for i := range r.Commands {
-			defs = append(defs, pluginserver.CommandDef{Name: r.Commands[i].Name})
+			defs = append(defs, plugindispatch.CommandDef{Name: r.Commands[i].Name})
 		}
 		d.Registry().Register(process.NewProcess(plugin.PluginConfig{Name: r.Name}), defs)
 	}
 	fixture := process.NewProcess(plugin.PluginConfig{Name: surfaceFixturePlugin})
 	decls := surfaceFixtureCommands()
-	fixtureDefs := make([]pluginserver.CommandDef, 0, len(decls))
+	fixtureDefs := make([]plugindispatch.CommandDef, 0, len(decls))
 	for i := range decls {
-		fixtureDefs = append(fixtureDefs, pluginserver.CommandDef{Name: decls[i].Name})
+		fixtureDefs = append(fixtureDefs, plugindispatch.CommandDef{Name: decls[i].Name})
 	}
 	for _, res := range d.Registry().Register(fixture, fixtureDefs) {
 		if !res.OK {
@@ -599,11 +600,11 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 	var regs []command.CommandRegistration
 	seen := make(map[string]bool)
 	streaming := make(map[string]bool)
-	for _, prefix := range pluginserver.StreamingPrefixes() {
+	for _, prefix := range plugindispatch.StreamingPrefixes() {
 		streaming[strings.ToLower(prefix)] = true
 	}
 	interactive := make(map[string]bool)
-	for _, prefix := range pluginserver.InteractivePrefixes() {
+	for _, prefix := range plugindispatch.InteractivePrefixes() {
 		interactive[strings.ToLower(prefix)] = true
 	}
 	commandTree := yangloader.BuildCommandTree(schema)
@@ -618,8 +619,8 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 		seen[key] = true
 		reg.Streaming = streaming[key]
 		if reg.Streaming {
-			oneShot, _ := pluginserver.StreamingOneShot(key)
-			reg.StreamingOnly = oneShot == pluginserver.OneShotStreamingOnly
+			oneShot, _ := plugindispatch.StreamingOneShot(key)
+			reg.StreamingOnly = oneShot == plugindispatch.OneShotStreamingOnly
 		}
 		if interactive[key] {
 			reg.Interactive = true
@@ -634,7 +635,7 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 			yangPaths[strings.ToLower(p)] = true
 		}
 	}
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		if rpc.Handler == nil {
 			continue // editor-internal, no command
 		}
@@ -673,12 +674,12 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 	add(command.CommandRegistration{Path: surfaceFixtureVisible, Kind: command.KindPlugin})
 	add(command.CommandRegistration{Path: surfaceFixtureHidden, Kind: command.KindPlugin, Hidden: true})
 	add(command.CommandRegistration{Path: surfaceFixtureSibling, Kind: command.KindPlugin})
-	for _, prefix := range pluginserver.StreamingPrefixes() {
+	for _, prefix := range plugindispatch.StreamingPrefixes() {
 		if !seen[strings.ToLower(prefix)] {
 			t.Errorf("streaming command %q has no one-shot registration, so no kind answers its surfaces", prefix)
 		}
 	}
-	for _, prefix := range pluginserver.InteractivePrefixes() {
+	for _, prefix := range plugindispatch.InteractivePrefixes() {
 		if !seen[strings.ToLower(prefix)] {
 			t.Errorf("interactive command %q has no one-shot registration, so no kind answers its surfaces", prefix)
 		}
@@ -703,11 +704,11 @@ func collectCommandRegistrations(t *testing.T, schema *yangloader.Resolved, view
 // interactiveRegistration is an interactive command as the surface predicate
 // reads it. Its one-shot route is the derived bounded run under the same path.
 func interactiveRegistration(path string) (command.CommandRegistration, bool) {
-	oneShot, ok := pluginserver.InteractiveOneShot(path)
+	oneShot, ok := plugindispatch.InteractiveOneShot(path)
 	if !ok {
 		return command.CommandRegistration{}, false
 	}
-	if oneShot != pluginserver.InteractiveOneShotBounded {
+	if oneShot != plugindispatch.InteractiveOneShotBounded {
 		return command.CommandRegistration{}, false
 	}
 	return command.CommandRegistration{
@@ -721,7 +722,7 @@ func interactiveRegistration(path string) (command.CommandRegistration, bool) {
 // offer, as the surface predicate decides.
 func interactivePathsOff(s command.Surface) []string {
 	var off []string
-	for _, prefix := range pluginserver.InteractivePrefixes() {
+	for _, prefix := range plugindispatch.InteractivePrefixes() {
 		reg, ok := interactiveRegistration(prefix)
 		if !ok {
 			continue // unregistered between the two reads
@@ -781,12 +782,12 @@ func TestStreamingOneShotAnswersCarryData(t *testing.T) {
 	}
 	argDefs := yangloader.PathToArgDefs(schema)
 	samples := 0
-	for _, prefix := range pluginserver.StreamingPrefixes() {
-		oneShot, ok := pluginserver.StreamingOneShot(prefix)
+	for _, prefix := range plugindispatch.StreamingPrefixes() {
+		oneShot, ok := plugindispatch.StreamingOneShot(prefix)
 		if !ok {
 			t.Fatalf("streaming prefix %q has no registration", prefix)
 		}
-		if oneShot == pluginserver.OneShotStreamingOnly {
+		if oneShot == plugindispatch.OneShotStreamingOnly {
 			continue
 		}
 		samples++
@@ -812,12 +813,12 @@ func TestStreamingOneShotAnswersCarryData(t *testing.T) {
 func startStreamingOwners(t *testing.T) *pluginserver.Server {
 	t.Helper()
 	var owners []string
-	for _, prefix := range pluginserver.StreamingPrefixes() {
-		oneShot, ok := pluginserver.StreamingOneShot(prefix)
-		if !ok || oneShot != pluginserver.OneShotSample {
+	for _, prefix := range plugindispatch.StreamingPrefixes() {
+		oneShot, ok := plugindispatch.StreamingOneShot(prefix)
+		if !ok || oneShot != plugindispatch.OneShotSample {
 			continue
 		}
-		forwarded, _ := pluginserver.StreamingPluginCommand(prefix)
+		forwarded, _ := plugindispatch.StreamingPluginCommand(prefix)
 		if forwarded == "" {
 			continue // the daemon produces this stream itself
 		}
@@ -897,13 +898,13 @@ func TestStreamingOnlyRefusesOnOneShotSurfaces(t *testing.T) {
 	if err != nil {
 		t.Fatalf("server: %v", err)
 	}
-	prefixes := pluginserver.StreamingOnlyPrefixes()
+	prefixes := plugindispatch.StreamingOnlyPrefixes()
 	if len(prefixes) == 0 {
 		t.Fatal("no streaming command is declared streaming-only: the check proved nothing")
 	}
 	for _, prefix := range prefixes {
 		resp, err := serverDispatcher(server, "")(t.Context(), plugin.CallerIdentity{Username: "surface-check"}, prefix)
-		if _, ok := errors.AsType[*pluginserver.StreamingOnlyError](err); !ok {
+		if _, ok := errors.AsType[*plugindispatch.StreamingOnlyError](err); !ok {
 			t.Errorf("%q one-shot: got error %v and response %+v, want the streaming-only refusal", prefix, err, resp)
 			continue
 		}

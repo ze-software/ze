@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -43,19 +43,19 @@ func init() {
 		command.ColumnOrder{keyProtocol, keyPurpose, keyServer, keyState, keyCause, keySince, keyNextCheck})
 	// A server is "host:port", which the address operators do not read.
 	command.RegisterAddressFields([]string{cmdShowAAAServers})
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-aaa:show-accounting",
 			Handler:    handleShowAAAAccounting,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-aaa:show-servers",
 			Handler:    handleShowAAAServers,
 		},
 	)
 }
 
-func handleShowAAAAccounting(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowAAAAccounting(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	data := aaa.AAAAccountingData()
 	if data == nil {
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"dropped-records": uint64(0)}}, nil
@@ -65,7 +65,7 @@ func handleShowAAAAccounting(_ *pluginserver.CommandContext, _ command.Validated
 
 // handleShowAAAServers answers the RADIUS and TACACS+ servers in use. With none
 // configured the list is empty.
-func handleShowAAAServers(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowAAAServers(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	states := aaa.ServerStates()
 	rows := make([]plugin.Map, 0, len(states))
 	for _, state := range states {

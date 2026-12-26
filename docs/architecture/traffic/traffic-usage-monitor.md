@@ -54,7 +54,7 @@ double unsubscribe drives the count negative.
 
 ## The monitor provider registry
 
-<!-- source: internal/component/plugin/server/handler.go -- RegisterMonitorProvider -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- RegisterMonitorProvider -->
 
 The CLI model already carried per-feature fields for the dashboard, traceroute
 and ping. Adding `Model.trafficMonitor` and `SetTrafficFactory` is the

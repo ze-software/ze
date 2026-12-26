@@ -10,21 +10,22 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 )
 
 // positionCompletionServer uses the actual system completion RPC and shared
 // tree overlay. No target operation can run during either completion route.
-func positionCompletionServer(t *testing.T, producer ArgCompleter) (*Server, *CommandContext, *command.Node) {
+func positionCompletionServer(t *testing.T, producer dispatch.ArgCompleter) (*Server, *dispatch.CommandContext, *command.Node) {
 	t.Helper()
-	dispatcher := NewDispatcher()
-	require.NoError(t, dispatcher.RegisterWithOptions("show completion position", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	dispatcher := dispatch.NewDispatcher()
+	require.NoError(t, dispatcher.RegisterWithOptions("show completion position", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("completion executed the target handler")
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
-	}, "Complete the next value", RegisterOptions{ReadOnly: true, Complete: producer}))
-	require.NoError(t, dispatcher.RegisterWithOptions("system command complete", handleSystemCommandComplete, "Complete command arguments", RegisterOptions{ReadOnly: true, ArgDefs: systemCompleteArgs()}))
+	}, "Complete the next value", dispatch.RegisterOptions{ReadOnly: true, Complete: producer}))
+	require.NoError(t, dispatcher.RegisterWithOptions("system command complete", handleSystemCommandComplete, "Complete command arguments", dispatch.RegisterOptions{ReadOnly: true, ArgDefs: systemCompleteArgs()}))
 	server := &Server{dispatcher: dispatcher}
-	ctx := &CommandContext{Server: server, RequestContext: t.Context(), Username: "operator", RemoteAddr: "203.0.113.9:4567", Sender: plugin.OperatorSender()}
+	ctx := &dispatch.CommandContext{Server: server, RequestContext: t.Context(), Username: "operator", RemoteAddr: "203.0.113.9:4567", Sender: plugin.OperatorSender()}
 	base := &command.Node{Children: map[string]*command.Node{"show": {Children: map[string]*command.Node{"completion": {Children: map[string]*command.Node{"position": {WireMethod: "position-test"}}}}}}}
 	return server, ctx, base
 }
@@ -33,27 +34,27 @@ func positionCompletionServer(t *testing.T, producer ArgCompleter) (*Server, *Co
 // preserves completed values and quoting while filtering the separate partial.
 func TestBuiltinArgumentCompletionReceivesCompletedValues(t *testing.T) {
 	calls := 0
-	server, ctx, _ := positionCompletionServer(t, func(_ *Server, completed []string) []Completion {
+	server, ctx, _ := positionCompletionServer(t, func(_ dispatch.Runtime, completed []string) []dispatch.Completion {
 		calls++
 		require.Equal(t, []string{"42", "scope", "west side", "listener"}, completed)
-		return []Completion{{Value: "edge-west"}, {Value: "other"}}
+		return []dispatch.Completion{{Value: "edge-west"}, {Value: "other"}}
 	})
 	response, err := server.Dispatcher().Dispatch(ctx, `system command complete args "show completion position" 42 scope "west side" listener "edge-"`)
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
 	data, ok := response.Data.(plugin.Map)
 	require.True(t, ok)
-	require.Equal(t, []Completion{{Value: "edge-west"}}, data[fieldCompletions])
+	require.Equal(t, []dispatch.Completion{{Value: "edge-west"}}, data[fieldCompletions])
 }
 
 // TestBuiltinArgumentCompletionTreeRetainsPosition proves the shared overlay
 // and query writer preserve a later argument position without editing the base.
 func TestBuiltinArgumentCompletionTreeRetainsPosition(t *testing.T) {
 	calls := 0
-	server, ctx, base := positionCompletionServer(t, func(_ *Server, completed []string) []Completion {
+	server, ctx, base := positionCompletionServer(t, func(_ dispatch.Runtime, completed []string) []dispatch.Completion {
 		calls++
 		require.Equal(t, []string{"42", "scope", "west side", "listener"}, completed)
-		return []Completion{{Value: "edge-west", ShortHelp: "Accepted runtime endpoint"}}
+		return []dispatch.Completion{{Value: "edge-west", ShortHelp: "Accepted runtime endpoint"}}
 	})
 	overlay := server.WithArgCompletion(base, func(line string) (string, error) {
 		response, err := server.Dispatcher().Dispatch(ctx, line)
@@ -89,17 +90,17 @@ func TestBuiltinPositionCompletionKeepsCallerAuthorization(t *testing.T) {
 	for _, allowed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "denied", true: "allowed"}[allowed], func(t *testing.T) {
 			calls := 0
-			server, ctx, _ := positionCompletionServer(t, func(_ *Server, completed []string) []Completion {
+			server, ctx, _ := positionCompletionServer(t, func(_ dispatch.Runtime, completed []string) []dispatch.Completion {
 				calls++
 				require.Equal(t, []string{"42", "listener"}, completed)
-				return []Completion{{Value: "private-value"}}
+				return []dispatch.Completion{{Value: "private-value"}}
 			})
 			policy := &positionCompletionPolicy{t: t, allow: allowed}
 			ctx.Authorizer = policy
 			response, err := server.Dispatcher().Dispatch(ctx, `system command complete args "show completion position" 42 listener ""`)
 			require.True(t, policy.checked)
 			if !allowed {
-				require.ErrorIs(t, err, ErrUnauthorized)
+				require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 				require.Zero(t, calls)
 				require.Equal(t, plugin.StatusError, response.Status)
 				return
@@ -108,7 +109,7 @@ func TestBuiltinPositionCompletionKeepsCallerAuthorization(t *testing.T) {
 			require.Equal(t, 1, calls)
 			data, ok := response.Data.(plugin.Map)
 			require.True(t, ok)
-			require.Equal(t, []Completion{{Value: "private-value"}}, data[fieldCompletions])
+			require.Equal(t, []dispatch.Completion{{Value: "private-value"}}, data[fieldCompletions])
 		})
 	}
 }
@@ -117,7 +118,10 @@ func TestBuiltinPositionCompletionKeepsCallerAuthorization(t *testing.T) {
 // caller cannot read a position-specific builtin's runtime values.
 func TestBuiltinPositionCompletionKeepsCallerCancellation(t *testing.T) {
 	calls := 0
-	server, ctx, _ := positionCompletionServer(t, func(*Server, []string) []Completion { calls++; return []Completion{{Value: "private-value"}} })
+	server, ctx, _ := positionCompletionServer(t, func(dispatch.Runtime, []string) []dispatch.Completion {
+		calls++
+		return []dispatch.Completion{{Value: "private-value"}}
+	})
 	request, cancel := context.WithCancel(t.Context())
 	cancel()
 	ctx.RequestContext = request
@@ -131,7 +135,7 @@ func TestBuiltinPositionCompletionKeepsCallerCancellation(t *testing.T) {
 func TestPluginRestartCompletionStopsAfterName(t *testing.T) {
 	server := &Server{}
 	server.procManager.Store(process.NewProcessManager([]plugin.PluginConfig{{Name: "configured"}}))
-	require.Equal(t, []Completion{{Value: "configured", ShortHelp: completionNotRunning}}, completePluginRestart(server, nil))
-	require.Equal(t, []Completion{{Value: "configured", ShortHelp: completionNotRunning}}, completePluginRestart(server, []string{pluginRestartLeaf}))
+	require.Equal(t, []dispatch.Completion{{Value: "configured", ShortHelp: completionNotRunning}}, completePluginRestart(server, nil))
+	require.Equal(t, []dispatch.Completion{{Value: "configured", ShortHelp: completionNotRunning}}, completePluginRestart(server, []string{pluginRestartLeaf}))
 	require.Empty(t, completePluginRestart(server, []string{"configured"}))
 }

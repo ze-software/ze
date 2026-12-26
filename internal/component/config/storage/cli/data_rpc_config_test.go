@@ -17,7 +17,7 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -73,7 +73,7 @@ func looseConfigArgs(t *testing.T, name, content string) command.ValidatedArgs {
 // lockout parsing checks.
 func configCall(t *testing.T, validated command.ValidatedArgs) *zePlugin.Response {
 	t.Helper()
-	response, err := handleDataConfigUpdate(&pluginserver.CommandContext{
+	response, err := handleDataConfigUpdate(&plugindispatch.CommandContext{
 		RequestContext: sourceaccess.WithCommitOrigin(t.Context(), sourceaccess.LocalCommitOrigin()),
 	}, validated)
 	require.NoError(t, err)

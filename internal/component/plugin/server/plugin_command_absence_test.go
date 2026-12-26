@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -56,14 +57,14 @@ func TestForwardToUnregisteredPluginNamesThePluginAndTheFix(t *testing.T) {
 		CLIHandler:  func([]string) int { return 0 },
 	}))
 
-	serverWith := func(configs []plugin.PluginConfig) *CommandContext {
+	serverWith := func(configs []plugin.PluginConfig) *dispatch.CommandContext {
 		s := &Server{}
 		s.procManager.Store(process.NewProcessManager(configs))
-		return &CommandContext{Server: s}
+		return &dispatch.CommandContext{Server: s}
 	}
 	cases := []struct {
 		name    string
-		ctx     *CommandContext
+		ctx     *dispatch.CommandContext
 		command string
 		problem string
 		fix     string
@@ -88,7 +89,7 @@ func TestForwardToUnregisteredPluginNamesThePluginAndTheFix(t *testing.T) {
 		},
 		{
 			name:    "no-process-manager",
-			ctx:     &CommandContext{},
+			ctx:     &dispatch.CommandContext{},
 			command: command,
 			problem: `plugin "zz-absence-fixture" serves it and is not running`,
 			fix:     "ze request plugin restart zz-absence-fixture",
@@ -103,10 +104,10 @@ func TestForwardToUnregisteredPluginNamesThePluginAndTheFix(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			_, err := d.ForwardToPlugin(tc.ctx, tc.command, nil, "")
-			require.ErrorIs(t, err, ErrUnknownCommand)
-			assert.Equal(t, tc.configured, errors.Is(err, ErrConfiguredPluginNotRunning), "the cause of %v", err)
+			require.ErrorIs(t, err, dispatch.ErrUnknownCommand)
+			assert.Equal(t, tc.configured, errors.Is(err, dispatch.ErrConfiguredPluginNotRunning), "the cause of %v", err)
 			refusal, isOperator := errors.AsType[*opererr.Error](err)
 			require.True(t, isOperator, "want an operator error, got %v", err)
 			assert.Contains(t, refusal.Problem(), `"`+tc.command+`"`)
@@ -145,20 +146,20 @@ func TestPluginRouteAnswersTheRefusalTheCLIRouteGives(t *testing.T) {
 		CLIHandler:  func([]string) int { return 0 },
 	}))
 
-	s := &Server{dispatcher: NewDispatcher()}
+	s := &Server{dispatcher: dispatch.NewDispatcher()}
 	s.procManager.Store(process.NewProcessManager([]plugin.PluginConfig{{Name: "edge-route", Internal: true, Run: implementation}}))
-	_, cliErr := s.dispatcher.ForwardToPlugin(&CommandContext{Server: s}, path, nil, "")
-	require.ErrorIs(t, cliErr, ErrUnknownCommand)
+	_, cliErr := s.dispatcher.ForwardToPlugin(&dispatch.CommandContext{Server: s}, path, nil, "")
+	require.ErrorIs(t, cliErr, dispatch.ErrUnknownCommand)
 	want := cliErr.Error()
 	require.Contains(t, want, `plugin "edge-route" serves it and is not running`)
 	require.Contains(t, want, "ze request plugin restart edge-route")
 
-	handlers := map[string]Handler{
-		"forwarding builtin": func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	handlers := map[string]dispatch.Handler{
+		"forwarding builtin": func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			return s.dispatcher.ForwardToPlugin(ctx, path, nil, "")
 		},
-		"bare unknown command": func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
-			return nil, ErrUnknownCommand
+		"bare unknown command": func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			return nil, dispatch.ErrUnknownCommand
 		},
 	}
 	for name, handler := range handlers {
@@ -174,26 +175,26 @@ func TestPluginRouteAnswersTheRefusalTheCLIRouteGives(t *testing.T) {
 
 // realBuiltinDispatcher answers a dispatcher loaded from the real YANG tree
 // and the registered builtin handlers, and a context that reaches it.
-func realBuiltinDispatcher(t *testing.T) (*Dispatcher, *CommandContext) {
+func realBuiltinDispatcher(t *testing.T) (*dispatch.Dispatcher, *dispatch.CommandContext) {
 	t.Helper()
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load YANG")
-	d := NewDispatcher()
-	if err := loadBuiltinsWithAliases(d, AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader),
+	d := dispatch.NewDispatcher()
+	if err := dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader),
 		yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
 		t.Fatal(err)
 	}
-	return d, &CommandContext{Server: &Server{dispatcher: d}}
+	return d, &dispatch.CommandContext{Server: &Server{dispatcher: d}}
 }
 
 // unknownRefusal dispatches line on d and answers its refusal as an operator
 // error, after checking that it still wraps ErrUnknownCommand and renders as
 // problem, why and fix, one per line, the fix alone on the last.
-func unknownRefusal(t *testing.T, d *Dispatcher, ctx *CommandContext, line string) *opererr.Error {
+func unknownRefusal(t *testing.T, d *dispatch.Dispatcher, ctx *dispatch.CommandContext, line string) *opererr.Error {
 	t.Helper()
 	_, err := d.Dispatch(ctx, line)
 	require.Error(t, err, line)
-	assert.True(t, errors.Is(err, ErrUnknownCommand), "%q: the refusal must still wrap ErrUnknownCommand, got %v", line, err)
+	assert.True(t, errors.Is(err, dispatch.ErrUnknownCommand), "%q: the refusal must still wrap ErrUnknownCommand, got %v", line, err)
 	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
 	require.True(t, isOperatorError, "%q: the refusal is an operator error, got %T: %v", line, err, err)
 	lines := strings.Split(err.Error(), "\n")
@@ -264,8 +265,8 @@ func TestUnknownCommandRefusalOfAFirstWordNamesTheCatalog(t *testing.T) {
 // PREVENTS: a mistyped password reaching the operator's screen, a transcript
 // or an API answer in clear, which the Debug log line already prevents.
 func TestUnknownCommandRefusalMasksASecret(t *testing.T) {
-	d := NewDispatcher()
-	handler := func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	handler := func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 	require.NoError(t, d.Register("zzvault password reveal", handler, "test"))
@@ -290,8 +291,8 @@ func TestUnknownCommandRefusalMasksASecret(t *testing.T) {
 // PREVENTS: the refusal or its help revealing a command ze:hidden keeps out
 // of completion and help.
 func TestUnknownCommandRefusalNamesNoHiddenCommand(t *testing.T) {
-	d := NewDispatcher()
-	handler := func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	handler := func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 	require.NoError(t, d.Register("show widget builtin", handler, "test"))
@@ -301,7 +302,7 @@ func TestUnknownCommandRefusalNamesNoHiddenCommand(t *testing.T) {
 		commandNodeFixture{path: "debug vault dump", summary: "hidden only", hidden: true},
 	)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "widget-proc"})
-	for _, result := range d.Registry().Register(proc, []CommandDef{
+	for _, result := range d.Registry().Register(proc, []dispatch.CommandDef{
 		{Name: "show widget plugin"},
 		{Name: "show widget secret"},
 		{Name: "debug vault dump"},
@@ -317,7 +318,7 @@ func TestUnknownCommandRefusalNamesNoHiddenCommand(t *testing.T) {
 	refusal = unknownRefusal(t, d, nil, "show widget nosuch")
 	assert.Equal(t, `show command help "show widget"`, refusal.Fix())
 
-	ctx := &CommandContext{Server: &Server{dispatcher: d}}
+	ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}}
 	answer, err := lookupCommandHelp(ctx, "show widget")
 	require.NoError(t, err, "the help of a visible prefix answers")
 	data, isMap := answer.Data.(plugin.Map)

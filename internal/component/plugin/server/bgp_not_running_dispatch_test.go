@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -54,7 +55,7 @@ func TestBGPCommandsSayThatBGPIsNotRunning(t *testing.T) {
 	}
 	for _, line := range lines {
 		t.Run(line, func(t *testing.T) {
-			ctx := &pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}
+			ctx := &plugindispatch.CommandContext{Server: server, Sender: plugin.OperatorSender()}
 			resp, dispatchErr := server.Dispatcher().Dispatch(ctx, line)
 			require.Error(t, dispatchErr)
 			problem, _, _ := strings.Cut(dispatchErr.Error(), "\n")

@@ -7,16 +7,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // newDispatchContext creates a CommandContext with all init()-registered RPCs,
 // simulating the production dispatch chain.
-func newDispatchContext(t testing.TB, reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
+func newDispatchContext(t testing.TB, reactor plugin.ReactorLifecycle) *plugindispatch.CommandContext {
 	t.Helper()
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
 	require.NoError(t, err)
-	return &pluginserver.CommandContext{Server: server}
+	return &plugindispatch.CommandContext{Server: server}
 }
 
 // TestDispatchShowCache verifies "show cache" dispatches through init() registration.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -46,7 +47,7 @@ func TestLocalCommandRefusalReturned(t *testing.T) {
 	}
 
 	stdout, stderr := redirectProcessOutput(t)
-	resp, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, input)
+	resp, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{}, input)
 	written := restoreProcessOutput(t, stdout, stderr)
 
 	if dispatchErr == nil {

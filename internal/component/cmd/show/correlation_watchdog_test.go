@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zeaudit "github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opid"
@@ -61,7 +62,7 @@ func TestOperationPipeFilterRegistrations(t *testing.T) {
 func TestShowEventRecentOperationPipe(t *testing.T) {
 	srv, err := pluginserver.NewServer(nil, nil)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: srv}
+	ctx := &plugindispatch.CommandContext{Server: srv}
 
 	_, err = srv.EmitEngineEventContext(opid.With(context.Background(), "op-ev-1"), "config", "verify-ok", `{"tx-id":"1"}`)
 	require.NoError(t, err)
@@ -217,7 +218,7 @@ func TestShowSystemReloadHistoryAndStatus(t *testing.T) {
 	assert.Equal(t, 0, nilData[keyCount])
 
 	srv := &pluginserver.Server{}
-	ctx := &pluginserver.CommandContext{Server: srv}
+	ctx := &plugindispatch.CommandContext{Server: srv}
 	now := time.Now().UTC()
 
 	srv.MarkReloadProcessedWithRecord(pluginserver.ReloadRecord{
@@ -347,7 +348,7 @@ func TestShowSystemReloadHistoryAndStatus(t *testing.T) {
 func TestShowSystemWatchdogAndDiagnosticsSummary(t *testing.T) {
 	srv, err := pluginserver.NewServer(nil, nil)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: srv}
+	ctx := &plugindispatch.CommandContext{Server: srv}
 
 	resp, err := handleShowSystemWatchdog(ctx, commandtest.Args())
 	require.NoError(t, err)
@@ -483,10 +484,10 @@ func TestDiagnosticsSurviveHeldTxLock(t *testing.T) {
 	}
 	require.NotNil(t, srv.ConfigTransactionDone(), "precondition: Server.txLock must be held")
 
-	ctx := &pluginserver.CommandContext{Server: srv}
+	ctx := &plugindispatch.CommandContext{Server: srv}
 	checks := []struct {
 		name    string
-		handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+		handler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 		args    command.ValidatedArgs
 	}{
 		{name: "show system diagnostics", handler: handleShowSystemDiagnostics, args: commandtest.Args()},

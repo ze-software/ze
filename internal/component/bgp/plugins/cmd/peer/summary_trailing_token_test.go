@@ -15,7 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -25,7 +25,7 @@ import (
 // the line through command.ReadDispatchLine, which judges the words typed after
 // the command (command.CanonicalLine) before the handler runs. Registering the
 // command records its path, so the judgment knows `show bgp peer`.
-func showBgpDispatcher(t *testing.T) (*pluginserver.Dispatcher, *pluginserver.CommandContext) {
+func showBgpDispatcher(t *testing.T) (*plugindispatch.Dispatcher, *plugindispatch.CommandContext) {
 	t.Helper()
 
 	reactor := &mockReactor{
@@ -37,7 +37,7 @@ func showBgpDispatcher(t *testing.T) (*pluginserver.Dispatcher, *pluginserver.Co
 		}},
 		stats: plugin.ReactorStats{PeerCount: 1},
 	}
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	if err := d.Register(cmdBgp, handleBgpOverview, "BGP data"); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func showBgpDispatcher(t *testing.T) (*pluginserver.Dispatcher, *pluginserver.Co
 
 // dispatchRefused dispatches line and answers the operator refusal it must
 // get, with no answer data.
-func dispatchRefused(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserver.CommandContext, line string) *opererr.Error {
+func dispatchRefused(t *testing.T, d *plugindispatch.Dispatcher, ctx *plugindispatch.CommandContext, line string) *opererr.Error {
 	t.Helper()
 	resp, err := d.Dispatch(ctx, line)
 	refusal, ok := errors.AsType[*opererr.Error](err)
@@ -101,7 +101,7 @@ func assertLeftoverWords(t *testing.T, err error, line string) {
 // handler's row list, so both are read through plugin.ResponseJSON. The
 // document must be the list of peer row objects, bare or wrapped with its pipe
 // metadata (pipeAnswerRows).
-func overviewPeerCount(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserver.CommandContext, line string) int {
+func overviewPeerCount(t *testing.T, d *plugindispatch.Dispatcher, ctx *plugindispatch.CommandContext, line string) int {
 	t.Helper()
 	resp, err := d.Dispatch(ctx, line)
 	require.NoError(t, err, "%q", line)

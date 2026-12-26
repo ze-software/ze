@@ -20,6 +20,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	pluginapi "github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
@@ -395,7 +396,7 @@ func dispatchMPHopReplay(t *testing.T, command string, meta map[string]any, stru
 	capture := &mpHopCaptureReactor{}
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, capture)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: srv,
 		Peer:   mpHopDestination,
 		Meta:   wireMeta,

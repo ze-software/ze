@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/clock"
@@ -125,8 +125,8 @@ func resetSendPermissionReports(t *testing.T) {
 func wireBusRefusalRegistry(t *testing.T) *announceFakeRegistry {
 	t.Helper()
 	reg := &announceFakeRegistry{}
-	pluginserver.SetBusSendRefusedMetrics(reg)
-	t.Cleanup(func() { pluginserver.SetBusSendRefusedMetrics(nil) })
+	plugindispatch.SetBusSendRefusedMetrics(reg)
+	t.Cleanup(func() { plugindispatch.SetBusSendRefusedMetrics(nil) })
 	return reg
 }
 
@@ -193,7 +193,7 @@ func TestSendPermissionRefusesUnattachedPeer(t *testing.T) {
 	injectorParticipant := plugin.EndpointPath("injector")
 	require.Equal(t, "/bus/endpoint/injector", injectorParticipant)
 	seriesKey := injectorParticipant + "|" + testBusMsgUpdate
-	before := pluginserver.BusSendRefusedCount(injectorParticipant, testBusMsgUpdate)
+	before := plugindispatch.BusSendRefusedCount(injectorParticipant, testBusMsgUpdate)
 
 	attached, attachedConn := newAttachedPeer(t, "10.0.0.2", sendUpdateOnly("injector"))
 	unattached, unattachedConn := newAttachedPeer(t, "10.0.0.3")
@@ -212,7 +212,7 @@ func TestSendPermissionRefusesUnattachedPeer(t *testing.T) {
 	// AC-9's second half: the refusal is REPORTED. A drop that only happens is
 	// indistinguishable from a routing bug, so it is counted in
 	// ze_bus_send_refused_total and raised on the report bus as well as logged.
-	assert.Equal(t, before+1, pluginserver.BusSendRefusedCount(injectorParticipant, testBusMsgUpdate),
+	assert.Equal(t, before+1, plugindispatch.BusSendRefusedCount(injectorParticipant, testBusMsgUpdate),
 		"one refused peer must move the participant/message series in ze_bus_send_refused_total exactly once")
 	require.Contains(t, reg.vec.counters, seriesKey)
 	assert.Equal(t, 1, reg.vec.counters[seriesKey].n,
@@ -237,7 +237,7 @@ func TestSendPermissionRefusesUnattachedPeer(t *testing.T) {
 	assert.Contains(t, err.Error(), "10.0.0.3", "the refusal must name the peer")
 	require.Empty(t, unattachedConn.written(),
 		"a refused command must put nothing on that peer's wire")
-	assert.Equal(t, before+2, pluginserver.BusSendRefusedCount(injectorParticipant, testBusMsgUpdate),
+	assert.Equal(t, before+2, plugindispatch.BusSendRefusedCount(injectorParticipant, testBusMsgUpdate),
 		"refusing the targeted peer must increment ze_bus_send_refused_total")
 	assert.Equal(t, 2, reg.vec.counters[seriesKey].n,
 		"refusing the targeted peer must increment the Prometheus CounterVec series")
@@ -248,7 +248,7 @@ func TestSendPermissionRefusesUnattachedPeer(t *testing.T) {
 	// covers the command an operator's program actually issues.
 	err = adapter.AnnounceNLRIBatch(t.Context(), selector.Addr(netip.MustParseAddr("10.0.0.3")), testBatchOnePrefix(t), plugin.SenderOf("injector"))
 	require.ErrorIs(t, err, errSendNotPermitted)
-	assert.Equal(t, before+3, pluginserver.BusSendRefusedCount(injectorParticipant, testBusMsgUpdate),
+	assert.Equal(t, before+3, plugindispatch.BusSendRefusedCount(injectorParticipant, testBusMsgUpdate),
 		"refusing AnnounceNLRIBatch must increment ze_bus_send_refused_total")
 	assert.Equal(t, 3, reg.vec.counters[seriesKey].n,
 		"refusing AnnounceNLRIBatch must increment the Prometheus CounterVec series")
@@ -273,8 +273,8 @@ func TestSendPermissionSeparatesUpdateFromRefresh(t *testing.T) {
 	resetSendPermissionReports(t)
 	pollerParticipant := plugin.EndpointPath("poller")
 	injectorParticipant := plugin.EndpointPath("injector")
-	beforePollerUpdate := pluginserver.BusSendRefusedCount(pollerParticipant, testBusMsgUpdate)
-	beforeInjectorRefresh := pluginserver.BusSendRefusedCount(injectorParticipant, testBusMsgRefresh)
+	beforePollerUpdate := plugindispatch.BusSendRefusedCount(pollerParticipant, testBusMsgUpdate)
+	beforeInjectorRefresh := plugindispatch.BusSendRefusedCount(injectorParticipant, testBusMsgRefresh)
 
 	refreshOnly, conn := newAttachedPeer(t, "10.0.0.2", testPeerEndpointGrant{
 		Name: "poller",
@@ -299,7 +299,7 @@ func TestSendPermissionSeparatesUpdateFromRefresh(t *testing.T) {
 		adapter.AnnounceNLRIBatch(t.Context(), all, testBatchOnePrefix(t), plugin.SenderOf("poller")),
 		errSendNotPermitted,
 		"send [ refresh ] must NOT permit an announce")
-	assert.Equal(t, beforePollerUpdate+2, pluginserver.BusSendRefusedCount(pollerParticipant, testBusMsgUpdate),
+	assert.Equal(t, beforePollerUpdate+2, plugindispatch.BusSendRefusedCount(pollerParticipant, testBusMsgUpdate),
 		"the two refused UPDATE commands must move poller's bgp:update series twice")
 	require.Len(t, busRefusalEvents(pollerParticipant), 2,
 		"the two refused UPDATE commands must raise CodeDoctorPluginRequestRefused twice")
@@ -311,7 +311,7 @@ func TestSendPermissionSeparatesUpdateFromRefresh(t *testing.T) {
 		updateAdapter.SendRefresh(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf("injector")),
 		errSendNotPermitted,
 		"send [ update ] must NOT permit a ROUTE-REFRESH")
-	assert.Equal(t, beforeInjectorRefresh+1, pluginserver.BusSendRefusedCount(injectorParticipant, testBusMsgRefresh),
+	assert.Equal(t, beforeInjectorRefresh+1, plugindispatch.BusSendRefusedCount(injectorParticipant, testBusMsgRefresh),
 		"the refused ROUTE-REFRESH must move injector's bgp:refresh series once")
 	require.Len(t, busRefusalEvents(injectorParticipant), 1,
 		"the refused ROUTE-REFRESH must raise CodeDoctorPluginRequestRefused")
@@ -330,10 +330,10 @@ func TestSendPermissionGrantsTheWildcardAndNamesTheRightProcess(t *testing.T) {
 	bridgeParticipant := plugin.EndpointPath("bridge")
 	observerParticipant := plugin.EndpointPath("observer")
 	strangerParticipant := plugin.EndpointPath("stranger")
-	beforeBridgeUpdate := pluginserver.BusSendRefusedCount(bridgeParticipant, testBusMsgUpdate)
-	beforeBridgeRefresh := pluginserver.BusSendRefusedCount(bridgeParticipant, testBusMsgRefresh)
-	beforeObserverUpdate := pluginserver.BusSendRefusedCount(observerParticipant, testBusMsgUpdate)
-	beforeStrangerUpdate := pluginserver.BusSendRefusedCount(strangerParticipant, testBusMsgUpdate)
+	beforeBridgeUpdate := plugindispatch.BusSendRefusedCount(bridgeParticipant, testBusMsgUpdate)
+	beforeBridgeRefresh := plugindispatch.BusSendRefusedCount(bridgeParticipant, testBusMsgRefresh)
+	beforeObserverUpdate := plugindispatch.BusSendRefusedCount(observerParticipant, testBusMsgUpdate)
+	beforeStrangerUpdate := plugindispatch.BusSendRefusedCount(strangerParticipant, testBusMsgUpdate)
 
 	peer, conn := newAttachedPeer(t, "10.0.0.2",
 		testPeerEndpointGrant{Name: "bridge", SendAll: true},
@@ -348,9 +348,9 @@ func TestSendPermissionGrantsTheWildcardAndNamesTheRightProcess(t *testing.T) {
 	require.NotEmpty(t, conn.written())
 	require.NoError(t, adapter.SendRefresh(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf("bridge")),
 		"send [ * ] must grant refresh too")
-	assert.Equal(t, beforeBridgeUpdate, pluginserver.BusSendRefusedCount(bridgeParticipant, testBusMsgUpdate),
+	assert.Equal(t, beforeBridgeUpdate, plugindispatch.BusSendRefusedCount(bridgeParticipant, testBusMsgUpdate),
 		"permitted wildcard sends must record no update refusal")
-	assert.Equal(t, beforeBridgeRefresh, pluginserver.BusSendRefusedCount(bridgeParticipant, testBusMsgRefresh),
+	assert.Equal(t, beforeBridgeRefresh, plugindispatch.BusSendRefusedCount(bridgeParticipant, testBusMsgRefresh),
 		"permitted wildcard sends must record no refresh refusal")
 	assert.Empty(t, busRefusalEvents(bridgeParticipant),
 		"permitted wildcard sends must raise no refusal event")
@@ -363,9 +363,9 @@ func TestSendPermissionGrantsTheWildcardAndNamesTheRightProcess(t *testing.T) {
 		adapter.AnnounceNLRIBatch(t.Context(), all, testBatchOnePrefix(t), plugin.SenderOf("stranger")),
 		errSendNotPermitted,
 		"a process the peer does not name at all must be refused")
-	assert.Equal(t, beforeObserverUpdate+1, pluginserver.BusSendRefusedCount(observerParticipant, testBusMsgUpdate),
+	assert.Equal(t, beforeObserverUpdate+1, plugindispatch.BusSendRefusedCount(observerParticipant, testBusMsgUpdate),
 		"observer's refused announce must increment ze_bus_send_refused_total")
-	assert.Equal(t, beforeStrangerUpdate+1, pluginserver.BusSendRefusedCount(strangerParticipant, testBusMsgUpdate),
+	assert.Equal(t, beforeStrangerUpdate+1, plugindispatch.BusSendRefusedCount(strangerParticipant, testBusMsgUpdate),
 		"stranger's refused announce must increment ze_bus_send_refused_total")
 	require.Len(t, busRefusalEvents(observerParticipant), 1)
 	require.Len(t, busRefusalEvents(strangerParticipant), 1)
@@ -386,10 +386,10 @@ func TestSendPermissionGrantsTheWildcardAndNamesTheRightProcess(t *testing.T) {
 func TestSendPermissionDoesNotGateAnOperator(t *testing.T) {
 	resetSendPermissionReports(t)
 	reg := wireBusRefusalRegistry(t)
-	beforeOpUpdate := pluginserver.BusSendRefusedCount("operator", testBusMsgUpdate)
-	beforeOpRefresh := pluginserver.BusSendRefusedCount("operator", testBusMsgRefresh)
-	beforeUnsetUpdate := pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate)
-	beforeUnsetRefresh := pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgRefresh)
+	beforeOpUpdate := plugindispatch.BusSendRefusedCount("operator", testBusMsgUpdate)
+	beforeOpRefresh := plugindispatch.BusSendRefusedCount("operator", testBusMsgRefresh)
+	beforeUnsetUpdate := plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate)
+	beforeUnsetRefresh := plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgRefresh)
 
 	bare, conn := newAttachedPeer(t, "10.0.0.2")
 	adapter := newSendPermissionReactor(t, bare)
@@ -403,13 +403,13 @@ func TestSendPermissionDoesNotGateAnOperator(t *testing.T) {
 
 	require.NotNil(t, reg.vec)
 	assert.Empty(t, reg.vec.counters, "an operator command must increment no refusal counter series")
-	assert.Equal(t, beforeOpUpdate, pluginserver.BusSendRefusedCount("operator", testBusMsgUpdate),
+	assert.Equal(t, beforeOpUpdate, plugindispatch.BusSendRefusedCount("operator", testBusMsgUpdate),
 		"an operator update command must record no refusal")
-	assert.Equal(t, beforeOpRefresh, pluginserver.BusSendRefusedCount("operator", testBusMsgRefresh),
+	assert.Equal(t, beforeOpRefresh, plugindispatch.BusSendRefusedCount("operator", testBusMsgRefresh),
 		"an operator refresh command must record no refusal")
-	assert.Equal(t, beforeUnsetUpdate, pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate),
+	assert.Equal(t, beforeUnsetUpdate, plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate),
 		"an operator update command must not record an unset refusal")
-	assert.Equal(t, beforeUnsetRefresh, pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgRefresh),
+	assert.Equal(t, beforeUnsetRefresh, plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgRefresh),
 		"an operator refresh command must not record an unset refusal")
 	assert.Empty(t, busRefusalEvents(""), "an operator command must raise no refusal event on the report bus")
 }
@@ -435,10 +435,10 @@ func TestSendPermissionDoesNotGateAnOperator(t *testing.T) {
 func TestSendPermissionRefusesACommandWithNoSender(t *testing.T) {
 	resetSendPermissionReports(t)
 	reg := wireBusRefusalRegistry(t)
-	beforeUnsetUpdate := pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate)
-	beforeUnsetRefresh := pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgRefresh)
-	beforeEmptyUpdate := pluginserver.BusSendRefusedCount("", testBusMsgUpdate)
-	beforePrefixUpdate := pluginserver.BusSendRefusedCount(plugin.BusEndpointPathPrefix, testBusMsgUpdate)
+	beforeUnsetUpdate := plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate)
+	beforeUnsetRefresh := plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgRefresh)
+	beforeEmptyUpdate := plugindispatch.BusSendRefusedCount("", testBusMsgUpdate)
+	beforePrefixUpdate := plugindispatch.BusSendRefusedCount(plugin.BusEndpointPathPrefix, testBusMsgUpdate)
 
 	bare, conn := newAttachedPeer(t, "10.0.0.2")
 	attached, attachedConn := newAttachedPeer(t, "10.0.0.5", sendUpdateOnly("injector"))
@@ -475,13 +475,13 @@ func TestSendPermissionRefusesACommandWithNoSender(t *testing.T) {
 		"the two ROUTE-REFRESH commands must move the Prometheus unset|bgp:refresh series once each")
 	assert.NotContains(t, reg.vec.counters, "|"+testBusMsgUpdate,
 		"an unset sender must never be recorded under an empty participant label")
-	assert.Equal(t, beforeUnsetUpdate+2, pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate),
+	assert.Equal(t, beforeUnsetUpdate+2, plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate),
 		"the two UPDATE commands must move the unset/bgp:update series once each")
-	assert.Equal(t, beforeUnsetRefresh+2, pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgRefresh),
+	assert.Equal(t, beforeUnsetRefresh+2, plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgRefresh),
 		"the two ROUTE-REFRESH commands must move the unset/bgp:refresh series once each")
-	assert.Equal(t, beforeEmptyUpdate, pluginserver.BusSendRefusedCount("", testBusMsgUpdate),
+	assert.Equal(t, beforeEmptyUpdate, plugindispatch.BusSendRefusedCount("", testBusMsgUpdate),
 		"an unset sender must never be recorded under an empty participant name")
-	assert.Equal(t, beforePrefixUpdate, pluginserver.BusSendRefusedCount(plugin.BusEndpointPathPrefix, testBusMsgUpdate),
+	assert.Equal(t, beforePrefixUpdate, plugindispatch.BusSendRefusedCount(plugin.BusEndpointPathPrefix, testBusMsgUpdate),
 		"an unset sender must never be recorded under a bare endpoint path prefix")
 
 	events := busRefusalEvents(testUnsetSender)
@@ -504,23 +504,23 @@ func TestSendPermissionRefusesACommandWithNoSender(t *testing.T) {
 // PREVENTS: a nil-pointer panic on the refusal path in every such build.
 func TestRecordSendRefusedIsSilentWithoutARegistry(t *testing.T) {
 	resetSendPermissionReports(t)
-	pluginserver.SetBusSendRefusedMetrics(nil)
-	t.Cleanup(func() { pluginserver.SetBusSendRefusedMetrics(nil) })
+	plugindispatch.SetBusSendRefusedMetrics(nil)
+	t.Cleanup(func() { plugindispatch.SetBusSendRefusedMetrics(nil) })
 
 	participant := plugin.EndpointPath("injector")
-	beforeUpdate := pluginserver.BusSendRefusedCount(participant, testBusMsgUpdate)
-	beforeRefresh := pluginserver.BusSendRefusedCount(participant, testBusMsgRefresh)
+	beforeUpdate := plugindispatch.BusSendRefusedCount(participant, testBusMsgUpdate)
+	beforeRefresh := plugindispatch.BusSendRefusedCount(participant, testBusMsgRefresh)
 
 	assert.NotPanics(t, func() {
-		pluginserver.RecordBusSendRefused(participant, testBusMsgUpdate)
+		plugindispatch.RecordBusSendRefused(participant, testBusMsgUpdate)
 	}, "the shared bus refusal recorder must not panic without a metrics registry")
-	assert.Equal(t, beforeUpdate+1, pluginserver.BusSendRefusedCount(participant, testBusMsgUpdate))
+	assert.Equal(t, beforeUpdate+1, plugindispatch.BusSendRefusedCount(participant, testBusMsgUpdate))
 
 	// Wire a registry, then clear it via SetBusSendRefusedMetrics(nil) and prove
 	// the detached registry receives no increments while recording stays safe.
 	reg := &announceFakeRegistry{}
-	pluginserver.SetBusSendRefusedMetrics(reg)
-	pluginserver.SetBusSendRefusedMetrics(nil)
+	plugindispatch.SetBusSendRefusedMetrics(reg)
+	plugindispatch.SetBusSendRefusedMetrics(nil)
 
 	peer, _ := newAttachedPeer(t, "10.0.0.9")
 	assert.NotPanics(t, func() {
@@ -528,7 +528,7 @@ func TestRecordSendRefusedIsSilentWithoutARegistry(t *testing.T) {
 	}, "peer send refusal must not panic after clearing the metrics registry")
 	require.NotNil(t, reg.vec)
 	assert.Empty(t, reg.vec.counters, "cleared Prometheus registry must receive no increments")
-	assert.Equal(t, beforeRefresh+1, pluginserver.BusSendRefusedCount(participant, testBusMsgRefresh))
+	assert.Equal(t, beforeRefresh+1, plugindispatch.BusSendRefusedCount(participant, testBusMsgRefresh))
 	require.Len(t, busRefusalEvents(participant), 1,
 		"peer send refusal must still raise CodeDoctorPluginRequestRefused without a metrics registry")
 }

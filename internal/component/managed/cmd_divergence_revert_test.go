@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -77,7 +77,7 @@ func TestRevertStoresDecisionAndNotifies(t *testing.T) {
 		NotifyConfigChanged: func(name string) { notified = append(notified, name) }})
 	t.Cleanup(func() { InstallDivergenceTarget(nil) })
 
-	resp, err := handleDivergenceRevert(&pluginserver.CommandContext{Username: "operator"}, revertArgsOf(t, revertDevice(), revertHub()))
+	resp, err := handleDivergenceRevert(&plugindispatch.CommandContext{Username: "operator"}, revertArgsOf(t, revertDevice(), revertHub()))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status, "refused: %s", resp.Error)
 	reverted, isReverted := resp.Data.(divergenceReverted)
@@ -273,7 +273,7 @@ func TestRevertLocalOnStoppedHubRefused(t *testing.T) {
 // PREVENTS: a revert a read-only profile reaches.
 // MUTATION: register revert under the show verb.
 func TestRevertIsAWriteCommand(t *testing.T) {
-	assert.False(t, pluginserver.IsReadOnlyPath(pathDivergenceRevert), "revert makes a holding client apply the hub's configuration")
+	assert.False(t, plugindispatch.IsReadOnlyPath(pathDivergenceRevert), "revert makes a holding client apply the hub's configuration")
 }
 
 // TestShowDivergenceReportsPendingDecision proves that a decision whose hub

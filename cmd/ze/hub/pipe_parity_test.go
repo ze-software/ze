@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 )
@@ -57,9 +58,9 @@ func TestPipedLineParityAcrossSurfaces(t *testing.T) {
 		map[string]any{"name": "a", "state": "up"},
 		map[string]any{"name": "b", "state": "link down"},
 	}}
-	require.NoError(t, server.Dispatcher().RegisterWithOptions(path, func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, server.Dispatcher().RegisterWithOptions(path, func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, rows), nil
-	}, "Read two fixture rows", pluginserver.RegisterOptions{ReadOnly: true}))
+	}, "Read two fixture rows", plugindispatch.RegisterOptions{ReadOnly: true}))
 	document, err := json.Marshal(rows)
 	require.NoError(t, err)
 
@@ -75,7 +76,7 @@ func TestPipedLineParityAcrossSurfaces(t *testing.T) {
 			return engine.Execute(t.Context(), &api.ExecuteRequest{Caller: caller, Command: line})
 		}},
 		{"dispatch-command", func(line string) (*plugin.Response, error) {
-			return server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
+			return server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
 		}},
 	}
 
@@ -201,14 +202,14 @@ func TestOverrideShapeCheckedOnEveryRoute(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(server.Stop)
 	require.NoError(t, server.StartWithContext(t.Context()))
-	require.NoError(t, server.Dispatcher().RegisterWithOptions(path, func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, server.Dispatcher().RegisterWithOptions(path, func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, payload), nil
-	}, "Answer the fixture payload", pluginserver.RegisterOptions{ReadOnly: true}))
+	}, "Answer the fixture payload", plugindispatch.RegisterOptions{ReadOnly: true}))
 	t.Cleanup(command.AddLocalDataForTest(path, func(command.ValidatedArgs) command.LocalAnswer {
 		return command.LocalAnswer{Payload: payload}
 	}))
-	pluginserver.RegisterStreamingHandler(monitor, pluginserver.OneShotStreamingOnly,
-		func(_ context.Context, _ *pluginserver.Server, output io.Writer, _ string, _ command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(monitor, plugindispatch.OneShotStreamingOnly,
+		func(_ context.Context, _ plugindispatch.Runtime, output io.Writer, _ string, _ command.ValidatedArgs) error {
 			event, encodeErr := json.Marshal(payload)
 			if encodeErr != nil {
 				return encodeErr
@@ -216,14 +217,14 @@ func TestOverrideShapeCheckedOnEveryRoute(t *testing.T) {
 			_, writeErr := output.Write(append(event, '\n'))
 			return writeErr
 		})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(monitor) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(monitor) })
 
 	// Each route answers its refusal text, or "" when it accepted the answer.
 	stream := func(rendering command.StreamRendering) func(t *testing.T) string {
 		return func(t *testing.T) string {
 			line, readErr := server.Dispatcher().ReadStreamLine(monitor+" | count", rendering)
 			require.NoError(t, readErr)
-			handler, validated, lookupErr := pluginserver.GetStreamingHandlerRendered(&line)
+			handler, validated, lookupErr := plugindispatch.GetStreamingHandlerRendered(&line)
 			require.NoError(t, lookupErr)
 			require.NotNil(t, handler, "the monitor is not a streaming command")
 			var output bytes.Buffer
@@ -240,7 +241,7 @@ func TestOverrideShapeCheckedOnEveryRoute(t *testing.T) {
 		send func(t *testing.T) string
 	}{
 		{"dispatch", func(*testing.T) string {
-			_, sendErr := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, path+" | count")
+			_, sendErr := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, path+" | count")
 			if sendErr == nil {
 				return ""
 			}

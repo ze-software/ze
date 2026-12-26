@@ -11,7 +11,7 @@ package rs
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -20,8 +20,8 @@ const wireShowBGPRS = "ze-bgp:show-rs"
 
 // showBGPRSRPC is the builtin that serves the `show bgp rs` YANG node by
 // forwarding to the bgp-rs process.
-func showBGPRSRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func showBGPRSRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireShowBGPRS,
 		Handler:       forwardShowBGPRS,
 		PluginCommand: cmdShowBGPRS,
@@ -33,7 +33,7 @@ func showBGPRSRPC() pluginserver.RPCRegistration {
 // dispatcher rewrites a lone peer into `| limit peer <peer>` and a lone view
 // word into its pipe, and refuses every other word before this runs. The
 // declared operations travel with the context (CommandContext.PipeOperations).
-func forwardShowBGPRS(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowBGPRS(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

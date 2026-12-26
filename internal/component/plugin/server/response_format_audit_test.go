@@ -38,7 +38,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// Trigger every builtin RPC init() registration, matching the composition
 	// root the running daemon assembles (mirrors all_import_test.go).
@@ -60,13 +60,13 @@ var formatOperators = []string{"json", "yaml", "table"}
 // (ctx.Server.ProcessManager(), ctx.Process.SetEncoding) panic on a zero one,
 // so a panic is a classification here rather than a failure: it says the
 // command needs a daemon and is out of this tier's reach.
-func invokeOffline(h pluginserver.Handler) (resp *plugin.Response, survived bool) {
+func invokeOffline(h plugindispatch.Handler) (resp *plugin.Response, survived bool) {
 	defer func() {
 		if recover() != nil {
 			resp, survived = nil, false
 		}
 	}()
-	r, err := h(&pluginserver.CommandContext{}, commandtest.Args())
+	r, err := h(&plugindispatch.CommandContext{}, commandtest.Args())
 	if err != nil {
 		return nil, true
 	}
@@ -121,7 +121,7 @@ type census struct {
 func TestShowCommandPayloadsAreStructured(t *testing.T) {
 	var c census
 
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		_, name, _ := strings.Cut(reg.WireMethod, ":")
 		if !strings.HasPrefix(name, readVerbName) {
 			continue

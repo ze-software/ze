@@ -20,7 +20,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/peer"
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// show rib, opened to providers, with its shared keys, views and default
 	// selector, and the kinds they name.
@@ -108,7 +108,7 @@ func TestShowBGPRibDeleted(t *testing.T) {
 			"show bgp rib status", "show bgp rib best", "show bgp rib best status", "show bgp rib protocol",
 		} {
 			assert.Nil(t, command.FindNode(tree, strings.Fields(path)), "the command schema holds no %s node", path)
-			for _, registration := range pluginserver.AllBuiltinRPCs() {
+			for _, registration := range plugindispatch.AllBuiltinRPCs() {
 				assert.NotEqual(t, path, registration.PluginCommand, "no builtin serves %s", path)
 			}
 			_, selects := command.DefaultSelectorForCommand(path)

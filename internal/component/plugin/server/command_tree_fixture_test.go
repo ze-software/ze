@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -32,7 +33,7 @@ type commandNodeFixture struct {
 // bare container on the way to each. Register reads a plugin command's two
 // texts and its hidden flag from the node of its path and from nothing else,
 // so a test binds this before it registers, as NewServer binds the YANG tree.
-func bindCommandNodes(r *CommandRegistry, fixtures ...commandNodeFixture) {
+func bindCommandNodes(r *dispatch.CommandRegistry, fixtures ...commandNodeFixture) {
 	root := &command.Node{Children: map[string]*command.Node{}}
 	for _, fixture := range fixtures {
 		node := root
@@ -54,18 +55,18 @@ func bindCommandNodes(r *CommandRegistry, fixtures ...commandNodeFixture) {
 			}
 		}
 	}
-	r.setCommandTree(root)
+	r.SetCommandTree(root)
 }
 
 // commandListRows answers the rows of `system command list` for d, keyed by
 // command. They are what the `ze cli` client grafts onto its tree, skipping a
 // row marked hidden (injectPluginCommands).
-func commandListRows(t *testing.T, d *Dispatcher) map[string]Completion {
+func commandListRows(t *testing.T, d *dispatch.Dispatcher) map[string]dispatch.Completion {
 	t.Helper()
-	rows := make(map[string]Completion)
+	rows := make(map[string]dispatch.Completion)
 	for record := range rpc.HeldRecords(commandRows(d, false)) {
 		require.Nil(t, record.Fault, "commandRows yielded a rejected row")
-		var row Completion
+		var row dispatch.Completion
 		require.NoError(t, json.Unmarshal(record.Item, &row))
 		rows[row.Value] = row
 	}

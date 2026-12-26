@@ -5,7 +5,7 @@ package gnmi
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const cmdShowGNMI = "show gnmi"
@@ -13,15 +13,15 @@ const cmdShowGNMI = "show gnmi"
 func init() {
 	command.RegisterShape([]string{cmdShowGNMI}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdShowGNMI})
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-gnmi:show-gnmi",
 			Handler:    handleShowGNMI,
 		},
 	)
 }
 
-func handleShowGNMI(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowGNMI(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	srv := LookupServer()
 	if srv == nil {
 		return &plugin.Response{

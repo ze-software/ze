@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -124,7 +124,7 @@ func pipeDecls() []sdk.PipeDecl {
 // plugin answers it. A config with no `network` block runs no such plugin, and
 // that router still has the default instance, so showWithoutPlugin then answers
 // here from the running config.
-func forwardShowNetworkInstance(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowNetworkInstance(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -158,7 +158,7 @@ func forwardShowNetworkInstance(ctx *pluginserver.CommandContext, _ command.Vali
 //
 // With no reactor the process is `ze start --web-only`, because a daemon always
 // has one. No router runs there, so no interface is in the default instance.
-func showWithoutPlugin(ctx *pluginserver.CommandContext, pipe []sdk.PipeOperation) ([]showNetworkInstanceRow, error) {
+func showWithoutPlugin(ctx *plugindispatch.CommandContext, pipe []sdk.PipeOperation) ([]showNetworkInstanceRow, error) {
 	const unavailable = cmdShowNetworkInstance + ": the interfaces of the router could not be read"
 	lifecycle := ctx.Reactor()
 	if lifecycle == nil {

@@ -10,7 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -110,7 +110,7 @@ func TestHandlerRefreshUnknownFamilyIsAnOperatorError(t *testing.T) {
 
 	verbs := []struct {
 		verb    string
-		handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+		handler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 	}{
 		{verb: "refresh", handler: handleRefresh},
 		{verb: "borr", handler: handleBoRR},
@@ -169,7 +169,7 @@ func (r *refusingReactor) SendEoRR(*selector.Selector, uint16, uint8, plugin.Sen
 func TestHandlerRefreshAnswersTheReactorsRefusal(t *testing.T) {
 	family.RegisterTestFamilies()
 	refusal := opererr.New("no route refresh was sent", "the session does not carry the family", "ze show bgp peer")
-	for name, handler := range map[string]func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error){
+	for name, handler := range map[string]func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error){
 		"refresh": handleRefresh,
 		"borr":    handleBoRR,
 		"eorr":    handleEoRR,

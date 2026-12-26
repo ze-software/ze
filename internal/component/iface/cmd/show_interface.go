@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -169,12 +169,12 @@ func init() {
 	)
 	command.RegisterAddressFields([]string{cmdShowInterfaceDelegatedPrefix}, fieldAddress, limitKeyPrefix, "delegated")
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-interface", Handler: handleShowInterface},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-interface-rate", Handler: handleShowInterfaceRateCmd, PluginCommand: iface.RateCommand},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-interface-scan", Handler: handleShowInterfaceScan},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-interface-pppoe-client", Handler: handleShowInterfacePPPoEClient, PluginCommand: iface.PPPoEClientCommand},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-interface-delegated-prefix", Handler: handleShowInterfaceDelegatedPrefix, PluginCommand: iface.DelegatedPrefixCommand},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:show-interface", Handler: handleShowInterface},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:show-interface-rate", Handler: handleShowInterfaceRateCmd, PluginCommand: iface.RateCommand},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:show-interface-scan", Handler: handleShowInterfaceScan},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:show-interface-pppoe-client", Handler: handleShowInterfacePPPoEClient, PluginCommand: iface.PPPoEClientCommand},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:show-interface-delegated-prefix", Handler: handleShowInterfaceDelegatedPrefix, PluginCommand: iface.DelegatedPrefixCommand},
 	)
 }
 
@@ -189,7 +189,7 @@ func init() {
 //
 // It loads the default interface backend when none is loaded, whatever the
 // config says (ensureShowBackend), as the local route loads one of its own.
-func handleShowInterface(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowInterface(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	query, refusal := iface.NewShowInterfaceQuery(validated.PipeOperations())
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -232,7 +232,7 @@ func ensureShowBackend(commandPath string) *opererr.Error {
 // `| limit name <name>`, which the dispatcher writes for a word typed after the
 // command too. An unknown name is refused by the iface plugin, which holds the
 // rate tracker and lists the interfaces it has a rate for.
-func handleShowInterfaceRateCmd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowInterfaceRateCmd(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, fieldName)
 	if len(names) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -248,7 +248,7 @@ func handleShowInterfaceRateCmd(ctx *pluginserver.CommandContext, validated comm
 // and returns a named JSON object envelope (`{"interfaces": [...]}`). It reads
 // no argument: the model declares no leaf for the command, so the dispatcher
 // refuses any word typed after it before this handler runs.
-func handleShowInterfaceScan(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowInterfaceScan(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	if unloaded := ensureShowBackend(cmdShowInterfaceScan); unloaded != nil {
 		return plugin.OperatorErrorResponse(unloaded), nil
 	}

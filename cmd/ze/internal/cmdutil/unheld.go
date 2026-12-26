@@ -33,7 +33,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -117,7 +117,7 @@ func (r unheldRoute) refuseUnknown(res Resolution, args []string, cmdName, messa
 		return 1
 	}
 	text.Str("error: unknown command: ").Join(args, " ").Byte('\n')
-	if message != "" && message != pluginserver.ErrUnknownCommand.Error() {
+	if message != "" && message != plugindispatch.ErrUnknownCommand.Error() {
 		text.Str("hint: the running ze answered: ").Str(message).Byte('\n')
 	}
 	if suggestion := suggestFromTree(res.Relative[0], res.Tree); suggestion != "" {

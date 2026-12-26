@@ -116,7 +116,7 @@ an instance to a user, see
 [Commands for one network instance](authorization.md#commands-for-one-network-instance).
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, AnswersInInstance -->
 <!-- source: internal/component/mtu/cmd/instance.go -- refuseTunnelsInInstance -->
-<!-- source: internal/component/plugin/server/instance_command.go -- instanceRefusal -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- instanceRefusal -->
 <!-- source: internal/component/sysrib/register.go -- commandDecls -->
 <!-- source: internal/plugins/static/show_rib_provider.go -- routeManager.answerShowRIB -->
 <!-- source: internal/component/iface/cmd/route_instance.go -- routeInstance -->

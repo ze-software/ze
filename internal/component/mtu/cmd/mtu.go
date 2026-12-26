@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -176,7 +176,7 @@ type mtuRequest struct {
 // the request, validates the configured reference address, and answers the
 // payload of one run (run.go, runMTU) over the live dependencies. The
 // command is read-only: no path from here reaches a configuration write.
-func handleShowMTU(cctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowMTU(cctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	req, err := parseMTUArgs(args)
 	if err != nil {
@@ -212,7 +212,7 @@ func handleShowMTU(cctx *pluginserver.CommandContext, validated command.Validate
 // requestContext is the caller's context when the transport supplied one.
 // The dispatcher's tests and the wiring tests drive the handler with no
 // CommandContext, and a run without a caller is not cancellable.
-func requestContext(cctx *pluginserver.CommandContext) context.Context {
+func requestContext(cctx *plugindispatch.CommandContext) context.Context {
 	if cctx == nil {
 		return context.Background()
 	}

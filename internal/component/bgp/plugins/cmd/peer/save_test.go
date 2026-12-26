@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/statestore"
 )
@@ -84,7 +85,7 @@ func configuredPeerTree() map[string]any {
 // newSaveContext writes the configuration file, and answers the command context
 // a handler runs in: a reactor whose running configuration holds the named
 // peers, and the path of the file just written.
-func newSaveContext(t *testing.T, running map[string]any) (*pluginserver.CommandContext, string) {
+func newSaveContext(t *testing.T, running map[string]any) (*plugindispatch.CommandContext, string) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -96,7 +97,7 @@ func newSaveContext(t *testing.T, running map[string]any) (*pluginserver.Command
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{ConfigPath: path}, reactor)
 	require.NoError(t, err)
 
-	return &pluginserver.CommandContext{Server: server}, path
+	return &plugindispatch.CommandContext{Server: server}, path
 }
 
 // registerDaemonStore models the daemon a save handler runs in. An explicit-file
@@ -320,7 +321,7 @@ func TestPeerSaveRefusesWithNoConfigFile(t *testing.T) {
 	reactor := &mockReactor{}
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	resp, err := handleBgpPeerSave(ctx, commandtest.Args())
 	require.ErrorIs(t, err, errConfigPathNotSet)

@@ -7,12 +7,12 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-iface:clear-interface-counters",
 			Handler:    handleClearInterfaceCounters,
 		},
@@ -26,7 +26,7 @@ func init() {
 //	clear interface counters all           -> all
 //	clear interface counters               -> refused by the dispatcher: no command at that node
 //	clear interface name <name> counters   -> one
-func handleClearInterfaceCounters(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearInterfaceCounters(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	name := ""
 	if ctx != nil {

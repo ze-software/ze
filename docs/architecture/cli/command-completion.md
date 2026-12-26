@@ -36,9 +36,9 @@ every producer below for its list and compares it with the predicate.
 
 <!-- source: internal/component/command/surface.go -- AnswerSurface, ListedOnDaemonSurfaces -->
 <!-- source: internal/component/plugin/server/system.go -- commandRows -->
-<!-- source: internal/component/plugin/server/command_registry.go -- Complete -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- Complete -->
 <!-- source: internal/component/command/node.go -- OverlayCommandPaths -->
-<!-- source: internal/component/plugin/server/arg_completion.go -- WithArgCompletion -->
+<!-- source: internal/component/plugin/dispatch/arg_completion.go -- WithArgCompletion -->
 <!-- source: cmd/ze/hub/web_completer.go -- pluginAwareCommandCompleter -->
 <!-- source: cmd/ze/hub/service_web.go -- adminCommandTrees -->
 <!-- source: cmd/ze/hub/streaming_surface.go -- streamingPathsOff -->
@@ -95,9 +95,9 @@ registered command's hidden fact is the visibility of its schema path alone:
 help texts are that node's too, read through `FindNode`, and nothing the
 plugin declared at Stage 1 is read. Builtin and local-data rows carry the same
 fact, so help, completion and API metadata read the same visibility.
-<!-- source: internal/component/plugin/server/command.go -- LoadBuiltins, loadBuiltinsWithAliases -->
-<!-- source: internal/component/plugin/server/command_registry.go -- Register -->
-<!-- source: internal/component/plugin/server/local_bridge.go -- loadLocalData -->
+<!-- source: internal/component/plugin/dispatch/command.go -- LoadBuiltins, loadBuiltinsWithAliases -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- Register -->
+<!-- source: internal/component/plugin/dispatch/local_bridge.go -- loadLocalData -->
 <!-- source: internal/component/plugin/server/system.go -- commandRows, handleSystemHelp, handleSystemCommandComplete -->
 
 A `command.CommandEntry` carries both fields. `ShortHelp` is the one-line
@@ -248,9 +248,9 @@ operational prefix selects schema completion. An explicit config-mode `set`
 therefore remains a sole command candidate, allowing `?` to reveal the schema
 children at the current edit path.
 
-<!-- source: internal/component/plugin/server/command.go -- RecognizesCommand -->
+<!-- source: internal/component/plugin/dispatch/command.go -- RecognizesCommand -->
 <!-- source: internal/component/cli/model_mode.go -- ShouldEnterConfigMode -->
-<!-- source: internal/component/plugin/server/arg_completion.go -- WithArgCompletion, WireArgCompletion -->
+<!-- source: internal/component/plugin/dispatch/arg_completion.go -- WithArgCompletion, WireArgCompletion -->
 <!-- source: internal/component/web/cli.go -- HandleCLICompleteWithCommandCompleter -->
 
 Tab and `?` drive one state machine with three levels. The level is derived from the
@@ -459,7 +459,7 @@ plugin a later reload added.
    argument-aware producer. Long explanations consume terminal arguments only
    after a command node, never after an arbitrary described grouping node.
    Shell completion (path 2) has no daemon and offers no such values.
-<!-- source: internal/component/plugin/server/arg_completion.go -- ArgCompleter, builtinArgCompletions, WireArgCompletion -->
+<!-- source: internal/component/plugin/dispatch/arg_completion.go -- ArgCompleter, BuiltinArgCompletions, WireArgCompletion -->
 <!-- source: internal/component/plugin/server/system.go -- handleSystemCommandComplete, handleArgComplete, commandRows -->
 <!-- source: internal/component/plugin/server/register_plugin_restart.go -- completePluginRestart -->
 <!-- source: internal/plugins/irr/register_commands.go -- completeASSetArgument -->
@@ -474,7 +474,7 @@ the returned candidates by that prefix. The producer must not change or retain
 the completed-value slice. Single-value commands return no candidates after
 their value is complete. The completion wire format and caller context stay
 the same.
-<!-- source: internal/component/plugin/server/arg_completion.go -- ArgCompleter, builtinArgCompletions -->
+<!-- source: internal/component/plugin/dispatch/arg_completion.go -- ArgCompleter, BuiltinArgCompletions -->
 
 The shell scripts `ze completion <shell>` generates use path 2 for the second
 word of every registered root. A root's second words are the verbs its `Subs`

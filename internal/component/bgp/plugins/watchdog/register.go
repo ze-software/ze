@@ -5,8 +5,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -31,7 +31,7 @@ func watchdogBusReceives() []rpc.MessageReceiveDecl {
 func init() {
 	pluginSetup()
 	// The request bgp watchdog commands YANG declares (cmd_request.go).
-	pluginserver.RegisterRPCs(commandRPCs()...)
+	plugindispatch.RegisterRPCs(commandRPCs()...)
 	if err := configjson.RegisterPeerHolds(watchdogPluginName, watchdogPeerHolds, reportHeldPeer); err != nil {
 		panic("BUG: bgp-watchdog: peer holds registration failed: " + err.Error())
 	}

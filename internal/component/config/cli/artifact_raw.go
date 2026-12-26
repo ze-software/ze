@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -57,7 +57,7 @@ func artifactKeyDelete(ctx context.Context, owner *artifact.Owner, user string, 
 	return plugin.Map{artifactFieldKey: key, "removed": err == nil}, err
 }
 
-func artifactCheck(ctx *pluginserver.CommandContext, owner *artifact.Owner, args command.ValidatedArgs) (*plugin.Response, error) {
+func artifactCheck(ctx *plugindispatch.CommandContext, owner *artifact.Owner, args command.ValidatedArgs) (*plugin.Response, error) {
 	id, selected := args.Keyed("artifact")
 	transfer, selectedTransfer := args.Keyed("transfer")
 	if selected == selectedTransfer {
@@ -96,7 +96,7 @@ func artifactCheck(ctx *pluginserver.CommandContext, owner *artifact.Owner, args
 	return response, nil
 }
 
-func artifactRepair(ctx *pluginserver.CommandContext, owner *artifact.Owner, args command.ValidatedArgs) (*plugin.Response, error) {
+func artifactRepair(ctx *plugindispatch.CommandContext, owner *artifact.Owner, args command.ValidatedArgs) (*plugin.Response, error) {
 	var report *zefs.RepairReport
 	var findings []storage.HistoryFinding
 	info, err := owner.ProduceArtifact(ctx.Context(), ctx.Username, artifactValue(args, "transfer"), func(source, output string) error {

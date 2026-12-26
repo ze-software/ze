@@ -69,7 +69,7 @@ to in-process registry handlers.
 5. **Operational command → daemon.** `executeOperationalCommand` (`model_mode.go`) runs
    pipe operators through `command.ProcessPipesDefaultFormatChecked`, then calls the injected
    `executor(cmdStr)` which reaches the daemon dispatcher.
-6. **Daemon dispatch (online).** `Dispatcher.Dispatch` (`internal/component/plugin/server/command.go`)
+6. **Daemon dispatch (online).** `Dispatcher.Dispatch` (`internal/component/plugin/dispatch/command.go`)
    tokenizes, `matchBuiltinTokens` finds the longest builtin **YANG-path** prefix (inline typed
    selectors extracted), runs authz + `command.ValidateArgs`, then `matchedCmd.Handler(ctx, args)`.
    Builtins are registered under their YANG path by `LoadBuiltins`/`LoadBuiltinsWithAliases`
@@ -120,7 +120,7 @@ the editor does not infer live reload versus offline promotion from a store.
 | `internal/component/command/completer.go` | `TreeCompleter`, operational completion over `*command.Node` (static + dynamic + value hints + ArgDefs) |
 | `internal/component/command/verbs.go` | `command.Verbs`, the single canonical verb vocabulary (read/mutation/action roles) |
 | `internal/component/config/yang/command.go` | `BuildCommandTree`, YANG command modules → `*command.Node` completion/dispatch tree |
-| `internal/component/plugin/server/command.go` | Daemon `Dispatcher.Dispatch`; `LoadBuiltins*` (dispatch key = YANG path); `IsReadOnlyPath` |
+| `internal/component/plugin/dispatch/command.go` | Daemon `Dispatcher.Dispatch`; `LoadBuiltins*` (dispatch key = YANG path); `IsReadOnlyPath` |
 | `cmd/ze/hub/session_factory.go` | SSH session → editor + model wiring (completer, executor, reload notifier, audit) |
 | `cmd/ze/ze_core_dispatch.go` | Offline `ze` dispatch: YANG verbs → `cmdutil.RunCommand`, roots/locals, config-file detection |
 

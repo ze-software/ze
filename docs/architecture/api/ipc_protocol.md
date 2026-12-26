@@ -841,7 +841,7 @@ of it: `clear bgp rib out` asks the reactor as well as `bgp-rib`. A plugin
 command gets a `nay` line when the daemon cannot name a configured endpoint that
 runs its plugin.
 <!-- source: internal/component/ssh/answer.go -- namesNoCommand -->
-<!-- source: internal/component/plugin/server/plugin_command_absence.go -- ErrConfiguredPluginNotRunning, forwardRefusal -->
+<!-- source: internal/component/plugin/dispatch/plugin_command_absence.go -- ErrConfiguredPluginNotRunning, forwardRefusal -->
 <!-- test: internal/component/ssh/answer_failure_test.go TestACommandWhosePluginIsDownIsAFailedCommandOverTheExecChannel -->
 
 ```
@@ -859,7 +859,7 @@ fix: show command catalog
 The message is the whole operator error: the problem, the reason and the fix,
 one per line. Its byte count covers the line breaks inside it, so a reader takes
 the message by its count and never by the end of a line.
-<!-- source: internal/component/plugin/server/unknown_command.go -- unknownCommandRefusal -->
+<!-- source: internal/component/plugin/dispatch/unknown_command.go -- unknownCommandRefusal -->
 <!-- source: internal/core/opererr/opererr.go -- Error.Error -->
 
 A client therefore offers completion for the first, and an operational message
@@ -1194,7 +1194,7 @@ action is refused (`docs/architecture/api/commands.md`, "Named Commits
 | `show status` | Show process status |
 | `request reload` | Reload the configuration |
 <!-- source: internal/core/ipc/yang/ze-system-api.yang -- system RPCs -->
-<!-- source: internal/component/plugin/server/handler.go -- APIVersion -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- APIVersion -->
 
 ### RIB Namespace
 

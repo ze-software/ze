@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -395,7 +395,7 @@ func (r *Reactor) reconcileLocalRIBOutExport(ctx context.Context, p *Peer, sessi
 		textbuf.StringUint(p.sourceOwner),
 		textbuf.StringUint(session.initialReplay.Load()),
 	}
-	request := &pluginserver.CommandContext{Server: r.api, RequestContext: ctx}
+	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: ctx}
 	response, err := r.api.Dispatcher().ForwardToPlugin(request, ribevents.ReconcileExportLocalCommand, args, "*")
 	if err != nil {
 		return err

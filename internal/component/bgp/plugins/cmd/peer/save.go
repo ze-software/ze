@@ -17,7 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -89,9 +89,9 @@ var (
 // internal/component/bgp/reactor/reactor_api.go). So the file and the daemon
 // agree once this command returns, and a later commit of an unrelated leaf
 // reconciles against a configuration that still names every running peer.
-func handleBgpPeerSave(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpPeerSave(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToSave)
+	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToSave)
 	if err != nil {
 		return errResp, err
 	}

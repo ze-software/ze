@@ -29,10 +29,10 @@ var (
 // Subscribe/unsubscribe handlers are in component/cmd/subscribe/subscribe.go.
 
 // The leaves of the subscription grammar, as ze-cli-subscribe-cmd declares
-// them for both request subscribe and request unsubscribe. The plugin leaf is
-// cmdPlugin (handler.go).
+// them for both request subscribe and request unsubscribe.
 const (
 	kwPeer        = "peer"
+	kwPlugin      = "plugin"
 	kwEvent       = "event"
 	kwDirection   = "direction"
 	leafNamespace = "namespace"
@@ -345,7 +345,7 @@ func ParseSubscription(validated command.ValidatedArgs) (*Subscription, error) {
 	}
 
 	peerSelector, peerTyped := validated.Value(kwPeer)
-	pluginName, pluginTyped := validated.Value(cmdPlugin)
+	pluginName, pluginTyped := validated.Value(kwPlugin)
 	if peerTyped {
 		if pluginTyped {
 			return nil, opererr.New("a subscription takes peer or plugin, not both",

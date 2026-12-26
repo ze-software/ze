@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // valuePlace answers the index of the word of words that the value of def is typed
@@ -80,7 +80,7 @@ type valueCommand struct {
 
 // valueCommands answers every such leaf of every builtin of d, the selector and the
 // commands no profile entry can allow by default left out.
-func valueCommands(t *testing.T, d *pluginserver.Dispatcher) []valueCommand {
+func valueCommands(t *testing.T, d *plugindispatch.Dispatcher) []valueCommand {
 	t.Helper()
 	var out []valueCommand
 	for _, cmd := range d.Commands() {
@@ -222,7 +222,7 @@ func TestDenyEntryCoversAPathValueWhereverItIsTyped(t *testing.T) {
 		walked[c.path] = true
 		t.Run(c.path+"/"+c.leaf, func(t *testing.T) {
 			var read []string
-			d.Lookup(c.path).Handler = func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+			d.Lookup(c.path).Handler = func(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 				value, _ := args.Keyed(c.leaf)
 				read = append(read, value)
 				return &plugin.Response{Status: plugin.StatusDone}, nil
@@ -230,14 +230,14 @@ func TestDenyEntryCoversAPathValueWhereverItIsTyped(t *testing.T) {
 			d.SetAuthorizer(denyOne(joinWords(c.front, c.denied)))
 			dispatch := func(line string) ([]string, error) {
 				read = nil
-				_, err := d.Dispatch(&pluginserver.CommandContext{Username: pathValueOperator}, line)
+				_, err := d.Dispatch(&plugindispatch.CommandContext{Username: pathValueOperator}, line)
 				return read, err
 			}
 
 			refused := append([]string{c.inPlace(c.denied)}, c.spellings(c.denied)...)
 			for _, line := range refused {
 				ran, err := dispatch(line)
-				assert.ErrorIs(t, err, pluginserver.ErrUnauthorized, line)
+				assert.ErrorIs(t, err, plugindispatch.ErrUnauthorized, line)
 				assert.Empty(t, ran, "the profile denies the value and the command ran: %s", line)
 			}
 			served := append([]string{c.inPlace(c.allowed)}, c.spellings(c.allowed)...)
@@ -277,7 +277,7 @@ func TestDenyEntryCoversAPathValueWhereverItIsTyped(t *testing.T) {
 func TestAnOptionalPathValueStaysWhereItIsTyped(t *testing.T) {
 	const path = "delete agent skill"
 	ran, err := dispatchDenied(t, path, path, path+" agent all")
-	require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 	assert.Zero(t, ran)
 
 	ran, err = dispatchDenied(t, path, path, "delete agent all skill")

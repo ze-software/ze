@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	_ "github.com/ze-software/ze/internal/component/policy"
 	_ "github.com/ze-software/ze/internal/component/ssh/yang"
 	"github.com/ze-software/ze/internal/core/audit"
@@ -46,7 +46,7 @@ func TestUpdateDataConfigRefusesOwnSSHSource(t *testing.T) {
 	_, err := storage.RestoreConfig(store, configPath, []byte(lockoutRPCBaseConfig))
 	require.NoError(t, err)
 
-	sshCtx := &pluginserver.CommandContext{
+	sshCtx := &plugindispatch.CommandContext{
 		RequestContext: t.Context(),
 		Surface:        audit.SSH,
 		RemoteAddr:     "198.51.100.7:54321",
@@ -70,7 +70,7 @@ func TestUpdateDataConfigRefusesOwnSSHSource(t *testing.T) {
 	requireActive(t, store, configPath, lockoutRPCSafeConfig)
 
 	// Verified local console can still import any config.
-	localCtx := &pluginserver.CommandContext{
+	localCtx := &plugindispatch.CommandContext{
 		RequestContext: sourceaccess.WithCommitOrigin(t.Context(), sourceaccess.LocalCommitOrigin()),
 	}
 	resp, err = handleDataConfigUpdate(localCtx, configArgs(t, importOwnName, lockoutRPCDenyConfig))
@@ -96,7 +96,7 @@ func TestRollbackDaemonConfigRefusesOwnSSHSource(t *testing.T) {
 	target := dataRPC.Load()
 	require.NotNil(t, target)
 
-	sshCtx := &pluginserver.CommandContext{
+	sshCtx := &plugindispatch.CommandContext{
 		RequestContext: t.Context(),
 		Surface:        audit.SSH,
 		RemoteAddr:     "198.51.100.7:54321",
@@ -125,7 +125,7 @@ func TestDaemonConfigLockoutFailsClosedOnUnparseableConfig(t *testing.T) {
 		_, err := storage.RestoreConfig(store, configPath, []byte(lockoutRPCBaseConfig))
 		require.NoError(t, err)
 
-		sshCtx := &pluginserver.CommandContext{
+		sshCtx := &plugindispatch.CommandContext{
 			RequestContext: t.Context(),
 			Surface:        audit.SSH,
 			RemoteAddr:     "198.51.100.7:54321",
@@ -153,7 +153,7 @@ func TestDaemonConfigLockoutFailsClosedOnUnparseableConfig(t *testing.T) {
 		})
 		require.NoError(t, store.WriteVersion(configPath, []byte("environment { ssh {"), time.Now().Add(-time.Hour)))
 
-		sshCtx := &pluginserver.CommandContext{
+		sshCtx := &plugindispatch.CommandContext{
 			RequestContext: t.Context(),
 			Surface:        audit.SSH,
 			RemoteAddr:     "198.51.100.7:54321",
@@ -179,7 +179,7 @@ func TestDaemonConfigLockoutFailsClosedOnUnparseableConfig(t *testing.T) {
 		_, err := storage.RestoreConfig(store, configPath, []byte(brokenRunning))
 		require.NoError(t, err)
 
-		sshNoAddr := &pluginserver.CommandContext{
+		sshNoAddr := &plugindispatch.CommandContext{
 			RequestContext: t.Context(),
 			Surface:        audit.SSH,
 			RemoteAddr:     "",
@@ -217,7 +217,7 @@ func TestManagedDeviceFreezePrecedesLockoutCheck(t *testing.T) {
 	require.NotNil(t, target)
 	target.Store = storage.BindConfigSource(store, configPath, storage.ConfigSourceStored)
 
-	sshCtx := &pluginserver.CommandContext{
+	sshCtx := &plugindispatch.CommandContext{
 		RequestContext: t.Context(),
 		Surface:        audit.SSH,
 		RemoteAddr:     "198.51.100.7:54321",
@@ -262,7 +262,7 @@ func TestUpdateDataConfigRescuePrecedesLockout(t *testing.T) {
 	require.NotNil(t, target)
 	target.Window = func() *confirm.Window { return window }
 
-	sshCtx := &pluginserver.CommandContext{
+	sshCtx := &plugindispatch.CommandContext{
 		RequestContext: t.Context(),
 		Surface:        audit.SSH,
 		RemoteAddr:     "198.51.100.7:54321",

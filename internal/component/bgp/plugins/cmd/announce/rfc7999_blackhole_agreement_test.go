@@ -15,6 +15,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -54,7 +55,7 @@ func (r *agreementReactor) GetConfigTree() map[string]any { return r.tree }
 
 // agreementCtx builds a command context over two configured peers: 192.0.2.1
 // names the communities given, 192.0.2.2 names none.
-func agreementCtx(t *testing.T, communities ...string) (*pluginserver.CommandContext, *agreementReactor) {
+func agreementCtx(t *testing.T, communities ...string) (*plugindispatch.CommandContext, *agreementReactor) {
 	t.Helper()
 
 	peerCfg := map[string]any{
@@ -78,7 +79,7 @@ func agreementCtx(t *testing.T, communities ...string) (*pluginserver.CommandCon
 	}
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, rctr)
 	require.NoError(t, err)
-	return &pluginserver.CommandContext{Server: server}, rctr
+	return &plugindispatch.CommandContext{Server: server}, rctr
 }
 
 func newReg() *Registry {
@@ -267,7 +268,7 @@ func TestAnnounceBlackholeReadsAGroupLevelAgreement(t *testing.T) {
 	}
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, rctr)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	_, err = handleAnnounceBlackhole(ctx, rctr, newReg(), []string{"198.51.100.1/32"})
 	require.NoError(t, err)
@@ -287,7 +288,7 @@ func TestAnnounceBlackholeReachesAPeerConfiguredWithPrefixesAlone(t *testing.T) 
 	}
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, rctr)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	_, err = handleAnnounceBlackhole(ctx, rctr, newReg(), []string{"198.51.100.1/32"})
 	require.NoError(t, err)
@@ -313,7 +314,7 @@ func TestAnnounceBlackholeReachesAMemberOfADynamicGroup(t *testing.T) {
 	}
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, rctr)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	_, err = handleAnnounceBlackhole(ctx, rctr, newReg(), []string{"198.51.100.1/32"})
 
@@ -340,7 +341,7 @@ func TestAnnounceBlackholeIsWithheldFromASessionOutsideTheGroup(t *testing.T) {
 	}
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, rctr)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	_, err = handleAnnounceBlackhole(ctx, rctr, newReg(), []string{"198.51.100.1/32"})
 
@@ -361,7 +362,7 @@ func TestBlackholeCommunityValue(t *testing.T) {
 // PREVENTS: announce blackhole disagreeing with RIB/RPKI/filter_community when
 // blackhole prefixes reference policy address-groups.
 func TestAnnounceBlackholeReadsPolicyAddressGroupAgreement(t *testing.T) {
-	makeCtx := func(policySection map[string]any, prefixes []string) (*pluginserver.CommandContext, *agreementReactor) {
+	makeCtx := func(policySection map[string]any, prefixes []string) (*plugindispatch.CommandContext, *agreementReactor) {
 		t.Helper()
 		tree := map[string]any{
 			"bgp": map[string]any{"peer": map[string]any{"agreed": map[string]any{
@@ -378,7 +379,7 @@ func TestAnnounceBlackholeReadsPolicyAddressGroupAgreement(t *testing.T) {
 		}
 		server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, rctr)
 		require.NoError(t, err)
-		return &pluginserver.CommandContext{Server: server}, rctr
+		return &plugindispatch.CommandContext{Server: server}, rctr
 	}
 
 	ctx, rctr := makeCtx(map[string]any{

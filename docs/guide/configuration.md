@@ -54,7 +54,7 @@ after credential words such as `password`, so a value typed after `key` is
 recorded in clear.
 <!-- source: internal/component/config/mask.go -- DisplayCommand -->
 <!-- source: internal/component/cli/transcript.go -- TranscriptWriter.Record -->
-<!-- source: internal/component/plugin/server/command.go -- BeginAccounting, unauthorizedError, recordCommandAudit -->
+<!-- source: internal/component/plugin/dispatch/command.go -- BeginAccounting, unauthorizedError, recordCommandAudit -->
 
 ## File Format
 

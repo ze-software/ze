@@ -6,7 +6,7 @@ package vpp
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -45,8 +45,8 @@ func init() {
 			Summary: "Show VPP lifecycle and telemetry status as JSON.",
 		},
 	)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: wireShowVPP,
 			Handler:    handleShowVPP,
 		},

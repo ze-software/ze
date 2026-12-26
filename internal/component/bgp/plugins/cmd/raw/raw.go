@@ -14,7 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -40,8 +40,8 @@ const rawTypeKeyword = "type"
 const rawFullPacket uint8 = 0
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-raw", Handler: handleRaw, RequiresSelector: true},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-raw", Handler: handleRaw, RequiresSelector: true},
 	)
 }
 
@@ -55,7 +55,7 @@ func init() {
 //
 // With a type keyword ze writes the marker and the header, and the data carries
 // the message body alone. Without one the data carries the whole packet.
-func handleRaw(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleRaw(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	_, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
@@ -64,7 +64,7 @@ func handleRaw(ctx *pluginserver.CommandContext, validated command.ValidatedArgs
 	// Resolve the selector to one peer. Accepts an address OR a configured peer
 	// name (and any other selector form); the wildcard is refused, since raw
 	// injects bytes into a single session.
-	peerAddr, errResp, err := pluginserver.ResolveSinglePeer(ctx, "raw")
+	peerAddr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "raw")
 	if err != nil {
 		return errResp, err
 	}

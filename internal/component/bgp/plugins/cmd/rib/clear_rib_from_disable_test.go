@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -90,7 +91,7 @@ func attachMockRIBClearOut(t *testing.T, srv *pluginserver.Server, payloadJSON s
 		proc.Stop()
 	})
 
-	for _, res := range srv.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdRibClearOut}}) {
+	for _, res := range srv.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdRibClearOut}}) {
 		require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
 	}
 }
@@ -115,7 +116,7 @@ func TestForwardRibClearOutSumsRIBAndReactorCounts(t *testing.T) {
 		attachMockRIBClearOut(t, srv, `{"resent":3,"refused":1,"peers":2}`)
 
 		resp, err := srv.Dispatcher().Dispatch(
-			&pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
+			&plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
 			cmdRibClearOut+" *",
 		)
 		require.NoError(t, err)
@@ -139,7 +140,7 @@ func TestForwardRibClearOutSumsRIBAndReactorCounts(t *testing.T) {
 		attachMockRIBClearOut(t, srv, `{"resent":5,"refused":0,"peers":1}`)
 
 		resp, err := srv.Dispatcher().Dispatch(
-			&pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
+			&plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
 			cmdRibClearOut+" 10.0.0.2 family ipv4/unicast",
 		)
 		require.NoError(t, err)
@@ -161,12 +162,12 @@ func TestForwardRibClearOutSumsRIBAndReactorCounts(t *testing.T) {
 		srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, mock)
 		require.NoError(t, err)
 		proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
-		for _, res := range srv.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdRibClearOut}}) {
+		for _, res := range srv.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdRibClearOut}}) {
 			require.True(t, res.OK)
 		}
 
 		resp, err := srv.Dispatcher().Dispatch(
-			&pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
+			&plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
 			cmdRibClearOut+" *",
 		)
 		require.NoError(t, err)
@@ -187,7 +188,7 @@ func TestForwardRibClearOutSumsRIBAndReactorCounts(t *testing.T) {
 		attachMockRIBClearOut(t, srv, `{"resent":1,"refused":0,"peers":1}`)
 
 		resp, err := srv.Dispatcher().Dispatch(
-			&pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
+			&plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
 			cmdRibClearOut+" *",
 		)
 		require.ErrorIs(t, err, wantErr)

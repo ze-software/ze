@@ -7,11 +7,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func TestShowRRRPCRegistration(t *testing.T) {
-	allRPCs := pluginserver.AllBuiltinRPCs()
+	allRPCs := plugindispatch.AllBuiltinRPCs()
 
 	var found []string
 	for _, reg := range allRPCs {
@@ -37,7 +37,7 @@ func TestShowRRRPCRegistration(t *testing.T) {
 }
 
 func TestShowRRPluginCommands(t *testing.T) {
-	allRPCs := pluginserver.AllBuiltinRPCs()
+	allRPCs := plugindispatch.AllBuiltinRPCs()
 
 	expected := map[string]string{
 		"ze-bgp:show-rr":       "show rr",

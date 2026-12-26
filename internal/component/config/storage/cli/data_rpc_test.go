@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -53,9 +54,9 @@ func dataArtifact(t *testing.T, name, text string) string {
 	return path
 }
 
-func dataCall(t *testing.T, handler pluginserver.Handler, args ...string) *zePlugin.Response {
+func dataCall(t *testing.T, handler plugindispatch.Handler, args ...string) *zePlugin.Response {
 	t.Helper()
-	response, err := handler(&pluginserver.CommandContext{
+	response, err := handler(&plugindispatch.CommandContext{
 		RequestContext: sourceaccess.WithCommitOrigin(t.Context(), sourceaccess.LocalCommitOrigin()),
 	}, commandtest.Args(args...))
 	require.NoError(t, err)
@@ -76,7 +77,7 @@ func keyArgs(t *testing.T, tokens ...string) command.ValidatedArgs {
 // keyCall runs the key removal handler on tokens judged by keyArgs.
 func keyCall(t *testing.T, tokens ...string) *zePlugin.Response {
 	t.Helper()
-	response, err := handleDataKeyDelete(&pluginserver.CommandContext{}, keyArgs(t, tokens...))
+	response, err := handleDataKeyDelete(&plugindispatch.CommandContext{}, keyArgs(t, tokens...))
 	require.NoError(t, err)
 	return response
 }
@@ -351,7 +352,7 @@ func TestDataCommandsRefuseWithNoStore(t *testing.T) {
 
 	for _, handler := range []struct {
 		name    string
-		handler pluginserver.Handler
+		handler plugindispatch.Handler
 	}{
 		{"request data backup", handleDataBackup},
 		{"request data restore", handleDataRestore},
@@ -361,7 +362,7 @@ func TestDataCommandsRefuseWithNoStore(t *testing.T) {
 		assert.Contains(t, response.Error, handler.name+": this daemon serves no store", handler.name)
 	}
 
-	repair, err := handleDataRepair(&pluginserver.CommandContext{}, repairArgs(t, "path", "/tmp/salvage"))
+	repair, err := handleDataRepair(&plugindispatch.CommandContext{}, repairArgs(t, "path", "/tmp/salvage"))
 	require.NoError(t, err)
 	assert.Equal(t, zePlugin.StatusError, repair.Status)
 	assert.Contains(t, repair.Error, "request data repair: this daemon serves no store")

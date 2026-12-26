@@ -10,7 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -124,7 +124,7 @@ func sessionCandidateCommand(verb string, session *l2tp.SessionSnapshot) string 
 // completeSessionRead offers only cold read qualifiers, using the same original
 // listener inventory as guarded clear. No completion selects a target.
 // Walks are bounded by completed tokens and the existing inventory.
-func completeSessionRead(server *pluginserver.Server, completed []string) []pluginserver.Completion {
+func completeSessionRead(server plugindispatch.Runtime, completed []string) []plugindispatch.Completion {
 	// Each complete qualifier consumes one keyword/value pair (`tunnel-id <tid>`,
 	// `listener <name>`, `expected-id <birth>`). An odd count ends at a keyword
 	// waiting for its value, regardless of whether an earlier listener value

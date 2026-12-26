@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
 )
@@ -19,15 +19,15 @@ import (
 var sampleHostFleetMetrics = host.SampleFleetMetrics
 
 func registerFleetSamples() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-host:show-fleet-source-host",
 			Handler:    handleShowFleetSourceHost,
 		},
 	)
 }
 
-func handleShowFleetSourceHost(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowFleetSourceHost(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	snap := sampleHostFleetMetrics()
 	if err := fleet.ValidateSourceSnapshot(fleet.SampleOwnerHost, &snap); err != nil {
 		return plugin.OperatorErrorResponse(opererr.Wrap(err,

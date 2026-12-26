@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -131,15 +131,15 @@ func registerShowHost() {
 		},
 	)
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-host:show-all",
 			Handler:    handleShowHost,
 		},
 	)
 }
 
-func handleShowHost(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowHost(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	// The handler reads the pipe operations alone. The line reader runs a
 	// word typed after `show host` that names a view as its pipe form and
 	// refuses any other word (the leftover-word refusal), except beside a client flag the command does not declare: it

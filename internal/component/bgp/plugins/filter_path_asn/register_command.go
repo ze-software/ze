@@ -15,7 +15,7 @@ package filter_path_asn
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -29,13 +29,13 @@ func init() {
 	registerRejectASNShapes()
 	registerRejectASNPipeFilters()
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-bgp:show-reject-asn",
 			Handler:       forwardShowRejectASN,
 			PluginCommand: cmdShowRejectASN,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-bgp:show-reject-asn-known-transit-free",
 			Handler:       forwardShowRejectASNTransitFree,
 			PluginCommand: cmdShowRejectASNTransitFree,
@@ -118,11 +118,11 @@ func registerRejectASNShapes() {
 // model declares no leaf for the command, so the dispatcher rewrites one word
 // typed after it into `| limit name <name>` (its default selector) and
 // refuses any other word, with the pipe form as the fix, before this runs.
-func forwardShowRejectASN(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRejectASN(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowRejectASN, nil, ctx.PeerSelector())
 }
 
-func forwardShowRejectASNTransitFree(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRejectASNTransitFree(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowRejectASNTransitFree, args, ctx.PeerSelector())
 }

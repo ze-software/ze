@@ -2339,7 +2339,7 @@ Each line carries its code and its site raises an error event under it, with
 <!-- source: internal/component/plugin/server/request_runtime.go -- noteCollisionAbortFailure -->
 <!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorCommandHandlerHung -->
 <!-- source: internal/component/plugin/server/register.go -- serverEventCodes -->
-<!-- source: internal/component/plugin/server/command_timeout.go -- HungHandlerRecord, HungHandlers -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- HungHandlerRecord, HungHandlers -->
 <!-- source: internal/core/watchdog/doctor_codes.go -- CodeDoctorDaemonStallDetected -->
 <!-- source: internal/core/watchdog/watchdog.go -- Start, Stop, RegisterProbe, Status -->
 <!-- source: internal/component/resolve/cmd/register_doctor_codes.go -- doctorDiagnosticCodes, init -->
@@ -2700,7 +2700,7 @@ plugin's name and no network instance.
 <!-- source: internal/plugins/fib/dummy/register_doctor_codes.go -- holdsRoutesCodeMeta, invalidChangeCodeMeta -->
 <!-- source: internal/component/plugin/doctor/check_reload_records.go -- removalUnrecoveredRows, capabilitiesNotRestoredRows -->
 <!-- source: internal/component/plugin/server/doctor_reload_records.go -- PluginReloadRecords -->
-<!-- source: internal/component/plugin/server/command_events.go -- ensureRollbackFailed -->
+<!-- source: internal/component/plugin/dispatch/command_events.go -- ensureRollbackFailed -->
 <!-- source: internal/component/plugin/server/stop_cleanup_late.go -- stopTransactionLate, recordLateEngines -->
 <!-- source: internal/component/doctor/checks_audit.go -- checkAuditRecordFailed -->
 

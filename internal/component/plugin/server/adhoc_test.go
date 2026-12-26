@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -36,7 +37,7 @@ func testAdHocProcessHandshake(t *testing.T) {
 	// Minimal server with required fields for handshake.
 	s := &Server{
 		subscriptions: newSubscriptionManager(),
-		dispatcher:    NewDispatcher(),
+		dispatcher:    dispatch.NewDispatcher(),
 		registry:      plugin.NewPluginRegistry(),
 		capInjector:   plugin.NewCapabilityInjector(),
 	}
@@ -107,7 +108,7 @@ func TestAdHocProcessRuntime(t *testing.T) {
 	// Server with dispatch-command support.
 	s := &Server{
 		subscriptions: newSubscriptionManager(),
-		dispatcher:    NewDispatcher(),
+		dispatcher:    dispatch.NewDispatcher(),
 		registry:      plugin.NewPluginRegistry(),
 		capInjector:   plugin.NewCapabilityInjector(),
 	}
@@ -180,7 +181,7 @@ func testAdHocInitializerCommandProfile(t *testing.T, abort bool) {
 	const undeclared = "show session totals"
 	s := &Server{
 		subscriptions: newSubscriptionManager(),
-		dispatcher:    NewDispatcher(),
+		dispatcher:    dispatch.NewDispatcher(),
 		registry:      plugin.NewPluginRegistry(),
 		capInjector:   plugin.NewCapabilityInjector(),
 	}
@@ -191,7 +192,7 @@ func testAdHocInitializerCommandProfile(t *testing.T, abort bool) {
 	s.procManager.Store(process.NewProcessManager(nil))
 	s.dispatcher.SetAuthorizer(authz.StoreAuthorizer{Store: authz.NewStore()})
 	var ranAllowed, ranUndeclared bool
-	opts := RegisterOptions{ReadOnly: true}
+	opts := dispatch.RegisterOptions{ReadOnly: true}
 	require.NoError(t, s.dispatcher.RegisterWithOptions(allowed, handlerMarking(&ranAllowed), "", opts))
 	require.NoError(t, s.dispatcher.RegisterWithOptions(undeclared, handlerMarking(&ranUndeclared), "", opts))
 
@@ -344,7 +345,7 @@ func testNewWithIO(t *testing.T) {
 	// Minimal server for handshake.
 	s := &Server{
 		subscriptions: newSubscriptionManager(),
-		dispatcher:    NewDispatcher(),
+		dispatcher:    dispatch.NewDispatcher(),
 		registry:      plugin.NewPluginRegistry(),
 		capInjector:   plugin.NewCapabilityInjector(),
 	}

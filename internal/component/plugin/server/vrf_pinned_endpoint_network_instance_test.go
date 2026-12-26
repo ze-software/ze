@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
@@ -229,16 +230,16 @@ func TestVRFPinnedExternalEndpointFilteringAndStamping(t *testing.T) {
 		t.Cleanup(report.ResetForTest)
 
 		var capturedInstances []string
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		d.SetAuthorizer(authz.StoreAuthorizer{Store: authz.NewStore()})
-		require.NoError(t, d.RegisterWithOptions("send bgp", func(cmdCtx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		require.NoError(t, d.RegisterWithOptions("send bgp", func(cmdCtx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			capturedInstances = append(capturedInstances, cmdCtx.NetworkInstance)
 			return &plugin.Response{Status: plugin.StatusDone, Data: &plugin.RouteResult{Announced: 1}}, nil
-		}, "send bgp", RegisterOptions{ArgDefs: freeTextArgs()}))
-		require.NoError(t, d.RegisterWithOptions("show vrf-pinned-probe", func(cmdCtx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		}, "send bgp", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}))
+		require.NoError(t, d.RegisterWithOptions("show vrf-pinned-probe", func(cmdCtx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			capturedInstances = append(capturedInstances, cmdCtx.NetworkInstance)
 			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"ok": true}}, nil
-		}, "show vrf-pinned-probe", RegisterOptions{}))
+		}, "show vrf-pinned-probe", dispatch.RegisterOptions{}))
 
 		s := &Server{
 			subscriptions: newSubscriptionManager(),

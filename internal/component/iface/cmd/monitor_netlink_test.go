@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -41,17 +41,17 @@ func TestNetlinkMonitorAll_Wiring(t *testing.T) {
 }
 
 func TestNetlinkMonitorDetectedAsStreaming(t *testing.T) {
-	if !pluginserver.IsStreamingCommand("monitor system netlink route") {
+	if !plugindispatch.IsStreamingCommand("monitor system netlink route") {
 		t.Error("monitor system netlink route should be detected as streaming command")
 	}
-	if !pluginserver.IsStreamingCommand("monitor system netlink") {
+	if !plugindispatch.IsStreamingCommand("monitor system netlink") {
 		t.Error("monitor system netlink should be detected as streaming command")
 	}
 }
 
 func TestNetlinkMonitorRPCRegistered(t *testing.T) {
 	found := false
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if r.WireMethod == "ze-iface:monitor-system-netlink" {
 			if r.Handler == nil {
 				t.Error("ze-iface:monitor-system-netlink handler must not be nil")
@@ -160,7 +160,7 @@ func TestNetlinkMonitorRefusesSecondGroup(t *testing.T) {
 // streamingLookup is lookupStreamingLine for a test that expects the
 // arguments to be accepted: it fails the test on a refusal and answers the
 // judged tokens.
-func streamingLookup(t *testing.T, input string) (pluginserver.StreamingHandler, []string) {
+func streamingLookup(t *testing.T, input string) (plugindispatch.StreamingHandler, []string) {
 	t.Helper()
 	handler, validated, err := lookupStreamingLine(input)
 	if err != nil {
@@ -205,10 +205,10 @@ func TestNetlinkMonitorStreamGroup(t *testing.T) {
 // looks its handler up from that line (pluginserver.GetStreamingHandlerRendered):
 // the read a stream route makes, then the one lookup, a refused read answered
 // first.
-func lookupStreamingLine(input string) (pluginserver.StreamingHandler, command.ValidatedArgs, error) {
+func lookupStreamingLine(input string) (plugindispatch.StreamingHandler, command.ValidatedArgs, error) {
 	line, err := command.ReadStreamLine(input, command.StreamRenderingEngine)
 	if err != nil {
 		return nil, command.ValidatedArgs{}, err
 	}
-	return pluginserver.GetStreamingHandlerRendered(&line)
+	return plugindispatch.GetStreamingHandlerRendered(&line)
 }

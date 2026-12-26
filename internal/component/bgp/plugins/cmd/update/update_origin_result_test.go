@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -37,7 +38,7 @@ func TestUpdateRouteConsumesSuppressedOriginBatchResult(t *testing.T) {
 	receipt := rpc.RouteAdmission{Family: "ipv4/unicast", KeyNLRI: []byte{24, 10, 0, 0}, Destination: "192.0.2.7", PeerOwner: 17, Generation: 3,
 		Outcome: rpc.RouteAdmissionRetained, Disposition: rpc.RouteAdmissionSuppressedSelection}
 	reactor := &originResultReactor{mockReactorBatch: &mockReactorBatch{}, announceResult: &rpc.UpdateRouteOutput{Admissions: []rpc.RouteAdmission{receipt}}}
-	ctx := &pluginserver.CommandContext{Server: mustNewServer(&pluginserver.ServerConfig{}, reactor), Peer: "192.0.2.7"}
+	ctx := &plugindispatch.CommandContext{Server: mustNewServer(&pluginserver.ServerConfig{}, reactor), Peer: "192.0.2.7"}
 	response, err := handleUpdateText(ctx, []string{"nhop", "self", "nlri", "add", "10.0.0.0/24"})
 	require.NoError(t, err)
 	require.NotNil(t, response)
@@ -58,7 +59,7 @@ func TestUpdateRouteOriginResultKeepsWithheldAndPartialFailure(t *testing.T) {
 				reactor.withdrawCause = route.ErrWithdrawWithheld
 				reactor.withdrawResult = &rpc.UpdateRouteOutput{Withdrawn: 1}
 			}
-			ctx := &pluginserver.CommandContext{Server: mustNewServer(&pluginserver.ServerConfig{}, reactor), Peer: "192.0.2.7"}
+			ctx := &plugindispatch.CommandContext{Server: mustNewServer(&pluginserver.ServerConfig{}, reactor), Peer: "192.0.2.7"}
 			response, err := handleUpdateText(ctx, []string{"nhop", "self", "nlri", "add", "10.0.0.0/24", "del", "10.0.1.0/24"})
 			require.NotNil(t, response)
 			result, ok := response.Data.(*plugin.RouteResult)

@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -276,7 +277,7 @@ func TestRejectedScopeHoldsDownABootDropItStarted(t *testing.T) {
 			require.True(t, recorded, "the reason boot recorded returns")
 			assert.Equal(t, bootReason, reason)
 
-			resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", optProvider))
+			resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", optProvider))
 			require.Equal(t, plugin.StatusDone, resp.Status, "the restart handle survives the refused reload: %s", resp.Error)
 			assertRunning(t, pm, optProvider)
 		})

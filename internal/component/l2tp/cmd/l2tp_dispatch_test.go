@@ -18,7 +18,7 @@ import (
 	l2tppkg "github.com/ze-software/ze/internal/component/l2tp"
 	_ "github.com/ze-software/ze/internal/component/l2tp/cmd/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -123,7 +123,7 @@ func TestL2TPUnjudgedLimitIDIsInternalFault(t *testing.T) {
 	})
 	for _, tc := range []struct {
 		path    string
-		handler pluginserver.Handler
+		handler plugindispatch.Handler
 	}{
 		{cmdShowL2TPTunnel, handleTunnel},
 		{cmdShowL2TPSession, handleSession},
@@ -196,7 +196,7 @@ func TestL2TPPositionalIDBesidePipeIsTwoIDs(t *testing.T) {
 	publishFake(t, &fakeService{})
 	for _, tc := range []struct {
 		path    string
-		handler pluginserver.Handler
+		handler plugindispatch.Handler
 	}{
 		{cmdShowL2TPTunnelHistory, handleTunnelHistory},
 		{cmdShowL2TPReliable, handleReliable},

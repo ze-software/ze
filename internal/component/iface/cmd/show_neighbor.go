@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -56,12 +56,12 @@ func init() {
 	command.RegisterColumns([]string{cmdShowArp}, neighborCols)
 	command.RegisterAddressFields([]string{cmdShowArp}, fieldAddress)
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-iface:show-neighbor",
 			Handler:    handleShowNeighbor,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-iface:show-arp",
 			Handler:    handleShowArp,
 		},
@@ -73,7 +73,7 @@ func init() {
 // `| limit family <ipv4|ipv6|any|all>`. It reads pipes only: the dispatcher
 // rewrites a word typed after the command into `| limit family`, refuses any
 // other, and judges the family by its neighbor-family kind before this runs.
-func handleShowNeighbor(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowNeighbor(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	families := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyFamily)
 	if len(families) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -110,7 +110,7 @@ func handleShowNeighbor(_ *pluginserver.CommandContext, validated command.Valida
 // ARP is an IPv4 protocol, so this view never shows IPv6 ND entries; use
 // `show neighbor` for both families or `show neighbor | limit family ipv6` for
 // ND. It takes no argument.
-func handleShowArp(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowArp(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) > 0 {
 		return plugin.OperatorErrorResponse(opererr.New(

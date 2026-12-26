@@ -21,7 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/probe"
 )
 
@@ -137,7 +137,7 @@ func TestResolveTracerouteReadsSourceAndDestinationInAnyOrder(t *testing.T) {
 // timeout is refused as a host that does not resolve, quoting its name.
 // PREVENTS: the handler reading the host name as the timeout keyword.
 func TestTracerouteDestinationThroughTheHandlers(t *testing.T) {
-	for path, handler := range map[string]pluginserver.Handler{
+	for path, handler := range map[string]plugindispatch.Handler{
 		showTraceroutePath:    handleTraceroute,
 		pathResolveTraceroute: handleResolveTraceroute,
 	} {
@@ -146,11 +146,11 @@ func TestTracerouteDestinationThroughTheHandlers(t *testing.T) {
 			opened := recordingOpener(t)
 			// The fake socket cannot set a TTL, so the trace itself fails after
 			// the open: the open is the proof that the target was read.
-			_, err := handler(&pluginserver.CommandContext{}, modelArgs(t, path, probe.Destination, "192.0.2.1", "max-hops", "1"))
+			_, err := handler(&plugindispatch.CommandContext{}, modelArgs(t, path, probe.Destination, "192.0.2.1", "max-hops", "1"))
 			require.NoError(t, err)
 			assert.Equal(t, probe.DFOff, *opened, "no socket was opened for the target")
 
-			resp, err := handler(&pluginserver.CommandContext{}, modelArgs(t, path, probe.Destination, "timeout"))
+			resp, err := handler(&plugindispatch.CommandContext{}, modelArgs(t, path, probe.Destination, "timeout"))
 			require.NoError(t, err)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 			assert.Contains(t, resp.Error, `invalid target "timeout"`)
@@ -169,13 +169,13 @@ func TestTracerouteZone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "fe80::1%"+lo.Name, req.target.String())
 
-	for path, handler := range map[string]pluginserver.Handler{
+	for path, handler := range map[string]plugindispatch.Handler{
 		showTraceroutePath:    handleTraceroute,
 		pathResolveTraceroute: handleResolveTraceroute,
 		showProbeRoundPath:    handleProbeRound,
 	} {
 		opened := recordingOpener(t)
-		resp, err := handler(&pluginserver.CommandContext{}, modelArgs(t, path, "fe80::1%ze-no-such-if"))
+		resp, err := handler(&plugindispatch.CommandContext{}, modelArgs(t, path, "fe80::1%ze-no-such-if"))
 		require.NoError(t, err, path)
 		assert.Equal(t, plugin.StatusError, resp.Status, path)
 		assert.Contains(t, resp.Error, `no interface has the name or index "ze-no-such-if"`, path)
@@ -195,7 +195,7 @@ func TestTracerouteAnswersAnOperatorErrorWhole(t *testing.T) {
 	const zone, noZone = "fe80::1%ze-no-such-if", `no interface has the name or index "ze-no-such-if"`
 	for _, tc := range []struct {
 		path    string
-		handler pluginserver.Handler
+		handler plugindispatch.Handler
 		words   []string
 		problem string
 	}{
@@ -209,7 +209,7 @@ func TestTracerouteAnswersAnOperatorErrorWhole(t *testing.T) {
 		},
 	} {
 		opened := recordingOpener(t)
-		resp, err := tc.handler(&pluginserver.CommandContext{}, modelArgs(t, tc.path, tc.words...))
+		resp, err := tc.handler(&plugindispatch.CommandContext{}, modelArgs(t, tc.path, tc.words...))
 		require.NoError(t, err, tc.path)
 		assert.Equal(t, plugin.StatusError, resp.Status, tc.path)
 		assert.True(t, strings.HasPrefix(resp.Error, tc.problem), "%s: refusal %q", tc.path, resp.Error)

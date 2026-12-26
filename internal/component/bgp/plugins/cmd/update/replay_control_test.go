@@ -11,6 +11,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
@@ -292,7 +293,7 @@ func TestDispatchNLRIGroupsPureReplayControl(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx := &pluginserver.CommandContext{
+		ctx := &plugindispatch.CommandContext{
 			Server: mustNewServer(&pluginserver.ServerConfig{}, stub),
 			Peer:   "192.0.2.7",
 			Sender: sender,
@@ -333,7 +334,7 @@ func TestDispatchNLRIGroupsPureReplayControl(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx := &pluginserver.CommandContext{
+		ctx := &plugindispatch.CommandContext{
 			Server: mustNewServer(&pluginserver.ServerConfig{}, stub),
 			Peer:   "192.0.2.7",
 			Sender: sender,

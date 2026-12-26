@@ -662,7 +662,7 @@ The daemon can serve local commands such as `show env list`,
 `show doctor` (the daemon form of `ze doctor`). Configuration file
 arguments refer to the daemon's configuration directories. A client
 cannot use stdin for those files. See [daemon commands](../../architecture/api/commands.md).
-<!-- source: internal/component/plugin/server/local_bridge.go -- loadLocalData -->
+<!-- source: internal/component/plugin/dispatch/local_bridge.go -- loadLocalData -->
 <!-- source: cmd/ze/hub/command_meta.go -- buildCommandMeta -->
 <!-- source: internal/component/command/caller_path.go -- CallerPath -->
 

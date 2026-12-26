@@ -18,8 +18,8 @@ import (
 	cli "github.com/ze-software/ze/internal/component/cli/client"
 	"github.com/ze-software/ze/internal/component/command"
 	_ "github.com/ze-software/ze/internal/component/doctor"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
 	// Offline command packages are the direct registration half of
 	// cmd/ze/ze_core_dispatch.go. The live product and this catalog must compose
@@ -141,7 +141,7 @@ func Collect() ([]Entry, error) {
 				continue
 			}
 			mode := "daemon"
-			if pluginserver.IsReadOnlyPath(cliPath) {
+			if plugindispatch.IsReadOnlyPath(cliPath) {
 				mode = "read-only"
 			}
 			// A local handler at the same path (local data, or a local
@@ -293,7 +293,7 @@ func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.N
 				continue
 			}
 			mode := "daemon"
-			if pluginserver.IsReadOnlyPath(decl.Name) {
+			if plugindispatch.IsReadOnlyPath(decl.Name) {
 				mode = "read-only"
 			}
 			entry := Entry{
@@ -513,7 +513,7 @@ func argumentKind(kind command.ArgKind) string {
 // Collect.
 func pipeOperationsFor(path string, declared command.Declared, wireToPaths map[string][]string) ([]command.PipeOperationEntry, string) {
 	daemonServes := func(candidate string) bool {
-		for _, registration := range pluginserver.AllBuiltinRPCs() {
+		for _, registration := range plugindispatch.AllBuiltinRPCs() {
 			if registration.Handler != nil && slices.Contains(wireToPaths[registration.WireMethod], candidate) {
 				return true
 			}

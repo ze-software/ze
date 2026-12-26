@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -103,7 +104,7 @@ func TestFixtureOperatorCommandIsAuthorizedAndAccounted(t *testing.T) {
 	srv := operatorAAAServer(t, policy, accounting)
 
 	response, err := llgrWriterDispatch(t, srv, operatorDeniedCommand)
-	require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 	require.NotNil(t, response)
 	require.Equal(t, plugin.StatusError, response.Status)
 	require.False(t, ribevents.ValidationEnabled(), "a refused command must not reach its plugin")

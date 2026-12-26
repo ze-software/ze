@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -38,7 +38,7 @@ func usageRefusal(form string) (*plugin.Response, error) {
 		"The line does not give every value of this command in its place, so nothing was changed", form)), nil
 }
 
-func handleCreateTyped(ctx *pluginserver.CommandContext, ifType string, create func(string) error) (*plugin.Response, error) {
+func handleCreateTyped(ctx *plugindispatch.CommandContext, ifType string, create func(string) error) (*plugin.Response, error) {
 	name := ctx.Selector("name")
 	if name == "" {
 		var tb textbuf.Buffer
@@ -63,7 +63,7 @@ func handleCreateTyped(ctx *pluginserver.CommandContext, ifType string, create f
 	}, nil
 }
 
-func handleCreateDummy(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func handleCreateDummy(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	return handleCreateTyped(ctx, "dummy", iface.CreateDummy)
 }
 
@@ -81,7 +81,7 @@ const ifTypeVeth = "veth"
 // The peer name is closed over rather than passed as a second create argument
 // because handleCreateTyped owns the exists/type-conflict/report shape and only
 // varies by the name-keyed constructor.
-func handleCreateVeth(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCreateVeth(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := ctx.ArgsOrSelector(validated.Tokens(), leafPeer)
 	if ctx.Selector("name") == "" || len(args) == 0 {
 		return usageRefusal("create interface veth name <name> <peer>")
@@ -92,11 +92,11 @@ func handleCreateVeth(ctx *pluginserver.CommandContext, validated command.Valida
 	})
 }
 
-func handleCreateBridge(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func handleCreateBridge(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	return handleCreateTyped(ctx, "bridge", iface.CreateBridge)
 }
 
-func handleDelete(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func handleDelete(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	name := ctx.Selector("name")
 	if name == "" {
 		return usageRefusal("delete interface name <name>")
@@ -111,7 +111,7 @@ func handleDelete(ctx *pluginserver.CommandContext, args command.ValidatedArgs) 
 	}, nil
 }
 
-func handleAddrAdd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleAddrAdd(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := ctx.ArgsOrSelector(validated.Tokens(), leafPrefix)
 	name := ctx.Selector("name")
 	if name == "" || len(args) == 0 {
@@ -128,7 +128,7 @@ func handleAddrAdd(ctx *pluginserver.CommandContext, validated command.Validated
 	}, nil
 }
 
-func handleAddrDel(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleAddrDel(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := ctx.ArgsOrSelector(validated.Tokens(), leafPrefix)
 	name := ctx.Selector("name")
 	if name == "" || len(args) == 0 {
@@ -163,7 +163,7 @@ func parseVID(token string) (int, error) {
 	return vid, nil
 }
 
-func handleUnitAdd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleUnitAdd(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := ctx.ArgsOrSelector(validated.Tokens(), leafVID)
 	name := ctx.Selector("name")
 	if name == "" || len(args) == 0 {
@@ -183,7 +183,7 @@ func handleUnitAdd(ctx *pluginserver.CommandContext, validated command.Validated
 	}, nil
 }
 
-func handleUnitDel(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleUnitDel(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := ctx.ArgsOrSelector(validated.Tokens(), leafVID)
 	name := ctx.Selector("name")
 	if name == "" || len(args) == 0 {

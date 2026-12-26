@@ -20,7 +20,7 @@ import (
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
@@ -153,10 +153,10 @@ func importAsConsole(t *testing.T, name, text string) *zePlugin.Response {
 	}
 	validated, err := command.ValidateArgs([]string{"name", name, "content", base64.StdEncoding.EncodeToString([]byte(text))}, defs, nil)
 	require.NoError(t, err)
-	console := &pluginserver.CommandContext{
+	console := &plugindispatch.CommandContext{
 		RequestContext: sourceaccess.WithCommitOrigin(t.Context(), sourceaccess.LocalCommitOrigin()),
 	}
-	for _, registration := range pluginserver.AllBuiltinRPCs() {
+	for _, registration := range plugindispatch.AllBuiltinRPCs() {
 		if registration.WireMethod == hubFreezeImportMethod {
 			response, err := registration.Handler(console, validated)
 			require.NoError(t, err)

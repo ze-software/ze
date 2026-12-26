@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -71,8 +71,8 @@ func init() {
 		},
 	)
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: wireShowDdos,
 			Handler:    handleShowDdos,
 		},
@@ -85,7 +85,7 @@ func init() {
 // ddos` declares no leaf, so the dispatcher rewrites a lone view word (`show
 // ddos status`, `show ddos incidents`) into its pipe stage and refuses every
 // other word before this runs.
-func handleShowDdos(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowDdos(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()
 	hasStatus := command.HasPipeOperation(ops, pipeOpStatus)
 	hasSummary := command.HasPipeOperation(ops, pipeOpSummary)

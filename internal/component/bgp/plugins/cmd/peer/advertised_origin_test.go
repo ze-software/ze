@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -76,7 +77,7 @@ func TestRibClearAdvertisedPreservesOriginProducerContext(t *testing.T) {
 	require.NoError(t, err)
 
 	sender := plugin.SenderOf(pluginName)
-	cmdCtx := &pluginserver.CommandContext{
+	cmdCtx := &plugindispatch.CommandContext{
 		Server:         server,
 		Process:        proc,
 		RequestContext: t.Context(),

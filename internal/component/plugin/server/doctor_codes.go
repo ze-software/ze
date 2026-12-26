@@ -9,14 +9,8 @@ import (
 )
 
 const (
-	// CodeDoctorPluginAnswerUndelivered is the doctor diagnostic code "doctor-plugin-answer-undelivered".
-	CodeDoctorPluginAnswerUndelivered = "doctor-plugin-answer-undelivered"
 	// CodeDoctorPluginDrainIncomplete is the doctor diagnostic code "doctor-plugin-drain-incomplete".
 	CodeDoctorPluginDrainIncomplete = "doctor-plugin-drain-incomplete"
-	// CodeDoctorCommandEnsureRollbackFailed is the doctor diagnostic code "doctor-command-ensure-rollback-failed".
-	CodeDoctorCommandEnsureRollbackFailed = "doctor-command-ensure-rollback-failed"
-	// CodeDoctorCommandHandlerHung is the doctor diagnostic code "doctor-command-handler-hung".
-	CodeDoctorCommandHandlerHung = "doctor-command-handler-hung"
 	// CodeDoctorConfigReloadRefused is the doctor diagnostic code "doctor-config-reload-refused".
 	CodeDoctorConfigReloadRefused = "doctor-config-reload-refused"
 	// CodeDoctorPluginConfigUnapplied is the doctor diagnostic code "doctor-plugin-config-unapplied".
@@ -56,33 +50,11 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, "ze show diagnostic doctor-plugin-connect-back-refused"},
 	},
 	{
-		Code:  CodeDoctorPluginAnswerUndelivered,
-		Title: "Answer to a plugin not delivered",
-		Description: "The daemon could not deliver its answer to a plugin's request, so the plugin waits for it until its timeout or goes on without it. " +
-			"The event names the plugin and the request. " +
-			"The code also reports an answer a plugin gave to a command and ze could not read: the caller gets an error in its place, and the command may have taken effect.",
-		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic doctor-plugin-answer-undelivered"},
-	},
-	{
 		Code:  CodeDoctorPluginDrainIncomplete,
 		Title: "Plugin work not drained",
 		Description: "At a stop or a reload the daemon did not finish draining the work queued for a plugin before it went on, so what was still queued was dropped. " +
 			"The event names the plugin and what was left.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic doctor-plugin-drain-incomplete"},
-	},
-	{
-		Code:  CodeDoctorCommandEnsureRollbackFailed,
-		Title: "Config parent created for a command was not removed",
-		Description: "A command created a missing config parent before it ran, the command failed, and removing that parent again failed, so an empty parent stays in the configuration. " +
-			"The event names its path; delete it with the delete command for that path.",
-		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic doctor-command-ensure-rollback-failed"},
-	},
-	{
-		Code:  CodeDoctorCommandHandlerHung,
-		Title: "Command handler timed out",
-		Description: "A builtin command handler did not return before its execution deadline, so the dispatcher returned a timeout error to the caller instead of wedging the session. " +
-			"The event names the command and operation ID. Inspect blocked goroutines and watchdog output to find what the handler is waiting on.",
-		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show system goroutines | limit mode blocked", "ze show system watchdog", "ze show diagnostic doctor-command-handler-hung"},
 	},
 	{
 		Code:  CodeDoctorConfigReloadRefused,

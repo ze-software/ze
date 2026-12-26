@@ -6,7 +6,7 @@ package l2tp
 
 import (
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // serviceAbsence explains an L2TP command that found no published service.
@@ -15,7 +15,7 @@ import (
 // (ze-l2tp-conf.yang), so the fix after start is the leaf plus a restart. A
 // block the hub refused at start is reported under ze doctor
 // (cmd/ze/hub/service_not_started.go), which the why names.
-var serviceAbsence = pluginserver.SubsystemAbsence{
+var serviceAbsence = plugindispatch.SubsystemAbsence{
 	Problem:       "l2tp: subsystem not running",
 	Subject:       "L2TP",
 	StatusCommand: "show l2tp",
@@ -33,6 +33,6 @@ var serviceAbsence = pluginserver.SubsystemAbsence{
 // ServiceUnavailableResponse answers an L2TP command, reached through ctx,
 // that found LookupService nil: it tells a daemon still starting its
 // subsystems from one that runs without L2TP, and names the fix for each.
-func ServiceUnavailableResponse(ctx *pluginserver.CommandContext) *plugin.Response {
+func ServiceUnavailableResponse(ctx *plugindispatch.CommandContext) *plugin.Response {
 	return serviceAbsence.Response(ctx)
 }

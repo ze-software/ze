@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/iface"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// Trigger every module and RPC registration, so the dispatcher under test
 	// holds the handlers and the schema the daemon holds.
@@ -22,12 +22,12 @@ import (
 // ifaceDispatcher answers a dispatcher loaded the way the daemon loads its
 // builtins: every registered RPC at the path its YANG declares, with the
 // argument definitions the same schema declares.
-func ifaceDispatcher(t *testing.T) *pluginserver.Dispatcher {
+func ifaceDispatcher(t *testing.T) *plugindispatch.Dispatcher {
 	t.Helper()
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load the embedded YANG modules")
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(d, yang.WireMethodToPath(loader),
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(d, yang.WireMethodToPath(loader),
 		yang.PathToDescription(loader), yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)))
 	return d
 }
@@ -46,13 +46,13 @@ func ifaceDispatcher(t *testing.T) *pluginserver.Dispatcher {
 func TestClearInterfaceCountersBareIsRefused(t *testing.T) {
 	d := ifaceDispatcher(t)
 
-	_, err := d.Dispatch(&pluginserver.CommandContext{}, "clear interface counters")
-	var incomplete *pluginserver.IncompleteCommandError
+	_, err := d.Dispatch(&plugindispatch.CommandContext{}, "clear interface counters")
+	var incomplete *plugindispatch.IncompleteCommandError
 	require.True(t, errors.As(err, &incomplete), "want IncompleteCommandError, got %T: %v", err, err)
 	assert.Contains(t, incomplete.Forms, "clear interface counters all")
 	assert.Contains(t, err.Error(), "\n  clear interface counters all")
 
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, "clear interface counters all")
+	resp, err := d.Dispatch(&plugindispatch.CommandContext{}, "clear interface counters all")
 	require.False(t, errors.As(err, &incomplete), "the whole form was refused as incomplete: %v", err)
 	require.NoError(t, err)
 	require.NotNil(t, resp)

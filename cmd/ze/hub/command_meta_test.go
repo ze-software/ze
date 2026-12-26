@@ -9,7 +9,7 @@ import (
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/test/externalyang"
 )
 
@@ -26,10 +26,10 @@ import (
 func TestBuildCommandMeta_DedupesPluginProxiedCommand(t *testing.T) {
 	const name = "show isis neighbor"
 
-	dispatcher := []*pluginserver.Command{
+	dispatcher := []*plugindispatch.Command{
 		{Name: name, ShortHelp: "Show IS-IS neighbors", ReadOnly: true},
 	}
-	plugin := []*pluginserver.RegisteredCommand{
+	plugin := []*plugindispatch.RegisteredCommand{
 		{Name: name, LowerName: name, ShortHelp: "plugin-side description"},
 	}
 
@@ -65,8 +65,8 @@ func TestBuildCommandMeta_DedupesPluginProxiedCommand(t *testing.T) {
 // PREVENTS: a case difference between the YANG path and the plugin's
 // CommandDecl reintroducing the duplicate the dedupe exists to remove.
 func TestBuildCommandMeta_DedupeIsCaseInsensitive(t *testing.T) {
-	dispatcher := []*pluginserver.Command{{Name: "show isis neighbor"}}
-	plugin := []*pluginserver.RegisteredCommand{{Name: "Show ISIS Neighbor"}}
+	dispatcher := []*plugindispatch.Command{{Name: "show isis neighbor"}}
+	plugin := []*plugindispatch.RegisteredCommand{{Name: "Show ISIS Neighbor"}}
 
 	if got := buildCommandMeta(dispatcher, plugin, nil, nil, nil); len(got) != 1 {
 		t.Fatalf("merged list length = %d, want 1; entries = %+v", len(got), got)
@@ -83,8 +83,8 @@ func TestBuildCommandMeta_PluginDuplicateFillsNoHelp(t *testing.T) {
 	const name = "show isis hostname"
 
 	got := buildCommandMeta(
-		[]*pluginserver.Command{{Name: name, ShortHelp: ""}},
-		[]*pluginserver.RegisteredCommand{{Name: name, ShortHelp: "plugin help", Description: "plugin explanation"}},
+		[]*plugindispatch.Command{{Name: name, ShortHelp: ""}},
+		[]*plugindispatch.RegisteredCommand{{Name: name, ShortHelp: "plugin help", Description: "plugin explanation"}},
 		nil, nil, nil)
 
 	if len(got) != 1 {
@@ -103,8 +103,8 @@ func TestBuildCommandMeta_PluginDuplicateFillsNoHelp(t *testing.T) {
 // would silently shrink the tool surface.
 func TestBuildCommandMeta_KeepsPluginOnlyCommand(t *testing.T) {
 	got := buildCommandMeta(
-		[]*pluginserver.Command{{Name: "show bgp"}},
-		[]*pluginserver.RegisteredCommand{{Name: "show widget status", ShortHelp: "widget"}},
+		[]*plugindispatch.Command{{Name: "show bgp"}},
+		[]*plugindispatch.RegisteredCommand{{Name: "show widget status", ShortHelp: "widget"}},
 		nil, nil, nil)
 
 	if len(got) != 2 {
@@ -126,12 +126,12 @@ func TestBuildCommandMeta_KeepsPluginOnlyCommand(t *testing.T) {
 // reaching consumers that cache and diff this list. Feeding the same set in two
 // different orders is what a map's randomized iteration does in practice.
 func TestBuildCommandMeta_OrderIsDeterministic(t *testing.T) {
-	forward := []*pluginserver.Command{
+	forward := []*plugindispatch.Command{
 		{Name: "show bgp"},
 		{Name: "clear isis counters"},
 		{Name: "show isis neighbor"},
 	}
-	reversed := []*pluginserver.Command{
+	reversed := []*plugindispatch.Command{
 		{Name: "show isis neighbor"},
 		{Name: "clear isis counters"},
 		{Name: "show bgp"},
@@ -166,8 +166,8 @@ func TestBuildCommandMeta_OrderIsDeterministic(t *testing.T) {
 // The completion tree hid the command, and every MCP client still saw it.
 func TestBuildCommandMeta_SkipsHiddenPluginCommand(t *testing.T) {
 	got := buildCommandMeta(
-		[]*pluginserver.Command{{Name: "show bgp"}},
-		[]*pluginserver.RegisteredCommand{
+		[]*plugindispatch.Command{{Name: "show bgp"}},
+		[]*plugindispatch.RegisteredCommand{
 			{Name: "show widget status", ShortHelp: "visible one"},
 			{Name: "show widget secret", ShortHelp: "hidden one", Hidden: true},
 		},
@@ -198,8 +198,8 @@ func TestBuildCommandMeta_HiddenPluginCommandDoesNotFillHelp(t *testing.T) {
 	const name = "show widget status"
 
 	got := buildCommandMeta(
-		[]*pluginserver.Command{{Name: name, ShortHelp: ""}},
-		[]*pluginserver.RegisteredCommand{{Name: name, ShortHelp: "hidden help", Hidden: true}},
+		[]*plugindispatch.Command{{Name: name, ShortHelp: ""}},
+		[]*plugindispatch.RegisteredCommand{{Name: name, ShortHelp: "hidden help", Hidden: true}},
 		nil, nil, nil)
 
 	if len(got) != 1 {
@@ -217,8 +217,8 @@ func TestBuildCommandMeta_UIResourceSurvivesDedupe(t *testing.T) {
 	const name = "show bgp peer list"
 
 	got := buildCommandMeta(
-		[]*pluginserver.Command{{Name: name}},
-		[]*pluginserver.RegisteredCommand{{Name: name}},
+		[]*plugindispatch.Command{{Name: name}},
+		[]*plugindispatch.RegisteredCommand{{Name: name}},
 		nil, nil,
 		map[string]yangloader.UIResourceEntry{
 			"show bgp peer": {Path: "bgp-peer/index.html", Permissions: "none", CSP: "default-src 'self'"},
@@ -253,11 +253,11 @@ func TestBuildCommandMetaCarriesBothHelpTexts(t *testing.T) {
 	const pluginOnly = "widget clear"
 
 	got := buildCommandMeta(
-		[]*pluginserver.Command{
+		[]*plugindispatch.Command{
 			{Name: yangOnly, ShortHelp: "List the IS-IS neighbors.", Description: "One row for each adjacency.\nThe hold time is what the neighbor advertised."},
 			{Name: halfEach, ShortHelp: "Show the widget state."},
 		},
-		[]*pluginserver.RegisteredCommand{
+		[]*plugindispatch.RegisteredCommand{
 			{Name: halfEach, ShortHelp: "plugin summary", Description: "The widget count is since the last clear."},
 			{Name: pluginOnly, ShortHelp: "Clear the widget counters.", Description: "The counters restart at zero."},
 		},
@@ -392,7 +392,7 @@ module ze-fixture-api {
 func TestBuildCommandMetaCarriesTheAnchorOfARegisteredArgument(t *testing.T) {
 	const name = "peer announce unicast"
 	got := buildCommandMeta(
-		[]*pluginserver.Command{{Name: name, ArgDefs: []command.ArgDef{
+		[]*plugindispatch.Command{{Name: name, ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Anchor: "peer"})),
 			commandtest.Must(command.NewStringArg("prefix", nil, nil, command.ArgOptions{})),
 		}}},
@@ -469,7 +469,7 @@ func TestBuildCommandMetaGivesAPluginOnlyCommandItsRPCParameters(t *testing.T) {
 		Description: "The target name, from 1 to 16 characters.", Required: true,
 	}}}
 	got := buildCommandMeta(nil,
-		[]*pluginserver.RegisteredCommand{{Name: name, ShortHelp: "summary"}},
+		[]*plugindispatch.RegisteredCommand{{Name: name, ShortHelp: "summary"}},
 		params, map[string]string{name: "forbidden"}, nil)
 	if len(got) != 1 {
 		t.Fatalf("got %+v, want the one plugin command", got)

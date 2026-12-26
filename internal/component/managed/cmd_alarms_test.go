@@ -28,7 +28,7 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/pkg/fleet"
 )
@@ -191,7 +191,7 @@ func TestFleetAlarmCommandRegistrationAndCompletion(t *testing.T) {
 // PREVENTS: nil-pointer panics or silent empty responses when not serving.
 func TestShowFleetAlarmNotServingRefusal(t *testing.T) {
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	for _, line := range []string{
 		fleetAlarmPath,
@@ -217,7 +217,7 @@ func TestShowFleetAlarmPipeValidationRefusals(t *testing.T) {
 	base := time.Now().UTC().Truncate(time.Second)
 	startAlarmCommandsServer(t, newTestStepClock(base), "edge-01", "edge-02")
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	refusals := []struct {
 		line string
@@ -304,7 +304,7 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	clk := newTestStepClock(base)
 	addr := startAlarmCommandsServer(t, clk, "edge-01", "edge-02")
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	// Empty state first: ensure alarms slice is non-nil [] and generic pipes work on empty envelope.
 	emptyPage := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath)
@@ -521,7 +521,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	})
 
 	server := registryDispatcher(t)
-	adminCtx := &pluginserver.CommandContext{Server: server}
+	adminCtx := &plugindispatch.CommandContext{Server: server}
 
 	// 1. Unrestricted history read of edge-01 returns both open and closed events.
 	hist := decodePipeData[managedhub.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01")
@@ -643,7 +643,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 
 	// 5. RBAC device scoping: west-op sees edge-* only, never core-01.
 	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: buildAlarmScopeTestStore()})
-	westCtx := &pluginserver.CommandContext{Server: server, Username: "west-op"}
+	westCtx := &plugindispatch.CommandContext{Server: server, Username: "west-op"}
 
 	westOpen := decodePipeData[managedhub.AlarmListPage](t, server, westCtx, fleetAlarmPath)
 	assert.Equal(t, 1, westOpen.Total, "west-op must see only edge-01 ntp alarm, not core-01")
@@ -723,7 +723,7 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	clk := newTestStepClock(base)
 	addr := startAlarmCommandsServer(t, clk, "edge-01")
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	alarms, err := managedhub.ManagedAlarms()
 	require.NoError(t, err)

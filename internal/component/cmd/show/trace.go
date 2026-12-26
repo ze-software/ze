@@ -9,7 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/flightrec"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -28,7 +28,7 @@ const (
 // metadata, or one snapshot's trace bytes when narrowed with `| limit id <id>`.
 // A word typed after the command is its `| limit id` value, rewritten by the
 // dispatcher (the default selector in register_limit_kinds.go).
-func handleShowSystemTrace(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemTrace(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	id, hasID, refusal := extractLimitKeyValue(validated.PipeOperations(), limitKeyID, tracePipeExample)
 	if refusal != nil {
 		return refusal, nil
@@ -95,7 +95,7 @@ func showSystemTraceSnapshot(id string) (*plugin.Response, error) {
 	}, nil
 }
 
-func handleRequestSystemTraceSnapshot(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleRequestSystemTraceSnapshot(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	meta, err := flightrec.CaptureNow("operator-request", "manual snapshot")
 	if err != nil {
 		return plugin.OperatorErrorResponse(opererr.Wrap(

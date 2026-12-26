@@ -14,12 +14,13 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/redact"
 )
 
 // handlerMarking returns a handler that records it ran in *ran.
-func handlerMarking(ran *bool) Handler {
-	return func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handlerMarking(ran *bool) dispatch.Handler {
+	return func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		*ran = true
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
 	}
@@ -28,33 +29,33 @@ func handlerMarking(ran *bool) Handler {
 // TestDispatcherRefusesADuplicateName proves a second builtin cannot take a
 // command name another builtin holds.
 //
-// VALIDATES: AC-11. RegisterWithOptions returns ErrCommandHeld for a name
+// VALIDATES: AC-11. RegisterWithOptions returns dispatch.ErrCommandHeld for a name
 // already held, case-insensitively, the message names the holding owner, and
 // the holder's handler stays the one that runs. Register refuses the same way
 // and names a holder that declared no owner as such.
 // PREVENTS: the silent last-init()-wins overwrite of d.commands, where one
 // component's handler replaced another's with no error and no log.
 func TestDispatcherRefusesADuplicateName(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var firstRan, secondRan bool
-	if err := d.RegisterWithOptions("show alpha", handlerMarking(&firstRan), "", RegisterOptions{Owner: "ze-alpha:show"}); err != nil {
+	if err := d.RegisterWithOptions("show alpha", handlerMarking(&firstRan), "", dispatch.RegisterOptions{Owner: "ze-alpha:show"}); err != nil {
 		t.Fatalf("first registration refused: %v", err)
 	}
 
-	err := d.RegisterWithOptions("Show Alpha", handlerMarking(&secondRan), "", RegisterOptions{Owner: "ze-intruder:show"})
-	if !errors.Is(err, ErrCommandHeld) {
-		t.Fatalf("second registration of a held name: got %v, want ErrCommandHeld", err)
+	err := d.RegisterWithOptions("Show Alpha", handlerMarking(&secondRan), "", dispatch.RegisterOptions{Owner: "ze-intruder:show"})
+	if !errors.Is(err, dispatch.ErrCommandHeld) {
+		t.Fatalf("second registration of a held name: got %v, want dispatch.ErrCommandHeld", err)
 	}
 	if !strings.Contains(err.Error(), "ze-alpha:show") {
 		t.Errorf("refusal %q does not name the holder ze-alpha:show", err)
 	}
 
-	held := d.commands["show alpha"]
+	held := d.Lookup("show alpha")
 	if held.Owner != "ze-alpha:show" {
 		t.Errorf("holder after refusal = %q, want ze-alpha:show", held.Owner)
 	}
-	if _, err := held.Handler(nil, commandtest.Args()); err != nil {
+	if _, err := held.dispatch.Handler(nil, commandtest.Args()); err != nil {
 		t.Fatalf("holder handler: %v", err)
 	}
 	if !firstRan {
@@ -68,8 +69,8 @@ func TestDispatcherRefusesADuplicateName(t *testing.T) {
 		t.Fatalf("first Register refused: %v", err)
 	}
 	err = d.Register("show beta", handlerMarking(&secondRan), "beta again")
-	if !errors.Is(err, ErrCommandHeld) {
-		t.Fatalf("second Register of a held name: got %v, want ErrCommandHeld", err)
+	if !errors.Is(err, dispatch.ErrCommandHeld) {
+		t.Fatalf("second Register of a held name: got %v, want dispatch.ErrCommandHeld", err)
 	}
 	if !strings.Contains(err.Error(), "declared no owner") {
 		t.Errorf("refusal %q does not say the holder declared no owner", err)
@@ -81,49 +82,49 @@ func TestDispatcherRefusesADuplicateName(t *testing.T) {
 //
 // VALIDATES: AC-12, wire-method half. loadBuiltinsWithAliases returns
 // ErrWireMethodHeld naming the method, before it registers any path.
-// PREVENTS: the bare wireToHandler assignment that kept whichever handler came
+// PREVENTS: the bare wireTodispatch.Handler assignment that kept whichever handler came
 // last and served it under both owners' names.
 func TestLoadBuiltinsRefusesADuplicateWireMethod(t *testing.T) {
 	var ran bool
-	regs := []RPCRegistration{
-		{WireMethod: "ze-alpha:dup", Handler: handlerMarking(&ran)},
-		{WireMethod: "ze-alpha:dup", Handler: handlerMarking(&ran)},
+	regs := []dispatch.RPCRegistration{
+		{WireMethod: "ze-alpha:dup", dispatch.Handler: handlerMarking(&ran)},
+		{WireMethod: "ze-alpha:dup", dispatch.Handler: handlerMarking(&ran)},
 	}
 	wireToPaths := map[string][]string{"ze-alpha:dup": {"show alpha dup"}}
 
-	d := NewDispatcher()
-	err := loadBuiltinsWithAliases(d, regs, wireToPaths, nil, nil, nil, nil)
-	if !errors.Is(err, ErrWireMethodHeld) {
+	d := dispatch.NewDispatcher()
+	err := dispatch.LoadBuiltinsWithAliases(d, regs, wireToPaths, nil, nil, nil, nil)
+	if !errors.Is(err, dispatch.ErrWireMethodHeld) {
 		t.Fatalf("got %v, want ErrWireMethodHeld", err)
 	}
 	if !strings.Contains(err.Error(), "ze-alpha:dup") {
 		t.Errorf("refusal %q does not name the wire method", err)
 	}
-	if len(d.commands) != 0 {
-		t.Errorf("refused load registered %d commands, want 0", len(d.commands))
+	if len(d.List()) != 0 {
+		t.Errorf("refused load registered %d commands, want 0", len(d.List()))
 	}
 }
 
 // TestLoadBuiltinsRefusesTwoOwnersOnOnePath proves two wire methods that reach
 // one command path cannot both register it.
 //
-// VALIDATES: AC-12, name half. The second owner gets ErrCommandHeld naming the
+// VALIDATES: AC-12, name half. The second owner gets dispatch.ErrCommandHeld naming the
 // first owner's wire method, and the alias load stops there.
 // PREVENTS: one owner taking another's command because its init() ran later.
 func TestLoadBuiltinsRefusesTwoOwnersOnOnePath(t *testing.T) {
 	var ran bool
-	regs := []RPCRegistration{
-		{WireMethod: "ze-alpha:one", Handler: handlerMarking(&ran)},
-		{WireMethod: "ze-beta:one", Handler: handlerMarking(&ran)},
+	regs := []dispatch.RPCRegistration{
+		{WireMethod: "ze-alpha:one", dispatch.Handler: handlerMarking(&ran)},
+		{WireMethod: "ze-beta:one", dispatch.Handler: handlerMarking(&ran)},
 	}
 	wireToPaths := map[string][]string{
 		"ze-alpha:one": {"show shared"},
 		"ze-beta:one":  {"show shared"},
 	}
 
-	err := loadBuiltinsWithAliases(NewDispatcher(), regs, wireToPaths, nil, nil, nil, nil)
-	if !errors.Is(err, ErrCommandHeld) {
-		t.Fatalf("got %v, want ErrCommandHeld", err)
+	err := dispatch.LoadBuiltinsWithAliases(dispatch.NewDispatcher(), regs, wireToPaths, nil, nil, nil, nil)
+	if !errors.Is(err, dispatch.ErrCommandHeld) {
+		t.Fatalf("got %v, want dispatch.ErrCommandHeld", err)
 	}
 	if !strings.Contains(err.Error(), "ze-alpha:one") {
 		t.Errorf("refusal %q does not name the holder ze-alpha:one", err)
@@ -138,10 +139,9 @@ func TestLoadBuiltinsRefusesTwoOwnersOnOnePath(t *testing.T) {
 // PREVENTS: a daemon that starts with one owner's command silently served by
 // another owner's handler.
 func TestNewServerRefusesABuiltinCollision(t *testing.T) {
-	saved := registeredRPCs
-	t.Cleanup(func() { registeredRPCs = saved })
+	saved := dispatch.AllBuiltinRPCs()
 
-	var held RPCRegistration
+	var held dispatch.RPCRegistration
 	for _, reg := range saved {
 		if reg.WireMethod == "ze-plugin:system-daemon-reload" {
 			held = reg
@@ -150,10 +150,10 @@ func TestNewServerRefusesABuiltinCollision(t *testing.T) {
 	if held.WireMethod == "" {
 		t.Fatal("ze-plugin:system-daemon-reload is not linked; the test needs a registration the server package owns")
 	}
-	registeredRPCs = append(append([]RPCRegistration(nil), saved...), held)
+	t.Cleanup(dispatch.SwapBuiltinRPCs(append(saved, held)))
 
 	s, err := NewServer(&ServerConfig{}, nil)
-	if !errors.Is(err, ErrWireMethodHeld) {
+	if !errors.Is(err, dispatch.ErrWireMethodHeld) {
 		t.Fatalf("NewServer with a duplicated wire method: got (%v, %v), want ErrWireMethodHeld", s, err)
 	}
 }
@@ -206,7 +206,7 @@ func TestLoadBuiltinsServesLocalCommands(t *testing.T) {
 		if cmd.Owner != wire {
 			t.Errorf("%q: owner %q, want the node's wire method %q", entry.Path, cmd.Owner, wire)
 		}
-		wantReadOnly := IsReadOnlyPath(entry.Path) && !entry.Meta.NotReadOnly
+		wantReadOnly := dispatch.IsReadOnlyPath(entry.Path) && !entry.Meta.NotReadOnly
 		if cmd.ReadOnly != wantReadOnly {
 			t.Errorf("%q: ReadOnly %v, want %v", entry.Path, cmd.ReadOnly, wantReadOnly)
 		}
@@ -249,30 +249,30 @@ func TestAccountingRecordsMaskedContent(t *testing.T) {
 		maskedTokens := strings.Fields(masked)
 
 		t.Run(c.command+" text accountant", func(t *testing.T) {
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			acct := &fakeAccountant{}
 			d.SetAccountingHook(acct)
 			// The dispatch result is not this test's question: see Method.
-			_, _ = d.Dispatch(&CommandContext{Username: "alice"}, line)
+			_, _ = d.Dispatch(&dispatch.CommandContext{Username: "alice"}, line)
 			assertRecords(t, "START", acct.starts, masked, content)
 			assertRecords(t, "STOP", acct.stops, masked, content)
 		})
 
 		t.Run(c.command+" typed accountant", func(t *testing.T) {
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			acct := &typedAccountingCapture{}
 			d.SetAccountingHook(acct)
 			// The dispatch result is not this test's question: see Method.
-			_, _ = d.Dispatch(&CommandContext{Username: "alice"}, line)
+			_, _ = d.Dispatch(&dispatch.CommandContext{Username: "alice"}, line)
 			assertTokenRecords(t, "START", acct.startTokens, maskedTokens)
 			assertTokenRecords(t, "STOP", acct.stopTokens, maskedTokens)
 		})
 
 		t.Run(c.command+" typed inter-plugin route", func(t *testing.T) {
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			acct := &typedAccountingCapture{}
 			d.SetAccountingHook(acct)
-			stop := d.beginAccountingArgs(&CommandContext{Username: "alice"}, c.command, c.args, "")
+			stop := d.beginAccountingArgs(&dispatch.CommandContext{Username: "alice"}, c.command, c.args, "")
 			stop()
 			assertTokenRecords(t, "START", acct.startTokens, maskedTokens)
 			assertTokenRecords(t, "STOP", acct.stopTokens, maskedTokens)
@@ -315,7 +315,7 @@ func assertTokenRecords(t *testing.T, kind string, got [][]string, want []string
 func TestBuiltinPeerGuardChecksEffectiveSelector(t *testing.T) {
 	const path = "request model check"
 	const owner = "ze-test:model-check"
-	selector := commandtest.Must(command.NewStringArg(selectorLeaf, nil, nil, command.ArgOptions{}))
+	selector := commandtest.Must(command.NewStringArg(dispatch.SelectorLeaf, nil, nil, command.ArgOptions{}))
 	name := commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true}))
 	wrongCase := commandtest.Must(command.NewStringArg("Selector", nil, nil, command.ArgOptions{}))
 	for _, tc := range []struct {
@@ -330,8 +330,8 @@ func TestBuiltinPeerGuardChecksEffectiveSelector(t *testing.T) {
 		{"anonymous", nil, ""},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
-			d := NewDispatcher()
-			opts := RegisterOptions{RequiresSelector: true, ArgDefs: tc.defs, Owner: tc.owner}
+			d := dispatch.NewDispatcher()
+			opts := dispatch.RegisterOptions{RequiresSelector: true, ArgDefs: tc.defs, Owner: tc.owner}
 			err := d.RegisterWithOptions(path, nil, "", opts)
 			requirePeerGuardModelRefusal(t, err, path, tc.owner)
 			require.Nil(t, d.Lookup(path))
@@ -344,15 +344,15 @@ func TestBuiltinPeerGuardChecksEffectiveSelector(t *testing.T) {
 	}
 
 	t.Run("caller supplies the peer out of band", func(t *testing.T) {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		var peer string
-		handler := func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		handler := func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			peer = ctx.PeerSelector()
 			return plugin.NewResponse(plugin.StatusDone, nil), nil
 		}
-		opts := RegisterOptions{RequiresSelector: true, ArgDefs: []command.ArgDef{selector, name}}
+		opts := dispatch.RegisterOptions{RequiresSelector: true, ArgDefs: []command.ArgDef{selector, name}}
 		require.NoError(t, d.RegisterWithOptions(path, handler, "", opts))
-		ctx := &CommandContext{Peer: "192.0.2.17"}
+		ctx := &dispatch.CommandContext{Peer: "192.0.2.17"}
 		_, err := d.Dispatch(ctx, path)
 		require.ErrorContains(t, err, "required argument missing: name")
 		require.Empty(t, peer, "an out-of-band peer cannot fill the independent name leaf")
@@ -362,7 +362,7 @@ func TestBuiltinPeerGuardChecksEffectiveSelector(t *testing.T) {
 	})
 
 	t.Run("unflagged forms and held-name precedence", func(t *testing.T) {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		for _, candidate := range []struct {
 			path string
 			defs []command.ArgDef
@@ -370,11 +370,11 @@ func TestBuiltinPeerGuardChecksEffectiveSelector(t *testing.T) {
 			{path, []command.ArgDef{name}},
 			{"show model check", []command.ArgDef{selector}},
 		} {
-			require.NoError(t, d.RegisterWithOptions(candidate.path, nil, "", RegisterOptions{Owner: owner, ArgDefs: candidate.defs}))
+			require.NoError(t, d.RegisterWithOptions(candidate.path, nil, "", dispatch.RegisterOptions{Owner: owner, ArgDefs: candidate.defs}))
 			require.False(t, d.Lookup(candidate.path).RequiresSelector)
 		}
-		err := d.RegisterWithOptions(strings.ToUpper(path), nil, "", RegisterOptions{Owner: "ze-other:claim", RequiresSelector: true})
-		require.ErrorIs(t, err, ErrCommandHeld)
+		err := d.RegisterWithOptions(strings.ToUpper(path), nil, "", dispatch.RegisterOptions{Owner: "ze-other:claim", RequiresSelector: true})
+		require.ErrorIs(t, err, dispatch.ErrCommandHeld)
 		require.ErrorContains(t, err, owner)
 		require.Equal(t, owner, d.Lookup(path).Owner)
 	})
@@ -382,7 +382,7 @@ func TestBuiltinPeerGuardChecksEffectiveSelector(t *testing.T) {
 
 func requirePeerGuardModelRefusal(t *testing.T, err error, path, owner string) {
 	t.Helper()
-	require.ErrorIs(t, err, ErrSelectorLeafMissing)
+	require.ErrorIs(t, err, dispatch.ErrSelectorLeafMissing)
 	require.ErrorContains(t, err, path)
 	require.ErrorContains(t, err, "cannot serve")
 	require.ErrorContains(t, err, "cannot start")
@@ -405,15 +405,15 @@ func TestBuiltinPeerGuardChecksEachAlias(t *testing.T) {
 	require.NoError(t, err)
 	paths := yang.WireMethodToPaths(loader)
 	defs := yang.PathToArgDefs(loader)
-	selector := commandtest.Must(command.NewStringArg(selectorLeaf, nil, nil, command.ArgOptions{}))
+	selector := commandtest.Must(command.NewStringArg(dispatch.SelectorLeaf, nil, nil, command.ArgOptions{}))
 	defs[first] = []command.ArgDef{selector}
 	defs[second] = []command.ArgDef{selector.WithAnchor("model")}
-	reg := RPCRegistration{WireMethod: owner, RequiresSelector: true}
+	reg := dispatch.RPCRegistration{WireMethod: owner, RequiresSelector: true}
 	// An unmapped registration represents a command outside this build.
-	regs := []RPCRegistration{reg, {WireMethod: "ze-test:absent", RequiresSelector: true}}
+	regs := []dispatch.RPCRegistration{reg, {WireMethod: "ze-test:absent", RequiresSelector: true}}
 	paths[owner] = []string{first, second}
-	d := NewDispatcher()
-	require.NoError(t, loadBuiltinsWithAliases(d, regs, paths, nil, nil, defs, nil))
+	d := dispatch.NewDispatcher()
+	require.NoError(t, dispatch.LoadBuiltinsWithAliases(d, regs, paths, nil, nil, defs, nil))
 	for _, path := range paths[owner] {
 		cmd := d.Lookup(path)
 		require.NotNil(t, cmd)
@@ -423,14 +423,14 @@ func TestBuiltinPeerGuardChecksEachAlias(t *testing.T) {
 	delete(defs, second)
 	for _, order := range [][]string{{first, second}, {second, first}} {
 		paths[owner] = order
-		d = NewDispatcher()
-		err = loadBuiltinsWithAliases(d, regs, paths, nil, nil, defs, nil)
+		d = dispatch.NewDispatcher()
+		err = dispatch.LoadBuiltinsWithAliases(d, regs, paths, nil, nil, defs, nil)
 		requirePeerGuardModelRefusal(t, err, second, owner)
 		require.Nil(t, d.Lookup(second))
 		require.NoError(t, d.Register(second, nil, "corrected"))
 	}
-	err = loadBuiltinsWithAliases(NewDispatcher(), []RPCRegistration{reg, reg}, paths, nil, nil, defs, nil)
-	require.ErrorIs(t, err, ErrWireMethodHeld)
+	err = dispatch.LoadBuiltinsWithAliases(dispatch.NewDispatcher(), []dispatch.RPCRegistration{reg, reg}, paths, nil, nil, defs, nil)
+	require.ErrorIs(t, err, dispatch.ErrWireMethodHeld)
 }
 
 // TestBuiltinStartupRefusesUnmodeledPeerGuard restores the historical erroneous
@@ -444,7 +444,7 @@ func TestBuiltinStartupRefusesUnmodeledPeerGuard(t *testing.T) {
 	if os.Getenv(child) != "1" {
 		executable, err := os.Executable()
 		require.NoError(t, err)
-		cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestBuiltinStartupRefusesUnmodeledPeerGuard$")
+		cmd := exec.dispatch.CommandContext(t.Context(), executable, "-test.run=^TestBuiltinStartupRefusesUnmodeledPeerGuard$")
 		cmd.Env = append(os.Environ(), child+"=1")
 		output, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", output)
@@ -454,15 +454,17 @@ func TestBuiltinStartupRefusesUnmodeledPeerGuard(t *testing.T) {
 	server, err := NewServer(&ServerConfig{}, nil)
 	require.NoError(t, err)
 	require.NotNil(t, server.Dispatcher().Lookup(path))
-	i := slices.IndexFunc(registeredRPCs, func(reg RPCRegistration) bool { return reg.WireMethod == owner })
+	rpcs := dispatch.AllBuiltinRPCs()
+	i := slices.IndexFunc(rpcs, func(reg dispatch.RPCRegistration) bool { return reg.WireMethod == owner })
 	require.NotEqual(t, -1, i, "the linked restart declaration is the reproduction")
-	require.False(t, registeredRPCs[i].RequiresSelector)
-	registeredRPCs[i].RequiresSelector = true
+	require.False(t, rpcs[i].RequiresSelector)
+	rpcs[i].RequiresSelector = true
+	t.Cleanup(dispatch.SwapBuiltinRPCs(rpcs))
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	t.Run("public loader", func(t *testing.T) {
-		d := NewDispatcher()
-		err := LoadBuiltins(d, yang.WireMethodToPath(loader), nil, nil, yang.PathToArgDefs(loader), yang.BuildCommandTree(loader))
+		d := dispatch.NewDispatcher()
+		err := dispatch.LoadBuiltins(d, yang.WireMethodToPath(loader), nil, nil, yang.PathToArgDefs(loader), yang.BuildCommandTree(loader))
 		requirePeerGuardModelRefusal(t, err, path, owner)
 		require.Nil(t, d.Lookup(path))
 	})
@@ -487,22 +489,22 @@ func TestMissingPeerFixPreservesInlineValues(t *testing.T) {
 		commandtest.Must(command.NewStringArg("id", nil, nil, command.ArgOptions{Mandatory: true})),
 		commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true})),
 	}
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var gotPeer, gotID, gotName string
-	handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		gotPeer = ctx.Peer
 		gotID, _ = args.Value("id")
 		gotName, _ = args.Value("name")
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
 	}
-	require.NoError(t, d.RegisterWithOptions(path, handler, "", RegisterOptions{RequiresSelector: true, ArgDefs: defs}))
-	_, err := d.Dispatch(&CommandContext{}, `request target apply id "group alpha" name "bravo|charlie"`)
+	require.NoError(t, d.RegisterWithOptions(path, handler, "", dispatch.RegisterOptions{RequiresSelector: true, ArgDefs: defs}))
+	_, err := d.Dispatch(&dispatch.CommandContext{}, `request target apply id "group alpha" name "bravo|charlie"`)
 	require.ErrorContains(t, err, path+" requires a selector")
 	require.Empty(t, gotPeer)
 	_, fix, found := strings.Cut(err.Error(), "\nfix: ")
 	require.True(t, found)
 	require.Equal(t, `request target <selector> apply id "group alpha" name "bravo|charlie"`, fix)
-	_, err = d.Dispatch(&CommandContext{}, strings.Replace(fix, "<selector>", "edge-7", 1))
+	_, err = d.Dispatch(&dispatch.CommandContext{}, strings.Replace(fix, "<selector>", "edge-7", 1))
 	require.NoError(t, err)
 	require.Equal(t, "edge-7", gotPeer)
 	require.Equal(t, id, gotID)
@@ -521,10 +523,10 @@ func TestMissingPeerFixMasksInlineCredentials(t *testing.T) {
 		commandtest.Must(command.NewStringArg("password", nil, nil, command.ArgOptions{Mandatory: true})),
 		commandtest.Must(command.NewStringArg("payload", nil, nil, command.ArgOptions{Mandatory: true, Anchor: "plaintext-token"})),
 	}
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var ran bool
-	require.NoError(t, d.RegisterWithOptions(path, handlerMarking(&ran), "", RegisterOptions{RequiresSelector: true, ArgDefs: defs}))
-	ctx := &CommandContext{}
+	require.NoError(t, d.RegisterWithOptions(path, handlerMarking(&ran), "", dispatch.RegisterOptions{RequiresSelector: true, ArgDefs: defs}))
+	ctx := &dispatch.CommandContext{}
 	_, err := d.Dispatch(ctx, `request target password "example protected phrase" plaintext-token "second|sensitive" apply`)
 	require.ErrorContains(t, err, path+" requires a selector")
 	require.False(t, ran)

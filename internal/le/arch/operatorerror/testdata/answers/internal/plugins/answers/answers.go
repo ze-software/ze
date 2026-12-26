@@ -7,20 +7,20 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 var errUnavailable = errors.New("reactor not available")
 
-func answerTyped(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func answerTyped(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	if args.Len() == 0 {
 		return plugin.OperatorErrorResponse(opererr.New("peer not found", "no session is configured", "ze config edit")), nil
 	}
 	return &plugin.Response{Status: plugin.StatusDone}, nil
 }
 
-func answerPlain(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func answerPlain(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	if args.Len() == 0 {
 		return &plugin.Response{Status: plugin.StatusError, Error: "dispatcher unavailable"}, nil
 	}
@@ -39,7 +39,7 @@ func answerPlain(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*p
 	return &plugin.Response{Status: plugin.StatusError, Error: opererr.New("peer refused", "the session is down", "show bgp peer").Error()}, nil
 }
 
-func answerPassThrough(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func answerPassThrough(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	if err := work(); err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil
 	}
@@ -50,7 +50,7 @@ func answerPassThrough(_ *pluginserver.CommandContext, args command.ValidatedArg
 	return &plugin.Response{Status: plugin.StatusError, Error: errUnavailable.Error()}, nil
 }
 
-func answerNested(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func answerNested(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	helper := func() *plugin.Response {
 		return &plugin.Response{Status: plugin.StatusError, Error: "inside a nested literal"}
 	}

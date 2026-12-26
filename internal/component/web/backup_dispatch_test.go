@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -33,14 +34,14 @@ func backupCommandDispatcher(t *testing.T) CommandDispatcher {
 	t.Helper()
 	resolved, err := configyang.DefaultLoader()
 	require.NoError(t, err)
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
 		configyang.PathToDescription(resolved), configyang.PathToHelp(resolved), configyang.PathToArgDefs(resolved), configyang.BuildCommandTree(resolved)))
 	owner, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(owner.Stop)
 	return func(ctx context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
-		return dispatcher.Dispatch(&pluginserver.CommandContext{Server: owner, Username: caller.Username,
+		return dispatcher.Dispatch(&plugindispatch.CommandContext{Server: owner, Username: caller.Username,
 			Authorizer: caller.Authorizer, RequestContext: ctx, Surface: "web", Sender: plugin.OperatorSender()}, line)
 	}
 }

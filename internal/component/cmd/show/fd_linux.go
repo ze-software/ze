@@ -12,14 +12,14 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/procfs"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-cmd:show-system-file-descriptors", Handler: handleShowSystemFD},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-cmd:show-system-file-descriptors", Handler: handleShowSystemFD},
 	)
 }
 
@@ -27,7 +27,7 @@ func init() {
 // leaf for the command, so the dispatcher runs a view word as its pipe (`show
 // system file-descriptors recursive` as `| recursive`) and refuses any other
 // word, naming the views, before this handler runs.
-func handleShowSystemFD(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemFD(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	// `| recursive` adds one row per open descriptor beside the totals;
 	// `| summary` and the bare command answer the totals alone, so the two
 	// views together contradict each other and are refused.

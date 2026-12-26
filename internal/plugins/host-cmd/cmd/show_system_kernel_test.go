@@ -24,7 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
 )
@@ -193,13 +193,13 @@ func encodeTestELFGNUBuildIDNote(desc []byte) []byte {
 	return buf.Bytes()
 }
 
-func newShowSystemKernelTestDispatcher(t *testing.T) (*pluginserver.Dispatcher, *pluginserver.CommandContext) {
+func newShowSystemKernelTestDispatcher(t *testing.T) (*plugindispatch.Dispatcher, *plugindispatch.CommandContext) {
 	t.Helper()
 	var (
 		foundRPC    bool
 		notReadOnly bool
 	)
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == wireShowSystemKernel {
 			foundRPC = true
 			notReadOnly = reg.NotReadOnly
@@ -209,17 +209,17 @@ func newShowSystemKernelTestDispatcher(t *testing.T) (*pluginserver.Dispatcher, 
 	require.True(t, foundRPC, "ze-host:show-system-kernel must be registered in AllBuiltinRPCs")
 	require.False(t, notReadOnly, "show system kernel must not opt out of read-only classification")
 
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	// Mirror pluginserver.NewServer's builtin registration (`ReadOnly: IsReadOnlyPath(name) && !reg.NotReadOnly`).
 	require.NoError(t, d.RegisterWithOptions(
 		cmdShowSystemKernel,
 		handleShowSystemKernel,
 		"Show running Linux kernel metadata, mitigations, and provenance.",
-		pluginserver.RegisterOptions{
-			ReadOnly: pluginserver.IsReadOnlyPath(cmdShowSystemKernel) && !notReadOnly,
+		plugindispatch.RegisterOptions{
+			ReadOnly: plugindispatch.IsReadOnlyPath(cmdShowSystemKernel) && !notReadOnly,
 		},
 	))
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Sender:               plugin.OperatorSender(),
 		RendersResidualChain: true,
 	}
@@ -290,7 +290,7 @@ func TestShowSystemKernelPipeContract(t *testing.T) {
 
 		// Builtin RPC registration for ze-host:show-system-kernel.
 		foundRPC := false
-		for _, reg := range pluginserver.AllBuiltinRPCs() {
+		for _, reg := range plugindispatch.AllBuiltinRPCs() {
 			if reg.WireMethod == wireShowSystemKernel {
 				foundRPC = true
 				assert.False(t, reg.RequiresSelector, "display command must not require a selector")
@@ -567,7 +567,7 @@ func snapshotDirTree(t *testing.T, root string) map[string]int64 {
 // PREVENTS: broken read-only authorization on `show system kernel`,
 // unauthorized handler execution, or accidental mutation during inspection.
 func TestKernelAuditRBAC(t *testing.T) {
-	require.True(t, pluginserver.IsReadOnlyPath(cmdShowSystemKernel),
+	require.True(t, plugindispatch.IsReadOnlyPath(cmdShowSystemKernel),
 		"show system kernel must be classified as read-only for RBAC")
 
 	det := buildSyntheticKernelFixture(t, syntheticKernelFixtureOpts{})
@@ -610,12 +610,12 @@ func TestKernelAuditRBAC(t *testing.T) {
 	beforeTree := snapshotDirTree(t, det.root)
 
 	// Allowed profiles (`read-only` and `admin`) succeed with identical payloads.
-	roCtx := &pluginserver.CommandContext{
+	roCtx := &plugindispatch.CommandContext{
 		Username:             "auditor",
 		Sender:               plugin.OperatorSender(),
 		RendersResidualChain: true,
 	}
-	adminCtx := &pluginserver.CommandContext{
+	adminCtx := &plugindispatch.CommandContext{
 		Username:             "operator",
 		Sender:               plugin.OperatorSender(),
 		RendersResidualChain: true,
@@ -638,13 +638,13 @@ func TestKernelAuditRBAC(t *testing.T) {
 			cmdShowSystemKernel + " | json",
 			cmdShowSystemKernel + " | mitigations | json",
 		} {
-			denyCtx := &pluginserver.CommandContext{
+			denyCtx := &plugindispatch.CommandContext{
 				Username:             user,
 				Sender:               plugin.OperatorSender(),
 				RendersResidualChain: true,
 			}
 			resp, err := d.Dispatch(denyCtx, line)
-			require.ErrorIs(t, err, pluginserver.ErrUnauthorized, "user %q must be denied for %q", user, line)
+			require.ErrorIs(t, err, plugindispatch.ErrUnauthorized, "user %q must be denied for %q", user, line)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 		}

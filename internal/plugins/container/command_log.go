@@ -13,7 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -52,8 +52,8 @@ func logCommandDecl() sdk.CommandDecl {
 }
 
 // logCommandRPC is the proxy registration for show container log.
-func logCommandRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func logCommandRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireShowLog,
 		Handler:       forwardLog,
 		PluginCommand: cmdShowLog,
@@ -62,7 +62,7 @@ func logCommandRPC() pluginserver.RPCRegistration {
 
 // forwardLog forwards optional lines and after leaves plus pipe operations
 // (including | limit name <name>) to the plugin process.
-func forwardLog(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardLog(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	var args []string
 	if value, found := validated.Value(leafLines); found {
 		args = append(args, leafLines, value)

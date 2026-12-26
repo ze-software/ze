@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestDaemonRestartDefersActionUntilTransportCompletes proves that accepted
@@ -23,7 +24,7 @@ func TestDaemonRestartDefersActionUntilTransportCompletes(t *testing.T) {
 	s := &Server{dispatcher: d, shutdownRequested: make(chan struct{})}
 	calls := 0
 	s.SetRestartFunc(func() { calls++ })
-	resp, err := d.Dispatch(&CommandContext{Server: s}, "request restart")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Server: s}, "request restart")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	assert.Equal(t, plugin.Map{fieldMessage: "restart initiated"}, resp.Data)
@@ -44,9 +45,9 @@ func TestDaemonRestartConcurrentAcceptedResponsesShareOneAction(t *testing.T) {
 	s := &Server{dispatcher: d, shutdownRequested: make(chan struct{})}
 	var calls atomic.Int32
 	s.SetRestartFunc(func() { calls.Add(1) })
-	first, err := d.Dispatch(&CommandContext{Server: s}, "request restart")
+	first, err := d.Dispatch(&dispatch.CommandContext{Server: s}, "request restart")
 	require.NoError(t, err)
-	second, err := d.Dispatch(&CommandContext{Server: s}, "request restart")
+	second, err := d.Dispatch(&dispatch.CommandContext{Server: s}, "request restart")
 	require.NoError(t, err)
 	var completed sync.WaitGroup
 	completed.Go(first.TransportComplete)
@@ -66,7 +67,7 @@ func TestDaemonRestartCanceledRequestCannotAccept(t *testing.T) {
 	s.SetRestartFunc(func() { calls++ })
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	resp, err := d.Dispatch(&CommandContext{Server: s, RequestContext: ctx}, "request restart")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Server: s, RequestContext: ctx}, "request restart")
 	require.ErrorIs(t, err, context.Canceled)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -85,7 +86,7 @@ func TestDaemonRestartAcceptedActionSurvivesCallerCancellation(t *testing.T) {
 	s.SetRestartFunc(func() { calls++ })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	resp, err := d.Dispatch(&CommandContext{Server: s, RequestContext: ctx}, "request restart")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Server: s, RequestContext: ctx}, "request restart")
 	require.NoError(t, err)
 	cancel()
 	resp.TransportComplete()
@@ -101,8 +102,8 @@ func TestDaemonRestartDeniedReaderCannotRunAction(t *testing.T) {
 	s := &Server{dispatcher: d}
 	calls := 0
 	s.SetRestartFunc(func() { calls++ })
-	resp, err := d.Dispatch(&CommandContext{Server: s, Username: "reader"}, "request restart")
-	require.ErrorIs(t, err, ErrUnauthorized)
+	resp, err := d.Dispatch(&dispatch.CommandContext{Server: s, Username: "reader"}, "request restart")
+	require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 	require.NotNil(t, resp)
 	resp.TransportComplete()
 	assert.Zero(t, calls)
@@ -116,7 +117,7 @@ func TestDaemonRestartRefusesArguments(t *testing.T) {
 	s := &Server{dispatcher: d}
 	calls := 0
 	s.SetRestartFunc(func() { calls++ })
-	resp, err := d.Dispatch(&CommandContext{Server: s}, "request restart accidental")
+	resp, err := d.Dispatch(&dispatch.CommandContext{Server: s}, "request restart accidental")
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	// The model declares no leaf for request restart, so the dispatcher

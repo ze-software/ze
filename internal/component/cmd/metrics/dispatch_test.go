@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -16,9 +17,9 @@ import (
 
 // newDispatchContext creates a CommandContext with all init()-registered RPCs,
 // simulating the production dispatch chain.
-func newDispatchContext() *pluginserver.CommandContext {
+func newDispatchContext() *plugindispatch.CommandContext {
 	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
-	return &pluginserver.CommandContext{Server: server}
+	return &plugindispatch.CommandContext{Server: server}
 }
 
 // TestDispatchBGPMetricsValues verifies "show metrics values" dispatches through init() registration.

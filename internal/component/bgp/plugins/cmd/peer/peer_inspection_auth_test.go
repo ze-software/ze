@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
@@ -97,7 +98,7 @@ func setupShowPeerServer(
 	return srv, procs
 }
 
-func dispatchSessionFactsRows(t *testing.T, ctx *pluginserver.CommandContext, line string) ([]map[string]any, string, error) {
+func dispatchSessionFactsRows(t *testing.T, ctx *plugindispatch.CommandContext, line string) ([]map[string]any, string, error) {
 	t.Helper()
 	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, line)
 	if err != nil {
@@ -182,7 +183,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 
 	srv, procs := setupShowPeerServer(t, reactor, []string{"script-a", "script-ip-alias"}, busCfg, liveDelivery)
 
-	scriptCtx := &pluginserver.CommandContext{
+	scriptCtx := &plugindispatch.CommandContext{
 		Server:              srv,
 		Process:             procs["script-a"],
 		Sender:              plugin.SenderOf("script-a"),
@@ -212,7 +213,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	assert.Equal(t, "edge-a", edgeRow[fieldName])
 
 	// Operator caller still sees all peers on both detail and session-facts.
-	opCtx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
+	opCtx := &plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
 	opRows, _, err := dispatchSessionFactsRows(t, opCtx, "show bgp peer | session-facts")
 	require.NoError(t, err)
 	require.Len(t, opRows, 3)
@@ -231,7 +232,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	assert.Contains(t, opAddrs, otherIP.String())
 
 	// Ambiguous secondary IP alias on shared-IP peers grants no read to either.
-	aliasCtx := &pluginserver.CommandContext{
+	aliasCtx := &plugindispatch.CommandContext{
 		Server:              srv,
 		Process:             procs["script-ip-alias"],
 		Sender:              plugin.SenderOf("script-ip-alias"),
@@ -243,17 +244,17 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	assert.Empty(t, aliasRows)
 
 	// Zero-value Sender is refused fail-closed on both paths.
-	unsetCtx := &pluginserver.CommandContext{Server: srv}
+	unsetCtx := &plugindispatch.CommandContext{Server: srv}
 	_, err = srv.Dispatcher().Dispatch(unsetCtx, "show bgp peer")
 	require.Error(t, err)
 	_, err = srv.Dispatcher().Dispatch(unsetCtx, "show bgp peer | session-facts")
 	require.Error(t, err)
 
 	// Plugin sender without BusCLIMessage or with a non-`cli:show bgp peer` message is refused fail-closed.
-	noMsgCtx := &pluginserver.CommandContext{Server: srv, Sender: plugin.SenderOf("script-a")}
+	noMsgCtx := &plugindispatch.CommandContext{Server: srv, Sender: plugin.SenderOf("script-a")}
 	_, err = srv.Dispatcher().Dispatch(noMsgCtx, "show bgp peer | session-facts")
 	require.Error(t, err)
-	wrongMsgCtx := &pluginserver.CommandContext{
+	wrongMsgCtx := &plugindispatch.CommandContext{
 		Server:        srv,
 		Sender:        plugin.SenderOf("script-a"),
 		BusCLIMessage: "cli:send bgp * update text",
@@ -262,7 +263,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	require.Error(t, err)
 	// A sibling subject's message is not peer inspection: `show bgp peer` is a
 	// branch, and only `cli:show bgp peer` admits the peers.
-	siblingMsgCtx := &pluginserver.CommandContext{
+	siblingMsgCtx := &plugindispatch.CommandContext{
 		Server:        srv,
 		Sender:        plugin.SenderOf("script-a"),
 		BusCLIMessage: "cli:show bgp rpki",
@@ -378,7 +379,7 @@ func TestPeerInspectionPreservesConfiguredOnlyRows(t *testing.T) {
 	}
 	srv, procs := setupShowPeerServer(t, reactor, []string{"script-a"}, busCfg, liveDelivery)
 
-	scriptCtx := &pluginserver.CommandContext{
+	scriptCtx := &plugindispatch.CommandContext{
 		Server:              srv,
 		Process:             procs["script-a"],
 		Sender:              plugin.SenderOf("script-a"),
@@ -509,14 +510,14 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	srv, procs := setupShowPeerServer(t, reactor, []string{"script-a", "script-alias"}, initialBusCfg, liveDelivery)
 	srv.SetBusConfigTree(initialTree)
 
-	scriptCtx := &pluginserver.CommandContext{
+	scriptCtx := &plugindispatch.CommandContext{
 		Server:              srv,
 		Process:             procs["script-a"],
 		Sender:              plugin.SenderOf("script-a"),
 		BusCLIMessage:       "cli:show bgp peer",
 		BusCLIReportMessage: "cli:show bgp peer",
 	}
-	aliasCtx := &pluginserver.CommandContext{
+	aliasCtx := &plugindispatch.CommandContext{
 		Server:              srv,
 		Process:             procs["script-alias"],
 		Sender:              plugin.SenderOf("script-alias"),

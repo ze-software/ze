@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // internalBuildTestWireToPath returns the path map and the resolved schema it
@@ -17,8 +18,8 @@ func internalBuildTestWireToPath(tb testing.TB) (map[string]string, *yang.Resolv
 	return yang.WireMethodToPath(loader), loader
 }
 
-func loadBenchmarkBuiltins(b *testing.B, d *Dispatcher) error {
+func loadBenchmarkBuiltins(b *testing.B, d *dispatch.Dispatcher) error {
 	b.Helper()
 	paths, loader := internalBuildTestWireToPath(b)
-	return LoadBuiltins(d, paths, nil, nil, yang.PathToArgDefs(loader), yang.BuildCommandTree(loader))
+	return dispatch.LoadBuiltins(d, paths, nil, nil, yang.PathToArgDefs(loader), yang.BuildCommandTree(loader))
 }

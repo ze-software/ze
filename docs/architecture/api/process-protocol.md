@@ -2100,7 +2100,7 @@ is not authorized again, and an operator line that names the hidden command
 itself is refused with the selecting line as the fix; a plugin's own dispatch
 of it still reaches it (`docs/architecture/api/commands.md`, "Per-command
 declarations: what a command says about itself").
-<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal -->
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- list protocol-provider, list leftover-redirect, list default-selector-choices -->
 <!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, UnregisterPluginCommandDeclarations, declaredSelector -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
@@ -2152,7 +2152,7 @@ stores its texts in `RegisteredCommand.ShortHelp` and
 `HiddenAtPath`. When the `ze cli` client lacks a node,
 `command.MergeCommandPaths` adds it with the texts that traveled in the
 daemon's `system command list` rows.
-<!-- source: internal/component/plugin/server/command_registry.go -- Register, RegisteredCommand -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- Register, RegisteredCommand -->
 <!-- source: internal/component/command/node.go -- MergeCommandPaths -->
 
 For both builtins and plugin commands, the command help response uses
@@ -2350,10 +2350,10 @@ names the listing that shows its end.
 <!-- source: internal/component/plugin/server/startup.go -- registrationFromRPC -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, command-timeouts -->
 <!-- source: internal/component/plugin/server/doctor_delivery.go -- registerProcessCommands -->
-<!-- source: internal/component/plugin/server/command_timeout.go -- proxyHandlerTimeout, proxyDeadlineMargin, operatorHandlerTimeout -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- proxyHandlerTimeout, ProxyDeadlineMargin, operatorHandlerTimeout -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- answerExecuteCommand -->
 <!-- source: internal/plugins/container/imagestore/fetch.go -- fetchAnswerWaitDefault, FetchImage -->
-<!-- source: internal/component/plugin/server/command_registry.go -- DefaultCommandTimeout, CommandRegistry.Register -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- DefaultCommandTimeout, CommandRegistry.Register -->
 
 ### Query Mode: Stage 1 and No Stage 2
 
@@ -6607,7 +6607,7 @@ rejected, and no message.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- executeCommandAnswer -->
 <!-- source: pkg/plugin/records.go -- Records, Records.WriteAnswer -->
 <!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.SendExecuteCommandAnswer, ExecuteCommandValue -->
-<!-- source: internal/component/plugin/server/command.go -- routeToProcess, pluginAnswerRows -->
+<!-- source: internal/component/plugin/dispatch/command.go -- routeToProcess, pluginAnswerRows -->
 
 A command that returns a record walk keeps its original produced and refused
 counts when an in-process call holds that walk as one document. The existing
@@ -6673,8 +6673,8 @@ walk counts, so this interrupted response counts the received document once
 and the fault once; it never derives original counts from that document's keys.
 <!-- source: internal/component/plugin/record_answer.go -- CompleteRecordAnswer, RecordAnswerMetadata -->
 <!-- source: internal/component/plugin/dispatch.go -- ResponseJSON, AnswerFor, WriteAnswer -->
-<!-- source: internal/component/plugin/server/command.go -- routeToProcessWithEvents, pluginAnswerRows -->
-<!-- source: internal/component/plugin/server/command_answer.go -- documentPluginResponse, interruptedDocumentResponse -->
+<!-- source: internal/component/plugin/dispatch/command.go -- routeToProcessWithEvents, pluginAnswerRows -->
+<!-- source: internal/component/plugin/dispatch/command_answer.go -- documentPluginResponse, interruptedDocumentResponse -->
 <!-- source: pkg/plugin/rpc/answer_write.go -- WriteRecordAnswerFinal, WriteCountedDocumentAnswer -->
 
 <!-- source: pkg/plugin/rpc/execute_record_answer.go -- ExecuteCommandRecordAnswer, RecordAnswerMetadata, Failure -->
@@ -6698,7 +6698,7 @@ command declares reach its handler as a list, and the rest of the chain runs
 over the answer the way it does on every other surface. A format such as
 `| text` still answers `done`, its data the rendered text. A pipe inside double
 quotes stays an argument value.
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
 <!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandResponseInInstance -->
 
@@ -6749,7 +6749,7 @@ The string API routes by normal dispatcher parsing and remains the compatibility
 surface for CLI and external plugin callers. The typed args API routes by exact
 registered plugin command and sends the existing `execute-command` callback to
 the target plugin with `args []string`.
-<!-- source: internal/component/plugin/server/command.go -- ForwardToPlugin -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ForwardToPlugin -->
 
 ### Interactive command session RPC messages
 
@@ -6808,7 +6808,8 @@ that plugin with `InteractiveEndPluginStopped` so waiters unblock immediately.
 <!-- source: pkg/plugin/rpc/types.go -- MethodInteractiveOpen, MethodInteractiveInput, MethodInteractiveResize, MethodInteractiveSignal, MethodInteractiveClose, MethodInteractiveOutput, MethodInteractiveExit, CommandDecl -->
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateInteractiveDecls -->
 <!-- source: internal/component/plugin/server/startup.go -- registerPluginInteractiveCommands -->
-<!-- source: internal/component/plugin/server/interactive_plugin.go -- openPluginInteractiveSession, pluginInteractiveHandle.WriteInput, lookupActivePluginSession, SessionManager.EndPluginSessions, opInteractiveOutput, opInteractiveExit -->
+<!-- source: internal/component/plugin/dispatch/interactive_plugin.go -- OpenPluginInteractiveSession, pluginInteractiveHandle.WriteInput, lookupActivePluginSession, SessionManager.EndPluginSessions -->
+<!-- source: internal/component/plugin/server/interactive_plugin.go -- opInteractiveOutput, opInteractiveExit -->
 <!-- source: internal/component/plugin/server/dispatch.go -- cleanupProcess -->
 <!-- source: pkg/plugin/sdk/interactive.go -- interactiveSessionQueueDepth, InteractiveSession.WriteOutput, InteractiveSession.SendExit, Plugin.sessionParentContext, Plugin.installInteractiveBridge -->
 ---
@@ -7346,7 +7347,7 @@ SHUTDOWN
 ```
 <!-- source: internal/component/plugin/server/bus_catalog.go -- registerReceiveDeclarations -->
 <!-- source: internal/component/bgp/format/text_json.go -- appendStateChangeJSON, appendFilterResultJSON -->
-<!-- source: internal/component/plugin/server/command.go -- routeToProcessWithEvents -->
+<!-- source: internal/component/plugin/dispatch/command.go -- routeToProcessWithEvents -->
 <!-- source: pkg/plugin/rpc/types.go -- ReadyInput, ExecuteCommandInput, UpdateRouteOutput -->
 <!-- test: internal/component/plugin/server/default_instance_bytes_test.go TestDefaultInstanceKeepsItsBytes -->
 

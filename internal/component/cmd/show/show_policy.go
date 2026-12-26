@@ -9,8 +9,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/configorder"
 )
 
@@ -43,8 +43,8 @@ type policyListSummary struct {
 }
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-policy-list",
 			Handler:    handleShowPolicyList,
 		},
@@ -55,7 +55,7 @@ func init() {
 	command.RegisterShape([]string{"show policy list"}, command.ShapeDoc)
 }
 
-func handleShowPolicyList(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowPolicyList(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	typesMap := registry.FilterTypesMap()
 
 	entries := make([]policyFilterTypeEntry, 0, len(typesMap)+1)

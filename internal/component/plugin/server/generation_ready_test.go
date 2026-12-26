@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -27,7 +28,7 @@ func TestGenerationReadyJoinsFramedRuntimeBeforeStartupSuccess(t *testing.T) {
 			const name = "generation-ready-framed-test"
 			s, _ := newLifecycleStartupServer(t)
 			var dispatched atomic.Int32
-			require.NoError(t, s.Dispatcher().Register("ready-probe", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			require.NoError(t, s.Dispatcher().Register("ready-probe", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 				dispatched.Add(1)
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}, "runtime restoration probe"))

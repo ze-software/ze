@@ -57,7 +57,7 @@ Ze is pre-release. A **Yes** for Ze means the feature is implemented. Unless the
 - **freeRtr** implements routing and services in Java. It exposes a CLI and NETCONF, generates YANG from command help and can export forwarding tables to other data planes.
 - **Ze** uses YANG for configuration and registered commands for the CLI, web and API clients. The Linux kernel is the forwarding target for the first release.
 <!-- source: internal/component/config/yang_schema.go -- YANGSchema -->
-<!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry.Register -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- CommandRegistry.Register -->
 <!-- source: internal/plugins/fib/kernel/backend_linux.go -- netlinkBackend.addRoute -->
 
 The matrices summarize each task. Open the evidence tables below for configuration names, source files and limitations.
@@ -155,7 +155,7 @@ The matrices summarize each task. Open the evidence tables below for configurati
 <!-- comparison:architecture -->
 
 <!-- source: internal/component/plugin/registry/registry.go -- Registration, Register -->
-<!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- CommandRegistry -->
 <!-- source: internal/component/plugin/process/manager.go -- ProcessManager -->
 <!-- source: internal/component/config/yang/validator.go -- Validator -->
 <!-- source: pkg/plugin/sdk/sdk.go -- NewFromEnv -->

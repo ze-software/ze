@@ -21,7 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -110,7 +110,7 @@ func TestSSHRawExecFormatsStreamEventsAndConsumesLog(t *testing.T) {
 	withModelFreeText(t, streamCommand)
 	var received [][]string
 	var dispatched atomic.Bool
-	pluginserver.RegisterStreamingHandler(streamCommand, pluginserver.OneShotSample, func(_ context.Context, _ *pluginserver.Server, output io.Writer, _ string, args command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(streamCommand, plugindispatch.OneShotSample, func(_ context.Context, _ plugindispatch.Runtime, output io.Writer, _ string, args command.ValidatedArgs) error {
 		dispatched.Store(true)
 		received = append(received, args.Tokens())
 		if _, err := io.WriteString(output, `{"event":"fir`); err != nil {
@@ -119,7 +119,7 @@ func TestSSHRawExecFormatsStreamEventsAndConsumesLog(t *testing.T) {
 		_, err := io.WriteString(output, "st\"}\n{\"event\":\"second\"}")
 		return err
 	})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(streamCommand) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(streamCommand) })
 
 	server := answerServer(t, func(string) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
@@ -177,12 +177,12 @@ func TestStreamPipeWriterFormatsEachEventOnce(t *testing.T) {
 // PREVENTS: a late refusal reaching stdout before a later handler event.
 func TestSSHRawExecReturnsLateStreamRefusalOnStderr(t *testing.T) {
 	const streamCommand = "monitor ssh-late-refusal-test"
-	pluginserver.RegisterStreamingHandler(streamCommand, pluginserver.OneShotSample, func(_ context.Context, _ *pluginserver.Server, output io.Writer, _ string, _ command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(streamCommand, plugindispatch.OneShotSample, func(_ context.Context, _ plugindispatch.Runtime, output io.Writer, _ string, _ command.ValidatedArgs) error {
 		_, err := io.WriteString(output,
 			"{\"event\":\"document\"}\n{\"items\":[{\"event\":\"continued\"}]}\n")
 		return err
 	})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(streamCommand) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(streamCommand) })
 
 	server := answerServer(t, func(string) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
@@ -205,11 +205,11 @@ func TestSSHRawExecReturnsLateStreamRefusalOnStderr(t *testing.T) {
 func TestSSHRawExecRefusesStreamSaveBeforeDispatch(t *testing.T) {
 	const streamCommand = "monitor ssh-save-test"
 	var dispatched atomic.Bool
-	pluginserver.RegisterStreamingHandler(streamCommand, pluginserver.OneShotSample, func(context.Context, *pluginserver.Server, io.Writer, string, command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(streamCommand, plugindispatch.OneShotSample, func(context.Context, plugindispatch.Runtime, io.Writer, string, command.ValidatedArgs) error {
 		dispatched.Store(true)
 		return nil
 	})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(streamCommand) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(streamCommand) })
 
 	server := answerServer(t, func(string) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, nil), nil

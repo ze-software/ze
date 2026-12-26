@@ -10,7 +10,7 @@ import (
 	ifacepkg "github.com/ze-software/ze/internal/component/iface"
 	_ "github.com/ze-software/ze/internal/component/iface/cmd" // registers the daemon RPCs compared here
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // showBackend answers ListInterfaces and GetInterface from a fixed set, so the
@@ -128,7 +128,7 @@ const showInterfaceWire = "ze-iface:show-interface"
 func callShowInterfaceRPC(t *testing.T, pipes []command.PipeOperation) string {
 	t.Helper()
 	const wire = showInterfaceWire
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		if rpc.WireMethod != wire {
 			continue
 		}

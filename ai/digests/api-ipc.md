@@ -67,31 +67,31 @@ runtime request, see the gotcha below.
    `internal/component/plugin/server/server.go`), the single shared command dispatcher used
    by REST, gRPC, SSH/CLI, web, mcp, lg, and plugin-to-plugin calls alike. `serverDispatcher`
    replaced the former per-surface `apiExecutor`/`serverDispatcherWithSurface` pair.
-6. **Tokenize + match.** `Dispatcher.Dispatch` (`internal/component/plugin/server/command.go`)
-   calls `tokenize` (`internal/component/plugin/server/command.go`, quote-aware, rejects backslashes) then
-   `matchBuiltinTokens` (`internal/component/plugin/server/command.go`), which walks `sortedKeys`, builtin
+6. **Tokenize + match.** `Dispatcher.Dispatch` (`internal/component/plugin/dispatch/command.go`)
+   calls `tokenize` (`internal/component/plugin/dispatch/command.go`, quote-aware, rejects backslashes) then
+   `matchBuiltinTokens` (`internal/component/plugin/dispatch/command.go`), which walks `sortedKeys`, builtin
    command names sorted longest-first, via `matchCommandTokens`, which delegates
    to the shared `command.MatchInvocationPath` (`internal/component/command/invocation_match.go`), to extract
    inline typed selectors (e.g. `send bgp <selector> update ...`) against YANG-derived `ArgDef`s.
    Matched selectors are copied onto the context by `applyExtractedSelectors`
-   (`internal/component/plugin/server/command.go`).
-7. **Builtin path.** On a match: authorization (`isAuthorized`, `internal/component/plugin/server/command.go`), then two-phase YANG arg validation (`command.ValidateArgs`, `internal/component/command/argbind.go`), then `matchedCmd.Handler(ctx, args)` (`internal/component/plugin/server/command.go`). Example: `peer <sel>
+   (`internal/component/plugin/dispatch/command.go`).
+7. **Builtin path.** On a match: authorization (`isAuthorized`, `internal/component/plugin/dispatch/command.go`), then two-phase YANG arg validation (`command.ValidateArgs`, `internal/component/command/argbind.go`), then `matchedCmd.Handler(ctx, args)` (`internal/component/plugin/dispatch/command.go`). Example: `peer <sel>
    update text next-hop ... nlri add ...` resolves to `handleUpdate`
    (`internal/component/bgp/plugins/cmd/update/update_text.go`, registered with
    `WireMethod: "ze-bgp:peer-update"` at `internal/component/bgp/plugins/cmd/update/update_text.go`), which dispatches by encoding
    to `handleUpdateText` (`internal/component/bgp/plugins/cmd/update/update_text.go`) → `ParseUpdateText` → reactor
    `AnnounceRoute`/`WithdrawRoute` batch calls (see `bgp-reactor.md` for that half).
 8. **Plugin-command fallback.** No builtin match → subsystem handlers checked
-   (`internal/component/plugin/server/command.go`), else `dispatchPlugin` (`internal/component/plugin/server/command.go`) longest-prefix
+   (`internal/component/plugin/dispatch/command.go`), else `dispatchPlugin` (`internal/component/plugin/dispatch/command.go`) longest-prefix
    matches a `CommandRegistry` entry a plugin registered at startup, extracts remaining
-   `args`, and calls `routeToProcess` (`internal/component/plugin/server/command.go`).
+   `args`, and calls `routeToProcess` (`internal/component/plugin/dispatch/command.go`).
 
 **B. IPC transport underneath a plugin-routed command**
 
-9. **Wire call.** `routeToProcess` (`internal/component/plugin/server/command.go`) gets the target plugin's
-   `PluginConn` (`proc.Conn()`, `internal/component/plugin/server/command.go`) and calls
+9. **Wire call.** `routeToProcess` (`internal/component/plugin/dispatch/command.go`) gets the target plugin's
+   `PluginConn` (`proc.Conn()`, `internal/component/plugin/dispatch/command.go`) and calls
    `conn.SendExecuteCommandAnswer(rpcCtx, input)`
-   (`internal/component/plugin/server/command.go`). No flag rides along: one answer has
+   (`internal/component/plugin/dispatch/command.go`). No flag rides along: one answer has
    one encoding, so the engine reads the sequence for every plugin.
 10. **SendExecuteCommandAnswer** (`internal/component/plugin/ipc/rpc.go`): an in-process
     plugin with an active `DirectBridge` and `HasExecuteCommand()` takes
@@ -139,7 +139,7 @@ runtime request, see the gotcha below.
     whose `Records` are pulled as the consumer reads them.
     `routeToProcess` wraps a streamed answer into
     `plugin.Response{Status, Data: plugin.Records{...}}` (`streamedPluginResponse`,
-    `internal/component/plugin/server/command.go`). It wraps a bounded one into
+    `internal/component/plugin/dispatch/command.go`). It wraps a bounded one into
     `plugin.RawJSON` as before. Either is what `Dispatch` returns to the executor
     (`serverDispatcher`). The rpc context is released when the walk ends rather than by a
     `defer cancel()`, because the rows are pulled after `routeToProcess` returns.
@@ -157,9 +157,9 @@ runtime request, see the gotcha below.
     `APIEngine.Stream` (`engine.go`), which re-applies the same read-only/auth gates as
     `Execute` before invoking the `StreamSource`.
 16. **Handler resolution.** `apiStreamSource` (`cmd/ze/hub/api.go`) reads the line once with
-    `d.ReadStreamLine(command, StreamRenderingEngine)` (`internal/component/plugin/server/handler.go`,
+    `d.ReadStreamLine(command, StreamRenderingEngine)` (`internal/component/plugin/dispatch/handler.go`,
     the dispatcher's own resolver, as a one-shot line is read). It accounts (`d.BeginAccounting`) and
-    authorizes (`d.IsAuthorized`, exported at `internal/component/plugin/server/command.go`) the line
+    authorizes (`d.IsAuthorized`, exported at `internal/component/plugin/dispatch/command.go`) the line
     as read (`line.Text()`); a line the read refuses is accounted as typed and refused before
     authorization. It then looks the handler up from that same line with
     `pluginserver.GetStreamingHandlerRendered(line)` (`handler.go`), e.g. `monitor event` was registered
@@ -212,9 +212,9 @@ runtime request, see the gotcha below.
 | `internal/core/ipc/method.go` | `ParseMethod`/`FormatMethod`: `module:rpc-name` wire-method string helpers |
 | `internal/core/ipc/dispatch.go` | `RPCDispatcher`: wire-method registration validator (Dispatch path unused, see gotcha) |
 | `internal/core/ipc/message.go` | `MapResponse`/`DispatchResult`/`DispatchError`: response-shape helpers, test-only in practice |
-| `internal/component/plugin/server/command.go` | `Dispatcher`: the real token-based command router used by every transport |
+| `internal/component/plugin/dispatch/command.go` | `Dispatcher`: the real token-based command router used by every transport |
 | `internal/component/plugin/server/server.go` | `Server`: builds `Dispatcher` + `rpcDispatcher`, `wrapHandler` |
-| `internal/component/plugin/server/handler.go` | `StreamingHandler`/`GetStreamingHandlerRendered`: monitor-style command registry, looked up from the line `Dispatcher.ReadStreamLine` read |
+| `internal/component/plugin/dispatch/handler.go` | `StreamingHandler`/`GetStreamingHandlerRendered`: monitor-style command registry, looked up from the line `Dispatcher.ReadStreamLine` read |
 | `internal/component/plugin/ipc/rpc.go` | `PluginConn`: `CallRPC`, `SendExecuteCommandAnswer` and its buffered sibling `SendExecuteCommand`, bridge/mux/direct routing |
 | `pkg/plugin/rpc/mux.go` | `MuxConn`: correlation-ID multiplexing, `readLoop`, `interpretResponse` |
 | `pkg/plugin/rpc/message.go` | `Request`, `ParseLine`, `AppendRequest`/`AppendResult`/`AppendError` (wire line codec) |
@@ -232,7 +232,7 @@ runtime request, see the gotcha below.
   referenced only in `server.go` itself (construction and one `Register` loop),
   no code path ever calls `.Dispatch()` on it. Every real request (REST, gRPC, SSH/CLI,
   plugin-to-plugin) routes through `plugin/server.Dispatcher.Dispatch` (token parser,
-  `internal/component/plugin/server/command.go`), not through this wire-method exact-match dispatcher. Treat
+  `internal/component/plugin/dispatch/command.go`), not through this wire-method exact-match dispatcher. Treat
   `RPCDispatcher` as a startup-time registration validator (catches a duplicate or malformed
   `WireMethod` early, `internal/component/plugin/server/server.go`) rather than as a live call path.
 - **`docs/architecture/api/architecture.md`'s "Socket Clients" section is stale.** It
@@ -262,9 +262,9 @@ runtime request, see the gotcha below.
   `ListenAddrs` entry (`rest/server.go`); gRPC allows non-loopback only with
   TLS configured (`grpc/server.go`). Neither is built without a credential to
   check, on any address (`api.RequireCredential`, `types.go`).
-- **Plugin-routed commands go stateful per-process.** `routeToProcess` (`internal/component/plugin/server/command.go`)
+- **Plugin-routed commands go stateful per-process.** `routeToProcess` (`internal/component/plugin/dispatch/command.go`)
   fails fast with an operator error wrapping `ErrPluginProcessNotRunning`/`ErrPluginConnectionClosed` if the target
-  plugin process is down or its connection is gone (`internal/component/plugin/server/plugin_command_failure.go`), an API client
+  plugin process is down or its connection is gone (`internal/component/plugin/dispatch/plugin_command_failure.go`), an API client
   never blocks waiting for a plugin to restart.
 - **`MuxConn` fails closed on protocol garbage.** More than 100 consecutive malformed or
   orphaned response lines closes the connection (`maxConsecutiveBadLines`, `pkg/plugin/rpc/mux.go`,

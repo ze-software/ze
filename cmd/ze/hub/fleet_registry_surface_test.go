@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -45,7 +46,7 @@ func TestFleetRegistryCommandsOnEverySurface(t *testing.T) {
 		}
 	}
 	for _, line := range []string{"show fleet devices", "show fleet device | limit name edge-01"} {
-		response, err := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
+		response, err := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
 		if err != nil {
 			t.Fatalf("dispatch %q: %v", line, err)
 		}

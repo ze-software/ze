@@ -21,7 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -92,8 +92,8 @@ func init() {
 
 	registerShowVPNIPsecSelector()
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: wireShowVPNIPsec,
 			Handler:    handleShowVPNIPsec,
 		},
@@ -111,7 +111,7 @@ func registerShowVPNIPsecSelector() {
 // handleShowVPNIPsec answers every SA, one peer's SAs under `| limit peer`, or
 // the `| status` and `| summary` views. Every word typed after the command
 // reached the dispatcher first, so the handler reads only pipes.
-func handleShowVPNIPsec(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowVPNIPsec(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()
 	hasStatus := command.HasPipeOperation(ops, pipeOpStatus)
 	hasSummary := command.HasPipeOperation(ops, pipeOpSummary)

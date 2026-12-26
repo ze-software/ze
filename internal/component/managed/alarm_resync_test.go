@@ -21,7 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -196,7 +196,7 @@ func TestResyncFailedAlarmOpensAndClears(t *testing.T) {
 	writeResyncClientConfig(t, store, cfgV1, base)
 	_, addr := startResyncAlarmServer(t, store, clk, resyncTestDeviceEdge1)
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	mc := connectResyncAlarmClient(t, addr, resyncTestDeviceEdge1)
 
@@ -458,7 +458,7 @@ func TestResyncFailedAlarmHiddenBehindOffline(t *testing.T) {
 	require.NoError(t, srv.Alarms().ValidateRegistry(), "registered cause graph must pass fleet-ui-8 ValidateCauses")
 
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	mc := connectResyncAlarmClient(t, addr, resyncTestDeviceEdge1)
 	_ = callResyncFetch(t, mc, fleet.ConfigFetchRequest{})

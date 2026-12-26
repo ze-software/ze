@@ -8,13 +8,13 @@ package cmd
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func registerStorageGrow() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-host:request-system-storage-grow",
 			Handler:    handleStorageGrow,
 		},
@@ -23,7 +23,7 @@ func registerStorageGrow() {
 
 // handleStorageGrow refuses `request system storage grow`: an appliance runs
 // Linux, so a system that does not is never one.
-func handleStorageGrow(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleStorageGrow(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return plugin.OperatorErrorResponse(opererr.New(
 		"cannot grow the persistent storage: this system is not a Ze appliance",
 		"only an appliance has a persistent partition that Ze manages, and an appliance runs Linux",

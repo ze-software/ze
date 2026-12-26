@@ -16,7 +16,7 @@ import (
 	cmdregistry "github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -88,7 +88,7 @@ func produceVersionList(daemonContext bool) ([]VersionListRow, error) {
 }
 
 // handleShowVersionList answers `show version list` on the daemon RPC route.
-func handleShowVersionList(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowVersionList(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	rows, err := produceVersionList(true)
 	if err != nil {
 		if opErr, ok := errors.AsType[*opererr.Error](err); ok {

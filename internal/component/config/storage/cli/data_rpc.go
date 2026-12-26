@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/configtext"
@@ -107,7 +108,7 @@ type dataBackupArgs struct {
 }
 
 // handleDataBackup answers `request data backup path <abs> [spare <n>] [force]`.
-func handleDataBackup(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleDataBackup(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
 	args := validated.Tokens()
 	target := dataRPC.Load()
 	if target == nil {
@@ -186,7 +187,7 @@ type dataRestoreArgs struct {
 // through the running owner. A confirmed-commit window refuses local restore
 // because its revert would undo the change. Managed delivery accepts only
 // config text and therefore refuses a selection with saved inputs.
-func handleDataRestore(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleDataRestore(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
 	args := validated.Tokens()
 	target := dataRPC.Load()
 	if target == nil {
@@ -416,7 +417,7 @@ func parseDataRestoreArgs(args []string) (dataRestoreArgs, error) {
 // runtime-state key through the store handle the daemon owns: opening the store
 // afresh here would be a second writer, which the owner lock refuses. Every
 // refusal runs before the store is touched. The answer names the key removed.
-func handleDataKeyDelete(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleDataKeyDelete(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
 	target := dataRPC.Load()
 	if target == nil {
 		return zePlugin.OperatorErrorResponse(opererr.New(
@@ -457,7 +458,7 @@ func handleDataKeyDelete(_ *pluginserver.CommandContext, validated command.Valid
 // do is refused. The decoded bytes are the key's value and nothing else, never
 // a path. Every refusal runs before the store is touched, and none quotes the
 // content. The answer names the key and the bytes written.
-func handleDataKeyUpdate(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleDataKeyUpdate(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
 	target := dataRPC.Load()
 	if target == nil {
 		return zePlugin.OperatorErrorResponse(opererr.New(
@@ -613,7 +614,7 @@ func removeKeyError(key string, err error) *opererr.Error {
 // command bridge RPC. None of these RPCs support confirmed commits, so the
 // returned origin always has Confirmed and SupportsConfirm set to false unless
 // the caller is a positively verified local console.
-func commandCommitOrigin(ctx *pluginserver.CommandContext) sourceaccess.CommitOrigin {
+func commandCommitOrigin(ctx *plugindispatch.CommandContext) sourceaccess.CommitOrigin {
 	if ctx == nil {
 		return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", false, false)
 	}

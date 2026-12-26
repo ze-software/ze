@@ -5,7 +5,7 @@
 package cmd
 
 import (
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
@@ -13,7 +13,7 @@ import (
 // the default one for the bare command. The dispatcher has refused an unknown name
 // already. It is refused here again, because a commit can remove an instance
 // between the two.
-func routeInstance(ctx *pluginserver.CommandContext) (networkinstance.Ref, error) {
+func routeInstance(ctx *plugindispatch.CommandContext) (networkinstance.Ref, error) {
 	if ctx == nil {
 		return networkinstance.Ref{}, nil
 	}

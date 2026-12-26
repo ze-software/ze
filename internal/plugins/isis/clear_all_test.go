@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // TestISISClearBareIsRefused proves `clear isis adjacency` alone reaches no handler: the
@@ -27,11 +27,11 @@ import (
 // PREVENTS: a typo, an early Enter or a completion that stops at the prefix
 // clearing every member.
 func TestISISClearBareIsRefused(t *testing.T) {
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	decls := commandDecls()
-	defs := make([]pluginserver.CommandDef, 0, len(decls))
+	defs := make([]plugindispatch.CommandDef, 0, len(decls))
 	for _, decl := range decls {
-		defs = append(defs, pluginserver.CommandDef{Name: decl.Name})
+		defs = append(defs, plugindispatch.CommandDef{Name: decl.Name})
 	}
 	proc := process.NewProcess(plugin.PluginConfig{Name: "isis"})
 	for _, result := range d.Registry().Register(proc, defs) {
@@ -39,12 +39,12 @@ func TestISISClearBareIsRefused(t *testing.T) {
 	}
 
 	_, err := d.Dispatch(nil, "clear isis adjacency")
-	var incomplete *pluginserver.IncompleteCommandError
+	var incomplete *plugindispatch.IncompleteCommandError
 	require.True(t, errors.As(err, &incomplete), "want IncompleteCommandError, got %T: %v", err, err)
 	assert.Contains(t, incomplete.Forms, "clear isis adjacency all")
 	assert.Contains(t, err.Error(), "\n  clear isis adjacency all")
 
 	_, err = d.Dispatch(nil, "clear isis adjacency all")
 	require.False(t, errors.As(err, &incomplete), "the whole form was refused as incomplete: %v", err)
-	require.ErrorIs(t, err, pluginserver.ErrPluginProcessNotRunning, "clear isis adjacency all did not route to the plugin")
+	require.ErrorIs(t, err, plugindispatch.ErrPluginProcessNotRunning, "clear isis adjacency all did not route to the plugin")
 }

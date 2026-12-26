@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -19,8 +20,8 @@ import (
 // request or daemon; the caller MUST stop reading when it cancels its request.
 func serverStreamDispatcher(s *pluginserver.Server) plugin.CommandStreamDispatcher {
 	return func(ctx context.Context, caller plugin.CallerIdentity, input string, output io.Writer) (bool, error) {
-		return serverStreamCommand(s, ctx, caller, input, func(streamCtx context.Context, accepted plugin.CallerIdentity, handler pluginserver.StreamingHandler, args command.ValidatedArgs) error {
-			return handler(streamCtx, s, output, accepted.Username, args)
+		return serverStreamCommand(s, ctx, caller, input, func(streamCtx context.Context, accepted plugin.CallerIdentity, handler plugindispatch.StreamingHandler, args command.ValidatedArgs) error {
+			return handler(streamCtx, runtimeOf(s), output, accepted.Username, args)
 		})
 	}
 }
@@ -29,14 +30,14 @@ func serverStreamDispatcher(s *pluginserver.Server) plugin.CommandStreamDispatch
 // producer. The admitted continuation owns the same accounting interval.
 func serverStreamAdmission(s *pluginserver.Server) plugin.CommandStreamAdmission {
 	return func(ctx context.Context, caller plugin.CallerIdentity, input string, run func(context.Context, plugin.CallerIdentity) error) (bool, error) {
-		return serverStreamCommand(s, ctx, caller, input, func(streamCtx context.Context, accepted plugin.CallerIdentity, _ pluginserver.StreamingHandler, _ command.ValidatedArgs) error {
+		return serverStreamCommand(s, ctx, caller, input, func(streamCtx context.Context, accepted plugin.CallerIdentity, _ plugindispatch.StreamingHandler, _ command.ValidatedArgs) error {
 			return run(streamCtx, accepted)
 		})
 	}
 }
 
-func serverStreamCommand(s *pluginserver.Server, ctx context.Context, caller plugin.CallerIdentity, input string, run func(context.Context, plugin.CallerIdentity, pluginserver.StreamingHandler, command.ValidatedArgs) error) (bool, error) {
-	if !pluginserver.IsStreamingCommand(input) {
+func serverStreamCommand(s *pluginserver.Server, ctx context.Context, caller plugin.CallerIdentity, input string, run func(context.Context, plugin.CallerIdentity, plugindispatch.StreamingHandler, command.ValidatedArgs) error) (bool, error) {
+	if !plugindispatch.IsStreamingCommand(input) {
 		return false, nil
 	}
 	daemonContext := s.Context()
@@ -50,8 +51,8 @@ func serverStreamCommand(s *pluginserver.Server, ctx context.Context, caller plu
 	if caller.Authorizer == nil {
 		caller.Authorizer = plugin.CallerAuthorizer(ctx)
 	}
-	cmdCtx := &pluginserver.CommandContext{
-		Server: s, Username: caller.Username, RemoteAddr: caller.RemoteAddr,
+	cmdCtx := &plugindispatch.CommandContext{
+		Server: runtimeOf(s), Username: caller.Username, RemoteAddr: caller.RemoteAddr,
 		Surface: audit.Web, Authorizer: caller.Authorizer, Sender: plugin.OperatorSender(),
 		RequestContext: ctx,
 	}
@@ -76,7 +77,7 @@ func serverStreamCommand(s *pluginserver.Server, ctx context.Context, caller plu
 	}
 	// The lookup hands the handler the operations the monitor declares and
 	// runs the residual chain over each event (GetStreamingHandlerRendered).
-	handler, args, err := pluginserver.GetStreamingHandlerRendered(&line)
+	handler, args, err := plugindispatch.GetStreamingHandlerRendered(&line)
 	if err != nil {
 		return true, err
 	}

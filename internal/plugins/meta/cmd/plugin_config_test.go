@@ -11,8 +11,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // TestHandleBgpPluginFormatBase64 proves `bgp plugin format base64` sets the
@@ -24,7 +24,7 @@ import (
 // or omitting `base64` from its valid-values error text.
 func TestHandleBgpPluginFormatBase64(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "exabgp-test"})
-	ctx := &pluginserver.CommandContext{Process: proc}
+	ctx := &plugindispatch.CommandContext{Process: proc}
 
 	for _, want := range []string{
 		plugin.FormatBase64,

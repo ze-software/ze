@@ -172,7 +172,7 @@ brings is that plugin's, so it does not count for yours.
 `ze show plugin conformance run "<run string>"` reports such a command in its
 `commands-are-nodes` row ([testing.md](testing.md)).
 <!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseUnservedCommandNodes, commandServed, unservedCommandRefusal, RefuseNodelessCommands, commandNodePaths, nodelessCommandRefusal -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.dispatchPlugin, Dispatcher.resolveLine, ErrUnknownCommand -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.dispatchPlugin, Dispatcher.resolveLine, ErrUnknownCommand -->
 <!-- source: internal/component/plugin/stage1/stage1_commands.go -- LongestReach, CommandNameRefusal -->
 
 A plugin compiled into `ze` is held to the same rule when `ze` is built. Each
@@ -1109,7 +1109,7 @@ name the command already holds. `docs/architecture/api/process-protocol.md`,
 <!-- source: pkg/plugin/rpc/protocol_providers.go -- ProtocolProviderDecl, ProviderViewDecl, RedirectEntryDecl -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- ProtocolProviderDecl, ProviderViewDecl, RedirectEntryDecl -->
 <!-- source: internal/component/plugin/stage1/stage1_providers.go -- ValidateProtocolProviderDecls, ProtocolProviderFromDecl, providerBoundsRefusal, providerArrivalRefusal, providerHiddenCommandRefusal, RegisterPluginProtocolProviders -->
-<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
 
 ## Answering for One Network Instance
@@ -1170,8 +1170,8 @@ plugin must be allowed to send is that of the bare command.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnExecuteInstanceCommand, refuseInstance -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- CommandInstance, InteractiveRequest -->
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateInteractiveDecls -->
-<!-- source: internal/component/plugin/server/instance_command.go -- instanceRefusal, instanceTableOf, deniesInstance -->
-<!-- source: internal/component/plugin/server/provider_forward.go -- providerAnswer -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- instanceRefusal, instanceTableOf, deniesInstance -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- providerAnswer -->
 <!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponse, dispatchCommandArgsResponse -->
 <!-- test: pkg/plugin/sdk/sdk_execute_instance_test.go TestExecuteCommandInstanceReachesOnlyAHandlerThatTakesOne -->
 
@@ -1244,6 +1244,6 @@ invocation. The session menu, `system command help`, MCP, REST and gRPC
 read the command's help from the same node. To hide a command from discovery,
 set `ze:hidden true` on it or on a parent to hide the whole branch.
 <!-- source: internal/component/command/usage.go -- Usage, UsageLine -->
-<!-- source: internal/component/plugin/server/command_registry.go -- Register -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- Register -->
 <!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseNodelessCommands -->
 <!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseUnsummarizedCommandNodes -->

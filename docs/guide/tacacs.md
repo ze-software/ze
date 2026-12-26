@@ -401,7 +401,7 @@ ze show aaa accounting
 The response includes `dropped-records`, the count of records refused after
 shutdown. Delivery failures at the network or server are logged separately.
 
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher accountant hook -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher accountant hook -->
 <!-- source: internal/component/tacacs/accounting.go -- worker, processOne, enqueue -->
 
 ## Verification

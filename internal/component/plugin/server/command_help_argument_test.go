@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -58,14 +59,14 @@ func TestCommandCompleteSchemaMatchesCandidates(t *testing.T) {
 	d := ctx.Dispatcher()
 	bindCommandNodes(d.Registry(), commandNodeFixture{path: path, summary: "Show candidate"})
 	proc := d.Registry().Lookup(leafFixturePluginPath).Process
-	results := d.Registry().Register(proc, []CommandDef{{Name: path}})
+	results := d.Registry().Register(proc, []dispatch.CommandDef{{Name: path}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, "registration: %s", results[0].Error)
 	resp, err := CommandCompleteResponse(ctx, bindModel(t, "system command complete", path))
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	candidates, ok := data[fieldCompletions].([]Completion)
+	candidates, ok := data[fieldCompletions].([]dispatch.Completion)
 	require.True(t, ok)
 	require.Len(t, candidates, 1)
 	out := discoveryOutput(t, "command-complete")
@@ -134,7 +135,7 @@ func TestCommandListSchemaMatchesStream(t *testing.T) {
 	require.NoError(t, err)
 	records, ok := resp.Data.(plugin.Records)
 	require.True(t, ok)
-	encoded, err := json.Marshal(Completion{
+	encoded, err := json.Marshal(dispatch.Completion{
 		Value: cmdSystemCommandList, ShortHelp: "List commands", Description: "List the commands.",
 		Source: sourceBuiltin, Hidden: true, Completable: true,
 	})
@@ -166,17 +167,17 @@ func TestCommandListSchemaMatchesStream(t *testing.T) {
 func TestCommandListVerboseThroughDispatcher(t *testing.T) {
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err)
-	d := NewDispatcher()
-	require.NoError(t, loadBuiltinsWithAliases(d, AllBuiltinRPCs(), yang.WireMethodToPaths(loader),
+	d := dispatch.NewDispatcher()
+	require.NoError(t, dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), yang.WireMethodToPaths(loader),
 		yang.PathToDescription(loader), yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)))
-	ctx := &CommandContext{Server: &Server{dispatcher: d}}
+	ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}}
 	resp, err := d.Dispatch(ctx, "system command list verbose")
 	require.NoError(t, err)
 	records, ok := resp.Data.(plugin.Records)
 	require.True(t, ok)
 	for record := range rpc.HeldRecords(records.Rows) {
 		require.Nil(t, record.Fault)
-		var row Completion
+		var row dispatch.Completion
 		require.NoError(t, json.Unmarshal(record.Item, &row))
 		if row.Value == cmdSystemCommandList {
 			assert.Equal(t, sourceBuiltin, row.Source)
@@ -232,12 +233,12 @@ func TestCommandHelpAnswersTheKeywordForm(t *testing.T) {
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load YANG")
 
-	d := NewDispatcher()
-	if err := loadBuiltinsWithAliases(d, AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader),
+	d := dispatch.NewDispatcher()
+	if err := dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader),
 		yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
 		t.Fatal(err)
 	}
-	ctx := &CommandContext{Server: &Server{dispatcher: d}}
+	ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}}
 
 	t.Run("help keyword", func(t *testing.T) {
 		resp, err := d.Dispatch(ctx, `system command help name "system command list"`)
@@ -271,7 +272,7 @@ func TestCommandHelpAnswersTheKeywordForm(t *testing.T) {
 		require.Equal(t, plugin.StatusDone, resp.Status, "answer: %s", resp.Error)
 		data, ok := resp.Data.(plugin.Map)
 		require.True(t, ok, "data: %#v", resp.Data)
-		completions, ok := data[fieldCompletions].([]Completion)
+		completions, ok := data[fieldCompletions].([]dispatch.Completion)
 		require.True(t, ok, "completions: %#v", data[fieldCompletions])
 		require.Len(t, completions, 1)
 		assert.Equal(t, "system command help", completions[0].Value)

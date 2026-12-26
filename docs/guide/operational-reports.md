@@ -151,7 +151,7 @@ In addition to protocol-specific events, core runtime guards raise structured is
 | `doctor-command-handler-hung` | command | error | A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: `ze show system goroutines \| limit mode blocked`. |
 <!-- source: internal/core/taskguard/guard.go -- Guard.record -->
 <!-- source: internal/core/watchdog/watchdog.go -- recordStall -->
-<!-- source: internal/component/plugin/server/command_timeout.go -- invokeHandlerBounded -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- invokeHandlerBounded -->
 
 Two warning behaviors are shared across `show warnings` and `show doctor`:
 

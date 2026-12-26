@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
@@ -27,7 +28,7 @@ import (
 // or firing exit cleanup when on-exit keep is configured.
 func TestCleanupProcessEmitsParticipantExitUnlessKeep(t *testing.T) {
 	s := newSubscriptionServer()
-	s.dispatcher = NewDispatcher()
+	s.dispatcher = dispatch.NewDispatcher()
 
 	// Subscribe an engine handler via the typed handle.
 	engineCh := make(chan events.ParticipantExitEvent, 4)
@@ -175,7 +176,7 @@ func TestCleanupProcessEmitsParticipantExitUnlessKeep(t *testing.T) {
 // sessions end.
 func TestCleanupProcessDuringTeardownEmitsNoParticipantExit(t *testing.T) {
 	s := newSubscriptionServer()
-	s.dispatcher = NewDispatcher()
+	s.dispatcher = dispatch.NewDispatcher()
 	exits := make(chan events.ParticipantExitEvent, 2)
 	unsub := events.BusParticipantExit.Subscribe(s, func(ev events.ParticipantExitEvent) {
 		exits <- ev

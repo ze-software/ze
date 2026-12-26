@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -45,7 +46,7 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 			var starts atomic.Uint64
 			var calls atomic.Uint64
 			posts := make(chan uint64, 2)
-			require.NoError(t, server.Dispatcher().Register("ready-old-stop-probe", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			require.NoError(t, server.Dispatcher().Register("ready-old-stop-probe", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 				calls.Add(1)
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}, "useful exact replacement runtime"))
@@ -143,7 +144,7 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 					server.drainMu.Unlock()
 				}
 			})
-			response, err := server.Dispatcher().Dispatch(&CommandContext{Server: server}, "request plugin restart "+name)
+			response, err := server.Dispatcher().Dispatch(&dispatch.CommandContext{Server: server}, "request plugin restart "+name)
 			require.NoError(t, err)
 			require.NotNil(t, response)
 			replacement := pm.Get(name)

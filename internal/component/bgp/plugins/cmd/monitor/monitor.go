@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/command"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
@@ -27,21 +28,21 @@ const cmdMonitorEvent = pluginserver.EventMonitorCommand
 const monitorChanSize = 256
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: WireMethod,
 			// Streaming-only: a one-shot route refuses `monitor bgp` before
 			// any handler runs, so this RPC never answers a reply.
-			Handler: pluginserver.StreamingOnlyRPC,
+			Handler: plugindispatch.StreamingOnlyRPC,
 		},
 	)
 	// Register the compact one-liner formatter for monitor event display.
-	pluginserver.RegisterMonitorEventFormatter(formatMonitorLine)
+	plugindispatch.RegisterMonitorEventFormatter(formatMonitorLine)
 	// Register "monitor event" streaming handler at engine level (verb-first: <action> <module>).
 	command.RegisterShape([]string{cmdMonitorEvent}, command.ShapeMap)
 	command.RegisterColumns([]string{cmdMonitorEvent}, command.ColumnOrder{"type", "bgp"})
 	command.RegisterAddressFields([]string{cmdMonitorEvent})
-	pluginserver.RegisterStreamingHandler(cmdMonitorEvent, pluginserver.OneShotStreamingOnly, pluginserver.StreamEventMonitor)
+	plugindispatch.RegisterStreamingHandler(cmdMonitorEvent, plugindispatch.OneShotStreamingOnly, pluginserver.StreamEventMonitor)
 
 	// "monitor bgp" streams through the handler register.go registers; a bare
 	// "monitor bgp" in the interactive CLI opens the dashboard view instead.

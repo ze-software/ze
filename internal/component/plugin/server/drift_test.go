@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
@@ -295,7 +296,7 @@ func TestDriftCheckOverDirectBridgeAndClosedConn(t *testing.T) {
 	assert.Equal(t, drift.StatusError, reports[1].Status)
 	assert.NotNil(t, reports[1].Findings)
 	assert.Empty(t, reports[1].Findings)
-	assert.Contains(t, reports[1].Error, ErrPluginConnectionClosed.Error())
+	assert.Contains(t, reports[1].Error, dispatch.ErrPluginConnectionClosed.Error())
 }
 
 func TestDriftSubsystemsCrossPluginConflictAndRestart(t *testing.T) {

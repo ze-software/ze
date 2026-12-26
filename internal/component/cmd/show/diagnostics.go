@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/badpacket"
@@ -52,7 +53,7 @@ const (
 // combining build provenance, component health, daemon doctor findings,
 // operational report-bus issues, recent crashes, plugin health summary, reload
 // state, recent warning/error logs, and process runtime vitals.
-func handleShowSystemDiagnostics(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemDiagnostics(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
@@ -124,7 +125,7 @@ func diagnosticsHealth() map[string]any {
 
 // diagnosticsDoctor queries `show doctor` over the caller's dispatcher without
 // failing the enclosing diagnostics call if the dispatcher or check is unavailable.
-func diagnosticsDoctor(ctx *pluginserver.CommandContext) map[string]any {
+func diagnosticsDoctor(ctx *plugindispatch.CommandContext) map[string]any {
 	doc, err := querySystemMap(ctx, "show doctor")
 	if err != nil {
 		return map[string]any{
@@ -379,20 +380,27 @@ func diagnosticsUnhealthyPluginRow(p *pluginserver.PluginDoctorState) map[string
 
 // diagnosticsReload returns the daemon's reload fence status when a server is wired,
 // or an explicit unavailable marker offline.
-func diagnosticsReload(ctx *pluginserver.CommandContext) map[string]any {
+func diagnosticsReload(ctx *plugindispatch.CommandContext) map[string]any {
 	if ctx == nil {
 		return map[string]any{
 			diagnosticsKeyAvailable: false,
 			diagnosticsKeyReason:    msgDaemonNotRunning,
 		}
 	}
-	if ctx.Server == nil {
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	if !ok {
 		return map[string]any{
 			diagnosticsKeyAvailable: false,
 			diagnosticsKeyReason:    msgDaemonNotRunning,
 		}
 	}
-	generation, outcome, at, opID := ctx.Server.ReloadStatusWithOp()
+	if srv == nil {
+		return map[string]any{
+			diagnosticsKeyAvailable: false,
+			diagnosticsKeyReason:    msgDaemonNotRunning,
+		}
+	}
+	generation, outcome, at, opID := srv.ReloadStatusWithOp()
 	lastReloadAt := ""
 	if !at.IsZero() {
 		lastReloadAt = at.UTC().Format(time.RFC3339)
@@ -468,14 +476,14 @@ func isDiagnosticsLogLevel(level string) bool {
 
 // diagnosticsRuntime returns compact Go runtime memory, CPU, goroutine, watchdog,
 // and optional reactor uptime statistics.
-func diagnosticsRuntime(ctx *pluginserver.CommandContext) map[string]any {
+func diagnosticsRuntime(ctx *plugindispatch.CommandContext) map[string]any {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	st := watchdog.Status()
 	hungCount := 0
 	if ctx != nil {
-		if ctx.Server != nil {
-			hungCount = ctx.Server.HungHandlerCount()
+		if srv, ok := ctx.Server.(*pluginserver.Server); ok && srv != nil {
+			hungCount = srv.HungHandlerCount()
 		}
 	}
 	out := map[string]any{

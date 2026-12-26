@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -78,11 +78,11 @@ func init() {
 	})
 	command.RegisterAddressFields([]string{cmdMonitorSystemNetlink}, limitKeyPrefix, "gateway", fieldAddress)
 
-	pluginserver.RegisterStreamingHandler(cmdMonitorSystemNetlink, pluginserver.OneShotStreamingOnly, streamNetlinkMonitor)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterStreamingHandler(cmdMonitorSystemNetlink, plugindispatch.OneShotStreamingOnly, streamNetlinkMonitor)
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-iface:monitor-system-netlink",
-			Handler:    pluginserver.StreamingOnlyRPC,
+			Handler:    plugindispatch.StreamingOnlyRPC,
 		},
 	)
 }

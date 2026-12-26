@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -29,7 +30,7 @@ func dispatchRunning(t *testing.T, coordinator *plugin.Coordinator) *plugin.Resp
 	t.Helper()
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, coordinator)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 	resp, err := server.Dispatcher().Dispatch(ctx, "show config running")
 	require.NoError(t, err)
 	require.NotNil(t, resp)

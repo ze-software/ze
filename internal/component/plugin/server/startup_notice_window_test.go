@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -198,7 +199,7 @@ func TestStartupSubscriptionLiveBeforeOnStartedRead(t *testing.T) {
 		s := &Server{
 			subscriptions:     newSubscriptionManager(),
 			engineSubscribers: newEngineEventSubscribers(),
-			dispatcher:        NewDispatcher(),
+			dispatcher:        dispatch.NewDispatcher(),
 			registry:          plugin.NewPluginRegistry(),
 			capInjector:       plugin.NewCapabilityInjector(),
 		}

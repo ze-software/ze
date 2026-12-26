@@ -23,7 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // ribLoader loads the embedded modules and the rib command module, so the
@@ -45,7 +45,7 @@ func ribLoader(t *testing.T) *configyang.Resolved {
 // `ze-bgp:rib-protocol` and the deleted `ze-bgp:rib-rpf` are absent.
 func TestProtocolAndFastpathStateTheirArguments(t *testing.T) {
 	registered := map[string]bool{}
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		registered[reg.WireMethod] = true
 	}
 	for _, method := range []string{"ze-bgp:rib-fastpath"} {
@@ -110,19 +110,19 @@ func TestProtocolAndFastpathDispatchTheDeclaredValues(t *testing.T) {
 			var gotArgs []string
 			var gotValidated command.ValidatedArgs
 			called := false
-			handler := func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			handler := func(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				called = true
 				gotArgs = validated.Tokens()
 				gotValidated = validated
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}
 
-			d := pluginserver.NewDispatcher()
-			if err := d.RegisterWithOptions(c.path, handler, "under test", pluginserver.RegisterOptions{ArgDefs: defs}); err != nil {
+			d := plugindispatch.NewDispatcher()
+			if err := d.RegisterWithOptions(c.path, handler, "under test", plugindispatch.RegisterOptions{ArgDefs: defs}); err != nil {
 				t.Fatal(err)
 			}
 
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, c.input)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, c.input)
 			if c.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), c.wantErr)

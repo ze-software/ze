@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -70,7 +71,7 @@ func TestBatchValidateReachesRegisteredReceiveOwner(t *testing.T) {
 	for _, direct := range []bool{false, true} {
 		t.Run(fmt.Sprintf("direct=%t", direct), func(t *testing.T) {
 			rpc.RegisterBatchValidator(nil)
-			s := &Server{dispatcher: NewDispatcher(), subscriptions: newSubscriptionManager()}
+			s := &Server{dispatcher: dispatch.NewDispatcher(), subscriptions: newSubscriptionManager()}
 			s.ctx, s.cancel = context.WithCancel(t.Context())
 			t.Cleanup(s.cancel)
 			callerProc := process.NewProcess(plugin.PluginConfig{Name: "validator-alias"})
@@ -95,7 +96,7 @@ func TestBatchValidateReachesRegisteredReceiveOwner(t *testing.T) {
 			require.NotNil(t, registered)
 			require.Equal(t, "target-plugin", registered.Process.Name())
 			intruder := process.NewProcess(plugin.PluginConfig{Name: "bgp-adj-rib-in"})
-			duplicate := s.dispatcher.Registry().Register(intruder, []CommandDef{{Name: batchValidationOwnerQuestionCommand}})
+			duplicate := s.dispatcher.Registry().Register(intruder, []dispatch.CommandDef{{Name: batchValidationOwnerQuestionCommand}})
 			require.Len(t, duplicate, 1)
 			require.False(t, duplicate[0].OK)
 			require.Equal(t, "target-plugin", duplicate[0].Owner)
@@ -161,7 +162,7 @@ func TestBatchValidateCancelledContextDoesNotReachOwner(t *testing.T) {
 		calls++
 		return &rpc.BatchValidateResult{}, nil
 	})
-	s := &Server{dispatcher: NewDispatcher()}
+	s := &Server{dispatcher: dispatch.NewDispatcher()}
 	s.ctx, s.cancel = context.WithCancel(t.Context())
 	defer s.cancel()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "canceled-validator"})

@@ -13,18 +13,18 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/procfs"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-cmd:show-system-memory-map", Handler: handleShowSystemMemoryMap},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-cmd:show-system-memory-map", Handler: handleShowSystemMemoryMap},
 	)
 }
 
-func handleShowSystemMemoryMap(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemMemoryMap(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	pluginName, hasPlugin, refusal := extractPluginPipeTarget(validated, "ze show system memory | limit plugin <name>")
 	if refusal != nil {
 		return refusal, nil
@@ -40,7 +40,7 @@ func handleShowSystemMemoryMap(ctx *pluginserver.CommandContext, validated comma
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(status)}, nil
 }
 
-func inspectPluginSystemMemoryMap(ctx *pluginserver.CommandContext, pluginName string) (*plugin.Response, error) {
+func inspectPluginSystemMemoryMap(ctx *plugindispatch.CommandContext, pluginName string) (*plugin.Response, error) {
 	srv, refusal := pluginInspectServer(ctx)
 	if refusal != nil {
 		return refusal, nil

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 	"github.com/ze-software/ze/internal/plugins/isis/spf"
@@ -148,8 +148,8 @@ func TestISISProtocolProviderDeclared(t *testing.T) {
 	}
 	assert.True(t, declared, "the plugin declares the hidden command it answers on")
 
-	var proxy *pluginserver.RPCRegistration
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	var proxy *plugindispatch.RPCRegistration
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if r.WireMethod == "ze-isis:show-rib" {
 			proxy = &r
 		}

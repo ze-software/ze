@@ -6,7 +6,7 @@ package mpls
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 )
 
@@ -32,8 +32,8 @@ func init() {
 			Argument:    command.ArgCount,
 		},
 	)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-mpls:show-forwarding",
 			Handler:    handleShowMPLSForwarding,
 		},

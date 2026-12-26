@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
 	// Trigger all plugin init() registrations for integration tests.
@@ -37,7 +38,7 @@ func buildTestWireToPath(t *testing.T) map[string]string {
 func TestEveryRPCHasYANGPath(t *testing.T) {
 	wireToPath := buildTestWireToPath(t)
 
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if strings.HasPrefix(reg.WireMethod, "ze-cli:editor-") {
 			continue
 		}
@@ -54,7 +55,7 @@ func TestYANGPathsAreUnique(t *testing.T) {
 	wireToPath := buildTestWireToPath(t)
 
 	pathToWire := make(map[string]string)
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		path := wireToPath[reg.WireMethod]
 		if path == "" {
 			continue
@@ -76,7 +77,7 @@ func TestYANGPathsAreUnique(t *testing.T) {
 // would then refuse to start; this test names it first.
 func TestNoOwnerHoldsAnotherOwnersName(t *testing.T) {
 	seen := make(map[string]bool)
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if seen[reg.WireMethod] {
 			t.Errorf("wire method %s is registered by two linked builtins", reg.WireMethod)
 		}

@@ -12,7 +12,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/ike/engine"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/ze"
 )
 
 const cmdMonitorVPNIPsec = "monitor vpn ipsec"
@@ -26,11 +28,11 @@ func init() {
 	})
 	command.RegisterAddressFields([]string{cmdMonitorVPNIPsec}, "remote-address")
 
-	pluginserver.RegisterStreamingHandler(cmdMonitorVPNIPsec, pluginserver.OneShotStreamingOnly, streamIPsecMonitor)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterStreamingHandler(cmdMonitorVPNIPsec, plugindispatch.OneShotStreamingOnly, streamIPsecMonitor)
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-ike:monitor-vpn-ipsec",
-			Handler:    pluginserver.StreamingOnlyRPC,
+			Handler:    plugindispatch.StreamingOnlyRPC,
 		},
 	)
 }
@@ -50,10 +52,18 @@ type ipsecMonitorEvent struct {
 	IfID        uint32 `json:"if-id,omitempty"`
 }
 
-func streamIPsecMonitor(ctx context.Context, s *pluginserver.Server, w io.Writer, _ string, _ command.ValidatedArgs) error {
+func streamIPsecMonitor(ctx context.Context, s plugindispatch.Runtime, w io.Writer, _ string, _ command.ValidatedArgs) error {
+	bus, ok := s.(ze.EventBus)
+	if !ok {
+		return opererr.New(
+			"monitor vpn ipsec is unavailable",
+			"the command runtime does not expose the daemon event bus",
+			"ze show system subsystem list",
+		)
+	}
 	ch := make(chan ipsecMonitorEvent, 64)
 
-	unsub1 := engine.SAUp.Subscribe(s, func(ev *engine.SAEvent) {
+	unsub1 := engine.SAUp.Subscribe(bus, func(ev *engine.SAEvent) {
 		select {
 		case ch <- ipsecMonitorEvent{
 			Type: "sa-up", Timestamp: nowUTC(), PeerName: ev.PeerName,
@@ -65,7 +75,7 @@ func streamIPsecMonitor(ctx context.Context, s *pluginserver.Server, w io.Writer
 	})
 	defer unsub1()
 
-	unsub2 := engine.SADown.Subscribe(s, func(ev *engine.SAEvent) {
+	unsub2 := engine.SADown.Subscribe(bus, func(ev *engine.SAEvent) {
 		select {
 		case ch <- ipsecMonitorEvent{
 			Type: "sa-down", Timestamp: nowUTC(), PeerName: ev.PeerName,
@@ -77,7 +87,7 @@ func streamIPsecMonitor(ctx context.Context, s *pluginserver.Server, w io.Writer
 	})
 	defer unsub2()
 
-	unsub3 := engine.ChildUp.Subscribe(s, func(ev *engine.ChildSAEvent) {
+	unsub3 := engine.ChildUp.Subscribe(bus, func(ev *engine.ChildSAEvent) {
 		select {
 		case ch <- ipsecMonitorEvent{
 			Type: "child-up", Timestamp: nowUTC(), PeerName: ev.PeerName,
@@ -88,7 +98,7 @@ func streamIPsecMonitor(ctx context.Context, s *pluginserver.Server, w io.Writer
 	})
 	defer unsub3()
 
-	unsub4 := engine.ChildDown.Subscribe(s, func(ev *engine.ChildSAEvent) {
+	unsub4 := engine.ChildDown.Subscribe(bus, func(ev *engine.ChildSAEvent) {
 		select {
 		case ch <- ipsecMonitorEvent{
 			Type: "child-down", Timestamp: nowUTC(), PeerName: ev.PeerName,
@@ -99,7 +109,7 @@ func streamIPsecMonitor(ctx context.Context, s *pluginserver.Server, w io.Writer
 	})
 	defer unsub4()
 
-	unsub5 := engine.ChildRekey.Subscribe(s, func(ev *engine.ChildSAEvent) {
+	unsub5 := engine.ChildRekey.Subscribe(bus, func(ev *engine.ChildSAEvent) {
 		select {
 		case ch <- ipsecMonitorEvent{
 			Type: "child-rekey", Timestamp: nowUTC(), PeerName: ev.PeerName,

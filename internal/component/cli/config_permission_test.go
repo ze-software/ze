@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // gateTestLine is a config-mode edit the test editor accepts
@@ -226,7 +226,7 @@ func TestEditorGateLeavesNavigationUngated(t *testing.T) {
 	for _, line := range []string{"show", "edit bgp", "up", "top show", "top", "show sessions", "help"} {
 		_, err := model.dispatchCommand(line)
 		if err != nil {
-			assert.NotErrorIs(t, err, pluginserver.ErrUnauthorized, "line %q", line)
+			assert.NotErrorIs(t, err, plugindispatch.ErrUnauthorized, "line %q", line)
 		}
 	}
 }
@@ -324,7 +324,7 @@ func TestEditorWithoutAuthorizerKeepsEveryVerb(t *testing.T) {
 func requireConfigRefusal(t *testing.T, err error, permission string) {
 	t.Helper()
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, pluginserver.ErrUnauthorized), "refusal does not wrap ErrUnauthorized: %v", err)
+	assert.True(t, errors.Is(err, plugindispatch.ErrUnauthorized), "refusal does not wrap ErrUnauthorized: %v", err)
 	lines := strings.Split(err.Error(), "\n")
 	assert.Equal(t, "command restricted by access control: "+permission, lines[0])
 	last := lines[len(lines)-1]

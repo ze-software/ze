@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -18,7 +18,7 @@ import (
 // PREVENTS: a retired wire method surviving beside the bare subject.
 func TestShowBMPRPCRegistration(t *testing.T) {
 	var found []string
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if strings.HasPrefix(reg.WireMethod, "ze-bgp:show-bmp") {
 			found = append(found, reg.WireMethod)
 		}
@@ -29,7 +29,7 @@ func TestShowBMPRPCRegistration(t *testing.T) {
 // VALIDATES: the `show bmp` RPC forwards to the plugin command of the same path.
 func TestShowBMPPluginCommands(t *testing.T) {
 	var matched bool
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod != wireShowBMP {
 			continue
 		}
@@ -41,7 +41,7 @@ func TestShowBMPPluginCommands(t *testing.T) {
 
 // VALIDATES: the `show bmp` proxy handler is registered with a handler.
 func TestShowBMPHandlersNonNil(t *testing.T) {
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == wireShowBMP {
 			assert.NotNil(t, reg.Handler, "handler %s must not be nil", reg.WireMethod)
 		}

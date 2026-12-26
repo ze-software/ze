@@ -21,7 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/probe"
 )
@@ -106,7 +106,7 @@ func answerFrom(t *testing.T, fc *fakePingConn, replyType byte, source net.Addr)
 // pingRoute is one command that sends echo requests through its handler.
 type pingRoute struct {
 	path    string
-	handler pluginserver.Handler
+	handler plugindispatch.Handler
 }
 
 func pingRoutes() []pingRoute {
@@ -132,7 +132,7 @@ func TestPingNumericZoneReceivesTheReply(t *testing.T) {
 			_, echoReply := probe.EchoTypes(netip.MustParseAddr("fe80::1"))
 			answerFrom(t, fc, echoReply, &net.IPAddr{IP: net.ParseIP("fe80::1"), Zone: lo.Name})
 
-			resp, err := route.handler(&pluginserver.CommandContext{}, modelArgs(t, route.path, target, "count", "1"))
+			resp, err := route.handler(&plugindispatch.CommandContext{}, modelArgs(t, route.path, target, "count", "1"))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 			data, ok := resp.Data.(plugin.Map)
@@ -155,7 +155,7 @@ func TestPingZoneOfNoInterfaceIsRefused(t *testing.T) {
 	for _, route := range pingRoutes() {
 		t.Run(route.path, func(t *testing.T) {
 			opened := recordingOpener(t, newFakePingConn(clock.RealClock{}))
-			resp, err := route.handler(&pluginserver.CommandContext{}, modelArgs(t, route.path, "fe80::1%ze-no-such-if"))
+			resp, err := route.handler(&plugindispatch.CommandContext{}, modelArgs(t, route.path, "fe80::1%ze-no-such-if"))
 			require.NoError(t, err)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 			assert.Contains(t, resp.Error, `no interface has the name or index "ze-no-such-if"`)
@@ -173,7 +173,7 @@ func TestPingAnswersAnOperatorErrorWhole(t *testing.T) {
 	for _, route := range pingRoutes() {
 		t.Run(route.path, func(t *testing.T) {
 			recordingOpener(t, newFakePingConn(clock.RealClock{}))
-			resp, err := route.handler(&pluginserver.CommandContext{}, modelArgs(t, route.path, "fe80::1%ze-no-such-if"))
+			resp, err := route.handler(&plugindispatch.CommandContext{}, modelArgs(t, route.path, "fe80::1%ze-no-such-if"))
 			require.NoError(t, err)
 			assert.True(t, strings.HasPrefix(resp.Error, `no interface has the name or index "ze-no-such-if"`), "refusal %q", resp.Error)
 		})
@@ -192,7 +192,7 @@ func TestResolvePingRefusesASourceOfTheOtherFamily(t *testing.T) {
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			opened := recordingOpener(t, newFakePingConn(clock.RealClock{}))
-			resp, err := handleResolvePing(&pluginserver.CommandContext{},
+			resp, err := handleResolvePing(&plugindispatch.CommandContext{},
 				modelArgs(t, pathResolvePing, tc.target, argSource, tc.source, argCount, "1"))
 			require.NoError(t, err)
 			assert.Equal(t, plugin.StatusError, resp.Status)
@@ -210,7 +210,7 @@ func TestResolvePingRefusesASourceOfTheOtherFamily(t *testing.T) {
 func TestMonitorPingNamesItselfOnce(t *testing.T) {
 	failLookups(t)
 	recordingOpener(t, newFakePingConn(clock.RealClock{}))
-	resp, err := handleMonitorPing(&pluginserver.CommandContext{}, modelArgs(t, pathMonitorPing, "host.invalid"))
+	resp, err := handleMonitorPing(&plugindispatch.CommandContext{}, modelArgs(t, pathMonitorPing, "host.invalid"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.True(t, strings.HasPrefix(resp.Error, `monitor ping: invalid destination "host.invalid": `), "refusal %q", resp.Error)
@@ -227,7 +227,7 @@ func TestPingKeywordInAnotherCaseIsRead(t *testing.T) {
 			fc := newFakePingConn(clock.RealClock{})
 			recordingOpener(t, fc)
 			answerFrom(t, fc, testEchoReply, nil)
-			resp, err := route.handler(&pluginserver.CommandContext{}, modelArgs(t, route.path, "192.0.2.1", "COUNT", "3"))
+			resp, err := route.handler(&plugindispatch.CommandContext{}, modelArgs(t, route.path, "192.0.2.1", "COUNT", "3"))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 			data, ok := resp.Data.(plugin.Map)
@@ -249,7 +249,7 @@ func TestPingDestinationSpelledLikeAKeyword(t *testing.T) {
 		t.Run(route.path, func(t *testing.T) {
 			failLookups(t)
 			recordingOpener(t, newFakePingConn(clock.RealClock{}))
-			resp, err := route.handler(&pluginserver.CommandContext{}, modelArgs(t, route.path, probe.Destination, "timeout"))
+			resp, err := route.handler(&plugindispatch.CommandContext{}, modelArgs(t, route.path, probe.Destination, "timeout"))
 			require.NoError(t, err)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 			assert.Contains(t, resp.Error, `invalid destination "timeout"`)
@@ -268,7 +268,7 @@ func TestPingDestinationKeywordSendsToTheAddress(t *testing.T) {
 			fc := newFakePingConn(clock.RealClock{})
 			recordingOpener(t, fc)
 			answerFrom(t, fc, testEchoReply, nil)
-			resp, err := route.handler(&pluginserver.CommandContext{}, modelArgs(t, route.path, "count", "1", probe.Destination, "192.0.2.1"))
+			resp, err := route.handler(&plugindispatch.CommandContext{}, modelArgs(t, route.path, "count", "1", probe.Destination, "192.0.2.1"))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 			data, ok := resp.Data.(plugin.Map)
@@ -305,7 +305,7 @@ func TestResolvePingReadsSourceAndDestinationInAnyOrder(t *testing.T) {
 			_, echoReply := probe.EchoTypes(netip.IPv6Loopback())
 			answerFrom(t, fc, echoReply, nil)
 
-			resp, err := handleResolvePing(&pluginserver.CommandContext{}, modelArgs(t, pathResolvePing, strings.Fields(line)...))
+			resp, err := handleResolvePing(&plugindispatch.CommandContext{}, modelArgs(t, pathResolvePing, strings.Fields(line)...))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 			data, ok := resp.Data.(plugin.Map)

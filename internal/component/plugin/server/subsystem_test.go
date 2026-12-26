@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -345,12 +346,12 @@ func TestDispatcherSubsystemIntegration(t *testing.T) {
 
 	sessionHandler := startTestHandler(t, "session", mock)
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	manager := NewSubsystemManager()
 	manager.mu.Lock()
 	manager.handlers["session"] = sessionHandler
 	manager.mu.Unlock()
-	d.setSubsystems(manager)
+	d.SetSubsystems(manager)
 
 	// Dispatch command to subsystem
 	resp, err := d.Dispatch(nil, "plugin session ping")

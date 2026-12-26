@@ -14,7 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -213,11 +213,11 @@ func (b *syncBuffer) String() string {
 // OneShotSample forwarding to show container log, returns recent rows on
 // one-shot RPC, and polls with `after` to stream newly appended rows.
 func TestMonitorLogOneShotAndStream(t *testing.T) {
-	oneShot, registered := pluginserver.StreamingOneShot(cmdMonitorLog)
-	if !registered || oneShot != pluginserver.OneShotSample {
+	oneShot, registered := plugindispatch.StreamingOneShot(cmdMonitorLog)
+	if !registered || oneShot != plugindispatch.OneShotSample {
 		t.Fatalf("StreamingOneShot(%q) = (%v, %v), want (OneShotSample, true)", cmdMonitorLog, oneShot, registered)
 	}
-	pluginCmd, ok := pluginserver.StreamingPluginCommand(cmdMonitorLog)
+	pluginCmd, ok := plugindispatch.StreamingPluginCommand(cmdMonitorLog)
 	if !ok || pluginCmd != cmdShowLog {
 		t.Fatalf("StreamingPluginCommand(%q) = (%q, %v), want (%q, true)", cmdMonitorLog, pluginCmd, ok, cmdShowLog)
 	}
@@ -230,7 +230,7 @@ func TestMonitorLogOneShotAndStream(t *testing.T) {
 	buf.add(outputStreamStdout, "boot")
 
 	prevForward := forwardContainerLog
-	forwardContainerLog = func(_ *pluginserver.CommandContext, name string, args []string) (*plugin.Response, error) {
+	forwardContainerLog = func(_ *plugindispatch.CommandContext, name string, args []string) (*plugin.Response, error) {
 		status, data, err := answerContainerLog(sup, args, logPipe(name))
 		if err != nil {
 			return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // plugin command refusals return StatusError with nil transport error
@@ -246,7 +246,7 @@ func TestMonitorLogOneShotAndStream(t *testing.T) {
 	validated := command.ValidatedArgs{}.WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{leafName, "web"}},
 	})
-	resp, err := handleMonitorContainerLog(&pluginserver.CommandContext{}, validated)
+	resp, err := handleMonitorContainerLog(&plugindispatch.CommandContext{}, validated)
 	if err != nil {
 		t.Fatalf("handleMonitorContainerLog: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestMonitorLogOneShotAndStream(t *testing.T) {
 func TestMonitorLogAllContainersOneShotAndStream(t *testing.T) {
 	emptySup := newSupervisor(slogutil.DiscardLogger(), &fakeLibrary{events: &eventLog{}}, storeFactoryOf(&fakeStore{}), nil)
 	prevForward := forwardContainerLog
-	forwardContainerLog = func(_ *pluginserver.CommandContext, name string, args []string) (*plugin.Response, error) {
+	forwardContainerLog = func(_ *plugindispatch.CommandContext, name string, args []string) (*plugin.Response, error) {
 		var pipe []sdk.PipeOperation
 		if name != "" {
 			pipe = logPipe(name)
@@ -312,7 +312,7 @@ func TestMonitorLogAllContainersOneShotAndStream(t *testing.T) {
 	}
 	t.Cleanup(func() { forwardContainerLog = prevForward })
 
-	resp, err := handleMonitorContainerLog(&pluginserver.CommandContext{}, command.ValidatedArgs{})
+	resp, err := handleMonitorContainerLog(&plugindispatch.CommandContext{}, command.ValidatedArgs{})
 	if err != nil || resp.Status != plugin.StatusDone {
 		t.Fatalf("empty one-shot: resp=%+v err=%v", resp, err)
 	}
@@ -371,7 +371,7 @@ func TestMonitorLogExitsOnTerminalRefusal(t *testing.T) {
 	const wantErr = "container web keeps no output: its log setting is none"
 	var calls int
 	prevForward := forwardContainerLog
-	forwardContainerLog = func(_ *pluginserver.CommandContext, _ string, _ []string) (*plugin.Response, error) {
+	forwardContainerLog = func(_ *plugindispatch.CommandContext, _ string, _ []string) (*plugin.Response, error) {
 		calls++
 		if calls == 1 {
 			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{keyRows: []LogRow{{Sequence: 1, Stream: "stdout", Line: "boot"}}}}, nil

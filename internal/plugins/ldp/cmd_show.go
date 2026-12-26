@@ -19,7 +19,7 @@ package ldp
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -32,25 +32,25 @@ const (
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-ldp:show-neighbor", Handler: forwardShowNeighbor, PluginCommand: cmdShowNeighbor},
-		pluginserver.RPCRegistration{WireMethod: "ze-ldp:show-binding", Handler: forwardShowBinding, PluginCommand: cmdShowBinding},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-ldp:show-neighbor", Handler: forwardShowNeighbor, PluginCommand: cmdShowNeighbor},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ldp:show-binding", Handler: forwardShowBinding, PluginCommand: cmdShowBinding},
 	)
 }
 
-func forwardShowNeighbor(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowNeighbor(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return forwardToLDP(ctx, cmdShowNeighbor, args)
 }
 
-func forwardShowBinding(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowBinding(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return forwardToLDP(ctx, cmdShowBinding, args)
 }
 
 // forwardToLDP routes a fixed plugin command to the LDP engine. The proxied
 // commands accept no arguments, so any extra args are rejected.
-func forwardToLDP(ctx *pluginserver.CommandContext, command string, args []string) (*plugin.Response, error) {
+func forwardToLDP(ctx *plugindispatch.CommandContext, command string, args []string) (*plugin.Response, error) {
 	if len(args) > 0 {
 		var tb textbuf.Buffer
 		return &plugin.Response{Status: plugin.StatusError, Error: tb.Str("unexpected argument; ").Str(command).Str(" takes none").String()}, nil

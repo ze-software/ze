@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/resolve"
 	"github.com/ze-software/ze/internal/component/resolve/cymru"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
@@ -73,16 +73,16 @@ func init() {
 	if err := events.RegisterMessage("resolve", "dns"); err != nil {
 		panic("BUG: resolve: register message dns: " + err.Error())
 	}
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:dns-a", Handler: handleDNSA},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:dns-aaaa", Handler: handleDNSAAAA},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:dns-txt", Handler: handleDNSTXT},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:dns-ptr", Handler: handleDNSPTR},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:cymru-asn-name", Handler: handleCymruASNName},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:peeringdb-max-prefix", Handler: handlePeeringDBMaxPrefix},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:peeringdb-as-set", Handler: handlePeeringDBASSet},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:irr-expand", Handler: handleIRRExpand},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:irr-prefix", Handler: handleIRRPrefix},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:dns-a", Handler: handleDNSA},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:dns-aaaa", Handler: handleDNSAAAA},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:dns-txt", Handler: handleDNSTXT},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:dns-ptr", Handler: handleDNSPTR},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:cymru-asn-name", Handler: handleCymruASNName},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:peeringdb-max-prefix", Handler: handlePeeringDBMaxPrefix},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:peeringdb-as-set", Handler: handlePeeringDBASSet},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:irr-expand", Handler: handleIRRExpand},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:irr-prefix", Handler: handleIRRPrefix},
 	)
 }
 
@@ -158,7 +158,7 @@ func dnsResult(records []string, resolveErr error) (*plugin.Response, error) {
 
 // DNS handlers.
 
-func handleDNSA(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleDNSA(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
 	if resolvers == nil || resolvers.DNS == nil {
 		return errResponse("DNS resolver not available")
@@ -171,7 +171,7 @@ func handleDNSA(_ *pluginserver.CommandContext, validated command.ValidatedArgs)
 	return dnsResult(records, err)
 }
 
-func handleDNSAAAA(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleDNSAAAA(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
 	if resolvers == nil || resolvers.DNS == nil {
 		return errResponse("DNS resolver not available")
@@ -184,7 +184,7 @@ func handleDNSAAAA(_ *pluginserver.CommandContext, validated command.ValidatedAr
 	return dnsResult(records, err)
 }
 
-func handleDNSTXT(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleDNSTXT(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
 	if resolvers == nil || resolvers.DNS == nil {
 		return errResponse("DNS resolver not available")
@@ -197,7 +197,7 @@ func handleDNSTXT(_ *pluginserver.CommandContext, validated command.ValidatedArg
 	return dnsResult(records, err)
 }
 
-func handleDNSPTR(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleDNSPTR(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
 	if resolvers == nil || resolvers.DNS == nil {
 		return errResponse("DNS resolver not available")
@@ -220,7 +220,7 @@ func cymruNotConfiguredResponse(command string) (*plugin.Response, error) {
 	)), nil
 }
 
-func handleCymruASNName(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCymruASNName(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
 	var client *cymru.CymruResolver
 	if resolvers != nil {
@@ -295,7 +295,7 @@ func irrNotConfiguredResponse(command, server, source string) (*plugin.Response,
 	)), nil
 }
 
-func handlePeeringDBMaxPrefix(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handlePeeringDBMaxPrefix(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
 	var client *peeringdb.PeeringDB
 	var rawURL, rawSource string
@@ -323,7 +323,7 @@ func handlePeeringDBMaxPrefix(ctx *pluginserver.CommandContext, validated comman
 	}, nil
 }
 
-func handlePeeringDBASSet(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handlePeeringDBASSet(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
 	var client *peeringdb.PeeringDB
 	var rawURL, rawSource string
@@ -349,7 +349,7 @@ func handlePeeringDBASSet(ctx *pluginserver.CommandContext, validated command.Va
 
 // IRR handlers.
 
-func handleIRRExpand(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleIRRExpand(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
 	var client *irr.IRR
 	var server, source string
@@ -377,7 +377,7 @@ func handleIRRExpand(ctx *pluginserver.CommandContext, validated command.Validat
 	}, nil
 }
 
-func handleIRRPrefix(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleIRRPrefix(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
 	var client *irr.IRR
 	var server, source string

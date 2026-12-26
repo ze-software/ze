@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -83,7 +83,7 @@ func TestPeerAnswersCarryStateKeys(t *testing.T) {
 // VALIDATES: All BGP handler RPCs are self-registered via pluginserver.RegisterRPCs.
 // PREVENTS: Lost handlers during migration to init()-based registration.
 func TestBgpHandlerRPCs(t *testing.T) {
-	rpcs := pluginserver.AllBuiltinRPCs()
+	rpcs := plugindispatch.AllBuiltinRPCs()
 
 	// Count BGP handler RPCs (ze-bgp:* + ze-bgp:plugin-session-peer-ready)
 	// RIB meta-commands (ze-rib:*) are now in the server package.

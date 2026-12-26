@@ -35,7 +35,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -440,10 +440,10 @@ func writeExecFailure(sess ssh.Session, frame *answerFrame, documents uint64, wa
 // the daemon knows that command and can have done part of it: `clear bgp rib
 // out` asks the reactor as well as bgp-rib. That command failed.
 func namesNoCommand(err error) bool {
-	if errors.Is(err, pluginserver.ErrConfiguredPluginNotRunning) {
+	if errors.Is(err, plugindispatch.ErrConfiguredPluginNotRunning) {
 		return false
 	}
-	return errors.Is(err, pluginserver.ErrUnknownCommand)
+	return errors.Is(err, plugindispatch.ErrUnknownCommand)
 }
 
 // execFailureWarnings answers the warnings a failed command stated beside err,
@@ -455,7 +455,7 @@ func execFailureWarnings(result *plugin.RenderedResponse, err error) []string {
 	if result == nil {
 		return nil
 	}
-	if errors.Is(err, pluginserver.ErrUnauthorized) {
+	if errors.Is(err, plugindispatch.ErrUnauthorized) {
 		return nil
 	}
 	return execAnswerCompletion(result.Response).Warnings

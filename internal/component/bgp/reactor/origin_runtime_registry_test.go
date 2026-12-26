@@ -13,7 +13,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
@@ -85,7 +85,7 @@ func TestOriginRuntimeOperatorRegistryExpiryCannotResurrect(t *testing.T) {
 			originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 1, 0, 0, 0)
 			beforeRestart := len(updateBodies(t, f.writer.conn.written()))
 			awaitOriginProviderRetired(t, f)
-			response, err := f.host.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: f.host}, "request plugin restart "+f.name)
+			response, err := f.host.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: f.host}, "request plugin restart "+f.name)
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, response.Status, response)
 			var surviving rpc.OriginIntakeInput

@@ -331,7 +331,7 @@ noun-first roots that predate the verb-first grammar (`validate`, `help`,
 holds them where a test refuses any canonical verb among them. `ze help ai`
 publishes each root's mode from the same predicate, so the mode an agent reads
 and the section a command lands in cannot disagree.
-<!-- source: internal/component/plugin/server/command.go -- IsReadOnlyPath, legacyReadRoots -->
+<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath, legacyReadRoots -->
 <!-- source: internal/component/command/verbs.go -- Verbs, verbRole, IsReadOnlyVerb -->
 <!-- source: internal/component/aihelp/aihelp.go -- CLISubcommands -->
 <!-- source: internal/component/authz/authz.go -- Profile.Authorize, Section, builtinReadOnlyProfile -->
@@ -367,7 +367,7 @@ An action that requires a peer identifies its target in two places.
 |-------------|--------------|-------|
 | `leaf selector { mandatory true; }` | Typed validation, completion, and the published grammar | The YANG container the operator types the selector after |
 | `RequiresSelector: true` | The dispatcher refuses the command when no selector arrives | The handler's `RPCRegistration` |
-<!-- source: internal/component/plugin/server/command.go -- selectorLeaf, RequiresSelector, Dispatch -->
+<!-- source: internal/component/plugin/dispatch/command.go -- selectorLeaf, RequiresSelector, Dispatch -->
 
 The flag keeps a handler from treating an omitted peer as a wildcard.
 A command can inherit the leaf from its parent, as `request peer teardown`
@@ -396,7 +396,7 @@ named `selector`, Ze refuses to start and identifies the path and its wire
 method. The maintainer can remove the peer guard on a typed-member command
 or declare or inherit the selector on the affected peer path. The operator
 needs a corrected build.
-<!-- source: internal/component/plugin/server/command.go -- RegisterWithOptions, Dispatch, adoptablePositional, selectorLeaf -->
+<!-- source: internal/component/plugin/dispatch/command.go -- RegisterWithOptions, Dispatch, adoptablePositional, selectorLeaf -->
 <!-- source: internal/component/command/argbind.go -- ValidateArgs, MissingArgumentError -->
 
 When the guard refuses, the refusal is an operator error. Its problem names
@@ -428,8 +428,8 @@ holding the word `ipv4/unicast`, which `clear bgp rib out` does not take, and
 its fix types the `family` after its keyword (`clear bgp rib out * family ipv4/unicast`). In a list of faults
 the missing selector keeps one line,
 `request peer teardown requires a selector: request peer <selector> teardown (* for every peer, ...)`.
-<!-- source: internal/component/plugin/server/incomplete.go -- missingSelectorError, writeSelectedPath, selectorAnchorIndex -->
-<!-- source: internal/component/plugin/server/arg_faults.go -- selectorMissing, restateArgumentFaults, writeMissingSelectorHead -->
+<!-- source: internal/component/plugin/dispatch/incomplete.go -- missingSelectorError, writeSelectedPath, selectorAnchorIndex -->
+<!-- source: internal/component/plugin/dispatch/arg_faults.go -- selectorMissing, restateArgumentFaults, writeMissingSelectorHead -->
 <!-- source: internal/component/command/tail_judgment.go -- leftoverWords, leftoverRefusal -->
 
 ### Everything is a selector the operator types
@@ -456,7 +456,7 @@ hidden command does. A command that
 is whole still runs when longer commands extend it: `show peer` runs although
 `show peer detail` exists. The dead-command gate (`./le cli dispatch check`)
 counts a bare prefix in Go code as dead, because the dispatcher refuses it.
-<!-- source: internal/component/plugin/server/incomplete.go -- incompleteCommand, IncompleteCommandError -->
+<!-- source: internal/component/plugin/dispatch/incomplete.go -- incompleteCommand, IncompleteCommandError -->
 <!-- source: internal/le/cli/dispatch/resolver.go -- Surface.Resolves -->
 
 ### Bulk BGP resets
@@ -575,7 +575,7 @@ because no answer to "which one wins" is honest.
 fields, and none of them is it. The column in the class table above is therefore
 a property of the verb's CONTRACT, stated here. No gate can read it or check
 it.
-<!-- source: internal/component/plugin/server/handler.go -- RPCRegistration -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- RPCRegistration -->
 
 One narrow obligation exists, and it is enforced at runtime rather than
 declared. A creation handler reachable from a `ze:ensure-exists` path MUST be
@@ -583,7 +583,7 @@ idempotent. It proves it by answering `Data["created"]`, `true` when it created
 the resource and `false` when the resource already existed. `wasCreated` refuses
 a handler that answers neither, because reading a missing key as "not created"
 would delete a resource the operator owns.
-<!-- source: internal/component/plugin/server/ensure.go -- EnsureStep, wasCreated -->
+<!-- source: internal/component/plugin/dispatch/ensure.go -- EnsureStep, wasCreated -->
 
 `create interface dummy name d0` therefore succeeds twice. The second run
 reports `created: false` and changes nothing, and only a type conflict is an
@@ -683,7 +683,7 @@ stored IRR state and refetching is `update irr asn`. `show system update`
 reads a stored status and the fetch is `update system firmware check`. `show
 policy test` runs the peer's filter chain (selected via `| limit peer <sel>`)
 over an operator-supplied UPDATE and installs nothing.
-<!-- source: internal/component/bgp/plugins/filter_irr/command.go -- showIRRCheck -->
+<!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- showIRRCheck, showIRRCheckInInstance -->
 <!-- source: internal/plugins/update-cmd/cmd/show.go -- handleShowSystemUpdate -->
 <!-- source: internal/component/bgp/reactor/policy_dryrun.go -- PolicyDryRun -->
 
@@ -731,10 +731,10 @@ changed, and it is not a bug list.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
-| Both builtin loaders pass the wire method, the registration’s RequiresSelector flag and each selected CLI path’s own ArgDefs to Dispatcher.RegisterWithOptions. NewServer builds those maps from one resolved model, calls the all-alias loader and returns a nil server on its first error, before registering socket RPCs. The daemon and standalone web startup both return status 1 when NewServer refuses. | internal/component/plugin/server/command.go LoadBuiltins and loadBuiltinsWithAliases, internal/component/plugin/server/server.go NewServer, cmd/ze/hub/main.go runYANGConfig, cmd/ze/hub/service_web.go runWebOnly | verified: read both loops, model construction and the two callers’ refusal branches | 2026-11-30 |
-| BuildCommandTree merges the linked command modules before it inherits container arguments. PathToArgDefs reads the resulting leaves by CLI path. In the 2026-11-30 source census the 28 flagged BGP registrations in eight Go files had 28 expanded CLI paths. Five declared selector directly. Of the 23 others, eleven inherited it from request peer, nine from send bgp, two from show bgp peer and one from update bgp peer. | f5fa4e26860e, internal/component/config/yang/command.go BuildCommandTree and PathToArgDefs, internal/component/plugin/all/all_ze_bgp.go, internal/component/bgp/plugins/cmd, internal/component/bgp/plugins/route_refresh | verified: matched production RPC literals to ze:command declarations, expanded the announce and withdraw groupings and followed merged container paths to their leaf; source census, not a runtime observation | 2026-11-30 |
-| Dispatch uses the leaf named selector or an out-of-band peer for its peer guard. ValidateArgs independently checks the model’s arguments, and a separate argument fault can take precedence over a missing-selector message. The restart registration carries no peer guard: its mandatory name accepts both a lone name and the name keyword with a value. Commit ce86ac4a64 removed the peer guard after it had refused the doctor’s named restart. | internal/component/plugin/server/command.go Dispatch and adoptablePositional, internal/component/plugin/server/dispatch.go, internal/component/plugin/server/incomplete.go selectorDef, internal/component/command/argbind.go ValidateArgs, internal/component/plugin/server/register_plugin_restart.go, internal/component/plugin/server/plugin_restart_dispatch_test.go, ce86ac4a64 | verified: read dispatch and the restart model, regression and historical repair | 2026-11-30 |
-| At f5fa4e26860e the benchmark wrapper used by five benchmarks passed nil argument definitions to LoadBuiltins. TestLoadersCarryTheDeclaredAuditAction did so on its single-path route as well. Both setups already resolved the linked schema, and the server’s external tests link the plugin composition root. | f5fa4e26860e, internal/component/plugin/server/benchmark_test.go, internal/component/plugin/server/benchmark_support_test.go internalBuildTestWireToPath, internal/component/plugin/server/command.go registerDefaultHandlers, internal/component/plugin/server/command_audit_test.go, internal/component/plugin/server/all_import_test.go | verified: read both nil-argument call sites, counted their callers and checked the test import | 2026-11-30 |
+| Both builtin loaders pass the wire method, the registration’s RequiresSelector flag and each selected CLI path’s own ArgDefs to Dispatcher.RegisterWithOptions. NewServer builds those maps from one resolved model, calls the all-alias loader and returns a nil server on its first error, before registering socket RPCs. The daemon and standalone web startup both return status 1 when NewServer refuses. | internal/component/plugin/dispatch/command.go LoadBuiltins and loadBuiltinsWithAliases, internal/component/plugin/server/server.go NewServer, cmd/ze/hub/main.go runYANGConfig, cmd/ze/hub/service_web.go runWebOnly | verified: read both loops, model construction and the two callers’ refusal branches | 2026-11-30 |
+| BuildCommandTree merges the linked command modules before it inherits container arguments. PathToArgDefs reads the resulting leaves by CLI path. In the 2026-11-30 source census the 28 flagged BGP registrations in eight Go files had 28 expanded CLI paths. Five declared selector directly. Of the 23 others, eleven inherited it from request peer, nine from send bgp, two from show bgp peer and one from update bgp peer. | internal/component/config/yang/command.go BuildCommandTree and PathToArgDefs, internal/component/plugin/all/all_ze_bgp.go, internal/component/bgp/plugins/cmd, internal/component/bgp/plugins/route_refresh | verified: matched production RPC literals to ze:command declarations, expanded the announce and withdraw groupings and followed merged container paths to their leaf; source census, not a runtime observation | 2026-11-30 |
+| Dispatch uses the leaf named selector or an out-of-band peer for its peer guard. ValidateArgs independently checks the model’s arguments, and a separate argument fault can take precedence over a missing-selector message. The restart registration carries no peer guard: its mandatory name accepts both a lone name and the name keyword with a value. Commit ce86ac4a64 removed the peer guard after it had refused the doctor’s named restart. | internal/component/plugin/dispatch/command.go Dispatch and adoptablePositional, internal/component/plugin/server/dispatch.go, internal/component/plugin/dispatch/incomplete.go selectorDef, internal/component/command/argbind.go ValidateArgs, internal/component/plugin/server/register_plugin_restart.go, internal/component/plugin/server/plugin_restart_dispatch_test.go, ce86ac4a64 | verified: read dispatch and the restart model, regression and historical repair | 2026-11-30 |
+| At the 2026-11-30 census the benchmark wrapper used by five benchmarks passed nil argument definitions to LoadBuiltins. TestLoadersCarryTheDeclaredAuditAction did so on its single-path route as well. Both setups already resolved the linked schema, and the server’s external tests link the plugin composition root. | internal/component/plugin/server/benchmark_test.go, internal/component/plugin/server/benchmark_support_test.go internalBuildTestWireToPath, internal/component/plugin/dispatch/command.go registerDefaultHandlers, internal/component/plugin/server/command_audit_test.go, internal/component/plugin/server/all_import_test.go | verified: read both nil-argument call sites, counted their callers and checked the test import | 2026-11-30 |
 | Before this repair runYANGConfig prints the NewServer error with the prefix `error: create plugin server:`, then logStartupFailure mirrors its stage and the full error to the configured slog backend without a doctor code. With the default CLI stderr backend this can print the error twice. On gokrazy the supervisor captures stderr and the kmsg mirror reaches the serial console. Standalone runWebOnly instead wraps the failure with a web-specific problem and impact and ends its human diagnostic with `fix: ze show doctor`. An opererr wrapper includes the full cause before its own fix. | c13c4af99b, cmd/ze/hub/main.go runYANGConfig and logStartupFailure, cmd/ze/hub/service_web.go runWebOnly, internal/core/opererr/opererr.go Error.Error and Wrap, internal/core/slogutil/slogutil.go, cmd/ze/hub/startup_gate_test.go TestTheRefusalReachesTheLogAndNotOnlyStderr | verified: read both startup owners, the logger/writer selection, the kmsg rationale and the existing mirror test | 2026-11-30 |
 | The existing doctor-internal-defect code explicitly covers a registration failing when the binary starts and documents raising an error event on the report bus. The separate doctor-build-registration-unheld code covers compiled YANG ze:validate and ze:reference bindings missing from this build, with a persisted last-stop record. | internal/core/diagnostic/codes_plugin_infra.go pluginInfraCodes, internal/component/plugin/server/build_registration_report.go ReportUnheldRegistration and RecordUnheldRegistrationStop | verified: checked the two registered code descriptions and the missing-validator producer | 2026-11-30 |
 

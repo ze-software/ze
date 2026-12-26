@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	txevents "github.com/ze-software/ze/internal/component/config/transaction/events"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -212,11 +213,11 @@ func recordStage1AndCommit(t *testing.T) {
 // RouteResult. The test does not see what BGP puts in it: a field that BGP
 // fills for the default instance is not red here.
 func recordUpdateRoute(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	d.SetAuthorizer(authz.StoreAuthorizer{Store: authz.NewStore()})
-	require.NoError(t, d.RegisterWithOptions("send bgp", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("send bgp", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: &plugin.RouteResult{Announced: 1}}, nil
-	}, "send bgp", RegisterOptions{ArgDefs: freeTextArgs()}))
+	}, "send bgp", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}))
 	s := &Server{subscriptions: newSubscriptionManager(), dispatcher: d}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	t.Cleanup(s.cancel)
@@ -257,7 +258,7 @@ func recordUpdateRoute(t *testing.T) {
 // event alone, and the event in an envelope.
 func recordProcessEnd(t *testing.T) {
 	s := newSubscriptionServer()
-	s.dispatcher = NewDispatcher()
+	s.dispatcher = dispatch.NewDispatcher()
 	watch := func(name string, ready *rpc.ReadyInput) <-chan []string {
 		watcher, batches := newDeliveryProbe(t, name)
 		watcher.SetRegistration(&plugin.PluginRegistration{

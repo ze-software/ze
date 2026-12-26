@@ -32,7 +32,7 @@ import (
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -43,7 +43,7 @@ var declRoots = []string{"internal", "pkg"}
 // answers whether a string routes, and the sorted keys a prefix is matched
 // against.
 type Surface struct {
-	dispatcher *pluginserver.Dispatcher
+	dispatcher *plugindispatch.Dispatcher
 	keys       []string
 }
 
@@ -60,7 +60,7 @@ func newSurface(tree string) (Surface, error) {
 	wireToPaths := yangloader.WireMethodToPaths(loader)
 	pathToArgDefs := yangloader.PathToArgDefs(loader)
 
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	seen := make(map[string]bool)
 	// registerErr keeps the first refusal: seen dedupes exact paths, and the
 	// dispatcher still refuses two spellings that differ only in case.
@@ -70,7 +70,7 @@ func newSurface(tree string) (Surface, error) {
 			return
 		}
 		seen[path] = true
-		if err := dispatcher.RegisterWithOptions(path, nil, "", pluginserver.RegisterOptions{ArgDefs: defs}); err != nil && registerErr == nil {
+		if err := dispatcher.RegisterWithOptions(path, nil, "", plugindispatch.RegisterOptions{ArgDefs: defs}); err != nil && registerErr == nil {
 			registerErr = err
 		}
 	}
@@ -83,7 +83,7 @@ func newSurface(tree string) (Surface, error) {
 	// Streaming handlers ("monitor event") and the CLI live views are
 	// dispatchable whether or not a builtin RPC also holds their path. Both
 	// come from their registries, so a new view needs no edit here.
-	for _, prefix := range pluginserver.StreamingPrefixes() {
+	for _, prefix := range plugindispatch.StreamingPrefixes() {
 		register(prefix, pathToArgDefs[prefix])
 	}
 	for _, view := range cli.RegisteredViews() {
@@ -181,10 +181,10 @@ func commandLoader(tree string) (*yangloader.Resolved, error) {
 // which accepts a prefix on its own scan.
 func (s Surface) Resolves(cmd string) bool {
 	_, err := s.dispatcher.Dispatch(nil, cmd)
-	if errors.Is(err, pluginserver.ErrUnknownCommand) {
+	if errors.Is(err, plugindispatch.ErrUnknownCommand) {
 		return false
 	}
-	var incomplete *pluginserver.IncompleteCommandError
+	var incomplete *plugindispatch.IncompleteCommandError
 	return !errors.As(err, &incomplete)
 }
 

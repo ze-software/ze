@@ -199,7 +199,7 @@ links the command. `ze-update-cmd`, `ze-cli-cache-cmd` and
 the import, a binary that links the command alone registers it with
 `RequiresSelector` and no selector leaf, and `NewServer` refuses to start.
 <!-- source: internal/component/config/yang/command.go -- inheritArgDefs -->
-<!-- source: internal/component/plugin/server/command.go -- RegisterWithOptions -->
+<!-- source: internal/component/plugin/dispatch/command.go -- RegisterWithOptions -->
 
 ## Verb-Root Anchors
 
@@ -280,7 +280,7 @@ dispatcher extracts a typed selector value because a YANG `ArgDef` declares it,
 and it contains no plugin grammar: not the word `peer`, `bgp` or `bfd`. The
 classification rule is ownership before grammar.
 
-<!-- source: internal/component/plugin/server/command.go -- ArgDef selector extraction -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ArgDef selector extraction -->
 
 ## Finding the Owner: follow the code, not the wire method
 
@@ -423,7 +423,7 @@ ends the request with an explicit error.
 <!-- source: cmd/ze/hub/view_factory.go -- injectViewFactories -->
 <!-- source: cmd/ze/hub/view_web.go -- webViewBinding -->
 <!-- source: internal/component/cli/view_browser.go -- RunBrowserView, browserViewCommands -->
-<!-- source: internal/component/plugin/server/handler.go -- matchesPrefix -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- matchesPrefix -->
 <!-- source: internal/component/cli/model_test.go -- TestModelHasNoPerFeatureViewField -->
 
 ## The Removal-Compliance Guards In The Tree

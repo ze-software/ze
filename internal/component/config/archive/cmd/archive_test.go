@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/archive"
 	_ "github.com/ze-software/ze/internal/component/config/system/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -133,7 +134,7 @@ func TestHandleArchiveTrigger_InvalidEntryKeepsHealthySiblings(t *testing.T) {
 			getEvents, unsub := captureArchiveEvents(srv)
 			defer unsub()
 
-			cmdCtx := &pluginserver.CommandContext{Server: srv}
+			cmdCtx := &plugindispatch.CommandContext{Server: srv}
 
 			// Invalid entry returns its own named redacted refusal.
 			badResp, err := handleArchiveTrigger(cmdCtx, archiveArgs(t, "broken"))
@@ -238,7 +239,7 @@ func TestHandleArchiveTrigger_ExcludedBootSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	getEvents, unsub := captureArchiveEvents(srv)
 	defer unsub()
-	cmdCtx := &pluginserver.CommandContext{Server: srv}
+	cmdCtx := &plugindispatch.CommandContext{Server: srv}
 
 	// Requesting the excluded archive returns its retained redacted cause.
 	exclResp, err := handleArchiveTrigger(cmdCtx, archiveArgs(t, "legacy"))
@@ -297,7 +298,7 @@ func TestHandleArchiveTrigger_StdinRefused(t *testing.T) {
 
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{ConfigPath: "-"}, nil)
 	require.NoError(t, err)
-	cmdCtx := &pluginserver.CommandContext{Server: srv}
+	cmdCtx := &plugindispatch.CommandContext{Server: srv}
 
 	t.Run("standalone fallback", func(t *testing.T) {
 		SetGenerationProvider(nil)
@@ -344,7 +345,7 @@ func TestHandleArchiveTrigger_UnavailableGenerationDoesNotFallBackToDisk(t *test
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{ConfigPath: cfgPath}, nil)
 	require.NoError(t, err)
 
-	resp, err := handleArchiveTrigger(&pluginserver.CommandContext{Server: srv}, archiveArgs(t, "local"))
+	resp, err := handleArchiveTrigger(&plugindispatch.CommandContext{Server: srv}, archiveArgs(t, "local"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)

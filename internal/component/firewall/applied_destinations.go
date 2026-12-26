@@ -13,7 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -191,11 +191,11 @@ func parseClearBarrierArgs(args []string) (string, uint32, error) {
 	return group, uint32(parsed), nil
 }
 
-func forwardAppliedDestinations(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardAppliedDestinations(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdAppliedDestinations, nil, ctx.PeerSelector())
 }
 
-func forwardClearBarrier(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardClearBarrier(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	var args []string
 	if group, ok := traceArg(validated, leafClearBarrierGroup); ok {
 		args = append(args, leafClearBarrierGroup, group)

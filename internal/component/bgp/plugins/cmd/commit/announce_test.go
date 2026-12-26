@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
 )
@@ -69,7 +69,7 @@ func (a *commandAuthorizer) Authorize(_, _, command string, _ bool) bool {
 }
 
 // commitDone runs one commit line and answers its data.
-func commitDone(t *testing.T, ctx *pluginserver.CommandContext, words ...string) plugin.Map {
+func commitDone(t *testing.T, ctx *plugindispatch.CommandContext, words ...string) plugin.Map {
 	t.Helper()
 	resp, err := handleCommit(ctx, commitArgs(t, words...))
 	require.NoError(t, err, "%q", words)
@@ -80,7 +80,7 @@ func commitDone(t *testing.T, ctx *pluginserver.CommandContext, words ...string)
 }
 
 // commitRefused runs one commit line that must be refused with an operator error.
-func commitRefused(t *testing.T, ctx *pluginserver.CommandContext, words ...string) *opererr.Error {
+func commitRefused(t *testing.T, ctx *plugindispatch.CommandContext, words ...string) *opererr.Error {
 	t.Helper()
 	resp, err := handleCommit(ctx, commitArgs(t, words...))
 	require.Error(t, err, "%q", words)
@@ -193,14 +193,14 @@ func TestCommitAnnounceNeedsTheSendAuthorization(t *testing.T) {
 
 	commitDone(t, ctx, "start", "held")
 	refusal := commitRefused(t, ctx, announceWords("held", "10.0.0.9", "10.1.0.0/24")...)
-	require.ErrorIs(t, refusal, pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, refusal, plugindispatch.ErrUnauthorized)
 	assert.Contains(t, authorizer.asked, "send bgp 10.0.0.9 update text nhop 192.0.2.1 nlri add 10.1.0.0/24")
 	assert.Equal(t, 0, commitDone(t, ctx, "show", "held")["queued"])
 
 	authorizer.denied = ""
 	commitDone(t, ctx, announceWords("held", "10.0.0.9", "10.1.0.0/24")...)
 	authorizer.denied = "send bgp"
-	require.ErrorIs(t, commitRefused(t, ctx, "end", "held"), pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, commitRefused(t, ctx, "end", "held"), plugindispatch.ErrUnauthorized)
 	assert.Empty(t, reactor.sent)
 	assert.Equal(t, 1, commitDone(t, ctx, "show", "held")["queued"])
 }

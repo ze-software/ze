@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -32,7 +33,7 @@ import (
 func TestForwardedWordReachesThePluginAsItsStage(t *testing.T) {
 	resetPipeOperationRegistries(t)
 	const path = "request target narrowed"
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var requested [3]rpc.ExecuteCommandInput
 	done := registerExecuteCommandTarget(t, d, path, len(requested), func(call int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 		requested[call] = *input
@@ -50,11 +51,11 @@ func TestForwardedWordReachesThePluginAsItsStage(t *testing.T) {
 		return []command.PipeOperation{{Name: "limit", Args: []string{"name", name}}}
 	}
 
-	_, err := d.ForwardToPlugin(&CommandContext{}, path, []string{"eth0"}, "")
+	_, err := d.ForwardToPlugin(&dispatch.CommandContext{}, path, []string{"eth0"}, "")
 	require.NoError(t, err, "the forwarded word is the default selector's value")
-	_, err = d.ForwardToPluginWithPipe(&CommandContext{}, path, []string{"eth0"}, narrowTo("eth1"), "")
+	_, err = d.ForwardToPluginWithPipe(&dispatch.CommandContext{}, path, []string{"eth0"}, narrowTo("eth1"), "")
 	require.NoError(t, err)
-	_, err = d.ForwardToPluginWithPipe(&CommandContext{}, path, nil, narrowTo("eth2"), "")
+	_, err = d.ForwardToPluginWithPipe(&dispatch.CommandContext{}, path, nil, narrowTo("eth2"), "")
 	require.NoError(t, err)
 	require.NoError(t, <-done)
 
@@ -83,14 +84,14 @@ func TestForwardedWordReachesThePluginAsItsStage(t *testing.T) {
 func TestForwardedWordTheCommandDoesNotTakeIsRefused(t *testing.T) {
 	resetPipeOperationRegistries(t)
 	const path = "request target unnarrowed"
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	asked := false
 	done := registerExecuteCommandTarget(t, d, path, 1, func(int, *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 		asked = true
 		return &rpc.ExecuteCommandOutput{Status: plugin.StatusDone}, nil
 	})
 
-	resp, err := d.ForwardToPlugin(&CommandContext{}, path, []string{"eth0"}, "")
+	resp, err := d.ForwardToPlugin(&dispatch.CommandContext{}, path, []string{"eth0"}, "")
 	require.Error(t, err, "a word the command does not take is refused")
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -119,7 +120,7 @@ func registerNarrowedByName(path string) {
 // word its judgment stages as the command's default selector.
 //
 // VALIDATES: the handler wrapHandler runs reads the staged `limit name eth0`
-// from its CommandContext as well as from the validated arguments.
+// from its dispatch.CommandContext as well as from the validated arguments.
 // PREVENTS: R4 setting the staged list on the validated arguments alone, so
 // a builtin proxy that forwards ctx.PipeOperations() to its plugin
 // (ForwardToPlugin, routeToProcess) sent the plugin no narrowing, and the
@@ -130,8 +131,8 @@ func TestRPCRouteHandsTheStagedOperationsToTheContext(t *testing.T) {
 	registerNarrowedByName(path)
 
 	var fromContext, fromValidated []command.PipeOperation
-	s := &Server{dispatcher: NewDispatcher()}
-	handler := s.wrapHandler(func(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	s := &Server{dispatcher: dispatch.NewDispatcher()}
+	handler := s.wrapHandler(func(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		fromContext = ctx.PipeOperations()
 		fromValidated = validated.PipeOperations()
 		return &plugin.Response{Status: plugin.StatusDone}, nil
@@ -159,7 +160,7 @@ func TestRPCRouteHandsTheStagedOperationsToTheContext(t *testing.T) {
 func TestSubsystemRouteSendsTheStagedOperations(t *testing.T) {
 	resetPipeOperationRegistries(t)
 	const path = "request target subsystem-narrowed"
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var requested rpc.ExecuteCommandInput
 	done := registerExecuteCommandTarget(t, d, path, 1, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 		requested = *input
@@ -170,8 +171,8 @@ func TestSubsystemRouteSendsTheStagedOperations(t *testing.T) {
 	require.NotNil(t, registered)
 	handler := &SubsystemHandler{proc: registered.Process, commands: []string{path}}
 
-	ctx := &CommandContext{pipeOperations: []command.PipeOperation{{Name: "limit", Args: []string{"name", "eth1"}}}}
-	_, err := d.dispatchSubsystem(ctx, handler, path+" eth0")
+	ctx := &dispatch.CommandContext{pipeOperations: []command.PipeOperation{{Name: "limit", Args: []string{"name", "eth1"}}}}
+	_, err := d.DispatchSubsystem(ctx, handler, path+" eth0")
 	require.NoError(t, err)
 	require.NoError(t, <-done)
 

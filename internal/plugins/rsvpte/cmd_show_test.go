@@ -8,7 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // VALIDATES: every `show rsvp-te ...` ze:command declared in the grammar has a
@@ -20,8 +20,8 @@ func TestRSVPTEShowRPCsRegistered(t *testing.T) {
 		"ze-rsvpte:show-rsvp-te-interface",
 		"ze-rsvpte:show-rsvp-te-tunnel",
 	}
-	byMethod := make(map[string]pluginserver.RPCRegistration)
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	byMethod := make(map[string]plugindispatch.RPCRegistration)
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		byMethod[r.WireMethod] = r
 	}
 	for _, w := range want {
@@ -34,7 +34,7 @@ func TestRSVPTEShowRPCsRegistered(t *testing.T) {
 // VALIDATES: the proxy handler rejects extra arguments (the proxied plugin
 // commands take none) before it ever touches the dispatcher.
 func TestProxyShowRejectsArgs(t *testing.T) {
-	resp, err := forwardShowLSP(&pluginserver.CommandContext{}, commandtest.Args("extra"))
+	resp, err := forwardShowLSP(&plugindispatch.CommandContext{}, commandtest.Args("extra"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -44,7 +44,7 @@ func TestProxyShowRejectsArgs(t *testing.T) {
 // VALIDATES: the proxy handler degrades gracefully when no dispatcher is wired
 // (server unavailable) instead of panicking on a nil dereference.
 func TestProxyShowNilDispatcher(t *testing.T) {
-	resp, err := forwardShowInterface(&pluginserver.CommandContext{}, commandtest.Args())
+	resp, err := forwardShowInterface(&plugindispatch.CommandContext{}, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -59,9 +59,9 @@ func TestProxyShowNilDispatcher(t *testing.T) {
 // so the plugin answers under one path while the in-process shape and columns
 // sit under the other, and two typable names reach one table.
 func TestShowRSVPTELSPIsOnePath(t *testing.T) {
-	var lspRPC pluginserver.RPCRegistration
+	var lspRPC plugindispatch.RPCRegistration
 	fronted := make(map[string]bool)
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if r.WireMethod == "ze-rsvpte:show-rsvp-te-lsp" {
 			lspRPC = r
 		}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -36,17 +37,17 @@ func (a *argumentIdentityAuthorizer) Authorize(username, remote, input string, r
 func TestArgumentCompletionUsesCallerPolicy(t *testing.T) {
 	for _, allowed := range []bool{true, false} {
 		t.Run(map[bool]string{true: "allowed", false: "denied"}[allowed], func(t *testing.T) {
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			reads := 0
-			require.NoError(t, d.RegisterWithOptions("request completion probe", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			require.NoError(t, d.RegisterWithOptions("request completion probe", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 				t.Fatal("completion executed the target")
 				return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
-			}, "Complete a live value", RegisterOptions{Complete: func(*Server, []string) []Completion {
+			}, "Complete a live value", dispatch.RegisterOptions{Complete: func(dispatch.Runtime, []string) []dispatch.Completion {
 				reads++
-				return []Completion{{Value: "private-value"}}
+				return []dispatch.Completion{{Value: "private-value"}}
 			}}))
 			policy := &argumentIdentityAuthorizer{t: t, allowed: allowed}
-			ctx := &CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context(), Username: "operator", RemoteAddr: "203.0.113.9:4567", Authorizer: policy}
+			ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context(), Username: "operator", RemoteAddr: "203.0.113.9:4567", Authorizer: policy}
 			resp, err := handleArgComplete(ctx, "request completion probe", nil, "")
 			assert.True(t, policy.checked)
 			if allowed {
@@ -54,9 +55,9 @@ func TestArgumentCompletionUsesCallerPolicy(t *testing.T) {
 				assert.Equal(t, 1, reads)
 				data, ok := resp.Data.(plugin.Map)
 				require.True(t, ok)
-				assert.Equal(t, []Completion{{Value: "private-value"}}, data[fieldCompletions])
+				assert.Equal(t, []dispatch.Completion{{Value: "private-value"}}, data[fieldCompletions])
 			} else {
-				assert.ErrorIs(t, err, ErrUnauthorized)
+				assert.ErrorIs(t, err, dispatch.ErrUnauthorized)
 				assert.Zero(t, reads)
 				assert.NotNil(t, resp)
 				assert.Equal(t, plugin.StatusError, resp.Status)
@@ -79,8 +80,8 @@ func TestPluginArgumentCompletionCancelsWithCaller(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "completion-context"})
 	proc.SetConn(muxPluginConn(t, engineEnd))
 	markProcessRunning(t, proc)
-	d := NewDispatcher()
-	results := d.Registry().Register(proc, []CommandDef{{Name: "show completion context", Completable: true}})
+	d := dispatch.NewDispatcher()
+	results := d.Registry().Register(proc, []dispatch.CommandDef{{Name: "show completion context", Completable: true}})
 	require.True(t, results[0].OK, results[0].Error)
 	go func() {
 		defer close(workerDone)
@@ -93,7 +94,7 @@ func TestPluginArgumentCompletionCancelsWithCaller(t *testing.T) {
 	}()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	resp, err := handleArgComplete(&CommandContext{Server: &Server{dispatcher: d}, RequestContext: ctx}, "show completion context", nil, "")
+	resp, err := handleArgComplete(&dispatch.CommandContext{Server: &Server{dispatcher: d}, RequestContext: ctx}, "show completion context", nil, "")
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.NotNil(t, resp)
 }
@@ -112,8 +113,8 @@ func TestPluginArgumentCompletionCancelsInFlight(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "completion-inflight"})
 	proc.SetConn(muxPluginConn(t, engineEnd))
 	markProcessRunning(t, proc)
-	d := NewDispatcher()
-	results := d.Registry().Register(proc, []CommandDef{{Name: "show completion inflight", Completable: true}})
+	d := dispatch.NewDispatcher()
+	results := d.Registry().Register(proc, []dispatch.CommandDef{{Name: "show completion inflight", Completable: true}})
 	require.True(t, results[0].OK, results[0].Error)
 	go func() {
 		defer close(workerDone)
@@ -130,7 +131,7 @@ func TestPluginArgumentCompletionCancelsInFlight(t *testing.T) {
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := handleArgComplete(&CommandContext{Server: &Server{dispatcher: d}, RequestContext: ctx}, "show completion inflight", nil, "")
+		_, err := handleArgComplete(&dispatch.CommandContext{Server: &Server{dispatcher: d}, RequestContext: ctx}, "show completion inflight", nil, "")
 		finished <- err
 	}()
 	select {

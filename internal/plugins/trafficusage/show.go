@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -43,8 +43,8 @@ func init() {
 	// runs as `| limit name eth0`).
 	command.RegisterDefaultSelector([]string{cmdShowTrafficUsage}, command.SelectByKey(limitKeyName))
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-trafficusage:show-traffic-usage",
 			Handler:    handleShowTrafficUsage,
 		},
@@ -57,7 +57,7 @@ func init() {
 // and a word typed after the command reaches it already rewritten into that
 // pipe by the dispatcher, which judged the value by the name kind. Reports
 // not-configured when the plugin is idle.
-func handleShowTrafficUsage(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowTrafficUsage(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
 	if len(names) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(

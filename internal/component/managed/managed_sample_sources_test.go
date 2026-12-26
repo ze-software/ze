@@ -26,9 +26,9 @@ import (
 
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/plugins/host-cmd/cmd"  // Link real builtin show fleet source host without telemetry.
 	_ "github.com/ze-software/ze/internal/plugins/host-cmd/yang" // Link ze-host-cmd.yang so NewServer maps ze-host:show-fleet-source-host.
 	"github.com/ze-software/ze/pkg/fleet"
@@ -37,7 +37,7 @@ import (
 
 func startForkedFleetSourcePlugin(
 	t *testing.T,
-	d *pluginserver.Dispatcher,
+	d *plugindispatch.Dispatcher,
 	procName string,
 	cmdName string,
 	answer func() fleet.SourceSnapshot,
@@ -52,7 +52,7 @@ func startForkedFleetSourcePlugin(
 
 	// The source is hidden by the ze:hidden of `show fleet source` in
 	// ze-host-cmd, the node of its path's ancestor, never by its registration.
-	results := d.Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdName}})
+	results := d.Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdName}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 
@@ -161,7 +161,7 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 	t.Cleanup(sampler.Stop)
 	sampler.UpdateInterval(1)
 
-	allowAll := managedhub.ResolveFleetDeviceScope(&pluginserver.CommandContext{})
+	allowAll := managedhub.ResolveFleetDeviceScope(&plugindispatch.CommandContext{})
 
 	// Wait for tick 1 to reach the hub's ManagedHistoryStore.
 	var firstRow managedhub.HistoryLatestRow
@@ -287,7 +287,7 @@ func TestStandaloneModeZeroFleetSampleCalls(t *testing.T) {
 
 	standaloneServer := registryDispatcher(t)
 	resp, err := standaloneServer.Dispatcher().Dispatch(
-		&pluginserver.CommandContext{Server: standaloneServer},
+		&plugindispatch.CommandContext{Server: standaloneServer},
 		"show fleet",
 	)
 	require.NoError(t, err)

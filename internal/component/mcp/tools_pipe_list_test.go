@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // The derived tool these tests call: group prefix, action, and the dispatch
@@ -30,24 +30,24 @@ func pipeListRunner(t *testing.T) *server {
 	t.Helper()
 	command.RegisterPipeFilters([]string{pipeListPath},
 		command.PipeFilter{Name: "received", Description: "Only the received rows", Argument: command.ArgNone})
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	all := []any{
 		map[string]any{"name": "a", "state": "received"},
 		map[string]any{"name": "b", "state": "received"},
 		map[string]any{"name": "c", "state": "advertised"},
 	}
-	if err := dispatcher.RegisterWithOptions(pipeListPath, func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	if err := dispatcher.RegisterWithOptions(pipeListPath, func(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		rows := all
 		if slices.ContainsFunc(args.PipeOperations(), func(op command.PipeOperation) bool { return op.Name == "received" }) {
 			rows = all[:2]
 		}
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"rows": rows}), nil
-	}, "Read three fixture rows", pluginserver.RegisterOptions{ReadOnly: true}); err != nil {
+	}, "Read three fixture rows", plugindispatch.RegisterOptions{ReadOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 	return &server{
 		dispatch: func(_ context.Context, _ plugin.CallerIdentity, line string) (*plugin.Response, error) {
-			return dispatcher.Dispatch(&pluginserver.CommandContext{}, line)
+			return dispatcher.Dispatch(&plugindispatch.CommandContext{}, line)
 		},
 	}
 }

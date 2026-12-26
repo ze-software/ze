@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -136,7 +137,7 @@ func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
 		return w
 	}
 	assert.JSONEq(t, `[]`, request(t.Context(), "operator", "show parity sample ", false).Body.String())
-	registrations := server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: "show parity sample", Completable: true}})
+	registrations := server.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: "show parity sample", Completable: true}})
 	require.True(t, registrations[0].OK, registrations[0].Error)
 	allowed := request(t.Context(), "operator", "show parity sample pr", false)
 	require.Equal(t, http.StatusOK, allowed.Code)

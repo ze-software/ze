@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestLocalHandlersReachSplitRegistrationFiles reads actual registration calls
@@ -71,13 +71,13 @@ func TestLocalHandlersRefuseAnUnparseableSplitRegistration(t *testing.T) {
 // handler method together against the actual registering package's namespace.
 func TestArtifactMethodsUseTheirRegisteringOwner(t *testing.T) {
 	const registrar = "github.com/ze-software/ze/internal/component/config/cli"
-	owned, err := pluginserver.OwnerPrefix(registrar)
+	owned, err := plugindispatch.OwnerPrefix(registrar)
 	if err != nil {
 		t.Fatalf("derive artifact registrar prefix: %v", err)
 	}
 	handlers := make(map[string]bool)
 	var foreign []string
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		if rpc.Registrar() != registrar {
 			continue
 		}

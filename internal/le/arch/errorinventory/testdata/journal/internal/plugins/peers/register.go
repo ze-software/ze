@@ -2,12 +2,12 @@
 package peers
 
 import (
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-peers:before", Handler: answerBefore},
-		pluginserver.RPCRegistration{WireMethod: "ze-peers:after", Handler: answerAfter},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-peers:before", Handler: answerBefore},
+		plugindispatch.RPCRegistration{WireMethod: "ze-peers:after", Handler: answerAfter},
 	)
 }

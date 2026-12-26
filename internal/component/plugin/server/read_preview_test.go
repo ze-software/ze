@@ -17,12 +17,13 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 func TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges(t *testing.T) {
-	s := &Server{dispatcher: NewDispatcher(), subscriptions: newSubscriptionManager()}
+	s := &Server{dispatcher: dispatch.NewDispatcher(), subscriptions: newSubscriptionManager()}
 	s.ctx, s.cancel = context.WithCancel(t.Context())
 	t.Cleanup(s.cancel)
 
@@ -49,7 +50,7 @@ func TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges(t *testing.T)
 		{Addr: "192.0.2.1", Name: "p1", Path: "/bgp/peer/p1", SecondaryPaths: []string{"/bgp/ip/192.0.2.1"}},
 	}))
 
-	cmdCtx := &CommandContext{
+	cmdCtx := &dispatch.CommandContext{
 		Server:        s,
 		Process:       proc,
 		Sender:        plugin.SenderOf("script-a"),

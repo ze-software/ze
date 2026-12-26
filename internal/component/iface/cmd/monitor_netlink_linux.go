@@ -18,7 +18,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -35,7 +35,7 @@ const (
 	eventKeyTimestamp = "timestamp"
 )
 
-func streamNetlinkMonitor(ctx context.Context, _ *pluginserver.Server, w io.Writer, _ string, args command.ValidatedArgs) error {
+func streamNetlinkMonitor(ctx context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, args command.ValidatedArgs) error {
 	group, err := netlinkGroupFromArgs(args.Tokens())
 	if err != nil {
 		return err

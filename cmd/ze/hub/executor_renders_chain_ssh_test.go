@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 )
@@ -41,11 +42,11 @@ func TestSSHDaemonExecutorRendersResidualChain(t *testing.T) {
 	rows := plugin.Map{"rows": []any{map[string]any{"name": "a"}, map[string]any{"name": "b"}}}
 	var calls int
 	var renders bool
-	require.NoError(t, apiServer.Dispatcher().RegisterWithOptions(path, func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, apiServer.Dispatcher().RegisterWithOptions(path, func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		renders = ctx.RendersResidualChain
 		return plugin.NewResponse(plugin.StatusDone, rows), nil
-	}, "Read two fixture rows", pluginserver.RegisterOptions{ReadOnly: true}))
+	}, "Read two fixture rows", plugindispatch.RegisterOptions{ReadOnly: true}))
 
 	var callbacks hubReactorCallbacks
 	callbacks.Attach(nil, func(any) string { return "formatted" })
@@ -80,7 +81,7 @@ func TestSSHStandaloneExecutorRendersResidualChain(t *testing.T) {
 	t.Cleanup(apiServer.Stop)
 	require.NoError(t, apiServer.StartWithContext(t.Context()))
 	var seen []plugin.CallerIdentity
-	require.NoError(t, apiServer.Dispatcher().RegisterWithOptions(path, func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, apiServer.Dispatcher().RegisterWithOptions(path, func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		seen = append(seen, plugin.CallerIdentity{
 			Username:             ctx.Username,
 			RemoteAddr:           ctx.RemoteAddr,
@@ -88,7 +89,7 @@ func TestSSHStandaloneExecutorRendersResidualChain(t *testing.T) {
 			RendersResidualChain: ctx.RendersResidualChain,
 		})
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"ok": true}), nil
-	}, "Read fixture standalone rows", pluginserver.RegisterOptions{ReadOnly: true}))
+	}, "Read fixture standalone rows", plugindispatch.RegisterOptions{ReadOnly: true}))
 
 	sshSrv, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
 	require.NoError(t, err)

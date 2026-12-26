@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/show"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -117,7 +118,7 @@ func TestRestartCutsEnricherCallInFlight(t *testing.T) {
 
 	restarted := make(chan restartOutcome, 1)
 	wg.Go(func() {
-		resp, err := handlePluginRestart(&CommandContext{Server: s}, commandtest.Args("name", name))
+		resp, err := handlePluginRestart(&dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 		restarted <- restartOutcome{resp: resp, err: err}
 	})
 
@@ -187,7 +188,7 @@ func TestRestartEnricherReadBeforeRestartBlamesNoReplacement(t *testing.T) {
 	})
 	receiveWithin(t, entered, 10*time.Second, "the show never reached the holding enricher")
 
-	if resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", name)); resp.Status != plugin.StatusDone {
+	if resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name)); resp.Status != plugin.StatusDone {
 		t.Fatalf("the restart was refused: %+v", resp)
 	}
 	closeRelease()

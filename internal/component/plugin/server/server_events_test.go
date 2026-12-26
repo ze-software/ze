@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -35,8 +36,8 @@ func TestNotProblemSitesRaiseEvents(t *testing.T) {
 	t.Run("internal-defect", func(t *testing.T) {
 		report.ResetForTest()
 		t.Cleanup(report.ResetForTest)
-		// Red: the raiseServerEvent call in registerStreaming's empty-prefix branch.
-		registerStreaming(" ", OneShotSample, "", nil)
+		// Red: the raiseDispatchEvent call in registerStreaming's empty-prefix branch.
+		dispatch.RegisterStreamingHandler(" ", dispatch.OneShotSample, nil)
 		event := serverEventOf(diagnostic.CodeDoctorInternalDefect)
 		if event == nil {
 			t.Fatalf("no internal-defect event on the bus: %v", report.Errors(0))
@@ -68,13 +69,15 @@ func TestNotProblemSitesRaiseEvents(t *testing.T) {
 		report.ResetForTest()
 		t.Cleanup(report.ResetForTest)
 		// Nobody reads the unbuffered channel, so the delivery times out.
-		req := &PendingRequest{Serial: "a", Command: "show test", Timeout: time.Millisecond,
+		req := &dispatch.PendingRequest{Command: "show test", Timeout: time.Millisecond,
 			RespChan: make(chan *plugin.Response)}
-		// Red: the raiseServerEvent call in deliver's timeout branch.
-		if err := deliver(req, &plugin.Response{Status: plugin.StatusDone}); err == nil {
+		pending := dispatch.NewPendingRequests()
+		serial := pending.Add(req)
+		// Red: the raiseDispatchEvent call in deliver's timeout branch.
+		if err := pending.Complete(serial, &plugin.Response{Status: plugin.StatusDone}); err == nil {
 			t.Fatal("deliver to a caller that is not reading answered no error")
 		}
-		event := serverEventOf(CodeDoctorPluginAnswerUndelivered)
+		event := serverEventOf(dispatch.CodeDoctorPluginAnswerUndelivered)
 		if event == nil {
 			t.Fatalf("no answer-undelivered event on the bus: %v", report.Errors(0))
 		}

@@ -18,20 +18,20 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 
 	"github.com/ze-software/ze/internal/component/command/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-ping:show-ping", Handler: handleShowPing},
-		pluginserver.RPCRegistration{WireMethod: "ze-ping:monitor-ping", Handler: handleMonitorPing},
-		pluginserver.RPCRegistration{WireMethod: "ze-ping:resolve-ping", Handler: handleResolvePing},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-ping:show-ping", Handler: handleShowPing},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ping:monitor-ping", Handler: handleMonitorPing},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ping:resolve-ping", Handler: handleResolvePing},
 	)
 	// The streaming route of `monitor ping` (`ze cli -c`, SSH exec). The TUI
 	// opens the ping view first, and `ze monitor ping` runs monitorPingLocal.
-	pluginserver.RegisterStreamingHandler("monitor ping", pluginserver.OneShotSample, streamMonitorPing)
+	plugindispatch.RegisterStreamingHandler("monitor ping", plugindispatch.OneShotSample, streamMonitorPing)
 
 	// Display metadata for `show ping` and column order for `monitor ping`.
 	// `monitor ping` already declares ShapeTab and AddressFields("target") in

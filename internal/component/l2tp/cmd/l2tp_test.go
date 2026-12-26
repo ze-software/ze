@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	l2tppkg "github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
@@ -490,8 +490,8 @@ func TestParseKeywordArgs_ActorReasonCause(t *testing.T) {
 
 // outgoingCtx builds a CommandContext with the two typed selectors the
 // outgoing-call grammar captures.
-func outgoingCtx(remote, called string) *pluginserver.CommandContext {
-	return &pluginserver.CommandContext{Selectors: map[string]string{"remote": remote, "called": called}}
+func outgoingCtx(remote, called string) *plugindispatch.CommandContext {
+	return &plugindispatch.CommandContext{Selectors: map[string]string{"remote": remote, "called": called}}
 }
 
 // VALIDATES: AC-4 -- outgoing-call handler returns the established session
@@ -650,7 +650,7 @@ func TestL2TPClassKDisplayCommandsLimitByKey(t *testing.T) {
 		publishFake(t, &fakeService{})
 		for _, tc := range []struct {
 			name    string
-			handler pluginserver.Handler
+			handler plugindispatch.Handler
 			wantFix string
 		}{
 			{name: "tunnel-history", handler: handleTunnelHistory, wantFix: fixShowL2TPTunnelHistory},
@@ -675,7 +675,7 @@ func TestL2TPClassKDisplayCommandsLimitByKey(t *testing.T) {
 			{Name: pipeOpLimit, Args: []string{limitKeyID, "1"}},
 			{Name: pipeOpLimit, Args: []string{limitKeyID, "2"}},
 		})
-		for _, handler := range []pluginserver.Handler{
+		for _, handler := range []plugindispatch.Handler{
 			handleTunnel,
 			handleTunnelHistory,
 			handleSession,
@@ -724,7 +724,7 @@ func TestL2TPClassKDisplayCommandsLimitByKey(t *testing.T) {
 
 		for _, tc := range []struct {
 			key     string
-			handler pluginserver.Handler
+			handler plugindispatch.Handler
 		}{
 			{key: "tunnels", handler: handleTunnels},
 			{key: "sessions", handler: handleSessions},

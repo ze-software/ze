@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const cmdShowRouteLookup = "show route lookup"
@@ -25,8 +25,8 @@ func init() {
 	command.RegisterAddressFields([]string{cmdShowRouteLookup}, "destination", fieldNextHop)
 	command.RegisterInstanceCommand(cmdShowRouteLookup)
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-iface:show-route-lookup",
 			Handler:    handleRouteLookup,
 		},
@@ -35,7 +35,7 @@ func init() {
 
 // handleRouteLookup answers the route to one address. `show network instance
 // <name> route lookup` looks it up in the table of that instance.
-func handleRouteLookup(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleRouteLookup(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) == 0 {
 		return &plugin.Response{Status: plugin.StatusError, Error: "usage: show route lookup <destination-ip>"}, nil

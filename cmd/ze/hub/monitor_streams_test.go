@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // monitorVerb is the verb root every monitor command lives under.
@@ -46,7 +46,7 @@ func TestEveryMonitorCommandStreams(t *testing.T) {
 // on SSH exec and `ze cli -c` for that command.
 func TestMonitorStreamGapsDiscriminate(t *testing.T) {
 	const unstreamed = monitorVerb + " no-such-stream"
-	if pluginserver.IsStreamingCommand(unstreamed) {
+	if plugindispatch.IsStreamingCommand(unstreamed) {
 		t.Fatalf("%q is a streaming command: pick a path nothing registers", unstreamed)
 	}
 	gaps := monitorStreamGaps([]string{unstreamed})
@@ -78,7 +78,7 @@ func monitorStreamGaps(commands []string) []string {
 	views := cli.RegisteredViews()
 	var gaps []string
 	for _, cmd := range commands {
-		streaming := pluginserver.IsStreamingCommand(cmd)
+		streaming := plugindispatch.IsStreamingCommand(cmd)
 		if !streaming {
 			gaps = append(gaps,
 				`"`+cmd+`" on SSH exec: no streaming handler, the exec channel answers one RPC`,
@@ -117,14 +117,14 @@ func monitorCommands(t *testing.T) []string {
 		seen[key] = true
 		commands = append(commands, key)
 	}
-	for _, prefix := range pluginserver.StreamingPrefixes() {
+	for _, prefix := range plugindispatch.StreamingPrefixes() {
 		add(prefix)
 	}
 	for _, v := range cli.RegisteredViews() {
 		add(v.Prefix)
 	}
 	wireToPaths := yangloader.WireMethodToPaths(schema)
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		if rpc.Handler == nil {
 			continue
 		}
@@ -156,10 +156,10 @@ func hasViewFor(views []cli.ViewInfo, cmd string) bool {
 // looks its handler up from that line (pluginserver.GetStreamingHandlerRendered):
 // the read a stream route makes, then the one lookup, a refused read answered
 // first.
-func lookupStreamingLine(input string) (pluginserver.StreamingHandler, command.ValidatedArgs, error) {
+func lookupStreamingLine(input string) (plugindispatch.StreamingHandler, command.ValidatedArgs, error) {
 	line, err := command.ReadStreamLine(input, command.StreamRenderingEngine)
 	if err != nil {
 		return nil, command.ValidatedArgs{}, err
 	}
-	return pluginserver.GetStreamingHandlerRendered(&line)
+	return plugindispatch.GetStreamingHandlerRendered(&line)
 }

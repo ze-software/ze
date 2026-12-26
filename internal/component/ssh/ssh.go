@@ -41,7 +41,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/paths"
@@ -1105,7 +1105,7 @@ func (s *Server) execMiddleware() wish.Middleware {
 				)
 				executor := factory(execCtx, sess.User(), remoteAddr, getSessionAuthorizer(sess))
 				rendered, err := executor("plugin protocol")
-				if errors.Is(err, pluginserver.ErrUnauthorized) {
+				if errors.Is(err, plugindispatch.ErrUnauthorized) {
 					fmt.Fprintf(sess.Stderr(), "error: %v\n", err) //nolint:errcheck // best-effort
 					sess.Exit(1)                                   //nolint:errcheck // best-effort
 					rendered.TransportComplete()
@@ -1142,7 +1142,7 @@ func (s *Server) execMiddleware() wish.Middleware {
 			// `| save` before any daemon-side destination exists. With the
 			// rendering key set the daemon leaves the presentation suffix to
 			// the client and still applies every operation before it.
-			isStreaming := pluginserver.IsStreamingCommand(input)
+			isStreaming := plugindispatch.IsStreamingCommand(input)
 			if streamFactory != nil && isStreaming {
 				streamExec := streamFactory(sess.User(), sess.RemoteAddr().String(), getSessionAuthorizer(sess))
 				streamErr := streamExec(sess.Context(), sess, StreamRequest{Line: input, Rendering: rendering})

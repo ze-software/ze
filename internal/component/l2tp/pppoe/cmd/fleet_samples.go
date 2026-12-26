@@ -7,7 +7,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -22,8 +22,8 @@ func registerFleetSourcePPPoE() {
 	command.RegisterShape([]string{cmdFleetSourcePPPoE}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdFleetSourcePPPoE})
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: wireFleetSourcePPPoE, Handler: handleFleetSourcePPPoE},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: wireFleetSourcePPPoE, Handler: handleFleetSourcePPPoE},
 	)
 }
 
@@ -32,7 +32,7 @@ func registerFleetSourcePPPoE() {
 // client interfaces live in the separate pppoeclient component and are excluded
 // by design. When the PPPoE access concentrator is not running, it returns
 // empty readings so the collector treats PPPoE as absent rather than zero.
-func handleFleetSourcePPPoE(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetSourcePPPoE(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
 		return jsonResponse("fleet source pppoe", fleet.SourceSnapshot{Owner: fleet.SampleOwnerPPPoE})

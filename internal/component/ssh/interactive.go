@@ -16,7 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -259,7 +259,7 @@ func (s *Server) watchInteractiveContext(ctx context.Context, live InteractiveSe
 	select {
 	case <-stopRelays:
 	case <-ctx.Done():
-		if closeErr := live.Close(interactiveReasonClientClosed); closeErr != nil && !errors.Is(closeErr, pluginserver.ErrSessionClosed) {
+		if closeErr := live.Close(interactiveReasonClientClosed); closeErr != nil && !errors.Is(closeErr, plugindispatch.ErrSessionClosed) {
 			s.logger.Warn("interactive session close on disconnect failed", "code", diagnostic.CodeDoctorInternalDefect, "user", username, "error", closeErr)
 		}
 	}
@@ -276,7 +276,7 @@ func (s *Server) relayInteractiveSignals(sigCh <-chan ssh.Signal, live Interacti
 			if !ok {
 				return
 			}
-			if sigErr := live.Signal(string(sig)); sigErr != nil && !errors.Is(sigErr, pluginserver.ErrSessionClosed) {
+			if sigErr := live.Signal(string(sig)); sigErr != nil && !errors.Is(sigErr, plugindispatch.ErrSessionClosed) {
 				s.logger.Warn("interactive session signal forward failed", "code", diagnostic.CodeDoctorInternalDefect, "user", username, "signal", string(sig), "error", sigErr)
 			}
 		}
@@ -300,7 +300,7 @@ func (s *Server) relayInteractiveWinch(winCh <-chan ssh.Window, live Interactive
 			if win.Height <= 0 {
 				continue
 			}
-			if resizeErr := live.Resize(win.Width, win.Height); resizeErr != nil && !errors.Is(resizeErr, pluginserver.ErrSessionClosed) {
+			if resizeErr := live.Resize(win.Width, win.Height); resizeErr != nil && !errors.Is(resizeErr, plugindispatch.ErrSessionClosed) {
 				s.logger.Warn("interactive session resize failed", "code", diagnostic.CodeDoctorInternalDefect, "user", username, "cols", win.Width, "rows", win.Height, "error", resizeErr)
 			}
 		}
@@ -315,7 +315,7 @@ func (s *Server) relayInteractiveStdin(r io.Reader, live InteractiveSession, use
 		n, readErr := r.Read(buf)
 		if n > 0 {
 			if writeErr := live.WriteInput(buf[:n]); writeErr != nil {
-				if !errors.Is(writeErr, pluginserver.ErrSessionClosed) {
+				if !errors.Is(writeErr, plugindispatch.ErrSessionClosed) {
 					s.logger.Warn("interactive session input write failed", "code", diagnostic.CodeDoctorInternalDefect, "user", username, "error", writeErr)
 				}
 				return
@@ -323,7 +323,7 @@ func (s *Server) relayInteractiveStdin(r io.Reader, live InteractiveSession, use
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
-				if closeErr := live.CloseInput(); closeErr != nil && !errors.Is(closeErr, pluginserver.ErrSessionClosed) {
+				if closeErr := live.CloseInput(); closeErr != nil && !errors.Is(closeErr, plugindispatch.ErrSessionClosed) {
 					s.logger.Warn("interactive session close input failed", "code", diagnostic.CodeDoctorInternalDefect, "user", username, "error", closeErr)
 				}
 			}

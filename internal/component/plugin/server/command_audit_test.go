@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/redact"
 )
@@ -31,16 +32,16 @@ const (
 // auditDispatcher answers a dispatcher holding auditedCommand, registered with
 // action as its declared audit action and handler as its handler, and the
 // memory log it records into.
-func auditDispatcher(t *testing.T, action string, handler Handler) (*Dispatcher, *audit.Log) {
+func auditDispatcher(t *testing.T, action string, handler dispatch.Handler) (*dispatch.Dispatcher, *audit.Log) {
 	t.Helper()
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	// The leaves ze-data-cmd.yang declares on update data key: the key, typed
 	// bare, and the content after its keyword.
 	defs := []command.ArgDef{
 		commandtest.Must(command.NewStringArg("key", nil, nil, command.ArgOptions{Mandatory: true})),
 		commandtest.Must(command.NewStringArg("content", nil, nil, command.ArgOptions{Mandatory: true})),
 	}
-	if err := d.RegisterWithOptions(auditedCommand, handler, "write a key", RegisterOptions{AuditAction: action, ArgDefs: defs}); err != nil {
+	if err := d.RegisterWithOptions(auditedCommand, handler, "write a key", dispatch.RegisterOptions{AuditAction: action, ArgDefs: defs}); err != nil {
 		t.Fatal(err)
 	}
 	log, err := audit.NewMemory(audit.MinMaxEntries)
@@ -52,8 +53,8 @@ func auditDispatcher(t *testing.T, action string, handler Handler) (*Dispatcher,
 }
 
 // answering is a handler that returns resp and err.
-func answering(resp *plugin.Response, err error) Handler {
-	return func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func answering(resp *plugin.Response, err error) dispatch.Handler {
+	return func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return resp, err
 	}
 }
@@ -72,7 +73,7 @@ func answering(resp *plugin.Response, err error) Handler {
 func TestDeclaredAuditActionRecordsMaskedEntry(t *testing.T) {
 	d, log := auditDispatcher(t, audit.ActionDataKeyChange, answering(&plugin.Response{Status: plugin.StatusDone}, nil))
 
-	if _, err := d.Dispatch(&CommandContext{Username: "alice", RemoteAddr: "192.0.2.10:2222", Surface: audit.SSH}, auditedLine); err != nil {
+	if _, err := d.Dispatch(&dispatch.CommandContext{Username: "alice", RemoteAddr: "192.0.2.10:2222", Surface: audit.SSH}, auditedLine); err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
 
@@ -120,11 +121,11 @@ func TestUnmatchedLineLogsNoContent(t *testing.T) {
 	orig := logger
 	t.Cleanup(func() { logger = orig })
 	var buf bytes.Buffer
-	captured := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	captured := slog.New(slog.NewTextdispatch.Handler(&buf, &slog.dispatch.HandlerOptions{Level: slog.LevelDebug}))
 	logger = func() *slog.Logger { return captured }
 
 	line := "update data kee meta/ddos-flowspec/announcement content " + auditedContent
-	_, err := NewDispatcher().Dispatch(&CommandContext{Username: "alice"}, line)
+	_, err := dispatch.NewDispatcher().Dispatch(&dispatch.CommandContext{Username: "alice"}, line)
 	if err == nil {
 		t.Fatalf("dispatch of %q succeeded, want the unknown-command refusal", line)
 	}
@@ -147,7 +148,7 @@ func TestUnmatchedLineLogsNoContent(t *testing.T) {
 // error each leave the log empty. Method: one dispatcher per outcome.
 // PREVENTS: a refused store write read in `show audit` as a write that happened.
 func TestDeclaredAuditActionSkipsFailedRun(t *testing.T) {
-	cases := map[string]Handler{
+	cases := map[string]dispatch.Handler{
 		"refusal": answering(&plugin.Response{Status: plugin.StatusError, Error: "refused"}, nil),
 		"error":   answering(nil, errAuditTestHandler),
 	}
@@ -155,7 +156,7 @@ func TestDeclaredAuditActionSkipsFailedRun(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d, log := auditDispatcher(t, audit.ActionDataKeyChange, handler)
 			// The answer is the handler's own: this test reads only the log.
-			_, _ = d.Dispatch(&CommandContext{Username: "alice"}, auditedLine)
+			_, _ = d.Dispatch(&dispatch.CommandContext{Username: "alice"}, auditedLine)
 			if entries := log.Query(audit.Filter{}); len(entries) != 0 {
 				t.Errorf("got %d audit entries, want 0: %+v", len(entries), entries)
 			}
@@ -173,7 +174,7 @@ func TestDeclaredAuditActionSkipsFailedRun(t *testing.T) {
 func TestUndeclaredAuditActionRecordsNothing(t *testing.T) {
 	d, log := auditDispatcher(t, "", answering(&plugin.Response{Status: plugin.StatusDone}, nil))
 
-	if _, err := d.Dispatch(&CommandContext{Username: "alice"}, auditedLine); err != nil {
+	if _, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, auditedLine); err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
 	if entries := log.Query(audit.Filter{}); len(entries) != 0 {
@@ -199,8 +200,8 @@ func TestLoadersCarryTheDeclaredAuditAction(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d := NewDispatcher()
-		if err := loadBuiltinsWithAliases(d, AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader),
+		d := dispatch.NewDispatcher()
+		if err := dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader),
 			yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
 			t.Fatal(err)
 		}
@@ -217,9 +218,9 @@ func TestLoadersCarryTheDeclaredAuditAction(t *testing.T) {
 	// command whose daemon path no YANG node declares, so every load here takes
 	// the wire map of the YANG this binary links, never a hand-made subset.
 	t.Run("LoadBuiltins request reload", func(t *testing.T) {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		wireToPath, loader := internalBuildTestWireToPath(t)
-		if err := LoadBuiltins(d, wireToPath, nil, nil, yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
+		if err := dispatch.LoadBuiltins(d, wireToPath, nil, nil, yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
 			t.Fatal(err)
 		}
 		// LoadBuiltins serves each wire method under one path, the shortest
@@ -239,8 +240,8 @@ func TestLoadersCarryTheDeclaredAuditAction(t *testing.T) {
 
 	t.Run("loadBuiltinsWithAliases", func(t *testing.T) {
 		var ran bool
-		regs := []RPCRegistration{
-			{WireMethod: "ze-alpha:write", Handler: handlerMarking(&ran), AuditAction: audit.ActionDataKeyChange},
+		regs := []dispatch.RPCRegistration{
+			{WireMethod: "ze-alpha:write", dispatch.Handler: handlerMarking(&ran), AuditAction: audit.ActionDataKeyChange},
 		}
 		loader, err := yang.DefaultLoader()
 		if err != nil {
@@ -249,12 +250,12 @@ func TestLoadersCarryTheDeclaredAuditAction(t *testing.T) {
 		wireToPaths := yang.WireMethodToPaths(loader)
 		alphaPaths := []string{"update alpha key", "set alpha key"}
 		wireToPaths["ze-alpha:write"] = alphaPaths
-		d := NewDispatcher()
-		if err := loadBuiltinsWithAliases(d, regs, wireToPaths, nil, nil, nil, nil); err != nil {
+		d := dispatch.NewDispatcher()
+		if err := dispatch.LoadBuiltinsWithAliases(d, regs, wireToPaths, nil, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		for _, path := range alphaPaths {
-			cmd := d.commands[path]
+			cmd := d.Lookup(path)
 			if cmd == nil {
 				t.Fatalf("%q not registered", path)
 			}
@@ -296,21 +297,21 @@ func explicitAuthzTestStore() *authz.Store {
 	return store
 }
 
-func explicitBundleDispatcher(t *testing.T, called *bool) (*Dispatcher, *audit.Log) {
+func explicitBundleDispatcher(t *testing.T, called *bool) (*dispatch.Dispatcher, *audit.Log) {
 	t.Helper()
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	argDefs := []command.ArgDef{
 		commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true})),
 		commandtest.Must(command.NewFlagArg("confirm", command.ArgOptions{Mandatory: true})),
 	}
-	handler := func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		*called = true
 		return &plugin.Response{
 			Status: plugin.StatusDone,
 			Data:   plugin.Map{"pem": explicitBundleFakePEM},
 		}, nil
 	}
-	if err := d.RegisterWithOptions(explicitBundlePath, handler, "export cert and private key", RegisterOptions{
+	if err := d.RegisterWithOptions(explicitBundlePath, handler, "export cert and private key", dispatch.RegisterOptions{
 		ReadOnly:             false,
 		RequireExplicitAuthz: true,
 		ArgDefs:              argDefs,
@@ -327,25 +328,25 @@ func explicitBundleDispatcher(t *testing.T, called *bool) (*Dispatcher, *audit.L
 }
 
 // TestDispatcherExplicitAuthzAndRedactedAudit proves a command registered with
-// RequireExplicitAuthz fails closed across Dispatch, wrapHandler, and
+// RequireExplicitAuthz fails closed across Dispatch, wrapdispatch.Handler, and
 // handleArgComplete, and records redacted OutcomeDenied/OutcomeSuccess audit
 // entries with zero private-key bytes.
 //
 // VALIDATES: AC-3-bundle, AC-4, AC-6 at the daemon dispatcher chokepoint:
 // RequireExplicitAuthz denies nil authorizer, default-action allow profiles,
-// wrapHandler internalRPCIdentity, and handleArgComplete; missing confirm and
+// wrapdispatch.Handler internalRPCIdentity, and handleArgComplete; missing confirm and
 // authz refusals record OutcomeDenied; confirmed explicit runs record
 // OutcomeSuccess with zero private-key bytes in audit entries.
 // PREVENTS: private-key extraction bypassing RBAC through unconfigured authz,
-// default-action allow, wire RPC wrapHandler, or argument completion, and
+// default-action allow, wire RPC wrapdispatch.Handler, or argument completion, and
 // private-key bytes leaking into audit logs.
 func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 	t.Run("loader propagates RequireExplicitAuthz", func(t *testing.T) {
 		var ran bool
-		regs := []RPCRegistration{
+		regs := []dispatch.RPCRegistration{
 			{
 				WireMethod:           "ze-alpha:secret",
-				Handler:              handlerMarking(&ran),
+				dispatch.Handler:     handlerMarking(&ran),
 				NotReadOnly:          true,
 				RequireExplicitAuthz: true,
 				AuditAction:          audit.ActionPKIPrivateKeyExport,
@@ -358,8 +359,8 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		wireToPaths := yang.WireMethodToPaths(loader)
 		const secretPath = "show alpha secret"
 		wireToPaths["ze-alpha:secret"] = []string{secretPath}
-		d := NewDispatcher()
-		if err := loadBuiltinsWithAliases(d, regs, wireToPaths, nil, nil, nil, nil); err != nil {
+		d := dispatch.NewDispatcher()
+		if err := dispatch.LoadBuiltinsWithAliases(d, regs, wireToPaths, nil, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		cmd := d.Lookup(secretPath)
@@ -381,13 +382,13 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		var called bool
 		d, log := explicitBundleDispatcher(t, &called)
 
-		_, err := d.Dispatch(&CommandContext{
+		_, err := d.Dispatch(&dispatch.CommandContext{
 			Username:   "alice",
 			RemoteAddr: "192.0.2.10:2222",
 			Surface:    audit.SSH,
 		}, explicitBundleLine)
-		if !errors.Is(err, ErrUnauthorized) {
-			t.Fatalf("dispatch with nil authorizer err = %v, want ErrUnauthorized", err)
+		if !errors.Is(err, dispatch.ErrUnauthorized) {
+			t.Fatalf("dispatch with nil authorizer err = %v, want dispatch.ErrUnauthorized", err)
 		}
 		if called {
 			t.Fatal("handler executed despite nil authorizer on RequireExplicitAuthz command")
@@ -413,13 +414,13 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		d, log := explicitBundleDispatcher(t, &called)
 		d.SetAuthorizer(authz.StoreAuthorizer{Store: explicitAuthzTestStore()})
 
-		_, err := d.Dispatch(&CommandContext{
+		_, err := d.Dispatch(&dispatch.CommandContext{
 			Username:   "alice",
 			RemoteAddr: "192.0.2.11:2222",
 			Surface:    audit.SSH,
 		}, explicitBundleLine)
-		if !errors.Is(err, ErrUnauthorized) {
-			t.Fatalf("dispatch for default-action allow user err = %v, want ErrUnauthorized", err)
+		if !errors.Is(err, dispatch.ErrUnauthorized) {
+			t.Fatalf("dispatch for default-action allow user err = %v, want dispatch.ErrUnauthorized", err)
 		}
 		if called {
 			t.Fatal("handler executed for default-action allow profile without explicit entry")
@@ -441,7 +442,7 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		d, log := explicitBundleDispatcher(t, &called)
 		d.SetAuthorizer(authz.StoreAuthorizer{Store: explicitAuthzTestStore()})
 
-		_, err := d.Dispatch(&CommandContext{
+		_, err := d.Dispatch(&dispatch.CommandContext{
 			Username:   "exporter",
 			RemoteAddr: "192.0.2.12:2222",
 			Surface:    audit.SSH,
@@ -449,8 +450,8 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		if err == nil {
 			t.Fatal("dispatch without confirm succeeded, want missing-argument refusal")
 		}
-		if errors.Is(err, ErrUnauthorized) {
-			t.Fatalf("dispatch without confirm returned ErrUnauthorized, want missing-confirm refusal: %v", err)
+		if errors.Is(err, dispatch.ErrUnauthorized) {
+			t.Fatalf("dispatch without confirm returned dispatch.ErrUnauthorized, want missing-confirm refusal: %v", err)
 		}
 		if !strings.Contains(err.Error(), "confirm") || !strings.Contains(err.Error(), explicitBundleLine) {
 			t.Errorf("missing-confirm refusal %q does not name confirm and %q", err.Error(), explicitBundleLine)
@@ -478,7 +479,7 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		d, log := explicitBundleDispatcher(t, &called)
 		d.SetAuthorizer(authz.StoreAuthorizer{Store: explicitAuthzTestStore()})
 
-		resp, err := d.Dispatch(&CommandContext{
+		resp, err := d.Dispatch(&dispatch.CommandContext{
 			Username:   "exporter",
 			RemoteAddr: "192.0.2.13:2222",
 			Surface:    audit.SSH,
@@ -512,7 +513,7 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 	})
 
 	t.Run("authorized confirmed handler error audits OutcomeError with no key bytes", func(t *testing.T) {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		argDefs := []command.ArgDef{
 			commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{Mandatory: true})),
 			commandtest.Must(command.NewFlagArg("confirm", command.ArgOptions{Mandatory: true})),
@@ -520,7 +521,7 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		if err := d.RegisterWithOptions(explicitBundlePath, answering(&plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "pki: bundle is only available for device certificates",
-		}, nil), "export cert and private key", RegisterOptions{
+		}, nil), "export cert and private key", dispatch.RegisterOptions{
 			ReadOnly:             false,
 			RequireExplicitAuthz: true,
 			ArgDefs:              argDefs,
@@ -535,7 +536,7 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		d.SetAuditRecorder(log)
 		d.SetAuthorizer(authz.StoreAuthorizer{Store: explicitAuthzTestStore()})
 
-		resp, err := d.Dispatch(&CommandContext{
+		resp, err := d.Dispatch(&dispatch.CommandContext{
 			Username:   "exporter",
 			RemoteAddr: "192.0.2.14:2222",
 			Surface:    audit.SSH,
@@ -561,23 +562,23 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		}
 	})
 
-	t.Run("wrapHandler denies internalRPCIdentity on RequireExplicitAuthz command", func(t *testing.T) {
+	t.Run("wrapdispatch.Handler denies internalRPCIdentity on RequireExplicitAuthz command", func(t *testing.T) {
 		var called bool
 		d, _ := explicitBundleDispatcher(t, &called)
 		d.SetAuthorizer(authz.StoreAuthorizer{Store: explicitAuthzTestStore()})
 		s := &Server{ctx: context.Background(), dispatcher: d}
 
-		rpcHandler := s.wrapHandler(func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		rpcdispatch.Handler := s.wrapdispatch.Handler(func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			called = true
 			return &plugin.Response{Status: plugin.StatusDone}, nil
 		}, explicitBundlePath, false)
 
-		_, err := rpcHandler("ze-pki:show-certificate-bundle-pem", json.RawMessage(`{"args":["dev-1","confirm"]}`))
+		_, err := rpcdispatch.Handler("ze-pki:show-certificate-bundle-pem", json.RawMessage(`{"args":["dev-1","confirm"]}`))
 		if err == nil {
-			t.Fatal("wrapHandler allowed internalRPCIdentity on RequireExplicitAuthz command")
+			t.Fatal("wrapdispatch.Handler allowed internalRPCIdentity on RequireExplicitAuthz command")
 		}
 		if !strings.Contains(err.Error(), plugin.UnauthorizedMessage) {
-			t.Errorf("wrapHandler err = %q, want substring %q", err.Error(), plugin.UnauthorizedMessage)
+			t.Errorf("wrapdispatch.Handler err = %q, want substring %q", err.Error(), plugin.UnauthorizedMessage)
 		}
 		if called {
 			t.Fatal("wrapped handler executed for internalRPCIdentity")
@@ -590,13 +591,13 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		d.SetAuthorizer(authz.StoreAuthorizer{Store: explicitAuthzTestStore()})
 		s := &Server{ctx: context.Background(), dispatcher: d}
 
-		_, err := handleArgComplete(&CommandContext{
+		_, err := handleArgComplete(&dispatch.CommandContext{
 			Server:         s,
 			RequestContext: context.Background(),
 			Username:       "alice",
 		}, explicitBundlePath, []string{"dev-1"}, "")
-		if !errors.Is(err, ErrUnauthorized) {
-			t.Fatalf("handleArgComplete for default-action allow user err = %v, want ErrUnauthorized", err)
+		if !errors.Is(err, dispatch.ErrUnauthorized) {
+			t.Fatalf("handleArgComplete for default-action allow user err = %v, want dispatch.ErrUnauthorized", err)
 		}
 	})
 }

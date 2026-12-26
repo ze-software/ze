@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
@@ -71,7 +71,7 @@ func (service *sessionReadService) SessionFSMHistory(uint16) []l2tp.FSMTransitio
 
 type sessionReadCase struct {
 	name    string
-	handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+	handler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 }
 
 func sessionReadCases() []sessionReadCase {

@@ -14,11 +14,12 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/redact"
 )
 
-func suppliedInspectionDispatcher(t *testing.T) *Dispatcher {
+func suppliedInspectionDispatcher(t *testing.T) *dispatch.Dispatcher {
 	t.Helper()
 	d, _ := localBridgeDispatcher(t)
 	store := authz.NewStore()
@@ -75,7 +76,7 @@ func TestSuppliedConfigDispatcherPreservesReaderPolicyAndAccounting(t *testing.T
 				t.Run(user, func(t *testing.T) {
 					acct := &fakeAccountant{}
 					d.SetAccountingHook(acct)
-					cc := &CommandContext{
+					cc := &dispatch.CommandContext{
 						Username: user, RemoteAddr: "192.0.2.51:2200",
 						RequestContext: context.Background(), Sender: plugin.OperatorSender(),
 					}
@@ -92,7 +93,7 @@ func TestSuppliedConfigDispatcherPreservesReaderPolicyAndAccounting(t *testing.T
 						if decodeErr := json.Unmarshal(encodedAnswer, &answer); decodeErr != nil || len(answer) == 0 {
 							t.Fatalf("inspection answer is not a nonempty document: %s, %v", encodedAnswer, decodeErr)
 						}
-					} else if !errors.Is(err, ErrUnauthorized) || resp == nil || resp.Status != plugin.StatusError {
+					} else if !errors.Is(err, dispatch.ErrUnauthorized) || resp == nil || resp.Status != plugin.StatusError {
 						t.Fatalf("denied caller was not refused: response %+v, error %v", resp, err)
 					}
 					assertRecords(t, "START", acct.starts, masked, encoded)
@@ -126,7 +127,7 @@ func TestSuppliedConfigDispatcherNeverAppliesEnvironment(t *testing.T) {
 	for _, operation := range []string{"dump", "validation", "fmt", "graph", "diff"} {
 		t.Run(operation, func(t *testing.T) {
 			line, _ := suppliedInspectionLine(t, operation, "environment { log { level debug; } }\n")
-			resp, err := d.Dispatch(&CommandContext{
+			resp, err := d.Dispatch(&dispatch.CommandContext{
 				Username: "reader", RequestContext: context.Background(),
 				Sender: plugin.OperatorSender(),
 			}, line)
@@ -148,7 +149,7 @@ func TestSuppliedConfigDispatcherPassesCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	line, _ := suppliedInspectionLine(t, "dump", "environment { log { level debug; } }\n")
-	resp, err := d.Dispatch(&CommandContext{
+	resp, err := d.Dispatch(&dispatch.CommandContext{
 		Username: "reader", RequestContext: ctx, Sender: plugin.OperatorSender(),
 	}, line)
 	if err == nil || resp == nil || resp.Status != plugin.StatusError || resp.Data != nil ||

@@ -10,7 +10,7 @@ package mrt
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -23,8 +23,8 @@ const (
 
 // dumpRIBRPC is the builtin that serves the `request mrt dump-rib` YANG node
 // by forwarding to the mrt process.
-func dumpRIBRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func dumpRIBRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireDumpRIB,
 		Handler:       forwardDumpRIB,
 		PluginCommand: cmdDumpRIB,
@@ -34,7 +34,7 @@ func dumpRIBRPC() pluginserver.RPCRegistration {
 // forwardDumpRIB forwards `request mrt dump-rib` to the mrt process. It reads
 // no word typed after the command: the YANG node declares no leaf, so the
 // dispatcher refuses every such word before this runs.
-func forwardDumpRIB(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardDumpRIB(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

@@ -12,7 +12,7 @@ package cmd
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -25,8 +25,8 @@ const wireMethodShowMTU = "ze-mtu:show-mtu"
 const commandPathShowMTU = "show mtu"
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: wireMethodShowMTU, Handler: handleShowMTU},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: wireMethodShowMTU, Handler: handleShowMTU},
 	)
 
 	// The answer is one document holding lists, so every row operator is

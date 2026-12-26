@@ -8,7 +8,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -33,15 +33,15 @@ func TestDispatchGeneratedBindsAnAnchoredValueThroughTheDispatcher(t *testing.T)
 	selector := commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true, Anchor: "peer"}))
 	prefix := commandtest.Must(command.NewStringArg("prefix", nil, nil, command.ArgOptions{Mandatory: true}))
 
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	var gotSelector string
 	var gotArgs []string
-	if err := d.RegisterWithOptions(name, func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions(name, func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		gotSelector = ctx.PeerSelector()
 		gotArgs = args
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"announced": "1"}), nil
-	}, "Announce a unicast prefix", pluginserver.RegisterOptions{
+	}, "Announce a unicast prefix", plugindispatch.RegisterOptions{
 		RequiresSelector: true,
 		ArgDefs:          []command.ArgDef{selector, prefix},
 	}); err != nil {
@@ -52,7 +52,7 @@ func TestDispatchGeneratedBindsAnAnchoredValueThroughTheDispatcher(t *testing.T)
 	s := &server{
 		dispatch: func(_ context.Context, _ plugin.CallerIdentity, input string) (*plugin.Response, error) {
 			gotInput = input
-			return d.Dispatch(&pluginserver.CommandContext{}, input)
+			return d.Dispatch(&plugindispatch.CommandContext{}, input)
 		},
 		commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{{Name: name, Params: []ParamInfo{

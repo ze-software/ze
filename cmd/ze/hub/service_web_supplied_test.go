@@ -30,7 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	zeweb "github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -429,8 +429,8 @@ func newSuppliedWeb(t *testing.T, beforeDispatch ...func(context.Context)) *supp
 	aaaBundle.Store(&aaa.Bundle{Authenticator: &authz.LocalAuthenticator{Users: users}, Authorizer: policy})
 	resolved, err := yangloader.DefaultLoader()
 	require.NoError(t, err)
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(dispatcher, yangloader.WireMethodToPath(resolved),
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(dispatcher, yangloader.WireMethodToPath(resolved),
 		yangloader.PathToDescription(resolved), yangloader.PathToHelp(resolved), yangloader.PathToArgDefs(resolved), yangloader.BuildCommandTree(resolved)))
 	dispatcher.SetAuthorizer(policy)
 	web := &suppliedWeb{t: t, store: store, cookies: make(map[string]*http.Cookie)}
@@ -441,7 +441,7 @@ func newSuppliedWeb(t *testing.T, beforeDispatch ...func(context.Context)) *supp
 		for _, hook := range beforeDispatch {
 			hook(ctx)
 		}
-		return dispatcher.Dispatch(&pluginserver.CommandContext{
+		return dispatcher.Dispatch(&plugindispatch.CommandContext{
 			Username: caller.Username, RemoteAddr: caller.RemoteAddr, Authorizer: caller.Authorizer,
 			RequestContext: ctx, Surface: "web", Sender: plugin.OperatorSender(),
 		}, line)

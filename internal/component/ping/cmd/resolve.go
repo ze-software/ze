@@ -10,7 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -22,7 +22,7 @@ const argSource = "source"
 // handleResolvePing is the RPC handler for `resolve ping` (ze-ping:resolve-ping):
 // ICMP echo requests with optional source binding, count, and payload size. It
 // reads the values the model bound to each leaf, never the typed words.
-func handleResolvePing(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleResolvePing(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	target, found := validated.Value(probe.Destination)
 	if !found {
 		return plugin.OperatorErrorResponse(opererr.New("resolve ping names no destination",

@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // VALIDATES: a config with a `network` block starts the interface component, with or without
@@ -33,14 +33,14 @@ func TestShowNetworkInstanceCompletesTheNames(t *testing.T) {
 	t.Cleanup(command.ReplaceNetworkInstancesForTest(func() []command.NetworkInstance {
 		return []command.NetworkInstance{{Name: "default", TableID: 254}, {Name: "red", TableID: 1001}}
 	}))
-	registrations := pluginserver.AllBuiltinRPCs()
-	at := slices.IndexFunc(registrations, func(rpc pluginserver.RPCRegistration) bool {
+	registrations := plugindispatch.AllBuiltinRPCs()
+	at := slices.IndexFunc(registrations, func(rpc plugindispatch.RPCRegistration) bool {
 		return rpc.PluginCommand == cmdShowNetworkInstance
 	})
 	require.GreaterOrEqual(t, at, 0)
 	complete := registrations[at].Complete
 	require.NotNil(t, complete)
-	assert.Equal(t, []pluginserver.Completion{
+	assert.Equal(t, []plugindispatch.Completion{
 		{Value: "default", ShortHelp: "Network instance"},
 		{Value: "red", ShortHelp: "Network instance"},
 	}, complete(nil, nil))

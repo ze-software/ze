@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/probe"
 )
@@ -43,7 +43,7 @@ func publishInstances(t *testing.T, names ...string) {
 // the instance form.
 func showMTUIn(t *testing.T, instance string, args ...string) *plugin.Response {
 	t.Helper()
-	resp, err := registeredShowMTU(t)(&pluginserver.CommandContext{Instance: instance}, commandtest.Args(args...))
+	resp, err := registeredShowMTU(t)(&plugindispatch.CommandContext{Instance: instance}, commandtest.Args(args...))
 	if err != nil {
 		t.Fatalf("show mtu %v in %q: %v", args, instance, err)
 	}

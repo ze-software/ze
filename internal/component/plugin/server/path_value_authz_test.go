@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -30,12 +30,12 @@ const (
 // builtinDispatcher answers a dispatcher loaded as the daemon loads its builtins:
 // every linked registration, at the path and with the leaves the linked YANG
 // declares.
-func builtinDispatcher(t *testing.T) *pluginserver.Dispatcher {
+func builtinDispatcher(t *testing.T) *plugindispatch.Dispatcher {
 	t.Helper()
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load the embedded YANG modules")
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(d, yang.WireMethodToPath(loader),
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(d, yang.WireMethodToPath(loader),
 		yang.PathToDescription(loader), yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)))
 	return d
 }
@@ -52,7 +52,7 @@ func dispatchDenied(t *testing.T, path, deny, line string) (int, error) {
 	ran := 0
 	cmd := d.Lookup(path)
 	require.NotNil(t, cmd, "no builtin serves %q", path)
-	cmd.Handler = func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	cmd.Handler = func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		ran++
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
@@ -66,7 +66,7 @@ func dispatchDenied(t *testing.T, path, deny, line string) (int, error) {
 	store.AssignProfiles(pathValueOperator, []string{pathValueOperator})
 	d.SetAuthorizer(authz.StoreAuthorizer{Store: store})
 
-	_, err := d.Dispatch(&pluginserver.CommandContext{Username: pathValueOperator}, line)
+	_, err := d.Dispatch(&plugindispatch.CommandContext{Username: pathValueOperator}, line)
 	return ran, err
 }
 
@@ -97,7 +97,7 @@ func TestDenyEntryIsNotPassedByAValueInsideTheCommand(t *testing.T) {
 			require.NoError(t, err, usual)
 			require.Equal(t, 1, ran, "the command must run where no entry denies it")
 			ran, err = dispatchDenied(t, test.path, test.path, usual)
-			require.ErrorIs(t, err, pluginserver.ErrUnauthorized, usual)
+			require.ErrorIs(t, err, plugindispatch.ErrUnauthorized, usual)
 			require.Zero(t, ran, usual)
 
 			words := strings.Fields(test.path)
@@ -106,7 +106,7 @@ func TestDenyEntryIsNotPassedByAValueInsideTheCommand(t *testing.T) {
 				t.Run(line, func(t *testing.T) {
 					ran, err := dispatchDenied(t, test.path, test.path, line)
 					assert.Zero(t, ran, "the profile denies %q and the command ran", test.path)
-					assert.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
+					assert.ErrorIs(t, err, plugindispatch.ErrUnknownCommand)
 				})
 			}
 		})

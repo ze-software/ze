@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -38,13 +39,13 @@ func TestRetainedPurgeRefusalPrintsOneFix(t *testing.T) {
 	config := plugin.PluginConfig{Name: "bgp-rib", Internal: true}
 	srv.SetProcessManagerForTest(process.NewProcessManager([]plugin.PluginConfig{config}))
 	stopped := process.NewProcess(config)
-	for _, res := range srv.Dispatcher().Registry().Register(stopped, []pluginserver.CommandDef{{Name: retainedPurgeCommand}}) {
+	for _, res := range srv.Dispatcher().Registry().Register(stopped, []plugindispatch.CommandDef{{Name: retainedPurgeCommand}}) {
 		require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
 	}
 	peer := NewPeer(NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020301))
 
 	native := r.purgeRetained(peer)
-	require.ErrorIs(t, native, pluginserver.ErrPluginProcessNotRunning)
+	require.ErrorIs(t, native, plugindispatch.ErrPluginProcessNotRunning)
 	asText := opererr.New("the command got no answer", "ze could not send it", "ze request plugin restart bgp-rib")
 
 	deadline := opererr.New(`ze stopped waiting for plugin "bgp-rib" to answer the command`,

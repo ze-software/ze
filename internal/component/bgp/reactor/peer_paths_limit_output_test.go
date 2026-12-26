@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 )
@@ -43,15 +44,15 @@ func TestPeerPathsLimitOutputAbsence(t *testing.T) {
 			r.peers[p.Settings().PeerKey()] = p
 			srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, &reactorAPIAdapter{r: r})
 			require.NoError(t, err)
-			ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
+			ctx := &plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
 
 			// `show bgp peer` (ze-bgp:peers, handleBgpPeers) answers the selected
 			// peer's row, whose capabilities branch carries negotiation-complete
 			// and any paths-limit. The `| capabilities` alias is expanded by the
 			// dispatcher into a `| select` over that row, so the handler answers
 			// the same rows for both surfaces and the render applies the alias.
-			var handler pluginserver.Handler
-			for _, reg := range pluginserver.AllBuiltinRPCs() {
+			var handler plugindispatch.Handler
+			for _, reg := range plugindispatch.AllBuiltinRPCs() {
 				if reg.WireMethod == "ze-bgp:peers" {
 					handler = reg.Handler
 					break

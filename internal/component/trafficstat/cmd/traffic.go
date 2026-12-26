@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/trafficstat"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/portname"
@@ -43,17 +43,17 @@ func init() {
 	// runs as `show traffic stat | limit name eth0`).
 	command.RegisterDefaultSelector(trafficStatCommands, command.SelectByKey(limitKeyName))
 
-	pluginserver.RegisterStreamingHandler(cmdMonitorTrafficStat, pluginserver.OneShotSample, streamTraffic)
-	pluginserver.RegisterMonitorProvider(pluginserver.MonitorProvider{
+	plugindispatch.RegisterStreamingHandler(cmdMonitorTrafficStat, plugindispatch.OneShotSample, streamTraffic)
+	plugindispatch.RegisterMonitorProvider(plugindispatch.MonitorProvider{
 		Prefix:   cmdMonitorTrafficStat,
 		CreateFn: createTrafficMonitorSession,
 	})
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-trafficstat:show-traffic-stat",
 			Handler:    handleShowTraffic,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-trafficstat:monitor-traffic-stat",
 			Handler:    handleMonitorTraffic,
 		},
@@ -78,7 +78,7 @@ func parseTrafficStatFilter(cmdPath, fix string, ops []command.PipeOperation) (s
 	return "", nil
 }
 
-func handleShowTraffic(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowTraffic(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return serveTrafficStat(cmdShowTrafficStat, fixShowTrafficStatLimit, validated)
 }
 
@@ -86,7 +86,7 @@ func handleShowTraffic(_ *pluginserver.CommandContext, validated command.Validat
 // (pluginserver.OneShotSample): one snapshot of the counters the stream
 // prints, from the same service, so a one-shot surface gets the traffic
 // rather than an echo of the request.
-func handleMonitorTraffic(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleMonitorTraffic(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return serveTrafficStat(cmdMonitorTrafficStat, fixMonitorTrafficStatLimit, validated)
 }
 
@@ -115,7 +115,7 @@ func serveTrafficStat(cmdPath, fix string, validated command.ValidatedArgs) (*pl
 	}, nil
 }
 
-func streamTraffic(ctx context.Context, _ *pluginserver.Server, w io.Writer, _ string, args command.ValidatedArgs) error {
+func streamTraffic(ctx context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, args command.ValidatedArgs) error {
 	filterName, opErr := parseTrafficStatFilter(cmdMonitorTrafficStat, fixMonitorTrafficStatLimit, args.PipeOperations())
 	if opErr != nil {
 		return opErr

@@ -7,12 +7,13 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // errServerStopped refuses a stop hook offered after Stop already ran: the
 // hook would never run, so the work it bounds would outlive the daemon.
-var errServerStopped = errors.New("the daemon is stopping, so nothing new can start: start it again once ze runs")
+var errServerStopped = dispatch.ErrServerStopped
 
 // CheckAdmission refuses new command-owned work as soon as Stop enters. This
 // check is not a lifetime lease: resource owners MUST still register OnStop

@@ -3,7 +3,7 @@ package cmd
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // Answer keys `show system update` and the firmware check handler share with
@@ -15,32 +15,32 @@ const (
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:show-system-update",
 			Handler:    handleShowSystemUpdate,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:show-system-update-history",
 			Handler:    handleShowSystemUpdateHistory,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:system-firmware-check",
 			Handler:    handleFirmwareCheck,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:system-firmware-download",
 			Handler:    handleFirmwareDownload,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:system-firmware-apply",
 			Handler:    handleFirmwareApply,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:system-firmware-restart",
 			Handler:    handleFirmwareRestart,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:system-firmware-rollback",
 			Handler:    handleFirmwareRollback,
 		},
@@ -49,19 +49,19 @@ func init() {
 		// lifecycle (serve_daemon.go). They are daemon commands, never local-data:
 		// `ze cli -c` answers a local-data command in its own process, and these
 		// act on the daemon's server.
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:update-serve",
 			Handler:    handleUpdateServe,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:update-serve-start",
 			Handler:    handleUpdateServeStart,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:update-serve-stop",
 			Handler:    handleUpdateServeStop,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-update:update-serve-pause",
 			Handler:    handleUpdateServePause,
 		},

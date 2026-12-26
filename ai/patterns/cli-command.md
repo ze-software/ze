@@ -328,7 +328,7 @@ registers its YANG module. The command-contract gate
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- wireBgpPeers, handleBgpPeers -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 <!-- source: internal/component/plugin/all/testdata/wire-methods.snapshot -- ze-bgp:peers, ze-bgp:peer-teardown -->
-<!-- source: internal/component/plugin/server/rpc_register.go -- OwnerPrefix -->
+<!-- source: internal/component/plugin/dispatch/rpc_register.go -- OwnerPrefix -->
 
 ## Conventions
 

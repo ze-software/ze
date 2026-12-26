@@ -18,7 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/redact"
 )
 
@@ -35,9 +35,9 @@ type dispatchWireRecord struct {
 // over after a command's declared grammar). The dispatcher reads a builtin's
 // own leaves from its registration, not from the model, and refuses a word no
 // leaf takes. ValidatedArgs.Tokens still answers every word as typed.
-func wireCommandText() pluginserver.RegisterOptions {
+func wireCommandText() plugindispatch.RegisterOptions {
 	words := commandtest.Must(command.NewStringArg("words", nil, nil, command.ArgOptions{Rest: true}))
-	return pluginserver.RegisterOptions{ArgDefs: []command.ArgDef{words}}
+	return plugindispatch.RegisterOptions{ArgDefs: []command.ArgDef{words}}
 }
 
 // dispatchWireServer records decrypted packets, not bridge arguments. Each
@@ -189,11 +189,11 @@ func TestRFC8907TrustedDispatchIdentitiesReachWire(t *testing.T) {
 	accountant := NewTacacsAccountant(client, nil)
 	accountant.Start()
 	t.Cleanup(accountant.Stop)
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	d.SetAccountingHook(accountant)
 	d.SetAuthorizer(newTacacsAuthorizer(client, authz.StoreAuthorizer{Store: authz.NewStore()}))
 	var handled []string
-	if err := d.RegisterWithOptions("show", func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show", func(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		handled = append(handled, args...)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
@@ -204,7 +204,7 @@ func TestRFC8907TrustedDispatchIdentitiesReachWire(t *testing.T) {
 	// validated shared-token API boundary. The local names must stay untouched.
 	identities := []string{aaa.ReservedInternalPrefix + "plugin:wire-caller", aaa.ReservedSharedAPIUsername}
 	for _, identity := range identities {
-		ctx := &pluginserver.CommandContext{Username: identity}
+		ctx := &plugindispatch.CommandContext{Username: identity}
 		if _, err := d.Dispatch(ctx, "show café"); err != nil {
 			t.Fatal(err)
 		}
@@ -254,11 +254,11 @@ func TestTACACSWireIdentityCannotForgeLocalTrust(t *testing.T) {
 	unreachable := listenTCP(t)
 	unreachableAddress := unreachable.Addr().String()
 	closeIgnore(unreachable)
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	d.SetAccountingHook(accountant)
 	d.SetAuthorizer(newTacacsAuthorizer(dispatchWireClient(t, unreachableAddress), authz.StoreAuthorizer{Store: authz.NewStore()}))
 	called := 0
-	if err := d.RegisterWithOptions("show", func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show", func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		called++
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
 	}, "", wireCommandText()); err != nil {
@@ -278,11 +278,11 @@ func TestTACACSWireIdentityCannotForgeLocalTrust(t *testing.T) {
 	for _, raw := range []string{aaa.ReservedInternalPrefix + "plugin:wire-caller", aaa.ReservedSharedAPIUsername} {
 		lookalike := "~ze~r:" + base64.RawURLEncoding.EncodeToString([]byte(raw))
 		for _, identity := range []string{raw, lookalike} {
-			_, err := d.Dispatch(&pluginserver.CommandContext{Username: identity}, "show version")
+			_, err := d.Dispatch(&plugindispatch.CommandContext{Username: identity}, "show version")
 			if identity == raw && err != nil {
 				t.Fatalf("trusted fallback denied: %v", err)
 			}
-			if identity == lookalike && !errors.Is(err, pluginserver.ErrUnauthorized) {
+			if identity == lookalike && !errors.Is(err, plugindispatch.ErrUnauthorized) {
 				t.Fatalf("lookalike acquired local trust: %v", err)
 			}
 			got := receiveDispatchWire(t, records, 2)
@@ -329,10 +329,10 @@ func TestRFC8907OversizedCommandAccountingStillReachesWire(t *testing.T) {
 	accountant := NewTacacsAccountant(client, nil)
 	accountant.Start()
 	t.Cleanup(accountant.Stop)
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	d.SetAccountingHook(accountant)
 	var handled []string
-	if err := d.RegisterWithOptions("show", func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("show", func(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		handled = append([]string(nil), args...)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
@@ -340,7 +340,7 @@ func TestRFC8907OversizedCommandAccountingStillReachesWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{strings.Repeat("é", 100)}, strings.Fields(strings.Repeat("x ", 300))} {
-		if _, err := d.Dispatch(&pluginserver.CommandContext{Username: "alice"}, "show "+strings.Join(args, " ")); err != nil {
+		if _, err := d.Dispatch(&plugindispatch.CommandContext{Username: "alice"}, "show "+strings.Join(args, " ")); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(handled, args) {
@@ -374,7 +374,7 @@ func TestRFC8907OversizedCommandAccountingStillReachesWire(t *testing.T) {
 	// Authorization does not use display truncation to approve an oversized
 	// command. The ordinary valid control above still executes unmodified.
 	d.SetAuthorizer(newTacacsAuthorizer(client, authz.StoreAuthorizer{Store: authz.NewStore()}))
-	if _, err := d.Dispatch(&pluginserver.CommandContext{Username: aaa.ReservedSharedAPIUsername}, "show "+strings.Repeat("é", 100)); !errors.Is(err, pluginserver.ErrUnauthorized) {
+	if _, err := d.Dispatch(&plugindispatch.CommandContext{Username: aaa.ReservedSharedAPIUsername}, "show "+strings.Repeat("é", 100)); !errors.Is(err, plugindispatch.ErrUnauthorized) {
 		t.Fatalf("lossy policy request was authorized: %v", err)
 	}
 	receiveDispatchWire(t, records, 2)
@@ -385,10 +385,10 @@ func TestTACACSDisplayDigestOnlyUsesRedactedArguments(t *testing.T) {
 	accountant := NewTacacsAccountant(dispatchWireClient(t, address), nil)
 	accountant.Start()
 	t.Cleanup(accountant.Stop)
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	d.SetAccountingHook(accountant)
 	var handled string
-	if err := d.RegisterWithOptions("set", func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("set", func(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		handled = args[len(args)-1]
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
@@ -399,7 +399,7 @@ func TestTACACSDisplayDigestOnlyUsesRedactedArguments(t *testing.T) {
 	var digests []string
 	for _, secret := range []string{"first private value", "second private value"} {
 		input := "set system authentication tacacs server " + longAddress + " key " + strconv.Quote(secret)
-		if _, err := d.Dispatch(&pluginserver.CommandContext{Username: "alice"}, input); err != nil {
+		if _, err := d.Dispatch(&plugindispatch.CommandContext{Username: "alice"}, input); err != nil {
 			t.Fatal(err)
 		}
 		if handled != secret {

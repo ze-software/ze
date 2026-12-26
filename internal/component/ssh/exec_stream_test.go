@@ -19,7 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // lookupStreamExecutor is the daemon's stream executor without its AAA: it
@@ -38,7 +38,7 @@ func lookupStreamExecutor(requests *[]StreamRequest) StreamingExecutor {
 		if err != nil {
 			return err
 		}
-		handler, validated, err := pluginserver.GetStreamingHandlerRendered(&line)
+		handler, validated, err := plugindispatch.GetStreamingHandlerRendered(&line)
 		if err != nil {
 			return err
 		}
@@ -79,13 +79,13 @@ func runRawSSHExecEnv(t *testing.T, server *Server, line string, environ map[str
 func registerTwoStateStream(t *testing.T, prefix string) *atomic.Int32 {
 	t.Helper()
 	var runs atomic.Int32
-	pluginserver.RegisterStreamingHandler(prefix, pluginserver.OneShotStreamingOnly,
-		func(_ context.Context, _ *pluginserver.Server, output io.Writer, _ string, _ command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(prefix, plugindispatch.OneShotStreamingOnly,
+		func(_ context.Context, _ plugindispatch.Runtime, output io.Writer, _ string, _ command.ValidatedArgs) error {
 			runs.Add(1)
 			_, err := io.WriteString(output, "{\"peers\":[{\"state\":\"up\"}]}\n{\"peers\":[{\"state\":\"down\"}]}\n")
 			return err
 		})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(prefix) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(prefix) })
 	return &runs
 }
 

@@ -22,6 +22,7 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zeconfigcmd "github.com/ze-software/ze/internal/component/config/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 )
@@ -175,22 +176,22 @@ func apiSessionOpener(s *pluginserver.Server) api.SessionOpener {
 		if surface == "" {
 			surface = audit.GRPC
 		}
-		var interactiveTerm *pluginserver.InteractiveTerminal
+		var interactiveTerm *plugindispatch.InteractiveTerminal
 		if term != nil {
-			interactiveTerm = &pluginserver.InteractiveTerminal{
+			interactiveTerm = &plugindispatch.InteractiveTerminal{
 				Term: term.Term,
 				Cols: term.Cols,
 				Rows: term.Rows,
 			}
 		}
-		var outFn pluginserver.InteractiveOutputFunc
+		var outFn plugindispatch.InteractiveOutputFunc
 		if output != nil {
-			outFn = func(stream pluginserver.InteractiveStream, data []byte) error {
+			outFn = func(stream plugindispatch.InteractiveStream, data []byte) error {
 				return output(stream.String(), data)
 			}
 		}
-		cmdCtx := &pluginserver.CommandContext{
-			Server:         s,
+		cmdCtx := &plugindispatch.CommandContext{
+			Server:         runtimeOf(s),
 			RequestContext: ctx,
 			Username:       caller.Username,
 			RemoteAddr:     caller.RemoteAddr,
@@ -199,12 +200,12 @@ func apiSessionOpener(s *pluginserver.Server) api.SessionOpener {
 			// An API client opening a session is an operator, matching apiStreamSource.
 			Sender: plugin.OperatorSender(),
 		}
-		sess, err := sessions.Open(cmdCtx, pluginserver.InteractiveOpenOptions{
+		sess, err := sessions.Open(cmdCtx, plugindispatch.InteractiveOpenOptions{
 			CommandLine: commandLine,
 			Terminal:    interactiveTerm,
 			Output:      outFn,
 		})
-		if errors.Is(err, pluginserver.ErrUnauthorized) {
+		if errors.Is(err, plugindispatch.ErrUnauthorized) {
 			return nil, api.ErrUnauthorized
 		}
 		if err != nil {
@@ -215,7 +216,7 @@ func apiSessionOpener(s *pluginserver.Server) api.SessionOpener {
 }
 
 type apiSessionHandle struct {
-	session *pluginserver.InteractiveSession
+	session *plugindispatch.InteractiveSession
 }
 
 func (h *apiSessionHandle) ID() string { return h.session.ID() }
@@ -233,7 +234,7 @@ func (h *apiSessionHandle) CloseInput() error            { return h.session.Clos
 func (h *apiSessionHandle) Resize(cols, rows int) error  { return h.session.Resize(cols, rows) }
 
 func (h *apiSessionHandle) Signal(sig string) error {
-	parsed, err := pluginserver.ParseInteractiveSignal(sig)
+	parsed, err := plugindispatch.ParseInteractiveSignal(sig)
 	if err != nil {
 		return err
 	}
@@ -242,9 +243,9 @@ func (h *apiSessionHandle) Signal(sig string) error {
 
 func (h *apiSessionHandle) Close(reason string) error {
 	if reason == "" {
-		return h.session.Close(pluginserver.InteractiveEndClientClosed)
+		return h.session.Close(plugindispatch.InteractiveEndClientClosed)
 	}
-	parsed, err := pluginserver.ParseInteractiveEndReason(reason)
+	parsed, err := plugindispatch.ParseInteractiveEndReason(reason)
 	if err != nil {
 		return err
 	}
@@ -257,9 +258,9 @@ func (h *apiSessionHandle) Wait() api.SessionExit {
 		Reason: exit.Reason.String(),
 		Err:    exit.Err,
 	}
-	if exit.Signal != pluginserver.InteractiveSignalUnspecified {
+	if exit.Signal != plugindispatch.InteractiveSignalUnspecified {
 		out.Signal = exit.Signal.String()
-	} else if exit.Reason == pluginserver.InteractiveEndExited {
+	} else if exit.Reason == plugindispatch.InteractiveEndExited {
 		out.ExitStatus = exit.ExitStatus
 		out.HasExitStatus = true
 	}
@@ -270,7 +271,7 @@ func (h *apiSessionHandle) Wait() api.SessionExit {
 // denial. Some dispatcher paths carry ErrUnauthorized, while nested handlers
 // can preserve the exact error response but return a nil Go error.
 func apiDispatchError(resp *plugin.Response, err error, command string) error {
-	if errors.Is(err, pluginserver.ErrUnauthorized) {
+	if errors.Is(err, plugindispatch.ErrUnauthorized) {
 		return api.ErrUnauthorized
 	}
 	if resp == nil || resp.Status != plugin.StatusError {
@@ -299,8 +300,8 @@ func apiStreamSource(s *pluginserver.Server) api.StreamSource {
 			return nil, nil, errServerNotReady
 		}
 
-		cmdCtx := &pluginserver.CommandContext{
-			Server:         s,
+		cmdCtx := &plugindispatch.CommandContext{
+			Server:         runtimeOf(s),
 			RequestContext: ctx,
 			Username:       caller.Username,
 			RemoteAddr:     caller.RemoteAddr,
@@ -333,7 +334,7 @@ func apiStreamSource(s *pluginserver.Server) api.StreamSource {
 			stopAccounting()
 			return nil, nil, api.ErrUnauthorized
 		}
-		handler, validated, argErr := pluginserver.GetStreamingHandlerRendered(&line)
+		handler, validated, argErr := plugindispatch.GetStreamingHandlerRendered(&line)
 		if argErr != nil {
 			stopAccounting()
 			return nil, nil, argErr
@@ -363,7 +364,7 @@ func apiStreamSource(s *pluginserver.Server) api.StreamSource {
 					writer.close(fmt.Errorf("streaming handler panic: %v", r))
 				}
 			}()
-			err := handler(streamCtx, s, writer, caller.Username, validated)
+			err := handler(streamCtx, runtimeOf(s), writer, caller.Username, validated)
 			writer.close(err)
 		}()
 

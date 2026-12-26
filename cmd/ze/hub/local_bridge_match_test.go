@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/doctor"
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -119,7 +120,7 @@ func TestLocalCommandDaemonMatchesLocal(t *testing.T) {
 	// no SSH listener fronts, so the local route is handed that dispatcher:
 	// it is then compared as an operator with a running daemon reads it.
 	t.Cleanup(doctor.SetDaemonExecForTest(func(line string) (string, error) {
-		resp, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, line)
+		resp, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{}, line)
 		if dispatchErr != nil {
 			return "", dispatchErr
 		}
@@ -180,7 +181,7 @@ func TestLocalCommandDaemonMatchesLocal(t *testing.T) {
 // PREVENTS: a refusal on the daemon route naming the resolved absolute path
 // the caller never typed. It runs after the loop because each state changes
 // what every store-reading command would answer there.
-func matchHistoryStoreStates(t *testing.T, d *pluginserver.Dispatcher, work string) {
+func matchHistoryStoreStates(t *testing.T, d *plugindispatch.Dispatcher, work string) {
 	t.Helper()
 	// Both routes are typed the same line, so no word of a refusal is spelled
 	// differently between them.
@@ -258,7 +259,7 @@ func matchInput(path, args string) string {
 // the command path each input starts with, and a refusal may differ only in
 // that path, each route naming the one its operator types
 // (matchRefusalOnDaemon).
-func matchRoutes(t *testing.T, d *pluginserver.Dispatcher, spelling matchSpelling, input, daemonInput string) {
+func matchRoutes(t *testing.T, d *plugindispatch.Dispatcher, spelling matchSpelling, input, daemonInput string) {
 	t.Helper()
 	piped := input + " | json"
 
@@ -269,7 +270,7 @@ func matchRoutes(t *testing.T, d *pluginserver.Dispatcher, spelling matchSpellin
 		t.Fatalf("%q: the local route does not serve it", input)
 	}
 
-	resp, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, daemonInput)
+	resp, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{}, daemonInput)
 	remoteAnswer, remoteRefusal := matchRemoteRendering(t, daemonInput+" | json", resp, dispatchErr)
 	if input == "request wireguard keypair" {
 		if localCode != 0 {
@@ -481,7 +482,7 @@ func matchUnquotedWords(line string) ([]string, bool) {
 // route was given, a key `show data cat` reads on the daemon) or when the two
 // documents differ in any field the declaration does not name. A refusal
 // must read the same bytes on both routes.
-func matchArtifact(t *testing.T, d *pluginserver.Dispatcher, input string, artifact *registry.Artifact) {
+func matchArtifact(t *testing.T, d *plugindispatch.Dispatcher, input string, artifact *registry.Artifact) {
 	t.Helper()
 	// The daemon keeps the file in the store `show data cat` reads, the one
 	// under ze.config.dir; a directory of this call's own holds it, so no
@@ -529,7 +530,7 @@ func matchArtifact(t *testing.T, d *pluginserver.Dispatcher, input string, artif
 	if !localServed {
 		t.Fatalf("%q: the local route does not serve it", input)
 	}
-	resp, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, input)
+	resp, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{}, input)
 	remoteAnswer, remoteRefusal := matchRemoteRendering(t, input+" | json", resp, dispatchErr)
 	if (localCode == 0) != (dispatchErr == nil) {
 		t.Errorf("%q: local exit %d (stderr %q), daemon error %v: one route answered and the other refused", input, localCode, localWritten, dispatchErr)
@@ -603,14 +604,14 @@ func matchArtifactFile(t *testing.T, input, destination string, location any) {
 
 // matchArtifactKey fails unless location is a key the daemon's store holds,
 // read back the way a remote caller is told to: `show data cat | limit key <key>`.
-func matchArtifactKey(t *testing.T, d *pluginserver.Dispatcher, input string, location any) {
+func matchArtifactKey(t *testing.T, d *plugindispatch.Dispatcher, input string, location any) {
 	t.Helper()
 	key, isString := location.(string)
 	if !isString {
 		t.Errorf("%q: the daemon answer names no store key: %#v", input, location)
 		return
 	}
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show data cat | limit key "+key)
+	resp, err := d.Dispatch(&plugindispatch.CommandContext{}, "show data cat | limit key "+key)
 	if err != nil {
 		t.Errorf("%q: the daemon answer names %s, which show data cat refuses: %v", input, key, err)
 		return

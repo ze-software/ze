@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestRESTStructuredParametersRetainTypedOriginalSelector sends real execute
@@ -24,7 +24,7 @@ import (
 func TestRESTStructuredParametersRetainTypedOriginalSelector(t *testing.T) {
 	const path = "show api-selector-fixture id"
 	var calls atomic.Int32
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	defs := []command.ArgDef{
 		commandtest.Must(command.NewUintArg("id", 16, []command.UintRange{{Min: 1, Max: 65535}}, command.ArgOptions{Mandatory: true})),
 		commandtest.Must(command.NewUintArg("tunnel-id", 16, nil, command.ArgOptions{})),
@@ -32,14 +32,14 @@ func TestRESTStructuredParametersRetainTypedOriginalSelector(t *testing.T) {
 		commandtest.Must(command.NewStringArg("listener", nil, nil, command.ArgOptions{})),
 		commandtest.Must(command.NewStringArg("label", nil, nil, command.ArgOptions{})),
 	}
-	require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		calls.Add(1)
 		listener, _ := args.Value("listener")
 		label, labelPresent := args.Value("label")
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"id": ctx.Selector("id"), "listener": listener, "label": label, "label-present": labelPresent}), nil
-	}, "Read one original", pluginserver.RegisterOptions{ReadOnly: true, ArgDefs: defs}))
+	}, "Read one original", plugindispatch.RegisterOptions{ReadOnly: true, ArgDefs: defs}))
 	engine := api.NewAPIEngine(func(_ context.Context, _ api.CallerIdentity, input string) (*plugin.Response, error) {
-		return dispatcher.Dispatch(&pluginserver.CommandContext{}, input)
+		return dispatcher.Dispatch(&plugindispatch.CommandContext{}, input)
 	}, func() ([]api.CommandMeta, error) {
 		return []api.CommandMeta{{Name: path, ReadOnly: true, Params: []api.ParamMeta{
 			{Name: "id", Type: "uint16", Required: true}, {Name: "tunnel-id", Type: "uint16"}, {Name: "expected-id", Type: "uint16"}, {Name: "listener", Type: "string"}, {Name: "label", Type: "string"},

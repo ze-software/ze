@@ -7,10 +7,10 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
-func handleShowSystemUpdate(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemUpdate(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	ext := system.ActiveExtendedUpdateStatus()
 	st := ext.UpdateStatus
 
@@ -92,7 +92,7 @@ func handleShowSystemUpdate(_ *pluginserver.CommandContext, _ command.ValidatedA
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(data)}, nil
 }
 
-func handleShowSystemUpdateHistory(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemUpdateHistory(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	backend := system.ActiveBackend()
 	if backend == nil {
 		return &plugin.Response{

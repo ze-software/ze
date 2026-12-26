@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -97,7 +98,7 @@ func serveRIBQueryRoutes(t *testing.T, srv *pluginserver.Server) *ribQueryTarget
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
 	proc.SetConn(conn)
 	proc.SetRunning(true)
-	results := srv.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: ribQueryRoutesCommand}})
+	results := srv.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: ribQueryRoutesCommand}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 	return target
@@ -122,11 +123,11 @@ func serveRIBQueryRoutes(t *testing.T, srv *pluginserver.Server) *ribQueryTarget
 // with the protocol stage or without its narrowing; and an absent RIB written
 // as zero routes.
 func TestFetchRIBSummaryShowRib(t *testing.T) {
-	newContext := func(t *testing.T) (*pluginserver.CommandContext, *pluginserver.Server) {
+	newContext := func(t *testing.T) (*plugindispatch.CommandContext, *pluginserver.Server) {
 		t.Helper()
 		srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 		require.NoError(t, err)
-		return &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}, srv
+		return &plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}, srv
 	}
 
 	t.Run("the selection and family narrow the line before | status", func(t *testing.T) {
@@ -220,7 +221,7 @@ func TestFetchRIBSummaryPluginProfile(t *testing.T) {
 			})
 			t.Cleanup(func() { aaa.SetPluginCommandProfileLookup(nil) })
 			authorizer := &recordingAuthorizer{}
-			ctx := &pluginserver.CommandContext{
+			ctx := &plugindispatch.CommandContext{
 				Server:     srv,
 				Sender:     plugin.OperatorSender(),
 				Username:   aaa.ReservedInternalPluginPrefix + endpoint,

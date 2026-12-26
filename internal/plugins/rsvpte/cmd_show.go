@@ -20,7 +20,7 @@ package rsvpte
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -45,37 +45,37 @@ const (
 // proxies serve are declared once, in commandDecls, and register_shapes.go
 // declares them in-core from there.
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-lsp", Handler: forwardShowLSP, PluginCommand: cmdShowLSP},
-		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-interface", Handler: forwardShowInterface, PluginCommand: cmdShowInterface},
-		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-tunnel", Handler: forwardShowTunnel, PluginCommand: cmdShowTunnel},
-		pluginserver.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-fast-reroute", Handler: forwardShowFastReroute, PluginCommand: cmdShowFastReroute},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-lsp", Handler: forwardShowLSP, PluginCommand: cmdShowLSP},
+		plugindispatch.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-interface", Handler: forwardShowInterface, PluginCommand: cmdShowInterface},
+		plugindispatch.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-tunnel", Handler: forwardShowTunnel, PluginCommand: cmdShowTunnel},
+		plugindispatch.RPCRegistration{WireMethod: "ze-rsvpte:show-rsvp-te-fast-reroute", Handler: forwardShowFastReroute, PluginCommand: cmdShowFastReroute},
 	)
 }
 
-func forwardShowLSP(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowLSP(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return forwardToRSVPTE(ctx, cmdShowLSP, args)
 }
 
-func forwardShowInterface(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowInterface(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return forwardToRSVPTE(ctx, cmdShowInterface, args)
 }
 
-func forwardShowTunnel(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowTunnel(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return forwardToRSVPTE(ctx, cmdShowTunnel, args)
 }
 
-func forwardShowFastReroute(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowFastReroute(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return forwardToRSVPTE(ctx, cmdShowFastReroute, args)
 }
 
 // forwardToRSVPTE routes a fixed plugin command to the RSVP-TE engine. The
 // proxied commands accept no arguments, so any extra args are rejected.
-func forwardToRSVPTE(ctx *pluginserver.CommandContext, command string, args []string) (*plugin.Response, error) {
+func forwardToRSVPTE(ctx *plugindispatch.CommandContext, command string, args []string) (*plugin.Response, error) {
 	if len(args) > 0 {
 		var tb textbuf.Buffer
 		return &plugin.Response{Status: plugin.StatusError, Error: tb.Str("unexpected argument; ").Str(command).Str(" takes none").String()}, nil

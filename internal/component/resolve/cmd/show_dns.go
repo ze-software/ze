@@ -16,7 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -154,10 +154,10 @@ func init() {
 	// rewrites it into `| limit name <name>` (command.CanonicalLine).
 	command.RegisterDefaultSelector([]string{cmdShowDNSCacheRecord}, command.SelectByKey(keyName))
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-dns-lookup", Handler: handleDNSLookup},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-dns-cache-list", Handler: handleDNSCacheList},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-dns-cache-record", Handler: handleDNSCacheRecord},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:show-dns-lookup", Handler: handleDNSLookup},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:show-dns-cache-list", Handler: handleDNSCacheList},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:show-dns-cache-record", Handler: handleDNSCacheRecord},
 	)
 }
 
@@ -166,7 +166,7 @@ func init() {
 // command, so the dispatcher runs the view word `statistics` as its pipe and
 // refuses any other word (the retired `stats` included), naming the view,
 // before this handler runs.
-func handleDNSCacheList(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleDNSCacheList(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	if command.HasPipeOperation(validated.PipeOperations(), pipeOpStatistics) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(getDNSCacheStats())}, nil
 	}
@@ -177,7 +177,7 @@ func handleDNSCacheList(_ *pluginserver.CommandContext, validated command.Valida
 // dispatcher judges the words typed after the command (one word is the name)
 // and the name by its kind, so this handler reads only the pipe. A name the
 // cache does not hold is refused, listing names it holds.
-func handleDNSCacheRecord(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleDNSCacheRecord(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, keyName)
 	if len(names) == 0 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -240,7 +240,7 @@ func unknownCacheRecord(name string, held []string) *opererr.Error {
 	return opererr.New(problem.String(), why.String(), cmdShowDNSCacheList)
 }
 
-func handleDNSLookup(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleDNSLookup(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := recordWords(validated)
 	name := ""
 	qtype := "A"

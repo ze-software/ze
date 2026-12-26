@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/watchdog/yang" // init() registers ze-watchdog-cmd
@@ -37,13 +38,13 @@ func TestWatchdogCommandsPassTheirYANGArguments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 	for _, line := range lines {
 		_, err := server.Dispatcher().Dispatch(ctx, line)
 		// Only ForwardToPlugin, which runs after the arguments are judged,
 		// answers that the command is not available; a line no YANG node took is
 		// refused by the dispatcher with other words.
-		if !errors.Is(err, pluginserver.ErrUnknownCommand) || !strings.Contains(err.Error(), " is not available: ") {
+		if !errors.Is(err, plugindispatch.ErrUnknownCommand) || !strings.Contains(err.Error(), " is not available: ") {
 			t.Errorf("%q: want the forward to answer that no plugin serves it, got %v", line, err)
 		}
 	}

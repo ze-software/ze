@@ -17,7 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -159,7 +159,7 @@ func deleteSessionCommandDecl() sdk.CommandDecl {
 // process. Live terminal surfaces route through SessionManager.Open; bounded
 // one-shot dispatch routes through Dispatcher.dispatchInteractiveBounded once
 // the dispatcher checks dynamic interactive registrations on builtin RPCs.
-func forwardShell(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShell(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardArgs(ctx, cmdRequestShell, validated.Tokens())
 }
 

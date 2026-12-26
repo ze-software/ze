@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -80,13 +81,13 @@ func TestUpdateRouteAdmissionResultTransportParity(t *testing.T) {
 					want: rpc.UpdateRouteOutput{Warnings: []string{"no negotiated BGP peer"}}},
 			} {
 				t.Run(test.name, func(t *testing.T) {
-					d := NewDispatcher()
-					if err := d.RegisterWithOptions("send bgp", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+					d := dispatch.NewDispatcher()
+					if err := d.RegisterWithOptions("send bgp", func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 						if _, named := ctx.Sender.Issuer(); !named {
 							t.Error("route sender was lost")
 						}
 						return test.response, test.cause
-					}, "send bgp", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+					}, "send bgp", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 						t.Fatal(err)
 					}
 					s := &Server{subscriptions: newSubscriptionManager(), dispatcher: d}

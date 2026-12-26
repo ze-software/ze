@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/server"
@@ -69,10 +70,13 @@ func TestPluginInfraDoctorCodesDescribed(t *testing.T) {
 		stage1.CodeDoctorPluginSchemaUndeclared,
 		stage1.CodeDoctorPluginSchemaRefused,
 
+		// Owned by plugin/dispatch.
+		plugindispatch.CodeDoctorPluginAnswerUndelivered,
+		plugindispatch.CodeDoctorCommandEnsureRollbackFailed,
+		plugindispatch.CodeDoctorCommandHandlerHung,
+
 		// Owned by plugin/server.
-		server.CodeDoctorPluginAnswerUndelivered,
 		server.CodeDoctorPluginDrainIncomplete,
-		server.CodeDoctorCommandEnsureRollbackFailed,
 		server.CodeDoctorConfigReloadRefused,
 		server.CodeDoctorPluginConfigUnapplied,
 		server.CodeDoctorPluginFatalStop,

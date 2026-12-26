@@ -13,11 +13,11 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // completionValues answers the candidate values in the order a producer gave them.
-func completionValues(candidates []pluginserver.Completion) []string {
+func completionValues(candidates []plugindispatch.Completion) []string {
 	values := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
 		values = append(values, candidate.Value)

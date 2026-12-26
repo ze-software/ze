@@ -52,6 +52,7 @@ import (
 	"github.com/ze-software/ze/pkg/ze"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -673,7 +674,7 @@ func (r *Reactor) SetPostStartFunc(f func()) {
 }
 
 // Dispatcher returns the command dispatcher, or nil if the API server hasn't started.
-func (r *Reactor) Dispatcher() *pluginserver.Dispatcher {
+func (r *Reactor) Dispatcher() *plugindispatch.Dispatcher {
 	if r.api == nil {
 		return nil
 	}
@@ -1328,7 +1329,7 @@ func (r *Reactor) ExecuteCommand(input string) (string, error) {
 	// than granted the operator's authority (send_permission.go). A caller that
 	// needs one must reach the dispatcher through a surface that states its
 	// sender (cmd/ze/hub/main_servers.go).
-	ctx := &pluginserver.CommandContext{Server: r.api}
+	ctx := &plugindispatch.CommandContext{Server: r.api}
 	resp, err := r.api.Dispatcher().Dispatch(ctx, input)
 	if err != nil {
 		return "", err
@@ -1639,7 +1640,7 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 
 	// Register BGP metrics into the injected registry (if set by caller).
 	if r.metricsRegistry != nil {
-		version, _ := pluginserver.GetVersion()
+		version, _ := plugindispatch.GetVersion()
 		var ridBuf textbuf.Buffer
 		routerID := ridBuf.Reset().Uint(uint64(r.config.RouterID >> 24 & 0xFF)).Byte('.').Uint(uint64(r.config.RouterID >> 16 & 0xFF)).Byte('.').Uint(uint64(r.config.RouterID >> 8 & 0xFF)).Byte('.').Uint(uint64(r.config.RouterID & 0xFF)).String()
 		r.rmetrics = initReactorMetrics(r.metricsRegistry, version,

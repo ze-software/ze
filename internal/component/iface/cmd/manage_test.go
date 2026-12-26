@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// The iface command tree is what binds `vid`, and DefaultLoader sees it
 	// only once this package's init has registered the module.
@@ -36,7 +36,7 @@ func TestUnitVIDBoundIsTheModels(t *testing.T) {
 
 	cases := []struct {
 		path    string
-		handler pluginserver.Handler
+		handler plugindispatch.Handler
 		input   string
 		// refused is the dispatcher's own message for a value outside the
 		// model's range; empty means the handler must be reached.
@@ -77,12 +77,12 @@ func TestUnitVIDBoundIsTheModels(t *testing.T) {
 			defs := argDefs[c.path]
 			require.NotEmpty(t, defs, "the model declares no argument for %q", c.path)
 
-			d := pluginserver.NewDispatcher()
-			if err := d.RegisterWithOptions(c.path, c.handler, "under test", pluginserver.RegisterOptions{ArgDefs: defs}); err != nil {
+			d := plugindispatch.NewDispatcher()
+			if err := d.RegisterWithOptions(c.path, c.handler, "under test", plugindispatch.RegisterOptions{ArgDefs: defs}); err != nil {
 				t.Fatal(err)
 			}
 
-			resp, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, c.input)
+			resp, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{}, c.input)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 			if c.refused != "" {

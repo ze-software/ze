@@ -25,7 +25,7 @@ package isis
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -44,17 +44,17 @@ const (
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-isis", Handler: forwardShowISIS, PluginCommand: cmdShowISIS},
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-neighbor", Handler: forwardShowNeighbor, PluginCommand: cmdShowNeighbor},
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-database", Handler: forwardShowDatabase, PluginCommand: cmdShowDatabase},
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-interface", Handler: forwardShowInterface, PluginCommand: cmdShowInterface},
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-hostname", Handler: forwardShowHostname, PluginCommand: cmdShowHostname},
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-spf-log", Handler: forwardShowSPFLog, PluginCommand: cmdShowSPFLog},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-isis:show-isis", Handler: forwardShowISIS, PluginCommand: cmdShowISIS},
+		plugindispatch.RPCRegistration{WireMethod: "ze-isis:show-neighbor", Handler: forwardShowNeighbor, PluginCommand: cmdShowNeighbor},
+		plugindispatch.RPCRegistration{WireMethod: "ze-isis:show-database", Handler: forwardShowDatabase, PluginCommand: cmdShowDatabase},
+		plugindispatch.RPCRegistration{WireMethod: "ze-isis:show-interface", Handler: forwardShowInterface, PluginCommand: cmdShowInterface},
+		plugindispatch.RPCRegistration{WireMethod: "ze-isis:show-hostname", Handler: forwardShowHostname, PluginCommand: cmdShowHostname},
+		plugindispatch.RPCRegistration{WireMethod: "ze-isis:show-spf-log", Handler: forwardShowSPFLog, PluginCommand: cmdShowSPFLog},
 		// The hidden command `show rib isis` is forwarded to (show_rib_provider.go).
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:show-rib", Handler: forwardShowRIBProvider, PluginCommand: cmdShowRIBProvider},
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:clear-adjacency", Handler: forwardClearAdjacency, PluginCommand: cmdClearAdjacency},
-		pluginserver.RPCRegistration{WireMethod: "ze-isis:clear-counters", Handler: forwardClearCounters, PluginCommand: cmdClearCounters},
+		plugindispatch.RPCRegistration{WireMethod: "ze-isis:show-rib", Handler: forwardShowRIBProvider, PluginCommand: cmdShowRIBProvider},
+		plugindispatch.RPCRegistration{WireMethod: "ze-isis:clear-adjacency", Handler: forwardClearAdjacency, PluginCommand: cmdClearAdjacency},
+		plugindispatch.RPCRegistration{WireMethod: "ze-isis:clear-counters", Handler: forwardClearCounters, PluginCommand: cmdClearCounters},
 	)
 }
 
@@ -64,49 +64,49 @@ func init() {
 // stage, and refuses every other word before the proxy runs. The pipe operations reach
 // the engine through ForwardToPlugin.
 
-func forwardShowISIS(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowISIS(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdShowISIS)
 }
 
-func forwardShowNeighbor(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowNeighbor(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdShowNeighbor)
 }
 
-func forwardShowDatabase(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowDatabase(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdShowDatabase)
 }
 
-func forwardShowInterface(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowInterface(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdShowInterface)
 }
 
-func forwardShowHostname(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowHostname(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdShowHostname)
 }
 
-func forwardShowSPFLog(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowSPFLog(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdShowSPFLog)
 }
 
 // forwardShowRIBProvider is reached only by the dispatcher's provider
 // forwarding of a `show rib` line that selects isis, which hands it the
 // line's operations; typed directly, the dispatcher refuses it first.
-func forwardShowRIBProvider(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRIBProvider(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdShowRIBProvider)
 }
 
-func forwardClearAdjacency(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardClearAdjacency(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdClearAdjacency)
 }
 
-func forwardClearCounters(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardClearCounters(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToISIS(ctx, cmdClearCounters)
 }
 
 // forwardToISIS routes a fixed plugin command to the IS-IS engine. The proxied
 // commands take no argument (narrowing and detail expansion live in pipe
 // operations, carried automatically by ForwardToPlugin), so no word is sent.
-func forwardToISIS(ctx *pluginserver.CommandContext, cmd string) (*plugin.Response, error) {
+func forwardToISIS(ctx *plugindispatch.CommandContext, cmd string) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -19,7 +20,7 @@ import (
 // the dispatcher refused it with an operator error: a line the dispatcher
 // judges (a leftover word, a value its key's kind refuses) is refused before
 // any handler runs, as an error and an error response together.
-func dispatchRefused(t *testing.T, server *pluginserver.Server, ctx *pluginserver.CommandContext, line string) string {
+func dispatchRefused(t *testing.T, server *pluginserver.Server, ctx *plugindispatch.CommandContext, line string) string {
 	t.Helper()
 	resp, err := server.Dispatcher().Dispatch(ctx, line)
 	require.Error(t, err, line)
@@ -43,7 +44,7 @@ const (
 // (absentFleetDevice), and requires both refused as an unknown device in the
 // same words but for the name, so the refusal tells nobody that the hidden
 // device exists, and neither answers no rows.
-func requireSameUnknownDeviceRefusal(t *testing.T, server *pluginserver.Server, ctx *pluginserver.CommandContext, head string) {
+func requireSameUnknownDeviceRefusal(t *testing.T, server *pluginserver.Server, ctx *plugindispatch.CommandContext, head string) {
 	t.Helper()
 	deniedResp, err := server.Dispatcher().Dispatch(ctx, head+" "+deniedFleetDevice)
 	require.NoError(t, err, head)

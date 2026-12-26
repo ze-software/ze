@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/report"
@@ -73,7 +74,7 @@ func TestHandleShowSystemDiagnosticsPopulated(t *testing.T) {
 
 	srv, err := pluginserver.NewServer(nil, nil)
 	require.NoError(t, err)
-	require.NoError(t, srv.Dispatcher().Register("show doctor", func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, srv.Dispatcher().Register("show doctor", func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
 			Data:   plugin.Map{"status": "ok", "checks": []any{}},
@@ -81,7 +82,7 @@ func TestHandleShowSystemDiagnosticsPopulated(t *testing.T) {
 	}, "test show doctor"))
 	srv.MarkReloadProcessed(true)
 
-	ctx := &pluginserver.CommandContext{Server: srv}
+	ctx := &plugindispatch.CommandContext{Server: srv}
 	resp, err := handleShowSystemDiagnostics(ctx, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
@@ -229,12 +230,12 @@ func TestHandleShowSystemDiagnosticsUnavailableSources(t *testing.T) {
 	t.Run("failing doctor dispatch isolates failure to doctor section", func(t *testing.T) {
 		srv, err := pluginserver.NewServer(nil, nil)
 		require.NoError(t, err)
-		require.NoError(t, srv.Dispatcher().Register("show doctor", func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		require.NoError(t, srv.Dispatcher().Register("show doctor", func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			return &plugin.Response{Status: plugin.StatusError, Error: "doctor check timed out"}, nil
 		}, "test failing show doctor"))
 		srv.MarkReloadProcessed(false)
 
-		ctx := &pluginserver.CommandContext{Server: srv}
+		ctx := &plugindispatch.CommandContext{Server: srv}
 		resp, err := handleShowSystemDiagnostics(ctx, commandtest.Args())
 		require.NoError(t, err)
 		require.NotNil(t, resp)

@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // modelPath is a command the registered model declares one argument for:
@@ -31,18 +32,18 @@ var (
 // PREVENTS: Dispatch skipping the validator for any matched command.
 // METHOD: register commands with explicit definitions and call Dispatch.
 func TestDispatchInvokesWithValidatedArguments(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	var got []string
-	handler := func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		got = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 	defs := []command.ArgDef{commandtest.Must(command.NewStringArg("label", []command.UintRange{{Min: 1, Max: 4}}, nil, command.ArgOptions{Mandatory: true}))}
-	if err := d.RegisterWithOptions("show route test probe", handler, "", RegisterOptions{ReadOnly: true, ArgDefs: defs}); err != nil {
+	if err := d.RegisterWithOptions("show route test probe", handler, "", dispatch.RegisterOptions{ReadOnly: true, ArgDefs: defs}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.RegisterWithOptions("show route test free", handler, "", RegisterOptions{ReadOnly: true, ArgDefs: freeTextArgs()}); err != nil {
+	if err := d.RegisterWithOptions("show route test free", handler, "", dispatch.RegisterOptions{ReadOnly: true, ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -71,10 +72,10 @@ func TestDispatchInvokesWithValidatedArguments(t *testing.T) {
 // PREVENTS: the dormant RPC route running a handler on unjudged tokens once
 // somebody wires it.
 func TestWrapHandlerInvokesWithValidatedArguments(t *testing.T) {
-	s := &Server{dispatcher: NewDispatcher()}
+	s := &Server{dispatcher: dispatch.NewDispatcher()}
 	var got []string
 	ran := false
-	rpcHandler := s.wrapHandler(func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	rpcHandler := s.wrapHandler(func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		ran, got = true, args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
@@ -107,8 +108,8 @@ func TestWrapHandlerInvokesWithValidatedArguments(t *testing.T) {
 // PREVENTS: an ensure step creating a resource from a value its leaf forbids.
 func TestEnsureChainInvokesWithValidatedArguments(t *testing.T) {
 	stepRan, leafRan := false, false
-	step := EnsureStep{
-		Handler: func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	step := dispatch.EnsureStep{
+		Handler: func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 			args := validated.Tokens()
 			stepRan = true
 			if len(args) != 0 {
@@ -116,25 +117,25 @@ func TestEnsureChainInvokesWithValidatedArguments(t *testing.T) {
 			}
 			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"created": false}}, nil
 		},
-		RollbackHandler: func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		RollbackHandler: func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			return &plugin.Response{Status: plugin.StatusDone}, nil
 		},
 		WireMethod: "test:create",
 		ArgDefs:    []command.ArgDef{commandtest.Must(command.NewStringArg("name", []command.UintRange{{Min: 1, Max: 4}}, nil, command.ArgOptions{Mandatory: true}))},
 	}
-	leaf := func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	leaf := func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		leafRan = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
-	wrapped := wrapWithEnsureChain(leaf, []EnsureStep{step})
+	wrapped := dispatch.WrapWithEnsureChain(leaf, []dispatch.EnsureStep{step})
 
-	if _, err := wrapped(&CommandContext{Selectors: map[string]string{"name": "abcde"}}, commandtest.Args()); err == nil {
+	if _, err := wrapped(&dispatch.CommandContext{Selectors: map[string]string{"name": "abcde"}}, commandtest.Args()); err == nil {
 		t.Fatal("an over-long ancestor name was accepted")
 	}
 	if stepRan || leafRan {
 		t.Fatalf("a refused ancestor ran: step %v leaf %v", stepRan, leafRan)
 	}
-	if _, err := wrapped(&CommandContext{Selectors: map[string]string{"name": "abcd"}}, commandtest.Args()); err != nil {
+	if _, err := wrapped(&dispatch.CommandContext{Selectors: map[string]string{"name": "abcd"}}, commandtest.Args()); err != nil {
 		t.Fatalf("an ancestor name at the bound was refused: %v", err)
 	}
 	if !stepRan || !leafRan {
@@ -147,16 +148,8 @@ func TestEnsureChainInvokesWithValidatedArguments(t *testing.T) {
 // refusal, and the judged tokens at the bound.
 // PREVENTS: a streaming handler running on a value its leaf forbids.
 func TestStreamingLookupInvokesWithValidatedArguments(t *testing.T) {
-	streamingHandlersMu.Lock()
-	saved := streamingHandlers
-	streamingHandlers = make(map[string]streamingRegistration)
-	streamingHandlersMu.Unlock()
-	t.Cleanup(func() {
-		streamingHandlersMu.Lock()
-		streamingHandlers = saved
-		streamingHandlersMu.Unlock()
-	})
-	RegisterStreamingHandler(modelPath, OneShotSample, func(context.Context, *Server, io.Writer, string, command.ValidatedArgs) error { return nil })
+	dispatch.RegisterStreamingHandler(modelPath, dispatch.OneShotSample, func(context.Context, dispatch.Runtime, io.Writer, string, command.ValidatedArgs) error { return nil })
+	t.Cleanup(func() { dispatch.UnregisterStreamingHandler(modelPath) })
 
 	handler, _, err := lookupStreamingLine(modelPath + " " + nameOverLong)
 	if err == nil {
@@ -165,7 +158,7 @@ func TestStreamingLookupInvokesWithValidatedArguments(t *testing.T) {
 	if handler != nil {
 		t.Fatal("a refused streaming command answered a handler")
 	}
-	if !IsStreamingCommand(modelPath + " " + nameOverLong) {
+	if !dispatch.IsStreamingCommand(modelPath + " " + nameOverLong) {
 		t.Error("a refused argument made the command stop being a streaming command")
 	}
 	handler, validated, err := lookupStreamingLine(modelPath + " " + nameAtBound)
@@ -186,20 +179,20 @@ func TestStreamingLookupInvokesWithValidatedArguments(t *testing.T) {
 // to the process lookup.
 // PREVENTS: a plugin command receiving a value its declared leaf forbids.
 // METHOD: a registered command with no process: an accepted call fails with
-// ErrPluginProcessNotRunning, which is reached only after validation.
+// dispatch.ErrPluginProcessNotRunning, which is reached only after validation.
 func TestRouteToProcessInvokesWithValidatedArguments(t *testing.T) {
-	d := NewDispatcher()
-	cmd := &RegisteredCommand{Name: modelPath, LowerName: modelPath}
+	d := dispatch.NewDispatcher()
+	cmd := &dispatch.RegisteredCommand{Name: modelPath, LowerName: modelPath}
 
 	resp, err := d.routeToProcess(nil, cmd, []string{nameOverLong}, "*")
-	if err == nil || errors.Is(err, ErrPluginProcessNotRunning) {
+	if err == nil || errors.Is(err, dispatch.ErrPluginProcessNotRunning) {
 		t.Fatalf("an over-long name was forwarded: err %v", err)
 	}
 	if resp == nil || resp.Status != plugin.StatusError {
 		t.Errorf("refusal response = %+v, want an error status", resp)
 	}
-	if _, err := d.routeToProcess(nil, cmd, []string{nameAtBound}, "*"); !errors.Is(err, ErrPluginProcessNotRunning) {
-		t.Fatalf("a name at the bound: err %v, want ErrPluginProcessNotRunning", err)
+	if _, err := d.routeToProcess(nil, cmd, []string{nameAtBound}, "*"); !errors.Is(err, dispatch.ErrPluginProcessNotRunning) {
+		t.Fatalf("a name at the bound: err %v, want dispatch.ErrPluginProcessNotRunning", err)
 	}
 }
 
@@ -209,15 +202,15 @@ func TestRouteToProcessInvokesWithValidatedArguments(t *testing.T) {
 // METHOD: a handler with no process: an accepted call fails with
 // ErrSubsystemNotRunning, which is reached only after validation.
 func TestDispatchSubsystemInvokesWithValidatedArguments(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	handler := NewSubsystemHandler(SubsystemConfig{Name: "test"})
 	handler.commands = []string{modelPath}
-	ctx := &CommandContext{}
+	ctx := &dispatch.CommandContext{}
 
-	if _, err := d.dispatchSubsystem(ctx, handler, modelPath+" "+nameOverLong); err == nil || errors.Is(err, ErrSubsystemNotRunning) {
+	if _, err := d.DispatchSubsystem(ctx, handler, modelPath+" "+nameOverLong); err == nil || errors.Is(err, ErrSubsystemNotRunning) {
 		t.Fatalf("an over-long name reached the subsystem: err %v", err)
 	}
-	if _, err := d.dispatchSubsystem(ctx, handler, modelPath+" "+nameAtBound); !errors.Is(err, ErrSubsystemNotRunning) {
+	if _, err := d.DispatchSubsystem(ctx, handler, modelPath+" "+nameAtBound); !errors.Is(err, ErrSubsystemNotRunning) {
 		t.Fatalf("a name at the bound: err %v, want ErrSubsystemNotRunning", err)
 	}
 }

@@ -5,6 +5,7 @@ package server
 import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -17,7 +18,7 @@ import (
 // caller MUST authenticate and recheck the Process lifetime separately.
 func (s *Server) CheckDisseminationSource(proc *process.Process, peer busgraph.DeliveryPeer, namespace, role string) error { //nolint:gocritic // hugeParam: cold lifecycle check; value parameter matches Server dissemination API
 	if proc == nil {
-		return opererr.New("Source lease has no selecting process", "The request cannot be authenticated", showSubsystemListFix)
+		return opererr.New("Source lease has no selecting process", "The request cannot be authenticated", dispatch.ShowSubsystemListFix)
 	}
 	declaration := proc.Registration()
 	if declaration == nil {

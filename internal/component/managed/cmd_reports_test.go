@@ -24,8 +24,8 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/core/ipc/yang" // Link system command complete schema for live argument completion.
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -248,7 +248,7 @@ func TestShowFleetReportsUnreportedAndReportedAndDisconnected(t *testing.T) {
 
 	for _, cmd := range []struct {
 		path    string
-		handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+		handler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 		want    string
 	}{
 		{fleetDeviceInventoryPath, handleFleetDeviceInventory, rawInvJSON},
@@ -257,7 +257,7 @@ func TestShowFleetReportsUnreportedAndReportedAndDisconnected(t *testing.T) {
 		validated, validateErr := command.ValidateModelArgs(cmd.path, nil, nil)
 		require.NoError(t, validateErr, cmd.path)
 		validated = validated.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fleetDeviceNameLeaf, "edge-01"}}})
-		resp, handleErr := cmd.handler(&pluginserver.CommandContext{}, validated)
+		resp, handleErr := cmd.handler(&plugindispatch.CommandContext{}, validated)
 		require.NoError(t, handleErr, cmd.path)
 		require.Equal(t, plugin.StatusDone, resp.Status, "%s: %s", cmd.path, resp.Error)
 		gotJSON, jsonErr := plugin.ResponseJSON(resp, nil)
@@ -367,12 +367,12 @@ func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 	for _, tc := range []struct {
 		label   string
 		path    string
-		handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+		handler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 	}{
 		{"inventory", fleetDeviceInventoryPath, handleFleetDeviceInventory},
 		{"health", fleetDeviceHealthPath, handleFleetDeviceHealth},
 	} {
-		resp, err := tc.handler(&pluginserver.CommandContext{}, command.ValidatedArgs{})
+		resp, err := tc.handler(&plugindispatch.CommandContext{}, command.ValidatedArgs{})
 		require.NoError(t, err, tc.label)
 		require.Equal(t, plugin.StatusError, resp.Status, tc.label)
 		require.Contains(t, resp.Error, "a device name is required", tc.label)
@@ -401,7 +401,7 @@ func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 		fleetDeviceInventoryPath + " name edge-01",
 		fleetDeviceHealthPath + " name edge-01",
 	} {
-		refusal := dispatchRefused(t, server, &pluginserver.CommandContext{Server: server}, cmd)
+		refusal := dispatchRefused(t, server, &plugindispatch.CommandContext{Server: server}, cmd)
 		require.Contains(t, refusal, "does not take", cmd)
 	}
 

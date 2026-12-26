@@ -10,14 +10,14 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:clear-dns-cache", Handler: handleClearDNSCache},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:clear-dns-cache-record", Handler: handleClearDNSCacheRecord},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:clear-dns-cache-stats", Handler: handleClearDNSCacheStats},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:clear-dns-cache", Handler: handleClearDNSCache},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:clear-dns-cache-record", Handler: handleClearDNSCacheRecord},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:clear-dns-cache-stats", Handler: handleClearDNSCacheStats},
 	)
 }
 
@@ -28,7 +28,7 @@ func dnsCacheUnavailableResponse() *plugin.Response {
 	return nil
 }
 
-func handleClearDNSCache(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearDNSCache(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if resp := dnsCacheUnavailableResponse(); resp != nil {
 		return resp, nil
@@ -40,7 +40,7 @@ func handleClearDNSCache(_ *pluginserver.CommandContext, validated command.Valid
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{keyAction: "clear-all"}}, nil
 }
 
-func handleClearDNSCacheStats(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearDNSCacheStats(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if resp := dnsCacheUnavailableResponse(); resp != nil {
 		return resp, nil
@@ -52,7 +52,7 @@ func handleClearDNSCacheStats(_ *pluginserver.CommandContext, validated command.
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{keyAction: "reset-stats"}}, nil
 }
 
-func handleClearDNSCacheRecord(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearDNSCacheRecord(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := recordWords(validated)
 	if resp := dnsCacheUnavailableResponse(); resp != nil {
 		return resp, nil

@@ -12,8 +12,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
@@ -314,7 +314,7 @@ func TestOSPFStage4SurvivingCommandSet(t *testing.T) {
 
 	// Verify builtin RPC proxy parity.
 	proxyCommands := make(map[string]bool)
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if strings.HasPrefix(reg.PluginCommand, "show ospf") {
 			proxyCommands[reg.PluginCommand] = true
 		}

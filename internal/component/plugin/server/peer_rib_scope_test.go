@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// The composition root registers show rib (the system RIB: its pipe
 	// operations and default selector, the command opened to protocol
@@ -60,21 +60,21 @@ func TestShowRibBGPRefusesScopeArgument(t *testing.T) {
 	ownCalled, providerCalled := false, false
 	var operations []command.PipeOperation
 	var tokens []string
-	own := func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	own := func(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		ownCalled = true
 		operations = args.PipeOperations()
 		tokens = args.Tokens()
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
-	provider := func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	provider := func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		providerCalled = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions(path, own, "under test", pluginserver.RegisterOptions{ArgDefs: defs}))
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions(path, own, "under test", plugindispatch.RegisterOptions{ArgDefs: defs}))
 	require.NoError(t, d.Register(hidden, provider, "the bgp provider's hidden command, under test"))
 
-	_, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, "show rib bgp received count")
+	_, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{}, "show rib bgp received count")
 	require.Error(t, dispatchErr, "the scope typed as an argument was accepted")
 	assert.Contains(t, dispatchErr.Error(), "received is a pipe operation of show rib bgp, not an argument")
 	assert.NotContains(t, dispatchErr.Error(), "one word alone runs as its view",
@@ -84,7 +84,7 @@ func TestShowRibBGPRefusesScopeArgument(t *testing.T) {
 	assert.False(t, ownCalled, "show rib's handler ran on a refused argument")
 	assert.False(t, providerCalled, "the provider ran on a refused argument")
 
-	_, viewErr := d.Dispatch(&pluginserver.CommandContext{}, "show rib bgp received")
+	_, viewErr := d.Dispatch(&plugindispatch.CommandContext{}, "show rib bgp received")
 	require.Error(t, viewErr, "a view word after the protocol ran")
 	assert.Contains(t, viewErr.Error(),
 		`"show rib bgp received" holds the word received after the protocol bgp, which show rib does not take`)
@@ -95,7 +95,7 @@ func TestShowRibBGPRefusesScopeArgument(t *testing.T) {
 	assert.False(t, providerCalled, "the provider ran on a refused view word")
 
 	// A lone view word of show rib's own still runs as its view.
-	_, bestErr := d.Dispatch(&pluginserver.CommandContext{}, "show rib best")
+	_, bestErr := d.Dispatch(&plugindispatch.CommandContext{}, "show rib best")
 	require.NoError(t, bestErr, "the lone view word was refused")
 	require.True(t, ownCalled, "the lone view word did not run the command")
 	assert.False(t, providerCalled, "a line selecting no provider reached the provider")
@@ -105,7 +105,7 @@ func TestShowRibBGPRefusesScopeArgument(t *testing.T) {
 	ownCalled = false
 
 	// A limit peer operation typed as an argument is refused naming the pipe form.
-	_, limitErr := d.Dispatch(&pluginserver.CommandContext{}, `show rib bgp limit peer "edge 1"`)
+	_, limitErr := d.Dispatch(&plugindispatch.CommandContext{}, `show rib bgp limit peer "edge 1"`)
 	require.Error(t, limitErr, "limit typed as an argument was accepted")
 	assert.Contains(t, limitErr.Error(), "limit is a pipe operation of show rib bgp, not an argument")
 	assert.Contains(t, limitErr.Error(), "\nfix: show rib bgp | limit peer \"edge 1\"",
@@ -136,7 +136,7 @@ func TestShowRibBGPHandsItsOperationsPastTheSelector(t *testing.T) {
 
 	var received []command.PipeOperation
 	calls, ownCalls := 0, 0
-	provider := func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	provider := func(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		received = args.PipeOperations()
 		// BGP's count answers {"count": N}, the generic's shape, which
@@ -148,12 +148,12 @@ func TestShowRibBGPHandsItsOperationsPastTheSelector(t *testing.T) {
 		}
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
-	own := func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	own := func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		ownCalls++
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions(path, own, "under test", pluginserver.RegisterOptions{ArgDefs: defs}))
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions(path, own, "under test", plugindispatch.RegisterOptions{ArgDefs: defs}))
 	require.NoError(t, d.Register(hidden, provider, "the bgp provider's hidden command, under test"))
 
 	selecting := command.PipeOperation{Name: "limit", Args: []string{"protocol", "bgp"}}
@@ -171,7 +171,7 @@ func TestShowRibBGPHandsItsOperationsPastTheSelector(t *testing.T) {
 				{Name: "count"},
 			}
 			before := calls
-			_, dispatchErr := d.Dispatch(&pluginserver.CommandContext{}, tc.line)
+			_, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{}, tc.line)
 			require.NoError(t, dispatchErr)
 			require.Equal(t, before+1, calls, "the provider's hidden command did not run")
 			assert.Zero(t, ownCalls, "show rib's own handler answered a line that selects the bgp provider")

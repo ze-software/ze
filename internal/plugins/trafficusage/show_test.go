@@ -16,12 +16,12 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func TestShowTrafficUsageRegistered(t *testing.T) {
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if r.WireMethod == "ze-trafficusage:show-traffic-usage" {
 			assert.NotNil(t, r.Handler, "ze-trafficusage:show-traffic-usage must have a handler")
 			return

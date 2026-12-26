@@ -7,11 +7,11 @@ package cmd
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-func handleCaptureInterface(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleCaptureInterface(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return plugin.OperatorErrorResponse(opererr.New(
 		cmdCaptureInterface+": not available on this platform",
 		"a live capture reads AF_PACKET sockets, which only Linux provides; "+

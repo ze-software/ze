@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestBoundedRunTimeBound proves the bounded run stops a non-exiting session at
@@ -25,18 +26,18 @@ import (
 func TestBoundedRunTimeBound(t *testing.T) {
 	const prefix = "request test bounded timeout"
 	var handle *fakeInteractiveHandle
-	err := RegisterInteractiveHandler(prefix, InteractiveOneShotBounded, func(_ context.Context, _ *Server, req InteractiveRequest, ioSink InteractiveSessionIO) (InteractiveSessionHandle, error) {
+	err := dispatch.RegisterInteractiveHandler(prefix, dispatch.InteractiveOneShotBounded, func(_ context.Context, _ dispatch.Runtime, req dispatch.InteractiveRequest, ioSink dispatch.InteractiveSessionIO) (dispatch.InteractiveSessionHandle, error) {
 		if req.Terminal != nil {
 			t.Errorf("bounded run requested a terminal: %+v", req.Terminal)
 		}
-		h := newFakeInteractiveHandle(DefaultInteractiveLimits(), ioSink)
+		h := newFakeInteractiveHandle(dispatch.DefaultInteractiveLimits(), ioSink)
 		handle = h
-		h.exit = InteractiveExit{Reason: InteractiveEndAbsoluteTimeout}
-		h.onClose = func(InteractiveEndReason) {}
+		h.exit = dispatch.InteractiveExit{Reason: dispatch.InteractiveEndAbsoluteTimeout}
+		h.onClose = func(dispatch.InteractiveEndReason) {}
 		wrote := make(chan struct{})
 		go func() {
 			defer close(wrote)
-			if werr := ioSink.WriteOutput(InteractiveStreamStdout, []byte("partial")); werr != nil {
+			if werr := ioSink.WriteOutput(dispatch.InteractiveStreamStdout, []byte("partial")); werr != nil {
 				t.Errorf("WriteOutput partial: %v", werr)
 			}
 		}()
@@ -49,7 +50,7 @@ func TestBoundedRunTimeBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RegisterInteractiveHandler: %v", err)
 	}
-	t.Cleanup(func() { UnregisterInteractiveHandler(prefix) })
+	t.Cleanup(func() { dispatch.UnregisterInteractiveHandler(prefix) })
 
 	srv, err := NewServer(&ServerConfig{}, nil)
 	if err != nil {
@@ -57,12 +58,12 @@ func TestBoundedRunTimeBound(t *testing.T) {
 	}
 	t.Cleanup(srv.Stop)
 
-	ctx := &CommandContext{Server: srv, Sender: plugin.OperatorSender()}
-	resp, err := srv.Sessions().runBounded(ctx, srv, srv.Dispatcher(), prefix, prefix, command.ValidatedArgs{}, 40*time.Millisecond, InteractiveBoundedStreamLimitBytes)
+	ctx := &dispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
+	resp, err := srv.Sessions().RunBounded(ctx, srv, srv.Dispatcher(), prefix, prefix, command.ValidatedArgs{}, 40*time.Millisecond, dispatch.InteractiveBoundedStreamLimitBytes)
 	if err != nil {
 		t.Fatalf("runBounded: %v", err)
 	}
-	res, ok := resp.Data.(InteractiveBoundedResult)
+	res, ok := resp.Data.(dispatch.InteractiveBoundedResult)
 	if !ok {
 		t.Fatalf("response data type = %T, want InteractiveBoundedResult", resp.Data)
 	}
@@ -81,8 +82,8 @@ func TestBoundedRunTimeBound(t *testing.T) {
 	if res.Duration == "" {
 		t.Error("Duration is empty")
 	}
-	if reason, count := handle.closedWith(); count != 1 || reason != InteractiveEndAbsoluteTimeout {
-		t.Errorf("handle closed with (%s, %d), want (%s, 1)", reason, count, InteractiveEndAbsoluteTimeout)
+	if reason, count := handle.closedWith(); count != 1 || reason != dispatch.InteractiveEndAbsoluteTimeout {
+		t.Errorf("handle closed with (%s, %d), want (%s, 1)", reason, count, dispatch.InteractiveEndAbsoluteTimeout)
 	}
 
 	// Verify timeout boundary parsing: 0 (invalid), 1 (valid), 600 (valid), 601 (invalid).
@@ -105,7 +106,7 @@ func TestBoundedRunTimeBound(t *testing.T) {
 		if valErr != nil {
 			t.Fatalf("ValidateArgs(%q): %v", tc.raw, valErr)
 		}
-		got, err := parseBoundedTimeout(args)
+		got, err := dispatch.ParseBoundedTimeout(args)
 		if tc.wantOK && err != nil {
 			t.Errorf("timeout %q: unexpected error %v", tc.raw, err)
 		}
@@ -127,29 +128,29 @@ func TestBoundedRunTimeBound(t *testing.T) {
 func TestBoundedRunSizeBound(t *testing.T) {
 	const prefix = "request test bounded size"
 	const inputPayload = "hello-stdin"
-	fourMiB := bytes.Repeat([]byte("A"), 4*InteractiveBoundedStreamLimitBytes)
+	fourMiB := bytes.Repeat([]byte("A"), 4*dispatch.InteractiveBoundedStreamLimitBytes)
 
 	var handle *fakeInteractiveHandle
 	var emitErr error
 	doneWriting := make(chan struct{})
-	err := RegisterInteractiveHandler(prefix, InteractiveOneShotBounded, func(_ context.Context, _ *Server, _ InteractiveRequest, ioSink InteractiveSessionIO) (InteractiveSessionHandle, error) {
-		h := newFakeInteractiveHandle(DefaultInteractiveLimits(), ioSink)
+	err := dispatch.RegisterInteractiveHandler(prefix, dispatch.InteractiveOneShotBounded, func(_ context.Context, _ dispatch.Runtime, _ dispatch.InteractiveRequest, ioSink dispatch.InteractiveSessionIO) (dispatch.InteractiveSessionHandle, error) {
+		h := newFakeInteractiveHandle(dispatch.DefaultInteractiveLimits(), ioSink)
 		handle = h
 		go func() {
 			defer close(doneWriting)
-			emitErr = ioSink.WriteOutput(InteractiveStreamStdout, fourMiB)
+			emitErr = ioSink.WriteOutput(dispatch.InteractiveStreamStdout, fourMiB)
 		}()
 		h.waitHook = func() {
 			<-h.closed
 			<-doneWriting
 		}
-		h.exit = InteractiveExit{Signal: InteractiveSignalKILL, Reason: InteractiveEndOperatorClosed}
+		h.exit = dispatch.InteractiveExit{Signal: dispatch.InteractiveSignalKILL, Reason: dispatch.InteractiveEndOperatorClosed}
 		return h, nil
 	})
 	if err != nil {
 		t.Fatalf("RegisterInteractiveHandler: %v", err)
 	}
-	t.Cleanup(func() { UnregisterInteractiveHandler(prefix) })
+	t.Cleanup(func() { dispatch.UnregisterInteractiveHandler(prefix) })
 
 	srv, err := NewServer(&ServerConfig{}, nil)
 	if err != nil {
@@ -161,18 +162,18 @@ func TestBoundedRunSizeBound(t *testing.T) {
 		commandtest.Must(command.NewStringArg("input", nil, nil, command.ArgOptions{})),
 		commandtest.Must(command.NewStringArg("timeout", nil, nil, command.ArgOptions{})),
 	}
-	if err := srv.Dispatcher().RegisterWithOptions(prefix, func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := srv.Dispatcher().RegisterWithOptions(prefix, func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return nil, errors.New("builtin handler must not run for interactive bounded command")
-	}, "test bounded size", RegisterOptions{ArgDefs: defs}); err != nil {
+	}, "test bounded size", dispatch.RegisterOptions{ArgDefs: defs}); err != nil {
 		t.Fatalf("RegisterWithOptions: %v", err)
 	}
 
-	ctx := &CommandContext{Server: srv, Sender: plugin.OperatorSender()}
+	ctx := &dispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
 	resp, err := srv.Dispatcher().Dispatch(ctx, prefix+" input "+inputPayload+" timeout 5")
 	if err != nil {
 		t.Fatalf("Dispatch: %v", err)
 	}
-	res, ok := resp.Data.(InteractiveBoundedResult)
+	res, ok := resp.Data.(dispatch.InteractiveBoundedResult)
 	if !ok {
 		t.Fatalf("response data type = %T, want InteractiveBoundedResult", resp.Data)
 	}
@@ -182,8 +183,8 @@ func TestBoundedRunSizeBound(t *testing.T) {
 	if res.TimedOut {
 		t.Error("TimedOut = true, want false")
 	}
-	if len(res.Stdout) != InteractiveBoundedStreamLimitBytes {
-		t.Errorf("len(Stdout) = %d, want %d", len(res.Stdout), InteractiveBoundedStreamLimitBytes)
+	if len(res.Stdout) != dispatch.InteractiveBoundedStreamLimitBytes {
+		t.Errorf("len(Stdout) = %d, want %d", len(res.Stdout), dispatch.InteractiveBoundedStreamLimitBytes)
 	}
 	if res.Signal != "KILL" {
 		t.Errorf("Signal = %q, want %q", res.Signal, "KILL")

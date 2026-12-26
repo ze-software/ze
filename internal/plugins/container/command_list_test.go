@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -32,9 +33,9 @@ func TestContainerListAnswersWhenForked(t *testing.T) {
 		t.Fatalf("NewServer: %v", err)
 	}
 	decls := commandDecls()
-	defs := make([]pluginserver.CommandDef, 0, len(decls))
+	defs := make([]plugindispatch.CommandDef, 0, len(decls))
 	for i := range decls {
-		defs = append(defs, pluginserver.CommandDef{Name: decls[i].Name})
+		defs = append(defs, plugindispatch.CommandDef{Name: decls[i].Name})
 	}
 	proc := process.NewProcess(plugin.PluginConfig{Name: pluginName})
 	for _, result := range server.Dispatcher().Registry().Register(proc, defs) {
@@ -49,8 +50,8 @@ func TestContainerListAnswersWhenForked(t *testing.T) {
 		"show container log | limit name web",
 		"show container log lines 5 | limit name web",
 	} {
-		_, dispatchErr := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
-		if !errors.Is(dispatchErr, pluginserver.ErrPluginProcessNotRunning) {
+		_, dispatchErr := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
+		if !errors.Is(dispatchErr, plugindispatch.ErrPluginProcessNotRunning) {
 			t.Errorf("%q: want forward to pass judgment and report no running process, got %v", line, dispatchErr)
 		}
 	}

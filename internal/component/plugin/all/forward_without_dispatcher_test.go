@@ -8,8 +8,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // VALIDATES: a builtin that forwards to its plugin, run with a context that
@@ -19,8 +19,8 @@ import (
 // PREVENTS: a fix that lists plugins. The plugin is not the cause here, so a
 // list of plugins, compiled in or running, repairs nothing.
 func TestForwardWithoutDispatcherNamesTheDaemonCommand(t *testing.T) {
-	handlers := map[string]pluginserver.Handler{}
-	for _, registration := range pluginserver.AllBuiltinRPCs() {
+	handlers := map[string]plugindispatch.Handler{}
+	for _, registration := range plugindispatch.AllBuiltinRPCs() {
 		handlers[registration.WireMethod] = registration.Handler
 	}
 
@@ -84,7 +84,7 @@ func TestForwardWithoutDispatcherNamesTheDaemonCommand(t *testing.T) {
 				continue
 			}
 		}
-		response, err := handler(&pluginserver.CommandContext{}, validated)
+		response, err := handler(&plugindispatch.CommandContext{}, validated)
 		if err != nil {
 			t.Errorf("%q answered the error %v, want an error response", tc.command, err)
 			continue

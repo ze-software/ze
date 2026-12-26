@@ -164,7 +164,7 @@ An `UpdateRoute` call that carries no `tag.` meta stays fire-and-forget.
 
 **The dispatcher strips the tokens it matched, so `ze:command` decides what
 `args[0]` is.** `matchCommandTokens`
-(`internal/component/plugin/server/command.go`) returns the tokens after the
+(`internal/component/plugin/dispatch/command.go`) returns the tokens after the
 command's own path. A `ze:command` on `announce > unicast` means the handler
 never receives the family keyword, which is what each form's handler wants: it
 read `args[1:]` behind the switch and now reads `args`.

@@ -14,7 +14,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -44,7 +44,7 @@ const allPeersSelector = "*"
 // corrected: the caller's authorization, the text, and a selector that names no
 // peer configured for the family. handleNamedCommitEnd asks the first and the
 // last again, because both can change while the commit is open.
-func handleNamedCommitAnnounce(ctx *pluginserver.CommandContext, name, peer, text string) (*plugin.Response, error) {
+func handleNamedCommitAnnounce(ctx *plugindispatch.CommandContext, name, peer, text string) (*plugin.Response, error) {
 	cm, errResp, err := requireCommitManager(ctx)
 	if err != nil {
 		return errResp, err
@@ -212,7 +212,7 @@ type releasedRoutes struct {
 // `send bgp <peers> update text` runs: the origin's owner is offered each route,
 // and a peer whose session is down has its routes queued for the session's
 // establishment.
-func dispatchGroups(ctx *pluginserver.CommandContext, peers string, groups []bgptypes.NLRIGroup) (*plugin.Response, error) {
+func dispatchGroups(ctx *plugindispatch.CommandContext, peers string, groups []bgptypes.NLRIGroup) (*plugin.Response, error) {
 	sendCtx := *ctx
 	sendCtx.Peer = peers
 	sendCtx.Selectors = nil
@@ -227,7 +227,7 @@ func dispatchGroups(ctx *pluginserver.CommandContext, peers string, groups []bgp
 // The report states what became of each family at each peer, and its losses are
 // what makes the commit fail. A send that asked no peer leaves no row, so its
 // problems stand for the whole selector.
-func releaseWithdrawals(ctx *pluginserver.CommandContext, peers string, withdrawals []nlri.NLRI, sent *sentLines, released *releasedRoutes) {
+func releaseWithdrawals(ctx *plugindispatch.CommandContext, peers string, withdrawals []nlri.NLRI, sent *sentLines, released *releasedRoutes) {
 	for start := 0; start < len(withdrawals); {
 		fam := withdrawals[start].Family()
 		end := start + 1
@@ -304,7 +304,7 @@ func withdrawOutcome(resp *plugin.Response, err error) (withdrawn int, warnings,
 // releaseAnnouncements sends the held lines in the order they were queued. A
 // line that fails does not stop the ones after it, because the commit is closed
 // and nothing would send them later.
-func releaseAnnouncements(ctx *pluginserver.CommandContext, sent *sentLines, released *releasedRoutes) {
+func releaseAnnouncements(ctx *plugindispatch.CommandContext, sent *sentLines, released *releasedRoutes) {
 	for i := range sent.lines {
 		line := &sent.lines[i]
 		resp, err := dispatchGroups(ctx, line.Selector, line.Groups)
@@ -354,7 +354,7 @@ func announceOutcome(resp *plugin.Response, err error) (announced int, problems 
 // marker for each: a selector lists addresses only, so names and patterns
 // cannot be joined into one.
 // RFC 4724 Section 2: the marker follows the routes it closes.
-func releaseEOR(ctx *pluginserver.CommandContext, bgpReactor bgptypes.BGPReactor, lines []transaction.Announcement, withdrawPeers string, withdrawals []nlri.NLRI, released *releasedRoutes) {
+func releaseEOR(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReactor, lines []transaction.Announcement, withdrawPeers string, withdrawals []nlri.NLRI, released *releasedRoutes) {
 	selectors := make(map[family.Family][]string)
 	add := func(fam family.Family, peers string) {
 		if slices.Contains(selectors[fam], allPeersSelector) {
@@ -402,7 +402,7 @@ func releaseEOR(ctx *pluginserver.CommandContext, bgpReactor bgptypes.BGPReactor
 // announceEOR sends one End-of-RIB to peers. The report states what became of
 // it at each peer, and an error is one that asked no peer. A reactor that cannot
 // fill the report is counted as one marker for the selector.
-func announceEOR(ctx *pluginserver.CommandContext, bgpReactor bgptypes.BGPReactor, peers string, fam family.Family, released *releasedRoutes) error {
+func announceEOR(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReactor, peers string, fam family.Family, released *releasedRoutes) error {
 	sel := selector.ParseDefault(peers)
 	if reporter, ok := bgpReactor.(bgptypes.EORReportReactor); ok {
 		return reporter.AnnounceEORReport(sel, uint16(fam.AFI), uint8(fam.SAFI), ctx.Sender, &released.report)

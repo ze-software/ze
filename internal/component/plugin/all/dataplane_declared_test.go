@@ -13,8 +13,8 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
 	pppoedataplane "github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -158,7 +158,7 @@ func TestEveryPlaneNameIsAnInterfaceBackend(t *testing.T) {
 // hasBuiltinRPC reports whether the composition root registers the named RPC
 // wire method.
 func hasBuiltinRPC(wireMethod string) bool {
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		if rpc.WireMethod == wireMethod {
 			return true
 		}

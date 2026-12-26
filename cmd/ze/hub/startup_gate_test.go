@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -422,7 +423,7 @@ func withBrokenBuiltin(t *testing.T, missingSelector bool, inspect func(error)) 
 	}
 
 	const wireMethod = "ze-plugin:system-plugin-restart"
-	registrations := pluginserver.AllBuiltinRPCs()
+	registrations := plugindispatch.AllBuiltinRPCs()
 	for i := range registrations {
 		reg := &registrations[i]
 		if reg.WireMethod != wireMethod {
@@ -431,7 +432,7 @@ func withBrokenBuiltin(t *testing.T, missingSelector bool, inspect func(error)) 
 		if missingSelector {
 			reg.RequiresSelector = true
 		} else {
-			pluginserver.RegisterRPCs(*reg)
+			plugindispatch.RegisterRPCs(*reg)
 		}
 		server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 		if server != nil {

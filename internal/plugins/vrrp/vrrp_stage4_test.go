@@ -17,8 +17,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/command/grammar"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -127,8 +127,8 @@ func TestVRRPStage4DeclarationsAndGates(t *testing.T) {
 	require.False(t, unknownChild.ShapeDeclared)
 	require.Empty(t, unknownChild.Operations)
 
-	byMethod := make(map[string]pluginserver.RPCRegistration)
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	byMethod := make(map[string]plugindispatch.RPCRegistration)
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		byMethod[r.WireMethod] = r
 	}
 	require.Contains(t, byMethod, wireShowVRRP)

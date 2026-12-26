@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -46,11 +46,11 @@ func (r *Reactor) retainsPaths(peer *Peer) (bool, error) {
 		reqCtx = context.Background()
 	}
 	dispatcher := r.api.Dispatcher()
-	request := &pluginserver.CommandContext{Server: r.api, RequestContext: reqCtx}
+	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: reqCtx}
 	response, err := dispatcher.ForwardToPlugin(request, ribevents.QueryRetainedCommand, []string{peer.addrString}, "*")
 	if err != nil {
 		// refuse-by-default: guards removeIdleDynamicPeer -- no bgp-rib is configured, so no process retains a previous session's paths
-		if errors.Is(err, pluginserver.ErrUnknownCommand) && !errors.Is(err, pluginserver.ErrConfiguredPluginNotRunning) {
+		if errors.Is(err, plugindispatch.ErrUnknownCommand) && !errors.Is(err, plugindispatch.ErrConfiguredPluginNotRunning) {
 			return false, nil
 		}
 		return false, err

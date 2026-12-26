@@ -441,7 +441,7 @@ Generic command execution and discovery.
 
 <!-- source: api/proto/ze.proto -- rpc Execute, rpc Session, SessionClientMessage, SessionServerMessage, SessionOpened, SessionOutput, SessionExit -->
 <!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.Session, handleSessionClientMessage -->
-<!-- source: internal/component/plugin/server/interactive_bounded.go -- InteractiveBoundedResult, dispatchInteractiveBounded -->
+<!-- source: internal/component/plugin/dispatch/interactive_bounded.go -- InteractiveBoundedResult, dispatchInteractiveBounded -->
 
 `DescribeCommand` answers a path that no command has with `NOT_FOUND`. Its
 message is an operator error, as REST's `404` for the same path: the path

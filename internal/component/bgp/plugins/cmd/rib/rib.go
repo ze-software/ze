@@ -22,7 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -71,22 +71,22 @@ func init() {
 	command.RegisterShape([]string{cmdFleetSourceBGPRIB}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdFleetSourceBGPRIB})
 
-	pluginserver.RegisterRPCs(
+	plugindispatch.RegisterRPCs(
 		// The hidden RPC of the bgp provider of show rib. It is no proxy of
 		// one plugin command, so it names none (PluginCommand): its handler
 		// routes each line by its operations to bgp-rib's request bgp rib
 		// query-routes or to one of the hidden bgp-adj-rib-in commands, each
 		// of which has its own node and its own proxy, and no plugin declares
 		// its own name, which the dispatcher therefore keeps as a builtin.
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-provider-query", Handler: forwardRibRoutes},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:rib-provider-query", Handler: forwardRibRoutes},
 		// Write commands (never under "ze show")
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-in", Handler: forwardRibClearIn, PluginCommand: cmdRibClearIn, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-out", Handler: forwardRibClearOut, PluginCommand: cmdRibClearOut, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-out-excluding-owner", Handler: forwardRibClearOutExcludingOwner, PluginCommand: cmdRibClearOutExcludingOwner},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-fastpath", Handler: forwardRibFastpath, PluginCommand: cmdRibFastpath},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:fleet-source-bgp-rib", Handler: forwardFleetSourceBGPRIB, PluginCommand: cmdFleetSourceBGPRIB},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:rib-clear-in", Handler: forwardRibClearIn, PluginCommand: cmdRibClearIn, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:rib-clear-out", Handler: forwardRibClearOut, PluginCommand: cmdRibClearOut, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:rib-clear-out-excluding-owner", Handler: forwardRibClearOutExcludingOwner, PluginCommand: cmdRibClearOutExcludingOwner},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:rib-fastpath", Handler: forwardRibFastpath, PluginCommand: cmdRibFastpath},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:fleet-source-bgp-rib", Handler: forwardFleetSourceBGPRIB, PluginCommand: cmdFleetSourceBGPRIB},
 	)
-	pluginserver.RegisterRPCs(positionalRPCs()...)
+	plugindispatch.RegisterRPCs(positionalRPCs()...)
 }
 
 // The fields of the bgp provider's answer that its declarations name beside
@@ -303,11 +303,11 @@ func positionalCommands() []positionalCommand {
 }
 
 // positionalRPCs answers one proxy registration per positionalCommand.
-func positionalRPCs() []pluginserver.RPCRegistration {
+func positionalRPCs() []plugindispatch.RPCRegistration {
 	commands := positionalCommands()
-	registrations := make([]pluginserver.RPCRegistration, 0, len(commands))
+	registrations := make([]plugindispatch.RPCRegistration, 0, len(commands))
 	for _, positional := range commands {
-		registrations = append(registrations, pluginserver.RPCRegistration{
+		registrations = append(registrations, plugindispatch.RPCRegistration{
 			WireMethod:    positional.wireMethod,
 			Handler:       forwardPositional(positional),
 			PluginCommand: positional.path,
@@ -319,9 +319,9 @@ func positionalRPCs() []pluginserver.RPCRegistration {
 // forwardPositional answers the proxy handler of one positionalCommand: it
 // hands the plugin the values the dispatcher bound, in the handler's order, and
 // no bound selector beside them (boundValuesHandoff).
-func forwardPositional(positional positionalCommand) pluginserver.Handler {
+func forwardPositional(positional positionalCommand) plugindispatch.Handler {
 	target := positional.path
-	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	return func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args, fault := positionalArgs(positional.path, validated, positional.leaves)
 		if fault != nil {
 			return plugin.OperatorErrorResponse(fault), fault
@@ -407,7 +407,7 @@ func positionalArgs(path string, validated command.ValidatedArgs, leaves []posit
 // request bgp rib provider-query declares no leaf, and show rib's tail
 // judgment refuses every word typed after show rib bgp, so the handler reads
 // only the operations.
-func forwardRibRoutes(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardRibRoutes(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()
 	if len(ops) == 0 && ctx != nil {
 		ops = ctx.PipeOperations()
@@ -437,7 +437,7 @@ func forwardRibRoutes(ctx *pluginserver.CommandContext, validated command.Valida
 // command the operator of a view never typed. So the problem is worded here,
 // and the rest of that refusal is kept: its fix, which is the exact command
 // for this configuration, and its cause, which callers branch on.
-func forwardToAdjRIBIn(ctx *pluginserver.CommandContext, targetCmd string, args []string) (*plugin.Response, error) {
+func forwardToAdjRIBIn(ctx *plugindispatch.CommandContext, targetCmd string, args []string) (*plugin.Response, error) {
 	resp, err := ctx.Dispatcher().ForwardToPlugin(ctx, targetCmd, args, ctx.PeerSelector())
 	if err == nil {
 		return resp, nil
@@ -461,7 +461,7 @@ func isAdjRIBInPluginAbsentError(err error) bool {
 	if isRIBPluginAbsentError(err) {
 		return true
 	}
-	return errors.Is(err, pluginserver.ErrPluginConnectionClosed)
+	return errors.Is(err, plugindispatch.ErrPluginConnectionClosed)
 }
 
 // ribClearSelector answers the peer selector a clear bgp rib command was given:
@@ -470,7 +470,7 @@ func isAdjRIBInPluginAbsentError(err error) bool {
 // selector, so the dispatcher refuses the bare prefix before a handler runs;
 // found is false only for a route that skipped that guard, and the caller then
 // refuses rather than reading ctx.PeerSelector, whose "*" would clear every peer.
-func ribClearSelector(ctx *pluginserver.CommandContext) (selector string, found bool) {
+func ribClearSelector(ctx *plugindispatch.CommandContext) (selector string, found bool) {
 	if selector = ctx.Selector(ribClearSelectorLeaf); selector != "" {
 		return selector, true
 	}
@@ -501,41 +501,41 @@ func ribClearMissingSelector(path string) *plugin.Response {
 // restrictRibClearSelector enforces the sender's compiled bus send > to target
 // scope on the bound peer selector before forwarding clear bgp rib in/out to
 // bgp-rib (Q-T5, AC-33).
-func restrictRibClearSelector(ctx *pluginserver.CommandContext, rawSel string) (string, *plugin.Response, error) {
-	if pluginserver.SenderCLIToAll(ctx) {
+func restrictRibClearSelector(ctx *plugindispatch.CommandContext, rawSel string) (string, *plugin.Response, error) {
+	if plugindispatch.SenderCLIToAll(ctx) {
 		return rawSel, nil, nil
 	}
 	if rawSel == "*" {
 		r := ctx.Reactor()
 		if r == nil {
-			errResp, err := pluginserver.RefuseSenderAllPeers(ctx)
+			errResp, err := plugindispatch.RefuseSenderAllPeers(ctx)
 			return "", errResp, err
 		}
 		peers := r.Peers()
 		allowed := make([]string, 0, len(peers))
 		for i := range peers {
-			if _, permErr := pluginserver.PermitSenderPeer(ctx, peers[i].Address); permErr != nil {
+			if _, permErr := plugindispatch.PermitSenderPeer(ctx, peers[i].Address); permErr != nil {
 				continue
 			}
 			allowed = append(allowed, peers[i].Address.String())
 		}
 		if len(allowed) == 0 {
-			errResp, err := pluginserver.RefuseSenderAllPeers(ctx)
+			errResp, err := plugindispatch.RefuseSenderAllPeers(ctx)
 			return "", errResp, err
 		}
 		return textbuf.Join(allowed, ","), nil, nil
 	}
-	found := pluginserver.PeersMatching(ctx, peersel.ParseDefault(rawSel))
+	found := plugindispatch.PeersMatching(ctx, peersel.ParseDefault(rawSel))
 	if len(found) > 0 {
 		for i := range found {
-			if errResp, permErr := pluginserver.PermitSenderPeer(ctx, found[i].Address); permErr != nil {
+			if errResp, permErr := plugindispatch.PermitSenderPeer(ctx, found[i].Address); permErr != nil {
 				return "", errResp, permErr
 			}
 		}
 		return rawSel, nil, nil
 	}
 	if ip, perr := netip.ParseAddr(rawSel); perr == nil {
-		if errResp, permErr := pluginserver.PermitSenderPeer(ctx, ip); permErr != nil {
+		if errResp, permErr := plugindispatch.PermitSenderPeer(ctx, ip); permErr != nil {
 			return "", errResp, permErr
 		}
 	}
@@ -544,7 +544,7 @@ func restrictRibClearSelector(ctx *pluginserver.CommandContext, rawSel string) (
 
 // forwardRibClearIn hands the bgp-rib plugin the bound selector as its first
 // argument, which is where the plugin reads it (rib_commands.go).
-func forwardRibClearIn(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardRibClearIn(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args, refusal := ribClearArgs(ctx, validated, cmdRibClearIn)
 	if refusal != nil {
 		return refusal, nil
@@ -575,7 +575,7 @@ type ribFromDisabledResender interface {
 // `family <name>` when a family was given, the words the plugin reads, and
 // also asks the reactor to re-advertise matching peers with `rib from disable`
 // (C-14, AC-20), summing resent, refused, and peers counts across both.
-func forwardRibClearOut(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardRibClearOut(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args, refusal := ribClearArgs(ctx, validated, cmdRibClearOut)
 	if refusal != nil {
 		return refusal, nil
@@ -596,7 +596,7 @@ func forwardRibClearOut(ctx *pluginserver.CommandContext, validated command.Vali
 }
 
 func resendRIBFromDisabledForClearOut(
-	ctx *pluginserver.CommandContext,
+	ctx *plugindispatch.CommandContext,
 	resender ribFromDisabledResender,
 	args []string,
 ) (resent, refused, peers int, err error) {
@@ -621,10 +621,10 @@ func resendRIBFromDisabledForClearOut(
 }
 
 func isRIBPluginAbsentError(err error) bool {
-	if errors.Is(err, pluginserver.ErrPluginProcessNotRunning) {
+	if errors.Is(err, plugindispatch.ErrPluginProcessNotRunning) {
 		return true
 	}
-	return errors.Is(err, pluginserver.ErrUnknownCommand)
+	return errors.Is(err, plugindispatch.ErrUnknownCommand)
 }
 
 // clearOutBothFailed is the refusal of a clear bgp rib out that neither
@@ -695,10 +695,10 @@ func clearOutEvidence(err error) string {
 // configured bgp-rib that stopped is refused with another cause, both before ze
 // has released its commands and after.
 func noRIBConfigured(fwdErr error) bool {
-	if errors.Is(fwdErr, pluginserver.ErrConfiguredPluginNotRunning) {
+	if errors.Is(fwdErr, plugindispatch.ErrConfiguredPluginNotRunning) {
 		return false
 	}
-	return errors.Is(fwdErr, pluginserver.ErrUnknownCommand)
+	return errors.Is(fwdErr, plugindispatch.ErrUnknownCommand)
 }
 
 // stoppedRIBWarning is the warning beside the reactor's counts when the
@@ -851,7 +851,7 @@ func readClearOutCount(m map[string]any, key string) (int, error) {
 // forwardRibClearOutExcludingOwner retains the exact original-owner exclusion
 // through both actual model judgements. It narrows the existing replay right;
 // it does not bind a peer or grant source/send authority.
-func forwardRibClearOutExcludingOwner(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardRibClearOutExcludingOwner(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args, refusal := ribClearOutExcludingOwnerArgs(validated)
 	if refusal != nil {
 		return refusal, nil
@@ -895,7 +895,7 @@ func ribClearOutExcludingOwnerRefusal() *plugin.Response {
 // refused as an invalid family, and `replay peer 127.0.0.2 0` as an invalid
 // max-msg-id. The copy keeps the caller's own binding intact for anything that
 // reads it after the handler.
-func boundValuesHandoff(ctx *pluginserver.CommandContext) *pluginserver.CommandContext {
+func boundValuesHandoff(ctx *plugindispatch.CommandContext) *plugindispatch.CommandContext {
 	handoff := *ctx
 	handoff.Selectors = nil
 	return &handoff
@@ -905,7 +905,7 @@ func boundValuesHandoff(ctx *pluginserver.CommandContext) *pluginserver.CommandC
 // rib command: the bound selector first, then `family <name>` when a family
 // was given (only clear bgp rib out declares one). A call with no selector
 // answers the refusal instead, and no arguments.
-func ribClearArgs(ctx *pluginserver.CommandContext, validated command.ValidatedArgs, path string) ([]string, *plugin.Response) {
+func ribClearArgs(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs, path string) ([]string, *plugin.Response) {
 	selector, found := ribClearSelector(ctx)
 	if !found {
 		return nil, ribClearMissingSelector(path)
@@ -944,12 +944,12 @@ func ribClearExtraToken(path string) *plugin.Response {
 	return &plugin.Response{Status: plugin.StatusError, Error: tb.String()}
 }
 
-func forwardRibFastpath(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardRibFastpath(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdRibFastpath, args, ctx.PeerSelector())
 }
 
-func forwardFleetSourceBGPRIB(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardFleetSourceBGPRIB(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdFleetSourceBGPRIB, args, ctx.PeerSelector())
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -48,7 +49,7 @@ func TestShowPolicyChainDirectionReachesTheHandler(t *testing.T) {
 	}
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
+	ctx := &plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
 	commandWords := len(strings.Fields(cmdShowPolicyChain))
 
 	for _, tc := range []struct{ line, direction, shown, omitted string }{

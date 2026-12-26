@@ -15,18 +15,19 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 type authWiringReactor struct {
 	postStart  func()
-	dispatcher *pluginserver.Dispatcher
+	dispatcher *plugindispatch.Dispatcher
 }
 
-func (r *authWiringReactor) SetPostStartFunc(fn func())           { r.postStart = fn }
-func (r *authWiringReactor) Dispatcher() *pluginserver.Dispatcher { return r.dispatcher }
-func (*authWiringReactor) Stop()                                  {}
-func (*authWiringReactor) StopForRestart()                        {}
+func (r *authWiringReactor) SetPostStartFunc(fn func())             { r.postStart = fn }
+func (r *authWiringReactor) Dispatcher() *plugindispatch.Dispatcher { return r.dispatcher }
+func (*authWiringReactor) Stop()                                    {}
+func (*authWiringReactor) StopForRestart()                          {}
 
 type authWiringSSHServer struct{}
 
@@ -283,7 +284,7 @@ func TestInfraSetupReentryReusesNoBGPBootBundle(t *testing.T) {
 	taskID := liveAccountant.CommandStart("alice", "198.51.100.8:2200", "show bgp")
 	require.NotEmpty(t, taskID)
 
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	r := &authWiringReactor{dispatcher: dispatcher}
 	server := startHubManagement(nil, hubManagementConfig{
 		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
@@ -326,12 +327,12 @@ func TestInfraSetupReentryReusesNoBGPBootBundle(t *testing.T) {
 		"an in-flight STOP must reach the still-open accountant that emitted START")
 
 	const commandName = "test boot owned aaa"
-	if err := dispatcher.Register(commandName, func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	if err := dispatcher.Register(commandName, func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
 	}, commandName); err != nil {
 		t.Fatal(err)
 	}
-	response, err := dispatcher.Dispatch(&pluginserver.CommandContext{
+	response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{
 		Username:   "alice",
 		RemoteAddr: "198.51.100.8:2200",
 	}, commandName)
@@ -505,7 +506,7 @@ func TestInfraSetupReentryDoesNotRetryFailedNoBGPAAABoot(t *testing.T) {
 
 // postStartDispatcherForTest installs a boot bundle, runs infraSetup and its
 // post-start wiring, and returns the dispatcher that wiring configured.
-func postStartDispatcherForTest(t *testing.T, boot *aaa.Bundle) *pluginserver.Dispatcher {
+func postStartDispatcherForTest(t *testing.T, boot *aaa.Bundle) *plugindispatch.Dispatcher {
 	t.Helper()
 	swapAAABundle(boot, nil)
 	t.Cleanup(func() { closeAAABundle(nil) })
@@ -514,7 +515,7 @@ func postStartDispatcherForTest(t *testing.T, boot *aaa.Bundle) *pluginserver.Di
 	t.Cleanup(func() { sshBuild = originalSSHBuild })
 	sshBuild = func(*sshBuildInputs) sshServer { return authWiringSSHServer{} }
 
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	r := &authWiringReactor{dispatcher: dispatcher}
 	infraSetup(infra.HookParams{
 		Reactor:   r,
@@ -526,9 +527,9 @@ func postStartDispatcherForTest(t *testing.T, boot *aaa.Bundle) *pluginserver.Di
 }
 
 // registerPostStartCommand registers one always-succeeding command.
-func registerPostStartCommand(t *testing.T, d *pluginserver.Dispatcher, name string) {
+func registerPostStartCommand(t *testing.T, d *plugindispatch.Dispatcher, name string) {
 	t.Helper()
-	require.NoError(t, d.Register(name, func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.Register(name, func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
 	}, name))
 }
@@ -558,7 +559,7 @@ func TestPostStartDispatcherAuthorizesAgainstTheInstalledBundle(t *testing.T) {
 
 	const command = "test dispatcher authorization"
 	registerPostStartCommand(t, dispatcher, command)
-	ctx := &pluginserver.CommandContext{Username: "alice", RemoteAddr: "198.51.100.8:2200"}
+	ctx := &plugindispatch.CommandContext{Username: "alice", RemoteAddr: "198.51.100.8:2200"}
 
 	allowed, err := dispatcher.Dispatch(ctx, command)
 	require.NoError(t, err)
@@ -576,7 +577,7 @@ func TestPostStartDispatcherAuthorizesAgainstTheInstalledBundle(t *testing.T) {
 	require.True(t, bootClosed, "the swap must close the bundle it replaces")
 
 	refused, err := dispatcher.Dispatch(ctx, command)
-	require.ErrorIs(t, err, pluginserver.ErrUnauthorized,
+	require.ErrorIs(t, err, plugindispatch.ErrUnauthorized,
 		"the dispatcher must decide against the reloaded bundle, which denies")
 	require.NotNil(t, refused)
 	assert.Equal(t, plugin.StatusError, refused.Status)
@@ -607,7 +608,7 @@ func TestPostStartDispatcherAccountsToTheInstalledBundle(t *testing.T) {
 
 	const command = "test dispatcher accounting"
 	registerPostStartCommand(t, dispatcher, command)
-	ctx := &pluginserver.CommandContext{Username: "alice", RemoteAddr: "198.51.100.8:2200"}
+	ctx := &plugindispatch.CommandContext{Username: "alice", RemoteAddr: "198.51.100.8:2200"}
 
 	first, err := dispatcher.Dispatch(ctx, command)
 	require.NoError(t, err)
@@ -686,7 +687,7 @@ func TestPostStartDispatcherDeniesWhenTheAAABootBuildFailed(t *testing.T) {
 	denyAll.AssignProfiles("alice", []string{"locked"})
 	publishAcceptedLocalIdentity(&acceptedLocalIdentityState{authorizer: denyAll})
 
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	r := &authWiringReactor{dispatcher: dispatcher}
 	_ = startHubManagement(nil, hubManagementConfig{
 		ConfigTree: sshTestConfigTree("127.0.0.1", "2222", ""),
@@ -702,11 +703,11 @@ func TestPostStartDispatcherDeniesWhenTheAAABootBuildFailed(t *testing.T) {
 
 	const command = "test denied without aaa"
 	registerPostStartCommand(t, dispatcher, command)
-	refused, err := dispatcher.Dispatch(&pluginserver.CommandContext{
+	refused, err := dispatcher.Dispatch(&plugindispatch.CommandContext{
 		Username:   "alice",
 		RemoteAddr: "198.51.100.8:2200",
 	}, command)
-	require.ErrorIs(t, err, pluginserver.ErrUnauthorized,
+	require.ErrorIs(t, err, plugindispatch.ErrUnauthorized,
 		"a nil AAA bundle authorizes nothing, and the dispatcher must not allow by default either")
 	require.NotNil(t, refused)
 	assert.Equal(t, plugin.StatusError, refused.Status)
@@ -731,7 +732,7 @@ func TestPostStartDispatcherAccountsAfterAReloadAddsAnAccountant(t *testing.T) {
 
 	const command = "test accounting added by reload"
 	registerPostStartCommand(t, dispatcher, command)
-	ctx := &pluginserver.CommandContext{Username: "alice", RemoteAddr: "198.51.100.8:2200"}
+	ctx := &plugindispatch.CommandContext{Username: "alice", RemoteAddr: "198.51.100.8:2200"}
 
 	first, err := dispatcher.Dispatch(ctx, command)
 	require.NoError(t, err)

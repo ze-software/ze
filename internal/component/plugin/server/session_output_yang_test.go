@@ -25,7 +25,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// Trigger every module and RPC registration, so the dispatcher under test
 	// holds the handler the daemon holds.
@@ -101,13 +101,13 @@ func TestSessionPingAnswersTheDeclaredOutputLeaves(t *testing.T) {
 	leaves := rpcOutputLeaves(t, loader, "ze-plugin-api", "session-ping")
 	require.NotEmpty(t, leaves, "session-ping declares no output leaf")
 
-	dispatcher := pluginserver.NewDispatcher()
-	if err := pluginserver.LoadBuiltins(dispatcher, yang.WireMethodToPath(loader),
+	dispatcher := plugindispatch.NewDispatcher()
+	if err := plugindispatch.LoadBuiltins(dispatcher, yang.WireMethodToPath(loader),
 		yang.PathToDescription(loader), yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
 		t.Fatal(err)
 	}
 
-	resp, err := dispatcher.Dispatch(&pluginserver.CommandContext{}, "plugin session ping")
+	resp, err := dispatcher.Dispatch(&plugindispatch.CommandContext{}, "plugin session ping")
 	require.NoError(t, err)
 	payload, err := plugin.ResponseJSON(resp, nil)
 	require.NoError(t, err)

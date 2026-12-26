@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -24,14 +25,14 @@ const testNoBGPConsequence = "there is nothing for this test to act on"
 // PREVENTS: a BGP command running on the Coordinator, whose empty peer list
 // reads as peers that are gone.
 func TestRequireBGPRefusesWhenNoBGPRuns(t *testing.T) {
-	for name, ctx := range map[string]*CommandContext{
+	for name, ctx := range map[string]*dispatch.CommandContext{
 		"nil context":      nil,
 		"no server":        {},
 		"no reactor":       {Server: &Server{}},
 		"bare coordinator": {Server: &Server{reactor: plugin.NewCoordinator(nil)}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			reactor, resp, err := RequireBGP(ctx, testNoBGPConsequence)
+			reactor, resp, err := dispatch.RequireBGP(ctx, testNoBGPConsequence)
 			assert.Nil(t, reactor)
 			require.EqualError(t, err, plugin.BGPNotRunning(testNoBGPConsequence).Error())
 			require.NotNil(t, resp)
@@ -41,7 +42,7 @@ func TestRequireBGPRefusesWhenNoBGPRuns(t *testing.T) {
 	}
 
 	attached := &mockReactor{}
-	reactor, resp, err := RequireBGP(&CommandContext{Server: &Server{reactor: attached}}, testNoBGPConsequence)
+	reactor, resp, err := dispatch.RequireBGP(&dispatch.CommandContext{Server: &Server{reactor: attached}}, testNoBGPConsequence)
 	require.NoError(t, err)
 	assert.Nil(t, resp)
 	assert.Same(t, attached, reactor)
@@ -56,14 +57,14 @@ func TestRequireBGPRefusesWhenNoBGPRuns(t *testing.T) {
 func TestRequireBGPAsSeparatesAMissingOperationFromNoBGP(t *testing.T) {
 	type unimplemented interface{ operationNoReactorHas() }
 
-	_, resp, err := RequireBGPAs[unimplemented](&CommandContext{Server: &Server{reactor: &mockReactor{}}}, testNoBGPConsequence)
+	_, resp, err := dispatch.RequireBGPAs[unimplemented](&dispatch.CommandContext{Server: &Server{reactor: &mockReactor{}}}, testNoBGPConsequence)
 	fault, typed := errors.AsType[*opererr.Error](err)
 	require.True(t, typed, "the refusal must be an operator error: %v", err)
 	assert.Equal(t, "this command cannot use the running BGP engine", fault.Problem())
 	require.NotNil(t, resp)
 	assert.Equal(t, fault.Error(), resp.Error)
 
-	_, _, err = RequireBGPAs[unimplemented](&CommandContext{Server: &Server{reactor: plugin.NewCoordinator(nil)}}, testNoBGPConsequence)
+	_, _, err = dispatch.RequireBGPAs[unimplemented](&dispatch.CommandContext{Server: &Server{reactor: plugin.NewCoordinator(nil)}}, testNoBGPConsequence)
 	require.EqualError(t, err, plugin.BGPNotRunning(testNoBGPConsequence).Error())
 }
 
@@ -76,12 +77,12 @@ func TestRequireBGPAsSeparatesAMissingOperationFromNoBGP(t *testing.T) {
 // that runs no BGP.
 func TestRequireDaemonAdmitsADaemonWithNoBGP(t *testing.T) {
 	coordinator := plugin.NewCoordinator(nil)
-	reactor, resp, err := requireDaemon(&CommandContext{Server: &Server{reactor: coordinator}})
+	reactor, resp, err := dispatch.RequireDaemon(&dispatch.CommandContext{Server: &Server{reactor: coordinator}})
 	require.NoError(t, err)
 	assert.Nil(t, resp)
 	assert.Same(t, coordinator, reactor)
 
-	_, resp, err = requireDaemon(&CommandContext{Server: &Server{}})
+	_, resp, err = dispatch.RequireDaemon(&dispatch.CommandContext{Server: &Server{}})
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, "no Ze daemon is running in this process\n"+

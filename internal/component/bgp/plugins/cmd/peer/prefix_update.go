@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/resolve/peeringdb"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -57,8 +57,8 @@ type peerResult struct {
 	Error   string         `json:"error,omitempty"`
 }
 
-func handleBgpPeerPrefixUpdate(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToLimit)
+func handleBgpPeerPrefixUpdate(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToLimit)
 	if err != nil {
 		return errResp, err
 	}

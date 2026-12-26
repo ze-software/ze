@@ -11,10 +11,10 @@ import (
 	"io"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
-func streamNetlinkMonitor(_ context.Context, _ *pluginserver.Server, _ io.Writer, _ string, args command.ValidatedArgs) error {
+func streamNetlinkMonitor(_ context.Context, _ plugindispatch.Runtime, _ io.Writer, _ string, args command.ValidatedArgs) error {
 	if _, err := netlinkGroupFromArgs(args.Tokens()); err != nil {
 		return err
 	}

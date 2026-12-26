@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -32,7 +32,7 @@ func useRegistry(t *testing.T, reg *Registry) {
 
 // namedLine writes the line MCP, REST, gRPC and the web form send for path with
 // values, from the leaves the dispatcher of ctx validates it by.
-func namedLine(t *testing.T, ctx *pluginserver.CommandContext, path string, values map[string]string) string {
+func namedLine(t *testing.T, ctx *plugindispatch.CommandContext, path string, values map[string]string) string {
 	t.Helper()
 	registered := ctx.Server.Dispatcher().Lookup(path)
 	require.NotNil(t, registered, "%s is not registered", path)

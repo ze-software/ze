@@ -9,7 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 var (
@@ -19,14 +19,14 @@ var (
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-plugin-encoding", Handler: handleBgpPluginEncoding},
-		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-plugin-format", Handler: handleBgpPluginFormat},
-		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-plugin-ack", Handler: handleBgpPluginAck},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-meta:bgp-plugin-encoding", Handler: handleBgpPluginEncoding},
+		plugindispatch.RPCRegistration{WireMethod: "ze-meta:bgp-plugin-format", Handler: handleBgpPluginFormat},
+		plugindispatch.RPCRegistration{WireMethod: "ze-meta:bgp-plugin-ack", Handler: handleBgpPluginAck},
 	)
 }
 
-func handleBgpPluginEncoding(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpPluginEncoding(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) == 0 {
 		return nil, errMissingEncodingBgpPluginEncodingJsontext
@@ -50,7 +50,7 @@ func handleBgpPluginEncoding(ctx *pluginserver.CommandContext, validated command
 	}, nil
 }
 
-func handleBgpPluginFormat(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpPluginFormat(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) == 0 {
 		return nil, errMissingFormatBgpPluginFormatHexbase64parsedfull
@@ -74,7 +74,7 @@ func handleBgpPluginFormat(ctx *pluginserver.CommandContext, validated command.V
 	}, nil
 }
 
-func handleBgpPluginAck(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpPluginAck(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) == 0 {
 		return nil, errMissingModeBgpPluginAckSyncasync

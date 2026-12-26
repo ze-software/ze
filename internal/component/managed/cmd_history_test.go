@@ -27,6 +27,7 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -108,14 +109,14 @@ func sendTestSample(t *testing.T, mc *rpc.MuxConn, now time.Time, readings ...fl
 func dispatchWithContext(
 	t *testing.T,
 	server *pluginserver.Server,
-	ctx *pluginserver.CommandContext,
+	ctx *plugindispatch.CommandContext,
 	line string,
 ) (*plugin.Response, error) {
 	t.Helper()
 	return server.Dispatcher().Dispatch(ctx, line)
 }
 
-func decodePipeData[T any](t *testing.T, server *pluginserver.Server, ctx *pluginserver.CommandContext, line string) T {
+func decodePipeData[T any](t *testing.T, server *pluginserver.Server, ctx *plugindispatch.CommandContext, line string) T {
 	t.Helper()
 	resp, err := dispatchWithContext(t, server, ctx, line)
 	require.NoError(t, err, line)
@@ -175,7 +176,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 		"core-01": {"region": "east", "role": "core"},
 	})
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	mcEdge1 := connectReportCommandClient(t, addr, "edge-01")
 	mcEdge2 := connectReportCommandClient(t, addr, "edge-02")
@@ -369,7 +370,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 // mis-ordered execution.
 func TestShowFleetSamplePipelineRefusalsAndCompletion(t *testing.T) {
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	// Not serving: all three sample commands refuse with operator errors.
 	for _, cmd := range []string{fleetSampleLatestPath, fleetSampleSeriesPath, fleetSampleStoragePath} {
@@ -488,7 +489,7 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 
 	server := registryDispatcher(t)
 	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: buildFleetScopeTestStore()})
-	westCtx := &pluginserver.CommandContext{Server: server, Username: "west-op"}
+	westCtx := &plugindispatch.CommandContext{Server: server, Username: "west-op"}
 
 	// 1. Latest excludes core-01; denied device yields same empty answer as absent.
 	latest := decodePipeData[[]managedhub.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath)
@@ -545,7 +546,7 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 		require.NoError(t, vErr, path)
 		validatedAbsent = validatedAbsent.WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fleetDeviceNameLeaf, "nonexistent"}}})
 
-		var handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+		var handler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 		switch path {
 		case fleetDevicePath:
 			handler = handleFleetDevice
@@ -585,7 +586,7 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 
 	for _, tc := range []struct {
 		path    string
-		handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+		handler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 	}{
 		{fleetDevicePath, handleFleetDevice},
 		{fleetDeviceInventoryPath, handleFleetDeviceInventory},

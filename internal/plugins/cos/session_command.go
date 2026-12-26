@@ -13,7 +13,7 @@ package cos
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -25,8 +25,8 @@ const (
 
 // sessionCommandRPC is the builtin that serves the request class-of-service
 // session node by forwarding to the class-of-service process.
-func sessionCommandRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func sessionCommandRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireSessionCommand,
 		Handler:       forwardSessionCommand,
 		PluginCommand: sessionCommand,
@@ -37,7 +37,7 @@ func sessionCommandRPC() pluginserver.RPCRegistration {
 // transaction the dispatcher bound to its keyword-only leaf, in the order the
 // handler reads it (executeSessionTransaction): the keyword, then the JSON
 // word.
-func forwardSessionCommand(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardSessionCommand(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

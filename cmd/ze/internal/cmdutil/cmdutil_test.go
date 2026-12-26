@@ -15,7 +15,7 @@ import (
 	cmd "github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	cmdregistry "github.com/ze-software/ze/internal/component/command/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -43,7 +43,7 @@ func declaredCommandPaths(t testing.TB) []string {
 	wireToPaths := wireToPathsForTest(t)
 	seen := make(map[string]bool)
 	var out []string
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		for _, path := range wireToPaths[reg.WireMethod] {
 			if seen[path] || !strings.Contains(path, " ") {
 				continue
@@ -107,7 +107,7 @@ func TestDeclaredCommandsResolveFromArgv(t *testing.T) {
 		// rather than one hand-picked `monitor ping`, is what makes the
 		// inversion provable: the set is DERIVED from IsReadOnlyPath, the same
 		// predicate verbContextPath consults.
-		if verb == "show" || !pluginserver.IsReadOnlyPath(path) {
+		if verb == "show" || !plugindispatch.IsReadOnlyPath(path) {
 			continue
 		}
 		underShow := append([]string{"show"}, argv...)
@@ -413,7 +413,7 @@ func declaredValueCommands(t *testing.T) []string {
 	t.Helper()
 
 	registered := make(map[string]bool)
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		registered[reg.WireMethod] = true
 	}
 
@@ -527,7 +527,7 @@ func verbForms(t testing.TB, path string) []verbForm {
 			out = append(out, verbForm{verb: words[0], argv: words})
 		}
 	}
-	if words[0] != "show" && pluginserver.IsReadOnlyPath(path) {
+	if words[0] != "show" && plugindispatch.IsReadOnlyPath(path) {
 		if FindNode(words, verbTreeForTest(t, "show")) != nil {
 			out = append(out, verbForm{verb: "show", argv: append([]string{"show"}, words...)})
 		}

@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -174,7 +174,7 @@ func unheldDeviceRefusal(path string, devices []string, scope managedhub.FleetDe
 	return nil, false, nil
 }
 
-func handleFleetDevices(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetDevices(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	scope := managedhub.ResolveFleetDeviceScope(ctx)
 	devices, err := managedhub.ManagedRegistrySnapshot()
 	if err != nil {
@@ -264,7 +264,7 @@ func requireFleetDeviceLimit(path, purpose string, validated command.ValidatedAr
 	return selected, nil
 }
 
-func handleFleetDevice(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetDevice(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	name, refusal := requireFleetDeviceLimit(
 		fleetDevicePath,
 		"the command reads the history of one managed device",

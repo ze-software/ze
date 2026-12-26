@@ -24,7 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	cmdregistry "github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	zeversion "github.com/ze-software/ze/internal/core/version"
 )
@@ -116,7 +116,7 @@ func drawShowVersionExtensive(raw json.RawMessage) (string, error) {
 
 // handleShowVersion answers the daemon's version. The dispatcher refuses a
 // flag before the handler runs, so only the declared view reaches it.
-func handleShowVersion(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowVersion(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data:   showVersionPayload(validated.PipeOperations()),

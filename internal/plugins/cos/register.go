@@ -10,8 +10,8 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -78,9 +78,9 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: " + Name + ": registration failed: " + err.Error())
 	}
-	pluginserver.RegisterRPCs(
+	plugindispatch.RegisterRPCs(
 		showCommandRPC(),
-		pluginserver.RPCRegistration{WireMethod: wireCleanupCommand, Handler: forwardCleanupCommand, PluginCommand: cleanupCommand},
+		plugindispatch.RPCRegistration{WireMethod: wireCleanupCommand, Handler: forwardCleanupCommand, PluginCommand: cleanupCommand},
 		sessionCommandRPC(),
 	)
 }
@@ -247,7 +247,7 @@ const (
 // forwardCleanupCommand reads no word typed after the command: its YANG node
 // declares no leaf, so the dispatcher refuses every such word before this
 // runs, and nothing is forwarded but the command.
-func forwardCleanupCommand(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardCleanupCommand(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

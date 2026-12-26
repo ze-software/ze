@@ -10,6 +10,7 @@ import (
 
 	txevents "github.com/ze-software/ze/internal/component/config/transaction/events"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -92,7 +93,7 @@ func TestGRCapabilityReservationOrdersRestart(t *testing.T) {
 	result := make(chan error, 1)
 	go func() {
 		close(requested)
-		_, requestErr := dispatch.Dispatch(&CommandContext{Server: server}, "request restart")
+		_, requestErr := dispatch.Dispatch(&plugindispatch.CommandContext{Server: server}, "request restart")
 		result <- requestErr
 	}()
 	<-requested

@@ -17,7 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/iface"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/health"
@@ -30,7 +30,7 @@ func TestShowVPP_RegisteredWireMethods(t *testing.T) {
 		"ze-iface:show-vpp-trace-clear": false,
 		"ze-iface:show-vpp-runtime":     false,
 	}
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if _, ok := wanted[r.WireMethod]; ok {
 			require.NotNil(t, r.Handler, "%s handler must not be nil", r.WireMethod)
 			wanted[r.WireMethod] = true

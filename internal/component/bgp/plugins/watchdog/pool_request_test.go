@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -68,7 +69,7 @@ func serveWatchdog(t *testing.T, srv *watchdogServer) func(line string) *plugin.
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
-	for _, result := range server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{
+	for _, result := range server.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{
 		{Name: commandRequestWatchdogAnnounce}, {Name: commandRequestWatchdogWithdraw},
 	}) {
 		if !result.OK {
@@ -77,7 +78,7 @@ func serveWatchdog(t *testing.T, srv *watchdogServer) func(line string) *plugin.
 	}
 	return func(line string) *plugin.Response {
 		t.Helper()
-		ctx := &pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}
+		ctx := &plugindispatch.CommandContext{Server: server, Sender: plugin.OperatorSender()}
 		resp, err := server.Dispatcher().Dispatch(ctx, line)
 		if resp != nil {
 			if err != nil && resp.Error == "" {

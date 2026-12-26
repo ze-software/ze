@@ -14,7 +14,7 @@ import (
 	cmdregistry "github.com/ze-software/ze/internal/component/command/registry"
 	_ "github.com/ze-software/ze/internal/component/config/yang/coreyang" // ze-extensions for standalone conformance checks
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -72,7 +72,7 @@ func init() {
 	command.RegisterColumns([]string{"show plugin conformance run"},
 		command.ColumnOrder{"check", "stage", "verdict", "reason", "fix"})
 
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{
 		WireMethod:  "ze-plugin:request-conformance",
 		Handler:     handleRequestConformance,
 		NotReadOnly: true,

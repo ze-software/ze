@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -128,15 +129,15 @@ func findDoctorCheck(t *testing.T, name string) registry.PluginDoctorCheck {
 	return registry.PluginDoctorCheck{}
 }
 
-func findBuiltinRPC(t *testing.T, wireMethod string) pluginserver.RPCRegistration {
+func findBuiltinRPC(t *testing.T, wireMethod string) plugindispatch.RPCRegistration {
 	t.Helper()
-	for _, rpcReg := range pluginserver.AllBuiltinRPCs() {
+	for _, rpcReg := range plugindispatch.AllBuiltinRPCs() {
 		if rpcReg.WireMethod == wireMethod {
 			return rpcReg
 		}
 	}
 	t.Fatalf("builtin RPC %q not registered", wireMethod)
-	return pluginserver.RPCRegistration{}
+	return plugindispatch.RPCRegistration{}
 }
 
 // runFilterCommunityBlackholeCheck starts the real bgp-filter-community plugin
@@ -296,7 +297,7 @@ func TestBlackholeAgreementReaders(t *testing.T) {
 		}
 		server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, rctr)
 		require.NoError(t, err)
-		ctx := &pluginserver.CommandContext{Server: server, Peer: "192.0.2.1"}
+		ctx := &plugindispatch.CommandContext{Server: server, Peer: "192.0.2.1"}
 		_, announceErr := announceRPC.Handler(ctx, commandtest.Args("198.51.100.1/32"))
 		if wantAgreed {
 			require.NoError(t, announceErr, "announce blackhole should succeed when peer agreed")
@@ -385,7 +386,7 @@ func TestBlackholeAgreementReaders(t *testing.T) {
 				}
 				server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, rctr)
 				require.NoError(t, err)
-				ctx := &pluginserver.CommandContext{Server: server, Peer: "192.0.2.1"}
+				ctx := &plugindispatch.CommandContext{Server: server, Peer: "192.0.2.1"}
 				_, announceErr := announceRPC.Handler(ctx, commandtest.Args("198.51.100.1/32"))
 				require.Error(t, announceErr)
 				assert.Contains(t, announceErr.Error(), badCase.needle)

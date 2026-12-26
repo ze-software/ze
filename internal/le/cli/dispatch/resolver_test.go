@@ -3,7 +3,7 @@ package clidispatch
 import (
 	"testing"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestABarePrefixDoesNotResolve proves the gate agrees with the dispatcher
@@ -17,7 +17,7 @@ import (
 // PREVENTS: Go code that emits "clear demo cache" passing the dead-command gate
 // although the dispatcher refuses it at runtime.
 func TestABarePrefixDoesNotResolve(t *testing.T) {
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	for _, path := range []string{"clear demo cache all", "clear demo cache stats"} {
 		if err := dispatcher.Register(path, nil, ""); err != nil {
 			t.Fatalf("register %q: %v", path, err)

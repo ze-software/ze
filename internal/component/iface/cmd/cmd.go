@@ -14,7 +14,7 @@ package cmd
 
 import (
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // Keys in the plugin.Map payload these handlers return. The CLI renderers and
@@ -26,15 +26,15 @@ const (
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:interface-create-dummy", Handler: handleCreateDummy},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:interface-create-veth", Handler: handleCreateVeth},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:interface-create-bridge", Handler: handleCreateBridge},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:interface-delete", Handler: handleDelete},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:interface-addr-add", Handler: handleAddrAdd},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:interface-addr-del", Handler: handleAddrDel},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:interface-unit-add", Handler: handleUnitAdd},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:interface-unit-del", Handler: handleUnitDel},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:interface-create-dummy", Handler: handleCreateDummy},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:interface-create-veth", Handler: handleCreateVeth},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:interface-create-bridge", Handler: handleCreateBridge},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:interface-delete", Handler: handleDelete},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:interface-addr-add", Handler: handleAddrAdd},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:interface-addr-del", Handler: handleAddrDel},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:interface-unit-add", Handler: handleUnitAdd},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:interface-unit-del", Handler: handleUnitDel},
 	)
 }
 

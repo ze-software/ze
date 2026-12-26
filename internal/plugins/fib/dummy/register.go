@@ -22,8 +22,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -109,7 +109,7 @@ func init() {
 	}
 	// show fib dummy is declared in ze-fib-dummy-cmd.yang, so the dispatcher
 	// judges the words typed after it against that node (cmd_show.go).
-	pluginserver.RegisterRPCs(showRoutesRPC())
+	plugindispatch.RegisterRPCs(showRoutesRPC())
 }
 
 func logger() *slog.Logger { return loggerPtr.Load() }

@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -31,7 +32,7 @@ type recordingSessionIO struct {
 }
 
 type recordedOutput struct {
-	stream InteractiveStream
+	stream dispatch.InteractiveStream
 	data   []byte
 }
 
@@ -39,7 +40,7 @@ func newRecordingSessionIO() *recordingSessionIO {
 	return &recordingSessionIO{done: make(chan struct{})}
 }
 
-func (r *recordingSessionIO) WriteOutput(stream InteractiveStream, data []byte) error {
+func (r *recordingSessionIO) WriteOutput(stream dispatch.InteractiveStream, data []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	copied := append([]byte(nil), data...)
@@ -49,14 +50,16 @@ func (r *recordingSessionIO) WriteOutput(stream InteractiveStream, data []byte) 
 
 func (r *recordingSessionIO) Done() <-chan struct{} { return r.done }
 
-func (r *recordingSessionIO) EndReason() InteractiveEndReason { return InteractiveEndUnspecified }
+func (r *recordingSessionIO) EndReason() dispatch.InteractiveEndReason {
+	return dispatch.InteractiveEndUnspecified
+}
 
 func (r *recordingSessionIO) allStdout() []byte {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var buf []byte
 	for _, out := range r.outputs {
-		if out.stream == InteractiveStreamStdout {
+		if out.stream == dispatch.InteractiveStreamStdout {
 			buf = append(buf, out.data...)
 		}
 	}
@@ -95,17 +98,8 @@ func TestPluginInteractiveRoundTripBridge(t *testing.T) {
 		closeReason string
 	)
 	ioSink := newRecordingSessionIO()
-	handle := &pluginInteractiveHandle{
-		manager:    srv.Sessions(),
-		sessionID:  "bridge-1",
-		pluginName: proc.Name(),
-		proc:       proc,
-		bridge:     bridge,
-		ioSink:     ioSink,
-		limits:     DefaultInteractiveLimits(),
-		done:       make(chan struct{}),
-	}
-	require.NoError(t, srv.Sessions().registerActivePluginSession(handle))
+	handle, err := srv.Sessions().RegisterActivePluginSession("bridge-1", proc, bridge, ioSink, dispatch.DefaultInteractiveLimits())
+	require.NoError(t, err)
 
 	bridge.SetInteractiveInput(func(ctx context.Context, in rpc.InteractiveInputInput) error {
 		raw, decErr := rpc.DecodeInteractiveChunk(in.Data, in.EOF)
@@ -161,8 +155,8 @@ func TestPluginInteractiveRoundTripBridge(t *testing.T) {
 	require.NoError(t, handle.WriteInput(payload))
 	require.NoError(t, handle.CloseInput())
 	require.NoError(t, handle.Resize(120, 40))
-	require.NoError(t, handle.Signal(InteractiveSignalINT))
-	require.NoError(t, handle.Close(InteractiveEndClientClosed))
+	require.NoError(t, handle.Signal(dispatch.InteractiveSignalINT))
+	require.NoError(t, handle.Close(dispatch.InteractiveEndClientClosed))
 
 	exitStatus := 7
 	require.NoError(t, bridge.InteractiveExit(context.Background(), rpc.InteractiveExitInput{
@@ -171,9 +165,9 @@ func TestPluginInteractiveRoundTripBridge(t *testing.T) {
 		Reason:     "exited",
 	}))
 	exit := handle.Wait()
-	assert.Equal(t, InteractiveEndExited, exit.Reason)
+	assert.Equal(t, dispatch.InteractiveEndExited, exit.Reason)
 	assert.Equal(t, 7, exit.ExitStatus)
-	assert.Equal(t, InteractiveSignalUnspecified, exit.Signal)
+	assert.Equal(t, dispatch.InteractiveSignalUnspecified, exit.Signal)
 
 	mu.Lock()
 	require.Len(t, inputChunks, 2)
@@ -219,7 +213,7 @@ func TestPluginInteractiveRoundTripSocket(t *testing.T) {
 	require.NoError(t, pm.Add(proc.Name(), proc))
 
 	const cmdPrefix = "request socket-echo run"
-	require.NoError(t, srv.Sessions().RegisterDynamicPluginInteractive(proc.Name(), cmdPrefix, InteractiveOneShotBounded))
+	require.NoError(t, srv.Sessions().RegisterDynamicPluginInteractive(proc.Name(), cmdPrefix, dispatch.InteractiveOneShotBounded))
 	t.Cleanup(func() { srv.Sessions().UnregisterDynamicPluginInteractive(proc.Name()) })
 
 	// Engine-side reader dispatches plugin->engine interactive-output/exit ops.
@@ -327,29 +321,29 @@ func TestPluginInteractiveRoundTripSocket(t *testing.T) {
 	<-pluginReady
 
 	ioSink := newRecordingSessionIO()
-	req := InteractiveRequest{
+	req := dispatch.InteractiveRequest{
 		SessionID: "sock-1",
 		Command:   cmdPrefix,
 		Args:      command.ValidatedArgs{},
 		Username:  "admin",
 		Surface:   "ssh",
-		Terminal:  &InteractiveTerminal{Term: "xterm-256color", Cols: 80, Rows: 24},
+		Terminal:  &dispatch.InteractiveTerminal{Term: "xterm-256color", Cols: 80, Rows: 24},
 	}
-	handle, err := openPluginInteractiveSession(context.Background(), srv, proc.Name(), cmdPrefix, &req, ioSink)
+	handle, err := dispatch.OpenPluginInteractiveSession(context.Background(), srv, proc.Name(), cmdPrefix, &req, ioSink)
 	require.NoError(t, err)
-	assert.Equal(t, InteractiveLimits{IdleTimeout: 60 * time.Second, AbsoluteTimeout: 120 * time.Second}, handle.Limits())
+	assert.Equal(t, dispatch.InteractiveLimits{IdleTimeout: 60 * time.Second, AbsoluteTimeout: 120 * time.Second}, handle.Limits())
 
 	require.NoError(t, handle.Resize(100, 30))
-	require.NoError(t, handle.Signal(InteractiveSignalTERM))
+	require.NoError(t, handle.Signal(dispatch.InteractiveSignalTERM))
 	require.NoError(t, handle.WriteInput([]byte("hello")))
 	require.NoError(t, handle.CloseInput())
 
 	exit := handle.Wait()
-	assert.Equal(t, InteractiveEndExited, exit.Reason)
+	assert.Equal(t, dispatch.InteractiveEndExited, exit.Reason)
 	assert.Equal(t, 0, exit.ExitStatus)
 	assert.Equal(t, []byte("echo:hello"), ioSink.allStdout())
 
-	require.NoError(t, handle.Close(InteractiveEndClientClosed))
+	require.NoError(t, handle.Close(dispatch.InteractiveEndClientClosed))
 
 	mu.Lock()
 	assert.Equal(t, "sock-1", gotOpen.SessionID)
@@ -392,16 +386,8 @@ func TestPluginInteractiveWrongOwnerRefused(t *testing.T) {
 	replacement := process.NewProcess(plugin.PluginConfig{Name: "echo"})
 
 	ioSink := newRecordingSessionIO()
-	handle := &pluginInteractiveHandle{
-		manager:    srv.Sessions(),
-		sessionID:  "owned-1",
-		pluginName: owner.Name(),
-		proc:       owner,
-		ioSink:     ioSink,
-		limits:     DefaultInteractiveLimits(),
-		done:       make(chan struct{}),
-	}
-	require.NoError(t, srv.Sessions().registerActivePluginSession(handle))
+	handle, err := srv.Sessions().RegisterActivePluginSession("owned-1", owner, nil, ioSink, dispatch.DefaultInteractiveLimits())
+	require.NoError(t, err)
 
 	enc, err := rpc.EncodeInteractiveChunk([]byte("spoofed"))
 	require.NoError(t, err)
@@ -431,7 +417,7 @@ func TestPluginInteractiveWrongOwnerRefused(t *testing.T) {
 	assert.Equal(t, []byte("spoofed"), ioSink.allStdout())
 	_, err = srv.opInteractiveExit(context.Background(), owner, exitParams)
 	require.NoError(t, err)
-	assert.Equal(t, InteractiveEndExited, handle.Wait().Reason)
+	assert.Equal(t, dispatch.InteractiveEndExited, handle.Wait().Reason)
 }
 
 // TestPluginInteractiveEndPluginSessions verifies that EndPluginSessions ends
@@ -450,41 +436,23 @@ func TestPluginInteractiveEndPluginSessions(t *testing.T) {
 	deadProc := process.NewProcess(plugin.PluginConfig{Name: "dying-plugin"})
 	liveProc := process.NewProcess(plugin.PluginConfig{Name: "healthy-plugin"})
 
-	deadHandle := &pluginInteractiveHandle{
-		manager:    srv.Sessions(),
-		sessionID:  "dead-1",
-		pluginName: deadProc.Name(),
-		proc:       deadProc,
-		ioSink:     newRecordingSessionIO(),
-		limits:     DefaultInteractiveLimits(),
-		done:       make(chan struct{}),
-	}
-	liveHandle := &pluginInteractiveHandle{
-		manager:    srv.Sessions(),
-		sessionID:  "live-1",
-		pluginName: liveProc.Name(),
-		proc:       liveProc,
-		ioSink:     newRecordingSessionIO(),
-		limits:     DefaultInteractiveLimits(),
-		done:       make(chan struct{}),
-	}
-	require.NoError(t, srv.Sessions().registerActivePluginSession(deadHandle))
-	require.NoError(t, srv.Sessions().registerActivePluginSession(liveHandle))
+	deadHandle, err := srv.Sessions().RegisterActivePluginSession("dead-1", deadProc, nil, newRecordingSessionIO(), dispatch.DefaultInteractiveLimits())
+	require.NoError(t, err)
+	liveHandle, err := srv.Sessions().RegisterActivePluginSession("live-1", liveProc, nil, newRecordingSessionIO(), dispatch.DefaultInteractiveLimits())
+	require.NoError(t, err)
 
 	srv.Sessions().EndPluginSessions(deadProc.Name())
 
 	deadExit := deadHandle.Wait()
-	assert.Equal(t, InteractiveEndPluginStopped, deadExit.Reason)
+	assert.Equal(t, dispatch.InteractiveEndPluginStopped, deadExit.Reason)
 	require.Error(t, deadExit.Err)
 	assert.Contains(t, deadExit.Err.Error(), deadProc.Name())
 
-	select {
-	case <-liveHandle.done:
+	if !srv.Sessions().HasActivePluginSession("live-1") {
 		t.Fatal("EndPluginSessions terminated unrelated plugin session")
-	default:
 	}
-	liveHandle.deliverExit(InteractiveExit{Reason: InteractiveEndExited})
-	assert.Equal(t, InteractiveEndExited, liveHandle.Wait().Reason)
+	require.NoError(t, srv.Sessions().HandlePluginExit(liveProc, rpc.InteractiveExitInput{SessionID: "live-1", Reason: "exited"}))
+	assert.Equal(t, dispatch.InteractiveEndExited, liveHandle.Wait().Reason)
 }
 
 // TestPluginInteractiveDynamicRegistration verifies Stage 1 dynamic interactive
@@ -504,20 +472,20 @@ func TestPluginInteractiveDynamicRegistration(t *testing.T) {
 	sessions := srv.Sessions()
 	const prefix = "request dyn-echo run"
 
-	require.Error(t, sessions.RegisterDynamicPluginInteractive("", prefix, InteractiveOneShotBounded))
-	require.Error(t, sessions.RegisterDynamicPluginInteractive("echo", "", InteractiveOneShotBounded))
+	require.Error(t, sessions.RegisterDynamicPluginInteractive("", prefix, dispatch.InteractiveOneShotBounded))
+	require.Error(t, sessions.RegisterDynamicPluginInteractive("echo", "", dispatch.InteractiveOneShotBounded))
 	require.Error(t, sessions.RegisterDynamicPluginInteractive("echo", prefix, ""))
 	require.Error(t, sessions.RegisterDynamicPluginInteractive("echo", prefix, "streaming"))
 
-	require.NoError(t, sessions.RegisterDynamicPluginInteractive("echo", prefix, InteractiveOneShotBounded))
-	require.Error(t, sessions.RegisterDynamicPluginInteractive("other", prefix, InteractiveOneShotBounded))
+	require.NoError(t, sessions.RegisterDynamicPluginInteractive("echo", prefix, dispatch.InteractiveOneShotBounded))
+	require.Error(t, sessions.RegisterDynamicPluginInteractive("other", prefix, dispatch.InteractiveOneShotBounded))
 
-	reg, matched := sessions.lookupInteractive("", prefix+" input hi")
+	matched, oneShot, hasHandler := sessions.LookupInteractiveInfo("", prefix+" input hi")
 	assert.Equal(t, prefix, matched)
-	assert.Equal(t, InteractiveOneShotBounded, reg.oneShot)
-	assert.NotNil(t, reg.handler)
+	assert.Equal(t, dispatch.InteractiveOneShotBounded, oneShot)
+	assert.True(t, hasHandler)
 
 	sessions.UnregisterDynamicPluginInteractive("echo")
-	_, matched = sessions.lookupInteractive("", prefix+" input hi")
+	matched, _, _ = sessions.LookupInteractiveInfo("", prefix+" input hi")
 	assert.Empty(t, matched)
 }

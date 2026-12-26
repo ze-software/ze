@@ -9,12 +9,12 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:plugin-session-peer-ready", Handler: handlePeerSessionReady, AcceptsDestinationSession: true},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:plugin-session-peer-ready", Handler: handlePeerSessionReady, AcceptsDestinationSession: true},
 	)
 }
 
@@ -23,7 +23,7 @@ func init() {
 // ctx.Sender names the reporter and the token identifies the peer-UP replay
 // being completed. Only that reporter's share of the current session's live
 // forward fence can be released; EOR publication has its own lifetime.
-func handlePeerSessionReady(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handlePeerSessionReady(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	var initialReplay uint64
 	if len(args) != 0 {

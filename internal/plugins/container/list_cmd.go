@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/container/registry"
@@ -82,8 +82,8 @@ func containerPipeDecls() []sdk.PipeDecl {
 
 // listCommandRPC is the proxy the listing's YANG command node binds: it
 // forwards the command to this plugin's process, internal or forked.
-func listCommandRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{WireMethod: wireShowList, Handler: forwardToPlugin(cmdShowList), PluginCommand: cmdShowList}
+func listCommandRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{WireMethod: wireShowList, Handler: forwardToPlugin(cmdShowList), PluginCommand: cmdShowList}
 }
 
 // ContainerRow is one row of show container list: one configured container.

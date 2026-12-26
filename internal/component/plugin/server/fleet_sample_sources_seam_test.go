@@ -20,15 +20,16 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 var (
-	_ managedhub.FleetScopeContext   = (*CommandContext)(nil)
+	_ managedhub.FleetScopeContext   = (*dispatch.CommandContext)(nil)
 	_ managedhub.SampleSourceBackend = (*Server)(nil)
-	_ managedhub.SampleSourceBackend = (*Dispatcher)(nil)
+	_ managedhub.SampleSourceBackend = (*dispatch.Dispatcher)(nil)
 )
 
 type seamFleetSnapshotResponse struct {
@@ -38,7 +39,7 @@ type seamFleetSnapshotResponse struct {
 
 func startSeamMockSourcePlugin(
 	t *testing.T,
-	d *Dispatcher,
+	d *dispatch.Dispatcher,
 	procName string,
 	cmdName string,
 	answer func(ctx context.Context, input *rpc.ExecuteCommandInput) []byte,
@@ -52,7 +53,7 @@ func startSeamMockSourcePlugin(
 	proc.SetConn(muxPluginConn(t, engineEnd))
 	markProcessRunning(t, proc)
 
-	results := d.Registry().Register(proc, []CommandDef{{Name: cmdName}})
+	results := d.Registry().Register(proc, []dispatch.CommandDef{{Name: cmdName}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 
@@ -95,11 +96,11 @@ func startSeamMockSourcePlugin(
 func TestServerAndDispatcherSampleSourceSeam(t *testing.T) {
 	t.Parallel()
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	s := &Server{dispatcher: d}
 
 	var observedUser string
-	require.NoError(t, d.RegisterWithOptions("show fleet source host", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("show fleet source host", func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		observedUser = ctx.Username
 		return plugin.NewResponse(plugin.StatusDone, seamFleetSnapshotResponse{
 			Owner: fleet.SampleOwnerHost,
@@ -108,15 +109,15 @@ func TestServerAndDispatcherSampleSourceSeam(t *testing.T) {
 				{Figure: fleet.FigureCPUUsed, Unit: fleet.SampleUnitPercent, Value: 42.5},
 			},
 		}), nil
-	}, "Host source", RegisterOptions{Hidden: true, ReadOnly: true}))
+	}, "Host source", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 
-	require.NoError(t, d.RegisterWithOptions("show fleet source iface", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("show fleet source iface", func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		disp := ctx.Dispatcher()
 		if disp == nil {
 			return nil, errors.New("missing dispatcher on CommandContext.Server")
 		}
 		return disp.ForwardToPlugin(ctx, "show fleet source iface", nil, ctx.PeerSelector())
-	}, "Iface proxy", RegisterOptions{Hidden: true, ReadOnly: true, PluginProxy: true}))
+	}, "Iface proxy", dispatch.RegisterOptions{Hidden: true, ReadOnly: true, PluginProxy: true}))
 
 	bindCommandNodes(d.Registry(),
 		commandNodeFixture{path: "show fleet source", hidden: true},
@@ -133,7 +134,7 @@ func TestServerAndDispatcherSampleSourceSeam(t *testing.T) {
 	})
 
 	stoppedProc := process.NewProcess(plugin.PluginConfig{Name: "stopped-source"})
-	res := d.Registry().Register(stoppedProc, []CommandDef{{Name: "show fleet source bgp-peer"}})
+	res := d.Registry().Register(stoppedProc, []dispatch.CommandDef{{Name: "show fleet source bgp-peer"}})
 	require.True(t, res[0].OK, res[0].Error)
 
 	pluginSources := d.Registry().All()
@@ -160,19 +161,19 @@ func TestServerAndDispatcherSampleSourceSeam(t *testing.T) {
 	}, report.Samples)
 
 	// Standalone *Dispatcher also satisfies SampleSourceBackend for non-proxy builtins.
-	standalone := NewDispatcher()
-	require.NoError(t, standalone.RegisterWithOptions("show fleet source host", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	standalone := dispatch.NewDispatcher()
+	require.NoError(t, standalone.RegisterWithOptions("show fleet source host", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"host","readings":[{"figure":"load-1m","unit":"number","value":0.5}]}`)), nil
-	}, "Host source", RegisterOptions{Hidden: true, ReadOnly: true}))
+	}, "Host source", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 	standaloneReport, err := managedhub.CollectFleetSampleReport(t.Context(), standalone, now)
 	require.NoError(t, err)
 	assert.Equal(t, []fleet.SampleReading{{Figure: fleet.FigureLoad1m, Value: 0.5}}, standaloneReport.Samples)
 
 	// A hanging real PluginConn source times out under per-source budget without disrupting healthy builtins.
-	timeoutDisp := NewDispatcher()
-	require.NoError(t, timeoutDisp.RegisterWithOptions("show fleet source host", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	timeoutDisp := dispatch.NewDispatcher()
+	require.NoError(t, timeoutDisp.RegisterWithOptions("show fleet source host", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"host","readings":[{"figure":"memory-used","unit":"bytes","value":1024}]}`)), nil
-	}, "Host source", RegisterOptions{Hidden: true, ReadOnly: true}))
+	}, "Host source", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 	startSeamMockSourcePlugin(t, timeoutDisp, "bgp-rib", "show fleet source bgp-rib", func(ctx context.Context, _ *rpc.ExecuteCommandInput) []byte {
 		<-ctx.Done()
 		return nil
@@ -193,13 +194,13 @@ func TestServerAndDispatcherSampleSourceSeam(t *testing.T) {
 func TestCommandContextFleetScopeAuthSeam(t *testing.T) {
 	t.Parallel()
 
-	var typedNil *CommandContext
+	var typedNil *dispatch.CommandContext
 	assert.False(t, managedhub.AuthorizeFleetDevice(typedNil, "edge-01"), "typed nil *CommandContext must fail closed")
 
 	// Policy-free server (no request or dispatcher authorizer) allows all non-empty device names and denies empty names.
 	noRBACSrv, err := NewServer(&ServerConfig{}, nil)
 	require.NoError(t, err)
-	noRBACCtx := &CommandContext{Server: noRBACSrv, Username: "operator"}
+	noRBACCtx := &dispatch.CommandContext{Server: noRBACSrv, Username: "operator"}
 	noRBACScope := managedhub.ResolveFleetDeviceScope(noRBACCtx)
 	assert.True(t, noRBACScope.AllowsDevice("edge-01"))
 	assert.True(t, noRBACScope.AllowsDevice("core-01"))
@@ -232,12 +233,12 @@ func TestCommandContextFleetScopeAuthSeam(t *testing.T) {
 	srv.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: store})
 
 	// Falls back to dispatcher authorizer.
-	ctxFallback := &CommandContext{Server: srv, Username: "west-op"}
+	ctxFallback := &dispatch.CommandContext{Server: srv, Username: "west-op"}
 	assert.True(t, managedhub.AuthorizeFleetDevice(ctxFallback, "edge-01"))
 	assert.False(t, managedhub.AuthorizeFleetDevice(ctxFallback, "core-01"))
 
 	// Request-carried authorizer takes precedence over dispatcher authorizer.
-	ctxOverride := &CommandContext{
+	ctxOverride := &dispatch.CommandContext{
 		Server:     srv,
 		Username:   "west-op",
 		Authorizer: authz.StoreAuthorizer{Store: store}.BindProfiles([]string{"fleet-core"}),

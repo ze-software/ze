@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -38,9 +39,9 @@ const (
 // (TestShowHostHandlerRefusesWordBesideFlag) that held this refusal in one
 // handler before the handlers stopped reading words.
 func TestWrapHandlerRefusesWordBesideUndeclaredFlag(t *testing.T) {
-	s := &Server{dispatcher: NewDispatcher()}
+	s := &Server{dispatcher: dispatch.NewDispatcher()}
 	ran := false
-	rpcHandler := s.wrapHandler(func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	rpcHandler := s.wrapHandler(func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		ran = true
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, wordFlagPath, true)

@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/artifact"
 	configcli "github.com/ze-software/ze/internal/component/config/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/web"
 )
@@ -22,7 +23,7 @@ func backupDirectoryHTTPFixture(t *testing.T, running map[string]any) (*artifact
 	owner := artifact.New()
 	require.NoError(t, configcli.AttachArtifactOwner(server, owner))
 	dispatch := func(ctx context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
-		return server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server, Username: caller.Username,
+		return server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server, Username: caller.Username,
 			Authorizer: caller.Authorizer, RequestContext: ctx, Surface: "web", Sender: plugin.OperatorSender()}, line)
 	}
 	grant := policyGrant{edit: true}

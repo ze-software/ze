@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -15,7 +16,7 @@ import (
 // MUTATION: remove OriginAdmissionID from the withdrawal batch constructor.
 func TestUpdateRouteWithdrawalPreservesAcceptedID(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*", RequestContext: plugin.WithOriginAdmissionID(t.Context(), 51),
 	}

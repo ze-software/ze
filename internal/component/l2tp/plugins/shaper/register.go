@@ -9,8 +9,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/shaper/yang"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -59,7 +59,7 @@ func init() {
 	// show l2tp shaper and request l2tp shaper rate are declared in
 	// ze-l2tp-shaper-cmd.yang, so the dispatcher judges the words typed after
 	// each against its node, on every route (cmd_proxy.go).
-	pluginserver.RegisterRPCs(commandRPCs()...)
+	plugindispatch.RegisterRPCs(commandRPCs()...)
 	// The daemon serves this plugin's commands through builtin proxies whether
 	// or not the plugin has run, so their answer shapes are declared here too,
 	// from the same commandDecls() Stage 1 sends: the Stage 1 restatement is

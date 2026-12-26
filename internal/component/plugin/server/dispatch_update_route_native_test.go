@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -182,10 +183,10 @@ func TestUpdateRouteRequestResultNativeAndSocketParity(t *testing.T) {
 		t.Run(transport, func(t *testing.T) {
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
-					d := NewDispatcher()
+					d := dispatch.NewDispatcher()
 					calls := 0
 					var gotObs observedDispatch
-					handler := func(ctx *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+					handler := func(ctx *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 						calls++
 						destOwner, destSession := ctx.Sender.Destination()
 						gotObs = observedDispatch{
@@ -199,8 +200,8 @@ func TestUpdateRouteRequestResultNativeAndSocketParity(t *testing.T) {
 						}
 						return tc.response, tc.dispatchErr
 					}
-					require.NoError(t, d.RegisterWithOptions(testSendBGP, handler, testSendBGP, RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
-					require.NoError(t, d.RegisterWithOptions("request peer", handler, "request peer", RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
+					require.NoError(t, d.RegisterWithOptions(testSendBGP, handler, testSendBGP, dispatch.RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
+					require.NoError(t, d.RegisterWithOptions("request peer", handler, "request peer", dispatch.RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
 
 					s := &Server{subscriptions: newSubscriptionManager(), dispatcher: d}
 					s.ctx, s.cancel = context.WithCancel(t.Context())
@@ -272,12 +273,12 @@ func TestUpdateRouteRequestResultNativeAndSocketParity(t *testing.T) {
 // VALIDATES: nativeUpdateRoute validates the Go value type before dispatch.
 // PREVENTS: panics or silent dispatch on malformed native inputs.
 func TestUpdateRouteNativeRejectsWrongInputType(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	calls := 0
-	require.NoError(t, d.RegisterWithOptions("send bgp", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("send bgp", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "send bgp", RegisterOptions{ArgDefs: freeTextArgs()}))
+	}, "send bgp", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}))
 	s := &Server{subscriptions: newSubscriptionManager(), dispatcher: d}
 	s.ctx, s.cancel = context.WithCancel(t.Context())
 	defer s.cancel()

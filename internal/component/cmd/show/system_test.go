@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -198,7 +199,7 @@ func TestShowSystemSubsystemListIsTheOnlySubsystemList(t *testing.T) {
 	require.NoError(t, pm.Add(extProc.Key(), extProc))
 
 	srv.SetProcessManagerForTest(pm)
-	ctx := &pluginserver.CommandContext{Server: srv}
+	ctx := &plugindispatch.CommandContext{Server: srv}
 
 	showResp, err := srv.Dispatcher().Dispatch(ctx, "show system subsystem list")
 	require.NoError(t, err)

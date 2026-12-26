@@ -64,7 +64,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/ipc"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -140,7 +140,7 @@ func Validate(root string) (ValidationResult, error) {
 	sortCommands(commands)
 
 	// Collect the registered handlers.
-	rpcs := pluginserver.AllBuiltinRPCs()
+	rpcs := plugindispatch.AllBuiltinRPCs()
 	handlerSet := make(map[string]bool, len(rpcs))
 	var handlers []string
 	var skipped []string
@@ -351,7 +351,7 @@ func contractSatisfied(result *ValidationResult) bool {
 }
 
 // foreignPrefixes names every registration whose wire-method prefix is not the
-// one pluginserver.OwnerPrefix derives from the package that registered it,
+// one plugindispatch.OwnerPrefix derives from the package that registered it,
 // and every registration from a package that owns no prefix at all. The
 // derivation is the whole rule: there is no table of owners to keep, so a
 // subsystem cannot declare under another's prefix and a clash between two
@@ -359,7 +359,7 @@ func contractSatisfied(result *ValidationResult) bool {
 func foreignPrefixes(rpcs []registration) []string {
 	var violations []string
 	for _, rpc := range rpcs {
-		owned, err := pluginserver.OwnerPrefix(rpc.registrar)
+		owned, err := plugindispatch.OwnerPrefix(rpc.registrar)
 		if err != nil {
 			violations = append(violations, rpc.method+" ("+err.Error()+")")
 			continue
@@ -388,7 +388,7 @@ type registration struct {
 }
 
 // registrations reads the method and the stamped registrar of each builtin.
-func registrations(rpcs []pluginserver.RPCRegistration) []registration {
+func registrations(rpcs []plugindispatch.RPCRegistration) []registration {
 	out := make([]registration, 0, len(rpcs))
 	for i := range rpcs {
 		out = append(out, registration{method: rpcs[i].WireMethod, registrar: rpcs[i].Registrar()})
@@ -397,7 +397,7 @@ func registrations(rpcs []pluginserver.RPCRegistration) []registration {
 }
 
 // foreignCommandPrefixes names every ze:command node that no builtin handler
-// serves and whose wire-method prefix is not the one pluginserver.OwnerPrefix
+// serves and whose wire-method prefix is not the one plugindispatch.OwnerPrefix
 // derives from the package that registered the node's YANG module. Such a
 // command is answered by a local CLI handler or by a plugin process, so no
 // RPCRegistration carries a registrar for it: the module's registrar is its
@@ -417,7 +417,7 @@ func foreignCommandPrefixes(commands []CommandEntry, served map[string]bool,
 				" was registered by no package)")
 			continue
 		}
-		owned, err := pluginserver.OwnerPrefix(registrar)
+		owned, err := plugindispatch.OwnerPrefix(registrar)
 		if err != nil {
 			violations = append(violations, cmd.WireMethod+" (module "+cmd.Module+": "+err.Error()+")")
 			continue

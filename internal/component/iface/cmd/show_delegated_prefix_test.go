@@ -8,7 +8,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // standInDelegatedPrefixes replaces forwardDelegatedPrefixes with a stand-in
@@ -18,7 +18,7 @@ func standInDelegatedPrefixes(t *testing.T, resp *plugin.Response, err error) *s
 	saved := forwardDelegatedPrefixes
 	t.Cleanup(func() { forwardDelegatedPrefixes = saved })
 	asked := new(string)
-	forwardDelegatedPrefixes = func(_ *pluginserver.CommandContext) (*plugin.Response, error) {
+	forwardDelegatedPrefixes = func(_ *plugindispatch.CommandContext) (*plugin.Response, error) {
 		*asked = iface.DelegatedPrefixCommand
 		return resp, err
 	}
@@ -44,7 +44,7 @@ func TestShowInterfaceDelegatedPrefixAsksThePluginProcess(t *testing.T) {
 	}
 	asked := standInDelegatedPrefixes(t, &plugin.Response{Status: plugin.StatusDone, Data: rawJSON(t, sample)}, nil)
 
-	resp, err := handleShowInterfaceDelegatedPrefix(&pluginserver.CommandContext{}, commandtest.Args())
+	resp, err := handleShowInterfaceDelegatedPrefix(&plugindispatch.CommandContext{}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -81,8 +81,8 @@ func TestShowInterfaceDelegatedPrefixAsksThePluginProcess(t *testing.T) {
 // process serves the command: it names the missing plugin and the command
 // that starts it, never an empty list that reads as "no delegations".
 func TestShowInterfaceDelegatedPrefixPluginAbsent(t *testing.T) {
-	standInDelegatedPrefixes(t, nil, pluginserver.ErrUnknownCommand)
-	resp, err := handleShowInterfaceDelegatedPrefix(&pluginserver.CommandContext{}, commandtest.Args())
+	standInDelegatedPrefixes(t, nil, plugindispatch.ErrUnknownCommand)
+	resp, err := handleShowInterfaceDelegatedPrefix(&plugindispatch.CommandContext{}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -101,10 +101,10 @@ func TestShowInterfaceDelegatedPrefixPluginAbsent(t *testing.T) {
 func TestShowInterfacePPPoEClientRefusalUnchanged(t *testing.T) {
 	saved := forwardPPPoEClients
 	t.Cleanup(func() { forwardPPPoEClients = saved })
-	forwardPPPoEClients = func(_ *pluginserver.CommandContext) (*plugin.Response, error) {
-		return nil, pluginserver.ErrUnknownCommand
+	forwardPPPoEClients = func(_ *plugindispatch.CommandContext) (*plugin.Response, error) {
+		return nil, plugindispatch.ErrUnknownCommand
 	}
-	resp, err := handleShowInterfacePPPoEClient(&pluginserver.CommandContext{}, commandtest.Args())
+	resp, err := handleShowInterfacePPPoEClient(&plugindispatch.CommandContext{}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}

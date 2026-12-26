@@ -10,7 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -142,7 +142,7 @@ func getActiveTelemetrySnapshot() (VPPTelemetryStatus, bool) {
 	return fn()
 }
 
-func handleShowVPP(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowVPP(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	settings, _ := getActiveVPPSettings()
 	conn := GetActiveConnector()
 	statsConnected := GetActiveStatsProvider() != nil

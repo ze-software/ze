@@ -62,9 +62,9 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginprocess "github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/parse"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -1289,10 +1289,10 @@ func parseLabelStack(args []string) ([]uint32, int, error) {
 }
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-update", Handler: handleUpdate, RequiresSelector: true, AcceptsDestinationSession: true},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-update", Handler: handleUpdate, RequiresSelector: true, AcceptsDestinationSession: true},
 	)
-	pluginserver.RegisterPluginCleanup(clearCursorsOf)
+	plugindispatch.RegisterPluginCleanup(clearCursorsOf)
 }
 
 // The leaves of the update container (ze-update-cmd.yang). message carries
@@ -1311,8 +1311,8 @@ const (
 // The message is the words the operator typed joined by one space, so splitting
 // it on white space answers those words again; no word of any encoding's
 // grammar holds a space.
-func handleUpdate(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPConsequence)
+func handleUpdate(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPConsequence)
 	if err != nil {
 		return errResp, err
 	}
@@ -1345,7 +1345,7 @@ func handleUpdate(ctx *pluginserver.CommandContext, validated command.ValidatedA
 // table stays the dispatch; TestUpdateEncodingsMatchTheYANGModel holds the two
 // together.
 // enumeration: gated by TestUpdateEncodingsMatchTheYANGModel
-var updateEncodings = map[string]func(*pluginserver.CommandContext, []string) (*plugin.Response, error){
+var updateEncodings = map[string]func(*plugindispatch.CommandContext, []string) (*plugin.Response, error){
 	"text":   handleUpdateText,
 	"hex":    handleUpdateHex,
 	"b64":    handleUpdateB64,
@@ -1398,7 +1398,7 @@ func parseSendableUpdateText(args []string, allowASSet bool) (*bgptypes.UpdateTe
 // RFC 4271 Section 4.3: UPDATE Message Format.
 // RFC 4724 Section 2: End-of-RIB marker.
 // RFC 9774 Section 3: AS_SET origination restricted to verified ze exabgp plugin processes.
-func handleUpdateText(ctx *pluginserver.CommandContext, args []string) (*plugin.Response, error) {
+func handleUpdateText(ctx *plugindispatch.CommandContext, args []string) (*plugin.Response, error) {
 	var proc *pluginprocess.Process
 	if ctx != nil {
 		proc = ctx.Process
@@ -1463,7 +1463,7 @@ func handleUpdateText(ctx *pluginserver.CommandContext, args []string) (*plugin.
 
 // DispatchNLRIGroups sends NLRI groups to the reactor for announce/withdraw.
 // Returns response with counts and any warnings, or error response.
-func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRIGroup) (*plugin.Response, error) {
+func DispatchNLRIGroups(ctx *plugindispatch.CommandContext, groups []bgptypes.NLRIGroup) (*plugin.Response, error) {
 	bgpReactor, errResp, bgpErr := requireBGPReactor(ctx)
 	if bgpErr != nil {
 		return errResp, bgpErr

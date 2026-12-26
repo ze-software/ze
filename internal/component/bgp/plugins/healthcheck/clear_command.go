@@ -7,7 +7,7 @@ package healthcheck
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -23,8 +23,8 @@ const (
 // dispatcher judges the line against the node's name leaf, so a word typed
 // after the probe name is refused before this runs, and the proxy hands the
 // plugin the one word its handler reads (handleReset).
-func clearCommandRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func clearCommandRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireClearHealthcheck,
 		Handler:       forwardClearHealthcheck,
 		PluginCommand: cmdClearHealthcheck,
@@ -36,7 +36,7 @@ func clearCommandRPC() pluginserver.RPCRegistration {
 //
 // It MUST forward, never dispatch: dispatching the same command string would
 // route it straight back to this handler and recurse.
-func forwardClearHealthcheck(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardClearHealthcheck(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	name, found := validated.Value(leafProbeName)
 	if !found {
 		return plugin.OperatorErrorResponse(opererr.New(

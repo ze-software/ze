@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -197,7 +198,7 @@ func TestShowDataCatPipeRegistrationAndNotReadOnly(t *testing.T) {
 	}
 	t.Cleanup(srv.Stop)
 
-	deniedResp, deniedErr := srv.Dispatcher().Dispatch(&pluginserver.CommandContext{
+	deniedResp, deniedErr := srv.Dispatcher().Dispatch(&plugindispatch.CommandContext{
 		Server: srv, Username: "reader", Authorizer: dataCatAuthPolicy{edit: false},
 		RequestContext: t.Context(), Sender: plugin.OperatorSender(),
 	}, "show data cat | limit key meta/blob")
@@ -205,11 +206,11 @@ func TestShowDataCatPipeRegistrationAndNotReadOnly(t *testing.T) {
 		t.Fatalf("read-only dispatch = (%+v, %v); want ErrUnauthorized with no data", deniedResp, deniedErr)
 	}
 
-	editResp, editErr := srv.Dispatcher().Dispatch(&pluginserver.CommandContext{
+	editResp, editErr := srv.Dispatcher().Dispatch(&plugindispatch.CommandContext{
 		Server: srv, Username: "editor", Authorizer: dataCatAuthPolicy{edit: true},
 		RequestContext: t.Context(), Sender: plugin.OperatorSender(),
 	}, "show data cat")
-	if errors.Is(editErr, pluginserver.ErrUnauthorized) || editResp == nil || editResp.Status != plugin.StatusError || !strings.Contains(editResp.Error, showDataCatFix) {
+	if errors.Is(editErr, plugindispatch.ErrUnauthorized) || editResp == nil || editResp.Status != plugin.StatusError || !strings.Contains(editResp.Error, showDataCatFix) {
 		t.Fatalf("edit-authorized bare dispatch = (%+v, %v); want handler refusal naming %q", editResp, editErr, showDataCatFix)
 	}
 }

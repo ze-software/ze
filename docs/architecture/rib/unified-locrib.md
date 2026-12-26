@@ -735,7 +735,7 @@ failed answer pass untouched, and a walk that did not run to its end states no
 counter, because the rows that arrived are not the whole answer.
 <!-- source: internal/core/rib/ribrows/counter.go -- Counter, Selection -->
 <!-- source: internal/component/sysrib/show_rib_finisher.go -- showRIBFinisher, showRIBRows -->
-<!-- source: internal/component/plugin/server/provider_finish.go -- finishProviderAnswer, finishedRecords -->
+<!-- source: internal/component/plugin/dispatch/provider_finish.go -- finishProviderAnswer, finishedRecords -->
 
 A provider whose own view narrows its rows, as static's `| skipped` keeps the
 routes the plugin could not program, takes that view out of the line before it

@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/resolve"
 	"github.com/ze-software/ze/internal/component/resolve/cache"
 	"github.com/ze-software/ze/internal/component/resolve/cymru"
@@ -27,15 +27,15 @@ import (
 
 // lookupDispatcher answers a dispatcher loaded the way the daemon loads its
 // builtins, with r as the resolvers its handlers ask.
-func lookupDispatcher(t *testing.T, r *resolve.Resolvers) *pluginserver.Dispatcher {
+func lookupDispatcher(t *testing.T, r *resolve.Resolvers) *plugindispatch.Dispatcher {
 	t.Helper()
 	saved := resolvers
 	SetResolvers(r)
 	t.Cleanup(func() { SetResolvers(saved) })
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load the embedded YANG modules")
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(d, yang.WireMethodToPath(loader),
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(d, yang.WireMethodToPath(loader),
 		yang.PathToDescription(loader), yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)))
 	return d
 }
@@ -95,7 +95,7 @@ func TestIRRLookupsTakeAnASSet(t *testing.T) {
 	} {
 		for _, words := range []string{" AS-TEST", " as-set AS-TEST"} {
 			t.Run(tc.command+words, func(t *testing.T) {
-				resp, err := d.Dispatch(&pluginserver.CommandContext{}, tc.command+words)
+				resp, err := d.Dispatch(&plugindispatch.CommandContext{}, tc.command+words)
 				require.NoError(t, err)
 				require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 				data, isMap := resp.Data.(plugin.Map)
@@ -104,7 +104,7 @@ func TestIRRLookupsTakeAnASSet(t *testing.T) {
 			})
 		}
 		t.Run(tc.command+" bare", func(t *testing.T) {
-			_, err := d.Dispatch(&pluginserver.CommandContext{}, tc.command)
+			_, err := d.Dispatch(&plugindispatch.CommandContext{}, tc.command)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "as-set")
 		})
@@ -126,7 +126,7 @@ func TestCymruLookupTakesTheASNKeyword(t *testing.T) {
 	require.NoError(t, err)
 	d := lookupDispatcher(t, &resolve.Resolvers{Cymru: client})
 	for _, line := range []string{"resolve cymru asn-name 65001", "resolve cymru asn-name asn 65001"} {
-		resp, err := d.Dispatch(&pluginserver.CommandContext{}, line)
+		resp, err := d.Dispatch(&plugindispatch.CommandContext{}, line)
 		require.NoError(t, err, line)
 		require.Equal(t, plugin.StatusDone, resp.Status, "%s: %s", line, resp.Error)
 	}

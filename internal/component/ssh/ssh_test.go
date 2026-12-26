@@ -33,7 +33,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -704,7 +704,7 @@ func TestSSHSessionAuthorizationIsBoundToAuthenticationResult(t *testing.T) {
 		return func(input string) (*plugin.RenderedResponse, error) {
 			result := &plugin.RenderedResponse{Output: "allowed"}
 			if !authorizer.Authorize(username, remoteAddr, input, strings.HasPrefix(input, "show ")) {
-				return result, pluginserver.ErrUnauthorized
+				return result, plugindispatch.ErrUnauthorized
 			}
 			return result, nil
 		}

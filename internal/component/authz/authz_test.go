@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/aaa"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // VALIDATES: Profile evaluation returns correct action for matching entries.
@@ -714,10 +714,10 @@ func TestInjectDeniedReadOnly(t *testing.T) {
 	}
 
 	// Pin the premise: inject dispatches with isReadOnly=false, so the true path is the Edit section.
-	if pluginserver.IsReadOnlyPath(v4) {
+	if plugindispatch.IsReadOnlyPath(v4) {
 		t.Fatalf("IsReadOnlyPath(%q) = true, want false (inject dispatches with isReadOnly=false)", v4)
 	}
-	if pluginserver.IsReadOnlyPath(v6) {
+	if plugindispatch.IsReadOnlyPath(v6) {
 		t.Fatalf("IsReadOnlyPath(%q) = true, want false", v6)
 	}
 
@@ -743,7 +743,7 @@ func TestV3InjectDeniedReadOnly(t *testing.T) {
 	}
 
 	// Pin the premise and guard the true (isReadOnly=false / Edit) production path.
-	if pluginserver.IsReadOnlyPath(v6) {
+	if plugindispatch.IsReadOnlyPath(v6) {
 		t.Fatalf("IsReadOnlyPath(%q) = true, want false (inject dispatches with isReadOnly=false)", v6)
 	}
 	s := NewStore()
@@ -1402,7 +1402,7 @@ func TestStoreAuthorizerBoundProfilesDoNotCrossSessions(t *testing.T) {
 func TestBuiltinReadOnlyProfileDeniesEverySendByDefault(t *testing.T) {
 	const sendRaw = "send bgp 192.0.2.1 raw hex 00"
 
-	if pluginserver.IsReadOnlyPath(sendRaw) {
+	if plugindispatch.IsReadOnlyPath(sendRaw) {
 		t.Fatalf("IsReadOnlyPath(%q) = true, want false: a send writes to a wire", sendRaw)
 	}
 

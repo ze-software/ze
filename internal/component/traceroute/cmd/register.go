@@ -20,21 +20,21 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 
 	"github.com/ze-software/ze/internal/component/command/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-traceroute:show-traceroute", Handler: handleTraceroute},
-		pluginserver.RPCRegistration{WireMethod: "ze-traceroute:show-probe-round", Handler: handleProbeRound},
-		pluginserver.RPCRegistration{WireMethod: "ze-traceroute:monitor-traceroute", Handler: handleMonitorTraceroute},
-		pluginserver.RPCRegistration{WireMethod: "ze-traceroute:resolve-traceroute", Handler: handleResolveTraceroute},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-traceroute:show-traceroute", Handler: handleTraceroute},
+		plugindispatch.RPCRegistration{WireMethod: "ze-traceroute:show-probe-round", Handler: handleProbeRound},
+		plugindispatch.RPCRegistration{WireMethod: "ze-traceroute:monitor-traceroute", Handler: handleMonitorTraceroute},
+		plugindispatch.RPCRegistration{WireMethod: "ze-traceroute:resolve-traceroute", Handler: handleResolveTraceroute},
 	)
 	// The streaming route of `monitor traceroute` (`ze cli -c`, SSH exec). The
 	// TUI opens the traceroute view first, and `ze monitor traceroute` runs
 	// monitorTracerouteLocal.
-	pluginserver.RegisterStreamingHandler("monitor traceroute", pluginserver.OneShotSample, streamMonitorTraceroute)
+	plugindispatch.RegisterStreamingHandler("monitor traceroute", plugindispatch.OneShotSample, streamMonitorTraceroute)
 
 	// Display metadata for `show traceroute`, `show probe-round`, and column
 	// order for `monitor traceroute` (which already declares ShapeTab and

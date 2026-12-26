@@ -13,7 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
 )
@@ -35,8 +35,8 @@ const (
 // show_rib_pipes.go), which it rewrites into a pipe operation and hands on.
 // show rib rpf declares its two keyword leaves, family and address, which the
 // dispatcher judges against their YANG types before the proxy forwards them.
-func showCommandRPCs() []pluginserver.RPCRegistration {
-	return []pluginserver.RPCRegistration{
+func showCommandRPCs() []plugindispatch.RPCRegistration {
+	return []plugindispatch.RPCRegistration{
 		{WireMethod: "ze-sysrib:show-rib", Handler: forwardShowRIB, PluginCommand: cmdShowRIB},
 		{WireMethod: "ze-sysrib:show-rib-rpf", Handler: forwardShowRIBRPF, PluginCommand: cmdShowRIBRPF},
 		{WireMethod: "ze-sysrib:show-rib-nexthop", Handler: forwardShow(cmdShowRIBNexthop), PluginCommand: cmdShowRIBNexthop},
@@ -46,8 +46,8 @@ func showCommandRPCs() []pluginserver.RPCRegistration {
 // forwardShow answers the proxy handler of one system RIB show command: it
 // forwards no word, and the declared operations travel with the context
 // (CommandContext.PipeOperations).
-func forwardShow(name string) pluginserver.Handler {
-	return func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShow(name string) plugindispatch.Handler {
+	return func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return forwardShowWords(ctx, name, nil)
 	}
 }
@@ -58,7 +58,7 @@ func forwardShow(name string) pluginserver.Handler {
 // number alone, and a forked system RIB holds no names at all. So the name lists
 // the table that `| limit table-id` lists, and `show network instance <name>
 // rib` refuses the name of another table as it refuses its number.
-func forwardShowRIB(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRIB(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return forwardShow(cmdShowRIB)(ctx, validated)
@@ -76,7 +76,7 @@ func forwardShowRIB(ctx *pluginserver.CommandContext, validated command.Validate
 
 // forwardShowRIBRPF forwards show rib rpf with its two leaves, keyword before
 // value, in the order the plugin reads them (rpfArgs).
-func forwardShowRIBRPF(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRIBRPF(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	familyName, hasFamily := validated.Value(rpfLeafFamily)
 	// refuse-by-default: guards forwardShowRIBRPF -- the family leaf is mandatory in the YANG node, so a line without it reached the proxy unjudged.
 	if !hasFamily {
@@ -94,7 +94,7 @@ func forwardShowRIBRPF(ctx *pluginserver.CommandContext, validated command.Valid
 
 // forwardShowWords forwards one system RIB show command with the words its
 // plugin handler reads.
-func forwardShowWords(ctx *pluginserver.CommandContext, name string, words []string) (*plugin.Response, error) {
+func forwardShowWords(ctx *plugindispatch.CommandContext, name string, words []string) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

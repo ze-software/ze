@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // routeFaultsPath is the command the model routes are judged for in these
@@ -114,11 +115,11 @@ func TestRoutesRestateArgumentFaultsAlike(t *testing.T) {
 	withRouteFaultsModel(t)
 
 	t.Run("plugin process (R9)", func(t *testing.T) {
-		d := NewDispatcher()
-		cmd := &RegisteredCommand{Name: routeFaultsPath, LowerName: routeFaultsPath}
+		d := dispatch.NewDispatcher()
+		cmd := &dispatch.RegisteredCommand{Name: routeFaultsPath, LowerName: routeFaultsPath}
 		requireRouteRefusals(t, func(args []string) error {
 			resp, err := d.routeToProcess(nil, cmd, args, "*")
-			require.False(t, errors.Is(err, ErrPluginProcessNotRunning), "a refused line reached the process lookup")
+			require.False(t, errors.Is(err, dispatch.ErrPluginProcessNotRunning), "a refused line reached the process lookup")
 			require.NotNil(t, resp)
 			assert.Equal(t, err.Error(), resp.Error, "the response carries the refusal the error does")
 			return err
@@ -141,9 +142,9 @@ func TestRoutesRestateArgumentFaultsAlike(t *testing.T) {
 		})
 		t.Cleanup(func() { command.ReplaceArgDefSourceForTest(replaced) })
 
-		d := NewDispatcher()
-		cmd := &RegisteredCommand{Name: selectorPath, LowerName: selectorPath}
-		ctx := &CommandContext{Selectors: map[string]string{selectorLeaf: "192.0.2.7"}}
+		d := dispatch.NewDispatcher()
+		cmd := &dispatch.RegisteredCommand{Name: selectorPath, LowerName: selectorPath}
+		ctx := &dispatch.CommandContext{Selectors: map[string]string{dispatch.SelectorLeaf: "192.0.2.7"}}
 		_, err := d.routeToProcess(ctx, cmd, nil, "192.0.2.7")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(),
@@ -151,7 +152,7 @@ func TestRoutesRestateArgumentFaultsAlike(t *testing.T) {
 	})
 
 	t.Run("subsystem", func(t *testing.T) {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		handler := NewSubsystemHandler(SubsystemConfig{Name: "test"})
 		handler.commands = []string{routeFaultsPath}
 		requireRouteRefusals(t, func(args []string) error {
@@ -159,15 +160,15 @@ func TestRoutesRestateArgumentFaultsAlike(t *testing.T) {
 			for _, arg := range args {
 				line += " " + arg
 			}
-			_, err := d.dispatchSubsystem(&CommandContext{}, handler, line)
+			_, err := d.DispatchSubsystem(&dispatch.CommandContext{}, handler, line)
 			require.False(t, errors.Is(err, ErrSubsystemNotRunning), "a refused line reached the subsystem")
 			return err
 		})
 	})
 
 	t.Run("RPC wrapper (R4)", func(t *testing.T) {
-		s := &Server{dispatcher: NewDispatcher()}
-		rpcHandler := s.wrapHandler(func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		s := &Server{dispatcher: dispatch.NewDispatcher()}
+		rpcHandler := s.wrapHandler(func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			t.Error("handler must not run on a refused line")
 			return &plugin.Response{Status: plugin.StatusDone}, nil
 		}, routeFaultsPath, true)
@@ -180,19 +181,11 @@ func TestRoutesRestateArgumentFaultsAlike(t *testing.T) {
 	})
 
 	t.Run("SSH streaming (R8)", func(t *testing.T) {
-		streamingHandlersMu.Lock()
-		saved := streamingHandlers
-		streamingHandlers = make(map[string]streamingRegistration)
-		streamingHandlersMu.Unlock()
-		t.Cleanup(func() {
-			streamingHandlersMu.Lock()
-			streamingHandlers = saved
-			streamingHandlersMu.Unlock()
-		})
-		RegisterStreamingHandler(routeFaultsPath, OneShotSample, func(context.Context, *Server, io.Writer, string, command.ValidatedArgs) error {
+		dispatch.RegisterStreamingHandler(routeFaultsPath, dispatch.OneShotSample, func(context.Context, dispatch.Runtime, io.Writer, string, command.ValidatedArgs) error {
 			t.Error("handler must not run on a refused line")
 			return nil
 		})
+		t.Cleanup(func() { dispatch.UnregisterStreamingHandler(routeFaultsPath) })
 		requireRouteRefusals(t, func(args []string) error {
 			line := routeFaultsPath
 			for _, arg := range args {
@@ -205,11 +198,11 @@ func TestRoutesRestateArgumentFaultsAlike(t *testing.T) {
 	})
 
 	t.Run("Dispatch, the reference", func(t *testing.T) {
-		d := NewDispatcher()
-		require.NoError(t, d.RegisterWithOptions(routeFaultsPath, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		d := dispatch.NewDispatcher()
+		require.NoError(t, d.RegisterWithOptions(routeFaultsPath, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			t.Error("handler must not run on a refused line")
 			return &plugin.Response{Status: plugin.StatusDone}, nil
-		}, "Show route faults", RegisterOptions{ReadOnly: true, ArgDefs: []command.ArgDef{
+		}, "Show route faults", dispatch.RegisterOptions{ReadOnly: true, ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewUintArg("asn", 32, nil, command.ArgOptions{Mandatory: true})),
 			commandtest.Must(command.NewUintArg("hold-time", 16, nil, command.ArgOptions{Mandatory: true})),
 			commandtest.Must(command.NewStringArg("router-id", nil, nil, command.ArgOptions{})),
@@ -219,7 +212,7 @@ func TestRoutesRestateArgumentFaultsAlike(t *testing.T) {
 			for _, arg := range args {
 				line += " " + arg
 			}
-			_, err := d.Dispatch(&CommandContext{}, line)
+			_, err := d.Dispatch(&dispatch.CommandContext{}, line)
 			return err
 		})
 	})
@@ -254,13 +247,13 @@ func TestDispatcherRestatesOneValueFault(t *testing.T) {
 		"  b64  Base64 text\n" +
 		"fix: show demo raw <hex|b64> DEADBEEF"
 
-	d := NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions(path, func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions(path, func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("handler must not run on a refused line")
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Demo", RegisterOptions{ArgDefs: defs, ReadOnly: true}))
+	}, "Demo", dispatch.RegisterOptions{ArgDefs: defs, ReadOnly: true}))
 
-	resp, err := d.Dispatch(&CommandContext{}, path+" gzip DEADBEEF")
+	resp, err := d.Dispatch(&dispatch.CommandContext{}, path+" gzip DEADBEEF")
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, want, err.Error(), "the dispatcher restates the one fault")

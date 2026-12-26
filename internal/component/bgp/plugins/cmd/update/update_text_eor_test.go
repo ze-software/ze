@@ -6,11 +6,12 @@ package update
 import (
 	"testing"
 
-	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // TestHandleUpdateTextEORPicksTheReactorCall pins which reactor entry an
@@ -36,7 +37,7 @@ func TestHandleUpdateTextEORPicksTheReactorCall(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			reactor := &mockReactorBatch{}
-			ctx := &pluginserver.CommandContext{
+			ctx := &plugindispatch.CommandContext{
 				Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 				Peer:   "10.0.0.2",
 				Meta:   tt.meta,

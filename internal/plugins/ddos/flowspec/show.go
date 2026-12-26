@@ -9,7 +9,7 @@ package flowspec
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -27,7 +27,7 @@ func init() {
 	})
 	command.RegisterAddressFields([]string{cmdShowDdosFlowspec})
 
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{
 		WireMethod: "ze-ddos:show-flowspec",
 		Handler:    handleShowDdosFlowspec,
 	})
@@ -35,7 +35,7 @@ func init() {
 
 // handleShowDdosFlowspec reports whether an upstream FlowSpec rule is currently
 // announced, the target vector it covers, and whether the leak-probe is running.
-func handleShowDdosFlowspec(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowDdosFlowspec(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	r := activeResponder.Load()
 	if r == nil {
 		return &plugin.Response{

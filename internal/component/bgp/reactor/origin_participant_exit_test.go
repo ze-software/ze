@@ -19,6 +19,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -843,7 +844,7 @@ func TestCommandContextOriginIdentityWithdrawnOnProcessExit(t *testing.T) {
 
 	announceViaCommandContext := func(proc *process.Process, prefixStr, nextHopStr string) {
 		t.Helper()
-		cmdCtx := &pluginserver.CommandContext{
+		cmdCtx := &plugindispatch.CommandContext{
 			Server:         srv,
 			Process:        proc,
 			RequestContext: f.ctx,

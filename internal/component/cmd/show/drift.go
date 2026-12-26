@@ -7,7 +7,7 @@ package show
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -35,7 +35,7 @@ func extractSubsystemPipeTarget(validated command.ValidatedArgs) (name string, p
 // handleShowSystemDrift runs read-only dataplane drift checks across every
 // registered subsystem, or one subsystem when narrowed with `| limit
 // subsystem <name>`.
-func handleShowSystemDrift(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemDrift(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	subsystem, hasSubsystem, refusal := extractSubsystemPipeTarget(validated)
 	if refusal != nil {
 		return refusal, nil

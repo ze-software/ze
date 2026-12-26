@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -49,7 +49,7 @@ type sessionMatchRequest struct {
 }
 
 // handleSessionTeardownUser serves `clear l2tp session user <name>`.
-func handleSessionTeardownUser(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSessionTeardownUser(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	request, refusal := parseSessionTeardownUser(validated.Tokens())
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -58,7 +58,7 @@ func handleSessionTeardownUser(ctx *pluginserver.CommandContext, validated comma
 }
 
 // handleSessionTeardownAddress serves `clear l2tp session address <ipv4>`.
-func handleSessionTeardownAddress(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSessionTeardownAddress(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	request, refusal := parseSessionTeardownAddress(validated.Tokens())
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -138,7 +138,7 @@ func (request sessionMatchRequest) withAudit(args []string) (sessionMatchRequest
 // Disconnect-NAK with Error-Cause 508 (Multiple Session Selection
 // Unsupported) and ends none of them. This command refuses too, and lists one
 // clear by ID for each match, so the operator chooses.
-func teardownMatchedSession(ctx *pluginserver.CommandContext, request sessionMatchRequest) (*plugin.Response, error) {
+func teardownMatchedSession(ctx *plugindispatch.CommandContext, request sessionMatchRequest) (*plugin.Response, error) {
 	service := l2tp.LookupService()
 	if service == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -199,7 +199,7 @@ func sessionMatchAmbiguity(request sessionMatchRequest, matched []l2tp.SessionSn
 
 // completeSessionTeardownUser offers the user names of live sessions, then the
 // audit keywords not yet typed.
-func completeSessionTeardownUser(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
+func completeSessionTeardownUser(_ plugindispatch.Runtime, completed []string) []plugindispatch.Completion {
 	return completeSessionMatch(completed, "Live subscriber user name.", func(session *l2tp.SessionSnapshot) string {
 		return session.Username
 	})
@@ -207,7 +207,7 @@ func completeSessionTeardownUser(_ *pluginserver.Server, completed []string) []p
 
 // completeSessionTeardownAddress offers the assigned IPv4 addresses of live
 // sessions, then the audit keywords not yet typed.
-func completeSessionTeardownAddress(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
+func completeSessionTeardownAddress(_ plugindispatch.Runtime, completed []string) []plugindispatch.Completion {
 	return completeSessionMatch(completed, "Live subscriber IPv4 address.", func(session *l2tp.SessionSnapshot) string {
 		if !session.AssignedAddr.Is4() {
 			return ""
@@ -219,7 +219,7 @@ func completeSessionTeardownAddress(_ *pluginserver.Server, completed []string) 
 // completeSessionMatch reads the cold inventory only. value answers the
 // selector a row offers, or empty for a row that offers none. Walks are
 // bounded by the completed tokens and the snapshot's rows.
-func completeSessionMatch(completed []string, help string, value func(*l2tp.SessionSnapshot) string) []pluginserver.Completion {
+func completeSessionMatch(completed []string, help string, value func(*l2tp.SessionSnapshot) string) []plugindispatch.Completion {
 	if len(completed) == 0 {
 		return completeSessionMatchValues(help, value)
 	}
@@ -230,8 +230,8 @@ func completeSessionMatch(completed []string, help string, value func(*l2tp.Sess
 	for _, token := range completed[1:] {
 		seen[token] = true
 	}
-	var candidates []pluginserver.Completion
-	for _, candidate := range []pluginserver.Completion{
+	var candidates []plugindispatch.Completion
+	for _, candidate := range []plugindispatch.Completion{
 		{Value: kwActor, ShortHelp: "Record the disconnect request's actor label."},
 		{Value: kwReason, ShortHelp: "Record the disconnect reason."},
 		{Value: kwCause, ShortHelp: "Record the RADIUS disconnect cause."},
@@ -244,7 +244,7 @@ func completeSessionMatch(completed []string, help string, value func(*l2tp.Sess
 	return candidates
 }
 
-func completeSessionMatchValues(help string, value func(*l2tp.SessionSnapshot) string) []pluginserver.Completion {
+func completeSessionMatchValues(help string, value func(*l2tp.SessionSnapshot) string) []plugindispatch.Completion {
 	service := l2tp.LookupService()
 	if service == nil {
 		return nil
@@ -252,14 +252,14 @@ func completeSessionMatchValues(help string, value func(*l2tp.SessionSnapshot) s
 	snapshot := service.Snapshot()
 	offering := l2tp.MatchSessions(&snapshot, func(session *l2tp.SessionSnapshot) bool { return value(session) != "" })
 	seen := make(map[string]bool, len(offering))
-	var candidates []pluginserver.Completion
+	var candidates []plugindispatch.Completion
 	for index := range offering {
 		offered := value(&offering[index])
 		if seen[offered] {
 			continue
 		}
 		seen[offered] = true
-		candidates = append(candidates, pluginserver.Completion{Value: offered, ShortHelp: help})
+		candidates = append(candidates, plugindispatch.Completion{Value: offered, ShortHelp: help})
 	}
 	return candidates
 }

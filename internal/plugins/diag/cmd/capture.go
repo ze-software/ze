@@ -7,10 +7,10 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
-func handleShowCapture(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowCapture(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	protocol, named := validated.Keyed("protocol")
 	if !named {
 		// A bare protocol selects the same capture. A peer named "bgp" or
@@ -42,7 +42,7 @@ func handleShowCapture(ctx *pluginserver.CommandContext, validated command.Valid
 	captureL2TPInto(result, protocol, limit, tunnelIDFilter, peerFilter)
 
 	if protocol == "" || protocol == capBGP {
-		reactor, _, noBGP := pluginserver.RequireBGP(ctx, noBGPToCapture)
+		reactor, _, noBGP := plugindispatch.RequireBGP(ctx, noBGPToCapture)
 		if noBGP == nil {
 			if cp, ok := reactor.(plugin.BGPCaptureProvider); ok {
 				entries := cp.BGPCaptureSnapshot(limit, peerFilter)

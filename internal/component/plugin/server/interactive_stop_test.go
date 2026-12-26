@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
@@ -28,8 +29,8 @@ func TestSessionsEndAtServerStop(t *testing.T) {
 	var handles []*fakeInteractiveHandle
 	var handlesMu sync.Mutex
 
-	err := RegisterInteractiveHandler(prefix, InteractiveOneShotBounded, func(_ context.Context, _ *Server, _ InteractiveRequest, ioSink InteractiveSessionIO) (InteractiveSessionHandle, error) {
-		h := newFakeInteractiveHandle(DefaultInteractiveLimits(), ioSink)
+	err := dispatch.RegisterInteractiveHandler(prefix, dispatch.InteractiveOneShotBounded, func(_ context.Context, _ dispatch.Runtime, _ dispatch.InteractiveRequest, ioSink dispatch.InteractiveSessionIO) (dispatch.InteractiveSessionHandle, error) {
+		h := newFakeInteractiveHandle(dispatch.DefaultInteractiveLimits(), ioSink)
 		h.waitHook = func() {
 			<-h.closed
 			relaysFinished.Add(1)
@@ -42,7 +43,7 @@ func TestSessionsEndAtServerStop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RegisterInteractiveHandler: %v", err)
 	}
-	t.Cleanup(func() { UnregisterInteractiveHandler(prefix) })
+	t.Cleanup(func() { dispatch.UnregisterInteractiveHandler(prefix) })
 
 	srv, err := NewServer(&ServerConfig{}, nil)
 	if err != nil {
@@ -54,12 +55,12 @@ func TestSessionsEndAtServerStop(t *testing.T) {
 	}
 	srv.Dispatcher().SetAuditRecorder(auditLog)
 
-	ctx := &CommandContext{Server: srv, Username: "op", Surface: audit.SSH, Sender: plugin.OperatorSender()}
-	s1, err := srv.Sessions().Open(ctx, InteractiveOpenOptions{CommandLine: prefix})
+	ctx := &dispatch.CommandContext{Server: srv, Username: "op", Surface: audit.SSH, Sender: plugin.OperatorSender()}
+	s1, err := srv.Sessions().Open(ctx, dispatch.InteractiveOpenOptions{CommandLine: prefix})
 	if err != nil {
 		t.Fatalf("Open 1: %v", err)
 	}
-	s2, err := srv.Sessions().Open(ctx, InteractiveOpenOptions{CommandLine: prefix})
+	s2, err := srv.Sessions().Open(ctx, dispatch.InteractiveOpenOptions{CommandLine: prefix})
 	if err != nil {
 		t.Fatalf("Open 2: %v", err)
 	}
@@ -86,18 +87,18 @@ func TestSessionsEndAtServerStop(t *testing.T) {
 	if got := srv.Sessions().ActiveCount(); got != 0 {
 		t.Fatalf("ActiveCount after Stop = %d, want 0", got)
 	}
-	if reason := s1.Wait().Reason; reason != InteractiveEndDaemonStopping {
-		t.Errorf("session 1 exit reason = %s, want %s", reason, InteractiveEndDaemonStopping)
+	if reason := s1.Wait().Reason; reason != dispatch.InteractiveEndDaemonStopping {
+		t.Errorf("session 1 exit reason = %s, want %s", reason, dispatch.InteractiveEndDaemonStopping)
 	}
-	if reason := s2.Wait().Reason; reason != InteractiveEndDaemonStopping {
-		t.Errorf("session 2 exit reason = %s, want %s", reason, InteractiveEndDaemonStopping)
+	if reason := s2.Wait().Reason; reason != dispatch.InteractiveEndDaemonStopping {
+		t.Errorf("session 2 exit reason = %s, want %s", reason, dispatch.InteractiveEndDaemonStopping)
 	}
 
 	ended := auditLog.Query(audit.Filter{Action: audit.ActionSessionEnd})
 	if len(ended) != 2 {
 		t.Fatalf("session-end audit entries = %d, want 2", len(ended))
 	}
-	if _, lateErr := srv.Sessions().Open(ctx, InteractiveOpenOptions{CommandLine: prefix}); lateErr == nil {
+	if _, lateErr := srv.Sessions().Open(ctx, dispatch.InteractiveOpenOptions{CommandLine: prefix}); lateErr == nil {
 		t.Fatal("Open after Stop succeeded, want refusal")
 	}
 }

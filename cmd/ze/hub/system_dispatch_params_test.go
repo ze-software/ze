@@ -10,7 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -37,13 +37,13 @@ func TestSystemDispatchAPIParameterIsTheCommandLine(t *testing.T) {
 	require.Equal(t, "command", byPath[path][0].Name)
 
 	var received []string
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, dispatcher.RegisterWithOptions(path, func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, dispatcher.RegisterWithOptions(path, func(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		line, found := args.Value("command")
 		require.True(t, found, "the line is bound to the command leaf")
 		received = append(received, line)
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Dispatch a text command", pluginserver.RegisterOptions{ReadOnly: true, ArgDefs: yangloader.PathToArgDefs(schema)[path]}))
+	}, "Dispatch a text command", plugindispatch.RegisterOptions{ReadOnly: true, ArgDefs: yangloader.PathToArgDefs(schema)[path]}))
 
 	metadata := buildCommandMeta(dispatcher.Commands(), nil, byPath, nil, nil)
 	require.Len(t, metadata, 1)
@@ -59,7 +59,7 @@ func TestSystemDispatchAPIParameterIsTheCommandLine(t *testing.T) {
 		var output textbuf.Buffer
 		command.WriteInvocation(&output, strings.Fields(path), definitions, map[string]string{"command": line})
 		invocation := output.String()
-		response, dispatchErr := dispatcher.Dispatch(&pluginserver.CommandContext{}, invocation)
+		response, dispatchErr := dispatcher.Dispatch(&plugindispatch.CommandContext{}, invocation)
 		require.NoError(t, dispatchErr, "invocation %q", invocation)
 		require.Equal(t, plugin.StatusDone, response.Status, "invocation %q", invocation)
 		require.NotEmpty(t, received, "invocation %q reached no handler", invocation)

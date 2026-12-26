@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -465,7 +466,7 @@ func TestLimitRPKIRefusesWhenStoreStopped(t *testing.T) {
 // PREVENTS: `request bgp rib query-routes` being placed on the read-only verb
 // allowlist or bypassing read-only profile denial.
 func TestReadOnlyProfileRefusedQueryRoutes(t *testing.T) {
-	require.False(t, pluginserver.IsReadOnlyPath(cmdShowRIB),
+	require.False(t, plugindispatch.IsReadOnlyPath(cmdShowRIB),
 		"request bgp rib query-routes is a write-authorized hidden command, never read-only")
 
 	store := authz.NewStore()
@@ -480,14 +481,14 @@ func TestReadOnlyProfileRefusedQueryRoutes(t *testing.T) {
 	require.NoError(t, err)
 	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: store})
 
-	ctx := &pluginserver.CommandContext{Server: server, Username: "viewer"}
+	ctx := &plugindispatch.CommandContext{Server: server, Username: "viewer"}
 	resp, err := server.Dispatcher().Dispatch(ctx, cmdShowRIB)
-	require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 
 	// The same profile allows the operator's canonical read line `show rib | limit protocol bgp`.
-	assert.True(t, pluginserver.IsReadOnlyPath("show rib | limit protocol bgp"),
+	assert.True(t, plugindispatch.IsReadOnlyPath("show rib | limit protocol bgp"),
 		"show rib is a read-only command")
 	assert.Equal(t, authz.Allow, store.Authorize("viewer", "show rib | limit protocol bgp", true),
 		"read-only profile must allow show rib | limit protocol bgp")

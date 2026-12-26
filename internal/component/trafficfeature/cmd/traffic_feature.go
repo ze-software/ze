@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/trafficfeature"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -46,8 +46,8 @@ func init() {
 	// 203.0.113.1` runs as `| limit name 203.0.113.1`).
 	command.RegisterDefaultSelector([]string{cmdShowTrafficFeature}, command.SelectByKey(limitKeyName))
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-trafficfeature:show-traffic-feature",
 			Handler:    handleShowTrafficFeature,
 		},
@@ -58,7 +58,7 @@ func init() {
 // source `| limit name <address>` names. A word typed after the command
 // reaches it already rewritten into that pipe by the dispatcher, which judged
 // the value by the name kind.
-func handleShowTrafficFeature(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowTrafficFeature(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
 	if len(names) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(

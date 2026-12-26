@@ -8,7 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 var storageManagerPtr atomic.Pointer[Manager]
@@ -28,15 +28,15 @@ func init() {
 		"unavailable", "last-checked", "last-short-test", "last-long-test",
 	})
 	command.RegisterAddressFields([]string{cmdShowStorageSmart})
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-storage:show-smart",
 			Handler:    handleShowStorageSmart,
 		},
 	)
 }
 
-func handleShowStorageSmart(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowStorageSmart(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	m := storageManagerPtr.Load()
 	if m == nil {
 		return &plugin.Response{

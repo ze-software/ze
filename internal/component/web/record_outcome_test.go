@@ -14,7 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -95,7 +95,7 @@ func webRecordOutcomeDispatch(t *testing.T) (CommandDispatcher, *int) {
 func TestWebRecordOutcomePermissionDenialKeepsPayloadPrivate(t *testing.T) {
 	denied := plugin.UnauthorizedMessage
 	dispatch := CommandDispatcher(func(context.Context, plugin.CallerIdentity, string) (*plugin.Response, error) {
-		return &plugin.Response{Status: plugin.StatusError, Error: denied, Data: plugin.Map{"private": "sensitive-native-state"}}, pluginserver.ErrUnauthorized
+		return &plugin.Response{Status: plugin.StatusError, Error: denied, Data: plugin.Map{"private": "sensitive-native-state"}}, plugindispatch.ErrUnauthorized
 	})
 	output, rendered, _, _, err := executeTerminalOperationalResult(t.Context(), dispatch, nil, "alice", "127.0.0.1", "show cleanup", "json")
 	require.Error(t, err)
@@ -228,7 +228,7 @@ func TestWebRecordOutcomeTerminalPermissionDenialKeepsWarningsPrivate(t *testing
 	dispatch := CommandDispatcher(func(context.Context, plugin.CallerIdentity, string) (*plugin.Response, error) {
 		return &plugin.Response{
 			Status: plugin.StatusError, Error: plugin.UnauthorizedMessage, Warnings: []string{warning},
-		}, pluginserver.ErrUnauthorized
+		}, plugindispatch.ErrUnauthorized
 	})
 	mgr, schema, tree, _ := setupCLITerminalYANGTest(t)
 	handler := HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr, schema, tree, dispatch, nil, nil)
@@ -296,7 +296,7 @@ func TestWebRecordOutcomeAbsentPermissionDenialKeepsWarningsPrivate(t *testing.T
 				return &plugin.Response{
 					Status: plugin.StatusError, Error: plugin.UnauthorizedMessage,
 					Warnings: []string{"private cleanup diagnostic"},
-				}, pluginserver.ErrUnauthorized
+				}, plugindispatch.ErrUnauthorized
 			})
 			body := webAbsentRecordOutcomeBody(t, dispatch, route)
 			assert.Contains(t, body, plugin.UnauthorizedMessage)

@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -283,7 +283,7 @@ func init() {
 	}
 	// The command is declared in YANG, so the dispatcher judges the words typed
 	// after it against its node (cmd_show.go).
-	pluginserver.RegisterRPCs(showKernelRPC())
+	plugindispatch.RegisterRPCs(showKernelRPC())
 	// The daemon serves this plugin's commands through builtin proxies whether
 	// or not the plugin has run, so their answer shapes are declared here too,
 	// from the same commandDecls() Stage 1 sends: the Stage 1 restatement is

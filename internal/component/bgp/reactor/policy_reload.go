@@ -17,6 +17,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -183,7 +184,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 	var err error
 	for _, owner := range owners {
 		dispatch := func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
-			request := &pluginserver.CommandContext{Server: r.api, RequestContext: ctx, Sender: owner}
+			request := &plugindispatch.CommandContext{Server: r.api, RequestContext: ctx, Sender: owner}
 			response, err := r.api.Dispatcher().ForwardToPlugin(request, command, args, "*")
 			if err != nil {
 				return "", nil, err
@@ -297,7 +298,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 // live writes: an UPDATE that arrives after the drain is forwarded live under
 // the accepting policy, which is already visible. ctx bounds the wait, and no
 // lock is held across it.
-func drainReceiveStore(ctx context.Context, store *pluginserver.RegisteredCommand) error {
+func drainReceiveStore(ctx context.Context, store *plugindispatch.RegisteredCommand) error {
 	// refuse-by-default: guards RelayReplay -- the replay dispatch refuses a store with no process as ErrPluginProcessNotRunning, the precise reason
 	if store.Process == nil {
 		return nil

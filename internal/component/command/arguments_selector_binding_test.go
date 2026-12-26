@@ -10,7 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -29,9 +29,9 @@ func TestInvocationWriterUsesTheTypedDispatchersExplicitSelector(t *testing.T) {
 				commandtest.Must(command.NewUintArg("count", 16, nil, command.ArgOptions{})),
 				commandtest.Must(command.NewStringArg("listener", nil, nil, command.ArgOptions{})),
 			}
-			dispatcher := pluginserver.NewDispatcher()
+			dispatcher := plugindispatch.NewDispatcher()
 			calls := 0
-			require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+			require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 				calls++
 				require.Equal(t, "7", ctx.Selector("id"))
 				value, present := args.Value("listener")
@@ -41,8 +41,8 @@ func TestInvocationWriterUsesTheTypedDispatchersExplicitSelector(t *testing.T) {
 				require.True(t, present)
 				require.Equal(t, "3", count, "a nonpath keyword keeps its value")
 				return &plugin.Response{Status: plugin.StatusDone}, nil
-			}, "Read one original", pluginserver.RegisterOptions{ReadOnly: true, ArgDefs: defs}))
-			response, err := dispatcher.Dispatch(&pluginserver.CommandContext{}, path+" 7 tunnel-id 17 listener "+listener+" count 3")
+			}, "Read one original", plugindispatch.RegisterOptions{ReadOnly: true, ArgDefs: defs}))
+			response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{}, path+" 7 tunnel-id 17 listener "+listener+" count 3")
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, response.Status)
 			require.Equal(t, 1, calls)
@@ -50,7 +50,7 @@ func TestInvocationWriterUsesTheTypedDispatchersExplicitSelector(t *testing.T) {
 			var output textbuf.Buffer
 			command.WriteInvocation(&output, strings.Fields(path), command.InvocationArgs(defs), map[string]string{"id": "7", "tunnel-id": "17", "listener": listener, "count": "3"})
 			invocation := output.String()
-			response, err = dispatcher.Dispatch(&pluginserver.CommandContext{}, invocation)
+			response, err = dispatcher.Dispatch(&plugindispatch.CommandContext{}, invocation)
 			require.NoError(t, err, "writer produced %q", invocation)
 			require.Equal(t, plugin.StatusDone, response.Status)
 			require.Equal(t, 1, calls)

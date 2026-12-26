@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/doctor"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -30,7 +31,7 @@ const (
 // (doctor.RunRuntimeChecks) and the doctor checks of the plugins it runs. It
 // maps the answer as the local-data bridge maps every local-data command
 // (pluginserver.AnswerLocalData).
-func HandleDoctor(cmdCtx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func HandleDoctor(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	source, callerName := doctorCheckSourceOf(cmdCtx)
 	return answerDaemonDoctor(source, callerName, validated)
 }
@@ -57,7 +58,7 @@ func answerDaemonDoctor(source doctorCheckSource, callerName string, validated c
 	answer := func(args command.ValidatedArgs) command.LocalAnswer {
 		return doctor.Answer(args, runtime)
 	}
-	return pluginserver.AnswerLocalData("doctor", answer, validated)
+	return plugindispatch.AnswerLocalData("doctor", answer, validated)
 }
 
 // doctorCheckSource is the running-plugin set the daemon route asks for doctor
@@ -75,15 +76,19 @@ type doctorCheckSource interface {
 //
 // The calling plugin is skipped to avoid deadlock: the caller is blocked
 // waiting for our response, so a callback to it would hang.
-func doctorCheckSourceOf(cmdCtx *pluginserver.CommandContext) (doctorCheckSource, string) {
+func doctorCheckSourceOf(cmdCtx *plugindispatch.CommandContext) (doctorCheckSource, string) {
 	if cmdCtx == nil || cmdCtx.Server == nil {
+		return nil, ""
+	}
+	src, ok := cmdCtx.Server.(doctorCheckSource)
+	if !ok {
 		return nil, ""
 	}
 	var callerName string
 	if cmdCtx.Process != nil {
 		callerName = cmdCtx.Process.Name()
 	}
-	return cmdCtx.Server, callerName
+	return src, callerName
 }
 
 // pluginCheckAnswer is what the running plugins' doctor checks answered:

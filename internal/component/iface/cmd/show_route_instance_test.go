@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/test/instanceroutes"
 )
@@ -35,17 +35,17 @@ func TestRouteCommandsAnswerInInstance(t *testing.T) {
 		}
 	}
 
-	handlers := map[string]func(*pluginserver.CommandContext) (*plugin.Response, error){
-		"show route": func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+	handlers := map[string]func(*plugindispatch.CommandContext) (*plugin.Response, error){
+		"show route": func(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
 			return handleShowRoute(ctx, commandtest.Args())
 		},
-		"show route lookup": func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+		"show route lookup": func(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
 			return handleRouteLookup(ctx, commandtest.Args("198.51.100.7"))
 		},
 	}
 	for name, handle := range handlers {
 		for instance, want := range map[string]string{"": "main0", "red": "red0"} {
-			response, err := handle(&pluginserver.CommandContext{Instance: instance})
+			response, err := handle(&plugindispatch.CommandContext{Instance: instance})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,7 +62,7 @@ func TestRouteCommandsAnswerInInstance(t *testing.T) {
 				}
 			}
 		}
-		response, err := handle(&pluginserver.CommandContext{Instance: "green"})
+		response, err := handle(&plugindispatch.CommandContext{Instance: "green"})
 		if err != nil {
 			t.Fatal(err)
 		}

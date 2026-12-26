@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -133,7 +134,7 @@ func TestNTPPublicCommandsRefuseUnavailableOwner(t *testing.T) {
 	ctx := ntpCommandTestContext(t, map[string]any{
 		"environment": map[string]any{"ntp": map[string]any{fieldEnabled: "true"}},
 	})
-	for _, handler := range []pluginserver.Handler{forwardShowSystemNTP, forwardShowSystemNTPPeers} {
+	for _, handler := range []plugindispatch.Handler{forwardShowSystemNTP, forwardShowSystemNTPPeers} {
 		response, err := handler(ctx, commandtest.Args())
 		if err != nil {
 			t.Fatal(err)
@@ -155,7 +156,7 @@ func TestNTPPublicCommandsRefuseUnavailableOwner(t *testing.T) {
 // TestNTPPublicCommandsRefuseUnknownConfiguration proves a missing accepted
 // configuration is never taken as the empty, inactive configuration.
 func TestNTPPublicCommandsRefuseUnknownConfiguration(t *testing.T) {
-	for _, ctx := range []*pluginserver.CommandContext{nil, ntpCommandTestContext(t, nil)} {
+	for _, ctx := range []*plugindispatch.CommandContext{nil, ntpCommandTestContext(t, nil)} {
 		response, err := forwardShowSystemNTP(ctx, commandtest.Args())
 		if err != nil {
 			t.Fatal(err)
@@ -254,12 +255,12 @@ func TestNTPRuntimeCommandRefusals(t *testing.T) {
 
 // ntpCommandTestContext gives the public handlers a real daemon dispatcher and
 // a coordinator holding the accepted config, without starting a time worker.
-func ntpCommandTestContext(t *testing.T, tree map[string]any) *pluginserver.CommandContext {
+func ntpCommandTestContext(t *testing.T, tree map[string]any) *plugindispatch.CommandContext {
 	t.Helper()
 	server, err := pluginserver.NewServer(nil, plugin.NewCoordinator(tree))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(server.Stop)
-	return &pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}
+	return &plugindispatch.CommandContext{Server: server, Sender: plugin.OperatorSender()}
 }

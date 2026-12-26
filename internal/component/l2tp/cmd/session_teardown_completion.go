@@ -3,16 +3,15 @@
 package cmd
 
 import (
-	"strconv"
-
 	"github.com/ze-software/ze/internal/component/l2tp"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // completeSessionTeardown reads cold inventories only. Names are offered at
 // the listener-value position, never as generic session arguments. The caller
 // retains its slice; each walk is bounded by completed or the runtime snapshot.
-func completeSessionTeardown(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
+func completeSessionTeardown(_ plugindispatch.Runtime, completed []string) []plugindispatch.Completion {
 	service := l2tp.LookupService()
 	if service == nil {
 		return nil
@@ -22,7 +21,7 @@ func completeSessionTeardown(_ *pluginserver.Server, completed []string) []plugi
 	}
 	last := completed[len(completed)-1]
 	if last == argListener {
-		var candidates []pluginserver.Completion
+		var candidates []plugindispatch.Completion
 		seen := make(map[string]bool)
 		for _, listener := range service.Listeners() {
 			if listener.Name == "" {
@@ -32,7 +31,7 @@ func completeSessionTeardown(_ *pluginserver.Server, completed []string) []plugi
 				continue
 			}
 			seen[listener.Name] = true
-			candidates = append(candidates, pluginserver.Completion{Value: listener.Name, ShortHelp: "Original bound L2TP listener."})
+			candidates = append(candidates, plugindispatch.Completion{Value: listener.Name, ShortHelp: "Original bound L2TP listener."})
 		}
 		return candidates
 	}
@@ -43,8 +42,8 @@ func completeSessionTeardown(_ *pluginserver.Server, completed []string) []plugi
 	for _, token := range completed {
 		seen[token] = true
 	}
-	var candidates []pluginserver.Completion
-	for _, candidate := range []pluginserver.Completion{
+	var candidates []plugindispatch.Completion
+	for _, candidate := range []plugindispatch.Completion{
 		{Value: argExpectedID, ShortHelp: "Require the displayed immutable session reference."},
 		{Value: argTunnelID, ShortHelp: "Select the original local tunnel."},
 		{Value: argListener, ShortHelp: "Select a configured listener name or bound IP:port."},
@@ -60,9 +59,9 @@ func completeSessionTeardown(_ *pluginserver.Server, completed []string) []plugi
 	return candidates
 }
 
-func completeSessionTeardownIDs(service l2tp.Service) []pluginserver.Completion {
+func completeSessionTeardownIDs(service l2tp.Service) []plugindispatch.Completion {
 	seen := make(map[uint16]bool)
-	var candidates []pluginserver.Completion
+	var candidates []plugindispatch.Completion
 	snapshot := service.Snapshot()
 	for tunnelIndex := range snapshot.Tunnels {
 		tunnel := &snapshot.Tunnels[tunnelIndex]
@@ -75,7 +74,7 @@ func completeSessionTeardownIDs(service l2tp.Service) []pluginserver.Completion 
 				continue
 			}
 			seen[session.LocalSID] = true
-			candidates = append(candidates, pluginserver.Completion{Value: strconv.FormatUint(uint64(session.LocalSID), 10), ShortHelp: "Local session ID; qualify an ambiguous original."})
+			candidates = append(candidates, plugindispatch.Completion{Value: textbuf.StringUint(uint64(session.LocalSID)), ShortHelp: "Local session ID; qualify an ambiguous original."})
 		}
 	}
 	return candidates

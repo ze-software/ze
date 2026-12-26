@@ -21,7 +21,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -61,7 +61,7 @@ func pppoeAvailability() func(refusal error) {
 // ends. subject and restart are those of startRefused.
 func subsystemAvailability(log *slog.Logger, console io.Writer, service, subject, restart string) func(refusal error) {
 	return func(refusal error) {
-		pluginserver.SetSubsystemStartRefused(subject, refusal != nil)
+		plugindispatch.SetSubsystemStartRefused(subject, refusal != nil)
 		if refusal == nil {
 			clearServiceNotStarted(log, service)
 			return

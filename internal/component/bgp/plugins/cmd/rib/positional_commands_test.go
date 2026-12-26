@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -229,7 +229,7 @@ func TestPositionalProxyStatesAHeadBoundValueOnce(t *testing.T) {
 	require.Nil(t, fault)
 	assert.Equal(t, []string{"127.0.0.2", "0"}, args)
 
-	caller := &pluginserver.CommandContext{Selectors: headBound}
+	caller := &plugindispatch.CommandContext{Selectors: headBound}
 	handoff := boundValuesHandoff(caller)
 	_, err = command.ValidateModelArgs(pathAdjReplay, args, handoff.Selectors)
 	require.NoError(t, err, "the forwarded words alone bind as typed")
@@ -322,7 +322,7 @@ func TestPositionalCommandsRefuseAStrayWord(t *testing.T) {
 func TestPluginCommandIsTheNodePath(t *testing.T) {
 	wireToPath := configyang.WireMethodToPath(ribLoader(t))
 	checked := 0
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		path, declared := wireToPath[reg.WireMethod]
 		if !declared {
 			continue // a wire method of another module

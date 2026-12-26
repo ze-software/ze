@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	_ "github.com/ze-software/ze/internal/component/plugin/all" // trigger init() registration for all schemas
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// Blank imports trigger init() registration for RPC handlers.
 	// These packages call pluginserver.RegisterRPCs in init() but are not
@@ -363,7 +363,7 @@ func AllRPCDocs() ([]rPCDoc, error) {
 
 	cmdTree := yang.BuildCommandTree(schema)
 
-	rpcs := pluginserver.AllBuiltinRPCs()
+	rpcs := plugindispatch.AllBuiltinRPCs()
 	docs := make([]rPCDoc, 0, len(rpcs))
 	for _, reg := range rpcs {
 		cliPath := wireToPath[reg.WireMethod]
@@ -373,7 +373,7 @@ func AllRPCDocs() ([]rPCDoc, error) {
 		docs = append(docs, rPCDoc{
 			CLICommand: cliPath,
 			ShortHelp:  lookupYANGDesc(cmdTree, cliPath),
-			ReadOnly:   pluginserver.IsReadOnlyPath(cliPath),
+			ReadOnly:   plugindispatch.IsReadOnlyPath(cliPath),
 			WireMethod: reg.WireMethod,
 		})
 	}

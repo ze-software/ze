@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestClearIPsecSA_RegisteredWireMethod proves both explicit forms reach a
@@ -20,7 +20,7 @@ import (
 func TestClearIPsecSA_RegisteredWireMethod(t *testing.T) {
 	for _, method := range []string{"ze-ike:clear-vpn-ipsec-sa", "ze-ike:clear-vpn-ipsec-sa-peer"} {
 		found := false
-		for _, r := range pluginserver.AllBuiltinRPCs() {
+		for _, r := range plugindispatch.AllBuiltinRPCs() {
 			if r.WireMethod == method {
 				require.NotNil(t, r.Handler)
 				found = true

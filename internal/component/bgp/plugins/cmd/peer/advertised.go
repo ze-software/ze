@@ -12,7 +12,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -36,8 +36,8 @@ const advertisedTimeout = 30 * time.Second
 // (WithdrawAdvertised). The selector is mandatory, * being the explicit form
 // for every peer, and a selector that matches no peer is refused rather than
 // answered as an empty table.
-func handleRibClearAdvertised(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	reactor, errResp, err := pluginserver.RequireBGPAs[bgptypes.BGPReactor](ctx, noBGPToClear)
+func handleRibClearAdvertised(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	reactor, errResp, err := plugindispatch.RequireBGPAs[bgptypes.BGPReactor](ctx, noBGPToClear)
 	if err != nil {
 		return errResp, err
 	}

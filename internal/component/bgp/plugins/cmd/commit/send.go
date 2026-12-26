@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -92,7 +92,7 @@ func (send heldSend) line() string {
 // `send bgp <selector> update text`: the caller's authorization profile denies
 // that command, or no peer a selector names is configured for the family and
 // open to the caller. fix is the command that answers a refused selector.
-func judgeSends(ctx *pluginserver.CommandContext, bgpReactor bgptypes.BGPReactor, sends []heldSend, fix string) *opererr.Error {
+func judgeSends(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReactor, sends []heldSend, fix string) *opererr.Error {
 	if refusal := authorizeSends(ctx, sends); refusal != nil {
 		return refusal
 	}
@@ -120,14 +120,14 @@ func judgeSends(ctx *pluginserver.CommandContext, bgpReactor bgptypes.BGPReactor
 
 // authorizeSends refuses the first send the caller's authorization profile
 // denies.
-func authorizeSends(ctx *pluginserver.CommandContext, sends []heldSend) *opererr.Error {
+func authorizeSends(ctx *plugindispatch.CommandContext, sends []heldSend) *opererr.Error {
 	for _, send := range sends {
 		if maySend(ctx, send) {
 			continue
 		}
 		var problem textbuf.Buffer
 		problem.Str("you are not authorized to send bgp routes to ").Quoted(send.peers)
-		return opererr.Wrap(pluginserver.ErrUnauthorized, problem.String(),
+		return opererr.Wrap(plugindispatch.ErrUnauthorized, problem.String(),
 			"a commit sends its routes as send bgp <selector> update text would, so holding, sending or discarding them needs the authorization that command needs",
 			"ask the administrator to allow the command send bgp in your authorization profile")
 	}
@@ -136,7 +136,7 @@ func authorizeSends(ctx *pluginserver.CommandContext, sends []heldSend) *opererr
 
 // maySend asks the caller's authorizer about the command line of send. A
 // context with no dispatcher has nobody to ask, and is refused.
-func maySend(ctx *pluginserver.CommandContext, send heldSend) bool {
+func maySend(ctx *plugindispatch.CommandContext, send heldSend) bool {
 	dispatcher := ctx.Dispatcher()
 	if dispatcher == nil {
 		return false
@@ -146,7 +146,7 @@ func maySend(ctx *pluginserver.CommandContext, send heldSend) bool {
 
 // judgeHeld judges every held withdrawal and announcement for the caller that
 // ends the commit. One refusal keeps the whole commit open and unsent.
-func judgeHeld(ctx *pluginserver.CommandContext, bgpReactor bgptypes.BGPReactor, tx *transaction.Transaction, lines []transaction.Announcement, withdrawals []nlri.NLRI) *opererr.Error {
+func judgeHeld(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReactor, tx *transaction.Transaction, lines []transaction.Announcement, withdrawals []nlri.NLRI) *opererr.Error {
 	var fix textbuf.Buffer
 	fix.Str("request commit rollback ")
 	command.WriteInvocationValue(&fix, tx.Name())

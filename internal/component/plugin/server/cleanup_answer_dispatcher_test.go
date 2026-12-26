@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -125,7 +126,7 @@ func TestCleanupAnswerDispatcherTextReportsIncompleteEvaluation(t *testing.T) {
 			const message = "evaluation stopped before all native acknowledgements arrived"
 			s := cleanupAnswerDispatcher(t, rpc.AnswerTail{Message: message}, cleanupAnswerRows(count, 0, nil))
 			dispatch := plugin.CommandDispatcher(func(ctx context.Context, _ plugin.CallerIdentity, line string) (*plugin.Response, error) {
-				return s.dispatcher.Dispatch(&CommandContext{Server: s, RequestContext: ctx}, line)
+				return s.dispatcher.Dispatch(&plugindispatch.CommandContext{Server: s, RequestContext: ctx}, line)
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -147,7 +148,7 @@ func TestCleanupAnswerDispatcherTextKeepsWarningLines(t *testing.T) {
 			lines := []string{"cleanup remains owned until its acknowledgement", "retry the retained cleanup"}
 			s := cleanupAnswerDispatcher(t, rpc.AnswerTail{Warning: true, Warnings: lines}, cleanupAnswerRows(count, 0, nil))
 			dispatch := plugin.CommandDispatcher(func(ctx context.Context, _ plugin.CallerIdentity, line string) (*plugin.Response, error) {
-				return s.dispatcher.Dispatch(&CommandContext{Server: s, RequestContext: ctx}, line)
+				return s.dispatcher.Dispatch(&plugindispatch.CommandContext{Server: s, RequestContext: ctx}, line)
 			})
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -173,7 +174,7 @@ func TestCleanupAnswerDispatcherKeepsLateTerminator(t *testing.T) {
 		cleanupAnswerRows(count, 0, func() { close(atTail); <-release }))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	response, err := s.dispatcher.Dispatch(&CommandContext{Server: s, RequestContext: ctx}, "show cleanup answer")
+	response, err := s.dispatcher.Dispatch(&plugindispatch.CommandContext{Server: s, RequestContext: ctx}, "show cleanup answer")
 	require.NoError(t, err)
 	require.NotNil(t, response)
 	_, streamed := plugin.RecordRows(response)
@@ -238,7 +239,7 @@ func TestCleanupAnswerDispatcherInterruptedAnswerKeepsSanitizedFault(t *testing.
 		cleanupAnswerRows(count, 0, func() { close(atTail); <-release }))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	response, err := s.dispatcher.Dispatch(&CommandContext{Server: s, RequestContext: ctx}, "show cleanup answer")
+	response, err := s.dispatcher.Dispatch(&plugindispatch.CommandContext{Server: s, RequestContext: ctx}, "show cleanup answer")
 	require.NoError(t, err)
 	require.NotNil(t, response)
 	records, streamed := plugin.RecordRows(response)
@@ -415,7 +416,7 @@ func cleanupAnswerDispatchProjection(t *testing.T, s *Server) (*rpc.Answer, json
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	response, err := s.dispatcher.Dispatch(&CommandContext{Server: s, RequestContext: ctx}, "show cleanup answer")
+	response, err := s.dispatcher.Dispatch(&plugindispatch.CommandContext{Server: s, RequestContext: ctx}, "show cleanup answer")
 	require.NoError(t, err)
 	require.NotNil(t, response)
 	answer, err := plugin.AnswerFor(response)

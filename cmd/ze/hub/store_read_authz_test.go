@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/authz"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -58,13 +59,13 @@ func TestStoreReadsRefusedReadOnly(t *testing.T) {
 			}
 
 			input := path + " meta/web/key"
-			_, viewerErr := d.Dispatch(&pluginserver.CommandContext{Username: "viewer"}, input)
-			if !errors.Is(viewerErr, pluginserver.ErrUnauthorized) {
+			_, viewerErr := d.Dispatch(&plugindispatch.CommandContext{Username: "viewer"}, input)
+			if !errors.Is(viewerErr, plugindispatch.ErrUnauthorized) {
 				t.Fatalf("read-only caller: got %v, want ErrUnauthorized", viewerErr)
 			}
 
-			_, operatorErr := d.Dispatch(&pluginserver.CommandContext{Username: "operator"}, input)
-			if errors.Is(operatorErr, pluginserver.ErrUnauthorized) {
+			_, operatorErr := d.Dispatch(&plugindispatch.CommandContext{Username: "operator"}, input)
+			if errors.Is(operatorErr, plugindispatch.ErrUnauthorized) {
 				t.Fatalf("admin caller: refused by authorization: %v", operatorErr)
 			}
 		})

@@ -579,7 +579,7 @@ offer each kind of command is `docs/architecture/api/commands.md`, "Which
 surfaces offer a command".
 <!-- source: cmd/ze/hub/command_meta.go -- buildCommandMeta -->
 <!-- source: cmd/ze/hub/streaming_surface.go -- streamingPathsOff -->
-<!-- source: internal/component/plugin/server/local_bridge.go -- loadLocalData -->
+<!-- source: internal/component/plugin/dispatch/local_bridge.go -- loadLocalData -->
 
 A tool call becomes one text command (`generatedCommand`), the line the
 scope check classifies and the dispatcher runs. The reserved

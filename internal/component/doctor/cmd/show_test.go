@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/doctor"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -92,7 +93,7 @@ func TestDoctorOneProducer(t *testing.T) {
 	}
 	require.Equal(t, wantCode, local.Code, "local exit code for a kernel answer whose ready is %t", *readiness.Ready)
 
-	resp, err := HandleDoctor(&pluginserver.CommandContext{}, commandtest.Args("kernel-capabilities"))
+	resp, err := HandleDoctor(&plugindispatch.CommandContext{}, commandtest.Args("kernel-capabilities"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	got, ok := resp.Data.(plugin.RawJSON)
@@ -103,7 +104,7 @@ func TestDoctorOneProducer(t *testing.T) {
 	refusedLocal := command.AnswerLocal(handler, commandtest.Args("bogus"))
 	require.Equal(t, 1, refusedLocal.Code)
 	firstLine, _, _ := strings.Cut(refusedLocal.Diagnostic, "\n")
-	_, err = HandleDoctor(&pluginserver.CommandContext{}, commandtest.Args("bogus"))
+	_, err = HandleDoctor(&plugindispatch.CommandContext{}, commandtest.Args("bogus"))
 	require.Error(t, err)
 	reason := strings.TrimPrefix(firstLine, "error: ")
 	assert.True(t, strings.HasPrefix(err.Error(), reason), "daemon refusal %q does not open with the local reason %q", err.Error(), reason)
@@ -197,7 +198,7 @@ func TestDoctorRuntimePhaseRunsOnDaemonRoute(t *testing.T) {
 	require.NoError(t, diagnostic.RegisterDoctorCheck(check))
 	t.Cleanup(func() { diagnostic.UnregisterDoctorCheckForTest(name) })
 
-	resp, err := HandleDoctor(&pluginserver.CommandContext{}, commandtest.Args())
+	resp, err := HandleDoctor(&plugindispatch.CommandContext{}, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	got, ok := resp.Data.(plugin.RawJSON)

@@ -18,8 +18,8 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -62,8 +62,8 @@ func init() {
 	command.RegisterNetworkInstances(runningInstances)
 
 	command.RegisterChildBoundary(cmdShowNetworkInstance)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod:    wireShowNetworkInstance,
 			Handler:       forwardShowNetworkInstance,
 			PluginCommand: cmdShowNetworkInstance,
@@ -133,14 +133,14 @@ func runningInstances() []command.NetworkInstance {
 // argument of `show network instance`. Every surface that completes an instance
 // name asks for this argument, so the right to run the command is the right to
 // see the names. Safe for concurrent use.
-func completeInstanceName(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
+func completeInstanceName(_ plugindispatch.Runtime, completed []string) []plugindispatch.Completion {
 	if len(completed) > 0 {
 		return nil
 	}
 	known := command.NetworkInstances()
-	names := make([]pluginserver.Completion, 0, len(known))
+	names := make([]plugindispatch.Completion, 0, len(known))
 	for i := range known {
-		names = append(names, pluginserver.Completion{Value: known[i].Name, ShortHelp: "Network instance"})
+		names = append(names, plugindispatch.Completion{Value: known[i].Name, ShortHelp: "Network instance"})
 	}
 	return names
 }

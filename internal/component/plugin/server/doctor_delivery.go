@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
 )
@@ -34,16 +35,16 @@ const serverRecordMax = 16
 // the owner of a name already held, for the doctor (AC-13). Each command is
 // listed with the help texts and the hidden flag of its node, which Register
 // reads from the registry's bound tree.
-func registerProcessCommands(r *CommandRegistry, proc *process.Process, reg *plugin.PluginRegistration) {
+func registerProcessCommands(r *dispatch.CommandRegistry, proc *process.Process, reg *plugin.PluginRegistration) {
 	if reg == nil {
 		return
 	}
 	if len(reg.Commands) == 0 {
 		return
 	}
-	defs := make([]CommandDef, len(reg.Commands))
+	defs := make([]dispatch.CommandDef, len(reg.Commands))
 	for i, name := range reg.Commands {
-		defs[i] = CommandDef{
+		defs[i] = dispatch.CommandDef{
 			Name:        name,
 			Completable: reg.CommandCompletable[name],
 			// Absent from the map is zero: the plugin declared no bound, and

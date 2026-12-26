@@ -10,15 +10,18 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 )
 
 // TestRecognizesCommandUsesDispatchRegistrations asks the actual dispatch
 // matcher without authorization, execution, or accounting side effects.
 func TestRecognizesCommandUsesDispatchRegistrations(t *testing.T) {
-	dispatcher := NewDispatcher()
+	dispatcher := dispatch.NewDispatcher()
+	sm := NewSubsystemManager()
+	dispatcher.SetSubsystems(sm)
 	runs := 0
-	require.NoError(t, dispatcher.Register("delete agent skill", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, dispatcher.Register("delete agent skill", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		runs++
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
 	}, "Remove the agent skill"))
@@ -34,11 +37,13 @@ func TestRecognizesCommandUsesDispatchRegistrations(t *testing.T) {
 // TestRecognizesCommandTracksHiddenPluginsAndSubsystems checks recognition
 // follows dispatch registrations, including hidden commands and retirement.
 func TestRecognizesCommandTracksHiddenPluginsAndSubsystems(t *testing.T) {
-	dispatcher := NewDispatcher()
+	dispatcher := dispatch.NewDispatcher()
+	sm := NewSubsystemManager()
+	dispatcher.SetSubsystems(sm)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "recognition-probe"})
 	const path = "delete recognition item"
 	bindCommandNodes(dispatcher.Registry(), commandNodeFixture{path: path, hidden: true})
-	results := dispatcher.Registry().Register(proc, []CommandDef{{Name: path}})
+	results := dispatcher.Registry().Register(proc, []dispatch.CommandDef{{Name: path}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 	dispatcher.Registry().Freeze()
@@ -47,7 +52,7 @@ func TestRecognizesCommandTracksHiddenPluginsAndSubsystems(t *testing.T) {
 	assert.False(t, dispatcher.RecognizesCommand("delete recognition itemized"))
 	dispatcher.Registry().Unregister(proc, []string{path})
 	assert.False(t, dispatcher.RecognizesCommand(path+" name alpha"))
-	dispatcher.Subsystems().Register(SubsystemConfig{Name: "recognition-probe", Commands: []string{"request recognition task"}})
+	sm.Register(SubsystemConfig{Name: "recognition-probe", Commands: []string{"request recognition task"}})
 	assert.True(t, dispatcher.RecognizesCommand("request recognition task name alpha"))
 	assert.False(t, dispatcher.RecognizesCommand("request recognition taskful"))
 }

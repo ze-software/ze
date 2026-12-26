@@ -9,7 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // MUTATION: omit the registered read completion or filter a configured listener
@@ -27,8 +27,8 @@ func TestSessionReadCompletionKeepsListenerNamesMatchingAuditKeywords(t *testing
 	}})
 	for _, method := range []string{"ze-l2tp:session", "ze-l2tp:observer", "ze-l2tp:session-history", "ze-l2tp:session-traffic"} {
 		t.Run(method, func(t *testing.T) {
-			var registered *pluginserver.RPCRegistration
-			registrations := pluginserver.AllBuiltinRPCs()
+			var registered *plugindispatch.RPCRegistration
+			registrations := plugindispatch.AllBuiltinRPCs()
 			for index := range registrations {
 				if registrations[index].WireMethod == method {
 					require.Nil(t, registered)

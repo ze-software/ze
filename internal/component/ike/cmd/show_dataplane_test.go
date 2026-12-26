@@ -27,7 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -43,7 +43,7 @@ func TestShowDataplaneRegistered(t *testing.T) {
 	} {
 		t.Run(wire, func(t *testing.T) {
 			var found bool
-			for _, r := range pluginserver.AllBuiltinRPCs() {
+			for _, r := range plugindispatch.AllBuiltinRPCs() {
 				if r.WireMethod == wire {
 					require.NotNil(t, r.Handler, "%s handler must not be nil", wire)
 					found = true
@@ -422,7 +422,7 @@ func TestShowDataplaneUnsupportedBackendIsError(t *testing.T) {
 		polErr: dataplane.ErrNotSupported,
 	})
 
-	for name, handler := range map[string]func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error){
+	for name, handler := range map[string]func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error){
 		"sa":     handleShowVPNIPsecDataplaneSA,
 		"policy": handleShowVPNIPsecDataplanePolicy,
 		"drift":  handleShowVPNIPsecDataplaneDrift,
@@ -453,7 +453,7 @@ func TestShowDataplanePermissionErrorNamesCapability(t *testing.T) {
 func TestShowDataplaneNilBackendIsError(t *testing.T) {
 	noDataplane(t)
 
-	for name, handler := range map[string]func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error){
+	for name, handler := range map[string]func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error){
 		"sa":     handleShowVPNIPsecDataplaneSA,
 		"policy": handleShowVPNIPsecDataplanePolicy,
 		"drift":  handleShowVPNIPsecDataplaneDrift,

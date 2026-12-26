@@ -11,7 +11,7 @@ import (
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/iface"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/probe"
@@ -25,7 +25,7 @@ const fieldNetworkInstance = "network-instance"
 // requestedInstance answers the instance `show network instance <name> mtu`
 // names, and the default one for the bare command and for a caller with no
 // command context.
-func requestedInstance(cctx *pluginserver.CommandContext) (networkinstance.Ref, error) {
+func requestedInstance(cctx *plugindispatch.CommandContext) (networkinstance.Ref, error) {
 	if cctx == nil {
 		return networkinstance.Ref{}, nil
 	}

@@ -21,6 +21,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -86,8 +87,8 @@ func TestBMPProviderDeclared(t *testing.T) {
 	assert.Equal(t, limitKeyASN, provider.Redirect[3].Key)
 	assert.Equal(t, limitKeyPeer, provider.Redirect[len(provider.Redirect)-1].Key)
 
-	var registrations []pluginserver.RPCRegistration
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	var registrations []plugindispatch.RPCRegistration
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == wireBMPRIBProviderQuery {
 			registrations = append(registrations, reg)
 		}
@@ -149,12 +150,12 @@ func TestBMPProviderQueryForwardsToRIB(t *testing.T) {
 	ribProc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
 	ribProc.SetConn(ipc.NewMuxPluginConn(engineMux))
 	ribProc.SetRunning(true)
-	results := d.Registry().Register(ribProc, []pluginserver.CommandDef{{Name: cmdBGPRIBQueryRoutes}})
+	results := d.Registry().Register(ribProc, []plugindispatch.CommandDef{{Name: cmdBGPRIBQueryRoutes}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 
 	// Confirm no plugin may hold request bmp rib provider-query.
-	conflict := d.Registry().Register(ribProc, []pluginserver.CommandDef{{Name: cmdBMPRIBProviderQuery}})
+	conflict := d.Registry().Register(ribProc, []plugindispatch.CommandDef{{Name: cmdBMPRIBProviderQuery}})
 	require.Len(t, conflict, 1)
 	assert.False(t, conflict[0].OK, "no plugin may hold %s", cmdBMPRIBProviderQuery)
 	assert.Contains(t, conflict[0].Error, "conflicts with builtin")
@@ -189,7 +190,7 @@ func TestBMPProviderQueryForwardsToRIB(t *testing.T) {
 
 	for i, name := range names {
 		ops := cases[name]
-		ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
+		ctx := &plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
 		validated, valErr := command.ValidateArgs(nil, nil, nil)
 		require.NoError(t, valErr)
 		resp, callErr := forwardBMPRIBProviderQuery(ctx, validated.WithPipeOperations(ops))
@@ -217,8 +218,8 @@ func TestBMPProviderQueryForwardsToRIB(t *testing.T) {
 	require.NoError(t, err)
 	validated, err := command.ValidateArgs(nil, nil, nil)
 	require.NoError(t, err)
-	_, err = forwardBMPRIBProviderQuery(&pluginserver.CommandContext{Server: emptySrv, Sender: plugin.OperatorSender()}, validated)
-	require.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
+	_, err = forwardBMPRIBProviderQuery(&plugindispatch.CommandContext{Server: emptySrv, Sender: plugin.OperatorSender()}, validated)
+	require.ErrorIs(t, err, plugindispatch.ErrUnknownCommand)
 	assert.Contains(t, err.Error(), cmdBGPRIBQueryRoutes)
 	assert.NotContains(t, err.Error(), cmdBMPRIBProviderQuery)
 }
@@ -387,7 +388,7 @@ func TestBMPProviderLimitASNResolvesPeersAndFeeds(t *testing.T) {
 	ribProc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
 	ribProc.SetConn(ipc.NewMuxPluginConn(ribEngineMux))
 	ribProc.SetRunning(true)
-	require.True(t, d.Registry().Register(ribProc, []pluginserver.CommandDef{{Name: cmdBGPRIBQueryRoutes}})[0].OK)
+	require.True(t, d.Registry().Register(ribProc, []plugindispatch.CommandDef{{Name: cmdBGPRIBQueryRoutes}})[0].OK)
 
 	// Register mock bgp-bmp serving `show bmp`.
 	bmpEngineSide, bmpPluginSide := net.Pipe()
@@ -399,7 +400,7 @@ func TestBMPProviderLimitASNResolvesPeersAndFeeds(t *testing.T) {
 	bmpProc := process.NewProcess(plugin.PluginConfig{Name: bmpPluginName})
 	bmpProc.SetConn(ipc.NewMuxPluginConn(bmpEngineMux))
 	bmpProc.SetRunning(true)
-	require.True(t, d.Registry().Register(bmpProc, []pluginserver.CommandDef{{Name: cmdShowBMP}})[0].OK)
+	require.True(t, d.Registry().Register(bmpProc, []plugindispatch.CommandDef{{Name: cmdShowBMP}})[0].OK)
 
 	type tc struct {
 		name     string
@@ -539,7 +540,7 @@ func TestBMPProviderLimitASNResolvesPeersAndFeeds(t *testing.T) {
 	}()
 
 	for i, c := range cases {
-		ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
+		ctx := &plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
 		validated, valErr := command.ValidateArgs(nil, nil, nil)
 		require.NoError(t, valErr)
 		resp, callErr := forwardBMPRIBProviderQuery(ctx, validated.WithPipeOperations(c.ops))
@@ -565,7 +566,7 @@ func TestBMPProviderLimitASNResolvesPeersAndFeeds(t *testing.T) {
 	rib2Proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
 	rib2Proc.SetConn(ipc.NewMuxPluginConn(rib2EngMux))
 	rib2Proc.SetRunning(true)
-	require.True(t, noBMPD.Registry().Register(rib2Proc, []pluginserver.CommandDef{{Name: cmdBGPRIBQueryRoutes}})[0].OK)
+	require.True(t, noBMPD.Registry().Register(rib2Proc, []plugindispatch.CommandDef{{Name: cmdBGPRIBQueryRoutes}})[0].OK)
 
 	var noBMPInput rpc.ExecuteCommandInput
 	noBMPDone := make(chan error, 1)
@@ -588,7 +589,7 @@ func TestBMPProviderLimitASNResolvesPeersAndFeeds(t *testing.T) {
 	validated, err := command.ValidateArgs(nil, nil, nil)
 	require.NoError(t, err)
 	resp, err := forwardBMPRIBProviderQuery(
-		&pluginserver.CommandContext{Server: noBMPSrv, Sender: plugin.OperatorSender()},
+		&plugindispatch.CommandContext{Server: noBMPSrv, Sender: plugin.OperatorSender()},
 		validated.WithPipeOperations([]command.PipeOperation{
 			{Name: ribrows.OperationLimit, Args: []string{limitKeyASN, "65001"}},
 		}),

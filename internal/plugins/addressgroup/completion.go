@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 const (
@@ -42,7 +42,7 @@ func (c sourcedGroupCandidate) help() string {
 // address-group names after `update policy address-group` and `clear policy address-group`.
 // Static cidr-only and placeholder groups are never offered (AC-18).
 // Safe for concurrent use.
-func completeGroupName(s *pluginserver.Server, completed []string) []pluginserver.Completion {
+func completeGroupName(s plugindispatch.Runtime, completed []string) []plugindispatch.Completion {
 	if len(completed) > 0 {
 		if len(completed) != 1 {
 			return nil
@@ -52,8 +52,8 @@ func completeGroupName(s *pluginserver.Server, completed []string) []pluginserve
 		}
 	}
 	var tree map[string]any
-	if s != nil {
-		tree = configTreeFromAccessor(s)
+	if acc, ok := s.(interface{ ReactorAny() any }); ok {
+		tree = configTreeFromAccessor(acc)
 	}
 	if tree == nil {
 		tree = runningDaemonConfigTree()
@@ -98,7 +98,7 @@ func configTreeFromAccessor(accessor interface{ ReactorAny() any }) map[string]a
 
 // candidatesFromConfigTree extracts completion candidates strictly for URL-,
 // DNS-, and country-sourced address groups from an active config map.
-func candidatesFromConfigTree(tree map[string]any) []pluginserver.Completion {
+func candidatesFromConfigTree(tree map[string]any) []plugindispatch.Completion {
 	if tree == nil {
 		return nil
 	}
@@ -110,16 +110,16 @@ func candidatesFromConfigTree(tree map[string]any) []pluginserver.Completion {
 	if len(cfg.groups) == 0 {
 		return nil
 	}
-	out := make([]pluginserver.Completion, 0, len(cfg.groups))
+	out := make([]plugindispatch.Completion, 0, len(cfg.groups))
 	for i := range cfg.groups {
 		g := &cfg.groups[i]
 		cand := sourcedGroupCandidate{name: g.Name, source: g.Source.Kind}
-		out = append(out, pluginserver.Completion{
+		out = append(out, plugindispatch.Completion{
 			Value:     cand.name,
 			ShortHelp: cand.help(),
 		})
 	}
-	slices.SortFunc(out, func(a, b pluginserver.Completion) int {
+	slices.SortFunc(out, func(a, b plugindispatch.Completion) int {
 		return strings.Compare(a.Value, b.Value)
 	})
 	return out

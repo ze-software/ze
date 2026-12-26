@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -184,7 +185,7 @@ func TestStage1ReceivesActivatesSubscriptionsOnReady(t *testing.T) {
 	require.NoError(t, events.RegisterMessage(testNS, "update", events.DirectionTagDef()))
 
 	s := newSubscriptionServer()
-	s.dispatcher = NewDispatcher()
+	s.dispatcher = dispatch.NewDispatcher()
 	proc, batches := newDeliveryProbe(t, "receives-probe")
 	proc.SetRegistration(&plugin.PluginRegistration{
 		Name: "receives-probe",

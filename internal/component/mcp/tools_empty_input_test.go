@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestMCPGeneratedCommandPreservesExplicitEmptyContent reaches a real typed
@@ -17,20 +17,20 @@ import (
 func TestMCPGeneratedCommandPreservesExplicitEmptyContent(t *testing.T) {
 	const path = "show fixture bytes"
 	def := commandtest.Must(command.NewStringArg("content", []command.UintRange{{Min: 0, Max: 32}}, nil, command.ArgOptions{Mandatory: true}))
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	var received string
 	called := false
-	if err := dispatcher.RegisterWithOptions(path, func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	if err := dispatcher.RegisterWithOptions(path, func(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		var found bool
 		received, found = args.Keyed("content")
 		called = found
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"octets": len(received)}), nil
-	}, "Read supplied fixture bytes", pluginserver.RegisterOptions{ReadOnly: true, ArgDefs: []command.ArgDef{def}}); err != nil {
+	}, "Read supplied fixture bytes", plugindispatch.RegisterOptions{ReadOnly: true, ArgDefs: []command.ArgDef{def}}); err != nil {
 		t.Fatal(err)
 	}
 	server := &server{
 		dispatch: func(_ context.Context, _ plugin.CallerIdentity, line string) (*plugin.Response, error) {
-			return dispatcher.Dispatch(&pluginserver.CommandContext{}, line)
+			return dispatcher.Dispatch(&plugindispatch.CommandContext{}, line)
 		},
 		commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{{Name: path, Params: []ParamInfo{{Name: "content", Type: "string", Required: true}}}}, nil

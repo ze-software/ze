@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestWebTerminalCompletionIncludesDaemonStreams derives the complete set of
@@ -24,7 +24,7 @@ func TestWebTerminalCompletionIncludesDaemonStreams(t *testing.T) {
 	tree := yangloader.BuildCommandTree(schema)
 	terminal := newPluginAwareCommandCompleter(tree, nil, command.SurfaceWebCompletion)
 	admin := adminCommandTrees(tree)()
-	prefixes := pluginserver.StreamingOnlyPrefixes()
+	prefixes := plugindispatch.StreamingOnlyPrefixes()
 	require.NotEmpty(t, prefixes)
 	for _, prefix := range prefixes {
 		assert.True(t, completionOffers(terminal.Complete, prefix), "terminal completion omitted %s", prefix)

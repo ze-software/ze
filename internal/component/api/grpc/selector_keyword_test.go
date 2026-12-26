@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestGRPCSelectorParameterReachesTheCommand asks whether a selector given as a
@@ -38,12 +38,12 @@ func TestGRPCSelectorParameterReachesTheCommand(t *testing.T) {
 		trailing: {selector(""), family},
 		anchored: {selector("api-anchored-fixture"), level},
 	}
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	metas := make([]api.CommandMeta, 0, len(declared))
 	for path, defs := range declared {
-		require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"peer": ctx.PeerSelector()}), nil
-		}, "Read one peer", pluginserver.RegisterOptions{ReadOnly: true, RequiresSelector: true, ArgDefs: defs}))
+		}, "Read one peer", plugindispatch.RegisterOptions{ReadOnly: true, RequiresSelector: true, ArgDefs: defs}))
 		meta := api.CommandMeta{Name: path, ReadOnly: true, ArgDefs: defs}
 		for _, arg := range command.InvocationArgs(defs) {
 			meta.Params = append(meta.Params, api.ParamMeta{Name: arg.Name, Type: "string", Anchor: arg.Anchor})
@@ -51,7 +51,7 @@ func TestGRPCSelectorParameterReachesTheCommand(t *testing.T) {
 		metas = append(metas, meta)
 	}
 	engine := api.NewAPIEngine(func(_ context.Context, _ api.CallerIdentity, input string) (*plugin.Response, error) {
-		return dispatcher.Dispatch(&pluginserver.CommandContext{}, input)
+		return dispatcher.Dispatch(&plugindispatch.CommandContext{}, input)
 	}, func() ([]api.CommandMeta, error) { return metas, nil }, nil, nil)
 	client, _ := startTestServerWithEngine(t, "", engine)
 

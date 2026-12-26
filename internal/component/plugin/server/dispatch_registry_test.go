@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -79,8 +80,8 @@ func TestOperatorErrorKeepsItsFixOverAnRPCCause(t *testing.T) {
 func TestEngineOpJSONAndDirectMatch(t *testing.T) {
 	t.Parallel()
 
-	d := NewDispatcher()
-	if err := d.Register("parity test", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	if err := d.Register("parity test", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"ok": true}}, nil
 	}, "parity test"); err != nil {
 		t.Fatal(err)
@@ -129,13 +130,13 @@ func TestEngineOpJSONAndDirectMatch(t *testing.T) {
 func TestUpdateRouteRPCWithAuthorization(t *testing.T) {
 	for _, transport := range []string{"socket", "direct", "typed"} {
 		t.Run(transport, func(t *testing.T) {
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			d.SetAuthorizer(authz.StoreAuthorizer{Store: authz.NewStore()})
 			executed := 0
-			if err := d.RegisterWithOptions("send bgp", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			if err := d.RegisterWithOptions("send bgp", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 				executed++
 				return &plugin.Response{Status: plugin.StatusDone}, nil
-			}, "send bgp", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+			}, "send bgp", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 				t.Fatal(err)
 			}
 			s := &Server{subscriptions: newSubscriptionManager(), dispatcher: d}
@@ -144,8 +145,8 @@ func TestUpdateRouteRPCWithAuthorization(t *testing.T) {
 			proc := process.NewProcess(plugin.PluginConfig{Name: "routepush"})
 			proc.SetRegistration(&plugin.PluginRegistration{Sends: []rpc.MessageSendDecl{{Message: busMsgBGPUpdate}}})
 
-			_, err := d.Dispatch(&CommandContext{Server: s}, "send bgp p1 update text nlri add 10.0.0.0/24")
-			require.ErrorIs(t, err, ErrUnauthorized)
+			_, err := d.Dispatch(&dispatch.CommandContext{Server: s}, "send bgp p1 update text nlri add 10.0.0.0/24")
+			require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 			require.Zero(t, executed, "an anonymous send must not execute")
 
 			switch transport {
@@ -244,7 +245,7 @@ func TestEngineOpInjectWireRouteJSONFallback(t *testing.T) {
 //
 // Not parallel: mutates the process-global batch validator (saved/restored).
 func TestEngineOpBatchValidateJSONFallback(t *testing.T) {
-	s := &Server{dispatcher: NewDispatcher()}
+	s := &Server{dispatcher: dispatch.NewDispatcher()}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	defer s.cancel()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "batch-json"})
@@ -302,7 +303,7 @@ func TestEngineOpBatchValidateJSONFallback(t *testing.T) {
 func TestBatchValidateJSONReportsDroppedUnversionedDecision(t *testing.T) {
 	for _, direct := range []bool{false, true} {
 		t.Run(fmt.Sprintf("direct=%t", direct), func(t *testing.T) {
-			s := &Server{dispatcher: NewDispatcher(), subscriptions: newSubscriptionManager()}
+			s := &Server{dispatcher: dispatch.NewDispatcher(), subscriptions: newSubscriptionManager()}
 			s.ctx, s.cancel = context.WithCancel(t.Context())
 			t.Cleanup(s.cancel)
 
@@ -359,7 +360,7 @@ func TestBatchValidateJSONReportsDroppedUnversionedDecision(t *testing.T) {
 // registered target that serves exactly two calls in order, and the verdict on
 // that target is read once both have run.
 func TestDispatchCommandAlwaysAnswersRecords(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	done := registerExecuteCommandTarget(t, d, "request target version", 2,
 		func(_ int, _ *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 			return &rpc.ExecuteCommandOutput{
@@ -427,15 +428,15 @@ func TestDispatchCommandAlwaysAnswersRecords(t *testing.T) {
 func TestUpdateRouteDirectCancellation(t *testing.T) {
 	for _, typed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("typed=%t", typed), func(t *testing.T) {
-			s := &Server{dispatcher: NewDispatcher()}
+			s := &Server{dispatcher: dispatch.NewDispatcher()}
 			s.ctx, s.cancel = context.WithCancel(t.Context())
 			defer s.cancel()
 			entered := make(chan struct{})
-			if err := s.dispatcher.RegisterWithOptions("send bgp", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			if err := s.dispatcher.RegisterWithOptions("send bgp", func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 				close(entered)
 				<-ctx.Context().Done()
 				return nil, ctx.Context().Err()
-			}, "wait for route operation cancellation", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+			}, "wait for route operation cancellation", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 				t.Fatal(err)
 			}
 			proc := process.NewProcess(plugin.PluginConfig{Name: "cancel-route"})

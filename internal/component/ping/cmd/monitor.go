@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -30,7 +30,7 @@ var errPingSessionShort = errors.New("the ping session ended before every probe 
 // REST, gRPC, the web admin console). It is one sample of the stream: the rows
 // NewPingSession produces for a bounded count (the requested count, else
 // defaultPingCount), the same rows the streaming route writes one per line.
-func handleMonitorPing(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleMonitorPing(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	mp, err := monitorPingArgsOf(validated)
 	if err != nil {
 		return refusalResponse(err), nil //nolint:nilerr // operational error in Response
@@ -74,7 +74,7 @@ func monitorPingRefusal(err error) *plugin.Response {
 // streamMonitorPing is the streaming route of `monitor ping` (`ze cli -c`,
 // SSH exec): it runs NewPingSession on the daemon and writes one line per
 // probe until the caller disconnects or the requested count is reached.
-func streamMonitorPing(ctx context.Context, _ *pluginserver.Server, w io.Writer, _ string, validated command.ValidatedArgs) error {
+func streamMonitorPing(ctx context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, validated command.ValidatedArgs) error {
 	mp, err := monitorPingArgsOf(validated)
 	if err != nil {
 		return err

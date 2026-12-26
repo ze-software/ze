@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -100,7 +101,7 @@ func TestUpdateTextASSetNeedsBridgeGrant(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				reactor := &mockReactorBatch{}
-				ctx := &pluginserver.CommandContext{
+				ctx := &plugindispatch.CommandContext{
 					Server:  mustNewServer(&pluginserver.ServerConfig{}, reactor),
 					Process: bridgeProc,
 					Peer:    "*",
@@ -147,7 +148,7 @@ func TestUpdateTextASSetNeedsBridgeGrant(t *testing.T) {
 			for _, line := range lines {
 				t.Run(caller.name+"/"+line.name, func(t *testing.T) {
 					reactor := &mockReactorBatch{}
-					ctx := &pluginserver.CommandContext{
+					ctx := &plugindispatch.CommandContext{
 						Server:  mustNewServer(&pluginserver.ServerConfig{}, reactor),
 						Process: caller.proc,
 						Peer:    "*",

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -32,7 +33,7 @@ func TestRequestConformanceCompletionAndAdmissionGuards(t *testing.T) {
 	assert.Equal(t, "alpha", got[0].Value)
 	assert.Equal(t, "zeta", got[1].Value)
 
-	ctx := &pluginserver.CommandContext{Server: srv}
+	ctx := &plugindispatch.CommandContext{Server: srv}
 	resp, err := handleRequestConformance(ctx, commandtest.Args())
 	require.Error(t, err)
 	require.NotNil(t, resp)

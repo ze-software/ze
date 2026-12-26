@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -26,7 +26,7 @@ const monitorTracerouteRoundGap = time.Second
 // hop, as `show probe-round` runs when no probes are typed, on the leaves the
 // model validated. The terminal routes stream rounds through
 // streamMonitorTraceroute, and the TUI views drive NewTracerouteSession.
-func handleMonitorTraceroute(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleMonitorTraceroute(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	req, err := roundArgsOf(validated, defaultProbeMaxHops)
 	if err != nil {
 		return refusalResponse(err), nil
@@ -37,7 +37,7 @@ func handleMonitorTraceroute(_ *pluginserver.CommandContext, validated command.V
 // streamMonitorTraceroute is the streaming route of `monitor traceroute`
 // (`ze cli -c`, SSH exec): it runs probe rounds on the daemon and writes each
 // round until the caller disconnects.
-func streamMonitorTraceroute(ctx context.Context, _ *pluginserver.Server, w io.Writer, _ string, validated command.ValidatedArgs) error {
+func streamMonitorTraceroute(ctx context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, validated command.ValidatedArgs) error {
 	req, err := monitorTracerouteArgsOf(validated)
 	if err != nil {
 		return err

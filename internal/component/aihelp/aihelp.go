@@ -25,8 +25,8 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	_ "github.com/ze-software/ze/internal/component/hub/yang" // registers the owner of environment
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
@@ -183,7 +183,7 @@ func CLISubcommands() ([]CLICommand, error) {
 			// the resolve, help, system, plugin and rib roots, which an
 			// operator holding read-only access can run.
 			mode := "daemon"
-			if pluginserver.IsReadOnlyPath(name) {
+			if plugindispatch.IsReadOnlyPath(name) {
 				mode = "read-only"
 			}
 			var tb textbuf.Buffer
@@ -367,7 +367,7 @@ func Build() (Reference, error) {
 	if err != nil {
 		return Reference{}, err
 	}
-	builtins := pluginserver.AllBuiltinRPCs()
+	builtins := plugindispatch.AllBuiltinRPCs()
 	served := make(map[string]bool, len(builtins))
 	for _, brpc := range builtins {
 		served[brpc.WireMethod] = true
@@ -470,5 +470,5 @@ func readOnlyKey(path string) bool {
 	if path == "" {
 		return false
 	}
-	return pluginserver.IsReadOnlyPath(path)
+	return plugindispatch.IsReadOnlyPath(path)
 }

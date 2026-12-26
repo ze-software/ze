@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -151,13 +152,13 @@ func TestStreamRoutePartitionsAndHandsDeclaredOperations(t *testing.T) {
 		operations []command.PipeOperation
 	}
 	calls := make(chan handed, 1)
-	pluginserver.RegisterStreamingHandler(prefix, pluginserver.OneShotStreamingOnly,
-		func(_ context.Context, _ *pluginserver.Server, output io.Writer, _ string, args command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(prefix, plugindispatch.OneShotStreamingOnly,
+		func(_ context.Context, _ plugindispatch.Runtime, output io.Writer, _ string, args command.ValidatedArgs) error {
 			calls <- handed{tokens: args.Tokens(), operations: args.PipeOperations()}
 			_, err := io.WriteString(output, "{\"state\":\"up\"}\n")
 			return err
 		})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(prefix) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(prefix) })
 	command.RegisterPipeFilters([]string{prefix},
 		command.PipeFilter{Name: "only", Description: "Keep the events of one state", Argument: command.ArgText})
 
@@ -223,24 +224,24 @@ func (p *lineRecordingPolicy) Authorize(_, _, command string, _ bool) bool {
 func canonicalStreamFixture(t *testing.T, prefix string) (*pluginserver.Server, *webStreamAccounting, chan command.ValidatedArgs) {
 	t.Helper()
 	handed := make(chan command.ValidatedArgs, 1)
-	pluginserver.RegisterStreamingHandler(prefix, pluginserver.OneShotStreamingOnly,
-		func(_ context.Context, _ *pluginserver.Server, output io.Writer, _ string, args command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(prefix, plugindispatch.OneShotStreamingOnly,
+		func(_ context.Context, _ plugindispatch.Runtime, output io.Writer, _ string, args command.ValidatedArgs) error {
 			handed <- args
 			_, err := io.WriteString(output, "{\"state\":\"up\"}\n")
 			return err
 		})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(prefix) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(prefix) })
 	t.Cleanup(command.EmptyPipeFiltersForTest())
 	command.RegisterPipeFilters([]string{prefix},
 		command.PipeFilter{Name: "brief-rows", Description: "Brief rows", Argument: command.ArgNone},
 		command.PipeFilter{Name: "limit", Description: "Narrow to one plugin", Argument: command.ArgText,
-			Keys: []string{"plugin"}, KeyKinds: map[string]string{"plugin": pluginserver.ValueKindPluginName}})
+			Keys: []string{"plugin"}, KeyKinds: map[string]string{"plugin": plugindispatch.ValueKindPluginName}})
 
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(server.Stop)
 	require.NoError(t, server.Dispatcher().Register(prefix,
-		func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			return &plugin.Response{Status: plugin.StatusDone}, nil
 		}, "Monitor the canonical stream fixture"))
 	require.NoError(t, server.StartWithContext(t.Context()))

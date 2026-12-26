@@ -11,15 +11,15 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	prommetrics "github.com/ze-software/ze/internal/core/metrics"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-cmd:bgp-metrics-values", Handler: handleMetricsValues},
-		pluginserver.RPCRegistration{WireMethod: "ze-cmd:bgp-metrics-list", Handler: handleMetricsList},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-cmd:bgp-metrics-values", Handler: handleMetricsValues},
+		plugindispatch.RPCRegistration{WireMethod: "ze-cmd:bgp-metrics-list", Handler: handleMetricsList},
 	)
 	command.RegisterShape([]string{"show metrics values"}, command.ShapeDoc)
 	command.RegisterColumns([]string{"show metrics values"}, command.ColumnOrder{"metrics"})
@@ -63,7 +63,7 @@ func captureMetricsText(handler http.Handler) (string, error) {
 }
 
 // handleMetricsValues returns Prometheus text format output.
-func handleMetricsValues(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleMetricsValues(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	handler, errResp := getPrometheusHandler()
 	if errResp != nil {
 		return errResp, nil
@@ -73,7 +73,7 @@ func handleMetricsValues(_ *pluginserver.CommandContext, _ command.ValidatedArgs
 }
 
 // handleMetricsList returns a sorted list of every registered metric name.
-func handleMetricsList(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleMetricsList(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	promReg, errResp := getPrometheusRegistry()
 	if errResp != nil {
 		return errResp, nil

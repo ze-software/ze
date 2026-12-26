@@ -8,7 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestShowRouteLookup_RegisteredWireMethod verifies the `ze-iface:show-route-lookup`
@@ -16,7 +16,7 @@ import (
 // show package).
 func TestShowRouteLookup_RegisteredWireMethod(t *testing.T) {
 	found := false
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if r.WireMethod == "ze-iface:show-route-lookup" {
 			require.NotNil(t, r.Handler, "ze-iface:show-route-lookup handler must not be nil")
 			found = true

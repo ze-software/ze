@@ -19,6 +19,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/peer"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
@@ -128,8 +129,8 @@ func TestBGPProviderRegistered(t *testing.T) {
 		assert.NotContains(t, declaredNames(ribProviderCommand), retired, "retired bare filter %q must not be declared on show rib", retired)
 	}
 
-	var proxies []pluginserver.RPCRegistration
-	for _, registration := range pluginserver.AllBuiltinRPCs() {
+	var proxies []plugindispatch.RPCRegistration
+	for _, registration := range plugindispatch.AllBuiltinRPCs() {
 		assert.NotEqual(t, "ze-bgp:rib-routes", registration.WireMethod, "show bgp rib is deleted")
 		assert.NotEqual(t, "ze-bgp:rib-rpf", registration.WireMethod, "show bgp rib rpf is deleted")
 		assert.NotEqual(t, "show bgp rib", registration.PluginCommand)
@@ -163,14 +164,14 @@ func TestProviderQueryForwardsToQueryRoutes(t *testing.T) {
 		srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 		require.NoError(t, err)
 		proc := process.NewProcess(plugin.PluginConfig{Name: pluginName})
-		for _, res := range srv.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: name}}) {
+		for _, res := range srv.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: name}}) {
 			require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
 		}
 		return srv
 	}
 	forward := func(t *testing.T, srv *pluginserver.Server, ops []command.PipeOperation) error {
 		t.Helper()
-		ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
+		ctx := &plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
 		validated, err := command.ValidateArgs(nil, nil, nil)
 		require.NoError(t, err)
 		_, err = forwardRibRoutes(ctx, validated.WithPipeOperations(ops))
@@ -190,7 +191,7 @@ func TestProviderQueryForwardsToQueryRoutes(t *testing.T) {
 		ops := lines[name]
 		t.Run(name, func(t *testing.T) {
 			err := forward(t, serverHolding(t, "bgp-rib", cmdRibQueryRoutes), ops)
-			require.ErrorIs(t, err, pluginserver.ErrPluginProcessNotRunning, "the line must reach %s", cmdRibQueryRoutes)
+			require.ErrorIs(t, err, plugindispatch.ErrPluginProcessNotRunning, "the line must reach %s", cmdRibQueryRoutes)
 
 			// The provider's own name is a builtin no plugin may hold, so a
 			// forward of it can never reach a plugin; a server whose plugin
@@ -199,13 +200,13 @@ func TestProviderQueryForwardsToQueryRoutes(t *testing.T) {
 			srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 			require.NoError(t, err)
 			proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
-			results := srv.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdRibProviderQuery}})
+			results := srv.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdRibProviderQuery}})
 			require.Len(t, results, 1)
 			assert.False(t, results[0].OK, "no plugin may hold the name of %s", cmdRibProviderQuery)
 			assert.Contains(t, results[0].Error, "conflicts with builtin")
 
 			err = forward(t, srv, ops)
-			require.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
+			require.ErrorIs(t, err, plugindispatch.ErrUnknownCommand)
 			assert.Contains(t, err.Error(), cmdRibQueryRoutes, "the forward must name query-routes")
 			assert.NotContains(t, err.Error(), cmdRibProviderQuery, "the handler must never forward to its own name")
 		})
@@ -222,7 +223,7 @@ func TestProviderQueryForwardsToQueryRoutes(t *testing.T) {
 	for name, line := range adjRIBIn {
 		t.Run(name, func(t *testing.T) {
 			err := forward(t, serverHolding(t, "bgp-adj-rib-in", line.target), line.ops)
-			require.ErrorIs(t, err, pluginserver.ErrPluginProcessNotRunning, "the line must reach %s", line.target)
+			require.ErrorIs(t, err, plugindispatch.ErrPluginProcessNotRunning, "the line must reach %s", line.target)
 		})
 	}
 }
@@ -237,7 +238,7 @@ func TestProviderQueryForwardsToQueryRoutes(t *testing.T) {
 // reaches a handler.
 func TestRetiredRibRPCsStayAbsent(t *testing.T) {
 	registered := map[string]bool{}
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		registered[reg.WireMethod] = true
 	}
 	require.True(t, registered["ze-bgp:rib-provider-query"], "control: the provider's hidden RPC is registered")
@@ -360,22 +361,22 @@ func TestBGPBestSelectOrdersShowRibColumns(t *testing.T) {
 // providerDispatcher registers show rib with a handler of its own table, and
 // the bgp provider's hidden RPC with a handler that records the declared
 // operations it received, so a test sees which handler a line reaches.
-func providerDispatcher(t *testing.T) (*pluginserver.Dispatcher, *bool, *[]command.PipeOperation) {
+func providerDispatcher(t *testing.T) (*plugindispatch.Dispatcher, *bool, *[]command.PipeOperation) {
 	t.Helper()
 
 	called := false
 	var declared []command.PipeOperation
-	own := func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	own := func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"routes": []any{}}}, nil
 	}
-	recording := func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	recording := func(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		called = true
 		declared = validated.PipeOperations()
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"count": 0}}, nil
 	}
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions(ribProviderCommand, own, "show rib's own table", pluginserver.RegisterOptions{}))
-	require.NoError(t, d.RegisterWithOptions(cmdRibProviderQuery, recording, "under test", pluginserver.RegisterOptions{}))
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions(ribProviderCommand, own, "show rib's own table", plugindispatch.RegisterOptions{}))
+	require.NoError(t, d.RegisterWithOptions(cmdRibProviderQuery, recording, "under test", plugindispatch.RegisterOptions{}))
 	return d, &called, &declared
 }
 
@@ -399,7 +400,7 @@ func TestBGPProviderRefusesRetiredFilters(t *testing.T) {
 	} {
 		t.Run("filter_"+tc.name, func(t *testing.T) {
 			d, called, _ := providerDispatcher(t)
-			_, err := d.Dispatch(&pluginserver.CommandContext{}, tc.input)
+			_, err := d.Dispatch(&plugindispatch.CommandContext{}, tc.input)
 			require.Error(t, err, "retired filter %s was accepted", tc.badOp)
 			assert.Contains(t, err.Error(), tc.badOp, "the refusal does not name the operation")
 			assert.Contains(t, err.Error(), "valid:", "the refusal does not name the valid set")
@@ -414,7 +415,7 @@ func TestBGPProviderRefusesRetiredFilters(t *testing.T) {
 	} {
 		t.Run("retired_"+tc.name, func(t *testing.T) {
 			d, called, _ := providerDispatcher(t)
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, tc.input)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, tc.input)
 			require.Error(t, err, "retired path %q was accepted", tc.input)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
@@ -450,7 +451,7 @@ func TestBGPProviderHandsItsOperationsToTheHandler(t *testing.T) {
 	} {
 		t.Run(input, func(t *testing.T) {
 			d, called, declared := providerDispatcher(t)
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, input)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, input)
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			require.True(t, *called, "the provider's handler did not run")

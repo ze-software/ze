@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all" // Link the BGP-enabled production registrars and their models.
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -67,7 +68,7 @@ func TestLinkedPeerGuardPaths(t *testing.T) {
 	// handlers on this test's private server so even a wrong match is inert.
 	var called, peer, id string
 	for _, cmd := range d.Commands() {
-		cmd.Handler = func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+		cmd.Handler = func(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 			called, peer = cmd.Name, ctx.Peer
 			id, _ = args.Value("id")
 			return plugin.NewResponse(plugin.StatusDone, nil), nil
@@ -88,7 +89,7 @@ func TestLinkedPeerGuardPaths(t *testing.T) {
 	require.False(t, read.RequiresSelector)
 	require.Empty(t, read.ArgDefs)
 	seen := make(map[string]bool)
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if !reg.RequiresSelector {
 			continue
 		}
@@ -112,7 +113,7 @@ func TestLinkedPeerGuardPaths(t *testing.T) {
 				}
 				line := strings.TrimSpace(path + " " + ex.tail)
 				called, peer = "", ""
-				ctx := &pluginserver.CommandContext{Server: srv}
+				ctx := &plugindispatch.CommandContext{Server: srv}
 				_, err := d.Dispatch(ctx, line)
 				require.Error(t, err)
 				require.Empty(t, called, "missing peer reached a handler")

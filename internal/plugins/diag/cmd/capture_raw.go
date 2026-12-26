@@ -9,7 +9,7 @@ import (
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -64,7 +64,7 @@ type captureRawCall struct {
 	format   string
 }
 
-func handleCaptureRaw(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCaptureRaw(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	limit, _, refusal := captureFirstCount(validated.PipeOperations(), "show capture raw dump")
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -159,7 +159,7 @@ func captureRawStartRefusal(protocol string, started []string) *plugin.Response 
 		"sessions with `ze show bfd`"}
 }
 
-func captureRawStart(ctx *pluginserver.CommandContext, protocol string) (*plugin.Response, error) { //nolint:dupl // start/stop symmetry is intentional
+func captureRawStart(ctx *plugindispatch.CommandContext, protocol string) (*plugin.Response, error) { //nolint:dupl // start/stop symmetry is intentional
 	started := []string{}
 	started = captureRawL2TPStart(started, protocol)
 	if protocol == "" || protocol == capBGP {
@@ -189,7 +189,7 @@ func captureRawStart(ctx *pluginserver.CommandContext, protocol string) (*plugin
 	return &plugin.Response{Status: plugin.StatusDone, Data: data}, nil
 }
 
-func captureRawStop(ctx *pluginserver.CommandContext, protocol string) (*plugin.Response, error) { //nolint:dupl // start/stop symmetry is intentional
+func captureRawStop(ctx *plugindispatch.CommandContext, protocol string) (*plugin.Response, error) { //nolint:dupl // start/stop symmetry is intentional
 	stopped := []string{}
 	stopped = captureRawL2TPStop(stopped, protocol)
 	if protocol == "" || protocol == capBGP {
@@ -216,7 +216,7 @@ func captureRawStop(ctx *pluginserver.CommandContext, protocol string) (*plugin.
 	return &plugin.Response{Status: plugin.StatusDone, Data: data}, nil
 }
 
-func captureRawDump(ctx *pluginserver.CommandContext, protocol, format string, limit int) (*plugin.Response, error) {
+func captureRawDump(ctx *plugindispatch.CommandContext, protocol, format string, limit int) (*plugin.Response, error) {
 	result := map[string]any{keyAction: captureRawActionDump}
 
 	// The l2tp branch lives in capture_raw_l2tp.go (//go:build ze_l2tp)
@@ -224,7 +224,7 @@ func captureRawDump(ctx *pluginserver.CommandContext, protocol, format string, l
 	captureRawL2TPDump(result, protocol, format, limit)
 
 	if protocol == "" || protocol == capBGP {
-		reactor, _, noBGP := pluginserver.RequireBGP(ctx, noBGPToCapture)
+		reactor, _, noBGP := plugindispatch.RequireBGP(ctx, noBGPToCapture)
 		if noBGP == nil {
 			if rcp, ok := reactor.(plugin.BGPRawCaptureProvider); ok {
 				entries := rcp.BGPRawCaptureSnapshot(limit)

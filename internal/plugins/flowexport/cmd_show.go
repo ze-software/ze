@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -69,12 +69,12 @@ func init() {
 	})
 	command.RegisterDefaultSelector([]string{cmdShowFlowRecent}, command.SelectByKey(limitKeyDst))
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-flowexport:show-flow-export",
 			Handler:    handleShowFlowExport,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-flowexport:show-flow-recent",
 			Handler:    handleShowFlowRecent,
 		},
@@ -86,7 +86,7 @@ func init() {
 // command (command.CanonicalLine): one word is the collector name, and the
 // retired `name <name>` spelling is refused there, so no positional word
 // reaches this handler.
-func handleShowFlowExport(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowFlowExport(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
 	if len(names) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -143,7 +143,7 @@ func handleShowFlowExport(_ *pluginserver.CommandContext, validated command.Vali
 // The dispatcher judges the `dst` value by its kind (prefix-or-address) before
 // this handler runs, and one word typed after the command is that value, so
 // this handler only converts the accepted value into the prefix it filters on.
-func handleShowFlowRecent(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowFlowRecent(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	dsts := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyDst)
 	if len(dsts) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(

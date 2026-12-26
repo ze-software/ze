@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -211,13 +212,13 @@ func (s *Server) noteReplyDeliveryFailure(proc *process.Process, method, operati
 		Str("; the plugin may wait until its request times out or continue without the answer; ze raises one such event per plugin in ").
 		Str(rpc.ReportRaiseWindow.String())
 	logger().Warn("daemon could not deliver reply to live plugin; the plugin may wait until its request times out",
-		"code", CodeDoctorPluginAnswerUndelivered,
+		"code", dispatch.CodeDoctorPluginAnswerUndelivered,
 		"plugin", displayName,
 		"method", method,
 		"operation", operation,
 		"error", err,
 		"fix", fix)
-	report.RaiseErrorFixOnce(serverEventSource, CodeDoctorPluginAnswerUndelivered,
+	report.RaiseErrorFixOnce(serverEventSource, dispatch.CodeDoctorPluginAnswerUndelivered,
 		fitSubject(displayName), report.FitMessage(msg.String()),
 		busFix(fix, fixShowErrors), rpc.ReportRaiseWindow)
 }
@@ -838,8 +839,8 @@ func (s *Server) handleUpdateRouteSelResultDirectInInstance(ctx context.Context,
 		return nil, err
 	}
 	peer := sel.String()
-	cmdCtx := &CommandContext{
-		Server:            s,
+	cmdCtx := &dispatch.CommandContext{
+		Server:            runtimeOf(s),
 		Process:           proc,
 		RequestContext:    ctx,
 		Peer:              peer,
@@ -952,7 +953,7 @@ func (s *Server) dispatchCommandArgsResponseInInstance(ctx context.Context, proc
 	}
 	// The bare command is what the bus permission of the plugin names, what the
 	// authorizer judges first and what runs. full is what is accounted.
-	command, instance := splitInstanceName(command)
+	command, instance := dispatch.SplitInstanceName(command)
 	matchMsg, reportMsg := cliMessagesForCommandArgs(command, args)
 	if err := checkEngineOpBusSendCLI(s, proc, matchMsg, reportMsg); err != nil {
 		return nil, err
@@ -960,14 +961,14 @@ func (s *Server) dispatchCommandArgsResponseInInstance(ctx context.Context, proc
 	// ForwardToPlugin finds the command without regard to case, so accounting
 	// and authorization read it as it is registered, as on a line Dispatch read.
 	if s.dispatcher != nil {
-		command = s.dispatcher.commandSpelling(command)
+		command = s.dispatcher.CommandSpelling(command)
 	}
-	full := instanceCommandName(command, instance)
+	full := dispatch.InstanceCommandName(command, instance)
 	if peer == "" {
 		peer = "*"
 	}
-	cmdCtx := &CommandContext{
-		Server:              s,
+	cmdCtx := &dispatch.CommandContext{
+		Server:              runtimeOf(s),
 		Process:             proc,
 		RequestContext:      ctx,
 		Peer:                peer,
@@ -981,16 +982,16 @@ func (s *Server) dispatchCommandArgsResponseInInstance(ctx context.Context, proc
 	// The typed path bypasses Dispatch. Only the accounting copy is rendered;
 	// policy and forwarding continue to receive the original argument slice.
 	if s.dispatcher != nil {
-		defer s.dispatcher.beginAccountingArgs(cmdCtx, full, args, peer)()
+		defer s.dispatcher.BeginAccountingArgs(cmdCtx, full, args, peer)()
 	}
 
-	if s.dispatcher != nil && !s.dispatcher.isAuthorizedCommandArgs(cmdCtx, full, args, peer, false) {
+	if s.dispatcher != nil && !s.dispatcher.IsAuthorizedCommandArgs(cmdCtx, full, args, peer, false) {
 		return &plugin.Response{
 			Status: plugin.StatusError,
-			Error:  unauthorizedError(aaa.CanonicalCommand(full, args, peer)),
-		}, ErrUnauthorized
+			Error:  dispatch.UnauthorizedError(aaa.CanonicalCommand(full, args, peer)),
+		}, dispatch.ErrUnauthorized
 	}
-	if refusal := s.dispatcher.instanceRefusal(cmdCtx, instance, command, aaa.CanonicalCommand(command, args, "")); refusal != nil {
+	if refusal := s.dispatcher.InstanceRefusal(cmdCtx, instance, command, aaa.CanonicalCommand(command, args, "")); refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
@@ -1067,7 +1068,7 @@ func (s *Server) dispatchCommandPeerResponseInInstance(ctx context.Context, proc
 		return nil, err
 	}
 	// A bus permission names the bare command of an instance form.
-	bare, _ := splitInstanceLine(command)
+	bare, _ := dispatch.SplitInstanceLine(command)
 	cliMsg := busCLIPrefix + normalizeBusCommandPath(bare)
 	if err := checkEngineOpBusSend(s, proc, cliMsg); err != nil {
 		return nil, err
@@ -1080,8 +1081,8 @@ func (s *Server) dispatchCommandPeerResponseInInstance(ctx context.Context, proc
 			return nil, err
 		}
 	}
-	cmdCtx := &CommandContext{
-		Server:              s,
+	cmdCtx := &dispatch.CommandContext{
+		Server:              runtimeOf(s),
 		Process:             proc,
 		RequestContext:      ctx,
 		PeerOwner:           owner,
@@ -1178,7 +1179,7 @@ func (s *Server) cleanupProcess(proc *process.Process) {
 	proc.RunRuntimeCleanupOnce(func() {
 		// Unregister all commands and cancel pending requests from this process.
 		if s.dispatcher != nil {
-			s.dispatcher.Registry().unregisterAll(proc)
+			s.dispatcher.Registry().UnregisterAll(proc)
 			s.dispatcher.Pending().CancelAll(proc)
 		}
 		if sessions := s.Sessions(); sessions != nil {
@@ -1212,7 +1213,7 @@ func (s *Server) cleanupProcess(proc *process.Process) {
 		s.emitParticipantExit(proc)
 
 		s.runProcessGenerationCleanups(proc)
-		runPluginCleanupHooks(proc.Name())
+		dispatch.RunPluginCleanupHooks(proc.Name())
 	})
 	// RunRuntimeCleanupOnce closes proc's cleanup-done channel before returning.
 	// Probing lateCleanups here clears CleanupOwed on any stop record for this

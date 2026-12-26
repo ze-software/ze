@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -190,10 +190,10 @@ func TestIfaceStrayWordsRefusedBeforeTheHandler(t *testing.T) {
 // PREVENTS: `show route --limit 50` reaching the handler, which reads pipes
 // only and would answer up to its default cap as if no cap had been typed.
 func TestShowRouteDashLimitRefusedByTheDispatcher(t *testing.T) {
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	ran := 0
 	require.NoError(t, d.Register(cmdShowRoute,
-		func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+		func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 			ran++
 			return handleShowRoute(ctx, validated)
 		}, "Show the kernel routing table"))

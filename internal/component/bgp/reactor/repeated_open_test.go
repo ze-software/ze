@@ -19,6 +19,7 @@ import (
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/family"
@@ -93,7 +94,7 @@ func admitOpen(peer *Peer) error {
 
 func restartPluginByCommand(t *testing.T, srv *pluginserver.Server, name string) {
 	t.Helper()
-	response, err := srv.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: srv}, "request plugin restart "+name)
+	response, err := srv.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: srv}, "request plugin restart "+name)
 	require.NoError(t, err)
 	require.NotNil(t, response)
 	require.Equal(t, plugin.StatusDone, response.Status, "%+v", response)

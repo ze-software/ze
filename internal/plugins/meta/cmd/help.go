@@ -7,6 +7,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
@@ -26,12 +27,12 @@ const (
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-help", Handler: handleBgpHelp},
-		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-command-help", Handler: handleBgpCommandHelp},
-		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-command-complete", Handler: handleBgpCommandComplete},
-		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-event-list", Handler: handleBgpEventList},
-		pluginserver.RPCRegistration{WireMethod: "ze-meta:event-monitor", Handler: pluginserver.StreamingOnlyRPC},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-meta:bgp-help", Handler: handleBgpHelp},
+		plugindispatch.RPCRegistration{WireMethod: "ze-meta:bgp-command-help", Handler: handleBgpCommandHelp},
+		plugindispatch.RPCRegistration{WireMethod: "ze-meta:bgp-command-complete", Handler: handleBgpCommandComplete},
+		plugindispatch.RPCRegistration{WireMethod: "ze-meta:bgp-event-list", Handler: handleBgpEventList},
+		plugindispatch.RPCRegistration{WireMethod: "ze-meta:event-monitor", Handler: plugindispatch.StreamingOnlyRPC},
 	)
 	// The help answer is one record about one command, whose lists vary with
 	// the command asked about; without the declaration `| count` would count
@@ -63,11 +64,11 @@ func bgpEventTypes() []string {
 	return strings.Split(names, ", ")
 }
 
-func handleBgpHelp(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpHelp(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return pluginserver.HelpResponse(ctx)
 }
 
-func handleBgpCommandHelp(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpCommandHelp(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return pluginserver.CommandHelpResponse(ctx, validated, leafCommandPath)
 }
 
@@ -77,11 +78,11 @@ func commandHelp(cmd commandHelpText) *plugin.Response {
 	return pluginserver.BuildCommandHelp(cmd)
 }
 
-func handleBgpCommandComplete(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpCommandComplete(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return pluginserver.CommandCompleteResponse(ctx, validated)
 }
 
-func handleBgpEventList(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpEventList(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{

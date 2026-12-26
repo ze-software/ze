@@ -4,7 +4,7 @@
 package cli
 
 import (
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
@@ -16,21 +16,21 @@ import (
 // `delete interface name <name>`. Both change store state, so both declare the
 // audit action; the content of a write reaches the entry as the placeholder.
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-config:data-backup", Handler: handleDataBackup},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:data-restore", Handler: handleDataRestore},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:data-key-delete", Handler: handleDataKeyDelete, AuditAction: audit.ActionDataKeyChange},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:data-key-update", Handler: handleDataKeyUpdate, AuditAction: audit.ActionDataKeyChange},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:data-backup", Handler: handleDataBackup},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:data-restore", Handler: handleDataRestore},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:data-key-delete", Handler: handleDataKeyDelete, AuditAction: audit.ActionDataKeyChange},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:data-key-update", Handler: handleDataKeyUpdate, AuditAction: audit.ActionDataKeyChange},
 		// A config import commits a new version, and for the daemon's own
 		// config runs the reload, so it declares its own audit action; the
 		// content reaches the entry as the placeholder. Its mandatory `name`
 		// leaf is its guard, as `key` is for the key commands.
-		pluginserver.RPCRegistration{WireMethod: "ze-config:data-config-update", Handler: handleDataConfigUpdate, AuditAction: audit.ActionDataConfigImport},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:data-config-rename", Handler: handleDataConfigRename, AuditAction: audit.ActionDataConfigRename},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:data-config-rollback", Handler: handleDataConfigRollback, AuditAction: audit.ActionDataConfigRollback},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:data-config-update", Handler: handleDataConfigUpdate, AuditAction: audit.ActionDataConfigImport},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:data-config-rename", Handler: handleDataConfigRename, AuditAction: audit.ActionDataConfigRename},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:data-config-rollback", Handler: handleDataConfigRollback, AuditAction: audit.ActionDataConfigRollback},
 		// A salvage writes a new store on the daemon's host and changes nothing
 		// in the live one, as a backup writes a file, so like the backup it
 		// declares no audit action.
-		pluginserver.RPCRegistration{WireMethod: "ze-config:data-repair", Handler: handleDataRepair},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:data-repair", Handler: handleDataRepair},
 	)
 }

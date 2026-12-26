@@ -41,7 +41,7 @@ A command that acts on one peer can take a name, an address or an AS
 selector such as `as65001`. On `show bgp peer`, use `| limit asn 65001`
 to select peers in that AS. The filter `| limit name as65001` selects
 a peer named `as65001`.
-<!-- source: internal/component/plugin/server/command.go -- ResolveSinglePeer -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ResolveSinglePeer -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes, peerLimitSelectors -->
 
 A command that acts on ONE peer refuses a wildcard (`*` or empty), refuses an
@@ -51,7 +51,7 @@ unresolvable selector is an error with the selector quoted, rather than a no-op
 reported as success. A `show` command that narrows a list still accepts an
 exclusion, because a complement is a good answer when the command filters rather
 than acts.
-<!-- source: internal/component/plugin/server/command.go -- ResolveSinglePeer, errExcludePeerSelector -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ResolveSinglePeer, errExcludePeerSelector -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleTeardown, handleBgpPeerFlush -->
 
 ### Positional arguments
@@ -108,9 +108,9 @@ Ze runs a command only when every word of it is valid, and each line below is on
 - actor requires a value: it is the last word, so nothing follows it to read as its value; write the value right after the keyword, as in 'actor <actor>'
 fix: correct each fault listed above, then type the command again
 ```
-<!-- source: internal/component/plugin/server/command.go -- Dispatch, argFaultOutsideSelector -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatch, argFaultOutsideSelector -->
 <!-- source: internal/component/command/argfaults.go -- ArgumentFaults, newArgumentFaults -->
-<!-- source: internal/component/plugin/server/arg_faults.go -- restateArgumentFaults -->
+<!-- source: internal/component/plugin/dispatch/arg_faults.go -- restateArgumentFaults -->
 <!-- source: internal/component/command/argfaults.go -- RestatedForLine -->
 
 A value that sits BETWEEN two keywords reaches the leaf the model anchored to
@@ -119,7 +119,7 @@ container's name. That name is the word the operator types the value after, so
 `send bgp <selector> unicast <prefix>` binds the selector and leaves the
 prefix to the handler. The shape-based fallback stays for a command that
 anchors nothing, and both refuse ambiguity: two candidates name none.
-<!-- source: internal/component/plugin/server/command.go -- matchCommandTokens, anchoredDef, implicitSelectorDef -->
+<!-- source: internal/component/plugin/dispatch/command.go -- matchCommandTokens, anchoredDef, implicitSelectorDef -->
 <!-- source: internal/component/command/argbind.go -- ValidateArgs, positionalDef -->
 <!-- source: internal/component/config/yang/command.go -- appendAnchored -->
 

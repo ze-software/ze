@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestMonitorBGPDashboardIsTheBareCommandOnly asks which `monitor bgp` lines
@@ -58,11 +58,11 @@ func TestMonitorBGPDashboardIsTheBareCommandOnly(t *testing.T) {
 func registerFixtureMonitors(t *testing.T, paths ...string) {
 	t.Helper()
 	for _, path := range paths {
-		pluginserver.RegisterStreamingHandler(path, pluginserver.OneShotStreamingOnly,
-			func(context.Context, *pluginserver.Server, io.Writer, string, command.ValidatedArgs) error {
+		plugindispatch.RegisterStreamingHandler(path, plugindispatch.OneShotStreamingOnly,
+			func(context.Context, plugindispatch.Runtime, io.Writer, string, command.ValidatedArgs) error {
 				return nil
 			})
-		t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(path) })
+		t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(path) })
 	}
 }
 

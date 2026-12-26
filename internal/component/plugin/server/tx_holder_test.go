@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -105,7 +106,7 @@ func TestRestartDuringRetirementNamesTheRetirement(t *testing.T) {
 		return s.txLock.holder == txHolder{work: txWorkExitRetire, plugin: name}
 	}, failureWait, time.Millisecond, "the retirement must take the transaction lock")
 
-	refused := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+	refused := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 	require.NotEqual(t, plugin.StatusDone, refused.Status)
 	require.Contains(t, refused.Error, "cleaning up after plugin "+name+" exited")
 	require.NotContains(t, refused.Error, "config transaction")
@@ -121,6 +122,6 @@ func TestRestartDuringRetirementNamesTheRetirement(t *testing.T) {
 	stop, down := s.ProcessManager().StopOf(name)
 	require.True(t, down)
 	require.Equal(t, process.StopPolicyExit, stop.Cause)
-	started := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+	started := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 	require.Equal(t, plugin.StatusDone, started.Status, started.Error)
 }

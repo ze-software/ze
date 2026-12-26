@@ -21,7 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -60,7 +60,7 @@ var errNoDispatcher = errors.New("no command dispatcher reaches the interface pl
 // dispatched line and `monitor interface rate` is not the plugin's command.
 // It is a variable only so a unit test can stand in for the plugin process,
 // which a test of this package cannot start; production never reassigns it.
-var forwardRates = func(ctx *pluginserver.CommandContext, names []string) (*plugin.Response, error) {
+var forwardRates = func(ctx *plugindispatch.CommandContext, names []string) (*plugin.Response, error) {
 	if ctx == nil {
 		return nil, errNoDispatcher
 	}
@@ -93,13 +93,13 @@ func rateNarrowing(names []string) []command.PipeOperation {
 // The answer is the plugin's document: narrowed to a name, that interface's
 // rate (read by oneRate); otherwise every interface's, sorted by name (read
 // by everyRate). A refusal carries the text the operator reads.
-func ratesOf(ctx *pluginserver.CommandContext, names []string) (plugin.RawJSON, error) {
+func ratesOf(ctx *plugindispatch.CommandContext, names []string) (plugin.RawJSON, error) {
 	resp, err := forwardRates(ctx, names)
 	// No process serves the command: the iface plugin is not running. The
 	// dispatcher's own text names only the command it could not find, so the
 	// refusal says instead which plugin is missing, why, and how to start it,
 	// and ends on the command that fixes it.
-	if errors.Is(err, pluginserver.ErrUnknownCommand) {
+	if errors.Is(err, plugindispatch.ErrUnknownCommand) {
 		var tb textbuf.Buffer
 		return "", errors.New(tb.Str("interface rates unavailable: ").Err(iface.ErrRatePluginAbsent).String())
 	}
@@ -138,7 +138,7 @@ func everyRate(raw plugin.RawJSON) ([]iface.InterfaceRate, error) {
 // rateResponse is the one-shot answer of `show interface rate` and `monitor
 // interface rate`, narrowed to names, always wrapped in a named
 // `{"rates": [...]}` envelope.
-func rateResponse(ctx *pluginserver.CommandContext, names []string) (*plugin.Response, error) {
+func rateResponse(ctx *plugindispatch.CommandContext, names []string) (*plugin.Response, error) {
 	raw, err := ratesOf(ctx, names)
 	if err != nil {
 		return rateRefusal(err), nil
@@ -180,7 +180,7 @@ func rateRefusal(err error) *plugin.Response {
 // (pluginserver.OneShotSample): one sample of the rates the stream prints each
 // second, asked of the same plugin, so MCP, REST, gRPC and the web admin
 // console get the rates rather than an echo of the request.
-func handleMonitorInterfaceRate(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleMonitorInterfaceRate(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	names, refusal := monitorRateNames(validated)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -195,9 +195,9 @@ var forwardFleetSource = forwardToIfacePlugin(iface.FleetSourceCommand)
 
 // fleetSourceOf asks the iface plugin for its fleet sample snapshot through
 // the dispatcher, decodes it, and validates it against the fleet schema.
-func fleetSourceOf(ctx *pluginserver.CommandContext) (fleet.SourceSnapshot, error) {
+func fleetSourceOf(ctx *plugindispatch.CommandContext) (fleet.SourceSnapshot, error) {
 	resp, err := forwardFleetSource(ctx)
-	if errors.Is(err, pluginserver.ErrUnknownCommand) {
+	if errors.Is(err, plugindispatch.ErrUnknownCommand) {
 		var tb textbuf.Buffer
 		return fleet.SourceSnapshot{}, errors.New(tb.Str("interface fleet source unavailable: ").Err(iface.ErrRatePluginAbsent).String())
 	}
@@ -225,7 +225,7 @@ func fleetSourceOf(ctx *pluginserver.CommandContext) (fleet.SourceSnapshot, erro
 // handleShowFleetSourceIface serves `show fleet source iface` by forwarding to
 // the live iface plugin process so built-in and forked modes read the owning
 // plugin's physical-interface baseline and counters.
-func handleShowFleetSourceIface(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowFleetSourceIface(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	snap, err := fleetSourceOf(ctx)
 	if err != nil {
 		return rateRefusal(err), nil
@@ -243,13 +243,13 @@ func handleShowFleetSourceIface(ctx *pluginserver.CommandContext, _ command.Vali
 //
 // The loop has no count: it ends only when ctx is canceled, which the
 // streaming caller does when the operator's session ends.
-func streamInterfaceRate(ctx context.Context, server *pluginserver.Server, w io.Writer, _ string, args command.ValidatedArgs) error {
+func streamInterfaceRate(ctx context.Context, server plugindispatch.Runtime, w io.Writer, _ string, args command.ValidatedArgs) error {
 	names, refusal := monitorRateNames(args)
 	if refusal != nil {
 		return refusal
 	}
 	named := len(names) > 0
-	cmdCtx := &pluginserver.CommandContext{Server: server, RequestContext: ctx, Sender: plugin.OperatorSender()}
+	cmdCtx := &plugindispatch.CommandContext{Server: server, RequestContext: ctx, Sender: plugin.OperatorSender()}
 
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)

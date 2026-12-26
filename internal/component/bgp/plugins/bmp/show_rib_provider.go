@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
@@ -302,13 +302,13 @@ func matchBMPPeerKeys(peers []monitoredPeer, asnExprs, peerSelectors []string) (
 // for its monitored peer table via `show bmp | get peers`. Returns (nil, false,
 // nil) when bgp-bmp is not running so `| limit asn` answers an empty route set
 // rather than failing with ErrUnknownCommand for show bmp.
-func queryBMPMonitoredPeers(d *pluginserver.Dispatcher, ctx *pluginserver.CommandContext) ([]monitoredPeer, bool, error) {
+func queryBMPMonitoredPeers(d *plugindispatch.Dispatcher, ctx *plugindispatch.CommandContext) ([]monitoredPeer, bool, error) {
 	resp, err := d.ForwardToPluginWithPipe(ctx, cmdShowBMP, nil, []command.PipeOperation{
 		{Name: pipeOpGet, Args: []string{branchPeers}},
 	}, "")
 	if err != nil {
 		// refuse-by-default: guards forwardBMPRIBProviderQuery -- bgp-bmp not running means zero monitored peers, which matchBMPPeerKeys maps to bmpNoMatchingPeerSentinel
-		if errors.Is(err, pluginserver.ErrUnknownCommand) {
+		if errors.Is(err, plugindispatch.ErrUnknownCommand) {
 			return nil, false, nil
 		}
 		return nil, false, err
@@ -342,7 +342,7 @@ func queryBMPMonitoredPeers(d *pluginserver.Dispatcher, ctx *pluginserver.Comman
 // zero peers match or bgp-bmp is not running). When received holds no
 // `| limit asn`, bgp-bmp is never contacted so show rib bmp answers even when
 // bgp-bmp is not running.
-func forwardBMPRIBProviderQuery(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardBMPRIBProviderQuery(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	if ctx == nil {
 		return bmpRIBDispatcherUnavailable(), nil
 	}

@@ -24,6 +24,7 @@ import (
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/conformance"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/test/externalyang"
@@ -244,7 +245,7 @@ func TestConfiguredPluginConformanceReaderStartsNothing(t *testing.T) {
 	f := newConfiguredConformanceFixture(t)
 	f.requireAccepted(t)
 	_, err := f.request(t.Context(), "conformance-reader", "accepted")
-	require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 	f.requireStarts(t, "")
 }
 

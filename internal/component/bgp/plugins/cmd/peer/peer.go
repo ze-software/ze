@@ -17,7 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/opererr"
 	peersel "github.com/ze-software/ze/internal/core/selector"
@@ -195,28 +195,28 @@ func init() {
 	registerBgpPipes()
 	registerBgpPeerPipes()
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-teardown", Handler: handleTeardown, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-notify", Handler: handlePeerNotify, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-disable", Handler: handlePeerDisable, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-enable", Handler: handlePeerEnable, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-pause", Handler: handleBgpPeerPause, RequiresSelector: true, AcceptsPeerConnection: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-resume", Handler: handleBgpPeerResume, RequiresSelector: true, AcceptsPeerConnection: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-flush", Handler: handleBgpPeerFlush, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-clear-advertised", Handler: handleRibClearAdvertised, RequiresSelector: true},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-teardown", Handler: handleTeardown, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-notify", Handler: handlePeerNotify, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-disable", Handler: handlePeerDisable, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-enable", Handler: handlePeerEnable, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-pause", Handler: handleBgpPeerPause, RequiresSelector: true, AcceptsPeerConnection: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-resume", Handler: handleBgpPeerResume, RequiresSelector: true, AcceptsPeerConnection: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-flush", Handler: handleBgpPeerFlush, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:rib-clear-advertised", Handler: handleRibClearAdvertised, RequiresSelector: true},
 		// `create bgp peer` and `delete bgp peer` are one pair over one runtime
 		// resource, so the two wire methods carry the create and delete verbs
 		// the verb table pairs, and ze-bgp-api.yang declares both.
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-create", Handler: handleBgpPeerCreate, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-delete", Handler: handleBgpPeerDelete, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:update-peer-prefix", Handler: handleBgpPeerPrefixUpdate, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-create", Handler: handleBgpPeerCreate, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-delete", Handler: handleBgpPeerDelete, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:update-peer-prefix", Handler: handleBgpPeerPrefixUpdate, RequiresSelector: true},
 		// `update bgp config` writes the running peer set to the configuration
 		// file. No selector: the absence of a peer is half of what it
 		// persists, and a selector cannot name a peer that is gone (save.go).
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-save", Handler: handleBgpPeerSave},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-save", Handler: handleBgpPeerSave},
 		// The startup convergence hold. No selector: the hold is a property of
 		// the speaker, not of a peer (update_delay.go).
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:update-delay", Handler: handleBgpUpdateDelay},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:update-delay", Handler: handleBgpUpdateDelay},
 	)
 }
 
@@ -460,8 +460,8 @@ func peerLimitSelectors(ops []command.PipeOperation) ([]peerLimit, *opererr.Erro
 	return limits, nil
 }
 
-func filterPeersBySelectorValue(ctx *pluginserver.CommandContext, selectorStr string) ([]plugin.PeerInfo, *plugin.Response, error) {
-	if _, resp, err := pluginserver.RequireBGP(ctx, noBGPToShow); err != nil {
+func filterPeersBySelectorValue(ctx *plugindispatch.CommandContext, selectorStr string) ([]plugin.PeerInfo, *plugin.Response, error) {
+	if _, resp, err := plugindispatch.RequireBGP(ctx, noBGPToShow); err != nil {
 		return nil, resp, err
 	}
 	return selectPeersBySelector(ctx.Reactor().Peers(), selectorStr), nil, nil
@@ -699,8 +699,8 @@ func buildPeerStatisticsBranch(p *plugin.PeerInfo) map[string]any {
 // and 4, and an empty message sends the subcode's name instead.
 // It reads the leaves the model bound: cease-subcode, typed bare or after its
 // keyword, and message, which takes every word after it (ze:rest-of-line).
-func handleTeardown(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange)
+func handleTeardown(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return errResp, err
 	}
@@ -719,7 +719,7 @@ func handleTeardown(ctx *pluginserver.CommandContext, validated command.Validate
 	// with "unknown peer" while `request peer as65001 pause` -- the same
 	// selector, the same peer, the adjacent verb -- succeeded. The wildcard and
 	// exclusion refusals come with it (ai/rules/evidence.md).
-	addr, errResp, err := pluginserver.ResolveSinglePeer(ctx, "teardown")
+	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "teardown")
 	if err != nil {
 		return errResp, err
 	}
@@ -827,15 +827,15 @@ func parseUint(s string) (uint64, error) {
 
 // handleBgpPeerDelete handles "delete bgp peer <ip>" command.
 // Removes a peer dynamically at runtime.
-func handleBgpPeerDelete(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange)
+func handleBgpPeerDelete(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return errResp, err
 	}
 
 	// Accepts an address OR a configured peer name; the wildcard is refused,
 	// since removing every peer at once is never what a bare selector means.
-	addr, errResp, err := pluginserver.ResolveSinglePeer(ctx, "remove")
+	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "remove")
 	if err != nil {
 		return errResp, err
 	}
@@ -859,7 +859,7 @@ func handleBgpPeerDelete(ctx *pluginserver.CommandContext, _ command.ValidatedAr
 
 // handleBgpPeerPause handles "request peer <sel> pause" command.
 // Pauses the peer's read loop for flow control (backpressure from plugins).
-func handleBgpPeerPause(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpPeerPause(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return peerFlowControl(ctx, "pause", func(r plugin.ReactorLifecycle, addr netip.Addr) error {
 		return r.PausePeer(ctx.Context(), addr, ctx.PeerOwner, ctx.ConnectionID)
 	})
@@ -867,22 +867,22 @@ func handleBgpPeerPause(ctx *pluginserver.CommandContext, _ command.ValidatedArg
 
 // handleBgpPeerResume handles "request peer <sel> resume" command.
 // Resumes the peer's read loop after a flow-control pause.
-func handleBgpPeerResume(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpPeerResume(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return peerFlowControl(ctx, "resume", func(r plugin.ReactorLifecycle, addr netip.Addr) error {
 		return r.ResumePeer(ctx.Context(), addr, ctx.PeerOwner, ctx.ConnectionID)
 	})
 }
 
 // peerFlowControl is the shared implementation for pause/resume handlers.
-func peerFlowControl(ctx *pluginserver.CommandContext, action string, fn func(plugin.ReactorLifecycle, netip.Addr) error) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange)
+func peerFlowControl(ctx *plugindispatch.CommandContext, action string, fn func(plugin.ReactorLifecycle, netip.Addr) error) (*plugin.Response, error) {
+	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return errResp, err
 	}
 
 	// Accepts an address OR a configured peer name; the wildcard is refused,
 	// since flow control acts on a single peer's read loop.
-	addr, errResp, err := pluginserver.ResolveSinglePeer(ctx, action)
+	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, action)
 	if err != nil {
 		return errResp, err
 	}
@@ -909,8 +909,8 @@ const actionFlush = "flush"
 // handleBgpPeerFlush handles "request peer <sel> flush" command.
 // Blocks until the forward pool has drained all queued items for the targeted peers.
 // If selector is "*", flushes all peers; otherwise every peer the selector names.
-func handleBgpPeerFlush(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange)
+func handleBgpPeerFlush(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return errResp, err
 	}
@@ -920,11 +920,11 @@ func handleBgpPeerFlush(ctx *pluginserver.CommandContext, _ command.ValidatedArg
 	defer cancel()
 
 	if selector == "*" || selector == "" {
-		if !pluginserver.SenderCLIToAll(ctx) {
+		if !plugindispatch.SenderCLIToAll(ctx) {
 			peers := ctx.Reactor().Peers()
 			flushed := make([]string, 0, len(peers))
 			for i := range peers {
-				if _, permErr := pluginserver.PermitSenderPeer(ctx, peers[i].Address); permErr != nil {
+				if _, permErr := plugindispatch.PermitSenderPeer(ctx, peers[i].Address); permErr != nil {
 					continue
 				}
 				peerAddr := peers[i].Address.String()
@@ -934,7 +934,7 @@ func handleBgpPeerFlush(ctx *pluginserver.CommandContext, _ command.ValidatedArg
 				flushed = append(flushed, peerAddr)
 			}
 			if len(flushed) == 0 {
-				return pluginserver.RefuseSenderAllPeers(ctx)
+				return plugindispatch.RefuseSenderAllPeers(ctx)
 			}
 			if len(flushed) == 1 {
 				return &plugin.Response{
@@ -970,12 +970,12 @@ func handleBgpPeerFlush(ctx *pluginserver.CommandContext, _ command.ValidatedArg
 	// destroys nothing and it is idempotent, so draining every peer of the set
 	// is what the caller asked. The destructive verbs (teardown, pause, delete)
 	// keep ResolveSinglePeer, which refuses anything but one peer.
-	found := pluginserver.PeersMatching(ctx, peersel.ParseDefault(selector))
+	found := plugindispatch.PeersMatching(ctx, peersel.ParseDefault(selector))
 	if len(found) == 0 {
 		return flushUnmatchedSelector(flushCtx, ctx, selector)
 	}
 	for i := range found {
-		if errResp, permErr := pluginserver.PermitSenderPeer(ctx, found[i].Address); permErr != nil {
+		if errResp, permErr := plugindispatch.PermitSenderPeer(ctx, found[i].Address); permErr != nil {
 			return errResp, permErr
 		}
 	}
@@ -1009,7 +1009,7 @@ var errFlushNoPeer = errors.New("flush: no peer matches selector")
 // a glob) that matches nothing is refused with the selector quoted. Handing it
 // to the pool would find no worker and answer StatusDone, a barrier claiming
 // to have drained a queue it never looked at.
-func flushUnmatchedSelector(flushCtx context.Context, ctx *pluginserver.CommandContext, selector string) (*plugin.Response, error) {
+func flushUnmatchedSelector(flushCtx context.Context, ctx *plugindispatch.CommandContext, selector string) (*plugin.Response, error) {
 	ip, err := netip.ParseAddr(selector)
 	if err != nil {
 		var tb textbuf.Buffer
@@ -1017,7 +1017,7 @@ func flushUnmatchedSelector(flushCtx context.Context, ctx *pluginserver.CommandC
 			Str(", so there is no forward-pool queue to drain; give a peer address, a configured peer name or an ASN (see `show bgp peer`)").String()
 		return &plugin.Response{Status: plugin.StatusError, Error: msg}, errFlushNoPeer
 	}
-	if errResp, permErr := pluginserver.PermitSenderPeer(ctx, ip); permErr != nil {
+	if errResp, permErr := plugindispatch.PermitSenderPeer(ctx, ip); permErr != nil {
 		return errResp, permErr
 	}
 	peerAddr := ip.String()

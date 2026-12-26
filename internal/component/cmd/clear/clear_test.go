@@ -3,7 +3,7 @@ package clear
 import (
 	"testing"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	_ "github.com/ze-software/ze/internal/component/iface/cmd"
 	_ "github.com/ze-software/ze/internal/component/ike/cmd"
@@ -23,7 +23,7 @@ func TestAllClearCommandsHaveRegisteredRPC(t *testing.T) {
 		"ze-ike:clear-vpn-ipsec-sa":            "internal/component/ike/cmd",
 	}
 
-	rpcs := pluginserver.AllBuiltinRPCs()
+	rpcs := plugindispatch.AllBuiltinRPCs()
 	registered := make(map[string]bool, len(rpcs))
 	for _, r := range rpcs {
 		registered[r.WireMethod] = true

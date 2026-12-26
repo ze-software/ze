@@ -22,6 +22,7 @@ import (
 	configcli "github.com/ze-software/ze/internal/component/config/cli"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -41,7 +42,7 @@ func transferServer(t *testing.T) (*pluginserver.Server, *artifact.Owner) {
 
 func transferCall(t *testing.T, server *pluginserver.Server, ctx context.Context, user, line string) *plugin.Response {
 	t.Helper()
-	response, err := server.Dispatcher().Dispatch(&pluginserver.CommandContext{
+	response, err := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{
 		Server: server, Username: user, RequestContext: ctx, Sender: plugin.OperatorSender(),
 	}, line)
 	require.NoError(t, err)

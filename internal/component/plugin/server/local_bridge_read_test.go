@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/env"
 )
 
@@ -66,7 +67,7 @@ func TestDaemonReadOfCallerConfigLeavesDaemonEnvironment(t *testing.T) {
 		"show config fmt " + file,
 		"show config diff " + file + " " + file,
 	} {
-		resp, err := d.Dispatch(&CommandContext{Username: "operator"}, input)
+		resp, err := d.Dispatch(&dispatch.CommandContext{Username: "operator"}, input)
 		if err != nil {
 			t.Fatalf("%s: %v", input, err)
 		}
@@ -92,7 +93,7 @@ func TestShowConfigFmtDiffReachesDaemonCallerAsWarnings(t *testing.T) {
 	file := confinedReadFile(t, "bgp {\nrouter-id 1.1.1.1;\n}\n")
 	d, _ := localBridgeDispatcher(t)
 
-	resp, err := d.Dispatch(&CommandContext{Username: "operator"}, "show config fmt diff "+file)
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "operator"}, "show config fmt diff "+file)
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}

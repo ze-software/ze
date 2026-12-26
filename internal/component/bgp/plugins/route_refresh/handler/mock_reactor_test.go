@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/rib"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -156,9 +157,9 @@ func (m *mockReactor) SoftClearPeer(sel *selector.Selector, _ plugin.Sender) ([]
 }
 
 // newTestContext creates a CommandContext backed by a mock reactor.
-func newTestContext(reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
+func newTestContext(reactor plugin.ReactorLifecycle) *plugindispatch.CommandContext {
 	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
-	return &pluginserver.CommandContext{Server: server}
+	return &plugindispatch.CommandContext{Server: server}
 }
 
 func (m *mockReactor) WithdrawAdvertised(_ context.Context, _ *selector.Selector, _ uint16, _ uint8, _ plugin.Sender) (int, error) {

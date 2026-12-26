@@ -21,6 +21,7 @@ import (
 	configcli "github.com/ze-software/ze/internal/component/config/cli"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zeweb "github.com/ze-software/ze/internal/component/web"
 )
@@ -33,13 +34,13 @@ func TestWebTopRunCompletesLiveArguments(t *testing.T) {
 	t.Cleanup(server.Stop)
 	calls := 0
 	var expectedArgs []string
-	require.NoError(t, server.Dispatcher().RegisterWithOptions("show parity sample", func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, server.Dispatcher().RegisterWithOptions("show parity sample", func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("completion executed the target")
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
-	}, "Read a sample", pluginserver.RegisterOptions{Complete: func(_ *pluginserver.Server, args []string) []pluginserver.Completion {
+	}, "Read a sample", plugindispatch.RegisterOptions{Complete: func(_ plugindispatch.Runtime, args []string) []plugindispatch.Completion {
 		calls++
 		require.Equal(t, expectedArgs, args)
-		return []pluginserver.Completion{{Value: "private-value", ShortHelp: "Live sample"}}
+		return []plugindispatch.Completion{{Value: "private-value", ShortHelp: "Live sample"}}
 	}}))
 	tree := &command.Node{Children: map[string]*command.Node{"show": {Children: map[string]*command.Node{"parity": {Children: map[string]*command.Node{"sample": {}}}}}}}
 	source := webCompletionSource(tree, server.WithArgCompletion, serverDispatcher(server, "web"))
@@ -157,10 +158,10 @@ func TestWebTopRunCompletionRetainsDenial(t *testing.T) {
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(server.Stop)
-	require.NoError(t, server.Dispatcher().RegisterWithOptions("show parity sample", func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, server.Dispatcher().RegisterWithOptions("show parity sample", func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("completion executed the target")
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
-	}, "Read a sample", pluginserver.RegisterOptions{Complete: func(*pluginserver.Server, []string) []pluginserver.Completion {
+	}, "Read a sample", plugindispatch.RegisterOptions{Complete: func(plugindispatch.Runtime, []string) []plugindispatch.Completion {
 		t.Fatal("denied completion reached the live producer")
 		return nil
 	}}))

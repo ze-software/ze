@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -85,7 +86,7 @@ func startRestartTargetConfig(t *testing.T, cfg plugin.PluginConfig, setup func(
 }
 
 // restartByCommand runs `request plugin restart <name>` through its handler.
-func restartByCommand(t *testing.T, ctx *CommandContext, args command.ValidatedArgs) *plugin.Response {
+func restartByCommand(t *testing.T, ctx *dispatch.CommandContext, args command.ValidatedArgs) *plugin.Response {
 	t.Helper()
 	resp, err := handlePluginRestart(ctx, args)
 	if err != nil {
@@ -106,7 +107,7 @@ func TestRestartCommandReplacesARunningPlugin(t *testing.T) {
 	s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
 	before := s.procManager.Load().Get(name)
 
-	resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", name))
+	resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 	if resp.Status != plugin.StatusDone {
 		t.Fatalf("the restart of a running plugin was refused: %+v", resp)
 	}
@@ -198,7 +199,7 @@ func TestRestartCommandClearsDoctorRecords(t *testing.T) {
 				t.Fatalf("the record is not in the doctor state before the restart: %+v", state)
 			}
 
-			resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", name))
+			resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 			if resp.Status != plugin.StatusDone {
 				t.Fatalf("restart refused: %+v", resp)
 			}
@@ -223,7 +224,7 @@ func TestRestartCommandOfRunningFatalPluginKeepsDaemonUp(t *testing.T) {
 	s.shutdownFunc = func() { stopped.Store(true) }
 	before := s.procManager.Load().Get(name)
 
-	resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", name))
+	resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 	if resp.Status != plugin.StatusDone {
 		t.Fatalf("restart refused: %+v", resp)
 	}
@@ -261,12 +262,12 @@ func TestRestartCommandRefusals(t *testing.T) {
 	configured.procManager.Store(process.NewProcessManager([]plugin.PluginConfig{{Name: "alpha"}}))
 	refused := []struct {
 		name string
-		ctx  *CommandContext
+		ctx  *dispatch.CommandContext
 		args command.ValidatedArgs
 	}{
-		{"unknown name", &CommandContext{Server: configured}, commandtest.Args("name", "nope")},
-		{"no server", &CommandContext{}, commandtest.Args("name", "alpha")},
-		{"no process manager", &CommandContext{Server: &Server{}}, commandtest.Args("name", "alpha")},
+		{"unknown name", &dispatch.CommandContext{Server: configured}, commandtest.Args("name", "nope")},
+		{"no server", &dispatch.CommandContext{}, commandtest.Args("name", "alpha")},
+		{"no process manager", &dispatch.CommandContext{Server: &Server{}}, commandtest.Args("name", "alpha")},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
@@ -287,7 +288,7 @@ func TestRestartCommandRefusals(t *testing.T) {
 	}
 	for _, tc := range wrongCounts {
 		t.Run(tc.name, func(t *testing.T) {
-			resp, err := handlePluginRestart(&CommandContext{Server: configured}, tc.args)
+			resp, err := handlePluginRestart(&dispatch.CommandContext{Server: configured}, tc.args)
 			if err != nil {
 				t.Fatalf("the refusal must be the operator's answer, not a Go error: %v", err)
 			}
@@ -313,7 +314,7 @@ func TestRestartCommandRefusals(t *testing.T) {
 		if !s.txLock.tryAcquire() {
 			t.Fatal("the transaction lock is already held")
 		}
-		resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", name))
+		resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 		s.txLock.release()
 		if resp.Status == plugin.StatusDone {
 			t.Fatalf("a restart during a config transaction was accepted: %+v", resp)

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // VALIDATES: AC-10. Every registered wire method in the linked product carries
@@ -23,7 +23,7 @@ import (
 // MUTATION: register a handler under ze-show: from internal/plugins/ospf, or
 // declare ze-show:x in ze-env-cmd.yang, and this test names it.
 func TestEverySubsystemDeclaresUnderItsOwnPrefix(t *testing.T) {
-	rpcs := pluginserver.AllBuiltinRPCs()
+	rpcs := plugindispatch.AllBuiltinRPCs()
 	if len(rpcs) == 0 {
 		t.Fatal("no builtin rpc is registered, so this test proves nothing")
 	}

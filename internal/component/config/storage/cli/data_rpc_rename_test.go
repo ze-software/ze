@@ -13,16 +13,16 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
-func configRenameDispatcher(t *testing.T) *pluginserver.Dispatcher {
+func configRenameDispatcher(t *testing.T) *plugindispatch.Dispatcher {
 	t.Helper()
 	resolved, err := configyang.DefaultLoader()
 	require.NoError(t, err)
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
 		configyang.PathToDescription(resolved), configyang.PathToHelp(resolved), configyang.PathToArgDefs(resolved), configyang.BuildCommandTree(resolved)))
 	require.NotNil(t, dispatcher.Lookup("request data config rename"), "the daemon exposes no stored-config rename")
 	return dispatcher
@@ -36,7 +36,7 @@ func TestConfigRenameRPCUsesTheOwnedStore(t *testing.T) {
 	stamp, _, err := storage.EnsureActiveVersion(store, "other.conf", []byte("other active"), time.Now())
 	require.NoError(t, err)
 	require.NoError(t, store.WriteFile("other.conf.draft", []byte("saved work"), 0o600))
-	response, err := configRenameDispatcher(t).Dispatch(&pluginserver.CommandContext{
+	response, err := configRenameDispatcher(t).Dispatch(&plugindispatch.CommandContext{
 		Username: "config-operator", Sender: zePlugin.OperatorSender(), RequestContext: context.Background(),
 	}, "request data config rename old other.conf new renamed.conf")
 	require.NoError(t, err)
@@ -62,7 +62,7 @@ func TestConfigRenameRPCRefusesTheRunningIdentity(t *testing.T) {
 	dispatcher := configRenameDispatcher(t)
 	before, err := storage.ReadActiveConfig(store, path)
 	require.NoError(t, err)
-	response, err := dispatcher.Dispatch(&pluginserver.CommandContext{
+	response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{
 		Username: "config-operator", Sender: zePlugin.OperatorSender(),
 	}, "request data config rename old "+filepath.Base(path)+" new renamed.conf")
 	require.NoError(t, err)
@@ -83,7 +83,7 @@ func TestConfigRenameRPCRefusesServedManagedIdentity(t *testing.T) {
 	InstallDataRPC(&DataRPCTarget{
 		Store: store, ConfigPath: path, ServesClient: func(name string) bool { return name == "branch" },
 	})
-	response, err := configRenameDispatcher(t).Dispatch(&pluginserver.CommandContext{
+	response, err := configRenameDispatcher(t).Dispatch(&plugindispatch.CommandContext{
 		Username: "config-operator", Sender: zePlugin.OperatorSender(),
 	}, "request data config rename old client-branch.conf new renamed.conf")
 	require.NoError(t, err)
@@ -114,7 +114,7 @@ func TestConfigRenameRPCRecordsItsOwnAuditAction(t *testing.T) {
 	recorder := &configRenameAudit{}
 	dispatcher.SetAuditRecorder(recorder)
 	const line = "request data config rename old other.conf new renamed.conf"
-	response, err := dispatcher.Dispatch(&pluginserver.CommandContext{
+	response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{
 		Username: "rename-operator", Surface: audit.Web, Sender: zePlugin.OperatorSender(),
 	}, line)
 	require.NoError(t, err)
@@ -124,7 +124,7 @@ func TestConfigRenameRPCRecordsItsOwnAuditAction(t *testing.T) {
 	require.Equal(t, "rename-operator", recorder.entries[0].Actor)
 	require.Equal(t, audit.Web, recorder.entries[0].Surface)
 	require.Equal(t, line, recorder.entries[0].Detail)
-	response, err = dispatcher.Dispatch(&pluginserver.CommandContext{
+	response, err = dispatcher.Dispatch(&plugindispatch.CommandContext{
 		Username: "rename-operator", Surface: audit.Web, Sender: zePlugin.OperatorSender(),
 	}, "request data config rename old "+filepath.Base(configPath)+" new forbidden.conf")
 	require.NoError(t, err)

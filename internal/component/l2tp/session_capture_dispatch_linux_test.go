@@ -13,6 +13,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/l2tp/cmd"
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all" // shipped schema/RPC composition for the daemon server
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -26,7 +27,7 @@ func captureLineDispatcher(t *testing.T, subsystem *l2tp.Subsystem) func(string)
 	require.NoError(t, err)
 	dispatcher := server.Dispatcher()
 	return func(line string) (*plugin.Response, error) {
-		return dispatcher.Dispatch(&pluginserver.CommandContext{RequestContext: t.Context(), Sender: plugin.OperatorSender()}, line)
+		return dispatcher.Dispatch(&plugindispatch.CommandContext{RequestContext: t.Context(), Sender: plugin.OperatorSender()}, line)
 	}
 }
 

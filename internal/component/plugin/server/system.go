@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -28,25 +29,29 @@ var (
 	errShutdownNotConfigured       = errors.New("shutdown not available: no daemon shutdown function configured")
 )
 
-// messageConfigReloaded is the answer every reload path gives once the new
-// configuration is in force, whichever of the three routes applied it.
-const messageConfigReloaded = "configuration reloaded"
+const (
+	// messageConfigReloaded is the answer every reload path gives once the new
+	// configuration is in force, whichever of the three routes applied it.
+	messageConfigReloaded = "configuration reloaded"
+	sourceBuiltin         = "builtin"
+	argVerbose            = "verbose"
+)
 
 func init() {
-	RegisterRPCs(
-		RPCRegistration{WireMethod: "ze-plugin:system-help", Handler: handleSystemHelp},
-		RPCRegistration{WireMethod: "ze-plugin:system-version-software", Handler: handleSystemVersionSoftware},
-		RPCRegistration{WireMethod: "ze-plugin:system-version-api", Handler: handleSystemVersionAPI},
-		RPCRegistration{WireMethod: "ze-plugin:system-daemon-shutdown", Handler: handleDaemonShutdown},
-		RPCRegistration{WireMethod: "ze-plugin:system-daemon-restart", Handler: handleDaemonRestart},
-		RPCRegistration{WireMethod: "ze-plugin:system-daemon-reboot", Handler: handleDaemonReboot},
-		RPCRegistration{WireMethod: "ze-plugin:system-daemon-quit", Handler: handleDaemonQuit},
-		RPCRegistration{WireMethod: "ze-plugin:system-daemon-status", Handler: handleDaemonStatus},
-		RPCRegistration{WireMethod: "ze-plugin:system-daemon-reload", Handler: handleDaemonReload, AuditAction: audit.ActionDaemonReload},
-		RPCRegistration{WireMethod: "ze-plugin:system-command-list", Handler: handleSystemCommandList},
-		RPCRegistration{WireMethod: "ze-plugin:system-command-help", Handler: handleSystemCommandHelp},
-		RPCRegistration{WireMethod: "ze-plugin:system-command-complete", Handler: handleSystemCommandComplete},
-		RPCRegistration{WireMethod: "ze-plugin:system-dispatch", Handler: handleSystemDispatch},
+	dispatch.RegisterRPCs(
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-help", Handler: handleSystemHelp},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-version-software", Handler: handleSystemVersionSoftware},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-version-api", Handler: handleSystemVersionAPI},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-daemon-shutdown", Handler: handleDaemonShutdown},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-daemon-restart", Handler: handleDaemonRestart},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-daemon-reboot", Handler: handleDaemonReboot},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-daemon-quit", Handler: handleDaemonQuit},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-daemon-status", Handler: handleDaemonStatus},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-daemon-reload", Handler: handleDaemonReload, AuditAction: audit.ActionDaemonReload},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-command-list", Handler: handleSystemCommandList},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-command-help", Handler: handleSystemCommandHelp},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-command-complete", Handler: handleSystemCommandComplete},
+		dispatch.RPCRegistration{WireMethod: "ze-plugin:system-dispatch", Handler: handleSystemDispatch},
 	)
 	// The help answer is one record about one command. Its lists
 	// (pipe-operations, column-orders, address-fields, failures, examples) vary
@@ -78,7 +83,7 @@ const fixSystemDispatch = "system dispatch command show version"
 // This enables API socket clients to invoke any command reachable through the text
 // dispatcher, including plugin-registered commands (e.g., "request bgp watchdog announce dnsr").
 // Args are joined into a single command string for the dispatcher.
-func handleSystemDispatch(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSystemDispatch(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	// The line is the value of the `command` leaf, a ze:rest-of-line leaf
 	// (ze-system-cmd.yang), bound by command.ValidateArgs whether typed after
 	// its keyword (`system dispatch command show version`) or alone.
@@ -104,20 +109,20 @@ func handleSystemDispatch(ctx *CommandContext, validated command.ValidatedArgs) 
 }
 
 // handleSystemHelp returns the list of visible builtin and plugin commands.
-func handleSystemHelp(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSystemHelp(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return HelpResponse(ctx)
 }
 
 // HelpResponse lists every visible builtin and plugin command, skipping hidden
 // commands. Shared by `system help` and `help` so both report the same surface.
-func HelpResponse(ctx *CommandContext) (*plugin.Response, error) {
+func HelpResponse(ctx *dispatch.CommandContext) (*plugin.Response, error) {
 	var commands []string
 
 	// Use dispatcher if available
 	if ctx != nil {
 		if d := ctx.Dispatcher(); d != nil {
 			var tb textbuf.Buffer
-			for row := range d.discoveredCommands() {
+			for row := range d.DiscoveredCommands() {
 				if row.Hidden {
 					continue
 				}
@@ -149,23 +154,24 @@ func HelpResponse(ctx *CommandContext) (*plugin.Response, error) {
 }
 
 // handleSystemVersionSoftware returns ze version information alongside the IPC protocol version.
-func handleSystemVersionSoftware(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSystemVersionSoftware(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	version, buildDate := dispatch.GetVersion()
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
 			"version":     version,
 			"build-date":  buildDate,
-			"api-version": APIVersion,
+			"api-version": dispatch.APIVersion,
 		},
 	}, nil
 }
 
 // handleSystemVersionAPI returns IPC protocol version.
-func handleSystemVersionAPI(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSystemVersionAPI(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
-			"version": APIVersion,
+			"version": dispatch.APIVersion,
 		},
 	}, nil
 }
@@ -180,14 +186,15 @@ func handleSystemVersionAPI(_ *CommandContext, _ command.ValidatedArgs) (*plugin
 // tears down, where BGP sends its Cease. Stopping the reactor here first would
 // send the Cease before the drain could make Ze unattractive
 // (spec-daemon-drain-before-stop AC-8).
-func handleDaemonShutdown(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	if ctx.Server == nil {
+func handleDaemonShutdown(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	srv := serverOf(ctx)
+	if srv == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "shutdown not available: no daemon shutdown function configured",
 		}, errShutdownNotConfigured
 	}
-	complete, err := ctx.Server.acceptStop(ctx.Context(), stopShutdown, "")
+	complete, err := srv.acceptStop(ctx.Context(), stopShutdown, "")
 	if err != nil {
 		if errors.Is(err, errShutdownNotConfigured) {
 			opErr := opererr.Wrap(errShutdownNotConfigured,
@@ -215,14 +222,15 @@ func shutdownInitiated(action func()) *plugin.Response {
 // handleDaemonReboot accepts a system reboot after graceful shutdown. The
 // reboot function and Server.Wait notification run only after the requesting
 // command transport has written the accepted response.
-func handleDaemonReboot(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	if ctx.Server == nil {
+func handleDaemonReboot(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	srv := serverOf(ctx)
+	if srv == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "reboot not available",
 		}, errRebootFunctionNotConfigured
 	}
-	complete, err := ctx.Server.acceptStop(ctx.Context(), stopReboot, "")
+	complete, err := srv.acceptStop(ctx.Context(), stopReboot, "")
 	if err != nil {
 		return lifecycleRefusal(err)
 	}
@@ -257,18 +265,19 @@ func (s *Server) SetRebootFunc(fn func()) {
 // lifecycle action follows the written accepted response. The stack dump is its
 // only difference from handleDaemonShutdown: the stop goes to the daemon through
 // shutdownFunc, so the stop drain runs before any teardown.
-func handleDaemonQuit(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleDaemonQuit(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	buf := make([]byte, 1<<20) // 1MB
 	n := runtime.Stack(buf, true)
 	slog.Info("goroutine dump (quit)", "stacks", string(buf[:n]))
 
-	if ctx.Server == nil {
+	srv := serverOf(ctx)
+	if srv == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "quit not available: no daemon shutdown function configured",
 		}, errShutdownNotConfigured
 	}
-	complete, err := ctx.Server.acceptStop(ctx.Context(), stopShutdown, "")
+	complete, err := srv.acceptStop(ctx.Context(), stopShutdown, "")
 	if err != nil {
 		if errors.Is(err, errShutdownNotConfigured) {
 			opErr := opererr.Wrap(errShutdownNotConfigured,
@@ -294,8 +303,8 @@ func quitInitiated(action func()) *plugin.Response {
 }
 
 // handleDaemonStatus returns daemon status.
-func handleDaemonStatus(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := requireDaemon(ctx)
+func handleDaemonStatus(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	_, errResp, err := dispatch.RequireDaemon(ctx)
 	if err != nil {
 		return errResp, err
 	}
@@ -314,14 +323,15 @@ func handleDaemonStatus(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.R
 // Routes through the coordinator (verify→apply across all plugins) when a config loader
 // is available. Falls back to direct Reactor.Reload() when no coordinator is configured
 // (e.g., no Server, or no config loader set).
-func handleDaemonReload(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	_, errResp, err := requireDaemon(ctx)
+func handleDaemonReload(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	_, errResp, err := dispatch.RequireDaemon(ctx)
 	if err != nil {
 		return errResp, err
 	}
 	reloadCtx := contextWithReloadCaller(ctx.Context(), ctx.Process)
-	if ctx.Server != nil && ctx.Server.hasFullReloadFunc() {
-		if err := ctx.Server.reloadFull(reloadCtx); err != nil {
+	srv := serverOf(ctx)
+	if srv != nil && srv.hasFullReloadFunc() {
+		if err := srv.reloadFull(reloadCtx); err != nil {
 			return &plugin.Response{
 				Status: plugin.StatusError,
 				Error:  func() string { var tb textbuf.Buffer; return tb.Str("reload failed: ").Err(err).String() }(),
@@ -337,8 +347,8 @@ func handleDaemonReload(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.R
 
 	// Use coordinator path when available: reloads config from disk, verifies with
 	// all plugins that registered WantsConfigRoots, then applies to each.
-	if ctx.Server != nil && ctx.Server.HasConfigLoader() {
-		if err := ctx.Server.ReloadFromDisk(reloadCtx); err != nil {
+	if srv != nil && srv.HasConfigLoader() {
+		if err := srv.ReloadFromDisk(reloadCtx); err != nil {
 			return &plugin.Response{
 				Status: plugin.StatusError,
 				Error:  func() string { var tb textbuf.Buffer; return tb.Str("reload failed: ").Err(err).String() }(),
@@ -371,7 +381,7 @@ func handleDaemonReload(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.R
 // stage, running flag, registered command count, and process mode ("internal"
 // or "external"). A forked external process also carries its live OS PID.
 // Used by `show system subsystem list`.
-func SystemSubsystemListResponse(ctx *CommandContext) *plugin.Response {
+func SystemSubsystemListResponse(ctx *dispatch.CommandContext) *plugin.Response {
 	if ctx == nil {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
@@ -422,7 +432,7 @@ func SystemSubsystemListResponse(ctx *CommandContext) *plugin.Response {
 }
 
 // handleSystemCommandList returns all commands (builtin + plugin).
-func handleSystemCommandList(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSystemCommandList(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return commandListResponse(ctx, validated)
 }
 
@@ -436,9 +446,9 @@ func handleSystemCommandList(ctx *CommandContext, validated command.ValidatedArg
 // through `| first 10` or `| match bgp` pays for the rows it keeps, and one that
 // wants the whole list still receives the document it always received
 // (rpc.CollapseRecords, pkg/plugin/rpc/collapse.go).
-func commandListResponse(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func commandListResponse(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	verbose := validated.Flag(argVerbose)
-	var dispatcher *Dispatcher
+	var dispatcher *dispatch.Dispatcher
 	if ctx != nil {
 		dispatcher = ctx.Dispatcher()
 	}
@@ -452,43 +462,9 @@ func commandListResponse(ctx *CommandContext, validated command.ValidatedArgs) (
 	}, nil
 }
 
-// discoveredCommands offers each path once to list and completion. A builtin
-// proxy supplies the argument completer even while a plugin serves its path.
-// Only the plugin supplies a process name, as in plugin command completion.
-func (d *Dispatcher) discoveredCommands() iter.Seq[Completion] {
-	return func(yield func(Completion) bool) {
-		providers := d.Registry().registeredPaths()
-		for key, cmd := range d.commands {
-			row := Completion{
-				Value: cmd.Name, ShortHelp: cmd.ShortHelp, Hidden: cmd.Hidden,
-				Description: cmd.Description, Completable: cmd.Complete != nil,
-			}
-			if provider := providers[key]; provider != nil {
-				row.Source = provider.Process.Name()
-				row.Completable = row.Completable || provider.Completable
-			}
-			if !yield(row) {
-				return
-			}
-		}
-		for key, cmd := range providers {
-			if d.commands[key] != nil {
-				continue
-			}
-			row := Completion{
-				Value: cmd.Name, ShortHelp: cmd.ShortHelp, Hidden: cmd.Hidden,
-				Description: cmd.Description, Completable: cmd.Completable, Source: cmd.Process.Name(),
-			}
-			if !yield(row) {
-				return
-			}
-		}
-	}
-}
-
 // commandRows reads the registry when the walk runs so the answer describes
 // the providers registered at the time it is written.
-func commandRows(dispatcher *Dispatcher, verbose bool) iter.Seq[rpc.RowRecord] {
+func commandRows(dispatcher *dispatch.Dispatcher, verbose bool) iter.Seq[rpc.RowRecord] {
 	return func(yield func(rpc.RowRecord) bool) {
 		if dispatcher == nil {
 			return
@@ -499,7 +475,7 @@ func commandRows(dispatcher *Dispatcher, verbose bool) iter.Seq[rpc.RowRecord] {
 		// its own.
 		var encoded rpc.RawRow
 
-		for row := range dispatcher.discoveredCommands() {
+		for row := range dispatcher.DiscoveredCommands() {
 			if verbose {
 				if row.Source == "" {
 					row.Source = sourceBuiltin
@@ -524,7 +500,7 @@ func commandRows(dispatcher *Dispatcher, verbose bool) iter.Seq[rpc.RowRecord] {
 // say so. What the walk hands on is the appender over the bytes this produced
 // (rpc.RawRow), so the encoder copies them into its own buffer and allocates
 // nothing for the row.
-func yieldCompletion(yield func(rpc.RowRecord) bool, encoded *rpc.RawRow, row Completion) bool {
+func yieldCompletion(yield func(rpc.RowRecord) bool, encoded *rpc.RawRow, row dispatch.Completion) bool {
 	item, err := json.Marshal(row)
 	if err != nil {
 		fault, faultErr := json.Marshal(completionFault{Command: row.Value, Message: err.Error()})
@@ -606,7 +582,7 @@ func BuildCommandHelp(cmd CommandHelpText) *plugin.Response {
 }
 
 // handleSystemCommandHelp returns detailed help for a specific command.
-func handleSystemCommandHelp(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSystemCommandHelp(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return CommandHelpResponse(ctx, validated, leafName)
 }
 
@@ -616,7 +592,7 @@ func handleSystemCommandHelp(ctx *CommandContext, validated command.ValidatedArg
 // (leaf `name`) and `show command help` (leaf `path`): leaf is the
 // rest-of-line leaf the command's model binds the looked-up command to, so
 // every word of it is looked up, however the operator spelled it.
-func CommandHelpResponse(ctx *CommandContext, validated command.ValidatedArgs, leaf string) (*plugin.Response, error) {
+func CommandHelpResponse(ctx *dispatch.CommandContext, validated command.ValidatedArgs, leaf string) (*plugin.Response, error) {
 	name := boundLeafText(ctx, validated, leaf)
 	if name == "" {
 		return &plugin.Response{
@@ -632,7 +608,7 @@ func CommandHelpResponse(ctx *CommandContext, validated command.ValidatedArgs, l
 // leaf's every word, after its keyword or bare, or the value the dispatcher
 // pre-matched as a typed selector of the same name (CommandContext.Selector).
 // Empty when the line bound none, which its caller refuses with its usage.
-func boundLeafText(ctx *CommandContext, validated command.ValidatedArgs, leaf string) string {
+func boundLeafText(ctx *dispatch.CommandContext, validated command.ValidatedArgs, leaf string) string {
 	text, _ := boundLeaf(ctx, validated, leaf)
 	return text
 }
@@ -641,7 +617,7 @@ func boundLeafText(ctx *CommandContext, validated command.ValidatedArgs, leaf st
 // and whether the line bound the leaf at all. A completion handler needs the
 // second answer: a bound empty partial asks for every command, while a line
 // that bound no partial is refused with its usage.
-func boundLeaf(ctx *CommandContext, validated command.ValidatedArgs, leaf string) (text string, bound bool) {
+func boundLeaf(ctx *dispatch.CommandContext, validated command.ValidatedArgs, leaf string) (text string, bound bool) {
 	if value, found := validated.Value(leaf); found {
 		return value, true
 	}
@@ -665,7 +641,7 @@ const cmdSystemCommandList = "system command list"
 // "unknown command: <name>", the text ze-system-cmd.yang states for the help
 // command, and its fix line is the command that lists the names it accepts
 // (ai/rules/user-facing-errors.md).
-func lookupCommandHelp(ctx *CommandContext, name string) (*plugin.Response, error) {
+func lookupCommandHelp(ctx *dispatch.CommandContext, name string) (*plugin.Response, error) {
 	if ctx != nil {
 		if d := ctx.Dispatcher(); d != nil {
 			if cmd := d.Lookup(name); cmd != nil {
@@ -676,7 +652,7 @@ func lookupCommandHelp(ctx *CommandContext, name string) (*plugin.Response, erro
 					Source:      sourceBuiltin,
 					Usage:       d.Registry().UsageLine(cmd.Name),
 				}
-				if provider := d.Registry().providerAt(strings.ToLower(name)); provider != nil {
+				if provider := d.Registry().ProviderAt(strings.ToLower(name)); provider != nil {
 					help.Source = provider.Process.Name()
 					help.Timeout = provider.Timeout.String()
 				}
@@ -695,7 +671,7 @@ func lookupCommandHelp(ctx *CommandContext, name string) (*plugin.Response, erro
 			}
 
 			prefix := strings.ToLower(strings.TrimSpace(name))
-			if forms := commandsBelow(d.visibleCommandNames(), prefix); len(forms) > 0 {
+			if forms := dispatch.CommandsBelow(d.VisibleCommandNames(), prefix); len(forms) > 0 {
 				return commandPrefixHelp(prefix, forms), nil
 			}
 		}
@@ -724,7 +700,7 @@ func commandPrefixHelp(prefix string, forms []string) *plugin.Response {
 }
 
 // handleSystemCommandComplete returns completions for partial input.
-func handleSystemCommandComplete(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSystemCommandComplete(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return CommandCompleteResponse(ctx, validated)
 }
 
@@ -739,7 +715,7 @@ func handleSystemCommandComplete(ctx *CommandContext, validated command.Validate
 //	system command complete args "<cmd>"                  - every arg candidate
 //	system command complete args "<cmd>" "<partial>"      - arg completion
 //	system command complete args "<cmd>" <done...> "<partial>"
-func CommandCompleteResponse(ctx *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func CommandCompleteResponse(ctx *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	args = ctx.ArgsOrSelector(args, leafPartial)
 	if len(args) < 1 {
@@ -784,16 +760,16 @@ func CommandCompleteResponse(ctx *CommandContext, validated command.ValidatedArg
 		}, errMissingPartialInput
 	}
 
-	var completions []Completion
+	var completions []dispatch.Completion
 
 	if d := ctx.Dispatcher(); d != nil {
 		lowerPartial := strings.ToLower(partial)
-		for row := range d.discoveredCommands() {
+		for row := range d.DiscoveredCommands() {
 			if row.Hidden {
 				continue
 			}
 			if strings.HasPrefix(strings.ToLower(row.Value), lowerPartial) {
-				completions = append(completions, Completion{
+				completions = append(completions, dispatch.Completion{
 					Value:     row.Value,
 					ShortHelp: row.ShortHelp,
 					Source:    row.Source,
@@ -811,10 +787,10 @@ func CommandCompleteResponse(ctx *CommandContext, validated command.ValidatedArg
 }
 
 // handleArgComplete handles argument completion for a specific command.
-func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []string, partial string) (*plugin.Response, error) {
+func handleArgComplete(ctx *dispatch.CommandContext, cmdName string, completedArgs []string, partial string) (*plugin.Response, error) {
 	emptyResult := &plugin.Response{
 		Status: plugin.StatusDone,
-		Data:   plugin.Map{fieldCompletions: []Completion{}},
+		Data:   plugin.Map{fieldCompletions: []dispatch.Completion{}},
 	}
 
 	if ctx.Dispatcher() == nil {
@@ -825,9 +801,9 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	}
 	// The lookups below ignore case, so the authorizer reads the command as it
 	// is registered, whatever letters the caller typed.
-	cmdName, instance := splitInstanceName(cmdName)
-	cmdName = ctx.Dispatcher().commandSpelling(cmdName)
-	fullName := instanceCommandName(cmdName, instance)
+	cmdName, instance := dispatch.SplitInstanceName(cmdName)
+	cmdName = ctx.Dispatcher().CommandSpelling(cmdName)
+	fullName := dispatch.InstanceCommandName(cmdName, instance)
 	readOnly := false
 	builtin := ctx.Dispatcher().Lookup(cmdName)
 	if builtin != nil {
@@ -835,13 +811,13 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	}
 	var authorized bool
 	if builtin != nil && builtin.RequireExplicitAuthz {
-		typedTokens := aaa.CanonicalCommandTokens(instanceCommandName(builtin.Name, instance), completedArgs, "*")
-		authorized = ctx.Dispatcher().isAuthorizedExplicit(ctx, builtin.Name, typedTokens, readOnly)
+		typedTokens := aaa.CanonicalCommandTokens(dispatch.InstanceCommandName(builtin.Name, instance), completedArgs, "*")
+		authorized = ctx.Dispatcher().IsAuthorizedExplicit(ctx, builtin.Name, typedTokens, readOnly)
 	} else {
-		authorized = ctx.Dispatcher().isAuthorizedCommandArgs(ctx, fullName, completedArgs, "*", readOnly)
+		authorized = ctx.Dispatcher().IsAuthorizedCommandArgs(ctx, fullName, completedArgs, "*", readOnly)
 	}
 	if !authorized {
-		refusal := opererr.Wrap(ErrUnauthorized,
+		refusal := opererr.Wrap(dispatch.ErrUnauthorized,
 			"argument completion is not permitted for "+fullName,
 			"your session cannot access this command's runtime values",
 			"show authz",
@@ -849,10 +825,10 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
 
-	if refusal := ctx.Dispatcher().instanceRefusal(ctx, instance, cmdName, cmdName); refusal != nil {
+	if refusal := ctx.Dispatcher().InstanceRefusal(ctx, instance, cmdName, cmdName); refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
-	instanceTable, refusal := ctx.Dispatcher().instanceTableOf(ctx, instance, cmdName)
+	instanceTable, refusal := ctx.Dispatcher().InstanceTableOf(ctx, instance, cmdName)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), refusal
 	}
@@ -865,7 +841,7 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 			return emptyResult, nil
 		}
 	}
-	if candidates, ok := ctx.Dispatcher().builtinArgCompletions(ctx.Server, cmdName, completedArgs, partial); ok {
+	if candidates, ok := ctx.Dispatcher().BuiltinArgCompletions(ctx.Server, cmdName, completedArgs, partial); ok {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
 			Data:   plugin.Map{fieldCompletions: candidates},
@@ -875,9 +851,9 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	// Authorization above was for the builtin's own path. Only a plugin
 	// registered on that exact path may supply its argument values.
 	reg := ctx.Dispatcher().Registry()
-	var cmd *RegisteredCommand
+	var cmd *dispatch.RegisteredCommand
 	if builtin != nil {
-		cmd = reg.providerAt(strings.ToLower(cmdName))
+		cmd = reg.ProviderAt(strings.ToLower(cmdName))
 	} else {
 		cmd = reg.Lookup(cmdName)
 	}
@@ -891,11 +867,11 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	// Route completion request to process
 	proc := cmd.Process
 	if proc == nil {
-		unavailable := opererr.New("argument completion has no process for "+cmdName, "the plugin's runtime values are unavailable", showSubsystemListFix)
+		unavailable := opererr.New("argument completion has no process for "+cmdName, "the plugin's runtime values are unavailable", dispatch.ShowSubsystemListFix)
 		return plugin.OperatorErrorResponse(unavailable), unavailable
 	}
 	if !proc.Running() {
-		note, fix := pluginRepair(ctx, proc.Name())
+		note, fix := dispatch.PluginRepair(ctx, proc.Name())
 		unavailable := opererr.New("argument completion's plugin is stopped: "+proc.Name(), "the plugin's runtime values are unavailable"+note, fix)
 		return plugin.OperatorErrorResponse(unavailable), unavailable
 	}
@@ -904,15 +880,15 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	respCh := make(chan *plugin.Response, 1)
 
 	// Add pending request with completion timeout
-	serial := ctx.Dispatcher().Pending().Add(&PendingRequest{
+	serial := ctx.Dispatcher().Pending().Add(&dispatch.PendingRequest{
 		Command:  cmd.Name,
 		Process:  proc,
-		Timeout:  CompletionTimeout,
+		Timeout:  dispatch.CompletionTimeout,
 		RespChan: respCh,
 	})
 
 	if serial == "" {
-		unavailable := opererr.New("argument completion could not start for "+cmdName, "the daemon cannot admit another request", showSubsystemListFix)
+		unavailable := opererr.New("argument completion could not start for "+cmdName, "the daemon cannot admit another request", dispatch.ShowSubsystemListFix)
 		return plugin.OperatorErrorResponse(unavailable), unavailable
 	}
 
@@ -921,7 +897,7 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 	completion := emptyResult
 	var queryErr error
 	if conn != nil {
-		rpcCtx, cancel := context.WithTimeout(ctx.Context(), CompletionTimeout)
+		rpcCtx, cancel := context.WithTimeout(ctx.Context(), dispatch.CompletionTimeout)
 		defer cancel()
 		input := &rpc.ExecuteCommandInput{Serial: serial, Command: cmd.Name, Args: completedArgs, Peer: partial, Instance: instance, InstanceTable: instanceTable}
 		rpcOut, rpcErr := conn.SendExecuteCommand(rpcCtx, input)
@@ -934,18 +910,18 @@ func handleArgComplete(ctx *CommandContext, cmdName string, completedArgs []stri
 			completion = &plugin.Response{Status: rpcOut.Status, Data: plugin.RawJSON(rpcOut.Data)}
 		}
 	} else {
-		note, fix := pluginRepair(ctx, proc.Name())
+		note, fix := dispatch.PluginRepair(ctx, proc.Name())
 		queryErr = opererr.New("argument completion's plugin has no connection: "+proc.Name(), "the plugin's runtime values are unavailable"+note, fix)
 	}
 
 	if err := ctx.Dispatcher().Pending().Complete(serial, completion); err != nil {
 		slog.Warn("plugin completion: answer not delivered",
 			"command", cmd.Name, "serial", serial, "error", err,
-			"code", CodeDoctorPluginAnswerUndelivered)
+			"code", dispatch.CodeDoctorPluginAnswerUndelivered)
 		// deliver raised an answer the caller did not take; a serial the timeout
 		// already removed reached no raise.
-		if !errors.Is(err, ErrPendingUndeliverable) {
-			raiseServerEvent(CodeDoctorPluginAnswerUndelivered, cmd.Name, "plugin completion: answer not delivered: "+err.Error())
+		if !errors.Is(err, dispatch.ErrPendingUndeliverable) {
+			raiseServerEvent(dispatch.CodeDoctorPluginAnswerUndelivered, cmd.Name, "plugin completion: answer not delivered: "+err.Error())
 		}
 	}
 

@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -196,15 +196,15 @@ func registerShowSystemKernel() {
 		},
 	)
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: wireShowSystemKernel,
 			Handler:    handleShowSystemKernel,
 		},
 	)
 }
 
-func handleShowSystemKernel(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemKernel(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	// The handler reads the pipe operations alone. The line reader rewrites a
 	// lone registered view word into its pipe stage and refuses any other word
 	// before this handler runs.

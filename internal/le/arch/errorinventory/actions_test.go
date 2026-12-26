@@ -325,12 +325,12 @@ const changedHandlers = "// Fixture: the daemon-command and config-verify sites.
 	"\t\"github.com/ze-software/ze/internal/component/command\"\n" +
 	"\t\"github.com/ze-software/ze/internal/component/plugin\"\n" +
 	"\t\"github.com/ze-software/ze/internal/component/plugin/rpc\"\n" +
-	"\tpluginserver \"github.com/ze-software/ze/internal/component/plugin/server\"\n" +
+	"\tplugindispatch \"github.com/ze-software/ze/internal/component/plugin/dispatch\"\n" +
 	"\t\"google.golang.org/grpc/codes\"\n" +
 	"\t\"google.golang.org/grpc/status\"\n" +
 	")\n\n" +
 	"// handlePeer is the daemon-command site.\n" +
-	"func handlePeer(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {\n" +
+	"func handlePeer(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {\n" +
 	"\tif ctx == nil {\n" +
 	"\t\treturn nil, fmt.Errorf(\"peer context missing\")\n" +
 	"\t}\n" +

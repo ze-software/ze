@@ -8,7 +8,7 @@ package rr
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -21,13 +21,13 @@ func init() {
 	// Keep `show rr` pipes (`| status`, `| summary`) and shape isolated from
 	// `show rr peers` so child commands keep their own declared surface.
 	command.RegisterChildBoundary(cmdShowRR)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-bgp:show-rr",
 			Handler:       forwardShowRR,
 			PluginCommand: cmdShowRR,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-bgp:show-rr-peers",
 			Handler:       forwardShowRRPeers,
 			PluginCommand: cmdShowRRPeers,
@@ -49,7 +49,7 @@ func refuseShowRRArgs(args []string) *opererr.Error {
 	)
 }
 
-func forwardShowRR(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRR(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if err := refuseShowRRArgs(args); err != nil {
 		return plugin.OperatorErrorResponse(err), nil
@@ -57,7 +57,7 @@ func forwardShowRR(ctx *pluginserver.CommandContext, validated command.Validated
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowRR, args, ctx.PeerSelector())
 }
 
-func forwardShowRRPeers(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRRPeers(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowRRPeers, args, ctx.PeerSelector())
 }

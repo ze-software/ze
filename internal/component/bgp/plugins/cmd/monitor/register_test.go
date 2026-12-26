@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
@@ -22,7 +23,7 @@ import (
 // deliver one event to the server's monitor set, and read the header and the
 // event from the stream.
 func TestMonitorBGPStreamingRoute(t *testing.T) {
-	require.True(t, pluginserver.IsStreamingCommand("monitor bgp"), "monitor bgp must be a streaming command")
+	require.True(t, plugindispatch.IsStreamingCommand("monitor bgp"), "monitor bgp must be a streaming command")
 	handler, validated, err := lookupStreamingLine("monitor bgp")
 	require.NoError(t, err)
 	require.NotNil(t, handler, "the streaming executor finds no handler for monitor bgp")
@@ -53,16 +54,16 @@ func TestMonitorBGPStreamingRoute(t *testing.T) {
 // looks its handler up from that line (pluginserver.GetStreamingHandlerRendered):
 // the read a stream route makes, then the one lookup, a refused read answered
 // first.
-func lookupStreamingLine(input string) (pluginserver.StreamingHandler, command.ValidatedArgs, error) {
+func lookupStreamingLine(input string) (plugindispatch.StreamingHandler, command.ValidatedArgs, error) {
 	return lookupStreamingLineRendered(input, command.StreamRenderingEngine)
 }
 
 // lookupStreamingLineRendered is lookupStreamingLine for the rendering its
 // caller states.
-func lookupStreamingLineRendered(input string, rendering command.StreamRendering) (pluginserver.StreamingHandler, command.ValidatedArgs, error) {
+func lookupStreamingLineRendered(input string, rendering command.StreamRendering) (plugindispatch.StreamingHandler, command.ValidatedArgs, error) {
 	line, err := command.ReadStreamLine(input, rendering)
 	if err != nil {
 		return nil, command.ValidatedArgs{}, err
 	}
-	return pluginserver.GetStreamingHandlerRendered(&line)
+	return plugindispatch.GetStreamingHandlerRendered(&line)
 }

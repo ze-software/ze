@@ -10,12 +10,12 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-firewall:show-system-conntrack",
 			Handler:    handleShowSystemConntrack,
 		},
@@ -25,7 +25,7 @@ func init() {
 	command.RegisterShape([]string{"show system conntrack"}, command.ShapeDoc)
 }
 
-func handleShowSystemConntrack(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemConntrack(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	data := map[string]any{}
 
 	data["count"] = readProcSysctl("net/netfilter/nf_conntrack_count")

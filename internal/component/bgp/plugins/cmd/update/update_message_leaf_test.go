@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -85,7 +86,7 @@ func TestUpdateMessageLongerThanArgumentCap(t *testing.T) {
 	require.Greater(t, len(message), 1024, "the message must pass the undeclared cap to prove anything")
 
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -108,7 +109,7 @@ func TestUpdateMessageLongerThanArgumentCap(t *testing.T) {
 // PREVENTS: Silent failure or panic.
 func TestHandleUpdate_UnknownEncoding(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}

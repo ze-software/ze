@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestACommandWordIsNotReadAsAValueItsLeafRefuses asks which command a line names
@@ -41,7 +41,7 @@ func TestACommandWordIsNotReadAsAValueItsLeafRefuses(t *testing.T) {
 	for _, path := range []string{save, review} {
 		cmd := d.Lookup(path)
 		require.NotNil(t, cmd, "no builtin serves %q", path)
-		cmd.Handler = func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+		cmd.Handler = func(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 			artifact, _ := args.Keyed("artifact")
 			ran = append(ran, path+" "+artifact)
 			return &plugin.Response{Status: plugin.StatusDone}, nil
@@ -55,14 +55,14 @@ func TestACommandWordIsNotReadAsAValueItsLeafRefuses(t *testing.T) {
 		{"request config artifact " + id + " review" + edit, review + " " + id},
 	} {
 		ran = nil
-		_, err := d.Dispatch(&pluginserver.CommandContext{}, test.line)
+		_, err := d.Dispatch(&plugindispatch.CommandContext{}, test.line)
 		assert.NoError(t, err, test.line)
 		assert.Equal(t, []string{test.want}, ran, test.line)
 	}
 
 	ran = nil
-	_, err := d.Dispatch(&pluginserver.CommandContext{}, "request config artifact notanid review"+edit)
+	_, err := d.Dispatch(&plugindispatch.CommandContext{}, "request config artifact notanid review"+edit)
 	require.ErrorContains(t, err, "notanid")
-	assert.NotErrorIs(t, err, pluginserver.ErrUnknownCommand)
+	assert.NotErrorIs(t, err, plugindispatch.ErrUnknownCommand)
 	assert.Empty(t, ran)
 }

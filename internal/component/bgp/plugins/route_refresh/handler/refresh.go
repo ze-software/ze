@@ -15,7 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -27,17 +27,17 @@ import (
 const leafFamily = "family"
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-refresh", Handler: handleRefresh, RequiresSelector: true, AcceptsDestinationSession: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-borr", Handler: handleBoRR, RequiresSelector: true, AcceptsDestinationSession: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-eorr", Handler: handleEoRR, RequiresSelector: true, AcceptsDestinationSession: true},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-refresh", Handler: handleRefresh, RequiresSelector: true, AcceptsDestinationSession: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-borr", Handler: handleBoRR, RequiresSelector: true, AcceptsDestinationSession: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:peer-eorr", Handler: handleEoRR, RequiresSelector: true, AcceptsDestinationSession: true},
 	)
 }
 
 // handleRefresh sends a normal ROUTE-REFRESH message.
 // RFC 2918 Section 4: "A BGP speaker may send a ROUTE-REFRESH message to its peer only if it
 // has received the Route Refresh Capability from its peer.".
-func handleRefresh(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleRefresh(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	familyName, _ := validated.Value(leafFamily)
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
@@ -61,7 +61,7 @@ func handleRefresh(ctx *pluginserver.CommandContext, validated command.Validated
 // handleBoRR sends a Beginning of Route Refresh marker.
 // RFC 7313 Section 4: "Before the speaker starts a route refresh...
 // the speaker MUST send a BoRR message.".
-func handleBoRR(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleBoRR(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	familyName, _ := validated.Value(leafFamily)
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
@@ -73,7 +73,7 @@ func handleBoRR(ctx *pluginserver.CommandContext, validated command.ValidatedArg
 // handleEoRR sends an End of Route Refresh marker.
 // RFC 7313 Section 4: "After the speaker completes the re-advertisement
 // of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message.".
-func handleEoRR(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleEoRR(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	familyName, _ := validated.Value(leafFamily)
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
@@ -88,7 +88,7 @@ func handleEoRR(ctx *pluginserver.CommandContext, validated command.ValidatedArg
 // keyword; empty means the route that called skipped the leaf's mandatory
 // check, and the call is refused.
 func handleRefreshMarker(
-	ctx *pluginserver.CommandContext,
+	ctx *plugindispatch.CommandContext,
 	familyName string,
 	cmd string,
 	send func(*selector.Selector, uint16, uint8, plugin.Sender) error,

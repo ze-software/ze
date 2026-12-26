@@ -30,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 
@@ -62,7 +63,7 @@ func TestSendRefusesAMissingSelector(t *testing.T) {
 	require.NotNil(t, cmd, "the send form must be registered at %q", sendRawPath)
 	assert.True(t, cmd.RequiresSelector, "every send must carry the selector guard")
 
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 	_, err = server.Dispatcher().Dispatch(ctx, "send bgp raw hex FF")
 	require.Error(t, err)
 	refusal, isOperatorError := errors.AsType[*opererr.Error](err)
@@ -94,7 +95,7 @@ func TestSendRefusesAMissingSelector(t *testing.T) {
 // PREVENTS: `send` being added to the read-verb allowlist, which would make every
 // send a read and hand it to any operator who can run `show`.
 func TestSendIsDeniedToAReadOnlyProfile(t *testing.T) {
-	require.False(t, pluginserver.IsReadOnlyPath(sendRawPath),
+	require.False(t, plugindispatch.IsReadOnlyPath(sendRawPath),
 		"a send writes to a wire, so the read-verb allowlist must not name it")
 
 	store := authz.NewStore()
@@ -109,9 +110,9 @@ func TestSendIsDeniedToAReadOnlyProfile(t *testing.T) {
 	require.NoError(t, err)
 	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: store})
 
-	ctx := &pluginserver.CommandContext{Server: server, Username: "watcher"}
+	ctx := &plugindispatch.CommandContext{Server: server, Username: "watcher"}
 	resp, err := server.Dispatcher().Dispatch(ctx, "send bgp 192.0.2.1 raw hex FF")
-	require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 
@@ -252,7 +253,7 @@ func TestSendArgumentsAreDeclared(t *testing.T) {
 	}
 	for _, refusal := range refusals {
 		t.Run(refusal.command, func(t *testing.T) {
-			ctx := &pluginserver.CommandContext{Server: server}
+			ctx := &plugindispatch.CommandContext{Server: server}
 			_, dispatchErr := server.Dispatcher().Dispatch(ctx, refusal.command)
 			require.Error(t, dispatchErr)
 			for _, says := range refusal.says {
@@ -389,9 +390,9 @@ func TestOldSendPathsMatchNothing(t *testing.T) {
 			assert.NotNil(t, command.FindNode(tree, strings.Fields(moved.nowAt)),
 				"the form must answer at the path it moved to, or this proves only a deletion")
 
-			ctx := &pluginserver.CommandContext{Server: server}
+			ctx := &plugindispatch.CommandContext{Server: server}
 			_, dispatchErr := server.Dispatcher().Dispatch(ctx, moved.typed)
-			require.ErrorIs(t, dispatchErr, pluginserver.ErrUnknownCommand,
+			require.ErrorIs(t, dispatchErr, plugindispatch.ErrUnknownCommand,
 				"the old line must reach no handler")
 		})
 	}
@@ -454,7 +455,7 @@ func TestEverySendFormReachesItsHandler(t *testing.T) {
 
 	for _, form := range sendFormsAtTheirNewPath {
 		t.Run(form.line, func(t *testing.T) {
-			ctx := &pluginserver.CommandContext{Server: server}
+			ctx := &plugindispatch.CommandContext{Server: server}
 			_, dispatchErr := server.Dispatcher().Dispatch(ctx, form.line)
 			require.Error(t, dispatchErr, "no reactor is configured, so the send cannot succeed")
 			assert.Contains(t, dispatchErr.Error(), form.says,
@@ -485,7 +486,7 @@ func TestSendWildcardSelectorReachesTheUpdateHandler(t *testing.T) {
 	require.NoError(t, err)
 
 	const line = "send bgp * update text origin igp local-preference 100 nhop 101.1.101.1 nlri add 1.1.0.0/24"
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 	_, dispatchErr := server.Dispatcher().Dispatch(ctx, line)
 	require.Error(t, dispatchErr, "no reactor is configured, so the send cannot succeed")
 	assert.Contains(t, dispatchErr.Error(), plugin.BGPNotRunningProblem,

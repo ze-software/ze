@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -69,8 +69,8 @@ type resetPeerResult struct {
 	reason string
 }
 
-func (declaration *resetCommand) handle(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
-	reactor, response, err := pluginserver.RequireBGP(ctx, noBGPToChange)
+func (declaration *resetCommand) handle(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	reactor, response, err := plugindispatch.RequireBGP(ctx, noBGPToChange)
 	if err != nil {
 		return response, err
 	}
@@ -197,7 +197,7 @@ func (selection resetSelection) scopeName() string {
 	}
 }
 
-func resetOnePeer(ctx *pluginserver.CommandContext, reactor plugin.ReactorLifecycle, peer *plugin.PeerInfo, fam family.Family, direction resetDirection) resetPeerResult {
+func resetOnePeer(ctx *plugindispatch.CommandContext, reactor plugin.ReactorLifecycle, peer *plugin.PeerInfo, fam family.Family, direction resetDirection) resetPeerResult {
 	if err := ctx.Context().Err(); err != nil {
 		return resetPeerResult{resetResultSkipped, err.Error()}
 	}
@@ -255,7 +255,7 @@ func resetHardPeer(reactor plugin.ReactorLifecycle, peer *plugin.PeerInfo, sende
 	}
 }
 
-func resetInboundPeer(ctx *pluginserver.CommandContext, reactor plugin.ReactorLifecycle, peer *plugin.PeerInfo, fam family.Family, sender plugin.Sender) resetPeerResult {
+func resetInboundPeer(ctx *plugindispatch.CommandContext, reactor plugin.ReactorLifecycle, peer *plugin.PeerInfo, fam family.Family, sender plugin.Sender) resetPeerResult {
 	if !peer.NegotiatedRouteRefresh {
 		return resetPeerResult{resetResultSkipped, "The session did not negotiate Route Refresh."}
 	}
@@ -270,7 +270,7 @@ func resetInboundPeer(ctx *pluginserver.CommandContext, reactor plugin.ReactorLi
 	return resetPeerResult{result: resetResultAsked}
 }
 
-func resetOutboundPeer(ctx *pluginserver.CommandContext, peer *plugin.PeerInfo, fam family.Family) resetPeerResult {
+func resetOutboundPeer(ctx *plugindispatch.CommandContext, peer *plugin.PeerInfo, fam family.Family) resetPeerResult {
 	dispatcher := ctx.Dispatcher()
 	if dispatcher == nil {
 		return resetPeerResult{resetResultFailed, "The RIB replay command cannot be reached."}
@@ -329,7 +329,7 @@ func (direction resetDirection) action() string {
 	}
 }
 
-func refuseDirectReplay(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func refuseDirectReplay(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return resetRefusal("Cannot replay to a raw BGP destination token",
 		"Capturing that token requires selecting the session through the operator reset command.",
 		"ze request bgp reset peer-group soft out <group> <afi> <safi>")

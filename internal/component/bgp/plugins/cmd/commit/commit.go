@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/networkinstance"
@@ -102,7 +102,7 @@ var (
 
 // requireCommitManager returns the commit manager or an error response.
 // Type-asserts from the opaque any stored in plugin.Server.
-func requireCommitManager(ctx *pluginserver.CommandContext) (*transaction.CommitManager, *plugin.Response, error) {
+func requireCommitManager(ctx *plugindispatch.CommandContext) (*transaction.CommitManager, *plugin.Response, error) {
 	cm := ctx.CommitManager()
 	if cm == nil {
 		return nil, &plugin.Response{
@@ -121,8 +121,8 @@ func requireCommitManager(ctx *pluginserver.CommandContext) (*transaction.Commit
 }
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:commit", Handler: handleCommit},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:commit", Handler: handleCommit},
 	)
 }
 
@@ -176,13 +176,13 @@ const (
 //	commit withdraw <name> route <pfx>   - withdraw a route
 //	commit announce <name> peer <selector> text <update text>
 //	                                     - hold an announcement
-func handleCommit(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCommit(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	words := validated.PositionalTokens()
 	if len(words) == 0 {
 		return commitActionMissing()
 	}
 
-	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPConsequence)
+	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPConsequence)
 	if err != nil {
 		return errResp, err
 	}
@@ -342,7 +342,7 @@ func commitGrammarOf(action string) string {
 
 // dispatchCommitAction routes a commit action to the right handler. route is
 // the prefix withdraw queues, and is read by withdraw alone.
-func dispatchCommitAction(ctx *pluginserver.CommandContext, action, name, route string) (*plugin.Response, error) {
+func dispatchCommitAction(ctx *plugindispatch.CommandContext, action, name, route string) (*plugin.Response, error) {
 	switch action {
 	case actionStart:
 		return handleNamedCommitStart(ctx, name)
@@ -376,7 +376,7 @@ func normalizeInstance(instance string) string {
 }
 
 // handleCommitList returns all active commit names in ctx.Instance.
-func handleCommitList(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+func handleCommitList(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
 	cm, errResp, err := requireCommitManager(ctx)
 	if err != nil {
 		return errResp, err
@@ -392,7 +392,7 @@ func handleCommitList(ctx *pluginserver.CommandContext) (*plugin.Response, error
 }
 
 // handleNamedCommitStart begins a new named commit in ctx.Instance.
-func handleNamedCommitStart(ctx *pluginserver.CommandContext, name string) (*plugin.Response, error) {
+func handleNamedCommitStart(ctx *plugindispatch.CommandContext, name string) (*plugin.Response, error) {
 	cm, errResp, err := requireCommitManager(ctx)
 	if err != nil {
 		return errResp, err
@@ -430,7 +430,7 @@ func handleNamedCommitStart(ctx *pluginserver.CommandContext, name string) (*plu
 // Every held route, withdrawn or announced, is judged before anything is sent,
 // for the caller that ends the commit. A refusal leaves the commit open and
 // unsent.
-func handleNamedCommitEnd(ctx *pluginserver.CommandContext, name string, sendEOR bool) (*plugin.Response, error) {
+func handleNamedCommitEnd(ctx *plugindispatch.CommandContext, name string, sendEOR bool) (*plugin.Response, error) {
 	cm, errResp, cmErr := requireCommitManager(ctx)
 	if cmErr != nil {
 		return errResp, cmErr
@@ -544,7 +544,7 @@ func shortfallSentence(name, action string, failures []string) string {
 // a caller allowed `request commit` alone cannot discard the commit of another.
 // Whether the peers still exist is not asked: a commit for a removed peer has
 // no other way to be closed.
-func handleNamedCommitRollback(ctx *pluginserver.CommandContext, name string) (*plugin.Response, error) {
+func handleNamedCommitRollback(ctx *plugindispatch.CommandContext, name string) (*plugin.Response, error) {
 	cm, errResp, cmErr := requireCommitManager(ctx)
 	if cmErr != nil {
 		return errResp, cmErr
@@ -587,7 +587,7 @@ func rollbackFailure(err error) (*plugin.Response, error) {
 }
 
 // handleNamedCommitShow returns info about a pending commit.
-func handleNamedCommitShow(ctx *pluginserver.CommandContext, name string) (*plugin.Response, error) {
+func handleNamedCommitShow(ctx *plugindispatch.CommandContext, name string) (*plugin.Response, error) {
 	cm, errResp, cmErr := requireCommitManager(ctx)
 	if cmErr != nil {
 		return errResp, cmErr
@@ -636,7 +636,7 @@ func handleNamedCommitShow(ctx *pluginserver.CommandContext, name string) (*plug
 // one that could not be sent would keep the whole commit from ending.
 // handleNamedCommitEnd judges it again, because the answer can change while the
 // commit is open.
-func handleNamedCommitWithdraw(ctx *pluginserver.CommandContext, name, route string) (*plugin.Response, error) {
+func handleNamedCommitWithdraw(ctx *plugindispatch.CommandContext, name, route string) (*plugin.Response, error) {
 	cm, errResp, cmErr := requireCommitManager(ctx)
 	if cmErr != nil {
 		return errResp, cmErr

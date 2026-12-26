@@ -11,7 +11,7 @@
 | Process management | ✅ Done | `internal/component/plugin/process/process.go` |
 | Backpressure (1000/100) | ✅ Done | `internal/component/plugin/process/process.go` |
 | Respawn limits (5/60s) | ✅ Done | `internal/component/plugin/process/process.go` |
-| Command dispatch | ✅ Done | `internal/component/plugin/server/command.go`, `internal/component/plugin/server/dispatch.go` |
+| Command dispatch | ✅ Done | `internal/component/plugin/dispatch/command.go`, `internal/component/plugin/server/dispatch.go` |
 | YANG API schema | ✅ Done | `internal/component/bgp/yang/`, `internal/core/ipc/yang/`, `internal/component/bgp/plugins/rib/yang/` |
 | Plugin commands | ✅ Done | `internal/component/plugin/registration.go`, `internal/component/plugin/server/server.go` |
 | Route injection | ✅ Done | `internal/component/bgp/plugins/rib/` |
@@ -810,9 +810,9 @@ Each YANG module defines RPCs and notifications for a domain. Every RPC maps 1:1
 | `ze-plugin-engine` | `internal/core/ipc/yang/` | Engine RPCs served to plugins |
 | `ze-plugin-callback` | `internal/core/ipc/yang/` | Callback RPCs served by plugins |
 
-An rpc carries no wire method of its own. A `ze:command` node declares the method and points at the rpc that documents it with `ze:rpc` (e.g., a `ze-peer-cmd` node declares `ze-bgp:peer-list` and points at `ze-bgp-api:peer-list`), and the rpc is published under that method. The plugin IPC rpcs and the notifications, which no command node reaches, declare theirs with `ze:method`. `PublishedRPCs` in `internal/component/config/yang/rpc_publish.go` reads both, and no method is built from a module's file name. The prefix of a builtin command method is derived from the package that registers its handler (`OwnerPrefix` in `internal/component/plugin/server/rpc_register.go`, rule in `wire-format.md`, "Method Naming"), so `ze-bgp:` is BGP's and `ze-ospf:` OSPF's, and no subsystem can declare under another's prefix.
+An rpc carries no wire method of its own. A `ze:command` node declares the method and points at the rpc that documents it with `ze:rpc` (e.g., a `ze-peer-cmd` node declares `ze-bgp:peer-list` and points at `ze-bgp-api:peer-list`), and the rpc is published under that method. The plugin IPC rpcs and the notifications, which no command node reaches, declare theirs with `ze:method`. `PublishedRPCs` in `internal/component/config/yang/rpc_publish.go` reads both, and no method is built from a module's file name. The prefix of a builtin command method is derived from the package that registers its handler (`OwnerPrefix` in `internal/component/plugin/dispatch/rpc_register.go`, rule in `wire-format.md`, "Method Naming"), so `ze-bgp:` is BGP's and `ze-ospf:` OSPF's, and no subsystem can declare under another's prefix.
 <!-- source: internal/component/config/yang/rpc_publish.go -- PublishedRPCs -->
-<!-- source: internal/component/plugin/server/rpc_register.go -- OwnerPrefix -->
+<!-- source: internal/component/plugin/dispatch/rpc_register.go -- OwnerPrefix -->
 
 ### Handler Registration
 
@@ -828,8 +828,8 @@ Handlers are organized by domain, each file providing a `*RPCs()` function:
 | `plugin.go` | `pluginRPCs()` | ze-plugin |
 
 `AllBuiltinRPCs()` in `command.go` aggregates all registered handlers into a flat `[]RPCRegistration` slice.
-<!-- source: internal/component/plugin/server/command.go -- AllBuiltinRPCs -->
-<!-- source: internal/component/plugin/server/handler.go -- RPCRegistration -->
+<!-- source: internal/component/plugin/dispatch/command.go -- AllBuiltinRPCs -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- RPCRegistration -->
 
 ## Monitor Streaming
 
@@ -1088,7 +1088,7 @@ identity bypasses authorization profiles by prefix.
 
 The `RPCParams` struct does not carry a username field. Authorization checks use
 the `CommandContext.Username` that the server sets from the transport session.
-<!-- source: internal/component/plugin/server/command.go -- CommandContext -->
+<!-- source: internal/component/plugin/dispatch/command.go -- CommandContext -->
 
 ### Config permission strings
 
@@ -1923,7 +1923,7 @@ See [the plugin protocol](../../plugin-development/protocol.md) for a full
 Stage 1 message.
 
 <!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput, CommandDecl -->
-<!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry, Register, UsageLine -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- CommandRegistry, Register, UsageLine -->
 
 ### Execution Flow
 
@@ -1934,7 +1934,7 @@ command. The request carries `"args":["web"]`, the actual argument supplied
 by the operator. Any pipe operations the plugin handles travel separately
 in `pipe`.
 
-<!-- source: internal/component/plugin/server/command.go -- routeToProcessWithEvents, modelJudgedArgs -->
+<!-- source: internal/component/plugin/dispatch/command.go -- routeToProcessWithEvents, modelJudgedArgs -->
 <!-- source: pkg/plugin/rpc/types.go -- ExecuteCommandInput -->
 
 ### Lifecycle
@@ -1944,7 +1944,7 @@ in seconds. The deadline covers the entire answer, including a stream. When
 the process exits, Ze removes its commands and cancels its pending requests.
 
 <!-- source: internal/component/plugin/server/dispatch.go -- cleanupProcess -->
-<!-- source: internal/component/plugin/server/command_registry.go -- DefaultCommandTimeout, unregisterAll -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- DefaultCommandTimeout, unregisterAll -->
 
 See [the process protocol](process-protocol.md) for details.
 
@@ -2461,7 +2461,7 @@ CLI: when `ze_gnmi` is compiled in, `show gnmi` returns server status (`enabled`
 | `internal/component/plugin/process/process.go` | Internal and external plugin process lifecycle |
 | `internal/component/plugin/process/delivery.go` | Event queue and batched delivery |
 | `internal/component/plugin/server/dispatch.go` | Plugin-to-engine RPC dispatch |
-| `internal/component/plugin/server/rpc_register.go` | Built-in RPC registration |
+| `internal/component/plugin/dispatch/rpc_register.go` | Built-in RPC registration |
 | `internal/component/plugin/server/events.go` | Event and NLRI routing |
 | `internal/component/plugin/server/session.go` | Session handlers (ready, ping, bye) |
 | `internal/component/plugin/stage1/schema.go` | SchemaRegistry (YANG RPC/notification indexing) |

@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// The owning packages register the clear vpn ipsec sa RPCs and the YANG
 	// that declares their paths and arguments. They are imported directly, not
@@ -24,12 +24,12 @@ import (
 // ipsecDispatcher answers a dispatcher loaded the way the daemon loads its
 // builtins: every registered RPC at the path its YANG declares, with the
 // argument definitions the same schema declares.
-func ipsecDispatcher(t *testing.T) *pluginserver.Dispatcher {
+func ipsecDispatcher(t *testing.T) *plugindispatch.Dispatcher {
 	t.Helper()
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load the embedded YANG modules")
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(d, yang.WireMethodToPath(loader),
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(d, yang.WireMethodToPath(loader),
 		yang.PathToDescription(loader), yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)))
 	return d
 }
@@ -47,14 +47,14 @@ func ipsecDispatcher(t *testing.T) *pluginserver.Dispatcher {
 func TestClearIPsecSABareIsRefused(t *testing.T) {
 	d := ipsecDispatcher(t)
 
-	_, err := d.Dispatch(&pluginserver.CommandContext{}, "clear vpn ipsec sa")
-	var incomplete *pluginserver.IncompleteCommandError
+	_, err := d.Dispatch(&plugindispatch.CommandContext{}, "clear vpn ipsec sa")
+	var incomplete *plugindispatch.IncompleteCommandError
 	require.True(t, errors.As(err, &incomplete), "want IncompleteCommandError, got %T: %v", err, err)
 	assert.Contains(t, incomplete.Forms, "clear vpn ipsec sa all")
 	assert.Contains(t, incomplete.Forms, "clear vpn ipsec sa peer")
 	assert.Contains(t, err.Error(), "\n  clear vpn ipsec sa all")
 
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, "clear vpn ipsec sa all")
+	resp, err := d.Dispatch(&plugindispatch.CommandContext{}, "clear vpn ipsec sa all")
 	require.False(t, errors.As(err, &incomplete), "the whole form was refused as incomplete: %v", err)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
@@ -76,7 +76,7 @@ func TestClearIPsecSAPeerBothSpellings(t *testing.T) {
 		"clear vpn ipsec sa peer name site-b",
 	} {
 		t.Run(line, func(t *testing.T) {
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, line)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, line)
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)

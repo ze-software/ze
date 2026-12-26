@@ -8,8 +8,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/dnsserver"
@@ -121,7 +121,7 @@ func init() {
 
 	command.RegisterShape([]string{cmdShowGeoDNS}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdShowGeoDNS})
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{
 		WireMethod: "ze-geodns:show-geodns",
 		Handler:    handleShowGeoDNS,
 	})

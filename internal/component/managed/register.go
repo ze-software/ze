@@ -17,7 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/component/config"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
@@ -69,12 +69,12 @@ func init() {
 		panic("BUG: managed: source-address registration: " + err.Error())
 	}
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-devices", Handler: handleFleetDevices},
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-device", Handler: handleFleetDevice},
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-device-inventory", Handler: handleFleetDeviceInventory},
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-device-health", Handler: handleFleetDeviceHealth},
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-health", Handler: handleFleetHealth},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-devices", Handler: handleFleetDevices},
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-device", Handler: handleFleetDevice},
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-device-inventory", Handler: handleFleetDeviceInventory},
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-device-health", Handler: handleFleetDeviceHealth},
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-health", Handler: handleFleetHealth},
 	)
 	command.RegisterChildBoundary(fleetDevicePath)
 	command.RegisterShape([]string{fleetDevicesPath}, command.ShapeTab)
@@ -171,9 +171,9 @@ func init() {
 	// and asks the daemon, while `ze request fleet ...` at a shell writes the
 	// flag itself when no daemon holds the store. Their nodes are in
 	// yang/ze-managed-cmd.yang.
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-disable", Handler: handleFleetDisable, AuditAction: audit.ActionDataKeyChange},
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-enable", Handler: handleFleetEnable, AuditAction: audit.ActionDataKeyChange},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-disable", Handler: handleFleetDisable, AuditAction: audit.ActionDataKeyChange},
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-enable", Handler: handleFleetEnable, AuditAction: audit.ActionDataKeyChange},
 	)
 	command.MustRegisterLocalMeta("request fleet disable", requestFleetDisableLocal, registry.Meta{
 		ShortHelp: "Leave the fleet: end the hub connection and stop following the hub.",
@@ -214,17 +214,17 @@ func init() {
 	command.RegisterDefaultSelector([]string{pathDivergenceShow}, command.SelectByKey(leafDivergenceName))
 	// The daemon serves the show of one client as a builtin over the same
 	// handler, as `show doctor` serves `ze doctor`.
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-divergence-show", Handler: handleDivergenceShow},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-divergence-show", Handler: handleDivergenceShow},
 	)
 
 	// Adopt changes what the hub serves a client and revert what it offers
 	// one, so the daemon answers both as builtin RPCs, each recorded under its
 	// own audit action, and the local route sends the line to the daemon that
 	// owns the store. Their nodes are in yang/ze-managed-cmd.yang.
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-divergence-adopt", Handler: handleDivergenceAdopt, AuditAction: audit.ActionFleetDivergenceAdopt},
-		pluginserver.RPCRegistration{WireMethod: "ze-managed:fleet-divergence-revert", Handler: handleDivergenceRevert, AuditAction: audit.ActionFleetDivergenceRevert},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-divergence-adopt", Handler: handleDivergenceAdopt, AuditAction: audit.ActionFleetDivergenceAdopt},
+		plugindispatch.RPCRegistration{WireMethod: "ze-managed:fleet-divergence-revert", Handler: handleDivergenceRevert, AuditAction: audit.ActionFleetDivergenceRevert},
 	)
 	command.MustRegisterLocalMeta("update fleet divergence name adopt", updateDivergenceAdoptLocal, registry.Meta{
 		ShortHelp: "Make the configuration a client holds the hub's configuration for it.",

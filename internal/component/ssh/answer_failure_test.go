@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -81,7 +81,7 @@ func TestADeniedCommandShowsNoWarningOverTheExecChannel(t *testing.T) {
 		return &plugin.Response{
 			Status: plugin.StatusError, Error: plugin.UnauthorizedMessage,
 			Warnings: []string{"private cleanup diagnostic"},
-		}, pluginserver.ErrUnauthorized
+		}, plugindispatch.ErrUnauthorized
 	})
 	stdout, stderr, err := runRawSSHExec(t, srv, "show cleanup")
 	require.Error(t, err)
@@ -103,10 +103,10 @@ func TestADeniedCommandShowsNoWarningOverTheExecChannel(t *testing.T) {
 // attempt. ErrConfiguredPluginNotRunning wraps ErrUnknownCommand, so a frame
 // chosen on ErrUnknownCommand alone makes the first two cases red.
 func TestACommandWhosePluginIsDownIsAFailedCommandOverTheExecChannel(t *testing.T) {
-	down := opererr.Wrap(pluginserver.ErrConfiguredPluginNotRunning,
+	down := opererr.Wrap(plugindispatch.ErrConfiguredPluginNotRunning,
 		`the command "clear bgp rib out" is not available: plugin "bgp-rib" serves it and is not running`,
 		"only the running plugin answers it", "ze request plugin restart bgp-rib")
-	unknown := opererr.Wrap(pluginserver.ErrUnknownCommand,
+	unknown := opererr.Wrap(plugindispatch.ErrUnknownCommand,
 		`unknown command "shwo bgp"`, "no registered command takes these words", "show command catalog")
 	cases := []struct {
 		name          string

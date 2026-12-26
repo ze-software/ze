@@ -22,7 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -304,7 +304,7 @@ func grRetainedPeers(t *testing.T, r *Reactor, source string) int {
 func dispatchRIBCommand(r *Reactor, command string, args ...string) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	commandContext := &pluginserver.CommandContext{Server: r.api, RequestContext: ctx}
+	commandContext := &plugindispatch.CommandContext{Server: r.api, RequestContext: ctx}
 	response, err := r.api.Dispatcher().ForwardToPlugin(commandContext, command, args, "*")
 	if err != nil {
 		return nil, err

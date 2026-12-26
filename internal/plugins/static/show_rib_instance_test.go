@@ -14,7 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/ribrows"
@@ -151,15 +151,15 @@ func TestShowNetworkInstanceRIBStatic(t *testing.T) {
 	t.Cleanup(command.ReplaceNetworkInstancesForTest(func() []command.NetworkInstance { return known }))
 	rm := instanceManagers(t)["inside"]
 
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	var own []string
-	require.NoError(t, d.Register("show rib", func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.Register("show rib", func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		own = append(own, ctx.Instance)
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
 	}, "the system RIB"))
 	// The handler has the place of the plugin connection: it hands static the instance
 	// and the operations the dispatcher gave it.
-	require.NoError(t, d.Register(cmdShowRIBProvider, func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.Register(cmdShowRIBProvider, func(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		var instance sdk.CommandInstance
 		at := slices.IndexFunc(known, func(one command.NetworkInstance) bool { return one.Name == ctx.Instance })
 		if at >= 0 {
@@ -182,7 +182,7 @@ func TestShowNetworkInstanceRIBStatic(t *testing.T) {
 
 	answer := func(line string) string {
 		t.Helper()
-		resp, err := d.Dispatch(&pluginserver.CommandContext{Username: "operator", Sender: plugin.OperatorSender()}, line)
+		resp, err := d.Dispatch(&plugindispatch.CommandContext{Username: "operator", Sender: plugin.OperatorSender()}, line)
 		text, err := plugin.ResponseJSON(resp, err)
 		require.NoError(t, err, line)
 		return text
@@ -225,11 +225,11 @@ func TestShowRIBStaticLimitTable(t *testing.T) {
 
 	for name, rm := range instanceManagers(t) {
 		t.Run(name, func(t *testing.T) {
-			d := pluginserver.NewDispatcher()
-			require.NoError(t, d.Register("show rib", func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			d := plugindispatch.NewDispatcher()
+			require.NoError(t, d.Register("show rib", func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 				return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
 			}, "the system RIB"))
-			require.NoError(t, d.Register(cmdShowRIBProvider, func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+			require.NoError(t, d.Register(cmdShowRIBProvider, func(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 				var pipes []sdk.PipeOperation
 				for _, operation := range args.PipeOperations() {
 					pipes = append(pipes, sdk.PipeOperation{Name: operation.Name, Args: operation.Args})
@@ -245,7 +245,7 @@ func TestShowRIBStaticLimitTable(t *testing.T) {
 				return plugin.NewResponse(status, plugin.RawJSON(text)), nil
 			}, "the hidden command of static"))
 			run := func(line string) (string, error) {
-				resp, err := d.Dispatch(&pluginserver.CommandContext{Username: "operator", Sender: plugin.OperatorSender()}, line)
+				resp, err := d.Dispatch(&plugindispatch.CommandContext{Username: "operator", Sender: plugin.OperatorSender()}, line)
 				return plugin.ResponseJSON(resp, err)
 			}
 

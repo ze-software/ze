@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/ddosevent"
 )
 
@@ -69,8 +69,8 @@ func TestDdosStage4GatesAndChildBoundary(t *testing.T) {
 	require.Equal(t, []string{fieldIncidents}, declaredOps[0].Args)
 
 	// Retired RPCs are absent; bare `ze-ddos:show-ddos` is present.
-	byMethod := make(map[string]pluginserver.RPCRegistration)
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	byMethod := make(map[string]plugindispatch.RPCRegistration)
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		byMethod[r.WireMethod] = r
 	}
 	require.Contains(t, byMethod, wireShowDdos)

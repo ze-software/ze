@@ -15,8 +15,8 @@ import (
 	bgpupdate "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/update"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
@@ -211,7 +211,7 @@ func announceScopedOrigin(t *testing.T, destination *lowLivePeer, key netip.Pref
 	// Update-route parsing and the production command handler issue the origin.
 	parsed, err := bgpupdate.ParseUpdateText([]string{"nhop", hop, "nlri", "add", key.String()})
 	require.NoError(t, err)
-	response, err := bgpupdate.DispatchNLRIGroups(&pluginserver.CommandContext{
+	response, err := bgpupdate.DispatchNLRIGroups(&plugindispatch.CommandContext{
 		Server: server, Process: process, Sender: plugin.SenderOf(producer),
 		Peer: destination.peer.addrString, RequestContext: t.Context(),
 	}, parsed.Groups)

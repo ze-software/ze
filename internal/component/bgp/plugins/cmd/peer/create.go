@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/family"
@@ -63,9 +64,9 @@ var (
 // over the IPC transport sends arguments the CLI never checked, and because a
 // keyword this handler cannot honor must be refused BY NAME rather than dropped
 // (ai/rules/principles.md).
-func handleBgpPeerCreate(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleBgpPeerCreate(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
-	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPToCreateOn)
+	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToCreateOn)
 	if err != nil {
 		return errResp, err
 	}
@@ -135,7 +136,7 @@ func handleBgpPeerCreate(ctx *pluginserver.CommandContext, validated command.Val
 // isDeclaredBusEndpoint reports whether name identifies a bus endpoint present
 // in the running configuration, active compiled delivery graph, or process
 // manager.
-func isDeclaredBusEndpoint(ctx *pluginserver.CommandContext, name string) bool {
+func isDeclaredBusEndpoint(ctx *plugindispatch.CommandContext, name string) bool {
 	if name == "" {
 		return false
 	}
@@ -145,8 +146,10 @@ func isDeclaredBusEndpoint(ctx *pluginserver.CommandContext, name string) bool {
 	if ctx.Server == nil {
 		return false
 	}
-	if _, ok := ctx.Server.BusConfig().Endpoints[name]; ok {
-		return true
+	if srv, ok := ctx.Server.(*pluginserver.Server); ok {
+		if _, declared := srv.BusConfig().Endpoints[name]; declared {
+			return true
+		}
 	}
 	if graph := ctx.Server.DeliveryGraph(); graph != nil {
 		if compiled := graph.Compiled(); compiled != nil {

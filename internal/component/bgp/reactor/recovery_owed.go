@@ -13,7 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/events"
@@ -198,7 +198,7 @@ func (w *adjOutWrite) recoveryOwedFor(source *Peer) bool {
 // ownerReceives reports whether the delivery graph grants command's process
 // source's received UPDATE events. The graph is the operator's attach blocks
 // and an immutable snapshot, and the lookup allocates nothing.
-func (w *recoveryWorker) ownerReceives(command *pluginserver.RegisteredCommand, source *Peer) bool {
+func (w *recoveryWorker) ownerReceives(command *plugindispatch.RegisteredCommand, source *Peer) bool {
 	granted := w.adapter.r.api.DeliveryGraph().Receivers(events.LookupNamespaceID(bgpevents.Namespace),
 		events.LookupEventTypeID(bgpevents.EventUpdate), events.DirReceived, source.addrString)
 	if slices.Contains(granted, command.Process.Name()) {
@@ -219,7 +219,7 @@ func (w *recoveryWorker) stop() {
 // owner is the registered recovery command, or nil when none is: then no
 // process retains a route to elect, and RFC 4271 Section 9.2 owes the bare
 // withdrawal. After Freeze the lookup reads an immutable snapshot.
-func (w *recoveryWorker) owner() *pluginserver.RegisteredCommand {
+func (w *recoveryWorker) owner() *plugindispatch.RegisteredCommand {
 	api := w.adapter.r.api
 	if api == nil {
 		return nil

@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -96,7 +97,7 @@ func TestRestartControllerRetainsAutomaticReplacement(t *testing.T) {
 	controller := s.restartControllers.holder(name)
 	s.restartControllers.mu.Unlock()
 	require.NotNil(t, controller, "automatic replacement has no active controller")
-	response, err := handlePluginRestart(&CommandContext{Server: s}, commandtest.Args("name", name))
+	response, err := handlePluginRestart(&dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 	require.NoError(t, err)
 	if response.Status == plugin.StatusDone {
 		t.Error("operator restarted the automatic controller's pending replacement")
@@ -134,7 +135,7 @@ func TestRestartControllerRetainsAutomaticReplacement(t *testing.T) {
 		}
 	}
 	requireTxLockFree(t, s)
-	response, err = handlePluginRestart(&CommandContext{Server: s}, commandtest.Args("name", name))
+	response, err = handlePluginRestart(&dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status, response.Error)
 	later := pm.Get(name)

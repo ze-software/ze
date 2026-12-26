@@ -9,20 +9,20 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/test/userns"
 )
 
 func TestHandleResolveTraceroute_InvalidTarget(t *testing.T) {
-	resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, "foo;bar"))
+	resp, err := handleResolveTraceroute(&plugindispatch.CommandContext{}, probeArgs(t, "foo;bar"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "invalid character")
 }
 
 func TestHandleResolveTraceroute_InvalidSource(t *testing.T) {
-	resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, "192.168.1.1", "source", "not-ip"))
+	resp, err := handleResolveTraceroute(&plugindispatch.CommandContext{}, probeArgs(t, "192.168.1.1", "source", "not-ip"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "not a valid IP address")
@@ -53,7 +53,7 @@ func TestHandleResolveTraceroute_MaxHopsBoundary(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, tt.args...))
+			resp, err := handleResolveTraceroute(&plugindispatch.CommandContext{}, probeArgs(t, tt.args...))
 			require.NoError(t, err)
 			if tt.wantErr {
 				assert.Equal(t, plugin.StatusError, resp.Status)
@@ -81,7 +81,7 @@ func TestHandleResolveTraceroute_TimeoutBoundary(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, tt.args...))
+			resp, err := handleResolveTraceroute(&plugindispatch.CommandContext{}, probeArgs(t, tt.args...))
 			require.NoError(t, err)
 			if tt.wantErr {
 				assert.Equal(t, plugin.StatusError, resp.Status)
@@ -109,7 +109,7 @@ func TestHandleResolveTraceroute_ProbesBoundary(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, tt.args...))
+			resp, err := handleResolveTraceroute(&plugindispatch.CommandContext{}, probeArgs(t, tt.args...))
 			require.NoError(t, err)
 			if tt.wantErr {
 				assert.Equal(t, plugin.StatusError, resp.Status)
@@ -207,7 +207,7 @@ func TestHandleResolveTraceroute_SourceFamilyDrivesResolution(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resp, err := handleResolveTraceroute(&pluginserver.CommandContext{}, probeArgs(t, tt.args...))
+			resp, err := handleResolveTraceroute(&plugindispatch.CommandContext{}, probeArgs(t, tt.args...))
 			require.NoError(t, err)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 			for _, want := range tt.contains {

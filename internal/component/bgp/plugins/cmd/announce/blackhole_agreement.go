@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/blackholecfg"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/policygroup"
@@ -45,8 +45,8 @@ var errNoAgreedPeer = errors.New("no selected peer agreed to the BLACKHOLE commu
 // The running config is read on each invocation rather than cached. This is a
 // CLI verb, so the cost is one parse per operator command, and nothing has to be
 // invalidated when the operator commits a new agreement.
-func agreedSelector(ctx *pluginserver.CommandContext, sel *selector.Selector, verb string) (*selector.Selector, error) {
-	reactor, _, err := pluginserver.RequireBGP(ctx, noBGPConsequence)
+func agreedSelector(ctx *plugindispatch.CommandContext, sel *selector.Selector, verb string) (*selector.Selector, error) {
+	reactor, _, err := plugindispatch.RequireBGP(ctx, noBGPConsequence)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func agreedSelector(ctx *pluginserver.CommandContext, sel *selector.Selector, ve
 		return nil, fmt.Errorf("%s: %w", verb, err)
 	}
 
-	peers := pluginserver.PeersMatching(ctx, sel)
+	peers := plugindispatch.PeersMatching(ctx, sel)
 	agreed := make([]netip.Addr, 0, len(peers))
 	var refused []string
 	for i := range peers {

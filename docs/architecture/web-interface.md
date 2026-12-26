@@ -863,9 +863,9 @@ is bounded and scrollable.
 <!-- source: internal/component/web/component_cli_terminal.templ -- cliConfirmPanel -->
 
 <!-- source: internal/component/cli/model_mode.go -- ShouldEnterConfigMode, IsConfigureCommand -->
-<!-- source: internal/component/plugin/server/command.go -- RecognizesCommand -->
+<!-- source: internal/component/plugin/dispatch/command.go -- RecognizesCommand -->
 <!-- source: cmd/ze/hub/web_completer.go -- Complete, Explain -->
-<!-- source: internal/component/plugin/server/arg_completion.go -- WithArgCompletion -->
+<!-- source: internal/component/plugin/dispatch/arg_completion.go -- WithArgCompletion -->
 <!-- source: internal/component/web/cli.go -- HandleCLICompleteWithCommandCompleter -->
 
 The operational `set cli format` command and its completion are produced by

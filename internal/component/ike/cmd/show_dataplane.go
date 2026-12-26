@@ -25,7 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -90,16 +90,16 @@ func init() {
 	})
 	command.RegisterAddressFields([]string{cmdShowVPNIPsecDataplaneDrift})
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-ike:show-vpn-ipsec-dataplane-sa",
 			Handler:    handleShowVPNIPsecDataplaneSA,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-ike:show-vpn-ipsec-dataplane-policy",
 			Handler:    handleShowVPNIPsecDataplanePolicy,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-ike:show-vpn-ipsec-dataplane-drift",
 			Handler:    handleShowVPNIPsecDataplaneDrift,
 		},
@@ -153,7 +153,7 @@ func activeDataplane() (dataplane.Dataplane, *plugin.Response) {
 // handleShowVPNIPsecDataplaneSA lists the installed SAs, or the one
 // `| limit spi` selects. Every word typed after the command reached the
 // dispatcher first, so the handler reads only pipes.
-func handleShowVPNIPsecDataplaneSA(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowVPNIPsecDataplaneSA(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	spi, errResp, err := dataplaneSPISelector(validated.PipeOperations())
 	if err != nil {
 		return nil, err
@@ -348,7 +348,7 @@ func saInfoRow(sa *dataplane.SAInfo) map[string]any {
 	}
 }
 
-func handleShowVPNIPsecDataplanePolicy(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowVPNIPsecDataplanePolicy(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	dp, errResp := activeDataplane()
 	if errResp != nil {
 		return errResp, nil
@@ -451,7 +451,7 @@ func policyInfoRow(p *dataplane.PolicyInfo) map[string]any {
 	}
 }
 
-func handleShowVPNIPsecDataplaneDrift(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowVPNIPsecDataplaneDrift(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	observation, err := observeDataplane()
 	if err != nil {
 		return dataplaneReadError("SAD", err), nil

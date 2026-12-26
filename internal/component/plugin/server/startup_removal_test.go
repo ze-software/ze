@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -73,7 +74,7 @@ func TestPluginRemovalCallbackKeepsEngineConnection(t *testing.T) {
 				CLIHandler: func([]string) int { return 0 },
 			}))
 			s, spawner := newLifecycleStartupServer(t)
-			if err := s.dispatcher.Register(commandName, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+			if err := s.dispatcher.Register(commandName, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}, "Read removal probe"); err != nil {
 				t.Fatal(err)

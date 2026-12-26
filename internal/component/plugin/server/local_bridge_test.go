@@ -14,21 +14,22 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // localBridgeDispatcher answers a dispatcher loaded the way the server loads
 // one (server.go), from the YANG model this test binary links.
-func localBridgeDispatcher(t *testing.T) (*Dispatcher, map[string][]string) {
+func localBridgeDispatcher(t *testing.T) (*dispatch.Dispatcher, map[string][]string) {
 	t.Helper()
 	loader, err := yang.DefaultLoader()
 	if err != nil {
 		t.Fatalf("YANG loader: %v", err)
 	}
 	wireToPaths := yang.WireMethodToPaths(loader)
-	d := NewDispatcher()
-	if err := loadBuiltinsWithAliases(d, AllBuiltinRPCs(), wireToPaths, yang.PathToDescription(loader),
+	d := dispatch.NewDispatcher()
+	if err := dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), wireToPaths, yang.PathToDescription(loader),
 		yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
-		t.Fatalf("loadBuiltinsWithAliases: %v", err)
+		t.Fatalf("LoadBuiltinsWithAliases: %v", err)
 	}
 	return d, wireToPaths
 }
@@ -91,15 +92,15 @@ func TestDeclarationsConfigRefusedReadOnly(t *testing.T) {
 	d.SetAuthorizer(authz.StoreAuthorizer{Store: store})
 
 	input := path + " " + configFile
-	_, err := d.Dispatch(&CommandContext{Username: "viewer"}, input)
-	if !errors.Is(err, ErrUnauthorized) {
+	_, err := d.Dispatch(&dispatch.CommandContext{Username: "viewer"}, input)
+	if !errors.Is(err, dispatch.ErrUnauthorized) {
 		t.Fatalf("read-only caller: got %v, want ErrUnauthorized", err)
 	}
 	if _, statErr := os.Stat(marker); statErr == nil {
 		t.Fatal("read-only caller: the plugin run line started although authorization refused the command")
 	}
 
-	resp, err := d.Dispatch(&CommandContext{Username: "operator"}, input)
+	resp, err := d.Dispatch(&dispatch.CommandContext{Username: "operator"}, input)
 	if err != nil {
 		t.Fatalf("admin caller: %v", err)
 	}
@@ -141,7 +142,12 @@ func TestLocalAnswerResponseMapsEveryField(t *testing.T) {
 	// The local route's "error: " is left to the surface, which adds its own:
 	// SSH then prints "error: no such key", the local route's exact bytes,
 	// where carrying it printed "error: error: no such key".
-	resp, err := localAnswerResponse("show x", command.LocalAnswer{Code: 2, Diagnostic: "error: no such key\n"})
+	answerOf := func(ans command.LocalAnswer) (*plugin.Response, error) {
+		return dispatch.AnswerLocalData("show x", func(command.ValidatedArgs) command.LocalAnswer {
+			return ans
+		}, command.ValidatedArgs{})
+	}
+	resp, err := answerOf(command.LocalAnswer{Code: 2, Diagnostic: "error: no such key\n"})
 	if err == nil || resp.Status != plugin.StatusError || resp.Error != "no such key" {
 		t.Fatalf("refusal: status %q error %q err %v", resp.Status, resp.Error, err)
 	}
@@ -149,7 +155,7 @@ func TestLocalAnswerResponseMapsEveryField(t *testing.T) {
 		t.Errorf("refusal carries data %v, want none", resp.Data)
 	}
 
-	resp, err = localAnswerResponse("show x", command.LocalAnswer{Payload: map[string]any{"k": 1}, Code: 1, Diagnostic: "error: rejected\n"})
+	resp, err = answerOf(command.LocalAnswer{Payload: map[string]any{"k": 1}, Code: 1, Diagnostic: "error: rejected\n"})
 	if err == nil || resp.Status != plugin.StatusError {
 		t.Fatalf("failed answer: status %q err %v", resp.Status, err)
 	}
@@ -157,12 +163,12 @@ func TestLocalAnswerResponseMapsEveryField(t *testing.T) {
 		t.Errorf("failed answer data %s, want {\"k\":1}", encoded)
 	}
 
-	resp, err = localAnswerResponse("show x", command.LocalAnswer{Code: 3})
+	resp, err = answerOf(command.LocalAnswer{Code: 3})
 	if err == nil || resp.Error != "show x failed with exit code 3 and gave no reason" {
 		t.Errorf("silent failure: error %q err %v", resp.Error, err)
 	}
 
-	resp, err = localAnswerResponse("show x", command.LocalAnswer{Payload: []string{"a"}})
+	resp, err = answerOf(command.LocalAnswer{Payload: []string{"a"}})
 	if err != nil || resp.Status != plugin.StatusDone {
 		t.Fatalf("answer: status %q err %v", resp.Status, err)
 	}
@@ -176,7 +182,7 @@ func TestLocalAnswerResponseMapsEveryField(t *testing.T) {
 	// A diagnostic beside a zero code is a warning about an answer still
 	// given (`show config dump` parse warnings): every line reaches the
 	// caller, and the payload stays the data.
-	resp, err = localAnswerResponse("show x", command.LocalAnswer{Payload: []string{"a"}, Diagnostic: "warning: first\nwarning: second\n"})
+	resp, err = answerOf(command.LocalAnswer{Payload: []string{"a"}, Diagnostic: "warning: first\nwarning: second\n"})
 	if err != nil || resp.Status != plugin.StatusWarning || resp.Error != "" {
 		t.Fatalf("warned answer: status %q error %q err %v", resp.Status, resp.Error, err)
 	}

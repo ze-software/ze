@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestShowRIBRPFRefusesARowOperator proves show rib rpf answers one document:
@@ -128,17 +128,17 @@ func TestShowRIBRPFLeavesAreKeywordOnly(t *testing.T) {
 			var gotArgs []string
 			var gotValidated command.ValidatedArgs
 			called := false
-			handler := func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			handler := func(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				called = true
 				gotArgs = validated.Tokens()
 				gotValidated = validated
 				return &plugin.Response{Status: plugin.StatusDone}, nil
 			}
 
-			d := pluginserver.NewDispatcher()
-			require.NoError(t, d.RegisterWithOptions(cmdShowRIBRPF, handler, "under test", pluginserver.RegisterOptions{ArgDefs: defs}))
+			d := plugindispatch.NewDispatcher()
+			require.NoError(t, d.RegisterWithOptions(cmdShowRIBRPF, handler, "under test", plugindispatch.RegisterOptions{ArgDefs: defs}))
 
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, c.input)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, c.input)
 			if c.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), c.wantErr)

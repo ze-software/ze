@@ -23,8 +23,8 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
@@ -84,7 +84,7 @@ var (
 	globalRegistry *Registry
 )
 
-func getOrInitRegistry(ctx *pluginserver.CommandContext) *Registry {
+func getOrInitRegistry(ctx *plugindispatch.CommandContext) *Registry {
 	registryMu.Lock()
 	defer registryMu.Unlock()
 
@@ -114,14 +114,14 @@ func init() {
 		"id", "family", "selector", "tag-key", "tag-value", "source", "created", "expires",
 	})
 	command.RegisterAddressFields([]string{cmdShowAnnouncements})
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:announce-unicast", Handler: handleAnnounceUnicastCmd, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:announce-blackhole", Handler: handleAnnounceBlackholeCmd, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:announce-flowspec", Handler: handleAnnounceFlowspecCmd, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:withdraw-tag", Handler: handleWithdrawTag, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:withdraw-id", Handler: handleWithdrawID, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:withdraw-all", Handler: handleWithdrawAll, RequiresSelector: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:show-announcements", Handler: handleShowAnnouncements},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:announce-unicast", Handler: handleAnnounceUnicastCmd, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:announce-blackhole", Handler: handleAnnounceBlackholeCmd, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:announce-flowspec", Handler: handleAnnounceFlowspecCmd, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:withdraw-tag", Handler: handleWithdrawTag, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:withdraw-id", Handler: handleWithdrawID, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:withdraw-all", Handler: handleWithdrawAll, RequiresSelector: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:show-announcements", Handler: handleShowAnnouncements},
 	)
 }
 
@@ -132,7 +132,7 @@ func init() {
 // It exists for the reason withdrawRegistry does: each form is its own command
 // with its own wire method, so the reactor check that used to sit once in front
 // of a keyword switch is owed three times.
-func announceRegistry(ctx *pluginserver.CommandContext) (bgptypes.BGPReactor, *Registry, *plugin.Response, error) {
+func announceRegistry(ctx *plugindispatch.CommandContext) (bgptypes.BGPReactor, *Registry, *plugin.Response, error) {
 	bgpReactor, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
 		return nil, nil, errResp, err
@@ -146,7 +146,7 @@ func announceRegistry(ctx *pluginserver.CommandContext) (bgptypes.BGPReactor, *R
 }
 
 // handleAnnounceUnicastCmd answers `send bgp <selector> unicast <prefix> ...`.
-func handleAnnounceUnicastCmd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleAnnounceUnicastCmd(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	// MCP, REST, gRPC and the web form write the prefix after its keyword.
 	args := ctx.ArgsOrSelector(validated.Tokens(), kwPrefix)
 	bgpReactor, reg, errResp, err := announceRegistry(ctx)
@@ -157,7 +157,7 @@ func handleAnnounceUnicastCmd(ctx *pluginserver.CommandContext, validated comman
 }
 
 // handleAnnounceBlackholeCmd answers `send bgp <selector> blackhole <prefix> ...`.
-func handleAnnounceBlackholeCmd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleAnnounceBlackholeCmd(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	// MCP, REST, gRPC and the web form write the prefix after its keyword.
 	args := ctx.ArgsOrSelector(validated.Tokens(), kwPrefix)
 	bgpReactor, reg, errResp, err := announceRegistry(ctx)
@@ -168,7 +168,7 @@ func handleAnnounceBlackholeCmd(ctx *pluginserver.CommandContext, validated comm
 }
 
 // handleAnnounceFlowspecCmd answers `send bgp <selector> flowspec <components> ...`.
-func handleAnnounceFlowspecCmd(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleAnnounceFlowspecCmd(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	bgpReactor, reg, errResp, err := announceRegistry(ctx)
 	if err != nil {
@@ -340,7 +340,7 @@ func announceAndTrackInInstance(ctx context.Context, instance string, reg *Regis
 	return &plugin.Response{Status: plugin.StatusDone, Data: data}, nil
 }
 
-func handleAnnounceUnicast(ctx *pluginserver.CommandContext, bgpReactor bgptypes.BGPReactor, reg *Registry, args []string) (*plugin.Response, error) {
+func handleAnnounceUnicast(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReactor, reg *Registry, args []string) (*plugin.Response, error) {
 	if len(args) < 1 {
 		return nil, errMissingPrefix
 	}
@@ -431,7 +431,7 @@ parseOpts:
 	return announceAndTrackInInstance(ctx.OriginContext(), ctx.Instance, reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
 }
 
-func handleAnnounceBlackhole(ctx *pluginserver.CommandContext, bgpReactor bgptypes.BGPReactor, reg *Registry, args []string) (*plugin.Response, error) {
+func handleAnnounceBlackhole(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReactor, reg *Registry, args []string) (*plugin.Response, error) {
 	if len(args) < 1 {
 		return nil, errMissingPrefix
 	}
@@ -494,7 +494,7 @@ parseOpts:
 // encoder the update-text path uses), so no direct dependency on the flowspec
 // NLRI plugin is introduced. The action becomes an RFC 8955 traffic-rate
 // extended community (rate 0 == discard).
-func handleAnnounceFlowspec(ctx *pluginserver.CommandContext, bgpReactor bgptypes.BGPReactor, reg *Registry, args []string) (*plugin.Response, error) {
+func handleAnnounceFlowspec(ctx *plugindispatch.CommandContext, bgpReactor bgptypes.BGPReactor, reg *Registry, args []string) (*plugin.Response, error) {
 	components, actionArgs, optArgs, err := splitFlowspecArgs(args)
 	if err != nil {
 		return nil, err
@@ -632,7 +632,7 @@ func encodeFlowspecNLRI(fam family.Family, components []string) (nlri.NLRI, erro
 // It exists because each form is now its own command with its own wire method,
 // so the reactor check that used to sit once in front of a keyword switch is
 // owed three times.
-func withdrawRegistry(ctx *pluginserver.CommandContext) (*Registry, *plugin.Response, error) {
+func withdrawRegistry(ctx *plugindispatch.CommandContext) (*Registry, *plugin.Response, error) {
 	_, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
 		return nil, errResp, err
@@ -646,7 +646,7 @@ func withdrawRegistry(ctx *pluginserver.CommandContext) (*Registry, *plugin.Resp
 }
 
 // handleWithdrawTag answers `send bgp <selector> withdraw tag <key> [value <value>]`.
-func handleWithdrawTag(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleWithdrawTag(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	reg, errResp, err := withdrawRegistry(ctx)
 	if err != nil {
 		return errResp, err
@@ -677,7 +677,7 @@ func withdrawTagWords(validated command.ValidatedArgs) []string {
 // leaf of the same name and lifted the value out of the argument list. That is
 // the same route `request l2tp outgoing-call remote <remote> called <called>`
 // takes, and the model states the type in one place because of it.
-func handleWithdrawID(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleWithdrawID(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	reg, errResp, err := withdrawRegistry(ctx)
 	if err != nil {
 		return errResp, err
@@ -691,7 +691,7 @@ func handleWithdrawID(ctx *pluginserver.CommandContext, _ command.ValidatedArgs)
 // `bgp` container the model anchors the selector to. That is why `withdraw all`
 // takes no tail: the scope is the destination an operator typed, never a keyword
 // after the form word.
-func handleWithdrawAll(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleWithdrawAll(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	reg, errResp, err := withdrawRegistry(ctx)
 	if err != nil {
 		return errResp, err
@@ -802,7 +802,7 @@ func withdrawEveryInInstance(reg *Registry, instance, peer string) (*plugin.Resp
 	}, nil
 }
 
-func handleShowAnnouncements(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowAnnouncements(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	_, errResp, err := requireBGPReactor(ctx)
 	if err != nil {

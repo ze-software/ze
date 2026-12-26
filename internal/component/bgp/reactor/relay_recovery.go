@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -662,7 +662,7 @@ func (a *reactorAPIAdapter) lookupRecovery(ctx context.Context, request *ribeven
 		}
 		// Six heads: four fields and the optional limit pair, then the keys.
 		args := ribevents.AppendRecoveryArgs(make([]string, 0, 6+len(request.Keys)), request)
-		commandContext := &pluginserver.CommandContext{Server: a.r.api, RequestContext: ctx}
+		commandContext := &plugindispatch.CommandContext{Server: a.r.api, RequestContext: ctx}
 		var response *plugin.Response
 		response, err = a.r.api.Dispatcher().ForwardToPlugin(commandContext, "request bgp rib recovery", args, "*")
 		if err == nil {

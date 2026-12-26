@@ -12,12 +12,12 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all" // Link all compiled-in subsystems and plugins.
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	logcmd "github.com/ze-software/ze/internal/plugins/log/cmd"
 )
 
-func lookupLogRPC(t *testing.T, wireMethod string) pluginserver.RPCRegistration {
+func lookupLogRPC(t *testing.T, wireMethod string) plugindispatch.RPCRegistration {
 	t.Helper()
 	for _, r := range logcmd.RPCs() {
 		if r.WireMethod == wireMethod {
@@ -25,7 +25,7 @@ func lookupLogRPC(t *testing.T, wireMethod string) pluginserver.RPCRegistration 
 		}
 	}
 	t.Fatalf("logcmd.RPCs() missing %q", wireMethod)
-	return pluginserver.RPCRegistration{}
+	return plugindispatch.RPCRegistration{}
 }
 
 // VALIDATES: AC-12 -- show log levels returns every renamed canonical subsystem

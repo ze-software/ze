@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -21,17 +22,17 @@ import (
 func TestDispatchPhysicalPeerRegisteredEngineParity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	s := &Server{ctx: ctx, dispatcher: NewDispatcher(), subscriptions: newSubscriptionManager()}
+	s := &Server{ctx: ctx, dispatcher: dispatch.NewDispatcher(), subscriptions: newSubscriptionManager()}
 	calls := 0
-	require.NoError(t, s.dispatcher.RegisterWithOptions("physical command", func(commandCtx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, s.dispatcher.RegisterWithOptions("physical command", func(commandCtx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		require.Equal(t, uint64(901), commandCtx.PeerOwner)
 		require.Equal(t, uint64(902), commandCtx.ConnectionID)
 		require.Equal(t, plugin.SenderOf(commandCtx.Process.Name()), commandCtx.Sender)
 		require.NoError(t, commandCtx.Context().Err())
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "physical command", RegisterOptions{AcceptsPeerConnection: true}))
-	require.NoError(t, s.dispatcher.Register("unsupported command", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	}, "physical command", dispatch.RegisterOptions{AcceptsPeerConnection: true}))
+	require.NoError(t, s.dispatcher.Register("unsupported command", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		t.Error("unsupported physical constraint reached a handler")
 		return nil, errors.New("unsupported command handler called")
 	}, "unsupported"))

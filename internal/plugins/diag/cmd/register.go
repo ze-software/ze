@@ -4,15 +4,15 @@ package cmd
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-diag:show-tcp-check", Handler: HandleTCPCheck},
-		pluginserver.RPCRegistration{WireMethod: "ze-diag:show-capture", Handler: handleShowCapture},
-		pluginserver.RPCRegistration{WireMethod: "ze-diag:show-capture-raw", Handler: handleCaptureRaw},
-		pluginserver.RPCRegistration{WireMethod: "ze-diag:show-capture-interface", Handler: handleCaptureInterface},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-diag:show-tcp-check", Handler: HandleTCPCheck},
+		plugindispatch.RPCRegistration{WireMethod: "ze-diag:show-capture", Handler: handleShowCapture},
+		plugindispatch.RPCRegistration{WireMethod: "ze-diag:show-capture-raw", Handler: handleCaptureRaw},
+		plugindispatch.RPCRegistration{WireMethod: "ze-diag:show-capture-interface", Handler: handleCaptureInterface},
 	)
 	captureFirst := command.PipeFilter{
 		Name:        pipeOpFirst,

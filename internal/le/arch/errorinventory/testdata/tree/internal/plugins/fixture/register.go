@@ -2,13 +2,13 @@
 package fixture
 
 import (
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-fixture:peer", Handler: handlePeer},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-fixture:peer", Handler: handlePeer},
 	)
 	registry.Register(registry.Registration{
 		Name:                    "fixture",

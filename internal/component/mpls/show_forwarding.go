@@ -24,6 +24,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -46,7 +47,7 @@ var forwardingReaderFor = selectedForwardingReader
 // command, so before this runs the dispatcher answers the retired positional
 // `limit` and `limit <n>` (declared in register.go) with `| first <n>`, and
 // refuses any other word typed after the command.
-func handleShowMPLSForwarding(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowMPLSForwarding(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	limit, limitErr := parseForwardingFirstLimit(validated.PipeOperations(), defaultForwardingLimit)
 	if limitErr != nil {
 		return plugin.OperatorErrorResponse(limitErr), nil
@@ -129,7 +130,7 @@ func parseForwardingFirstLimit(ops []command.PipeOperation, defaultLimit int) (i
 
 // selectedForwardingReader answers the reader of the data plane the accepted
 // config selects, or the refusal that says why none can answer.
-func selectedForwardingReader(ctx *pluginserver.CommandContext) (mplsfib.ForwardingReader, *opererr.Error) {
+func selectedForwardingReader(ctx *plugindispatch.CommandContext) (mplsfib.ForwardingReader, *opererr.Error) {
 	dataPlane, refusal := configuredDataPlane(ctx)
 	if refusal != nil {
 		return nil, refusal
@@ -142,7 +143,7 @@ func selectedForwardingReader(ctx *pluginserver.CommandContext) (mplsfib.Forward
 // (pluginserver.ConfigDataPlane). A configuration that cannot be read is a
 // refusal, never the kernel: answering the kernel's table on a VPP box is the
 // empty table this command exists not to give.
-func configuredDataPlane(ctx *pluginserver.CommandContext) (string, *opererr.Error) {
+func configuredDataPlane(ctx *plugindispatch.CommandContext) (string, *opererr.Error) {
 	if ctx == nil {
 		return "", configurationUnavailable()
 	}

@@ -15,6 +15,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/config/storage/yang" // registers ze-data-cmd.yang
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -68,7 +69,7 @@ func looseUpdateArgs(t *testing.T, key, content string) command.ValidatedArgs {
 // updateCall runs the key write handler on validated.
 func updateCall(t *testing.T, validated command.ValidatedArgs) *zePlugin.Response {
 	t.Helper()
-	response, err := handleDataKeyUpdate(&pluginserver.CommandContext{}, validated)
+	response, err := handleDataKeyUpdate(&plugindispatch.CommandContext{}, validated)
 	require.NoError(t, err)
 	return response
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // standInPlugin replaces forwardRates with a stand-in for the iface plugin
@@ -22,7 +22,7 @@ func standInPlugin(t *testing.T, answer func(command string, args []string) *plu
 	t.Helper()
 	saved := forwardRates
 	t.Cleanup(func() { forwardRates = saved })
-	forwardRates = func(_ *pluginserver.CommandContext, args []string) (*plugin.Response, error) {
+	forwardRates = func(_ *plugindispatch.CommandContext, args []string) (*plugin.Response, error) {
 		return answer(iface.RateCommand, args), nil
 	}
 }
@@ -59,7 +59,7 @@ func TestMonitorInterfaceRateAsksThePluginProcess(t *testing.T) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: rawJSON(t, sample)}
 	})
 
-	resp, err := handleMonitorInterfaceRate(&pluginserver.CommandContext{}, commandtest.Args())
+	resp, err := handleMonitorInterfaceRate(&plugindispatch.CommandContext{}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestMonitorInterfaceRateAsksThePluginProcess(t *testing.T) {
 		t.Fatalf("rates %+v, want %+v", list, sample)
 	}
 
-	one, err := handleShowInterfaceRateCmd(&pluginserver.CommandContext{}, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+	one, err := handleShowInterfaceRateCmd(&plugindispatch.CommandContext{}, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{fieldName, "eth1"}},
 	}))
 	if err != nil {
@@ -105,7 +105,7 @@ func TestRateRefusalsNameTheCause(t *testing.T) {
 	standInPlugin(t, func(string, []string) *plugin.Response {
 		return &plugin.Response{Status: plugin.StatusError, Error: "interface not found: eth9"}
 	})
-	resp, err := handleMonitorInterfaceRate(&pluginserver.CommandContext{}, commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fieldName, "eth9"}}}))
+	resp, err := handleMonitorInterfaceRate(&plugindispatch.CommandContext{}, commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeOpLimit, Args: []string{fieldName, "eth9"}}}))
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -113,10 +113,10 @@ func TestRateRefusalsNameTheCause(t *testing.T) {
 		t.Fatalf("got %q %q, want the plugin's refusal", resp.Status, resp.Error)
 	}
 
-	forwardRates = func(*pluginserver.CommandContext, []string) (*plugin.Response, error) {
+	forwardRates = func(*plugindispatch.CommandContext, []string) (*plugin.Response, error) {
 		return nil, errors.New(`plugin command "show interface rate" not registered (plugin may not be running)`)
 	}
-	resp, _ = handleMonitorInterfaceRate(&pluginserver.CommandContext{}, commandtest.Args())
+	resp, _ = handleMonitorInterfaceRate(&plugindispatch.CommandContext{}, commandtest.Args())
 	if resp.Status != plugin.StatusError || !strings.HasPrefix(resp.Error, "interface rates unavailable: ") {
 		t.Fatalf("got %q %q, want an unavailable refusal", resp.Status, resp.Error)
 	}
@@ -141,10 +141,10 @@ func TestRatesWithoutDispatcherRefuse(t *testing.T) {
 func TestRatesWithoutPluginNameTheFix(t *testing.T) {
 	saved := forwardRates
 	t.Cleanup(func() { forwardRates = saved })
-	forwardRates = func(*pluginserver.CommandContext, []string) (*plugin.Response, error) {
-		return nil, errors.Join(errors.New(`plugin command "show interface rate" not registered`), pluginserver.ErrUnknownCommand)
+	forwardRates = func(*plugindispatch.CommandContext, []string) (*plugin.Response, error) {
+		return nil, errors.Join(errors.New(`plugin command "show interface rate" not registered`), plugindispatch.ErrUnknownCommand)
 	}
-	resp, err := handleMonitorInterfaceRate(&pluginserver.CommandContext{}, commandtest.Args())
+	resp, err := handleMonitorInterfaceRate(&plugindispatch.CommandContext{}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestMonitorInterfaceRateRefusesSecondName(t *testing.T) {
 		})
 	}
 
-	resp, err := handleMonitorInterfaceRate(&pluginserver.CommandContext{}, twoNames())
+	resp, err := handleMonitorInterfaceRate(&plugindispatch.CommandContext{}, twoNames())
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}

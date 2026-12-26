@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestHandleShowInterface is in internal/component/cmd/show/show_test.go
@@ -60,7 +60,7 @@ func TestHandleUnitAdd_Validation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := &pluginserver.CommandContext{Selectors: tt.selectors}
+			ctx := &plugindispatch.CommandContext{Selectors: tt.selectors}
 			resp, err := handleUnitAdd(ctx, commandtest.Args(tt.args...))
 			require.NoError(t, err)
 			require.NotNil(t, resp)
@@ -89,7 +89,7 @@ func TestHandleUnitDel_Validation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := &pluginserver.CommandContext{Selectors: tt.selectors}
+			ctx := &plugindispatch.CommandContext{Selectors: tt.selectors}
 			resp, err := handleUnitDel(ctx, commandtest.Args(tt.args...))
 			require.NoError(t, err)
 			require.NotNil(t, resp)
@@ -102,7 +102,7 @@ func TestHandleUnitDel_Validation(t *testing.T) {
 // TestHandleCreateBridge_UsageGate verifies the create-bridge handler
 // rejects an empty arg list with the usage line.
 func TestHandleCreateBridge_UsageGate(t *testing.T) {
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 	resp, err := handleCreateBridge(ctx, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)

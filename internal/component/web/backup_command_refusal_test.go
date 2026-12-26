@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -57,7 +57,7 @@ func TestBackupCommandFailureKeepsNativeAndCleanupEvidence(t *testing.T) {
 func TestBackupCommandFailureExplainsAuthorization(t *testing.T) {
 	owner, _ := backupHTTPFixture(t)
 	owner.dispatch = func(context.Context, plugin.CallerIdentity, string) (*plugin.Response, error) {
-		return nil, pluginserver.ErrUnauthorized
+		return nil, plugindispatch.ErrUnauthorized
 	}
 	request := httptest.NewRequestWithContext(withUsername(t.Context(), "alice"), http.MethodGet, "/backups/", http.NoBody)
 	_, err := owner.response(t.Context(), request, "show config artifact list")

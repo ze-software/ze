@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// The iface command tree places the interface name and declares the values.
 	_ "github.com/ze-software/ze/internal/component/iface/yang"
@@ -74,7 +74,7 @@ func (b *recordingBackend) CreateVLAN(spec iface.VLANSpec) error { //nolint:gocr
 // commandDispatcher loads backend as the active one and answers a dispatcher that
 // holds the create and delete commands under the leaves the model declares. A
 // non-empty deny is the one entry of the profile the user "scoped" holds.
-func commandDispatcher(t *testing.T, backend iface.Backend, deny string) *pluginserver.Dispatcher {
+func commandDispatcher(t *testing.T, backend iface.Backend, deny string) *plugindispatch.Dispatcher {
 	t.Helper()
 	name := "test-" + t.Name()
 	require.NoError(t, iface.RegisterBackend(name, func() (iface.Backend, error) { return backend, nil }))
@@ -84,8 +84,8 @@ func commandDispatcher(t *testing.T, backend iface.Backend, deny string) *plugin
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	argDefs := yang.PathToArgDefs(loader)
-	d := pluginserver.NewDispatcher()
-	for path, handler := range map[string]pluginserver.Handler{
+	d := plugindispatch.NewDispatcher()
+	for path, handler := range map[string]plugindispatch.Handler{
 		"create interface name address": handleAddrAdd,
 		"create interface name unit":    handleUnitAdd,
 		"create interface veth name":    handleCreateVeth,
@@ -93,7 +93,7 @@ func commandDispatcher(t *testing.T, backend iface.Backend, deny string) *plugin
 		"delete interface name unit":    handleUnitDel,
 	} {
 		require.NotEmpty(t, argDefs[path], "the model declares no argument for %q", path)
-		require.NoError(t, d.RegisterWithOptions(path, handler, "under test", pluginserver.RegisterOptions{ArgDefs: argDefs[path]}))
+		require.NoError(t, d.RegisterWithOptions(path, handler, "under test", plugindispatch.RegisterOptions{ArgDefs: argDefs[path]}))
 	}
 	if deny != "" {
 		edit := authz.Section{Default: authz.Allow, Entries: []authz.Entry{{Number: 10, Action: authz.Deny, Match: deny}}}
@@ -129,7 +129,7 @@ func TestInterfaceCommandsReadANamedValue(t *testing.T) {
 	} {
 		t.Run(test.line, func(t *testing.T) {
 			backend := &recordingBackend{}
-			resp, err := commandDispatcher(t, backend, "").Dispatch(&pluginserver.CommandContext{}, test.line)
+			resp, err := commandDispatcher(t, backend, "").Dispatch(&plugindispatch.CommandContext{}, test.line)
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
@@ -152,14 +152,14 @@ func TestInterfaceAddressNeedsItsPrefixLength(t *testing.T) {
 			"create interface name eth0 address " + address,
 			"delete interface name eth0 address " + address,
 		} {
-			_, err := d.Dispatch(&pluginserver.CommandContext{}, line)
+			_, err := d.Dispatch(&plugindispatch.CommandContext{}, line)
 			require.Error(t, err, line)
 			assert.Contains(t, err.Error(), `"`+address+`"`, line)
 			assert.Empty(t, backend.calls, line)
 		}
 	}
 
-	_, err := d.Dispatch(&pluginserver.CommandContext{}, "create interface name eth0 address 2001:db8::1/64")
+	_, err := d.Dispatch(&plugindispatch.CommandContext{}, "create interface name eth0 address 2001:db8::1/64")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"address eth0 2001:db8::1/64"}, backend.calls)
 }
@@ -179,14 +179,14 @@ func TestCreateInterfaceNameIsReadInItsPlace(t *testing.T) {
 	const deny = "create interface name eth0"
 	backend := &recordingBackend{}
 	d := commandDispatcher(t, backend, deny)
-	ctx := func() *pluginserver.CommandContext { return &pluginserver.CommandContext{Username: "scoped"} }
+	ctx := func() *plugindispatch.CommandContext { return &plugindispatch.CommandContext{Username: "scoped"} }
 
 	for _, line := range []string{
 		"create interface name eth0 address 10.0.0.1/24",
 		"create interface name address name eth0 prefix 10.0.0.1/24",
 	} {
 		_, err := d.Dispatch(ctx(), line)
-		require.ErrorIs(t, err, pluginserver.ErrUnauthorized, line)
+		require.ErrorIs(t, err, plugindispatch.ErrUnauthorized, line)
 	}
 
 	resp, err := d.Dispatch(ctx(), "create interface name address eth0 10.0.0.1/24")

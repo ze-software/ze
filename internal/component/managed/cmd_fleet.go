@@ -37,7 +37,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/storage/daemonroute"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -909,7 +909,7 @@ func noDeclaredHub() *opererr.Error {
 // here would be a second writer, which the owner lock refuses. The model
 // declares no leaf for the command, so the dispatcher refuses any word typed
 // after it before this runs.
-func handleFleetDisable(cmdCtx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetDisable(cmdCtx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	actor, surface := divergenceAuditContext(cmdCtx)
 	return fleetChangeResponse(disableOnDaemonWithAudit(statestore.Store(), statestore.Write, fleetTarget.Load(), actor, surface))
 }
@@ -919,7 +919,7 @@ func handleFleetDisable(cmdCtx *pluginserver.CommandContext, _ command.Validated
 // the fleet status does, and writes the flag through the daemon's handle. The
 // model declares no leaf for the command, so the dispatcher refuses any word
 // typed after it before this runs.
-func handleFleetEnable(cmdCtx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetEnable(cmdCtx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	folder := resolve.StoreDir("")
 	store, err := storage.OpenReadOnly(folder, folder)
 	if err != nil {

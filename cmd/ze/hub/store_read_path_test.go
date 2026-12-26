@@ -7,6 +7,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -60,7 +61,7 @@ func TestStoreReadsCannotNameAnotherStore(t *testing.T) {
 		"show data list --path " + other,
 	} {
 		t.Run(input, func(t *testing.T) {
-			resp, dispatchErr := d.Dispatch(&pluginserver.CommandContext{Username: "operator"}, input)
+			resp, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{Username: "operator"}, input)
 			if dispatchErr == nil {
 				t.Fatalf("the daemon answered %q with no refusal: %+v", input, resp)
 			}

@@ -10,11 +10,11 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-type clearHandler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+type clearHandler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 
 func runClear(t *testing.T, handler clearHandler, args ...string) *plugin.Response {
 	t.Helper()

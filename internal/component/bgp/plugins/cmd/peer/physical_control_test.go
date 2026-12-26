@@ -10,7 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 type physicalPeerCapture struct {
@@ -39,7 +39,7 @@ func (r *physicalPeerCapture) ResumePeer(ctx context.Context, address netip.Addr
 func TestPeerFlowControlCarriesOriginalPhysicalConstraint(t *testing.T) {
 	for _, wire := range []string{"ze-bgp:peer-pause", "ze-bgp:peer-resume"} {
 		found := false
-		for _, registration := range pluginserver.AllBuiltinRPCs() {
+		for _, registration := range plugindispatch.AllBuiltinRPCs() {
 			if registration.WireMethod != wire {
 				continue
 			}

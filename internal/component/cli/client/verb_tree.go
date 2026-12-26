@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	cmd "github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -43,7 +43,7 @@ func BuildVerbCommandTree(verb string) (*Command, error) {
 			}
 			infos = append(infos, cmd.RPCInfo{
 				CLICommand: effective,
-				ReadOnly:   pluginserver.IsReadOnlyPath(cliPath),
+				ReadOnly:   plugindispatch.IsReadOnlyPath(cliPath),
 			})
 			recordContextDescriptions(descriptions, state.descriptions, cliPath, effective)
 			if defs := state.argDefs[cliPath]; len(defs) > 0 && len(argDefs[effective]) == 0 {
@@ -139,7 +139,7 @@ func verbContextPath(cliPath, verb string) (string, bool) {
 		if rest, ok := strings.CutPrefix(cliPath, "show "); ok {
 			return rest, true
 		}
-		if pluginserver.IsReadOnlyPath(cliPath) {
+		if plugindispatch.IsReadOnlyPath(cliPath) {
 			return cliPath, true
 		}
 		return "", false

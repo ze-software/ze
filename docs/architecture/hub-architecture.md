@@ -434,8 +434,9 @@ started, and a service found then is answered as a start still settling.
 The mark behind the second row and the finding of `ze doctor` are cleared
 together when the hub starts again in the same process, so no answer sends the
 operator to an empty report.
-<!-- source: internal/component/plugin/server/subsystem_absence.go -- SubsystemsStarting, SubsystemPhaseOf, SubsystemAbsence -->
-<!-- source: internal/component/plugin/server/subsystem_refusal.go -- SetSubsystemStartRefused, SubsystemStartRefused, ResetSubsystemStartRefused -->
+<!-- source: internal/component/plugin/dispatch/subsystem_absence.go -- SubsystemPhaseOf, SubsystemAbsence -->
+<!-- source: internal/component/plugin/server/subsystem_absence.go -- SubsystemsStarting -->
+<!-- source: internal/component/plugin/dispatch/subsystem_refusal.go -- SetSubsystemStartRefused, SubsystemStartRefused, ResetSubsystemStartRefused -->
 <!-- source: cmd/ze/hub/service_not_started.go -- resetServicesNotStarted -->
 <!-- source: internal/component/l2tp/service_absence.go -- serviceAbsence, ServiceUnavailableResponse -->
 <!-- source: internal/component/l2tp/pppoe/cmd/pppoe.go -- serviceAbsence -->
@@ -1598,7 +1599,7 @@ FindHandler("unknown.path"):
 
 <!-- source: internal/component/plugin/stage1/schema.go -- frozenSchema -->
 <!-- source: internal/component/plugin/server/subsystem.go -- frozenSubsystems -->
-<!-- source: internal/component/plugin/server/command_registry.go -- frozenCommands -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- frozenCommands -->
 
 All three registries (SchemaRegistry, SubsystemManager, CommandRegistry) are populated during startup and never mutated during normal operation. After startup completes, each registry's `Freeze()` method creates an immutable snapshot stored via `atomic.Pointer`. Hot-path lookups (`FindHandler`, `Get`, `Lookup`) use `atomic.Load` on the frozen snapshot instead of acquiring a read lock.
 

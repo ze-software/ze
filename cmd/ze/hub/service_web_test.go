@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/test/externalyang"
@@ -116,7 +117,7 @@ func TestAdminTreeShowsTheNodeTexts(t *testing.T) {
 		t.Fatalf("%q carries help %q its node does not declare", visible, before.ShortHelp)
 	}
 	fixture := process.NewProcess(plugin.PluginConfig{Name: "zz-admin-fixture"})
-	for _, res := range d.Registry().Register(fixture, []pluginserver.CommandDef{
+	for _, res := range d.Registry().Register(fixture, []plugindispatch.CommandDef{
 		{Name: visible}, {Name: hidden}, {Name: described},
 	}) {
 		if !res.OK {

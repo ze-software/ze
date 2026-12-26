@@ -18,7 +18,7 @@ import (
 	zeconfigcli "github.com/ze-software/ze/internal/component/config/cli"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/health"
 )
 
@@ -144,12 +144,12 @@ func webGoldenInspectionParts(t *testing.T) (AdminCommandTree, CommandDispatcher
 	t.Helper()
 	resolved, err := yangloader.DefaultLoader()
 	require.NoError(t, err)
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(dispatcher, yangloader.WireMethodToPath(resolved),
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(dispatcher, yangloader.WireMethodToPath(resolved),
 		yangloader.PathToDescription(resolved), yangloader.PathToHelp(resolved), yangloader.PathToArgDefs(resolved), yangloader.BuildCommandTree(resolved)))
 	return StaticCommandTree(yangloader.BuildCommandTree(resolved)),
 		func(ctx context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
-			return dispatcher.Dispatch(&pluginserver.CommandContext{
+			return dispatcher.Dispatch(&plugindispatch.CommandContext{
 				Username: caller.Username, RemoteAddr: caller.RemoteAddr, Authorizer: caller.Authorizer,
 				RequestContext: ctx, Surface: "web", Sender: plugin.OperatorSender(),
 			}, line)

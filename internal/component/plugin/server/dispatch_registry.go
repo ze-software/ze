@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
@@ -585,8 +586,8 @@ func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, i
 	if err := checkEngineOpBusSend(s, proc, updateRouteBusMessage(*input)); err != nil {
 		return nil, err
 	}
-	cmdCtx := &CommandContext{
-		Server:            s,
+	cmdCtx := &dispatch.CommandContext{
+		Server:            runtimeOf(s),
 		Process:           proc,
 		RequestContext:    ctx,
 		Peer:              peer,
@@ -743,8 +744,8 @@ func (s *Server) injectWireRoute(ctx context.Context, protocol, peerKey string, 
 		return fn(protocol, peerKey, updateBody)
 	}
 	if s.dispatcher != nil {
-		cmdCtx := &CommandContext{
-			Server:         s,
+		cmdCtx := &dispatch.CommandContext{
+			Server:         runtimeOf(s),
 			RequestContext: ctx,
 			Sender:         plugin.EngineSender(),
 		}
@@ -755,7 +756,7 @@ func (s *Server) injectWireRoute(ctx context.Context, protocol, peerKey string, 
 			"*",
 		)
 		if err != nil {
-			if errors.Is(err, ErrUnknownCommand) {
+			if errors.Is(err, dispatch.ErrUnknownCommand) {
 				return errors.New("inject-wire-route: no route injector registered")
 			}
 			return err

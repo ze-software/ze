@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/callsite"
 	"github.com/ze-software/ze/internal/core/ipc"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -19,7 +20,7 @@ import (
 // VALIDATES: All handlers mapped to valid wire methods and unique CLI commands.
 // PREVENTS: Lost handlers during migration from RegisterBuiltin pattern.
 func TestRPCRegistrationTable(t *testing.T) {
-	rpcs := AllBuiltinRPCs()
+	rpcs := dispatch.AllBuiltinRPCs()
 
 	// Only server-package init() RPCs are visible here (handler/editor register
 	// from their own packages and can't be imported due to cycle).
@@ -58,7 +59,7 @@ func TestRPCRegistrationTable(t *testing.T) {
 // own ze-plugin too (plugin/conformance registers ze-plugin:request-conformance),
 // and which of them this binary links depends on what plugin/all imports.
 func TestRPCRegistrationPerModule(t *testing.T) {
-	rpcs := AllBuiltinRPCs()
+	rpcs := dispatch.AllBuiltinRPCs()
 	require.NotEmpty(t, rpcs, "no RPC registered: the registry the counts read is empty")
 
 	// The package this test is compiled into is the server package, so its
@@ -73,7 +74,7 @@ func TestRPCRegistrationPerModule(t *testing.T) {
 		require.NoError(t, err, "invalid wire method: %s", reg.WireMethod)
 		counts[module]++
 
-		owned, err := OwnerPrefix(reg.Registrar())
+		owned, err := dispatch.OwnerPrefix(reg.Registrar())
 		require.NoError(t, err, "%s: its registrar owns no prefix", reg.WireMethod)
 		assert.Equal(t, owned, module, "%s is registered by %s, which owns %s", reg.WireMethod, reg.Registrar(), owned)
 
@@ -95,9 +96,9 @@ func TestRPCRegistrationPerModule(t *testing.T) {
 // VALIDATES: Essential commands are not accidentally removed.
 // PREVENTS: Missing critical handlers after refactoring.
 func TestRPCRegistrationExpectedMethods(t *testing.T) {
-	rpcs := AllBuiltinRPCs()
+	rpcs := dispatch.AllBuiltinRPCs()
 
-	methodMap := make(map[string]*RPCRegistration, len(rpcs))
+	methodMap := make(map[string]*dispatch.RPCRegistration, len(rpcs))
 	for i := range rpcs {
 		methodMap[rpcs[i].WireMethod] = &rpcs[i]
 	}
@@ -130,7 +131,7 @@ func TestRPCRegistrationExpectedMethods(t *testing.T) {
 func TestRPCRegistrationLoadDispatcher(t *testing.T) {
 	dispatcher := ipc.NewRPCDispatcher()
 
-	for _, reg := range AllBuiltinRPCs() {
+	for _, reg := range dispatch.AllBuiltinRPCs() {
 		err := dispatcher.Register(reg.WireMethod, func(_ string, _ json.RawMessage) (any, error) {
 			return struct{}{}, nil
 		})

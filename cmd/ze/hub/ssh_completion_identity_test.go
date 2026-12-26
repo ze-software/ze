@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -90,7 +91,7 @@ func TestSSHCompletionBindsCallerContextAndLiveRegistry(t *testing.T) {
 	operator := makeModel("operator")
 	operator.UpdateCompletions()
 	assert.False(t, hasSSHCompletion(operator.Completions()))
-	registered := server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: "show ssh completion", Completable: true}})
+	registered := server.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: "show ssh completion", Completable: true}})
 	require.True(t, registered[0].OK, registered[0].Error)
 	operator.UpdateCompletions()
 	assert.True(t, hasSSHCompletion(operator.Completions()))

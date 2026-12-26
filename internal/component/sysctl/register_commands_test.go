@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -19,7 +20,7 @@ func dispatchSysctlLine(t *testing.T, line string) error {
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
-	_, err = server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
+	_, err = server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
 	return err
 }
 
@@ -27,7 +28,7 @@ func dispatchSysctlLine(t *testing.T, line string) error {
 // when no plugin process serves the command: the proof the dispatcher judged
 // the line's words and ran the forwarding handler.
 func forwardedToNoPlugin(err error) bool {
-	if !errors.Is(err, pluginserver.ErrUnknownCommand) {
+	if !errors.Is(err, plugindispatch.ErrUnknownCommand) {
 		return false
 	}
 	return strings.Contains(err.Error(), " is not available: ")

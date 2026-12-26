@@ -10,7 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestZeExecuteAppliesPipeChain asks whether MCP `ze_execute` answers a piped
@@ -30,19 +30,19 @@ import (
 // two rows, not the count.
 func TestZeExecuteAppliesPipeChain(t *testing.T) {
 	const path = "show fixture pipe rows"
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	rows := plugin.Map{"rows": []any{
 		map[string]any{"name": "a", "state": "up"},
 		map[string]any{"name": "b", "state": "down"},
 	}}
-	if err := dispatcher.RegisterWithOptions(path, func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := dispatcher.RegisterWithOptions(path, func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, rows), nil
-	}, "Read two fixture rows", pluginserver.RegisterOptions{ReadOnly: true}); err != nil {
+	}, "Read two fixture rows", plugindispatch.RegisterOptions{ReadOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 	runner := &server{
 		dispatch: func(_ context.Context, _ plugin.CallerIdentity, line string) (*plugin.Response, error) {
-			return dispatcher.Dispatch(&pluginserver.CommandContext{}, line)
+			return dispatcher.Dispatch(&plugindispatch.CommandContext{}, line)
 		},
 	}
 	args, err := json.Marshal(map[string]string{"command": path + " | count"})

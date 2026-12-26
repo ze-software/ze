@@ -14,9 +14,9 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/events"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
@@ -96,13 +96,13 @@ func init() {
 		return cli.RunPlugin(cfg, args)
 	}
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-ntp:show-system-ntp",
 			Handler:       forwardShowSystemNTP,
 			PluginCommand: commandNTPStatus,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-ntp:show-system-ntp-peers",
 			Handler:       forwardShowSystemNTPPeers,
 			PluginCommand: commandNTPPeers,
@@ -693,7 +693,7 @@ const (
 )
 
 // handleShowSystemNTP returns the NTP sync status summary.
-func handleShowSystemNTP(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemNTP(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	st := loadState()
 	if st == nil {
 		return plugin.OperatorErrorResponse(ntpStateUnavailable()), nil
@@ -719,7 +719,7 @@ func handleShowSystemNTP(_ *pluginserver.CommandContext, _ command.ValidatedArgs
 }
 
 // handleShowSystemNTPPeers returns per-server NTP state.
-func handleShowSystemNTPPeers(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemNTPPeers(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	st := loadState()
 	if st == nil {
 		return plugin.OperatorErrorResponse(ntpStateUnavailable()), nil

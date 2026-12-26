@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/privilege"
@@ -31,14 +31,7 @@ const restartAnswerBound = restartCleanupGrace + 10*time.Second
 // after the server's teardown, which runs the hooks.
 func keepCleanupHooks(t *testing.T) {
 	t.Helper()
-	processCleanupMu.Lock()
-	saved := slices.Clone(processCleanupHooks)
-	processCleanupMu.Unlock()
-	t.Cleanup(func() {
-		processCleanupMu.Lock()
-		processCleanupHooks = saved
-		processCleanupMu.Unlock()
-	})
+	t.Cleanup(dispatch.SnapshotPluginCleanupHooks())
 }
 
 // holdFirstCleanup makes the first process cleanup of name that runs after
@@ -58,7 +51,7 @@ func holdFirstCleanup(t *testing.T, name string) (entered <-chan struct{}, relea
 	t.Cleanup(release)
 	var armed atomic.Bool
 	armed.Store(true)
-	RegisterPluginCleanup(func(got string) {
+	dispatch.RegisterPluginCleanup(func(got string) {
 		if got != name {
 			return
 		}
@@ -97,7 +90,7 @@ func TestRestartCommandRefusesItsCaller(t *testing.T) {
 	const name = "restart-self"
 	s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
 	proc := s.procManager.Load().Get(name)
-	ctx := &CommandContext{Server: s, Process: proc, Sender: plugin.SenderOf(name)}
+	ctx := &dispatch.CommandContext{Server: s, Process: proc, Sender: plugin.SenderOf(name)}
 
 	t.Cleanup(privilege.SetServiceMembershipForTest(privilege.MembershipZeService, nil))
 	var wg sync.WaitGroup
@@ -151,7 +144,7 @@ func TestRestartCommandRefusesPendingRemoval(t *testing.T) {
 		s.removalMu.Unlock()
 	})
 
-	resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", name))
+	resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 	if resp.Status == plugin.StatusDone {
 		t.Fatalf("the restart of a plugin whose removal is pending was accepted: %+v", resp)
 	}
@@ -213,7 +206,7 @@ func TestRestartCommandFailsWhenReplacementNeverHandshakes(t *testing.T) {
 
 	answered := make(chan restartOutcome, 1)
 	wg.Go(func() {
-		resp, err := handlePluginRestart(&CommandContext{Server: s}, commandtest.Args("name", name))
+		resp, err := handlePluginRestart(&dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 		answered <- restartOutcome{resp: resp, err: err}
 	})
 	outcome := receiveWithin(t, answered, restartAnswerBound, "the restart never answered while its replacement withheld Stage 1")
@@ -266,7 +259,7 @@ func TestRestartCommandFailsWhenOldCleanupNeverEnds(t *testing.T) {
 
 	answered := make(chan restartOutcome, 1)
 	wg.Go(func() {
-		resp, err := handlePluginRestart(&CommandContext{Server: s}, commandtest.Args("name", name))
+		resp, err := handlePluginRestart(&dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 		answered <- restartOutcome{resp: resp, err: err}
 	})
 	outcome := receiveWithin(t, answered, restartAnswerBound, "the restart never answered while the old cleanup was held")
@@ -399,7 +392,7 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 		// Unconfigured name refusal under txLock releases txLock cleanly and
 		// leaves no stop record for the unknown name.
 		const unknownName = "restart-refused-unknown"
-		unknownResp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, unknownName))
+		unknownResp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, unknownName))
 		if unknownResp.Status == plugin.StatusDone {
 			t.Fatalf("restart of unconfigured plugin was accepted: %+v", unknownResp)
 		}
@@ -416,7 +409,7 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 		if err != nil {
 			t.Fatalf("tryAcquire controller: %v", err)
 		}
-		resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+		resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 		ctrl.release()
 		if resp.Status == plugin.StatusDone {
 			t.Fatalf("restart succeeded while controller was busy: %+v", resp)
@@ -431,7 +424,7 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 		owedProc := process.NewProcess(plugin.PluginConfig{Name: name, Internal: true})
 		s.lateCleanups.owe(owedProc)
 		t.Cleanup(func() { owedProc.RunRuntimeCleanupOnce(func() {}) })
-		resp = restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+		resp = restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 		if resp.Status == plugin.StatusDone {
 			t.Fatalf("restart succeeded while cleanup was owed: %+v", resp)
 		}
@@ -447,7 +440,7 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 		}
 		s.removals[live] = &pluginRemoval{done: make(chan struct{}), recovering: true}
 		s.removalMu.Unlock()
-		resp = restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+		resp = restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 		s.removalMu.Lock()
 		delete(s.removals, live)
 		s.removalMu.Unlock()
@@ -464,7 +457,7 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 		if !s.txLock.tryAcquire() {
 			t.Fatal("txLock unexpectedly held before test")
 		}
-		resp = restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+		resp = restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 		s.txLock.release()
 		if resp.Status == plugin.StatusDone {
 			t.Fatalf("restart succeeded while txLock was held: %+v", resp)
@@ -481,7 +474,7 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 
 		// Once all blockers are cleared, an admitted operator restart lifts the
 		// disable atomically and brings the plugin back to running.
-		resp = restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+		resp = restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 		if resp.Status != plugin.StatusDone {
 			t.Fatalf("admitted restart after clearing refusals failed: %+v", resp)
 		}
@@ -504,7 +497,7 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 		initialStop := exhaustRespawnLimit(t, s, pm, name)
 
 		pm.RefuseRespawns()
-		resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+		resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 		if resp.Status == plugin.StatusDone {
 			t.Fatalf("restart succeeded while daemon was stopping: %+v", resp)
 		}
@@ -563,7 +556,7 @@ func TestRestartRefusedDuringBootWindow(t *testing.T) {
 	}
 
 	// Boot is still in progress: signalStartupComplete has not run yet.
-	resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+	resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 	if resp.Status == plugin.StatusDone {
 		t.Fatalf("restart during boot window was accepted: %+v", resp)
 	}
@@ -586,7 +579,7 @@ func TestRestartRefusedDuringBootWindow(t *testing.T) {
 
 	// Once startup completes, the restart succeeds cleanly.
 	s.signalStartupComplete()
-	resp = restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+	resp = restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 	if resp.Status != plugin.StatusDone {
 		t.Fatalf("restart after startup completed failed: %+v", resp)
 	}

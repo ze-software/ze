@@ -22,7 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -160,12 +160,12 @@ func standInRound(t *testing.T, conn *roundConn) *int {
 
 // tracerouteDispatcher answers a dispatcher loaded the way the daemon loads
 // its builtins: every registered RPC at the path its YANG declares.
-func tracerouteDispatcher(t *testing.T) *pluginserver.Dispatcher {
+func tracerouteDispatcher(t *testing.T) *plugindispatch.Dispatcher {
 	t.Helper()
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load the embedded YANG modules")
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(d, yang.WireMethodToPath(loader),
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(d, yang.WireMethodToPath(loader),
 		yang.PathToDescription(loader), yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)))
 	return d
 }
@@ -195,7 +195,7 @@ func TestProbeRoundWaitsForTheTypedTimeout(t *testing.T) {
 			standInRound(t, conn)
 
 			before := time.Now()
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, tc.line)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, tc.line)
 			after := time.Now()
 
 			require.NoError(t, err)
@@ -233,7 +233,7 @@ func TestProbeRoundSendsTheTypedProbes(t *testing.T) {
 			conn.expired = true
 			standInRound(t, conn)
 
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, tc.line)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, tc.line)
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 			require.Len(t, conn.sent, tc.hops*tc.probes)
@@ -261,7 +261,7 @@ func TestProbeRoundAnswersOneRowForSeveralProbes(t *testing.T) {
 	conn.expired = true
 	standInRound(t, conn)
 
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show probe-round 192.0.2.1 probes 3 max-hops 4")
+	resp, err := d.Dispatch(&plugindispatch.CommandContext{}, "show probe-round 192.0.2.1 probes 3 max-hops 4")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 	data, isMap := resp.Data.(plugin.Map)
@@ -365,7 +365,7 @@ func TestProbeRoundRefusesWhatItDoesNotRead(t *testing.T) {
 	} {
 		t.Run(line, func(t *testing.T) {
 			opened := standInRound(t, newRoundConn(targetReply(1)))
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, line)
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, line)
 			if err == nil {
 				require.NotNil(t, resp)
 				assert.Equal(t, plugin.StatusError, resp.Status, "the line was answered: %v", resp.Data)

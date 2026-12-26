@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
@@ -1107,7 +1108,7 @@ func TestPluginCommandHelpComesFromItsNodeNotItsDeclaration(t *testing.T) {
 	}
 
 	row := commandListRows(t, s.dispatcher)[commandName]
-	assert.Equal(t, Completion{Value: commandName, ShortHelp: summary, Description: explanation}, row,
+	assert.Equal(t, dispatch.Completion{Value: commandName, ShortHelp: summary, Description: explanation}, row,
 		"the command list row carries the node's two texts, and no declared one")
 }
 
@@ -1161,7 +1162,7 @@ func TestPluginCommandNodeWithNoExplanationKeepsItsSummary(t *testing.T) {
 	}
 
 	row := commandListRows(t, s.dispatcher)[commandName]
-	assert.Equal(t, Completion{Value: commandName, ShortHelp: summary}, row,
+	assert.Equal(t, dispatch.Completion{Value: commandName, ShortHelp: summary}, row,
 		"the command list row carries the node's summary and no explanation")
 }
 
@@ -1761,7 +1762,7 @@ func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
 	configs := []plugin.PluginConfig{{Name: pluginName, Internal: true, Encoder: plugin.EncodingJSON}}
 	require.NoError(t, s.runPluginPhase(configs))
 
-	ctx := &CommandContext{Server: s}
+	ctx := &dispatch.CommandContext{Server: s}
 
 	// Visible command with failures emits "failures" in CommandHelpResponse.
 	visResp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, visibleCmd), leafName)

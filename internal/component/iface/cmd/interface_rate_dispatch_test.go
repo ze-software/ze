@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -64,7 +65,7 @@ func ratePluginProcess(t *testing.T, server *pluginserver.Server) *rateRequests 
 	proc := process.NewProcess(plugin.PluginConfig{Name: "interface"})
 	proc.SetConn(ipc.NewMuxPluginConn(engineMux))
 	proc.SetRunning(true)
-	for _, result := range server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: iface.RateCommand}}) {
+	for _, result := range server.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: iface.RateCommand}}) {
 		require.True(t, result.OK, result.Error)
 	}
 
@@ -165,12 +166,12 @@ func TestInterfaceRateNarrowingReachesThePlugin(t *testing.T) {
 		"monitor interface rate eth0",
 	}
 	for _, line := range narrowed {
-		resp, err := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
+		resp, err := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
 		require.NoError(t, err, line)
 		require.Equal(t, plugin.StatusDone, resp.Status, "%s: %s", line, resp.Error)
 		assert.Equal(t, []string{"eth0"}, answeredRateNames(t, resp.Data), line)
 	}
-	resp, err := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, "show interface rate")
+	resp, err := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, "show interface rate")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 	assert.Equal(t, []string{"eth0", "eth1"}, answeredRateNames(t, resp.Data))
@@ -223,7 +224,7 @@ func TestMonitorInterfaceRateStreamNarrowsAtThePlugin(t *testing.T) {
 
 	line, err := server.Dispatcher().ReadStreamLine("monitor interface rate eth0", command.StreamRenderingEngine)
 	require.NoError(t, err)
-	handler, args, err := pluginserver.GetStreamingHandlerRendered(&line)
+	handler, args, err := plugindispatch.GetStreamingHandlerRendered(&line)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

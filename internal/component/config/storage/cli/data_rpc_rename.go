@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -20,7 +20,7 @@ const configRenameUsage = "request data config rename old <name> new <name>"
 // handleDataConfigRename changes only an inactive stored identity. The running
 // configuration and a configured managed-client fetch name retain external
 // owners that this transaction cannot safely rebind, so they are refused.
-func handleDataConfigRename(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleDataConfigRename(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*zePlugin.Response, error) {
 	target := dataRPC.Load()
 	if target == nil {
 		return zePlugin.OperatorErrorResponse(opererr.New(

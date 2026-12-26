@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -380,20 +380,20 @@ func splitWireNLRIs(data []byte, fam family.Family, addPath, withdraw bool) ([]n
 
 // handleUpdateHex handles: send bgp <selector> update hex ...
 // Parses wire hex format and dispatches to reactor batch methods.
-func handleUpdateHex(ctx *pluginserver.CommandContext, args []string) (*plugin.Response, error) {
+func handleUpdateHex(ctx *plugindispatch.CommandContext, args []string) (*plugin.Response, error) {
 	return handleUpdateWire(ctx, args, plugin.WireEncodingHex)
 }
 
 // handleUpdateB64 handles: send bgp <selector> update b64 ...
 // Parses wire base64 format and dispatches to reactor batch methods.
-func handleUpdateB64(ctx *pluginserver.CommandContext, args []string) (*plugin.Response, error) {
+func handleUpdateB64(ctx *plugindispatch.CommandContext, args []string) (*plugin.Response, error) {
 	return handleUpdateWire(ctx, args, plugin.WireEncodingB64)
 }
 
 // handleUpdateWire handles wire-encoded update commands (hex/b64).
 // Parses the wire format and dispatches to reactor batch methods.
 // RFC 4271 Section 4.3: UPDATE Message Format.
-func handleUpdateWire(ctx *pluginserver.CommandContext, args []string, encoding plugin.WireEncoding) (*plugin.Response, error) {
+func handleUpdateWire(ctx *plugindispatch.CommandContext, args []string, encoding plugin.WireEncoding) (*plugin.Response, error) {
 	result, err := ParseUpdateWire(args, encoding)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err

@@ -20,7 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/skillstub"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -440,17 +440,17 @@ func remoteResponse(verb setupVerb, validated command.ValidatedArgs) *plugin.Res
 }
 
 // handleCreateAgentSkill is the daemon command of create agent skill.
-func handleCreateAgentSkill(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCreateAgentSkill(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return remoteResponse(verbCreate, validated), nil
 }
 
 // handleShowAgentSkill is the daemon command of show agent skill.
-func handleShowAgentSkill(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowAgentSkill(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return remoteResponse(verbShow, validated), nil
 }
 
 // handleDeleteAgentSkill is the daemon command of delete agent skill.
-func handleDeleteAgentSkill(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleDeleteAgentSkill(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return remoteResponse(verbDelete, validated), nil
 }
 

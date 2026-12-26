@@ -31,8 +31,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 )
 
@@ -59,7 +59,7 @@ func Collect() (Commands, error) {
 	var commands Commands
 
 	// Builtin RPCs.
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		path := wireToPath[rpc.WireMethod]
 		if path == "" {
 			// No YANG mapping, so the wire method is the only name this
@@ -75,7 +75,7 @@ func Collect() (Commands, error) {
 	}
 
 	// Streaming handlers, minus the ones a builtin RPC already named.
-	for _, prefix := range pluginserver.StreamingPrefixes() {
+	for _, prefix := range plugindispatch.StreamingPrefixes() {
 		if hasPath(commands, prefix, strings.EqualFold) {
 			continue
 		}

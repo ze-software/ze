@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestClearInterfaceCounters_RegisteredWireMethod verifies the
@@ -22,7 +22,7 @@ import (
 // registered it.
 func TestClearInterfaceCounters_RegisteredWireMethod(t *testing.T) {
 	found := false
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if r.WireMethod == "ze-iface:clear-interface-counters" {
 			found = true
 			require.NotNil(t, r.Handler)
@@ -47,11 +47,11 @@ func TestClearInterfaceCounters_RegisteredWireMethod(t *testing.T) {
 func TestHandleClearInterfaceCounters_Scopes(t *testing.T) {
 	tests := []struct {
 		name string
-		ctx  *pluginserver.CommandContext
+		ctx  *plugindispatch.CommandContext
 		want string // the "cleared" value a loaded backend answers
 	}{
 		{"all", nil, "all"},
-		{"name", &pluginserver.CommandContext{Selectors: map[string]string{"name": "eth0"}}, "eth0"},
+		{"name", &plugindispatch.CommandContext{Selectors: map[string]string{"name": "eth0"}}, "eth0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

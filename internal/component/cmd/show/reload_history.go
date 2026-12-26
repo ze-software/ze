@@ -6,6 +6,7 @@ package show
 
 import (
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -20,15 +21,19 @@ const (
 // configuration reload transactions, newest first, at most limit entries and
 // only the transaction of opID when opID is not empty. With no daemon it
 // answers an empty history, because no reload ran.
-func reloadHistoryData(ctx *pluginserver.CommandContext, limit int, opID string) plugin.Map {
+func reloadHistoryData(ctx *plugindispatch.CommandContext, limit int, opID string) plugin.Map {
 	if ctx == nil {
 		return emptyReloadHistoryData()
 	}
-	if ctx.Server == nil {
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	if !ok {
+		return emptyReloadHistoryData()
+	}
+	if srv == nil {
 		return emptyReloadHistoryData()
 	}
 
-	entries := ctx.Server.ReloadHistory(limit, opID)
+	entries := srv.ReloadHistory(limit, opID)
 	if entries == nil {
 		entries = []pluginserver.ReloadRecord{}
 	}

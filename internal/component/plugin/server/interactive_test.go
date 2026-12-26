@@ -13,38 +13,39 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
 // fakeInteractiveHandle is a minimal InteractiveSessionHandle for unit tests.
 type fakeInteractiveHandle struct {
-	limits InteractiveLimits
-	ioSink InteractiveSessionIO
+	limits dispatch.InteractiveLimits
+	ioSink dispatch.InteractiveSessionIO
 
 	mu          sync.Mutex
 	inputs      [][]byte
 	inputClosed bool
 	resizes     [][2]int
-	signals     []InteractiveSignal
-	closeReason InteractiveEndReason
+	signals     []dispatch.InteractiveSignal
+	closeReason dispatch.InteractiveEndReason
 	closeCount  int
 	closed      chan struct{}
 	closeOnce   sync.Once
-	exit        InteractiveExit
+	exit        dispatch.InteractiveExit
 	waitHook    func()
-	onClose     func(reason InteractiveEndReason)
+	onClose     func(reason dispatch.InteractiveEndReason)
 }
 
-func newFakeInteractiveHandle(limits InteractiveLimits, ioSink InteractiveSessionIO) *fakeInteractiveHandle {
+func newFakeInteractiveHandle(limits dispatch.InteractiveLimits, ioSink dispatch.InteractiveSessionIO) *fakeInteractiveHandle {
 	return &fakeInteractiveHandle{
 		limits: limits,
 		ioSink: ioSink,
 		closed: make(chan struct{}),
-		exit:   InteractiveExit{ExitStatus: 0, Reason: InteractiveEndExited},
+		exit:   dispatch.InteractiveExit{ExitStatus: 0, Reason: dispatch.InteractiveEndExited},
 	}
 }
 
-func (h *fakeInteractiveHandle) Limits() InteractiveLimits { return h.limits }
+func (h *fakeInteractiveHandle) Limits() dispatch.InteractiveLimits { return h.limits }
 
 func (h *fakeInteractiveHandle) WriteInput(data []byte) error {
 	h.mu.Lock()
@@ -68,15 +69,15 @@ func (h *fakeInteractiveHandle) Resize(cols, rows int) error {
 	return nil
 }
 
-func (h *fakeInteractiveHandle) Signal(sig InteractiveSignal) error {
+func (h *fakeInteractiveHandle) Signal(sig dispatch.InteractiveSignal) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.signals = append(h.signals, sig)
 	return nil
 }
 
-func (h *fakeInteractiveHandle) Close(reason InteractiveEndReason) error {
-	var fn func(InteractiveEndReason)
+func (h *fakeInteractiveHandle) Close(reason dispatch.InteractiveEndReason) error {
+	var fn func(dispatch.InteractiveEndReason)
 	h.closeOnce.Do(func() {
 		h.mu.Lock()
 		h.closeReason = reason
@@ -91,7 +92,7 @@ func (h *fakeInteractiveHandle) Close(reason InteractiveEndReason) error {
 	return nil
 }
 
-func (h *fakeInteractiveHandle) Wait() InteractiveExit {
+func (h *fakeInteractiveHandle) Wait() dispatch.InteractiveExit {
 	if h.waitHook != nil {
 		h.waitHook()
 	} else {
@@ -118,7 +119,7 @@ func (h *fakeInteractiveHandle) inputWasClosed() bool {
 	return h.inputClosed
 }
 
-func (h *fakeInteractiveHandle) closedWith() (InteractiveEndReason, int) {
+func (h *fakeInteractiveHandle) closedWith() (dispatch.InteractiveEndReason, int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.closeReason, h.closeCount
@@ -149,46 +150,46 @@ func (a *recordingInteractiveAuthz) Authorize(_, _, cmd string, readOnly bool) b
 // one-shot form.
 func TestRegisterInteractiveRequiresOneShotForm(t *testing.T) {
 	const prefix = "request test interactive register"
-	t.Cleanup(func() { UnregisterInteractiveHandler(prefix) })
+	t.Cleanup(func() { dispatch.UnregisterInteractiveHandler(prefix) })
 
-	noop := func(_ context.Context, _ *Server, _ InteractiveRequest, ioSink InteractiveSessionIO) (InteractiveSessionHandle, error) {
-		return newFakeInteractiveHandle(DefaultInteractiveLimits(), ioSink), nil
+	noop := func(_ context.Context, _ dispatch.Runtime, _ dispatch.InteractiveRequest, ioSink dispatch.InteractiveSessionIO) (dispatch.InteractiveSessionHandle, error) {
+		return newFakeInteractiveHandle(dispatch.DefaultInteractiveLimits(), ioSink), nil
 	}
 
-	if err := RegisterInteractiveHandler(prefix, "", noop); err == nil {
+	if err := dispatch.RegisterInteractiveHandler(prefix, "", noop); err == nil {
 		t.Fatal("empty one-shot form was accepted, want error")
 	}
-	if err := RegisterInteractiveHandler(prefix, "streaming-only", noop); err == nil {
+	if err := dispatch.RegisterInteractiveHandler(prefix, "streaming-only", noop); err == nil {
 		t.Fatal("unknown one-shot form was accepted, want error")
 	}
-	if err := RegisterInteractiveHandler("", InteractiveOneShotBounded, noop); err == nil {
+	if err := dispatch.RegisterInteractiveHandler("", dispatch.InteractiveOneShotBounded, noop); err == nil {
 		t.Fatal("empty prefix was accepted, want error")
 	}
-	if err := RegisterInteractiveHandler(prefix, InteractiveOneShotBounded, nil); err == nil {
+	if err := dispatch.RegisterInteractiveHandler(prefix, dispatch.InteractiveOneShotBounded, nil); err == nil {
 		t.Fatal("nil handler was accepted, want error")
 	}
-	if err := RegisterPluginInteractiveHandler(prefix, InteractiveOneShotBounded, "", noop); err == nil {
+	if err := dispatch.RegisterPluginInteractiveHandler(prefix, dispatch.InteractiveOneShotBounded, "", noop); err == nil {
 		t.Fatal("empty plugin command was accepted, want error")
 	}
 
-	if err := RegisterInteractiveHandler(prefix, InteractiveOneShotBounded, noop); err != nil {
+	if err := dispatch.RegisterInteractiveHandler(prefix, dispatch.InteractiveOneShotBounded, noop); err != nil {
 		t.Fatalf("RegisterInteractiveHandler valid: %v", err)
 	}
-	if err := RegisterInteractiveHandler(prefix, InteractiveOneShotBounded, noop); err == nil {
+	if err := dispatch.RegisterInteractiveHandler(prefix, dispatch.InteractiveOneShotBounded, noop); err == nil {
 		t.Fatal("duplicate registration was accepted, want error")
 	}
 
-	oneShot, ok := InteractiveOneShot(prefix)
+	oneShot, ok := dispatch.InteractiveOneShot(prefix)
 	if !ok {
 		t.Fatal("InteractiveOneShot returned ok=false, want true")
 	}
-	if oneShot != InteractiveOneShotBounded {
-		t.Fatalf("InteractiveOneShot = %q, want %q", oneShot, InteractiveOneShotBounded)
+	if oneShot != dispatch.InteractiveOneShotBounded {
+		t.Fatalf("InteractiveOneShot = %q, want %q", oneShot, dispatch.InteractiveOneShotBounded)
 	}
-	if !IsInteractiveCommand(prefix + " name web") {
+	if !dispatch.IsInteractiveCommand(prefix + " name web") {
 		t.Fatal("IsInteractiveCommand returned false for registered prefix")
 	}
-	if IsInteractiveCommand("show unrelated command") {
+	if dispatch.IsInteractiveCommand("show unrelated command") {
 		t.Fatal("IsInteractiveCommand returned true for unrelated command")
 	}
 }
@@ -206,15 +207,15 @@ func TestSessionRouteAuthorizesAsStateChanging(t *testing.T) {
 	const secretBytes = "SECRET-SESSION-KEYSTROKES"
 
 	var lastHandle *fakeInteractiveHandle
-	err := RegisterInteractiveHandler(prefix, InteractiveOneShotBounded, func(_ context.Context, _ *Server, _ InteractiveRequest, ioSink InteractiveSessionIO) (InteractiveSessionHandle, error) {
-		h := newFakeInteractiveHandle(DefaultInteractiveLimits(), ioSink)
+	err := dispatch.RegisterInteractiveHandler(prefix, dispatch.InteractiveOneShotBounded, func(_ context.Context, _ dispatch.Runtime, _ dispatch.InteractiveRequest, ioSink dispatch.InteractiveSessionIO) (dispatch.InteractiveSessionHandle, error) {
+		h := newFakeInteractiveHandle(dispatch.DefaultInteractiveLimits(), ioSink)
 		lastHandle = h
 		return h, nil
 	})
 	if err != nil {
 		t.Fatalf("RegisterInteractiveHandler: %v", err)
 	}
-	t.Cleanup(func() { UnregisterInteractiveHandler(prefix) })
+	t.Cleanup(func() { dispatch.UnregisterInteractiveHandler(prefix) })
 
 	srv, err := NewServer(&ServerConfig{}, nil)
 	if err != nil {
@@ -228,9 +229,9 @@ func TestSessionRouteAuthorizesAsStateChanging(t *testing.T) {
 	defs := []command.ArgDef{
 		commandtest.Must(command.NewStringArg("name", nil, nil, command.ArgOptions{})),
 	}
-	if err := d.RegisterWithOptions(prefix, func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions(prefix, func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return nil, errors.New("builtin handler must not run for interactive command")
-	}, "test interactive", RegisterOptions{ReadOnly: true, ArgDefs: defs}); err != nil {
+	}, "test interactive", dispatch.RegisterOptions{ReadOnly: true, ArgDefs: defs}); err != nil {
 		t.Fatalf("RegisterWithOptions: %v", err)
 	}
 
@@ -244,7 +245,7 @@ func TestSessionRouteAuthorizesAsStateChanging(t *testing.T) {
 	d.SetAccountingHook(acct)
 	d.SetAuditRecorder(auditLog)
 
-	ctx := &CommandContext{
+	ctx := &dispatch.CommandContext{
 		Server:     srv,
 		Username:   "readonly-op",
 		RemoteAddr: "192.0.2.10:2222",
@@ -253,7 +254,7 @@ func TestSessionRouteAuthorizesAsStateChanging(t *testing.T) {
 	}
 
 	// 1. Live session denied -> readOnly=false, accounted START+STOP, audit denied.
-	if _, openErr := srv.Sessions().Open(ctx, InteractiveOpenOptions{CommandLine: prefix + " name web"}); !errors.Is(openErr, ErrUnauthorized) {
+	if _, openErr := srv.Sessions().Open(ctx, dispatch.InteractiveOpenOptions{CommandLine: prefix + " name web"}); !errors.Is(openErr, dispatch.ErrUnauthorized) {
 		t.Fatalf("denied Open error = %v, want ErrUnauthorized", openErr)
 	}
 	if len(authz.readOnly) != 1 || authz.readOnly[0] {
@@ -264,7 +265,7 @@ func TestSessionRouteAuthorizesAsStateChanging(t *testing.T) {
 	}
 
 	// 2. One-shot Dispatch denied even though builtin is ReadOnly=true.
-	if _, dispErr := d.Dispatch(ctx, prefix+" name web"); !errors.Is(dispErr, ErrUnauthorized) {
+	if _, dispErr := d.Dispatch(ctx, prefix+" name web"); !errors.Is(dispErr, dispatch.ErrUnauthorized) {
 		t.Fatalf("denied Dispatch error = %v, want ErrUnauthorized", dispErr)
 	}
 	if len(authz.readOnly) != 2 || authz.readOnly[1] {
@@ -278,9 +279,9 @@ func TestSessionRouteAuthorizesAsStateChanging(t *testing.T) {
 	// with metadata only (never session bytes).
 	authz.allow = true
 	var gotOut strings.Builder
-	sess, err := srv.Sessions().Open(ctx, InteractiveOpenOptions{
+	sess, err := srv.Sessions().Open(ctx, dispatch.InteractiveOpenOptions{
 		CommandLine: prefix + " name web",
-		Output: func(_ InteractiveStream, data []byte) error {
+		Output: func(_ dispatch.InteractiveStream, data []byte) error {
 			// Verify session-start was already recorded before first byte flows.
 			entries := auditLog.Query(audit.Filter{Action: audit.ActionSessionStart})
 			foundStart := false
@@ -303,18 +304,18 @@ func TestSessionRouteAuthorizesAsStateChanging(t *testing.T) {
 	if err := sess.WriteInput([]byte(secretBytes)); err != nil {
 		t.Fatalf("WriteInput: %v", err)
 	}
-	if err := lastHandle.ioSink.WriteOutput(InteractiveStreamStdout, []byte(secretBytes)); err != nil {
+	if err := lastHandle.ioSink.WriteOutput(dispatch.InteractiveStreamStdout, []byte(secretBytes)); err != nil {
 		t.Fatalf("WriteOutput: %v", err)
 	}
 	if gotOut.String() != secretBytes {
 		t.Fatalf("output = %q, want %q", gotOut.String(), secretBytes)
 	}
-	if err := sess.Close(InteractiveEndExited); err != nil {
+	if err := sess.Close(dispatch.InteractiveEndExited); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
 	// Pipe chains are refused on live sessions.
-	if _, pipeErr := srv.Sessions().Open(ctx, InteractiveOpenOptions{CommandLine: prefix + " name web | json"}); pipeErr == nil {
+	if _, pipeErr := srv.Sessions().Open(ctx, dispatch.InteractiveOpenOptions{CommandLine: prefix + " name web | json"}); pipeErr == nil {
 		t.Fatal("pipe chain on live interactive session was accepted, want error")
 	}
 
@@ -351,46 +352,46 @@ func TestSessionRouteAuthorizesAsStateChanging(t *testing.T) {
 // VALIDATES: spec-container-5-shell session message closed sets.
 // PREVENTS: silent acceptance of unknown end reasons, streams, or signals.
 func TestInteractiveClosedSetParsers(t *testing.T) {
-	reasons := []InteractiveEndReason{
-		InteractiveEndExited, InteractiveEndSignaled, InteractiveEndClientClosed,
-		InteractiveEndIdleTimeout, InteractiveEndAbsoluteTimeout, InteractiveEndDaemonStopping,
-		InteractiveEndPluginStopped, InteractiveEndOperatorClosed, InteractiveEndContainerStopped,
-		InteractiveEndError,
+	reasons := []dispatch.InteractiveEndReason{
+		dispatch.InteractiveEndExited, dispatch.InteractiveEndSignaled, dispatch.InteractiveEndClientClosed,
+		dispatch.InteractiveEndIdleTimeout, dispatch.InteractiveEndAbsoluteTimeout, dispatch.InteractiveEndDaemonStopping,
+		dispatch.InteractiveEndPluginStopped, dispatch.InteractiveEndOperatorClosed, dispatch.InteractiveEndContainerStopped,
+		dispatch.InteractiveEndError,
 	}
 	for _, r := range reasons {
-		parsed, err := ParseInteractiveEndReason(r.String())
+		parsed, err := dispatch.ParseInteractiveEndReason(r.String())
 		if err != nil || parsed != r {
 			t.Errorf("ParseInteractiveEndReason(%q) = (%v, %v), want (%v, nil)", r.String(), parsed, err, r)
 		}
 	}
-	if _, err := ParseInteractiveEndReason("bogus"); err == nil {
+	if _, err := dispatch.ParseInteractiveEndReason("bogus"); err == nil {
 		t.Error("unknown end reason was accepted")
 	}
 
-	streams := []InteractiveStream{InteractiveStreamPTY, InteractiveStreamStdout, InteractiveStreamStderr}
+	streams := []dispatch.InteractiveStream{dispatch.InteractiveStreamPTY, dispatch.InteractiveStreamStdout, dispatch.InteractiveStreamStderr}
 	for _, s := range streams {
-		parsed, err := ParseInteractiveStream(s.String())
+		parsed, err := dispatch.ParseInteractiveStream(s.String())
 		if err != nil || parsed != s {
 			t.Errorf("ParseInteractiveStream(%q) = (%v, %v), want (%v, nil)", s.String(), parsed, err, s)
 		}
 	}
-	if _, err := ParseInteractiveStream("stdin"); err == nil {
+	if _, err := dispatch.ParseInteractiveStream("stdin"); err == nil {
 		t.Error("unknown stream was accepted")
 	}
 
-	signals := []InteractiveSignal{
-		InteractiveSignalHUP, InteractiveSignalINT, InteractiveSignalQUIT,
-		InteractiveSignalTERM, InteractiveSignalKILL, InteractiveSignalUSR1,
-		InteractiveSignalUSR2, InteractiveSignalWINCH, InteractiveSignalSTOP,
-		InteractiveSignalCONT,
+	signals := []dispatch.InteractiveSignal{
+		dispatch.InteractiveSignalHUP, dispatch.InteractiveSignalINT, dispatch.InteractiveSignalQUIT,
+		dispatch.InteractiveSignalTERM, dispatch.InteractiveSignalKILL, dispatch.InteractiveSignalUSR1,
+		dispatch.InteractiveSignalUSR2, dispatch.InteractiveSignalWINCH, dispatch.InteractiveSignalSTOP,
+		dispatch.InteractiveSignalCONT,
 	}
 	for _, sig := range signals {
-		parsed, err := ParseInteractiveSignal(sig.String())
+		parsed, err := dispatch.ParseInteractiveSignal(sig.String())
 		if err != nil || parsed != sig {
 			t.Errorf("ParseInteractiveSignal(%q) = (%v, %v), want (%v, nil)", sig.String(), parsed, err, sig)
 		}
 	}
-	if _, err := ParseInteractiveSignal("BOGUS"); err == nil {
+	if _, err := dispatch.ParseInteractiveSignal("BOGUS"); err == nil {
 		t.Error("unknown signal was accepted")
 	}
 }

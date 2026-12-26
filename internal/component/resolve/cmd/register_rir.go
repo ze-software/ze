@@ -11,7 +11,7 @@ package cmd
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -21,9 +21,9 @@ func init() {
 	command.RegisterShape([]string{cmdShowResolveRIR}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdShowResolveRIR})
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:show-rir", Handler: handleRIRASN},
-		pluginserver.RPCRegistration{WireMethod: "ze-resolve:update-rir", Handler: handleRIRRefresh},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:show-rir", Handler: handleRIRASN},
+		plugindispatch.RPCRegistration{WireMethod: "ze-resolve:update-rir", Handler: handleRIRRefresh},
 	)
 
 	// The delegation sources the refresh reads travel with it, so removing

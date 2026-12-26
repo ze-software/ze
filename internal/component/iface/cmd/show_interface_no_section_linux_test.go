@@ -14,7 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // dispatcherWithNoBackend answers the daemon's dispatcher with no interface
@@ -22,7 +22,7 @@ import (
 // backend a dispatched line loads when the test ends. The kernel backend is
 // the one the daemon registers (plugin/all, imported by this package's tests),
 // so a line reads the host's interfaces, which needs no privilege.
-func dispatcherWithNoBackend(t *testing.T) *pluginserver.Dispatcher {
+func dispatcherWithNoBackend(t *testing.T) *plugindispatch.Dispatcher {
 	t.Helper()
 	d := ifaceDispatcher(t)
 	require.Nil(t, iface.GetBackend(), "another test left an interface backend loaded")
@@ -42,7 +42,7 @@ func dispatcherWithNoBackend(t *testing.T) *pluginserver.Dispatcher {
 func TestShowInterfaceReadsTheHostWithoutAnInterfaceSection(t *testing.T) {
 	for _, line := range []string{"show interface", "show interface scan"} {
 		t.Run(line, func(t *testing.T) {
-			resp, err := dispatcherWithNoBackend(t).Dispatch(&pluginserver.CommandContext{}, line)
+			resp, err := dispatcherWithNoBackend(t).Dispatch(&plugindispatch.CommandContext{}, line)
 			require.NoError(t, err)
 			require.NotNil(t, resp)
 			require.Equal(t, plugin.StatusDone, resp.Status, "refused: %s", resp.Error)
@@ -66,7 +66,7 @@ func TestShowInterfaceUnknownTypeRefusedBeforeAndAfterTheBackendLoads(t *testing
 	const line = "show interface | limit type nosuchtype"
 	d := dispatcherWithNoBackend(t)
 
-	first, err := d.Dispatch(&pluginserver.CommandContext{}, line)
+	first, err := d.Dispatch(&plugindispatch.CommandContext{}, line)
 	require.NoError(t, err, "the dispatcher judged the type with no list to judge it by")
 	require.NotNil(t, first)
 	require.Equal(t, plugin.StatusError, first.Status, "answered %v", first.Data)
@@ -74,7 +74,7 @@ func TestShowInterfaceUnknownTypeRefusedBeforeAndAfterTheBackendLoads(t *testing
 	assert.Contains(t, first.Error, "\nfix: show interface | limit type device")
 	require.NotNil(t, iface.GetBackend(), "the line loaded no backend")
 
-	_, err = d.Dispatch(&pluginserver.CommandContext{}, line)
+	_, err = d.Dispatch(&plugindispatch.CommandContext{}, line)
 	require.Error(t, err, "the dispatcher did not judge the type")
 	assert.Equal(t, err.Error(), first.Error)
 }

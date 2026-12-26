@@ -25,7 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/component/config"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
@@ -144,7 +144,7 @@ func zeSetup(args []string) ([]string, int) {
 		return nil, loginMain()
 	}
 
-	pluginserver.SetVersion(version, buildDate)
+	plugindispatch.SetVersion(version, buildDate)
 	diagnostic.RegisterBuiltinCodes()
 	registerLocalCommands()
 

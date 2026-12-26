@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const (
@@ -35,33 +35,33 @@ func fullLineStore(byDefault authz.Action, entries ...authz.Entry) *authz.Store 
 
 // fullLineDispatcher answers a dispatcher whose one command answers in the
 // instances blue and red.
-func fullLineDispatcher(t *testing.T) *pluginserver.Dispatcher {
+func fullLineDispatcher(t *testing.T) *plugindispatch.Dispatcher {
 	t.Helper()
 	t.Cleanup(command.ReplaceNetworkInstancesForTest(func() []command.NetworkInstance {
 		return []command.NetworkInstance{{Name: "blue", TableID: 1002}, {Name: "red", TableID: 1001}}
 	}))
 	t.Cleanup(command.EmptyInstanceCommandsForTest())
 	command.RegisterInstanceCommand(fullLineBare)
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions(fullLineBare, func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions(fullLineBare, func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
-	}, "the test command", pluginserver.RegisterOptions{ReadOnly: true}))
+	}, "the test command", plugindispatch.RegisterOptions{ReadOnly: true}))
 	return d
 }
 
 // assertFullLine dispatches each line as the test user under authorizer, and asks
 // for the stream route, which authorizes a line itself.
-func assertFullLine(t *testing.T, d *pluginserver.Dispatcher, authorizer aaa.Authorizer, want map[string]bool) {
+func assertFullLine(t *testing.T, d *plugindispatch.Dispatcher, authorizer aaa.Authorizer, want map[string]bool) {
 	t.Helper()
 	for line, allowed := range want {
-		ctx := &pluginserver.CommandContext{Username: fullLineUser, RemoteAddr: "198.51.100.7:22", Authorizer: authorizer}
+		ctx := &plugindispatch.CommandContext{Username: fullLineUser, RemoteAddr: "198.51.100.7:22", Authorizer: authorizer}
 		assert.Equal(t, allowed, d.IsAuthorized(ctx, line, true), "stream: %s", line)
 		_, err := d.Dispatch(ctx, line)
 		if allowed {
 			assert.NoError(t, err, line)
 			continue
 		}
-		assert.ErrorIs(t, err, pluginserver.ErrUnauthorized, line)
+		assert.ErrorIs(t, err, plugindispatch.ErrUnauthorized, line)
 	}
 }
 

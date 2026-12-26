@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	_ "github.com/ze-software/ze/internal/plugins/iface/vpp/yang" // The model the dispatcher judges the lines against.
 )
@@ -24,7 +24,7 @@ type armedTrace struct {
 
 // traceDispatcher answers a dispatcher loaded the way the daemon loads its
 // builtins, and the captures its show vpp trace start arms.
-func traceDispatcher(t *testing.T) (*pluginserver.Dispatcher, *[]armedTrace) {
+func traceDispatcher(t *testing.T) (*plugindispatch.Dispatcher, *[]armedTrace) {
 	t.Helper()
 	armed := new([]armedTrace)
 	saved := traceStart
@@ -35,8 +35,8 @@ func traceDispatcher(t *testing.T) (*pluginserver.Dispatcher, *[]armedTrace) {
 	t.Cleanup(func() { traceStart = saved })
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load the embedded YANG modules")
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(d, yang.WireMethodToPath(loader),
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(d, yang.WireMethodToPath(loader),
 		yang.PathToDescription(loader), yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)))
 	return d, armed
 }
@@ -60,7 +60,7 @@ func TestTraceStartArmsTheTypedCapture(t *testing.T) {
 		{" packets 10000 node ip4-input", armedTrace{"ip4-input", 10000}},
 	} {
 		*armed = nil
-		resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpp trace start"+tc.words)
+		resp, err := d.Dispatch(&plugindispatch.CommandContext{}, "show vpp trace start"+tc.words)
 		require.NoError(t, err, "words %q", tc.words)
 		require.Equal(t, plugin.StatusDone, resp.Status, "words %q: %s", tc.words, resp.Error)
 		assert.Equal(t, []armedTrace{tc.want}, *armed, "words %q", tc.words)
@@ -77,7 +77,7 @@ func TestTraceStartRefusesABadCapture(t *testing.T) {
 	for _, words := range []string{
 		"packets 0", "packets abc", "packets 10001", "packets", "node", "node a.b", "ip4-input", "50",
 	} {
-		resp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpp trace start "+words)
+		resp, err := d.Dispatch(&plugindispatch.CommandContext{}, "show vpp trace start "+words)
 		if err == nil {
 			require.NotNil(t, resp, "words %q", words)
 			assert.Equal(t, plugin.StatusError, resp.Status, "words %q were accepted", words)

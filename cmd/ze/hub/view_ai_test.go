@@ -20,7 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
@@ -414,10 +414,10 @@ func TestReadOnlyProfileBlocksAICandidateEdits(t *testing.T) {
 func TestAIAuditAttributionRecordsOperatorAndSource(t *testing.T) {
 	t.Cleanup(ai.ResetRunnerForTest)
 	ai.ResetRunnerForTest()
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	accounting := &recordingAccountingHook{}
 	dispatcher.SetAccountingHook(accounting)
-	require.NoError(t, dispatcher.Register("show bgp", func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, dispatcher.Register("show bgp", func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"status": "ok"}), nil
 	}, "show bgp status"))
 
@@ -428,7 +428,7 @@ func TestAIAuditAttributionRecordsOperatorAndSource(t *testing.T) {
 
 	authorizer := (authz.StoreAuthorizer{Store: store}).BindProfiles([]string{"admin"})
 	exec := func(cmdline string) (*plugin.RenderedResponse, error) {
-		resp, dErr := dispatcher.Dispatch(&pluginserver.CommandContext{
+		resp, dErr := dispatcher.Dispatch(&plugindispatch.CommandContext{
 			RequestContext: t.Context(),
 			Username:       "carol",
 			RemoteAddr:     "192.0.2.30:2222",

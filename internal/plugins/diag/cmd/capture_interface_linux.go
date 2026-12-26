@@ -21,7 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/pcap"
 	"github.com/ze-software/ze/internal/core/privilege"
@@ -38,7 +38,7 @@ const fixShowInterface = "show interface"
 // spells it and privilege.CapabilityRemedy takes it.
 const capNetRaw = "CAP_NET_RAW"
 
-func handleCaptureInterface(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCaptureInterface(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ca, refusal := parseCaptureArgs(validated)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil

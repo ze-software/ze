@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -341,7 +342,7 @@ func TestPolicyLimitPeerNarrowsChainAndDryRun(t *testing.T) {
 	}
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
+	ctx := &plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}
 
 	limitOp := func(sel string) command.PipeOperation {
 		return command.PipeOperation{Name: pipeOpLimit, Args: []string{limitKeyPeer, sel}}

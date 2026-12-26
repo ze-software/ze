@@ -11,12 +11,12 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
-func artifactRestoreConfig(ctx *pluginserver.CommandContext, owner *artifact.Owner, args command.ValidatedArgs) (*plugin.Response, error) {
+func artifactRestoreConfig(ctx *plugindispatch.CommandContext, owner *artifact.Owner, args command.ValidatedArgs) (*plugin.Response, error) {
 	id := artifactValue(args, "artifact")
 	restoreCtx := ctx.Context()
 	if _, hasOrigin := sourceaccess.CommitOriginFromContext(restoreCtx); !hasOrigin {
@@ -44,7 +44,7 @@ func artifactRestoreConfig(ctx *pluginserver.CommandContext, owner *artifact.Own
 	return response, nil
 }
 
-func artifactRestoreFull(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func artifactRestoreFull(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	owner, err := artifactCommandOwner(ctx, args)
 	if err != nil {
 		return plugin.OperatorErrorResponse(opererr.Wrap(err,

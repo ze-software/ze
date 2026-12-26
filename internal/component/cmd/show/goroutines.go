@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -33,8 +33,8 @@ var goroutineFullGuard struct {
 }
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-cmd:show-system-goroutines", Handler: handleShowSystemGoroutines},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-cmd:show-system-goroutines", Handler: handleShowSystemGoroutines},
 	)
 	// One document: the total, the count per state, and the blocked or full
 	// stacks the mode asks for.
@@ -46,7 +46,7 @@ func init() {
 			Argument:    command.ArgText,
 			Keys:        []string{limitKeyPlugin, limitKeyMode},
 			KeyKinds: map[string]string{
-				limitKeyPlugin: pluginserver.ValueKindPluginName, limitKeyMode: kindGoroutineMode,
+				limitKeyPlugin: plugindispatch.ValueKindPluginName, limitKeyMode: kindGoroutineMode,
 			},
 		},
 		command.PipeFilter{
@@ -62,7 +62,7 @@ func init() {
 	)
 }
 
-func handleShowSystemGoroutines(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemGoroutines(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	mode, refusal := goroutineMode(validated)
 	if refusal != nil {
 		return refusal, nil

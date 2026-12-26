@@ -20,7 +20,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -88,7 +88,7 @@ func TestCommitRollbackNeedsTheSendAuthorizationAlone(t *testing.T) {
 
 	for _, denied := range []string{"send bgp *", "send bgp 10.0.0.9"} {
 		authorizer.denied = denied
-		require.ErrorIs(t, commitRefused(t, ctx, "rollback", "held"), pluginserver.ErrUnauthorized, denied)
+		require.ErrorIs(t, commitRefused(t, ctx, "rollback", "held"), plugindispatch.ErrUnauthorized, denied)
 	}
 	assert.Equal(t, 1, commitDone(t, ctx, "show", "held")["withdrawals"])
 
@@ -197,7 +197,7 @@ func TestCommitEndOfWithdrawalsNeedsTheSendAuthorization(t *testing.T) {
 	commitDone(t, ctx, "withdraw", "held", "route", "2001:db8::/32")
 
 	authorizer.denied = "send bgp * update text mp ipv6/unicast del"
-	require.ErrorIs(t, commitRefused(t, ctx, "end", "held"), pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, commitRefused(t, ctx, "end", "held"), plugindispatch.ErrUnauthorized)
 	assert.Contains(t, authorizer.asked, "send bgp * update text nlri del 10.0.0.0/24 10.0.1.0/24")
 	assert.Contains(t, authorizer.asked, "send bgp * update text mp ipv6/unicast del 2001:db8::/32")
 	assert.Empty(t, reactor.sent)
@@ -205,7 +205,7 @@ func TestCommitEndOfWithdrawalsNeedsTheSendAuthorization(t *testing.T) {
 }
 
 // endFailed ends commit held, whose sends fail, and answers the lines of the error.
-func endFailed(t *testing.T, ctx *pluginserver.CommandContext) []string {
+func endFailed(t *testing.T, ctx *plugindispatch.CommandContext) []string {
 	t.Helper()
 	_, err := handleCommit(ctx, commitArgs(t, "end", "held"))
 	require.ErrorIs(t, err, errCommitNotCarriedInFull)
@@ -317,7 +317,7 @@ func TestCommitWithdrawIsJudgedWhenTyped(t *testing.T) {
 
 	authorizer.denied = "send bgp * update text mp ipv6/unicast del"
 	refusal := commitRefused(t, ctx, "withdraw", "held", "route", "2001:db8::/32")
-	require.ErrorIs(t, refusal, pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, refusal, plugindispatch.ErrUnauthorized)
 	assert.Contains(t, authorizer.asked, "send bgp * update text mp ipv6/unicast del 2001:db8::/32")
 	authorizer.denied = ""
 
@@ -368,14 +368,14 @@ func TestCommitEndRacesTheOtherActions(t *testing.T) {
 		for _, line := range lines {
 			callers.Go(func() {
 				<-start
-				_, line.err = handleCommit(&pluginserver.CommandContext{Server: ctx.Server}, line.args)
+				_, line.err = handleCommit(&plugindispatch.CommandContext{Server: ctx.Server}, line.args)
 			})
 		}
 		var endErr error
 		callers.Go(func() {
 			<-start
 			for {
-				_, endErr = handleCommit(&pluginserver.CommandContext{Server: ctx.Server}, endArgs)
+				_, endErr = handleCommit(&plugindispatch.CommandContext{Server: ctx.Server}, endArgs)
 				// Each line changes the commit once, so this ends.
 				if !errors.Is(endErr, transaction.ErrCommitChanged) {
 					return
@@ -386,7 +386,7 @@ func TestCommitEndRacesTheOtherActions(t *testing.T) {
 		if round%2 == 1 { // An even round has end alone, which then always wins.
 			callers.Go(func() {
 				<-start
-				_, rollbackErr = handleCommit(&pluginserver.CommandContext{Server: ctx.Server}, rollbackArgs)
+				_, rollbackErr = handleCommit(&plugindispatch.CommandContext{Server: ctx.Server}, rollbackArgs)
 			})
 		}
 		close(start)

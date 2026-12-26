@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/secret"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/redact"
 )
@@ -28,7 +29,7 @@ func utilityServer(t *testing.T) *pluginserver.Server {
 
 func utilityCall(t *testing.T, server *pluginserver.Server, ctx context.Context, line string) (*plugin.Response, error) {
 	t.Helper()
-	return server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server,
+	return server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server,
 		Username: "reader", Authorizer: privateConfigPolicy{}, RequestContext: ctx,
 		Sender: plugin.OperatorSender()}, line)
 }

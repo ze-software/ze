@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // VALIDATES: bare `show l2tp tunnel` and bare `show l2tp session` answer the
@@ -22,7 +22,7 @@ func TestL2TPBareSingularSubjectListsTable(t *testing.T) {
 	publishFake(t, &fakeService{})
 	for _, tc := range []struct {
 		key     string
-		handler pluginserver.Handler
+		handler plugindispatch.Handler
 	}{
 		{key: "tunnels", handler: handleTunnel},
 		{key: "sessions", handler: handleSession},

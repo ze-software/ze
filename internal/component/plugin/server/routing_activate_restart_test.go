@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -38,7 +39,7 @@ func startRoutingProbe(t *testing.T, typed bool, activate func(context.Context, 
 	snapshot := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snapshot) })
 	s, _ := newLifecycleStartupServer(t)
-	require.NoError(t, s.Dispatcher().Register(routingProbeCommand, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, s.Dispatcher().Register(routingProbeCommand, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}, "routing activation output probe"))
 	events := make(chan string, 16)

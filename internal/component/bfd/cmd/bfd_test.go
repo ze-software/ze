@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -570,7 +570,7 @@ func TestBFDStage4DisplayGates(t *testing.T) {
 
 	seenShowBFD := false
 	seenShowProfile := false
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		switch rpc.WireMethod {
 		case "ze-bfd:show-sessions", "ze-bfd:show-session":
 			t.Errorf("retired wire method %q must not remain registered", rpc.WireMethod)

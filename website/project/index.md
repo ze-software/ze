@@ -12,7 +12,7 @@ Ze began as a reimplementation of ExaBGP in Go and YANG. It has grown into a net
     <a class="project-text-link" href="why-ze/">Why Ze, and where it fits <span aria-hidden="true">→</span></a>
 </section>
 <!-- source: internal/component/config/yang_schema.go -- YANGSchema -->
-<!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- CommandRegistry -->
 <!-- source: internal/component/api/rest/server.go -- registerRoutes -->
 <!-- source: internal/component/mcp/tools.go -- generateTools -->
 

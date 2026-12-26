@@ -10,7 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -19,7 +19,7 @@ import (
 // `ze-show:ip-arp` / `ze-show:neighbors` methods are gone.
 func TestShowNeighbor_RegisteredWireMethods(t *testing.T) {
 	want := map[string]bool{"ze-iface:show-neighbor": false, "ze-iface:show-arp": false}
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		switch r.WireMethod {
 		case "ze-iface:show-neighbor", "ze-iface:show-arp":
 			require.NotNil(t, r.Handler, "%s handler must not be nil", r.WireMethod)

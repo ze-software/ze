@@ -10,7 +10,7 @@ package fibdummy
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -19,8 +19,8 @@ const wireShowRoutes = "ze-fib:show-fib-dummy"
 
 // showRoutesRPC is the builtin that serves the `show fib dummy` YANG node by
 // forwarding to the fib-dummy process.
-func showRoutesRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func showRoutesRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireShowRoutes,
 		Handler:       forwardShowFIBDummy,
 		PluginCommand: cmdShowRoutes,
@@ -32,7 +32,7 @@ func showRoutesRPC() pluginserver.RPCRegistration {
 // the dispatcher rewrites a lone `counters` into `| counters` and refuses
 // every other word before this runs. The declared `| counters` operation
 // travels with the context (CommandContext.PipeOperations).
-func forwardShowFIBDummy(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowFIBDummy(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

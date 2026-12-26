@@ -7,18 +7,30 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // newTestContext creates a CommandContext with a Server (including SubscriptionManager)
 // and an optional Process. Pass nil proc for tests that need no process context.
-func newTestContext(proc *process.Process) *pluginserver.CommandContext {
+func newTestContext(proc *process.Process) *plugindispatch.CommandContext {
 	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
-	return &pluginserver.CommandContext{
+	return &plugindispatch.CommandContext{
 		Server:  server,
 		Process: proc,
 	}
+}
+
+func testSubscriptions(ctx *plugindispatch.CommandContext) *pluginserver.SubscriptionManager {
+	if ctx == nil {
+		return nil
+	}
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	if !ok || srv == nil {
+		return nil
+	}
+	return srv.Subscriptions()
 }
 
 // validSubscribeArgs returns args that ParseSubscription accepts.
@@ -79,7 +91,7 @@ func TestSubscribeNoProcess(t *testing.T) {
 // VALIDATES: Nil Server (so Subscriptions() returns nil) returns error.
 // PREVENTS: Nil pointer dereference on subscription manager access.
 func TestSubscribeNoSubscriptionManager(t *testing.T) {
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Process: process.NewProcess(plugin.PluginConfig{Name: "test"}),
 		// Server is nil, so Subscriptions() returns nil
 	}
@@ -143,7 +155,7 @@ func TestSubscribeSuccess(t *testing.T) {
 			assert.Equal(t, tt.direction, data["direction"])
 
 			// Verify subscription was actually added to the manager.
-			assert.Equal(t, 1, ctx.Subscriptions().Count(proc))
+			assert.Equal(t, 1, testSubscriptions(ctx).Count(proc))
 		})
 	}
 }
@@ -203,7 +215,7 @@ func TestUnsubscribeSuccess(t *testing.T) {
 	args := validSubscribeArgs()
 	_, err := handleSubscribe(ctx, boundArgs(t, cmdSubscribe, args...))
 	require.NoError(t, err)
-	assert.Equal(t, 1, ctx.Subscriptions().Count(proc))
+	assert.Equal(t, 1, testSubscriptions(ctx).Count(proc))
 
 	// Unsubscribe with same args.
 	resp, err := handleUnsubscribe(ctx, boundArgs(t, cmdUnsubscribe, args...))
@@ -218,7 +230,7 @@ func TestUnsubscribeSuccess(t *testing.T) {
 	assert.Equal(t, "update", data["event"])
 
 	// Verify subscription was actually removed.
-	assert.Equal(t, 0, ctx.Subscriptions().Count(proc))
+	assert.Equal(t, 0, testSubscriptions(ctx).Count(proc))
 }
 
 // TestUnsubscribeNotFound verifies handleUnsubscribe returns removed=false for missing subscription.

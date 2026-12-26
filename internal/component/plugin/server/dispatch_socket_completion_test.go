@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -46,8 +47,8 @@ func TestDispatchCommandSocketCompletesAcceptedAction(t *testing.T) {
 	proc.SetConn(ipc.NewPluginConn(engineSide, engineSide))
 
 	completed := make(chan struct{}, 2)
-	d := NewDispatcher()
-	if err := d.Register("completion test", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	if err := d.Register("completion test", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		resp := &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"result": "accepted"}}
 		resp.OnTransportComplete(func() { completed <- struct{}{} })
 		return resp, nil

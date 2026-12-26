@@ -16,6 +16,7 @@ import (
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	_ "github.com/ze-software/ze/internal/component/config/storage/yang" // request data backup and restore
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/core/ipc/yang" // request restart and reboot
 	"github.com/ze-software/ze/pkg/zefs"
@@ -68,7 +69,7 @@ func TestRestartMarkerStagingWriteFailureThroughDispatch(t *testing.T) {
 				line = "request data restore path " + artifactPath + " full"
 				wantAction, wantConfig = "restart", "replacement"
 			}
-			ctx := &server.CommandContext{Server: srv, Username: "operator", Sender: plugin.OperatorSender()}
+			ctx := &plugindispatch.CommandContext{Server: srv, Username: "operator", Sender: plugin.OperatorSender()}
 			written := storage.FailNextRestartWriteForTest(t, owner.Borrow())
 			refused, dispatchErr := srv.Dispatcher().Dispatch(ctx, line)
 			// The data RPC returns an operator error response directly. The

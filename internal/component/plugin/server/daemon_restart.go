@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -206,11 +207,11 @@ func (s *Server) SetRestartFunc(action func()) {
 //
 // The model declares no leaf for request restart, so the dispatcher refuses a
 // word typed after it (the tail judgment) before this handler runs.
-func handleDaemonRestart(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleDaemonRestart(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	if ctx == nil {
 		return daemonRestartUnavailable()
 	}
-	complete, err := ctx.Server.CaptureRestartCompletion(ctx.Context())
+	complete, err := serverOf(ctx).CaptureRestartCompletion(ctx.Context())
 	if err != nil {
 		refusal, ok := errors.AsType[*opererr.Error](err)
 		if !ok {

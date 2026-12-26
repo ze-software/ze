@@ -211,7 +211,7 @@ that shows one instance.
 refuses every other subcommand of that root.
 <!-- source: internal/component/iface/cli/main.go -- Run -->
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, RegisterInstanceCommand, AnswersInInstance -->
-<!-- source: internal/component/plugin/server/instance_command.go -- instanceRefusal -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- instanceRefusal -->
 
 The `network-instance` plugin owns the `network` block and `show network
 instance`, which lists the interfaces of each instance. A named instance runs on
@@ -386,7 +386,7 @@ client, not the daemon`, and the fix is the local `ze` command as typed when
 the command also has a local-data handler, or else the command's help
 (`show command help "<command>"`), because a daemon-only command takes no flag
 and the daemon cannot tell which words were the flag's value
-(`firstFlagToken`, `flagRefusal`, `internal/component/plugin/server/command.go`).
+(`firstFlagToken`, `flagRefusal`, `internal/component/plugin/dispatch/command.go`).
 
 Apply these tests in order. The first that answers yes places the token.
 

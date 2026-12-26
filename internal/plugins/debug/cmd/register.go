@@ -4,13 +4,13 @@ package cmd
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const cmdShowDebug = "show debug"
 
 func init() {
-	pluginserver.RegisterRPCs(RPCs()...)
+	plugindispatch.RegisterRPCs(RPCs()...)
 	command.RegisterChildBoundary(cmdShowDebug)
 	command.RegisterShape([]string{cmdShowDebug}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowDebug}, command.ColumnOrder{"name", "level", "flags", "scopes"})

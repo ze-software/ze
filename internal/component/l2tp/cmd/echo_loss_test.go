@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	l2tp "github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // This read-only DTO fixture constructs no captured session or native owner.
@@ -34,8 +34,8 @@ func (service *cqmEchoReadService) EchoState(login string) *l2tp.LoginEchoState 
 // with known nonzero, known zero and unavailable read-only quality observations.
 // MUTATION: interval presence alone emits a fabricated healthy loss for 101s.
 func TestEchoCommandKeepsMeasuredZeroAndOmitsUnknownLoss(t *testing.T) {
-	registrations := pluginserver.AllBuiltinRPCs()
-	var echo *pluginserver.RPCRegistration
+	registrations := plugindispatch.AllBuiltinRPCs()
+	var echo *plugindispatch.RPCRegistration
 	for index := range registrations {
 		if registrations[index].WireMethod == "ze-l2tp:echo" {
 			require.Nil(t, echo, "one registered command owns the wire method")

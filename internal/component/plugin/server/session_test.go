@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestPluginSessionPing verifies the plugin session ping command.
@@ -17,7 +18,7 @@ import (
 //
 // PREVENTS: Missing health check endpoint.
 func TestPluginSessionPing(t *testing.T) {
-	ctx := &CommandContext{
+	ctx := &dispatch.CommandContext{
 		Server: &Server{reactor: &mockReactor{}},
 	}
 
@@ -37,7 +38,7 @@ func TestPluginSessionPing(t *testing.T) {
 //
 // PREVENTS: Error on client disconnect cleanup.
 func TestPluginSessionBye(t *testing.T) {
-	ctx := &CommandContext{
+	ctx := &dispatch.CommandContext{
 		Server: &Server{reactor: &mockReactor{}},
 	}
 
@@ -53,7 +54,7 @@ func TestPluginSessionBye(t *testing.T) {
 //
 // PREVENTS: Plugin startup signal not being acknowledged.
 func TestPluginSessionReady(t *testing.T) {
-	ctx := &CommandContext{
+	ctx := &dispatch.CommandContext{
 		Server: &Server{reactor: &mockReactor{}},
 	}
 

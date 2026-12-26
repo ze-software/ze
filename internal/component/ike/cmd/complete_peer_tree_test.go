@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 
@@ -59,7 +60,7 @@ func TestPeerNameTabReachesLiveState(t *testing.T) {
 	require.NoError(t, err)
 	tree := yang.BuildCommandTree(schema)
 	server.WireArgCompletion(tree, func(line string) (string, error) {
-		resp, dispatchErr := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
+		resp, dispatchErr := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
 		return plugin.ResponseJSON(resp, dispatchErr)
 	})
 	completer := command.NewTreeCompleter(tree)
@@ -104,7 +105,7 @@ func TestShowIPsecPeerBothSpellings(t *testing.T) {
 
 	d := ipsecDispatcher(t)
 
-	bareResp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec")
+	bareResp, err := d.Dispatch(&plugindispatch.CommandContext{}, "show vpn ipsec")
 	require.NoError(t, err)
 	require.NotNil(t, bareResp)
 	require.Equal(t, plugin.StatusDone, bareResp.Status, bareResp.Error)
@@ -115,7 +116,7 @@ func TestShowIPsecPeerBothSpellings(t *testing.T) {
 	require.Len(t, sas, 1)
 	require.Equal(t, "east", sas[0]["peer-name"])
 
-	narrowResp, err := d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec | limit peer east")
+	narrowResp, err := d.Dispatch(&plugindispatch.CommandContext{}, "show vpn ipsec | limit peer east")
 	require.NoError(t, err)
 	require.NotNil(t, narrowResp)
 	require.Equal(t, plugin.StatusDone, narrowResp.Status, narrowResp.Error)
@@ -133,7 +134,7 @@ func TestShowIPsecPeerBothSpellings(t *testing.T) {
 	// The dispatcher judges the words before any handler runs (AC-9, AC-10):
 	// `peer name <name>` is three words where the default selector takes
 	// one, refused with the `| limit peer` form and the name kind's example.
-	_, err = d.Dispatch(&pluginserver.CommandContext{}, "show vpn ipsec peer name east")
+	_, err = d.Dispatch(&plugindispatch.CommandContext{}, "show vpn ipsec peer name east")
 	require.Error(t, err)
 	refusal, ok := errors.AsType[*opererr.Error](err)
 	require.True(t, ok, "refusal is not an operator error: %v", err)

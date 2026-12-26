@@ -7,7 +7,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -17,16 +17,16 @@ import (
 const responseKeyAction = "action"
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-ike:clear-vpn-ipsec-sa", Handler: handleClearIPsecSAAll},
-		pluginserver.RPCRegistration{WireMethod: "ze-ike:clear-vpn-ipsec-sa-peer", Handler: handleClearIPsecSAPeer, Complete: completeConfiguredPeers},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-ike:clear-vpn-ipsec-sa", Handler: handleClearIPsecSAAll},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ike:clear-vpn-ipsec-sa-peer", Handler: handleClearIPsecSAPeer, Complete: completeConfiguredPeers},
 	)
 }
 
 // handleClearIPsecSAAll answers `clear vpn ipsec sa all`. The bare
 // `clear vpn ipsec sa` reaches no handler: the dispatcher refuses it as a
 // prefix, so every SA is terminated only when the operator types all.
-func handleClearIPsecSAAll(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearIPsecSAAll(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	if len(validated.Tokens()) != 0 {
 		return &plugin.Response{Status: plugin.StatusError, Error: "clear vpn ipsec sa all: unexpected arguments; to clear one peer type clear vpn ipsec sa peer <name>"}, nil
 	}
@@ -40,7 +40,7 @@ func handleClearIPsecSAAll(_ *pluginserver.CommandContext, validated command.Val
 // handleClearIPsecSAPeer answers `clear vpn ipsec sa peer <name>`, and the
 // same command with the leaf keyword typed, `clear vpn ipsec sa peer name
 // <name>`: the YANG leaf name carries the value either way.
-func handleClearIPsecSAPeer(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearIPsecSAPeer(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	name, found := validated.Value(peerNameLeaf)
 	if !found {
 		return &plugin.Response{Status: plugin.StatusError, Error: "clear vpn ipsec sa peer: give exactly one peer name, as in clear vpn ipsec sa peer <name>"}, nil

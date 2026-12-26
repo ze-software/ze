@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -40,7 +41,7 @@ type fleetSnapshotResponse struct {
 
 func startMockSourcePlugin(
 	t *testing.T,
-	d *Dispatcher,
+	d *dispatch.Dispatcher,
 	procName string,
 	cmdName string,
 	answer func(ctx context.Context, input *rpc.ExecuteCommandInput) []byte,
@@ -56,7 +57,7 @@ func startMockSourcePlugin(
 
 	// Whether the source is hidden is its node's ze:hidden, never the
 	// registration's (AC-100).
-	results := d.Registry().Register(proc, []CommandDef{{Name: cmdName}})
+	results := d.Registry().Register(proc, []dispatch.CommandDef{{Name: cmdName}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 
@@ -98,24 +99,24 @@ func startMockSourcePlugin(
 func TestDiscoverFleetSampleSourcesFullRegistry(t *testing.T) {
 	t.Parallel()
 
-	d := NewDispatcher()
-	noop := func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	noop := func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{}`)), nil
 	}
 
-	require.NoError(t, d.RegisterWithOptions("show fleet source host", noop, "Host source", RegisterOptions{
+	require.NoError(t, d.RegisterWithOptions("show fleet source host", noop, "Host source", dispatch.RegisterOptions{
 		Hidden:   true,
 		ReadOnly: true,
 	}))
-	require.NoError(t, d.RegisterWithOptions("show fleet source iface", noop, "Iface proxy", RegisterOptions{
+	require.NoError(t, d.RegisterWithOptions("show fleet source iface", noop, "Iface proxy", dispatch.RegisterOptions{
 		Hidden:      true,
 		ReadOnly:    true,
 		PluginProxy: true,
 	}))
 	// Non-matching or multi-token commands MUST be ignored.
-	require.NoError(t, d.RegisterWithOptions("show fleet source", noop, "No owner", RegisterOptions{Hidden: true}))
-	require.NoError(t, d.RegisterWithOptions("show fleet source host extra", noop, "Multi-token", RegisterOptions{Hidden: true}))
-	require.NoError(t, d.RegisterWithOptions("show fleet", noop, "Fleet status", RegisterOptions{ReadOnly: true}))
+	require.NoError(t, d.RegisterWithOptions("show fleet source", noop, "No owner", dispatch.RegisterOptions{Hidden: true}))
+	require.NoError(t, d.RegisterWithOptions("show fleet source host extra", noop, "Multi-token", dispatch.RegisterOptions{Hidden: true}))
+	require.NoError(t, d.RegisterWithOptions("show fleet", noop, "Fleet status", dispatch.RegisterOptions{ReadOnly: true}))
 	// The source container carries ze:hidden, as `show fleet source` does in
 	// ze, so every plugin source below it is hidden through its ancestor.
 	bindCommandNodes(d.Registry(),
@@ -135,7 +136,7 @@ func TestDiscoverFleetSampleSourcesFullRegistry(t *testing.T) {
 
 	// Stopped plugin process MUST NOT be discovered.
 	stoppedProc := process.NewProcess(plugin.PluginConfig{Name: "stopped-source"})
-	res := d.Registry().Register(stoppedProc, []CommandDef{{Name: "show fleet source bgp-peer"}})
+	res := d.Registry().Register(stoppedProc, []dispatch.CommandDef{{Name: "show fleet source bgp-peer"}})
 	require.True(t, res[0].OK, res[0].Error)
 
 	// Verify operator-discovery hides every hidden plugin source while full
@@ -168,11 +169,11 @@ func TestDiscoverFleetSampleSourcesFullRegistry(t *testing.T) {
 func TestCollectFleetSampleReportMixedBuiltinAndPlugin(t *testing.T) {
 	t.Parallel()
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	s := &Server{dispatcher: d}
 
 	var observedUser string
-	require.NoError(t, d.RegisterWithOptions("show fleet source host", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("show fleet source host", func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		observedUser = ctx.Username
 		return plugin.NewResponse(plugin.StatusDone, fleetSnapshotResponse{
 			Owner: fleet.SampleOwnerHost,
@@ -181,16 +182,16 @@ func TestCollectFleetSampleReportMixedBuiltinAndPlugin(t *testing.T) {
 				{Figure: fleet.FigureCPUUsed, Unit: fleet.SampleUnitPercent, Value: 42.5},
 			},
 		}), nil
-	}, "Host source", RegisterOptions{Hidden: true, ReadOnly: true}))
+	}, "Host source", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 
 	// Builtin proxy forwarding to a running plugin over PluginConn (mirrors iface/cmd and bgp/plugins/cmd/rib).
-	require.NoError(t, d.RegisterWithOptions("show fleet source iface", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("show fleet source iface", func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		disp := ctx.Dispatcher()
 		if disp == nil {
 			return nil, errors.New("missing dispatcher on CommandContext.Server")
 		}
 		return disp.ForwardToPlugin(ctx, "show fleet source iface", nil, ctx.PeerSelector())
-	}, "Iface proxy", RegisterOptions{Hidden: true, ReadOnly: true, PluginProxy: true}))
+	}, "Iface proxy", dispatch.RegisterOptions{Hidden: true, ReadOnly: true, PluginProxy: true}))
 
 	ifaceCalls := startMockSourcePlugin(t, d, "iface", "show fleet source iface", func(context.Context, *rpc.ExecuteCommandInput) []byte {
 		return []byte(`{"owner":"iface","readings":[{"figure":"interfaces-up","unit":"count","value":4},{"figure":"traffic-in","unit":"bps","value":125000}]}`)
@@ -236,13 +237,13 @@ func TestCollectFleetSampleReportAdditiveSubscribers(t *testing.T) {
 
 	t.Run("both l2tp and pppoe present are summed", func(t *testing.T) {
 		t.Parallel()
-		d := NewDispatcher()
-		require.NoError(t, d.RegisterWithOptions("show fleet source l2tp", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		d := dispatch.NewDispatcher()
+		require.NoError(t, d.RegisterWithOptions("show fleet source l2tp", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"l2tp","readings":[{"figure":"subscriber-sessions","unit":"count","value":12}]}`)), nil
-		}, "L2TP", RegisterOptions{Hidden: true, ReadOnly: true}))
-		require.NoError(t, d.RegisterWithOptions("show fleet source pppoe", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		}, "L2TP", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
+		require.NoError(t, d.RegisterWithOptions("show fleet source pppoe", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"pppoe","readings":[{"figure":"subscriber-sessions","unit":"count","value":30}]}`)), nil
-		}, "PPPoE", RegisterOptions{Hidden: true, ReadOnly: true}))
+		}, "PPPoE", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 
 		rep, err := managedhub.CollectFleetSampleReport(t.Context(), d, now)
 		require.NoError(t, err)
@@ -253,10 +254,10 @@ func TestCollectFleetSampleReportAdditiveSubscribers(t *testing.T) {
 
 	t.Run("only l2tp present keeps measured zero", func(t *testing.T) {
 		t.Parallel()
-		d := NewDispatcher()
-		require.NoError(t, d.RegisterWithOptions("show fleet source l2tp", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		d := dispatch.NewDispatcher()
+		require.NoError(t, d.RegisterWithOptions("show fleet source l2tp", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"l2tp","readings":[{"figure":"subscriber-sessions","unit":"count","value":0}]}`)), nil
-		}, "L2TP", RegisterOptions{Hidden: true, ReadOnly: true}))
+		}, "L2TP", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 
 		rep, err := managedhub.CollectFleetSampleReport(t.Context(), d, now)
 		require.NoError(t, err)
@@ -267,10 +268,10 @@ func TestCollectFleetSampleReportAdditiveSubscribers(t *testing.T) {
 
 	t.Run("neither l2tp nor pppoe registered omits subscriber-sessions", func(t *testing.T) {
 		t.Parallel()
-		d := NewDispatcher()
-		require.NoError(t, d.RegisterWithOptions("show fleet source host", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		d := dispatch.NewDispatcher()
+		require.NoError(t, d.RegisterWithOptions("show fleet source host", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"host","readings":[{"figure":"load-1m","unit":"number","value":0.5}]}`)), nil
-		}, "Host", RegisterOptions{Hidden: true, ReadOnly: true}))
+		}, "Host", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 
 		rep, err := managedhub.CollectFleetSampleReport(t.Context(), d, now)
 		require.NoError(t, err)
@@ -290,31 +291,31 @@ func TestCollectFleetSampleReportAdditiveSubscribers(t *testing.T) {
 func TestCollectFleetSampleReportDropsMalformedFailedAndTimedOut(t *testing.T) {
 	t.Parallel()
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	// Healthy host source.
-	require.NoError(t, d.RegisterWithOptions("show fleet source host", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("show fleet source host", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"host","readings":[{"figure":"memory-used","unit":"bytes","value":1024}]}`)), nil
-	}, "Host", RegisterOptions{Hidden: true, ReadOnly: true}))
+	}, "Host", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 
 	// Malformed: wrong unit + wrong owner figure.
-	require.NoError(t, d.RegisterWithOptions("show fleet source iface", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("show fleet source iface", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"iface","readings":[{"figure":"interfaces-up","unit":"bytes","value":3}]}`)), nil
-	}, "Iface bad unit", RegisterOptions{Hidden: true, ReadOnly: true}))
+	}, "Iface bad unit", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 
 	// Malformed: mismatched owner field.
-	require.NoError(t, d.RegisterWithOptions("show fleet source bgp-peer", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("show fleet source bgp-peer", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"host","readings":[{"figure":"cpu-used","unit":"percent","value":10}]}`)), nil
-	}, "Mismatched owner", RegisterOptions{Hidden: true, ReadOnly: true}))
+	}, "Mismatched owner", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 
 	// Failing source (error response).
-	require.NoError(t, d.RegisterWithOptions("show fleet source l2tp", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("show fleet source l2tp", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusError, Error: "l2tp unavailable"}, errors.New("l2tp unavailable")
-	}, "Failing", RegisterOptions{Hidden: true, ReadOnly: true}))
+	}, "Failing", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 
 	// Out-of-domain value (cpu > 100 or negative).
-	require.NoError(t, d.RegisterWithOptions("show fleet source pppoe", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("show fleet source pppoe", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"pppoe","readings":[{"figure":"subscriber-sessions","unit":"count","value":-1}]}`)), nil
-	}, "Negative count", RegisterOptions{Hidden: true, ReadOnly: true}))
+	}, "Negative count", dispatch.RegisterOptions{Hidden: true, ReadOnly: true}))
 
 	// Timed-out plugin source (hangs until per-source deadline expires).
 	startMockSourcePlugin(t, d, "bgp-rib", "show fleet source bgp-rib", func(ctx context.Context, _ *rpc.ExecuteCommandInput) []byte {

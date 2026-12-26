@@ -44,7 +44,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage/daemonroute"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -115,7 +115,7 @@ type divergenceReverted struct {
 // handle the daemon owns, then tells the client, which takes the revert at
 // the fetch that follows. The dispatcher records the audit action its
 // registration declares once this answers.
-func handleDivergenceRevert(cmdCtx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleDivergenceRevert(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	client, version, hubVersion, refusal := revertArgs(validated)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -413,7 +413,7 @@ type divergenceAdopted struct {
 // handleDivergenceAdopt answers `update fleet divergence name <client> adopt
 // version <hash>` in the daemon. It acts on the store handle the daemon owns,
 // so the write observer of the hub's managed server tells the client.
-func handleDivergenceAdopt(cmdCtx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleDivergenceAdopt(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	client, version, refusal := adoptArgs(validated)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -448,7 +448,7 @@ func handleDivergenceAdopt(cmdCtx *pluginserver.CommandContext, validated comman
 	return &plugin.Response{Status: plugin.StatusDone, Data: adopted}, nil
 }
 
-func divergenceAuditContext(cmdCtx *pluginserver.CommandContext) (actor, surface string) {
+func divergenceAuditContext(cmdCtx *plugindispatch.CommandContext) (actor, surface string) {
 	actor = auditReceiptDefaultActor
 	surface = "system"
 	if cmdCtx == nil {

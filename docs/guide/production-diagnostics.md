@@ -1332,7 +1332,8 @@ When a stall occurs outside the 30-second cooldown window, the watchdog captures
 
 Built-in operator command handlers run with a 60-second execution deadline. A handler that does not return before its deadline is recorded in `hung-handlers`, triggers a flight-recorder capture, and raises `doctor-command-handler-hung`.
 <!-- source: internal/core/watchdog/watchdog.go -- Start, Status, defaultInterval, defaultStallThreshold, defaultCooldown, maxStallRecords, maxStackBytes -->
-<!-- source: internal/component/plugin/server/command_timeout.go -- defaultHandlerTimeout, txLockStallThreshold, invokeHandlerBounded, registerWatchdogProbes -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- DefaultHandlerTimeout, invokeHandlerBounded -->
+<!-- source: internal/component/plugin/server/command_timeout.go -- txLockStallThreshold, registerWatchdogProbes -->
 <!-- source: internal/component/cmd/show/watchdog.go -- handleShowSystemWatchdog -->
 
 ## Reload History and Operation Correlation

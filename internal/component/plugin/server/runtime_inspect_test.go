@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -311,7 +312,7 @@ func TestInspectPluginExternalMuxSuccessAndFallbacks(t *testing.T) {
 		require.NotNil(t, res)
 		assert.True(t, res.Fallback)
 		assert.Equal(t, fallbackReasonTransportError, res.FallbackReason)
-		assert.Contains(t, res.RPCError, ErrPluginConnectionClosed.Error())
+		assert.Contains(t, res.RPCError, dispatch.ErrPluginConnectionClosed.Error())
 		require.NotNil(t, res.Host)
 	})
 }

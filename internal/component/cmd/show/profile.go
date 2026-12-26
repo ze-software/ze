@@ -16,7 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/flightrec"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -48,8 +48,8 @@ var cpuProfileMu sync.Mutex
 var errCPUProfileInProgress = errors.New("CPU profile already in progress")
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod:     "ze-cmd:show-system-profile",
 			Handler:        handleShowSystemProfile,
 			HandlerTimeout: profileHandlerTimeout,
@@ -68,7 +68,7 @@ func init() {
 	)
 }
 
-func handleShowSystemProfile(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemProfile(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	profileType := profileTypeHeap
 	duration := defaultCPUProfileDuration

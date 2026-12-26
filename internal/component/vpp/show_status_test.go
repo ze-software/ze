@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestShowVPPPayloadContract verifies AC-8 wiring: `show vpp` registers
@@ -59,7 +59,7 @@ func TestShowVPPPayloadContract(t *testing.T) {
 
 	// RPC registration check.
 	foundRPC := false
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == wireShowVPP {
 			foundRPC = true
 			break

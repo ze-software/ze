@@ -14,7 +14,7 @@ package irr
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // Plugin command names -- shared with the plugin-side CommandDecl/handleCommand
@@ -42,13 +42,13 @@ func init() {
 	// entry of the plugin's.
 	command.RegisterDefaultSelector([]string{cmdShowIRRPrefix}, command.SelectByKey(limitKeyName))
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-firewall:show-irr-status",
 			Handler:       forwardShowIRR,
 			PluginCommand: cmdShowIRR,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-firewall:show-irr-prefix",
 			Handler:       forwardShowIRRPrefix,
 			PluginCommand: cmdShowIRRPrefix,
@@ -56,7 +56,7 @@ func init() {
 	)
 }
 
-func forwardShowIRR(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowIRR(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRR, args, ctx.PeerSelector())
 }
@@ -66,6 +66,6 @@ func forwardShowIRR(ctx *pluginserver.CommandContext, validated command.Validate
 // ForwardToPlugin from ctx.PipeOperations()). A word typed after the command
 // reaches it already rewritten into that pipe by the dispatcher (the default
 // selector), so no positional word is forwarded.
-func forwardShowIRRPrefix(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowIRRPrefix(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRRPrefix, nil, ctx.PeerSelector())
 }

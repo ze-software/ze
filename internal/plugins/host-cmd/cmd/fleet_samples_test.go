@@ -8,7 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -56,7 +56,7 @@ func TestHandleShowFleetSourceHost(t *testing.T) {
 	}
 
 	found := false
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == "ze-host:show-fleet-source-host" {
 			found = true
 			break

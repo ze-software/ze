@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	_ "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -74,7 +75,7 @@ func TestMCPSupportArchiveRoundTrip(t *testing.T) {
 	runner := &server{
 		username: "ai",
 		dispatch: func(ctx context.Context, _ plugin.CallerIdentity, input string) (*plugin.Response, error) {
-			return d.Dispatch(&pluginserver.CommandContext{RequestContext: ctx}, input)
+			return d.Dispatch(&plugindispatch.CommandContext{RequestContext: ctx}, input)
 		},
 	}
 

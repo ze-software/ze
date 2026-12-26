@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -26,11 +27,11 @@ const (
 
 // spelledDispatcher answers a dispatcher that holds keywordDispatcher's builtins
 // and the plugin command spelledPlugin, served by no running process.
-func spelledDispatcher(t *testing.T) *Dispatcher {
+func spelledDispatcher(t *testing.T) *dispatch.Dispatcher {
 	t.Helper()
 	d, _ := keywordDispatcher(t)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "spelling-fixture"})
-	results := d.Registry().Register(proc, []CommandDef{{Name: spelledPlugin}})
+	results := d.Registry().Register(proc, []dispatch.CommandDef{{Name: spelledPlugin}})
 	require.Len(t, results, 1)
 	require.Empty(t, results[0].Error)
 	return d
@@ -65,15 +66,15 @@ func TestAuthorizerReadsTheCommandAsSpelled(t *testing.T) {
 			d.SetAuthorizer(typed)
 			accountant := &typedAccountingCapture{}
 			d.SetAccountingHook(accountant)
-			_, err := d.Dispatch(&CommandContext{Username: "operator"}, tt.line)
-			require.ErrorIs(t, err, ErrUnauthorized)
+			_, err := d.Dispatch(&dispatch.CommandContext{Username: "operator"}, tt.line)
+			require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 			assert.Equal(t, tt.want, slices.Concat([]string{typed.command}, typed.args))
 			assert.Equal(t, [][]string{tt.want}, accountant.startTokens)
 
 			whole := &captureAuthorizer{allow: false}
 			d.SetAuthorizer(whole)
-			_, err = d.Dispatch(&CommandContext{Username: "operator"}, tt.line)
-			require.ErrorIs(t, err, ErrUnauthorized)
+			_, err = d.Dispatch(&dispatch.CommandContext{Username: "operator"}, tt.line)
+			require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 			assert.Equal(t, tt.text, whole.command)
 		})
 	}
@@ -96,28 +97,28 @@ func TestAuthorizerReadsTheCommandAsSpelled(t *testing.T) {
 // longerCommandPath find the longer command. Drop the check on a short head in
 // spellCommandWords too; the line runs as the shorter one, so the policy is asked.
 func TestSpelledPathEndsAtAQuotedSpace(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "quoted-fixture"})
-	for _, result := range d.Registry().Register(proc, []CommandDef{{Name: "show test kiosk"}, {Name: "show test kiosk detail"}}) {
+	for _, result := range d.Registry().Register(proc, []dispatch.CommandDef{{Name: "show test kiosk"}, {Name: "show test kiosk detail"}}) {
 		require.Empty(t, result.Error)
 	}
 	policy := &captureCommandArgsAuthorizer{allow: true}
 	d.SetAuthorizer(policy)
 
 	for _, typed := range []string{`show "test kiosk" detail`, `show "test kiosk"`, `"show test" kiosk detail`, `SHOW test "kiosk detail"`} {
-		_, err := d.Dispatch(&CommandContext{Username: "operator"}, typed)
-		require.ErrorIs(t, err, ErrUnknownCommand, typed)
+		_, err := d.Dispatch(&dispatch.CommandContext{Username: "operator"}, typed)
+		require.ErrorIs(t, err, dispatch.ErrUnknownCommand, typed)
 		assert.False(t, policy.structuredCalled, "%s reached the authorizer", typed)
 
 		line, err := d.ReadStreamLine(typed, command.StreamRenderingEngine)
 		require.NoError(t, err)
 		assert.Equal(t, typed, line.Text())
 	}
-	resolved, err := d.lineCommand([]string{"show", "test kiosk", "detail"})
+	resolved, err := d.LineCommand([]string{"show", "test kiosk", "detail"})
 	require.NoError(t, err)
 	assert.False(t, resolved.Known, "a quoted word was read as two words of %s", resolved.Path)
-	assert.False(t, d.longerCommandPath([]string{"show", "test kiosk", "detail"}, 1))
-	assert.True(t, d.longerCommandPath([]string{"show", "test", "kiosk", "detail"}, 1))
+	assert.False(t, d.LongerCommandPath([]string{"show", "test kiosk", "detail"}, 1))
+	assert.True(t, d.LongerCommandPath([]string{"show", "test", "kiosk", "detail"}, 1))
 }
 
 // TestStreamLineIsReadAsSpelled asks for the line the three stream routes account
@@ -132,7 +133,7 @@ func TestStreamLineIsReadAsSpelled(t *testing.T) {
 	require.NoError(t, err)
 	typed := &captureCommandArgsAuthorizer{allow: true}
 	d.SetAuthorizer(typed)
-	require.True(t, d.IsAuthorized(&CommandContext{Username: "operator"}, line.Text(), true))
+	require.True(t, d.IsAuthorized(&dispatch.CommandContext{Username: "operator"}, line.Text(), true))
 	assert.Equal(t, []string{"show", "test", "kiosk-spelling"}, slices.Concat([]string{typed.command}, typed.args))
 }
 
@@ -160,7 +161,7 @@ func TestTypedDispatchIsAuthorizedAsSpelled(t *testing.T) {
 	caller.SetRegistration(&plugin.PluginRegistration{Sends: []rpc.MessageSendDecl{{Message: "cli:" + called}}})
 
 	_, err := s.dispatchCommandArgs(t.Context(), caller, called, []string{"Edge1"}, "")
-	require.ErrorIs(t, err, ErrUnauthorized)
+	require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 	assert.Equal(t, spelledPlugin, typed.command)
 	assert.Equal(t, []string{"Edge1"}, typed.args)
 	assert.Equal(t, [][]string{{"show", "test", "kiosk-spelling", "Edge1"}}, accountant.startTokens)
@@ -183,9 +184,9 @@ func TestArgumentCompletionIsAuthorizedAsSpelled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := spelledDispatcher(t)
 			policy := &captureCommandArgsAuthorizer{allow: false}
-			ctx := &CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context(), Username: "operator", Authorizer: policy}
+			ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context(), Username: "operator", Authorizer: policy}
 			_, err := handleArgComplete(ctx, tt.typed, []string{"Edge1"}, "")
-			require.ErrorIs(t, err, ErrUnauthorized)
+			require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 			assert.Equal(t, tt.want, policy.command)
 			assert.Equal(t, []string{"Edge1"}, policy.args)
 		})
@@ -212,11 +213,11 @@ func TestWordsAfterCommandAreCutByWord(t *testing.T) {
 		{"no command", "Edge1 two", "", []string{"Edge1", "two"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := wordsAfterCommand(tt.input, tt.command)
+			got, err := dispatch.WordsAfterCommand(tt.input, tt.command)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}
-	_, err := wordsAfterCommand("show test", "show test kiosk")
+	_, err := dispatch.WordsAfterCommand("show test", "show test kiosk")
 	require.Error(t, err, "a name longer than the line was cut to no argument")
 }

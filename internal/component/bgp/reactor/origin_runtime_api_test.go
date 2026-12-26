@@ -22,6 +22,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -101,7 +102,7 @@ func (f *originRuntimeSDKFixture) stopProvider(t *testing.T, provider *process.P
 func (f *originRuntimeSDKFixture) restartProvider(t *testing.T) {
 	t.Helper()
 	f.provider.expectStop(t)
-	response, err := f.host.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: f.host}, "request plugin restart "+f.name)
+	response, err := f.host.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: f.host}, "request plugin restart "+f.name)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status, response)
 }

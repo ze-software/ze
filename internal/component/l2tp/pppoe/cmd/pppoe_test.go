@@ -17,7 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/cmd/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -108,7 +108,7 @@ func TestPPPoEClassKDisplayCommandsLimitByKey(t *testing.T) {
 
 		for _, tc := range []struct {
 			key     string
-			handler pluginserver.Handler
+			handler plugindispatch.Handler
 		}{
 			{key: "sessions", handler: handleSession},
 			{key: "interfaces", handler: handleInterfaces},

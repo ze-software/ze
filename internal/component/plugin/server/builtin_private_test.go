@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/ipc"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -20,10 +21,10 @@ func (privateAnswerPolicy) Authorize(_, _, _ string, readOnly bool) bool { retur
 // TestBuiltinPrivateReadRequiresEditAuthorization exercises the actual alias
 // loader with a show command holding private bytes, a reader and an edit owner.
 func TestBuiltinPrivateReadRequiresEditAuthorization(t *testing.T) {
-	dispatcher := NewDispatcher()
+	dispatcher := dispatch.NewDispatcher()
 	called := 0
-	registration := RPCRegistration{WireMethod: "test:private", NotReadOnly: true,
-		Handler: func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	registration := dispatch.RPCRegistration{WireMethod: "test:private", NotReadOnly: true,
+		Handler: func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			called++
 			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"private": "bytes"}}, nil
 		}}
@@ -31,16 +32,16 @@ func TestBuiltinPrivateReadRequiresEditAuthorization(t *testing.T) {
 	require.NoError(t, err)
 	paths := yang.WireMethodToPaths(model)
 	paths[registration.WireMethod] = []string{"show test private", "show test alternate"}
-	registrations := append(AllBuiltinRPCs(), registration)
-	require.NoError(t, loadBuiltinsWithAliases(dispatcher, registrations,
+	registrations := append(dispatch.AllBuiltinRPCs(), registration)
+	require.NoError(t, dispatch.LoadBuiltinsWithAliases(dispatcher, registrations,
 		paths, yang.PathToDescription(model), yang.PathToHelp(model), yang.PathToArgDefs(model), yang.BuildCommandTree(model)))
 	for _, line := range []string{"show test private", "show test alternate"} {
-		response, err := dispatcher.Dispatch(&CommandContext{Username: "reader", Authorizer: privateAnswerPolicy{}, Sender: plugin.OperatorSender()}, line)
-		require.ErrorIs(t, err, ErrUnauthorized)
+		response, err := dispatcher.Dispatch(&dispatch.CommandContext{Username: "reader", Authorizer: privateAnswerPolicy{}, Sender: plugin.OperatorSender()}, line)
+		require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 		require.Equal(t, plugin.StatusError, response.Status)
 	}
 	require.Zero(t, called)
-	response, err := dispatcher.Dispatch(&CommandContext{Username: "owner", Sender: plugin.OperatorSender()}, "show test private")
+	response, err := dispatcher.Dispatch(&dispatch.CommandContext{Username: "owner", Sender: plugin.OperatorSender()}, "show test private")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status)
 	require.Equal(t, 1, called)
@@ -48,18 +49,17 @@ func TestBuiltinPrivateReadRequiresEditAuthorization(t *testing.T) {
 
 func privateVersionRegistration(t *testing.T) string {
 	t.Helper()
-	saved := registeredRPCs
-	t.Cleanup(func() { registeredRPCs = saved })
-	registeredRPCs = append([]RPCRegistration(nil), saved...)
+	rpcs := dispatch.AllBuiltinRPCs()
 	const method = "ze-plugin:system-version-software"
 	found := false
-	for index := range registeredRPCs {
-		if registeredRPCs[index].WireMethod == method {
-			registeredRPCs[index].NotReadOnly = true
+	for index := range rpcs {
+		if rpcs[index].WireMethod == method {
+			rpcs[index].NotReadOnly = true
 			found = true
 		}
 	}
 	require.True(t, found, "the fixture needs the real server-owned version registration")
+	t.Cleanup(dispatch.SwapBuiltinRPCs(rpcs))
 	return method
 }
 
@@ -70,12 +70,12 @@ func TestLoadBuiltinsPrivateReadRequiresEditAuthorization(t *testing.T) {
 	model, err := yang.DefaultLoader()
 	require.NoError(t, err)
 	paths := yang.WireMethodToPath(model)
-	dispatcher := NewDispatcher()
-	require.NoError(t, LoadBuiltins(dispatcher, paths, yang.PathToDescription(model), yang.PathToHelp(model), yang.PathToArgDefs(model), yang.BuildCommandTree(model)))
-	response, err := dispatcher.Dispatch(&CommandContext{Username: "reader", Authorizer: privateAnswerPolicy{}, Sender: plugin.OperatorSender()}, paths[method])
-	require.ErrorIs(t, err, ErrUnauthorized)
+	dispatcher := dispatch.NewDispatcher()
+	require.NoError(t, dispatch.LoadBuiltins(dispatcher, paths, yang.PathToDescription(model), yang.PathToHelp(model), yang.PathToArgDefs(model), yang.BuildCommandTree(model)))
+	response, err := dispatcher.Dispatch(&dispatch.CommandContext{Username: "reader", Authorizer: privateAnswerPolicy{}, Sender: plugin.OperatorSender()}, paths[method])
+	require.ErrorIs(t, err, dispatch.ErrUnauthorized)
 	require.Equal(t, plugin.StatusError, response.Status)
-	response, err = dispatcher.Dispatch(&CommandContext{Username: "owner", Sender: plugin.OperatorSender()}, paths[method])
+	response, err = dispatcher.Dispatch(&dispatch.CommandContext{Username: "owner", Sender: plugin.OperatorSender()}, paths[method])
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status)
 }

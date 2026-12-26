@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/report"
@@ -56,7 +57,7 @@ func TestEmitEventRuntimeTagFilter(t *testing.T) {
 	s := &Server{
 		subscriptions:     newSubscriptionManager(),
 		engineSubscribers: newEngineEventSubscribers(),
-		dispatcher:        NewDispatcher(),
+		dispatcher:        dispatch.NewDispatcher(),
 	}
 	s.ctx, s.cancel = context.WithCancel(t.Context())
 	t.Cleanup(s.cancel)
@@ -232,7 +233,7 @@ func TestEmitEngineEventRuntimeTagFilter(t *testing.T) {
 	s := &Server{
 		subscriptions:     newSubscriptionManager(),
 		engineSubscribers: newEngineEventSubscribers(),
-		dispatcher:        NewDispatcher(),
+		dispatcher:        dispatch.NewDispatcher(),
 	}
 	s.ctx, s.cancel = context.WithCancel(t.Context())
 	t.Cleanup(s.cancel)

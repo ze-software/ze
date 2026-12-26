@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/env"
@@ -243,7 +244,7 @@ func TestRestartUsesOutgoingConfigureBudget(t *testing.T) {
 					answer <- s.restartPlugin(name)
 					return
 				}
-				response, err := handlePluginRestart(&CommandContext{Server: s}, commandtest.Args("name", name))
+				response, err := handlePluginRestart(&dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 				if err == nil && response.Status != plugin.StatusDone {
 					err = &rpc.RPCCallError{Message: response.Error}
 				}

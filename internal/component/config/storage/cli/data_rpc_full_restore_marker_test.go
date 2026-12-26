@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -42,7 +43,7 @@ func TestFullRestoreGRMarkerAdmission(t *testing.T) {
 	})
 	path := dataArtifact(t, "router.conf", "replacement")
 	dispatcher := fullRestoreDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server, Username: "operator", Sender: zePlugin.OperatorSender()}
+	ctx := &plugindispatch.CommandContext{Server: server, Username: "operator", Sender: zePlugin.OperatorSender()}
 	resp, err := dispatcher.Dispatch(ctx, "request data restore path "+path+".absent full")
 	require.NoError(t, err)
 	require.Equal(t, zePlugin.StatusError, resp.Status)

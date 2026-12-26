@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 )
 
@@ -27,13 +28,13 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 	command.RegisterColumns([]string{pluginCmdPath}, command.ColumnOrder{"name", "state"})
 	command.RegisterAddressFields([]string{pluginCmdPath}, "name")
 
-	d := NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions("show unified visible", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions("show unified visible", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Visible builtin", RegisterOptions{ReadOnly: true, Description: "Long builtin explanation"}))
-	require.NoError(t, d.RegisterWithOptions("show unified hidden", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	}, "Visible builtin", dispatch.RegisterOptions{ReadOnly: true, Description: "Long builtin explanation"}))
+	require.NoError(t, d.RegisterWithOptions("show unified hidden", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Hidden builtin", RegisterOptions{ReadOnly: true, Hidden: true}))
+	}, "Hidden builtin", dispatch.RegisterOptions{ReadOnly: true, Hidden: true}))
 
 	pm := process.NewProcessManager(nil)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "unified-fixture"})
@@ -44,7 +45,7 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 		commandNodeFixture{path: "show unified visible", summary: "Visible builtin"},
 		commandNodeFixture{path: "show unified hidden", hidden: true, argument: "probe"},
 	)
-	results := d.Registry().Register(proc, []CommandDef{{
+	results := d.Registry().Register(proc, []dispatch.CommandDef{{
 		Name:    pluginCmdPath,
 		Timeout: 7 * time.Second,
 	}})
@@ -53,7 +54,7 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 
 	s := &Server{dispatcher: d}
 	s.procManager.Store(pm)
-	ctx := &CommandContext{Server: s}
+	ctx := &dispatch.CommandContext{Server: s}
 
 	t.Run("CommandHelpResponse carries superset fields for plugin command", func(t *testing.T) {
 		resp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, pluginCmdPath), leafName)
@@ -128,7 +129,7 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 		require.NoError(t, err)
 		data, ok := resp.Data.(plugin.Map)
 		require.True(t, ok)
-		completions, ok := data[fieldCompletions].([]Completion)
+		completions, ok := data[fieldCompletions].([]dispatch.Completion)
 		require.True(t, ok)
 		var names []string
 		for _, c := range completions {
@@ -156,7 +157,7 @@ func TestUnifiedSystemAndMetaProducers(t *testing.T) {
 		require.NoError(t, err)
 		data, ok := resp.Data.(plugin.Map)
 		require.True(t, ok)
-		assert.Equal(t, APIVersion, data["api-version"])
+		assert.Equal(t, dispatch.APIVersion, data["api-version"])
 		assert.Contains(t, data, "version")
 		assert.Contains(t, data, "build-date")
 	})

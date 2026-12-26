@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -31,50 +32,50 @@ func TestLoneMissingArgumentDaemonRoutes(t *testing.T) {
 	complete := append(append([]string{}, args...), "hold-time", "30")
 	t.Run("dispatcher", func(t *testing.T) {
 		called := 0
-		d := NewDispatcher()
-		require.NoError(t, d.RegisterWithOptions(routeFaultsPath, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		d := dispatch.NewDispatcher()
+		require.NoError(t, d.RegisterWithOptions(routeFaultsPath, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			called++
 			return &plugin.Response{Status: plugin.StatusDone}, nil
-		}, "Show argument correction", RegisterOptions{ReadOnly: true, ArgDefs: []command.ArgDef{
+		}, "Show argument correction", dispatch.RegisterOptions{ReadOnly: true, ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewUintArg("asn", 32, nil, command.ArgOptions{Mandatory: true})),
 			commandtest.Must(command.NewUintArg("hold-time", 16, nil, command.ArgOptions{Mandatory: true})),
 			commandtest.Must(command.NewStringArg("router-id", nil, nil, command.ArgOptions{})),
 		}}))
-		response, err := d.Dispatch(&CommandContext{}, line)
+		response, err := d.Dispatch(&dispatch.CommandContext{}, line)
 		requireDaemonLoneMissingArgument(t, err)
 		require.NotNil(t, response)
 		assert.Equal(t, plugin.StatusError, response.Status)
 		assert.Equal(t, err.Error(), response.Error)
 		assert.Zero(t, called)
-		response, err = d.Dispatch(&CommandContext{}, line+" hold-time 30")
+		response, err = d.Dispatch(&dispatch.CommandContext{}, line+" hold-time 30")
 		require.NoError(t, err)
 		require.NotNil(t, response)
 		assert.Equal(t, plugin.StatusDone, response.Status)
 		assert.Equal(t, 1, called)
 	})
 	t.Run("plugin-process", func(t *testing.T) {
-		d := NewDispatcher()
-		registered := &RegisteredCommand{Name: routeFaultsPath, LowerName: routeFaultsPath}
+		d := dispatch.NewDispatcher()
+		registered := &dispatch.RegisteredCommand{Name: routeFaultsPath, LowerName: routeFaultsPath}
 		response, err := d.routeToProcess(nil, registered, args, "*")
 		requireDaemonLoneMissingArgument(t, err)
 		require.NotNil(t, response)
 		assert.Equal(t, err.Error(), response.Error)
 		_, err = d.routeToProcess(nil, registered, complete, "*")
-		assert.ErrorIs(t, err, ErrPluginProcessNotRunning)
+		assert.ErrorIs(t, err, dispatch.ErrPluginProcessNotRunning)
 	})
 	t.Run("subsystem", func(t *testing.T) {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		handler := NewSubsystemHandler(SubsystemConfig{Name: "test"})
 		handler.commands = []string{routeFaultsPath}
-		_, err := d.dispatchSubsystem(&CommandContext{}, handler, line)
+		_, err := d.DispatchSubsystem(&dispatch.CommandContext{}, handler, line)
 		requireDaemonLoneMissingArgument(t, err)
-		_, err = d.dispatchSubsystem(&CommandContext{}, handler, line+" hold-time 30")
+		_, err = d.DispatchSubsystem(&dispatch.CommandContext{}, handler, line+" hold-time 30")
 		assert.ErrorIs(t, err, ErrSubsystemNotRunning)
 	})
 	t.Run("RPC-wrapper", func(t *testing.T) {
 		called := 0
-		s := &Server{dispatcher: NewDispatcher()}
-		handler := s.wrapHandler(func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		s := &Server{dispatcher: dispatch.NewDispatcher()}
+		handler := s.wrapHandler(func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			called++
 			return &plugin.Response{Status: plugin.StatusDone}, nil
 		}, routeFaultsPath, true)
@@ -96,20 +97,12 @@ func TestLoneMissingArgumentDaemonRoutes(t *testing.T) {
 		assert.Equal(t, 1, called)
 	})
 	t.Run("SSH-streaming", func(t *testing.T) {
-		streamingHandlersMu.Lock()
-		saved := streamingHandlers
-		streamingHandlers = make(map[string]streamingRegistration)
-		streamingHandlersMu.Unlock()
-		t.Cleanup(func() {
-			streamingHandlersMu.Lock()
-			streamingHandlers = saved
-			streamingHandlersMu.Unlock()
-		})
 		called := 0
-		RegisterStreamingHandler(routeFaultsPath, OneShotSample, func(context.Context, *Server, io.Writer, string, command.ValidatedArgs) error {
+		dispatch.RegisterStreamingHandler(routeFaultsPath, dispatch.OneShotSample, func(context.Context, dispatch.Runtime, io.Writer, string, command.ValidatedArgs) error {
 			called++
 			return nil
 		})
+		t.Cleanup(func() { dispatch.UnregisterStreamingHandler(routeFaultsPath) })
 		handler, _, err := lookupStreamingLine(line)
 		requireDaemonLoneMissingArgument(t, err)
 		assert.Nil(t, handler)

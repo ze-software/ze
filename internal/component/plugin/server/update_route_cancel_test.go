@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -24,14 +25,14 @@ func TestUpdateRouteSocketCancellationJoinsCommandMutation(t *testing.T) {
 	entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	releaseHandler := sync.OnceFunc(func() { close(release) })
 	defer releaseHandler()
-	dispatcher := NewDispatcher()
-	require.NoError(t, dispatcher.RegisterWithOptions("send bgp", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	dispatcher := dispatch.NewDispatcher()
+	require.NoError(t, dispatcher.RegisterWithOptions("send bgp", func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		close(entered)
 		<-ctx.Context().Done()
 		close(canceled)
 		<-release
 		return nil, ctx.Context().Err()
-	}, "send bgp", RegisterOptions{ArgDefs: freeTextArgs()}))
+	}, "send bgp", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}))
 	host := &Server{ctx: work, dispatcher: dispatcher, subscriptions: newSubscriptionManager()}
 	proc := nativeOwnerProcess(t, host)
 	client, engine := net.Pipe()
@@ -97,7 +98,7 @@ func TestUpdateRouteLegacyDeadlineKeepsOrdinaryReceiverContract(t *testing.T) {
 func TestOriginProducerContextCapturesOriginalProcess(t *testing.T) {
 	host := &Server{ctx: t.Context()}
 	proc := nativeOwnerProcess(t, host)
-	command := &CommandContext{Server: host, Process: proc, RequestContext: t.Context(), Sender: plugin.SenderOf(proc.Name())}
+	command := &dispatch.CommandContext{Server: host, Process: proc, RequestContext: t.Context(), Sender: plugin.SenderOf(proc.Name())}
 	owner, err := plugin.OriginProducerFromContext(command.OriginContext())
 	require.NoError(t, err)
 	original, err := proc.SelectedOwner()

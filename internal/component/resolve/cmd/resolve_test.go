@@ -10,7 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/resolve"
 )
 
@@ -163,7 +163,7 @@ func TestDnsResult_SingleRecord(t *testing.T) {
 // handlerEntry is a table entry for nil-resolver guard tests.
 type handlerEntry struct {
 	name    string
-	handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+	handler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 	args    []string // valid args that would succeed with a real resolver
 	errMsg  string   // expected error message substring
 }

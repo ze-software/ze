@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
@@ -39,7 +40,7 @@ func TestClearOutProxyPreservesCapturedOwnerExclusion(t *testing.T) {
 	host, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
-	for _, result := range host.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdRibClearOut}, {Name: cmdRibClearOutExcludingOwner}}) {
+	for _, result := range host.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdRibClearOut}, {Name: cmdRibClearOutExcludingOwner}}) {
 		require.True(t, result.OK)
 	}
 	for _, line := range []string{
@@ -48,7 +49,7 @@ func TestClearOutProxyPreservesCapturedOwnerExclusion(t *testing.T) {
 		cmdRibClearOut + " owner",
 		cmdRibClearOut + " * family ipv4/unicast",
 	} {
-		_, err = host.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: host, Sender: plugin.OperatorSender()}, line)
-		require.ErrorIs(t, err, pluginserver.ErrPluginProcessNotRunning, "actual model/proxy handoff: %s", line)
+		_, err = host.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: host, Sender: plugin.OperatorSender()}, line)
+		require.ErrorIs(t, err, plugindispatch.ErrPluginProcessNotRunning, "actual model/proxy handoff: %s", line)
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
@@ -64,7 +64,7 @@ func publishMatchTestService(t *testing.T, snapshot l2tp.Snapshot) (*sessionTear
 func TestClearSessionByUserTearsDownTheOneMatchingOriginal(t *testing.T) {
 	snapshot, births := matchTestSessions(t, false)
 	service, capture := publishMatchTestService(t, snapshot)
-	ctx := &pluginserver.CommandContext{RequestContext: t.Context()}
+	ctx := &plugindispatch.CommandContext{RequestContext: t.Context()}
 	response, err := handleSessionTeardownUser(ctx, commandtest.Args("alice@example.net", "reason", "maintenance", "window", "cause", "6"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status, response.Error)
@@ -87,7 +87,7 @@ func TestClearSessionByUserTearsDownTheOneMatchingOriginal(t *testing.T) {
 func TestClearSessionByUserRefusesSeveralMatchesAndClearsNone(t *testing.T) {
 	snapshot, births := matchTestSessions(t, true)
 	service, capture := publishMatchTestService(t, snapshot)
-	ctx := &pluginserver.CommandContext{RequestContext: t.Context()}
+	ctx := &plugindispatch.CommandContext{RequestContext: t.Context()}
 	response, err := handleSessionTeardownUser(ctx, commandtest.Args("alice@example.net"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, response.Status)
@@ -107,7 +107,7 @@ func TestClearSessionByUserOrAddressRefusesNoMatch(t *testing.T) {
 	snapshot, _ := matchTestSessions(t, false)
 	for _, test := range []struct {
 		name    string
-		handler func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
+		handler func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error)
 		value   string
 		problem string
 	}{
@@ -116,7 +116,7 @@ func TestClearSessionByUserOrAddressRefusesNoMatch(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			service, capture := publishMatchTestService(t, snapshot)
-			ctx := &pluginserver.CommandContext{RequestContext: t.Context()}
+			ctx := &plugindispatch.CommandContext{RequestContext: t.Context()}
 			response, err := test.handler(ctx, commandtest.Args(test.value))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusError, response.Status)
@@ -133,7 +133,7 @@ func TestClearSessionByUserOrAddressRefusesNoMatch(t *testing.T) {
 func TestClearSessionByAddressTearsDownTheSessionHoldingIt(t *testing.T) {
 	snapshot, births := matchTestSessions(t, false)
 	service, capture := publishMatchTestService(t, snapshot)
-	ctx := &pluginserver.CommandContext{RequestContext: t.Context()}
+	ctx := &plugindispatch.CommandContext{RequestContext: t.Context()}
 	response, err := handleSessionTeardownAddress(ctx, commandtest.Args("192.0.2.11"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status, response.Error)
@@ -179,7 +179,7 @@ func TestClearSessionByUserOrAddressRefusesMalformedInput(t *testing.T) {
 func TestClearSessionByUserOrAddressCompletesLiveValues(t *testing.T) {
 	snapshot, _ := matchTestSessions(t, true)
 	publishMatchTestService(t, snapshot)
-	values := func(candidates []pluginserver.Completion) []string {
+	values := func(candidates []plugindispatch.Completion) []string {
 		var out []string
 		for _, candidate := range candidates {
 			out = append(out, candidate.Value)

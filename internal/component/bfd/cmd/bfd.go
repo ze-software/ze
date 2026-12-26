@@ -26,7 +26,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bfd/yang" // register ze-bfd-cmd.yang + ze-bfd-api.yang
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -128,12 +128,12 @@ func init() {
 	})
 	command.RegisterDefaultSelector([]string{cmdShowBFDProfile}, command.SelectByKey(limitKeyName))
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-bfd:show-bfd",
 			Handler:    handleShowBFD,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-bfd:show-profile",
 			Handler:    handleShowProfile,
 		},
@@ -146,7 +146,7 @@ func init() {
 // envelope. The dispatcher judges every word typed after the command
 // (command.CanonicalLine) and the address by its ip-address kind, so no
 // positional word reaches this handler.
-func handleShowBFD(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowBFD(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()
 	addresses := command.PipeKeyValues(ops, pipeOpLimit, limitKeyAddress)
 	if len(addresses) > 1 {
@@ -311,7 +311,7 @@ func formatShowBFDSummary(sessions []bfdapi.SessionState) *plugin.Response {
 // after the command is that name (the dispatcher's default selector). An
 // unknown profile is refused, listing the configured profile names, so an
 // unknown name never answers an empty table.
-func handleShowProfile(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowProfile(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
 	if len(names) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(

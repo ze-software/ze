@@ -16,7 +16,7 @@ import (
 	l2tppkg "github.com/ze-software/ze/internal/component/l2tp"
 	_ "github.com/ze-software/ze/internal/component/l2tp/cmd/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -90,7 +90,7 @@ func TestFleetSourceL2TPSchemaAndRegistration(t *testing.T) {
 	require.Empty(t, command.NewTreeCompleter(tree).Complete("show fleet source "))
 
 	found := false
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == wireFleetSourceL2TP {
 			found = true
 			require.NotNil(t, reg.Handler)

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -50,7 +51,7 @@ func TestConcurrentPluginDispatch(t *testing.T) {
 	// Create a minimal server with a codec handler that uses the barrier.
 	s := &Server{
 		subscriptions: newSubscriptionManager(),
-		dispatcher:    NewDispatcher(),
+		dispatcher:    dispatch.NewDispatcher(),
 		rpcHandlers: map[string]func(json.RawMessage) (any, error){
 			"test:barrier": func(_ json.RawMessage) (any, error) { //nolint:unparam // test stub always succeeds
 				barrier.Done() // signal arrival

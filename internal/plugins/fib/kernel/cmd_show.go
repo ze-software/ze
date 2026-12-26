@@ -10,7 +10,7 @@ package fibkernel
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -23,8 +23,8 @@ const (
 
 // showKernelRPC is the builtin that serves the `show fib kernel` YANG node by
 // forwarding to the fib-kernel process.
-func showKernelRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func showKernelRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireShowKernel,
 		Handler:       forwardShowKernel,
 		PluginCommand: cmdShowKernel,
@@ -34,7 +34,7 @@ func showKernelRPC() pluginserver.RPCRegistration {
 // forwardShowKernel forwards `show fib kernel` to the fib-kernel process. It
 // reads no word typed after the command: the YANG node declares no leaf, so
 // the dispatcher refuses every such word before this runs.
-func forwardShowKernel(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowKernel(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

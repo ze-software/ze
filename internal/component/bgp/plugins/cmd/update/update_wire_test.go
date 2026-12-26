@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
@@ -416,7 +417,7 @@ func TestParseUpdateWire_MultipleAttrSetError(t *testing.T) {
 // PREVENTS: Handler integration failures.
 func TestHandleUpdateHex_Integration(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "10.0.0.1",
 	}
@@ -450,7 +451,7 @@ func TestHandleUpdateHex_Integration(t *testing.T) {
 // PREVENTS: Handler integration failures.
 func TestHandleUpdateB64_Integration(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "10.0.0.1",
 	}
@@ -481,7 +482,7 @@ func TestHandleUpdateB64_Integration(t *testing.T) {
 // PREVENTS: Withdrawal failures.
 func TestHandleUpdateHex_WithdrawOnly(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "10.0.0.1",
 	}
@@ -506,7 +507,7 @@ func TestHandleUpdateHex_WithdrawOnly(t *testing.T) {
 // PREVENTS: Missing operations.
 func TestHandleUpdateHex_MixedAddDel(t *testing.T) {
 	reactor := &mockReactor{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "10.0.0.1",
 	}

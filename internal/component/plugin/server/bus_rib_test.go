@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -634,25 +635,25 @@ func TestCreatedPeerGrantAndInheritedRIB(t *testing.T) {
 	assert.False(t, g.MaySend(otherAddr.String(), "script1", "update"))
 
 	// PermitSenderPeer allows script1 to delete created peer, denies other peer and denies script3.
-	cmdCtx := func(procName string) *CommandContext {
-		return &CommandContext{
+	cmdCtx := func(procName string) *dispatch.CommandContext {
+		return &dispatch.CommandContext{
 			Server:        srv,
 			Sender:        plugin.SenderOf(procName),
 			BusCLIMessage: "cli:delete bgp peer",
 		}
 	}
-	resp, err := PermitSenderPeer(cmdCtx("script1"), createdAddr)
+	resp, err := dispatch.PermitSenderPeer(cmdCtx("script1"), createdAddr)
 	assert.NoError(t, err)
 	assert.Nil(t, resp)
 
-	_, err = PermitSenderPeer(cmdCtx("script1"), otherAddr)
+	_, err = dispatch.PermitSenderPeer(cmdCtx("script1"), otherAddr)
 	assert.Error(t, err, "creator must stay refused for peers it did not create")
 
-	_, err = PermitSenderPeer(cmdCtx("script3"), createdAddr)
+	_, err = dispatch.PermitSenderPeer(cmdCtx("script3"), createdAddr)
 	assert.Error(t, err, "non-granted endpoint must stay refused for created peer")
 
 	// Grant covers target only: script2 does not allow cli:delete bgp peer -> refused!
-	_, err = PermitSenderPeer(cmdCtx("script2"), createdAddr)
+	_, err = dispatch.PermitSenderPeer(cmdCtx("script2"), createdAddr)
 	assert.Error(t, err, "creation grant must not widen endpoint's send > allow list")
 
 	// No receive grant was added for created peer when endpoint restricted receive > from.

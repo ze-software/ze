@@ -19,6 +19,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -156,7 +157,7 @@ func clearOutSentScenarioOutcome(t *testing.T, mode string, held, cancelHeld boo
 	commandCtx, cancelCommand := context.WithCancel(ctx)
 	defer cancelCommand()
 	go func() {
-		response, err := srv.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: srv,
+		response, err := srv.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: srv,
 			RequestContext: commandCtx, Sender: plugin.OperatorSender()}, "clear bgp rib out 127.0.0.1")
 		if err == nil {
 			if response == nil {

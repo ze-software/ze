@@ -451,7 +451,7 @@ first 5` prints five rows and the counters of the whole answer. A walk that
 failed before its end states no counter, because a count of the rows that
 arrived would read as the table's.
 <!-- source: internal/component/command/provider_finisher.go -- RegisterProviderAnswerFinisher, ProviderAnswerFinisher -->
-<!-- source: internal/component/plugin/server/provider_finish.go -- finishProviderAnswer, finishedRecords -->
+<!-- source: internal/component/plugin/dispatch/provider_finish.go -- finishProviderAnswer, finishedRecords -->
 <!-- source: internal/component/sysrib/show_rib_finisher.go -- showRIBFinisher -->
 
 The answer is the provider's, so it renders by the declarations of the
@@ -466,9 +466,9 @@ names and the generics it admits. There is no fallback to the command's
 declarations, so `show rib ospf | fast-reroute | resolve` names the OSPF
 `backup`, which only `show ospf rib` declares as an address, and a provider
 whose hidden command declares no address field gets `| resolve` refused.
-<!-- source: internal/component/plugin/server/provider_forward.go -- Dispatcher.forwardToProvider, withoutProviderSelection -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- Dispatcher.forwardToProvider, withoutProviderSelection -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain, pipePartition.renderCommand, pipePartition.renderStyle -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch, CommandContext.RendersResidualChain -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch, CommandContext.RendersResidualChain -->
 
 The canonical line puts the protocol first. Every `| limit` stage narrows the
 command's data before any view, so the order of the `| limit` stages changes

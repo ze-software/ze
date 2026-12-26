@@ -13,12 +13,12 @@ package watchdog
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // commandRPCs binds each YANG wire method to the handler that forwards it.
-func commandRPCs() []pluginserver.RPCRegistration {
-	return []pluginserver.RPCRegistration{
+func commandRPCs() []plugindispatch.RPCRegistration {
+	return []plugindispatch.RPCRegistration{
 		{WireMethod: "ze-bgp:watchdog-announce", Handler: forwardWatchdogAnnounce, PluginCommand: commandRequestWatchdogAnnounce},
 		{WireMethod: "ze-bgp:watchdog-withdraw", Handler: forwardWatchdogWithdraw, PluginCommand: commandRequestWatchdogWithdraw},
 		{WireMethod: "ze-bgp:watchdog-give", Handler: forwardWatchdogGive, PluginCommand: commandRequestWatchdogGive},
@@ -26,18 +26,18 @@ func commandRPCs() []pluginserver.RPCRegistration {
 	}
 }
 
-func forwardWatchdogAnnounce(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardWatchdogAnnounce(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, commandRequestWatchdogAnnounce, validated.Tokens(), ctx.PeerSelector())
 }
 
-func forwardWatchdogWithdraw(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardWatchdogWithdraw(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, commandRequestWatchdogWithdraw, validated.Tokens(), ctx.PeerSelector())
 }
 
-func forwardWatchdogGive(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardWatchdogGive(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, commandRequestWatchdogGive, validated.Tokens(), ctx.PeerSelector())
 }
 
-func forwardWatchdogForget(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardWatchdogForget(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, commandRequestWatchdogForget, validated.Tokens(), ctx.PeerSelector())
 }

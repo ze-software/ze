@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -76,7 +77,7 @@ func TestRefusalNamesItsReason(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 
-	s := &Server{dispatcher: NewDispatcher(), subscriptions: newSubscriptionManager()}
+	s := &Server{dispatcher: dispatch.NewDispatcher(), subscriptions: newSubscriptionManager()}
 	s.ctx, s.cancel = context.WithCancel(t.Context())
 	t.Cleanup(s.cancel)
 
@@ -84,7 +85,7 @@ func TestRefusalNamesItsReason(t *testing.T) {
 	undeclared := process.NewProcess(plugin.PluginConfig{Name: "gate-undeclared"})
 	undeclared.SetRegistration(&plugin.PluginRegistration{})
 	undeclaredPath := plugin.EndpointPath(undeclared.Name())
-	beforeUndeclared := BusSendRefusedCount(undeclaredPath, busMsgSystemRIBInstall)
+	beforeUndeclared := dispatch.BusSendRefusedCount(undeclaredPath, busMsgSystemRIBInstall)
 
 	_, err := s.dispatchPluginRPCDirect(t.Context(), undeclared, rpc.MethodRouteInstall, json.RawMessage(`{"routes":[]}`))
 	require.Error(t, err)
@@ -94,7 +95,7 @@ func TestRefusalNamesItsReason(t *testing.T) {
 	assert.Contains(t, err.Error(), "show config running | implied")
 	assert.Contains(t, err.Error(), "show plugin conformance")
 	assert.NotContains(t, err.Error(), "set bus endpoint", "undeclared refusal must not suggest a config allow line")
-	assert.Equal(t, beforeUndeclared+1, BusSendRefusedCount(undeclaredPath, busMsgSystemRIBInstall))
+	assert.Equal(t, beforeUndeclared+1, dispatch.BusSendRefusedCount(undeclaredPath, busMsgSystemRIBInstall))
 
 	// Verify CodeDoctorPluginRequestRefused was raised on the report bus.
 	foundDoctor := false
@@ -127,8 +128,8 @@ func TestRefusalNamesItsReason(t *testing.T) {
 		},
 	})
 	opsPath := plugin.EndpointPath("ops")
-	beforeCLI := BusSendRefusedCount(opsPath, "cli:clear bgp peer")
-	beforeRIB := BusSendRefusedCount(opsPath, busMsgSystemRIBInstall)
+	beforeCLI := dispatch.BusSendRefusedCount(opsPath, "cli:clear bgp peer")
+	beforeRIB := dispatch.BusSendRefusedCount(opsPath, busMsgSystemRIBInstall)
 
 	_, err = s.dispatchPluginRPCDirect(t.Context(), ops, rpc.MethodDispatchCommand, json.RawMessage(`{"command":"clear bgp peer"}`))
 	require.Error(t, err)
@@ -136,7 +137,7 @@ func TestRefusalNamesItsReason(t *testing.T) {
 	assert.Contains(t, err.Error(), "cli:clear bgp peer")
 	assert.Contains(t, err.Error(), "send allow-list")
 	assert.Contains(t, err.Error(), `set bus endpoint ops send allow "cli:clear bgp peer"`)
-	assert.Equal(t, beforeCLI+1, BusSendRefusedCount(opsPath, "cli:clear bgp peer"))
+	assert.Equal(t, beforeCLI+1, dispatch.BusSendRefusedCount(opsPath, "cli:clear bgp peer"))
 
 	_, err = s.dispatchPluginRPCDirect(t.Context(), ops, rpc.MethodRouteInstall, json.RawMessage(`{"routes":[]}`))
 	require.Error(t, err)
@@ -144,10 +145,10 @@ func TestRefusalNamesItsReason(t *testing.T) {
 	assert.Contains(t, err.Error(), busMsgSystemRIBInstall)
 	assert.Contains(t, err.Error(), "send allow-list")
 	assert.Contains(t, err.Error(), "set bus endpoint ops send allow system-rib:route-install")
-	assert.Equal(t, beforeRIB+1, BusSendRefusedCount(opsPath, busMsgSystemRIBInstall))
+	assert.Equal(t, beforeRIB+1, dispatch.BusSendRefusedCount(opsPath, busMsgSystemRIBInstall))
 
 	// Reason 3: target not covered by to/from list.
-	targetErr := FormatBusTargetRefusal("/bus/endpoint/rs", "/proto/entry/edge1", busMsgBGPUpdate, "bus > endpoint rs > send > to")
+	targetErr := dispatch.FormatBusTargetRefusal("/bus/endpoint/rs", "/proto/entry/edge1", busMsgBGPUpdate, "bus > endpoint rs > send > to")
 	require.NotNil(t, targetErr)
 	assert.Contains(t, targetErr.Error(), "/bus/endpoint/rs")
 	assert.Contains(t, targetErr.Error(), "/proto/entry/edge1")
@@ -170,7 +171,7 @@ func TestEmitNeedsARegisteredSend(t *testing.T) {
 	s := &Server{
 		subscriptions:     newSubscriptionManager(),
 		engineSubscribers: newEngineEventSubscribers(),
-		dispatcher:        NewDispatcher(),
+		dispatcher:        dispatch.NewDispatcher(),
 	}
 	s.ctx, s.cancel = context.WithCancel(t.Context())
 	t.Cleanup(s.cancel)
@@ -188,13 +189,13 @@ func TestEmitNeedsARegisteredSend(t *testing.T) {
 	unauth := process.NewProcess(plugin.PluginConfig{Name: "gate-unauth-emitter"})
 	unauth.SetRegistration(&plugin.PluginRegistration{})
 	unauthPath := plugin.EndpointPath(unauth.Name())
-	beforeRefused := BusSendRefusedCount(unauthPath, testMsgAcmeAlert)
+	beforeRefused := dispatch.BusSendRefusedCount(unauthPath, testMsgAcmeAlert)
 
 	delivered, err := s.deliverEvent(unauth, testNSAcme, "alert", "", "", `{"detail":"unauth"}`)
 	require.Error(t, err)
 	assert.Zero(t, delivered)
 	assert.Contains(t, err.Error(), testMsgAcmeAlert)
-	assert.Equal(t, beforeRefused+1, BusSendRefusedCount(unauthPath, testMsgAcmeAlert))
+	assert.Equal(t, beforeRefused+1, dispatch.BusSendRefusedCount(unauthPath, testMsgAcmeAlert))
 
 	// Declared emitter succeeds and any spoofed "sender" field is overwritten
 	// with the authenticated endpoint path.
@@ -259,18 +260,18 @@ func TestUpdateRouteRestrictsToUpdateSubcommands(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	d.SetAuthorizer(authz.StoreAuthorizer{Store: authz.NewStore()})
 
 	dispatched := 0
-	require.NoError(t, d.RegisterWithOptions("send bgp", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("send bgp", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		dispatched++
 		return &plugin.Response{Status: plugin.StatusDone, Data: &plugin.RouteResult{Announced: 1}}, nil
-	}, "send test route", RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
-	require.NoError(t, d.RegisterWithOptions("request peer", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	}, "send test route", dispatch.RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
+	require.NoError(t, d.RegisterWithOptions("request peer", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		dispatched++
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "request test marker", RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
+	}, "request test marker", dispatch.RegisterOptions{AcceptsDestinationSession: true, ArgDefs: freeTextArgs()}))
 
 	s := &Server{dispatcher: d, subscriptions: newSubscriptionManager()}
 	s.ctx, s.cancel = context.WithCancel(t.Context())
@@ -374,7 +375,7 @@ func TestBatchValidateGatedOnBothTransports(t *testing.T) {
 			mode = "direct"
 		}
 		t.Run(mode, func(t *testing.T) {
-			d := NewDispatcher()
+			d := dispatch.NewDispatcher()
 			d.SetAuthorizer(authz.StoreAuthorizer{Store: authz.NewStore()})
 			s := &Server{dispatcher: d, subscriptions: newSubscriptionManager()}
 			s.ctx, s.cancel = context.WithCancel(t.Context())
@@ -503,7 +504,7 @@ func TestBatchValidateGatedOnBothTransports(t *testing.T) {
 //     receptions and engine-emitted events enforce compiled receive filters.
 func TestBusOpGateWave1Security(t *testing.T) {
 	t.Run("S1_peer_scoped_emit_cannot_spoof_peer", func(t *testing.T) {
-		s := &Server{dispatcher: NewDispatcher(), subscriptions: newSubscriptionManager()}
+		s := &Server{dispatcher: dispatch.NewDispatcher(), subscriptions: newSubscriptionManager()}
 		s.ctx, s.cancel = context.WithCancel(t.Context())
 		t.Cleanup(s.cancel)
 
@@ -557,7 +558,7 @@ func TestBusOpGateWave1Security(t *testing.T) {
 	})
 
 	t.Run("S2_cli_to_none_and_peer_target_enforcement", func(t *testing.T) {
-		s := &Server{dispatcher: NewDispatcher(), subscriptions: newSubscriptionManager()}
+		s := &Server{dispatcher: dispatch.NewDispatcher(), subscriptions: newSubscriptionManager()}
 		s.ctx, s.cancel = context.WithCancel(t.Context())
 		t.Cleanup(s.cancel)
 
@@ -610,16 +611,16 @@ func TestBusOpGateWave1Security(t *testing.T) {
 		assert.True(t, prof.AllowNone)
 
 		// send { to [ "/bgp/peer/p1" ]; } allows p1 and refuses p2.
-		cmdCtx := &CommandContext{
+		cmdCtx := &dispatch.CommandContext{
 			Server:              s,
 			Sender:              plugin.SenderOf("ops-scoped"),
 			BusCLIMessage:       "cli:request peer 10.0.0.1 teardown",
 			BusCLIReportMessage: "cli:request peer",
 		}
-		assert.False(t, SenderCLIToAll(cmdCtx))
-		_, err = PermitSenderPeer(cmdCtx, netip.MustParseAddr("10.0.0.1"))
+		assert.False(t, dispatch.SenderCLIToAll(cmdCtx))
+		_, err = dispatch.PermitSenderPeer(cmdCtx, netip.MustParseAddr("10.0.0.1"))
 		require.NoError(t, err)
-		_, err = PermitSenderPeer(cmdCtx, netip.MustParseAddr("10.0.0.2"))
+		_, err = dispatch.PermitSenderPeer(cmdCtx, netip.MustParseAddr("10.0.0.2"))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "/bgp/ip/10.0.0.2")
 	})
@@ -640,7 +641,7 @@ func TestBusOpGateWave1Security(t *testing.T) {
 	})
 
 	t.Run("S5_wildcard_and_engine_receive_filtering", func(t *testing.T) {
-		s := &Server{dispatcher: NewDispatcher(), subscriptions: newSubscriptionManager()}
+		s := &Server{dispatcher: dispatch.NewDispatcher(), subscriptions: newSubscriptionManager()}
 		s.ctx, s.cancel = context.WithCancel(t.Context())
 		t.Cleanup(s.cancel)
 

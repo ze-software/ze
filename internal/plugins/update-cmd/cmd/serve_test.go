@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -470,7 +471,7 @@ func TestUpdateServeEndsWithDaemonStop(t *testing.T) {
 // no daemon server dispatched, naming both routes that work, rather than
 // starting a server nothing would stop.
 func TestUpdateServeStartNeedsADaemon(t *testing.T) {
-	resp, err := handleUpdateServeStart(&pluginserver.CommandContext{}, command.ValidatedArgs{})
+	resp, err := handleUpdateServeStart(&plugindispatch.CommandContext{}, command.ValidatedArgs{})
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "update serve start")

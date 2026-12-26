@@ -18,8 +18,8 @@ import (
 	"testing"
 
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -45,7 +45,7 @@ func TestASTBoundarySetCoversRuntimeRegistry(t *testing.T) {
 	}
 
 	runtimeRPCs := 0
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		if rpc.Handler == nil {
 			continue
 		}

@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestRibProxyRPCRegistration verifies the RIB proxy RPCs are registered
@@ -23,7 +23,7 @@ import (
 // PREVENTS: Misspelled wire methods or CLI commands silently breaking dispatch,
 // and a proxy RPC added or dropped without this list noticing.
 func TestRibProxyRPCRegistration(t *testing.T) {
-	allRPCs := pluginserver.AllBuiltinRPCs()
+	allRPCs := plugindispatch.AllBuiltinRPCs()
 
 	var found []string
 	for _, reg := range allRPCs {
@@ -76,7 +76,7 @@ func TestRibProxyRPCRegistration(t *testing.T) {
 // VALIDATES: Each proxy handler function is non-nil (not accidentally omitted).
 // PREVENTS: Nil handler causing panic when dispatched.
 func TestRibProxyHandlersNonNil(t *testing.T) {
-	handlers := map[string]pluginserver.Handler{
+	handlers := map[string]plugindispatch.Handler{
 		"routes":   forwardRibRoutes,
 		"clearIn":  forwardRibClearIn,
 		"clearOut": forwardRibClearOut,

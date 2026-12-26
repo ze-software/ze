@@ -18,7 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/env"
 )
 
@@ -225,11 +225,11 @@ func TestResolveIdleTimeout(t *testing.T) {
 func newSSHIdleTimeoutServer(t *testing.T, active bool) *Server {
 	t.Helper()
 	setIdleTimeoutTestEnv(t, "", "")
-	pluginserver.RegisterStreamingHandler(sshIdleTimeoutCommand, pluginserver.OneShotSample,
-		func(context.Context, *pluginserver.Server, io.Writer, string, command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(sshIdleTimeoutCommand, plugindispatch.OneShotSample,
+		func(context.Context, plugindispatch.Runtime, io.Writer, string, command.ValidatedArgs) error {
 			return nil
 		})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(sshIdleTimeoutCommand) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(sshIdleTimeoutCommand) })
 	srv, err := NewServer(Config{
 		Listen:        "127.0.0.1:0",
 		HostKeyPath:   t.TempDir() + "/test_host_key",
@@ -275,11 +275,11 @@ func newSSHIdleTimeoutServer(t *testing.T, active bool) *Server {
 
 func newSSHIdleTimeoutServerWithHandler(t *testing.T, configuredTimeout uint32, execFn StreamingExecutor) *Server {
 	t.Helper()
-	pluginserver.RegisterStreamingHandler(sshIdleTimeoutCommand, pluginserver.OneShotSample,
-		func(context.Context, *pluginserver.Server, io.Writer, string, command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(sshIdleTimeoutCommand, plugindispatch.OneShotSample,
+		func(context.Context, plugindispatch.Runtime, io.Writer, string, command.ValidatedArgs) error {
 			return nil
 		})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(sshIdleTimeoutCommand) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(sshIdleTimeoutCommand) })
 	srv, err := NewServer(Config{
 		Listen:        "127.0.0.1:0",
 		HostKeyPath:   t.TempDir() + "/test_host_key",

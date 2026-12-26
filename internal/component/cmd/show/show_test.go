@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	_ "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
@@ -288,7 +289,7 @@ func TestErrorsFilterBySource(t *testing.T) {
 // returns an empty command context; the metric name arrives via `| limit name`.
 //
 // The registry is package state, so the caller's cleanup clears it.
-func metricsQueryContext(t *testing.T) *pluginserver.CommandContext {
+func metricsQueryContext(t *testing.T) *plugindispatch.CommandContext {
 	t.Helper()
 	reg := metrics.NewPrometheusRegistry()
 	series := reg.CounterVec("ze_test_filter_total", "Series a label filter selects between.", []string{"peer"})
@@ -296,7 +297,7 @@ func metricsQueryContext(t *testing.T) *pluginserver.CommandContext {
 	series.With("p2").Inc()
 	registry.SetMetricsRegistry(reg)
 	t.Cleanup(func() { registry.SetMetricsRegistry(nil) })
-	return &pluginserver.CommandContext{}
+	return &plugindispatch.CommandContext{}
 }
 
 func metricsLimitArgs(name string, args ...string) command.ValidatedArgs {
@@ -397,7 +398,7 @@ func TestShowMetricsQueryBareAndPipeBoundary(t *testing.T) {
 	second.With("p1").Inc()
 	registry.SetMetricsRegistry(reg)
 	t.Cleanup(func() { registry.SetMetricsRegistry(nil) })
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 
 	bareResp, err := handleShowMetricsQuery(ctx, commandtest.Args())
 	require.NoError(t, err)
@@ -476,7 +477,7 @@ func TestShowEventRecentIncludesEnrichedMetadata(t *testing.T) {
 	srv.EventRing().Append("system", "startup")
 	srv.EventRing().AppendWithMeta("bgp", "update", "engine", "192.0.2.1", "receive")
 
-	resp, err := handleShowEventRecent(&pluginserver.CommandContext{Server: srv}, commandtest.Args())
+	resp, err := handleShowEventRecent(&plugindispatch.CommandContext{Server: srv}, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	require.Equal(t, plugin.StatusDone, resp.Status)

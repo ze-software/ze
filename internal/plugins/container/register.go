@@ -12,8 +12,8 @@ package container
 import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/dnssource"
@@ -77,7 +77,7 @@ func registerContainer() {
 
 	// Each YANG command node binds a wire method, and its proxy forwards it
 	// to this plugin's process, internal or forked.
-	pluginserver.RegisterRPCs(append([]pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(append([]plugindispatch.RPCRegistration{
 		{WireMethod: wireRequestRestart, Handler: forwardLeaves(cmdRequestRestart, leafName), PluginCommand: cmdRequestRestart, Complete: completeContainerName},
 		{WireMethod: wireRequestShell, Handler: forwardShell, PluginCommand: cmdRequestShell, Complete: completeContainerName},
 		{WireMethod: wireShowSessionList, Handler: forwardToPlugin(cmdShowSessionList), PluginCommand: cmdShowSessionList},
@@ -85,7 +85,7 @@ func registerContainer() {
 		listCommandRPC(),
 		logCommandRPC(),
 	}, imageCommandRPCs()...)...)
-	if err := pluginserver.RegisterPluginInteractiveProxy(pluginName, cmdRequestShell, pluginserver.InteractiveOneShotBounded); err != nil {
+	if err := plugindispatch.RegisterPluginInteractiveProxy(pluginName, cmdRequestShell, plugindispatch.InteractiveOneShotBounded); err != nil {
 		panic("BUG: container: interactive shell proxy registration failed: " + err.Error())
 	}
 

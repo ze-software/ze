@@ -14,7 +14,7 @@ package sysctl
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -40,11 +40,11 @@ const (
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
+	plugindispatch.RegisterRPCs(
 		showSysctlRPC(wireShowSysctl, cmdShowSysctl),
 		showSysctlRPC(wireShowSysctlKeys, cmdShowSysctlKeys),
 		showSysctlRPC(wireShowSysctlProfiles, cmdShowSysctlProfiles),
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    wireSetSysctl,
 			Handler:       forwardSetSysctl,
 			PluginCommand: cmdSetSysctl,
@@ -59,10 +59,10 @@ func init() {
 // before the handler runs. The declared operations travel with the context
 // (CommandContext.PipeOperations). It MUST forward, never dispatch:
 // dispatching the same command string would route it straight back here.
-func showSysctlRPC(wireMethod, path string) pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func showSysctlRPC(wireMethod, path string) plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod: wireMethod,
-		Handler: func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		Handler: func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			dispatcher := ctx.Dispatcher()
 			if dispatcher == nil {
 				return plugin.OperatorErrorResponse(opererr.New(
@@ -79,7 +79,7 @@ func showSysctlRPC(wireMethod, path string) pluginserver.RPCRegistration {
 // to the key and value leaves, in the order answerSetSysctl reads them, never
 // the words as typed. It MUST forward, never dispatch: dispatching the same
 // command string would route it straight back here.
-func forwardSetSysctl(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardSetSysctl(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	key, found := validated.Value(leafSysctlKey)
 	if !found {
 		return plugin.OperatorErrorResponse(opererr.New(cmdSetSysctl+" was not run: no key was bound", whySetUnbound, fixSetSysctl)), nil

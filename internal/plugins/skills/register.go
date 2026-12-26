@@ -6,7 +6,7 @@ package skills
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // modeOffline is the help tag of a command a shell answers with no daemon.
@@ -78,11 +78,11 @@ func init() {
 	// command below answers the stub to place and writes nothing. A local-data
 	// registration would make `ze cli -c` install on the operator's machine and
 	// the bridge serve the handler against the daemon's home.
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: wireCreateAgentSkill, Handler: handleCreateAgentSkill},
-		pluginserver.RPCRegistration{WireMethod: wireShowAgentSkill, Handler: handleShowAgentSkill},
-		pluginserver.RPCRegistration{WireMethod: wireDeleteAgentSkill, Handler: handleDeleteAgentSkill},
-		pluginserver.RPCRegistration{WireMethod: wireShowAgentContext, Handler: handleShowAgentContext},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: wireCreateAgentSkill, Handler: handleCreateAgentSkill},
+		plugindispatch.RPCRegistration{WireMethod: wireShowAgentSkill, Handler: handleShowAgentSkill},
+		plugindispatch.RPCRegistration{WireMethod: wireDeleteAgentSkill, Handler: handleDeleteAgentSkill},
+		plugindispatch.RPCRegistration{WireMethod: wireShowAgentContext, Handler: handleShowAgentContext},
 	)
 	command.RegisterShape([]string{pathShowAgentSkill}, command.ShapeDoc)
 	command.RegisterColumns([]string{pathShowAgentSkill},

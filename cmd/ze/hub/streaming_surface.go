@@ -6,14 +6,14 @@ package hub
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // streamingRegistration is a streaming command as the surface predicate reads
 // it. Its one-shot route is the builtin RPC under the same YANG path, which
 // the surface parity check requires of every streaming prefix.
 func streamingRegistration(path string) (command.CommandRegistration, bool) {
-	oneShot, ok := pluginserver.StreamingOneShot(path)
+	oneShot, ok := plugindispatch.StreamingOneShot(path)
 	if !ok {
 		return command.CommandRegistration{}, false
 	}
@@ -21,7 +21,7 @@ func streamingRegistration(path string) (command.CommandRegistration, bool) {
 		Path:          path,
 		Kind:          command.KindBuiltin,
 		Streaming:     true,
-		StreamingOnly: oneShot == pluginserver.OneShotStreamingOnly,
+		StreamingOnly: oneShot == plugindispatch.OneShotStreamingOnly,
 	}, true
 }
 
@@ -30,7 +30,7 @@ func streamingRegistration(path string) (command.CommandRegistration, bool) {
 // declared streaming-only.
 func streamingPathsOff(s command.Surface) []string {
 	var off []string
-	for _, prefix := range pluginserver.StreamingPrefixes() {
+	for _, prefix := range plugindispatch.StreamingPrefixes() {
 		reg, ok := streamingRegistration(prefix)
 		if !ok {
 			continue // unregistered between the two reads

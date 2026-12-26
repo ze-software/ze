@@ -25,7 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -45,8 +45,8 @@ func TestISISShowClearRPCsRegistered(t *testing.T) {
 		"ze-isis:clear-adjacency": cmdClearAdjacency,
 		"ze-isis:clear-counters":  cmdClearCounters,
 	}
-	byMethod := make(map[string]pluginserver.RPCRegistration)
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	byMethod := make(map[string]plugindispatch.RPCRegistration)
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		byMethod[r.WireMethod] = r
 	}
 	for method, pluginCmd := range want {
@@ -64,7 +64,7 @@ func TestISISShowClearRPCsRegistered(t *testing.T) {
 // TestISISProxyNilDispatcher: a proxy degrades gracefully when no dispatcher is
 // wired instead of panicking on a nil dereference.
 func TestISISProxyNilDispatcher(t *testing.T) {
-	resp, err := forwardShowNeighbor(&pluginserver.CommandContext{}, commandtest.Args())
+	resp, err := forwardShowNeighbor(&plugindispatch.CommandContext{}, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -199,7 +199,7 @@ func TestShowISISRouteIsUnknownWord(t *testing.T) {
 		assert.Equal(t, cmd, canonical)
 	}
 
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		assert.NotEqual(t, "ze-isis:show-route", r.WireMethod, "the deleted route RPC is still registered")
 		assert.NotEqual(t, "show isis route", r.PluginCommand, "a builtin RPC still fronts the deleted route command")
 	}

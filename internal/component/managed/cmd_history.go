@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -99,10 +99,10 @@ type seriesPipePlan struct {
 }
 
 func registerHistoryCommands() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: wireFleetSampleLatest, Handler: handleFleetSampleLatest},
-		pluginserver.RPCRegistration{WireMethod: wireFleetSampleSeries, Handler: handleFleetSampleSeries},
-		pluginserver.RPCRegistration{WireMethod: wireFleetSampleStorage, Handler: handleFleetSampleStorage},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: wireFleetSampleLatest, Handler: handleFleetSampleLatest},
+		plugindispatch.RPCRegistration{WireMethod: wireFleetSampleSeries, Handler: handleFleetSampleSeries},
+		plugindispatch.RPCRegistration{WireMethod: wireFleetSampleStorage, Handler: handleFleetSampleStorage},
 	)
 
 	command.RegisterShape([]string{fleetSampleLatestPath}, command.ShapeTab)
@@ -165,7 +165,7 @@ func registerHistoryCommands() {
 	command.RegisterPipeFilters([]string{fleetSampleStoragePath})
 }
 
-func handleFleetSampleLatest(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetSampleLatest(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	plan, refusal := parseLatestPipePlan(validated.PipeOperations())
 	if refusal != nil {
 		return refusal, nil
@@ -261,7 +261,7 @@ func handleFleetSampleLatest(ctx *pluginserver.CommandContext, validated command
 	return plugin.NewResponse(plugin.StatusDone, plugin.Slice[managedhub.HistoryLatestRow](rows)), nil
 }
 
-func handleFleetSampleSeries(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetSampleSeries(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	plan, refusal := parseSeriesPipePlan(validated.PipeOperations())
 	if refusal != nil {
 		return refusal, nil
@@ -295,7 +295,7 @@ func handleFleetSampleSeries(ctx *pluginserver.CommandContext, validated command
 	return plugin.NewResponse(plugin.StatusDone, plugin.Slice[managedhub.HistorySeriesRow](rows)), nil
 }
 
-func handleFleetSampleStorage(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetSampleStorage(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()
 	if len(ops) > 0 {
 		return plugin.OperatorErrorResponse(opererr.New(

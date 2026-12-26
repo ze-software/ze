@@ -14,7 +14,7 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -201,7 +201,7 @@ type SiblingCommand struct {
 // sibling.
 func RegisterSiblingCommand(sibling *SiblingCommand) {
 	registeredSiblings.addCommand(sibling)
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{
 		WireMethod:    sibling.WireMethod,
 		Handler:       forwardToPlugin(sibling.Decl.Name),
 		PluginCommand: sibling.Decl.Name,

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -22,7 +23,7 @@ import (
 // query's isolated process group before returning. A completed failed check
 // retains its full checks report under StatusError; an admission refusal or
 // interruption carries no fabricated report.
-func handleRequestConformance(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleRequestConformance(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	name, found := validated.Value(leafName)
 	if !found {
 		args := validated.Tokens()
@@ -48,14 +49,22 @@ func handleRequestConformance(ctx *pluginserver.CommandContext, validated comman
 			"show daemon status")
 		return &plugin.Response{Status: plugin.StatusError, Error: refusal.Error()}, refusal
 	}
-	if ctx.Server == nil {
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	if !ok {
 		refusal := opererr.New(
 			"request plugin conformance refused: server is unavailable",
 			"no running daemon generation is attached to this command context",
 			"show daemon status")
 		return &plugin.Response{Status: plugin.StatusError, Error: refusal.Error()}, refusal
 	}
-	if err := ctx.Server.CheckAdmission(); err != nil {
+	if srv == nil {
+		refusal := opererr.New(
+			"request plugin conformance refused: server is unavailable",
+			"no running daemon generation is attached to this command context",
+			"show daemon status")
+		return &plugin.Response{Status: plugin.StatusError, Error: refusal.Error()}, refusal
+	}
+	if err := srv.CheckAdmission(); err != nil {
 		refusal := opererr.Wrap(err,
 			"request plugin conformance refused: server is stopping",
 			"the owning daemon generation is no longer admitting plugin conformance checks",
@@ -66,7 +75,7 @@ func handleRequestConformance(ctx *pluginserver.CommandContext, validated comman
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
 	}
 
-	target, admitted := ctx.Server.AcceptedExternalPlugin(name)
+	target, admitted := srv.AcceptedExternalPlugin(name)
 	if !admitted {
 		refusal := opererr.New(
 			"request plugin conformance refused: external plugin "+name+" is not accepted in the running configuration",
@@ -139,14 +148,19 @@ func handleRequestConformance(ctx *pluginserver.CommandContext, validated comman
 
 // completeAcceptedExternalPlugins offers the accepted external bus endpoint
 // names for `request plugin conformance name <TAB>`.
-func completeAcceptedExternalPlugins(s *pluginserver.Server, _ []string) []pluginserver.Completion {
-	if s == nil {
+func completeAcceptedExternalPlugins(s plugindispatch.Runtime, _ []string) []plugindispatch.Completion {
+	srv, ok := s.(*pluginserver.Server)
+	// refuse-by-default: guards init -- non-server runtime yields no completion candidates
+	if !ok {
 		return nil
 	}
-	names := s.AcceptedExternalPluginNames()
-	out := make([]pluginserver.Completion, 0, len(names))
+	if srv == nil {
+		return nil
+	}
+	names := srv.AcceptedExternalPluginNames()
+	out := make([]plugindispatch.Completion, 0, len(names))
 	for _, name := range names {
-		out = append(out, pluginserver.Completion{
+		out = append(out, plugindispatch.Completion{
 			Value:     name,
 			ShortHelp: "Accepted external plugin endpoint",
 		})

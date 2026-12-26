@@ -8,7 +8,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // Sentinel errors for subscribe/unsubscribe handlers.
@@ -21,14 +23,14 @@ var (
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-cmd:bgp-subscribe", Handler: handleSubscribe},
-		pluginserver.RPCRegistration{WireMethod: "ze-cmd:bgp-unsubscribe", Handler: handleUnsubscribe},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-cmd:bgp-subscribe", Handler: handleSubscribe},
+		plugindispatch.RPCRegistration{WireMethod: "ze-cmd:bgp-unsubscribe", Handler: handleUnsubscribe},
 	)
 }
 
 // handleSubscribe handles the "subscribe" command.
-func handleSubscribe(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSubscribe(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	sub, err := pluginserver.ParseSubscription(validated)
 	if err != nil {
 		return &plugin.Response{
@@ -44,7 +46,15 @@ func handleSubscribe(ctx *pluginserver.CommandContext, validated command.Validat
 		}, ErrNoProcessContext
 	}
 
-	if ctx.Subscriptions() == nil {
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	if !ok {
+		return plugin.OperatorErrorResponse(opererr.New("subscription manager not available", "subscriptions require the running plugin server", "ze show system subsystem list")), ErrNoSubscriptionManager
+	}
+	if srv == nil {
+		return plugin.OperatorErrorResponse(opererr.New("subscription manager not available", "subscriptions require the running plugin server", "ze show system subsystem list")), ErrNoSubscriptionManager
+	}
+	subs := srv.Subscriptions()
+	if subs == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "subscription manager not available",
@@ -56,7 +66,7 @@ func handleSubscribe(ctx *pluginserver.CommandContext, validated command.Validat
 	// next config apply discards it (pluginserver.Server.DiscardRuntimeSubscriptions).
 	// The config document stays the durable truth about what the daemon feeds.
 	sub.Runtime = true
-	ctx.Subscriptions().Add(ctx.Process, sub)
+	subs.Add(ctx.Process, sub)
 
 	return &plugin.Response{
 		Status: plugin.StatusDone,
@@ -69,7 +79,7 @@ func handleSubscribe(ctx *pluginserver.CommandContext, validated command.Validat
 }
 
 // handleUnsubscribe handles the "unsubscribe" command.
-func handleUnsubscribe(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleUnsubscribe(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	sub, err := pluginserver.ParseSubscription(validated)
 	if err != nil {
 		return &plugin.Response{
@@ -85,14 +95,22 @@ func handleUnsubscribe(ctx *pluginserver.CommandContext, validated command.Valid
 		}, ErrNoProcessContext
 	}
 
-	if ctx.Subscriptions() == nil {
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	if !ok {
+		return plugin.OperatorErrorResponse(opererr.New("subscription manager not available", "subscriptions require the running plugin server", "ze show system subsystem list")), ErrNoSubscriptionManager
+	}
+	if srv == nil {
+		return plugin.OperatorErrorResponse(opererr.New("subscription manager not available", "subscriptions require the running plugin server", "ze show system subsystem list")), ErrNoSubscriptionManager
+	}
+	subs := srv.Subscriptions()
+	if subs == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "subscription manager not available",
 		}, ErrNoSubscriptionManager
 	}
 
-	removed := ctx.Subscriptions().Remove(ctx.Process, sub)
+	removed := subs.Remove(ctx.Process, sub)
 
 	return &plugin.Response{
 		Status: plugin.StatusDone,

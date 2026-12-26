@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -472,7 +473,7 @@ func TestReportRefusalsLogOncePerWindow(t *testing.T) {
 	logger = func() *slog.Logger { return captured }
 
 	s := reportTestServer(t)
-	s.dispatcher = NewDispatcher()
+	s.dispatcher = dispatch.NewDispatcher()
 	now := time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)
 	s.pluginReports.now = func() time.Time { return now }
 	handle := lookupEngineOp(rpc.MethodReportIssue).handle
@@ -602,7 +603,7 @@ func TestReportRefusalsLogAgainInNextWindow(t *testing.T) {
 // PREVENTS: a plugin looping on a failing command overwriting the error ring.
 func TestFailingDispatchCommandIsBounded(t *testing.T) {
 	s := reportTestServer(t)
-	s.dispatcher = NewDispatcher()
+	s.dispatcher = dispatch.NewDispatcher()
 	proc := reportingProcess("dispatch-looper")
 	proc.SetRegistration(&plugin.PluginRegistration{Sends: []rpc.MessageSendDecl{{Message: "cli:nonexistent command"}}})
 	// Red: refusePluginRequest in dispatchCommandResponse's failure branch.
@@ -649,7 +650,7 @@ func testAdHocSessionEndClearsItsReports(t *testing.T) {
 	pluginSide, engineSide := net.Pipe()
 	s := &Server{
 		subscriptions: newSubscriptionManager(),
-		dispatcher:    NewDispatcher(),
+		dispatcher:    dispatch.NewDispatcher(),
 		registry:      plugin.NewPluginRegistry(),
 		capInjector:   plugin.NewCapabilityInjector(),
 	}

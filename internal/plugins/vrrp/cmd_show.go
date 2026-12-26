@@ -17,7 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/vrrp/fsm"
@@ -108,9 +108,9 @@ const (
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: wireShowVRRP, Handler: forwardShowVRRP, PluginCommand: cmdShowVRRP},
-		pluginserver.RPCRegistration{WireMethod: wireClearVRRPStats, Handler: forwardNoArgs(cmdClearVRRPStats), PluginCommand: cmdClearVRRPStats},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: wireShowVRRP, Handler: forwardShowVRRP, PluginCommand: cmdShowVRRP},
+		plugindispatch.RPCRegistration{WireMethod: wireClearVRRPStats, Handler: forwardNoArgs(cmdClearVRRPStats), PluginCommand: cmdClearVRRPStats},
 	)
 }
 
@@ -119,15 +119,15 @@ func init() {
 // dispatcher judges every word typed after `show vrrp` from the declarations
 // below (a view word runs its view, one word is the parent interface of the
 // default `| limit name`) before this handler runs.
-func forwardShowVRRP(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowVRRP(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forward(ctx, cmdShowVRRP, nil)
 }
 
 // forwardNoArgs proxies a command that takes no arguments (the nouns are baked
 // into the command string by the grammar), rejecting extras rather than
 // silently ignoring them.
-func forwardNoArgs(pluginCommand string) pluginserver.Handler {
-	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardNoArgs(pluginCommand string) plugindispatch.Handler {
+	return func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		if len(validated.Tokens()) > 0 {
 			return plugin.OperatorErrorResponse(opererr.New(
 				"unexpected argument on "+pluginCommand,
@@ -144,7 +144,7 @@ func forwardNoArgs(pluginCommand string) pluginserver.Handler {
 // ForwardToPlugin, never Dispatch: dispatching the same command string would
 // route it back to this handler and recurse (the isis contract,
 // internal/plugins/isis/cmd_show.go:106-116).
-func forward(ctx *pluginserver.CommandContext, cmdName string, args []string) (*plugin.Response, error) {
+func forward(ctx *plugindispatch.CommandContext, cmdName string, args []string) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

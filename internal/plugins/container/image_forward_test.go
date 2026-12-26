@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -41,9 +42,9 @@ func TestLeafCommandLinesPassTheForwardJudgment(t *testing.T) {
 		t.Fatalf("NewServer: %v", err)
 	}
 	decls := commandDecls()
-	defs := make([]pluginserver.CommandDef, 0, len(decls))
+	defs := make([]plugindispatch.CommandDef, 0, len(decls))
 	for i := range decls {
-		defs = append(defs, pluginserver.CommandDef{Name: decls[i].Name})
+		defs = append(defs, plugindispatch.CommandDef{Name: decls[i].Name})
 	}
 	proc := process.NewProcess(plugin.PluginConfig{Name: pluginName})
 	for _, result := range server.Dispatcher().Registry().Register(proc, defs) {
@@ -61,8 +62,8 @@ func TestLeafCommandLinesPassTheForwardJudgment(t *testing.T) {
 		"delete container volume name instance web data",
 		"clear container layer name web",
 	} {
-		_, err := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
-		if !errors.Is(err, pluginserver.ErrPluginProcessNotRunning) {
+		_, err := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
+		if !errors.Is(err, plugindispatch.ErrPluginProcessNotRunning) {
 			t.Errorf("%q: want the forward to pass the daemon's judgment and find no running process, got %v", line, err)
 		}
 	}

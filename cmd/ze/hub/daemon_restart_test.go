@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -90,7 +91,7 @@ func TestDaemonRestartSurfaceDispatchUsesCallerPolicy(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, read.Status)
 			denied, err := dispatch(context.Background(), reader, "request restart")
-			require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+			require.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 			require.NotNil(t, denied)
 			denied.TransportComplete()
 			assert.Zero(t, calls)

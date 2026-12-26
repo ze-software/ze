@@ -10,7 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/policygroup"
 )
 
@@ -38,19 +38,19 @@ func init() {
 		Enumerate: enumerateSourcedGroups,
 	})
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-addressgroup:show",
 			Handler:       forwardShowAddressGroup,
 			PluginCommand: cmdShowAddressGroup,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-addressgroup:update",
 			Handler:       forwardUpdateAddressGroup,
 			PluginCommand: cmdUpdateAddressGroup,
 			Complete:      completeGroupName,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-addressgroup:clear",
 			Handler:       forwardClearAddressGroup,
 			PluginCommand: cmdClearAddressGroup,
@@ -72,14 +72,14 @@ func checkAddressGroupName(value string) (string, command.ValueVerdict, string) 
 	return value, command.ValueAccepted, ""
 }
 
-func forwardShowAddressGroup(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowAddressGroup(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowAddressGroup, nil, ctx.PeerSelector())
 }
 
-func forwardUpdateAddressGroup(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardUpdateAddressGroup(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdUpdateAddressGroup, ctx.ArgsOrSelector(validated.Tokens(), leafName), ctx.PeerSelector())
 }
 
-func forwardClearAddressGroup(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardClearAddressGroup(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdClearAddressGroup, ctx.ArgsOrSelector(validated.Tokens(), leafName), ctx.PeerSelector())
 }

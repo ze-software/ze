@@ -10,7 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -83,11 +83,11 @@ func shutdownMessage(validated command.ValidatedArgs) string {
 // handlePeerDisable handles "request peer <sel> disable [message]": the peer is
 // held administratively down until "request peer <sel> enable". The message
 // leaf is every word after the verb, joined by one space, as teardown's is.
-func handlePeerDisable(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if _, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange); err != nil {
+func handlePeerDisable(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if _, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange); err != nil {
 		return errResp, err
 	}
-	addr, errResp, err := pluginserver.ResolveSinglePeer(ctx, "disable")
+	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "disable")
 	if err != nil {
 		return errResp, err
 	}
@@ -120,8 +120,8 @@ func handlePeerDisable(ctx *pluginserver.CommandContext, validated command.Valid
 
 // handlePeerEnable handles "request peer <sel> enable": an administrative hold
 // is released and the peer connects straight away. It takes no argument.
-func handlePeerEnable(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if _, errResp, err := pluginserver.RequireBGP(ctx, noBGPToChange); err != nil {
+func handlePeerEnable(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if _, errResp, err := plugindispatch.RequireBGP(ctx, noBGPToChange); err != nil {
 		return errResp, err
 	}
 	if extra := validated.Tokens(); len(extra) > 0 {
@@ -130,7 +130,7 @@ func handlePeerEnable(ctx *pluginserver.CommandContext, validated command.Valida
 			Str("': run 'request peer <selector> enable'").String()
 		return &plugin.Response{Status: plugin.StatusError, Error: reason}, errEnableTakesNoArgument
 	}
-	addr, errResp, err := pluginserver.ResolveSinglePeer(ctx, "enable")
+	addr, errResp, err := plugindispatch.ResolveSinglePeer(ctx, "enable")
 	if err != nil {
 		return errResp, err
 	}

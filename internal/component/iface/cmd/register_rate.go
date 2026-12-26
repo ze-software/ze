@@ -6,7 +6,7 @@ package cmd
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const cmdMonitorInterfaceRate = "monitor interface rate"
@@ -34,14 +34,14 @@ func init() {
 
 	// The rates live in the iface plugin's tracker, so the stream and its
 	// one-shot sample forward to the command that plugin serves.
-	pluginserver.RegisterPluginStreamingHandler(cmdMonitorInterfaceRate, pluginserver.OneShotSample,
+	plugindispatch.RegisterPluginStreamingHandler(cmdMonitorInterfaceRate, plugindispatch.OneShotSample,
 		iface.RateCommand, streamInterfaceRate)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-iface:monitor-interface-rate",
 			Handler:    handleMonitorInterfaceRate,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-iface:show-fleet-source-iface",
 			Handler:       handleShowFleetSourceIface,
 			PluginCommand: iface.FleetSourceCommand,

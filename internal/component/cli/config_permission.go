@@ -6,7 +6,7 @@ package cli
 
 import (
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -94,7 +94,7 @@ func configRefusal(permission string) error {
 	problem.Str(plugin.UnauthorizedMessage).Str(": ").Str(permission)
 	fix.Str("ask an administrator for a profile whose edit section allows `").
 		Str(permission).Str("`")
-	return opererr.Wrap(pluginserver.ErrUnauthorized,
+	return opererr.Wrap(plugindispatch.ErrUnauthorized,
 		problem.String(),
 		"your authorization profile does not allow this configuration operation",
 		fix.String())

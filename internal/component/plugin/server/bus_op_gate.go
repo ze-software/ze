@@ -9,16 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -61,79 +59,7 @@ const (
 	busInspectDeclarationsFix = "show config running | implied"
 )
 
-type busSendRefusedKey struct {
-	participant string
-	message     string
-}
-
-type busSendRefusedMetrics struct {
-	counter metrics.CounterVec // labels: participant, message
-}
-
-var (
-	busSendRefusedMetricsPtr atomic.Pointer[busSendRefusedMetrics]
-	busSendRefusedCountsMu   sync.Mutex
-	busSendRefusedCounts     = make(map[busSendRefusedKey]uint64)
-
-	activeProfileServer atomic.Pointer[Server]
-)
-
-// SetBusSendRefusedMetrics wires the Prometheus counter
-// ze_bus_send_refused_total{participant, message} onto reg. Safe for concurrent
-// use. A nil registry leaves the Prometheus sink unset while in-process counts
-// remain readable through BusSendRefusedCount.
-func SetBusSendRefusedMetrics(reg metrics.Registry) {
-	if reg == nil {
-		busSendRefusedMetricsPtr.Store(nil)
-		return
-	}
-	busSendRefusedMetricsPtr.Store(&busSendRefusedMetrics{
-		counter: reg.CounterVec(
-			"ze_bus_send_refused_total",
-			"Bus messages refused by the compiled bus filter, by participant and message.",
-			[]string{"participant", "message"},
-		),
-	})
-}
-
-// RecordBusSendRefused increments ze_bus_send_refused_total for (participant,
-// message). Safe for concurrent use.
-func RecordBusSendRefused(participant, message string) {
-	if m := busSendRefusedMetricsPtr.Load(); m != nil {
-		m.counter.With(participant, message).Inc()
-	}
-	busSendRefusedCountsMu.Lock()
-	busSendRefusedCounts[busSendRefusedKey{participant: participant, message: message}]++
-	busSendRefusedCountsMu.Unlock()
-}
-
-// BusSendRefusedCount returns the cumulative recorded send refusals for
-// (participant, message) in this process. Safe for concurrent use.
-func BusSendRefusedCount(participant, message string) uint64 {
-	busSendRefusedCountsMu.Lock()
-	count := busSendRefusedCounts[busSendRefusedKey{participant: participant, message: message}]
-	busSendRefusedCountsMu.Unlock()
-	return count
-}
-
-// ReportBusSendRefusal records a bus send refusal on the single refusal
-// counter, logs WARN with CodeDoctorPluginRequestRefused, and raises the
-// bounded doctor-plugin-request-refused event on the report bus.
-func ReportBusSendRefusal(participant, message, reason, fix string) {
-	RecordBusSendRefused(participant, message)
-	logger().Warn("bus send refused",
-		"participant", participant,
-		"message", message,
-		"reason", reason,
-		"fix", fix,
-		"code", diagnostic.CodeDoctorPluginRequestRefused)
-	var detail textbuf.Buffer
-	detail.Str("participant ").Str(participant).Str(" refused sending ").Str(message).Str(": ").Str(reason)
-	if fix != "" {
-		detail.Str("; fix: ").Str(fix)
-	}
-	refusePluginRequestWithFix(participant, detail.String(), fix)
-}
+var activeProfileServer atomic.Pointer[Server]
 
 // ValidateEngineOpEntry checks that one engine operation entry declares either
 // BusMessage or BusExemptReason, and never both or neither.
@@ -184,24 +110,6 @@ func ValidateAllEngineOps() error {
 	return errors.Join(errs...)
 }
 
-// FormatBusTargetRefusal builds the Reason 3 refusal when a send > to or
-// receive > from list does not cover delivery of msg from senderPath to
-// targetPath.
-func FormatBusTargetRefusal(senderPath, targetPath, msg, listSource string) *opererr.Error {
-	var problem, why, fix textbuf.Buffer
-	problem.Str("participant ").Str(senderPath).Str(" cannot send ").Str(msg).Str(" to ").Str(targetPath)
-	if listSource == "" {
-		why.Str("the compiled send > to or receive > from list does not cover delivery of ").
-			Str(msg).Str(" from ").Str(senderPath).Str(" to ").Str(targetPath)
-		fix.Str("update send > to on ").Str(senderPath).Str(" or receive > from on ").Str(targetPath)
-	} else {
-		why.Str("the target list at ").Str(listSource).Str(" does not cover delivery of ").
-			Str(msg).Str(" from ").Str(senderPath).Str(" to ").Str(targetPath)
-		fix.Str("update ").Str(listSource).Str(" to cover ").Str(targetPath)
-	}
-	return opererr.New(problem.String(), why.String(), fix.String())
-}
-
 func formatBusUndeclaredRefusal(participantPath, msg string) *opererr.Error {
 	var problem, why textbuf.Buffer
 	problem.Str("participant ").Str(participantPath).Str(" cannot send ").Str(msg).
@@ -216,7 +124,7 @@ func formatBusAllowListRefusal(participantPath, endpointName, msg string, origin
 	problem.Str("participant ").Str(participantPath).Str(" cannot send ").Str(msg).
 		Str(": removed by send allow-list")
 	why.Str("the participant's registration declares ").Str(msg).Str(", but its send allow-list")
-	if src := firstOriginSource(origin); src != "" {
+	if src := dispatch.FirstOriginSource(origin); src != "" {
 		why.Str(" (").Str(src).Byte(')')
 	}
 	why.Str(" excludes it")
@@ -237,13 +145,6 @@ func formatBusSetAllowFix(endpointName, participantPath, direction, msg string) 
 		fix.Str(msg)
 	}
 	return fix.String()
-}
-
-func firstOriginSource(origin busgraph.BusRuleOrigin) string {
-	if len(origin.Sources) == 0 {
-		return ""
-	}
-	return origin.Sources[0]
 }
 
 // isDynamicBusMessage reports whether busMessage is one of the dynamic
@@ -365,39 +266,39 @@ func checkEngineOpBusSend(s *Server, proc *process.Process, msg string) error {
 		if proc != nil {
 			participant = plugin.EndpointPath(proc.Name())
 		}
-		ReportBusSendRefusal(participant, msg, err.Error(), busInspectDeclarationsFix)
+		dispatch.ReportBusSendRefusal(participant, msg, err.Error(), busInspectDeclarationsFix)
 		return err
 	}
 	if f == nil {
 		participant := plugin.EndpointPath(proc.Name())
 		refusal := formatBusUndeclaredRefusal(participant, msg)
-		ReportBusSendRefusal(participant, msg, refusal.Problem(), refusal.Fix())
+		dispatch.ReportBusSendRefusal(participant, msg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	rule, declared := f.SendRules[msg]
 	if !declared {
 		refusal := formatBusUndeclaredRefusal(f.Path, msg)
-		ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
+		dispatch.ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	if rule == nil {
 		refusal := formatBusUndeclaredRefusal(f.Path, msg)
-		ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
+		dispatch.ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	if f.SendAllowNone {
 		refusal := formatBusAllowListRefusal(f.Path, f.EndpointName, msg, f.SendAllowOrigin)
-		ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
+		dispatch.ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	if !rule.Allowed {
 		refusal := formatBusAllowListRefusal(f.Path, f.EndpointName, msg, f.SendAllowOrigin)
-		ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
+		dispatch.ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	if rule.ToNone {
-		refusal := FormatBusTargetRefusal(f.Path, plugin.BusKeywordNone, msg, firstOriginSource(rule.ToOrigin))
-		ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
+		refusal := dispatch.FormatBusTargetRefusal(f.Path, plugin.BusKeywordNone, msg, dispatch.FirstOriginSource(rule.ToOrigin))
+		dispatch.ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	return nil
@@ -414,95 +315,45 @@ func checkEngineOpBusSendCLI(s *Server, proc *process.Process, matchMsg, reportM
 		if proc != nil {
 			participant = plugin.EndpointPath(proc.Name())
 		}
-		ReportBusSendRefusal(participant, reportMsg, err.Error(), busInspectDeclarationsFix)
+		dispatch.ReportBusSendRefusal(participant, reportMsg, err.Error(), busInspectDeclarationsFix)
 		return err
 	}
 	if f == nil {
 		participant := plugin.EndpointPath(proc.Name())
 		refusal := formatBusUndeclaredRefusal(participant, reportMsg)
-		ReportBusSendRefusal(participant, reportMsg, refusal.Problem(), refusal.Fix())
+		dispatch.ReportBusSendRefusal(participant, reportMsg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
-	bestRule := longestMatchingCLISendRule(f, matchMsg)
+	bestRule := dispatch.LongestMatchingCLISendRule(f, matchMsg)
 	if bestRule == nil {
 		refusal := formatBusUndeclaredRefusal(f.Path, reportMsg)
-		ReportBusSendRefusal(f.Path, reportMsg, refusal.Problem(), refusal.Fix())
+		dispatch.ReportBusSendRefusal(f.Path, reportMsg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	if f.SendAllowNone {
 		refusal := formatBusAllowListRefusal(f.Path, f.EndpointName, reportMsg, f.SendAllowOrigin)
-		ReportBusSendRefusal(f.Path, reportMsg, refusal.Problem(), refusal.Fix())
+		dispatch.ReportBusSendRefusal(f.Path, reportMsg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	cmdPath := strings.TrimPrefix(matchMsg, busCLIPrefix)
 	admitted := false
 	for _, prefix := range f.AllowedCLIPrefixes {
-		if cliPrefixMatchesFold(prefix, cmdPath) {
+		if dispatch.CLIPrefixMatchesFold(prefix, cmdPath) {
 			admitted = true
 			break
 		}
 	}
 	if !admitted {
 		refusal := formatBusAllowListRefusal(f.Path, f.EndpointName, reportMsg, f.SendAllowOrigin)
-		ReportBusSendRefusal(f.Path, reportMsg, refusal.Problem(), refusal.Fix())
+		dispatch.ReportBusSendRefusal(f.Path, reportMsg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	if bestRule.ToNone {
-		refusal := FormatBusTargetRefusal(f.Path, plugin.BusKeywordNone, reportMsg, firstOriginSource(bestRule.ToOrigin))
-		ReportBusSendRefusal(f.Path, reportMsg, refusal.Problem(), refusal.Fix())
+		refusal := dispatch.FormatBusTargetRefusal(f.Path, plugin.BusKeywordNone, reportMsg, dispatch.FirstOriginSource(bestRule.ToOrigin))
+		dispatch.ReportBusSendRefusal(f.Path, reportMsg, refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	return nil
-}
-
-// longestMatchingCLISendRule returns the longest declared cli: send rule in f
-// covering matchMsg (case-insensitive at word boundaries), or nil when none
-// covers matchMsg.
-func longestMatchingCLISendRule(f *busgraph.CompiledParticipantFilter, matchMsg string) *busgraph.BusCompiledSendRule {
-	if f == nil {
-		return nil
-	}
-	var best *busgraph.BusCompiledSendRule
-	bestLen := -1
-	for declMsg, rule := range f.SendRules {
-		if !strings.HasPrefix(declMsg, busCLIPrefix) {
-			continue
-		}
-		if rule == nil {
-			continue
-		}
-		if !cliPrefixMatchesFold(declMsg, matchMsg) {
-			continue
-		}
-		if len(declMsg) > bestLen {
-			bestLen = len(declMsg)
-			best = rule
-		}
-	}
-	return best
-}
-
-// cliPrefixMatchesFold mirrors authz.Entry.matches: case-insensitive match at
-// a word boundary (exact match or followed by a single space).
-func cliPrefixMatchesFold(prefix, full string) bool {
-	lp := strings.ToLower(prefix)
-	lf := strings.ToLower(full)
-	return cliPrefixMatches(lp, lf)
-}
-
-// cliPrefixMatches reports whether prefix ("cli:show route") covers full
-// ("cli:show route" or "cli:show route detail") at a word boundary.
-func cliPrefixMatches(prefix, full string) bool {
-	if prefix == full {
-		return true
-	}
-	if len(full) <= len(prefix) {
-		return false
-	}
-	if !strings.HasPrefix(full, prefix) {
-		return false
-	}
-	return full[len(prefix)] == ' '
 }
 
 // checkEngineOpBusReceive verifies that every requested runtime event
@@ -559,7 +410,7 @@ func refuseUndeclaredReceive(f *busgraph.CompiledParticipantFilter, msg string) 
 	why.Str("runtime subscriptions are bounded by the participant's registered receptions; inspect with ").
 		Str(busInspectDeclarationsFix).Str(" or show plugin conformance")
 	refusal := opererr.New(problem.String(), why.String(), busInspectDeclarationsFix)
-	ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
+	dispatch.ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
 	return refusal
 }
 
@@ -571,7 +422,7 @@ func refuseAllowExcludedReceive(f *busgraph.CompiledParticipantFilter, msg strin
 		Str(", but its receive allow-list excludes it")
 	fix := formatBusSetAllowFix(f.EndpointName, f.Path, busDirReceive, msg)
 	refusal := opererr.New(problem.String(), why.String(), fix)
-	ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
+	dispatch.ReportBusSendRefusal(f.Path, msg, refusal.Problem(), refusal.Fix())
 	return refusal
 }
 
@@ -594,7 +445,7 @@ func checkWildcardReceive(f *busgraph.CompiledParticipantFilter, namespace strin
 		refusal := opererr.New(problem.String(),
 			"runtime subscriptions are bounded by the participant's registered receptions",
 			busInspectDeclarationsFix)
-		ReportBusSendRefusal(f.Path, nsPrefix+"*", refusal.Problem(), refusal.Fix())
+		dispatch.ReportBusSendRefusal(f.Path, nsPrefix+"*", refusal.Problem(), refusal.Fix())
 		return refusal
 	}
 	if f.ReceiveAllowNone {
@@ -613,7 +464,7 @@ func refuseWildcardAllowExcluded(f *busgraph.CompiledParticipantFilter, namespac
 	refusal := opererr.New(problem.String(),
 		"the participant's receive allow-list excludes all receptions in "+namespace,
 		fix)
-	ReportBusSendRefusal(f.Path, nsPrefix+"*", refusal.Problem(), refusal.Fix())
+	dispatch.ReportBusSendRefusal(f.Path, nsPrefix+"*", refusal.Problem(), refusal.Fix())
 	return refusal
 }
 
@@ -848,7 +699,7 @@ func compiledFilterToCommandProfile(endpoint string, f *busgraph.CompiledPartici
 	for _, prefix := range f.AllowedCLIPrefixes {
 		var tb textbuf.Buffer
 		msg := tb.Str(busCLIPrefix).Str(prefix).String()
-		if rule := longestMatchingCLISendRule(f, msg); rule != nil && rule.ToNone {
+		if rule := dispatch.LongestMatchingCLISendRule(f, msg); rule != nil && rule.ToNone {
 			continue
 		}
 		allowed = append(allowed, prefix)

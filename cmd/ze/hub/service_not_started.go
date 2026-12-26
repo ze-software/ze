@@ -30,7 +30,7 @@ import (
 	"sync"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -108,7 +108,7 @@ var servicesNotStarted struct {
 // service, so that a second start in one process (an in-place restart, a test)
 // reports only its own decisions.
 func resetServicesNotStarted() {
-	pluginserver.ResetSubsystemStartRefused()
+	plugindispatch.ResetSubsystemStartRefused()
 	servicesNotStarted.Lock()
 	defer servicesNotStarted.Unlock()
 	servicesNotStarted.list = nil

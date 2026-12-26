@@ -250,7 +250,7 @@ it needs BGP operations, and gets that refusal with it. It does not test
 no hold is configured.
 
 <!-- source: internal/component/plugin/bgp_not_running.go -- BGPNotRunning -->
-<!-- source: internal/component/plugin/server/require_bgp.go -- RequireBGP, RequireBGPAs -->
+<!-- source: internal/component/plugin/dispatch/require_bgp.go -- RequireBGP, RequireBGPAs -->
 
 A transport that receives this text checks it with `opererr.FromRendered`
 before presenting it as a typed refusal. All three parts must contain text;

@@ -5,7 +5,7 @@ package update
 import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // noBGPConsequence says what these commands cannot do on a daemon that runs no
@@ -15,6 +15,6 @@ const noBGPConsequence = "there are no BGP peers to send an update to"
 // requireBGPReactor returns the reactor as a BGPReactor, or the refusal the
 // command owes when no BGP runs. Use it when the handler needs BGP operations
 // (route announce, cache, RIB, raw message) that ReactorLifecycle does not have.
-func requireBGPReactor(ctx *pluginserver.CommandContext) (bgptypes.BGPReactor, *plugin.Response, error) {
-	return pluginserver.RequireBGPAs[bgptypes.BGPReactor](ctx, noBGPConsequence)
+func requireBGPReactor(ctx *plugindispatch.CommandContext) (bgptypes.BGPReactor, *plugin.Response, error) {
+	return plugindispatch.RequireBGPAs[bgptypes.BGPReactor](ctx, noBGPConsequence)
 }

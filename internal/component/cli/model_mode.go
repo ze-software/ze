@@ -13,7 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -265,7 +265,7 @@ func (m Model) executeOperationalCommand(input string) tea.Cmd {
 // result. A caller the daemon denied the command is shown the refusal alone, as
 // on the SSH exec channel: a warning can describe what that caller may not read.
 func besideError(output CommandOutput, formatFn func(string) string, err error) string {
-	if errors.Is(err, pluginserver.ErrUnauthorized) {
+	if errors.Is(err, plugindispatch.ErrUnauthorized) {
 		return ""
 	}
 	if output.Text == "" {

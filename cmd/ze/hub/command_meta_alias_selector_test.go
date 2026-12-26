@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -60,17 +60,17 @@ func TestCommandAliasMetadataInvokesTheTypedOriginalPath(t *testing.T) {
 	params, err := buildParamMeta(schema)
 	require.NoError(t, err)
 	const path = "show selector-fixture id"
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	calls := 0
-	require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		require.Equal(t, "7", ctx.Selector("id"))
 		listener, found := args.Value("listener")
 		require.True(t, found)
 		require.Equal(t, "tunnel-id", listener)
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Read one original", pluginserver.RegisterOptions{ReadOnly: true, ArgDefs: yangloader.PathToArgDefs(schema)[path]}))
-	response, err := dispatcher.Dispatch(&pluginserver.CommandContext{}, path+" 7 listener tunnel-id")
+	}, "Read one original", plugindispatch.RegisterOptions{ReadOnly: true, ArgDefs: yangloader.PathToArgDefs(schema)[path]}))
+	response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{}, path+" 7 listener tunnel-id")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status)
 	require.Equal(t, 1, calls)
@@ -84,7 +84,7 @@ func TestCommandAliasMetadataInvokesTheTypedOriginalPath(t *testing.T) {
 	var output textbuf.Buffer
 	command.WriteInvocation(&output, strings.Fields(path), definitions, map[string]string{"id": "7", "listener": "tunnel-id"})
 	invocation := output.String()
-	response, err = dispatcher.Dispatch(&pluginserver.CommandContext{}, invocation)
+	response, err = dispatcher.Dispatch(&plugindispatch.CommandContext{}, invocation)
 	require.NoError(t, err, "metadata generated %q", invocation)
 	require.Equal(t, plugin.StatusDone, response.Status)
 	require.Equal(t, 1, calls)

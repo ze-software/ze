@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -119,7 +120,7 @@ func (s *Server) InspectPlugin(ctx context.Context, name string, input rpc.Runti
 			rpcErr = errors.New("runtime-inspect returned no output")
 		}
 	} else {
-		rpcErr = ErrPluginConnectionClosed
+		rpcErr = dispatch.ErrPluginConnectionClosed
 	}
 
 	if proc.IsExternal() {

@@ -7,42 +7,42 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // These cover the OS-tool `resolve ping` (ze-ping:resolve-ping) argument validation,
 // moved here with the handler from internal/component/resolve/cmd.
 
 func TestHandleResolvePing_InvalidTarget(t *testing.T) {
-	resp, err := handleResolvePing(&pluginserver.CommandContext{}, probeArgs(t, "foo;bar"))
+	resp, err := handleResolvePing(&plugindispatch.CommandContext{}, probeArgs(t, "foo;bar"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "invalid character")
 }
 
 func TestHandleResolvePing_InvalidSource(t *testing.T) {
-	resp, err := handleResolvePing(&pluginserver.CommandContext{}, probeArgs(t, "192.168.1.1", "source", "not-ip"))
+	resp, err := handleResolvePing(&plugindispatch.CommandContext{}, probeArgs(t, "192.168.1.1", "source", "not-ip"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "not a valid IP address")
 }
 
 func TestHandleResolvePing_InvalidCount(t *testing.T) {
-	resp, err := handleResolvePing(&pluginserver.CommandContext{}, probeArgs(t, "192.168.1.1", "count", "abc"))
+	resp, err := handleResolvePing(&plugindispatch.CommandContext{}, probeArgs(t, "192.168.1.1", "count", "abc"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "not a valid number")
 }
 
 func TestHandleResolvePing_CountOutOfRange(t *testing.T) {
-	resp, err := handleResolvePing(&pluginserver.CommandContext{}, probeArgs(t, "192.168.1.1", "count", "200"))
+	resp, err := handleResolvePing(&plugindispatch.CommandContext{}, probeArgs(t, "192.168.1.1", "count", "200"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "out of range")
 }
 
 func TestHandleResolvePing_SizeOutOfRange(t *testing.T) {
-	resp, err := handleResolvePing(&pluginserver.CommandContext{}, probeArgs(t, "192.168.1.1", "size", "99999"))
+	resp, err := handleResolvePing(&plugindispatch.CommandContext{}, probeArgs(t, "192.168.1.1", "size", "99999"))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "out of range")

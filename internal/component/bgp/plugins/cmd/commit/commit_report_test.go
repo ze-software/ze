@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
@@ -26,7 +26,7 @@ import (
 
 // startAndWithdraw opens a named commit and queues one withdrawal, which is the
 // work the peer rows are about. Every end test of this file starts here.
-func startAndWithdraw(t *testing.T, reactor *mockReactor, name string) *pluginserver.CommandContext {
+func startAndWithdraw(t *testing.T, reactor *mockReactor, name string) *plugindispatch.CommandContext {
 	t.Helper()
 	ctx := newTestContext(reactor)
 	_, err := handleCommit(ctx, commandtest.Args("start", name))

@@ -15,7 +15,7 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // withdrawTree builds a command tree over the announce and raw modules, so the
@@ -51,7 +51,7 @@ func withdrawTree(t *testing.T) *command.Node {
 // stating one thing and the daemon accepting another (ai/rules/no-layering.md).
 func TestWithdrawFormsAreSeparateCommands(t *testing.T) {
 	registered := map[string]bool{}
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		registered[reg.WireMethod] = true
 	}
 	if registered["ze-bgp:withdraw"] {

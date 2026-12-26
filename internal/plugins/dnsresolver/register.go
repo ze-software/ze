@@ -16,8 +16,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/dnsserver"
 	"github.com/ze-software/ze/internal/core/dnssource"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -120,11 +120,11 @@ func init() {
 	command.RegisterShape([]string{cmdShowDNSResolver}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdShowDNSResolver})
 
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{
 		WireMethod: "ze-dnsresolver:show-dns-resolver",
 		Handler:    handleShowDNSResolver,
 	})
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{
 		WireMethod: "ze-dnsresolver:clear-dns-resolver-cache",
 		Handler:    handleClearDNSResolverCache,
 	})

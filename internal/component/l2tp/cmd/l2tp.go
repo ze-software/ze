@@ -28,7 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	_ "github.com/ze-software/ze/internal/component/l2tp/yang" // register ze-l2tp-api.yang
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -116,26 +116,26 @@ const (
 func init() {
 	registerFleetSourceL2TP()
 	registerL2TPDisplayMetadata()
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:summary", Handler: handleSummary},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:tunnel", Handler: handleTunnel},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:session", Handler: handleSession, Complete: completeSessionRead},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:listeners", Handler: handleListeners},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:config", Handler: handleConfig},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:observer", Handler: handleObserver, Complete: completeSessionRead},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:cqm", Handler: handleCQM},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:echo", Handler: handleEcho},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:reliable", Handler: handleReliable},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:tunnel-history", Handler: handleTunnelHistory},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:session-history", Handler: handleSessionHistory, Complete: completeSessionRead},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:tunnel-teardown", Handler: handleTunnelTeardown},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:tunnel-teardown-all", Handler: handleTunnelTeardownAll},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:session-teardown", Handler: handleSessionTeardown, Complete: completeSessionTeardown},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:session-teardown-user", Handler: handleSessionTeardownUser, Complete: completeSessionTeardownUser},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:session-teardown-address", Handler: handleSessionTeardownAddress, Complete: completeSessionTeardownAddress},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:session-teardown-all", Handler: handleSessionTeardownAll},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:session-traffic", Handler: handleSessionTraffic, Complete: completeSessionRead},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:outgoing-call", Handler: handleOutgoingCall},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:summary", Handler: handleSummary},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:tunnel", Handler: handleTunnel},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:session", Handler: handleSession, Complete: completeSessionRead},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:listeners", Handler: handleListeners},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:config", Handler: handleConfig},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:observer", Handler: handleObserver, Complete: completeSessionRead},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:cqm", Handler: handleCQM},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:echo", Handler: handleEcho},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:reliable", Handler: handleReliable},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:tunnel-history", Handler: handleTunnelHistory},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:session-history", Handler: handleSessionHistory, Complete: completeSessionRead},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:tunnel-teardown", Handler: handleTunnelTeardown},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:tunnel-teardown-all", Handler: handleTunnelTeardownAll},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:session-teardown", Handler: handleSessionTeardown, Complete: completeSessionTeardown},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:session-teardown-user", Handler: handleSessionTeardownUser, Complete: completeSessionTeardownUser},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:session-teardown-address", Handler: handleSessionTeardownAddress, Complete: completeSessionTeardownAddress},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:session-teardown-all", Handler: handleSessionTeardownAll},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:session-traffic", Handler: handleSessionTraffic, Complete: completeSessionRead},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:outgoing-call", Handler: handleOutgoingCall},
 	)
 }
 
@@ -296,7 +296,7 @@ func registerL2TPDisplayMetadata() {
 
 // handleSummary returns aggregate summary counters, or protocol counters when
 // piped to `| statistics`.
-func handleSummary(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSummary(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -320,7 +320,7 @@ func handleSummary(ctx *pluginserver.CommandContext, validated command.Validated
 
 // handleTunnels returns the tunnel table: bare `show l2tp tunnel`, which
 // handleTunnel answers with it when no `| limit id` narrows to one tunnel.
-func handleTunnels(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleTunnels(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -487,7 +487,7 @@ func observerNotEnabledResponse() *plugin.Response {
 
 // handleTunnel answers `show l2tp tunnel`: the tunnel table bare, or one
 // tunnel in detail narrowed through `| limit id <id>`.
-func handleTunnel(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleTunnel(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -518,7 +518,7 @@ func handleTunnel(ctx *pluginserver.CommandContext, validated command.ValidatedA
 // handleSessions returns the session table (flattened across tunnels): bare
 // `show l2tp session`, which handleSession answers with it when no
 // `| limit id` narrows to one session.
-func handleSessions(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSessions(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -537,7 +537,7 @@ func handleSessions(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (
 // captured session in detail narrowed through `| limit id <id>`. The
 // tunnel-id, listener and expected-id qualifiers select within an ID, so they
 // are refused without one.
-func handleSession(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSession(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -574,7 +574,7 @@ func handleSession(ctx *pluginserver.CommandContext, validated command.Validated
 }
 
 // handleListeners returns original names and bound UDP endpoints.
-func handleListeners(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleListeners(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -595,7 +595,7 @@ func handleListeners(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) 
 }
 
 // handleConfig returns the effective runtime configuration.
-func handleConfig(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleConfig(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -625,7 +625,7 @@ func handleConfig(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*p
 // Diagnostic handlers (spec-diag-1-runtime-state)
 // -----------------------------------------------------------------
 
-func handleObserver(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleObserver(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -721,7 +721,7 @@ func handleObserver(ctx *pluginserver.CommandContext, validated command.Validate
 // history of one login selected through `| limit login <login>`
 // (`show l2tp cqm alice` reaches here as `| limit login alice`). A login CQM
 // does not track is refused, naming the tracked ones.
-func handleCQM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCQM(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -778,7 +778,7 @@ func handleCQM(ctx *pluginserver.CommandContext, validated command.ValidatedArgs
 // `| limit login <login>` (`show l2tp echo alice` reaches here as
 // `| limit login alice`). A login CQM does not track is refused, naming the
 // tracked ones.
-func handleEcho(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleEcho(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -815,7 +815,7 @@ func handleEcho(ctx *pluginserver.CommandContext, validated command.ValidatedArg
 // handleReliable returns the reliable transport window of one tunnel selected
 // through `| limit id <id>` (`show l2tp reliable 7` reaches here as
 // `| limit id 7`).
-func handleReliable(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleReliable(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -862,7 +862,7 @@ func handleReliable(ctx *pluginserver.CommandContext, validated command.Validate
 // handleTunnelHistory returns the FSM transitions of one tunnel selected
 // through `| limit id <id>` (`show l2tp tunnel history 7` reaches here as
 // `| limit id 7`).
-func handleTunnelHistory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleTunnelHistory(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -892,7 +892,7 @@ func handleTunnelHistory(ctx *pluginserver.CommandContext, validated command.Val
 	return jsonResponse("l2tp tunnel history", fsmTransitionsJSON(history))
 }
 
-func handleSessionHistory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSessionHistory(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -955,7 +955,7 @@ func fsmTransitionsJSON(transitions []l2tp.FSMTransition) map[string]any {
 // Destructive handlers
 // -----------------------------------------------------------------
 
-func handleTunnelTeardown(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleTunnelTeardown(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	// The tunnel-id leaf is a string (grammar rule R8) whose YANG pattern
 	// refuses 0 and values above 65535 before dispatch; parseIDArg is the
 	// conversion and refuses the same set for any caller that skipped it.
@@ -979,7 +979,7 @@ func handleTunnelTeardown(ctx *pluginserver.CommandContext, validated command.Va
 	})
 }
 
-func handleTunnelTeardownAll(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleTunnelTeardownAll(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -991,7 +991,7 @@ func handleTunnelTeardownAll(ctx *pluginserver.CommandContext, _ command.Validat
 	})
 }
 
-func handleSessionTeardown(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSessionTeardown(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	request, refusal := parseSessionTeardownRequest(validated.Tokens())
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -1023,7 +1023,7 @@ func handleSessionTeardown(ctx *pluginserver.CommandContext, validated command.V
 	return jsonResponse("l2tp session teardown", sessionTeardownResult(selector.SID, request.disconnectAudit))
 }
 
-func handleSessionTeardownAll(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleSessionTeardownAll(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil
@@ -1243,7 +1243,7 @@ func parseKeywordArgs(args []string) (actor, reason string, cause uint32, err er
 // Per-session traffic handler (diag-0 remaining gap)
 // -----------------------------------------------------------------
 
-func handleSessionTraffic(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSessionTraffic(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return l2tp.ServiceUnavailableResponse(ctx), nil

@@ -10,9 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
-var testAbsence = SubsystemAbsence{
+var testAbsence = dispatch.SubsystemAbsence{
 	Problem:       "demo: subsystem not running",
 	Subject:       "Demo",
 	StatusCommand: "show demo",
@@ -38,7 +39,7 @@ func TestSubsystemAbsencePublishedAtTheReleaseIsStarting(t *testing.T) {
 	published := testAbsence
 	published.Published = func() bool { return true }
 
-	lines := absenceLines(t, published.Response(&CommandContext{Server: s}))
+	lines := absenceLines(t, published.Response(&dispatch.CommandContext{Server: s}))
 	require.Equal(t, "demo: subsystem not running", lines[0])
 	require.Contains(t, lines[1], "still starting")
 	require.Equal(t, "fix: show demo", lines[2])
@@ -55,24 +56,24 @@ func TestSubsystemAbsenceAfterRefusedStartNamesDoctor(t *testing.T) {
 	require.NoError(t, err)
 	const other = "another demo"
 	t.Cleanup(func() {
-		SetSubsystemStartRefused(testAbsence.Subject, false)
-		SetSubsystemStartRefused(other, false)
+		dispatch.SetSubsystemStartRefused(testAbsence.Subject, false)
+		dispatch.SetSubsystemStartRefused(other, false)
 	})
 	absence := testAbsence
 	absence.Published = func() bool { return false }
 
-	SetSubsystemStartRefused(other, true)
-	lines := absenceLines(t, absence.Response(&CommandContext{Server: s}))
+	dispatch.SetSubsystemStartRefused(other, true)
+	lines := absenceLines(t, absence.Response(&dispatch.CommandContext{Server: s}))
 	require.Equal(t, "fix: "+testAbsence.NotRunningFix, lines[2])
 
-	SetSubsystemStartRefused(testAbsence.Subject, true)
-	lines = absenceLines(t, absence.Response(&CommandContext{Server: s}))
+	dispatch.SetSubsystemStartRefused(testAbsence.Subject, true)
+	lines = absenceLines(t, absence.Response(&dispatch.CommandContext{Server: s}))
 	require.Equal(t, "demo: subsystem not running", lines[0])
 	require.Contains(t, lines[1], "could not start")
 	require.Equal(t, "fix: ze doctor", lines[2])
 
-	SetSubsystemStartRefused(testAbsence.Subject, false)
-	lines = absenceLines(t, absence.Response(&CommandContext{Server: s}))
+	dispatch.SetSubsystemStartRefused(testAbsence.Subject, false)
+	lines = absenceLines(t, absence.Response(&dispatch.CommandContext{Server: s}))
 	require.Equal(t, "fix: "+testAbsence.NotRunningFix, lines[2])
 }
 
@@ -100,9 +101,9 @@ func TestSubsystemAbsenceWhileStartingNamesTheStatusCommand(t *testing.T) {
 	t.Cleanup(release)
 
 	require.True(t, s.SubsystemsStarting())
-	require.Equal(t, SubsystemPhaseStarting, SubsystemPhaseOf(&CommandContext{Server: s}))
+	require.Equal(t, dispatch.SubsystemPhaseStarting, dispatch.SubsystemPhaseOf(&dispatch.CommandContext{Server: s}))
 
-	lines := absenceLines(t, testAbsence.Response(&CommandContext{Server: s}))
+	lines := absenceLines(t, testAbsence.Response(&dispatch.CommandContext{Server: s}))
 	require.Equal(t, "demo: subsystem not running", lines[0])
 	require.Contains(t, lines[1], "still starting")
 	require.Contains(t, lines[1], "Demo")
@@ -121,9 +122,9 @@ func TestSubsystemAbsenceAfterStartNamesTheEnableFix(t *testing.T) {
 	release()
 
 	require.False(t, s.SubsystemsStarting())
-	require.Equal(t, SubsystemPhaseStarted, SubsystemPhaseOf(&CommandContext{Server: s}))
+	require.Equal(t, dispatch.SubsystemPhaseStarted, dispatch.SubsystemPhaseOf(&dispatch.CommandContext{Server: s}))
 
-	lines := absenceLines(t, testAbsence.Response(&CommandContext{Server: s}))
+	lines := absenceLines(t, testAbsence.Response(&dispatch.CommandContext{Server: s}))
 	require.Equal(t, "demo: subsystem not running", lines[0])
 	require.Equal(t, "the demo block is not configured", lines[1])
 	require.Equal(t, "fix: set demo enabled true", lines[2])
@@ -136,7 +137,7 @@ func TestSubsystemAbsenceWithoutHoldIsStarted(t *testing.T) {
 	require.NoError(t, err)
 
 	require.False(t, s.SubsystemsStarting())
-	require.Equal(t, SubsystemPhaseStarted, SubsystemPhaseOf(&CommandContext{Server: s}))
+	require.Equal(t, dispatch.SubsystemPhaseStarted, dispatch.SubsystemPhaseOf(&dispatch.CommandContext{Server: s}))
 }
 
 // VALIDATES: with no server to ask, the answer says it cannot tell a start in
@@ -144,8 +145,8 @@ func TestSubsystemAbsenceWithoutHoldIsStarted(t *testing.T) {
 // PREVENTS: a nil context read as "started", which would claim the subsystem
 // is not configured when it may only be starting.
 func TestSubsystemAbsenceWithoutServerIsUnknown(t *testing.T) {
-	require.Equal(t, SubsystemPhaseUnknown, SubsystemPhaseOf(nil))
-	require.Equal(t, SubsystemPhaseUnknown, SubsystemPhaseOf(&CommandContext{}))
+	require.Equal(t, dispatch.SubsystemPhaseUnknown, dispatch.SubsystemPhaseOf(nil))
+	require.Equal(t, dispatch.SubsystemPhaseUnknown, dispatch.SubsystemPhaseOf(&dispatch.CommandContext{}))
 
 	lines := absenceLines(t, testAbsence.Response(nil))
 	require.Equal(t, "demo: subsystem not running", lines[0])

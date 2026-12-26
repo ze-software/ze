@@ -3,31 +3,31 @@ package cli
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-bytes-begin", Handler: artifactHandler(artifactBytesBegin)},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-key-list", Handler: artifactHandler(artifactKeyList), NotReadOnly: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-key-read", Handler: artifactHandler(artifactKeyRead)},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-key-write", Handler: artifactHandler(artifactKeyWrite)},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-key-delete", Handler: artifactHandler(artifactKeyDelete)},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-check", Handler: artifactResponseHandler(artifactCheck), NotReadOnly: true},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-repair", Handler: artifactResponseHandler(artifactRepair)},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-resume", Handler: artifactHandler(artifactSessionOperation("resume"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-diff", Handler: artifactHandler(artifactSessionOperation("diff"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-changes", Handler: artifactHandler(artifactSessionOperation("changes"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-history", Handler: artifactHandler(artifactSessionOperation("history"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-set", Handler: artifactHandler(artifactSessionOperation("set"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-activate", Handler: artifactHandler(artifactSessionOperation("activate"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-deactivate", Handler: artifactHandler(artifactSessionOperation("deactivate"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-delete", Handler: artifactHandler(artifactSessionOperation("delete"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-replace", Handler: artifactHandler(artifactSessionOperation("replace"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-merge", Handler: artifactHandler(artifactSessionOperation("merge"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-save", Handler: artifactHandler(artifactSessionOperation("save"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-discard", Handler: artifactHandler(artifactSessionOperation("discard"))},
-		pluginserver.RPCRegistration{WireMethod: "ze-config:artifact-session-commit", Handler: artifactHandler(artifactSessionOperation("commit"))},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-bytes-begin", Handler: artifactHandler(artifactBytesBegin)},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-key-list", Handler: artifactHandler(artifactKeyList), NotReadOnly: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-key-read", Handler: artifactHandler(artifactKeyRead)},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-key-write", Handler: artifactHandler(artifactKeyWrite)},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-key-delete", Handler: artifactHandler(artifactKeyDelete)},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-check", Handler: artifactResponseHandler(artifactCheck), NotReadOnly: true},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-repair", Handler: artifactResponseHandler(artifactRepair)},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-resume", Handler: artifactHandler(artifactSessionOperation("resume"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-diff", Handler: artifactHandler(artifactSessionOperation("diff"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-changes", Handler: artifactHandler(artifactSessionOperation("changes"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-history", Handler: artifactHandler(artifactSessionOperation("history"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-set", Handler: artifactHandler(artifactSessionOperation("set"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-activate", Handler: artifactHandler(artifactSessionOperation("activate"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-deactivate", Handler: artifactHandler(artifactSessionOperation("deactivate"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-delete", Handler: artifactHandler(artifactSessionOperation("delete"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-replace", Handler: artifactHandler(artifactSessionOperation("replace"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-merge", Handler: artifactHandler(artifactSessionOperation("merge"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-save", Handler: artifactHandler(artifactSessionOperation("save"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-discard", Handler: artifactHandler(artifactSessionOperation("discard"))},
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:artifact-session-commit", Handler: artifactHandler(artifactSessionOperation("commit"))},
 	)
 	command.RegisterShape([]string{"show config artifact key list"}, command.ShapeTab)
 	command.RegisterColumns([]string{"show config artifact key list"}, command.ColumnOrder{artifactFieldKey})

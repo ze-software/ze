@@ -34,7 +34,7 @@ import (
 	pingcmd "github.com/ze-software/ze/internal/component/ping/cmd" // init() registers ping RPCs; NewPingSession used below
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
 	traceroutecmd "github.com/ze-software/ze/internal/component/traceroute/cmd" // init() registers traceroute RPCs; NewTracerouteSession used below
 	"github.com/ze-software/ze/internal/core/cliio"
@@ -795,11 +795,11 @@ func (c *cliClient) sendCommandRaw(command string) (string, error) {
 
 // isMonitorCommand returns true if the command is a streaming monitor command.
 func isMonitorCommand(command string) bool {
-	return pluginserver.IsStreamingCommand(command)
+	return plugindispatch.IsStreamingCommand(command)
 }
 
 func isInteractiveCommand(command string) bool {
-	return pluginserver.IsInteractiveCommand(command)
+	return plugindispatch.IsInteractiveCommand(command)
 }
 
 func hasPipeChain(input string) bool {
@@ -842,7 +842,7 @@ func (c *cliClient) runInteractiveCommand(command string) int {
 // killed the process: no save file was ever written, and the temporary one
 // stayed behind.
 func (c *cliClient) StreamMonitor(command string) int {
-	defaultFmt := pluginserver.MonitorEventFormatter()
+	defaultFmt := plugindispatch.MonitorEventFormatter()
 	if defaultFmt == nil {
 		defaultFmt = func(s string) string { return s }
 	}
@@ -888,8 +888,8 @@ func (c *cliClient) StreamMonitor(command string) int {
 	return 0
 }
 
-func allCLIRPCs() []pluginserver.RPCRegistration {
-	return pluginserver.AllBuiltinRPCs()
+func allCLIRPCs() []plugindispatch.RPCRegistration {
+	return plugindispatch.AllBuiltinRPCs()
 }
 
 // yangState is everything this package derives from the YANG command schema.
@@ -1034,7 +1034,7 @@ func BuildCommandTree(readOnly bool) (*Command, error) {
 			continue
 		}
 		for _, cliPath := range paths {
-			isRO := pluginserver.IsReadOnlyPath(cliPath)
+			isRO := plugindispatch.IsReadOnlyPath(cliPath)
 			if readOnly && !isRO {
 				continue
 			}
@@ -1243,7 +1243,7 @@ func buildRuntimeTree(client *cliClient) (*Command, error) {
 		for _, cliPath := range paths {
 			filtered = append(filtered, cmd.RPCInfo{
 				CLICommand: cliPath,
-				ReadOnly:   pluginserver.IsReadOnlyPath(cliPath),
+				ReadOnly:   plugindispatch.IsReadOnlyPath(cliPath),
 			})
 		}
 	}
@@ -1367,7 +1367,7 @@ func runtimeTreeFromDispatch(dispatch CommandFunc) (*Command, error) {
 		}
 		filtered = append(filtered, cmd.RPCInfo{
 			CLICommand: cliPath,
-			ReadOnly:   pluginserver.IsReadOnlyPath(cliPath),
+			ReadOnly:   plugindispatch.IsReadOnlyPath(cliPath),
 		})
 	}
 

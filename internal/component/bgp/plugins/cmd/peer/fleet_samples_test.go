@@ -19,7 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -122,7 +122,7 @@ func TestFleetSourceBGPPeerSchemaAndRegistration(t *testing.T) {
 	require.Empty(t, command.NewTreeCompleter(tree).Complete("show fleet source "))
 
 	found := false
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == wireFleetSourceBGPPeer {
 			found = true
 			require.NotNil(t, reg.Handler)

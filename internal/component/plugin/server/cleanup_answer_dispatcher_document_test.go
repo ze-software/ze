@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -33,7 +34,7 @@ func TestCleanupAnswerDispatcherInterruptedDocumentKeepsObservedProgress(t *test
 			s := cleanupAnswerInterruptedDocument(t, json.RawMessage(original))
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			response, err := s.dispatcher.Dispatch(&CommandContext{Server: s, RequestContext: ctx}, "show cleanup answer")
+			response, err := s.dispatcher.Dispatch(&dispatch.CommandContext{Server: s, RequestContext: ctx}, "show cleanup answer")
 			require.NoError(t, err)
 			require.NotNil(t, response)
 			var document json.RawMessage

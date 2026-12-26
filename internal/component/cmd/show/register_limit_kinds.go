@@ -11,7 +11,7 @@ import (
 	"unicode"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/events"
 )
 
@@ -110,7 +110,7 @@ func init() {
 
 // pluginNameKinds types the `| limit plugin` key of the plugin inspection
 // commands by the kind the plugin server registers.
-var pluginNameKinds = map[string]string{limitKeyPlugin: pluginserver.ValueKindPluginName}
+var pluginNameKinds = map[string]string{limitKeyPlugin: plugindispatch.ValueKindPluginName}
 
 // checkWord accepts one word of at most wordLenMax bytes with no space and no
 // control character, as typed: the form of a value its owner matches exactly.

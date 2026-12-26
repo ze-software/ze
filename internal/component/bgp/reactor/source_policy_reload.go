@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	bgpredist "github.com/ze-software/ze/internal/component/bgp/redistribute"
 	"github.com/ze-software/ze/internal/component/bgp/retention"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -333,7 +334,7 @@ func (r *Reactor) purgeStalePaths(peer *Peer) (fix string, cause error) {
 	if command == nil {
 		return "", nil
 	}
-	request := &pluginserver.CommandContext{Server: r.api, RequestContext: context.Background()}
+	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: context.Background()}
 	response, err := r.api.Dispatcher().ForwardToPlugin(request, retainedPurgeCommand, []string{peer.addrString}, "*")
 	if err != nil {
 		return retainedPurgeFix(peer.addrString), err
@@ -449,10 +450,10 @@ func refusalText(cause error) string { return opererr.WithoutFixes(cause.Error()
 // purgeNotSent reports whether bgp-rib held the purge command and ze did not
 // send it, so no path was removed.
 func purgeNotSent(cause error) bool {
-	if errors.Is(cause, pluginserver.ErrPluginProcessNotRunning) {
+	if errors.Is(cause, plugindispatch.ErrPluginProcessNotRunning) {
 		return true
 	}
-	return errors.Is(cause, pluginserver.ErrPluginConnectionClosed)
+	return errors.Is(cause, plugindispatch.ErrPluginConnectionClosed)
 }
 
 // prepareImportInvalidation captures the owners, pauses the session's input,

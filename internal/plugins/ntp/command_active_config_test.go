@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestNTPPublicCommandsRespectInactiveSubtree follows the loader's real pruning
@@ -52,7 +52,7 @@ func TestNTPPublicCommandsRespectInactiveSubtree(t *testing.T) {
 				t.Fatal(err)
 			}
 			ctx := ntpCommandTestContext(t, running)
-			for index, handler := range []pluginserver.Handler{forwardShowSystemNTP, forwardShowSystemNTPPeers} {
+			for index, handler := range []plugindispatch.Handler{forwardShowSystemNTP, forwardShowSystemNTPPeers} {
 				response, err := handler(ctx, commandtest.Args())
 				if err != nil {
 					t.Fatal(err)

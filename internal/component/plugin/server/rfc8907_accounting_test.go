@@ -33,7 +33,7 @@ func (a *typedAccountingCapture) CommandStopArgs(_, _, _ string, tokens []string
 
 // RFC requirement: RFC8907-8.3-4 positive -- typed inter-plugin dispatch records START and STOP even when authorization refuses the command, without flattening its arguments.
 func TestRFC8907TypedDispatchAccountsDeniedCommand(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	accountant := &typedAccountingCapture{}
 	d.SetAccountingHook(accountant)
 	authorizer := &captureCommandArgsAuthorizer{allow: false}
@@ -47,7 +47,7 @@ func TestRFC8907TypedDispatchAccountsDeniedCommand(t *testing.T) {
 	})
 	args := []string{"two words", `quote"inside`, `slash\inside`}
 	_, err := s.dispatchCommandArgs(t.Context(), caller, "request target echo", args, "*")
-	if !errors.Is(err, ErrUnauthorized) {
+	if !errors.Is(err, dispatch.ErrUnauthorized) {
 		t.Fatalf("dispatch error = %v, want denial", err)
 	}
 	want := [][]string{{"request", "target", "echo", "two words", `quote"inside`, `slash\inside`}}
@@ -62,20 +62,20 @@ func TestRFC8907TypedDispatchAccountsDeniedCommand(t *testing.T) {
 // The string command path gives policy, accounting and the handler the same
 // quoted argument value.
 func TestDispatcherQuotedArgumentsReachPolicyAndAccounting(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	accountant := &typedAccountingCapture{}
 	d.SetAccountingHook(accountant)
 	authorizer := &captureCommandArgsAuthorizer{allow: true}
 	d.SetAuthorizer(authorizer)
 	var handled []string
-	if err := d.RegisterWithOptions("request target echo", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("request target echo", func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		handled = slices.Clone(args)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, "", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+	}, "", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := d.Dispatch(&CommandContext{Username: "alice"}, `request target echo "two words"`)
+	_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, `request target echo "two words"`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,18 +90,18 @@ func TestDispatcherQuotedArgumentsReachPolicyAndAccounting(t *testing.T) {
 
 // RFC requirement: RFC8907-10.5.1-1 negative -- dispatch accounts a TACACS+ key update without sending its quoted secret to the accountant, while the handler receives the original value.
 func TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	accountant := &typedAccountingCapture{}
 	d.SetAccountingHook(accountant)
 	var handled []string
-	if err := d.RegisterWithOptions("set", func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if err := d.RegisterWithOptions("set", func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		handled = slices.Clone(args)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, "", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+	}, "", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := d.Dispatch(&CommandContext{Username: "alice"}, `set system authentication tacacs server 192.0.2.1 key "private value"`)
+	_, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, `set system authentication tacacs server 192.0.2.1 key "private value"`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution(t *testing
 
 // RFC requirement: RFC8907-8.3-4 positive -- a command routed to a registered plugin emits one accounting pair around its successful IPC execution.
 func TestRFC8907PluginDispatchAccountsCommand(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	accountant := &fakeAccountant{}
 	d.SetAccountingHook(accountant)
 	withModelFreeText(t, "request target echo")
@@ -128,7 +128,7 @@ func TestRFC8907PluginDispatchAccountsCommand(t *testing.T) {
 			return &rpc.ExecuteCommandOutput{Status: plugin.StatusDone}, nil
 		})
 	input := "request target echo alpha"
-	response, err := d.Dispatch(&CommandContext{Username: "alice"}, input)
+	response, err := d.Dispatch(&dispatch.CommandContext{Username: "alice"}, input)
 	if err != nil || response == nil || response.Status != plugin.StatusDone {
 		t.Fatalf("plugin dispatch failed: response=%+v error=%v", response, err)
 	}

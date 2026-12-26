@@ -17,6 +17,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/peer"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -31,8 +32,8 @@ func TestMockSummaryMatchesRegisteredProducer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new command server: %v", err)
 	}
-	var overview pluginserver.Handler
-	for _, registered := range pluginserver.AllBuiltinRPCs() {
+	var overview plugindispatch.Handler
+	for _, registered := range plugindispatch.AllBuiltinRPCs() {
 		if registered.WireMethod == "ze-bgp:overview" {
 			overview = registered.Handler
 			break
@@ -41,7 +42,7 @@ func TestMockSummaryMatchesRegisteredProducer(t *testing.T) {
 	if overview == nil {
 		t.Fatal("real BGP overview producer is not registered")
 	}
-	response, err := overview(&pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}, commandtest.Args())
+	response, err := overview(&plugindispatch.CommandContext{Server: server, Sender: plugin.OperatorSender()}, commandtest.Args())
 	if err != nil {
 		t.Fatalf("real overview: %v", err)
 	}

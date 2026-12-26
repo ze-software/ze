@@ -10,14 +10,14 @@ package static
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
+	plugindispatch.RegisterRPCs(
 		// The hidden command `show rib static` is forwarded to (show_rib_provider.go).
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    "ze-static:show-rib",
 			Handler:       forwardShowRIBProvider,
 			PluginCommand: cmdShowRIBProvider,
@@ -28,7 +28,7 @@ func init() {
 // forwardShowRIBProvider is reached only by the dispatcher's provider
 // forwarding of a `show rib` line that selects static, which hands it the
 // line's operations; typed directly, the dispatcher refuses it first.
-func forwardShowRIBProvider(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRIBProvider(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

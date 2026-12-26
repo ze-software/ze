@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -81,9 +82,9 @@ func TestClearRibOutWarnsOfAStoppedRIB(t *testing.T) {
 		cause error
 		warns bool
 	}{
-		{"stopped", pluginserver.ErrPluginProcessNotRunning, true},
-		{"stopped and its commands released", pluginserver.ErrConfiguredPluginNotRunning, true},
-		{"none configured", pluginserver.ErrUnknownCommand, false},
+		{"stopped", plugindispatch.ErrPluginProcessNotRunning, true},
+		{"stopped and its commands released", plugindispatch.ErrConfiguredPluginNotRunning, true},
+		{"none configured", plugindispatch.ErrUnknownCommand, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			down := opererr.Wrap(tc.cause, `plugin "bgp-rib" is not running`,
@@ -141,7 +142,7 @@ func TestClearRibOutWarnsOnceTheCommandsAreReleased(t *testing.T) {
 			srv.SetProcessManagerForTest(process.NewProcessManager(configs))
 
 			resp, err := srv.Dispatcher().Dispatch(
-				&pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
+				&plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
 				cmdRibClearOut+" *",
 			)
 			require.NoError(t, err)
@@ -176,16 +177,16 @@ func TestClearRibOutBothFailuresPrintOneFix(t *testing.T) {
 			srv.SetProcessManagerForTest(process.NewProcessManager([]plugin.PluginConfig{config}))
 			proc := process.NewProcess(config)
 			proc.SetRunning(true)
-			for _, res := range srv.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdRibClearOut}}) {
+			for _, res := range srv.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdRibClearOut}}) {
 				require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
 			}
 
 			resp, err := srv.Dispatcher().Dispatch(
-				&pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
+				&plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()},
 				cmdRibClearOut+" *",
 			)
 			require.ErrorIs(t, err, resendErr)
-			require.ErrorIs(t, err, pluginserver.ErrPluginConnectionClosed)
+			require.ErrorIs(t, err, plugindispatch.ErrPluginConnectionClosed)
 			require.NotNil(t, resp)
 			assert.Equal(t, plugin.StatusError, resp.Status)
 			assert.Contains(t, resp.Error, `the connection to plugin "bgp-rib"`)

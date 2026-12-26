@@ -19,7 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
@@ -155,11 +155,11 @@ func (r *Reactor) RunStopDrain(ctx context.Context, generation uint64, waitDurat
 	r.drainMu.Unlock()
 
 	var replayErr error
-	var dispatcher *pluginserver.Dispatcher
+	var dispatcher *plugindispatch.Dispatcher
 	if r.api != nil {
 		dispatcher = r.api.Dispatcher()
 	}
-	var cmd *pluginserver.RegisteredCommand
+	var cmd *plugindispatch.RegisteredCommand
 	if dispatcher != nil {
 		cmd = dispatcher.Registry().Lookup(drainReplayCommand)
 	}
@@ -199,7 +199,7 @@ func (r *Reactor) RunStopDrain(ctx context.Context, generation uint64, waitDurat
 				"epoch", textbuf.StringUint(next.Epoch.Counter),
 				"cut", textbuf.StringUint(cut),
 			}
-			resp, err := dispatcher.ForwardToPlugin(&pluginserver.CommandContext{RequestContext: replayCtx}, drainReplayCommand, args, "*")
+			resp, err := dispatcher.ForwardToPlugin(&plugindispatch.CommandContext{RequestContext: replayCtx}, drainReplayCommand, args, "*")
 			if err == nil && resp != nil && resp.Status == plugin.StatusError {
 				err = errors.New(resp.Error)
 			}

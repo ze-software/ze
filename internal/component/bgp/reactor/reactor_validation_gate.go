@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 )
 
@@ -51,7 +51,7 @@ func (r *Reactor) dispatchGateCommand(ctx context.Context, command string, args 
 	if dispatcher == nil {
 		return "", nil, errors.New("the API server has not started, so no plugin command can be dispatched")
 	}
-	resp, err := dispatcher.ForwardToPlugin(&pluginserver.CommandContext{RequestContext: ctx}, command, args, "")
+	resp, err := dispatcher.ForwardToPlugin(&plugindispatch.CommandContext{RequestContext: ctx}, command, args, "")
 	if err != nil {
 		return "", nil, err
 	}

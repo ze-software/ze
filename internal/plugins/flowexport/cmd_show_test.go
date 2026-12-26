@@ -10,14 +10,14 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // VALIDATES: the `show flow export` RPC is registered with a handler, so the
 // command is reachable rather than 404ing at dispatch time.
 func TestShowFlowExportRPCRegistered(t *testing.T) {
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if r.WireMethod == "ze-flowexport:show-flow-export" {
 			assert.NotNil(t, r.Handler, "ze-flowexport:show-flow-export must have a handler")
 			return
@@ -38,7 +38,7 @@ func TestShowFlowExportNotConfigured(t *testing.T) {
 // VALIDATES: the `show flow recent` RPC is registered with a handler, so the
 // recent-flow query is reachable at dispatch time (Wiring Test row).
 func TestShowFlowRecentRPCRegistered(t *testing.T) {
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if r.WireMethod == "ze-flowexport:show-flow-recent" {
 			assert.NotNil(t, r.Handler, "ze-flowexport:show-flow-recent must have a handler")
 			return

@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
@@ -461,7 +462,7 @@ func TestStage1CommandNodeNeedsANameRegisterAccepts(t *testing.T) {
 	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring("SHOW ACME-PROBE STATUS", probeTarget),
 		stage1.ProgramAlone()), probeStatus)
 
-	held := newCommandRegistry()
+	held := dispatch.NewCommandRegistry()
 	held.AddBuiltin(probeStatus)
 	builtin := stage1.Site{Routing: held.RoutingBeside(schemaSubject)}
 	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), builtin),
@@ -483,25 +484,25 @@ func TestStage1CommandNodeNeedsANameRegisterAccepts(t *testing.T) {
 func TestStage1CommandNodeGoesToTheLongestCommand(t *testing.T) {
 	publishProbeCommands(t)
 
-	longer := newCommandRegistry()
-	longer.Register(otherPlugin("other"), []CommandDef{{Name: probeStatus}})
-	longer.Register(otherPlugin(schemaSubject), []CommandDef{{Name: "show acme-probe"}})
+	longer := dispatch.NewCommandRegistry()
+	longer.Register(otherPlugin("other"), []dispatch.CommandDef{{Name: probeStatus}})
+	longer.Register(otherPlugin(schemaSubject), []dispatch.CommandDef{{Name: "show acme-probe"}})
 	site := stage1.Site{Routing: longer.RoutingBeside(schemaSubject)}
 	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), site), probeStatus)
 	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), site), probeStatus)
 
-	shorter := newCommandRegistry()
-	shorter.Register(otherPlugin("other"), []CommandDef{{Name: "show acme-probe"}})
+	shorter := dispatch.NewCommandRegistry()
+	shorter.Register(otherPlugin("other"), []dispatch.CommandDef{{Name: "show acme-probe"}})
 	// The plugin's own earlier registration, as before a restart, holds no
 	// name against it.
-	shorter.Register(otherPlugin(schemaSubject), []CommandDef{{Name: probeStatus}})
+	shorter.Register(otherPlugin(schemaSubject), []dispatch.CommandDef{{Name: probeStatus}})
 	require.NoError(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget),
 		stage1.Site{Routing: shorter.RoutingBeside(schemaSubject)}))
 
 	// The dispatcher routes the same line to the same plugin.
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	d.registry = longer
-	matched := d.matchPluginCommand(probeStatus)
+	matched := d.MatchPluginCommand(probeStatus)
 	require.NotNil(t, matched)
 	assert.Equal(t, "other", matched.Process.Config().Name)
 }
@@ -515,7 +516,7 @@ func TestStage1CommandNodeGoesToTheLongestCommand(t *testing.T) {
 func TestStage1CommandNodesAtTheDaemonReadItsRegistry(t *testing.T) {
 	publishProbeCommands(t)
 	s, _ := newLifecycleStartupServer(t)
-	s.dispatcher.Registry().Register(otherPlugin("other"), []CommandDef{{Name: probeStatus}})
+	s.dispatcher.Registry().Register(otherPlugin("other"), []dispatch.CommandDef{{Name: probeStatus}})
 
 	sink := &engineStartupSink{s: s, proc: process.NewProcess(externalBlock(schemaSubject))}
 	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), sink.Site()), probeStatus)

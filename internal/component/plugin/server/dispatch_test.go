@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -55,7 +56,7 @@ func dispatchAnswerOverSocket(ctx context.Context, side net.Conn, input any) (st
 
 func registerExecuteCommandTarget(
 	t *testing.T,
-	d *Dispatcher,
+	d *dispatch.Dispatcher,
 	command string,
 	calls int,
 	handle func(int, *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error),
@@ -75,7 +76,7 @@ func registerExecuteCommandTarget(
 	proc.SetConn(ipc.NewMuxPluginConn(engineMux))
 	proc.SetRunning(true)
 
-	results := d.Registry().Register(proc, []CommandDef{{Name: command}})
+	results := d.Registry().Register(proc, []dispatch.CommandDef{{Name: command}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 
@@ -218,8 +219,8 @@ func TestDispatchCommandToPlugin(t *testing.T) {
 	proc.SetRegistration(&plugin.PluginRegistration{Sends: []rpc.MessageSendDecl{{Message: "cli:test command"}}})
 	proc.SetConn(ipc.NewPluginConn(engineSide, engineSide))
 
-	d := NewDispatcher()
-	if err := d.Register("test command", func(_ *CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	if err := d.Register("test command", func(_ *dispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{
 			Status: plugin.StatusDone,
 			Data:   plugin.Map{"last-index": float64(42)},
@@ -303,8 +304,8 @@ func TestHandleDispatchCommandRPCPreservesPluginIdentity(t *testing.T) {
 			)
 			handlerEntered := make(chan struct{})
 			handlerCanceled := make(chan error, 1)
-			d := NewDispatcher()
-			if err := d.Register("test command", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+			d := dispatch.NewDispatcher()
+			if err := d.Register("test command", func(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 				gotUsername = ctx.Username
 				gotContext = ctx.Context()
 				gotSender = ctx.Sender
@@ -420,7 +421,7 @@ func TestDispatchCommandNotFound(t *testing.T) {
 
 	s := &Server{
 		subscriptions: newSubscriptionManager(),
-		dispatcher:    NewDispatcher(),
+		dispatcher:    dispatch.NewDispatcher(),
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	defer s.cancel()
@@ -468,8 +469,8 @@ func TestDispatchCommandPluginError(t *testing.T) {
 	proc.SetRegistration(&plugin.PluginRegistration{Sends: []rpc.MessageSendDecl{{Message: "cli:failing command"}}})
 	proc.SetConn(ipc.NewPluginConn(engineSide, engineSide))
 
-	d := NewDispatcher()
-	if err := d.Register("failing command", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	if err := d.Register("failing command", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{
 			Status: plugin.StatusError,
 			Error:  "something went wrong",
@@ -528,7 +529,7 @@ func TestDispatchCommandEmptyCommand(t *testing.T) {
 
 	s := &Server{
 		subscriptions: newSubscriptionManager(),
-		dispatcher:    NewDispatcher(),
+		dispatcher:    dispatch.NewDispatcher(),
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	defer s.cancel()
@@ -570,10 +571,10 @@ func TestDispatchCommandEmptyCommand(t *testing.T) {
 func TestDispatchCommandDirectBridge(t *testing.T) {
 	t.Parallel()
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	handlerReturned := false
 	completed := false
-	if err := d.Register("bridge test", func(_ *CommandContext, _ command.ValidatedArgs) (resp *plugin.Response, err error) {
+	if err := d.Register("bridge test", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (resp *plugin.Response, err error) {
 		defer func() { handlerReturned = true }()
 		resp = &plugin.Response{
 			Status: plugin.StatusDone,
@@ -627,7 +628,7 @@ func TestDispatchCommandArgsRoutesSameHandlerAsDispatchCommand(t *testing.T) {
 	// model source (withModelFreeText).
 	withModelFreeText(t, "request target echo")
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	done := registerExecuteCommandTarget(t, d, "request target echo", 2, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 		if input.Command != "request target echo" {
 			return nil, fmt.Errorf("unexpected command: %s", input.Command)
@@ -671,7 +672,7 @@ func TestDispatchCommandArgsPreservesOddArguments(t *testing.T) {
 	// model source (withModelFreeText).
 	withModelFreeText(t, "request target odd")
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	wantArgs := []string{"peer key with spaces", `quote"inside`, "tab\tinside", `slash\inside`}
 	wantPeer := "peer selector with spaces"
 	done := registerExecuteCommandTarget(t, d, "request target odd", 1, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
@@ -708,7 +709,7 @@ func TestDispatchCommandArgsPreservesOddArguments(t *testing.T) {
 func TestDispatchCommandArgsErrorsMatchDispatchCommand(t *testing.T) {
 	t.Parallel()
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	done := registerExecuteCommandTarget(t, d, "request target fails", 2, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 		if input.Command != "request target fails" {
 			return nil, fmt.Errorf("unexpected command: %s", input.Command)
@@ -732,8 +733,8 @@ func TestDispatchCommandArgsErrorsMatchDispatchCommand(t *testing.T) {
 	argsUnknownOut, argsUnknownErr := s.dispatchCommandArgs(t.Context(), caller, "missing command", nil, "")
 	require.Error(t, stringUnknownErr)
 	require.Error(t, argsUnknownErr)
-	assert.True(t, errors.Is(stringUnknownErr, ErrUnknownCommand))
-	assert.True(t, errors.Is(argsUnknownErr, ErrUnknownCommand))
+	assert.True(t, errors.Is(stringUnknownErr, dispatch.ErrUnknownCommand))
+	assert.True(t, errors.Is(argsUnknownErr, dispatch.ErrUnknownCommand))
 	assert.Nil(t, stringUnknownOut)
 	assert.Nil(t, argsUnknownOut)
 
@@ -758,7 +759,7 @@ func TestDispatchCommandArgsErrorsMatchDispatchCommand(t *testing.T) {
 func TestDispatchCommandArgsPreservesPluginIdentity(t *testing.T) {
 	t.Parallel()
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	auth := &captureCommandArgsAuthorizer{allow: false}
 	d.SetAuthorizer(auth)
 
@@ -771,7 +772,7 @@ func TestDispatchCommandArgsPreservesPluginIdentity(t *testing.T) {
 	wantArgs := []string{"peer key with spaces", `quote"inside`, `slash\inside`}
 	out, err := s.dispatchCommandArgs(t.Context(), caller, "request target echo", wantArgs, "10.0.0.1")
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrUnauthorized))
+	assert.True(t, errors.Is(err, dispatch.ErrUnauthorized))
 	assert.NotNil(t, out)
 	assert.Equal(t, plugin.StatusError, out.Status)
 	assert.Equal(t, internalPluginIdentity("caller-plugin"), auth.username)
@@ -792,7 +793,7 @@ func TestDispatchCommandArgsPreservesPluginIdentity(t *testing.T) {
 func TestDispatchCommandArgsLegacyAuthorizationCanonicalizesPeerScope(t *testing.T) {
 	t.Parallel()
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	auth := &captureAuthorizer{allow: false}
 	d.SetAuthorizer(auth)
 
@@ -805,7 +806,7 @@ func TestDispatchCommandArgsLegacyAuthorizationCanonicalizesPeerScope(t *testing
 	wantArgs := []string{"peer key with spaces", `quote"inside`, `slash\inside`}
 	out, err := s.dispatchCommandArgs(t.Context(), caller, "request target echo", wantArgs, "10.0.0.1")
 	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrUnauthorized))
+	assert.True(t, errors.Is(err, dispatch.ErrUnauthorized))
 	assert.NotNil(t, out)
 	assert.Equal(t, plugin.StatusError, out.Status)
 	assert.Equal(t, internalPluginIdentity("caller-plugin"), auth.username)
@@ -929,11 +930,11 @@ func TestResponseToDispatchOutputWarnings(t *testing.T) {
 // whose handler counts its calls and answers success. The command declares no
 // argument leaves and no pipe filters, so every operation of a chain typed
 // after it is residual and runs over its answer.
-func pipeChainTarget(t *testing.T) (*Dispatcher, *atomic.Int32) {
+func pipeChainTarget(t *testing.T) (*dispatch.Dispatcher, *atomic.Int32) {
 	t.Helper()
 	calls := &atomic.Int32{}
-	d := NewDispatcher()
-	if err := d.Register("test command", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	if err := d.Register("test command", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		calls.Add(1)
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"answered": "unfiltered"}}, nil
 	}, "test command"); err != nil {

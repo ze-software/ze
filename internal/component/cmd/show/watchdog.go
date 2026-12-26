@@ -9,19 +9,20 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/watchdog"
 )
 
 // handleShowSystemWatchdog returns the live daemon liveness watchdog snapshot
 // alongside active/recent hung command handlers under leaf locks only.
-func handleShowSystemWatchdog(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemWatchdog(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	st := watchdog.Status()
 
-	hung := []pluginserver.HungHandlerRecord{}
+	hung := []plugindispatch.HungHandlerRecord{}
 	if ctx != nil {
-		if ctx.Server != nil {
-			if records := ctx.Server.HungHandlers(); records != nil {
+		if srv, ok := ctx.Server.(*pluginserver.Server); ok && srv != nil {
+			if records := srv.HungHandlers(); records != nil {
 				hung = records
 			}
 		}

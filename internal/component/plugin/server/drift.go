@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -211,7 +212,7 @@ func (s *Server) collectPluginDrift(ctx context.Context, subsystem string) []dri
 func queryPluginDrift(ctx context.Context, target driftTarget) drift.Report {
 	conn := target.proc.Conn()
 	if conn == nil {
-		return driftErrorReport(target.subsystem, ErrPluginConnectionClosed.Error())
+		return driftErrorReport(target.subsystem, dispatch.ErrPluginConnectionClosed.Error())
 	}
 	// context.WithTimeout respects any earlier deadline already on ctx,
 	// bounding the call to min(caller deadline, driftCheckTimeout).

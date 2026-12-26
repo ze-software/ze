@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/command"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -27,9 +28,9 @@ func TestAPIStreamCancelJoinsProducerCleanup(t *testing.T) {
 	observed, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(name) })
-	pluginserver.RegisterStreamingHandler(name, pluginserver.OneShotSample,
-		func(ctx context.Context, _ *pluginserver.Server, output io.Writer, _ string, _ command.ValidatedArgs) error {
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(name) })
+	plugindispatch.RegisterStreamingHandler(name, plugindispatch.OneShotSample,
+		func(ctx context.Context, _ plugindispatch.Runtime, output io.Writer, _ string, _ command.ValidatedArgs) error {
 			if _, writeErr := fmt.Fprintln(output, "started"); writeErr != nil {
 				return writeErr
 			}

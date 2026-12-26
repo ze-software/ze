@@ -18,7 +18,7 @@ package ospf
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // Plugin command names -- shared by RPCRegistration.PluginCommand and forwardToOSPF so
@@ -102,68 +102,68 @@ func init() {
 		command.RegisterChildBoundary(parent)
 	}
 
-	pluginserver.RegisterRPCs(
+	plugindispatch.RegisterRPCs(
 		// OSPFv2 show proxies (13).
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospf", Handler: ospfViewForwarder(cmdShowProcess), PluginCommand: cmdShowProcess},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-instance", Handler: ospfViewForwarder(cmdShowInstance), PluginCommand: cmdShowInstance},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-graceful-restart", Handler: ospfViewForwarder(cmdShowGracefulRestart), PluginCommand: cmdShowGracefulRestart},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-segment-routing", Handler: ospfViewForwarder(cmdShowSegmentRouting), PluginCommand: cmdShowSegmentRouting},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-neighbor", Handler: ospfViewForwarder(cmdShowNeighbor), PluginCommand: cmdShowNeighbor},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-interface", Handler: ospfViewForwarder(cmdShowInterface), PluginCommand: cmdShowInterface},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-database", Handler: ospfViewForwarder(cmdShowDatabase), PluginCommand: cmdShowDatabase},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-database-router-information", Handler: ospfViewForwarder(cmdShowDatabaseRI), PluginCommand: cmdShowDatabaseRI},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-te-database", Handler: ospfViewForwarder(cmdShowTEDatabase), PluginCommand: cmdShowTEDatabase},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-virtual-links", Handler: ospfViewForwarder(cmdShowVirtualLinks), PluginCommand: cmdShowVirtualLinks},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-border-routers", Handler: ospfViewForwarder(cmdShowBorderRouters), PluginCommand: cmdShowBorderRouters},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-spf", Handler: ospfViewForwarder(cmdShowSPF), PluginCommand: cmdShowSPF},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ldp-sync", Handler: ospfViewForwarder(cmdShowLDPSync), PluginCommand: cmdShowLDPSync},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ospf", Handler: ospfViewForwarder(cmdShowProcess), PluginCommand: cmdShowProcess},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-instance", Handler: ospfViewForwarder(cmdShowInstance), PluginCommand: cmdShowInstance},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-graceful-restart", Handler: ospfViewForwarder(cmdShowGracefulRestart), PluginCommand: cmdShowGracefulRestart},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-segment-routing", Handler: ospfViewForwarder(cmdShowSegmentRouting), PluginCommand: cmdShowSegmentRouting},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-neighbor", Handler: ospfViewForwarder(cmdShowNeighbor), PluginCommand: cmdShowNeighbor},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-interface", Handler: ospfViewForwarder(cmdShowInterface), PluginCommand: cmdShowInterface},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-database", Handler: ospfViewForwarder(cmdShowDatabase), PluginCommand: cmdShowDatabase},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-database-router-information", Handler: ospfViewForwarder(cmdShowDatabaseRI), PluginCommand: cmdShowDatabaseRI},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-te-database", Handler: ospfViewForwarder(cmdShowTEDatabase), PluginCommand: cmdShowTEDatabase},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-virtual-links", Handler: ospfViewForwarder(cmdShowVirtualLinks), PluginCommand: cmdShowVirtualLinks},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-border-routers", Handler: ospfViewForwarder(cmdShowBorderRouters), PluginCommand: cmdShowBorderRouters},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-spf", Handler: ospfViewForwarder(cmdShowSPF), PluginCommand: cmdShowSPF},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ldp-sync", Handler: ospfViewForwarder(cmdShowLDPSync), PluginCommand: cmdShowLDPSync},
 
 		// OSPFv3 show proxies (9).
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ipv6", Handler: ospfViewForwarder(cmdShowIPv6), PluginCommand: cmdShowIPv6},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-instance", Handler: ospfViewForwarder(cmdShowIPv6Instance), PluginCommand: cmdShowIPv6Instance},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ipv6-interface", Handler: ospfViewForwarder(cmdShowIPv6Interface), PluginCommand: cmdShowIPv6Interface},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ipv6-graceful-restart", Handler: ospfViewForwarder(cmdShowIPv6GracefulRestart), PluginCommand: cmdShowIPv6GracefulRestart},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ipv6-segment-routing", Handler: ospfViewForwarder(cmdShowIPv6SegmentRouting), PluginCommand: cmdShowIPv6SegmentRouting},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-database", Handler: ospfViewForwarder(cmdShowIPv6Database), PluginCommand: cmdShowIPv6Database},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-database-router-information", Handler: ospfViewForwarder(cmdShowIPv6DatabaseRI), PluginCommand: cmdShowIPv6DatabaseRI},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-neighbor", Handler: ospfViewForwarder(cmdShowIPv6Neighbor), PluginCommand: cmdShowIPv6Neighbor},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-spf", Handler: ospfViewForwarder(cmdShowIPv6SPF), PluginCommand: cmdShowIPv6SPF},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ipv6", Handler: ospfViewForwarder(cmdShowIPv6), PluginCommand: cmdShowIPv6},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-instance", Handler: ospfViewForwarder(cmdShowIPv6Instance), PluginCommand: cmdShowIPv6Instance},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ipv6-interface", Handler: ospfViewForwarder(cmdShowIPv6Interface), PluginCommand: cmdShowIPv6Interface},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ipv6-graceful-restart", Handler: ospfViewForwarder(cmdShowIPv6GracefulRestart), PluginCommand: cmdShowIPv6GracefulRestart},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ipv6-segment-routing", Handler: ospfViewForwarder(cmdShowIPv6SegmentRouting), PluginCommand: cmdShowIPv6SegmentRouting},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-database", Handler: ospfViewForwarder(cmdShowIPv6Database), PluginCommand: cmdShowIPv6Database},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-database-router-information", Handler: ospfViewForwarder(cmdShowIPv6DatabaseRI), PluginCommand: cmdShowIPv6DatabaseRI},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-neighbor", Handler: ospfViewForwarder(cmdShowIPv6Neighbor), PluginCommand: cmdShowIPv6Neighbor},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-ospfv3-spf", Handler: ospfViewForwarder(cmdShowIPv6SPF), PluginCommand: cmdShowIPv6SPF},
 
 		// The hidden command `show rib ospf` is forwarded to (show_rib_provider.go).
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:show-rib", Handler: forwardShowRIBProvider, PluginCommand: cmdShowRIBProvider},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:show-rib", Handler: forwardShowRIBProvider, PluginCommand: cmdShowRIBProvider},
 
 		// Operational clear / request proxies.
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:clear-process", Handler: ospfViewForwarder(cmdClearProcess), PluginCommand: cmdClearProcess},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:clear-neighbor", Handler: ospfViewForwarder(cmdClearNeighbor), PluginCommand: cmdClearNeighbor},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:clear-counters", Handler: ospfViewForwarder(cmdClearCounters), PluginCommand: cmdClearCounters},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:graceful-restart-prepare", Handler: ospfViewForwarder(cmdGRPrepare), PluginCommand: cmdGRPrepare},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:clear-process", Handler: ospfViewForwarder(cmdClearProcess), PluginCommand: cmdClearProcess},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:clear-neighbor", Handler: ospfViewForwarder(cmdClearNeighbor), PluginCommand: cmdClearNeighbor},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:clear-counters", Handler: ospfViewForwarder(cmdClearCounters), PluginCommand: cmdClearCounters},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:graceful-restart-prepare", Handler: ospfViewForwarder(cmdGRPrepare), PluginCommand: cmdGRPrepare},
 
 		// Guarded LSA injection (both families). The inject proxies pass trailing
 		// keyword-value tokens through as args; the read-only authz `deny debug`
 		// blocks them before dispatch and the engine debug-enablement is the 2nd gate.
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:debug-inject", Handler: forwardOSPFInjectV4, PluginCommand: cmdDebugInjectOpaque},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:debug-ospfv3-inject", Handler: forwardOSPFInjectV6, PluginCommand: cmdDebugInjectLSA},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:debug-inject-enable", Handler: ospfViewForwarder(cmdDebugInjectEnable), PluginCommand: cmdDebugInjectEnable},
-		pluginserver.RPCRegistration{WireMethod: "ze-ospf:debug-inject-disable", Handler: ospfViewForwarder(cmdDebugInjectDisable), PluginCommand: cmdDebugInjectDisable},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:debug-inject", Handler: forwardOSPFInjectV4, PluginCommand: cmdDebugInjectOpaque},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:debug-ospfv3-inject", Handler: forwardOSPFInjectV6, PluginCommand: cmdDebugInjectLSA},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:debug-inject-enable", Handler: ospfViewForwarder(cmdDebugInjectEnable), PluginCommand: cmdDebugInjectEnable},
+		plugindispatch.RPCRegistration{WireMethod: "ze-ospf:debug-inject-disable", Handler: ospfViewForwarder(cmdDebugInjectDisable), PluginCommand: cmdDebugInjectDisable},
 	)
 }
 
 // forwardOSPFInjectV4 proxies `debug ip ospf inject opaque ...` to the OSPF engine, passing
 // the trailing scope/id/type/hex tokens through as args (the inject grammar is variable).
-func forwardOSPFInjectV4(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardOSPFInjectV4(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return forwardToOSPFArgs(ctx, cmdDebugInjectOpaque, args)
 }
 
 // forwardOSPFInjectV6 proxies `debug ipv6 ospf inject lsa ...` to the OSPF engine.
-func forwardOSPFInjectV6(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardOSPFInjectV6(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	return forwardToOSPFArgs(ctx, cmdDebugInjectLSA, args)
 }
 
 // forwardToOSPFArgs proxies a command AND its trailing arguments to the OSPF engine (unlike
 // forwardToOSPF, which rejects extra args for the fixed-noun show/clear commands).
-func forwardToOSPFArgs(ctx *pluginserver.CommandContext, cmd string, args []string) (*plugin.Response, error) {
+func forwardToOSPFArgs(ctx *plugindispatch.CommandContext, cmd string, args []string) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: "dispatcher unavailable"}, nil
@@ -174,7 +174,7 @@ func forwardToOSPFArgs(ctx *pluginserver.CommandContext, cmd string, args []stri
 // forwardShowRIBProvider is reached only by the dispatcher's protocol provider
 // forwarding of a `show rib` line that selects ospf, which hands it the line's
 // operations; typed directly, the dispatcher refuses it first.
-func forwardShowRIBProvider(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRIBProvider(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return forwardToOSPF(ctx, cmdShowRIBProvider, nil)
 }
 
@@ -182,13 +182,13 @@ func forwardShowRIBProvider(ctx *pluginserver.CommandContext, _ command.Validate
 // command to the OSPF engine. Narrowing and expansion arrive through ctx.PipeOperations().
 // A command that declares a default selector reads no positional word: the
 // dispatcher has rewritten or refused every word typed after it.
-func ospfViewForwarder(pluginCommand string) pluginserver.Handler {
+func ospfViewForwarder(pluginCommand string) plugindispatch.Handler {
 	if ospfDefaultSelectorCommands[pluginCommand] {
-		return func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		return func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			return forwardToOSPF(ctx, pluginCommand, nil)
 		}
 	}
-	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	return func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		return forwardToOSPF(ctx, pluginCommand, validated.Tokens())
 	}
 }
@@ -196,7 +196,7 @@ func ospfViewForwarder(pluginCommand string) pluginserver.Handler {
 // forwardToOSPF routes a fixed plugin command to the OSPF engine. Narrowing and detail
 // expansion travel in pipes (`| limit`, `| depth`, `| recursive`), so any positional
 // arguments are refused with an actionable replacement command.
-func forwardToOSPF(ctx *pluginserver.CommandContext, cmd string, args []string) (*plugin.Response, error) {
+func forwardToOSPF(ctx *plugindispatch.CommandContext, cmd string, args []string) (*plugin.Response, error) {
 	if len(args) > 0 {
 		return plugin.OperatorErrorResponse(refuseOSPFArgs(cmd, args)), nil
 	}

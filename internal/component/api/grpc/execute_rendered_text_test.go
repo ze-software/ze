@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestGRPCExecuteAnswersRenderedText asks whether gRPC `Execute` answers a
@@ -29,16 +29,16 @@ import (
 // refuses a JSON string, so the data could not be encoded.
 func TestGRPCExecuteAnswersRenderedText(t *testing.T) {
 	const path = "show fixture pipe rows"
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	rows := plugin.Map{"rows": []any{
 		map[string]any{"name": "a", "state": "up"},
 		map[string]any{"name": "b", "state": "down"},
 	}}
-	require.NoError(t, dispatcher.RegisterWithOptions(path, func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, dispatcher.RegisterWithOptions(path, func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, rows), nil
-	}, "Read two fixture rows", pluginserver.RegisterOptions{ReadOnly: true}))
+	}, "Read two fixture rows", plugindispatch.RegisterOptions{ReadOnly: true}))
 	engine := api.NewAPIEngine(func(_ context.Context, _ api.CallerIdentity, input string) (*plugin.Response, error) {
-		return dispatcher.Dispatch(&pluginserver.CommandContext{}, input)
+		return dispatcher.Dispatch(&plugindispatch.CommandContext{}, input)
 	}, func() ([]api.CommandMeta, error) {
 		return []api.CommandMeta{{Name: path, ReadOnly: true}}, nil
 	}, nil, nil)

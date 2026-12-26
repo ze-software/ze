@@ -14,18 +14,18 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
-func configRollbackDispatcher(t *testing.T) *pluginserver.Dispatcher {
+func configRollbackDispatcher(t *testing.T) *plugindispatch.Dispatcher {
 	t.Helper()
 	resolved, err := configyang.DefaultLoader()
 	require.NoError(t, err)
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
 		configyang.PathToDescription(resolved), configyang.PathToHelp(resolved), configyang.PathToArgDefs(resolved), configyang.BuildCommandTree(resolved)))
 	require.NotNil(t, dispatcher.Lookup("request data config rollback"), "the daemon exposes no indexed stored rollback")
 	return dispatcher
@@ -45,7 +45,7 @@ func TestConfigRollbackRPCPublishesTheInactiveStoredRevision(t *testing.T) {
 	recorder := &configRenameAudit{}
 	dispatcher.SetAuditRecorder(recorder)
 	const line = "request data config rollback name other.conf revision 2"
-	response, err := dispatcher.Dispatch(&pluginserver.CommandContext{
+	response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{
 		Username: "rollback-operator", Surface: audit.Web, Sender: zePlugin.OperatorSender(),
 	}, line)
 	require.NoError(t, err)
@@ -87,7 +87,7 @@ func TestConfigRollbackRPCStagesTheRunningSourceThroughReload(t *testing.T) {
 	})
 	source, sourcePath = store, path
 	require.NoError(t, store.WriteVersion(path, []byte("historical runtime config"), time.Now().Add(-time.Hour)))
-	response, err := configRollbackDispatcher(t).Dispatch(&pluginserver.CommandContext{
+	response, err := configRollbackDispatcher(t).Dispatch(&plugindispatch.CommandContext{
 		Username: "rollback-operator", Sender: zePlugin.OperatorSender(),
 		RequestContext: sourceaccess.WithCommitOrigin(context.Background(), sourceaccess.LocalCommitOrigin()),
 	}, "request data config rollback name "+filepath.Base(path)+" revision 2")
@@ -115,7 +115,7 @@ func TestConfigRollbackRPCRespectsTheLiveConfirmWindow(t *testing.T) {
 		Store: store, ConfigPath: path, Reload: func(context.Context) error { reloads++; return nil },
 		Window: func() *confirm.Window { return window },
 	})
-	response, err := configRollbackDispatcher(t).Dispatch(&pluginserver.CommandContext{
+	response, err := configRollbackDispatcher(t).Dispatch(&plugindispatch.CommandContext{
 		Username: "rollback-operator", Sender: zePlugin.OperatorSender(),
 	}, "request data config rollback name "+filepath.Base(path)+" revision 2")
 	require.NoError(t, err)
@@ -149,7 +149,7 @@ func TestConfigRollbackRPCPreservesAnotherStagedCandidate(t *testing.T) {
 			}
 			stamp, err := storage.WriteCandidateVersion(store, selectedName, []byte("staged work"), time.Now())
 			require.NoError(t, err)
-			response, err := configRollbackDispatcher(t).Dispatch(&pluginserver.CommandContext{
+			response, err := configRollbackDispatcher(t).Dispatch(&plugindispatch.CommandContext{
 				Username: "rollback-operator", Sender: zePlugin.OperatorSender(),
 			}, "request data config rollback name "+selectedName+" revision 2")
 			require.NoError(t, err)
@@ -186,7 +186,7 @@ func TestConfigRollbackRPCPreservesAnUnfinishedFileCommit(t *testing.T) {
 			require.NoError(t, store.WriteVersion(name, []byte("historical config"), time.Now().Add(-time.Hour)))
 			key := zefs.KeyConfigFileCommit.Key(name)
 			require.NoError(t, store.WriteKey(key, []byte("pending file handoff")))
-			response, err := configRollbackDispatcher(t).Dispatch(&pluginserver.CommandContext{
+			response, err := configRollbackDispatcher(t).Dispatch(&plugindispatch.CommandContext{
 				Username: "rollback-operator", Sender: zePlugin.OperatorSender(),
 			}, "request data config rollback name "+name+" revision 2")
 			require.NoError(t, err)

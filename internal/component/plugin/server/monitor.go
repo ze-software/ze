@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/selector"
 )
@@ -62,7 +63,7 @@ func (mc *MonitorClient) wants(ns events.NamespaceID, et events.EventTypeID, dir
 	if mc.peers == nil {
 		return true
 	}
-	return selectorMatchesPeer(mc.peers, peer)
+	return dispatch.SelectorMatchesPeer(mc.peers, peer)
 }
 
 // wantsEvent reports whether one of the client's subscriptions selects the

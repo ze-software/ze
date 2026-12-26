@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -33,7 +33,7 @@ const (
 // walks the live tree with the daemon's writers held. The history of the new
 // store is then repaired as the offline command repairs it. The live store is
 // not changed, and installing the salvage needs ze stopped.
-func handleDataRepair(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleDataRepair(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
 	target := dataRPC.Load()
 	if target == nil {
 		return zePlugin.OperatorErrorResponse(opererr.New(

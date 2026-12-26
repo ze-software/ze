@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 )
@@ -43,13 +44,13 @@ func TestSSHExecStreamAccountsAndAuthorizesLineAsRead(t *testing.T) {
 	const line = prefix + " alpha | only up | json"
 	withModelFreeText(t, prefix)
 	var handed command.ValidatedArgs
-	pluginserver.RegisterStreamingHandler(prefix, pluginserver.OneShotStreamingOnly,
-		func(_ context.Context, _ *pluginserver.Server, output io.Writer, _ string, args command.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(prefix, plugindispatch.OneShotStreamingOnly,
+		func(_ context.Context, _ plugindispatch.Runtime, output io.Writer, _ string, args command.ValidatedArgs) error {
 			handed = args
 			_, err := io.WriteString(output, "{\"state\":\"up\"}\n")
 			return err
 		})
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(prefix) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(prefix) })
 	t.Cleanup(command.EmptyPipeFiltersForTest())
 	command.RegisterPipeFilters([]string{prefix},
 		command.PipeFilter{Name: "only", Description: "Keep the events of one state", Argument: command.ArgText})

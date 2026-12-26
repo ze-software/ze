@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestClearBgpRibOutFamilyBeforeSelector proves the readings of a family
@@ -32,7 +32,7 @@ func TestClearBgpRibOutFamilyBeforeSelector(t *testing.T) {
 		"; ipv4/unicast is a value of family, typed after its keyword",
 		cmdRibClearOut+" * family ipv4/unicast")
 
-	resp, err := d.Dispatch(&pluginserver.CommandContext{}, cmdRibClearOut+" ipv4/unicast ipv6/unicast")
+	resp, err := d.Dispatch(&plugindispatch.CommandContext{}, cmdRibClearOut+" ipv4/unicast ipv6/unicast")
 	require.Error(t, err)
 	assert.Nil(t, resp)
 	assertSelectorRefusal(t, err, cmdRibClearOut, "ipv4/unicast ipv6/unicast are 2 values typed without a keyword,"+

@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -38,20 +39,20 @@ func systemDispatchArgs(t *testing.T, tokens ...string) command.ValidatedArgs {
 // VALIDATES: Text commands from API socket clients reach the dispatcher.
 // PREVENTS: API socket clients unable to invoke plugin commands.
 func TestHandleSystemDispatch(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var receivedArgs []string
-	handler := func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		receivedArgs = args
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"result": "ok"}}, nil
 	}
-	if err := d.RegisterWithOptions("watchdog announce", handler, "Announce watchdog", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+	if err := d.RegisterWithOptions("watchdog announce", handler, "Announce watchdog", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 
 	srv := &Server{dispatcher: d}
-	ctx := &CommandContext{Server: srv, Peer: "*"}
+	ctx := &dispatch.CommandContext{Server: srv, Peer: "*"}
 
 	resp, err := handleSystemDispatch(ctx, systemDispatchArgs(t, "watchdog", "announce", "dnsr"))
 	require.NoError(t, err)
@@ -68,19 +69,19 @@ func TestHandleSystemDispatch(t *testing.T) {
 // PREVENTS: the keyword read as the first word of the dispatched command, or
 // a later `command` word taken as a second keyword.
 func TestHandleSystemDispatchKeywordForm(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var receivedArgs []string
-	handler := func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		receivedArgs = validated.Tokens()
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
-	if err := d.RegisterWithOptions("watchdog announce", handler, "Announce watchdog", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+	if err := d.RegisterWithOptions("watchdog announce", handler, "Announce watchdog", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 
 	srv := &Server{dispatcher: d}
-	ctx := &CommandContext{Server: srv, Peer: "*"}
+	ctx := &dispatch.CommandContext{Server: srv, Peer: "*"}
 
 	resp, err := handleSystemDispatch(ctx, systemDispatchArgs(t, "command", "watchdog", "announce", "command"))
 	require.NoError(t, err)
@@ -108,7 +109,7 @@ func TestHandleDaemonReloadUsesFullReload(t *testing.T) {
 		return nil, nil, fmt.Errorf("plugin-only reload should not be used")
 	})
 
-	resp, err := handleDaemonReload(&CommandContext{Server: server}, commandtest.Args())
+	resp, err := handleDaemonReload(&dispatch.CommandContext{Server: server}, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -120,7 +121,7 @@ func TestHandleDaemonReloadUsesFullReload(t *testing.T) {
 // VALIDATES: Missing command returns error.
 // PREVENTS: Panic on nil/empty args.
 func TestHandleSystemDispatchMissingCommand(t *testing.T) {
-	ctx := &CommandContext{}
+	ctx := &dispatch.CommandContext{}
 
 	resp, err := handleSystemDispatch(ctx, commandtest.Args())
 	require.Error(t, err)
@@ -134,7 +135,7 @@ func TestHandleSystemDispatchMissingCommand(t *testing.T) {
 // `system dispatch command ...` line, and the answer carries its text whole.
 // PREVENTS: a bare usage string with a <command> placeholder and no why.
 func TestHandleSystemDispatchMissingCommandNamesFix(t *testing.T) {
-	resp, err := handleSystemDispatch(&CommandContext{}, commandtest.Args())
+	resp, err := handleSystemDispatch(&dispatch.CommandContext{}, commandtest.Args())
 	require.Error(t, err)
 	var refusal *opererr.Error
 	require.ErrorAs(t, err, &refusal, "the refusal is an operator error")
@@ -162,7 +163,7 @@ func TestHandleDaemonShutdownReactorlessUsesShutdownFunc(t *testing.T) {
 	srv := &Server{reactor: plugin.NewCoordinator(nil)}
 	srv.SetShutdownFunc(func() { called = true })
 
-	resp, err := handleDaemonShutdown(&CommandContext{Server: srv}, commandtest.Args())
+	resp, err := handleDaemonShutdown(&dispatch.CommandContext{Server: srv}, commandtest.Args())
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	assert.False(t, called, "shutdown must wait for transport completion")
@@ -182,7 +183,7 @@ func TestHandleDaemonShutdownRoutesThroughHub(t *testing.T) {
 	srv := &Server{reactor: reactor}
 	srv.SetShutdownFunc(func() { calls++ })
 
-	resp, err := handleDaemonShutdown(&CommandContext{Server: srv}, commandtest.Args())
+	resp, err := handleDaemonShutdown(&dispatch.CommandContext{Server: srv}, commandtest.Args())
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	assert.Zero(t, calls, "shutdown must wait for transport completion")
@@ -200,7 +201,7 @@ func TestHandleDaemonQuitRoutesThroughHub(t *testing.T) {
 	srv := &Server{reactor: reactor}
 	srv.SetShutdownFunc(func() { calls++ })
 
-	resp, err := handleDaemonQuit(&CommandContext{Server: srv}, commandtest.Args())
+	resp, err := handleDaemonQuit(&dispatch.CommandContext{Server: srv}, commandtest.Args())
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	assert.Zero(t, calls, "quit must wait for transport completion")
@@ -212,7 +213,7 @@ func TestHandleDaemonQuitRoutesThroughHub(t *testing.T) {
 // TestHandleDaemonShutdownNoReactorNoFuncErrors verifies a clean error when no
 // shutdownFunc is available (fail closed, no panic).
 func TestHandleDaemonShutdownNoReactorNoFuncErrors(t *testing.T) {
-	resp, err := handleDaemonShutdown(&CommandContext{Server: &Server{}}, commandtest.Args())
+	resp, err := handleDaemonShutdown(&dispatch.CommandContext{Server: &Server{}}, commandtest.Args())
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 }
@@ -222,7 +223,7 @@ func TestHandleDaemonShutdownNoReactorNoFuncErrors(t *testing.T) {
 // VALIDATES: Nil dispatcher returns error.
 // PREVENTS: Panic when server has no dispatcher.
 func TestHandleSystemDispatchNoDispatcher(t *testing.T) {
-	ctx := &CommandContext{Server: &Server{}}
+	ctx := &dispatch.CommandContext{Server: &Server{}}
 
 	resp, err := handleSystemDispatch(ctx, systemDispatchArgs(t, "test"))
 	require.ErrorIs(t, err, errDispatcherNotAvailable)
@@ -235,20 +236,20 @@ func TestHandleSystemDispatchNoDispatcher(t *testing.T) {
 // VALIDATES: Multiple words bound to the rest-of-line leaf form one command string.
 // PREVENTS: Only first arg used when multiple provided.
 func TestHandleSystemDispatchJoinsArgs(t *testing.T) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 
 	var receivedArgs []string
-	handler := func(_ *CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	handler := func(_ *dispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args := validated.Tokens()
 		receivedArgs = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
-	if err := d.RegisterWithOptions("watchdog withdraw", handler, "Withdraw watchdog", RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
+	if err := d.RegisterWithOptions("watchdog withdraw", handler, "Withdraw watchdog", dispatch.RegisterOptions{ArgDefs: freeTextArgs()}); err != nil {
 		t.Fatal(err)
 	}
 
 	srv := &Server{dispatcher: d}
-	ctx := &CommandContext{Server: srv, Peer: "*"}
+	ctx := &dispatch.CommandContext{Server: srv, Peer: "*"}
 
 	resp, err := handleSystemDispatch(ctx, systemDispatchArgs(t, "watchdog", "withdraw", "dnsr"))
 	require.NoError(t, err)
@@ -415,12 +416,12 @@ func TestDaemonTerminationSocketResponsePrecedesWait(t *testing.T) {
 func TestCommandDiscoveryTracksProxyProvider(t *testing.T) {
 	const path = "show proxy-provider"
 	const summary = "Show provider state"
-	d := NewDispatcher()
-	ctx := &CommandContext{Server: &Server{dispatcher: d}}
+	d := dispatch.NewDispatcher()
+	ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}}
 	bindCommandNodes(d.Registry(), commandNodeFixture{path: path, summary: summary})
-	require.NoError(t, d.RegisterWithOptions(path, noopHandler, summary, RegisterOptions{
+	require.NoError(t, d.RegisterWithOptions(path, noopHandler, summary, dispatch.RegisterOptions{
 		PluginProxy: true,
-		Complete:    func(*Server, []string) []Completion { return nil },
+		Complete:    func(dispatch.Runtime, []string) []dispatch.Completion { return nil },
 	}))
 	check := func(source, timeout string) {
 		t.Helper()
@@ -434,10 +435,10 @@ func TestCommandDiscoveryTracksProxyProvider(t *testing.T) {
 		} else {
 			assert.Equal(t, timeout, data[fieldTimeout])
 		}
-		var rows []Completion
+		var rows []dispatch.Completion
 		for record := range rpc.HeldRecords(commandRows(d, true)) {
 			require.Nil(t, record.Fault)
-			var row Completion
+			var row dispatch.Completion
 			require.NoError(t, json.Unmarshal(record.Item, &row))
 			if row.Value == path {
 				rows = append(rows, row)
@@ -449,7 +450,7 @@ func TestCommandDiscoveryTracksProxyProvider(t *testing.T) {
 	}
 	check(sourceBuiltin, "")
 	proc := process.NewProcess(plugin.PluginConfig{Name: "provider-instance"})
-	results := d.Registry().Register(proc, []CommandDef{{Name: path, Timeout: 13 * time.Second}})
+	results := d.Registry().Register(proc, []dispatch.CommandDef{{Name: path, Timeout: 13 * time.Second}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, "registration: %s", results[0].Error)
 	check(proc.Name(), "13s")
@@ -464,12 +465,12 @@ func TestFrozenProxyIgnoresOtherCommand(t *testing.T) {
 	const path = "show proxy-target"
 	const mixed = "ShOw PrOxY-TaRgEt"
 	const other = "show alternate-target"
-	d := NewDispatcher()
-	ctx := &CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context()}
-	require.NoError(t, d.RegisterWithOptions(path, noopHandler, "Show target", RegisterOptions{PluginProxy: true}))
+	d := dispatch.NewDispatcher()
+	ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}, RequestContext: t.Context()}
+	require.NoError(t, d.RegisterWithOptions(path, noopHandler, "Show target", dispatch.RegisterOptions{PluginProxy: true}))
 	reg := d.Registry()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "alternate-provider"})
-	results := reg.Register(proc, []CommandDef{{Name: other, Completable: true, Timeout: 13 * time.Second}})
+	results := reg.Register(proc, []dispatch.CommandDef{{Name: other, Completable: true, Timeout: 13 * time.Second}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, "registration: %s", results[0].Error)
 	reg.Freeze()
@@ -481,10 +482,10 @@ func TestFrozenProxyIgnoresOtherCommand(t *testing.T) {
 	assert.Equal(t, path, data[fieldCommand])
 	assert.Equal(t, sourceBuiltin, data[fieldSource])
 	assert.NotContains(t, data, fieldTimeout)
-	var matches []Completion
+	var matches []dispatch.Completion
 	for record := range rpc.HeldRecords(commandRows(d, true)) {
 		require.Nil(t, record.Fault)
-		var row Completion
+		var row dispatch.Completion
 		require.NoError(t, json.Unmarshal(record.Item, &row))
 		if row.Value == path {
 			matches = append(matches, row)
@@ -509,12 +510,12 @@ func TestFrozenProxyIgnoresOtherCommand(t *testing.T) {
 func TestCommandCompleteOffersProxyOnce(t *testing.T) {
 	const path = "show proxy-choice"
 	const summary = "Show a choice"
-	d := NewDispatcher()
-	ctx := &CommandContext{Server: &Server{dispatcher: d}}
+	d := dispatch.NewDispatcher()
+	ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}}
 	bindCommandNodes(d.Registry(), commandNodeFixture{path: path, summary: summary})
-	require.NoError(t, d.RegisterWithOptions(path, noopHandler, summary, RegisterOptions{PluginProxy: true}))
+	require.NoError(t, d.RegisterWithOptions(path, noopHandler, summary, dispatch.RegisterOptions{PluginProxy: true}))
 	proc := process.NewProcess(plugin.PluginConfig{Name: "choice-provider"})
-	results := d.Registry().Register(proc, []CommandDef{{Name: path}})
+	results := d.Registry().Register(proc, []dispatch.CommandDef{{Name: path}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, "registration: %s", results[0].Error)
 	args, err := command.ValidateModelArgs("system command complete", []string{"show proxy"}, nil)
@@ -523,7 +524,7 @@ func TestCommandCompleteOffersProxyOnce(t *testing.T) {
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
-	assert.Equal(t, []Completion{{Value: path, ShortHelp: summary, Source: proc.Name()}}, data[fieldCompletions])
+	assert.Equal(t, []dispatch.Completion{{Value: path, ShortHelp: summary, Source: proc.Name()}}, data[fieldCompletions])
 }
 
 // VALIDATES: the overview lists a proxied command once and hides a second
@@ -533,16 +534,16 @@ func TestSystemHelpListsVisibleProxyOnce(t *testing.T) {
 	const visible = "show proxy-overview"
 	const hidden = "show proxy-private"
 	const summary = "Show the overview"
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	bindCommandNodes(d.Registry(), commandNodeFixture{path: visible, summary: summary},
 		commandNodeFixture{path: hidden, summary: summary, hidden: true})
-	require.NoError(t, d.RegisterWithOptions(visible, noopHandler, summary, RegisterOptions{PluginProxy: true}))
-	require.NoError(t, d.RegisterWithOptions(hidden, noopHandler, summary, RegisterOptions{PluginProxy: true, Hidden: true}))
+	require.NoError(t, d.RegisterWithOptions(visible, noopHandler, summary, dispatch.RegisterOptions{PluginProxy: true}))
+	require.NoError(t, d.RegisterWithOptions(hidden, noopHandler, summary, dispatch.RegisterOptions{PluginProxy: true, Hidden: true}))
 	proc := process.NewProcess(plugin.PluginConfig{Name: "overview-provider"})
-	for _, result := range d.Registry().Register(proc, []CommandDef{{Name: visible}, {Name: hidden}}) {
+	for _, result := range d.Registry().Register(proc, []dispatch.CommandDef{{Name: visible}, {Name: hidden}}) {
 		require.True(t, result.OK, "registration: %s", result.Error)
 	}
-	resp, err := HelpResponse(&CommandContext{Server: &Server{dispatcher: d}})
+	resp, err := HelpResponse(&dispatch.CommandContext{Server: &Server{dispatcher: d}})
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok)
@@ -560,12 +561,12 @@ func TestSystemHelpListsVisibleProxyOnce(t *testing.T) {
 // PREVENTS: `?` in the attached console answering "no explanation is declared"
 // for every command.
 func TestCommandRowsCarryDescription(t *testing.T) {
-	d := NewDispatcher()
-	handler := func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	handler := func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
 	}
 	if err := d.RegisterWithOptions("show explained", handler, "Show the explained thing",
-		RegisterOptions{Description: "The explanation a builtin declares."}); err != nil {
+		dispatch.RegisterOptions{Description: "The explanation a builtin declares."}); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.Register("show bare", handler, "Show the bare thing"); err != nil {
@@ -579,7 +580,7 @@ func TestCommandRowsCarryDescription(t *testing.T) {
 		commandNodeFixture{path: "request bare", summary: "Bare plugin command"},
 	)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
-	for _, result := range d.Registry().Register(proc, []CommandDef{
+	for _, result := range d.Registry().Register(proc, []dispatch.CommandDef{
 		{Name: "request explained"},
 		{Name: "request bare"},
 	}) {
@@ -629,14 +630,14 @@ func TestSubsystemListRowCarriesProcessMode(t *testing.T) {
 		forkedPID        = 42424
 	)
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	pm := process.NewProcessManager(nil)
 
 	intProc := process.NewProcess(plugin.PluginConfig{Name: "in-daemon-sub", Internal: true})
 	markProcessRunning(t, intProc)
 	intProc.SetStage(plugin.StageRunning)
 	require.NoError(t, pm.Add(intProc.Name(), intProc))
-	for _, res := range d.Registry().Register(intProc, []CommandDef{
+	for _, res := range d.Registry().Register(intProc, []dispatch.CommandDef{
 		{Name: "show in-daemon one"},
 		{Name: "show in-daemon two"},
 	}) {
@@ -648,7 +649,7 @@ func TestSubsystemListRowCarriesProcessMode(t *testing.T) {
 	markProcessRunning(t, extProc)
 	extProc.SetStage(plugin.StageRunning)
 	require.NoError(t, pm.Add(extProc.Name(), extProc))
-	for _, res := range d.Registry().Register(extProc, []CommandDef{
+	for _, res := range d.Registry().Register(extProc, []dispatch.CommandDef{
 		{Name: "show forked one"},
 	}) {
 		require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
@@ -660,7 +661,7 @@ func TestSubsystemListRowCarriesProcessMode(t *testing.T) {
 
 	srv := &Server{dispatcher: d}
 	srv.procManager.Store(pm)
-	ctx := &CommandContext{Server: srv}
+	ctx := &dispatch.CommandContext{Server: srv}
 
 	resp := SystemSubsystemListResponse(ctx)
 	require.NotNil(t, resp)

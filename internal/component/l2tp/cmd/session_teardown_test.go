@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
@@ -73,7 +73,7 @@ func TestHandleSessionTeardownRefusesAmbiguousSelector(t *testing.T) {
 				captureErr: fmt.Errorf("capture original: %w", test.captureErr),
 			}
 			publishFake(t, service)
-			ctx := &pluginserver.CommandContext{RequestContext: t.Context()}
+			ctx := &plugindispatch.CommandContext{RequestContext: t.Context()}
 			arguments := append([]string{"7", "reason", "maintenance"}, test.guard...)
 			response, err := handleSessionTeardown(ctx, commandtest.Args(arguments...))
 			require.NoError(t, err)

@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -17,15 +18,15 @@ import (
 // pluginRestartRegistration answers the builtin registration of
 // `request plugin restart`, as init() handed it to RegisterRPCs, so the test
 // judges the completer the daemon really loads.
-func pluginRestartRegistration(t *testing.T) RPCRegistration {
+func pluginRestartRegistration(t *testing.T) dispatch.RPCRegistration {
 	t.Helper()
-	for _, reg := range AllBuiltinRPCs() {
+	for _, reg := range dispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == "ze-plugin:system-plugin-restart" {
 			return reg
 		}
 	}
 	t.Fatal("ze-plugin:system-plugin-restart is not registered")
-	return RPCRegistration{}
+	return dispatch.RPCRegistration{}
 }
 
 // TestPluginRestartCompletesConfiguredPlugins proves Tab after
@@ -43,19 +44,19 @@ func TestPluginRestartCompletesConfiguredPlugins(t *testing.T) {
 	reg := pluginRestartRegistration(t)
 	require.NotNil(t, reg.Complete, "request plugin restart must declare an argument completer")
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	require.NoError(t, d.RegisterWithOptions("request plugin restart", reg.Handler, "Start a stopped plugin again.",
-		RegisterOptions{RequiresSelector: reg.RequiresSelector, Owner: reg.WireMethod, Complete: reg.Complete}))
+		dispatch.RegisterOptions{RequiresSelector: reg.RequiresSelector, Owner: reg.WireMethod, Complete: reg.Complete}))
 	s := &Server{dispatcher: d}
 	s.procManager.Store(process.NewProcessManager([]plugin.PluginConfig{{Name: "alpha"}, {Name: "beta"}}))
-	ctx := &CommandContext{Server: s}
-	require.NoError(t, d.RegisterWithOptions("system command complete", handleSystemCommandComplete, "Complete command arguments", RegisterOptions{ReadOnly: true, ArgDefs: systemCompleteArgs()}))
+	ctx := &dispatch.CommandContext{Server: s}
+	require.NoError(t, d.RegisterWithOptions("system command complete", handleSystemCommandComplete, "Complete command arguments", dispatch.RegisterOptions{ReadOnly: true, ArgDefs: systemCompleteArgs()}))
 
 	values := func(resp *plugin.Response) []string {
 		t.Helper()
 		data, ok := resp.Data.(plugin.Map)
 		require.True(t, ok, "the completion answer is a map")
-		candidates, ok := data[fieldCompletions].([]Completion)
+		candidates, ok := data[fieldCompletions].([]dispatch.Completion)
 		require.True(t, ok, "the completion answer carries its candidates")
 		names := make([]string, 0, len(candidates))
 		for _, candidate := range candidates {

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -136,7 +137,7 @@ func TestCleanupAnswerDispatcherWireKeepsLateTerminator(t *testing.T) {
 func cleanupAnswerDispatchWire(t *testing.T, s *Server, unblock func()) *rpc.Answer {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	response, err := s.dispatcher.Dispatch(&CommandContext{Server: s, RequestContext: ctx}, "show cleanup answer")
+	response, err := s.dispatcher.Dispatch(&dispatch.CommandContext{Server: s, RequestContext: ctx}, "show cleanup answer")
 	require.NoError(t, err)
 	require.NotNil(t, response)
 	reader, writer := net.Pipe()

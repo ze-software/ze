@@ -10,7 +10,7 @@ package fibp4
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -23,8 +23,8 @@ const (
 
 // showP4RPC is the builtin that serves the `show fib p4` YANG node by
 // forwarding to the fib-p4 process.
-func showP4RPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func showP4RPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireShowP4,
 		Handler:       forwardShowP4,
 		PluginCommand: cmdShowP4,
@@ -34,7 +34,7 @@ func showP4RPC() pluginserver.RPCRegistration {
 // forwardShowP4 forwards `show fib p4` to the fib-p4 process. It reads no
 // word typed after the command: the YANG node declares no leaf, so the
 // dispatcher refuses every such word before this runs.
-func forwardShowP4(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowP4(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

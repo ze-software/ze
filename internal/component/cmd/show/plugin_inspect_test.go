@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -86,11 +87,11 @@ func TestPluginPipeFiltersRegisteredOnShowCommands(t *testing.T) {
 func TestPluginPipeRefusals(t *testing.T) {
 	srv, err := pluginserver.NewServer(nil, nil)
 	require.NoError(t, err)
-	liveCtx := &pluginserver.CommandContext{Server: srv}
+	liveCtx := &plugindispatch.CommandContext{Server: srv}
 
 	handlers := []struct {
 		name    string
-		handler pluginserver.Handler
+		handler plugindispatch.Handler
 		args    []string
 	}{
 		{"goroutines", handleShowSystemGoroutines, nil},
@@ -100,7 +101,7 @@ func TestPluginPipeRefusals(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		handlers = append(handlers, struct {
 			name    string
-			handler pluginserver.Handler
+			handler plugindispatch.Handler
 			args    []string
 		}{"system-memory", handleShowSystemMemoryMap, nil})
 	}
@@ -167,7 +168,7 @@ func TestPluginPipeRefusals(t *testing.T) {
 
 func TestShowSystemGoroutinesPluginPipe(t *testing.T) {
 	srv := &pluginserver.Server{}
-	cmdCtx := &pluginserver.CommandContext{Server: srv}
+	cmdCtx := &plugindispatch.CommandContext{Server: srv}
 	sampleStacks := "goroutine 1 [running]:\nmain.main()\n\t/app/main.go:10 +0x1\n\n" +
 		"goroutine 7 [chan receive, 3 minutes]:\nworker.loop()\n\t/app/worker.go:42 +0x2\n"
 
@@ -269,7 +270,7 @@ func TestShowSystemGoroutinesPluginPipe(t *testing.T) {
 
 func TestShowSystemProfilePluginPipe(t *testing.T) {
 	srv := &pluginserver.Server{}
-	cmdCtx := &pluginserver.CommandContext{Server: srv}
+	cmdCtx := &plugindispatch.CommandContext{Server: srv}
 
 	var heapBuf bytes.Buffer
 	require.NoError(t, pprof.Lookup("heap").WriteTo(&heapBuf, 0))
@@ -414,7 +415,7 @@ func TestShowSystemProfilePluginPipe(t *testing.T) {
 
 func TestShowRuntimeMemoryPluginPipe(t *testing.T) {
 	srv := &pluginserver.Server{}
-	cmdCtx := &pluginserver.CommandContext{Server: srv}
+	cmdCtx := &plugindispatch.CommandContext{Server: srv}
 	pipe := []command.PipeOperation{{Name: pipeOpLimit, Args: []string{limitKeyPlugin, "my-ddos"}}}
 
 	t.Run("rpc-success", func(t *testing.T) {
@@ -498,7 +499,7 @@ func TestShowSystemMemoryMapPluginPipe(t *testing.T) {
 	}
 
 	srv := &pluginserver.Server{}
-	cmdCtx := &pluginserver.CommandContext{Server: srv}
+	cmdCtx := &plugindispatch.CommandContext{Server: srv}
 
 	t.Run("internal-shared-daemon-process", func(t *testing.T) {
 		withStubInspectPluginHost(t, func(name string) (*pluginserver.PluginHostInspectResult, *opererr.Error) {

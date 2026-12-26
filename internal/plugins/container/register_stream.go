@@ -14,7 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -39,8 +39,8 @@ func init() {
 	})
 	command.RegisterDefaultSelector([]string{cmdMonitorLog}, command.SelectByKey(leafName))
 
-	pluginserver.RegisterPluginStreamingHandler(cmdMonitorLog, pluginserver.OneShotSample, cmdShowLog, streamContainerLog)
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
+	plugindispatch.RegisterPluginStreamingHandler(cmdMonitorLog, plugindispatch.OneShotSample, cmdShowLog, streamContainerLog)
+	plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{
 		WireMethod: wireMonitorLog,
 		Handler:    handleMonitorContainerLog,
 	})
@@ -53,7 +53,7 @@ var errNoLogDispatcher = errors.New("no command dispatcher reaches the container
 // forwardContainerLog forwards a log query to cmdShowLog inside the plugin
 // process. Tests replace it to exercise one-shot and streaming behavior without
 // starting a plugin subprocess.
-var forwardContainerLog = func(ctx *pluginserver.CommandContext, name string, args []string) (*plugin.Response, error) {
+var forwardContainerLog = func(ctx *plugindispatch.CommandContext, name string, args []string) (*plugin.Response, error) {
 	if ctx == nil {
 		return nil, errNoLogDispatcher
 	}
@@ -87,7 +87,7 @@ func monitorLogFilter(args command.ValidatedArgs) (string, bool, *opererr.Error)
 
 // handleMonitorContainerLog answers the one-shot sample of monitor container
 // log on non-streaming surfaces (MCP, REST, gRPC, web admin).
-func handleMonitorContainerLog(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleMonitorContainerLog(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	name, _, refusal := monitorLogFilter(validated)
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
@@ -104,7 +104,7 @@ type streamRefusedError struct {
 
 func (e *streamRefusedError) Error() string { return e.msg }
 
-func fetchContainerLogRows(ctx *pluginserver.CommandContext, name string, args []string) ([]LogRow, error) {
+func fetchContainerLogRows(ctx *plugindispatch.CommandContext, name string, args []string) ([]LogRow, error) {
 	resp, err := forwardContainerLog(ctx, name, args)
 	if err != nil {
 		return nil, err
@@ -137,12 +137,12 @@ func fetchContainerLogRows(ctx *pluginserver.CommandContext, name string, args [
 // streamContainerLog polls show container log via ForwardToPluginWithPipe so
 // both internal and forked plugin modes read state inside the plugin process.
 // It runs until ctx is canceled.
-func streamContainerLog(ctx context.Context, server *pluginserver.Server, w io.Writer, _ string, args command.ValidatedArgs) error {
+func streamContainerLog(ctx context.Context, server plugindispatch.Runtime, w io.Writer, _ string, args command.ValidatedArgs) error {
 	name, present, refusal := monitorLogFilter(args)
 	if refusal != nil {
 		return refusal
 	}
-	cmdCtx := &pluginserver.CommandContext{Server: server, RequestContext: ctx, Sender: plugin.OperatorSender()}
+	cmdCtx := &plugindispatch.CommandContext{Server: server, RequestContext: ctx, Sender: plugin.OperatorSender()}
 
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
@@ -153,7 +153,7 @@ func streamContainerLog(ctx context.Context, server *pluginserver.Server, w io.W
 	return streamAllContainerLogs(ctx, cmdCtx, enc)
 }
 
-func streamOneContainerLog(ctx context.Context, cmdCtx *pluginserver.CommandContext, enc *json.Encoder, name string) error {
+func streamOneContainerLog(ctx context.Context, cmdCtx *plugindispatch.CommandContext, enc *json.Encoder, name string) error {
 	var lastSeq uint64
 	initial, err := fetchContainerLogRows(cmdCtx, name, nil)
 	if err != nil {
@@ -195,7 +195,7 @@ func streamOneContainerLog(ctx context.Context, cmdCtx *pluginserver.CommandCont
 	}
 }
 
-func streamAllContainerLogs(ctx context.Context, cmdCtx *pluginserver.CommandContext, enc *json.Encoder) error {
+func streamAllContainerLogs(ctx context.Context, cmdCtx *plugindispatch.CommandContext, enc *json.Encoder) error {
 	lastSeqByName := make(map[string]uint64)
 	initial, err := fetchContainerLogRows(cmdCtx, "", nil)
 	if err != nil {

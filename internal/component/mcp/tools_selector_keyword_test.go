@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestGeneratedToolSelectorParameterReachesTheCommand asks whether a tools/call
@@ -28,12 +28,12 @@ import (
 // MUTATION: return nil at the top of placeSelector (plugin/server).
 func TestGeneratedToolSelectorParameterReachesTheCommand(t *testing.T) {
 	const name = "clear demo rib in"
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	var peers []string
-	require.NoError(t, d.RegisterWithOptions(name, func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions(name, func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		peers = append(peers, ctx.PeerSelector())
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"cleared": true}), nil
-	}, "Clear one table", pluginserver.RegisterOptions{
+	}, "Clear one table", plugindispatch.RegisterOptions{
 		RequiresSelector: true,
 		ArgDefs: []command.ArgDef{
 			commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true})),
@@ -41,7 +41,7 @@ func TestGeneratedToolSelectorParameterReachesTheCommand(t *testing.T) {
 	}))
 	s := &server{
 		dispatch: func(_ context.Context, _ plugin.CallerIdentity, input string) (*plugin.Response, error) {
-			return d.Dispatch(&pluginserver.CommandContext{}, input)
+			return d.Dispatch(&plugindispatch.CommandContext{}, input)
 		},
 		commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{{Name: name, Params: []ParamInfo{{Name: "selector", Type: "string", Required: true}}}}, nil

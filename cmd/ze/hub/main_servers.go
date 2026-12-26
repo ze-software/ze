@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/authorizedkeys"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -50,8 +51,8 @@ func serverDispatcher(s *pluginserver.Server, surface string) plugin.CommandDisp
 		if caller.Authorizer == nil {
 			caller.Authorizer = plugin.CallerAuthorizer(ctx)
 		}
-		cmdCtx := &pluginserver.CommandContext{
-			Server:     s,
+		cmdCtx := &plugindispatch.CommandContext{
+			Server:     runtimeOf(s),
 			Username:   caller.Username,
 			RemoteAddr: caller.RemoteAddr,
 			Surface:    srf,
@@ -79,6 +80,16 @@ func serverDispatcher(s *pluginserver.Server, surface string) plugin.CommandDisp
 		}
 		return d.Dispatch(cmdCtx, command)
 	}
+}
+
+// runtimeOf boxes a non-nil *pluginserver.Server into plugindispatch.Runtime,
+// returning an untyped nil interface when s is nil so dispatch.CommandContext.Server
+// never carries a typed-nil pointer.
+func runtimeOf(s *pluginserver.Server) plugindispatch.Runtime {
+	if s == nil {
+		return nil
+	}
+	return s
 }
 
 // serverOperationalCommand asks the live daemon registry without dispatching.

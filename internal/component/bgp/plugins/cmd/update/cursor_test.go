@@ -7,16 +7,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
 
 // cursorTestCtx creates a CommandContext with a mock reactor for peer 192.0.2.1.
 // Process is nil so processName is "" for cursor key.
-func cursorTestCtx(t *testing.T) *pluginserver.CommandContext {
+func cursorTestCtx(t *testing.T) *plugindispatch.CommandContext {
 	t.Helper()
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "192.0.2.1",
 	}
@@ -27,7 +28,7 @@ func cursorTestCtx(t *testing.T) *pluginserver.CommandContext {
 	return ctx
 }
 
-func cursorTestReactor(t *testing.T, ctx *pluginserver.CommandContext) *mockReactorBatch {
+func cursorTestReactor(t *testing.T, ctx *plugindispatch.CommandContext) *mockReactorBatch {
 	t.Helper()
 	r, ok := ctx.Reactor().(*mockReactorBatch)
 	require.True(t, ok, "reactor must be *mockReactorBatch")
@@ -348,7 +349,7 @@ func TestCursorAliasResolution(t *testing.T) {
 // TestHandleUpdateCursorViaSwitch verifies "cursor" is accepted by handleUpdate dispatch.
 func TestHandleUpdateCursorViaSwitch(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "192.0.2.1",
 	}

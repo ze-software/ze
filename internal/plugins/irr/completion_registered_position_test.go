@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	// The real system completion handler is loaded only when its owned
 	// command/API modules participate in NewServer's resolved schema.
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/core/ipc/yang"
 )
@@ -39,7 +40,7 @@ func TestRegisteredASSetCompletionStopsAfterValue(t *testing.T) {
 			loaded := server.Dispatcher().Lookup(entry.path)
 			require.NotNil(t, loaded)
 			found := false
-			for _, registration := range pluginserver.AllBuiltinRPCs() {
+			for _, registration := range plugindispatch.AllBuiltinRPCs() {
 				if registration.WireMethod != entry.wire {
 					continue
 				}
@@ -49,14 +50,14 @@ func TestRegisteredASSetCompletionStopsAfterValue(t *testing.T) {
 				require.Equal(t, reflect.ValueOf(registration.Handler).Pointer(), reflect.ValueOf(loaded.Handler).Pointer())
 			}
 			require.True(t, found, "the actual command owner registration is required")
-			ctx := &pluginserver.CommandContext{Server: server, RequestContext: t.Context(), Sender: plugin.OperatorSender()}
+			ctx := &plugindispatch.CommandContext{Server: server, RequestContext: t.Context(), Sender: plugin.OperatorSender()}
 			response, err := server.Dispatcher().Dispatch(ctx, `system command complete args "`+entry.path+`" as-set ""`)
 			require.NoError(t, err)
 			require.NotNil(t, response)
 			require.Equal(t, plugin.StatusDone, response.Status)
 			data, ok := response.Data.(plugin.Map)
 			require.True(t, ok)
-			candidates, ok := data["completions"].([]pluginserver.Completion)
+			candidates, ok := data["completions"].([]plugindispatch.Completion)
 			require.True(t, ok)
 			got := make(map[string]string, len(candidates))
 			for _, candidate := range candidates {
@@ -74,7 +75,7 @@ func TestRegisteredASSetCompletionStopsAfterValue(t *testing.T) {
 			require.Equal(t, plugin.StatusDone, response.Status)
 			data, ok = response.Data.(plugin.Map)
 			require.True(t, ok)
-			candidates, ok = data["completions"].([]pluginserver.Completion)
+			candidates, ok = data["completions"].([]plugindispatch.Completion)
 			require.True(t, ok)
 			require.Empty(t, candidates, "a completed AS-SET leaves no second argument")
 		})

@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
@@ -50,7 +50,7 @@ const fixEditStagedChange = "ze config edit"
 // decodes it again rather than trust that. Every refusal runs before the store
 // is touched, and none quotes the content. The answer names the config, the
 // version stamp and the bytes imported.
-func handleDataConfigUpdate(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleDataConfigUpdate(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*zePlugin.Response, error) {
 	target := dataRPC.Load()
 	if target == nil {
 		return zePlugin.OperatorErrorResponse(opererr.New(

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -37,9 +38,9 @@ func TestShowBGPRIBAdjRIBInForwardingWiring(t *testing.T) {
 			config := plugin.PluginConfig{Name: pluginName, Internal: true}
 			srv.SetProcessManagerForTest(process.NewProcessManager([]plugin.PluginConfig{config}))
 			proc := process.NewProcess(config)
-			defs := make([]pluginserver.CommandDef, len(cmds))
+			defs := make([]plugindispatch.CommandDef, len(cmds))
 			for i, name := range cmds {
-				defs[i] = pluginserver.CommandDef{Name: name}
+				defs[i] = plugindispatch.CommandDef{Name: name}
 			}
 			for _, res := range srv.Dispatcher().Registry().Register(proc, defs) {
 				require.True(t, res.OK, "register %s: %s", res.Name, res.Error)
@@ -50,7 +51,7 @@ func TestShowBGPRIBAdjRIBInForwardingWiring(t *testing.T) {
 
 	dispatch := func(t *testing.T, srv *pluginserver.Server, ops ...command.PipeOperation) (*plugin.Response, error) {
 		t.Helper()
-		ctx := &pluginserver.CommandContext{
+		ctx := &plugindispatch.CommandContext{
 			Server: srv,
 			Sender: plugin.OperatorSender(),
 		}
@@ -103,7 +104,7 @@ func TestShowBGPRIBAdjRIBInForwardingWiring(t *testing.T) {
 			srv := newServer(t, "", nil...)
 			resp, err := dispatch(t, srv, tc.ops...)
 			require.Error(t, err)
-			require.ErrorIs(t, err, pluginserver.ErrUnknownCommand)
+			require.ErrorIs(t, err, plugindispatch.ErrUnknownCommand)
 			requireAdjRefusal(t, resp, err)
 		})
 	}
@@ -129,7 +130,7 @@ func TestShowBGPRIBAdjRIBInForwardingWiring(t *testing.T) {
 		t.Run("target_"+tc.name, func(t *testing.T) {
 			srv := newServer(t, tc.pluginName, tc.targetCmd)
 			resp, err := dispatch(t, srv, tc.ops...)
-			require.ErrorIs(t, err, pluginserver.ErrPluginProcessNotRunning, "expected forwarding to %s", tc.targetCmd)
+			require.ErrorIs(t, err, plugindispatch.ErrPluginProcessNotRunning, "expected forwarding to %s", tc.targetCmd)
 			if tc.pluginName == "bgp-adj-rib-in" {
 				requireAdjRefusal(t, resp, err)
 			}

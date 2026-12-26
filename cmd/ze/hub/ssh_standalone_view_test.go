@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -117,7 +118,7 @@ func TestStandaloneSSHCompletesRuntimeArguments(t *testing.T) {
 		}
 		workerDone <- rpc.WriteDocumentAnswer(conn.AnswerWriter(t.Context()), req.ID, rpc.AnswerTail{}, []byte(`{"completions":[{"value":"alpha","short-help":"Live standalone value"}]}`))
 	}()
-	registered := server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdName, Completable: true}})
+	registered := server.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdName, Completable: true}})
 	require.True(t, registered[0].OK, registered[0].Error)
 
 	srv, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})

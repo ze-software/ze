@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
@@ -24,7 +24,7 @@ const configRollbackUsage = "request data config rollback name <name> revision <
 // handleDataConfigRollback shares the exact stored history selector with the
 // local adapter. The running source is staged and reloaded under its confirmed
 // window worker; other stored names use the guarded version transaction.
-func handleDataConfigRollback(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleDataConfigRollback(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*zePlugin.Response, error) {
 	target := dataRPC.Load()
 	if target == nil {
 		return configRollbackRefusal("this daemon serves no store", nil), nil
@@ -81,7 +81,7 @@ func handleDataConfigRollback(ctx *pluginserver.CommandContext, args command.Val
 	return configRolledBack(name, revision, selected, stamp), nil
 }
 
-func rollbackDaemonConfig(ctx *pluginserver.CommandContext, target *DataRPCTarget, name string, revision int) *zePlugin.Response {
+func rollbackDaemonConfig(ctx *plugindispatch.CommandContext, target *DataRPCTarget, name string, revision int) *zePlugin.Response {
 	rollbackCtx := sourceaccess.WithCommitOrigin(ctx.Context(), commandCommitOrigin(ctx))
 	var window *confirm.Window
 	if target.Window != nil {

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
@@ -130,7 +131,7 @@ func TestForkedRIBGateCommandsCrossTheServer(t *testing.T) {
 	rule := ribevents.ValidationRoute{Peer: peer, Family: flow, NLRI: string([]byte{7, 1, 24, 10, 0, 0, 0x81, 0xff})}
 	attributes := []byte{0x40, 1, 1, 0, 0xc0, 16, 8, 0x80, 0x06, 0, 0, 0, 0, 0, 0}
 
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	eligibilityDone := registerExecuteCommandTarget(t, d, eligibilityCommand, 1, func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
 		if len(input.Args) != 1 {
 			return nil, errOneGateArgument

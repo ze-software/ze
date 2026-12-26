@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // livePeerKeywords builds the command tree the daemon builds, and reads the BGP
@@ -35,7 +35,7 @@ import (
 // refresh module and not the peer module reads four guarded verbs as bare ones.
 // That is the exact shape which reports a verb as colliding when it does not.
 // So the modules are named from the source and each one is required.
-func livePeerKeywords(t *testing.T) pluginserver.PeerKeywords {
+func livePeerKeywords(t *testing.T) plugindispatch.PeerKeywords {
 	t.Helper()
 
 	loader, err := yang.DefaultLoader()
@@ -53,7 +53,7 @@ func livePeerKeywords(t *testing.T) pluginserver.PeerKeywords {
 		t.Fatalf("YANG module %s declares a `peer` container and is not linked into this test binary (the ze_bgp tag is off): the merged tree is a subset, so every assertion below would read a grammar no build has", module)
 	}
 
-	keywords := pluginserver.PeerSubcommandKeywords(yang.BuildCommandTree(loader))
+	keywords := plugindispatch.PeerSubcommandKeywords(yang.BuildCommandTree(loader))
 
 	// The registry is whole, so a short vocabulary is the tree walk failing
 	// rather than the modules missing. A floor is not a count: 13 keywords remain

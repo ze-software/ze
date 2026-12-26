@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
@@ -203,8 +203,8 @@ func TestShowL2TPHealthSortsByEchoLoss(t *testing.T) {
 
 		PublishService(&Subsystem{observer: rig.observer})
 		t.Cleanup(func() { PublishService(nil) })
-		var health *pluginserver.RPCRegistration
-		registrations := pluginserver.AllBuiltinRPCs()
+		var health *plugindispatch.RPCRegistration
+		registrations := plugindispatch.AllBuiltinRPCs()
 		for i := range registrations {
 			if registrations[i].WireMethod == "ze-l2tp:show-health" {
 				health = &registrations[i]

@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
@@ -26,7 +27,7 @@ import (
 // heap-objects, num-gc). The `hardware` nested object surfaces the
 // physical memory sizes and ECC counters from host inventory (Linux only;
 // omitted entirely on platforms where inventory returns ErrUnsupported).
-func handleShowSystemMemory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemMemory(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	pluginName, hasPlugin, refusal := extractPluginPipeTarget(validated, "ze show runtime memory | limit plugin <name>")
 	if refusal != nil {
 		return refusal, nil
@@ -62,7 +63,7 @@ func handleShowSystemMemory(ctx *pluginserver.CommandContext, validated command.
 // surfaces the physical CPU inventory (model, cores, hybrid layout,
 // frequencies) on Linux; omitted on platforms where inventory returns
 // ErrUnsupported so operators still get the runtime fields.
-func handleShowSystemCPU(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemCPU(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	data := map[string]any{
 		keyNumCPU:        runtime.NumCPU(),
 		keyNumGoroutines: runtime.NumGoroutine(),
@@ -78,14 +79,14 @@ func handleShowSystemCPU(_ *pluginserver.CommandContext, _ command.ValidatedArgs
 }
 
 // handleShowSystemSubsystemList returns available subsystems with their state.
-func handleShowSystemSubsystemList(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemSubsystemList(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return pluginserver.SystemSubsystemListResponse(ctx), nil
 }
 
 // handleShowSystemDate reports the daemon's current wall-clock view in
 // RFC3339, Unix seconds, and the configured timezone name. An absent NTP state
 // provider refuses the command; a registered inactive provider adds no metadata.
-func handleShowSystemDate(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemDate(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	now := time.Now()
 	zone, offset := now.Zone()
 	data := map[string]any{
@@ -111,7 +112,7 @@ func handleShowSystemDate(ctx *pluginserver.CommandContext, _ command.ValidatedA
 // querySystemMap reads a nested show document with the original request's
 // cancellation and authorization. Runtime plugin replies are raw JSON; daemon
 // replies can already be maps. Neither absence nor a failed reply is a document.
-func querySystemMap(ctx *pluginserver.CommandContext, name string) (map[string]any, error) {
+func querySystemMap(ctx *plugindispatch.CommandContext, name string) (map[string]any, error) {
 	if ctx == nil {
 		return nil, errors.New("the command has no daemon request context")
 	}

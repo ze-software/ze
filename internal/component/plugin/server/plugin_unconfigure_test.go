@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -117,7 +118,7 @@ func TestRefusedRemovalKeepsPluginConfigured(t *testing.T) {
 	require.NoError(t, s.txLock.acquire(lockCtx))
 	s.txLock.release()
 
-	resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", name))
+	resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 	if resp.Status != plugin.StatusDone {
 		t.Fatalf("the plugin whose removal was refused cannot be restarted: %+v", resp)
 	}

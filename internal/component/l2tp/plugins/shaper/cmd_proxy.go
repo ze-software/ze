@@ -11,7 +11,7 @@ package l2tpshaper
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -26,8 +26,8 @@ const (
 
 // commandRPCs answers the builtins that serve the l2tp-shaper command nodes by
 // forwarding to the plugin process.
-func commandRPCs() []pluginserver.RPCRegistration {
-	return []pluginserver.RPCRegistration{
+func commandRPCs() []plugindispatch.RPCRegistration {
+	return []plugindispatch.RPCRegistration{
 		{WireMethod: wireShowShaper, Handler: forwardShowShaper, PluginCommand: cmdShowShaper},
 		{WireMethod: wireRateCommand, Handler: forwardRateCommand, PluginCommand: rateCommand},
 	}
@@ -36,7 +36,7 @@ func commandRPCs() []pluginserver.RPCRegistration {
 // forwardShowShaper forwards show l2tp shaper. It reads no word typed after
 // the command: its YANG node declares no leaf, so the dispatcher refuses
 // every such word before this runs.
-func forwardShowShaper(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowShaper(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return noDispatcherResponse(cmdShowShaper, cmdShowShaper), nil
@@ -47,7 +47,7 @@ func forwardShowShaper(ctx *pluginserver.CommandContext, _ command.ValidatedArgs
 // forwardRateCommand forwards request l2tp shaper rate with the transaction
 // the dispatcher bound to its keyword-only leaf, in the order the handler
 // reads it (rateOperation): the keyword, then the JSON word.
-func forwardRateCommand(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardRateCommand(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return noDispatcherResponse(rateCommand, rateCommand+" transaction <json>"), nil

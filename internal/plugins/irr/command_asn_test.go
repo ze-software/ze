@@ -8,7 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // runWorker starts the owner's worker, as OnStarted does, and returns the stop
@@ -134,7 +134,7 @@ func TestUpdateIRRForwardersRecoverTheBoundValue(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := &pluginserver.CommandContext{Selectors: tt.selectors}
+			ctx := &plugindispatch.CommandContext{Selectors: tt.selectors}
 			got := ctx.ArgsOrSelector(nil, tt.leaf)
 			if len(got) != 1 || got[0] != tt.want {
 				t.Fatalf("args = %v, want [%s]", got, tt.want)

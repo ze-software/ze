@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestWithdrawRouterKeepsTheProtocolFirst dispatches request bgp rib withdraw
@@ -28,15 +28,15 @@ import (
 func TestWithdrawRouterKeepsTheProtocolFirst(t *testing.T) {
 	loader := ribLoader(t)
 	var handed []string
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions(pathWithdrawRouter, func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions(pathWithdrawRouter, func(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args, fault := positionalArgs(pathWithdrawRouter, validated, positionalOf(t, pathWithdrawRouter).leaves)
 		if fault != nil {
 			return plugin.OperatorErrorResponse(fault), fault
 		}
 		handed = args
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "under test", pluginserver.RegisterOptions{ArgDefs: configyang.PathToArgDefs(loader)[pathWithdrawRouter]}))
+	}, "under test", plugindispatch.RegisterOptions{ArgDefs: configyang.PathToArgDefs(loader)[pathWithdrawRouter]}))
 
 	for _, words := range []string{
 		" bmp 192.0.2.1",
@@ -44,7 +44,7 @@ func TestWithdrawRouterKeepsTheProtocolFirst(t *testing.T) {
 		" router-prefix 192.0.2.1 protocol bmp",
 	} {
 		handed = nil
-		resp, err := d.Dispatch(&pluginserver.CommandContext{}, pathWithdrawRouter+words)
+		resp, err := d.Dispatch(&plugindispatch.CommandContext{}, pathWithdrawRouter+words)
 		require.NoError(t, err, "words %q", words)
 		require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 		assert.Equal(t, []string{"bmp", "192.0.2.1"}, handed, "words %q", words)

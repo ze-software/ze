@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -68,17 +69,17 @@ func (sb *syncBuffer) String() string {
 // VALIDATES: the registered handler for WireMethod returns an error and no reply.
 // PREVENTS: a one-shot surface answering a reply that looks like success and carries nothing.
 func TestMonitorRPCIsStreamingOnly(t *testing.T) {
-	oneShot, ok := pluginserver.StreamingOneShot("monitor bgp")
+	oneShot, ok := plugindispatch.StreamingOneShot("monitor bgp")
 	require.True(t, ok, "monitor bgp has no streaming registration")
-	require.Equal(t, pluginserver.OneShotStreamingOnly, oneShot)
+	require.Equal(t, plugindispatch.OneShotStreamingOnly, oneShot)
 
 	found := false
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod != WireMethod {
 			continue
 		}
 		found = true
-		resp, err := reg.Handler(&pluginserver.CommandContext{}, commandtest.Args("peer", "10.0.0.1"))
+		resp, err := reg.Handler(&plugindispatch.CommandContext{}, commandtest.Args("peer", "10.0.0.1"))
 		require.Error(t, err, "the streaming-only RPC answered a reply: %+v", resp)
 		require.Nil(t, resp)
 	}

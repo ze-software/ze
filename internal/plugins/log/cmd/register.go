@@ -7,12 +7,12 @@ import (
 	"unicode"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(RPCs()...)
+	plugindispatch.RegisterRPCs(RPCs()...)
 	// show log levels answers {levels: {subsystem: level}, descriptions: {subsystem: desc}, count};
 	// show log recent answers {entries: [...], count}, one row per buffered entry.
 	command.RegisterShape([]string{"show log levels"}, command.ShapeDoc)
@@ -36,7 +36,7 @@ func init() {
 			KeyKinds: map[string]string{
 				fieldLevel:        kindLogLevel,
 				fieldComponent:    command.ValueKindName,
-				limitKeyPlugin:    pluginserver.ValueKindPluginName,
+				limitKeyPlugin:    plugindispatch.ValueKindPluginName,
 				limitKeyOperation: command.ValueKindName,
 				limitKeyState:     kindLogState,
 				limitKeyHost:      command.ValueKindName,

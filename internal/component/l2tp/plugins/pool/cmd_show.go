@@ -10,7 +10,7 @@ package l2tppool
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -23,8 +23,8 @@ const (
 
 // showPoolRPC is the builtin that serves the `show l2tp pool` YANG node by
 // forwarding to the l2tp-pool process.
-func showPoolRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func showPoolRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireShowPool,
 		Handler:       forwardShowPool,
 		PluginCommand: cmdShowPool,
@@ -34,7 +34,7 @@ func showPoolRPC() pluginserver.RPCRegistration {
 // forwardShowPool forwards `show l2tp pool` to the l2tp-pool process. It
 // reads no word typed after the command: the YANG node declares no leaf, so
 // the dispatcher refuses every such word before this runs.
-func forwardShowPool(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowPool(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

@@ -8,18 +8,18 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
 // RPCs returns the RPC registrations for debug commands.
-func RPCs() []pluginserver.RPCRegistration {
-	return []pluginserver.RPCRegistration{
+func RPCs() []plugindispatch.RPCRegistration {
+	return []plugindispatch.RPCRegistration{
 		{WireMethod: "ze-debug:debug-state", Handler: handleDebugState},
 	}
 }
 
-func handleDebugState(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleDebugState(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	levels := slogutil.ListLevels()
 
 	names := make([]string, 0, len(levels))

@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/ospf/transport"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -183,7 +183,7 @@ func TestAddressFamilyArgsForwardOneShape(t *testing.T) {
 func registeredOSPFProxies(t *testing.T) map[string]string {
 	t.Helper()
 	m := map[string]string{}
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		m[r.WireMethod] = r.PluginCommand
 	}
 	return m

@@ -712,7 +712,7 @@ Stage 1 restatement from the same plugin is idempotent.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnInteractiveOpen -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- InteractiveTerminal, InteractiveRequest, InteractiveLimits, InteractiveExit, InteractiveOpenHandler -->
 <!-- source: pkg/plugin/sdk/interactive.go -- InteractiveSession, InteractiveSession.ID, InteractiveSession.Context, InteractiveSession.OnInput, InteractiveSession.OnResize, InteractiveSession.OnSignal, InteractiveSession.OnClose, InteractiveSession.WriteOutput, InteractiveSession.SendExit, InteractiveSession.Close -->
-<!-- source: internal/component/plugin/server/interactive_plugin.go -- RegisterPluginInteractiveProxy -->
+<!-- source: internal/component/plugin/dispatch/interactive_plugin.go -- RegisterPluginInteractiveProxy -->
 
 ### OnBye
 
@@ -941,7 +941,7 @@ operations it declares and runs the rest of the chain over the answer, the
 same as on every other surface. A selection word typed as an argument
 (`show rib bgp received`) is refused, with the pipe form as the fix. A pipe
 inside double quotes is an ordinary argument value.
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch -->
 <!-- source: internal/test/fixture/plugin_fixture_16.go -- plugin16PipeFirstLast -->
 
 A command that completed and stated a warning answers status `warning`. The

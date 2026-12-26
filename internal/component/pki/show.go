@@ -14,7 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -107,31 +107,31 @@ func init() {
 		command.SelectByKey(limitKeyName),
 	)
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-pki:show-certificates",
 			Handler:    handleShowPKICertificates,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-pki:show-certificate",
 			Handler:    handleShowPKICertificate,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-pki:show-certificate-pem",
 			Handler:    handleShowPKICertificatePEM,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:           "ze-pki:show-certificate-bundle-pem",
 			Handler:              handleShowPKICertificateBundlePEM,
 			NotReadOnly:          true,
 			RequireExplicitAuthz: true,
 			AuditAction:          audit.ActionPKIPrivateKeyExport,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-pki:show-certificate-fingerprint",
 			Handler:    handleShowPKICertificateFingerprint,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-pki:show-local-ca-pem",
 			Handler:    handleShowPKILocalCAPEM,
 		},
@@ -151,7 +151,7 @@ const afterLocalCAPEM = "the local certificate authority export"
 // The subject and the expiry travel with the PEM because an operator
 // distributing a root has to know which root they copied and how long it lasts,
 // and reading either out of the PEM needs a second tool.
-func handleShowPKILocalCAPEM(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowPKILocalCAPEM(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if extra := unexpectedAfter(args, afterLocalCAPEM, "show pki local-ca pem"); extra != nil {
 		return extra, nil
@@ -179,7 +179,7 @@ func handleShowPKILocalCAPEM(_ *pluginserver.CommandContext, validated command.V
 	}, nil
 }
 
-func handleShowPKICertificates(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowPKICertificates(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	now := time.Now()
 	s := get()
 
@@ -266,7 +266,7 @@ func unexpectedAfter(rest []string, after, fix string) *plugin.Response {
 
 // handleShowPKICertificate answers the detail form: everything the store knows
 // about one certificate selected with `| limit name <name>`.
-func handleShowPKICertificate(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowPKICertificate(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	cert, errResp := certNamed(validated, fixPKICertificate)
 	if errResp != nil {
 		return errResp, nil
@@ -276,7 +276,7 @@ func handleShowPKICertificate(_ *pluginserver.CommandContext, validated command.
 
 // handleShowPKICertificatePEM answers the `pem` form: the certificate and its
 // intermediates, and never a private key.
-func handleShowPKICertificatePEM(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowPKICertificatePEM(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	cert, errResp := certNamed(validated, fixPKICertificatePEM)
 	if errResp != nil {
 		return errResp, nil
@@ -293,7 +293,7 @@ const flagConfirm = "confirm"
 // behind the YANG mandatory confirm leaf and dispatcher explicit-authz gate,
 // it refuses any call that lacks the validated confirm flag before touching
 // private-key material.
-func handleShowPKICertificateBundlePEM(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowPKICertificateBundlePEM(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	if !validated.Flag(flagConfirm) {
 		names := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, limitKeyName)
 		certName := "<name>"
@@ -326,7 +326,7 @@ func handleShowPKICertificateBundlePEM(_ *pluginserver.CommandContext, validated
 // the operator typed none. A word the group does not claim never reaches
 // here as an algorithm: the dispatcher takes it as the certificate name or
 // refuses it as a leftover word (command.CanonicalLine).
-func handleShowPKICertificateFingerprint(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowPKICertificateFingerprint(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	cert, errResp := certNamed(validated, fixPKICertificateFingerprint)
 	if errResp != nil {
 		return errResp, nil

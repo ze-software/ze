@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/callsite"
@@ -85,7 +86,7 @@ func RegisterEngineOp(declaration EngineOperation) error {
 
 func registerEngineOp(owner string, declaration EngineOperation) error {
 	return registry.WithRegistration("engine operation", declaration.Method, func() error {
-		prefix, err := OwnerPrefix(owner)
+		prefix, err := dispatch.OwnerPrefix(owner)
 		if err != nil {
 			return err
 		}

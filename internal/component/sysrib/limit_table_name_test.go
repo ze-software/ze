@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -77,7 +78,7 @@ func serveSysRIB(t *testing.T, handler sdk.ExecuteInstanceCommandHandler) func(l
 	proc := process.NewProcess(plugin.PluginConfig{Name: "rib"})
 	proc.SetConn(ipc.NewMuxPluginConn(mux))
 	proc.SetRunning(true)
-	results := server.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdShowRIB}})
+	results := server.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdShowRIB}})
 	require.Len(t, results, 1)
 	require.True(t, results[0].OK, results[0].Error)
 
@@ -118,7 +119,7 @@ func serveSysRIB(t *testing.T, handler sdk.ExecuteInstanceCommandHandler) func(l
 	})
 
 	return func(line string) (string, error) {
-		ctx := &pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}
+		ctx := &plugindispatch.CommandContext{Server: server, Sender: plugin.OperatorSender()}
 		response, err := server.Dispatcher().Dispatch(ctx, line)
 		return plugin.ResponseJSON(response, err)
 	}

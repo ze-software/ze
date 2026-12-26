@@ -133,7 +133,3 @@ func reloadRefusalMessage(problem string, plugins []string, refusal error) strin
 
 // drainSubject names a drain round in an event that no one plugin owns.
 const drainSubject = "drain"
-
-// streamingHandlerSubject names the streaming handler registry in an event
-// whose registration carried no prefix to name it by.
-const streamingHandlerSubject = "streaming-handler"

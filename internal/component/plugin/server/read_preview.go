@@ -11,6 +11,7 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 )
 
@@ -117,7 +118,7 @@ func (s *Server) ReadPreviewCompileCount() uint64 {
 // Returns an *UnsettledConfigError, which is ErrReloadInProgress to errors.Is,
 // when ConfigUnsettled names work in progress or appliedGen advances during
 // capture.
-func (s *Server) CaptureAppliedBusSnapshot(ctx *CommandContext, namespace string) (*AppliedBusSnapshot, error) {
+func (s *Server) CaptureAppliedBusSnapshot(ctx *dispatch.CommandContext, namespace string) (*AppliedBusSnapshot, error) {
 	if s == nil {
 		return nil, ErrReloadInProgress
 	}

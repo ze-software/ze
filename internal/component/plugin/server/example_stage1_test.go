@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
@@ -246,7 +247,7 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 		configs := []plugin.PluginConfig{{Name: pluginName, Internal: true, Encoder: plugin.EncodingJSON}}
 		require.NoError(t, s.runPluginPhase(configs))
 
-		ctx := &CommandContext{Server: s}
+		ctx := &dispatch.CommandContext{Server: s}
 
 		// Visible command emits "examples" in CommandHelpResponse.
 		visResp, err := CommandHelpResponse(ctx, systemCommandHelpArgs(t, visibleCmd), leafName)

@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -174,11 +175,11 @@ func TestDispatchReplyFailureOnLivePluginLogsWarnWithDoctorCode(t *testing.T) {
 		gotLog := logs.String()
 		require.Equal(t, 3, strings.Count(gotLog, "level=WARN"),
 			"each live reply send failure must log at WARN:\n%s", gotLog)
-		require.Contains(t, gotLog, "code="+CodeDoctorPluginAnswerUndelivered)
+		require.Contains(t, gotLog, "code="+dispatch.CodeDoctorPluginAnswerUndelivered)
 		require.Contains(t, gotLog, livePluginName)
 		require.Contains(t, gotLog, writeCause)
 
-		events := reportIssuesByCode(CodeDoctorPluginAnswerUndelivered)
+		events := reportIssuesByCode(dispatch.CodeDoctorPluginAnswerUndelivered)
 		require.Len(t, events, 1, "report-bus events for one plugin must be rate-limited within the window")
 		require.Equal(t, livePluginName, events[0].Subject)
 		require.Contains(t, events[0].Message, livePluginName)
@@ -200,7 +201,7 @@ func TestDispatchReplyFailureOnLivePluginLogsWarnWithDoctorCode(t *testing.T) {
 		})
 
 		require.Empty(t, logs.String(), "ended plugin reply drop must not emit a WARN log")
-		require.Empty(t, reportIssuesByCode(CodeDoctorPluginAnswerUndelivered),
+		require.Empty(t, reportIssuesByCode(dispatch.CodeDoctorPluginAnswerUndelivered),
 			"ended plugin reply drop must not raise a report event")
 	})
 
@@ -219,7 +220,7 @@ func TestDispatchReplyFailureOnLivePluginLogsWarnWithDoctorCode(t *testing.T) {
 		})
 
 		require.Empty(t, logs.String(), "stopping server reply drop must not emit a WARN log")
-		require.Empty(t, reportIssuesByCode(CodeDoctorPluginAnswerUndelivered),
+		require.Empty(t, reportIssuesByCode(dispatch.CodeDoctorPluginAnswerUndelivered),
 			"stopping server reply drop must not raise a report event")
 	})
 }

@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/resolve"
 	"github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/network"
@@ -113,7 +113,7 @@ func TestDNSCacheStats_RejectsActionLikeArgs(t *testing.T) {
 
 	_ = requireDNSCacheListRefusal(t, cmdShowDNSCacheList+" stats")
 
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		assert.NotEqual(t, "ze-resolve:show-dns-cache-stats", r.WireMethod,
 			"retired ze-resolve:show-dns-cache-stats must not be registered")
 	}

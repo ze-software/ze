@@ -18,7 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // callHandler calls handler directly, so no login gate runs before it. A nil
@@ -119,25 +119,25 @@ func TestRESTHandlersWithNoStoredCallerRunNoCommandAndTouchNoSession(t *testing.
 	)
 
 	var ran []string
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	var metas []api.CommandMeta
 	for name, readOnly := range map[string]bool{api.CommandShowConfigRunning: true, reload: false} {
-		require.NoError(t, dispatcher.RegisterWithOptions(name, func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+		require.NoError(t, dispatcher.RegisterWithOptions(name, func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 			ran = append(ran, name)
 			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"answered": name}), nil
-		}, "Fixture command", pluginserver.RegisterOptions{ReadOnly: readOnly}))
+		}, "Fixture command", plugindispatch.RegisterOptions{ReadOnly: readOnly}))
 		metas = append(metas, api.CommandMeta{Name: name, ReadOnly: readOnly})
 	}
 	engine := api.NewAPIEngine(func(_ context.Context, caller api.CallerIdentity, input string) (*plugin.Response, error) {
-		response, err := dispatcher.Dispatch(&pluginserver.CommandContext{
+		response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{
 			Username: caller.Username, RemoteAddr: caller.RemoteAddr, Authorizer: caller.Authorizer,
 		}, input)
-		if errors.Is(err, pluginserver.ErrUnauthorized) {
+		if errors.Is(err, plugindispatch.ErrUnauthorized) {
 			return response, api.ErrUnauthorized
 		}
 		return response, err
 	}, func() ([]api.CommandMeta, error) { return metas, nil }, nil, func(_ context.Context, caller api.CallerIdentity, line string) (<-chan string, func(), error) {
-		if !dispatcher.IsAuthorized(&pluginserver.CommandContext{Username: caller.Username, Authorizer: caller.Authorizer}, line, true) {
+		if !dispatcher.IsAuthorized(&plugindispatch.CommandContext{Username: caller.Username, Authorizer: caller.Authorizer}, line, true) {
 			return nil, nil, api.ErrUnauthorized
 		}
 		ran = append(ran, "stream "+line)

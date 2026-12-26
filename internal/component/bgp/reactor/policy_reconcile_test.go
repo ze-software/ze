@@ -18,6 +18,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -144,13 +145,13 @@ func policyStopReplayStore(t *testing.T, server *pluginserver.Server, destinatio
 		t.Fatal(err)
 	}
 	command.Process.WaitRuntimeCleanup()
-	server.Dispatcher().Registry().Register(command.Process, []pluginserver.CommandDef{
+	server.Dispatcher().Registry().Register(command.Process, []plugindispatch.CommandDef{
 		{Name: ribevents.ReplayRoutesCommand},
 	})
-	request := &pluginserver.CommandContext{Server: server, RequestContext: t.Context(), Sender: plugin.OperatorSender()}
+	request := &plugindispatch.CommandContext{Server: server, RequestContext: t.Context(), Sender: plugin.OperatorSender()}
 	_, err := server.Dispatcher().ForwardToPlugin(request, ribevents.ReplayRoutesCommand,
 		[]string{destination.String(), "0"}, "*")
-	if err == nil || !strings.Contains(err.Error(), pluginserver.ErrPluginProcessNotRunning.Error()) {
+	if err == nil || !strings.Contains(err.Error(), plugindispatch.ErrPluginProcessNotRunning.Error()) {
 		t.Fatalf("registered stopped-store execution did not fail: %v", err)
 	}
 }
@@ -336,7 +337,7 @@ func TestPolicyFinalRestoreFailureRollsBack(t *testing.T) {
 	if err == nil {
 		t.Fatal("reload committed despite unavailable retained-source replay")
 	}
-	if !strings.Contains(err.Error(), pluginserver.ErrPluginProcessNotRunning.Error()) {
+	if !strings.Contains(err.Error(), plugindispatch.ErrPluginProcessNotRunning.Error()) {
 		t.Fatalf("reload lost reconciliation failure: %v", err)
 	}
 	if destination.ExportPolicy().AcceptsAtEnd(destination.IsEBGP()) {
@@ -730,7 +731,7 @@ func TestPolicyFinalDynamicRestoreFailureRollsBack(t *testing.T) {
 	if err == nil {
 		t.Fatal("dynamic reload committed despite unavailable retained-source replay")
 	}
-	if !strings.Contains(err.Error(), pluginserver.ErrPluginProcessNotRunning.Error()) {
+	if !strings.Contains(err.Error(), plugindispatch.ErrPluginProcessNotRunning.Error()) {
 		t.Fatalf("dynamic reload lost reconciliation failure: %v", err)
 	}
 	if destination.ExportPolicy().AcceptsAtEnd(destination.IsEBGP()) {

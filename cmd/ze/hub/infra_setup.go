@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	coreenv "github.com/ze-software/ze/internal/core/env"
@@ -86,7 +87,7 @@ func registerAAAAccountingProvider(bundle *aaa.Bundle) {
 // dispatcher unconditionally so every command surface (SSH, API, MCP, CLI)
 // fails closed when no AAA bundle is installed and follows live reloads without
 // rewiring.
-func installHubAAADispatch(d *pluginserver.Dispatcher) {
+func installHubAAADispatch(d *plugindispatch.Dispatcher) {
 	if d == nil {
 		return
 	}

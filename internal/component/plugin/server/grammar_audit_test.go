@@ -31,8 +31,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
 	// Trigger every builtin RPC init() registration, matching the composition
 	// root the running daemon assembles (mirrors all_import_test.go).
@@ -60,7 +60,7 @@ func TestRuntimeBuiltinSurfaceGrammar(t *testing.T) {
 	checked := 0
 	exempt := map[string]int{}
 
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		// Category-exempt handlers (bridge / wire-protocol / editor) are keyed on
 		// the wire-method namespace -- available here, unavailable over the RPC.
 		if cat, ok := grammar.ExemptCategory(reg.WireMethod); ok {
@@ -126,7 +126,7 @@ func TestEveryPluginCommandIsItsNodePath(t *testing.T) {
 	}
 
 	checked := 0
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.PluginCommand == "" {
 			continue // a builtin that answers without a plugin
 		}

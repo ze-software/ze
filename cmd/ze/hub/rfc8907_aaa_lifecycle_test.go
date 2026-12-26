@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/loginservice"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // stubBackendForSwap is a Backend whose Build returns a contribution with a
@@ -263,10 +263,10 @@ func TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap(t *testing.T) {
 		name: "first", authenticator: &stubAuthn{}, accountant: first, closed: &firstClosed,
 	}), nil)
 
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	installHubAAADispatch(dispatcher)
 	const commandName = "test live accounting"
-	if err := dispatcher.Register(commandName, func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if err := dispatcher.Register(commandName, func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		swapAAABundle(&aaa.Bundle{Accountant: second}, nil)
 		assert.False(t, firstClosed, "reload closed the accountant before the command's STOP")
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
@@ -274,7 +274,7 @@ func TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	response, err := dispatcher.Dispatch(&pluginserver.CommandContext{
+	response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{
 		Username:   "alice",
 		RemoteAddr: "198.51.100.8:2200",
 	}, commandName)

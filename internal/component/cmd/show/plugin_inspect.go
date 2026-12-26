@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -99,14 +100,18 @@ func pluginServerUnavailableResponse() *plugin.Response {
 	))
 }
 
-func pluginInspectServer(ctx *pluginserver.CommandContext) (*pluginserver.Server, *plugin.Response) {
+func pluginInspectServer(ctx *plugindispatch.CommandContext) (*pluginserver.Server, *plugin.Response) {
 	if ctx == nil {
 		return nil, pluginServerUnavailableResponse()
 	}
-	if ctx.Server == nil {
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	if !ok {
 		return nil, pluginServerUnavailableResponse()
 	}
-	return ctx.Server, nil
+	if srv == nil {
+		return nil, pluginServerUnavailableResponse()
+	}
+	return srv, nil
 }
 
 func pluginInspectFallbackResponse(res *pluginserver.PluginInspectResult, extra map[string]any) *plugin.Response {
@@ -135,7 +140,7 @@ func pluginInspectFallbackResponse(res *pluginserver.PluginInspectResult, extra 
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(data)}
 }
 
-func inspectPluginGoroutines(ctx *pluginserver.CommandContext, pluginName, mode string) (*plugin.Response, error) {
+func inspectPluginGoroutines(ctx *plugindispatch.CommandContext, pluginName, mode string) (*plugin.Response, error) {
 	srv, refusal := pluginInspectServer(ctx)
 	if refusal != nil {
 		return refusal, nil
@@ -161,7 +166,7 @@ func inspectPluginGoroutines(ctx *pluginserver.CommandContext, pluginName, mode 
 }
 
 func inspectPluginProfile(
-	ctx *pluginserver.CommandContext,
+	ctx *plugindispatch.CommandContext,
 	pluginName, profileType string,
 	duration time.Duration,
 	wantSummary bool,
@@ -244,7 +249,7 @@ func inspectPluginProfile(
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(data)}, nil
 }
 
-func inspectPluginRuntimeMemory(ctx *pluginserver.CommandContext, pluginName string) (*plugin.Response, error) {
+func inspectPluginRuntimeMemory(ctx *plugindispatch.CommandContext, pluginName string) (*plugin.Response, error) {
 	srv, refusal := pluginInspectServer(ctx)
 	if refusal != nil {
 		return refusal, nil

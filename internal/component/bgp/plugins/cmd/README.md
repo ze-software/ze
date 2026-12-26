@@ -1,6 +1,6 @@
 # BGP Command Plugins (`internal/component/bgp/plugins/cmd`)
 
-Owns the in-daemon BGP command handler packages: on-demand route announcement, recent-UPDATE cache operations, named route commit transactions, event monitoring, peer lifecycle and introspection, policy chain inspection and dry-run testing, raw message injection, RIB command forwarding, and route update parsing. Does not own the central command dispatcher (`internal/component/plugin/server/`) or BGP reactor session state (`internal/component/bgp/reactor/`).
+Owns the in-daemon BGP command handler packages: on-demand route announcement, recent-UPDATE cache operations, named route commit transactions, event monitoring, peer lifecycle and introspection, policy chain inspection and dry-run testing, raw message injection, RIB command forwarding, and route update parsing. Does not own the central command dispatcher (`internal/component/plugin/dispatch/`) or BGP reactor session state (`internal/component/bgp/reactor/`).
 
 ## Primary design document (read first)
 

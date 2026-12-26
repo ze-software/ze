@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/dnssource"
 )
 
@@ -29,9 +29,9 @@ type systemDNSAnswer struct {
 const cmdShowSystemDNS = "show system dns"
 
 func registerShowSystemDNS() {
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{
 		WireMethod: "ze-system-dns:show-system-dns",
-		Handler: func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		Handler: func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			return showSystemDNS(system.ProcessResolvers())
 		},
 	})

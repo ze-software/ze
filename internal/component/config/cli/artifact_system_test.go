@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -58,7 +58,7 @@ func TestArtifactSystemSnapshotRegistered(t *testing.T) {
 	require.NoError(t, json.Unmarshal(encoded, &snapshot))
 	require.Len(t, snapshot.Transfer, 64)
 	require.Greater(t, snapshot.Total, int64(command.ContentOctetsMax), "the fixture must cross a real chunk boundary")
-	refused, err := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server,
+	refused, err := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server,
 		Username: "other", Authorizer: privateConfigPolicy{edit: true}, RequestContext: t.Context(), Sender: plugin.OperatorSender()},
 		"show config artifact transfer read transfer "+snapshot.Transfer+" offset 0")
 	require.NoError(t, err)
@@ -115,7 +115,7 @@ func TestArtifactSystemSnapshotRegistered(t *testing.T) {
 func TestArtifactSystemSnapshotRequiresEdit(t *testing.T) {
 	server := privateConfigServer(t)
 	response, err := privateConfigDispatch(t, server, "request config artifact system snapshot", false)
-	require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 	require.NotNil(t, response)
 	require.Equal(t, plugin.StatusError, response.Status)
 	require.Nil(t, response.Data)

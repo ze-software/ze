@@ -8,7 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	zeaudit "github.com/ze-software/ze/internal/core/audit"
 )
 
@@ -28,7 +28,7 @@ func RegisterAuditProvider(fn func(zeaudit.Filter) []zeaudit.Entry) {
 // after the command is its `| limit actor` value, rewritten by the dispatcher
 // (the default selector in register_limit_kinds.go), and the dispatcher judged
 // every `| limit` value by its key's kind before the handler runs.
-func handleShowAudit(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowAudit(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	filter, refusal := parseAuditPipeFilter(validated)
 	if refusal != nil {
 		return refusal, nil

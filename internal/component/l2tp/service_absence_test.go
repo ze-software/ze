@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -39,7 +40,7 @@ func TestShowL2TPHealthUnavailableIsAnOperatorError(t *testing.T) {
 			}
 			PublishService(nil)
 
-			resp, err := handleShowL2TPHealth(&pluginserver.CommandContext{Server: server}, commandtest.Args())
+			resp, err := handleShowL2TPHealth(&plugindispatch.CommandContext{Server: server}, commandtest.Args())
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusError, resp.Status)
 			lines := strings.Split(resp.Error, "\n")

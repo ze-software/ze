@@ -7,7 +7,7 @@ package healthcheck
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -16,8 +16,8 @@ import (
 const wireShowHealthcheck = "ze-bgp:show-healthcheck"
 
 // showCommandRPC is the proxy the show bgp healthcheck node binds.
-func showCommandRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func showCommandRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireShowHealthcheck,
 		Handler:       forwardShowHealthcheck,
 		PluginCommand: cmdShowHealthcheck,
@@ -33,7 +33,7 @@ func showCommandRPC() pluginserver.RPCRegistration {
 //
 // It MUST forward, never dispatch: dispatching the same command string would
 // route it straight back to this handler and recurse.
-func forwardShowHealthcheck(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowHealthcheck(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	dispatcher := ctx.Dispatcher()
 	if dispatcher == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

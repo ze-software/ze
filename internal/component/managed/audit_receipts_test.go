@@ -25,7 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -225,7 +225,7 @@ func TestAuditReceiptsOfflineDisableEnableLostAckDedup(t *testing.T) {
 	require.Equal(t, uint64(2), outboxAfter.AckedSeq)
 
 	// Hub recorded exactly two logical audit rows (zero duplicates across replay).
-	rows := hubAudit.Query(managedhub.ResolveFleetDeviceScope(&pluginserver.CommandContext{}), managedhub.FleetAuditQuery{})
+	rows := hubAudit.Query(managedhub.ResolveFleetDeviceScope(&plugindispatch.CommandContext{}), managedhub.FleetAuditQuery{})
 	require.Len(t, rows, 2)
 	// Newest first: enable (seq 2), then disable (seq 1).
 	assert.Equal(t, managedhub.FleetAuditFleetEnable, rows[0].Type)
@@ -392,7 +392,7 @@ func TestDivergenceAdoptAndRevertEmitAudit(t *testing.T) {
 	})
 	t.Cleanup(func() { InstallDivergenceTarget(nil) })
 
-	cmdCtx := &pluginserver.CommandContext{Username: "netops", Surface: "ssh"}
+	cmdCtx := &plugindispatch.CommandContext{Username: "netops", Surface: "ssh"}
 
 	// Refused revert (wrong version) must emit NO audit entry.
 	writeHeld()

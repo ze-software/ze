@@ -10,17 +10,18 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestArgumentCompletionOverlayKeepsBaseAndCallerQueriesIndependent proves the
 // new callback is absent from the shared base, each request owns its path, and
 // building a later caller's overlay cannot replace the earlier caller's query.
 func TestArgumentCompletionOverlayKeepsBaseAndCallerQueriesIndependent(t *testing.T) {
-	d := NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions("show isolated arguments", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions("show isolated arguments", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("completion executed the target")
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
-	}, "Inspect argument values", RegisterOptions{Complete: func(*Server, []string) []Completion {
+	}, "Inspect argument values", dispatch.RegisterOptions{Complete: func(dispatch.Runtime, []string) []dispatch.Completion {
 		t.Fatal("overlay construction bypassed its bound query")
 		return nil
 	}}))

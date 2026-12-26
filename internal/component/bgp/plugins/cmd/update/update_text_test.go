@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -1400,7 +1401,7 @@ func mustNewServer(config *pluginserver.ServerConfig, reactor plugin.ReactorLife
 // PREVENTS: Handler not calling reactor.
 func TestHandleUpdateText_SimpleAnnounce(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "192.0.2.1",
 	}
@@ -1429,7 +1430,7 @@ func TestHandleUpdateText_SimpleAnnounce(t *testing.T) {
 // PREVENTS: Separate calls per NLRI.
 func TestHandleUpdateText_MultipleRoutes(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1454,7 +1455,7 @@ func TestHandleUpdateText_MultipleRoutes(t *testing.T) {
 // PREVENTS: Missing withdraw call.
 func TestHandleUpdateText_MixedAnnounceWithdraw(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1481,7 +1482,7 @@ func TestHandleUpdateText_MixedAnnounceWithdraw(t *testing.T) {
 // PREVENTS: Attribute loss between groups.
 func TestHandleUpdateText_MultipleGroups(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1514,7 +1515,7 @@ func TestHandleUpdateText_MultipleGroups(t *testing.T) {
 // PREVENTS: Withdraw interpreted as announce.
 func TestHandleUpdateText_WithdrawUnicast(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1539,7 +1540,7 @@ func TestHandleUpdateText_WithdrawUnicast(t *testing.T) {
 // PREVENTS: Silent failure on bad input.
 func TestHandleUpdateText_ParseError(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1560,7 +1561,7 @@ func TestHandleUpdateText_ParseError(t *testing.T) {
 // PREVENTS: Silent success when no peers match.
 func TestHandleUpdateText_PeerNotFound(t *testing.T) {
 	reactor := &mockReactorBatch{noPeersMatching: true}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "192.0.2.99",
 	}
@@ -1581,7 +1582,7 @@ func TestHandleUpdateText_PeerNotFound(t *testing.T) {
 // PREVENTS: Silent ignore of watchdog.
 func TestHandleUpdateText_WatchdogDeferred(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1604,7 +1605,7 @@ func TestHandleUpdateText_WatchdogDeferred(t *testing.T) {
 // PREVENTS: Silent success with no routes.
 func TestHandleUpdateText_EmptyResult(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1626,7 +1627,7 @@ func TestHandleUpdateText_EmptyResult(t *testing.T) {
 // PREVENTS: IPv6 parsing or dispatch failures.
 func TestHandleUpdateText_IPv6Announce(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1650,7 +1651,7 @@ func TestHandleUpdateText_IPv6Announce(t *testing.T) {
 // PREVENTS: Flag loss in handler.
 func TestHandleUpdateText_NextHopSelf(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1674,7 +1675,7 @@ func TestHandleUpdateText_NextHopSelf(t *testing.T) {
 // PREVENTS: Silent success when nothing was sent.
 func TestHandleUpdateText_FamilyNotAccepted(t *testing.T) {
 	reactor := &mockReactorBatch{noPeersAccepted: true}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1703,7 +1704,7 @@ func TestHandleUpdateText_FamilyNotAccepted(t *testing.T) {
 // never offers its family, and half a command sent before the refusal.
 func TestHandleUpdateText_FamilyNoSelectedPeerConfiguredIsRefused(t *testing.T) {
 	reactor := &mockReactorBatch{notConfiguredFor: family.IPv6Unicast}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1727,7 +1728,7 @@ func TestHandleUpdateText_FamilyNoSelectedPeerConfiguredIsRefused(t *testing.T) 
 func TestHandleUpdateText_PartialFamilyAccepted(t *testing.T) {
 	// Only IPv6 is not accepted
 	reactor := &mockReactorBatch{noPeersAcceptedFor: family.IPv6Unicast}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -1756,7 +1757,7 @@ func TestHandleUpdateText_PartialFamilyAccepted(t *testing.T) {
 // PREVENTS: Wrong subcommand handler.
 func TestHandleUpdate_TextSubcommand(t *testing.T) {
 	reactor := &mockReactorBatch{}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "*",
 	}
@@ -4275,18 +4276,20 @@ func TestUpdateTextReplayKindMeta(t *testing.T) {
 
 	for _, rail := range []struct {
 		name string
-		run  func(ctx *pluginserver.CommandContext) (*plugin.Response, error)
+		run  func(ctx *plugindispatch.CommandContext) (*plugin.Response, error)
 	}{
-		{name: "update-text", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+		{name: "update-text", run: func(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
 			return handleUpdateText(ctx, textArgs)
 		}},
-		{name: "update-hex", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) { return handleUpdateHex(ctx, hexArgs) }},
+		{name: "update-hex", run: func(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
+			return handleUpdateHex(ctx, hexArgs)
+		}},
 	} {
 		t.Run(rail.name, func(t *testing.T) {
 			for _, tc := range accepted {
 				t.Run(tc.name, func(t *testing.T) {
 					reactor := &mockReactorBatch{}
-					ctx := &pluginserver.CommandContext{
+					ctx := &plugindispatch.CommandContext{
 						Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 						Peer:   "192.0.2.1",
 						Meta:   tc.meta,
@@ -4312,7 +4315,7 @@ func TestUpdateTextReplayKindMeta(t *testing.T) {
 			for _, tc := range refused {
 				t.Run("refuse/"+tc.name, func(t *testing.T) {
 					reactor := &mockReactorBatch{}
-					ctx := &pluginserver.CommandContext{
+					ctx := &plugindispatch.CommandContext{
 						Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 						Peer:   "192.0.2.1",
 						Meta:   tc.meta,
@@ -4387,15 +4390,15 @@ func TestUpdateTextReconcileMeta(t *testing.T) {
 
 	rails := []struct {
 		name string
-		run  func(ctx *pluginserver.CommandContext) (*plugin.Response, error)
+		run  func(ctx *plugindispatch.CommandContext) (*plugin.Response, error)
 	}{
-		{name: "update-text", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+		{name: "update-text", run: func(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
 			return handleUpdateText(ctx, textArgs)
 		}},
-		{name: "update-hex", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+		{name: "update-hex", run: func(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
 			return handleUpdateHex(ctx, hexArgs)
 		}},
-		{name: "update-cursor", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+		{name: "update-cursor", run: func(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
 			t.Cleanup(func() { clearCursorsOf("") })
 			return handleUpdateCursor(ctx, cursorArgs)
 		}},
@@ -4406,7 +4409,7 @@ func TestUpdateTextReconcileMeta(t *testing.T) {
 			for _, tc := range accepted {
 				t.Run(tc.name, func(t *testing.T) {
 					reactor := &mockReactorBatch{}
-					ctx := &pluginserver.CommandContext{
+					ctx := &plugindispatch.CommandContext{
 						Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 						Peer:   "192.0.2.1",
 						Meta:   tc.meta,
@@ -4437,7 +4440,7 @@ func TestUpdateTextReconcileMeta(t *testing.T) {
 			for _, tc := range refused {
 				t.Run("refuse/"+tc.name, func(t *testing.T) {
 					reactor := &mockReactorBatch{}
-					ctx := &pluginserver.CommandContext{
+					ctx := &plugindispatch.CommandContext{
 						Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 						Peer:   "192.0.2.1",
 						Meta:   tc.meta,
@@ -4456,7 +4459,7 @@ func TestUpdateTextReconcileMeta(t *testing.T) {
 
 	t.Run("refuse/withdrawal", func(t *testing.T) {
 		reactor := &mockReactorBatch{}
-		ctx := &pluginserver.CommandContext{
+		ctx := &plugindispatch.CommandContext{
 			Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 			Peer:   "192.0.2.1",
 			Meta:   validReconcileMeta(),

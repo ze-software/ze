@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
@@ -279,20 +280,13 @@ func TestFormatEventMonitorHeaderCombined(t *testing.T) {
 // VALIDATES: Case-sensitive peer names preserved through arg extraction.
 // PREVENTS: Peer names lowercased by the stream lookup (GetStreamingHandlerRendered).
 func TestGetStreamingHandlerPreservesArgCase(t *testing.T) {
-	streamingHandlersMu.Lock()
-	saved := streamingHandlers
-	streamingHandlers = make(map[string]streamingRegistration)
-	streamingHandlersMu.Unlock()
-	defer func() {
-		streamingHandlersMu.Lock()
-		streamingHandlers = saved
-		streamingHandlersMu.Unlock()
-	}()
-
-	handler := func(_ context.Context, _ *Server, _ io.Writer, _ string, _ command.ValidatedArgs) error { return nil }
+	handler := func(_ context.Context, _ dispatch.Runtime, _ io.Writer, _ string, _ command.ValidatedArgs) error {
+		return nil
+	}
 	// The stream route judges the words against the model (command.ReadStreamLine).
 	withModelFreeText(t, "monitor event")
-	RegisterStreamingHandler("monitor event", OneShotSample, handler)
+	dispatch.RegisterStreamingHandler("monitor event", dispatch.OneShotSample, handler)
+	t.Cleanup(func() { dispatch.UnregisterStreamingHandler("monitor event") })
 
 	_, args := streamingLookup(t, "monitor event peer MyRouter-1")
 	require.Equal(t, []string{"peer", "MyRouter-1"}, args, "args should preserve original case")

@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/env"
@@ -135,7 +136,7 @@ func TestBNGStartRefusalLeavesZeRunning(t *testing.T) {
 			rebootRequested.Store(false)
 			t.Cleanup(func() {
 				resetServicesNotStarted()
-				pluginserver.SetSubsystemStartRefused(tc.subject, false)
+				plugindispatch.SetSubsystemStartRefused(tc.subject, false)
 				stopRestartCause.Store(nil)
 				rebootRequested.Store(false)
 			})
@@ -197,7 +198,7 @@ func TestBNGStartRefusalLeavesZeRunning(t *testing.T) {
 			require.Contains(t, atBuild[0].problem.Why(), names)
 			require.Contains(t, atBuild[0].problem.Why(), tc.why)
 			require.Equal(t, tc.fix, atBuild[0].problem.Fix())
-			require.True(t, pluginserver.SubsystemStartRefused(tc.subject))
+			require.True(t, plugindispatch.SubsystemStartRefused(tc.subject))
 			console, err := os.ReadFile(output.Name())
 			require.NoError(t, err)
 			require.Contains(t, string(console), "the "+tc.service+" is not started"+keepsRunning)
@@ -214,7 +215,7 @@ func TestSubsystemAvailabilityReportsAndClears(t *testing.T) {
 	resetServicesNotStarted()
 	t.Cleanup(func() {
 		resetServicesNotStarted()
-		pluginserver.SetSubsystemStartRefused(subjectPPPoE, false)
+		plugindispatch.SetSubsystemStartRefused(subjectPPPoE, false)
 	})
 	log := slog.New(slog.DiscardHandler)
 	other := notStarted(serviceNameWeb, opererr.New("The web server is down.", "a test says so", "ze doctor"))
@@ -228,12 +229,12 @@ func TestSubsystemAvailabilityReportsAndClears(t *testing.T) {
 	require.Equal(t, "Access eth9 failed: It has no device: no such device. PPPoE starts when a commit corrects this, "+
 		"with no restart. If you repair the host instead, run `ze signal reload`", down[1].problem.Why())
 	require.Equal(t, "delete pppoe interface eth9", down[1].problem.Fix())
-	require.True(t, pluginserver.SubsystemStartRefused(subjectPPPoE))
+	require.True(t, plugindispatch.SubsystemStartRefused(subjectPPPoE))
 
 	// A second start forgets both together, so no command names an empty doctor.
 	resetServicesNotStarted()
 	require.Empty(t, servicesNotStartedSnapshot())
-	require.False(t, pluginserver.SubsystemStartRefused(subjectPPPoE))
+	require.False(t, plugindispatch.SubsystemStartRefused(subjectPPPoE))
 	reportServiceNotStarted(log, io.Discard, other)
 	availability(errors.New("no such device"))
 
@@ -241,7 +242,7 @@ func TestSubsystemAvailabilityReportsAndClears(t *testing.T) {
 	down = servicesNotStartedSnapshot()
 	require.Len(t, down, 1)
 	require.Equal(t, serviceNameWeb, down[0].service)
-	require.False(t, pluginserver.SubsystemStartRefused(subjectPPPoE))
+	require.False(t, plugindispatch.SubsystemStartRefused(subjectPPPoE))
 }
 
 // VALIDATES: a refusal that follows another with no nil between replaces it, so
@@ -268,7 +269,7 @@ func TestSubsystemAvailabilityReplacesEarlierRefusal(t *testing.T) {
 	require.Equal(t, serviceNamePPPoE, down[1].service)
 	require.Contains(t, down[1].problem.Why(), "Access eth9 failed")
 	require.Equal(t, "delete pppoe interface eth9", down[1].problem.Fix())
-	require.True(t, pluginserver.SubsystemStartRefused(subjectPPPoE))
+	require.True(t, plugindispatch.SubsystemStartRefused(subjectPPPoE))
 }
 
 // VALIDATES: the fix of a refused start is one command, true for each refusal,

@@ -14,12 +14,13 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	l2tppkg "github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 type l2tpUnavailableCase struct {
 	name    string
-	handler pluginserver.Handler
+	handler plugindispatch.Handler
 	args    []string
 	limitID string
 	pipeOp  string
@@ -64,7 +65,7 @@ func unavailableServer(t *testing.T, starting bool) *pluginserver.Server {
 func runUnavailable(t *testing.T, server *pluginserver.Server, test l2tpUnavailableCase) []string {
 	t.Helper()
 	l2tppkg.PublishService(nil)
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server:         server,
 		RequestContext: t.Context(),
 		Selectors:      map[string]string{"remote": "lns1", "called": "5551234"},

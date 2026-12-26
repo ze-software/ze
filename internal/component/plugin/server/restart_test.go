@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -421,7 +422,7 @@ func TestLateCleanupClearRefreshesStoppedBusWarning(t *testing.T) {
 
 	answered := make(chan restartOutcome, 1)
 	wg.Go(func() {
-		resp, err := handlePluginRestart(&CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
+		resp, err := handlePluginRestart(&dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
 		answered <- restartOutcome{resp: resp, err: err}
 	})
 	outcome := receiveWithin(t, answered, restartAnswerBound, "restart never answered while old cleanup was held")

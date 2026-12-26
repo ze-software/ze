@@ -17,6 +17,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/raw" // The RIB's update-route replay dispatches to a command this registers.
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -342,9 +343,9 @@ func llgrWriterDispatch(t *testing.T, srv *pluginserver.Server, command string, 
 }
 
 // llgrWriterOperator is the command context of an operator surface.
-func llgrWriterOperator(t *testing.T, srv *pluginserver.Server) *pluginserver.CommandContext {
+func llgrWriterOperator(t *testing.T, srv *pluginserver.Server) *plugindispatch.CommandContext {
 	t.Helper()
-	return &pluginserver.CommandContext{Server: srv, RequestContext: t.Context(), Sender: plugin.OperatorSender()}
+	return &plugindispatch.CommandContext{Server: srv, RequestContext: t.Context(), Sender: plugin.OperatorSender()}
 }
 
 // llgrWriterAnswer requires a completed answer and returns its JSON document.

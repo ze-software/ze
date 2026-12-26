@@ -10,7 +10,7 @@ package cos
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -24,8 +24,8 @@ const (
 
 // showCommandRPC is the builtin that serves the `show class-of-service` YANG
 // node by forwarding to the class-of-service process.
-func showCommandRPC() pluginserver.RPCRegistration {
-	return pluginserver.RPCRegistration{
+func showCommandRPC() plugindispatch.RPCRegistration {
+	return plugindispatch.RPCRegistration{
 		WireMethod:    wireShowCommand,
 		Handler:       forwardShowCommand,
 		PluginCommand: showCommand,
@@ -35,7 +35,7 @@ func showCommandRPC() pluginserver.RPCRegistration {
 // forwardShowCommand forwards `show class-of-service` to the class-of-service
 // process. It reads no word typed after the command: the YANG node declares no
 // leaf, so the dispatcher refuses every such word before this runs.
-func forwardShowCommand(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowCommand(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

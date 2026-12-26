@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // MonitorSession represents an active monitor streaming session inside the TUI.
@@ -36,7 +36,7 @@ type monitorPollMsg struct{}
 // isMonitorCommand returns true if the input is a monitor streaming command.
 // Uses the registry-based prefix matching from the plugin server.
 func isMonitorCommand(input string) bool {
-	return pluginserver.IsStreamingCommand(input)
+	return plugindispatch.IsStreamingCommand(input)
 }
 
 // SetLineResolver sets the resolver of the daemon dispatcher this model's

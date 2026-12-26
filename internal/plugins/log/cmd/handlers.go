@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -102,15 +103,15 @@ var inspectLogPluginFunc = func(
 
 // RPCs returns the RPC registrations for log commands.
 // The caller is responsible for passing these to pluginserver.RegisterRPCs.
-func RPCs() []pluginserver.RPCRegistration {
-	return []pluginserver.RPCRegistration{
+func RPCs() []plugindispatch.RPCRegistration {
+	return []plugindispatch.RPCRegistration{
 		{WireMethod: "ze-log:bgp-log-levels", Handler: handleLogLevels},
 		{WireMethod: "ze-log:bgp-log-set", Handler: handleLogSet, Complete: completeLogSet},
 		{WireMethod: "ze-log:bgp-log-recent", Handler: handleLogRecent},
 	}
 }
 
-func handleLogLevels(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleLogLevels(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	live := slogutil.ListLevels()
 	subs := slogutil.Subsystems()
 	levels := make(map[string]string, max(len(live), len(subs)))
@@ -143,13 +144,13 @@ func handleLogLevels(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*
 	}, nil
 }
 
-func completeLogSet(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
+func completeLogSet(_ plugindispatch.Runtime, completed []string) []plugindispatch.Completion {
 	switch len(completed) {
 	case 0:
 		subs := slogutil.Subsystems()
-		out := make([]pluginserver.Completion, 0, len(subs))
+		out := make([]plugindispatch.Completion, 0, len(subs))
 		for _, sub := range subs {
-			out = append(out, pluginserver.Completion{
+			out = append(out, plugindispatch.Completion{
 				Value:     sub.Name,
 				ShortHelp: sub.Description,
 			})
@@ -157,9 +158,9 @@ func completeLogSet(_ *pluginserver.Server, completed []string) []pluginserver.C
 		return out
 	case 1:
 		levels := slogutil.LevelNames()
-		out := make([]pluginserver.Completion, 0, len(levels))
+		out := make([]plugindispatch.Completion, 0, len(levels))
 		for _, lvl := range levels {
-			out = append(out, pluginserver.Completion{Value: lvl})
+			out = append(out, plugindispatch.Completion{Value: lvl})
 		}
 		return out
 	default:
@@ -167,7 +168,7 @@ func completeLogSet(_ *pluginserver.Server, completed []string) []pluginserver.C
 	}
 }
 
-func handleLogSet(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleLogSet(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) < 2 {
 		return &plugin.Response{
@@ -186,7 +187,7 @@ func handleLogSet(_ *pluginserver.CommandContext, validated command.ValidatedArg
 // the count of `| first`, rewritten by the dispatcher (the default selector in
 // register.go), and the dispatcher judges every `| limit` value by its key's
 // kind, so the handler reads only pipes.
-func handleLogRecent(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleLogRecent(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	filter, refusal := parseLogRecentPipes(validated.PipeOperations())
 	if refusal != nil {
 		return refusal, nil
@@ -454,7 +455,7 @@ func logRecentFirstCount(args []string) (int, *plugin.Response) {
 }
 
 func inspectPluginLogRecent(
-	ctx *pluginserver.CommandContext,
+	ctx *plugindispatch.CommandContext,
 	pluginName, level, component string,
 	limit int,
 	opID string,
@@ -462,7 +463,12 @@ func inspectPluginLogRecent(
 	if ctx == nil {
 		return logPluginServerUnavailableResponse(), nil
 	}
-	if ctx.Server == nil {
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	// refuse-by-default: guards handleLogRecent -- non-server runtime returns explicit operator error response
+	if !ok {
+		return logPluginServerUnavailableResponse(), nil
+	}
+	if srv == nil {
 		return logPluginServerUnavailableResponse(), nil
 	}
 
@@ -471,7 +477,7 @@ func inspectPluginLogRecent(
 		cappedLimit = rpc.RuntimeInspectMaxLogEntries
 	}
 
-	res, opErr := inspectLogPluginFunc(ctx.Server, ctx.Context(), pluginName, rpc.RuntimeInspectInput{
+	res, opErr := inspectLogPluginFunc(srv, ctx.Context(), pluginName, rpc.RuntimeInspectInput{
 		Kind:         rpc.RuntimeInspectLogRecent,
 		LogLevel:     level,
 		LogComponent: component,

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -27,12 +28,12 @@ func TestCommandHelpUnknownNameAnswersAnOperatorError(t *testing.T) {
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load YANG")
 
-	d := NewDispatcher()
-	if err := loadBuiltinsWithAliases(d, AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader),
+	d := dispatch.NewDispatcher()
+	if err := dispatch.LoadBuiltinsWithAliases(d, dispatch.AllBuiltinRPCs(), yang.WireMethodToPaths(loader), yang.PathToDescription(loader),
 		yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)); err != nil {
 		t.Fatal(err)
 	}
-	ctx := &CommandContext{Server: &Server{dispatcher: d}}
+	ctx := &dispatch.CommandContext{Server: &Server{dispatcher: d}}
 
 	resp, err := d.Dispatch(ctx, `system command help name "no such command"`)
 	require.Error(t, err)

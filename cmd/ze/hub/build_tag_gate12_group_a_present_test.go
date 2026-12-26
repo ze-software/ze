@@ -18,8 +18,8 @@ package hub
 import (
 	"testing"
 
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginreg "github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // gate12GroupAPlugins maps each Group A build tag to the plugin-registry names
@@ -52,7 +52,7 @@ func TestBuildTag_Gate12GroupA_Present(t *testing.T) {
 // (not a plugin-registry entry): the show-forwarding wire method must be in the
 // built-in RPC surface.
 func TestBuildTag_Gate12GroupA_MPLSPresent(t *testing.T) {
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == "ze-mpls:show-forwarding" {
 			return
 		}

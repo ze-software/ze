@@ -24,7 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/web"
 	webtesting "github.com/ze-software/ze/internal/component/web/testing"
 )
@@ -252,8 +252,8 @@ func (b *browserCorpus) inspectionRequest(method, target string, body io.Reader,
 	if err != nil {
 		return nil, err
 	}
-	dispatcher := pluginserver.NewDispatcher()
-	if err := pluginserver.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
+	dispatcher := plugindispatch.NewDispatcher()
+	if err := plugindispatch.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
 		configyang.PathToDescription(resolved), configyang.PathToHelp(resolved), configyang.PathToArgDefs(resolved), tree); err != nil {
 		return nil, err
 	}
@@ -266,7 +266,7 @@ func (b *browserCorpus) inspectionRequest(method, target string, body io.Reader,
 	}
 	dispatcher.SetAuthorizer(policy)
 	dispatch := func(ctx context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
-		return dispatcher.Dispatch(&pluginserver.CommandContext{
+		return dispatcher.Dispatch(&plugindispatch.CommandContext{
 			Username: caller.Username, RemoteAddr: caller.RemoteAddr, Authorizer: caller.Authorizer,
 			RequestContext: ctx, Surface: "web", Sender: plugin.OperatorSender(),
 		}, line)

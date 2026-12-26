@@ -12,7 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -271,7 +271,7 @@ func sendForwardRIBFromDisableDenied(peer *Peer, origin sendOrigin, routes ...pe
 		"effect", "nothing was forwarded or relayed to this peer",
 		"action", action,
 		"code", diagnostic.CodeDoctorPluginRequestRefused)
-	pluginserver.RecordBusSendRefused(participant, msg)
+	plugindispatch.RecordBusSendRefused(participant, msg)
 	report.RaiseErrorFix(
 		reportSourceBGPReactor,
 		diagnostic.CodeDoctorPluginRequestRefused,
@@ -426,7 +426,7 @@ func sendPermissionDenied(peer *Peer, origin sendOrigin, routes ...permissionRou
 		"effect", "nothing was sent to this peer; other peers in the selector are unaffected",
 		"action", action,
 		"code", diagnostic.CodeDoctorPluginRequestRefused)
-	pluginserver.RecordBusSendRefused(participant, msg)
+	plugindispatch.RecordBusSendRefused(participant, msg)
 	report.RaiseErrorFix(
 		reportSourceBGPReactor,
 		diagnostic.CodeDoctorPluginRequestRefused,
@@ -463,7 +463,7 @@ func sendNoSenderDenied(target string, origin sendOrigin) {
 		"effect", "nothing was sent to any peer this command names",
 		"action", sendNoSenderFix,
 		"code", diagnostic.CodeDoctorPluginRequestRefused)
-	pluginserver.RecordBusSendRefused(participant, msg)
+	plugindispatch.RecordBusSendRefused(participant, msg)
 	report.RaiseErrorFix(
 		reportSourceBGPReactor,
 		diagnostic.CodeDoctorPluginRequestRefused,

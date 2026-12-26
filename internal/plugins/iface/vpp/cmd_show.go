@@ -9,7 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -87,15 +87,15 @@ func init() {
 	}
 	command.RegisterShape(vppShowCommands, command.ShapeDoc)
 	command.RegisterAddressFields(vppShowCommands)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-vpp-trace-start", Handler: handleVPPTraceStart},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-vpp-trace-show", Handler: handleVPPTraceShow},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-vpp-trace-clear", Handler: handleVPPTraceClear},
-		pluginserver.RPCRegistration{WireMethod: "ze-iface:show-vpp-runtime", Handler: handleVPPRuntime},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:show-vpp-trace-start", Handler: handleVPPTraceStart},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:show-vpp-trace-show", Handler: handleVPPTraceShow},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:show-vpp-trace-clear", Handler: handleVPPTraceClear},
+		plugindispatch.RPCRegistration{WireMethod: "ze-iface:show-vpp-runtime", Handler: handleVPPRuntime},
 	)
 }
 
-func handleVPPTraceStart(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleVPPTraceStart(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	inputNode, count, fault := parseTraceStart(validated.Tokens())
 	if fault != nil {
 		return plugin.OperatorErrorResponse(fault), nil
@@ -115,7 +115,7 @@ func handleVPPTraceStart(_ *pluginserver.CommandContext, validated command.Valid
 	}, nil
 }
 
-func handleVPPTraceShow(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleVPPTraceShow(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	output, err := vppcomp.TraceShow()
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error
@@ -131,7 +131,7 @@ func handleVPPTraceShow(_ *pluginserver.CommandContext, _ command.ValidatedArgs)
 	}, nil
 }
 
-func handleVPPTraceClear(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleVPPTraceClear(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	output, err := vppcomp.TraceClear()
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error
@@ -145,7 +145,7 @@ func handleVPPTraceClear(_ *pluginserver.CommandContext, _ command.ValidatedArgs
 	}, nil
 }
 
-func handleVPPRuntime(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleVPPRuntime(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	output, err := vppcomp.ShowRuntime()
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, nil //nolint:nilerr // operational error

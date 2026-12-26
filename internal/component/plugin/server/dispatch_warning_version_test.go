@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -44,8 +45,8 @@ func TestDispatchWarningLinesReachEveryPlugin(t *testing.T) {
 func dispatchWarningOverSocket(t *testing.T, lines []string) *rpc.Answer {
 	t.Helper()
 
-	d := NewDispatcher()
-	require.NoError(t, d.Register("warning lines test", func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	require.NoError(t, d.Register("warning lines test", func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusWarning, Data: plugin.Map{"ok": true}, Warnings: lines}, nil
 	}, "warning lines test"))
 

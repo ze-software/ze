@@ -65,7 +65,7 @@ after the `init()` functions ran is refused. Before command dispatch,
 see [system-architecture.md](system-architecture.md), "A role taken before command dispatch").
 
 Commands that outlive a single request-response register beside the normal
-dispatcher in `internal/component/plugin/server`: streaming commands
+dispatcher in `internal/component/plugin/dispatch`: streaming commands
 (`RegisterStreamingHandler`, `RegisterPluginStreamingHandler`) deliver live
 events with an explicit one-shot declaration (`OneShotSample` or
 `OneShotStreamingOnly`), and interactive commands (`RegisterInteractiveHandler`,
@@ -77,9 +77,9 @@ bounded one-shot run (`InteractiveOneShotBounded`) on non-terminal surfaces
 <!-- source: cmd/ze/ze_le_personality_test.go -- TestNormalZeLinksNoInternalLe -->
 <!-- source: cmd/ze/main.go -- main -->
 <!-- source: internal/le/le/root/leroot.go -- Owns, CommandPath -->
-<!-- source: internal/component/plugin/server/handler.go -- RegisterStreamingHandler, RegisterPluginStreamingHandler -->
-<!-- source: internal/component/plugin/server/interactive.go -- RegisterInteractiveHandler, RegisterPluginInteractiveHandler, InteractiveOneShotBounded -->
-<!-- source: internal/component/plugin/server/interactive_plugin.go -- RegisterPluginInteractiveProxy, SessionManager.RegisterDynamicPluginInteractive -->
+<!-- source: internal/component/plugin/dispatch/handler.go -- RegisterStreamingHandler, RegisterPluginStreamingHandler -->
+<!-- source: internal/component/plugin/dispatch/interactive.go -- RegisterInteractiveHandler, RegisterPluginInteractiveHandler, InteractiveOneShotBounded -->
+<!-- source: internal/component/plugin/dispatch/interactive_plugin.go -- RegisterPluginInteractiveProxy, SessionManager.RegisterDynamicPluginInteractive -->
 
 Committed plugin metadata uses a different population from the running registry.
 `repoinventory.ReadCommitted` resolves HEAD once, retains its Git source blobs,
@@ -5070,29 +5070,30 @@ Cross-component coupling follows a strict hierarchy:
 | Component | Allowed imports (other components) |
 |-----------|-----------------------------------|
 | aaa | config, config/loginservice, plugin/registry |
-| ai | command, plugin, plugin/server (always-on zero-Fantasy seam; default-on `ze_ai` gate `internal/component/ai/runner` imports `ai` and `charm.land/fantasy`) |
+| ai | command, plugin, plugin/dispatch (always-on zero-Fantasy seam; default-on `ze_ai` gate `internal/component/ai/runner` imports `ai` and `charm.land/fantasy`) |
 | api | aaa, audit, command, config, config/confirm, config/loginservice, config/yang, plugin |
 | authz | aaa, config/yang (schema registration) |
-| bgp | config, plugin, plugin/busgraph (no cli, ssh, web, iface) |
-| cli | audit, command, config, plugin/server |
-| cmd (protocol-agnostic) | audit, config/yang, plugin, plugin/server |
+| bgp | config, plugin, plugin/busgraph, plugin/dispatch (no cli, ssh, web, iface) |
+| cli | audit, command, config, plugin/dispatch |
+| cmd (protocol-agnostic) | audit, config/yang, plugin, plugin/dispatch, plugin/server |
 | config | config/loginservice, plugin, plugin/registry, command |
 | config/loginservice | none (stdlib-only leaf: login-service name registry imported by `aaa`, `internal/component/api/rest`, `internal/component/api/grpc`, `config`, `gnmi`, `lg`, `mcp`, `ssh`, `web`) |
-| gnmi | aaa, api, audit, command, config, config/loginservice, config/yang, plugin, plugin/server |
+| gnmi | aaa, api, audit, command, config, config/loginservice, config/yang, plugin, plugin/dispatch |
 | hub | everything (orchestrator) |
 | iface | config/yang, plugin, plugin/registry |
-| ike | command, config (and config/yang, config/secret, config/redistribute), firewall (the tunnel-source guard's nft table), iface, kernelcap, pki (callbacks), plugin, plugin/registry, plugin/server (CLI RPCs), vpp; publishes its live tunnels through the `internal/core/ipsecinventory` leaf and its padded path probe through the `internal/core/ikeprobe` leaf rather than being imported for either; writes the tunnel-source guard's fib rules and table routes through the `internal/core/iprule` leaf |
-| l2tp | config/yang, plugin/server (CLI RPCs), events (observer, route-change), web (handler_l2tp) |
+| ike | command, config (and config/yang, config/secret, config/redistribute), firewall (the tunnel-source guard's nft table), iface, kernelcap, pki (callbacks), plugin, plugin/dispatch (CLI RPCs), plugin/registry, vpp; publishes its live tunnels through the `internal/core/ipsecinventory` leaf and its padded path probe through the `internal/core/ikeprobe` leaf rather than being imported for either; writes the tunnel-source guard's fib rules and table routes through the `internal/core/iprule` leaf |
+| l2tp | config/yang, plugin/dispatch (CLI RPCs), events (observer, route-change), web (handler_l2tp) |
 | lg | aaa, aaa/httpsession, audit, config, config/loginservice, config/yang, pki, plugin, plugin/registry |
 | mcp | audit, config/loginservice |
-| mtu | command, config/yang (the two YANG modules register), iface (dispatch calls only), plugin, plugin/server (CLI RPC), sysctl (`Read`), ike/crypto and ike/ipsec (untagged leaves, for the transform ids); reads live tunnels through the `internal/core/ipsecinventory` leaf, probes through `internal/core/probe`, asks a live SA to confirm a figure through the `internal/core/ikeprobe` leaf, and never imports `ike/engine` |
+| mtu | command, config/yang (the two YANG modules register), iface (dispatch calls only), plugin, plugin/dispatch (CLI RPC), sysctl (`Read`), ike/crypto and ike/ipsec (untagged leaves, for the transform ids); reads live tunnels through the `internal/core/ipsecinventory` leaf, probes through `internal/core/probe`, asks a live SA to confirm a figure through the `internal/core/ikeprobe` leaf, and never imports `ike/engine` |
 | plugin/busgraph | plugin, plugin/process, plugin/registry |
-| plugin/server | aaa, audit, plugin/busgraph, plugin/stage1 |
+| plugin/dispatch | aaa, audit, command, config, config/yang, plugin, plugin/busgraph, plugin/process, plugin/registry |
+| plugin/server | aaa, audit, plugin/busgraph, plugin/dispatch, plugin/stage1 |
 | plugin/stage1 | command, config, config/yang, plugin, plugin/process, plugin/registry |
 | ppp | none (leaf: PPP/LCP/NCP state machines; only `internal/core/textbuf` outside stdlib) |
-| pppoe | config/yang, plugin/server (CLI RPCs), ppp (Driver, DevPPPSetup), iface |
+| pppoe | config/yang, plugin/dispatch (CLI RPCs), ppp (Driver, DevPPPSetup), iface |
 | radius | aaa (backend registration), config, config/yang, plugin/registry (the metrics hook in `radius/metrics.go`) |
-| ssh | audit, cli, authz, config, config/loginservice, plugin/server |
+| ssh | audit, cli, authz, config, config/loginservice, plugin/dispatch |
 | web | aaa, audit, cli, authz, config, config/loginservice |
 | web/fleetui | web (the route registry, the request's username); the web package never imports it. `web/fleetui/sample` imports `web/fleetui` only, and no shipped build links it (`docs/architecture/fleet-interface.md`) |
 

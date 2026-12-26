@@ -38,7 +38,7 @@ process named `name:x`, and those of the operator, untouched.
 import.** The server cannot import the update command package without a cycle.
 The hook receives the name of the process that ended, and is available to any
 command package that needs cleanup for one process.
-<!-- source: internal/component/plugin/server/rpc_register.go -- RegisterPluginCleanup -->
+<!-- source: internal/component/plugin/dispatch/rpc_register.go -- RegisterPluginCleanup -->
 
 **The sort key is the wire hash without AS_PATH.** Consecutive groups that share
 that hash need only an `as-path [...]` delta, which is the most common

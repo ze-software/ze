@@ -10,7 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -22,14 +22,14 @@ func activeBackend() (system.UpdateBackend, *plugin.Response) {
 	return backend, nil
 }
 
-func reqCtx(ctx *pluginserver.CommandContext) context.Context {
+func reqCtx(ctx *plugindispatch.CommandContext) context.Context {
 	if ctx != nil && ctx.RequestContext != nil {
 		return ctx.RequestContext
 	}
 	return context.Background()
 }
 
-func handleFirmwareCheck(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleFirmwareCheck(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	backend, errResp := activeBackend()
 	if errResp != nil {
 		return errResp, nil
@@ -64,7 +64,7 @@ func handleFirmwareCheck(ctx *pluginserver.CommandContext, _ command.ValidatedAr
 	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map(data)}, nil
 }
 
-func handleFirmwareDownload(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleFirmwareDownload(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	backend, errResp := activeBackend()
 	if errResp != nil {
 		return errResp, nil
@@ -81,7 +81,7 @@ func handleFirmwareDownload(ctx *pluginserver.CommandContext, _ command.Validate
 	}, nil
 }
 
-func handleFirmwareApply(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleFirmwareApply(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	backend, errResp := activeBackend()
 	if errResp != nil {
 		return errResp, nil
@@ -98,7 +98,7 @@ func handleFirmwareApply(ctx *pluginserver.CommandContext, _ command.ValidatedAr
 	}, nil
 }
 
-func handleFirmwareRestart(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleFirmwareRestart(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	backend, errResp := activeBackend()
 	if errResp != nil {
 		return errResp, nil
@@ -115,7 +115,7 @@ func handleFirmwareRestart(_ *pluginserver.CommandContext, _ command.ValidatedAr
 	}, nil
 }
 
-func handleFirmwareRollback(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleFirmwareRollback(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	backend, errResp := activeBackend()
 	if errResp != nil {
 		return errResp, nil

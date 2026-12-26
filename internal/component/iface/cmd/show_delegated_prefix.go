@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // forwardDelegatedPrefixes reaches the iface plugin's DelegatedPrefixCommand
@@ -23,7 +23,7 @@ var forwardDelegatedPrefixes = forwardToIfacePlugin(iface.DelegatedPrefixCommand
 // handleShowInterfaceDelegatedPrefix serves `show interface delegated-prefix`:
 // one object per delegated-prefix entry of every enabled unit, sorted by
 // interface, unit and source, wrapped in `{"prefixes": [...]}`.
-func handleShowInterfaceDelegatedPrefix(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowInterfaceDelegatedPrefix(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	rows, err := ifacePluginList[iface.DelegatedUnitStatus](ctx, forwardDelegatedPrefixes,
 		"delegated prefix status", "which numbers units from delegated prefixes")
 	if err != nil {

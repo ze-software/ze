@@ -36,6 +36,7 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -2923,7 +2924,7 @@ func TestBGPDrainOrderingNoLockHeld(t *testing.T) {
 
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
-	res := srv.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{
+	res := srv.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{
 		Name:    drainReplayCommand,
 		Timeout: 5 * time.Second,
 	}})

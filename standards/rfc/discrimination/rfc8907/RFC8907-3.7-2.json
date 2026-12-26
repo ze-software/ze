@@ -25,12 +25,12 @@
     "rid": "RFC8907-3.7-2",
     "polarity": "positive",
     "unit": "internal/component/tacacs/rfc8907_dispatch_wire_test.go::TestRFC8907TrustedDispatchIdentitiesReachWire",
-    "unit-sha": "fe272c93ce3da7f3",
+    "unit-sha": "d78b1f1078b747bf",
     "claim-sha": "cdde0c700f4a2cb0",
-    "route": "revert",
-    "producer": "internal/component/tacacs/text.go::validateText",
-    "producer-sha": "1c82eb7b52721ba9",
-    "break": "body of validateText replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/tacacs/command_text.go::asciiCommandValue",
+    "producer-sha": "56ba3ddb86352230",
+    "break": "line 19: \"return quoted[1 : len(quoted)-1]\" -\u003e \"_ = quoted; return value\""
   },
   {
     "rid": "RFC8907-3.7-2",

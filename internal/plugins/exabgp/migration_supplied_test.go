@@ -17,7 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/exabgp/migration"
 )
@@ -198,8 +198,8 @@ func TestSuppliedExaBGPMigrationCanceledRequestReturnsNoBytes(t *testing.T) {
 func TestSuppliedExaBGPMigrationDaemonDispatch(t *testing.T) {
 	resolved, err := configyang.DefaultLoader()
 	require.NoError(t, err)
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
 		configyang.PathToDescription(resolved), configyang.PathToHelp(resolved), configyang.PathToArgDefs(resolved), configyang.BuildCommandTree(resolved)))
 	for _, operation := range []string{"config", "environment"} {
 		t.Run(operation, func(t *testing.T) {
@@ -211,7 +211,7 @@ func TestSuppliedExaBGPMigrationDaemonDispatch(t *testing.T) {
 			tokens := suppliedMigrationTokens(content)
 			want := suppliedMigrationAnswer(t, context.Background(), operation, tokens)
 			require.Zero(t, want.Code, want.Diagnostic)
-			response, err := dispatcher.Dispatch(&pluginserver.CommandContext{
+			response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{
 				Username: "migration-operator", Sender: plugin.OperatorSender(), RequestContext: context.Background(),
 			}, path+" "+strings.Join(tokens, " "))
 			require.NoError(t, err)
@@ -230,7 +230,7 @@ func TestSuppliedExaBGPMigrationDaemonDispatch(t *testing.T) {
 				require.Equal(t, plugin.StatusWarning, response.Status)
 				require.Equal(t, want.Diagnostic, strings.Join(response.Warnings, "\n")+"\n")
 			}
-			response, err = dispatcher.Dispatch(&pluginserver.CommandContext{
+			response, err = dispatcher.Dispatch(&plugindispatch.CommandContext{
 				Username: "migration-operator", Sender: plugin.OperatorSender(), RequestContext: context.Background(),
 			}, path+" "+strings.Join(suppliedMigrationTokens("{{invalid"), " "))
 			require.Error(t, err)

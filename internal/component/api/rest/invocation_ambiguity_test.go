@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestRESTAmbiguousInvocationMetadataNeverExecutes establishes a useful
@@ -23,7 +23,7 @@ import (
 // MUTATION: accept the last equally long declaration rather than refusing.
 func TestRESTAmbiguousInvocationMetadataNeverExecutes(t *testing.T) {
 	defs := []command.ArgDef{commandtest.Must(command.NewStringArg("selector", nil, nil, command.ArgOptions{Mandatory: true}))}
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	calls, generations := 0, 0
 	for _, registered := range []struct {
 		path string
@@ -31,14 +31,14 @@ func TestRESTAmbiguousInvocationMetadataNeverExecutes(t *testing.T) {
 	}{
 		{"show foo bar", nil}, {"show bar baz", defs},
 	} {
-		require.NoError(t, dispatcher.RegisterWithOptions(registered.path, func(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		require.NoError(t, dispatcher.RegisterWithOptions(registered.path, func(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			calls++
 			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"called": true}), nil
-		}, "Read fixture", pluginserver.RegisterOptions{ReadOnly: true, ArgDefs: registered.args}))
+		}, "Read fixture", plugindispatch.RegisterOptions{ReadOnly: true, ArgDefs: registered.args}))
 	}
 	engine := api.NewAPIEngine(func(_ context.Context, caller api.CallerIdentity, input string) (*plugin.Response, error) {
 		require.NotEmpty(t, caller.Username, "the authenticated identity reaches the dispatcher")
-		return dispatcher.Dispatch(&pluginserver.CommandContext{Username: caller.Username, RemoteAddr: caller.RemoteAddr, Authorizer: caller.Authorizer}, input)
+		return dispatcher.Dispatch(&plugindispatch.CommandContext{Username: caller.Username, RemoteAddr: caller.RemoteAddr, Authorizer: caller.Authorizer}, input)
 	}, func() ([]api.CommandMeta, error) {
 		generations++
 		return []api.CommandMeta{

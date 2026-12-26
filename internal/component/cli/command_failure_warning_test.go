@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -83,8 +83,8 @@ func TestAFailedCommandWithNothingBesideItsError(t *testing.T) {
 	assert.Equal(t, before, failed.viewportContent)
 	assert.Contains(t, failed.feedbackLine(), "the cleanup stopped")
 
-	denied := runFailedCommand(t, "show cleanup", CommandOutput{Warning: "private cleanup diagnostic"}, pluginserver.ErrUnauthorized)
+	denied := runFailedCommand(t, "show cleanup", CommandOutput{Warning: "private cleanup diagnostic"}, plugindispatch.ErrUnauthorized)
 	assert.Equal(t, before, denied.viewportContent)
 	assert.NotContains(t, denied.View().Content, "private cleanup diagnostic")
-	require.ErrorIs(t, denied.err, pluginserver.ErrUnauthorized)
+	require.ErrorIs(t, denied.err, plugindispatch.ErrUnauthorized)
 }

@@ -20,7 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -128,20 +128,20 @@ func (s *spyHostDetector) DetectDMI() (*host.DMIInfo, error) {
 	return &host.DMIInfo{SystemVendor: "Ze Hardware", SystemProduct: "ZR-100"}, nil
 }
 
-func newShowHostTestDispatcher(t *testing.T) (*pluginserver.Dispatcher, *pluginserver.CommandContext) {
+func newShowHostTestDispatcher(t *testing.T) (*plugindispatch.Dispatcher, *plugindispatch.CommandContext) {
 	t.Helper()
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	require.NoError(t, d.Register(cmdShowHost, handleShowHost, "Hardware inventory for this box."))
 	require.NoError(t, d.Register(cmdShowHostTrend, handleShowTrend, "Show host resources heading for exhaustion."))
 	require.NoError(t, d.Register(cmdShowKernelLog, handleShowSystemKernelLog, "Show kernel log messages."))
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Sender:               plugin.OperatorSender(),
 		RendersResidualChain: true,
 	}
 	return d, ctx
 }
 
-func dispatchHostJSON(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserver.CommandContext, line string) []byte {
+func dispatchHostJSON(t *testing.T, d *plugindispatch.Dispatcher, ctx *plugindispatch.CommandContext, line string) []byte {
 	t.Helper()
 	resp, err := d.Dispatch(ctx, line)
 	require.NoError(t, err, "dispatch %q failed", line)
@@ -328,7 +328,7 @@ func TestShowHostRetiredPathsAndRPCsRefused(t *testing.T) {
 		"ze-host:show-platform":       true,
 		"ze-cmd:show-system-platform": true,
 	}
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		assert.False(t, retiredMethods[reg.WireMethod], "retired wire method %q must not be registered", reg.WireMethod)
 	}
 

@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -23,16 +24,16 @@ import (
 // lifecycleReactor counts actual infrastructure graceful stops. It supplies
 // the live dispatcher and retains the infrastructure post-start binding.
 type lifecycleReactor struct {
-	dispatcher      *pluginserver.Dispatcher
+	dispatcher      *plugindispatch.Dispatcher
 	postStart       func()
 	stops           atomic.Int32
 	stopsForRestart atomic.Int32
 }
 
-func (r *lifecycleReactor) SetPostStartFunc(fn func())           { r.postStart = fn }
-func (r *lifecycleReactor) Dispatcher() *pluginserver.Dispatcher { return r.dispatcher }
-func (r *lifecycleReactor) Stop()                                { r.stops.Add(1) }
-func (r *lifecycleReactor) StopForRestart()                      { r.stopsForRestart.Add(1) }
+func (r *lifecycleReactor) SetPostStartFunc(fn func())             { r.postStart = fn }
+func (r *lifecycleReactor) Dispatcher() *plugindispatch.Dispatcher { return r.dispatcher }
+func (r *lifecycleReactor) Stop()                                  { r.stops.Add(1) }
+func (r *lifecycleReactor) StopForRestart()                        { r.stopsForRestart.Add(1) }
 
 // TestSSHLifecycleEndsServerWait drives the authenticated canonical SSH
 // executor through the real infrastructure lifecycle bindings and asserts

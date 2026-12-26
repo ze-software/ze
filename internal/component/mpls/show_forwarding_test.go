@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -104,7 +104,7 @@ func withEmptyForwardingTable(t *testing.T) {
 func withForwardingReader(t *testing.T, reader mplsfib.ForwardingReader) {
 	t.Helper()
 	old := forwardingReaderFor
-	forwardingReaderFor = func(*pluginserver.CommandContext) (mplsfib.ForwardingReader, *opererr.Error) {
+	forwardingReaderFor = func(*plugindispatch.CommandContext) (mplsfib.ForwardingReader, *opererr.Error) {
 		return reader, nil
 	}
 	t.Cleanup(func() { forwardingReaderFor = old })

@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestArtifactImportRetainsRecordedConfirmWindow proves raw imports keep the
@@ -81,7 +81,7 @@ func TestArtifactSelectedRestoreChecksPrivateAdmission(t *testing.T) {
 			}
 			response, err := fixture.dispatch(ctx, caller, "request config artifact restore config artifact "+selected+" name router.conf")
 			if boundary == "read-only" {
-				require.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+				require.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 			} else {
 				require.NoError(t, err)
 			}

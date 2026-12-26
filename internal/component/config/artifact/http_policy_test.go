@@ -27,6 +27,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/doctor" // Registers the actual runtime recent-events check.
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all" // Match the shipped command and schema composition.
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -71,14 +72,14 @@ func newPolicyHTTP(t *testing.T, owner *artifact.Owner, readOnly bool) policyHTT
 	}
 	resolved, err := configyang.DefaultLoader()
 	require.NoError(t, err)
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved), configyang.PathToDescription(resolved), configyang.PathToHelp(resolved), configyang.PathToArgDefs(resolved), configyang.BuildCommandTree(resolved)))
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved), configyang.PathToDescription(resolved), configyang.PathToHelp(resolved), configyang.PathToArgDefs(resolved), configyang.BuildCommandTree(resolved)))
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(server.Stop)
 	require.NoError(t, configcli.AttachArtifactOwner(server, owner))
 	dispatch := func(ctx context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
-		return dispatcher.Dispatch(&pluginserver.CommandContext{Server: server, Username: caller.Username,
+		return dispatcher.Dispatch(&plugindispatch.CommandContext{Server: server, Username: caller.Username,
 			Authorizer: caller.Authorizer, RequestContext: ctx, Surface: "web", Sender: plugin.OperatorSender()}, line)
 	}
 	grant := policyGrant{edit: !readOnly}

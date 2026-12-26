@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
@@ -59,7 +60,7 @@ func TestPeerUpReplayGoesOnWithoutAReceiveStore(t *testing.T) {
 	var asked [][]string
 	bridge.SetDispatchCommandArgs(func(_ context.Context, command string, args []string, peer string) (*rpc.DispatchCommandOutput, error) {
 		asked = append(asked, append([]string{command}, args...))
-		_, refusal := server.Dispatcher().ForwardToPlugin(&pluginserver.CommandContext{Server: server}, command, args, peer)
+		_, refusal := server.Dispatcher().ForwardToPlugin(&plugindispatch.CommandContext{Server: server}, command, args, peer)
 		if refusal == nil {
 			return nil, errors.New("a server with no plugin answered " + command)
 		}

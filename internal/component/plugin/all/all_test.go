@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	pluginimports "github.com/ze-software/ze/internal/le/plugin/imports"
@@ -143,7 +143,7 @@ func TestFilterTypeMappings(t *testing.T) {
 // PREVENTS: Silent removal of a user-facing command (deleted handler, dropped register).
 func TestRegisteredWireMethods(t *testing.T) {
 
-	rpcs := pluginserver.AllBuiltinRPCs()
+	rpcs := plugindispatch.AllBuiltinRPCs()
 	var methods []string
 	for _, r := range rpcs {
 		methods = append(methods, r.WireMethod)

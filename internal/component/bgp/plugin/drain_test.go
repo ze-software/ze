@@ -23,6 +23,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/rib/yang"
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -93,7 +94,7 @@ func startStubRIBDrainServer(t *testing.T, handlers stubRIBHandlers) (*reactor.R
 
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	require.NoError(t, err)
-	results := srv.Dispatcher().Registry().Register(proc, []pluginserver.CommandDef{{
+	results := srv.Dispatcher().Registry().Register(proc, []plugindispatch.CommandDef{{
 		Name:    "request bgp rib drain-replay",
 		Timeout: 5 * time.Second,
 	}})

@@ -9,6 +9,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 
 	"github.com/ze-software/ze/internal/component/bgp/rib"
@@ -195,9 +196,9 @@ func (m *mockReactor) SoftClearPeer(_ *selector.Selector, _ plugin.Sender) ([]st
 // dispatch paths for a process), and the zero value is the third state: a
 // command nobody claimed, which the rail refuses. A test about hex decoding must
 // not sit on that state by accident.
-func newTestContext(reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
+func newTestContext(reactor plugin.ReactorLifecycle) *plugindispatch.CommandContext {
 	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
-	return &pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}
+	return &plugindispatch.CommandContext{Server: server, Sender: plugin.OperatorSender()}
 }
 
 func (m *mockReactor) WithdrawAdvertised(_ context.Context, _ *selector.Selector, _ uint16, _ uint8, _ plugin.Sender) (int, error) {

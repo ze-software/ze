@@ -7,7 +7,7 @@ package show
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/badpacket"
 )
 
@@ -35,7 +35,7 @@ func extractProtocolPipeTarget(validated command.ValidatedArgs) (protocol string
 // and narrowed by `| limit protocol <name>`. A word typed after the command is
 // its `| limit protocol` value, rewritten by the dispatcher (the default
 // selector in register_limit_kinds.go).
-func handleShowSystemBadPackets(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowSystemBadPackets(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	protocol, _, refusal := extractProtocolPipeTarget(validated)
 	if refusal != nil {
 		return refusal, nil

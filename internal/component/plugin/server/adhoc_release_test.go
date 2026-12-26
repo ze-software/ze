@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -29,7 +30,7 @@ func newAdHocTestServer(t *testing.T) *Server {
 	t.Helper()
 	s := &Server{
 		subscriptions: newSubscriptionManager(),
-		dispatcher:    NewDispatcher(),
+		dispatcher:    dispatch.NewDispatcher(),
 		registry:      plugin.NewPluginRegistry(),
 		capInjector:   plugin.NewCapabilityInjector(),
 	}

@@ -19,6 +19,7 @@ import (
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	_ "github.com/ze-software/ze/internal/component/managed/yang" // Link the same command schema the daemon composition root registers.
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -56,7 +57,7 @@ func startRegistryWithReader(t *testing.T, read managedhub.ConfigReader) {
 
 func dispatchRegistry(t *testing.T, server *pluginserver.Server, line string) *plugin.Response {
 	t.Helper()
-	resp, err := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
+	resp, err := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	return resp
@@ -123,7 +124,7 @@ func TestShowFleetDevicesLabelFilter(t *testing.T) {
 	// the line it reads.
 	for _, bad := range []string{"site", "=lon", "site="} {
 		line := fleetDevicesPath + " | limit label " + bad
-		resp, err := server.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: server}, line)
+		resp, err := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
 		refusal, operator := errors.AsType[*opererr.Error](err)
 		require.True(t, operator, "%s must be refused by the fleet-label kind: %v", line, err)
 		require.Equal(t, "invalid fleet label in | limit label", refusal.Problem(), line)
@@ -135,7 +136,7 @@ func TestShowFleetDevicesLabelFilter(t *testing.T) {
 	}
 	var args command.ValidatedArgs
 	args = args.WithPipeOperations([]command.PipeOperation{{Name: "other", Args: []string{"site=lon"}}})
-	resp, err := handleFleetDevices(&pluginserver.CommandContext{}, args)
+	resp, err := handleFleetDevices(&plugindispatch.CommandContext{}, args)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	require.Contains(t, resp.Error, "unknown fleet device pipe operation other")
@@ -172,7 +173,7 @@ func TestShowFleetDeviceUnknownName(t *testing.T) {
 	require.Contains(t, bareResp.Error, fleetDevicePath+" | limit name <name>")
 
 	// Two words after the command: the dispatcher refuses them with the pipe fix.
-	oldForm := dispatchRefused(t, server, &pluginserver.CommandContext{Server: server}, fleetDevicePath+" name edge-01")
+	oldForm := dispatchRefused(t, server, &plugindispatch.CommandContext{Server: server}, fleetDevicePath+" name edge-01")
 	require.Contains(t, oldForm, "does not take")
 	require.Contains(t, oldForm, fleetDevicePath+" | limit name name1")
 }

@@ -32,7 +32,7 @@ unmarshal it back into a `map[string]any` for template rendering.
    `webDispatch := serverDispatcherWithSurface(apiServer, audit.Web)`
    (`cmd/ze/hub/main_servers.go`), which calls `d.Dispatch(ctx, input)`, the
    identical `Dispatcher.Dispatch` documented in `ai/digests/cli-editor.md`
-   (`internal/component/plugin/server/command.go`). It flows into
+   (`internal/component/plugin/dispatch/command.go`). It flows into
    `serviceDeps.Dispatch` (`cmd/ze/hub/main.go`); `buildLGService` wraps it
    again as `func(cmd string) (string, error)` (`cmd/ze/hub/service_lg.go`).
    Only the audit `Surface` differs between web/SSH/MCP/CLI callers.

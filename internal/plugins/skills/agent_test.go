@@ -18,7 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// Trigger every module and RPC registration, so the dispatcher under test
 	// holds the handlers and the schema the daemon holds. An external test
@@ -78,12 +78,12 @@ func homeSnapshot(t *testing.T, root string) map[string]string {
 // daemonDispatcher answers a dispatcher loaded the way the daemon loads its
 // builtins: every registered RPC at the path its YANG declares, with the
 // argument definitions the same schema declares.
-func daemonDispatcher(t *testing.T) *pluginserver.Dispatcher {
+func daemonDispatcher(t *testing.T) *plugindispatch.Dispatcher {
 	t.Helper()
 	loader, err := yang.DefaultLoader()
 	require.NoError(t, err, "load the embedded YANG modules")
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(d, yang.WireMethodToPath(loader),
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(d, yang.WireMethodToPath(loader),
 		yang.PathToDescription(loader), yang.PathToHelp(loader), yang.PathToArgDefs(loader), yang.BuildCommandTree(loader)))
 	return d
 }
@@ -109,7 +109,7 @@ func TestCreateAgentSkillThroughTheDaemonAnswersThePlanAndTouchesNoFile(t *testi
 	}
 	before := homeSnapshot(t, home)
 
-	resp, err := daemonDispatcher(t).Dispatch(&pluginserver.CommandContext{}, "create agent skill")
+	resp, err := daemonDispatcher(t).Dispatch(&plugindispatch.CommandContext{}, "create agent skill")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	require.Equal(t, plugin.StatusDone, resp.Status, "the daemon refused: %s", resp.Error)
@@ -146,7 +146,7 @@ func TestTheFourCommandsArePlainLocalWithADaemonCommand(t *testing.T) {
 		pathToWire[path] = wire
 	}
 	builtin := make(map[string]bool)
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		builtin[reg.WireMethod] = true
 	}
 	local := make(map[string]bool)
@@ -185,7 +185,7 @@ type remoteSetup struct {
 // loads its builtins, and answers the decoded answer.
 func dispatchSetup(t *testing.T, line string) remoteSetup {
 	t.Helper()
-	resp, err := daemonDispatcher(t).Dispatch(&pluginserver.CommandContext{}, line)
+	resp, err := daemonDispatcher(t).Dispatch(&plugindispatch.CommandContext{}, line)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	require.Equal(t, plugin.StatusDone, resp.Status, "the daemon refused %q: %s", line, resp.Error)

@@ -9,7 +9,9 @@ import (
 	"io"
 
 	"github.com/ze-software/ze/internal/component/command"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
@@ -21,6 +23,7 @@ func init() {
 	command.RegisterShape([]string{cmdMonitorBGP}, command.ShapeMap)
 	command.RegisterColumns([]string{cmdMonitorBGP}, command.ColumnOrder{"type", "bgp"})
 	command.RegisterAddressFields([]string{cmdMonitorBGP}, "address", "next-hop")
+	command.RegisterInstanceCommand(cmdMonitorBGP)
 
 	// The stream is narrowed by the pipe, never by words in the path
 	// (docs/architecture/api/commands.md, "The pipe wins"): `| limit peer`,
@@ -41,7 +44,7 @@ func init() {
 	// dashboard view instead: the model matches its live views before its
 	// streaming commands. The stream is a sequence of events, so no one-shot
 	// answer holds its data.
-	pluginserver.RegisterStreamingHandler(cmdMonitorBGP, pluginserver.OneShotStreamingOnly, streamBGPMonitor)
+	plugindispatch.RegisterStreamingHandler(cmdMonitorBGP, plugindispatch.OneShotStreamingOnly, streamBGPMonitor)
 }
 
 // registerMonitorLimits declares the `| limit` keys of the monitor stream at
@@ -65,6 +68,21 @@ func registerMonitorLimits(path, eventKind, defaultKey, description string) {
 
 // streamBGPMonitor runs StreamMonitor over the daemon's monitor set on the
 // `| limit` operations the dispatcher judged, until the caller disconnects.
-func streamBGPMonitor(ctx context.Context, s *pluginserver.Server, w io.Writer, _ string, validated command.ValidatedArgs) error {
-	return StreamMonitor(ctx, s.Monitors(), w, validated.PipeOperations())
+func streamBGPMonitor(ctx context.Context, s plugindispatch.Runtime, w io.Writer, _ string, validated command.ValidatedArgs) error {
+	srv, ok := s.(*pluginserver.Server)
+	if !ok {
+		return opererr.New(
+			"monitor bgp is unavailable",
+			"the daemon plugin server is not running in this context",
+			"ze show system subsystem list",
+		)
+	}
+	if srv == nil {
+		return opererr.New(
+			"monitor bgp is unavailable",
+			"the daemon plugin server is not running in this context",
+			"ze show system subsystem list",
+		)
+	}
+	return StreamMonitor(ctx, srv.Monitors(), w, validated.PipeOperations())
 }

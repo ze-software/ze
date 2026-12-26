@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	_ "github.com/ze-software/ze/internal/plugins/config-cli/yang" // The model that declares the artifact commands.
 )
@@ -78,12 +78,12 @@ func TestArtifactUsageNamesEachKeyword(t *testing.T) {
 			}
 
 			var bound command.ValidatedArgs
-			d := pluginserver.NewDispatcher()
-			require.NoError(t, d.RegisterWithOptions(path, func(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+			d := plugindispatch.NewDispatcher()
+			require.NoError(t, d.RegisterWithOptions(path, func(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 				bound = validated
 				return &plugin.Response{Status: plugin.StatusDone}, nil
-			}, "under test", pluginserver.RegisterOptions{ArgDefs: argDefs[path]}))
-			resp, err := d.Dispatch(&pluginserver.CommandContext{}, strings.Join(line, " "))
+			}, "under test", plugindispatch.RegisterOptions{ArgDefs: argDefs[path]}))
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{}, strings.Join(line, " "))
 			require.NoError(t, err, "the printed form is refused: %q", line)
 			require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 			assert.Empty(t, bound.PositionalTokens(), "the artifact handlers refuse a word no keyword introduced")

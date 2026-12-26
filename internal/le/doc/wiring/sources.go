@@ -165,7 +165,7 @@ func isCommandOwnershipSource(path string) bool {
 var commandMarkers = [...]string{
 	"command.MustRegisterLocal",
 	"command.MustRegisterLocalMeta",
-	"pluginserver.RegisterRPCs",
+	"RegisterRPCs(",
 	"ze:command",
 }
 
@@ -174,7 +174,7 @@ func isCommandSource(root, base, path string) (bool, error) {
 	switch path {
 	case "internal/le/doc/yangcontract/actions.go", "internal/le/cli/list/register.go",
 		"internal/component/config/yang/command.go",
-		"internal/component/plugin/server/command.go":
+		"internal/component/plugin/dispatch/command.go":
 		return true, nil
 	}
 	if strings.HasSuffix(path, "-cmd.yang") {

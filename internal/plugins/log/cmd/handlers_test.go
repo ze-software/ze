@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -94,7 +95,7 @@ func TestHandleLogSetUsage(t *testing.T) {
 
 // registeredHandler answers the handler RPCs registers for a wire method, so a
 // test drives the command through its registration rather than the function.
-func registeredHandler(t *testing.T, wireMethod string) pluginserver.Handler {
+func registeredHandler(t *testing.T, wireMethod string) plugindispatch.Handler {
 	t.Helper()
 	for _, r := range RPCs() {
 		if r.WireMethod == wireMethod {
@@ -449,7 +450,7 @@ func TestShowLogRecentPluginPipeRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
-	liveCtx := &pluginserver.CommandContext{Server: srv}
+	liveCtx := &plugindispatch.CommandContext{Server: srv}
 
 	t.Run("duplicate-plugin", func(t *testing.T) {
 		args := withLogPipes(logRecentArgs(), []command.PipeOperation{
@@ -507,7 +508,7 @@ func TestShowLogRecentPluginPipeRefusals(t *testing.T) {
 
 func TestShowLogRecentPluginPipeSuccessAndFallback(t *testing.T) {
 	srv := &pluginserver.Server{}
-	cmdCtx := &pluginserver.CommandContext{Server: srv}
+	cmdCtx := &plugindispatch.CommandContext{Server: srv}
 	prev := inspectLogPluginFunc
 	t.Cleanup(func() { inspectLogPluginFunc = prev })
 
@@ -679,7 +680,7 @@ func TestShowLogRecentOperationPipeLocalAndPlugin(t *testing.T) {
 
 	t.Run("plugin-and-operation-compose", func(t *testing.T) {
 		srv := &pluginserver.Server{}
-		cmdCtx := &pluginserver.CommandContext{Server: srv}
+		cmdCtx := &plugindispatch.CommandContext{Server: srv}
 		prev := inspectLogPluginFunc
 		t.Cleanup(func() { inspectLogPluginFunc = prev })
 

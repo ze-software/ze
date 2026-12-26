@@ -31,6 +31,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/cache"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/cache/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/clock"
@@ -154,11 +155,11 @@ func railFixture(t *testing.T) *railEnv {
 // railServer wires a real plugin server over one reactor adapter, which is how
 // the daemon builds it (reactor.go, StartWithContext), and returns a command
 // context carrying the given sender.
-func railServer(t *testing.T, api *reactorAPIAdapter, sender plugin.Sender) *pluginserver.CommandContext {
+func railServer(t *testing.T, api *reactorAPIAdapter, sender plugin.Sender) *plugindispatch.CommandContext {
 	t.Helper()
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, api)
 	require.NoError(t, err)
-	return &pluginserver.CommandContext{Server: srv, Sender: sender}
+	return &plugindispatch.CommandContext{Server: srv, Sender: sender}
 }
 
 // TestCacheForwardEntryPointRefusesAnUnattachedProcess drives `request cache
@@ -183,8 +184,8 @@ func TestCacheForwardEntryPointRefusesAnUnattachedProcess(t *testing.T) {
 
 	refusedParticipant := plugin.EndpointPath(railRefused)
 	grantedParticipant := plugin.EndpointPath(railGranted)
-	beforeRefused := pluginserver.BusSendRefusedCount(refusedParticipant, testBusMsgUpdate)
-	beforeGranted := pluginserver.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate)
+	beforeRefused := plugindispatch.BusSendRefusedCount(refusedParticipant, testBusMsgUpdate)
+	beforeGranted := plugindispatch.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate)
 
 	refused := railServer(t, env.api, plugin.SenderOf(railRefused))
 	resp, err := refused.Server.Dispatcher().Dispatch(refused, "send bgp "+railDest+" cached 41")
@@ -193,7 +194,7 @@ func TestCacheForwardEntryPointRefusesAnUnattachedProcess(t *testing.T) {
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, railRefused, "the refusal must name the process")
 	assert.Empty(t, env.items(), "a refused forward must put nothing on the destination's wire")
-	assert.Equal(t, beforeRefused+1, pluginserver.BusSendRefusedCount(refusedParticipant, testBusMsgUpdate),
+	assert.Equal(t, beforeRefused+1, plugindispatch.BusSendRefusedCount(refusedParticipant, testBusMsgUpdate),
 		"the refused cache forward must increment ze_bus_send_refused_total")
 	require.Len(t, busRefusalEvents(refusedParticipant), 1,
 		"the refused cache forward must raise CodeDoctorPluginRequestRefused on the report bus")
@@ -207,7 +208,7 @@ func TestCacheForwardEntryPointRefusesAnUnattachedProcess(t *testing.T) {
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	env.awaitDispatch(t)
 	require.Len(t, env.items(), 1, "the attached process must be served")
-	assert.Equal(t, beforeGranted, pluginserver.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate),
+	assert.Equal(t, beforeGranted, plugindispatch.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate),
 		"the permitted cache forward must record no refusal")
 }
 
@@ -269,9 +270,9 @@ func TestPeerRawEntryPointNeedsTheRawSendWord(t *testing.T) {
 	refusedParticipant := plugin.EndpointPath(railRefused)
 	otherParticipant := plugin.EndpointPath(railOther)
 	grantedParticipant := plugin.EndpointPath(railGranted)
-	beforeRefused := pluginserver.BusSendRefusedCount(refusedParticipant, testBusMsgRaw)
-	beforeOther := pluginserver.BusSendRefusedCount(otherParticipant, testBusMsgRaw)
-	beforeGranted := pluginserver.BusSendRefusedCount(grantedParticipant, testBusMsgRaw)
+	beforeRefused := plugindispatch.BusSendRefusedCount(refusedParticipant, testBusMsgRaw)
+	beforeOther := plugindispatch.BusSendRefusedCount(otherParticipant, testBusMsgRaw)
+	beforeGranted := plugindispatch.BusSendRefusedCount(grantedParticipant, testBusMsgRaw)
 
 	refused := railServer(t, api, plugin.SenderOf(railRefused))
 	resp, err := refused.Server.Dispatcher().Dispatch(refused, "send bgp "+railDest+" raw hex DEADBEEF type update")
@@ -279,7 +280,7 @@ func TestPeerRawEntryPointNeedsTheRawSendWord(t *testing.T) {
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Empty(t, conn.written(), "a refused raw injection must put nothing on the peer's socket")
-	assert.Equal(t, beforeRefused+1, pluginserver.BusSendRefusedCount(refusedParticipant, testBusMsgRaw),
+	assert.Equal(t, beforeRefused+1, plugindispatch.BusSendRefusedCount(refusedParticipant, testBusMsgRaw),
 		"an unattached raw refusal must increment ze_bus_send_refused_total under bgp:raw")
 	require.Len(t, busRefusalEvents(refusedParticipant), 1)
 
@@ -290,7 +291,7 @@ func TestPeerRawEntryPointNeedsTheRawSendWord(t *testing.T) {
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Empty(t, conn.written(), "an attached process without `send [ raw ]` must reach no socket")
-	assert.Equal(t, beforeOther+1, pluginserver.BusSendRefusedCount(otherParticipant, testBusMsgRaw),
+	assert.Equal(t, beforeOther+1, plugindispatch.BusSendRefusedCount(otherParticipant, testBusMsgRaw),
 		"an update-only raw refusal must increment ze_bus_send_refused_total under bgp:raw")
 	require.Len(t, busRefusalEvents(otherParticipant), 1)
 
@@ -299,7 +300,7 @@ func TestPeerRawEntryPointNeedsTheRawSendWord(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 	assert.NotEmpty(t, conn.written(), "the process the peer grants `send [ raw ]` must reach the socket")
-	assert.Equal(t, beforeGranted, pluginserver.BusSendRefusedCount(grantedParticipant, testBusMsgRaw),
+	assert.Equal(t, beforeGranted, plugindispatch.BusSendRefusedCount(grantedParticipant, testBusMsgRaw),
 		"the permitted raw injection must record no refusal")
 }
 
@@ -328,20 +329,20 @@ func TestForwardCachedRailRefusesAnUnattachedProcess(t *testing.T) {
 
 	refusedParticipant := plugin.EndpointPath(railRefused)
 	grantedParticipant := plugin.EndpointPath(railGranted)
-	beforeRefused := pluginserver.BusSendRefusedCount(refusedParticipant, testBusMsgUpdate)
-	beforeGranted := pluginserver.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate)
+	beforeRefused := plugindispatch.BusSendRefusedCount(refusedParticipant, testBusMsgUpdate)
+	beforeGranted := plugindispatch.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate)
 
 	err := env.api.ForwardUpdatesDirect([]uint64{refusedID}, dst, railRefused, plugin.SenderOf(railRefused))
 	require.ErrorIs(t, err, errSendNotPermitted)
 	assert.Contains(t, err.Error(), railRefused, "the refusal must name the process")
 	assert.Empty(t, env.items(), "a refused batch must put nothing on the destination's wire")
-	assert.Equal(t, beforeRefused+1, pluginserver.BusSendRefusedCount(refusedParticipant, testBusMsgUpdate))
+	assert.Equal(t, beforeRefused+1, plugindispatch.BusSendRefusedCount(refusedParticipant, testBusMsgUpdate))
 	require.Len(t, busRefusalEvents(refusedParticipant), 1)
 
 	require.NoError(t, env.api.ForwardUpdatesDirect([]uint64{grantedID}, dst, railGranted, plugin.SenderOf(railGranted)))
 	env.awaitDispatch(t)
 	require.Len(t, env.items(), 1, "the attached process must be served")
-	assert.Equal(t, beforeGranted, pluginserver.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate))
+	assert.Equal(t, beforeGranted, plugindispatch.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate))
 }
 
 // TestRelayStoredRouteRailRefusesAnUnattachedProcess is the relay rail, which a
@@ -385,21 +386,21 @@ func TestRelayStoredRouteRailRefusesAnUnattachedProcess(t *testing.T) {
 	routes := []rpc.StoredRoute{route}
 	for _, process := range []string{railRefused, receiveOnly, rawOnly} {
 		participant := plugin.EndpointPath(process)
-		before := pluginserver.BusSendRefusedCount(participant, testBusMsgUpdate)
+		before := plugindispatch.BusSendRefusedCount(participant, testBusMsgUpdate)
 		err := env.api.RelayStoredRoute(dst, routes, plugin.SenderOf(process))
 		require.ErrorIs(t, err, errSendNotPermitted, "process %s", process)
 		assert.Contains(t, err.Error(), process, "the refusal must name the process")
-		assert.Equal(t, before+1, pluginserver.BusSendRefusedCount(participant, testBusMsgUpdate), "process %s", process)
+		assert.Equal(t, before+1, plugindispatch.BusSendRefusedCount(participant, testBusMsgUpdate), "process %s", process)
 		require.Len(t, busRefusalEvents(participant), 1, "process %s", process)
 	}
 	assert.Empty(t, env.items(), "a refused relay must put nothing on the destination's wire")
 
 	grantedParticipant := plugin.EndpointPath(railGranted)
-	beforeGranted := pluginserver.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate)
+	beforeGranted := plugindispatch.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate)
 	require.NoError(t, env.api.RelayStoredRoute(dst, routes, plugin.SenderOf(railGranted)))
 	env.awaitDispatch(t)
 	require.Len(t, env.items(), 1, "the attached process must be served")
-	assert.Equal(t, beforeGranted, pluginserver.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate))
+	assert.Equal(t, beforeGranted, plugindispatch.BusSendRefusedCount(grantedParticipant, testBusMsgUpdate))
 }
 
 // TestRailsRefuseACommandWithNoSender pins the branch these four rails take
@@ -425,8 +426,8 @@ func TestRelayStoredRouteRailRefusesAnUnattachedProcess(t *testing.T) {
 func TestRailsRefuseACommandWithNoSender(t *testing.T) {
 	resetSendPermissionReports(t)
 	reg := wireBusRefusalRegistry(t)
-	beforeUnsetUpdate := pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate)
-	beforeUnsetRaw := pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgRaw)
+	beforeUnsetUpdate := plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate)
+	beforeUnsetRaw := plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgRaw)
 	env := railFixture(t)
 
 	const cachedID = uint64(61)
@@ -461,9 +462,9 @@ func TestRailsRefuseACommandWithNoSender(t *testing.T) {
 	require.Contains(t, reg.vec.counters, testUnsetSender+"|"+testBusMsgRaw)
 	assert.Equal(t, 1, reg.vec.counters[testUnsetSender+"|"+testBusMsgRaw].n,
 		"raw is refused under its own Prometheus unset|bgp:raw series")
-	assert.Equal(t, beforeUnsetUpdate+3, pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate),
+	assert.Equal(t, beforeUnsetUpdate+3, plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgUpdate),
 		"the three UPDATE rails must move the unset/bgp:update series once each")
-	assert.Equal(t, beforeUnsetRaw+1, pluginserver.BusSendRefusedCount(testUnsetSender, testBusMsgRaw),
+	assert.Equal(t, beforeUnsetRaw+1, plugindispatch.BusSendRefusedCount(testUnsetSender, testBusMsgRaw),
 		"raw is refused under its own bgp:raw message, which no send list can grant")
 
 	events := busRefusalEvents(testUnsetSender)

@@ -19,14 +19,14 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // registeredShowMTU answers the handler init() registered for ze-mtu:show-mtu,
 // so every test below drives the same function the dispatcher does.
-func registeredShowMTU(t *testing.T) pluginserver.Handler {
+func registeredShowMTU(t *testing.T) plugindispatch.Handler {
 	t.Helper()
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if r.WireMethod == wireMethodShowMTU {
 			if r.Handler == nil {
 				t.Fatalf("%s is registered with no handler", wireMethodShowMTU)

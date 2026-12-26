@@ -8,15 +8,16 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // newDispatchContext creates a CommandContext with all init()-registered RPCs,
 // simulating the production dispatch chain.
-func newDispatchContext(reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
+func newDispatchContext(reactor plugin.ReactorLifecycle) *plugindispatch.CommandContext {
 	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
 	server.SetCommitManager(transaction.NewCommitManager())
-	return &pluginserver.CommandContext{Server: server}
+	return &plugindispatch.CommandContext{Server: server}
 }
 
 // TestDispatchBGPCommitList verifies "request commit list" dispatches through init() registration.

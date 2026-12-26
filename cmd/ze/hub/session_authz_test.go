@@ -31,7 +31,7 @@ import (
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 )
 
@@ -157,8 +157,8 @@ func newAuthzDaemon(t *testing.T, authorization bool) *authzDaemon {
 
 	resolved, err := yang.DefaultLoader()
 	require.NoError(t, err)
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(dispatcher, yang.WireMethodToPath(resolved),
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(dispatcher, yang.WireMethodToPath(resolved),
 		yang.PathToDescription(resolved), yang.PathToHelp(resolved), yang.PathToArgDefs(resolved), yang.BuildCommandTree(resolved)))
 
 	d.server, err = zessh.NewServer(zessh.Config{
@@ -174,7 +174,7 @@ func newAuthzDaemon(t *testing.T, authorization bool) *authzDaemon {
 	// operational command against the connection's bound policy.
 	d.server.SetExecutorFactory(func(sessionCtx context.Context, username, remoteAddr string, authorizer plugin.Authorizer) zessh.CommandExecutor {
 		return func(input string) (*plugin.RenderedResponse, error) {
-			resp, dispatchErr := dispatcher.Dispatch(&pluginserver.CommandContext{
+			resp, dispatchErr := dispatcher.Dispatch(&plugindispatch.CommandContext{
 				RequestContext: sessionCtx,
 				Username:       username,
 				RemoteAddr:     remoteAddr,
@@ -308,7 +308,7 @@ func TestSSHConfigEntryDeniedOverPTY(t *testing.T) {
 	for _, line := range []string{"configure", "set system host denied-host"} {
 		term := d.open("observer", [2]string{sshclient.EnvCLIMode, sshclient.CLIModeCommand})
 		term.run(line, refusal("config enter"))
-		version, _ := pluginserver.GetVersion()
+		version, _ := plugindispatch.GetVersion()
 		term.run("show version", "ze "+version)
 		output, _ := term.screen.since(0)
 		require.Contains(t, output, "ze>")

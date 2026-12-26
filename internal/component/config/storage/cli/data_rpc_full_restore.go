@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -16,13 +17,13 @@ import (
 // AcceptFullRestoreWriter shares full recovery with a caller-owned artifact
 // producer. write MUST finish its complete stable export before returning; its
 // bytes become an independent lifecycle-owned snapshot before acceptance.
-func AcceptFullRestoreWriter(ctx *pluginserver.CommandContext, write func(io.Writer) error) (*zePlugin.Response, error) {
+func AcceptFullRestoreWriter(ctx *plugindispatch.CommandContext, write func(io.Writer) error) (*zePlugin.Response, error) {
 	return acceptFullRestore(ctx, func(admission *storage.RecoveryAdmission, prepare func(string) error) (storage.RecoveryReceipt, error) {
 		return admission.StageWriter(ctx.Context(), write, prepare)
 	})
 }
 
-func acceptFullRestore(ctx *pluginserver.CommandContext, stage func(*storage.RecoveryAdmission, func(string) error) (storage.RecoveryReceipt, error)) (*zePlugin.Response, error) {
+func acceptFullRestore(ctx *plugindispatch.CommandContext, stage func(*storage.RecoveryAdmission, func(string) error) (storage.RecoveryReceipt, error)) (*zePlugin.Response, error) {
 	target := dataRPC.Load()
 	if target == nil {
 		return fullRestoreLifecycleUnavailable(), nil
@@ -34,7 +35,15 @@ func acceptFullRestore(ctx *pluginserver.CommandContext, stage func(*storage.Rec
 	if ctx == nil {
 		return fullRestoreLifecycleUnavailable(), nil
 	}
-	prepare, complete, err := ctx.Server.CaptureRestoreRestart(ctx.Context())
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	// refuse-by-default: guards AcceptFullRestoreWriter -- non-server runtime refuses full restore with explicit operator error response
+	if !ok {
+		return fullRestoreLifecycleUnavailable(), nil
+	}
+	if srv == nil {
+		return fullRestoreLifecycleUnavailable(), nil
+	}
+	prepare, complete, err := srv.CaptureRestoreRestart(ctx.Context())
 	if err != nil {
 		return fullRestoreFailure(err), nil
 	}

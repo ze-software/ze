@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
@@ -161,8 +161,8 @@ func TestOSPFProtocolProviderDeclared(t *testing.T) {
 	assert.True(t, slices.ContainsFunc(commandDecls(), func(decl sdk.CommandDecl) bool { return decl.Name == cmdShowRIBProvider }),
 		"the plugin declares the hidden command it answers on")
 
-	var proxy *pluginserver.RPCRegistration
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	var proxy *plugindispatch.RPCRegistration
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		if r.WireMethod == "ze-ospf:show-rib" {
 			proxy = &r
 		}

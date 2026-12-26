@@ -7,7 +7,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -22,8 +22,8 @@ func registerFleetSourceL2TP() {
 	command.RegisterShape([]string{cmdFleetSourceL2TP}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdFleetSourceL2TP})
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: wireFleetSourceL2TP, Handler: handleFleetSourceL2TP},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: wireFleetSourceL2TP, Handler: handleFleetSourceL2TP},
 	)
 }
 
@@ -31,7 +31,7 @@ func registerFleetSourceL2TP() {
 // bounded fleet.SourceSnapshot. When the L2TP subsystem is not running, it
 // returns empty readings so the collector treats L2TP as absent rather than
 // reporting a synthetic zero.
-func handleFleetSourceL2TP(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetSourceL2TP(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := l2tp.LookupService()
 	if svc == nil {
 		return jsonResponse("fleet source l2tp", fleet.SourceSnapshot{Owner: fleet.SampleOwnerL2TP})

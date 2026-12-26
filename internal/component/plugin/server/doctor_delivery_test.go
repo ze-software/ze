@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -21,7 +22,7 @@ import (
 // PREVENTS: a plugin running with a command it declared and never got, known
 // only to a Warn line.
 func TestCommandRefusalRecordedAtRegistration(t *testing.T) {
-	registry := newCommandRegistry()
+	registry := dispatch.NewCommandRegistry()
 	owner := process.NewProcess(plugin.PluginConfig{Name: "first"})
 	late := process.NewProcess(plugin.PluginConfig{Name: "second"})
 
@@ -246,8 +247,8 @@ func TestConfigUnappliedRecordedOnCommitFailure(t *testing.T) {
 // registration that supplies the command names, and a second command the
 // tree holds no node for.
 func TestPluginCommandTakesTheHelpItsYANGNodeDeclares(t *testing.T) {
-	registry := newCommandRegistry()
-	registry.setCommandTree(&command.Node{Children: map[string]*command.Node{
+	registry := dispatch.NewCommandRegistry()
+	registry.SetCommandTree(&command.Node{Children: map[string]*command.Node{
 		"show": {Name: "show", Children: map[string]*command.Node{
 			"acme": {Name: "acme", Children: map[string]*command.Node{
 				"status": {Name: "status", WireMethod: "ze-acme:status", ShortHelp: "yang summary"},

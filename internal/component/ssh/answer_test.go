@@ -21,7 +21,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -212,7 +212,7 @@ func TestAnUnknownCommandAnswersTheErrorVerb(t *testing.T) {
 		// The dispatcher wraps the sentinel rather than restating its text
 		// (dispatchPlugin, internal/component/plugin/server/command.go), and it
 		// is the wrap that the exec channel reads.
-		return nil, fmt.Errorf("unknown command: %s: %w", input, pluginserver.ErrUnknownCommand)
+		return nil, fmt.Errorf("unknown command: %s: %w", input, plugindispatch.ErrUnknownCommand)
 	})
 	creds := answerCredentials(t, srv)
 
@@ -407,7 +407,7 @@ func TestPlainSSHExecEmitsNoAnswerFrame(t *testing.T) {
 
 	t.Run("unknown command writes only error line", func(t *testing.T) {
 		srv := answerServer(t, func(input string) (*plugin.Response, error) {
-			return nil, fmt.Errorf("unknown command: %s: %w", input, pluginserver.ErrUnknownCommand)
+			return nil, fmt.Errorf("unknown command: %s: %w", input, plugindispatch.ErrUnknownCommand)
 		})
 		stdout, stderr, err := runRawSSHExecEnv(t, srv, "shwo bgp peers", nil)
 		require.Error(t, err)

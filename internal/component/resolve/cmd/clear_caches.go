@@ -22,7 +22,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -106,7 +106,7 @@ func clearEveryOwner(ctx context.Context, owners cacheOwners, request clearReque
 // answerClear clears request at every owner and answers with the total and the
 // per-owner breakdown. keyLeaf and keyValue name the key of a delete-entry, and
 // are empty and nil for a clear-all. command is the line the operator ran.
-func answerClear(ctx *pluginserver.CommandContext, command string, request clearRequest, keyLeaf string, keyValue any) *plugin.Response {
+func answerClear(ctx *plugindispatch.CommandContext, command string, request clearRequest, keyLeaf string, keyValue any) *plugin.Response {
 	owners, err := ownersOf(ctx)
 	if err != nil {
 		return clearRefusal(command+": "+err.Error()+".", "start the daemon, then run ze "+command+" again")
@@ -138,14 +138,18 @@ func clearAnswer(ctx context.Context, owners cacheOwners, command string, reques
 
 // ownersOf returns the plugin server behind ctx, which knows the plugins that
 // own a resolver cache.
-func ownersOf(ctx *pluginserver.CommandContext) (cacheOwners, error) {
+func ownersOf(ctx *plugindispatch.CommandContext) (cacheOwners, error) {
 	if ctx == nil {
 		return nil, errNoPluginServer
 	}
 	if ctx.Server == nil {
 		return nil, errNoPluginServer
 	}
-	return ctx.Server, nil
+	owners, ok := ctx.Server.(cacheOwners)
+	if !ok {
+		return nil, errNoPluginServer
+	}
+	return owners, nil
 }
 
 // clearFailed is the answer when an owner did not answer: the owners that did
@@ -183,7 +187,7 @@ func deleteEntryRequest(cache, key string, hub func() int) clearRequest {
 	return clearRequest{input: rpc.ResolverCacheClearInput{Cache: cache, Action: rpc.ResolverCacheDeleteEntry, Key: key}, hub: hub}
 }
 
-func handleClearPeeringDBCacheAll(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearPeeringDBCacheAll(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	if len(validated.Tokens()) != 0 {
 		return clearRefusal("clear peeringdb cache all takes no words after all.",
 			"clear peeringdb cache all"), nil
@@ -197,7 +201,7 @@ func handleClearPeeringDBCacheAll(ctx *pluginserver.CommandContext, validated co
 	return answerClear(ctx, "clear peeringdb cache all", clearAllRequest(rpc.ResolverCachePeeringDB, hub), "", nil), nil
 }
 
-func handleClearPeeringDBCacheASN(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearPeeringDBCacheASN(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) != 1 {
 		return clearRefusal("clear peeringdb cache asn takes one AS number.",
@@ -220,7 +224,7 @@ func handleClearPeeringDBCacheASN(ctx *pluginserver.CommandContext, validated co
 	return answerClear(ctx, "clear peeringdb cache asn "+args[0], request, keyASNumber, number), nil
 }
 
-func handleClearIRRCacheAll(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearIRRCacheAll(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	if len(validated.Tokens()) != 0 {
 		return clearRefusal("clear irr cache all takes no words after all.",
 			"clear irr cache all"), nil
@@ -234,7 +238,7 @@ func handleClearIRRCacheAll(ctx *pluginserver.CommandContext, validated command.
 	return answerClear(ctx, "clear irr cache all", clearAllRequest(rpc.ResolverCacheIRR, hub), "", nil), nil
 }
 
-func handleClearIRRCacheASSet(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearIRRCacheASSet(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := lookupWords(validated)
 	if len(args) != 1 {
 		return clearRefusal("clear irr cache as-set takes one AS-SET name.",
@@ -255,7 +259,7 @@ func handleClearIRRCacheASSet(ctx *pluginserver.CommandContext, validated comman
 	return answerClear(ctx, "clear irr cache as-set "+name, request, keyName, name), nil
 }
 
-func handleClearCymruCacheAll(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearCymruCacheAll(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	if len(validated.Tokens()) != 0 {
 		return clearRefusal("clear cymru cache all takes no words after all.",
 			"clear cymru cache all"), nil
@@ -269,7 +273,7 @@ func handleClearCymruCacheAll(ctx *pluginserver.CommandContext, validated comman
 	return answerClear(ctx, "clear cymru cache all", clearAllRequest(rpc.ResolverCacheCymru, hub), "", nil), nil
 }
 
-func handleClearCymruCacheAddress(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearCymruCacheAddress(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) != 1 {
 		return clearRefusal("clear cymru cache address takes one IP address.",

@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 )
@@ -167,7 +168,7 @@ func TestSSHSessionLifecycleRefusesMissingPolicy(t *testing.T) {
 	executor := sshServer.ExecutorForUser(t.Context(), "admin", "192.0.2.45:2200", nil)
 	require.NotNil(t, executor)
 	response, err := executor("request restart")
-	assert.ErrorIs(t, err, pluginserver.ErrUnauthorized)
+	assert.ErrorIs(t, err, plugindispatch.ErrUnauthorized)
 	if response != nil {
 		response.TransportComplete()
 	}

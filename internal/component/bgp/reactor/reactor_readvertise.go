@@ -17,8 +17,8 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -983,7 +983,7 @@ func (p *Peer) dispatchBoundFamilyCommand(ctx context.Context, session *Session,
 }
 
 func (r *Reactor) dispatchReadvertiseCommand(ctx context.Context, sender plugin.Sender, command string, args ...string) (string, json.RawMessage, error) {
-	request := &pluginserver.CommandContext{Server: r.api, RequestContext: ctx, Sender: sender}
+	request := &plugindispatch.CommandContext{Server: r.api, RequestContext: ctx, Sender: sender}
 	response, err := r.api.Dispatcher().ForwardToPlugin(request, command, args, "*")
 	if err != nil {
 		return "", nil, err

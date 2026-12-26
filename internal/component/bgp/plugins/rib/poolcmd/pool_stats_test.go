@@ -9,7 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestHandlePoolStats verifies the pool-stats handler returns a well-formed
@@ -21,7 +21,7 @@ import (
 // PREVENTS: pool-stats regressing to the central metrics verb, or returning a
 // row count inconsistent with the "count" field.
 func TestHandlePoolStats(t *testing.T) {
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 	resp, err := handlePoolStats(ctx, commandtest.Args())
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -58,7 +58,7 @@ func TestHandlePoolStats(t *testing.T) {
 // VALIDATES: pool-stats names its 14th pool (rib-out) instead of "unknown".
 // PREVENTS: a pool added to the pool package and reported without a name.
 func TestPoolStatsNamesEveryPool(t *testing.T) {
-	resp, err := handlePoolStats(&pluginserver.CommandContext{}, commandtest.Args())
+	resp, err := handlePoolStats(&plugindispatch.CommandContext{}, commandtest.Args())
 	require.NoError(t, err)
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok, "expected plugin.Map data")

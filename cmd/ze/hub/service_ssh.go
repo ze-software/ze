@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
@@ -58,7 +59,7 @@ const (
 // operations the monitor declares and runs the residual chain over each event
 // (pluginserver.GetStreamingHandlerRendered). With the client's rendering key
 // the daemon still applies every operation before the presentation suffix.
-func sshStreamingExecutorFactory(apiServer *pluginserver.Server, d *pluginserver.Dispatcher) zessh.StreamingExecutorFactory {
+func sshStreamingExecutorFactory(apiServer *pluginserver.Server, d *plugindispatch.Dispatcher) zessh.StreamingExecutorFactory {
 	return func(username, remoteAddr string, authorizer plugin.Authorizer) zessh.StreamingExecutor {
 		return func(ctx context.Context, w io.Writer, request zessh.StreamRequest) error {
 			stream, err := admitSSHStream(d, sshStreamCaller(ctx, apiServer, username, remoteAddr, authorizer), request)
@@ -66,7 +67,7 @@ func sshStreamingExecutorFactory(apiServer *pluginserver.Server, d *pluginserver
 				return err
 			}
 			defer stream.end()
-			return stream.handler(ctx, apiServer, w, username, stream.args)
+			return stream.handler(ctx, runtimeOf(apiServer), w, username, stream.args)
 		}
 	}
 }
@@ -74,9 +75,9 @@ func sshStreamingExecutorFactory(apiServer *pluginserver.Server, d *pluginserver
 // sshStreamCaller is the command context an SSH session's stream line is
 // accounted and authorized under: the session's own identity and the policy
 // its authentication bound, as its normal commands are.
-func sshStreamCaller(ctx context.Context, apiServer *pluginserver.Server, username, remoteAddr string, authorizer plugin.Authorizer) *pluginserver.CommandContext {
-	return &pluginserver.CommandContext{
-		Server:         apiServer,
+func sshStreamCaller(ctx context.Context, apiServer *pluginserver.Server, username, remoteAddr string, authorizer plugin.Authorizer) *plugindispatch.CommandContext {
+	return &plugindispatch.CommandContext{
+		Server:         runtimeOf(apiServer),
 		RequestContext: ctx,
 		Username:       username,
 		RemoteAddr:     remoteAddr,
@@ -92,7 +93,7 @@ func sshStreamCaller(ctx context.Context, apiServer *pluginserver.Server, userna
 // close the accounting interval the admission opened.
 type sshAdmittedStream struct {
 	line    command.StreamLine
-	handler pluginserver.StreamingHandler
+	handler plugindispatch.StreamingHandler
 	args    command.ValidatedArgs
 	end     func()
 }
@@ -104,7 +105,7 @@ type sshAdmittedStream struct {
 // handler up from that same line (pluginserver.GetStreamingHandlerRendered).
 // A line it refuses is the error, its accounting interval already closed, and
 // no handler runs.
-func admitSSHStream(d *pluginserver.Dispatcher, cmdCtx *pluginserver.CommandContext, request zessh.StreamRequest) (*sshAdmittedStream, error) {
+func admitSSHStream(d *plugindispatch.Dispatcher, cmdCtx *plugindispatch.CommandContext, request zessh.StreamRequest) (*sshAdmittedStream, error) {
 	input := request.Line
 	if input == "" {
 		return nil, errNoCommandProvided
@@ -130,11 +131,11 @@ func admitSSHStream(d *pluginserver.Dispatcher, cmdCtx *pluginserver.CommandCont
 	// metadata instead of this read-only default.
 	if !d.IsAuthorized(cmdCtx, accounted, true) {
 		end()
-		return nil, pluginserver.ErrUnauthorized
+		return nil, plugindispatch.ErrUnauthorized
 	}
 	// Route R8: the arguments are judged against the model's leaves before
 	// the stream starts, and the handler runs on the judged tokens only.
-	handler, validated, argErr := pluginserver.GetStreamingHandlerRendered(&line)
+	handler, validated, argErr := plugindispatch.GetStreamingHandlerRendered(&line)
 	if argErr != nil {
 		end()
 		return nil, argErr
@@ -241,8 +242,8 @@ func wireSSHServer(sshSrv *zessh.Server, apiServer *pluginserver.Server, callbac
 
 	sshSrv.SetExecutorFactory(func(sessionCtx context.Context, username, remoteAddr string, authorizer plugin.Authorizer) zessh.CommandExecutor {
 		return func(input string) (*plugin.RenderedResponse, error) {
-			ctx := &pluginserver.CommandContext{
-				Server:         apiServer,
+			ctx := &plugindispatch.CommandContext{
+				Server:         runtimeOf(apiServer),
 				RequestContext: sessionCtx,
 				Username:       username,
 				RemoteAddr:     remoteAddr,
@@ -336,13 +337,13 @@ func sshInteractiveMatcher(apiServer *pluginserver.Server) zessh.InteractiveMatc
 		if sessions := apiServer.Sessions(); sessions != nil {
 			return sessions.IsInteractiveCommand(input)
 		}
-		return pluginserver.IsInteractiveCommand(input)
+		return plugindispatch.IsInteractiveCommand(input)
 	}
 }
 
-func sshInteractiveCaller(ctx context.Context, apiServer *pluginserver.Server, username, remoteAddr string, authorizer plugin.Authorizer) *pluginserver.CommandContext {
-	return &pluginserver.CommandContext{
-		Server:         apiServer,
+func sshInteractiveCaller(ctx context.Context, apiServer *pluginserver.Server, username, remoteAddr string, authorizer plugin.Authorizer) *plugindispatch.CommandContext {
+	return &plugindispatch.CommandContext{
+		Server:         runtimeOf(apiServer),
 		RequestContext: ctx,
 		Username:       username,
 		RemoteAddr:     remoteAddr,
@@ -352,15 +353,15 @@ func sshInteractiveCaller(ctx context.Context, apiServer *pluginserver.Server, u
 	}
 }
 
-func sshInteractiveStreamFromServer(stream pluginserver.InteractiveStream) zessh.InteractiveStream {
+func sshInteractiveStreamFromServer(stream plugindispatch.InteractiveStream) zessh.InteractiveStream {
 	switch stream {
-	case pluginserver.InteractiveStreamPTY:
+	case plugindispatch.InteractiveStreamPTY:
 		return zessh.InteractiveStreamPTY
-	case pluginserver.InteractiveStreamStdout:
+	case plugindispatch.InteractiveStreamStdout:
 		return zessh.InteractiveStreamStdout
-	case pluginserver.InteractiveStreamStderr:
+	case plugindispatch.InteractiveStreamStderr:
 		return zessh.InteractiveStreamStderr
-	case pluginserver.InteractiveStreamUnspecified:
+	case plugindispatch.InteractiveStreamUnspecified:
 		return zessh.InteractiveStreamUnspecified
 	}
 	return zessh.InteractiveStreamUnspecified
@@ -370,7 +371,7 @@ func sshInteractiveStreamFromServer(stream pluginserver.InteractiveStream) zessh
 // zessh.InteractiveSession so internal/component/ssh stays decoupled from
 // plugin/server session types.
 type sshInteractiveSessionAdapter struct {
-	sess *pluginserver.InteractiveSession
+	sess *plugindispatch.InteractiveSession
 }
 
 func (a *sshInteractiveSessionAdapter) WriteInput(data []byte) error {
@@ -386,7 +387,7 @@ func (a *sshInteractiveSessionAdapter) Resize(cols, rows int) error {
 }
 
 func (a *sshInteractiveSessionAdapter) Signal(sig string) error {
-	parsed, err := pluginserver.ParseInteractiveSignal(sig)
+	parsed, err := plugindispatch.ParseInteractiveSignal(sig)
 	if err != nil {
 		return err
 	}
@@ -394,9 +395,9 @@ func (a *sshInteractiveSessionAdapter) Signal(sig string) error {
 }
 
 func (a *sshInteractiveSessionAdapter) Close(reason string) error {
-	parsed, err := pluginserver.ParseInteractiveEndReason(reason)
+	parsed, err := plugindispatch.ParseInteractiveEndReason(reason)
 	if err != nil {
-		parsed = pluginserver.InteractiveEndClientClosed
+		parsed = plugindispatch.InteractiveEndClientClosed
 	}
 	return a.sess.Close(parsed)
 }
@@ -408,7 +409,7 @@ func (a *sshInteractiveSessionAdapter) Wait() zessh.InteractiveExit {
 		Reason:     exit.Reason.String(),
 		Err:        exit.Err,
 	}
-	if exit.Signal != pluginserver.InteractiveSignalUnspecified {
+	if exit.Signal != plugindispatch.InteractiveSignalUnspecified {
 		out.Signal = exit.Signal.String()
 	}
 	return out
@@ -422,14 +423,14 @@ func sshInteractiveExecutorFactory(apiServer *pluginserver.Server) zessh.Interac
 				return nil, errInteractiveUnavailable
 			}
 			cmdCtx := sshInteractiveCaller(ctx, apiServer, username, remoteAddr, authorizer)
-			openOpts := pluginserver.InteractiveOpenOptions{
+			openOpts := plugindispatch.InteractiveOpenOptions{
 				CommandLine: req.CommandLine,
-				Output: func(stream pluginserver.InteractiveStream, data []byte) error {
+				Output: func(stream plugindispatch.InteractiveStream, data []byte) error {
 					return out(sshInteractiveStreamFromServer(stream), data)
 				},
 			}
 			if req.Terminal != nil {
-				openOpts.Terminal = &pluginserver.InteractiveTerminal{
+				openOpts.Terminal = &plugindispatch.InteractiveTerminal{
 					Term: req.Terminal.Term,
 					Cols: req.Terminal.Cols,
 					Rows: req.Terminal.Rows,
@@ -462,7 +463,7 @@ func wrapSessionModelWithInteractive(base zessh.SessionModelFactory, apiServerFn
 			func(input string) bool {
 				srv := apiServerFn()
 				if srv == nil {
-					return pluginserver.IsInteractiveCommand(input)
+					return plugindispatch.IsInteractiveCommand(input)
 				}
 				return sshInteractiveMatcher(srv)(input)
 			},
@@ -482,25 +483,25 @@ type inputDiverter interface {
 	DivertInput(writeFn func([]byte) error, eofFn func() error) func()
 }
 
-func cliInteractiveEndNotice(reason pluginserver.InteractiveEndReason) string {
+func cliInteractiveEndNotice(reason plugindispatch.InteractiveEndReason) string {
 	switch reason {
-	case pluginserver.InteractiveEndIdleTimeout:
+	case plugindispatch.InteractiveEndIdleTimeout:
 		return "session closed: idle timeout reached (configure container shell idle-timeout)\n"
-	case pluginserver.InteractiveEndAbsoluteTimeout:
+	case plugindispatch.InteractiveEndAbsoluteTimeout:
 		return "session closed: absolute timeout reached (configure container shell absolute-timeout)\n"
-	case pluginserver.InteractiveEndOperatorClosed:
+	case plugindispatch.InteractiveEndOperatorClosed:
 		return "session closed by operator\n"
-	case pluginserver.InteractiveEndContainerStopped:
+	case plugindispatch.InteractiveEndContainerStopped:
 		return "session closed: container stopped\n"
-	case pluginserver.InteractiveEndDaemonStopping:
+	case plugindispatch.InteractiveEndDaemonStopping:
 		return "session closed: daemon stopping\n"
-	case pluginserver.InteractiveEndPluginStopped:
+	case plugindispatch.InteractiveEndPluginStopped:
 		return "session closed: plugin stopped\n"
-	case pluginserver.InteractiveEndUnspecified,
-		pluginserver.InteractiveEndExited,
-		pluginserver.InteractiveEndSignaled,
-		pluginserver.InteractiveEndClientClosed,
-		pluginserver.InteractiveEndError:
+	case plugindispatch.InteractiveEndUnspecified,
+		plugindispatch.InteractiveEndExited,
+		plugindispatch.InteractiveEndSignaled,
+		plugindispatch.InteractiveEndClientClosed,
+		plugindispatch.InteractiveEndError:
 		return ""
 	default:
 		return ""
@@ -528,32 +529,32 @@ func runCLIInteractiveSession(
 		rows = 24
 	}
 	var outMu sync.Mutex
-	outputFn := func(stream pluginserver.InteractiveStream, data []byte) error {
+	outputFn := func(stream plugindispatch.InteractiveStream, data []byte) error {
 		outMu.Lock()
 		defer outMu.Unlock()
 		switch stream {
-		case pluginserver.InteractiveStreamPTY, pluginserver.InteractiveStreamStdout:
+		case plugindispatch.InteractiveStreamPTY, plugindispatch.InteractiveStreamStdout:
 			if stdout == nil {
 				return nil
 			}
 			_, err := stdout.Write(data)
 			return err
-		case pluginserver.InteractiveStreamStderr:
+		case plugindispatch.InteractiveStreamStderr:
 			if stderr == nil {
 				return nil
 			}
 			_, err := stderr.Write(data)
 			return err
-		case pluginserver.InteractiveStreamUnspecified:
+		case plugindispatch.InteractiveStreamUnspecified:
 			return errors.New("interactive output stream is unspecified")
 		}
 		return errors.New("unknown interactive output stream")
 	}
 
 	cmdCtx := sshInteractiveCaller(ctx, apiServer, username, remoteAddr, authorizer)
-	sess, err := sessions.Open(cmdCtx, pluginserver.InteractiveOpenOptions{
+	sess, err := sessions.Open(cmdCtx, plugindispatch.InteractiveOpenOptions{
 		CommandLine: commandLine,
-		Terminal: &pluginserver.InteractiveTerminal{
+		Terminal: &plugindispatch.InteractiveTerminal{
 			Term: "xterm-256color",
 			Cols: cols,
 			Rows: rows,
@@ -600,7 +601,7 @@ func runCLIInteractiveSession(
 		outMu.Unlock()
 	}
 
-	if exit.Signal != pluginserver.InteractiveSignalUnspecified {
+	if exit.Signal != plugindispatch.InteractiveSignalUnspecified {
 		if sigNum := cliInteractiveSignalNumber(exit.Signal); sigNum > 0 {
 			return 128 + sigNum, exit.Err
 		}
@@ -612,44 +613,44 @@ func runCLIInteractiveSession(
 	return exit.ExitStatus, nil
 }
 
-func cliInteractiveSignalNumber(sig pluginserver.InteractiveSignal) int {
+func cliInteractiveSignalNumber(sig plugindispatch.InteractiveSignal) int {
 	switch sig {
-	case pluginserver.InteractiveSignalHUP:
+	case plugindispatch.InteractiveSignalHUP:
 		return int(syscall.SIGHUP)
-	case pluginserver.InteractiveSignalINT:
+	case plugindispatch.InteractiveSignalINT:
 		return int(syscall.SIGINT)
-	case pluginserver.InteractiveSignalQUIT:
+	case plugindispatch.InteractiveSignalQUIT:
 		return int(syscall.SIGQUIT)
-	case pluginserver.InteractiveSignalKILL:
+	case plugindispatch.InteractiveSignalKILL:
 		return int(syscall.SIGKILL)
-	case pluginserver.InteractiveSignalUSR1:
+	case plugindispatch.InteractiveSignalUSR1:
 		return int(syscall.SIGUSR1)
-	case pluginserver.InteractiveSignalUSR2:
+	case plugindispatch.InteractiveSignalUSR2:
 		return int(syscall.SIGUSR2)
-	case pluginserver.InteractiveSignalTERM:
+	case plugindispatch.InteractiveSignalTERM:
 		return int(syscall.SIGTERM)
-	case pluginserver.InteractiveSignalCONT:
+	case plugindispatch.InteractiveSignalCONT:
 		return int(syscall.SIGCONT)
-	case pluginserver.InteractiveSignalSTOP:
+	case plugindispatch.InteractiveSignalSTOP:
 		return int(syscall.SIGSTOP)
-	case pluginserver.InteractiveSignalWINCH:
+	case plugindispatch.InteractiveSignalWINCH:
 		return int(syscall.SIGWINCH)
-	case pluginserver.InteractiveSignalUnspecified:
+	case plugindispatch.InteractiveSignalUnspecified:
 		return 0
 	}
 	return 0
 }
 
-func watchCLIInteractiveContext(ctx context.Context, sess *pluginserver.InteractiveSession, stopRelays, done chan struct{}) {
+func watchCLIInteractiveContext(ctx context.Context, sess *plugindispatch.InteractiveSession, stopRelays, done chan struct{}) {
 	defer close(done)
 	select {
 	case <-stopRelays:
 	case <-ctx.Done():
-		_ = sess.Close(pluginserver.InteractiveEndClientClosed) //nolint:errcheck // best-effort close on disconnect
+		_ = sess.Close(plugindispatch.InteractiveEndClientClosed) //nolint:errcheck // best-effort close on disconnect
 	}
 }
 
-func relayCLIInteractiveStdin(r io.Reader, sess *pluginserver.InteractiveSession, done chan struct{}) {
+func relayCLIInteractiveStdin(r io.Reader, sess *plugindispatch.InteractiveSession, done chan struct{}) {
 	defer close(done)
 	if r == nil {
 		_ = sess.CloseInput() //nolint:errcheck // session may already be closing

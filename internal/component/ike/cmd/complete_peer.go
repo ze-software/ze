@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/ike/engine"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // peerNameLeaf is the YANG leaf that carries the peer name on clear vpn ipsec sa peer.
@@ -19,7 +19,7 @@ const peerNameLeaf = "name"
 // on: the keys of the active peer map, sorted. TerminatePeerSA looks the name up
 // in that map, which holds every configured peer whose session started, with or
 // without an SA.
-func completeConfiguredPeers(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
+func completeConfiguredPeers(_ plugindispatch.Runtime, completed []string) []plugindispatch.Completion {
 	if !atPeerNameSlot(completed) {
 		return nil
 	}
@@ -40,10 +40,10 @@ func atPeerNameSlot(completed []string) bool {
 }
 
 // peerCompletions turns sorted peer names into completion candidates.
-func peerCompletions(names []string, help string) []pluginserver.Completion {
-	out := make([]pluginserver.Completion, 0, len(names))
+func peerCompletions(names []string, help string) []plugindispatch.Completion {
+	out := make([]plugindispatch.Completion, 0, len(names))
 	for _, name := range names {
-		out = append(out, pluginserver.Completion{Value: name, ShortHelp: help})
+		out = append(out, plugindispatch.Completion{Value: name, ShortHelp: help})
 	}
 	return out
 }

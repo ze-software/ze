@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestGeneratedToolRetainsTypedSelectorAndLiteralValues exercises generated
@@ -31,11 +31,11 @@ func TestGeneratedToolRetainsTypedSelectorAndLiteralValues(t *testing.T) {
 		commandtest.Must(command.NewFlagArg("force", command.ArgOptions{})),
 		commandtest.Must(command.NewEnumArg("enabled", []string{"true", "false"}, command.ArgOptions{})),
 	}
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	calls := 0
 	var selected, listener, label, enabled string
 	var labelPresent, force bool
-	require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		selected = ctx.Selector("id")
 		listener, _ = args.Value("listener")
@@ -43,8 +43,8 @@ func TestGeneratedToolRetainsTypedSelectorAndLiteralValues(t *testing.T) {
 		enabled, _ = args.Value("enabled")
 		force = args.Flag("force")
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"id": selected}), nil
-	}, "Read one original", pluginserver.RegisterOptions{ReadOnly: true, ArgDefs: defs}))
-	response, err := dispatcher.Dispatch(&pluginserver.CommandContext{}, path+" 7 listener edge force enabled false")
+	}, "Read one original", plugindispatch.RegisterOptions{ReadOnly: true, ArgDefs: defs}))
+	response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{}, path+" 7 listener edge force enabled false")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status)
 	require.Equal(t, 1, calls)
@@ -52,7 +52,7 @@ func TestGeneratedToolRetainsTypedSelectorAndLiteralValues(t *testing.T) {
 	require.Equal(t, "false", enabled)
 	s := &server{
 		dispatch: func(_ context.Context, _ plugin.CallerIdentity, input string) (*plugin.Response, error) {
-			return dispatcher.Dispatch(&pluginserver.CommandContext{}, input)
+			return dispatcher.Dispatch(&plugindispatch.CommandContext{}, input)
 		},
 		commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{{Name: path, ReadOnly: true, Params: []ParamInfo{

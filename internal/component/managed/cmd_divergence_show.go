@@ -34,7 +34,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -262,8 +262,8 @@ func divergenceClientArg(path string, validated command.ValidatedArgs) (client s
 // handleDivergenceShow is the builtin RPC ze-managed:fleet-divergence-show: the
 // daemon form of the show. It runs the same handler on the daemon route, as
 // the local-data bridge would.
-func handleDivergenceShow(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	return pluginserver.AnswerLocalData(pathDivergenceShow, answerDivergenceShow, validated)
+func handleDivergenceShow(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	return plugindispatch.AnswerLocalData(pathDivergenceShow, answerDivergenceShow, validated)
 }
 
 // storeDivergence opens this host's store read-only and answers read over it.

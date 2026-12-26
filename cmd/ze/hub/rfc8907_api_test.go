@@ -18,6 +18,7 @@ import (
 	cmd "github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/all"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opid"
 )
@@ -63,7 +64,7 @@ func TestAPIRequestCarriesAuthenticatedAuthorizationGeneration(t *testing.T) {
 	newAuthorizer := &apiStreamTestAuthorizer{allow: false}
 	server.Dispatcher().SetAuthorizer(newAuthorizer)
 	const command = "test generation command"
-	if err := server.Dispatcher().Register(command, func(_ *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
+	if err := server.Dispatcher().Register(command, func(_ *plugindispatch.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"result":"ok"}`)), nil
 	}, command); err != nil {
 		t.Fatal(err)
@@ -98,7 +99,7 @@ func TestAPIRequestTACACSDenialOverridesAcceptedLocalAllow(t *testing.T) {
 	require.NoError(t, err)
 	const command = "test tacacs denied api command"
 	ran := false
-	if err := server.Dispatcher().Register(command, func(_ *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
+	if err := server.Dispatcher().Register(command, func(_ *plugindispatch.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
 		ran = true
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"result":"unexpected"}`)), nil
 	}, command); err != nil {
@@ -130,7 +131,7 @@ func TestServerDispatcherUsesContextAuthorizer(t *testing.T) {
 	newAuthorizer := &apiStreamTestAuthorizer{allow: false}
 	server.Dispatcher().SetAuthorizer(newAuthorizer)
 	const command = "test web session generation"
-	if err := server.Dispatcher().Register(command, func(_ *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
+	if err := server.Dispatcher().Register(command, func(_ *plugindispatch.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"result":"ok"}`)), nil
 	}, command); err != nil {
 		t.Fatal(err)
@@ -155,7 +156,7 @@ func TestBuildAPIEngineTranslatesDispatcherAuthorizationDenial(t *testing.T) {
 
 	const command = "test api denied"
 	ran := false
-	if err := server.Dispatcher().Register(command, func(_ *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
+	if err := server.Dispatcher().Register(command, func(_ *plugindispatch.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
 		ran = true
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"result": "should not run"}), nil
 	}, command); err != nil {
@@ -218,10 +219,10 @@ func TestAPIExecutorPropagatesRequestContextAndRemoteAddr(t *testing.T) {
 	requestCtx, cancel := context.WithCancel(context.WithValue(context.Background(), ctxKey{}, "trace-id"))
 	defer cancel()
 
-	var seen *pluginserver.CommandContext
+	var seen *plugindispatch.CommandContext
 	var liveBeforeCancel bool
 	var canceledInHandler bool
-	if err := server.Dispatcher().Register("test api", func(ctx *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
+	if err := server.Dispatcher().Register("test api", func(ctx *plugindispatch.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
 		seen = ctx
 		liveBeforeCancel = ctx.Context().Err() == nil
 		cancel()
@@ -279,7 +280,7 @@ func TestServerDispatcherContextThreading(t *testing.T) {
 
 	var mu sync.Mutex
 	var current *probe
-	if err := server.Dispatcher().Register("test ctx wait", func(ctx *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
+	if err := server.Dispatcher().Register("test ctx wait", func(ctx *plugindispatch.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
 		mu.Lock()
 		p := current
 		mu.Unlock()
@@ -295,12 +296,12 @@ func TestServerDispatcherContextThreading(t *testing.T) {
 	}
 
 	type ctxKey struct{}
-	var reqSeen *pluginserver.CommandContext
+	var reqSeen *plugindispatch.CommandContext
 	var reqLiveBeforeCancel bool
 	var reqCancelErr error
 	reqCtx, cancelReq := context.WithCancel(context.WithValue(context.Background(), ctxKey{}, "trace"))
 	defer cancelReq()
-	if err := server.Dispatcher().Register("test ctx req", func(ctx *pluginserver.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
+	if err := server.Dispatcher().Register("test ctx req", func(ctx *plugindispatch.CommandContext, _ cmd.ValidatedArgs) (*plugin.Response, error) {
 		reqSeen = ctx
 		hctx := ctx.Context()
 		reqLiveBeforeCancel = hctx.Err() == nil
@@ -393,13 +394,13 @@ func TestAPIStreamSourceRunsStreamingHandler(t *testing.T) {
 
 	const command = "test api stream source lines"
 	withModelFreeText(t, command)
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(command) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(command) })
 	var seen struct {
-		server   *pluginserver.Server
+		server   plugindispatch.Runtime
 		username string
 		args     []string
 	}
-	pluginserver.RegisterStreamingHandler(command, pluginserver.OneShotSample, func(_ context.Context, srv *pluginserver.Server, w io.Writer, username string, args cmd.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(command, plugindispatch.OneShotSample, func(_ context.Context, srv plugindispatch.Runtime, w io.Writer, username string, args cmd.ValidatedArgs) error {
 		seen.server = srv
 		seen.username = username
 		seen.args = args.Tokens()
@@ -440,8 +441,8 @@ func TestAPIStreamSourceReturnsHandlerStartupError(t *testing.T) {
 	require.NoError(t, err)
 
 	const command = "test api stream source error"
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(command) })
-	pluginserver.RegisterStreamingHandler(command, pluginserver.OneShotSample, func(context.Context, *pluginserver.Server, io.Writer, string, cmd.ValidatedArgs) error {
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(command) })
+	plugindispatch.RegisterStreamingHandler(command, plugindispatch.OneShotSample, func(context.Context, plugindispatch.Runtime, io.Writer, string, cmd.ValidatedArgs) error {
 		return fmt.Errorf("bad stream arguments")
 	})
 
@@ -459,9 +460,9 @@ func TestAPIStreamSourceAuthorizesReadOnly(t *testing.T) {
 	require.NoError(t, err)
 
 	const command = "test api stream source auth"
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(command) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(command) })
 	ran := false
-	pluginserver.RegisterStreamingHandler(command, pluginserver.OneShotSample, func(context.Context, *pluginserver.Server, io.Writer, string, cmd.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(command, plugindispatch.OneShotSample, func(context.Context, plugindispatch.Runtime, io.Writer, string, cmd.ValidatedArgs) error {
 		ran = true
 		return nil
 	})
@@ -506,9 +507,9 @@ func TestAPIStreamSourceCancelStopsHandler(t *testing.T) {
 	require.NoError(t, err)
 
 	const command = "test api stream source cancel"
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(command) })
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(command) })
 	handlerDone := make(chan struct{})
-	pluginserver.RegisterStreamingHandler(command, pluginserver.OneShotSample, func(ctx context.Context, _ *pluginserver.Server, w io.Writer, _ string, _ cmd.ValidatedArgs) error {
+	plugindispatch.RegisterStreamingHandler(command, plugindispatch.OneShotSample, func(ctx context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, _ cmd.ValidatedArgs) error {
 		defer close(handlerDone)
 		if _, writeErr := fmt.Fprintln(w, "started"); writeErr != nil { //nolint:errcheck // output
 			return writeErr
@@ -541,8 +542,8 @@ func TestAPIStreamLineWriterPartialWrites(t *testing.T) {
 	require.NoError(t, err)
 
 	const command = "test api stream source partial"
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(command) })
-	pluginserver.RegisterStreamingHandler(command, pluginserver.OneShotSample, func(_ context.Context, _ *pluginserver.Server, w io.Writer, _ string, _ cmd.ValidatedArgs) error {
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(command) })
+	plugindispatch.RegisterStreamingHandler(command, plugindispatch.OneShotSample, func(_ context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, _ cmd.ValidatedArgs) error {
 		// Write "hello world\n" across three Write calls.
 		if _, writeErr := w.Write([]byte("hel")); writeErr != nil {
 			return writeErr
@@ -573,8 +574,8 @@ func TestAPIStreamLineWriterFlushesOnClose(t *testing.T) {
 	require.NoError(t, err)
 
 	const command = "test api stream source notail"
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(command) })
-	pluginserver.RegisterStreamingHandler(command, pluginserver.OneShotSample, func(_ context.Context, _ *pluginserver.Server, w io.Writer, _ string, _ cmd.ValidatedArgs) error {
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(command) })
+	plugindispatch.RegisterStreamingHandler(command, plugindispatch.OneShotSample, func(_ context.Context, _ plugindispatch.Runtime, w io.Writer, _ string, _ cmd.ValidatedArgs) error {
 		if _, writeErr := fmt.Fprintln(w, "line one"); writeErr != nil { //nolint:errcheck // output
 			return writeErr
 		}
@@ -601,8 +602,8 @@ func TestAPIStreamSourceRecoversPanic(t *testing.T) {
 	require.NoError(t, err)
 
 	const command = "test api stream source panic"
-	t.Cleanup(func() { pluginserver.UnregisterStreamingHandler(command) })
-	pluginserver.RegisterStreamingHandler(command, pluginserver.OneShotSample, func(context.Context, *pluginserver.Server, io.Writer, string, cmd.ValidatedArgs) error {
+	t.Cleanup(func() { plugindispatch.UnregisterStreamingHandler(command) })
+	plugindispatch.RegisterStreamingHandler(command, plugindispatch.OneShotSample, func(context.Context, plugindispatch.Runtime, io.Writer, string, cmd.ValidatedArgs) error {
 		panic("handler exploded")
 	})
 

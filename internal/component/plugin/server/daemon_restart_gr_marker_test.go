@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func TestRestartGRMarkerAdmission(t *testing.T) {
@@ -35,7 +36,7 @@ func TestRestartGRMarkerAdmission(t *testing.T) {
 				return nil
 			})
 			d := restartLineDispatcher(t)
-			ctx := &CommandContext{Server: server}
+			ctx := &plugindispatch.CommandContext{Server: server}
 			result, _ := d.Dispatch(ctx, command)
 			require.Equal(t, plugin.StatusError, result.Status)
 			require.Contains(t, result.Error, "injected marker sync failure")
@@ -61,7 +62,7 @@ func TestRebootWithoutBGP(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(server.Stop)
 	d := restartLineDispatcher(t)
-	ctx := &CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 	refused, err := d.Dispatch(ctx, "request reboot")
 	require.Error(t, err)
 	require.Equal(t, plugin.StatusError, refused.Status)
@@ -89,7 +90,7 @@ func TestAcceptedRestartExcludesCompetingStop(t *testing.T) {
 	server.SetRebootFunc(func() { t.Error("another request replaced the accepted restart with a reboot") })
 	server.SetShutdownFunc(func() { t.Error("another request shut down peers waiting for restart") })
 	dispatch := restartLineDispatcher(t)
-	ctx := &CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 	first, err := dispatch.Dispatch(ctx, "request restart")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, first.Status)
@@ -229,7 +230,7 @@ func TestSetCapabilityRestartLifecycleReplacesStaleActionsAtomically(t *testing.
 			require.Equal(t, 1, reserved)
 
 			d := restartLineDispatcher(t)
-			resp, dispatchErr := d.Dispatch(&CommandContext{Server: server}, command)
+			resp, dispatchErr := d.Dispatch(&plugindispatch.CommandContext{Server: server}, command)
 			require.NoError(t, dispatchErr)
 			require.Equal(t, plugin.StatusDone, resp.Status)
 			require.Equal(t, 1, prepared)

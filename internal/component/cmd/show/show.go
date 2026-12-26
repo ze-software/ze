@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/health"
@@ -49,88 +50,88 @@ const (
 // This package keeps only the generic show-health RPC below.
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-version",
 			Handler:    handleShowVersion,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-version-list",
 			Handler:    handleShowVersionList,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-uptime",
 			Handler:    handleShowUptime,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-warnings",
 			Handler:    handleShowWarnings,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-audit",
 			Handler:    handleShowAudit,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-errors",
 			Handler:    handleShowErrors,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-memory",
 			Handler:    handleShowSystemMemory,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-cpu",
 			Handler:    handleShowSystemCPU,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-date",
 			Handler:    handleShowSystemDate,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-subsystem-list",
 			Handler:    handleShowSystemSubsystemList,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-diagnostics",
 			Handler:    handleShowSystemDiagnostics,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-trace",
 			Handler:    handleShowSystemTrace,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:request-system-trace-snapshot",
 			Handler:    handleRequestSystemTraceSnapshot,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-watchdog",
 			Handler:    handleShowSystemWatchdog,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-drift",
 			Handler:    handleShowSystemDrift,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-system-bad-packets",
 			Handler:    handleShowSystemBadPackets,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-metrics-query",
 			Handler:    handleShowMetricsQuery,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-event-recent",
 			Handler:    handleShowEventRecent,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-event-namespaces",
 			Handler:    handleShowEventNamespaces,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-event-delivery",
 			Handler:    handleShowEventDelivery,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-cmd:show-health",
 			Handler:    handleShowHealth,
 		},
@@ -365,7 +366,7 @@ func registerShowMetadata() {
 // It reads the compiled index delivery acts on, not the raw config document, so
 // an operator asking why an endpoint is or is not fed sees the exact runtime
 // verdict.
-func handleShowEventDelivery(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowEventDelivery(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	if ctx == nil || ctx.Server == nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: "delivery graph not available"}, nil
 	}
@@ -386,7 +387,7 @@ func handleShowEventDelivery(ctx *pluginserver.CommandContext, _ command.Validat
 // Narrow by source with `| limit source <name>`.
 // A word typed after the command is its `| limit source` value, rewritten by
 // the dispatcher (the default selector in register_limit_kinds.go).
-func handleShowWarnings(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowWarnings(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	source, hasSource, refusal := extractLimitKeyValue(validated.PipeOperations(), limitKeySource, "ze show warnings | limit source <name>")
 	if refusal != nil {
 		return refusal, nil
@@ -412,7 +413,7 @@ func handleShowWarnings(_ *pluginserver.CommandContext, validated command.Valida
 // and `| first <N>`.
 // A word typed after the command is its `| limit source` value, rewritten by
 // the dispatcher (the default selector in register_limit_kinds.go).
-func handleShowErrors(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowErrors(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()
 	opID, hasOp, refusal := extractLimitOperationTarget(validated, "ze show errors | limit operation <id>")
 	if refusal != nil {
@@ -516,7 +517,7 @@ var errLabelIncomplete = errors.New(argLabel + " needs a key and a value: " + me
 // Metric name narrowing arrives via the `limit` pipe filter (`| limit name <name>`).
 // Without `| limit name`, all registered Prometheus series matching any given
 // `label <key> <value>` filters are returned.
-func handleShowMetricsQuery(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowMetricsQuery(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	reg := registry.GetMetricsRegistry()
 	if reg == nil {
@@ -719,7 +720,7 @@ func hasEveryLabel(line string, labelFilters []string) bool {
 // A word typed after the command is its `| limit namespace` value, rewritten
 // by the dispatcher (the default selector in register_limit_kinds.go), whose
 // event-namespace kind judged it.
-func handleShowEventRecent(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowEventRecent(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	ops := validated.PipeOperations()
 	opID, hasOp, refusal := extractLimitOperationTarget(validated, "ze show event recent | limit operation <id>")
 	if refusal != nil {
@@ -740,14 +741,22 @@ func handleShowEventRecent(ctx *pluginserver.CommandContext, validated command.V
 			"ze start <config-file>",
 		)), nil
 	}
-	if ctx.Server == nil {
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	if !ok {
 		return plugin.OperatorErrorResponse(opererr.New(
 			msgEventRingUnavailable,
 			"event history is only available from a running ze daemon",
 			"ze start <config-file>",
 		)), nil
 	}
-	ring := ctx.Server.EventRing()
+	if srv == nil {
+		return plugin.OperatorErrorResponse(opererr.New(
+			msgEventRingUnavailable,
+			"event history is only available from a running ze daemon",
+			"ze start <config-file>",
+		)), nil
+	}
+	ring := srv.EventRing()
 	if ring == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
 			msgEventRingUnavailable,
@@ -793,11 +802,19 @@ func handleShowEventRecent(ctx *pluginserver.CommandContext, validated command.V
 	}, nil
 }
 
-func handleShowEventNamespaces(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	if ctx == nil || ctx.Server == nil {
+func handleShowEventNamespaces(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	if ctx == nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: msgEventRingUnavailable}, nil
 	}
-	ring := ctx.Server.EventRing()
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	// refuse-by-default: guards init -- non-server runtime returns explicit StatusError response
+	if !ok {
+		return plugin.OperatorErrorResponse(opererr.New(msgEventRingUnavailable, "event ring requires the running plugin server", "ze show system subsystem list")), nil
+	}
+	if srv == nil {
+		return plugin.OperatorErrorResponse(opererr.New(msgEventRingUnavailable, "event ring requires the running plugin server", "ze show system subsystem list")), nil
+	}
+	ring := srv.EventRing()
 	if ring == nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: msgEventRingUnavailable}, nil
 	}
@@ -820,7 +837,7 @@ func handleShowEventNamespaces(ctx *pluginserver.CommandContext, _ command.Valid
 	}, nil
 }
 
-func handleShowHealth(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowHealth(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	report := health.Check()
 	components := make([]map[string]any, 0, len(report.Components))
 	for i := range report.Components {
@@ -846,7 +863,7 @@ func handleShowHealth(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (
 }
 
 // handleShowUptime returns daemon start time and uptime duration.
-func handleShowUptime(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowUptime(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	if ctx == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,

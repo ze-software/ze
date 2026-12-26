@@ -5,7 +5,7 @@ package cli
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const cmdShowConfigRunning = "show config running"
@@ -15,8 +15,8 @@ const cmdShowConfigRunning = "show config running"
 // (register.go), so none of them can say what a running daemon applied: after a
 // refused reload the file already holds the refused text.
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-config:show-config-running", Handler: handleShowConfigRunning},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-config:show-config-running", Handler: handleShowConfigRunning},
 	)
 	command.RegisterShape([]string{cmdShowConfigRunning}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdShowConfigRunning})

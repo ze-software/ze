@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -44,7 +45,7 @@ func TestHandleUpdateTextWithheldWithdrawalIsDoneAndNamed(t *testing.T) {
 	reactor := &mockReactorBatch{
 		withdrawError: fmt.Errorf("%w: ipv4/unicast, peers 10.0.0.2", route.ErrWithdrawWithheld),
 	}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "10.0.0.2",
 	}
@@ -77,7 +78,7 @@ func TestHandleUpdateTextHeldForRIBWithdrawalIsDoneAndNamed(t *testing.T) {
 	reactor := &mockReactorBatch{
 		withdrawError: fmt.Errorf("%w: ipv4/unicast, peer 10.0.0.2, prefix 1.1.0.0/24", route.ErrWithdrawHeldForRIB),
 	}
-	ctx := &pluginserver.CommandContext{
+	ctx := &plugindispatch.CommandContext{
 		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
 		Peer:   "10.0.0.2",
 	}

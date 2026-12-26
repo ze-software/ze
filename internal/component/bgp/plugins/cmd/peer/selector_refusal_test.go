@@ -13,7 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -51,13 +51,13 @@ func selectorRefusalPeers() []plugin.PeerInfo {
 
 // selectorRefusalDispatcher answers `show bgp peer` over peers the way the daemon
 // does, the default-key rewrite of `show bgp peer <word>` included.
-func selectorRefusalDispatcher(t *testing.T, peers []plugin.PeerInfo) (*pluginserver.Dispatcher, *pluginserver.CommandContext) {
+func selectorRefusalDispatcher(t *testing.T, peers []plugin.PeerInfo) (*plugindispatch.Dispatcher, *plugindispatch.CommandContext) {
 	t.Helper()
 	reactor := &mockReactor{
 		peers: peers,
 		stats: plugin.ReactorStats{PeerCount: len(peers)},
 	}
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	require.NoError(t, d.Register(cmdBgpPeer, handleBgpPeers, "The BGP peer rows"))
 	return d, newTestContext(reactor)
 }
@@ -254,7 +254,7 @@ func TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers(t *testing.T) {
 		},
 	}
 	srv, procs := setupShowPeerServer(t, reactor, []string{"script-a"}, busCfg, liveDelivery)
-	scriptCtx := &pluginserver.CommandContext{
+	scriptCtx := &plugindispatch.CommandContext{
 		Server:              srv,
 		Process:             procs["script-a"],
 		Sender:              plugin.SenderOf("script-a"),

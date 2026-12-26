@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -36,9 +37,9 @@ func archiveNameArgs(t *testing.T, name string) command.ValidatedArgs {
 	return validated
 }
 
-func archiveTriggerHandler(t *testing.T) pluginserver.Handler {
+func archiveTriggerHandler(t *testing.T) plugindispatch.Handler {
 	t.Helper()
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == "ze-config:archive-trigger" {
 			return reg.Handler
 		}
@@ -196,7 +197,7 @@ func TestArchiveInvalidEntryKeepsHealthySiblings(t *testing.T) {
 	require.NoError(t, os.WriteFile(configPath, []byte(unappliedRaw), 0o600))
 
 	trigger := archiveTriggerHandler(t)
-	cmdCtx := &pluginserver.CommandContext{Server: srv}
+	cmdCtx := &plugindispatch.CommandContext{Server: srv}
 
 	// Requesting the excluded entry returns its retained redacted refusal.
 	badResp, err := trigger(cmdCtx, archiveNameArgs(t, "legacy"))
@@ -333,7 +334,7 @@ func TestArchiveGenerationStopDrainsManualReader(t *testing.T) {
 	trigger := archiveTriggerHandler(t)
 	manualDone := make(chan *plugin.Response, 1)
 	go func() {
-		resp, _ := trigger(&pluginserver.CommandContext{Server: srv}, archiveNameArgs(t, "manual-only"))
+		resp, _ := trigger(&plugindispatch.CommandContext{Server: srv}, archiveNameArgs(t, "manual-only"))
 		manualDone <- resp
 	}()
 
@@ -407,7 +408,7 @@ func TestArchiveGenerationSetMetaExclusionPrunesMeta(t *testing.T) {
 	startArchiveGeneration(loadResult.Tree, configPath, nil, srv, []byte(metaRaw), loadResult.ExcludedBlocks)
 
 	trigger := archiveTriggerHandler(t)
-	resp, err := trigger(&pluginserver.CommandContext{Server: srv}, archiveNameArgs(t, "alpha"))
+	resp, err := trigger(&plugindispatch.CommandContext{Server: srv}, archiveNameArgs(t, "alpha"))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status, "alpha failed: %s", resp.Error)

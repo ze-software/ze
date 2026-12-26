@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
@@ -201,7 +201,7 @@ func (audit disconnectAudit) hasAudit() bool {
 // tears it down. It answers the refusal to send, or nil once the original's
 // local physical cleanup is confirmed. Every clear form ends here, so the id,
 // user and address forms share one audit and one teardown path.
-func finishSessionTeardown(ctx *pluginserver.CommandContext, captured l2tp.CapturedSession, sid uint16, audit disconnectAudit) *plugin.Response {
+func finishSessionTeardown(ctx *plugindispatch.CommandContext, captured l2tp.CapturedSession, sid uint16, audit disconnectAudit) *plugin.Response {
 	if err := ctx.Context().Err(); err != nil {
 		return sessionTeardownFailure(sid, err)
 	}

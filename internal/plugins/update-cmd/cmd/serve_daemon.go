@@ -14,7 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -222,7 +222,7 @@ func (o *updateServeOwner) status() updateServeStatus {
 var errNoUpdateServer = errors.New("no update server is running: start one with 'update serve start'")
 
 // handleUpdateServeStart answers `update serve start [listen <host:port>] [archive <path>]`.
-func handleUpdateServeStart(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func handleUpdateServeStart(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	listen, found := args.Value("listen")
 	if !found {
 		listen = updateServeListenDefault
@@ -245,17 +245,17 @@ var errNoDaemonOwner = errors.New("update serve start reached no daemon, so noth
 // handleUpdateServe answers `update serve`, the daemon's form of the
 // foreground `ze update serve`: the status of the server the daemon runs,
 // as data. It starts nothing: `update serve start` does.
-func handleUpdateServe(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleUpdateServe(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return &plugin.Response{Status: plugin.StatusDone, Data: updateServer.status()}, nil
 }
 
 // handleUpdateServeStop answers `update serve stop`.
-func handleUpdateServeStop(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleUpdateServeStop(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return updateServeResponse(updateServer.stop())
 }
 
 // handleUpdateServePause answers `update serve pause`.
-func handleUpdateServePause(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleUpdateServePause(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return updateServeResponse(updateServer.pause())
 }
 

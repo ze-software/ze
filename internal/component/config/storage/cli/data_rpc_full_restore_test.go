@@ -11,15 +11,16 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
-func fullRestoreDispatcher(t *testing.T) *pluginserver.Dispatcher {
+func fullRestoreDispatcher(t *testing.T) *plugindispatch.Dispatcher {
 	t.Helper()
 	resolved, err := configyang.DefaultLoader()
 	require.NoError(t, err)
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
 		configyang.PathToDescription(resolved), configyang.PathToHelp(resolved), configyang.PathToArgDefs(resolved), configyang.BuildCommandTree(resolved)))
 	return dispatcher
 }
@@ -49,10 +50,10 @@ func TestFullRestoreRPCRequiresTheOuterStoreOwner(t *testing.T) {
 	path := dataArtifact(t, "router.conf", "replacement")
 	resolved, err := configyang.DefaultLoader()
 	require.NoError(t, err)
-	dispatcher := pluginserver.NewDispatcher()
-	require.NoError(t, pluginserver.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
+	dispatcher := plugindispatch.NewDispatcher()
+	require.NoError(t, plugindispatch.LoadBuiltins(dispatcher, configyang.WireMethodToPath(resolved),
 		configyang.PathToDescription(resolved), configyang.PathToHelp(resolved), configyang.PathToArgDefs(resolved), configyang.BuildCommandTree(resolved)))
-	response, err := dispatcher.Dispatch(&pluginserver.CommandContext{Username: "operator", Sender: zePlugin.OperatorSender()},
+	response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{Username: "operator", Sender: zePlugin.OperatorSender()},
 		"request data restore path "+path+" full")
 	require.NoError(t, err)
 	require.Equal(t, zePlugin.StatusError, response.Status)
@@ -73,7 +74,7 @@ func TestFullRestoreRPCAcceptsBeforeRestartWithoutReplacingLiveStore(t *testing.
 	restarts := 0
 	server.SetRestartFunc(func() { restarts++ })
 	path := dataArtifact(t, "router.conf", "replacement")
-	response, err := fullRestoreDispatcher(t).Dispatch(&pluginserver.CommandContext{
+	response, err := fullRestoreDispatcher(t).Dispatch(&plugindispatch.CommandContext{
 		Server: server, Username: "operator", Sender: zePlugin.OperatorSender(),
 	}, "request data restore path "+path+" full")
 	require.NoError(t, err)
@@ -114,7 +115,7 @@ func TestFullRestoreRPCRefusesCanceledAcceptance(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	path := dataArtifact(t, "router.conf", "replacement")
-	response, err := fullRestoreDispatcher(t).Dispatch(&pluginserver.CommandContext{
+	response, err := fullRestoreDispatcher(t).Dispatch(&plugindispatch.CommandContext{
 		Server: server, Username: "operator", Sender: zePlugin.OperatorSender(), RequestContext: ctx,
 	}, "request data restore path "+path+" full")
 	require.NoError(t, err)

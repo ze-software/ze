@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/plugins/diag/yang" // Register the capture command's argument definitions.
 )
@@ -67,7 +68,7 @@ func TestDiagCaptureSaysThatBGPIsNotRunning(t *testing.T) {
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, plugin.NewCoordinator(nil))
 	require.NoError(t, err)
 
-	for name, ctx := range map[string]*pluginserver.CommandContext{
+	for name, ctx := range map[string]*plugindispatch.CommandContext{
 		"no daemon":    nil,
 		"no bgp block": {Server: server},
 	} {

@@ -11,7 +11,7 @@ package bmp
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -19,8 +19,8 @@ import (
 const wireShowBMP = "ze-bgp:show-bmp"
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod:    wireShowBMP,
 			Handler:       forwardShowBMP,
 			PluginCommand: cmdShowBMP,
@@ -30,7 +30,7 @@ func init() {
 		// provider-query: forwardBMPRIBProviderQuery forwards directly to
 		// bgp-rib's request bgp rib query-routes and answers even when bgp-bmp
 		// is not running.
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: wireBMPRIBProviderQuery,
 			Handler:    forwardBMPRIBProviderQuery,
 		},
@@ -45,7 +45,7 @@ func init() {
 //
 // ForwardToPlugin, never Dispatch: dispatching the same command string would
 // route it back to this handler and recurse.
-func forwardShowBMP(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowBMP(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	d := ctx.Dispatcher()
 	if d == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

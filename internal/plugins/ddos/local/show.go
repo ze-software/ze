@@ -9,7 +9,7 @@ package local
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const cmdShowDdosLocal = "show ddos local"
@@ -27,7 +27,7 @@ func init() {
 	})
 	command.RegisterAddressFields([]string{cmdShowDdosLocal})
 
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{
 		WireMethod: "ze-ddos:show-local",
 		Handler:    handleShowDdosLocal,
 	})
@@ -37,7 +37,7 @@ func init() {
 // and, if so, the target vector (prefix / proto / port) it covers. A change the kernel
 // did not confirm is under "waiting" and "waiting-target", and why the last change did
 // not reach it is under "error". Each is absent when there is none.
-func handleShowDdosLocal(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowDdosLocal(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	r := activeResponder.Load()
 	if r == nil {
 		return &plugin.Response{

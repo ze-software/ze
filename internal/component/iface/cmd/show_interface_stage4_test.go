@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
@@ -226,7 +226,7 @@ func TestIfaceStage4DisplayGates(t *testing.T) {
 	assert.Equal(t, []string{fieldName}, ratePipes[0].Keys)
 
 	// Retired wire methods must be absent from the builtin RPC table.
-	for _, rpc := range pluginserver.AllBuiltinRPCs() {
+	for _, rpc := range plugindispatch.AllBuiltinRPCs() {
 		switch rpc.WireMethod {
 		case "ze-iface:show-interface-brief",
 			"ze-iface:show-interface-errors",
@@ -274,17 +274,17 @@ func TestIfaceStage4PayloadContracts(t *testing.T) {
 		}
 		return &plugin.Response{Status: plugin.StatusDone, Data: rawJSON(t, sampleRates)}
 	})
-	rateResp, err := handleShowInterfaceRateCmd(&pluginserver.CommandContext{}, commandtest.Args())
+	rateResp, err := handleShowInterfaceRateCmd(&plugindispatch.CommandContext{}, commandtest.Args())
 	require.NoError(t, err)
 	commandtest.AssertCommandPayloadContract(t, cmdShowInterfaceRate, marshalRespJSON(t, rateResp))
 
-	rateOneResp, err := handleShowInterfaceRateCmd(&pluginserver.CommandContext{}, commandtest.Args().WithPipeOperations([]command.PipeOperation{
+	rateOneResp, err := handleShowInterfaceRateCmd(&plugindispatch.CommandContext{}, commandtest.Args().WithPipeOperations([]command.PipeOperation{
 		{Name: pipeOpLimit, Args: []string{fieldName, "eth0"}},
 	}))
 	require.NoError(t, err)
 	commandtest.AssertCommandPayloadContract(t, cmdShowInterfaceRate, marshalRespJSON(t, rateOneResp))
 
-	monResp, err := handleMonitorInterfaceRate(&pluginserver.CommandContext{}, commandtest.Args())
+	monResp, err := handleMonitorInterfaceRate(&plugindispatch.CommandContext{}, commandtest.Args())
 	require.NoError(t, err)
 	commandtest.AssertCommandPayloadContract(t, cmdMonitorInterfaceRate, marshalRespJSON(t, monResp))
 
@@ -305,10 +305,10 @@ func TestIfaceStage4PayloadContracts(t *testing.T) {
 			DelegatedPrefixes: []iface.DelegatedPrefixStatus{},
 		},
 	}
-	forwardPPPoEClients = func(_ *pluginserver.CommandContext) (*plugin.Response, error) {
+	forwardPPPoEClients = func(_ *plugindispatch.CommandContext) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: rawJSON(t, samplePPPoE)}, nil
 	}
-	pppoeResp, err := handleShowInterfacePPPoEClient(&pluginserver.CommandContext{}, commandtest.Args())
+	pppoeResp, err := handleShowInterfacePPPoEClient(&plugindispatch.CommandContext{}, commandtest.Args())
 	require.NoError(t, err)
 	commandtest.AssertCommandPayloadContract(t, cmdShowInterfacePPPoEClient, marshalRespJSON(t, pppoeResp))
 
@@ -330,7 +330,7 @@ func TestIfaceStage4PayloadContracts(t *testing.T) {
 		},
 	}
 	standInDelegatedPrefixes(t, &plugin.Response{Status: plugin.StatusDone, Data: rawJSON(t, sampleDP)}, nil)
-	dpResp, err := handleShowInterfaceDelegatedPrefix(&pluginserver.CommandContext{}, commandtest.Args())
+	dpResp, err := handleShowInterfaceDelegatedPrefix(&plugindispatch.CommandContext{}, commandtest.Args())
 	require.NoError(t, err)
 	commandtest.AssertCommandPayloadContract(t, cmdShowInterfaceDelegatedPrefix, marshalRespJSON(t, dpResp))
 

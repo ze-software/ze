@@ -7,16 +7,16 @@ package ai
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-ai:request",
 			Handler:    handleAIRequest,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-ai:chat",
 			Handler:    handleAIRequest,
 		},
@@ -27,7 +27,7 @@ func init() {
 // request ai prompt and request ai chat through the shared command dispatcher.
 // Interactive ze cli SSH sessions handle streaming turns through the
 // registered CLI view factory.
-func handleAIRequest(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleAIRequest(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	if RegisteredRunner() == nil {
 		return plugin.OperatorErrorResponse(AbsentFeatureError()), nil
 	}

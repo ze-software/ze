@@ -9,7 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // errResolverNotRunning answers clear when the plugin is not running.
@@ -21,7 +21,7 @@ var errResolverNotRunning = errors.New("dns-resolver is not running, so it holds
 // reads.
 //
 //nolint:unparam // handler signature fixed by pluginserver.RPCRegistration
-func handleShowDNSResolver(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowDNSResolver(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	r := activeResolver.Load()
 	if r == nil {
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"running": false}}, nil
@@ -30,7 +30,7 @@ func handleShowDNSResolver(_ *pluginserver.CommandContext, _ command.ValidatedAr
 }
 
 // handleClearDNSResolverCache answers `clear dns resolver cache all`.
-func handleClearDNSResolverCache(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleClearDNSResolverCache(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	r := activeResolver.Load()
 	if r == nil {
 		return nil, errResolverNotRunning

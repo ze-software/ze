@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestRESTExecutePipeList asks whether REST execute takes the ordered pipe
@@ -32,21 +32,21 @@ func TestRESTExecutePipeList(t *testing.T) {
 	const path = "show fixture rest pipe list"
 	command.RegisterPipeFilters([]string{path},
 		command.PipeFilter{Name: "received", Description: "Only the received rows", Argument: command.ArgNone})
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	all := []any{
 		map[string]any{"name": "a", "state": "received"},
 		map[string]any{"name": "b", "state": "received"},
 		map[string]any{"name": "c", "state": "advertised"},
 	}
-	require.NoError(t, dispatcher.RegisterWithOptions(path, func(_ *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, dispatcher.RegisterWithOptions(path, func(_ *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		rows := all
 		if slices.ContainsFunc(args.PipeOperations(), func(op command.PipeOperation) bool { return op.Name == "received" }) {
 			rows = all[:2]
 		}
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"rows": rows}), nil
-	}, "Read three fixture rows", pluginserver.RegisterOptions{ReadOnly: true}))
+	}, "Read three fixture rows", plugindispatch.RegisterOptions{ReadOnly: true}))
 	engine := api.NewAPIEngine(func(_ context.Context, caller api.CallerIdentity, input string) (*plugin.Response, error) {
-		return dispatcher.Dispatch(&pluginserver.CommandContext{Username: caller.Username, RemoteAddr: caller.RemoteAddr, Authorizer: caller.Authorizer}, input)
+		return dispatcher.Dispatch(&plugindispatch.CommandContext{Username: caller.Username, RemoteAddr: caller.RemoteAddr, Authorizer: caller.Authorizer}, input)
 	}, func() ([]api.CommandMeta, error) {
 		return []api.CommandMeta{{Name: path, ReadOnly: true}}, nil
 	}, nil, nil)

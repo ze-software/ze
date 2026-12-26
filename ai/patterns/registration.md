@@ -89,7 +89,7 @@ Every `ze.*` variable must be declared before use.
 
 Online commands register their handlers for the daemon dispatcher.
 
-**Location:** `internal/component/plugin/server/rpc_register.go`
+**Location:** `internal/component/plugin/dispatch/rpc_register.go`
 **Registration:** `pluginserver.RegisterRPCs(RPCRegistration{WireMethod, Handler, RequiresSelector})`
 **Query:** `AllBuiltinRPCs()`, `LoadBuiltins()` maps WireMethod -> CLI path via YANG
 **Triggered by:** init() in `internal/component/cmd/<verb>/<verb>.go` and handler packages

@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
@@ -128,16 +129,16 @@ func newStage3OverviewReactor() *mockReactor {
 
 // newStage3OverviewDispatcher registers the two answers this package serves,
 // bare `show bgp` and `show bgp peer`, beside `show bgp update-delay`.
-func newStage3OverviewDispatcher(t *testing.T, reactor plugin.ReactorLifecycle) (*pluginserver.Dispatcher, *pluginserver.CommandContext) {
+func newStage3OverviewDispatcher(t *testing.T, reactor plugin.ReactorLifecycle) (*plugindispatch.Dispatcher, *plugindispatch.CommandContext) {
 	t.Helper()
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	require.NoError(t, d.Register(cmdBgp, handleBgpOverview, "The whole BGP data"))
 	require.NoError(t, d.Register(cmdBgpPeer, handleBgpPeers, "The BGP peer rows"))
 	require.NoError(t, d.Register(cmdBgpUpdateDelay, handleBgpUpdateDelay, "BGP startup update-delay hold"))
 	return d, newTestContext(reactor)
 }
 
-func dispatchStage3JSON(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserver.CommandContext, line string) []byte {
+func dispatchStage3JSON(t *testing.T, d *plugindispatch.Dispatcher, ctx *plugindispatch.CommandContext, line string) []byte {
 	t.Helper()
 	resp, err := d.Dispatch(ctx, line)
 	require.NoError(t, err, "dispatch %q failed", line)
@@ -153,7 +154,7 @@ func dispatchStage3JSON(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginser
 
 // dispatchStage3Rows dispatches line and decodes its answer as the list of
 // peer rows `show bgp peer` answers, refusing any other shape.
-func dispatchStage3Rows(t *testing.T, d *pluginserver.Dispatcher, ctx *pluginserver.CommandContext, line string) []map[string]any {
+func dispatchStage3Rows(t *testing.T, d *plugindispatch.Dispatcher, ctx *plugindispatch.CommandContext, line string) []map[string]any {
 	t.Helper()
 	return pipeAnswerRows(t, dispatchStage3JSON(t, d, ctx, line))
 }
@@ -489,12 +490,12 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 		{Addr: "192.0.2.2", Name: "edge-b", Path: "/bgp/peer/edge-b"},
 	}))
 
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	require.NoError(t, d.Register(cmdBgp, handleBgpOverview, "The whole BGP data"))
 	require.NoError(t, d.Register(cmdBgpPeer, handleBgpPeers, "The BGP peer rows"))
 
-	authorizedCtx := func(busMessage string) *pluginserver.CommandContext {
-		return &pluginserver.CommandContext{
+	authorizedCtx := func(busMessage string) *plugindispatch.CommandContext {
+		return &plugindispatch.CommandContext{
 			Server:              srv,
 			Process:             proc,
 			Sender:              plugin.SenderOf("scoped-plugin"),
@@ -561,7 +562,7 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 	assert.NotContains(t, string(histRaw), "secret-peer")
 
 	// Missing bus message refuses fail-closed, on both answers.
-	missingBusCtx := &pluginserver.CommandContext{
+	missingBusCtx := &plugindispatch.CommandContext{
 		Server: srv,
 		Sender: plugin.SenderOf("scoped-plugin"),
 	}
@@ -573,7 +574,7 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 	}
 
 	// Zero-value sender refuses fail-closed, on both answers.
-	zeroSenderCtx := &pluginserver.CommandContext{Server: srv}
+	zeroSenderCtx := &plugindispatch.CommandContext{Server: srv}
 	for _, line := range []string{"show bgp peer | json", "show bgp | json"} {
 		_, err = d.Dispatch(zeroSenderCtx, line)
 		require.Error(t, err, line)
@@ -599,7 +600,7 @@ func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 		"ze-bgp:show-health":     true,
 		"ze-bgp:overview-family": true,
 	}
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		assert.False(t, retiredWireMethods[reg.WireMethod], "retired RPC %q must not remain registered", reg.WireMethod)
 	}
 
@@ -607,8 +608,8 @@ func TestShowBGPRetiredPathsRefuseWithFixes(t *testing.T) {
 	// handler counted, so a refusal the handler gave is told apart from one
 	// the dispatcher gave before resolution.
 	overviewCalls := 0
-	d := pluginserver.NewDispatcher()
-	require.NoError(t, d.Register(cmdBgpPeer, func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	d := plugindispatch.NewDispatcher()
+	require.NoError(t, d.Register(cmdBgpPeer, func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		overviewCalls++
 		return handleBgpPeers(ctx, validated)
 	}, "The BGP peer rows"))

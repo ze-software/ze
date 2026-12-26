@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -130,7 +131,7 @@ func TestShowConfigRunningImplied(t *testing.T) {
 	require.NoError(t, err)
 
 	// Without | implied: pure written map, no implied key, no notice.
-	plainResp, err := srv.Dispatcher().Dispatch(&pluginserver.CommandContext{Server: srv}, "show config running")
+	plainResp, err := srv.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: srv}, "show config running")
 	require.NoError(t, err)
 	require.Equal(t, zePlugin.StatusDone, plainResp.Status, plainResp.Error)
 	plainMap, ok := plainResp.Data.(zePlugin.Map)
@@ -140,7 +141,7 @@ func TestShowConfigRunningImplied(t *testing.T) {
 	assert.Empty(t, plainResp.Warnings, "plain show config running must carry no notice warning")
 
 	// With | implied on RPC/REST/gRPC path (RendersResidualChain: true keeps raw envelope).
-	impResp, err := srv.Dispatcher().Dispatch(&pluginserver.CommandContext{
+	impResp, err := srv.Dispatcher().Dispatch(&plugindispatch.CommandContext{
 		Server:               srv,
 		RendersResidualChain: true,
 	}, "show config running | implied")
@@ -239,7 +240,7 @@ func TestImpliedReceptionPrintsAsWrittenBlock(t *testing.T) {
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, coordinator)
 	require.NoError(t, err)
 
-	resp, err := srv.Dispatcher().Dispatch(&pluginserver.CommandContext{
+	resp, err := srv.Dispatcher().Dispatch(&plugindispatch.CommandContext{
 		Server:               srv,
 		RendersResidualChain: true,
 	}, "show config running | implied")
@@ -297,7 +298,7 @@ func TestImpliedShowsInsertedFilterMembers(t *testing.T) {
 	require.NoError(t, err)
 
 	dispatchText := func() string {
-		resp, err := srv.Dispatcher().Dispatch(&pluginserver.CommandContext{
+		resp, err := srv.Dispatcher().Dispatch(&plugindispatch.CommandContext{
 			Server:               srv,
 			RendersResidualChain: true,
 		}, "show config running | implied")

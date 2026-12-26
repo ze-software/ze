@@ -9,6 +9,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 )
 
@@ -28,17 +29,17 @@ const (
 // builtin and two plugin commands that share their first word, so a handler
 // that reads only that word answers a different set than one that reads the
 // whole bound leaf.
-func leafFixtureContext(t *testing.T) *CommandContext {
+func leafFixtureContext(t *testing.T) *dispatch.CommandContext {
 	t.Helper()
-	d := NewDispatcher()
-	require.NoError(t, d.RegisterWithOptions(leafFixtureBuiltin, func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	d := dispatch.NewDispatcher()
+	require.NoError(t, d.RegisterWithOptions(leafFixtureBuiltin, func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone}, nil
-	}, "Visible builtin", RegisterOptions{ReadOnly: true}))
+	}, "Visible builtin", dispatch.RegisterOptions{ReadOnly: true}))
 
 	pm := process.NewProcessManager(nil)
 	proc := process.NewProcess(plugin.PluginConfig{Name: "leaf-fixture"})
 	require.NoError(t, pm.Add("leaf-fixture", proc))
-	for _, res := range d.Registry().Register(proc, []CommandDef{
+	for _, res := range d.Registry().Register(proc, []dispatch.CommandDef{
 		{Name: leafFixturePluginPath},
 		{Name: leafFixturePluginOther},
 	}) {
@@ -47,7 +48,7 @@ func leafFixtureContext(t *testing.T) *CommandContext {
 
 	s := &Server{dispatcher: d}
 	s.procManager.Store(pm)
-	return &CommandContext{Server: s}
+	return &dispatch.CommandContext{Server: s}
 }
 
 // bindModel binds tokens through the model of path, as a route does, so the
@@ -64,7 +65,7 @@ func completionValues(t *testing.T, resp *plugin.Response) []string {
 	t.Helper()
 	data, ok := resp.Data.(plugin.Map)
 	require.True(t, ok, "expected plugin.Map, got %T", resp.Data)
-	completions, ok := data[fieldCompletions].([]Completion)
+	completions, ok := data[fieldCompletions].([]dispatch.Completion)
 	require.True(t, ok, "expected []Completion, got %T", data[fieldCompletions])
 	names := make([]string, 0, len(completions))
 	for _, c := range completions {

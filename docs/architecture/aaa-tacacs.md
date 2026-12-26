@@ -323,7 +323,7 @@ per-command policy on the server sees `show rib bgp | received | count`, not
 backslash in the chain (`| match a\b`) stays one literal word. They are for
 authorization only: the handler's arguments never hold a chain token, and the
 local fallback judges the same tokens.
-<!-- source: internal/component/plugin/server/command.go -- isAuthorized -->
+<!-- source: internal/component/plugin/dispatch/command.go -- isAuthorized -->
 
 The server also reads a line without its network instance, and the words of the
 command in Ze's own letters. Both are described below. Beside these two, the line as
@@ -345,8 +345,8 @@ protocol bgp` reach the server as the same sequence. The line is then
 forwarded to the provider's hidden command, which is not authorized again, and
 an operator who types that hidden command is refused.
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, DispatchLine.TypedTokens -->
-<!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
-<!-- source: internal/component/plugin/server/selector_keyword.go -- placeSelector, placePathValues -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- forwardToProvider, hiddenProviderRefusal -->
+<!-- source: internal/component/plugin/dispatch/selector_keyword.go -- placeSelector, placePathValues -->
 <!-- source: internal/component/command/tail_judgment.go -- judgeDeclaredLimits -->
 <!-- source: internal/component/tacacs/authorizer.go -- AuthorizeCommandArgs, fallbackArgs -->
 
@@ -383,7 +383,7 @@ operation the command declares (`| LIMIT FAMILY`), which Ze reads without regard
 to case. A server rule on such a word must match every case of it. The local
 fallback ignores case.
 <!-- source: internal/component/command/tail_judgment.go -- spellCommandWords -->
-<!-- source: internal/component/plugin/server/command.go -- commandSpelling -->
+<!-- source: internal/component/plugin/dispatch/command.go -- commandSpelling -->
 <!-- test: internal/component/plugin/server/command_spelling_test.go TestAuthorizerReadsTheCommandAsSpelled -->
 
 Command values use Go quoted-string escapes without surrounding quotes:
@@ -426,9 +426,9 @@ reconstructable full command, and its digest never includes the redacted secrets
 Both START and STOP use the same task ID and display digest. The original command
 still reaches execution; this accounting-only bound never approves lossy policy.
 <!-- source: internal/component/tacacs/command_text.go -- accountingArguments -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatch -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatch -->
 
-<!-- source: internal/component/plugin/server/command.go -- accountant hook in Dispatcher -->
+<!-- source: internal/component/plugin/dispatch/command.go -- accountant hook in Dispatcher -->
 
 Boot builds the AAA bundle once. A later BGP infrastructure hook reuses the same
 bundle, so an open session and its accounting pair keep live backends. Daemon

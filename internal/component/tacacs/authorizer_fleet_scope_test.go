@@ -17,7 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func fleetWestStoreForTest() *authz.Store {
@@ -72,15 +72,15 @@ func TestTacacsAuthorizerFleetScopeSingleRemoteCallFor4096Devices(t *testing.T) 
 		devices = append(devices, fmt.Sprintf("edge-%04d", i), fmt.Sprintf("core-%04d", i))
 	}
 
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	var visible []string
-	require.NoError(t, d.RegisterWithOptions(historyCommand, func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions(historyCommand, func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		scope := managedhub.ResolveFleetDeviceScope(ctx)
 		visible = scope.FilterDeviceNames(devices)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}, historyCommand, pluginserver.RegisterOptions{ReadOnly: true}))
+	}, historyCommand, plugindispatch.RegisterOptions{ReadOnly: true}))
 
-	resp, err := d.Dispatch(&pluginserver.CommandContext{
+	resp, err := d.Dispatch(&plugindispatch.CommandContext{
 		Username:   "noc-west",
 		RemoteAddr: "198.51.100.10:22",
 		Authorizer: sessionAuth,

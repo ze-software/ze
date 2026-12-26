@@ -10,6 +10,7 @@
 package server
 
 import (
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -18,19 +19,15 @@ import (
 // serverEventCodes are the report-bus codes the plugin server raises as
 // events, which the recent-events doctor check reports (see
 // docs/architecture/doctor-and-health-checks.md, "Event codes"): a payload or
-// state only a defect produces, a refused plugin request, an answer or a
-// queue that never reached its plugin, a config parent left behind, a
-// configuration reload the server refused, and an external plugin's
-// connect-back refused by the acceptor the server starts (plugin/ipc
+// state only a defect produces, a refused plugin request, a queue drain that
+// did not finish, a configuration reload the server refused, and an external
+// plugin's connect-back refused by the acceptor the server starts (plugin/ipc
 // tls.go; ipc cannot import diagnostic without a cycle).
 var serverEventCodes = []diagnostic.EventCode{
 	{Code: ipc.ConnectBackRefusedCode},
 	{Code: diagnostic.CodeDoctorInternalDefect},
 	{Code: diagnostic.CodeDoctorPluginRequestRefused},
-	{Code: CodeDoctorPluginAnswerUndelivered},
 	{Code: CodeDoctorPluginDrainIncomplete},
-	{Code: CodeDoctorCommandEnsureRollbackFailed},
-	{Code: CodeDoctorCommandHandlerHung},
 	{Code: CodeDoctorConfigReloadRefused},
 	{Code: diagnostic.CodeDoctorBuildRegistrationUnheld},
 }
@@ -43,8 +40,8 @@ func init() {
 		}
 	}
 	// A plugin's proxy enrichers and their doctor failures go with its process.
-	RegisterPluginCleanup(func(name string) { unregisterProxyEnrichers(name) })
+	dispatch.RegisterPluginCleanup(func(name string) { unregisterProxyEnrichers(name) })
 	// The config roots an external plugin declared stop counting as delivered
 	// when its process ends (../stage1/external_roots.go).
-	RegisterPluginCleanup(func(name string) { stage1.ForgetExternalConfigRoots(name) })
+	dispatch.RegisterPluginCleanup(func(name string) { stage1.ForgetExternalConfigRoots(name) })
 }

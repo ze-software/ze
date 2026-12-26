@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/probe"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -32,7 +32,7 @@ type tracerouteRequest struct {
 
 // handleResolveTraceroute is the RPC handler for `resolve traceroute`
 // (ze-traceroute:resolve-traceroute): ICMP traceroute with optional source binding.
-func handleResolveTraceroute(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleResolveTraceroute(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	target, found := validated.Value(probe.Destination)
 	if !found {
 		return plugin.OperatorErrorResponse(opererr.New("resolve traceroute names no destination",

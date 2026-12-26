@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/test/externalyang"
@@ -26,12 +27,12 @@ func TestWebCompletionUsesLiveArgumentProducer(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(server.Stop)
 	live := "alpha"
-	require.NoError(t, server.Dispatcher().RegisterWithOptions("request browser-completion probe", func(*pluginserver.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, server.Dispatcher().RegisterWithOptions("request browser-completion probe", func(*plugindispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		t.Fatal("completion executed the command")
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
-	}, "Inspect live completion values", pluginserver.RegisterOptions{
-		Complete: func(*pluginserver.Server, []string) []pluginserver.Completion {
-			return []pluginserver.Completion{{Value: live, ShortHelp: "Configured plugin"}}
+	}, "Inspect live completion values", plugindispatch.RegisterOptions{
+		Complete: func(plugindispatch.Runtime, []string) []plugindispatch.Completion {
+			return []plugindispatch.Completion{{Value: live, ShortHelp: "Configured plugin"}}
 		},
 	}))
 	const explanation = "Inspect the selected live completion value."
@@ -79,7 +80,7 @@ func TestWebExplanationReadsTheNode(t *testing.T) {
 		}},
 	}}
 	fixture := process.NewProcess(plugin.PluginConfig{Name: "zz-web-explanation-fixture"})
-	for _, res := range server.Dispatcher().Registry().Register(fixture, []pluginserver.CommandDef{
+	for _, res := range server.Dispatcher().Registry().Register(fixture, []plugindispatch.CommandDef{
 		{Name: "show example", Completable: true},
 		{Name: "show bare", Completable: true},
 	}) {

@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -414,8 +415,8 @@ func TestRollbackStartupProcessWaitsForRuntimeDrain(t *testing.T) {
 
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	dispatcher := NewDispatcher()
-	if err := dispatcher.Register(gatedCommand, func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	dispatcher := dispatch.NewDispatcher()
+	if err := dispatcher.Register(gatedCommand, func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		close(entered)
 		<-release
 		return &plugin.Response{Status: plugin.StatusDone}, nil
@@ -543,7 +544,7 @@ func TestSocketReloadRefusesToStopCallingProcess(t *testing.T) {
 	reactor := &mockReloadReactor{tree: running}
 	s, pm := newAutoloadTeardownTestServer()
 	s.reactor = reactor
-	s.dispatcher = NewDispatcher()
+	s.dispatcher = dispatch.NewDispatcher()
 	s.subscriptions = newSubscriptionManager()
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	t.Cleanup(s.cancel)
@@ -779,7 +780,7 @@ func TestBridgeReloadRefusesToStopCallingProcess(t *testing.T) {
 	reactor := &mockReloadReactor{tree: running}
 	s, pm := newAutoloadTeardownTestServer()
 	s.reactor = reactor
-	s.dispatcher = NewDispatcher()
+	s.dispatcher = dispatch.NewDispatcher()
 	s.subscriptions = newSubscriptionManager()
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	t.Cleanup(s.cancel)
@@ -976,7 +977,7 @@ func TestRemovingLastConfigPluginDoesNotStopServer(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 
-	resp, err := handleDaemonShutdown(&CommandContext{Server: s}, commandtest.Args())
+	resp, err := handleDaemonShutdown(&dispatch.CommandContext{Server: s}, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -1020,7 +1021,7 @@ func TestExplicitShutdownReleasesWaitBeforeRuntimeHandlerDrain(t *testing.T) {
 	})
 	<-handlerStarted
 
-	resp, err := handleDaemonShutdown(&CommandContext{Server: s}, commandtest.Args())
+	resp, err := handleDaemonShutdown(&dispatch.CommandContext{Server: s}, commandtest.Args())
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)

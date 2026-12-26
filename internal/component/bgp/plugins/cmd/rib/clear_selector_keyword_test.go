@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -37,7 +38,7 @@ func TestClearBgpRibTypedParametersReachThePlugin(t *testing.T) {
 	require.NoError(t, err)
 	d := srv.Dispatcher()
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
-	for _, result := range d.Registry().Register(proc, []pluginserver.CommandDef{{Name: cmdRibClearIn}, {Name: cmdRibClearOut}}) {
+	for _, result := range d.Registry().Register(proc, []plugindispatch.CommandDef{{Name: cmdRibClearIn}, {Name: cmdRibClearOut}}) {
 		require.True(t, result.OK, "register %s: %s", result.Name, result.Error)
 	}
 	for _, test := range []struct {
@@ -53,11 +54,11 @@ func TestClearBgpRibTypedParametersReachThePlugin(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var line textbuf.Buffer
 			command.WriteInvocation(&line, strings.Fields(test.path), command.InvocationArgs(defs[test.path]), test.values)
-			resp, err := d.Dispatch(&pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}, line.String())
+			resp, err := d.Dispatch(&plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}, line.String())
 			if resp != nil {
 				assert.Empty(t, resp.Error)
 			}
-			require.ErrorIs(t, err, pluginserver.ErrPluginProcessNotRunning, line.String())
+			require.ErrorIs(t, err, plugindispatch.ErrPluginProcessNotRunning, line.String())
 		})
 	}
 }
@@ -84,16 +85,16 @@ func TestRibCommandsRefuseAnEmptySelector(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "bgp-rib"})
 	paths := []string{pathReleaseRoutes, pathRetainRoutes, cmdRibClearIn, cmdRibClearOut}
 	for _, path := range paths {
-		for _, result := range d.Registry().Register(proc, []pluginserver.CommandDef{{Name: path}}) {
+		for _, result := range d.Registry().Register(proc, []plugindispatch.CommandDef{{Name: path}}) {
 			require.True(t, result.OK, "register %s: %s", result.Name, result.Error)
 		}
 	}
 	for _, path := range paths {
 		t.Run(path, func(t *testing.T) {
-			_, err := d.Dispatch(&pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}, path+" *")
-			require.ErrorIs(t, err, pluginserver.ErrPluginProcessNotRunning)
+			_, err := d.Dispatch(&plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}, path+" *")
+			require.ErrorIs(t, err, plugindispatch.ErrPluginProcessNotRunning)
 			for _, line := range []string{path + ` ""`, path + ` selector ""`} {
-				_, err := d.Dispatch(&pluginserver.CommandContext{Server: srv, Sender: plugin.OperatorSender()}, line)
+				_, err := d.Dispatch(&plugindispatch.CommandContext{Server: srv, Sender: plugin.OperatorSender()}, line)
 				require.ErrorContains(t, err, refused, line)
 			}
 			_, err = command.ValidateModelArgs(path, []string{""}, nil)

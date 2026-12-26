@@ -4,12 +4,12 @@ package poolcmd
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:pool-stats", Handler: handlePoolStats},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:pool-stats", Handler: handlePoolStats},
 	)
 	command.RegisterShape([]string{"show metrics pool"}, command.ShapeTab)
 	command.RegisterColumns([]string{"show metrics pool"}, command.ColumnOrder{

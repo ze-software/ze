@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -59,8 +59,8 @@ type fleetAuditRow struct {
 }
 
 func registerAuditCommands() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: wireFleetAudit, Handler: handleFleetAudit},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: wireFleetAudit, Handler: handleFleetAudit},
 	)
 
 	command.RegisterShape([]string{fleetAuditPath}, command.ShapeTab)
@@ -83,7 +83,7 @@ func registerAuditCommands() {
 	command.RegisterDefaultSelector([]string{fleetAuditPath}, command.SelectByKey(pipeOpDevice))
 }
 
-func handleFleetAudit(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetAudit(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	query, refusal := parseAuditPipeQuery(validated.PipeOperations())
 	if refusal != nil {
 		return refusal, nil

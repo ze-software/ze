@@ -10,8 +10,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/segmentrouting"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/events"
@@ -89,7 +89,7 @@ func init() {
 	}
 	// The command is declared in YANG, so the dispatcher judges the words typed
 	// after it against its node (cmd_show.go).
-	pluginserver.RegisterRPCs(showVPPRPC())
+	plugindispatch.RegisterRPCs(showVPPRPC())
 }
 
 // writerOpener opens a writer that programs table through connector.

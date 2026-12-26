@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -20,14 +21,14 @@ import (
 // Sink variables prevent compiler from eliminating benchmark work.
 var (
 	benchResp *plugin.Response
-	benchCmd  *Command
+	benchCmd  *dispatch.Command
 	benchErr  error
 )
 
 // BenchmarkDispatch measures command dispatch throughput.
 // This is the hot path: tokenize input → longest-prefix match → handler execution.
 func BenchmarkDispatch(b *testing.B) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	if err := loadBenchmarkBuiltins(b, d); err != nil {
 		b.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func BenchmarkDispatch(b *testing.B) {
 		},
 	}
 
-	ctx := &CommandContext{
+	ctx := &dispatch.CommandContext{
 		Server: &Server{reactor: reactor, dispatcher: d},
 	}
 
@@ -85,7 +86,7 @@ func BenchmarkDispatch(b *testing.B) {
 // BenchmarkDispatchLookup measures raw command lookup without handler execution.
 // Isolates the longest-prefix matching cost from handler processing.
 func BenchmarkDispatchLookup(b *testing.B) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	if err := loadBenchmarkBuiltins(b, d); err != nil {
 		b.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func BenchmarkTokenize(b *testing.B) {
 		b.Run(tt.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for range b.N {
-				tokens, err := tokenize(tt.input)
+				tokens, err := dispatch.Tokenize(tt.input)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -171,7 +172,7 @@ func BenchmarkEventThroughput(b *testing.B) {
 func BenchmarkPluginStartup(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		if err := loadBenchmarkBuiltins(b, d); err != nil {
 			b.Fatal(err)
 		}
@@ -183,7 +184,7 @@ func BenchmarkPluginStartup(b *testing.B) {
 // Real connection benchmarks require the full server; this measures
 // the minimal per-session setup cost.
 func BenchmarkConnect(b *testing.B) {
-	d := NewDispatcher()
+	d := dispatch.NewDispatcher()
 	if err := loadBenchmarkBuiltins(b, d); err != nil {
 		b.Fatal(err)
 	}
@@ -199,7 +200,7 @@ func BenchmarkConnect(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		ctx := &CommandContext{
+		ctx := &dispatch.CommandContext{
 			Server: &Server{reactor: reactor, dispatcher: d},
 			Peer:   "*",
 		}
@@ -216,11 +217,11 @@ func BenchmarkMemoryPerConnection(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		d := NewDispatcher()
+		d := dispatch.NewDispatcher()
 		if err := loadBenchmarkBuiltins(b, d); err != nil {
 			b.Fatal(err)
 		}
-		ctx := &CommandContext{
+		ctx := &dispatch.CommandContext{
 			Server: &Server{reactor: reactor, dispatcher: d},
 			Peer:   "*",
 		}

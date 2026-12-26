@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/show"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -107,12 +107,12 @@ func init() {
 	// ruling), `show firewall ruleset wan` as `| limit name wan`.
 	command.RegisterDefaultSelector([]string{showFirewallRulesetCommand, showFirewallGroupCommand}, command.SelectByKey(keyName))
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-firewall:show-ruleset",
 			Handler:    handleShowFirewallRuleset,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-firewall:show-group",
 			Handler:    handleShowFirewallGroup,
 		},
@@ -123,7 +123,7 @@ func init() {
 // `| limit name <table>` names. A word typed after the command reaches it
 // already rewritten into that pipe by the dispatcher, which judged the value
 // by the name kind.
-func handleShowFirewallRuleset(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowFirewallRuleset(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	wantedNames := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, keyName)
 	if len(wantedNames) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -384,7 +384,7 @@ func buildRulesetTable(b firewall.Backend, target *firewall.Table, bareName stri
 // the one group `| limit name <group>` names. A word typed after the command
 // reaches it already rewritten into that pipe by the dispatcher (the 2026-12-09
 // default selector), which judged the value by the name kind.
-func handleShowFirewallGroup(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowFirewallGroup(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	wantedNames := command.PipeKeyValues(validated.PipeOperations(), pipeOpLimit, keyName)
 	if len(wantedNames) > 1 {
 		return plugin.OperatorErrorResponse(opererr.New(

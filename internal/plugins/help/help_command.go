@@ -20,8 +20,8 @@ import (
 
 	cli "github.com/ze-software/ze/internal/component/cli/client"
 	"github.com/ze-software/ze/internal/component/command"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -68,7 +68,7 @@ func pipeOperationsFor(cliPath string, declared command.Declared, wireToPaths ma
 // plain local shortcut must not hide a reachable daemon handler. wireToPaths
 // is cli.WireToPaths.
 func daemonHandlesPath(cliPath string, wireToPaths map[string][]string) bool {
-	for _, registration := range pluginserver.AllBuiltinRPCs() {
+	for _, registration := range plugindispatch.AllBuiltinRPCs() {
 		if registration.Handler == nil {
 			continue
 		}
@@ -274,7 +274,7 @@ func collectCommands() ([]commandEntry, error) {
 				continue
 			}
 			mode := "daemon"
-			if pluginserver.IsReadOnlyPath(cliPath) {
+			if plugindispatch.IsReadOnlyPath(cliPath) {
 				mode = "read-only"
 			}
 			// A local handler is a second route even when the daemon serves
@@ -365,7 +365,7 @@ func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *co
 				continue
 			}
 			mode := "daemon"
-			if pluginserver.IsReadOnlyPath(decl.Name) {
+			if plugindispatch.IsReadOnlyPath(decl.Name) {
 				mode = "read-only"
 			}
 			e := commandEntry{

@@ -205,8 +205,9 @@ into an 8-slot stall ring, and raises `doctor-daemon-stall-detected`.
 `show system watchdog` (`ze-cmd:show-system-watchdog`) exposes live watchdog
 status, probe results, `hung-handlers`, and `recent-stalls`.
 
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.dispatchLine, HandlerTimeout -->
-<!-- source: internal/component/plugin/server/command_timeout.go -- HungHandlerRecord, HungHandlers, watchdog probes -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.dispatchLine, HandlerTimeout -->
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- HungHandlerRecord, HungHandlers -->
+<!-- source: internal/component/plugin/server/command_timeout.go -- txLockWatchdogProbe, hungHandlerWatchdogProbe, registerWatchdogProbes -->
 <!-- source: internal/component/cmd/show/profile.go -- profileHandlerTimeout -->
 <!-- source: internal/core/watchdog/watchdog.go -- Start, Stop, RegisterProbe, Status, StallRecord -->
 <!-- source: internal/core/watchdog/doctor_codes.go -- CodeDoctorDaemonStallDetected -->

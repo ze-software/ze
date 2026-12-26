@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
 
@@ -49,8 +49,8 @@ func clearCursorsOf(process string) {
 // handleUpdateCursor handles: send bgp <selector> update cursor ...
 // Maintains a stateful attribute cursor per (plugin, peer) pair.
 // Delta encoding: only changed attributes need to be sent after the first command.
-func handleUpdateCursor(ctx *pluginserver.CommandContext, args []string) (*plugin.Response, error) {
-	_, errResp, err := pluginserver.RequireBGP(ctx, noBGPConsequence)
+func handleUpdateCursor(ctx *plugindispatch.CommandContext, args []string) (*plugin.Response, error) {
+	_, errResp, err := plugindispatch.RequireBGP(ctx, noBGPConsequence)
 	if err != nil {
 		return errResp, err
 	}

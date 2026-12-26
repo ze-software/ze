@@ -19,8 +19,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/plugins/isis/adjacency"
 	"github.com/ze-software/ze/internal/plugins/isis/lsdb"
@@ -302,8 +302,8 @@ func TestISISStage4DeclarationsAndParity(t *testing.T) {
 	// 4. Builtin RPC registrations contain the 6 surviving show + 2 clear RPCs
 	// and omit the removed ze-isis:show-database-detail, ze-isis:show-route and
 	// ze-isis:show-route-ipv6.
-	byMethod := make(map[string]pluginserver.RPCRegistration)
-	for _, r := range pluginserver.AllBuiltinRPCs() {
+	byMethod := make(map[string]plugindispatch.RPCRegistration)
+	for _, r := range plugindispatch.AllBuiltinRPCs() {
 		byMethod[r.WireMethod] = r
 	}
 	for method, wantCmd := range map[string]string{

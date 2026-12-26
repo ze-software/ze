@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/network"
 )
 
@@ -32,7 +32,7 @@ const (
 	tcpCheckResultTimeout   = "timeout"
 )
 
-func HandleTCPCheck(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func HandleTCPCheck(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	host, port, source, timeout, err := parseTCPCheckArgs(args)
 	if err != nil {

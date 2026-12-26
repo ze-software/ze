@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -171,14 +172,14 @@ func registerPluginEventQuiescer(s *Server) {
 // handleQuiesce implements `request quiesce` (ze-plugin:system-quiesce): drain every
 // registered subsystem and reply when all have settled. Tests use it as a
 // barrier in place of a fixed sleep.
-func handleQuiesce(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleQuiesce(ctx *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	var quiescers []Quiescer
-	if ctx.Server != nil {
-		quiescers = ctx.Server.Quiescers()
+	if srv := serverOf(ctx); srv != nil {
+		quiescers = srv.Quiescers()
 	}
 	return quiesceAll(ctx.Context(), quiescers, quiesceTimeout), nil
 }
 
 func init() {
-	RegisterRPCs(RPCRegistration{WireMethod: "ze-plugin:system-quiesce", Handler: handleQuiesce})
+	dispatch.RegisterRPCs(dispatch.RPCRegistration{WireMethod: "ze-plugin:system-quiesce", Handler: handleQuiesce})
 }

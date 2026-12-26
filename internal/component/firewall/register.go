@@ -11,8 +11,8 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	firewallyang "github.com/ze-software/ze/internal/component/firewall/yang"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/policygroup"
@@ -170,17 +170,17 @@ func init() { //nolint:gochecknoinits // plugin registration
 	command.RegisterAddressFields([]string{cmdShowFirewallTrace})
 	command.RegisterShape([]string{cmdAppliedDestinations}, command.ShapeDoc)
 	command.RegisterShape([]string{cmdClearBarrier}, command.ShapeDoc)
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-firewall:show-trace",
 			Handler:    handleShowFirewallTrace,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    wireMethodAppliedDestinations,
 			Handler:       forwardAppliedDestinations,
 			PluginCommand: cmdAppliedDestinations,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    wireMethodClearBarrier,
 			Handler:       forwardClearBarrier,
 			PluginCommand: cmdClearBarrier,

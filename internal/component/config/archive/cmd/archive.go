@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/archive"
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -84,15 +84,15 @@ func acquireGeneration() (GenerationSnapshot, generationState) {
 }
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-config:archive-trigger",
 			Handler:    handleArchiveTrigger,
 		},
 	)
 }
 
-func handleArchiveTrigger(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleArchiveTrigger(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	archiveName, found := validated.Value(archiveNameLeaf)
 	if !found {
 		return plugin.OperatorErrorResponse(opererr.New(

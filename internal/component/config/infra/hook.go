@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
@@ -64,7 +65,7 @@ type ReactorHandle interface {
 	SetPostStartFunc(func())
 	// Dispatcher returns the command dispatcher to attach authorization and
 	// accounting to. May be nil before post-start.
-	Dispatcher() *pluginserver.Dispatcher
+	Dispatcher() *plugindispatch.Dispatcher
 	// Stop signals the reactor to shut down for good, telling each peer why.
 	Stop()
 	// StopForRestart signals the reactor to shut down in silence, for a stop

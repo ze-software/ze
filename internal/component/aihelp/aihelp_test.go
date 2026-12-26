@@ -9,7 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
 	// Registers ze-plugin-cmd.yang and ze-system-cmd.yang, which document
 	// builtin RPCs, so TestBuildPublishesEachRPCOnce meets the overlap.
@@ -273,7 +273,7 @@ func TestCLISubcommandModeMatchesTheVerbRegistry(t *testing.T) {
 		}
 		assert.Equal(t, want, cmd.Mode,
 			"verb %q carries role %d, so `ze help ai` must publish mode %q", verb, role, want)
-		assert.Equal(t, pluginserver.IsReadOnlyPath(verb), cmd.Mode == "read-only",
+		assert.Equal(t, plugindispatch.IsReadOnlyPath(verb), cmd.Mode == "read-only",
 			"the mode published for %q must be the answer authorization gives for it", verb)
 	}
 	assert.Positive(t, checked, "no verb root reached the reference; the tree cannot be empty")
@@ -296,7 +296,7 @@ func TestBuildPublishesEachRPCOnce(t *testing.T) {
 		documented[rpc.WireMethod] = true
 	}
 	overlap := 0
-	for _, brpc := range pluginserver.AllBuiltinRPCs() {
+	for _, brpc := range plugindispatch.AllBuiltinRPCs() {
 		if documented[brpc.WireMethod] {
 			overlap++
 		}

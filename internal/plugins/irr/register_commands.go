@@ -7,7 +7,7 @@ package irr
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // The YANG leaves of the commands that take a value (ze-irr-cmd.yang). Each is
@@ -22,13 +22,13 @@ const (
 func init() {
 	registerIRRShapes()
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-irr:show-irr", Handler: forwardShowIRR, PluginCommand: cmdShowIRR},
-		pluginserver.RPCRegistration{WireMethod: "ze-irr:update-irr-all", Handler: forwardUpdateIRRAll, PluginCommand: cmdUpdateIRRAll},
-		pluginserver.RPCRegistration{WireMethod: "ze-irr:update-irr-asn", Handler: forwardUpdateIRRAsn, PluginCommand: cmdUpdateIRRAsn},
-		pluginserver.RPCRegistration{WireMethod: "ze-irr:update-irr-as-set", Handler: forwardUpdateIRRAsSet, PluginCommand: cmdUpdateIRRAsSet, Complete: completeASSetArgument},
-		pluginserver.RPCRegistration{WireMethod: "ze-irr:clear-irr-asn", Handler: forwardClearIRRAsn, PluginCommand: cmdClearIRRAsn},
-		pluginserver.RPCRegistration{WireMethod: "ze-irr:clear-irr-as-set", Handler: forwardClearIRRAsSet, PluginCommand: cmdClearIRRAsSet, Complete: completeASSetArgument},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-irr:show-irr", Handler: forwardShowIRR, PluginCommand: cmdShowIRR},
+		plugindispatch.RPCRegistration{WireMethod: "ze-irr:update-irr-all", Handler: forwardUpdateIRRAll, PluginCommand: cmdUpdateIRRAll},
+		plugindispatch.RPCRegistration{WireMethod: "ze-irr:update-irr-asn", Handler: forwardUpdateIRRAsn, PluginCommand: cmdUpdateIRRAsn},
+		plugindispatch.RPCRegistration{WireMethod: "ze-irr:update-irr-as-set", Handler: forwardUpdateIRRAsSet, PluginCommand: cmdUpdateIRRAsSet, Complete: completeASSetArgument},
+		plugindispatch.RPCRegistration{WireMethod: "ze-irr:clear-irr-asn", Handler: forwardClearIRRAsn, PluginCommand: cmdClearIRRAsn},
+		plugindispatch.RPCRegistration{WireMethod: "ze-irr:clear-irr-as-set", Handler: forwardClearIRRAsSet, PluginCommand: cmdClearIRRAsSet, Complete: completeASSetArgument},
 	)
 }
 
@@ -39,7 +39,7 @@ func init() {
 // The dispatcher matches the typed prefix (builtinArgCompletions), and the
 // SSH tree hangs it on the command's node (WireArgCompletion). Safe for
 // concurrent use.
-func completeASSetArgument(_ *pluginserver.Server, completed []string) []pluginserver.Completion {
+func completeASSetArgument(_ plugindispatch.Runtime, completed []string) []plugindispatch.Completion {
 	// Both commands take one AS-SET name, so no value follows a completed
 	// name. The daemon store remains the source of first-position values.
 	if len(completed) > 0 {
@@ -51,9 +51,9 @@ func completeASSetArgument(_ *pluginserver.Server, completed []string) []plugins
 		}
 	}
 	known := daemonKnownASSets()
-	candidates := make([]pluginserver.Completion, 0, len(known))
+	candidates := make([]plugindispatch.Completion, 0, len(known))
 	for _, set := range known {
-		candidates = append(candidates, pluginserver.Completion{Value: set.name, ShortHelp: set.help()})
+		candidates = append(candidates, plugindispatch.Completion{Value: set.name, ShortHelp: set.help()})
 	}
 	return candidates
 }
@@ -73,26 +73,26 @@ func registerIRRShapes() {
 	command.RegisterAddressFields([]string{cmdShowIRR})
 }
 
-func forwardShowIRR(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowIRR(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdShowIRR, validated.Tokens(), ctx.PeerSelector())
 }
 
-func forwardUpdateIRRAll(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardUpdateIRRAll(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdUpdateIRRAll, validated.Tokens(), ctx.PeerSelector())
 }
 
-func forwardUpdateIRRAsn(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardUpdateIRRAsn(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdUpdateIRRAsn, ctx.ArgsOrSelector(validated.Tokens(), leafASN), ctx.PeerSelector())
 }
 
-func forwardUpdateIRRAsSet(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardUpdateIRRAsSet(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdUpdateIRRAsSet, ctx.ArgsOrSelector(validated.Tokens(), leafASSet), ctx.PeerSelector())
 }
 
-func forwardClearIRRAsn(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardClearIRRAsn(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdClearIRRAsn, ctx.ArgsOrSelector(validated.Tokens(), leafASN), ctx.PeerSelector())
 }
 
-func forwardClearIRRAsSet(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardClearIRRAsSet(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	return ctx.Dispatcher().ForwardToPlugin(ctx, cmdClearIRRAsSet, ctx.ArgsOrSelector(validated.Tokens(), leafASSet), ctx.PeerSelector())
 }

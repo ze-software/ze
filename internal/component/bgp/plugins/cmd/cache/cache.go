@@ -10,7 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -33,20 +33,20 @@ const cmdShowCache = "show cache"
 func init() {
 	command.RegisterShape([]string{cmdShowCache}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{cmdShowCache})
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:cache-list", Handler: handleCacheListRPC},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:cache-retain", Handler: handleCacheRetainRPC},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:cache-release", Handler: handleCacheReleaseRPC},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:cache-expire", Handler: handleCacheExpireRPC},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:cache-forward", Handler: handleCacheForwardRPC, RequiresSelector: true},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:cache-list", Handler: handleCacheListRPC},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:cache-retain", Handler: handleCacheRetainRPC},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:cache-release", Handler: handleCacheReleaseRPC},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:cache-expire", Handler: handleCacheExpireRPC},
+		plugindispatch.RPCRegistration{WireMethod: "ze-bgp:cache-forward", Handler: handleCacheForwardRPC, RequiresSelector: true},
 	)
 }
 
-func handleCacheListRPC(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleCacheListRPC(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	return handleBgpCacheList(ctx)
 }
 
-func handleCacheRetainRPC(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCacheRetainRPC(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) < 1 {
 		return &plugin.Response{
@@ -57,7 +57,7 @@ func handleCacheRetainRPC(ctx *pluginserver.CommandContext, validated command.Va
 	return dispatchCacheByID(ctx, actionRetain, args[0])
 }
 
-func handleCacheReleaseRPC(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCacheReleaseRPC(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) < 1 {
 		return &plugin.Response{
@@ -68,7 +68,7 @@ func handleCacheReleaseRPC(ctx *pluginserver.CommandContext, validated command.V
 	return dispatchCacheByID(ctx, actionRelease, args[0])
 }
 
-func handleCacheExpireRPC(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCacheExpireRPC(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) < 1 {
 		return &plugin.Response{
@@ -88,7 +88,7 @@ func handleCacheExpireRPC(ctx *pluginserver.CommandContext, validated command.Va
 // what this handler did while the command was `request cache forward <id>
 // <selector>`, and under the new path it made every forward answer "missing
 // selector".
-func handleCacheForwardRPC(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleCacheForwardRPC(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) < 1 {
 		return &plugin.Response{
@@ -100,7 +100,7 @@ func handleCacheForwardRPC(ctx *pluginserver.CommandContext, validated command.V
 }
 
 // dispatchCacheByID routes a cache action to the right handler after parsing the ID.
-func dispatchCacheByID(ctx *pluginserver.CommandContext, action, idStr string) (*plugin.Response, error) {
+func dispatchCacheByID(ctx *plugindispatch.CommandContext, action, idStr string) (*plugin.Response, error) {
 	if strings.Contains(idStr, ",") {
 		return handleBgpCacheBatch(ctx, idStr, action)
 	}
@@ -132,7 +132,7 @@ func dispatchCacheByID(ctx *pluginserver.CommandContext, action, idStr string) (
 }
 
 // handleBgpCacheList returns all cached message IDs.
-func handleBgpCacheList(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+func handleBgpCacheList(ctx *plugindispatch.CommandContext) (*plugin.Response, error) {
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
 		return errResp, err
@@ -149,7 +149,7 @@ func handleBgpCacheList(ctx *pluginserver.CommandContext) (*plugin.Response, err
 }
 
 // handleBgpCacheRetain prevents eviction of a cached message.
-func handleBgpCacheRetain(ctx *pluginserver.CommandContext, id uint64) (*plugin.Response, error) {
+func handleBgpCacheRetain(ctx *plugindispatch.CommandContext, id uint64) (*plugin.Response, error) {
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
 		return errResp, err
@@ -173,7 +173,7 @@ func handleBgpCacheRetain(ctx *pluginserver.CommandContext, id uint64) (*plugin.
 // handleBgpCacheRelease acks without forwarding (cache consumer) or undoes retain (non-consumer).
 // Cache consumer: removes calling plugin from consumer set (FIFO validated).
 // Non-consumer (including non-cache-consumer plugins): decrements API-level retain count.
-func handleBgpCacheRelease(ctx *pluginserver.CommandContext, id uint64) (*plugin.Response, error) {
+func handleBgpCacheRelease(ctx *plugindispatch.CommandContext, id uint64) (*plugin.Response, error) {
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
 		return errResp, err
@@ -195,7 +195,7 @@ func handleBgpCacheRelease(ctx *pluginserver.CommandContext, id uint64) (*plugin
 }
 
 // handleBgpCacheExpire removes a cached message immediately.
-func handleBgpCacheExpire(ctx *pluginserver.CommandContext, id uint64) (*plugin.Response, error) {
+func handleBgpCacheExpire(ctx *plugindispatch.CommandContext, id uint64) (*plugin.Response, error) {
 	r, errResp, err := requireBGPReactor(ctx)
 	if err != nil {
 		return errResp, err
@@ -225,7 +225,7 @@ func handleBgpCacheExpire(ctx *pluginserver.CommandContext, id uint64) (*plugin.
 // nothing (ai/rules/principles.md). The empty case cannot arrive: the command
 // registers RequiresSelector, so Dispatch refuses it first, and PeerSelector
 // answers "*" only for a caller that got past that guard.
-func handleBgpCacheForward(ctx *pluginserver.CommandContext, id uint64) (*plugin.Response, error) {
+func handleBgpCacheForward(ctx *plugindispatch.CommandContext, id uint64) (*plugin.Response, error) {
 	sel, err := selector.Parse(ctx.PeerSelector())
 	if err != nil {
 		return &plugin.Response{
@@ -264,7 +264,7 @@ func handleBgpCacheForward(ctx *pluginserver.CommandContext, id uint64) (*plugin
 // All valid IDs are processed even if some are invalid — errors are collected
 // and returned as a combined error if any ID failed. That error is a count, so
 // a daemon that runs no BGP refuses before the walk, with the reason.
-func handleBgpCacheBatch(ctx *pluginserver.CommandContext, idList, action string) (*plugin.Response, error) {
+func handleBgpCacheBatch(ctx *plugindispatch.CommandContext, idList, action string) (*plugin.Response, error) {
 	if _, refusal, err := requireBGPReactor(ctx); err != nil {
 		return refusal, err
 	}
@@ -320,7 +320,7 @@ func handleBgpCacheBatch(ctx *pluginserver.CommandContext, idList, action string
 // Returns empty string for non-plugin callers and for plugins that did not
 // declare cache-consumer: true during registration. Non-cache-consumer plugins
 // are treated the same as external callers for cache operations.
-func cacheConsumerNameFromCtx(ctx *pluginserver.CommandContext) string {
+func cacheConsumerNameFromCtx(ctx *plugindispatch.CommandContext) string {
 	if ctx.Process != nil && ctx.Process.IsCacheConsumer() {
 		return ctx.Process.Name()
 	}

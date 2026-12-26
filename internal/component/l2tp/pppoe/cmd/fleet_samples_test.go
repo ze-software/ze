@@ -17,7 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/cmd/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -98,7 +98,7 @@ func TestFleetSourcePPPoESchemaAndRegistration(t *testing.T) {
 	require.True(t, l2tpNode.Hidden)
 
 	found := false
-	for _, reg := range pluginserver.AllBuiltinRPCs() {
+	for _, reg := range plugindispatch.AllBuiltinRPCs() {
 		if reg.WireMethod == wireFleetSourcePPPoE {
 			found = true
 			require.NotNil(t, reg.Handler)

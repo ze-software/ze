@@ -15,7 +15,7 @@ package rpki
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -38,13 +38,13 @@ const (
 const wireShowRPKI = "ze-bgp:show-rpki"
 
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod:    wireShowRPKI,
 			Handler:       forwardShowRPKI,
 			PluginCommand: commandShowRPKI,
 		},
-		pluginserver.RPCRegistration{
+		plugindispatch.RPCRegistration{
 			WireMethod:    wireRequestRPKIValidate,
 			Handler:       forwardRequestRPKIValidate,
 			PluginCommand: cmdRequestRPKIValidate,
@@ -58,7 +58,7 @@ func init() {
 // view word into its pipe, and refuses every other word before this runs. The declared operations travel with the
 // context (CommandContext.PipeOperations). It MUST forward, never dispatch:
 // dispatching the same command string would route it straight back here.
-func forwardShowRPKI(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func forwardShowRPKI(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	dispatcher := ctx.Dispatcher()
 	if dispatcher == nil {
 		return plugin.OperatorErrorResponse(opererr.New(
@@ -74,7 +74,7 @@ func forwardShowRPKI(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) 
 // the order validateCommand reads them, never the words as typed. It MUST
 // forward, never dispatch: dispatching the same command string would route it
 // straight back here.
-func forwardRequestRPKIValidate(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardRequestRPKIValidate(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	prefix, found := validated.Value(leafValidatePrefix)
 	if !found {
 		return plugin.OperatorErrorResponse(opererr.New(

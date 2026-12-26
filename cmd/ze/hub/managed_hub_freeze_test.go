@@ -21,7 +21,7 @@ import (
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -46,7 +46,7 @@ const (
 // text to import.
 func hubFreezeImport(t *testing.T) func(name, text string) *zePlugin.Response {
 	t.Helper()
-	for _, registration := range pluginserver.AllBuiltinRPCs() {
+	for _, registration := range plugindispatch.AllBuiltinRPCs() {
 		if registration.WireMethod != hubFreezeImportMethod {
 			continue
 		}
@@ -62,7 +62,7 @@ func hubFreezeImport(t *testing.T) func(name, text string) *zePlugin.Response {
 			}
 			validated, err := command.ValidateArgs([]string{"name", name, "content", base64.StdEncoding.EncodeToString([]byte(text))}, defs, nil)
 			require.NoError(t, err)
-			response, err := handler(&pluginserver.CommandContext{}, validated)
+			response, err := handler(&plugindispatch.CommandContext{}, validated)
 			require.NoError(t, err)
 			return response
 		}

@@ -5,7 +5,7 @@ package peer
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func init() {
@@ -17,12 +17,12 @@ func init() {
 		{resetPath + " peer-group soft out", "ze-bgp:reset-group-soft-out", resetGroup, []resetDirection{resetOut}},
 		{resetPath + " peer-group soft both", "ze-bgp:reset-group-soft-both", resetGroup, []resetDirection{resetIn, resetOut}},
 	} {
-		pluginserver.RegisterRPCs(pluginserver.RPCRegistration{WireMethod: declaration.method, Handler: declaration.handle})
+		plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{WireMethod: declaration.method, Handler: declaration.handle})
 		command.RegisterShape([]string{declaration.path}, command.ShapeTab)
 		command.RegisterColumns([]string{declaration.path}, command.ColumnOrder{
 			fieldPeer, fieldName, fieldGroup, fieldAction, resetFieldResult, resetFieldReason,
 		})
 	}
-	pluginserver.RegisterRPCs(pluginserver.RPCRegistration{WireMethod: "ze-bgp:rib-replay-destination",
+	plugindispatch.RegisterRPCs(plugindispatch.RPCRegistration{WireMethod: "ze-bgp:rib-replay-destination",
 		Handler: refuseDirectReplay, PluginCommand: boundReplayPath})
 }

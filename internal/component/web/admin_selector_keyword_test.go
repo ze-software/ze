@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestAdminExecuteSelectorFieldReachesTheCommand asks whether the selector an
@@ -36,14 +36,14 @@ func TestAdminExecuteSelectorFieldReachesTheCommand(t *testing.T) {
 			"demo": {Name: "demo", WireMethod: "ze-test:clear-demo", ArgDefs: []command.ArgDef{selector}},
 		}},
 	}}
-	d := pluginserver.NewDispatcher()
+	d := plugindispatch.NewDispatcher()
 	var peers []string
-	require.NoError(t, d.RegisterWithOptions("clear demo", func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, d.RegisterWithOptions("clear demo", func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		peers = append(peers, ctx.PeerSelector())
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"cleared": true}), nil
-	}, "Clear one table", pluginserver.RegisterOptions{RequiresSelector: true, ArgDefs: []command.ArgDef{selector}}))
+	}, "Clear one table", plugindispatch.RegisterOptions{RequiresSelector: true, ArgDefs: []command.ArgDef{selector}}))
 	handler := HandleAdminExecute(renderer, func(_ context.Context, _ plugin.CallerIdentity, input string) (*plugin.Response, error) {
-		return d.Dispatch(&pluginserver.CommandContext{}, input)
+		return d.Dispatch(&plugindispatch.CommandContext{}, input)
 	}, StaticCommandTree(tree))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/admin/clear/demo", strings.NewReader("selector=192.0.2.7"))

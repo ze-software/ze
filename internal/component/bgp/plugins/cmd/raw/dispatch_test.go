@@ -7,14 +7,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // newDispatchContext creates a CommandContext with all init()-registered RPCs,
 // simulating the production dispatch chain, and states who issued the command.
-func newDispatchContext(reactor plugin.ReactorLifecycle, sender plugin.Sender) *pluginserver.CommandContext {
+func newDispatchContext(reactor plugin.ReactorLifecycle, sender plugin.Sender) *plugindispatch.CommandContext {
 	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
-	return &pluginserver.CommandContext{Server: server, Sender: sender}
+	return &plugindispatch.CommandContext{Server: server, Sender: sender}
 }
 
 // TestDispatchBGPPeerRaw verifies "send bgp <selector> raw" dispatches correctly, and

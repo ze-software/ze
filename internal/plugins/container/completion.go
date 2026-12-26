@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/configvalue"
 )
 
@@ -18,7 +18,7 @@ const helpContainerInstance = "Configured container instance"
 // completeContainerName offers configured container instance names from the
 // daemon's running config tree under container/instance.
 // Safe for concurrent use.
-func completeContainerName(s *pluginserver.Server, completed []string) []pluginserver.Completion {
+func completeContainerName(s plugindispatch.Runtime, completed []string) []plugindispatch.Completion {
 	if len(completed) > 0 {
 		if len(completed) != 1 {
 			return nil
@@ -28,8 +28,8 @@ func completeContainerName(s *pluginserver.Server, completed []string) []plugins
 		}
 	}
 	var tree map[string]any
-	if s != nil {
-		tree = configTreeFromAccessor(s)
+	if acc, ok := s.(interface{ ReactorAny() any }); ok {
+		tree = configTreeFromAccessor(acc)
 	}
 	if tree == nil {
 		tree = runningDaemonConfigTree()
@@ -57,7 +57,7 @@ func configTreeFromAccessor(accessor interface{ ReactorAny() any }) map[string]a
 	return config.ActiveConfigMap(reactor.GetConfigTree())
 }
 
-func containerCandidatesFromTree(tree map[string]any) []pluginserver.Completion {
+func containerCandidatesFromTree(tree map[string]any) []plugindispatch.Completion {
 	if tree == nil {
 		return nil
 	}
@@ -66,14 +66,14 @@ func containerCandidatesFromTree(tree map[string]any) []pluginserver.Completion 
 	if len(entries) == 0 {
 		return nil
 	}
-	out := make([]pluginserver.Completion, 0, len(entries))
+	out := make([]plugindispatch.Completion, 0, len(entries))
 	for _, entry := range entries {
-		out = append(out, pluginserver.Completion{
+		out = append(out, plugindispatch.Completion{
 			Value:     entry.Key,
 			ShortHelp: helpContainerInstance,
 		})
 	}
-	slices.SortFunc(out, func(a, b pluginserver.Completion) int {
+	slices.SortFunc(out, func(a, b plugindispatch.Completion) int {
 		return strings.Compare(a.Value, b.Value)
 	})
 	return out

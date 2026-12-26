@@ -15,8 +15,8 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -133,7 +133,7 @@ func TestRRStage4PayloadContractsAndRetiredRefusals(t *testing.T) {
 	_, _, err = rr.handleCommand("show rr status", nil, nil)
 	require.Error(t, err, "the plugin registers no command named show rr status and must refuse it")
 
-	resp, err := forwardShowRR(&pluginserver.CommandContext{}, commandtest.Args("bogus"))
+	resp, err := forwardShowRR(&plugindispatch.CommandContext{}, commandtest.Args("bogus"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "show rr does not take positional arguments")

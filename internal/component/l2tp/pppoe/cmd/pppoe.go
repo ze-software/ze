@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/yang" // register ze-pppoe-api.yang
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -48,7 +48,7 @@ const (
 // no access interface, starts idle and publishes nothing; a commit that
 // enables it starts discovery with no restart (pppoe.Subsystem startLocked,
 // docs/guide/pppoe.md).
-var serviceAbsence = pluginserver.SubsystemAbsence{
+var serviceAbsence = plugindispatch.SubsystemAbsence{
 	Problem:       "pppoe: subsystem not running",
 	Subject:       "PPPoE",
 	StatusCommand: "show pppoe",
@@ -62,10 +62,10 @@ var serviceAbsence = pluginserver.SubsystemAbsence{
 func init() {
 	registerFleetSourcePPPoE()
 	registerPPPoEDisplayMetadata()
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-summary", Handler: handleSummary},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-session", Handler: handleSession},
-		pluginserver.RPCRegistration{WireMethod: "ze-l2tp:pppoe-interfaces", Handler: handleInterfaces},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:pppoe-summary", Handler: handleSummary},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:pppoe-session", Handler: handleSession},
+		plugindispatch.RPCRegistration{WireMethod: "ze-l2tp:pppoe-interfaces", Handler: handleInterfaces},
 	)
 }
 
@@ -126,7 +126,7 @@ func registerPPPoEDisplayMetadata() {
 	})
 }
 
-func handleSummary(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSummary(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
 		return serviceAbsence.Response(ctx), nil
@@ -169,7 +169,7 @@ func listSessions(svc *pppoe.Subsystem) (*plugin.Response, error) {
 // session narrowed through `| limit id <id>`. The dispatcher judged the ID by
 // the pppoe-session-id kind before the handler runs, so the handler only
 // converts it.
-func handleSession(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleSession(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
 		return serviceAbsence.Response(ctx), nil
@@ -211,7 +211,7 @@ func handleSession(ctx *pluginserver.CommandContext, validated command.Validated
 	return jsonResponse("pppoe session", sessionJSON(&ss))
 }
 
-func handleInterfaces(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleInterfaces(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	svc := pppoe.LookupService()
 	if svc == nil {
 		return serviceAbsence.Response(ctx), nil

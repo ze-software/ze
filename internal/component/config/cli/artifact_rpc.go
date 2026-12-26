@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/artifact"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -103,8 +104,8 @@ const (
 	artifactFieldDigest = "digest"
 )
 
-func artifactHandler(operation artifactOperation) pluginserver.Handler {
-	return func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func artifactHandler(operation artifactOperation) plugindispatch.Handler {
+	return func(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		owner, err := artifactCommandOwner(ctx, args)
 		if err != nil {
 			return plugin.OperatorErrorResponse(opererr.Wrap(err, "The artifact operation could not start.", "No artifact was changed.", "Reconnect to the running daemon and retry")), nil
@@ -152,8 +153,8 @@ func artifactSingleRefusal(err error) *artifact.Refusal {
 
 // artifactResponseHandler preserves native warnings and failed verdict data.
 // Admission and failures are shared with ordinary artifact data operations.
-func artifactResponseHandler(operation func(*pluginserver.CommandContext, *artifact.Owner, command.ValidatedArgs) (*plugin.Response, error)) pluginserver.Handler {
-	return func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+func artifactResponseHandler(operation func(*plugindispatch.CommandContext, *artifact.Owner, command.ValidatedArgs) (*plugin.Response, error)) plugindispatch.Handler {
+	return func(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		owner, err := artifactCommandOwner(ctx, args)
 		if err != nil {
 			return artifactOperationFailure(err), nil
@@ -168,12 +169,16 @@ func artifactResponseHandler(operation func(*pluginserver.CommandContext, *artif
 
 // artifactCommandOwner validates the same closed input boundary before an
 // operation acquires any private lifetime, including a full-restore handoff.
-func artifactCommandOwner(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*artifact.Owner, error) {
+func artifactCommandOwner(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*artifact.Owner, error) {
 	if len(args.PositionalTokens()) != 0 {
 		return nil, opererr.New("The artifact command contains unexpected arguments.",
 			"Use the command's declared keywords and values; no artifact operation was started.", "ze help")
 	}
-	return serverArtifacts(ctx.Server)
+	srv, ok := ctx.Server.(*pluginserver.Server)
+	if !ok {
+		return serverArtifacts(nil)
+	}
+	return serverArtifacts(srv)
 }
 
 func artifactValue(args command.ValidatedArgs, name string) string {

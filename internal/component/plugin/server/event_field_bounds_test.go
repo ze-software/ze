@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -29,13 +30,13 @@ func TestEnsureRollbackLongErrorStillRaises(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 
-	create := func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	create := func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"created": true}}, nil
 	}
-	remove := func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	remove := func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return nil, errors.New("netlink error: " + strings.Repeat("device busy, ", 160))
 	}
-	leaf := func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+	leaf := func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		return nil, errors.New("unit refused")
 	}
 	tree := &command.Node{Children: map[string]*command.Node{
@@ -52,17 +53,17 @@ func TestEnsureRollbackLongErrorStillRaises(t *testing.T) {
 			}},
 		}},
 	}}
-	chain := buildEnsureChain(tree, "interface create dummy name unit", map[string]Handler{
+	chain := dispatch.BuildEnsureChain(tree, "interface create dummy name unit", map[string]dispatch.Handler{
 		"test:create-dummy": create, "test:delete": remove,
 	})
 	require.Len(t, chain, 1)
 
-	_, err := wrapWithEnsureChain(leaf, chain)(nil, commandtest.Args())
+	_, err := dispatch.WrapWithEnsureChain(leaf, chain)(nil, commandtest.Args())
 	require.Error(t, err)
 
 	var found *report.Issue
 	for _, issue := range report.Errors(0) {
-		if issue.Code == CodeDoctorCommandEnsureRollbackFailed {
+		if issue.Code == dispatch.CodeDoctorCommandEnsureRollbackFailed {
 			found = &issue
 		}
 	}
@@ -143,14 +144,14 @@ func TestLongFixFallsBackToItsOwnList(t *testing.T) {
 	t.Cleanup(report.ResetForTest)
 
 	selector := strings.Repeat("x", report.FixMax)
-	step := &EnsureStep{
+	step := &dispatch.EnsureStep{
 		Path:         []string{"interface", "create", "dummy", "name"},
 		RollbackPath: []string{"interface", "delete", "name", selector},
 	}
 	ensureRollbackFailed(nil, step, errors.New("netlink error: device busy"))
 	var rollback *report.Issue
 	for _, issue := range report.Errors(0) {
-		if issue.Code == CodeDoctorCommandEnsureRollbackFailed {
+		if issue.Code == dispatch.CodeDoctorCommandEnsureRollbackFailed {
 			rollback = &issue
 		}
 	}

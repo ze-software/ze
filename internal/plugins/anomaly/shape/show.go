@@ -8,7 +8,7 @@ package shape
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 const cmdShowAnomalyShape = "show anomaly shape"
@@ -29,8 +29,8 @@ func init() {
 	})
 	command.RegisterAddressFields([]string{cmdShowAnomalyShape}, fieldArmed, fieldUnconfirmed, fieldWithdrawing, fieldRefused)
 
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-anomaly:show-shape",
 			Handler:    handleShowAnomalyShape,
 		},
@@ -43,7 +43,7 @@ func init() {
 // rule the firewall refused under "refused", and the reason under "error". Each is
 // absent when there is none. After the configuration is deleted, "enabled" is false, and the other keys
 // stay only while a removal was not confirmed.
-func handleShowAnomalyShape(_ *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+func handleShowAnomalyShape(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	unconfigured := &plugin.Response{
 		Status: plugin.StatusDone,
 		Data:   plugin.Map{fieldEnabled: false, fieldArmed: []string{}},

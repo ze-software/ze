@@ -24,7 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/resolve/irr"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -46,7 +46,7 @@ var readDelegationEntries = configuredDelegationEntries
 // handleRIRASN answers which registry holds one AS number. An AS number in no
 // delegated range and a table that could not be read are two different
 // answers, and this handler keeps them apart (ai/rules/principles.md).
-func handleRIRASN(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleRIRASN(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	asn, errResp := requireASN(args)
 	if errResp != nil {
@@ -80,7 +80,7 @@ func handleRIRASN(_ *pluginserver.CommandContext, validated command.ValidatedArg
 // Every registry MUST configure a valid url and usable source-address: an
 // omitted registry or a local file entry stops the refresh before any request
 // is sent, leaving the stored table untouched.
-func handleRIRRefresh(cc *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleRIRRefresh(cc *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) != 0 {
 		return errResponse("update resolve rir: unexpected arguments")
@@ -276,7 +276,7 @@ func parseUsableRIRSourceAddr(rawSource, rawURL string) (network.SourceAddress, 
 // configuredDelegationEntries answers the active delegation-source entries
 // committed under system rir, keyed by registry token, read from the config
 // tree as it stands NOW.
-func configuredDelegationEntries(cc *pluginserver.CommandContext) (map[string]system.RIRDelegationEntry, error) {
+func configuredDelegationEntries(cc *plugindispatch.CommandContext) (map[string]system.RIRDelegationEntry, error) {
 	none := map[string]system.RIRDelegationEntry{}
 
 	if cc == nil || cc.Server == nil {
@@ -307,7 +307,7 @@ func configuredDelegationEntries(cc *pluginserver.CommandContext) (map[string]sy
 
 // configuredDelegationSources answers the configured delegation-source URLs
 // keyed by registry token, retained for tests that check config-to-reader wiring.
-func configuredDelegationSources(cc *pluginserver.CommandContext) (map[string]string, error) {
+func configuredDelegationSources(cc *plugindispatch.CommandContext) (map[string]string, error) {
 	entries, err := readDelegationEntries(cc)
 	if err != nil {
 		return nil, err
@@ -324,7 +324,7 @@ func configuredDelegationSources(cc *pluginserver.CommandContext) (map[string]st
 // refreshContext answers the context the fetch runs under. A command arriving
 // over the trusted transport carries its own, and a direct call carries none:
 // the per-file timeout in the irr package bounds the run either way.
-func refreshContext(cc *pluginserver.CommandContext) context.Context {
+func refreshContext(cc *plugindispatch.CommandContext) context.Context {
 	if cc != nil && cc.RequestContext != nil {
 		return cc.RequestContext
 	}

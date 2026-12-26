@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -38,7 +39,7 @@ var errNoRunningConfig = errors.New("show config running: this daemon holds no r
 // response wraps the byte-pure masked configuration under "config" beside the
 // compiled config.ImpliedReport under "implied". Without `| implied`, the
 // answer stays the plain masked configuration map, byte-identical to before.
-func handleShowConfigRunning(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*zePlugin.Response, error) {
+func handleShowConfigRunning(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*zePlugin.Response, error) {
 	if ctx == nil {
 		return runningRefusal(errNoRunningConfig), nil
 	}
@@ -73,7 +74,9 @@ func handleShowConfigRunning(ctx *pluginserver.CommandContext, args command.Vali
 
 	opts := config.ImpliedOptions{}
 	if ctx.Server != nil {
-		opts.LiveEndpoints = ctx.Server.AutoLoadedEndpoints()
+		if srv, ok := ctx.Server.(*pluginserver.Server); ok && srv != nil {
+			opts.LiveEndpoints = srv.AutoLoadedEndpoints()
+		}
 		if dg := ctx.Server.DeliveryGraph(); dg != nil {
 			opts.LiveCompiled = dg.Compiled()
 		}

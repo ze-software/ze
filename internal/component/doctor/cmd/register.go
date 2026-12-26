@@ -4,7 +4,7 @@ package cmd
 
 import (
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // init registers show doctor, the daemon form of `ze doctor`: one handler over
@@ -12,8 +12,8 @@ import (
 // root, not a verb, so it carries no daemon path of its own; its local
 // registration names show doctor as that path (registry.Meta.DaemonPath).
 func init() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{
 			WireMethod: "ze-doctor:show-doctor",
 			Handler:    HandleDoctor,
 		},

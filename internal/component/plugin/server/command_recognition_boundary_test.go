@@ -8,6 +8,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -79,8 +80,8 @@ func TestSubsystemCommandMatchUsesWordBoundary(t *testing.T) {
 // command before a real pipe boundary. Rendering escapes and an unfinished
 // rendering quote belong to that surface, not the invocation scanner.
 func TestCommandRecognitionIgnoresRenderingEscapeGrammar(t *testing.T) {
-	dispatcher := NewDispatcher()
-	if err := dispatcher.Register("show recognition probe", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	dispatcher := dispatch.NewDispatcher()
+	if err := dispatcher.Register("show recognition probe", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
 	}, "Inspect recognition"); err != nil {
 		t.Fatal(err)
@@ -100,8 +101,8 @@ func TestCommandRecognitionIgnoresRenderingEscapeGrammar(t *testing.T) {
 // of the same boundary: an invalid invocation remains invalid, even when a
 // pipe-like character or a rendering suffix follows it.
 func TestCommandRecognitionRefusesCommandEscapeGrammar(t *testing.T) {
-	dispatcher := NewDispatcher()
-	if err := dispatcher.Register("show recognition probe", func(*CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
+	dispatcher := dispatch.NewDispatcher()
+	if err := dispatcher.Register("show recognition probe", func(*dispatch.CommandContext, command.ValidatedArgs) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
 	}, "Inspect recognition"); err != nil {
 		t.Fatal(err)

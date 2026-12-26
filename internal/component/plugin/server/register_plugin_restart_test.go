@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -93,7 +94,7 @@ func TestRestartRefusesPluginAReloadRemoved(t *testing.T) {
 	require.True(t, completionOffers(keptName),
 		"completion dropped a plugin that is still configured")
 
-	resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", removedName))
+	resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", removedName))
 	require.NotEqual(t, plugin.StatusDone, resp.Status,
 		"request plugin restart accepted a plugin whose reload removal became final")
 	require.Contains(t, resp.Error, "is not a configured plugin")

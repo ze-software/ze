@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
@@ -174,12 +175,12 @@ func peerInspectionPreviewError(cause error) (*plugin.Response, error) {
 // hides is neither matched nor listed, and a known peer that lacks a selected
 // family still answers no rows.
 func selectPeerEntries(
-	ctx *pluginserver.CommandContext,
+	ctx *plugindispatch.CommandContext,
 	selectors []peerLimit,
 	families []family.Family,
 	commandMessage string,
 ) ([]*sessionFactEntry, *plugin.Response, error) {
-	if _, resp, err := pluginserver.RequireBGP(ctx, noBGPToShow); err != nil {
+	if _, resp, err := plugindispatch.RequireBGP(ctx, noBGPToShow); err != nil {
 		return nil, resp, err
 	}
 
@@ -245,15 +246,26 @@ func buildSessionFactsResponse(entries []*sessionFactEntry) *plugin.Response {
 // collectAuthorizedSessionFacts returns the peers that the participant of
 // senderPath may see, and every peer for the operator.
 func collectAuthorizedSessionFacts(
-	ctx *pluginserver.CommandContext,
+	ctx *plugindispatch.CommandContext,
 	selectors []peerLimit,
 	families []family.Family,
 	isOperator bool,
 	senderPath string,
 ) ([]*sessionFactEntry, *plugin.Response, error) {
 	for attempt := range maxSnapshotRetries {
+		var srv *pluginserver.Server
 		if !isOperator {
-			if unsettled := ctx.Server.ConfigUnsettled(); unsettled != nil {
+			var ok bool
+			srv, ok = ctx.Server.(*pluginserver.Server)
+			if !ok {
+				errResp, err := peerInspectionMissingBusContextError()
+				return nil, errResp, err
+			}
+			if srv == nil {
+				errResp, err := peerInspectionMissingBusContextError()
+				return nil, errResp, err
+			}
+			if unsettled := srv.ConfigUnsettled(); unsettled != nil {
 				errResp, err := peerInspectionUnsettledError(unsettled)
 				return nil, errResp, err
 			}
@@ -262,8 +274,8 @@ func collectAuthorizedSessionFacts(
 		var genBefore uint64
 		var graphBefore *busgraph.DeliveryGraph
 		if !isOperator {
-			genBefore = ctx.Server.AppliedGen()
-			graphBefore = ctx.Server.DeliveryGraph()
+			genBefore = srv.AppliedGen()
+			graphBefore = srv.DeliveryGraph()
 			if graphBefore == nil {
 				errResp, err := peerInspectionMissingBusContextError()
 				return nil, errResp, err
@@ -313,18 +325,18 @@ func collectAuthorizedSessionFacts(
 					entries = append(entries, entry)
 				}
 			}
-			if unsettled := ctx.Server.ConfigUnsettled(); unsettled != nil {
+			if unsettled := srv.ConfigUnsettled(); unsettled != nil {
 				errResp, err := peerInspectionUnsettledError(unsettled)
 				return nil, errResp, err
 			}
-			if ctx.Server.AppliedGen() != genBefore {
+			if srv.AppliedGen() != genBefore {
 				if attempt+1 < maxSnapshotRetries {
 					continue
 				}
 				errResp, err := peerInspectionUnsettledError(pluginserver.ErrAppliedConfigChanged)
 				return nil, errResp, err
 			}
-			if ctx.Server.DeliveryGraph() != graphBefore {
+			if srv.DeliveryGraph() != graphBefore {
 				if attempt+1 < maxSnapshotRetries {
 					continue
 				}
@@ -334,7 +346,7 @@ func collectAuthorizedSessionFacts(
 			return entries, nil, nil
 		}
 
-		snap, err := ctx.Server.CaptureAppliedBusSnapshot(ctx, bgpevents.Namespace)
+		snap, err := srv.CaptureAppliedBusSnapshot(ctx, bgpevents.Namespace)
 		if err != nil {
 			errResp, opErr := peerInspectionUnsettledError(err)
 			return nil, errResp, opErr

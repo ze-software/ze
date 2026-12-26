@@ -20,7 +20,7 @@ import (
 	// Blank import registers the ipv4/flow family + in-process NLRI encoder so the
 	// registry-seam path in handleAnnounceFlowspec (encodeFlowspecNLRI) resolves.
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/nlri/flowspec"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/selector"
 )
@@ -260,7 +260,7 @@ func TestHandleAnnounceFlowspec(t *testing.T) {
 	// NLRIBatch: correct family, a single flow NLRI, and next-hop self (required
 	// for the FlowSpec MP_REACH_NLRI). Covers rate-limit, discard, and v6.
 	reg := NewRegistry(func(*selector.Selector, bgptypes.NLRIBatch, plugin.Sender) error { return nil })
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 
 	cases := []struct {
 		name       string
@@ -307,7 +307,7 @@ func TestHandleAnnounceFlowspec(t *testing.T) {
 // described.
 func TestFlowspecActionAcceptsACommunity(t *testing.T) {
 	reg := NewRegistry(func(*selector.Selector, bgptypes.NLRIBatch, plugin.Sender) error { return nil })
-	ctx := &pluginserver.CommandContext{Sender: plugin.OperatorSender()}
+	ctx := &plugindispatch.CommandContext{Sender: plugin.OperatorSender()}
 
 	announce := func(t *testing.T, args []string) []byte {
 		t.Helper()
@@ -368,7 +368,7 @@ func TestFlowspecActionAcceptsACommunity(t *testing.T) {
 // rate limit, got a blackhole, and was told the command was done.
 func TestAnnounceRefusesAWordAfterTheOptions(t *testing.T) {
 	reg := NewRegistry(func(*selector.Selector, bgptypes.NLRIBatch, plugin.Sender) error { return nil })
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 
 	for _, tc := range []struct {
 		name  string
@@ -427,7 +427,7 @@ func TestAnnounceRefusesAWordAfterTheOptions(t *testing.T) {
 // PREVENTS: a refusal wide enough to reject the grammar it is guarding.
 func TestAnnounceReadsEveryTrailingOption(t *testing.T) {
 	reg := NewRegistry(func(*selector.Selector, bgptypes.NLRIBatch, plugin.Sender) error { return nil })
-	ctx := &pluginserver.CommandContext{Sender: plugin.OperatorSender()}
+	ctx := &plugindispatch.CommandContext{Sender: plugin.OperatorSender()}
 	const prefix = "1.1.1.1/32"
 
 	for _, tc := range []struct {
@@ -691,7 +691,7 @@ func TestWithdrawEveryWithSelector(t *testing.T) {
 // which would put it in the field's first slot.
 func TestHandleAnnounceUnicastRejectsLinkLocalNextHop(t *testing.T) {
 	reg := NewRegistry(func(*selector.Selector, bgptypes.NLRIBatch, plugin.Sender) error { return nil })
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 	rctr := &captureReactor{}
 
 	_, err := handleAnnounceUnicast(ctx, rctr, reg, []string{"2001:db8:1::1/128", "next-hop", "fe80::cafe"})
@@ -708,7 +708,7 @@ func TestHandleAnnounceUnicastRejectsLinkLocalNextHop(t *testing.T) {
 // correct.
 func TestHandleAnnounceUnicastAcceptsGlobalNextHop(t *testing.T) {
 	reg := NewRegistry(func(*selector.Selector, bgptypes.NLRIBatch, plugin.Sender) error { return nil })
-	ctx := &pluginserver.CommandContext{}
+	ctx := &plugindispatch.CommandContext{}
 
 	cases := []struct {
 		nextHop string
@@ -746,7 +746,7 @@ func TestHandleAnnounceUnicastAcceptsGlobalNextHop(t *testing.T) {
 // it, so a test that calls the registry directly is green against the defect.
 func TestAnnounceForWithoutATagStillExpires(t *testing.T) {
 	reg := NewRegistry(func(*selector.Selector, bgptypes.NLRIBatch, plugin.Sender) error { return nil })
-	ctx := &pluginserver.CommandContext{Sender: plugin.OperatorSender()}
+	ctx := &plugindispatch.CommandContext{Sender: plugin.OperatorSender()}
 	rctr := &captureReactor{}
 
 	resp, err := handleAnnounceFlowspec(ctx, rctr, reg,

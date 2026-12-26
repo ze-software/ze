@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -187,7 +188,7 @@ func dispatchDocument(t *testing.T, server *pluginserver.Server, line string) []
 
 func dispatchLine(t *testing.T, server *pluginserver.Server, line string) *plugin.Response {
 	t.Helper()
-	ctx := &pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}
+	ctx := &plugindispatch.CommandContext{Server: server, Sender: plugin.OperatorSender()}
 	response, err := server.Dispatcher().Dispatch(ctx, line)
 	require.NoError(t, err)
 	require.NotNil(t, response)

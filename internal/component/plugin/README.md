@@ -1,6 +1,6 @@
 # Plugin Infrastructure (internal/component/plugin)
 
-Owns Ze's plugin host infrastructure: compile-time plugin registration (`registry`), generated composition root (`all`), internal/external process lifecycle and event delivery (`process`), hub server with 5-stage startup handshake, command dispatcher, and engine-op registry (`server`), `ze.PluginManager` (`manager`), protocol `Coordinator`, Unix-socket IPC (`ipc`), shared plugin CLI (`cli`), Stage 1 declaration conformance checker (`conformance`), bounded async issue-reporting queue (`issuequeue`), binary-readiness doctor checks (`doctor`), and plugin YANG schema (`yang`). Does not own the public SDK/wire types (`pkg/plugin/sdk`, `pkg/plugin/rpc`, `pkg/ze`) or individual plugins (`internal/plugins/`, `internal/component/bgp/plugins/`).
+Owns Ze's plugin host infrastructure: compile-time plugin registration (`registry`), generated composition root (`all`), pure bus filter compilation and delivery graphs (`busgraph`), offline Stage-1 declaration validation and schema registry (`stage1`), command dispatcher, RPC/streaming/interactive/completion/provider registries (`dispatch`), internal/external process lifecycle and event delivery (`process`), hub server with 5-stage startup handshake, config reload, and engine-op registry (`server`), `ze.PluginManager` (`manager`), protocol `Coordinator`, Unix-socket IPC (`ipc`), shared plugin CLI (`cli`), Stage 1 declaration conformance checker (`conformance`), bounded async issue-reporting queue (`issuequeue`), binary-readiness doctor checks (`doctor`), and plugin YANG schema (`yang`). Does not own the public SDK/wire types (`pkg/plugin/sdk`, `pkg/plugin/rpc`, `pkg/ze`) or individual plugins (`internal/plugins/`, `internal/component/bgp/plugins/`).
 
 ## Primary design document (read first)
 
@@ -38,12 +38,13 @@ Owns Ze's plugin host infrastructure: compile-time plugin registration (`registr
 - `busgraph` -- Pure bus filter compiler, tag interner, runtime tag matchers, immutable `CompiledBus`/`DeliveryGraph`, and peer dissemination ownership resolver/validator
 - `cli` -- Shared plugin CLI framework (`PluginConfig`, `RunPlugin`) for dispatch and configuration
 - `conformance` -- Stage 1 external-plugin conformance checker and `show plugin conformance run` command
+- `dispatch` -- Command `Dispatcher`, `CommandContext`, `Runtime` interface, `RPCRegistration`/`RegisterRPCs`, streaming/interactive/monitor-provider/completion registries, ensure-exists chains, local-data bridge, provider forwarding/finishing, pending-request tracker, and subsystem absence/refusal types (zero import of `plugin/server` or `bgp/*`)
 - `doctor` -- Doctor check verifying configured external plugin binaries are present and runnable
 - `ipc` -- Unix socket pairs and typed IPC helpers for engine-plugin communication
 - `issuequeue` -- Bounded asynchronous queue forwarding plugin `RaiseIssue` and `ClearIssue` calls to the daemon report bus
 - `manager` -- `ze.PluginManager` implementation coordinating plugin startup, reload, and shutdown
 - `process` -- Internal and external plugin process lifecycle, respawn policy, and per-process event delivery pipelines
 - `registry` -- Compile-time `Registration` registry, sealing, deep-clone accessors, and cycle-avoiding interfaces
-- `server` -- Hub server managing plugin connections, 5-stage handshake, engine-op dispatch, command routing (a line that selects a protocol provider is forwarded, once authorized as read, to the provider's hidden command: an engine-side RPC handler first, then a plugin command, and the finisher the command's owner registered completes the answer), config reload, and live support modules
+- `server` -- Hub server managing plugin connections, 5-stage handshake, engine-op dispatch, EventBus/DirectBridge delivery, thin delivery-graph/dissemination/command-dispatch wrappers, config reload, and live support modules
 - `stage1` -- Offline Stage-1 declaration validation (`stage1Checks`, `JudgeDeclaration`, pure declaration validators), early Stage-1 declaration reader (`HoldDeclaredPlugins`), YANG `SchemaRegistry`, external config root tracking (`ExternalConfigRoots`), and external schema reporting
 - `yang` -- Embedded and registered YANG configuration schema (`ze-plugin-conf`) for plugin bus endpoints

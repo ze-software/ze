@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 // TestGeneratedToolMixedArgumentsNeverEnableFalseFlags counts actual handler
@@ -26,10 +26,10 @@ func TestGeneratedToolMixedArgumentsNeverEnableFalseFlags(t *testing.T) {
 		commandtest.Must(command.NewEnumArg("enabled", []string{"true", "false"}, command.ArgOptions{})),
 		commandtest.Must(command.NewStringArg("label", nil, nil, command.ArgOptions{})),
 	}
-	dispatcher := pluginserver.NewDispatcher()
+	dispatcher := plugindispatch.NewDispatcher()
 	calls, forced := 0, 0
 	var selected, enabled, label string
-	require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
+	require.NoError(t, dispatcher.RegisterWithOptions(path, func(ctx *plugindispatch.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 		calls++
 		if args.Flag("force") {
 			forced++
@@ -38,15 +38,15 @@ func TestGeneratedToolMixedArgumentsNeverEnableFalseFlags(t *testing.T) {
 		enabled, _ = args.Value("enabled")
 		label, _ = args.Value("label")
 		return plugin.NewResponse(plugin.StatusDone, plugin.Map{"id": selected}), nil
-	}, "Apply fixture", pluginserver.RegisterOptions{ArgDefs: defs}))
-	response, err := dispatcher.Dispatch(&pluginserver.CommandContext{}, path+" id 7 force enabled false label original")
+	}, "Apply fixture", plugindispatch.RegisterOptions{ArgDefs: defs}))
+	response, err := dispatcher.Dispatch(&plugindispatch.CommandContext{}, path+" id 7 force enabled false label original")
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status)
 	require.Equal(t, 1, calls)
 	require.Equal(t, 1, forced)
 	s := &server{
 		dispatch: func(_ context.Context, _ plugin.CallerIdentity, input string) (*plugin.Response, error) {
-			return dispatcher.Dispatch(&pluginserver.CommandContext{}, input)
+			return dispatcher.Dispatch(&plugindispatch.CommandContext{}, input)
 		},
 		commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{{Name: path, Params: []ParamInfo{

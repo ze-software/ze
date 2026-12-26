@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -71,9 +71,9 @@ type fleetAlarmHistoryPageDoc struct {
 }
 
 func registerAlarmCommands() {
-	pluginserver.RegisterRPCs(
-		pluginserver.RPCRegistration{WireMethod: wireFleetAlarm, Handler: handleFleetAlarm},
-		pluginserver.RPCRegistration{WireMethod: wireFleetAlarmHistory, Handler: handleFleetAlarmHistory},
+	plugindispatch.RegisterRPCs(
+		plugindispatch.RPCRegistration{WireMethod: wireFleetAlarm, Handler: handleFleetAlarm},
+		plugindispatch.RPCRegistration{WireMethod: wireFleetAlarmHistory, Handler: handleFleetAlarmHistory},
 	)
 
 	command.RegisterChildBoundary(fleetAlarmPath)
@@ -142,7 +142,7 @@ var fleetAlarmLimitKeys = newLimitKeySet(pipeOpSeverity,
 	limitExample(pipeOpSeverity, valueKindAlarmSeverity, alarmSeverityExample),
 )
 
-func handleFleetAlarm(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetAlarm(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	query, refusal := parseAlarmListPipeQuery(validated.PipeOperations())
 	if refusal != nil {
 		return refusal, nil
@@ -168,7 +168,7 @@ func handleFleetAlarm(ctx *pluginserver.CommandContext, validated command.Valida
 	return plugin.NewResponse(plugin.StatusDone, fleetAlarmPageDoc{AlarmListPage: page}), nil
 }
 
-func handleFleetAlarmHistory(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleFleetAlarmHistory(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	query, refusal := parseAlarmHistoryPipeQuery(validated.PipeOperations())
 	if refusal != nil {
 		return refusal, nil

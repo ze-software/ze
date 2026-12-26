@@ -103,9 +103,9 @@ copy of them. The four IS-IS counters are its prefix counters there.
 
 <!-- source: internal/plugins/isis/show_rib_provider.go -- ribProvider, showRIBProvider, parseRIBProviderQuery, ribProviderAnswer, appendRIBRowsForScope, ribPrefixCounters -->
 <!-- source: internal/plugins/isis/cmd_show.go -- forwardShowRIBProvider -->
-<!-- source: internal/component/plugin/server/provider_forward.go -- Dispatcher.forwardToProvider, withoutProviderSelection -->
+<!-- source: internal/component/plugin/dispatch/provider_forward.go -- Dispatcher.forwardToProvider, withoutProviderSelection -->
 <!-- source: internal/component/sysrib/show_rib_pipes.go -- showRIBPipeDecls -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch, CommandContext.RendersResidualChain -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch, CommandContext.RendersResidualChain -->
 <!-- source: internal/plugins/isis/register.go -- registerISIS, commandDecls -->
 
 ## Decision: no per-component API YANG module

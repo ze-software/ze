@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
@@ -16,7 +17,7 @@ var errUpdateResultWithdrawal = errors.New("withdraw transport unavailable")
 // An accepted announcement remains counted when a later withdrawal fails.
 func TestUpdateRouteFailureKeepsEarlierCounts(t *testing.T) {
 	reactor := &mockReactorBatch{withdrawError: errUpdateResultWithdrawal}
-	ctx := &pluginserver.CommandContext{Server: mustNewServer(&pluginserver.ServerConfig{}, reactor), Peer: "192.0.2.7"}
+	ctx := &plugindispatch.CommandContext{Server: mustNewServer(&pluginserver.ServerConfig{}, reactor), Peer: "192.0.2.7"}
 	resp, err := handleUpdateText(ctx, []string{"nhop", "self", "nlri", "add", "10.0.0.0/24", "del", "10.0.1.0/24"})
 	require.ErrorIs(t, err, errUpdateResultWithdrawal)
 	require.NotNil(t, resp, "the failing command still returns its answer")

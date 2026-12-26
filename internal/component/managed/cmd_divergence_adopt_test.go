@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/pkg/fleet"
 )
@@ -343,7 +343,7 @@ func TestAdoptLocalOnStoppedHubRefused(t *testing.T) {
 // PREVENTS: an adopt path whose verb a read-only operator reaches.
 // MUTATION: register adopt under the show verb: the first assertion goes red.
 func TestAdoptIsAnEditCommand(t *testing.T) {
-	assert.False(t, pluginserver.IsReadOnlyPath(pathDivergenceAdopt), "adopt changes what the hub serves")
-	assert.True(t, pluginserver.IsReadOnlyPath(pathDivergenceShow))
-	assert.True(t, pluginserver.IsReadOnlyPath(pathDivergenceList))
+	assert.False(t, plugindispatch.IsReadOnlyPath(pathDivergenceAdopt), "adopt changes what the hub serves")
+	assert.True(t, plugindispatch.IsReadOnlyPath(pathDivergenceShow))
+	assert.True(t, plugindispatch.IsReadOnlyPath(pathDivergenceList))
 }

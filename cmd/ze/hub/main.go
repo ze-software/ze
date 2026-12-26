@@ -50,6 +50,7 @@ import (
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -446,7 +447,7 @@ func printPluginStartupFailure(err error) {
 
 // Both service owners report a defective linked command when it stops startup.
 func reportBuiltinPeerGuardFailure(err error) bool {
-	if !errors.Is(err, pluginserver.ErrSelectorLeafMissing) {
+	if !errors.Is(err, plugindispatch.ErrSelectorLeafMissing) {
 		return false
 	}
 	report.RaiseError("hub", diagnostic.CodeDoctorInternalDefect, "builtin commands", report.FitMessage(err.Error()))

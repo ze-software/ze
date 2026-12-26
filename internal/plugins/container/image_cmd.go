@@ -10,7 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -121,8 +121,8 @@ func imageCommandDecls() []sdk.CommandDecl {
 // its command to this plugin's process, internal or forked. A command whose
 // node declares leaves forwards the values bound to them (forwardLeaves), and
 // names the leaf its node declares for the word after its keyword.
-func imageCommandRPCs() []pluginserver.RPCRegistration {
-	return []pluginserver.RPCRegistration{
+func imageCommandRPCs() []plugindispatch.RPCRegistration {
+	return []plugindispatch.RPCRegistration{
 		{WireMethod: wireShowImageList, Handler: forwardToPlugin(cmdShowImageList), PluginCommand: cmdShowImageList},
 		{WireMethod: wireShowStore, Handler: forwardToPlugin(cmdShowStore), PluginCommand: cmdShowStore},
 		{WireMethod: wireShowVolumeList, Handler: forwardToPlugin(cmdShowVolumeList), PluginCommand: cmdShowVolumeList},
@@ -139,8 +139,8 @@ func imageCommandRPCs() []pluginserver.RPCRegistration {
 // forwardToPlugin answers the proxy of pluginCommand, whose node declares no
 // leaf: the dispatcher refused any word typed after it, so the judged tokens
 // are forwarded as they are.
-func forwardToPlugin(pluginCommand string) pluginserver.Handler {
-	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardToPlugin(pluginCommand string) plugindispatch.Handler {
+	return func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		return forwardArgs(ctx, pluginCommand, validated.Tokens())
 	}
 }
@@ -150,8 +150,8 @@ func forwardToPlugin(pluginCommand string) pluginserver.Handler {
 // dispatcher bound to them, never the words as typed, so the plugin's process
 // reads each value at a fixed place whatever order the operator typed the
 // leaves in.
-func forwardLeaves(pluginCommand, leaf string) pluginserver.Handler {
-	return func(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func forwardLeaves(pluginCommand, leaf string) plugindispatch.Handler {
+	return func(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 		args, refusal := forwardedArgs(pluginCommand, leaf, validated)
 		if refusal != nil {
 			return plugin.OperatorErrorResponse(refusal), nil
@@ -164,7 +164,7 @@ func forwardLeaves(pluginCommand, leaf string) pluginserver.Handler {
 //
 // It MUST forward, never dispatch: dispatching the same command string would
 // route it straight back to the proxy and recurse.
-func forwardArgs(ctx *pluginserver.CommandContext, pluginCommand string, args []string) (*plugin.Response, error) {
+func forwardArgs(ctx *plugindispatch.CommandContext, pluginCommand string, args []string) (*plugin.Response, error) {
 	dispatcher := ctx.Dispatcher()
 	if dispatcher == nil {
 		return plugin.OperatorErrorResponse(opererr.New(

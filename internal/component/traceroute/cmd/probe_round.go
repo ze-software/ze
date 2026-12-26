@@ -13,7 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/probe"
 )
 
@@ -68,7 +68,7 @@ func roundArgsOf(validated command.ValidatedArgs, maxHops int) (probeRoundArgs, 
 // handler of `show probe-round` (ze-traceroute:show-probe-round). Its probes
 // value is read here, before the target, and not by roundArgsOf, because
 // `monitor traceroute` takes no probes.
-func handleProbeRound(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+func handleProbeRound(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	probes := defaultHopProbes
 	if value, typed := validated.Keyed(leafProbes); typed {
 		var err error

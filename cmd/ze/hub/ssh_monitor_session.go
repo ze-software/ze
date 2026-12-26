@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	zessh "github.com/ze-software/ze/internal/component/ssh"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -60,7 +61,7 @@ var errLiveViewNoDispatcher = opererr.New("the live view did not open",
 // A command that registers a MonitorProvider is presented full-screen by that
 // provider rather than as lines, after the same admission, with the
 // operations the monitor declares on its context.
-func sshMonitorSessionFactory(apiServer *pluginserver.Server, d *pluginserver.Dispatcher) zessh.MonitorSessionFactory {
+func sshMonitorSessionFactory(apiServer *pluginserver.Server, d *plugindispatch.Dispatcher) zessh.MonitorSessionFactory {
 	return func(username, remoteAddr string, authorizer plugin.Authorizer) contract.MonitorFactory {
 		return func(ctx context.Context, input string) (*contract.MonitorSession, error) {
 			caller := sshStreamCaller(ctx, apiServer, username, remoteAddr, authorizer)
@@ -68,7 +69,7 @@ func sshMonitorSessionFactory(apiServer *pluginserver.Server, d *pluginserver.Di
 			if err != nil {
 				return nil, err
 			}
-			if provider, _ := pluginserver.GetMonitorProvider(stream.line.Command()); provider != nil {
+			if provider, _ := plugindispatch.GetMonitorProvider(stream.line.Command()); provider != nil {
 				return startProviderMonitorSession(ctx, provider, stream)
 			}
 			presentation, err := presentMonitorSession(input)
@@ -94,7 +95,7 @@ type monitorSessionPresentation struct {
 // monitor event formatter registered (a build without the BGP monitor), an
 // event is shown as the daemon handed it.
 func presentMonitorSession(input string) (monitorSessionPresentation, error) {
-	formatter := pluginserver.MonitorEventFormatter()
+	formatter := plugindispatch.MonitorEventFormatter()
 	if formatter == nil {
 		formatter = func(event string) string { return event }
 	}
@@ -161,7 +162,7 @@ func isAILiveViewKey(key string) bool {
 // admitSSHAILiveView accounts and authorizes a typed request ai prompt or
 // request ai chat line under edit RBAC rules (VerbRequest is RoleAction),
 // failing closed with the denying profile name before the view opens.
-func admitSSHAILiveView(d *pluginserver.Dispatcher, caller *pluginserver.CommandContext, username, remoteAddr string, authorizer plugin.Authorizer, prefix, line string) (func(), error) {
+func admitSSHAILiveView(d *plugindispatch.Dispatcher, caller *plugindispatch.CommandContext, username, remoteAddr string, authorizer plugin.Authorizer, prefix, line string) (func(), error) {
 	end := d.BeginAccounting(caller, line)
 	allowed, denyingProfile := authorizeAIAction(&aiSessionContext{
 		Username:   username,
@@ -181,7 +182,7 @@ func admitSSHAILiveView(d *pluginserver.Dispatcher, caller *pluginserver.Command
 // (command.PipeOperationsFromContext). The accounting interval the admission
 // opened closes when the session is canceled, or at once when the provider
 // refuses.
-func startProviderMonitorSession(ctx context.Context, provider *pluginserver.MonitorProvider, stream *sshAdmittedStream) (*contract.MonitorSession, error) {
+func startProviderMonitorSession(ctx context.Context, provider *plugindispatch.MonitorProvider, stream *sshAdmittedStream) (*contract.MonitorSession, error) {
 	providerCtx := command.ContextWithPipeOperations(ctx, stream.args.PipeOperations())
 	providerCtx = command.ContextWithInstance(providerCtx, stream.args.Instance())
 	events, render, cancel, err := provider.CreateFn(providerCtx, stream.args.Tokens())

@@ -12,6 +12,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
@@ -70,7 +71,7 @@ func TestOperatorRegistryCapturesAcceptedRetirement(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, host.StartWithContext(t.Context()))
 	t.Cleanup(host.Stop)
-	ctx := &pluginserver.CommandContext{Server: host, Sender: plugin.OperatorSender()}
+	ctx := &plugindispatch.CommandContext{Server: host, Sender: plugin.OperatorSender()}
 	registryMu.Lock()
 	previous := globalRegistry
 	globalRegistry = nil

@@ -26,7 +26,7 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/pkg/fleet"
 )
@@ -134,7 +134,7 @@ func TestFleetAuditCommandRegistrationAndCompletion(t *testing.T) {
 // PREVENTS: nil-pointer panics or silent empty responses when not serving.
 func TestShowFleetAuditNotServingRefusal(t *testing.T) {
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	resp, err := dispatchWithContext(t, server, ctx, fleetAuditPath)
 	require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestShowFleetAuditPipeValidationRefusals(t *testing.T) {
 	base := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	startAuditCommandsServer(t, newTestStepClock(base), testAuditDeviceEdge, testAuditDeviceCore)
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	refusals := []struct {
 		line string
@@ -254,7 +254,7 @@ func TestShowFleetAuditQueryFiltersAndGenericPipes(t *testing.T) {
 	clk := newTestStepClock(base)
 	srv, addr := startAuditCommandsServer(t, clk, testAuditDeviceEdge, testAuditDeviceCore)
 	server := registryDispatcher(t)
-	ctx := &pluginserver.CommandContext{Server: server}
+	ctx := &plugindispatch.CommandContext{Server: server}
 
 	type fleetAuditEnvelope struct {
 		Entries []fleetAuditRow `json:"entries"`
@@ -391,7 +391,7 @@ func TestShowFleetAuditPerDeviceAuthorization(t *testing.T) {
 
 	server := registryDispatcher(t)
 	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: buildAuditScopeTestStore()})
-	edgeCtx := &pluginserver.CommandContext{Server: server, Username: "edge-op"}
+	edgeCtx := &plugindispatch.CommandContext{Server: server, Username: "edge-op"}
 
 	type fleetAuditEnvelope struct {
 		Entries []fleetAuditRow `json:"entries"`
