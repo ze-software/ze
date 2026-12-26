@@ -23,14 +23,16 @@ package hub
 
 import (
 	"context"
+	"net"
 
 	"github.com/ze-software/ze/internal/component/api"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
-	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // resolveAPIListeners resolves each API transport's enable flag, effective
@@ -84,60 +86,49 @@ func planAPIListenersForStart(tree *zeconfig.Tree, excludedBlocks map[string]boo
 	// address the block named, or served gRPC in clear while that token crossed
 	// the wire (ai/rules/protocol.md).
 	cfg, _ = zeconfig.ExtractAPISettings(tree)
+	in := listenerResolveInputs{
+		ExcludedBlocks: excludedBlocks,
+		Logger:         slogutil.Logger("api"),
+	}
 
-	if excludedBlocks[blockPathREST] {
+	if restEps, err := resolveServiceListeners(svcREST, tree, in); err != nil {
+		down = append(down, notStarted(serviceNameREST, asOperErr(err, serviceNameREST)))
+		cfg.RESTOn = false
+		cfg.REST = nil
+	} else if len(restEps) == 0 {
 		cfg.RESTOn = false
 		cfg.REST = nil
 	} else {
-		// START comes only from a transport that asks for a listener, so a block
-		// whose rest{} says nothing still means "config does not start REST".
-		// cfg.RESTOn carries the config half of that answer, and the enable
-		// variable below the environment half.
-		if env.IsEnabled("ze.api-server.rest.enabled") && !cfg.RESTOn {
-			cfg.RESTOn = true
-			// No rest{} block at all, so nothing named an address: bind the same
-			// default extractAPIServerList synthesizes for a transport that names
-			// no server.
-			if len(cfg.REST) == 0 {
-				cfg.REST = []zeconfig.APIListenConfig{{Host: zeconfig.APIDefaultHost, Port: zeconfig.APIDefaultRESTPort}}
-			}
-		}
-		if listen := env.Get("ze.api-server.rest.listen"); listen != "" && cfg.RESTOn {
-			host, port, problem := splitListenHostPort(serviceNameREST, "ze.api-server.rest.listen", listen, zeconfig.APIDefaultRESTListen)
-			if problem == nil {
-				// Env-var override replaces the config-provided list with one entry.
-				cfg.REST = []zeconfig.APIListenConfig{{Host: host, Port: port}}
-			} else {
-				down = append(down, notStarted(serviceNameREST, problem))
-				cfg.RESTOn = false
-				cfg.REST = nil
-			}
-		}
+		cfg.RESTOn = true
+		cfg.REST = endpointsToAPIListen(restEps)
 	}
 
-	if excludedBlocks[blockPathGRPC] {
+	if grpcEps, err := resolveServiceListeners(svcGRPC, tree, in); err != nil {
+		down = append(down, notStarted(serviceNameGRPC, asOperErr(err, serviceNameGRPC)))
+		cfg.GRPCOn = false
+		cfg.GRPC = nil
+	} else if len(grpcEps) == 0 {
 		cfg.GRPCOn = false
 		cfg.GRPC = nil
 	} else {
-		if env.IsEnabled("ze.api-server.grpc.enabled") && !cfg.GRPCOn {
-			cfg.GRPCOn = true
-			if len(cfg.GRPC) == 0 {
-				cfg.GRPC = []zeconfig.APIListenConfig{{Host: zeconfig.APIDefaultHost, Port: zeconfig.APIDefaultGRPCPort}}
-			}
-		}
-		if listen := env.Get("ze.api-server.grpc.listen"); listen != "" && cfg.GRPCOn {
-			host, port, problem := splitListenHostPort(serviceNameGRPC, "ze.api-server.grpc.listen", listen, zeconfig.APIDefaultGRPCListen)
-			if problem == nil {
-				cfg.GRPC = []zeconfig.APIListenConfig{{Host: host, Port: port}}
-			} else {
-				down = append(down, notStarted(serviceNameGRPC, problem))
-				cfg.GRPCOn = false
-				cfg.GRPC = nil
-			}
-		}
+		cfg.GRPCOn = true
+		cfg.GRPC = endpointsToAPIListen(grpcEps)
 	}
 
 	return cfg, cfg.RESTOn || cfg.GRPCOn, down
+}
+
+func endpointsToAPIListen(endpoints []vrfnet.Endpoint) []zeconfig.APIListenConfig {
+	out := make([]zeconfig.APIListenConfig, 0, len(endpoints))
+	for _, ep := range endpoints {
+		host, port, err := net.SplitHostPort(ep.Address())
+		if err != nil {
+			out = append(out, zeconfig.APIListenConfig{Host: ep.Address()})
+			continue
+		}
+		out = append(out, zeconfig.APIListenConfig{Host: host, Port: port})
+	}
+	return out
 }
 
 // apiGuardAddrs returns the addresses the API will actually bind: a transport

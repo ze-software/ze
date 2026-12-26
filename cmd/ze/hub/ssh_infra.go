@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -107,6 +108,9 @@ func (c *hubReactorCallbacks) FormatResponseData(data any) string {
 // only -- no zessh.
 type sshBuildInputs struct {
 	Config infra.SSHExtractedConfig
+	// Tree is the boot configuration tree used to diagnose default-listener
+	// bind conflicts under doctor-service-not-started (AC-25).
+	Tree *zeconfig.Tree
 	// Follower tells the listeners of a named network instance of their VRF
 	// device. It MUST outlive the server.
 	Follower *vrffollow.Follower

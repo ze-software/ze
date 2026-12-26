@@ -354,12 +354,17 @@ func (s *Server) Name() string {
 }
 
 // Address returns the listen address. If the server has bound to a port (e.g., port 0),
-// it returns the actual bound address. Otherwise returns the configured address.
+// it returns the actual bound address. When the server is running with all listeners
+// closed (after Reconfigure with an empty slice), it returns "". Before Start it returns
+// the configured address.
 func (s *Server) Address() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.listener != nil {
 		return s.listener.Addr().String()
+	}
+	if s.wish != nil && len(s.endpoints) == 0 {
+		return ""
 	}
 	return s.config.Listen
 }
@@ -703,9 +708,11 @@ func (s *Server) Addresses() []vrfnet.Endpoint {
 // Reconfigure moves the running server to endpoints, all or none. It binds
 // every added address before it closes any removed one, so on a bind failure
 // it closes what it bound and answers the error with the previous set still
-// serving; only then does it close the removed listeners. An empty list
-// is the built-in default, as at construction. It is the reload half of
-// Start: the hub's listener migration calls it (Reconfigurable,
+// serving; only then does it close the removed listeners. An empty slice closes
+// every open listener while keeping the server alive so a later commit or
+// rollback can reopen it; callers pass the default 127.0.0.1:2222 endpoint
+// explicitly when SSH is enabled with an empty server list. It is the reload
+// half of Start: the hub's listener migration calls it (Reconfigurable,
 // cmd/ze/hub/listener_migrate.go), and rolls back the services it already
 // moved when this one fails.
 //
@@ -727,13 +734,6 @@ func (s *Server) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) e
 		return errSSHServerNotRunning
 	}
 	target := slices.Clone(endpoints)
-	if len(target) == 0 {
-		fallback, err := defaultInstanceEndpoints(defaultListen)
-		if err != nil {
-			return err
-		}
-		target = fallback
-	}
 	if dup, ok := firstDuplicate(target); ok {
 		return fmt.Errorf("SSH listener %s is listed twice: remove one of the two entries", dup)
 	}

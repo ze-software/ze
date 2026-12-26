@@ -6,6 +6,7 @@
 package hub
 
 import (
+	"errors"
 	"io"
 	"sync/atomic"
 
@@ -15,9 +16,11 @@ import (
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 const (
@@ -361,11 +364,33 @@ func composeHubSourceAccessPolicies(prior, next *hubSourceAccessPolicies) *hubSo
 type webStartupPlan struct {
 	enabled           bool
 	addrs             []string
+	endpoints         []vrfnet.Endpoint
 	insecure          bool
 	certificate       string
 	authFollowsConfig bool
 	sourceAccess      *sourceaccess.Policy
 	down              []serviceNotStarted
+}
+
+// endpointAddrs extracts the host:port strings from endpoints in order.
+func endpointAddrs(endpoints []vrfnet.Endpoint) []string {
+	if len(endpoints) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(endpoints))
+	for _, ep := range endpoints {
+		out = append(out, ep.Address())
+	}
+	return out
+}
+
+func asOperErr(err error, service string) *opererr.Error {
+	if oe, ok := errors.AsType[*opererr.Error](err); ok {
+		return oe
+	}
+	return opererr.Wrap(err, "the "+service+" listener configuration is invalid",
+		"the "+service+" could not resolve its listen addresses",
+		"check the configured listen addresses or environment variables")
 }
 
 // planWebStartup resolves web startup from CLI flags, environment overrides,
@@ -379,68 +404,48 @@ func planWebStartup(tree *zeconfig.Tree, excludedBlocks map[string]bool, webList
 	}
 
 	var plan webStartupPlan
-	plan.enabled = webEnabled
 	plan.insecure = insecureWeb
 	plan.certificate = env.Get("ze.web.certificate")
-	if webListenAddr != "" {
-		plan.addrs = []string{webListenAddr}
-		plan.enabled = true
-	}
-
-	var webListenProblem *serviceNotStarted
-	if listen := env.Get("ze.web.listen"); listen != "" && len(plan.addrs) == 0 {
-		endpoints, parseErr := zeconfig.ParseCompoundListen(listen)
-		if parseErr == nil {
-			plan.addrs = make([]string, 0, len(endpoints))
-			for _, ep := range endpoints {
-				plan.addrs = append(plan.addrs, ep.String())
-			}
-			plan.enabled = true
-		} else {
-			rec := notStarted(serviceNameWeb, listenUnreadable(serviceNameWeb, "ze.web.listen", listen, "0.0.0.0:3443", parseErr))
-			webListenProblem = &rec
-		}
-	}
-	if env.IsEnabled("ze.web.enabled") && !plan.enabled {
-		plan.enabled = true
-	}
 	if env.IsEnabled("ze.web.insecure") && !plan.insecure {
 		plan.insecure = true
 	}
 
-	if webCfg, ok := zeconfig.ExtractWebConfig(tree); ok {
-		if len(plan.addrs) == 0 {
-			plan.addrs = endpointsToAddrs(webCfg.Servers)
-			plan.insecure = webCfg.Insecure
-			plan.authFollowsConfig = true
-		}
-		plan.enabled = true
+	hasListenOverride := webListenAddr != "" || env.Get("ze.web.listen") != ""
+	if webCfg, ok := zeconfig.ExtractWebConfig(tree); ok && !hasListenOverride {
+		plan.insecure = webCfg.Insecure
+		plan.authFollowsConfig = true
 	}
+
+	endpoints, resolveErr := resolveServiceListeners(svcWeb, tree, listenerResolveInputs{
+		WebEnabled:     webEnabled,
+		WebListenAddr:  webListenAddr,
+		ExcludedBlocks: excludedBlocks,
+		Logger:         slogutil.Logger("web"),
+	})
+	if resolveErr != nil {
+		plan.down = append(plan.down, notStarted(serviceNameWeb, asOperErr(resolveErr, serviceNameWeb)))
+		return plan
+	}
+
 	webSettings, hasWebSettings := zeconfig.ExtractWebSettings(tree)
-	if hasWebSettings {
-		if plan.enabled && len(plan.addrs) == 0 {
-			plan.addrs = endpointsToAddrs(webSettings.Servers)
-		}
-		if plan.certificate == "" {
-			plan.certificate = webSettings.Certificate
-		}
-		if plan.enabled && webSettings.Insecure && !plan.insecure && !plan.authFollowsConfig {
-			slogutil.Logger("web").Warn(
-				"environment.web insecure not honored: this leaf removes authentication. The block decides web authentication only when it starts the server and names the listen address",
-				"code", codeDoctorServiceNotStarted,
-				"leaf", "environment.web.insecure",
-				"remedy", "set ze.web.insecure=1, or write enabled true in the block and let it name the server address",
-			)
-		}
+	if hasWebSettings && plan.certificate == "" {
+		plan.certificate = webSettings.Certificate
 	}
-	if webListenProblem != nil {
-		plan.down = append(plan.down, *webListenProblem)
-		plan.enabled = false
-		plan.addrs = nil
+
+	if len(endpoints) == 0 {
 		return plan
 	}
-	if !plan.enabled {
-		return plan
+	plan.enabled = true
+	plan.endpoints = endpoints
+	plan.addrs = endpointAddrs(endpoints)
+
+	if hasWebSettings && webSettings.Insecure && !plan.insecure && !plan.authFollowsConfig {
+		slogutil.Logger("web").Warn(
+			"environment.web insecure not honored: this leaf removes authentication. The block decides web authentication only when it starts the server and names the listen address",
+			"code", codeDoctorServiceNotStarted,
+			"leaf", "environment.web.insecure",
+			"remedy", "set ze.web.insecure=1, or write enabled true in the block and let it name the server address",
+		)
 	}
 
 	policy, err := sourceaccess.Build(sourcePathWeb, webSettings.AllowFrom, webSettings.DenyFrom, zeconfig.PolicyLookup(tree))
@@ -448,6 +453,7 @@ func planWebStartup(tree *zeconfig.Tree, excludedBlocks map[string]bool, webList
 		plan.down = append(plan.down, notStarted(serviceNameWeb, blockUnservable(serviceNameWeb, sourcePathWeb, configPath, err)))
 		plan.enabled = false
 		plan.addrs = nil
+		plan.endpoints = nil
 		return plan
 	}
 	plan.sourceAccess = policy
@@ -458,6 +464,7 @@ func planWebStartup(tree *zeconfig.Tree, excludedBlocks map[string]bool, webList
 // its compiled source-access policy and any startup refusal records.
 type mcpStartupPlan struct {
 	addrs         []string
+	endpoints     []vrfnet.Endpoint
 	token         string
 	tokenBase     string
 	cfg           zeconfig.MCPListenConfig
@@ -480,41 +487,14 @@ func planMCPStartup(tree *zeconfig.Tree, excludedBlocks map[string]bool, mcpAddr
 
 	var plan mcpStartupPlan
 	plan.token = mcpToken
-	if mcpAddr != "" {
-		plan.addrs = []string{mcpAddr}
-	}
-
-	var mcpListenProblem *serviceNotStarted
-	if listen := env.Get("ze.mcp.listen"); listen != "" && len(plan.addrs) == 0 {
-		endpoints, parseErr := zeconfig.ParseCompoundListen(listen)
-		if parseErr == nil {
-			plan.addrs = make([]string, 0, len(endpoints))
-			for _, ep := range endpoints {
-				plan.addrs = append(plan.addrs, ep.String())
-			}
-		} else {
-			rec := notStarted(serviceNameMCP, listenUnreadable(serviceNameMCP, "ze.mcp.listen", listen, "127.0.0.1:8080", parseErr))
-			mcpListenProblem = &rec
-		}
-	}
-	if env.IsEnabled("ze.mcp.enabled") && len(plan.addrs) == 0 {
-		plan.addrs = []string{"127.0.0.1:8080"}
-	}
 	if secret := env.Get("ze.mcp.secret"); secret != "" && plan.token == "" {
 		plan.token = secret
 	}
 
-	plan.followsConfig = len(plan.addrs) == 0
-	mcpListenCfg, mcpListenOK := zeconfig.ExtractMCPConfig(tree)
+	hasEnvOrFlag := mcpAddr != "" || env.Get("ze.mcp.listen") != "" || env.IsEnabled("ze.mcp.enabled")
+	plan.followsConfig = !hasEnvOrFlag
+	_, mcpListenOK := zeconfig.ExtractMCPConfig(tree)
 	plan.listenOK = mcpListenOK
-	if mcpListenOK && len(plan.addrs) == 0 {
-		plan.addrs = endpointsToAddrs(mcpListenCfg.Servers)
-	}
-	if mcpListenProblem != nil {
-		plan.down = append(plan.down, *mcpListenProblem)
-		plan.addrs = nil
-		plan.followsConfig = false
-	}
 
 	plan.tokenBase = plan.token
 	mcpCfg, mcpCfgOK := zeconfig.ExtractMCPSettings(tree)
@@ -525,14 +505,27 @@ func planMCPStartup(tree *zeconfig.Tree, excludedBlocks map[string]bool, mcpAddr
 		plan.token = plan.cfg.Secret
 	}
 
-	if len(plan.addrs) == 0 {
+	endpoints, resolveErr := resolveServiceListeners(svcMCP, tree, listenerResolveInputs{
+		MCPAddr:        mcpAddr,
+		ExcludedBlocks: excludedBlocks,
+		Logger:         slogutil.Logger("mcp"),
+	})
+	if resolveErr != nil {
+		plan.down = append(plan.down, notStarted(serviceNameMCP, asOperErr(resolveErr, serviceNameMCP)))
+		plan.followsConfig = false
 		return plan
 	}
+	if len(endpoints) == 0 {
+		return plan
+	}
+	plan.endpoints = endpoints
+	plan.addrs = endpointAddrs(endpoints)
 
 	policy, err := sourceaccess.Build(sourcePathMCP, plan.cfg.AllowFrom, plan.cfg.DenyFrom, zeconfig.PolicyLookup(tree))
 	if err != nil {
 		plan.down = append(plan.down, notStarted(serviceNameMCP, blockUnservable(serviceNameMCP, sourcePathMCP, configPath, err)))
 		plan.addrs = nil
+		plan.endpoints = nil
 		return plan
 	}
 	plan.sourceAccess = policy

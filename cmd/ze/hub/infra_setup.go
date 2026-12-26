@@ -173,6 +173,9 @@ func (m *hubManagementOwner) Start(ctx context.Context) error {
 	m.ssh = sshSrv
 	if m.cfg.LM != nil {
 		m.cfg.LM.attachSSH(sshSrv)
+		if coreenv.Get("ze.ssh.ephemeral") != "" && !infra.ExtractSSHConfig(m.cfg.ConfigTree).HasConfig {
+			m.cfg.LM.setEphemeralSSHAddr(sshSrv.Address())
+		}
 	}
 	stop := func() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -296,6 +299,7 @@ func startHubManagement(owner *pluginserver.Server, cfg hubManagementConfig, cal
 	}
 	return sshBuild(&sshBuildInputs{
 		Config:           sshCfg,
+		Tree:             cfg.ConfigTree,
 		Users:            users,
 		UsersFunc:        aaaLiveUsers,
 		Authenticator:    liveAAABundleAuthenticator{},

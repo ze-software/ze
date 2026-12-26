@@ -72,11 +72,25 @@ func LoadConfig(input, configPath string, cliPlugins []string) (*LoadConfigResul
 // still occupies the same credential path in the daemon's source. It leaves
 // running syslog outputs untouched until restart while recording the file's
 // pre-override `system { log { ... } }` on the returned tree.
+//
+// Reload also refuses listener port conflicts, including addresses opened by a
+// service enabled with an empty server list (AC-25); startup keeps empty-list
+// addresses out of the load check so a conflicting service stays down instead
+// of stopping ze from starting.
 func LoadReloadConfig(input, configPath string, cliPlugins []string, running map[string]any) (*LoadConfigResult, error) {
 	hash := func(path []string, plaintext string) (string, error) {
 		return reusePasswordHash(runningVerifier(running, path), path, plaintext)
 	}
-	return loadConfig(input, configPath, cliPlugins, publishReloadEnvironment, false, hash)
+	res, err := loadConfig(input, configPath, cliPlugins, publishReloadEnvironment, false, hash)
+	if err != nil {
+		return nil, err
+	}
+	if schema, schemaErr := YANGSchema(); schemaErr == nil {
+		if c := FindListenerConflict(CollectListenersWithDefaults(res.Tree, schema)); c != nil {
+			return nil, &CodedError{Code: CodeConfigListenerConflict, Err: c.Err}
+		}
+	}
+	return res, nil
 }
 
 // LoadConfigForStart parses and validates config for daemon startup. Unlike

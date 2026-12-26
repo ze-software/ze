@@ -349,7 +349,8 @@ func TestTLSLGHoldsRotationHandle(t *testing.T) {
 		if lm.lgTransport == nil {
 			t.Fatal("a looking glass serving TLS must hold the certificate-rotation handle")
 		}
-		if err := lm.updateLGTransport(lgListenerConfig{certName: "lg-cert"}); err != nil {
+		activeTLS := []lgListener{{addr: lm.lg.Addresses()[0].Address(), tls: zeconfig.LGServerTLSRequired}}
+		if err := lm.updateLGTransport(lgListenerConfig{listeners: activeTLS, certName: "lg-cert"}); err != nil {
 			t.Fatalf("rotating onto a TLS looking glass: %v", err)
 		}
 	})
@@ -394,7 +395,8 @@ func TestReloadDroppingLGCertificateNameServesSelfSigned(t *testing.T) {
 	}
 	addressesBefore := lm.lg.Addresses()
 
-	if err := lm.updateLGTransport(lgListenerConfig{certName: ""}); err != nil {
+	activeTLS := []lgListener{{addr: addressesBefore[0].Address(), tls: zeconfig.LGServerTLSRequired}}
+	if err := lm.updateLGTransport(lgListenerConfig{listeners: activeTLS, certName: ""}); err != nil {
 		t.Fatalf("dropping the certificate name must be accepted: %v", err)
 	}
 
@@ -439,7 +441,8 @@ func TestReloadDroppingLGCertificateNameWithoutStoreRefuses(t *testing.T) {
 		t.Fatal("a looking glass serving a named certificate must hold the certificate-rotation handle")
 	}
 
-	err := lm.updateLGTransport(lgListenerConfig{certName: ""})
+	activeTLS := []lgListener{{addr: lm.lg.Addresses()[0].Address(), tls: zeconfig.LGServerTLSRequired}}
+	err := lm.updateLGTransport(lgListenerConfig{listeners: activeTLS, certName: ""})
 	if err == nil {
 		t.Fatal("dropping the name with no store to hold a self-signed pair must refuse the reload")
 	}

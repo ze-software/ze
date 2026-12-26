@@ -14,6 +14,7 @@ const (
 	codeDoctorConfigMissing                        = "doctor-config-missing"
 	codeDoctorListenUnavailable                    = "doctor-listen-unavailable"
 	codeDoctorListenerInstanceDevice               = "doctor-listener-instance-device"
+	codeDoctorListenVariableIgnored                = "doctor-listen-variable-ignored"
 	codeDoctorListenerSetUnknown                   = "doctor-listener-set-unknown"
 	codeDoctorDiskSpace                            = "doctor-disk-space"
 	codeDoctorRuntimeNotChecked                    = "doctor-runtime-not-checked"
@@ -96,6 +97,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "Listener waiting for missing network instance VRF device",
 		Description: "A management listener configured in a named network instance cannot answer because the VRF device for that instance does not exist. A listener in a network instance is bound to the VRF device of that instance and never falls back to the default instance; it opens automatically when the VRF device returns.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-listener-instance-device"},
+	},
+	{
+		Code:        codeDoctorListenVariableIgnored,
+		Title:       "Listen environment variable ignored across multiple network instances",
+		Description: "A service listen environment variable (such as ze.web.listen) carries addresses and ports without a network instance. When the service configures server entries in two or more network instances, Ze ignores the variable and opens the configured entries as written. Unset the listen variable or configure server entries in one network instance.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-listen-variable-ignored"},
 	},
 	{
 		Code:        codeDoctorListenerSetUnknown,
@@ -225,6 +232,9 @@ func init() {
 		}
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorListenerInstanceDevice}); err != nil {
+		panic("BUG: doctor: event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorListenVariableIgnored}); err != nil {
 		panic("BUG: doctor: event code registration refused: " + err.Error())
 	}
 }

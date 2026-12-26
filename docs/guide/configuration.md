@@ -5710,12 +5710,39 @@ service that did not start, stays until you restart Ze.
 
 #### Port Conflict Detection
 
-`ze config validate` runs `CollectListeners` over every enabled service and
-rejects the config if two listeners would bind overlapping `ip:port` pairs.
-Wildcard addresses (`0.0.0.0`, `::`) conflict with any address in the same
-family; cross-family entries (`0.0.0.0` vs `::1`) never conflict. The check
-covers `web`, `ssh`, `mcp`, `looking-glass`, `prometheus`, `plugin.hub`,
-`api-server.rest`, and `api-server.grpc`.
+`ze config validate`, commit, and reload run `CollectListenersWithDefaults` over
+every enabled service — including the default endpoint of every service that
+listens with an empty `server` list (`ssh`, `web`, `looking-glass`, `gnmi`,
+`mcp`, `api-server.rest`, `api-server.grpc`, `prometheus`, `as112`, and
+`geodns`) — and reject the config with `config-listener-conflict` if two
+listeners would bind overlapping `ip:port` pairs in the same network instance.
+When an address comes from an empty `server` list, the error states that fact
+explicitly. Wildcard addresses (`0.0.0.0`, `::`) conflict with any address in
+the same family; cross-family entries (`0.0.0.0` vs `::1`) never conflict.
+
+At daemon start, Ze does not refuse to start on an empty-list default conflict:
+the service that binds second stays down and reports the collision under
+`doctor-service-not-started` naming both listeners, noting which address came
+from an empty server list, and giving the fix, while the other service keeps
+serving. Subsequent commits and reloads are refused until the conflict is
+resolved.
+
+When a listen environment variable (`ze.web.listen`, `ze.looking-glass.listen`,
+`ze.mcp.listen`, `ze.api-server.rest.listen`, `ze.api-server.grpc.listen`,
+`ze.gnmi.listen`) or `ze.mcp.enabled` is set alongside configured `server`
+entries:
+
+- If all configured entries belong to one `network-instance`, the variable
+  replaces only the address/port and keeps that `network-instance` (logging an
+  `INFO` line). If that produces a loopback address in a named instance, Ze
+  refuses the commit/reload (and keeps the listener down at start) naming the
+  variable and the fix.
+- If configured entries span two or more network instances, Ze ignores the
+  variable, keeps the configured entries, and logs a warning under
+  `doctor-listen-variable-ignored` (also surfaced in `ze show doctor`).
+<!-- source: internal/component/config/listener.go -- CollectListenersWithDefaults, FindListenerConflict, CodeConfigListenerConflict -->
+<!-- source: internal/component/config/listener_defaults.go -- RegisterBuiltinListenerDefaults -->
+<!-- source: cmd/ze/hub/listener_resolve.go -- resolveServiceListeners, applyListenOverride, reportStartBindFailure -->
 
 Listeners in two different network instances never conflict.
 

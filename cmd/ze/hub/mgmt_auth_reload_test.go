@@ -126,7 +126,6 @@ func TestMCPAuthReloadRejectsFixedSettingsChanges(t *testing.T) {
 	}{
 		{"secret", "secret", func(m *zeconfig.Tree) { m.Set("secret", "rotated-secret") }},
 		{"mode", "secret", func(m *zeconfig.Tree) { m.Set("auth-mode", "none") }},
-		{"enabled", "secret", func(m *zeconfig.Tree) { m.Set("enabled", "false") }},
 		{"identity", "secret-list", func(m *zeconfig.Tree) {
 			m.GetList("identity")["alice"].Set("secret", "rotated-secret")
 		}},
@@ -215,13 +214,15 @@ func TestMCPAuthReloadEnvStartedIgnoresEnabledLeaf(t *testing.T) {
 	assert.Contains(t, err.Error(), "cannot serve a non-loopback address without authentication")
 	assert.Empty(t, live.calls, "a refused exposure must not migrate the listener")
 
-	// The same leaf still decides when the config block started MCP.
+	// Config-driven MCP now applies enabled live (AC-24), so the exposure guard
+	// still refuses moving an unauthenticated listener off loopback.
 	migrator = newListenerMigrator()
 	migrator.mcp = live
 	migrator.markUnauthenticated(svcMCP)
 	registerMgmtAuthReloaders(migrator, mgmtAuthInputs{mcpFollowsConfig: true})
 	_, err = migrator.reloadListeners(t.Context(), tree)
-	require.ErrorContains(t, err, "mcp enabled cannot change while running")
+	require.ErrorContains(t, err, "cannot serve a non-loopback address without authentication")
+	assert.Empty(t, live.calls, "a refused exposure must not migrate the listener")
 }
 
 // Flag precedence and absent blocks retain credentials, while an address-only
@@ -252,8 +253,8 @@ func TestMCPAuthReloadPreservesFixedSettings(t *testing.T) {
 	assert.Equal(t, []string{"127.0.0.1:18081"}, live.addrs)
 	_, err = migrator.reloadListeners(t.Context(), zeconfig.NewTree())
 	require.NoError(t, err)
-	assert.Equal(t, []string{"127.0.0.1:18081"}, live.addrs)
-	assert.Len(t, live.calls, 1, "removing the block retains the running listener")
+	assert.Empty(t, live.addrs)
+	assert.Len(t, live.calls, 2, "removing the block closes the running listener")
 }
 
 // VALIDATES: the API reloader resolves the final exposure mode without handing
@@ -386,6 +387,8 @@ func reloadRemovingLastAPICredential(t *testing.T, addr string) error {
 	t.Helper()
 	resetAAABundleForTest(t)
 	clearAPIEnv(t)
+	require.NoError(t, env.Set("ze.api-server.grpc.enabled", "1"))
+	require.NoError(t, env.Set("ze.api-server.grpc.listen", addr))
 	t.Cleanup(func() { _ = zepki.Load(nil) })
 	require.NoError(t, zepki.Load(nil))
 

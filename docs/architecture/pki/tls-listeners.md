@@ -320,11 +320,14 @@ glass the running config's protocols before it moves the listeners back, for
 the same reason. `Reconfigure` refuses an address that has no record, before it
 binds anything: the server never chooses a protocol that no config gave it.
 
-A reloaded config that starts no looking glass describes no listener. The
-running listeners stay, with their protocol, and the ones that serve TLS take
-the certificate that config names. With no name and no store they have no
-self-signed pair to return to, and that reload is refused
-(`errSelfSignedNeedsStore`).
+A reloaded config that disables or removes the looking glass describes no
+listener (`applyLGPlan`, `buildChanges`): `applyLGPlan` installs no certificate
+and preserves the listener protocol record for rollback, while `Reconfigure`
+closes every open looking-glass socket and keeps the server alive with zero
+listeners. Re-enabling the looking glass or rolling back the commit reopens its
+listeners with their recorded protocols and certificate.
+<!-- source: cmd/ze/hub/listener_migrate.go -- (*listenerMigrator).applyLGPlan, (*listenerMigrator).buildChanges -->
+<!-- source: internal/component/lg/server.go -- (*LGServer).Reconfigure -->
 
 On every reload the managed listener prepares its certificate at the certificate
 gate through `managedCertificate` (`prepareManagedReload`,

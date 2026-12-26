@@ -806,6 +806,18 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	if loadErr != nil {
 		return withUnwind(fmt.Errorf("reload: %w", loadErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
 	}
+	// Refuse listener address conflicts including empty-list default endpoints
+	// (AC-25) before any plugin apply, covering routers without BGP too.
+	if parsedTree != nil {
+		if schema, schemaErr := zeconfig.YANGSchema(); schemaErr == nil {
+			if conflict := zeconfig.FindListenerConflict(zeconfig.CollectListenersWithDefaults(parsedTree, schema)); conflict != nil {
+				return withUnwind(fmt.Errorf("reload: %w", &zeconfig.CodedError{
+					Code: zeconfig.CodeConfigListenerConflict,
+					Err:  conflict.Err,
+				}), unwindStep{unwindCandidateCleanup, clearCandidate()})
+			}
+		}
+	}
 	// Extend the outer reload timeout by the inter-protocol routing stagger
 	// allowance so multi-protocol staggered commits never falsely time out.
 	staggerAllowance := s.ReloadRoutingStaggerAllowance(newTree)

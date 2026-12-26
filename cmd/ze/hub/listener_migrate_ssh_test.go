@@ -133,11 +133,11 @@ func TestReloadSSHListenerIgnoresDisabledAndAbsentBlocks(t *testing.T) {
 			migrator := newListenerMigrator()
 			migrator.setSSH(sshSrv)
 
-			assert.False(t, migrator.hasSSHChange(tc.tree))
+			assert.True(t, migrator.hasSSHChange(tc.tree))
 			_, err := migrator.reloadListeners(context.Background(), tc.tree)
 			require.NoError(t, err)
-			assert.Empty(t, sshSrv.calls)
-			assert.Equal(t, []string{"127.0.0.1:2222"}, sshSrv.addrs)
+			assert.Equal(t, [][]string{nil}, sshSrv.calls)
+			assert.Empty(t, sshSrv.addrs)
 		})
 	}
 

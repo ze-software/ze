@@ -59,12 +59,17 @@ func (s mcpService) Addresses() []vrfnet.Endpoint {
 	return network.DefaultInstanceEndpoints(s.mcpServerHandle.Addresses())
 }
 
-// Reconfigure migrates the MCP listeners to endpoints. It opens listeners in the
+// Reconfigure migrates the MCP listeners to endpoints. An empty slice closes
+// every open listener while keeping the server alive. It opens listeners in the
 // default network instance only, and refuses an endpoint of a named one.
 func (s mcpService) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
-	addrs, err := network.DefaultInstanceAddresses("environment mcp", endpoints)
-	if err != nil {
-		return err
+	var addrs []string
+	if len(endpoints) > 0 {
+		var err error
+		addrs, err = network.DefaultInstanceAddresses("environment mcp", endpoints)
+		if err != nil {
+			return err
+		}
 	}
 	return s.mcpServerHandle.Reconfigure(ctx, addrs)
 }
@@ -498,13 +503,12 @@ func (h *mcpServerHandle) Shutdown(ctx context.Context) error {
 	return httpErr
 }
 
-// Reconfigure migrates MCP listeners to a new set of addresses.
+// Reconfigure migrates MCP listeners to a new set of addresses. An empty slice
+// closes every open listener while keeping the server alive so a later commit
+// or rollback can reopen it.
 func (h *mcpServerHandle) Reconfigure(ctx context.Context, newAddrs []string) error {
 	if h == nil {
 		return errors.New("MCP server not running")
-	}
-	if len(newAddrs) == 0 {
-		return errors.New("MCP: at least one listen address is required")
 	}
 	if slices.Contains(newAddrs, "") {
 		return errors.New("MCP: listen address must not be empty")
@@ -517,8 +521,10 @@ func (h *mcpServerHandle) Reconfigure(ctx context.Context, newAddrs []string) er
 		return errors.New("MCP server has been shut down")
 	}
 
-	if err := checkMCPMigrationExposure(h.authMode, h.useTLS, newAddrs); err != nil {
-		return fmt.Errorf("MCP reconfigure: %w", err)
+	if len(newAddrs) > 0 {
+		if err := checkMCPMigrationExposure(h.authMode, h.useTLS, newAddrs); err != nil {
+			return fmt.Errorf("MCP reconfigure: %w", err)
+		}
 	}
 
 	_, toAdd, toRemove := mcpListenerDiff(h.bound, newAddrs)

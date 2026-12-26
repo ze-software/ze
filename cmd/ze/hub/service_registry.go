@@ -55,6 +55,7 @@ type Service interface {
 type serviceDeps struct {
 	Store      storage.Storage
 	ConfigPath string
+	ConfigTree *zeconfig.Tree
 	Resolvers  *resolve.Resolvers
 	// Dispatch is the unified command dispatcher (plugin.CommandDispatcher). It
 	// stays generic infrastructure -- the plugin package, not a service package

@@ -20,9 +20,12 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/vrfnet"
 )
 
 // lgDefaultListen is the endpoint of a looking glass no config names an address
@@ -51,20 +54,57 @@ type lgListenerConfig struct {
 }
 
 // lgListenerConfigFrom reads what tree asks of the looking-glass listeners
-// through the shared zeconfig.ResolveEffectiveLG resolver. The startup path
-// and the reload path both call it, and so does the read of the running config
-// a rollback returns to (runningListenerCertificates).
+// through resolveServiceListeners and zeconfig.ResolveEffectiveLG. The startup
+// path and the reload path both call it, and so does the read of the running
+// config a rollback returns to (runningListenerCertificates).
 func lgListenerConfigFrom(tree *zeconfig.Tree) (lgListenerConfig, error) {
-	eff, err := zeconfig.ResolveEffectiveLG(tree)
+	endpoints, err := resolveServiceListeners(svcLG, tree, listenerResolveInputs{
+		Logger: slogutil.Logger("lg.server"),
+	})
 	if err != nil {
 		return lgListenerConfig{}, err
 	}
+	settings, hasSettings := zeconfig.ExtractLGSettings(tree)
+	authMode := env.Get("ze.looking-glass.auth-mode")
+	if authMode == "" && hasSettings {
+		authMode = settings.AuthMode
+	}
+	if authMode == "" {
+		authMode = zeconfig.LGAuthModeOpen
+	}
+	secret := env.Get("ze.looking-glass.secret")
+	if secret == "" && hasSettings {
+		secret = settings.Secret
+	}
+	certName := ""
+	if hasSettings {
+		certName = settings.Certificate
+	}
 	return lgListenerConfig{
-		listeners: lgListenersOf(eff.Servers),
-		certName:  eff.Certificate,
-		authMode:  eff.AuthMode,
-		secret:    eff.Secret,
+		listeners: lgListenersFromResolved(endpoints, settings.Servers),
+		certName:  certName,
+		authMode:  authMode,
+		secret:    secret,
 	}, nil
+}
+
+func lgListenersFromResolved(endpoints []vrfnet.Endpoint, configured []zeconfig.LGServerEndpoint) []lgListener {
+	if len(endpoints) == 0 {
+		return nil
+	}
+	tlsByEndpoint := make(map[vrfnet.Endpoint]zeconfig.LGServerTLS, len(configured))
+	for _, srv := range configured {
+		tlsByEndpoint[vrfnet.Endpoint{Instance: srv.Instance, Addr: srv.Listen()}] = srv.TLS
+	}
+	listeners := make([]lgListener, 0, len(endpoints))
+	for _, ep := range endpoints {
+		tlsMode := zeconfig.LGServerTLSInherited
+		if configuredTLS, ok := tlsByEndpoint[ep]; ok {
+			tlsMode = configuredTLS
+		}
+		listeners = append(listeners, lgListener{addr: ep.Address(), tls: tlsMode})
+	}
+	return listeners
 }
 
 // resolveLGListeners returns the effective looking-glass listeners of tree.

@@ -18,4 +18,4 @@
 
 ## Description
 
-Hot reload of listener endpoints (web, LG, REST, gRPC, MCP, SSH). Ze binds a new address before closing the old listener and keeps serving accepted connections. A handover between services can have a brief gap.
+Hot reload of listener endpoints (web, LG, REST, gRPC, MCP, SSH). Ze binds a new address before closing the old listener and keeps serving accepted connections. Disabling a service (`enabled false`), deleting its block, or removing a `server` entry closes the removed listeners live and keeps the server alive so re-enabling or rollback reopens them. A handover between services can have a brief gap.

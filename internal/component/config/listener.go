@@ -22,6 +22,9 @@ import (
 const (
 	ProtocolTCP = "tcp"
 	ProtocolUDP = "udp"
+	// CodeConfigListenerConflict is the diagnostic code of a listener port
+	// conflict reported by config validation, commit, and reload.
+	CodeConfigListenerConflict = "config-listener-conflict"
 )
 
 // ListenerEndpoint represents a network listener for port conflict detection.
@@ -58,6 +61,10 @@ type ListenerEndpoint struct {
 	// it. Empty is the default instance, as "default" is, so read it through
 	// InstanceName or Device and never compare it as it is.
 	Instance string
+	// FromEmptyList is true when the endpoint comes from a service enabled with
+	// an empty server list (RegisterListenerWhenListEmpty), so conflict reports
+	// and startup notices can tell the operator why that address is bound.
+	FromEmptyList bool
 }
 
 // ListenerService describes one ze:listener service the YANG schema declares: its
@@ -701,7 +708,8 @@ func portsOverlap(a, b ListenerEndpoint) bool {
 
 // conflictError says why two conflicting endpoints cannot both bind, and for the
 // dual-stack case what to remove. Both entries are named so the operator finds
-// them in the config, with their network instance unless it is the default one.
+// them in the config, with their network instance unless it is the default one,
+// and noting when an address comes from an empty server list.
 func conflictError(a, b ListenerEndpoint) error {
 	protocol := ProtocolLabel(a.Protocol)
 	if wide, v4, ok := dualStackPair(a, b); ok {
@@ -712,11 +720,22 @@ func conflictError(a, b ListenerEndpoint) error {
 		return fmt.Errorf("listener conflict: %s (%s %s) and %s (%s %s) cannot both bind: "+
 			"`::` on %s is dual-stack and already accepts IPv4 on %s, so the IPv4 bind fails "+
 			"with \"address already in use\"; remove `%s` from %s, or replace `::` with the IPv6 addresses to serve",
-			wide.Service, protocol, endpointPlace(wide), v4.Service, protocol, endpointPlace(v4),
+			wide.Service, protocol, endpointConflictPlace(wide), v4.Service, protocol, endpointConflictPlace(v4),
 			wide.Service, portDesc, v4.IP, v4.Service)
 	}
 	return fmt.Errorf("listener conflict: %s (%s %s) and %s (%s %s) bind to the same endpoint",
-		a.Service, protocol, endpointPlace(a), b.Service, ProtocolLabel(b.Protocol), endpointPlace(b))
+		a.Service, protocol, endpointConflictPlace(a), b.Service, ProtocolLabel(b.Protocol), endpointConflictPlace(b))
+}
+
+// endpointConflictPlace renders an endpoint's place for conflict messages,
+// noting when the address comes from an empty server list.
+func endpointConflictPlace(e ListenerEndpoint) string {
+	place := endpointPlace(e)
+	if !e.FromEmptyList {
+		return place
+	}
+	var tb textbuf.Buffer
+	return tb.Str(place).Str(", from an empty server list").String()
 }
 
 // endpointPortLabel formats e's port as "N" for a single port or "N-M" for an
@@ -849,9 +868,14 @@ func RegisterListenerWhenListEmpty(serviceName string, ips ...string) {
 // (RegisterListenerWhenListEmpty). CollectListeners has already completed every
 // entry a list holds.
 //
+// Built-in empty-list listener defaults are ensured automatically so callers
+// outside doctor (`ze config validate`, commit, reload) see the same endpoints
+// as `ze doctor`.
+//
 // The endpoints of registered listener contributors come from CollectListeners
 // once; adding them again here would hand each one to doctor twice.
 func CollectListenersWithDefaults(tree *Tree, schema *Schema) []ListenerEndpoint {
+	ensureBuiltinListenerDefaults()
 	endpoints := CollectListeners(tree, schema)
 
 	services := DiscoverListenerServices(schema)
@@ -887,6 +911,7 @@ func CollectListenersWithDefaults(tree *Tree, schema *Schema) []ListenerEndpoint
 		for _, ip := range ips {
 			for _, protocol := range svc.Protocols {
 				if ep := defaultListenerEndpoint(svc.Name, protocol, "", ip, svc.DefaultPort); ep != nil {
+					ep.FromEmptyList = true
 					endpoints = append(endpoints, *ep)
 				}
 			}

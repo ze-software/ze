@@ -183,11 +183,17 @@ func (s *Server) noteWaiting(endpoint vrfnet.Endpoint, cause error) {
 }
 
 // setServed records the serving set: the first listener answers Address, and endpoints
-// answers Addresses. The caller MUST hold s.mu.
+// answers Addresses. When listeners is empty, every listener is closed while the server
+// stays alive for a later Reconfigure. The caller MUST hold s.mu.
 func (s *Server) setServed(endpoints []vrfnet.Endpoint, listeners []net.Listener) {
 	s.endpoints = endpoints
-	s.listener = listeners[0]
-	s.extraListeners = slices.Clone(listeners[1:])
+	if len(listeners) == 0 {
+		s.listener = nil
+		s.extraListeners = nil
+	} else {
+		s.listener = listeners[0]
+		s.extraListeners = slices.Clone(listeners[1:])
+	}
 	s.warnIfNoDefaultListener(endpoints)
 }
 

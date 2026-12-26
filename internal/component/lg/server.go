@@ -745,6 +745,9 @@ func (s *LGServer) serveOne(ln *transportListener) {
 
 // Reconfigure migrates listeners to a new set of addresses.
 // Bind-before-close: new listeners start serving before old ones are removed.
+// An empty slice closes every open listener while keeping the server alive (and
+// retaining each closed address's protocol in the rollback map) so a later
+// commit or rollback can reopen it.
 //
 // An address it binds serves, from its first connection, the protocol recorded
 // for it: the one UpdateListenerTLS named, or the one it served when an earlier
@@ -757,12 +760,13 @@ func (s *LGServer) serveOne(ln *transportListener) {
 // It opens listeners in the default network instance only, and refuses an
 // endpoint of a named one.
 func (s *LGServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
-	if len(endpoints) == 0 {
-		return errLgServerAtLeastOneListen
-	}
-	newAddrs, err := network.DefaultInstanceAddresses("environment looking-glass", endpoints)
-	if err != nil {
-		return err
+	var newAddrs []string
+	if len(endpoints) > 0 {
+		var err error
+		newAddrs, err = network.DefaultInstanceAddresses("environment looking-glass", endpoints)
+		if err != nil {
+			return err
+		}
 	}
 
 	s.mu.Lock()

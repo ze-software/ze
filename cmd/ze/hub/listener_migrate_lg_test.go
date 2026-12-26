@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 )
 
@@ -82,7 +83,8 @@ func TestListenerMigratorUpdateLGCertificate(t *testing.T) {
 	lm.setWebTLS(webFake)
 	lm.setLGTransport(lgFake)
 
-	require.NoError(t, lm.updateLGTransport(lgListenerConfig{certName: "lg-cert"}))
+	activeTLS := []lgListener{{addr: "127.0.0.1:8443", tls: zeconfig.LGServerTLSRequired}}
+	require.NoError(t, lm.updateLGTransport(lgListenerConfig{listeners: activeTLS, certName: "lg-cert"}))
 	require.Equal(t, 1, lgFake.calls)
 	require.Zero(t, webFake.calls, "rotating the looking glass must not touch the web listener")
 	require.Equal(t, "lg leaf", installedLeafCN(t, lgFake))
@@ -107,7 +109,8 @@ func TestListenerMigratorUpdateLGCertificateFailsClosed(t *testing.T) {
 	lm := &listenerMigrator{}
 	lm.setLGTransport(lgFake)
 
-	err := lm.updateLGTransport(lgListenerConfig{certName: "typo-cert"})
+	activeTLS := []lgListener{{addr: "127.0.0.1:8443", tls: zeconfig.LGServerTLSRequired}}
+	err := lm.updateLGTransport(lgListenerConfig{listeners: activeTLS, certName: "typo-cert"})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "typo-cert")
 	require.Zero(t, lgFake.calls, "unresolvable material must never reach the listener")

@@ -400,19 +400,21 @@ in both secret modes. It reads the entire secret list even after a match.
 
 ### Configuration reload
 
-MCP listen addresses can migrate on a configuration reload. Authentication,
-OAuth discovery settings and TLS material are fixed when the listener starts.
-A reload that changes them, even a secret rotation within the same auth mode,
-is rejected with a restart-required error before listener migration. If the
-configuration determined whether MCP started, changing `enabled` also
-requires a restart.
+MCP listen addresses and the `enabled` leaf apply live on a configuration
+reload. Authentication, OAuth discovery settings and TLS material remain fixed
+when the listener starts: a reload that changes them, even a secret rotation
+within the same auth mode, is rejected with a restart-required error before
+listener migration.
 <!-- source: cmd/ze/hub/mgmt_auth_reload.go -- mcpAuthReloader -->
 
-A secret supplied by a flag or environment variable keeps its startup
-precedence over the config-file secret. Removing the entire MCP block leaves
-the existing listener and its credentials in place.
+Setting `enabled false` or removing the `environment mcp` block closes the open
+MCP listeners (unless `--mcp`, `ze.mcp.listen`, or `ze.mcp.enabled` keeps MCP
+active) while retaining the fixed boot credentials so re-enabling or rolling
+back reopens the listeners cleanly. A secret supplied by a flag or environment
+variable keeps its startup precedence over the config-file secret.
 
 <!-- source: cmd/ze/hub/mgmt_auth_reload.go -- mcpAuthReloader, mcpFixedSettings -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- (*listenerMigrator).buildChanges -->
 <!-- source: cmd/ze/hub/service_mcp.go -- mcpServerHandle.Reconfigure -->
 
 ### Checking OAuth over HTTP

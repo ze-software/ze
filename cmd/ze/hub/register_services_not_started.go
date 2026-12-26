@@ -26,7 +26,7 @@ func init() {
 		Component:    "hub",
 		Dependencies: []string{depServiceConfiguration},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{codeDoctorServiceNotStarted, zeconfig.CodeDoctorDataPlaneMismatch},
+		Codes:        []string{codeDoctorServiceNotStarted, zeconfig.CodeDoctorDataPlaneMismatch, codeDoctorListenVariableIgnored},
 		Check:        checkServicesNotStarted,
 	}); err != nil {
 		panic("BUG: hub: services-not-started doctor registration refused: " + err.Error())

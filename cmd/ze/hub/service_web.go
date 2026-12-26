@@ -180,6 +180,7 @@ func buildWebService(deps *serviceDeps) (Service, error) {
 			streams:      deps.Streams,
 			sourceAccess: deps.WebSourceAccess,
 			liveVerify:   deps.WebLiveVerify,
+			tree:         deps.ConfigTree,
 		},
 	)
 	if webSrv == nil {
@@ -420,6 +421,7 @@ type webStartExtras struct {
 	streams      plugin.CommandStreamHandlers
 	sourceAccess *sourceaccess.Policy
 	liveVerify   liveVerifyFunc
+	tree         *zeconfig.Tree
 }
 
 func startWebServer(store storage.Storage, configPath string, listenAddrs []string, insecureWeb bool, certName string, dispatch zeweb.CommandDispatcher, lineResolver command.CommandResolver, resolvers *resolve.Resolvers, authorizer aaa.Authorizer, recorder audit.Recorder, configOwner *configMutationOwner, powerUsers []authz.UserConfig, localUsersLive func() ([]authz.UserConfig, error), argumentTree func(*command.Node, command.ArgumentQuery) *command.Node, registered func(string) bool, extras ...webStartExtras) (*zeweb.WebServer, *zeweb.EventBroker, *zeweb.EditorManager) {
@@ -862,16 +864,28 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		authWrap(fragmentHandler).ServeHTTP(w, r)
 	})
 
+	readyCtx, readyCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer readyCancel()
+	serveErrCh := make(chan error, 1)
 	go func() {
 		if serveErr := srv.ListenAndServe(context.Background()); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			slogutil.Logger("web.server").Error("web server error", "error", serveErr)
+			select {
+			case serveErrCh <- serveErr:
+			default:
+			}
+			readyCancel()
 		}
 	}()
 
-	readyCtx, readyCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer readyCancel()
 	if waitErr := srv.WaitReady(readyCtx); waitErr != nil {
-		fmt.Fprintf(os.Stderr, "warning: web server failed to start: %v\n", waitErr)
+		bindErr := waitErr
+		select {
+		case serveErr := <-serveErrCh:
+			bindErr = serveErr
+		default:
+		}
+		reportStartBindFailure(slogutil.Logger("web"), os.Stderr, serviceNameWeb, sourcePathWeb, extra.tree, bindErr)
 		return nil, nil, nil
 	}
 

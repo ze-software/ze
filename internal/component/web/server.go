@@ -371,17 +371,20 @@ func webListenerDiff(oldAddrs, newAddrs []string) (keep, add, remove []string) {
 
 // Reconfigure migrates the server's listeners to a new set of endpoints.
 // New addresses are bound before old ones are closed, so there is no
-// downtime when the old and new sets do not conflict. If any new address
-// fails to bind, the error is returned and all original listeners remain
-// active (no partial state). It opens listeners in the default network
-// instance only, and refuses an endpoint of a named one.
+// downtime when the old and new sets do not conflict. An empty slice closes
+// every open listener while keeping the server alive so a later commit or
+// rollback can reopen it. If any new address fails to bind, the error is
+// returned and all original listeners remain active (no partial state). It
+// opens listeners in the default network instance only, and refuses an
+// endpoint of a named one.
 func (s *WebServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
-	if len(endpoints) == 0 {
-		return errWebServerAtLeastOneListen
-	}
-	newAddrs, err := network.DefaultInstanceAddresses("environment web", endpoints)
-	if err != nil {
-		return err
+	var newAddrs []string
+	if len(endpoints) > 0 {
+		var err error
+		newAddrs, err = network.DefaultInstanceAddresses("environment web", endpoints)
+		if err != nil {
+			return err
+		}
 	}
 
 	s.mu.Lock()

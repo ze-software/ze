@@ -480,7 +480,8 @@ func TestReloadRotatesLGCertificate(t *testing.T) {
 	lm := &listenerMigrator{}
 	lm.setLGTransport(fake)
 
-	require.NoError(t, lm.updateLGTransport(lgListenerConfig{certName: "lg-cert"}))
+	activeTLS := []lgListener{{addr: "127.0.0.1:8443", tls: zeconfig.LGServerTLSRequired}}
+	require.NoError(t, lm.updateLGTransport(lgListenerConfig{listeners: activeTLS, certName: "lg-cert"}))
 	require.Equal(t, 1, fake.calls)
 
 	pair, err := tls.X509KeyPair(fake.certPEM, fake.keyPEM)

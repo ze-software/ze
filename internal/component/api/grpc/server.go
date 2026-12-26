@@ -353,15 +353,17 @@ func (s *GRPCServer) Stop() {
 
 // Reconfigure migrates listeners to a new set of endpoints.
 // Bind-before-close: new listeners start serving before old ones are removed.
-// It opens listeners in the default network instance only, and refuses an
-// endpoint of a named one.
+// An empty slice closes every open listener while keeping the server alive so
+// a later commit or rollback can reopen it. It opens listeners in the default
+// network instance only, and refuses an endpoint of a named one.
 func (s *GRPCServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint) error {
-	if len(endpoints) == 0 {
-		return errors.New("at least one listen address is required")
-	}
-	newAddrs, err := network.DefaultInstanceAddresses("environment api-server grpc", endpoints)
-	if err != nil {
-		return err
+	var newAddrs []string
+	if len(endpoints) > 0 {
+		var err error
+		newAddrs, err = network.DefaultInstanceAddresses("environment api-server grpc", endpoints)
+		if err != nil {
+			return err
+		}
 	}
 
 	s.mu.Lock()

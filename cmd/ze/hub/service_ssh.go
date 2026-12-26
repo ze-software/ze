@@ -208,7 +208,7 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 	wireSSHServer(srv, in.APIServer, in.Callbacks)
 
 	if startErr := srv.Start(context.Background(), nil, nil); startErr != nil {
-		log.Warn("SSH server failed to start", "error", startErr)
+		reportStartBindFailure(log, os.Stderr, serviceNameSSH, sourcePathSSH, in.Tree, startErr)
 		return nil
 	}
 	// The server logs each listener. This line is the one of the hub, and names

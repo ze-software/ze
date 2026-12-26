@@ -91,9 +91,16 @@ func TestEveryMigratedServiceMovesTheListenersOfItsBlock(t *testing.T) {
 			}
 			parent.SetContainer(steps[len(steps)-1], listenerServiceTree("9999"))
 
-			changes := m.buildChanges(tree)
-			require.Len(t, changes, 1)
-			require.Equal(t, service.name, changes[0].name)
+			changes, err := m.buildChanges(tree)
+			require.NoError(t, err)
+			var moved []serviceChange
+			for _, change := range changes {
+				if len(change.newAddr) > 0 {
+					moved = append(moved, change)
+				}
+			}
+			require.Len(t, moved, 1)
+			require.Equal(t, service.name, moved[0].name)
 		})
 	}
 }

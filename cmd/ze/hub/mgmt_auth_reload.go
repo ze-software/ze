@@ -134,19 +134,15 @@ func webAuthReloader(in mgmtAuthInputs) authReloader {
 }
 
 // mcpAuthReloader rejects settings that the running MCP handler cannot apply.
-// Address migration remains live; authentication and TLS require restart.
-// Removing the block retains the running listener and its credentials. The
-// `enabled` leaf is compared only when it decided at boot whether MCP runs.
+// Address migration and toggling `enabled` apply live; authentication and TLS
+// require restart. Removing the block closes the listener while retaining its
+// fixed boot credentials for a later re-enable.
 func mcpAuthReloader(in mgmtAuthInputs) authReloader {
 	boot := mcpFixedSettings(in.mcpConfigBase, in.mcpTokenBase)
 	return func(tree *zeconfig.Tree) (authIntent, bool, error) {
 		cfg, ok := zeconfig.ExtractMCPSettings(tree)
 		if !ok {
 			return authIntent{}, false, nil
-		}
-		_, enabled := zeconfig.ExtractMCPConfig(tree)
-		if in.mcpFollowsConfig && enabled != in.mcpEnabledAtBoot {
-			return authIntent{}, false, fmt.Errorf("mcp enabled cannot change while running; restart ze to apply it")
 		}
 		candidate := mcpFixedSettings(cfg, in.mcpTokenBase)
 		if !reflect.DeepEqual(boot, candidate) {

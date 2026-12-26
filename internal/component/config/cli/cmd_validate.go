@@ -831,13 +831,15 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 		}
 	}
 
-	// Listener port conflict detection.
-	listeners := config.CollectListeners(tree, schema)
+	// Listener port conflict detection, including services enabled with an
+	// empty server list whose default address overlaps another listener.
+	listeners := config.CollectListenersWithDefaults(tree, schema)
 	if c := config.FindListenerConflict(listeners); c != nil {
 		d := diagnostic.Diagnostic{
-			Code:      "config-listener-conflict",
+			Code:      config.CodeConfigListenerConflict,
 			Severity:  diagnostic.SeverityError,
 			Message:   c.Err.Error(),
+			Fix:       "change the address or port on one of the conflicting listeners",
 			Repair:    &diagnostic.Repair{ID: "resolve-listener-conflict", Summary: "Change address or port on one of the conflicting listeners"},
 			FixSafety: diagnostic.SafetyRequiresHumanReview,
 			Related:   listenerConflictRelated(c),

@@ -768,11 +768,16 @@ removing the configured secret changes nothing, and the reload is accepted.
 <!-- source: cmd/ze/hub/mgmt_auth_reload.go -- mcpAuthReloader -->
 <!-- source: internal/component/config/mcp_target.go -- MCPListenConfig.LacksCredential, MCPListenConfig.KeepCredentialFix -->
 
-The MCP `enabled` leaf is fixed in the same way when the config block started
-MCP: a reload that flips it fails with `mcp enabled cannot change while running`.
-When `--mcp`, `ze.mcp.listen`, or `ze.mcp.enabled` started MCP, the leaf did not
-decide whether MCP runs, and a reload does not compare it. A reload that then
-adds a block with a non-loopback address is judged by the listener guard below.
+The MCP `enabled` leaf applies live on commit: setting `enabled false` or
+removing the `environment mcp` block closes the running MCP listeners while
+retaining the fixed boot credentials for a later re-enable. When `--mcp`,
+`ze.mcp.listen`, or `ze.mcp.enabled` started MCP, that flag or environment
+variable keeps MCP active even when the config block omits `enabled true`. A
+reload that opens a listener without authentication or on a non-loopback address
+without TLS is still judged by the listener guard below, while a service closing
+all of its listeners (zero listeners) is never refused for missing login.
+<!-- source: cmd/ze/hub/mgmt_auth_reload.go -- mcpAuthReloader -->
+<!-- source: cmd/ze/hub/listener_migrate.go -- checkServiceExposure, (*listenerMigrator).buildChanges -->
 
 A transport the config does not enable is never built, and a server that does
 not run cannot refuse a reload. An `api-server` block that enables REST alone

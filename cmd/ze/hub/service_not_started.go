@@ -109,6 +109,7 @@ var servicesNotStarted struct {
 // reports only its own decisions.
 func resetServicesNotStarted() {
 	plugindispatch.ResetSubsystemStartRefused()
+	resetListenVariableIgnored()
 	servicesNotStarted.Lock()
 	defer servicesNotStarted.Unlock()
 	servicesNotStarted.list = nil
@@ -152,16 +153,19 @@ func announceServiceNotStarted(log *slog.Logger, console io.Writer, down service
 	}
 }
 
-// checkServicesNotStarted returns one finding for each exclusion, in order.
+// checkServicesNotStarted returns one finding for each exclusion and each
+// ignored listen variable, in order.
 func checkServicesNotStarted(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	down := servicesNotStartedSnapshot()
-	if len(down) == 0 {
+	ignored := listenVariableIgnoredDiagnostics()
+	if len(down) == 0 && len(ignored) == 0 {
 		return nil
 	}
-	diags := make([]diagnostic.Diagnostic, 0, len(down))
+	diags := make([]diagnostic.Diagnostic, 0, len(down)+len(ignored))
 	for _, service := range down {
 		diags = append(diags, serviceNotStartedDiagnostic(service))
 	}
+	diags = append(diags, ignored...)
 	return diags
 }
 

@@ -980,6 +980,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// config blocks, and excludedBlocks. A dropped block stays down regardless
 	// of flags or env vars (AC-33), and a running listener reads allow-from and
 	// deny-from even when enabled is unset (AC-20).
+	webFlagEnabled := webEnabled
 	webPlan := planWebStartup(loadResult.Tree, excludedBlocks, webListenAddr, webEnabled, insecureWeb, configPath)
 	for _, down := range webPlan.down {
 		reportServiceNotStarted(slogutil.Logger("web"), os.Stderr, down)
@@ -1008,23 +1009,23 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// is isolated here via reportServiceNotStarted without stopping ze.
 	var lgConfig lgListenerConfig
 	if !excludedBlocks[blockPathLG] {
-		effLG, lgConfigErr := zeconfig.ResolveEffectiveLG(loadResult.Tree)
+		resolvedLG, lgConfigErr := lgListenerConfigFrom(loadResult.Tree)
 		if lgConfigErr != nil {
 			reportLGNotStarted(slogutil.Logger("lg.server"), os.Stderr, lgConfigErr)
-		} else if effLG.Active {
-			if refusals := effLG.ModeRefusals(); len(refusals) > 0 {
+		} else if len(resolvedLG.listeners) > 0 {
+			lgSettings, _ := zeconfig.ExtractLGSettings(loadResult.Tree)
+			modeCheck := zeconfig.EffectiveLGConfig{
+				AuthMode: resolvedLG.authMode,
+				Secret:   resolvedLG.secret,
+			}
+			if refusals := modeCheck.ModeRefusals(); len(refusals) > 0 {
 				reportServiceNotStarted(slogutil.Logger("lg.server"), os.Stderr, notStarted(serviceNameLG, refusals[0]))
-			} else if lgPolicy, lgPolicyErr := sourceaccess.Build("environment looking-glass", effLG.AllowFrom, effLG.DenyFrom, zeconfig.PolicyLookup(loadResult.Tree)); lgPolicyErr != nil {
+			} else if lgPolicy, lgPolicyErr := sourceaccess.Build("environment looking-glass", lgSettings.AllowFrom, lgSettings.DenyFrom, zeconfig.PolicyLookup(loadResult.Tree)); lgPolicyErr != nil {
 				reportServiceNotStarted(slogutil.Logger("lg.server"), os.Stderr,
 					notStarted(serviceNameLG, blockUnservable(serviceNameLG, "environment looking-glass", configPath, lgPolicyErr)))
 			} else {
-				lgConfig = lgListenerConfig{
-					listeners:    lgListenersOf(effLG.Servers),
-					certName:     effLG.Certificate,
-					authMode:     effLG.AuthMode,
-					secret:       effLG.Secret,
-					sourceAccess: lgPolicy,
-				}
+				resolvedLG.sourceAccess = lgPolicy
+				lgConfig = resolvedLG
 			}
 		}
 	}
@@ -1314,6 +1315,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// The listener migrator exists before Stage 2 management startup, which hands
 	// it the SSH server it builds (setupHubManagement).
 	lm := newListenerMigrator()
+	lm.setResolveInputs(listenerResolveInputs{
+		WebEnabled:    webFlagEnabled,
+		WebListenAddr: webListenAddr,
+		MCPAddr:       mcpAddr,
+	})
 	// The reload gate judges the looking-glass entries of a config against the
 	// store this daemon runs with, also when no looking glass runs.
 	lm.setDaemonStore(store != nil)
@@ -1926,6 +1932,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	builtServices := buildServices(&serviceDeps{
 		Store:           store,
 		ConfigPath:      configPath,
+		ConfigTree:      loadResult.Tree,
 		Resolvers:       resolvers,
 		Dispatch:        webDispatch,
 		LineResolver:    apiServer.Dispatcher().LineResolver(),
