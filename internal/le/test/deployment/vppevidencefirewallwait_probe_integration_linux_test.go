@@ -422,8 +422,8 @@ func buildBGPUnicastCover(asn uint32) []byte {
 	asPath := []byte{0x40, 2, 6, 2, 1, 0, 0, 0, 0}
 	binary.BigEndian.PutUint32(asPath[5:9], asn)
 	attrs = append(attrs, asPath...)
-	// NEXT_HOP = 127.0.0.1
-	attrs = append(attrs, 0x40, 3, 4, 127, 0, 0, 1)
+	// NEXT_HOP = 192.0.2.1 (RFC 4271 Section 6.3 requires a non-loopback unicast address)
+	attrs = append(attrs, 0x40, 3, 4, 192, 0, 2, 1)
 
 	nlri := []byte{24, 198, 51, 100}
 	body := make([]byte, 4+len(attrs)+len(nlri))
