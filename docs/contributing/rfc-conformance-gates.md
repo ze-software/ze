@@ -2912,7 +2912,7 @@ excludes non-unit and unmutatable `revert` records, and lists any mutatable
 without running whole-repo mutation testing:
 
 ```sh
-go run github.com/sivchari/gomu/cmd/gomu run --output json --incremental=false --fail-on-gate=false ./<pkg>
+./le job run label gomu command gomu run --output json --incremental=false --fail-on-gate=false ./<pkg>
 ```
 <!-- source: internal/le/rfc/discriminate_propose.go -- loadGomuReport, proposeBreaks, candidatesFor -->
 <!-- source: internal/le/rfc/discriminate.go -- discriminationStatusOf -->

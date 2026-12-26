@@ -23,9 +23,11 @@ each exact line, what it proves and the result it expects.
 1. Accept `$ARGUMENTS` as the target package path (e.g., `./internal/core/textbuf/`).
    If empty, ask the user which package to target.
 
-2. Run mutation testing with the pinned Go module tool:
+2. Run the vendored tool through job admission so Docker limits the whole
+   run. If a memory check stops it, discard that run's results. Inspect the
+   mutation and reduce the scope or worker count before trying again.
    ```
-   go run github.com/sivchari/gomu/cmd/gomu run \
+   ./le job run label gomu command gomu run \
      --workers 2 --timeout 120 --threshold 0 --output json \
      --incremental=false --fail-on-gate=false "$ARGUMENTS"
    ```
@@ -52,7 +54,7 @@ each exact line, what it proves and the result it expects.
      (`docs/contributing/running-commands.md`, "Testing one package while you
      develop it"). A raw `go test` is refused for every caller
 
-6. Re-run the same `go run github.com/sivchari/gomu/cmd/gomu run ... "$ARGUMENTS"` command to measure improvement. Use `./le test mutation record report mutation-report.json` when the run must enter the committed history.
+6. Re-run the same `./le job run label gomu command gomu run ... "$ARGUMENTS"` command to measure improvement. Use `./le test mutation record report mutation-report.json` when the run must enter the committed history.
 
 7. Report the before/after mutation score and list what was fixed vs skipped.
 

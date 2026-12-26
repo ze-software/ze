@@ -1,5 +1,4 @@
-// Design: docs/architecture/testing/qemu-integration.md -- noninteractive guest compiler ownership.
-// Related: job.go -- OwnProcessGroup selects this path without changing terminal jobs.
+// Design: docs/contributing/running-commands.md -- ownership of a job's process group.
 package job
 
 import (
@@ -8,24 +7,39 @@ import (
 	"os/exec"
 	"os/signal"
 	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/le/gaterun"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
-// streamNonterminal owns the command's group through the shared sole reaper.
-// The caller MUST pass its cancellation root and MUST release no ticket until
-// this function returns. This function MUST close and join the owner on every
-// successfully started path, including natural exit and cancellation.
-func (a *Admission) streamNonterminal(ctx context.Context, command *exec.Cmd) (code int) {
+// streamOwned keeps the group identity pinned until the sole reaper has
+// stopped descendants. No PID from a memory sample is ever signaled.
+func (a *Admission) streamOwned(ctx context.Context, command *exec.Cmd) (code int) {
 	if ctx.Err() != nil {
 		return gaterun.CannotStart
 	}
-	// Preserve stream's existing SIGINT/TERM handling for callers whose root
-	// is Background, without forwarding to a numeric PID outside the owner.
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	signals := make(chan os.Signal, len(forwardedSignals))
+	if caught := relayedSignals(); len(caught) != 0 {
+		signal.Notify(signals, caught...)
+	}
 	defer signal.Stop(signals)
+	if command.Stdin == os.Stdin {
+		if fg, err := unix.IoctlGetInt(0, unix.TIOCGPGRP); err == nil && fg == syscall.Getpgrp() {
+			// A background group reading the controlling tty would get SIGTTIN.
+			command.SysProcAttr = &syscall.SysProcAttr{Foreground: true}
+			defer func() {
+				if err := restoreTerminal(fg); err != nil {
+					a.note(errorLine(err))
+					if code == 0 {
+						code = 1
+					}
+				}
+			}()
+		}
+	}
 	owner, err := runner.StartServerProcess(command)
 	if err != nil {
 		a.note(errorLine(err))
@@ -33,27 +47,53 @@ func (a *Admission) streamNonterminal(ctx context.Context, command *exec.Cmd) (c
 	}
 	defer func() {
 		if err := owner.Close(); err != nil {
-			a.note(errorLine(err))
+			if _, exited := err.(*exec.ExitError); !exited { //nolint:errorlint // A joined cleanup error must still be reported.
+				a.note(errorLine(err))
+			}
 			if code == 0 {
 				code = 1
 			}
 		}
 	}()
 
-	stopSignal := syscall.SIGTERM
-	select {
-	case <-ctx.Done():
-	case caught := <-signals:
-		if caught == os.Interrupt {
-			stopSignal = syscall.SIGINT
+	ticker := time.NewTicker(MemoryPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-owner.Done():
+			return gaterun.ExitCode(owner.Wait())
+		case <-ctx.Done():
+			// Close reports any cleanup failure from this stop.
+			_ = owner.Stop(syscall.SIGTERM, runner.TeardownGraceTimeout, 0) //nolint:errcheck // checked by Close
+			return gaterun.ExitCode(owner.Wait())
+		case caught := <-signals:
+			sig, ok := caught.(syscall.Signal)
+			if !ok {
+				continue
+			}
+			_ = owner.StopGroup(sig, runner.TeardownGraceTimeout, 0) //nolint:errcheck // checked by Close
+			return gaterun.ExitCode(owner.Wait())
+		case <-ticker.C:
+			if err := a.watch.check(command.Process.Pid); err != nil {
+				select {
+				case <-owner.Done():
+					return gaterun.ExitCode(owner.Wait())
+				default:
+				}
+				// The job can allocate gigabytes during a TERM grace period.
+				_ = owner.Close() //nolint:errcheck // checked by deferred Close
+				a.note(memoryFailure(command.Args[0], err))
+				return memoryStopCode
+			}
 		}
-	case <-owner.Done():
-		return gaterun.ExitCode(owner.Wait())
 	}
-	// Stop and Close share one cleanup result. The deferred Close MUST
-	// check it, including any signal or lifecycle failure from this stop.
-	_ = owner.Stop(stopSignal, runner.TeardownGraceTimeout, 0) //nolint:errcheck // deferred Close checks the same cached result
-	// Wait is the actual command outcome, not Close's expected-stop policy.
-	// Keeping it prevents an unexpected signal exit from becoming success.
-	return gaterun.ExitCode(owner.Wait())
+}
+
+// tcsetpgrp from a background process otherwise suspends the caller.
+func restoreTerminal(group int) error {
+	if !signal.Ignored(syscall.SIGTTOU) {
+		signal.Ignore(syscall.SIGTTOU)
+		defer signal.Reset(syscall.SIGTTOU)
+	}
+	return unix.IoctlSetPointerInt(0, unix.TIOCSPGRP, group)
 }

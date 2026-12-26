@@ -281,11 +281,10 @@ type Admission struct {
 	// MayAttach alone cannot say this: a caller that sets it to false still
 	// fingerprints and logs, so that others can share its run.
 	Unshared bool
-	// OwnProcessGroup opts a noninteractive command into owned group cleanup.
-	// The caller MUST supply its cancellation root and MUST NOT require terminal
-	// stdin. Admission MUST join the group owner before releasing its ticket.
-	// The default preserves the command's inherited terminal and stdin.
+	// OwnProcessGroup requests noninteractive operation with stdin closed.
+	// All streamed commands now have a private group for memory enforcement.
 	OwnProcessGroup bool
+	watch           memoryWatch
 	// FastLane admits lightweight single-package unit tests onto a dedicated
 	// 1-slot lane (LANE=fast) so they do not queue behind multi-minute lint or
 	// multi-package jobs occupying the general Slots pool.
@@ -964,15 +963,24 @@ const ParentVariable = "ZE_RUN_JOB"
 // forwards a signal to the child, so the job releases its slot. The exit-code
 // rule comes from gaterun.
 //
-// A done ctx starts no child. The default terminal-safe path sends a running
-// child TERM and waits for that child. Noninteractive compilers explicitly opt
-// into OwnProcessGroup so descendants cannot outlive that wait.
+// A done ctx starts no child. Each native command has its own process group.
+// Direct gomu runs instead go to the registered Docker runner.
 func (a *Admission) stream(ctx context.Context, argv []string, dir string, environ []string, logFile io.Writer) int {
 	if len(argv) == 0 {
 		a.note("error: a job declared no command to run")
 		return gaterun.CannotStart
 	}
-	environ, err := commandEnvironment(ctx, argv, dir, environ)
+	mutation, err := mutationCommand(argv, dir)
+	if err != nil {
+		a.note(errorLine(err))
+		return gaterun.CannotStart
+	}
+	if mutation != nil {
+		// Prepare the same checkout for both spellings of the vendored tool.
+		dir = mutation.dir
+		argv = []string{"go", goRunCommand, gomuPath}
+	}
+	environ, err = commandEnvironment(ctx, argv, dir, environ)
 	if err != nil {
 		a.note(errorLine(err))
 		return gaterun.CannotStart
@@ -994,57 +1002,32 @@ func (a *Admission) stream(ctx context.Context, argv []string, dir string, envir
 			return code
 		}
 	}
+	if mutation != nil {
+		return a.streamMutation(ctx, mutation, out)
+	}
 	return a.streamCommand(ctx, argv, dir, environ, out)
 }
 
 func (a *Admission) streamCommand(ctx context.Context, argv []string, dir string, environ []string, out io.Writer) int {
-	// ctx is the caller's signal root, or Background, and never a deadline. A
-	// job that needs a wall-clock cap carries the cap in its OWN argv. There,
-	// `timeout` can signal the complete process group. A deadline here would
-	// stop the child but leave its grandchildren holding the log pipe open.
-	// internal/le/test/functional runs every suite under `timeout` to prevent
-	// that failure.
-	runContext := ctx
-	if a.OwnProcessGroup {
-		if ctx.Err() != nil {
-			return gaterun.CannotStart
-		}
-		// streamNonterminal observes the original root and grants the existing
-		// TERM grace, rather than racing exec's immediate context cancellation.
-		runContext = context.WithoutCancel(ctx)
-	}
-	//nolint:gosec // argv is what the caller asked to run; le is a build-host tool driven by a developer's argv
-	cmd := exec.CommandContext(runContext, argv[0], argv[1:]...)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.Dir = dir
-	cmd.Env = environ
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = out
-	cmd.Stderr = out
-	if a.OwnProcessGroup {
-		cmd.Stdin = nil
-		return a.streamNonterminal(ctx, cmd)
-	}
-
-	if err := cmd.Start(); err != nil {
-		if ctx.Err() != nil {
-			// A done ctx refused the start: the stop is the caller's to
-			// report (RunContext.noteStopped), and argv[0] is not missing.
-			return gaterun.CannotStart
-		}
-		var tb textbuf.Buffer
-		a.note(tb.Str("  cannot run ").Str(argv[0]).Str(": ").Err(err).String())
+	if ctx.Err() != nil {
 		return gaterun.CannotStart
 	}
-
-	stop := forwardSignals(cmd)
-	err := cmd.Wait()
-	stop()
-
-	if err != nil {
-		return gaterun.ExitCode(err)
+	if err := a.watch.check(0); err != nil {
+		a.note(memoryFailure(argv[0], err))
+		return gaterun.CannotStart
 	}
-	return 0
+	// The owner receives cancellation below. A second stop from os/exec
+	// would race its TERM grace and cleanup of the child's process group.
+	//nolint:gosec // le runs the developer's explicit command
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), argv[0], argv[1:]...)
+	cmd.Dir = dir
+	cmd.Env = environ
+	if !a.OwnProcessGroup {
+		cmd.Stdin = os.Stdin
+	}
+	cmd.Stdout = out
+	cmd.Stderr = out
+	return a.streamOwned(ctx, cmd)
 }
 
 // forwardedSignals are the signals this invocation relays to the child it
@@ -1053,6 +1036,16 @@ func (a *Admission) streamCommand(ctx context.Context, argv []string, dir string
 // and the child runs uncounted. A SIGKILL of le cannot be caught, so it still
 // orphans the child (docs/contributing/running-commands.md).
 var forwardedSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT}
+
+func relayedSignals() []os.Signal {
+	caught := make([]os.Signal, 0, len(forwardedSignals))
+	for _, forwarded := range forwardedSignals {
+		if !signal.Ignored(forwarded) {
+			caught = append(caught, forwarded)
+		}
+	}
+	return caught
+}
 
 // forwardSignals relays every forwarded signal this invocation receives to
 // its own child, each time it arrives, until the child has been waited for.
@@ -1066,14 +1059,10 @@ var forwardedSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGH
 // The call stops delivery and waits for the relay to end. That is the
 // complete life of the relay's goroutine.
 func forwardSignals(cmd *exec.Cmd) func() {
-	caught := make([]os.Signal, 0, len(forwardedSignals))
-	for _, forwarded := range forwardedSignals {
-		if !signal.Ignored(forwarded) {
-			caught = append(caught, forwarded)
-		}
-	}
 	signals := make(chan os.Signal, len(forwardedSignals))
-	signal.Notify(signals, caught...)
+	if caught := relayedSignals(); len(caught) != 0 {
+		signal.Notify(signals, caught...)
+	}
 	done := make(chan struct{})
 	ended := make(chan struct{})
 

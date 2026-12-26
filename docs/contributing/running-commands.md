@@ -2538,7 +2538,8 @@ merged output to the job log. A heavy `./le` line needs no `job run` around
 it: typed bare, it takes its own slot ("One verify at a time"). It is typed
 after `command` only to take `quiet`, and then runs inside that job's slot.
 
-Everything after the `command` keyword is the child's argv, and `job` passes it
+For an ordinary command, everything after the `command` keyword is the
+child's argv, and `job` passes it
 through unchanged (its kind is `argv`, `KindArgv` in
 `internal/le/le/action/kind.go`; `Admission.Run`,
 `internal/le/job/job.go`). This includes a trailing `help`, `--help`, `-h` or
@@ -2548,7 +2549,7 @@ admitting work (`asksForUsage`, `internal/le/le/root/dispatch.go`). Other child
 options retain the same boundary, so `command echo -html=cover.out` reaches
 the child unchanged.
 
-The command adds no build tags, no `-race`, no
+An ordinary job adds no build tags, no `-race`, no
 package pattern and no timeout of its own, so write each of them yourself. The
 `PKG=` and `RUN=` spellings belong to `./le test fuzz`, which declares them as
 argument aliases; `go test` reads `PKG=./x` as an import path and refuses it.
@@ -2599,6 +2600,35 @@ tags="ze_core $(awk '$1 ~ /^ze_/ {print $1}' feature-gates.txt | sort -u | tr '\
 
 On the long form, drop `-race` while iterating if you must. A package tested without `-race` has
 not been tested the way the gate tests it, so put it back before the end.
+
+### What happens when a job runs out of memory
+
+`./le job run` checks memory before starting a command and every 250 ms
+while it runs. The same checks protect a package test that uses this runner.
+A native command gets its own process group. The sum of the group's memory
+footprints on macOS, or resident sizes on Linux, may reach 16 GiB. Sampling
+allows a brief overshoot. A process that creates a separate group leaves
+that accounting boundary.
+
+The runner reserves 8 GiB for the rest of the machine on a 64 GiB host or
+larger. On a smaller host it reserves one eighth of physical memory.
+If available memory falls below that reserve, each running job that sees
+the shortage stops its own group. A job that cannot measure memory also
+stops. The runner never selects other applications from the process table
+to kill. A refused start returns 127. A memory stop returns 137 and names
+the command and the reason. Run `./le job report` to check available memory
+before retrying with a smaller workload.
+
+Mutation tests can allocate faster than a sample catches. Use
+`./le job run label gomu command gomu run --help` to see the vendored
+tool's options. Direct gomu runs use a [memory-limited Docker
+container](testing.md#mutation-tests-gomu). The agent hook directs a raw
+run to job admission. Commands outside the runner and programs hidden in
+shell scripts do not gain Docker isolation.
+<!-- source: internal/le/job/job.go -- stream, streamCommand -->
+<!-- source: internal/le/job/nonterminal.go -- streamOwned -->
+<!-- source: internal/le/job/memory.go -- MemoryPoll, checkReserve, checkGroup -->
+<!-- source: internal/le/hookruntime/rawheavy.go -- rawHeavyWords -->
 
 ### `quiet`, and the pattern it replaces
 

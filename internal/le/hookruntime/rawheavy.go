@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/le/heavytool"
+	"github.com/ze-software/ze/internal/le/job"
 )
 
 // rawRefusal is what the raw-job refusal advises for one segment: what ran
@@ -151,6 +152,12 @@ func rawHeavyWords(tokens, written, moves []string, root string) rawRefusal {
 	// The prefix words are the first ones, so the program's own written
 	// words are the rest.
 	program := written[len(prefix):]
+	if job.IsMutationCommand(tokens) {
+		if prefixed {
+			return rawRefusal{what: "`gomu run` with a launcher or directory change", use: "./le job run label gomu command gomu run --help"}
+		}
+		return rawRefusal{what: "`gomu run`", use: admittedCommand("gomu", program)}
+	}
 	if goTest(tokens) {
 		refusal := packageRefusal("`go test`", testLabel, prefixed, tokens, program, kept, root)
 		refusal.uncarried = uncarried

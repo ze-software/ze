@@ -18,6 +18,19 @@ import (
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
+func TestExecRefusesUnisolatedMutations(t *testing.T) {
+	for _, args := range [][]string{
+		{"gomu", "run"},
+		{"env", "go", "run", "github.com/sivchari/gomu/cmd/gomu", "run"},
+	} {
+		var output bytes.Buffer
+		_, err := prepare(t.TempDir(), args, nil, &output)
+		if !errors.Is(err, errRefused) || !strings.Contains(output.String(), "./le job run label gomu") {
+			t.Fatalf("prepare %q: %v, %s", args, err, &output)
+		}
+	}
+}
+
 // fakeCheckout makes a directory carrying both checkout markers, so lepath
 // counts it as a Ze checkout, and answers a subdirectory of it.
 func fakeCheckout(t *testing.T) string {

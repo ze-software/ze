@@ -46,6 +46,8 @@ func area() leaction.Area {
 			AdmitsItself: true,
 			Summary:      "admit one heavy job, run it and answer its code",
 			Why: "admit one heavy job, run it, and answer its exit code. Several sessions share this machine." +
+				" The job watches its process group's memory and the host reserve. A direct gomu run uses Docker" +
+				" to limit the test workers. Use ./le job run label gomu command gomu run --help for its options." +
 				" `quiet` before the command keyword writes the child's output to this session's scratch log" +
 				" instead of the terminal, and answers the verdict, that log's path and its failure lines",
 			Parameters: []leaction.Parameter{

@@ -8,6 +8,19 @@ import (
 	"testing"
 )
 
+func TestRawMutationNeedsIsolatedJob(t *testing.T) {
+	for _, command := range []string{"gomu run ./pkg", "go run github.com/sivchari/gomu/cmd/gomu run ./pkg"} {
+		code, message := rawRefusalOf(t, command)
+		advised := "./le job run label gomu quiet command " + command
+		if code != 2 || !strings.Contains(message, advised) {
+			t.Fatalf("raw %q: code %d, advice %q", command, code, message)
+		}
+		if code, message := rawRefusalOf(t, advised); code != 0 {
+			t.Fatalf("refused isolated run: %d %s", code, message)
+		}
+	}
+}
+
 // init installs a package judgment that runs every package, standing in for
 // testunit.PackageRuns, which this package cannot import (testunit reaches it
 // through repo/changed). These tests judge the refusal's words; the wiring of

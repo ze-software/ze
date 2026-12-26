@@ -138,6 +138,11 @@ var errRefused = errors.New("le exec refused")
 // activatePatchedGOROOT already changed. A refusal is written to stderr and
 // answered as errRefused.
 func prepare(cwd string, args, environ []string, stderr io.Writer) (launch, error) {
+	if job.IsMutationCommand(heavytool.Program(args)) {
+		return launch{}, refuse(stderr, "le exec cannot isolate gomu.",
+			"Run mutation tests through the job runner so Docker limits their memory.",
+			"./le job run label gomu command gomu run --help")
+	}
 	environ, err := programEnvironment(cwd, environ)
 	if err != nil {
 		return launch{}, refuse(stderr, "le exec: cannot build the program's environment: "+err.Error()+".",

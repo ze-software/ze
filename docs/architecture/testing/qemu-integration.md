@@ -422,13 +422,14 @@ The guest-le compiler explicitly runs in an owned noninteractive process group
 with no terminal input. Cancellation sends its leader TERM and grants the
 runner's existing ten-second grace; group cleanup also stops compiler tools
 before the Go leader is reaped. Admission joins that cleanup before releasing
-its ticket. This compiler-only policy does not change generic job stdin,
-terminal-attached commands, or the QEMU action's self-reexecution.
+its ticket. Only the noninteractive compiler closes standard input.
+Ordinary jobs keep their input and use the same process group cleanup
+for [memory limits](../../contributing/running-commands.md#what-happens-when-a-job-runs-out-of-memory).
 This is a cancellation contract for the legacy Alpine route, not evidence that
 Ze's own system booted or that a guest test executed.
 <!-- source: internal/le/test/qemu/actions.go -- runQEMUHere, runQEMUInSlot -->
 <!-- source: internal/le/job/job.go -- Admission.RunClaimedContext -->
-<!-- source: internal/le/job/nonterminal.go -- Admission.streamNonterminal -->
+<!-- source: internal/le/job/nonterminal.go -- Admission.streamOwned -->
 <!-- source: internal/le/test/qemu/guestle.go -- buildGuestLe -->
 
 <!-- source: internal/le/test/qemu/run_admit.go -- admitQEMURun, runArgv -->

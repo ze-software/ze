@@ -192,7 +192,7 @@ after reading `./le job report` (`/ze-verify` step 1). A hunt agent runs none
 of them: it lists the ones it wants as owed commands in its report, each with
 what it proves and the result it expects.
 
-- `go run github.com/sivchari/gomu/cmd/gomu run --workers 2 --timeout 120 --threshold 0 --output json --incremental=false --fail-on-gate=false <dir>`: surviving mutants reveal untested logic. Start with wire codecs, FSMs, and RIB code.
+- `./le job run label gomu command gomu run --workers 2 --timeout 120 --threshold 0 --output json --incremental=false --fail-on-gate=false <dir>`: surviving mutants reveal untested logic. Start with wire codecs, FSMs, and RIB code.
 - `./le test fuzz` on wire, NLRI, and attribute decoders with an MRT-seeded corpus.
 - `./le test integration interop` and `./le test functional exabgp` for differential testing against FRR, BIRD, and ExaBGP.
 - `go test -race -count=20 ./internal/component/bgp/reactor/...` plus `./le chaos selftest all` for concurrency.

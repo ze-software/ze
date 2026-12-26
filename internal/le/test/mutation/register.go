@@ -7,10 +7,12 @@ package testmutation
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
+	"github.com/ze-software/ze/internal/le/job"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 )
 
 func init() {
+	job.RegisterMutationRunner(runMutation)
 	leroot.Register(area, leroot.GroupGenerate, Answer, registry.Meta{
 		Description: "Combine mutation reports and append their per-package scores to committed history.",
 		ShortHelp:   "combine mutation reports into history",

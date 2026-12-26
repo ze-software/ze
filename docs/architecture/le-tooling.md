@@ -60,6 +60,23 @@ Claude/agent hook runtime.
   `./le job run label unit-pkg quiet command go test -race -tags "$tags" ...`
   with the feature tags written out.
 
+### Memory limits for admitted commands
+
+The [job runner](../contributing/running-commands.md#what-happens-when-a-job-runs-out-of-memory)
+owns the process group it samples. The same owner stops the group before
+reaping its leader, while the kernel still reserves its identity. A process
+listing provides measurements only. A waiter never signals a holder.
+On macOS the footprint includes compressed memory. On Linux the runner
+sums the resident sizes reported by `ps`.
+
+The mutation area registers a Docker runner with job admission. This keeps
+the dependency on the shared Docker client out of the admission package.
+The host checks available memory. Inside the container, the kernel caps
+the entire job and a supervisor samples test workers, including orphans.
+<!-- source: internal/le/job/watch.go -- RegisterMutationRunner, streamMutation -->
+<!-- source: internal/le/job/memory.go -- checkHostReserve, checkGroup -->
+<!-- source: internal/le/job/nonterminal.go -- streamOwned -->
+
 ## Outside dependencies
 
 | Outside party | Contract | What breaks |
