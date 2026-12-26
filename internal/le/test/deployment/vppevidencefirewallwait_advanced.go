@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -263,20 +265,26 @@ func (v *VPP) setupFWWaitIPIPFarOnly(container string) error {
 }
 
 func (v *VPP) startExternalVPP(container, work string) (string, error) {
+	return v.startExternalVPPWithStartupCLI(container, work, "")
+}
+
+func (v *VPP) startExternalVPPWithStartupCLI(container, work, startupCLI string) (string, error) {
 	v.stopAnyVPP(container, work)
-	if err := v.writeVPPStartupConf(work, vppFWWaitExtStartupConf("")); err != nil {
+	if err := v.writeVPPStartupConf(work, vppFWWaitExtStartupConf(startupCLI)); err != nil {
 		return "", err
 	}
 	if err := v.startVPP(container, work); err != nil {
 		return "", err
 	}
-	if err := v.createVPPHostInterfaces(container, [][2]string{
-		{fwWaitVethIn, fwWaitMACIn},
-		{fwWaitVethOut, fwWaitMACOut},
-		{fwWaitVethIn3, fwWaitMACIn3},
-		{fwWaitVethPPPoE, fwWaitMACPPPoE},
-	}); err != nil {
-		return "", err
+	if startupCLI == "" {
+		if err := v.createVPPHostInterfaces(container, [][2]string{
+			{fwWaitVethIn, fwWaitMACIn},
+			{fwWaitVethOut, fwWaitMACOut},
+			{fwWaitVethIn3, fwWaitMACIn3},
+			{fwWaitVethPPPoE, fwWaitMACPPPoE},
+		}); err != nil {
+			return "", err
+		}
 	}
 	pid, ok := v.vppPID(container)
 	if !ok {
@@ -622,13 +630,15 @@ func (v *VPP) checkFWWaitOSPFRefusal(container, work string, topo *fwWaitTopolog
 			tbDetail("AC-20 violation: OSPF reported in0 state=", lossState, " BEFORE firewall refusal"), rawDuringLoss, seen), nil
 	}
 
-	// Restart external VPP WITH a loopback interface so VPP refuses limit-rate
-	// on reapply (both new and previous tables carry limit-rate -> terminal refusal).
-	if _, err := v.startExternalVPP(container, work); err != nil {
+	// Restart external VPP WITH a loopback interface created at startup before
+	// Ze reconnects, so VPP refuses limit-rate on the very first reapply (both
+	// new and previous tables carry limit-rate -> terminal refusal).
+	refuseCLI := filepath.Join(work, "fwwait-ospf-refuse.cli")
+	if err := os.WriteFile(refuseCLI, []byte("create loopback interface\n"+vppFWWaitPortsCLI()), 0o644); err != nil { //nolint:gosec // scratch VPP startup CLI
 		return VPPCheck{}, err
 	}
-	if out, ok := v.vppctl(container, "create loopback interface"); !ok {
-		return VPPCheck{}, errors.New(tbDetail("create loopback interface for OSPF refusal failed: ", out))
+	if _, err := v.startExternalVPPWithStartupCLI(container, work, "/run/vpp/fwwait-ospf-refuse.cli"); err != nil {
+		return VPPCheck{}, err
 	}
 
 	downDeadline := time.Now().Add(45 * time.Second)
