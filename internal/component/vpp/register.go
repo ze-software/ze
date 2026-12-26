@@ -75,6 +75,9 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: vpp: registration failed: " + err.Error())
 	}
+	if err := registerVPPOperations(); err != nil {
+		panic("BUG: vpp: operation decomposer registration failed: " + err.Error())
+	}
 	if err := config.RegisterCandidateVerifier("vpp-interface-refs", verifyVPPInterfaceRefs); err != nil {
 		panic("BUG: vpp: candidate verifier registration failed: " + err.Error())
 	}
@@ -104,12 +107,15 @@ func runVPPEngine(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	runtime := newVPPLifecycle(ctx, runConfiguredVPP)
-	newVPPConfigTx(runtime).Register(p)
+	cfgTx := newVPPConfigTx(runtime)
+	cfgTx.Register(p)
+	registerVPPOperationCallbacks(p, cfgTx)
 	p.OnStarted(func(context.Context) error { return runtime.Start() })
 	rc := 0
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: startupConfigRoots(),
-		Sends:       vppSends(),
+		WantsConfig:      startupConfigRoots(),
+		ConfigOperations: vppOperationDecls(),
+		Sends:            vppSends(),
 		// Candidate startup and restoration each have a 45-second bound.
 		// The remaining allowance covers their cancellation and joined stops.
 		ApplyBudget: 120,
