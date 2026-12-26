@@ -3917,7 +3917,7 @@ VPP functional tests are outside the default release gate. Run them with:
 
 The suite uses the compiled Go VPP API stub. Each test gets a fresh Unix socket,
 so it needs no DPDK, vfio, root, or Python helper. The stub retains stateful
-inventory for loopbacks, VLAN sub-interfaces (`create_vlan_subif` / `delete_subif`,
+inventory for loopbacks (including `sw_interface_set_mac_address` updates), VLAN sub-interfaces (`create_vlan_subif` / `delete_subif`,
 refusing admin-up while the parent is down), IPIP tunnels (`ipip_add_tunnel`,
 `ipip_del_tunnel`, `ipip_tunnel_dump`), the five ACL messages
 (`acl_add_replace`, `acl_del`, `acl_dump`, `acl_interface_list_dump`,
@@ -4004,6 +4004,18 @@ AC-3 commit/`show doctor` warning, Poll 2+ symlink `/err/` updates, per-group
 failure isolation, hot-reload without VPP restart, and `show vpp` / `show vpp |
 telemetry` equivalence across SSH and REST.
 <!-- source: internal/test/fixture/vpp_telemetry_groups.go -- vppTelemetryGroupsDriver -->
+
+The loopback MAC test, at `test/vpp/vpp-loopback-mac.ci`, seeds
+`meta/instance/machine-id` in the DUT's disk store, starts the normal hub
+against `le test vpp stub` with `dummy lo0 {}` and
+`dummy lo1 { mac { address 02:aa:bb:cc:dd:ee; } }`, proves that
+`create_loopback` and `show interface | json` carry the deterministic
+host-unique locally-administered unicast MAC derived from `(machine-id, name)`
+(never `de:ad:00:00:00:00`) and the explicit override on `lo1`, and reloads via
+SIGHUP removing `mac { address }` on `lo1` to prove `sw_interface_set_mac_address`
+and `show interface | json` restore `lo1` to its derived MAC.
+<!-- source: internal/test/fixture/vpp_loopback_mac_fixture.go -- vppLoopbackMACDriver -->
+<!-- test: internal/test/cli/cmd_vpp_stub_test.go TestVPPStubSetMACAddress -->
 
 Real-daemon evidence uses `./le test deployment vpp`. It starts VPP in Docker
 and checks FIB, traffic, MPLS, IKE/IPsec, and VPP telemetry stat-groups

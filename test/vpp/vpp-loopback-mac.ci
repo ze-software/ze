@@ -1,0 +1,32 @@
+# Test: VPP `dummy` loopbacks derive a deterministic, host-unique locally-administered
+#       unicast MAC from `meta/instance/machine-id` + interface name at creation,
+#       honor explicit `mac { address }` override, and restore the derived MAC on
+#       SIGHUP reload when `mac { address }` is removed.
+#
+# Question: when a live `ze` daemon boots with a seeded `meta/instance/machine-id`
+# in its disk store against `le test vpp stub` with `dummy lo0 {}` and
+# `dummy lo1 { mac { address 02:aa:bb:cc:dd:ee; } }`, does `create_loopback` send
+# the exact derived MACs for `(machineID, "lo0")` and `(machineID, "lo1")` (not
+# `de:ad:00:00:00:00`), does `show interface | json` report the derived MAC on
+# `lo0` and `02:aa:bb:cc:dd:ee` on `lo1`, and after SIGHUP reload removes
+# `mac { address }` on `lo1`, do `sw_interface_set_mac_address` and
+# `show interface | json` restore `lo1` to its exact derived MAC?
+# Why a unit test cannot decide it: unit tests mock `machineIDFn` and the GoVPP
+# channel in memory; only a full daemon run against `le test vpp stub` proves
+# `statestore.SetStore` ordering ahead of lazy `identity.Resolve(statestore.Store())`,
+# `applyConfigPass` Phase 1 `CreateDummy` before Phase 2 `recordOriginalMACBeforeOverride`
+# into `meta/iface/original-mac`, `sw_interface_set_mac_address` wire framing and
+# readback through `show interface | json`, and SIGHUP `restoreRemovedMACAddresses`.
+#
+# VALIDATES: spec-vpp-loopback-mac AC-5, AC-7, AC-8 -- seeded machine-id derived
+#            loopback MAC on creation, explicit MAC override, and SIGHUP reload
+#            restoration to the derived MAC verified in stub logs and `show interface | json`.
+# PREVENTS:  VPP loopbacks falling back to `de:ad:00:00:00:00`, `identity.Resolve`
+#            running before `statestore.SetStore`, or `meta/iface/original-mac`
+#            failing to restore the derived MAC when explicit override is removed.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-loopback-mac $PORT:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: VPP loopback MAC derived \(lo0=.*, overridden \(lo1=02:aa:bb:cc:dd:ee\), and restored across reload \(lo1=
