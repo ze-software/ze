@@ -326,6 +326,28 @@ func TestVPPNAT44ConfigAndParsers(t *testing.T) {
 		}
 	}
 
+	tun := vppNAT44Config(vppNAT44ConfigSpec{
+		source:          nat44SourceMasquerade,
+		outIface:        nat44TunnelName,
+		outIfaceAddr:    nat44FollowLiveIP + "/24",
+		greTunnelLocal:  nat44TunnelLocalIP,
+		greTunnelRemote: nat44TunnelRemote2IP,
+		greTunnelAddr:   nat44TunnelOverlayRtr + "/24",
+	})
+	for _, want := range []string{
+		"ethernet tap42 {",
+		"address [ 203.0.113.3/24 ];",
+		"tunnel gretun0 {",
+		"local { ip 203.0.113.1; }",
+		"remote { ip 203.0.113.20; }",
+		"address [ 198.51.100.1/24 ];",
+		"output-interface gretun0;",
+	} {
+		if !strings.Contains(tun, want) {
+			t.Fatalf("tunnel/address-follow config missing %q:\n%s", want, tun)
+		}
+	}
+
 	peer, ok := nat44ParsePeer("noise\nNAT44-REPLY:outside peer=203.0.113.1 data=hello\n")
 	if !ok || peer != "203.0.113.1" {
 		t.Fatalf("nat44ParsePeer = (%q, %v), want (203.0.113.1, true)", peer, ok)

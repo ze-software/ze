@@ -340,10 +340,10 @@ func TestPacketsThatMissTheirLimitPass(t *testing.T) {
 	}
 }
 
-// VALIDATES: a config that puts NAT in the place of a limit, and whose NAT fails,
-// brings the accept of the limited term back with its limit, takes its own accept
-// back, and reports the running config lost, because a NAT apply keeps no record of
-// the mappings it deleted. A limit and NAT in one config are refused before this.
+// VALIDATES: a config that puts NAT in the place of a limit, and whose NAT fails
+// with a complete undo, brings the accept of the limited term back with its limit,
+// takes its own accept back, and does not report the running config lost (AC-9).
+// A limit and NAT in one config are refused before this.
 // PREVENTS: a NAT error that leaves the accept of a limited term live without the
 // limit, or the accept of the failed config live.
 func TestNATFailureLeavesNoAcceptWithoutItsLimit(t *testing.T) {
@@ -351,14 +351,17 @@ func TestNATFailureLeavesNoAcceptWithoutItsLimit(t *testing.T) {
 	b := newOpsBackend()
 	mustApplyLimits(t, b, vpp, sshTerm(1_000_000))
 	vpp.natStaticFailOn["ze/nat/prerouting/forward-web"] = errScripted
-	tables := append(inputTable(acceptTerm("web", protocolPort("tcp", 80)...)), natDNATTable()...)
+	preTable := inputTable(acceptTerm("web", protocolPort("tcp", 80)...))
+	preTable[0].Chains[0].Hook = firewall.HookPrerouting
+	preTable[0].Chains[0].Priority = -101
+	preTable = append(preTable, natDNATTable()...)
 
-	err := applyWithOpsLocked(b, vpp, tables)
+	err := applyWithOpsLocked(b, vpp, preTable)
 	if !errors.Is(err, errScripted) {
 		t.Fatalf("apply = %v, want the scripted failure", err)
 	}
-	if !errors.Is(err, sdk.ErrRunningConfigLost) {
-		t.Errorf("apply = %v, and it does not report the running config lost", err)
+	if errors.Is(err, sdk.ErrRunningConfigLost) {
+		t.Errorf("apply = %v, want previous configuration reported active on complete NAT undo", err)
 	}
 	if vpp.accepts(limitIface, ip_types.IP_API_PROTO_TCP, 80) {
 		t.Error("the ACL of the failed apply is still live")

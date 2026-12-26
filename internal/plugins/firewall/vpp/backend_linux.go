@@ -67,6 +67,15 @@ type backend struct {
 	// process has no EventBus, as in a unit test.
 	restored *iface.RestoreFollower
 
+	// natEvents watches interface/created and interface/up for the outside NAT
+	// interface and stale outside records, retrying failed reapplies every 30s.
+	// Nil when the process has no EventBus, as in a unit test.
+	natEvents *natEventFollower
+
+	// natStateMu guards the three NAT event-tracking fields below. It is a leaf
+	// lock never held across VPP I/O or firewall.ReapplyBackendWithCause.
+	natStateMu sync.Mutex
+
 	// outsideIfaceName is the configured NAT outside interface name from the
 	// most recent successful apply, or empty when no NAT chain is active.
 	outsideIfaceName string
@@ -82,11 +91,13 @@ type backend struct {
 }
 
 func newBackend() (firewall.Backend, error) {
-	return &backend{
+	b := &backend{
 		connector:  vppcomp.GetActiveConnector,
 		aclIndexes: make(map[string]uint32),
 		restored:   followRestoredInterfaces(),
-	}, nil
+	}
+	b.natEvents = followNATInterfaceEvents(b.natEventState)
+	return b, nil
 }
 
 func (b *backend) Apply(desired []firewall.Table) error {
@@ -186,9 +197,8 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 		if flushesAbsentACLPlugin(err, desired) {
 			b.aclIndexes = make(map[string]uint32)
 			b.lastApplied = nil
-			b.outsideIfaceName = ""
-			b.pendingOutsideIface = ""
-			b.hasStaleInterfaceRecord = false
+			b.setNATState("", "", false)
+			b.natEvents.notifyApplied()
 			return nil
 		}
 		return fmt.Errorf("firewall-vpp: %w", err)
@@ -238,9 +248,8 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	}
 	b.aclIndexes = newACLIndexes
 	b.limits = next
-	b.outsideIfaceName = nat.OutsideInterface
-	b.pendingOutsideIface = natState.pendingOutsideIface
-	b.hasStaleInterfaceRecord = natState.hasStaleInterfaceRecord
+	b.setNATState(nat.OutsideInterface, natState.pendingOutsideIface, natState.hasStaleInterfaceRecord)
+	b.natEvents.notifyApplied()
 
 	cp := make([]firewall.Table, len(desired))
 	copy(cp, desired)
@@ -449,11 +458,14 @@ func (b *backend) GetCounters(tableName string) ([]firewall.ChainCounters, error
 	return nil, nil
 }
 
-// Close ends the reapply after a VPP restart and releases the lease on the VPP
-// process. The VPP connection is owned by the vpp component. It does not wait
-// for a reapply in progress, because the firewall engine calls it under a lock
-// that reapply takes.
+// Close ends the reapply after a VPP restart, stops the NAT interface-event
+// follower and its retry timer, clears any pending NAT finding, and releases
+// the lease on the VPP process. The VPP connection is owned by the vpp
+// component. It does not wait for a reapply in progress, because the firewall
+// engine calls it under a lock that reapply takes.
 func (b *backend) Close() error {
+	b.natEvents.Stop()
+	b.clearPendingNATFinding()
 	if b.restored != nil {
 		b.restored.Stop()
 	}

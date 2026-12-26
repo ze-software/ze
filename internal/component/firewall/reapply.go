@@ -4,6 +4,8 @@
 package firewall
 
 import (
+	"sync"
+
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -14,6 +16,33 @@ const codeDoctorFirewallReapply = "doctor-firewall-reapply"
 const (
 	reapplySubject = "dataplane"
 	reapplyFix     = "ze request plugin restart firewall"
+)
+
+// ReapplyFinding identifies an active warning raised on the report bus by a
+// custom ReapplyCause so clearReapplyFailure can withdraw it on the next
+// successful applyPass (including an operator commit).
+type ReapplyFinding struct {
+	Source  string
+	Code    string
+	Subject string
+}
+
+// ReapplyCause describes a caller-owned reason for reapplying the firewall
+// tables of every owner. When the reapply fails, ReportFailure logs and raises
+// the caller's doctor finding and returns its ReapplyFinding so
+// clearReapplyFailure clears it once any subsequent apply succeeds.
+type ReapplyCause struct {
+	ReportFailure func(err error) ReapplyFinding
+}
+
+type reapplyFindingKey struct {
+	source string
+	code   string
+}
+
+var (
+	reapplyFindingsMu sync.Mutex
+	reapplyFindings   = make(map[reapplyFindingKey]string)
 )
 
 // ReapplyBackend applies the tables of every owner again, for a backend whose
@@ -39,8 +68,56 @@ func ReapplyBackend(backend string) error {
 	return err
 }
 
-// clearReapplyFailure withdraws the finding of ReapplyBackend once the
-// dataplane holds what the registry holds.
+// ReapplyBackendWithCause applies the tables of every owner again for backend
+// and delegates failure reporting to cause.ReportFailure. Any finding returned
+// by ReportFailure is tracked so clearReapplyFailure withdraws it on the next
+// successful applyPass, including an operator commit. Safe for concurrent use.
+func ReapplyBackendWithCause(backend string, cause ReapplyCause) error {
+	_, err := applyPass(reconcilePass{only: backend})
+	if err == nil {
+		return nil
+	}
+	if cause.ReportFailure == nil {
+		return err
+	}
+	finding := cause.ReportFailure(err)
+	recordReapplyFinding(finding)
+	return err
+}
+
+func recordReapplyFinding(finding ReapplyFinding) {
+	if finding.Source == "" {
+		return
+	}
+	if finding.Code == "" {
+		return
+	}
+	if finding.Subject == "" {
+		return
+	}
+	key := reapplyFindingKey{source: finding.Source, code: finding.Code}
+	reapplyFindingsMu.Lock()
+	prev, hadPrev := reapplyFindings[key]
+	reapplyFindings[key] = finding.Subject
+	reapplyFindingsMu.Unlock()
+	if hadPrev && prev != finding.Subject {
+		report.ClearWarning(finding.Source, finding.Code, prev)
+	}
+}
+
+// clearReapplyFailure withdraws the findings of ReapplyBackend and
+// ReapplyBackendWithCause once the dataplane holds what the registry holds.
 func clearReapplyFailure() {
 	report.ClearWarning(reportSourceFirewall, codeDoctorFirewallReapply, reapplySubject)
+	reapplyFindingsMu.Lock()
+	if len(reapplyFindings) == 0 {
+		reapplyFindingsMu.Unlock()
+		return
+	}
+	active := reapplyFindings
+	reapplyFindings = make(map[reapplyFindingKey]string)
+	reapplyFindingsMu.Unlock()
+	for key, subject := range active {
+		report.ClearWarning(key.source, key.code, subject)
+	}
 }

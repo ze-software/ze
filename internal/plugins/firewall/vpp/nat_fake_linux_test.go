@@ -98,12 +98,55 @@ func (v *natVPP) deleteInterface(idx interface_types.InterfaceIndex) {
 	if iface, ok := v.liveIfaces[idx]; ok {
 		delete(v.fakeOps.ifaces, iface.Name)
 	}
+	if v.ifaceAddrs[idx] {
+		if addrs := v.liveIPv4s[idx]; len(addrs) > 0 {
+			delete(v.pool, addrs[0])
+		}
+	}
 	delete(v.liveIfaces, idx)
 	delete(v.liveIPv4s, idx)
 	// A-22: deleting an interface removes NAT features on it, while leaving
 	// interface-bound pool entries (A-15) and static mappings (A-20) behind.
 	delete(v.outputIfaces, idx)
 	delete(v.ifaceFeatures, idx)
+}
+
+// addInterfaceAddr models VPP adding an IPv4 address to an existing interface
+// (A-5): when the interface is bound to the NAT44 pool and the pool already
+// holds an address of the interface, VPP ignores the new address.
+func (v *natVPP) addInterfaceAddr(idx interface_types.InterfaceIndex, addrStr string) {
+	addr := netip.MustParseAddr(addrStr)
+	prev := v.liveIPv4s[idx]
+	heldInPool := false
+	for _, existing := range prev {
+		if v.pool[existing] {
+			heldInPool = true
+			break
+		}
+	}
+	v.liveIPv4s[idx] = append(prev, addr)
+	if v.ifaceAddrs[idx] && !heldInPool {
+		v.pool[addr] = true
+	}
+}
+
+// delInterfaceAddr models VPP removing an IPv4 address from an existing
+// interface (A-5): when the interface is bound to the NAT44 pool, VPP removes
+// that address from the pool and does not promote another address on the
+// interface into the pool.
+func (v *natVPP) delInterfaceAddr(idx interface_types.InterfaceIndex, addrStr string) {
+	addr := netip.MustParseAddr(addrStr)
+	cur := v.liveIPv4s[idx]
+	next := make([]netip.Addr, 0, len(cur))
+	for _, a := range cur {
+		if a != addr {
+			next = append(next, a)
+		}
+	}
+	v.liveIPv4s[idx] = next
+	if v.ifaceAddrs[idx] {
+		delete(v.pool, addr)
+	}
 }
 
 func (v *natVPP) resetWriteLog() {
