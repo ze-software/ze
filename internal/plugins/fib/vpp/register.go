@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/config/segmentrouting"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -50,6 +51,7 @@ func init() {
 		Description:  "FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API",
 		Features:     "yang",
 		ConfigRoots:  []string{configRoot},
+		ConfigReads:  []string{segmentrouting.SRv6SectionPath},
 		Dependencies: []string{"rib", "vpp"},
 		// This plugin is the writer for the vpp data plane, the name
 		// `interface { backend }` gives VPP. A route producer that declares

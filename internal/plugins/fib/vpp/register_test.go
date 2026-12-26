@@ -290,6 +290,38 @@ func TestFibVPPConfigHoldsNoEnabledSwitch(t *testing.T) {
 	}
 }
 
+// TestFibVPPSRv6LocatorConfigAndConfigReads verifies that fib-vpp declares
+// segment-routing/srv6 in ConfigReads (not ConfigRoots) and parses the optional
+// fib vpp srv6 locator selector while refusing unknown keys under srv6.
+//
+// VALIDATES: spec-vpp-srv6-service-policy Phase 1 -- ConfigReads wiring and
+// fib/vpp/srv6/locator verification parity.
+// PREVENTS: fib-vpp rejecting valid fib vpp srv6 locator sections or missing
+// segment-routing/srv6 ConfigReads delivery.
+func TestFibVPPSRv6LocatorConfigAndConfigReads(t *testing.T) {
+	reg := registry.Lookup("fib-vpp")
+	if reg == nil {
+		t.Fatal("fib-vpp is not registered")
+	}
+	if !slices.Contains(reg.ConfigReads, "segment-routing/srv6") {
+		t.Errorf("fib-vpp ConfigReads = %v, want segment-routing/srv6", reg.ConfigReads)
+	}
+	if slices.Contains(reg.ConfigRoots, "segment-routing/srv6") || slices.Contains(reg.ConfigRoots, "segment-routing") {
+		t.Errorf("fib-vpp ConfigRoots = %v must not own segment-routing", reg.ConfigRoots)
+	}
+
+	cfg, err := parseFibVPPConfigSection(`{"fib":{"vpp":{"srv6":{"locator":"local"}}}}`)
+	if err != nil {
+		t.Fatalf("parseFibVPPConfigSection(srv6 locator) failed: %v", err)
+	}
+	if cfg.srv6Locator != "local" {
+		t.Fatalf("srv6Locator = %q, want local", cfg.srv6Locator)
+	}
+	if _, err := parseFibVPPConfigSection(`{"fib":{"vpp":{"srv6":{"unknown":"x"}}}}`); err == nil {
+		t.Fatal("unknown key under fib vpp srv6 was accepted, want error")
+	}
+}
+
 // TestFibVPPValidationAcceptsBatchingAndRefusesOutOfRange drives the verifier
 // that `ze config validate` calls and the parser the plugin starts with across
 // valid batch-size and batch-interval-ms boundaries, defaults, and invalid

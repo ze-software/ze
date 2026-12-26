@@ -87,6 +87,7 @@ type fibVPPConfig struct {
 	tableID         uint32
 	batchSize       uint16
 	batchIntervalMs uint16
+	srv6Locator     string
 }
 
 func defaultFibVPPConfig() fibVPPConfig {
@@ -179,6 +180,8 @@ const (
 	leafTableID         = "table-id"
 	leafBatchSize       = "batch-size"
 	leafBatchIntervalMs = "batch-interval-ms"
+	leafSRv6            = "srv6"
+	leafSRv6Locator     = "locator"
 )
 
 // parseFibVPPConfig extracts fib-vpp settings from config section JSON.
@@ -191,6 +194,7 @@ func parseFibVPPConfig(data string) (*fibVPPConfig, error) {
 		leafTableID:         true,
 		leafBatchSize:       true,
 		leafBatchIntervalMs: true,
+		leafSRv6:            true,
 	}
 	for k := range raw {
 		if !known[k] {
@@ -224,7 +228,46 @@ func parseFibVPPConfig(data string) (*fibVPPConfig, error) {
 		}
 		cfg.batchIntervalMs = n
 	}
+	if v, ok := raw[leafSRv6]; ok {
+		locator, err := parseFibVPPSRv6Config(v)
+		if err != nil {
+			return nil, err
+		}
+		cfg.srv6Locator = locator
+	}
 	return &cfg, nil
+}
+
+// parseFibVPPSRv6Config extracts the optional fib/vpp/srv6 container, accepting
+// only the locator selector leaf.
+func parseFibVPPSRv6Config(data json.RawMessage) (string, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return "", fmt.Errorf("fib-vpp srv6 config: %w", err)
+	}
+	for k := range raw {
+		if k != leafSRv6Locator {
+			return "", fmt.Errorf("fib-vpp srv6 config: unknown key %q", k)
+		}
+	}
+	v, ok := raw[leafSRv6Locator]
+	// refuse-by-default: guards parseFibVPPConfig -- an absent locator leaf leaves the explicit VPP locator selector unset
+	if !ok {
+		return "", nil
+	}
+	var locator string
+	if err := json.Unmarshal(v, &locator); err != nil {
+		return "", fmt.Errorf("fib-vpp srv6 locator: %w", err)
+	}
+	locator = strings.TrimSpace(locator)
+	if locator == "" {
+		return "", opererr.New(
+			"fib vpp srv6 locator is empty",
+			"fib vpp srv6 locator must name a configured locator under segment-routing srv6 locator",
+			"set fib vpp srv6 locator <name>",
+		)
+	}
+	return locator, nil
 }
 
 // parseBoundedLeaf parses a JSON string or number into a uint16 within

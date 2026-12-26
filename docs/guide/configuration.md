@@ -3141,6 +3141,60 @@ always `none`).
 
 <!-- source: internal/plugins/fib/dummy/show.go -- routeRows, counters -->
 
+## Segment Routing (`segment-routing`)
+
+Configure local SRv6 locator prefixes under the top-level `segment-routing`
+container:
+
+```ze
+segment-routing {
+    srv6 {
+        locator local {
+            prefix 2001:db8:96::/64;
+        }
+    }
+}
+```
+
+Each `locator` entry requires a canonical masked IPv6 CIDR `prefix` from `/16`
+to `/126` with no host bits set. Prefixes overlapping `::/96`,
+`::ffff:0:0/96`, `fe80::/10`, `ff00::/8`, or another configured locator are
+refused at validation and commit. Host offset `0` is reserved, and `/127` or
+`/128` prefixes are refused because make-before-break binding SID replacement
+holds two local binding SIDs simultaneously.
+
+On VPP deployments (post-release, built with `ze_vpp`), `fib { vpp { srv6 { locator <name>; } } }`
+optionally selects which configured locator `fib-vpp` uses when more than one
+locator is defined:
+
+```ze
+interface {
+    backend vpp;
+}
+segment-routing {
+    srv6 {
+        locator local {
+            prefix 2001:db8:96::/64;
+        }
+    }
+}
+fib {
+    vpp {
+        srv6 {
+            locator local;
+        }
+    }
+}
+```
+
+Configuring `segment-routing { srv6 { locator ... } }` alone does not load
+`fib-vpp` on kernel-dataplane routers.
+
+<!-- source: internal/component/config/segmentrouting/yang/ze-segment-routing-conf.yang -- container segment-routing, container srv6, list locator -->
+<!-- source: internal/component/config/segmentrouting/locator.go -- ParseCandidate, ParseSRv6Section, ValidateLocatorPrefix -->
+<!-- source: internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang -- container srv6, leaf locator -->
+<!-- source: internal/plugins/fib/vpp/register.go -- ConfigReads -->
+
 ## Static Routes
 
 Routes can be configured directly per peer:

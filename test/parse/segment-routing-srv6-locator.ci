@@ -1,0 +1,206 @@
+# Test: shared top-level segment-routing srv6 locator schema, candidate
+#       validation bounds/exclusions/overlaps, and optional fib vpp srv6
+#       locator leafref.
+# VALIDATES: spec-vpp-srv6-service-policy AC-2 and User Story 1 -- valid single
+#            and multi-locator configs (including /16 and /126 bounds) and
+#            fib vpp srv6 locator leafref pass `ze config validate`; invalid
+#            prefix lengths (/15, /127, /128), host bits set, reserved IPv6
+#            ranges (::/96, fe80::/10, ff00::/8), overlapping locators, and
+#            dangling fib vpp srv6 locator leafref are refused.
+# PREVENTS: unvalidated or colliding SRv6 locator prefixes or broken leafref
+#           wiring passing config validation.
+
+stdin=valid_vpp:terminator=EOF_VALID_VPP
+interface {
+	backend vpp;
+}
+segment-routing {
+	srv6 {
+		locator local {
+			prefix 2001:db8:96::/64;
+		}
+	}
+}
+fib {
+	vpp {
+		srv6 {
+			locator local;
+		}
+	}
+}
+EOF_VALID_VPP
+
+stdin=valid_multi_bounds:terminator=EOF_VALID_MULTI
+interface {
+	backend vpp;
+}
+segment-routing {
+	srv6 {
+		locator wide {
+			prefix 2001::/16;
+		}
+		locator narrow {
+			prefix 2002:db8:96::/126;
+		}
+	}
+}
+fib {
+	vpp {
+		srv6 {
+			locator narrow;
+		}
+	}
+}
+EOF_VALID_MULTI
+
+stdin=valid_standalone:terminator=EOF_VALID_STANDALONE
+segment-routing {
+	srv6 {
+		locator local {
+			prefix 2001:db8:96::/48;
+		}
+	}
+}
+EOF_VALID_STANDALONE
+
+stdin=short_15:refused=config-plugin-verify:terminator=EOF_SHORT_15
+segment-routing {
+	srv6 {
+		locator bad {
+			prefix 2000::/15;
+		}
+	}
+}
+EOF_SHORT_15
+
+stdin=long_127:refused=config-plugin-verify:terminator=EOF_LONG_127
+segment-routing {
+	srv6 {
+		locator bad {
+			prefix 2001:db8:96::/127;
+		}
+	}
+}
+EOF_LONG_127
+
+stdin=long_128:refused=config-plugin-verify:terminator=EOF_LONG_128
+segment-routing {
+	srv6 {
+		locator bad {
+			prefix 2001:db8:96::1/128;
+		}
+	}
+}
+EOF_LONG_128
+
+stdin=host_bits:refused=config-plugin-verify:terminator=EOF_HOST_BITS
+segment-routing {
+	srv6 {
+		locator bad {
+			prefix 2001:db8:96::1/64;
+		}
+	}
+}
+EOF_HOST_BITS
+
+stdin=reserved_linklocal:refused=config-plugin-verify:terminator=EOF_RESERVED_LL
+segment-routing {
+	srv6 {
+		locator bad {
+			prefix fe80::/64;
+		}
+	}
+}
+EOF_RESERVED_LL
+
+stdin=reserved_unspec:refused=config-plugin-verify:terminator=EOF_RESERVED_UNSPEC
+segment-routing {
+	srv6 {
+		locator bad {
+			prefix ::/64;
+		}
+	}
+}
+EOF_RESERVED_UNSPEC
+
+stdin=reserved_mcast:refused=config-plugin-verify:terminator=EOF_RESERVED_MCAST
+segment-routing {
+	srv6 {
+		locator bad {
+			prefix ff00::/16;
+		}
+	}
+}
+EOF_RESERVED_MCAST
+
+stdin=overlap:refused=config-plugin-verify:terminator=EOF_OVERLAP
+segment-routing {
+	srv6 {
+		locator alpha {
+			prefix 2001:db8:96::/48;
+		}
+		locator beta {
+			prefix 2001:db8:96:1::/64;
+		}
+	}
+}
+EOF_OVERLAP
+
+stdin=dangling_leafref:refused=config-yang-reference:terminator=EOF_DANGLING
+interface {
+	backend vpp;
+}
+segment-routing {
+	srv6 {
+		locator local {
+			prefix 2001:db8:96::/64;
+		}
+	}
+}
+fib {
+	vpp {
+		srv6 {
+			locator missing;
+		}
+	}
+}
+EOF_DANGLING
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=valid_vpp:exit=0
+expect=stdout:contains=valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=valid_multi_bounds:exit=0
+expect=stdout:contains=valid
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=valid_standalone:exit=0
+expect=stdout:contains=valid
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=short_15:exit=1
+expect=stdout:contains=shorter than /16
+expect=stdout:contains=set segment-routing srv6 locator bad prefix
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=long_127:exit=1
+expect=stdout:contains=longer than /126
+expect=stdout:contains=make-before-break
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=long_128:exit=1
+expect=stdout:contains=longer than /126
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=host_bits:exit=1
+expect=stdout:contains=host bits set
+expect=stdout:contains=2001:db8:96::/64
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=reserved_linklocal:exit=1
+expect=stdout:contains=overlaps reserved IPv6 range fe80::/10
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=reserved_unspec:exit=1
+expect=stdout:contains=overlaps reserved IPv6 range ::/96
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=reserved_mcast:exit=1
+expect=stdout:contains=overlaps reserved IPv6 range ff00::/8
+
+cmd=foreground:seq=11:exec=ze config validate -:stdin=overlap:exit=1
+expect=stdout:contains=overlaps locator beta
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=dangling_leafref:exit=1
+expect=stdout:contains=missing

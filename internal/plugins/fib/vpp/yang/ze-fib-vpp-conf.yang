@@ -3,6 +3,7 @@ module ze-fib-vpp-conf {
     prefix fibvpp;
 
     import ze-fib-conf { prefix fib; }
+    import ze-segment-routing-conf { prefix sr; }
     import ze-extensions { prefix ze; }
 
     description
@@ -13,7 +14,8 @@ module ze-fib-vpp-conf {
     revision 2026-12-26 {
         description "Add range bounds (1..65535 and 1..60000 ms) and live coalescing
                      and bounded-chunk batching behavior for batch-size and
-                     batch-interval-ms.";
+                     batch-interval-ms. Add srv6 locator leafref selecting a
+                     local SRv6 locator under segment-routing srv6 locator.";
     }
 
     revision 2026-12-21 {
@@ -93,6 +95,28 @@ module ze-fib-vpp-conf {
                      without restarting VPP.";
                 ze:help
                     "Maximum milliseconds to coalesce partial route batches before dispatch (1..60000).";
+            }
+
+            container srv6 {
+                description
+                    "SRv6 service-policy settings for the VPP FIB writer,
+                     selecting which configured local SRv6 locator prefix
+                     supplies local binding SIDs when more than one locator is
+                     defined.";
+                ze:help "SRv6 service-policy settings for VPP FIB.";
+
+                leaf locator {
+                    type leafref {
+                        path "/sr:segment-routing/sr:srv6/sr:locator/sr:name";
+                        require-instance true;
+                    }
+                    description
+                        "Name of a locator under segment-routing srv6 locator
+                         used for local VPP binding SID allocation. Optional
+                         when only one locator is configured; required when
+                         multiple locators are configured.";
+                    ze:help "Local SRv6 locator name for VPP binding SID allocation.";
+                }
             }
         }
     }

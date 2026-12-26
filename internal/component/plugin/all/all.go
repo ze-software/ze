@@ -23,6 +23,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/cmd/update/yang"
 	_ "github.com/ze-software/ze/internal/component/config/archive/yang"
 	_ "github.com/ze-software/ze/internal/component/config/redistribute/yang"
+	_ "github.com/ze-software/ze/internal/component/config/segmentrouting/yang"
 	_ "github.com/ze-software/ze/internal/component/config/service/yang"
 	_ "github.com/ze-software/ze/internal/component/config/storage/yang"
 	_ "github.com/ze-software/ze/internal/component/config/system/yang"
@@ -173,7 +174,8 @@ import (
 	_ "github.com/ze-software/ze/internal/component/plugin/cli"
 	_ "github.com/ze-software/ze/internal/component/resolve/cli"
 
-	// Service block packages -- config.RegisterServiceBlock / RegisterServiceChildren registration.
+	// Service block packages -- config.RegisterServiceBlock / RegisterServiceChildren / RegisterCandidateVerifier registration.
+	_ "github.com/ze-software/ze/internal/component/config/segmentrouting"
 	_ "github.com/ze-software/ze/internal/component/config/system"
 	_ "github.com/ze-software/ze/internal/component/plugin/server"
 )
