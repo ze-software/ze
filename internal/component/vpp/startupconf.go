@@ -177,6 +177,9 @@ func GenerateStartupConf(w io.Writer, s *VPPSettings, inv CPUInventory) error {
 		if s.Stats.SocketPath != "" {
 			b.kv("socket-name", s.Stats.SocketPath)
 		}
+		if s.Stats.PerNodeCounters {
+			b.kv("per-node-counters", "on")
+		}
 	})
 
 	for _, feature := range s.startup {

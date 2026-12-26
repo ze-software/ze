@@ -65,6 +65,13 @@ func (r *startupRequirements) holdsLinks() bool {
 func startsSameVPP(running, candidate *VPPSettings) bool {
 	runningBlock, candidateBlock := *running, *candidate
 	runningBlock.startup, candidateBlock.startup = nil, nil
+	// Stats group selection and poll interval hot-reload in place without
+	// changing startup.conf or restarting VPP. SegmentSize, SocketPath, and
+	// PerNodeCounters still feed startup.conf statseg and remain compared.
+	runningBlock.Stats.Groups, candidateBlock.Stats.Groups = nil, nil
+	runningBlock.Stats.GroupsExplicit, candidateBlock.Stats.GroupsExplicit = false, false
+	runningBlock.Stats.ExplicitStats, candidateBlock.Stats.ExplicitStats = false, false
+	runningBlock.Stats.PollInterval, candidateBlock.Stats.PollInterval = 0, 0
 	if !reflect.DeepEqual(runningBlock, candidateBlock) {
 		return false
 	}

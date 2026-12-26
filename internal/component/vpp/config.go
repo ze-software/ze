@@ -14,13 +14,14 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/cpulist"
 	"github.com/ze-software/ze/internal/core/naming"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/suggest"
 )
 
@@ -91,11 +92,110 @@ type DPDKInterface struct {
 	TxQueues   *uint8 // nil = VPP default
 }
 
+// Canonical VPP stats-segment telemetry group names. This list is the single
+// source of truth for config validation, default selection, poller iteration,
+// and show vpp row ordering.
+const (
+	StatGroupInterfaces  = "interfaces"
+	StatGroupNodes       = "nodes"
+	StatGroupSystem      = "system"
+	StatGroupErrors      = "errors"
+	StatGroupBufferPools = "buffer-pools"
+	StatGroupMemory      = "memory"
+	StatGroupWorkers     = "workers"
+)
+
+var allStatGroups = []string{
+	StatGroupInterfaces,
+	StatGroupNodes,
+	StatGroupSystem,
+	StatGroupErrors,
+	StatGroupBufferPools,
+	StatGroupMemory,
+	StatGroupWorkers,
+}
+
+var defaultStatGroups = []string{
+	StatGroupInterfaces,
+	StatGroupNodes,
+	StatGroupSystem,
+	StatGroupErrors,
+	StatGroupBufferPools,
+	StatGroupMemory,
+}
+
+// canonicalStatGroups returns all registered VPP stats-segment group names in
+// canonical order.
+func canonicalStatGroups() []string {
+	return slices.Clone(allStatGroups)
+}
+
+// defaultEnabledStatGroups returns the six groups enabled when vpp stats groups
+// is omitted (all groups except opt-in workers).
+func defaultEnabledStatGroups() []string {
+	return slices.Clone(defaultStatGroups)
+}
+
+// isKnownStatGroup reports whether name is a registered VPP stats-segment group.
+func isKnownStatGroup(name string) bool {
+	return slices.Contains(allStatGroups, name)
+}
+
+// normalizeStatGroups validates every requested group name and returns the
+// deduplicated selection in canonical group order.
+func normalizeStatGroups(members []string) ([]string, error) {
+	if len(members) == 0 {
+		return nil, fmt.Errorf("vpp stats groups: must specify at least one group (valid groups: %s)",
+			strings.Join(allStatGroups, ", "))
+	}
+	selected := make(map[string]bool, len(members))
+	for _, raw := range members {
+		name := strings.TrimSpace(raw)
+		if !isKnownStatGroup(name) {
+			if correction := suggest.Correction(name, allStatGroups); correction != "" {
+				return nil, fmt.Errorf("vpp stats groups: unknown group %q; did you mean %q?", name, correction)
+			}
+			return nil, fmt.Errorf("vpp stats groups: unknown group %q (valid groups: %s)",
+				name, strings.Join(allStatGroups, ", "))
+		}
+		selected[name] = true
+	}
+	ordered := make([]string, 0, len(selected))
+	for _, name := range allStatGroups {
+		if selected[name] {
+			ordered = append(ordered, name)
+		}
+	}
+	return ordered, nil
+}
+
 // StatsSettings holds VPP stats segment settings.
 type StatsSettings struct {
-	SegmentSize  string
-	SocketPath   string
-	PollInterval uint16 // seconds, 1-3600, default 30
+	SegmentSize     string
+	SocketPath      string
+	PollInterval    uint16   // seconds, 1-3600, default 30
+	Groups          []string // explicit stat groups when GroupsExplicit is true
+	GroupsExplicit  bool     // true when operator configured vpp stats groups
+	PerNodeCounters bool     // true emits "per-node-counters on" in startup.conf statseg
+	ExplicitStats   bool     // true when any explicit leaf under vpp stats was present
+}
+
+// EffectiveGroups returns the active stat-segment group names in canonical order:
+// the explicit Groups slice when GroupsExplicit is true, or the six default
+// groups when omitted.
+func (s StatsSettings) EffectiveGroups() []string {
+	if s.GroupsExplicit {
+		return slices.Clone(s.Groups)
+	}
+	return defaultEnabledStatGroups()
+}
+
+// HasGroup reports whether name is enabled in the effective group selection.
+func (s StatsSettings) HasGroup(name string) bool {
+	if s.GroupsExplicit {
+		return slices.Contains(s.Groups, name)
+	}
+	return slices.Contains(defaultStatGroups, name)
 }
 
 // LCPSettings holds Linux Control Plane plugin settings.
@@ -357,6 +457,13 @@ func parsePlugins(data json.RawMessage, plugins *PluginSettings) error {
 // Validate checks the settings for semantic errors beyond YANG schema validation.
 func (s *VPPSettings) Validate() error {
 	if !s.Enabled {
+		if s.Stats.ExplicitStats {
+			return opererr.New(
+				"vpp stats telemetry settings require VPP to be enabled",
+				"Explicit vpp stats settings cannot take effect while vpp enabled is false.",
+				"set vpp enabled true",
+			)
+		}
 		return nil
 	}
 
@@ -385,6 +492,11 @@ func (s *VPPSettings) Validate() error {
 	}
 	if err := validateSocketPath("stats socket-path", s.Stats.SocketPath); err != nil {
 		return err
+	}
+	if s.Stats.GroupsExplicit {
+		if _, err := normalizeStatGroups(s.Stats.Groups); err != nil {
+			return err
+		}
 	}
 
 	if err := s.CPU.validate(); err != nil {
@@ -552,14 +664,18 @@ func parseStats(data json.RawMessage, stats *StatsSettings) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return fmt.Errorf("vpp stats: %w", err)
 	}
-	if err := unknownKeys("stats", raw, []string{"segment-size", "socket-path", "poll-interval"}); err != nil {
+	if err := unknownKeys("stats", raw, []string{
+		"segment-size", "socket-path", "poll-interval", "groups", "per-node-counters",
+	}); err != nil {
 		return err
 	}
 	if v, ok := raw["segment-size"]; ok {
 		stats.SegmentSize = strings.Trim(string(v), `"`)
+		stats.ExplicitStats = true
 	}
 	if v, ok := raw["socket-path"]; ok {
 		stats.SocketPath = strings.Trim(string(v), `"`)
+		stats.ExplicitStats = true
 	}
 	if v, ok := raw["poll-interval"]; ok {
 		n, err := parseUint16(v)
@@ -570,8 +686,64 @@ func parseStats(data json.RawMessage, stats *StatsSettings) error {
 			return fmt.Errorf("vpp stats poll-interval: must be 1..3600, got %d", n)
 		}
 		stats.PollInterval = n
+		stats.ExplicitStats = true
+	}
+	if v, ok := raw["groups"]; ok {
+		groups, err := parseStatsGroups(v)
+		if err != nil {
+			return err
+		}
+		stats.Groups = groups
+		stats.GroupsExplicit = true
+		stats.ExplicitStats = true
+	}
+	if v, ok := raw["per-node-counters"]; ok {
+		enabled, err := parseStatsBool("vpp stats per-node-counters", v)
+		if err != nil {
+			return err
+		}
+		stats.PerNodeCounters = enabled
+		stats.ExplicitStats = true
 	}
 	return nil
+}
+
+func parseStatsGroups(data json.RawMessage) ([]string, error) {
+	var decoded any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return nil, fmt.Errorf("vpp stats groups: %w", err)
+	}
+	if arr, ok := decoded.([]any); ok {
+		for _, item := range arr {
+			if _, isStr := item.(string); !isStr {
+				return nil, fmt.Errorf("vpp stats groups: group name must be a string, got %T", item)
+			}
+		}
+	}
+	members := configvalue.LeafList(decoded)
+	return normalizeStatGroups(members)
+}
+
+func parseStatsBool(field string, data json.RawMessage) (bool, error) {
+	var decoded any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return false, fmt.Errorf("%s: %w", field, err)
+	}
+	switch v := decoded.(type) {
+	case bool:
+		return v, nil
+	case string:
+		switch v {
+		case yangTrue:
+			return true, nil
+		case "false":
+			return false, nil
+		default:
+			return false, fmt.Errorf("%s: expected true or false, got %q", field, v)
+		}
+	default:
+		return false, fmt.Errorf("%s: expected true or false, got %s", field, strings.TrimSpace(string(data)))
+	}
 }
 
 func parseLCP(data json.RawMessage, lcp *LCPSettings) error {

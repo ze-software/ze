@@ -109,6 +109,7 @@ func runVPPEngine(conn net.Conn) int {
 	runtime := newVPPLifecycle(ctx, runConfiguredVPP)
 	cfgTx := newVPPConfigTx(runtime)
 	cfgTx.Register(p)
+	registerVPPVerifyWarnings(p, cfgTx)
 	registerVPPOperationCallbacks(p, cfgTx)
 	p.OnStarted(func(context.Context) error { return runtime.Start() })
 	rc := 0

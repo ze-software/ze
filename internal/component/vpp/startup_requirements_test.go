@@ -247,3 +247,88 @@ func TestStartupFeaturesShareOnePluginBlock(t *testing.T) {
 		t.Fatalf("the plugin is named %d times, want once:\n%s", count, out.String())
 	}
 }
+
+// TestStartsSameVPPHotReloadStats verifies the hot-reload seam: changing
+// stats.groups or stats.poll-interval keeps startsSameVPP true so managed VPP
+// stays running, while changing stats.segment-size, stats.socket-path, or
+// stats.per-node-counters returns false because startup.conf changes.
+//
+// VALIDATES: AC-2, AC-5 -- hot-reload vs restart classification in startsSameVPP.
+// PREVENTS: unnecessary managed VPP restarts on telemetry-only edits or missed
+// restarts when statseg startup.conf directives change.
+func TestStartsSameVPPHotReloadStats(t *testing.T) {
+	base := func() *VPPSettings {
+		return &VPPSettings{
+			Enabled:   true,
+			APISocket: "/run/vpp/api.sock",
+			Memory:    MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
+			Stats: StatsSettings{
+				SegmentSize:     "512M",
+				SocketPath:      "/run/vpp/stats.sock",
+				PollInterval:    30,
+				Groups:          nil,
+				GroupsExplicit:  false,
+				PerNodeCounters: false,
+				ExplicitStats:   false,
+			},
+			LCP: LCPSettings{Enabled: true, Sync: true, AutoSubint: true},
+		}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*VPPSettings)
+		same   bool
+	}{
+		{
+			name: "selecting explicit groups hot-reloads",
+			mutate: func(s *VPPSettings) {
+				s.Stats.Groups = []string{StatGroupInterfaces, StatGroupErrors}
+				s.Stats.GroupsExplicit = true
+				s.Stats.ExplicitStats = true
+			},
+			same: true,
+		},
+		{
+			name: "changing poll-interval hot-reloads",
+			mutate: func(s *VPPSettings) {
+				s.Stats.PollInterval = 10
+				s.Stats.ExplicitStats = true
+			},
+			same: true,
+		},
+		{
+			name: "changing segment-size restarts VPP",
+			mutate: func(s *VPPSettings) {
+				s.Stats.SegmentSize = "1G"
+				s.Stats.ExplicitStats = true
+			},
+			same: false,
+		},
+		{
+			name: "changing socket-path restarts VPP",
+			mutate: func(s *VPPSettings) {
+				s.Stats.SocketPath = "/run/vpp/stats2.sock"
+				s.Stats.ExplicitStats = true
+			},
+			same: false,
+		},
+		{
+			name: "toggling per-node-counters restarts VPP",
+			mutate: func(s *VPPSettings) {
+				s.Stats.PerNodeCounters = true
+				s.Stats.ExplicitStats = true
+			},
+			same: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			running := base()
+			candidate := base()
+			tc.mutate(candidate)
+			if got := startsSameVPP(running, candidate); got != tc.same {
+				t.Fatalf("startsSameVPP() = %v, want %v", got, tc.same)
+			}
+		})
+	}
+}

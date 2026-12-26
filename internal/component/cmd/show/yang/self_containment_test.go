@@ -60,6 +60,7 @@ func TestShowSchemaHasNoMigratedOwnerCommands(t *testing.T) {
 		`"ze-static:`:                            "static routes -> internal/plugins/static/yang",
 		`"ze-connected:`:                         "connected routes -> internal/plugins/connected/yang",
 		`"ze-ike:show-vpn-ipsec-`:                "IPsec -> internal/component/ike/yang",
+		`"ze-vpp:`:                               "VPP lifecycle and telemetry status -> internal/component/vpp/yang",
 		`"ze-iface:show-vpp-`:                    "VPP dataplane -> internal/plugins/iface/vpp/yang",
 		`"ze-iface:show-arp"`:                    "kernel IPv4 ARP read -> internal/component/iface/yang",
 		`"ze-iface:show-neighbor"`:               "kernel neighbor read -> internal/component/iface/yang",

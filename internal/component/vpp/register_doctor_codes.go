@@ -5,9 +5,10 @@ package vpp
 import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
-	codeDoctorVPPProcess = "doctor-vpp-process"
-	codeDoctorVPPStats   = "doctor-vpp-stats"
-	exampleDoctorJSON    = "ze doctor '|' json"
+	codeDoctorVPPProcess              = "doctor-vpp-process"
+	codeDoctorVPPStats                = "doctor-vpp-stats"
+	codeDoctorVPPStatsPerNodeCounters = "doctor-vpp-stats-per-node-counters"
+	exampleDoctorJSON                 = "ze doctor '|' json"
 
 	// doctorVPPDPDKCode names a missing VFIO module or PCI device, or original NIC
 	// state that cannot be captured. doctorDiagnosticCodes below registers it, so
@@ -34,6 +35,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "VPP runtime statistics unavailable",
 		Description: "The running VPP statistics connection or a statistics read failed. Interface counters used by subscriber accounting and idle detection cannot be treated as zero. Inspect show warnings for the retained socket or read failure, then check the configured VPP statistics socket and its permissions. A successful read clears only its own statistics category from the same live API owner; an unrelated read cannot hide the failure.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-vpp-stats"},
+	},
+	{
+		Code:        codeDoctorVPPStatsPerNodeCounters,
+		Title:       "VPP nodes stats group selected without per-node-counters",
+		Description: "The vpp stats groups setting explicitly selects the nodes group while vpp stats per-node-counters is false. Without per-node-counters on in startup.conf, VPP publishes no /sys/node/ entries, so ze_vpp_node_* Prometheus metrics stay empty. Enable per-node-counters to populate per-node graph counters (toggling per-node-counters restarts managed VPP).",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + codeDoctorVPPStatsPerNodeCounters},
 	},
 	{
 		Code:        doctorVPPDPDKCode,

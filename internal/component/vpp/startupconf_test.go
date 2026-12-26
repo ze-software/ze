@@ -553,3 +553,61 @@ func generateToStringOn(t *testing.T, s *VPPSettings, inv CPUInventory) string {
 func testHostInventory() CPUInventory {
 	return CPUInventory{Online: []uint8{0, 1, 2, 3, 4, 5, 6, 7}, IsolationKnown: true}
 }
+
+// TestStartupConfPerNodeCounters verifies AC-5: per-node-counters emits
+// `per-node-counters on` inside statseg only when true, and leaves default
+// startup.conf output byte-identical when false or omitted.
+//
+// VALIDATES: AC-5 -- statseg per-node-counters directive emission and omission.
+// PREVENTS: unintended startup.conf churn on default configs or missing directive
+// when operators enable per-node-counters.
+func TestStartupConfPerNodeCounters(t *testing.T) {
+	statsegBlock := func(t *testing.T, out string) string {
+		t.Helper()
+		start := strings.Index(out, "statseg {")
+		if start < 0 {
+			t.Fatalf("no statseg section:\n%s", out)
+		}
+		rel := strings.Index(out[start:], "}")
+		if rel < 0 {
+			t.Fatalf("unterminated statseg section:\n%s", out)
+		}
+		return out[start : start+rel]
+	}
+
+	t.Run("false omits directive and stays byte-identical to default", func(t *testing.T) {
+		omitted := defaultTestSettings()
+		explicitFalse := defaultTestSettings()
+		explicitFalse.Stats.PerNodeCounters = false
+
+		outOmitted := generateToString(t, omitted)
+		outFalse := generateToString(t, explicitFalse)
+		if outOmitted != outFalse {
+			t.Fatalf("explicit false differs from omitted default:\nomitted:\n%s\nfalse:\n%s", outOmitted, outFalse)
+		}
+		if strings.Contains(outOmitted, "per-node-counters") {
+			t.Errorf("per-node-counters must be omitted when false:\n%s", outOmitted)
+		}
+	})
+
+	t.Run("true emits per-node-counters on inside statseg", func(t *testing.T) {
+		s := defaultTestSettings()
+		s.Stats.PerNodeCounters = true
+		out := generateToString(t, s)
+		block := statsegBlock(t, out)
+		if !strings.Contains(block, "  per-node-counters on\n") {
+			t.Errorf("statseg block missing 'per-node-counters on':\n%s", block)
+		}
+	})
+
+	t.Run("parsed config JSON reaches statseg emission", func(t *testing.T) {
+		s, err := ParseSettings(json.RawMessage(`{"enabled":"true","stats":{"per-node-counters":"true"}}`))
+		if err != nil {
+			t.Fatalf("ParseSettings: %v", err)
+		}
+		out := generateToString(t, s)
+		if !strings.Contains(statsegBlock(t, out), "  per-node-counters on\n") {
+			t.Errorf("parsed per-node-counters true did not reach statseg:\n%s", out)
+		}
+	})
+}

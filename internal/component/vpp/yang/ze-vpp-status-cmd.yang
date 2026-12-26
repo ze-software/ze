@@ -1,0 +1,29 @@
+module ze-vpp-status-cmd {
+    namespace "urn:ze:vpp:status:cmd";
+    prefix vppstatuscmd;
+
+    import ze-extensions { prefix ze; }
+
+    description
+        "show vpp operational status and stats-segment telemetry command.
+         Owned by the VPP component so removing ze_vpp removes the command
+         together with its handler.";
+
+    revision 2026-12-26 {
+        description "Initial revision adding show vpp status and telemetry view.";
+    }
+
+    container show {
+        config false;
+        ze:help "Read-only commands to inspect system, protocol, and network state.";
+
+        container vpp {
+            config false;
+            ze:command "ze-vpp:show-vpp";
+            description "Show VPP lifecycle state, API socket connectivity, and stats-segment
+                telemetry status including per-group health. Use `show vpp | telemetry`
+                (or `show vpp telemetry`) to inspect the telemetry subtree alone.";
+            ze:help "Show VPP lifecycle and stats-segment telemetry status.";
+        }
+    }
+}

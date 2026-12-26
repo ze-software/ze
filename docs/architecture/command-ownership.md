@@ -453,6 +453,7 @@ only commands are the hidden commands of their `show rib` providers, is banned
 by its whole wire-method prefix (`"ze-static:`, `"ze-connected:`), so no command
 of that owner can drift into the central schema under any name.
 <!-- source: internal/component/cmd/show/yang/self_containment_test.go -- TestShowSchemaHasNoBGPPluginCommands, TestShowSchemaHasNoMigratedOwnerCommands -->
+<!-- source: internal/component/vpp/yang/ze-vpp-status-cmd.yang -- show vpp container merge -->
 <!-- source: internal/plugins/connected/yang/self_containment_test.go -- TestConnectedCmdSchemaOwnsShowRIBProvider -->
 
 ## Summary: Where Things Go

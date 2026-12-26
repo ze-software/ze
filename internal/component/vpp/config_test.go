@@ -2,10 +2,13 @@ package vpp
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/cpulist"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func TestParseSettings(t *testing.T) {
@@ -846,5 +849,210 @@ func TestParseCPUWorkerCores(t *testing.T) {
 
 	if _, err := ParseSettings([]byte(`{"cpu":{"worker-cores":"3-1"}}`)); err == nil {
 		t.Error("ParseSettings accepted a core range that counts down")
+	}
+}
+
+// TestParseStatsGroupsAndPerNodeCounters proves vpp stats groups, per-node-counters,
+// and poll-interval parsing, defaults, canonical deduplication, and boundary refusals.
+//
+// VALIDATES: AC-1, AC-2, AC-5 -- default 6 groups when omitted (excluding workers),
+// explicit groups replace defaults (both single-string and JSON array leaf-list forms),
+// duplicates deduplicated in canonical order, unknown/empty groups refused,
+// per-node-counters accepts bool and string forms, and poll-interval bounds 1..3600.
+// PREVENTS: silent drop of single-member YANG leaf-list, unknown stat group accepted,
+// or workers accidentally enabled by default.
+func TestParseStatsGroupsAndPerNodeCounters(t *testing.T) {
+	t.Run("omitted groups uses 6 defaults excluding workers", func(t *testing.T) {
+		s, err := ParseSettings(json.RawMessage(`{"enabled":"true"}`))
+		if err != nil {
+			t.Fatalf("ParseSettings: %v", err)
+		}
+		if s.Stats.GroupsExplicit {
+			t.Error("GroupsExplicit = true, want false when omitted")
+		}
+		if s.Stats.ExplicitStats {
+			t.Error("ExplicitStats = true, want false when stats omitted")
+		}
+		want := []string{
+			StatGroupInterfaces, StatGroupNodes, StatGroupSystem,
+			StatGroupErrors, StatGroupBufferPools, StatGroupMemory,
+		}
+		if got := s.Stats.EffectiveGroups(); !slices.Equal(got, want) {
+			t.Errorf("EffectiveGroups() = %v, want %v", got, want)
+		}
+		if s.Stats.HasGroup(StatGroupWorkers) {
+			t.Error("HasGroup(workers) = true by default, want false")
+		}
+		if !s.Stats.HasGroup(StatGroupErrors) {
+			t.Error("HasGroup(errors) = false by default, want true")
+		}
+		if s.Stats.PerNodeCounters {
+			t.Error("PerNodeCounters = true by default, want false")
+		}
+	})
+
+	t.Run("single string leaf-list replaces defaults", func(t *testing.T) {
+		s, err := ParseSettings(json.RawMessage(`{"enabled":"true","stats":{"groups":"errors"}}`))
+		if err != nil {
+			t.Fatalf("ParseSettings: %v", err)
+		}
+		if !s.Stats.GroupsExplicit || !s.Stats.ExplicitStats {
+			t.Fatalf("GroupsExplicit=%v ExplicitStats=%v, want both true", s.Stats.GroupsExplicit, s.Stats.ExplicitStats)
+		}
+		if got := s.Stats.EffectiveGroups(); !slices.Equal(got, []string{StatGroupErrors}) {
+			t.Errorf("EffectiveGroups() = %v, want [errors]", got)
+		}
+		if s.Stats.HasGroup(StatGroupInterfaces) {
+			t.Error("HasGroup(interfaces) = true when only errors selected")
+		}
+	})
+
+	t.Run("array deduplicated in canonical order including all 7 groups", func(t *testing.T) {
+		input := `{"enabled":"true","stats":{"groups":["workers","errors","interfaces","errors","memory","buffer-pools","system","nodes"]}}`
+		s, err := ParseSettings(json.RawMessage(input))
+		if err != nil {
+			t.Fatalf("ParseSettings: %v", err)
+		}
+		want := canonicalStatGroups()
+		if got := s.Stats.EffectiveGroups(); !slices.Equal(got, want) {
+			t.Errorf("EffectiveGroups() = %v, want %v", got, want)
+		}
+		if !s.Stats.HasGroup(StatGroupWorkers) {
+			t.Error("HasGroup(workers) = false when explicitly enabled")
+		}
+	})
+
+	t.Run("per-node-counters string and bool coercion", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			input string
+			want  bool
+		}{
+			{"string true", `{"enabled":"true","stats":{"per-node-counters":"true"}}`, true},
+			{"string false", `{"enabled":"true","stats":{"per-node-counters":"false"}}`, false},
+			{"bool true", `{"enabled":"true","stats":{"per-node-counters":true}}`, true},
+			{"bool false", `{"enabled":"true","stats":{"per-node-counters":false}}`, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s, err := ParseSettings(json.RawMessage(tc.input))
+				if err != nil {
+					t.Fatalf("ParseSettings: %v", err)
+				}
+				if s.Stats.PerNodeCounters != tc.want {
+					t.Errorf("PerNodeCounters = %v, want %v", s.Stats.PerNodeCounters, tc.want)
+				}
+				if !s.Stats.ExplicitStats {
+					t.Error("ExplicitStats = false, want true when per-node-counters is set")
+				}
+			})
+		}
+	})
+
+	t.Run("invalid groups and per-node-counters refused", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			input string
+		}{
+			{"empty array", `{"enabled":"true","stats":{"groups":[]}}`},
+			{"empty string", `{"enabled":"true","stats":{"groups":""}}`},
+			{"unknown group", `{"enabled":"true","stats":{"groups":["interfaces","bogus"]}}`},
+			{"non-string element", `{"enabled":"true","stats":{"groups":["interfaces",42]}}`},
+			{"invalid per-node-counters string", `{"enabled":"true","stats":{"per-node-counters":"yes"}}`},
+			{"invalid per-node-counters number", `{"enabled":"true","stats":{"per-node-counters":1}}`},
+			{"poll-interval zero", `{"enabled":"true","stats":{"poll-interval":"0"}}`},
+			{"poll-interval 3601", `{"enabled":"true","stats":{"poll-interval":"3601"}}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if _, err := ParseSettings(json.RawMessage(tc.input)); err == nil {
+					t.Errorf("ParseSettings(%s) succeeded, want error", tc.input)
+				}
+			})
+		}
+	})
+
+	t.Run("poll-interval valid boundaries 1 and 3600", func(t *testing.T) {
+		for _, tc := range []struct {
+			input string
+			want  uint16
+		}{
+			{`{"enabled":"true","stats":{"poll-interval":"1"}}`, 1},
+			{`{"enabled":"true","stats":{"poll-interval":"3600"}}`, 3600},
+		} {
+			s, err := ParseSettings(json.RawMessage(tc.input))
+			if err != nil {
+				t.Fatalf("ParseSettings(%s): %v", tc.input, err)
+			}
+			if s.Stats.PollInterval != tc.want {
+				t.Errorf("PollInterval = %d, want %d", s.Stats.PollInterval, tc.want)
+			}
+		}
+	})
+}
+
+// TestValidateRefusesStatsWhenVPPDisabled proves AC-7: explicit vpp stats
+// settings are refused with an *opererr.Error naming vpp and fixing with
+// `set vpp enabled true` while vpp enabled is false or omitted.
+//
+// VALIDATES: AC-7 -- explicit stats leaves refused when !Enabled; bare
+// `vpp { enabled false; }` stays accepted.
+// PREVENTS: operators writing vpp stats config that silently does nothing.
+func TestValidateRefusesStatsWhenVPPDisabled(t *testing.T) {
+	refusedCases := []struct {
+		name  string
+		input string
+	}{
+		{"groups with enabled false", `{"enabled":"false","stats":{"groups":["errors"]}}`},
+		{"groups with enabled omitted", `{"stats":{"groups":"interfaces"}}`},
+		{"per-node-counters with enabled false", `{"enabled":"false","stats":{"per-node-counters":"true"}}`},
+		{"per-node-counters false explicit with enabled false", `{"enabled":"false","stats":{"per-node-counters":"false"}}`},
+		{"poll-interval with enabled false", `{"enabled":"false","stats":{"poll-interval":"15"}}`},
+		{"segment-size with enabled false", `{"enabled":"false","stats":{"segment-size":"1G"}}`},
+		{"socket-path with enabled false", `{"enabled":"false","stats":{"socket-path":"/run/vpp/custom.sock"}}`},
+	}
+
+	for _, tc := range refusedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := ParseSettings(json.RawMessage(tc.input))
+			if err != nil {
+				t.Fatalf("ParseSettings: %v", err)
+			}
+			err = s.Validate()
+			if err == nil {
+				t.Fatalf("Validate() accepted %s, want AC-7 refusal", tc.input)
+			}
+			opErr, ok := errors.AsType[*opererr.Error](err)
+			if !ok {
+				t.Fatalf("Validate() error = %T (%v), want *opererr.Error", err, err)
+			}
+			if !strings.Contains(strings.ToLower(opErr.Problem()), componentVPP) {
+				t.Errorf("Problem() = %q, want it to name vpp", opErr.Problem())
+			}
+			if opErr.Fix() != "set vpp enabled true" {
+				t.Errorf("Fix() = %q, want %q", opErr.Fix(), "set vpp enabled true")
+			}
+			lines := strings.Split(strings.TrimSpace(err.Error()), "\n")
+			if last := lines[len(lines)-1]; last != "fix: set vpp enabled true" {
+				t.Errorf("last line = %q, want %q", last, "fix: set vpp enabled true")
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name  string
+		input string
+	}{
+		{"bare enabled false", `{"enabled":"false"}`},
+		{"empty vpp container", `{}`},
+		{"enabled false with empty stats container", `{"enabled":"false","stats":{}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := ParseSettings(json.RawMessage(tc.input))
+			if err != nil {
+				t.Fatalf("ParseSettings: %v", err)
+			}
+			if err := s.Validate(); err != nil {
+				t.Errorf("Validate(%s) = %v, want nil", tc.input, err)
+			}
+		})
 	}
 }

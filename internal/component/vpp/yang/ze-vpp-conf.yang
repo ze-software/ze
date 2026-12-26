@@ -9,6 +9,10 @@ module ze-vpp-conf {
          Manages VPP process startup, DPDK NIC binding, GoVPP connection,
          and LCP (Linux Control Plane) plugin settings.";
 
+    revision 2026-12-26 {
+        description "Add selectable stats-segment telemetry groups and per-node-counters.";
+    }
+
     revision 2026-11-18 {
         description "Explicit managed startup plugins, base pages and original CLI file.";
     }
@@ -18,13 +22,15 @@ module ze-vpp-conf {
     }
 
     container vpp {
-        description "Ze writes /etc/vpp/startup.conf from this subtree, then starts /usr/bin/vpp. A commit that changes a
-            leaf here stops VPP and starts it again with the new settings. VPP forwards no traffic until it is
-            ready again. A commit elsewhere does the same when it changes which plugins VPP must load, as the first
-            use of firewall backend vpp does. Other commits leave VPP running. If VPP does not become ready with the
-            new settings, Ze refuses the commit and starts VPP again with the previous ones. When external is true,
-            Ze never stops or starts VPP: it only opens its connection again. The enabled leaf is false by default,
-            so every other leaf here changes nothing until you set it to true.";
+        description "Ze writes /etc/vpp/startup.conf from this subtree, then starts /usr/bin/vpp. A commit that changes
+            startup settings here stops VPP and starts it again with the new settings, while changes limited to stats
+            groups or stats poll-interval hot-reload telemetry in place without restarting VPP. VPP forwards no traffic
+            until it is ready again. A commit elsewhere also restarts VPP when it changes which plugins VPP must load,
+            as the first use of firewall backend vpp does. Other commits leave VPP running. If VPP does not become ready
+            with the new settings, Ze refuses the commit and starts VPP again with the previous ones. When external is
+            true, Ze never stops or starts VPP: it only opens its connection again. The enabled leaf is false by default;
+            explicit vpp stats settings are refused while enabled is false, and every other leaf here changes nothing
+            until you set enabled to true.";
         ze:help "VPP data plane configuration.";
 
         leaf enabled {
@@ -248,9 +254,9 @@ module ze-vpp-conf {
 
         container stats {
             description "The stats segment is the shared memory area VPP writes its counters into. Ze connects to it separately
-                from the binary API and reads it for Prometheus metrics, at the interval poll-interval sets. A failed
-                stats connection logs \"vpp: stats connection failed, telemetry disabled\" and leaves the rest of the
-                VPP integration running.";
+                from the binary API and reads enabled stat groups into Prometheus metrics at the interval poll-interval
+                sets. Explicit stats settings are refused while vpp enabled is false. A failed stats connection or group
+                read warns under doctor-vpp-stats while leaving VPP forwarding and healthy groups running.";
             ze:help "VPP stats segment configuration.";
 
             leaf segment-size {
@@ -279,8 +285,35 @@ module ze-vpp-conf {
                 }
                 default 30;
                 description "Stats polling interval in seconds. The interval controls how often Ze reads VPP's stats segment for
-                    Prometheus metrics.";
+                    Prometheus metrics. Changing this leaf hot-reloads the telemetry poller without restarting VPP.";
                 ze:help "Stats polling interval in seconds.";
+            }
+
+            leaf-list groups {
+                type enumeration {
+                    enum interfaces { ze:help "Per-interface packet, byte, drop, and error counters."; }
+                    enum nodes { ze:help "Per-graph-node clocks, vectors, and calls (requires per-node-counters)."; }
+                    enum system { ze:help "System-wide vector rate and input rate."; }
+                    enum errors { ze:help "Per-node cumulative packet drop and error reason counters."; }
+                    enum buffer-pools { ze:help "Buffer pool cached, used, and available buffer counts."; }
+                    enum memory { ze:help "Main heap and stats-segment memory total, used, and free bytes."; }
+                    enum workers { ze:help "Opt-in per-worker thread vector rates (excluded by default)."; }
+                }
+                description "Stats-segment metric groups Ze polls into Prometheus. When omitted, Ze polls interfaces,
+                    nodes, system, errors, buffer-pools, and memory while leaving workers disabled. Setting any group
+                    replaces the default set with only the listed groups. Changing groups hot-reloads the telemetry
+                    poller without restarting VPP.";
+                ze:help "VPP stats-segment metric groups to export to Prometheus.";
+            }
+
+            leaf per-node-counters {
+                type boolean;
+                default false;
+                description "Enable per-node graph counters in VPP's stats segment by writing per-node-counters on in
+                    the statseg section of startup.conf. When false or omitted, the directive is omitted and VPP
+                    publishes no /sys/node/ counters. Toggling this leaf changes startup.conf and restarts managed
+                    VPP. Selecting nodes explicitly while this leaf is false produces a commit and ze doctor warning.";
+                ze:help "Enable VPP statseg per-node-counters in startup.conf, false by default.";
             }
         }
 
