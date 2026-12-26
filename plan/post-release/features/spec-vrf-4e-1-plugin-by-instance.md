@@ -1384,6 +1384,6 @@ N-A: no RFC behavior changes.
 | Verdict | SUPERSEDED |
 | Ruling | `plan/records/ruling-vrf-single-process-protocols.md` (owner Option B2 ruling of 2026-12-25) |
 | Unwind completed | `spec-vrf-4e-0-unwind-plugin-copies.md` closed at `9d6f1a7174` (removed the Option A `instancekey` package, `fakecopy`, and all six Option A plugin-copy commits) |
-| Replacement | `plan/post-release/features/spec-vrf-4e-1-bgp-vrf-foundation.md` (Option B2 single-process multi-VRF BGP foundation) |
+| Replacement | `spec-vrf-4e-1-bgp-vrf-foundation` (closed; Option B2 single-process multi-VRF BGP foundation) |
 
 Option A (per-VRF copies of built-in routing plugins) was superseded by Option B2 (`plan/records/ruling-vrf-single-process-protocols.md`), and all six Option A plugin-copy commits were unwound by `spec-vrf-4e-0-unwind-plugin-copies.md` at `9d6f1a7174`. The spec's status is cleared from `in-progress` to `design` with verdict `SUPERSEDED` so it no longer holds a WIP slot.

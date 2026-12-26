@@ -26,7 +26,7 @@ The caller must not proceed as if the lifecycle barrier succeeded. Frame-size
 accounting includes the optional mode and its widest deadline.
 <!-- source: pkg/plugin/sdk/sdk_emit_applied.go -- EmitEventApplied -->
 <!-- source: internal/component/plugin/server/emit_event_applied.go -- emitEventApplied, emitEventCancellationScope -->
-<!-- source: internal/component/plugin/server/dispatch.go -- deliverEventCaptured -->
+<!-- source: internal/component/plugin/server/dispatch.go -- deliverEventCapturedInInstance -->
 
 GR's internal source lifecycle dispatch uses `request bgp rib source`
 commands with explicit original Peer `owner` and physical `connection`. Their
@@ -3083,7 +3083,7 @@ admission and keeps its typed slot. Applied emission uses the shared RPC
 handler in both placements. A matching self subscription refuses before plugin
 delivery or engine callbacks. Existing namespace, direction and peer matching
 remain in force.
-<!-- source: internal/component/plugin/server/dispatch.go -- deliverEventCaptured -->
+<!-- source: internal/component/plugin/server/dispatch.go -- deliverEventCapturedInInstance -->
 
 The host captures matching Processes and connections, joins all handlers, then
 uses the event settlement contract below. It rechecks every captured lifetime
@@ -3104,7 +3104,7 @@ process that failed to apply an event keeps that failure until it is replaced
 reason MUST return nil from its event handler and report the failure from
 `OnEventSettlement`, which the next applied event runs again. `bgp-gr` handles
 `bgp-gr/retention-ended` this way.
-<!-- source: internal/component/plugin/server/emit_event_applied.go -- EmitEngineEventApplied, deliverEventApplied, applicationRefusal -->
+<!-- source: internal/component/plugin/server/emit_event_applied.go -- EmitEngineEventApplied, deliverEventAppliedInInstance, applicationRefusal -->
 <!-- source: internal/component/plugin/process/delivery.go -- ErrEventApplicationFailed, DrainEventsApplied -->
 <!-- source: internal/component/bgp/plugins/gr/retention_ended.go -- settleRetentionEnded -->
 
@@ -6685,7 +6685,7 @@ over the answer the way it does on every other surface. A format such as
 quotes stays an argument value.
 <!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChain -->
-<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandResponse -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandResponseInInstance -->
 
 Internal plugins that already know the exact registered command should use the
 typed args API. It carries the command name, pre-tokenized arguments, and optional
