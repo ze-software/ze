@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | vpp |
@@ -782,7 +782,7 @@ none
 | C-1 | How the interface reaches the VPP backend | Mandatory method on `Dataplane` every backend answers (XFRM and noop return a documented no-op). Both a VPP-only `SPParams` field and an optional capability interface found by type assertion violate standing architecture rules (`ai/rules/principles.md`, `ai/doors/system.md`; see `### Alternatives set aside`) | settled by standing architecture rules |
 | C-2 | Whether `spec-ipsec-vpp-dual-form-proof` and `spec-ipsec-dataplane-selector` also come into release scope | (a) both stay post-release; (b) one or both come forward | DECIDED 2026-11-20 (his decision 2): both came into the first release. REVERSED the same day by "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be done after the release": this spec and both of them are in `plan/post-release/features/` |
 | C-4 | The mechanism that drops inbound cleartext matching an inbound PROTECT or DISCARD entry on VPP (AC-8) | Ruled 3a (an inbound ACL derived on the WAN interface, one owner shared with the VPP firewall backend); found unworkable as stated on 2026-11-20 (it also drops decrypted tunnel traffic, `esp_decrypt.c` v26.06); B, a VPP patch: decryption marks the packet, IPsec input judges unmarked cleartext | DECIDED 2026-11-20: B (Thomas's rulings) |
-| C-3 | The two AC-5 shapes (respecting `RFC7296-2.8.1-1`, since VPP matches inbound tunnel PROTECT entries by `(spi, da, sa)`) | (a) recommended: inside VPP `InstallPolicy`, upsert-by-selector for outbound and template-free (BYPASS/DISCARD) entries (add new, delete old — fixing operator edits, `rollbackChildPolicies`, outbound rekey, and `adoptStrandedLocked`), while keeping inbound PROTECT entries coexistent per `(selector, SaID)` during make-before-break rekey and having `RemoveSA` delete recorded PROTECT entries referencing that `sadID` before `deleteSAD` (and verify deletion); (b) an engine-level `ReplacePolicy(old, new)` / per-SA teardown call both backends honor, while VPP still upserts template-free operator entries | open |
+| C-3 | The two AC-5 shapes (respecting `RFC7296-2.8.1-1`, since VPP matches inbound tunnel PROTECT entries by `(spi, da, sa)`) | (a) recommended: inside VPP `InstallPolicy`, upsert-by-selector for outbound and template-free (BYPASS/DISCARD) entries (add new, delete old — fixing operator edits, `rollbackChildPolicies`, outbound rekey, and `adoptStrandedLocked`), while keeping inbound PROTECT entries coexistent per `(selector, SaID)` during make-before-break rekey and having `RemoveSA` delete recorded PROTECT entries referencing that `sadID` before `deleteSAD` (and verify deletion); (b) an engine-level `ReplacePolicy(old, new)` / per-SA teardown call both backends honor, while VPP still upserts template-free operator entries | DECIDED 2026-12-26: (a) ("approved, C-3 (a)") |
 
 ## Implementation Steps
 
