@@ -131,7 +131,7 @@ func startVPPTelRig(ctx context.Context, spec *vppTelStartSpec) (rig *vppTelDaem
 		}
 	}
 
-	configPath := filepath.Join(dir, "vpp.conf")
+	configPath := filepath.Join(dir, "ze.conf")
 	if err := os.WriteFile(configPath, []byte(spec.config), 0o600); err != nil {
 		return nil, nil, fmt.Errorf("write config %s: %w", configPath, err)
 	}
