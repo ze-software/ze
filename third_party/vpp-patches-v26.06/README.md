@@ -22,6 +22,7 @@ of the PPPoE image's cache key.
 | 0106 (Ze) | Judge unprotected inbound traffic against the interface's SPD, and pass what a policy-mode SA decrypted on a buffer mark |
 | 0107 (Ze) | Never ask a DPDK driver for an MTU above its maximum, and log a refused device configuration. The image built here does not compile it (below) |
 | 0108 (Ze) | Keep addresses, neighbors and routes when linux-cp cannot read the complete kernel state again, and repeat the read |
+| 0109 (Ze) | Match protocol and L4 ports on inbound BYPASS and DISCARD entries in priority order, classify RFC 3948 UDP 4500 packets, and exclude BYPASS/DISCARD from `ipsec4_in_spd_hash_tbl` |
 
 ## What 0106 changes
 
@@ -102,6 +103,32 @@ could not be opened in the right namespace all count as a failure.
 
 The message of the patch lists what it does not cover. The failure and the fix
 were read in the source and not run.
+
+## What 0109 changes
+
+Upstream VPP's `ipsec_input_policy_match` and `ipsec6_input_policy_match`
+(`src/vnet/ipsec/ipsec_input.c`) match inbound BYPASS and DISCARD entries by
+address ranges alone, ignoring protocol and L4 ports, and evaluate BYPASS
+before DISCARD regardless of priority. `ipsec4_in_spd_hash_tbl` keys only on
+`(sa, da, policy_type)` without protocol, ports, or SPI, and
+`ipsec6_input_node` never consults BYPASS or DISCARD for AH. Because Ze's SPD
+installs explicit UDP 500 and 4500 IKE BYPASS entries for the local tunnel
+endpoint, SA-less ESP and AH packets addressed to Ze match those IKE BYPASS
+entries and pass out of `ipsec4/6-input-feature` (`IPSec policy bypass`)
+instead of being discarded (RFC 4301 Section 5.2).
+
+| Area | Change in `src/vnet/ipsec/ipsec_input.c` |
+|------|------------------------------------------|
+| Inbound BYPASS/DISCARD L4 match | `ipsec_input_policy_match` and `ipsec6_input_policy_match` call `ipsec_input_policy_l4_match`, comparing protocol and L4 port ranges when `ports_known` is set and requiring full `0..65535` port ranges when `ports_known` is clear |
+| Priority order | ESP, AH, and IKE evaluate BYPASS and DISCARD by priority (`ipsec_input_cleartext_verdict(NULL, bypass, discard)`): higher priority wins and DISCARD wins ties, matching 0106. Transit ESP and AH match operator BYPASS/DISCARD (protocol ESP/AH or ANY) in priority order, with IPv6 AH parity (`ipsec6_ah_packet_process`) |
+| RFC 3948 / RFC 7296 §2.23 UDP 4500 classification | Both `ipsec4_input_node` and `ipsec6_input_node` classify UDP 500/4500 via `ipsec_input_classify_udp` with buffer bounds checked before every read: UDP 500, UDP 4500 length 9 payload `0xff` (NAT-T keepalive), and UDP 4500 length >= 12 with zero 4-byte non-ESP marker classify as UDP (`ports_known = 1`, matching IKE BYPASS/DISCARD regardless of UDP checksum); UDP 4500 length >= 12 with non-zero 4-byte SPI classifies as `IP_PROTOCOL_IPSEC_ESP` (`ports_known = 0`, never matching UDP 4500 IKE BYPASS); short or truncated UDP 500/4500 packets drop without out-of-bounds reads |
+| Flow cache exclusion | Inbound BYPASS and DISCARD lookups skip `ipsec4_in_spd_hash_tbl` so L4 protocol and port matching is never bypassed by an address-only cache hit |
+| Decrypted mark and IPv6 counters | `VNET_BUFFER_F_IPSEC_DECRYPTED` passes before protocol dispatch in both input nodes, and `ipsec6_input_node` counts all received packets and unmatched drops under `IPSEC_INPUT_ERROR_RX_PKTS` and `IPSEC_INPUT_ERROR_RX_POLICY_NO_MATCH` to match `ipsec4_input_node` |
+
+Not covered by the patch: fast-path SPDs (`ipv4-inbound-spd-fast-path`,
+`ipv6-inbound-spd-fast-path`, `single_rule_in_match_5tuple` in
+`src/vnet/ipsec/ipsec_spd_fp_lookup.h`) remain unsupported and unconfigured by
+Ze.
 
 ## Building and using it
 

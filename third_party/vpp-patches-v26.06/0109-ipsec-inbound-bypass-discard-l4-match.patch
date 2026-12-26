@@ -1,0 +1,1327 @@
+From: Ze contributors
+Subject: [PATCH] ipsec: match protocol and ports on inbound bypass and discard
+
+Type: fix
+
+ipsec_input_policy_match and ipsec6_input_policy_match compare inbound BYPASS
+and DISCARD entries by address ranges alone, ignoring protocol and L4 port
+selectors, and ipsec_esp_packet_process, ipsec_ah_packet_process, and
+ipsec6_esp_packet_process always evaluate BYPASS before DISCARD regardless of
+priority. In addition, ipsec4_in_spd_hash_tbl keys only on
+(sa, da, policy_type) without protocol, ports, or SPI, and ipsec6_input_node
+never consults BYPASS or DISCARD for AH.
+
+Because an SPD bound to a WAN interface carries explicit IKE BYPASS entries
+(UDP ports 500 and 4500 addressed to the local tunnel endpoint), SA-less ESP
+and AH packets addressed to that endpoint match those IKE BYPASS entries and
+pass out of the SPD node ("IPSec policy bypass") instead of being discarded
+(RFC 4301 Section 5.2: "In either case (unicast or multicast), if there is no
+match, discard the traffic.").
+
+This change fixes inbound BYPASS and DISCARD matching across IPv4 and IPv6
+(ipsec4-input-feature and ipsec6-input-feature):
+
+- ipsec_input_policy_match and ipsec6_input_policy_match call
+  ipsec_input_policy_l4_match for BYPASS and DISCARD entries, comparing
+  protocol and L4 port ranges when ports are known and requiring whole port
+  ranges (0..65535) when ports are not known.
+- Inbound ESP, AH, and IKE compare BYPASS and DISCARD by priority (higher
+  priority wins; DISCARD wins ties, matching patch 0106) instead of fixed
+  BYPASS-before-DISCARD order. Transit ESP and AH still match operator BYPASS
+  or DISCARD entries (protocol ESP/AH or ANY) in priority order, and IPv6 AH
+  now consults BYPASS and DISCARD with IPv4 parity.
+- UDP destination ports 500 and 4500 are classified consistently in both
+  ipsec4_input_node and ipsec6_input_node with buffer bounds checked before
+  every read:
+  - UDP port 500 -> IKE (protocol UDP, ports_known = 1).
+  - UDP port 4500, UDP length 9 and payload 0xff (RFC 3948 Section 2.3 NAT-T
+    keepalive) -> IKE (protocol UDP, ports_known = 1).
+  - UDP port 4500, UDP length >= 12 and 4-byte non-ESP marker 0 (RFC 7296
+    Section 2.23) -> IKE (protocol UDP, ports_known = 1), regardless of UDP
+    checksum.
+  - UDP port 4500, UDP length >= 12 and non-zero 4-byte SPI (RFC 3948
+    Section 2.1, RFC 7296 Section 2.23) -> ESP (protocol IP_PROTOCOL_IPSEC_ESP,
+    ports_known = 0), so SA-less ESP-in-UDP never matches UDP 4500 IKE BYPASS.
+  - Truncated or malformed UDP 500/4500 packets drop inside the input node
+    without out-of-bounds reads and without bypassing as IKE.
+- Inbound BYPASS and DISCARD lookups skip ipsec4_in_spd_hash_tbl so L4
+  matching is never bypassed by an address-only cache hit.
+- A packet marked VNET_BUFFER_F_IPSEC_DECRYPTED passes before the protocol
+  dispatch in both input nodes, so decrypted inner UDP 500/4500 traffic is not
+  re-judged. ipsec6_input_node also counts all received packets and unmatched
+  drops under IPSEC_INPUT_ERROR_RX_PKTS and IPSEC_INPUT_ERROR_RX_POLICY_NO_MATCH
+  to match ipsec4_input_node.
+
+Not covered: fast-path SPDs (ipv4-inbound-spd-fast-path,
+ipv6-inbound-spd-fast-path; single_rule_in_match_5tuple in
+ipsec_spd_fp_lookup.h) remain unsupported and unconfigured by Ze.
+
+This change is released under the Apache License, Version 2.0, the licence
+of the VPP code it modifies (LICENSE in this directory).
+
+Upstream: https://github.com/FDio/vpp at c3200b88dc46bd380f00a49ca3392a102cc1980b
+(tag v26.06).
+
+diff --git a/src/vnet/ipsec/ipsec_input.c b/src/vnet/ipsec/ipsec_input.c
+--- a/src/vnet/ipsec/ipsec_input.c
++++ b/src/vnet/ipsec/ipsec_input.c
+@@ -132,8 +132,113 @@
+   tuple->is_ipv6 = 1;
+ }
+ 
++always_inline int
++ipsec_input_proto_has_ports (u8 protocol)
++{
++  return (protocol == IP_PROTOCOL_TCP || protocol == IP_PROTOCOL_UDP ||
++	  protocol == IP_PROTOCOL_SCTP);
++}
++
++/*
++ * Whether the policy's protocol and port selectors admit the packet. The
++ * local port is the packet's destination port, the remote port its source
++ * port. A packet whose ports cannot be read (a non-initial fragment, a
++ * transport header outside the first buffer, or ESP/AH) matches only a policy
++ * whose port ranges are the whole range when the protocol carries ports.
++ */
++always_inline int
++ipsec_input_policy_l4_match (const ipsec_policy_t *p, u8 protocol, u16 lport,
++			     u16 rport, int ports_known)
++{
++  if (p->protocol != IPSEC_POLICY_PROTOCOL_ANY && p->protocol != protocol)
++    return 0;
++
++  if (!ipsec_input_proto_has_ports (protocol))
++    return 1;
++
++  if (!ports_known)
++    return (p->lport.start == 0 && p->lport.stop == 0xffff &&
++	    p->rport.start == 0 && p->rport.stop == 0xffff);
++
++  if (lport < p->lport.start || lport > p->lport.stop)
++    return 0;
++
++  if (rport < p->rport.start || rport > p->rport.stop)
++    return 0;
++
++  return 1;
++}
++
++typedef enum
++{
++  IPSEC_INPUT_UDP_IKE,
++  IPSEC_INPUT_UDP_ESP,
++  IPSEC_INPUT_UDP_MALFORMED,
++} ipsec_input_udp_class_t;
++
++/*
++ * Classify a UDP datagram addressed to port 500 or 4500 per RFC 3948
++ * Sections 2.1-2.3 and RFC 7296 Section 2.23, checking buffer bounds before
++ * every read.
++ */
++always_inline ipsec_input_udp_class_t
++ipsec_input_classify_udp (vlib_buffer_t *b, u32 l3_len,
++			  const udp_header_t *udp0)
++{
++  u16 udp_len;
++  const u8 *payload;
++  u32 marker;
++
++  if (!vlib_buffer_has_space (b, l3_len + sizeof (udp_header_t)))
++    return IPSEC_INPUT_UDP_MALFORMED;
++
++  udp_len = clib_net_to_host_u16 (udp0->length);
++  if (udp_len < sizeof (udp_header_t))
++    return IPSEC_INPUT_UDP_MALFORMED;
++
++  /* RFC 7296 Section 2.23: "UDP encapsulation MUST NOT be done on port 500." */
++  if (udp0->dst_port == clib_host_to_net_u16 (500))
++    return IPSEC_INPUT_UDP_IKE;
++
++  payload = (const u8 *) (udp0 + 1);
++
++  /* RFC 3948 Section 2.3: "The sender MUST use a one-octet-long payload with
++   * the value 0xFF." */
++  if (udp_len == sizeof (udp_header_t) + 1)
++    {
++      if (!vlib_buffer_has_space (b, l3_len + sizeof (udp_header_t) + 1))
++	return IPSEC_INPUT_UDP_MALFORMED;
++
++      return (payload[0] == 0xff) ? IPSEC_INPUT_UDP_IKE :
++				    IPSEC_INPUT_UDP_MALFORMED;
++    }
++
++  /* RFC 7296 Section 2.23: "To tunnel IKE packets over UDP port 4500, the
++   * IKE header has four octets of zeros prepended and the result immediately
++   * follows the UDP header."
++   * RFC 7296 Section 2.23: "To tunnel ESP packets over UDP port 4500, the
++   * ESP header immediately follows the UDP header. Since the first four
++   * octets of the ESP header contain the SPI, and the SPI cannot validly be
++   * zero, it is always possible to distinguish ESP and IKE messages."
++   * RFC 3948 Section 2.1: "The SPI field in the ESP header MUST NOT be a
++   * zero value." */
++  if (udp_len >= sizeof (udp_header_t) + sizeof (u32))
++    {
++      if (!vlib_buffer_has_space (
++	    b, l3_len + sizeof (udp_header_t) + sizeof (u32)))
++	return IPSEC_INPUT_UDP_MALFORMED;
++
++      clib_memcpy (&marker, payload, sizeof (marker));
++      return (marker == 0) ? IPSEC_INPUT_UDP_IKE : IPSEC_INPUT_UDP_ESP;
++    }
++
++  return IPSEC_INPUT_UDP_MALFORMED;
++}
++
+ always_inline ipsec_policy_t *
+-ipsec_input_policy_match (ipsec_spd_t *spd, u32 sa, u32 da, u32 spi, ipsec_spd_policy_type_t pt)
++ipsec_input_policy_match (ipsec_spd_t *spd, u32 sa, u32 da, u32 spi,
++			  u8 protocol, u16 lport, u16 rport, int ports_known,
++			  ipsec_spd_policy_type_t pt)
+ {
+   ipsec_main_t *im = &ipsec_main;
+   ipsec_policy_t *p;
+@@ -193,6 +298,10 @@
+       if (sah > clib_net_to_host_u32 (p->raddr.stop.ip4.as_u32))
+ 	continue;
+ 
++      if (pt != IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT &&
++	  !ipsec_input_policy_l4_match (p, protocol, lport, rport, ports_known))
++	continue;
++
+       return p;
+     }
+ 
+@@ -211,7 +320,8 @@
+ 
+ always_inline ipsec_policy_t *
+ ipsec6_input_policy_match (ipsec_spd_t *spd, ip6_address_t *sa,
+-			   ip6_address_t *da,
++			   ip6_address_t *da, u8 protocol, u16 lport,
++			   u16 rport, int ports_known,
+ 			   ipsec_spd_policy_type_t policy_type)
+ {
+   ipsec_main_t *im = &ipsec_main;
+@@ -227,6 +337,10 @@
+ 
+     if (!ip6_addr_match_range (da, &p->laddr.start.ip6, &p->laddr.stop.ip6))
+       continue;
++
++    if (!ipsec_input_policy_l4_match (p, protocol, lport, rport, ports_known))
++      continue;
++
+     return p;
+   }
+   return 0;
+@@ -266,43 +380,6 @@
+  * and ports.
+  */
+ 
+-always_inline int
+-ipsec_input_proto_has_ports (u8 protocol)
+-{
+-  return (protocol == IP_PROTOCOL_TCP || protocol == IP_PROTOCOL_UDP ||
+-	  protocol == IP_PROTOCOL_SCTP);
+-}
+-
+-/*
+- * Whether the policy's protocol and port selectors admit the packet. The
+- * local port is the packet's destination port, the remote port its source
+- * port. A packet whose ports cannot be read (a non-initial fragment, or a
+- * transport header outside the first buffer) matches only a policy whose port
+- * ranges are the whole range.
+- */
+-always_inline int
+-ipsec_input_policy_l4_match (const ipsec_policy_t *p, u8 protocol, u16 lport,
+-			     u16 rport, int ports_known)
+-{
+-  if (p->protocol != IPSEC_POLICY_PROTOCOL_ANY && p->protocol != protocol)
+-    return 0;
+-
+-  if (!ipsec_input_proto_has_ports (protocol))
+-    return 1;
+-
+-  if (!ports_known)
+-    return (p->lport.start == 0 && p->lport.stop == 0xffff &&
+-	    p->rport.start == 0 && p->rport.stop == 0xffff);
+-
+-  if (lport < p->lport.start || lport > p->lport.stop)
+-    return 0;
+-
+-  if (rport < p->rport.start || rport > p->rport.stop)
+-    return 0;
+-
+-  return 1;
+-}
+-
+ /*
+  * The SPD's verdict on unprotected traffic: the highest priority match of the
+  * three. Each policy vector is kept in priority order, so each argument is
+@@ -368,36 +445,6 @@
+   return 0;
+ }
+ 
+-always_inline ipsec_policy_t *
+-ipsec6_input_cleartext_policy_match (ipsec_spd_t *spd, ip6_address_t *sa,
+-				     ip6_address_t *da, u8 protocol, u16 lport,
+-				     u16 rport, int ports_known,
+-				     ipsec_spd_policy_type_t pt)
+-{
+-  ipsec_main_t *im = &ipsec_main;
+-  ipsec_policy_t *p;
+-  u32 *i;
+-
+-  vec_foreach (i, spd->policies[pt])
+-    {
+-      p = pool_elt_at_index (im->policies, *i);
+-
+-      if (!ip6_addr_match_range (sa, &p->raddr.start.ip6, &p->raddr.stop.ip6))
+-	continue;
+-
+-      if (!ip6_addr_match_range (da, &p->laddr.start.ip6, &p->laddr.stop.ip6))
+-	continue;
+-
+-      if (!ipsec_input_policy_l4_match (p, protocol, lport, rport,
+-					ports_known))
+-	continue;
+-
+-      return p;
+-    }
+-
+-  return 0;
+-}
+-
+ /*
+  * Counts the verdict on one unprotected packet and answers whether it is
+  * dropped. A PROTECT match does not count against the entry's own packet
+@@ -442,6 +489,7 @@
+ 
+       tr->proto = protocol;
+       tr->sa_id = ~0;
++      tr->policy_type = p0 ? p0->type : ~0;
+       tr->spi = ~0;
+       tr->seq = ~0;
+       tr->spd = spd0->id;
+@@ -450,12 +498,126 @@
+ }
+ 
+ always_inline void
++ipsec4_input_ike_process (vlib_main_t *vm, ipsec_main_t *im,
++			  vlib_node_runtime_t *node, vlib_buffer_t *b,
++			  ip4_header_t *ip0, const udp_header_t *udp0,
++			  ipsec_spd_t *spd0, clib_thread_index_t thread_index,
++			  ipsec_input_counters_t *counters, u16 *next)
++{
++  ipsec_policy_t *bypass, *discard, *p0;
++  u32 sa = ip0->src_address.as_u32;
++  u32 da = ip0->dst_address.as_u32;
++  u16 lport = clib_net_to_host_u16 (udp0->dst_port);
++  u16 rport = clib_net_to_host_u16 (udp0->src_port);
++
++  if (im->fp_spd_ipv4_in_is_enabled &&
++      PREDICT_TRUE (INDEX_INVALID != spd0->fp_spd.ip4_in_lookup_hash_idx))
++    {
++      ipsec_policy_t *policies[1];
++      ipsec_fp_5tuple_t tuples[1];
++
++      ipsec_fp_in_5tuple_from_ip4_range (
++	&tuples[0], sa, da, 0, IPSEC_SPD_POLICY_IP4_INBOUND_BYPASS);
++      ipsec_fp_in_policy_match_n (&spd0->fp_spd, 0, tuples, policies, 1);
++      bypass = policies[0];
++
++      tuples[0].action = IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD;
++      ipsec_fp_in_policy_match_n (&spd0->fp_spd, 0, tuples, policies, 1);
++      discard = policies[0];
++    }
++  else
++    {
++      bypass = ipsec_input_policy_match (
++	spd0, sa, da, 0, IP_PROTOCOL_UDP, lport, rport, 1,
++	IPSEC_SPD_POLICY_IP4_INBOUND_BYPASS);
++      discard = ipsec_input_policy_match (
++	spd0, sa, da, 0, IP_PROTOCOL_UDP, lport, rport, 1,
++	IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD);
++    }
++
++  p0 = ipsec_input_cleartext_verdict (NULL, bypass, discard);
++  if (p0 != NULL)
++    {
++      u32 pi0 = p0 - im->policies;
++      counters->by_policy_type[p0->type] += 1;
++      vlib_increment_combined_counter (&ipsec_spd_policy_counters,
++				       thread_index, pi0, 1,
++				       clib_net_to_host_u16 (ip0->length));
++      if (p0->type == IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD)
++	next[0] = IPSEC_INPUT_NEXT_DROP;
++    }
++  else
++    {
++      counters->unprocessed += 1;
++      next[0] = IPSEC_INPUT_NEXT_DROP;
++    }
++
++  ipsec_input_cleartext_trace (vm, node, b, IP_PROTOCOL_UDP, spd0, p0);
++}
++
++always_inline void
++ipsec6_input_ike_process (vlib_main_t *vm, ipsec_main_t *im,
++			  vlib_node_runtime_t *node, vlib_buffer_t *b,
++			  ip6_header_t *ip0, const udp_header_t *udp0,
++			  ipsec_spd_t *spd0, clib_thread_index_t thread_index,
++			  ipsec_input_counters_t *counters, u32 *next)
++{
++  ipsec_policy_t *bypass, *discard, *p0;
++  u16 lport = clib_net_to_host_u16 (udp0->dst_port);
++  u16 rport = clib_net_to_host_u16 (udp0->src_port);
++
++  if (im->fp_spd_ipv6_in_is_enabled &&
++      PREDICT_TRUE (INDEX_INVALID != spd0->fp_spd.ip6_in_lookup_hash_idx))
++    {
++      ipsec_policy_t *policies[1];
++      ipsec_fp_5tuple_t tuples[1];
++
++      ipsec_fp_in_5tuple_from_ip6_range (
++	&tuples[0], &ip0->src_address, &ip0->dst_address, 0,
++	IPSEC_SPD_POLICY_IP6_INBOUND_BYPASS);
++      ipsec_fp_in_policy_match_n (&spd0->fp_spd, 1, tuples, policies, 1);
++      bypass = policies[0];
++
++      tuples[0].action = IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD;
++      ipsec_fp_in_policy_match_n (&spd0->fp_spd, 1, tuples, policies, 1);
++      discard = policies[0];
++    }
++  else
++    {
++      bypass = ipsec6_input_policy_match (
++	spd0, &ip0->src_address, &ip0->dst_address, IP_PROTOCOL_UDP, lport,
++	rport, 1, IPSEC_SPD_POLICY_IP6_INBOUND_BYPASS);
++      discard = ipsec6_input_policy_match (
++	spd0, &ip0->src_address, &ip0->dst_address, IP_PROTOCOL_UDP, lport,
++	rport, 1, IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD);
++    }
++
++  p0 = ipsec_input_cleartext_verdict (NULL, bypass, discard);
++  if (p0 != NULL)
++    {
++      u32 pi0 = p0 - im->policies;
++      counters->by_policy_type[p0->type] += 1;
++      vlib_increment_combined_counter (
++	&ipsec_spd_policy_counters, thread_index, pi0, 1,
++	clib_net_to_host_u16 (ip0->payload_length) + sizeof (ip0[0]));
++      if (p0->type == IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD)
++	next[0] = IPSEC_INPUT_NEXT_DROP;
++    }
++  else
++    {
++      counters->unprocessed += 1;
++      next[0] = IPSEC_INPUT_NEXT_DROP;
++    }
++
++  ipsec_input_cleartext_trace (vm, node, b, IP_PROTOCOL_UDP, spd0, p0);
++}
++
++always_inline void
+ ipsec4_input_cleartext_process (vlib_main_t *vm, vlib_node_runtime_t *node,
+ 				vlib_buffer_t *b, ip4_header_t *ip0,
+ 				ipsec_spd_t *spd0,
+ 				clib_thread_index_t thread_index,
+-				int decrypted, ipsec_input_counters_t *counters,
+-				u16 *next)
++				ipsec_input_counters_t *counters, u16 *next)
+ {
+   ipsec_main_t *im = &ipsec_main;
+   ipsec_policy_t *protect, *bypass, *discard, *p0;
+@@ -464,12 +626,6 @@
+   u16 lport = 0, rport = 0;
+   int ports_known = 0;
+ 
+-  if (decrypted)
+-    {
+-      counters->decrypted += 1;
+-      return;
+-    }
+-
+   if (ipsec_input_proto_has_ports (ip0->protocol) &&
+       ip4_get_fragment_offset (ip0) == 0 &&
+       vlib_buffer_has_space (b, ip4_header_bytes (ip0) + 2 * sizeof (u16)))
+@@ -507,20 +663,13 @@
+ 				vlib_buffer_t *b, ip6_header_t *ip0,
+ 				ipsec_spd_t *spd0,
+ 				clib_thread_index_t thread_index,
+-				int decrypted, ipsec_input_counters_t *counters,
+-				u32 *next)
++				ipsec_input_counters_t *counters, u32 *next)
+ {
+   ipsec_main_t *im = &ipsec_main;
+   ipsec_policy_t *protect, *bypass, *discard, *p0;
+   u16 lport = 0, rport = 0;
+   int ports_known = 0;
+ 
+-  if (decrypted)
+-    {
+-      counters->decrypted += 1;
+-      return;
+-    }
+-
+   /* Extension headers are not walked: a packet that carries one is matched
+    * with the extension header as its protocol and no ports. */
+   if (ipsec_input_proto_has_ports (ip0->protocol) &&
+@@ -533,13 +682,13 @@
+       ports_known = 1;
+     }
+ 
+-  protect = ipsec6_input_cleartext_policy_match (
++  protect = ipsec6_input_policy_match (
+     spd0, &ip0->src_address, &ip0->dst_address, ip0->protocol, lport, rport,
+     ports_known, IPSEC_SPD_POLICY_IP6_INBOUND_PROTECT);
+-  bypass = ipsec6_input_cleartext_policy_match (
++  bypass = ipsec6_input_policy_match (
+     spd0, &ip0->src_address, &ip0->dst_address, ip0->protocol, lport, rport,
+     ports_known, IPSEC_SPD_POLICY_IP6_INBOUND_BYPASS);
+-  discard = ipsec6_input_cleartext_policy_match (
++  discard = ipsec6_input_policy_match (
+     spd0, &ip0->src_address, &ip0->dst_address, ip0->protocol, lport, rport,
+     ports_known, IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD);
+   p0 = ipsec_input_cleartext_verdict (protect, bypass, discard);
+@@ -568,6 +717,7 @@
+ 
+       tr->proto = ip0->protocol;
+       tr->sa_id = p0 ? p0->sa_id : ~0;
++      tr->policy_type = p0 ? p0->type : ~0;
+       tr->spi = has_space0 ? clib_net_to_host_u32 (ah0->spi) : ~0;
+       tr->seq = has_space0 ? clib_net_to_host_u32 (ah0->seq_no) : ~0;
+       tr->spd = spd0->id;
+@@ -584,51 +734,76 @@
+ 
+ {
+   ipsec_policy_t *p0 = NULL;
++  ipsec_policy_t *bypass = NULL, *discard = NULL;
+   u32 da = ip0->dst_address.as_u32;
+   u32 sa = ip0->src_address.as_u32;
+-  u32 spi = clib_net_to_host_u32 (ah0->spi);
+-  u8 has_space0;
+-
+-  has_space0 = vlib_buffer_has_space (b[0], (clib_address_t) (ah0 + 1) - (clib_address_t) ip0);
++  u32 pi0 = ~0;
++  int is_first_frag = (ip4_get_fragment_offset (ip0) == 0);
++  u8 has_space0 = 0;
+ 
+-  foreach_int (policy_type, IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT,
+-	       IPSEC_SPD_POLICY_IP4_INBOUND_BYPASS, IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD)
++  if (is_first_frag)
+     {
+-      bool is_protect = (policy_type == IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT);
+-      bool is_discard = (policy_type == IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD);
+-      u32 pi0;
+-
+-      p0 = flow_cache_mask ? ipsec4_input_spd_find_flow_cache_entry (im, flow_cache_tbl, sa, da,
+-								     policy_type, flow_cache_mask) :
+-			     0;
+-      if (p0 == 0)
+-      {
+-	p0 = ipsec_input_policy_match (spd0, sa, da, spi, policy_type);
+-
+-	if (flow_cache_mask && p0)
+-	  ipsec4_input_spd_add_flow_cache_entry (flow_cache_tbl, sa, da, policy_type,
+-						 p0 - im->policies, flow_cache_mask);
+-      }
++      has_space0 = vlib_buffer_has_space (
++	b[0], (clib_address_t) (ah0 + 1) - (clib_address_t) ip0);
++      if (PREDICT_TRUE (has_space0))
++	{
++	  u32 spi = clib_net_to_host_u32 (ah0->spi);
+ 
+-      if (PREDICT_FALSE (p0 == NULL))
+-      continue;
++	  p0 = flow_cache_mask ?
++		 ipsec4_input_spd_find_flow_cache_entry (
++		   im, flow_cache_tbl, sa, da,
++		   IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT, flow_cache_mask) :
++		 0;
++	  if (p0 == 0)
++	    {
++	      p0 = ipsec_input_policy_match (
++		spd0, sa, da, spi, IP_PROTOCOL_IPSEC_AH, 0, 0, 0,
++		IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT);
++
++	      if (flow_cache_mask && p0)
++		ipsec4_input_spd_add_flow_cache_entry (
++		  flow_cache_tbl, sa, da,
++		  IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT, p0 - im->policies,
++		  flow_cache_mask);
++	    }
+ 
+-      if (PREDICT_FALSE (is_protect && !has_space0))
+-      continue;
++	  if (p0 != NULL)
++	    {
++	      pi0 = p0 - im->policies;
++	      vlib_increment_combined_counter (
++		&ipsec_spd_policy_counters, thread_index, pi0, 1,
++		clib_net_to_host_u16 (ip0->length));
++	      counters->by_policy_type[IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT] +=
++		1;
++	      vnet_buffer (b[0])->ipsec.sad_index = p0->sa_index;
++	      next[0] = im->ah4_decrypt_next_index;
++	      ipsec_collect_ah_trace (b, node, vm, ip0, ah0, has_space0, spd0,
++				      p0, pi0);
++	      return;
++	    }
++	}
++    }
+ 
++  /*
++   * Match inbound BYPASS and DISCARD with protocol AH and ports_known = 0 in
++   * priority order (DISCARD wins ties), skipping ipsec4_in_spd_hash_tbl which
++   * keys only on (sa, da, policy_type).
++   */
++  bypass = ipsec_input_policy_match (spd0, sa, da, 0, IP_PROTOCOL_IPSEC_AH, 0,
++				     0, 0, IPSEC_SPD_POLICY_IP4_INBOUND_BYPASS);
++  discard = ipsec_input_policy_match (spd0, sa, da, 0, IP_PROTOCOL_IPSEC_AH, 0,
++				      0, 0,
++				      IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD);
++  p0 = ipsec_input_cleartext_verdict (NULL, bypass, discard);
++  if (p0 != NULL)
++    {
+       pi0 = p0 - im->policies;
+-      vlib_increment_combined_counter (&ipsec_spd_policy_counters, thread_index, pi0, 1,
++      vlib_increment_combined_counter (&ipsec_spd_policy_counters,
++				       thread_index, pi0, 1,
+ 				       clib_net_to_host_u16 (ip0->length));
+-      counters->by_policy_type[policy_type] += 1;
+-
+-      if (is_protect)
+-      {
+-	vnet_buffer (b[0])->ipsec.sad_index = p0->sa_index;
+-	next[0] = im->ah4_decrypt_next_index;
+-      }
+-      else if (is_discard)
+-      next[0] = IPSEC_INPUT_NEXT_DROP;
+-
++      counters->by_policy_type[p0->type] += 1;
++      if (p0->type == IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD)
++	next[0] = IPSEC_INPUT_NEXT_DROP;
+       ipsec_collect_ah_trace (b, node, vm, ip0, ah0, has_space0, spd0, p0, pi0);
+       return;
+     }
+@@ -636,7 +811,7 @@
+   /* Drop by default if no match on PROTECT, BYPASS or DISCARD */
+   counters->unprocessed += 1;
+   next[0] = IPSEC_INPUT_NEXT_DROP;
+-  return;
++  ipsec_collect_ah_trace (b, node, vm, ip0, ah0, has_space0, spd0, NULL, ~0);
+ }
+ 
+ always_inline void
+@@ -648,101 +823,129 @@
+ 
+ {
+   ipsec_policy_t *p0 = NULL;
++  ipsec_policy_t *bypass = NULL, *discard = NULL;
+   u32 da = ip0->dst_address.as_u32;
+   u32 sa = ip0->src_address.as_u32;
+   u32 pi0 = ~0;
+-  u32 spi = clib_net_to_host_u32 (esp0->spi);
+-  u8 has_space0;
++  u32 spi = 0;
++  int is_first_frag = (ip4_get_fragment_offset (ip0) == 0);
++  u8 has_spi0 = 0;
++  u8 has_space0 = 0;
+   ipsec_policy_t *policies[1];
+   ipsec_fp_5tuple_t tuples[1];
+ 
+-  has_space0 = vlib_buffer_has_space (b[0], (clib_address_t) (esp0 + 1) - (clib_address_t) ip0);
+-
+-  /* RFC5996 Section 2.23: "To tunnel IKE packets over UDP port 4500, the IKE
+-   * header has four octets of zero prepended and the result immediately
+-   * follows the UDP header. To tunnel ESP packets over UDP port 4500, the ESP
+-   * header immediately follows the UDP header. Since the first four octets of
+-   * the ESP header contain the SPI, and the SPI cannot validly be zero, it is
+-   * always possible to distinguish ESP and IKE messages."
+-   */
+-
+-  /* RFC3948 Section 2.1 UDP-Encapsulated ESP Header Format:
+-   * "The UDP header is a standard [RFC0768] header, where
+-   * - the Source Port and Destination Port MUST be the same as that used
+-   *   by IKE traffic,
+-   * - the IPv4 UDP Checksum SHOULD be transmitted as a zero value, and
+-   * - receivers MUST NOT depend on the UDP checksum being a zero value.
+-   * The SPI field in the ESP header MUST NOT be a zero value."
+-   */
+-
+-  /*
+-   * UDP-IKEv2: UDP protocol, checksum != 0, SPI == 0 and port 500/4500
+-   * UDP-ESP:   UDP protocol, checksum == 0, SPI != 0 and port 4500
+-   */
+-  if (((is_udp && (udp0->checksum == 0)) || !is_udp) && (spi == 0))
++  if (is_first_frag)
+     {
+-      /* RFC4303 Section 2.1: "The SPI value of zero (0 is reserved for
+-       * local, implementation-specific use and MUST NOT be sent on the
+-       * wire."
+-       */
+-      counters->unprocessed += 1;
+-      next[0] = IPSEC_INPUT_NEXT_DROP;
+-      return;
+-    }
++      has_spi0 = vlib_buffer_has_space (
++	b[0], (clib_address_t) &esp0->spi + sizeof (esp0->spi) -
++		(clib_address_t) ip0);
++      has_space0 = vlib_buffer_has_space (
++	b[0], (clib_address_t) (esp0 + 1) - (clib_address_t) ip0);
++      if (is_udp &&
++	  clib_net_to_host_u16 (udp0->length) <
++	    sizeof (udp_header_t) + sizeof (esp_header_t))
++	has_space0 = 0;
+ 
+-  foreach_int (policy_type, IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT,
+-	       IPSEC_SPD_POLICY_IP4_INBOUND_BYPASS, IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD)
+-    {
+-      bool is_protect = (policy_type == IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT);
+-      bool is_discard = (policy_type == IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD);
++      if (PREDICT_FALSE (!has_spi0))
++	{
++	  counters->unprocessed += 1;
++	  next[0] = IPSEC_INPUT_NEXT_DROP;
++	  goto trace0;
++	}
++
++      spi = clib_net_to_host_u32 (esp0->spi);
++      if (PREDICT_FALSE (spi == 0))
++	{
++	  /* RFC 4303 Section 2.1: "The SPI value of zero (0) is reserved for
++	   * local, implementation-specific use and MUST NOT be sent on the
++	   * wire." */
++	  counters->unprocessed += 1;
++	  next[0] = IPSEC_INPUT_NEXT_DROP;
++	  goto trace0;
++	}
+ 
+       if (im->fp_spd_ipv4_in_is_enabled &&
+ 	  PREDICT_TRUE (INDEX_INVALID != spd0->fp_spd.ip4_in_lookup_hash_idx))
+-      {
+-	if (is_protect)
+-	  ipsec_fp_in_5tuple_from_ip4_range (&tuples[0], sa, da, spi, policy_type);
+-	else
+-	  tuples->action = policy_type;
+-
+-	ipsec_fp_in_policy_match_n (&spd0->fp_spd, 0, tuples, policies, 1);
+-	p0 = policies[0];
+-      }
++	{
++	  ipsec_fp_in_5tuple_from_ip4_range (
++	    &tuples[0], sa, da, spi, IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT);
++	  ipsec_fp_in_policy_match_n (&spd0->fp_spd, 0, tuples, policies, 1);
++	  p0 = policies[0];
++	}
+       else
+-      {
+-	p0 = flow_cache_mask ? ipsec4_input_spd_find_flow_cache_entry (
+-				 im, flow_cache_tbl, sa, da, policy_type, flow_cache_mask) :
+-			       0;
+-	if (p0 == 0)
+-	  {
+-	    p0 = ipsec_input_policy_match (spd0, sa, da, spi, policy_type);
+-
+-	    if (flow_cache_mask && p0)
+-	      ipsec4_input_spd_add_flow_cache_entry (flow_cache_tbl, sa, da, policy_type,
+-						     p0 - im->policies, flow_cache_mask);
+-	  }
+-      }
++	{
++	  p0 = flow_cache_mask ?
++		 ipsec4_input_spd_find_flow_cache_entry (
++		   im, flow_cache_tbl, sa, da,
++		   IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT, flow_cache_mask) :
++		 0;
++	  if (p0 == 0)
++	    {
++	      p0 = ipsec_input_policy_match (
++		spd0, sa, da, spi, IP_PROTOCOL_IPSEC_ESP, 0, 0, 0,
++		IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT);
++
++	      if (flow_cache_mask && p0)
++		ipsec4_input_spd_add_flow_cache_entry (
++		  flow_cache_tbl, sa, da,
++		  IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT, p0 - im->policies,
++		  flow_cache_mask);
++	    }
++	}
+ 
+-      if (PREDICT_FALSE (p0 == NULL))
+-      continue;
++      if (p0 != NULL && PREDICT_TRUE (has_space0))
++	{
++	  counters->by_policy_type[IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT] += 1;
++	  pi0 = p0 - im->policies;
++	  vlib_increment_combined_counter (
++	    &ipsec_spd_policy_counters, thread_index, pi0, 1,
++	    clib_net_to_host_u16 (ip0->length));
++	  vnet_buffer (b[0])->ipsec.sad_index = p0->sa_index;
++	  next[0] = im->esp4_decrypt_next_index;
++	  vlib_buffer_advance (b[0], ((u8 *) esp0 - (u8 *) ip0));
++	  goto trace0;
++	}
++      p0 = NULL;
++    }
+ 
+-      if (PREDICT_FALSE (is_protect && !has_space0))
+-      continue;
++  /*
++   * No PROTECT match (or non-initial IPv4 ESP fragment): match inbound BYPASS
++   * and DISCARD with protocol ESP and ports_known = 0 in priority order
++   * (DISCARD wins ties), skipping ipsec4_in_spd_hash_tbl which keys only on
++   * (sa, da, policy_type).
++   */
++  if (im->fp_spd_ipv4_in_is_enabled &&
++      PREDICT_TRUE (INDEX_INVALID != spd0->fp_spd.ip4_in_lookup_hash_idx))
++    {
++      ipsec_fp_in_5tuple_from_ip4_range (
++	&tuples[0], sa, da, spi, IPSEC_SPD_POLICY_IP4_INBOUND_BYPASS);
++      ipsec_fp_in_policy_match_n (&spd0->fp_spd, 0, tuples, policies, 1);
++      bypass = policies[0];
++
++      tuples[0].action = IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD;
++      ipsec_fp_in_policy_match_n (&spd0->fp_spd, 0, tuples, policies, 1);
++      discard = policies[0];
++    }
++  else
++    {
++      bypass = ipsec_input_policy_match (
++	spd0, sa, da, 0, IP_PROTOCOL_IPSEC_ESP, 0, 0, 0,
++	IPSEC_SPD_POLICY_IP4_INBOUND_BYPASS);
++      discard = ipsec_input_policy_match (
++	spd0, sa, da, 0, IP_PROTOCOL_IPSEC_ESP, 0, 0, 0,
++	IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD);
++    }
+ 
+-      counters->by_policy_type[policy_type] += 1;
++  p0 = ipsec_input_cleartext_verdict (NULL, bypass, discard);
++  if (p0 != NULL)
++    {
++      counters->by_policy_type[p0->type] += 1;
+       pi0 = p0 - im->policies;
+       vlib_increment_combined_counter (&ipsec_spd_policy_counters,
+ 				       thread_index, pi0, 1,
+ 				       clib_net_to_host_u16 (ip0->length));
+-
+-      if (is_protect)
+-      {
+-	vnet_buffer (b[0])->ipsec.sad_index = p0->sa_index;
+-	next[0] = im->esp4_decrypt_next_index;
+-	vlib_buffer_advance (b[0], ((u8 *) esp0 - (u8 *) ip0));
+-      }
+-      else if (is_discard)
+-      next[0] = IPSEC_INPUT_NEXT_DROP;
+-
++      if (p0->type == IPSEC_SPD_POLICY_IP4_INBOUND_DISCARD)
++	next[0] = IPSEC_INPUT_NEXT_DROP;
+       goto trace0;
+     }
+ 
+@@ -758,7 +961,8 @@
+ 
+       tr->proto = ip0->protocol;
+       tr->sa_id = p0 ? p0->sa_id : ~0;
+-      tr->spi = has_space0 ? clib_net_to_host_u32 (esp0->spi) : ~0;
++      tr->policy_type = p0 ? p0->type : ~0;
++      tr->spi = has_spi0 ? spi : ~0;
+       tr->seq = has_space0 ? clib_net_to_host_u32 (esp0->seq) : ~0;
+       tr->spd = spd0->id;
+       tr->policy_index = pi0;
+@@ -854,26 +1058,50 @@
+ 
+       ip0 = vlib_buffer_get_current (b[0]);
+ 
+-      if (ip0->protocol == IP_PROTOCOL_UDP)
++      if (PREDICT_FALSE (decrypted))
++	{
++	  counters.decrypted += 1;
++	}
++      else if (ip0->protocol == IP_PROTOCOL_UDP &&
++	       ip4_get_fragment_offset (ip0) == 0 &&
++	       vlib_buffer_has_space (b[0],
++				      ip4_header_bytes (ip0) + 2 * sizeof (u16)))
+ 	{
+-	  udp_header_t *udp0 = NULL;
+-	  udp0 = (udp_header_t *) ((u8 *) ip0 + ip4_header_bytes (ip0));
++	  u32 l3_len = ip4_header_bytes (ip0);
++	  udp_header_t *udp0 = (udp_header_t *) ((u8 *) ip0 + l3_len);
+ 
+-	  /* RFC5996 Section 2.23: "Port 4500 is reserved for
++	  /* RFC 7296 Section 2.23: "Port 4500 is reserved for
+ 	   * UDP-encapsulated ESP and IKE."
+-	   * RFC5996 Section 3.1: "IKE messages use UDP ports 500 and/or 4500"
++	   * RFC 7296 Section 3.1: "IKE messages use UDP ports 500 and/or 4500"
+ 	   */
+ 	  if ((clib_host_to_net_u16 (500) == udp0->dst_port) ||
+ 	      (clib_host_to_net_u16 (4500) == udp0->dst_port))
+-	  {
+-	    esp0 = (esp_header_t *) ((u8 *) udp0 + sizeof (udp_header_t));
+-
+-	    ipsec_esp_packet_process (vm, im, ip0, udp0, esp0, thread_index, spd0, flow_cache_tbl,
+-				      flow_cache_mask, 1, b, node, &counters, next);
+-	  }
+-	  else
+-	    ipsec4_input_cleartext_process (vm, node, b[0], ip0, spd0, thread_index, decrypted,
++	    {
++	      switch (ipsec_input_classify_udp (b[0], l3_len, udp0))
++		{
++		case IPSEC_INPUT_UDP_IKE:
++		  ipsec4_input_ike_process (vm, im, node, b[0], ip0, udp0,
++					    spd0, thread_index, &counters,
++					    next);
++		  break;
++		case IPSEC_INPUT_UDP_ESP:
++		  esp0 = (esp_header_t *) ((u8 *) udp0 + sizeof (udp_header_t));
++		  ipsec_esp_packet_process (vm, im, ip0, udp0, esp0,
++					    thread_index, spd0, flow_cache_tbl,
++					    flow_cache_mask, 1, b, node,
+ 					    &counters, next);
++		  break;
++		case IPSEC_INPUT_UDP_MALFORMED:
++		  counters.unprocessed += 1;
++		  next[0] = IPSEC_INPUT_NEXT_DROP;
++		  ipsec_input_cleartext_trace (vm, node, b[0], IP_PROTOCOL_UDP,
++					       spd0, NULL);
++		  break;
++		}
++	    }
++	  else
++	    ipsec4_input_cleartext_process (vm, node, b[0], ip0, spd0,
++					    thread_index, &counters, next);
+ 	}
+       else if (PREDICT_TRUE (ip0->protocol == IP_PROTOCOL_IPSEC_ESP))
+ 	{
+@@ -890,8 +1118,8 @@
+ 	}
+       else
+ 	{
+-	  ipsec4_input_cleartext_process (vm, node, b[0], ip0, spd0, thread_index, decrypted,
+-					  &counters, next);
++	  ipsec4_input_cleartext_process (vm, node, b[0], ip0, spd0,
++					  thread_index, &counters, next);
+ 	}
+       n_left_from -= 1;
+       b += 1;
+@@ -942,107 +1170,116 @@
+ extern vlib_node_registration_t ipsec6_input_node;
+ 
+ always_inline void
+-ipsec6_esp_packet_process (vlib_main_t *vm, ipsec_main_t *im, ip6_header_t *ip0, esp_header_t *esp0,
+-			   clib_thread_index_t thread_index, ipsec_spd_t *spd0, vlib_buffer_t **b,
+-			   vlib_node_runtime_t *node, ipsec_input_counters_t *counters, u32 *next)
++ipsec6_esp_packet_process (vlib_main_t *vm, ipsec_main_t *im,
++			   ip6_header_t *ip0, const udp_header_t *udp0,
++			   esp_header_t *esp0,
++			   clib_thread_index_t thread_index, ipsec_spd_t *spd0,
++			   vlib_buffer_t **b, vlib_node_runtime_t *node,
++			   ipsec_input_counters_t *counters, u32 *next)
+ 
+ {
+   ipsec_policy_t *p0 = NULL;
++  ipsec_policy_t *bypass = NULL, *discard = NULL;
++  u8 has_spi0 = 0;
+   u8 has_space0 = 0;
++  u32 spi = 0;
+   ipsec_policy_t *policies[1];
+   ipsec_fp_5tuple_t tuples[1];
+   bool ip_v6 = true;
+ 
+-  if (im->fp_spd_ipv6_in_is_enabled &&
+-      PREDICT_TRUE (INDEX_INVALID != spd0->fp_spd.ip6_in_lookup_hash_idx))
+-    ipsec_fp_in_5tuple_from_ip6_range (
+-      &tuples[0], &ip0->src_address, &ip0->dst_address,
+-      clib_net_to_host_u32 (esp0->spi), IPSEC_SPD_POLICY_IP6_INBOUND_PROTECT);
++  has_spi0 = vlib_buffer_has_space (
++    b[0], (clib_address_t) &esp0->spi + sizeof (esp0->spi) -
++	    (clib_address_t) ip0);
++  has_space0 = vlib_buffer_has_space (
++    b[0], (clib_address_t) (esp0 + 1) - (clib_address_t) ip0);
++  if (udp0 != NULL &&
++      clib_net_to_host_u16 (udp0->length) <
++	sizeof (udp_header_t) + sizeof (esp_header_t))
++    has_space0 = 0;
+ 
+-  if (esp0->spi != 0)
++  if (PREDICT_FALSE (!has_spi0))
+     {
+-      if (im->fp_spd_ipv6_in_is_enabled &&
+-	  PREDICT_TRUE (INDEX_INVALID != spd0->fp_spd.ip6_in_lookup_hash_idx))
+-	{
+-	  ipsec_fp_in_policy_match_n (&spd0->fp_spd, ip_v6, tuples, policies,
+-				      1);
+-	  p0 = policies[0];
+-	}
+-      else /* linear search if fast path is not enabled */
+-	{
+-	  p0 = ipsec6_input_protect_policy_match (
+-	    spd0, &ip0->src_address, &ip0->dst_address,
+-	    clib_net_to_host_u32 (esp0->spi));
+-	}
+-      has_space0 = vlib_buffer_has_space (b[0], (clib_address_t) (esp0 + 1) -
+-						  (clib_address_t) ip0);
+-
+-      if (PREDICT_TRUE ((p0 != NULL) && (has_space0)))
+-	{
+-	  u32 pi0 = p0 - im->policies;
+-	  counters->by_policy_type[IPSEC_SPD_POLICY_IP6_INBOUND_PROTECT] += 1;
+-
+-	  vlib_increment_combined_counter (
+-	    &ipsec_spd_policy_counters, thread_index, pi0, 1,
+-	    clib_net_to_host_u16 (ip0->payload_length));
++      counters->unprocessed += 1;
++      next[0] = IPSEC_INPUT_NEXT_DROP;
++      goto trace0;
++    }
+ 
+-	  vnet_buffer (b[0])->ipsec.sad_index = p0->sa_index;
+-	  next[0] = im->esp6_decrypt_next_index;
+-	  vlib_buffer_advance (b[0], ((u8 *) esp0 - (u8 *) ip0));
+-	  goto trace0;
+-	}
++  spi = clib_net_to_host_u32 (esp0->spi);
++  if (PREDICT_FALSE (spi == 0))
++    {
++      /* RFC 4303 Section 2.1: "The SPI value of zero (0) is reserved for
++       * local, implementation-specific use and MUST NOT be sent on the
++       * wire." */
++      counters->unprocessed += 1;
++      next[0] = IPSEC_INPUT_NEXT_DROP;
++      goto trace0;
+     }
+ 
+   if (im->fp_spd_ipv6_in_is_enabled &&
+       PREDICT_TRUE (INDEX_INVALID != spd0->fp_spd.ip6_in_lookup_hash_idx))
+     {
+-      tuples->action = IPSEC_SPD_POLICY_IP6_INBOUND_BYPASS;
++      ipsec_fp_in_5tuple_from_ip6_range (
++	&tuples[0], &ip0->src_address, &ip0->dst_address, spi,
++	IPSEC_SPD_POLICY_IP6_INBOUND_PROTECT);
+       ipsec_fp_in_policy_match_n (&spd0->fp_spd, ip_v6, tuples, policies, 1);
+       p0 = policies[0];
+     }
+-  else
++  else /* linear search if fast path is not enabled */
+     {
+-      p0 =
+-	ipsec6_input_policy_match (spd0, &ip0->src_address, &ip0->dst_address,
+-				   IPSEC_SPD_POLICY_IP6_INBOUND_BYPASS);
++      p0 = ipsec6_input_protect_policy_match (spd0, &ip0->src_address,
++					      &ip0->dst_address, spi);
+     }
+ 
+-  if (PREDICT_TRUE ((p0 != NULL)))
++  if (PREDICT_TRUE ((p0 != NULL) && (has_space0)))
+     {
+       u32 pi0 = p0 - im->policies;
+-      counters->by_policy_type[IPSEC_SPD_POLICY_IP6_INBOUND_BYPASS] += 1;
++      counters->by_policy_type[IPSEC_SPD_POLICY_IP6_INBOUND_PROTECT] += 1;
+ 
+       vlib_increment_combined_counter (
+ 	&ipsec_spd_policy_counters, thread_index, pi0, 1,
+ 	clib_net_to_host_u16 (ip0->payload_length));
++
++      vnet_buffer (b[0])->ipsec.sad_index = p0->sa_index;
++      next[0] = im->esp6_decrypt_next_index;
++      vlib_buffer_advance (b[0], ((u8 *) esp0 - (u8 *) ip0));
+       goto trace0;
+     }
+-  else
+-    p0 = NULL;
++  p0 = NULL;
+ 
+   if (im->fp_spd_ipv6_in_is_enabled &&
+       PREDICT_TRUE (INDEX_INVALID != spd0->fp_spd.ip6_in_lookup_hash_idx))
+     {
+-      tuples->action = IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD;
++      ipsec_fp_in_5tuple_from_ip6_range (
++	&tuples[0], &ip0->src_address, &ip0->dst_address, 0,
++	IPSEC_SPD_POLICY_IP6_INBOUND_BYPASS);
+       ipsec_fp_in_policy_match_n (&spd0->fp_spd, ip_v6, tuples, policies, 1);
+-      p0 = policies[0];
++      bypass = policies[0];
++
++      tuples[0].action = IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD;
++      ipsec_fp_in_policy_match_n (&spd0->fp_spd, ip_v6, tuples, policies, 1);
++      discard = policies[0];
+     }
+   else
+     {
+-      p0 =
+-	ipsec6_input_policy_match (spd0, &ip0->src_address, &ip0->dst_address,
+-				   IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD);
++      bypass = ipsec6_input_policy_match (
++	spd0, &ip0->src_address, &ip0->dst_address, IP_PROTOCOL_IPSEC_ESP, 0,
++	0, 0, IPSEC_SPD_POLICY_IP6_INBOUND_BYPASS);
++      discard = ipsec6_input_policy_match (
++	spd0, &ip0->src_address, &ip0->dst_address, IP_PROTOCOL_IPSEC_ESP, 0,
++	0, 0, IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD);
+     }
+ 
+-  if (PREDICT_TRUE ((p0 != NULL)))
++  p0 = ipsec_input_cleartext_verdict (NULL, bypass, discard);
++  if (p0 != NULL)
+     {
+       u32 pi0 = p0 - im->policies;
+-      counters->by_policy_type[IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD] += 1;
++      counters->by_policy_type[p0->type] += 1;
+ 
+       vlib_increment_combined_counter (
+ 	&ipsec_spd_policy_counters, thread_index, pi0, 1,
+ 	clib_net_to_host_u16 (ip0->payload_length));
+-      next[0] = IPSEC_INPUT_NEXT_DROP;
++      if (p0->type == IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD)
++	next[0] = IPSEC_INPUT_NEXT_DROP;
+       goto trace0;
+     }
+ 
+@@ -1058,13 +1295,86 @@
+ 
+       tr->proto = ip0->protocol;
+       tr->sa_id = p0 ? p0->sa_id : ~0;
+-      tr->spi = has_space0 ? clib_net_to_host_u32 (esp0->spi) : ~0;
++      tr->policy_type = p0 ? p0->type : ~0;
++      tr->spi = has_spi0 ? spi : ~0;
+       tr->seq = has_space0 ? clib_net_to_host_u32 (esp0->seq) : ~0;
+       tr->spd = spd0->id;
+       tr->policy_index = p0 ? p0 - im->policies : ~0;
+     }
+ }
+ 
++always_inline void
++ipsec6_ah_packet_process (vlib_main_t *vm, ipsec_main_t *im, ip6_header_t *ip0,
++			  ah_header_t *ah0, clib_thread_index_t thread_index,
++			  ipsec_spd_t *spd0, vlib_buffer_t **b,
++			  vlib_node_runtime_t *node,
++			  ipsec_input_counters_t *counters, u32 *next)
++{
++  ipsec_policy_t *p0 = NULL;
++  ipsec_policy_t *bypass = NULL, *discard = NULL;
++  u32 header_size = sizeof (ip0[0]);
++  u32 bytes = clib_net_to_host_u16 (ip0->payload_length) + header_size;
++  u32 pi0 = ~0;
++  u8 has_space0 = vlib_buffer_has_space (
++    b[0], (clib_address_t) (ah0 + 1) - (clib_address_t) ip0);
++
++  if (PREDICT_TRUE (has_space0))
++    {
++      p0 = ipsec6_input_protect_policy_match (
++	spd0, &ip0->src_address, &ip0->dst_address,
++	clib_net_to_host_u32 (ah0->spi));
++
++      if (PREDICT_TRUE (p0 != 0))
++	{
++	  counters->by_policy_type[IPSEC_SPD_POLICY_IP6_INBOUND_PROTECT] += 1;
++	  pi0 = p0 - im->policies;
++	  vlib_increment_combined_counter (&ipsec_spd_policy_counters,
++					   thread_index, pi0, 1, bytes);
++
++	  vnet_buffer (b[0])->ipsec.sad_index = p0->sa_index;
++	  next[0] = im->ah6_decrypt_next_index;
++	  goto trace0;
++	}
++    }
++
++  bypass = ipsec6_input_policy_match (
++    spd0, &ip0->src_address, &ip0->dst_address, IP_PROTOCOL_IPSEC_AH, 0, 0, 0,
++    IPSEC_SPD_POLICY_IP6_INBOUND_BYPASS);
++  discard = ipsec6_input_policy_match (
++    spd0, &ip0->src_address, &ip0->dst_address, IP_PROTOCOL_IPSEC_AH, 0, 0, 0,
++    IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD);
++  p0 = ipsec_input_cleartext_verdict (NULL, bypass, discard);
++
++  if (p0 != NULL)
++    {
++      pi0 = p0 - im->policies;
++      counters->by_policy_type[p0->type] += 1;
++      vlib_increment_combined_counter (&ipsec_spd_policy_counters,
++				       thread_index, pi0, 1, bytes);
++      if (p0->type == IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD)
++	next[0] = IPSEC_INPUT_NEXT_DROP;
++      goto trace0;
++    }
++
++  counters->unprocessed += 1;
++  next[0] = IPSEC_INPUT_NEXT_DROP;
++
++trace0:
++  if (PREDICT_FALSE (node->flags & VLIB_NODE_FLAG_TRACE) &&
++      PREDICT_FALSE (b[0]->flags & VLIB_BUFFER_IS_TRACED))
++    {
++      ipsec_input_trace_t *tr = vlib_add_trace (vm, node, b[0], sizeof (*tr));
++
++      tr->proto = ip0->protocol;
++      tr->sa_id = p0 ? p0->sa_id : ~0;
++      tr->policy_type = p0 ? p0->type : ~0;
++      tr->spi = has_space0 ? clib_net_to_host_u32 (ah0->spi) : ~0;
++      tr->seq = has_space0 ? clib_net_to_host_u32 (ah0->seq_no) : ~0;
++      tr->spd = spd0->id;
++      tr->policy_index = pi0;
++    }
++}
++
+ VLIB_NODE_FN (ipsec6_input_node) (vlib_main_t * vm,
+ 				  vlib_node_runtime_t * node,
+ 				  vlib_frame_t * from_frame)
+@@ -1087,13 +1397,12 @@
+ 
+       while (n_left_from > 0 && n_left_to_next > 0)
+ 	{
+-	  u32 bi0, next0, pi0 = ~0;
++	  u32 bi0, next0;
+ 	  vlib_buffer_t *b0;
+ 	  ip6_header_t *ip0;
+ 	  esp_header_t *esp0 = NULL;
+ 	  ip4_ipsec_config_t *c0;
+ 	  ipsec_spd_t *spd0;
+-	  ipsec_policy_t *p0 = 0;
+ 	  u32 header_size = sizeof (ip0[0]);
+ 	  int decrypted;
+ 
+@@ -1115,74 +1424,66 @@
+ 
+ 	  ip0 = vlib_buffer_get_current (b0);
+ 
+-	  if (ip0->protocol == IP_PROTOCOL_UDP)
+-	  {
+-	    udp_header_t *udp0 = (udp_header_t *) ((u8 *) ip0 + header_size);
+-
+-	    /* RFC5996 Section 2.23: "Port 4500 is reserved for
+-	    * UDP-encapsulated ESP and IKE."
+-	    * RFC5996 Section 3.1: "IKE messages use UDP ports 500 and/or
+-	    4500"
+-	    */
+-	    if ((clib_host_to_net_u16 (500) == udp0->dst_port) ||
+-		(clib_host_to_net_u16 (4500) == udp0->dst_port))
+-	      esp0 = (esp_header_t *) ((u8 *) udp0 + sizeof (udp_header_t));
+-	  }
+-	  else if (ip0->protocol == IP_PROTOCOL_IPSEC_ESP)
+-	  esp0 = (esp_header_t *) ((u8 *) ip0 + header_size);
++	  if (PREDICT_FALSE (decrypted))
++	    {
++	      counters.decrypted += 1;
++	    }
++	  else if (ip0->protocol == IP_PROTOCOL_UDP &&
++		   vlib_buffer_has_space (b0, header_size + 2 * sizeof (u16)))
++	    {
++	      udp_header_t *udp0 = (udp_header_t *) ((u8 *) ip0 + header_size);
+ 
+-	  if (esp0 != NULL)
+-	  {
+-	    ipsec6_esp_packet_process (vm, im, ip0, esp0, thread_index, spd0, &b0, node, &counters,
+-				       &next0);
+-	  }
++	      /* RFC 7296 Section 2.23: "Port 4500 is reserved for
++	       * UDP-encapsulated ESP and IKE."
++	       * RFC 7296 Section 3.1: "IKE messages use UDP ports 500 and/or
++	       * 4500"
++	       */
++	      if ((clib_host_to_net_u16 (500) == udp0->dst_port) ||
++		  (clib_host_to_net_u16 (4500) == udp0->dst_port))
++		{
++		  switch (ipsec_input_classify_udp (b0, header_size, udp0))
++		    {
++		    case IPSEC_INPUT_UDP_IKE:
++		      ipsec6_input_ike_process (vm, im, node, b0, ip0, udp0,
++						spd0, thread_index, &counters,
++						&next0);
++		      break;
++		    case IPSEC_INPUT_UDP_ESP:
++		      esp0 =
++			(esp_header_t *) ((u8 *) udp0 + sizeof (udp_header_t));
++		      ipsec6_esp_packet_process (vm, im, ip0, udp0, esp0,
++						 thread_index, spd0, &b0, node,
++						 &counters, &next0);
++		      break;
++		    case IPSEC_INPUT_UDP_MALFORMED:
++		      counters.unprocessed += 1;
++		      next0 = IPSEC_INPUT_NEXT_DROP;
++		      ipsec_input_cleartext_trace (vm, node, b0,
++						   IP_PROTOCOL_UDP, spd0, NULL);
++		      break;
++		    }
++		}
++	      else
++		ipsec6_input_cleartext_process (vm, node, b0, ip0, spd0,
++						thread_index, &counters,
++						&next0);
++	    }
++	  else if (ip0->protocol == IP_PROTOCOL_IPSEC_ESP)
++	    {
++	      esp0 = (esp_header_t *) ((u8 *) ip0 + header_size);
++	      ipsec6_esp_packet_process (vm, im, ip0, NULL, esp0, thread_index,
++					 spd0, &b0, node, &counters, &next0);
++	    }
+ 	  else if (ip0->protocol == IP_PROTOCOL_IPSEC_AH)
+ 	    {
+-	    ah_header_t *ah0 = (ah_header_t *) ((u8 *) ip0 + header_size);
+-
+-	    p0 = ipsec6_input_protect_policy_match (
+-	      spd0, &ip0->src_address, &ip0->dst_address,
+-	      clib_net_to_host_u32 (ah0->spi));
+-
+-	    if (PREDICT_TRUE (p0 != 0))
+-	      {
+-		counters.by_policy_type[IPSEC_SPD_POLICY_IP6_INBOUND_PROTECT] += 1;
+-		pi0 = p0 - im->policies;
+-		vlib_increment_combined_counter (
+-		  &ipsec_spd_policy_counters, thread_index, pi0, 1,
+-		  clib_net_to_host_u16 (ip0->payload_length) + header_size);
+-
+-		vnet_buffer (b0)->ipsec.sad_index = p0->sa_index;
+-		next0 = im->ah6_decrypt_next_index;
+-		if (PREDICT_FALSE (node->flags & VLIB_NODE_FLAG_TRACE) &&
+-		    PREDICT_FALSE (b0->flags & VLIB_BUFFER_IS_TRACED))
+-		  {
+-		    ipsec_input_trace_t *tr =
+-		      vlib_add_trace (vm, node, b0, sizeof (*tr));
+-
+-		    if (p0)
+-		      {
+-			tr->sa_id = p0->sa_id;
+-			tr->policy_type = p0->type;
+-		      }
+-
+-		    tr->proto = ip0->protocol;
+-		    tr->spi = clib_net_to_host_u32 (ah0->spi);
+-		    tr->spd = spd0->id;
+-		    tr->policy_index = pi0;
+-		  }
+-	      }
+-	    else
+-	      {
+-		pi0 = ~0;
+-		counters.unprocessed += 1;
+-		next0 = IPSEC_INPUT_NEXT_DROP;
+-	      }
++	      ah_header_t *ah0 = (ah_header_t *) ((u8 *) ip0 + header_size);
++	      ipsec6_ah_packet_process (vm, im, ip0, ah0, thread_index, spd0,
++					&b0, node, &counters, &next0);
+ 	    }
+ 	  else
+ 	    {
+-	    ipsec6_input_cleartext_process (vm, node, b0, ip0, spd0, thread_index, decrypted,
+-					    &counters, &next0);
++	      ipsec6_input_cleartext_process (vm, node, b0, ip0, spd0,
++					      thread_index, &counters, &next0);
+ 	    }
+ 
+ 	  vlib_validate_buffer_enqueue_x1 (vm, node, next_index, to_next,
+@@ -1191,11 +1492,15 @@
+       vlib_put_next_frame (vm, node, next_index, n_left_to_next);
+     }
+ 
+-  vlib_node_increment_counter (vm, ipsec6_input_node.index, IPSEC_INPUT_ERROR_RX_PKTS,
+-			       from_frame->n_vectors - counters.unprocessed);
++  vlib_node_increment_counter (vm, ipsec6_input_node.index,
++			       IPSEC_INPUT_ERROR_RX_PKTS,
++			       from_frame->n_vectors);
+ 
+   vlib_node_increment_counter (vm, ipsec6_input_node.index, IPSEC_INPUT_ERROR_RX_POLICY_MATCH,
+ 			       counters.by_policy_type[IPSEC_SPD_POLICY_IP6_INBOUND_PROTECT]);
++  vlib_node_increment_counter (vm, ipsec6_input_node.index,
++			       IPSEC_INPUT_ERROR_RX_POLICY_NO_MATCH,
++			       counters.unprocessed);
+   vlib_node_increment_counter (vm, ipsec6_input_node.index, IPSEC_INPUT_ERROR_RX_POLICY_DISCARD,
+ 			       counters.by_policy_type[IPSEC_SPD_POLICY_IP6_INBOUND_DISCARD]);
+   vlib_node_increment_counter (vm, ipsec6_input_node.index, IPSEC_INPUT_ERROR_RX_POLICY_BYPASS,
