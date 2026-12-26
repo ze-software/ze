@@ -189,6 +189,12 @@ func ValidateInterfaceUses(r *Registry, root map[string]any, kinds []string, fur
 			continue
 		}
 		for _, value := range use.InInstance(root) {
+			if use.Kind == InterfaceUseLocalAddress {
+				if err := validateInInstanceLocalAddress(members, named, value); err != nil {
+					return err
+				}
+				continue
+			}
 			// Before outside, which accepts an unknown name while the instance has a
 			// `mac match` member.
 			if namesInstance(named, value.Value) {
@@ -277,6 +283,62 @@ func deviceInInstanceRefusal(value InstanceInterfaceValue) error {
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
+// validateInInstanceLocalAddress checks a local-address use declared inside a
+// named network instance. A zoned address (such as fe80::1%eth1) is judged by
+// its zone interface; an unzoned address is accepted when an interface of
+// value.Instance holds it or when no configured interface holds it, and refused
+// when only interfaces outside value.Instance hold it.
+func parseLocalAddress(text string) (netip.Addr, bool) {
+	parsed, err := netip.ParseAddr(text)
+	return parsed, err == nil
+}
+
+func validateInInstanceLocalAddress(members membership, named []Instance, value InstanceInterfaceValue) error {
+	parsed, ok := parseLocalAddress(value.Value)
+	// refuse-by-default: guards ValidateInterfaceUses -- text that is no address names no interface, and the leaf's own type refuses it.
+	if !ok {
+		return nil
+	}
+	if zone := parsed.Zone(); zone != "" {
+		var zoned InstanceInterfaceValue
+		zoned.Instance = value.Instance
+		zoned.Value = zone
+		zoned.Path = value.Path
+		if namesInstance(named, zone) {
+			return deviceInInstanceRefusal(zoned)
+		}
+		if owner, outside := members.outside(value.Instance, zone); outside {
+			return outsideInstanceRefusal(zoned, owner)
+		}
+		return nil
+	}
+	holders := members.holders[parsed.Unmap()]
+	if len(holders) == 0 {
+		return nil
+	}
+	for _, name := range holders {
+		if members.instances[name] == value.Instance {
+			return nil
+		}
+	}
+	return outsideInstanceAddressRefusal(value, holders[0], members.instances[holders[0]])
+}
+
+// outsideInstanceAddressRefusal refuses a local address in a named instance
+// that is held only by interfaces outside that instance.
+func outsideInstanceAddressRefusal(value InstanceInterfaceValue, holder, owner string) error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str(value.Path).Str(": address ").Str(value.Value).Str(" is only on interface ").Quoted(holder)
+	if owner == "" {
+		problem.Str(", which is not in ").Str(instanceSubject(value.Instance))
+	} else {
+		problem.Str(", which belongs to ").Str(instanceSubject(owner)).Str(", not to ").Str(instanceSubject(value.Instance))
+	}
+	why.Str(instanceSubject(value.Instance)).Str(" binds only addresses on its own interfaces")
+	fix.Str("delete ").Str(value.Path)
+	return opererr.New(problem.String(), why.String(), fix.String())
+}
+
 // outsideInstanceRefusal refuses a value that is not in its instance. owner is the
 // named instance that has the interface, empty when none has it.
 func outsideInstanceRefusal(value InstanceInterfaceValue, owner string) error {
@@ -323,7 +385,7 @@ func newMembership(r *Registry, root map[string]any, kinds []string) membership 
 		}
 	}
 	slices.Sort(m.names)
-	if len(m.names) > 0 {
+	if len(m.names) > 0 || len(r.Named()) > 0 {
 		m.devices = InterfaceDevices(root, kinds)
 		policy, _ := root[policyRoot].(map[string]any) // no policy section defines no group
 		m.groups = policygroup.FromSection(policy)

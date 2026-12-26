@@ -398,3 +398,69 @@ func TestUnassignedInterfaces(t *testing.T) {
 	assert.NotNil(t, none, "an empty answer is a list")
 	assert.Empty(t, none)
 }
+
+// TestValidateInterfaceUsesInInstanceLocalAddress proves that an InterfaceUse
+// with Kind == InterfaceUseLocalAddress and an InInstance reader judges local
+// addresses strictly against the named instance's own interfaces (accepting
+// overlapping addresses on the instance's own interface and unconfigured
+// addresses, and refusing addresses held only by another instance or default,
+// as well as zoned addresses naming a foreign interface or a VRF device).
+func TestValidateInterfaceUsesInInstanceLocalAddress(t *testing.T) {
+	t.Cleanup(ReplaceInterfaceUsesForTest())
+
+	reg, err := NewRegistry([]Instance{
+		{Name: "red", TableID: 1001, Interfaces: []string{"eth1"}},
+		{Name: "blue", TableID: 1002, Interfaces: []string{"eth2"}},
+	})
+	require.NoError(t, err)
+	root := map[string]any{
+		"interface": map[string]any{
+			"ethernet": map[string]any{
+				"eth0": map[string]any{"unit": map[string]any{"0": map[string]any{"ipv4": map[string]any{"address": []any{"192.0.2.1/24", "198.51.100.1/24"}}}}},
+				"eth1": map[string]any{"unit": map[string]any{"0": map[string]any{"ipv4": map[string]any{"address": []any{"192.0.2.1/24"}}}}},
+				"eth2": map[string]any{"unit": map[string]any{"0": map[string]any{"ipv4": map[string]any{"address": []any{"203.0.113.1/24"}}}}},
+			},
+		},
+	}
+	kinds := []string{"ethernet"}
+	makeUse := func(inst, addr string) InterfaceUse {
+		return InterfaceUse{
+			Feature:     "BGP",
+			SchemaPaths: []string{"network/instance/bgp/peer/connection/local/ip"},
+			Kind:        InterfaceUseLocalAddress,
+			Values:      func(map[string]any) []InterfaceUseValue { return nil },
+			InInstance: func(map[string]any) []InstanceInterfaceValue {
+				var v InstanceInterfaceValue
+				v.Instance = inst
+				v.Value = addr
+				v.Path = "network instance " + inst + " bgp peer p1 connection local ip"
+				return []InstanceInterfaceValue{v}
+			},
+		}
+	}
+
+	assert.NoError(t, ValidateInterfaceUses(reg, root, kinds, makeUse("red", "192.0.2.1")),
+		"overlapping address held by red's own eth1 must be accepted")
+	assert.NoError(t, ValidateInterfaceUses(reg, root, kinds, makeUse("red", "10.99.0.1")),
+		"address not held by any configured interface must be accepted")
+	assert.NoError(t, ValidateInterfaceUses(reg, root, kinds, makeUse("red", "fe80::1%eth1")),
+		"zoned address on red's own eth1 must be accepted")
+
+	errDefaultOnly := ValidateInterfaceUses(reg, root, kinds, makeUse("red", "198.51.100.1"))
+	require.Error(t, errDefaultOnly)
+	assert.Contains(t, errDefaultOnly.Error(), "198.51.100.1")
+	assert.Contains(t, errDefaultOnly.Error(), "eth0")
+
+	errBlueOnly := ValidateInterfaceUses(reg, root, kinds, makeUse("red", "203.0.113.1"))
+	require.Error(t, errBlueOnly)
+	assert.Contains(t, errBlueOnly.Error(), "203.0.113.1")
+	assert.Contains(t, errBlueOnly.Error(), "blue")
+
+	errForeignZone := ValidateInterfaceUses(reg, root, kinds, makeUse("red", "fe80::1%eth0"))
+	require.Error(t, errForeignZone)
+	assert.Contains(t, errForeignZone.Error(), "eth0")
+
+	errVRFZone := ValidateInterfaceUses(reg, root, kinds, makeUse("red", "fe80::1%red"))
+	require.Error(t, errVRFZone)
+	assert.Contains(t, errVRFZone.Error(), "is a network instance")
+}
