@@ -358,13 +358,14 @@ func recordDiscrimination(tree string, request recordRequest) (discriminationRec
 		return discriminationRecordReport{}, err
 	}
 	reader := scopeOverlay.sourceReader(tree)
+	tags := scopeOverlay.filterTags(collected.Tags)
 	index := newScopeIndex()
-	covers, err := tagCovers(reader, index, collected.Tags)
+	covers, err := tagCovers(reader, index, tags)
 	if err != nil {
 		return discriminationRecordReport{}, err
 	}
 
-	tag, unitKey, err := taggedUnitOf(reader, index, collected.Tags, request)
+	tag, unitKey, err := taggedUnitOf(reader, index, tags, request)
 	if err != nil {
 		return discriminationRecordReport{}, err
 	}

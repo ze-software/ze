@@ -139,6 +139,22 @@ func (c commitScopeOverlay) sourceReader(tree string) *sourceReader {
 	})
 }
 
+// filterTags omits tags collected from files masked as Absent by this overlay
+// (such as pending removals or another session's untracked test files).
+func (c commitScopeOverlay) filterTags(tags []Tag) []Tag {
+	if len(c.byRel) == 0 {
+		return tags
+	}
+	out := make([]Tag, 0, len(tags))
+	for i := range tags {
+		if entry, ok := c.byRel[tags[i].File]; ok && entry.Absent {
+			continue
+		}
+		out = append(out, tags[i])
+	}
+	return out
+}
+
 // loadHunkOverlayContents parses `"<path> <patch-file>"` specs and materializes
 // each path's HEAD blob with the patch applied via internal/le/commit/hunks.
 func loadHunkOverlayContents(tree string, specs []string) (map[string]string, error) {

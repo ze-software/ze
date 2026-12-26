@@ -258,4 +258,12 @@ func TestCommitScopeOverlayBreakOverridesBaseAndReader(t *testing.T) {
 	if overlapping.wantsProfile() {
 		t.Fatal("wantsProfile() = true when overlay masks a file in the producer package, want false")
 	}
+
+	filtered := scope.filterTags([]Tag{
+		{File: "internal/pkg/prod.go", RID: "RFC4271-1-1"},
+		{File: "internal/pkg/stale.go", RID: "RFC4271-1-2"},
+	})
+	if len(filtered) != 1 || filtered[0].File != "internal/pkg/prod.go" {
+		t.Fatalf("filterTags = %+v, want only non-Absent prod.go tag", filtered)
+	}
 }
