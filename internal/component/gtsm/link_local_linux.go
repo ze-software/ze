@@ -209,19 +209,52 @@ func (o *ownRoutes) leaving(addr netip.Addr, wanted []Peer) ([]netip.Addr, error
 	return leaving, nil
 }
 
-// resolvePeer asks the kernel for the route to a peer. The question for a
-// link-local peer names its interface: without it the kernel answers with any
-// interface that has link-local addresses.
+// resolvePeer asks the kernel for the route to a peer in the default instance.
+// The question for a link-local peer names its interface: without it the kernel
+// answers with any interface that has link-local addresses.
 func resolvePeer(addr netip.Addr) ([]netlink.Route, error) {
+	return resolvePeerInInstance(addr, "")
+}
+
+// resolvePeerInInstance asks the kernel for the route to addr inside vrfDevice
+// (empty for the default instance). For a link-local peer the lookup names the
+// peer's enslaved port; for a non-link-local peer inside a named VRF it passes
+// the VRF device's ifindex as OifIndex so Linux evaluates the l3mdev rule and
+// resolves in that VRF's routing table.
+func resolvePeerInInstance(addr netip.Addr, vrfDevice string) ([]netlink.Route, error) {
 	dst := net.IP(addr.AsSlice())
-	if !linkScoped(addr) {
+	if linkScoped(addr) {
+		link, err := peerLink(addr)
+		if err != nil {
+			return nil, err
+		}
+		return routeResolveOn(dst, link)
+	}
+	if vrfDevice == "" {
 		return routeResolve(dst)
 	}
-	link, err := peerLink(addr)
+	vrfIdx, err := deviceIndex(vrfDevice)
 	if err != nil {
 		return nil, err
 	}
-	return routeResolveOn(dst, link)
+	return routeResolveOn(dst, vrfIdx)
+}
+
+// deviceIndex answers the kernel link index of the named device (such as a VRF
+// device), or a noLinkError when no interface of that name exists.
+func deviceIndex(name string) (int, error) {
+	links, err := kernelLinks()
+	if err != nil {
+		return 0, fmt.Errorf("list the interfaces: %w", err)
+	}
+	for i := range links {
+		if links[i].Name == name {
+			return links[i].Index, nil
+		}
+	}
+	var tb textbuf.Buffer
+	tb.Str("the kernel has no interface ").Str(name)
+	return 0, &noLinkError{reason: tb.String()}
 }
 
 // besideOtherLinks reports whether the kernel holds a route beside one with the

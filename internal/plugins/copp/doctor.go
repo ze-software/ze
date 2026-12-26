@@ -99,7 +99,7 @@ func expectedTable(tree *config.Tree) (firewall.Table, error) {
 	clone := tree.Clone()
 	config.PruneInactive(clone, schema)
 
-	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRoot, bgpConfigRoot, policycomp.RootName})
+	sections, err := config.BuildPluginConfigSections(clone.ToPluginMap(), []string{configRoot, bgpConfigRoot, instanceBGPConfigRoot, policycomp.RootName})
 	if err != nil {
 		return firewall.Table{}, err
 	}

@@ -32,11 +32,13 @@ package gtsm
 import (
 	"errors"
 	"net/netip"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -103,8 +105,8 @@ func checkKernelState(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 	if !ok || tree == nil {
 		return nil
 	}
-	peers, ranges, inDaemon := publishedPeers()
-	if tree.GetContainer("bgp") == nil {
+	activeSlices, inDaemon := publishedSlices()
+	if !hasBGPBlock(tree) {
 		// refuse-by-default: guards kernelStateDoctorCheck -- offline and with no bgp block there is no peer to check
 		if !inDaemon {
 			return nil
@@ -114,23 +116,105 @@ func checkKernelState(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic
 		return unsettledDiagnostics(false)
 	}
 	if inDaemon {
-		return append(unsettledDiagnostics(true), installedStateDiagnostics(peers, ranges)...)
+		return append(unsettledDiagnostics(true), installedStateDiagnosticsForInstances(activeSlices)...)
 	}
 
-	peers, err := peersFromConfigTree(tree)
-	if err != nil {
-		fix := "ze config validate <config-file>"
-		if errors.Is(err, errNoPeerDerivation) {
-			fix = "ze schema show ze-bgp-conf"
+	var diags []diagnostic.Diagnostic
+	if tree.GetContainer("bgp") != nil {
+		peers, err := peersFromConfigTree(tree)
+		if err != nil {
+			diags = append(diags, peerDerivationDiagnostic("", err))
+		} else {
+			diags = append(diags, resolvableRouteDiagnostics(peers)...)
 		}
-		return []diagnostic.Diagnostic{{
-			Code:     CodeDoctorKernelState,
-			Severity: diagnostic.SeverityWarning,
-			Message:  "gtsm: the GTSM peer set could not be derived from the configuration: " + err.Error(),
-			Fix:      fix,
-		}}
 	}
-	return resolvableRouteDiagnostics(peers)
+	for _, name := range configuredInstanceBGPs(tree) {
+		peers, err := peersFromInstanceConfigTree(tree, name)
+		if err != nil {
+			diags = append(diags, peerDerivationDiagnostic(name, err))
+			continue
+		}
+		diags = append(diags, resolvableRouteDiagnosticsInInstance(name, name, peers)...)
+	}
+	return diags
+}
+
+func peerDerivationDiagnostic(instance string, err error) diagnostic.Diagnostic {
+	fix := "ze config validate <config-file>"
+	if errors.Is(err, errNoPeerDerivation) {
+		fix = "ze schema show ze-bgp-conf"
+	}
+	var tb textbuf.Buffer
+	tb.Str("gtsm: ")
+	if inst := canonicalInstance(instance); inst != "" {
+		tb.Str("network instance ").Str(inst).Str(": ")
+	}
+	tb.Str("the GTSM peer set could not be derived from the configuration: ").Err(err)
+	return diagnostic.Diagnostic{
+		Code:     CodeDoctorKernelState,
+		Severity: diagnostic.SeverityWarning,
+		Message:  tb.String(),
+		Fix:      fix,
+	}
+}
+
+// hasBGPBlock reports whether tree carries a top-level bgp block or a bgp
+// block inside any named network instance.
+func hasBGPBlock(tree *config.Tree) bool {
+	if tree.GetContainer("bgp") != nil {
+		return true
+	}
+	return len(configuredInstanceBGPs(tree)) > 0
+}
+
+// configuredInstanceBGPs returns the sorted names of network instances in tree
+// that carry a bgp container.
+func configuredInstanceBGPs(tree *config.Tree) []string {
+	netTree := tree.GetContainer(networkinstance.ConfigRoot)
+	if netTree == nil {
+		return nil
+	}
+	instances := netTree.GetList(networkinstance.InstanceListKey)
+	if len(instances) == 0 {
+		return nil
+	}
+	var names []string
+	for name, entry := range instances {
+		if entry == nil {
+			continue
+		}
+		if entry.GetContainer("bgp") == nil {
+			continue
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// peersFromInstanceConfigTree resolves the bgp block inside one named network
+// instance without mutating tree.
+func peersFromInstanceConfigTree(tree *config.Tree, instance string) ([]Peer, error) {
+	if configPeers == nil {
+		return nil, errNoPeerDerivation
+	}
+	schema, err := config.YANGSchema()
+	if err != nil {
+		return nil, err
+	}
+	clone := tree.Clone()
+	config.PruneInactive(clone, schema)
+	instBGP := clone.GetContainerPath(networkinstance.ConfigRoot + "/" + networkinstance.InstanceListKey + "/" + instance + "/bgp")
+	if instBGP == nil {
+		return nil, nil
+	}
+	synth := config.NewTree()
+	synth.SetContainer("bgp", instBGP)
+	bgpTree, err := infra.ResolveBGPTree(synth)
+	if err != nil {
+		return nil, err
+	}
+	return configPeers(bgpTree)
 }
 
 // peersFromConfigTree resolves the bgp{} section the way the engine does and
@@ -169,12 +253,16 @@ var errNoPeerDerivation = errors.New("no BGP engine in this binary derives the G
 // exactly as SetPeers loads the firewall backend only then. A table read that
 // fails is reported once, and no term is then also reported as missing,
 // because nothing was learned about it.
-func installedStateDiagnostics(peers []Peer, ranges []Range) []diagnostic.Diagnostic {
+// installedStateDiagnosticsForInstances is the in-daemon answer across the
+// default instance and every active named network instance: one diagnostic for
+// each published peer or range whose kernel state is short of what SetPeers /
+// SetPeersForInstance asked for.
+func installedStateDiagnosticsForInstances(activeSlices []InstanceSlice) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
 
 	termsKnown := false
 	var installed map[string]bool
-	if FilterTables(peers, ranges) != nil {
+	if FilterTablesForInstances(activeSlices) != nil {
 		tables, err := readKernelTables()
 		if err != nil {
 			diags = append(diags, diagnostic.Diagnostic{
@@ -189,85 +277,99 @@ func installedStateDiagnostics(peers []Peer, ranges []Range) []diagnostic.Diagno
 		}
 	}
 
-	for _, p := range peers {
-		if p.Floor != 0 {
-			if cause := unnamedLink(p.Addr); cause != nil {
-				diags = append(diags, unnamedLinkDiagnostic(p, cause))
-			}
+	for _, s := range activeSlices {
+		inst := canonicalInstance(s.Instance)
+		tableID := s.TableID
+		if tableID == 0 {
+			tableID = defaultTableID
 		}
-		var missing, effects []string
-		if p.HopLimit != 0 {
-			installed, err := hopLimitRouteInstalled(p)
-			switch {
-			case err != nil:
-				diags = append(diags, diagnostic.Diagnostic{
-					Code: CodeDoctorKernelState, Severity: diagnostic.SeverityWarning,
-					Path: p.Addr.String(), Message: "gtsm: the host route to " + p.Addr.String() + " could not be read: " + err.Error(),
-					Fix: routeShowCommand(p.Addr),
-				})
-			case !installed:
-				if refusal := routeRefusal(p.Addr); refusal != nil {
-					diags = append(diags, refusedRouteDiagnostic(p, refusal))
-				} else {
-					missing = append(missing, "the host route carrying hop limit "+textbuf.StringUint8(p.HopLimit))
-					effects = append(effects, noRouteEffect)
-				}
-			default:
-				if refusal := routeInstallError(p.Addr); refusal != nil {
-					diags = append(diags, failedMoveDiagnostic(p, refusal))
-				}
-			}
+		vrfDev := s.VRFDevice
+		if inst != "" && vrfDev == "" {
+			vrfDev = inst
 		}
-		if termsKnown {
-			if terms := missingTerms(peerTerms(p), installed); len(terms) != 0 {
-				missing = append(missing, terms...)
-				effects = append(effects, noTermEffect)
-			}
-		}
-		if len(missing) == 0 {
-			continue
-		}
-		diags = append(diags, missingPiecesDiagnostic(textbuf.StringAddr(p.Addr), missing, effects))
-	}
 
-	for _, r := range ranges {
-		if r.Link != "" {
-			if cause := unnamedLink(onInterface(r.Link)); cause != nil {
-				diags = append(diags, unnamedRangeLinkDiagnostic(r, cause))
+		for _, p := range s.Peers {
+			if p.Floor != 0 {
+				if cause := unnamedLink(p.Addr); cause != nil {
+					diags = append(diags, unnamedLinkDiagnosticInInstance(inst, p, cause))
+				}
 			}
+			var missing, effects []string
+			if p.HopLimit != 0 {
+				hasRoute, err := hopLimitRouteInstalledInTable(tableID, p)
+				switch {
+				case err != nil:
+					subject := peerSubject(inst, textbuf.StringAddr(p.Addr))
+					diags = append(diags, diagnostic.Diagnostic{
+						Code: CodeDoctorKernelState, Severity: diagnostic.SeverityWarning,
+						Path: subject, Message: "gtsm: the host route to " + subject + " could not be read: " + err.Error(),
+						Fix: routeShowCommandInTable(p.Addr, tableID),
+					})
+				case !hasRoute:
+					if refusal := routeRefusalInInstance(inst, vrfDev, p.Addr); refusal != nil {
+						diags = append(diags, refusedRouteDiagnosticInInstance(inst, vrfDev, tableID, p, refusal))
+					} else {
+						missing = append(missing, "the host route carrying hop limit "+textbuf.StringUint8(p.HopLimit))
+						effects = append(effects, noRouteEffect)
+					}
+				default:
+					if refusal := routeInstallErrorInInstance(inst, p.Addr); refusal != nil {
+						diags = append(diags, failedMoveDiagnosticInInstance(inst, tableID, p, refusal))
+					}
+				}
+			}
+			if termsKnown {
+				if terms := missingTerms(instancePeerTerms(inst, vrfDev, p), installed); len(terms) != 0 {
+					missing = append(missing, terms...)
+					effects = append(effects, noTermEffect)
+				}
+			}
+			if len(missing) == 0 {
+				continue
+			}
+			diags = append(diags, missingPiecesDiagnostic(peerSubject(inst, textbuf.StringAddr(p.Addr)), missing, effects))
 		}
-		if !termsKnown {
-			continue
+
+		for _, r := range s.Ranges {
+			if r.Link != "" {
+				if cause := unnamedLink(onInterface(r.Link)); cause != nil {
+					diags = append(diags, unnamedRangeLinkDiagnosticInInstance(inst, r, cause))
+				}
+			}
+			if !termsKnown {
+				continue
+			}
+			term, owed := instanceRangeTerm(inst, vrfDev, r)
+			if !owed {
+				continue
+			}
+			missing := missingTerms([]firewall.Term{term}, installed)
+			if len(missing) == 0 {
+				continue
+			}
+			diags = append(diags, missingPiecesDiagnostic(peerSubject(inst, rangeText(r)), missing, []string{noTermEffect}))
 		}
-		term, owed := rangeTerm(r)
-		if !owed {
-			continue
-		}
-		missing := missingTerms([]firewall.Term{term}, installed)
-		if len(missing) == 0 {
-			continue
-		}
-		diags = append(diags, missingPiecesDiagnostic(rangeText(r), missing, []string{noTermEffect}))
 	}
 	return diags
 }
 
-// unnamedLinkDiagnostic names a link-local peer that no rule protects, because Ze
-// has no interface name to put in one (unnamedLink). The operator corrects the
-// interface first, and the next publication then writes the rule.
-func unnamedLinkDiagnostic(p Peer, cause error) diagnostic.Diagnostic {
-	return ruleWithoutLinkDiagnostic(textbuf.StringAddr(p.Addr), "protects this peer", noTermEffect, cause)
+// unnamedLinkDiagnosticInInstance names a link-local peer that no rule
+// protects, because Ze has no interface name to put in one (unnamedLink). The
+// operator corrects the interface first, and the next publication then writes
+// the rule.
+func unnamedLinkDiagnosticInInstance(instance string, p Peer, cause error) diagnostic.Diagnostic {
+	return ruleWithoutLinkDiagnostic(peerSubject(instance, textbuf.StringAddr(p.Addr)), "protects this peer", noTermEffect, cause)
 }
 
-// unnamedRangeLinkDiagnostic is unnamedLinkDiagnostic for a range. A range without
-// GTSM is published when a wider one covers it, and its rule keeps that one off its
-// neighbors.
-func unnamedRangeLinkDiagnostic(r Range, cause error) diagnostic.Diagnostic {
+// unnamedRangeLinkDiagnosticInInstance is unnamedLinkDiagnosticInInstance for a
+// range. A range without GTSM is published when a wider one covers it, and its
+// rule keeps that one off its neighbors.
+func unnamedRangeLinkDiagnosticInInstance(instance string, r Range, cause error) diagnostic.Diagnostic {
 	effect := noTermEffect
 	if r.Floor == 0 {
 		effect = "a neighbor with no TTL security can be blocked"
 	}
-	return ruleWithoutLinkDiagnostic(rangeText(r), "applies to this range", effect, cause)
+	return ruleWithoutLinkDiagnostic(peerSubject(instance, rangeText(r)), "applies to this range", effect, cause)
 }
 
 // ruleWithoutLinkDiagnostic words the finding for source, a peer or a range. lacks
@@ -398,9 +500,45 @@ func filterStaysDiagnostic(backend string) diagnostic.Diagnostic {
 	}
 }
 
-// removeRoutesCommand removes every GTSM host route (249 is rtproto.GTSM). It is
-// for a configuration without BGP, where no peer needs one.
+// removeRoutesCommand removes every GTSM host route in the main table (249 is
+// rtproto.GTSM). It is for a configuration without BGP, where no peer needs one.
 const removeRoutesCommand = "ip -4 route flush table main proto 249; ip -6 route flush table main proto 249"
+
+// removeRoutesCommandInTable removes every GTSM host route in tableID.
+func removeRoutesCommandInTable(tableID uint32) string {
+	if tableID == 0 {
+		return removeRoutesCommand
+	}
+	if tableID == defaultTableID {
+		return removeRoutesCommand
+	}
+	var tb textbuf.Buffer
+	tb.Str("ip -4 route flush table ").Uint32(tableID).Str(" proto 249; ip -6 route flush table ").Uint32(tableID).Str(" proto 249")
+	return tb.String()
+}
+
+// removeRouteCommandInTable formats the single-route delete command for p in
+// tableID.
+func removeRouteCommandInTable(addr netip.Addr, tableID uint32) string {
+	var tb textbuf.Buffer
+	if addr.Is4() {
+		tb.Str("ip -4 route del ")
+	} else {
+		tb.Str("ip -6 route del ")
+	}
+	tb.Prefix(netip.PrefixFrom(addr, addr.BitLen()))
+	// Without the interface, the command removes the first route to a link-local
+	// address, which can be the one of a peer on another link.
+	if link := routeTarget(addr).Zone(); link != "" {
+		tb.Str(" dev ").Str(link)
+	}
+	if tableID == 0 || tableID == defaultTableID {
+		tb.Str(" table main proto 249")
+	} else {
+		tb.Str(" table ").Uint32(tableID).Str(" proto 249")
+	}
+	return tb.String()
+}
 
 // leftStateDiagnostic ends a message with what the operator does. A restart
 // publishes the state again as long as the configuration has BGP. Without it a
@@ -472,47 +610,66 @@ func unsettledDiagnostics(bgpRuns bool) []diagnostic.Diagnostic {
 		var tb textbuf.Buffer
 		tb.Str("gtsm: the kernel still holds the host route to ").Addr(p.Addr).
 			Str(", which no GTSM peer needs, so packets to that address can keep an old next hop;")
-		remove := "ip -6 route del "
-		if p.Addr.Is4() {
-			remove = "ip -4 route del "
-		}
-		remove += netip.PrefixFrom(p.Addr, p.Addr.BitLen()).String()
-		// Without the interface, the command removes the first route to a link-local
-		// address, which can be the one of a peer on another link.
-		if link := routeTarget(p.Addr).Zone(); link != "" {
-			remove += " dev " + link
-		}
-		remove += " table main proto 249"
-		diag := leftStateDiagnostic(&tb, bgpRuns, "withdraw it", remove)
+		diag := leftStateDiagnostic(&tb, bgpRuns, "withdraw it", removeRouteCommandInTable(p.Addr, defaultTableID))
 		diag.Path = textbuf.StringAddr(p.Addr)
 		diags = append(diags, diag)
+	}
+	for _, snap := range instanceUnsettledSnapshots() {
+		if snap.earlierRoutesFailure != nil {
+			var tb textbuf.Buffer
+			tb.Str("gtsm: network instance ").Str(snap.instance).Str(": the host routes an earlier ze left in table ").
+				Uint32(snap.tableID).Str(" could not be read (").Err(snap.earlierRoutesFailure).
+				Str("), so packets to an old peer can keep an old next hop;")
+			diags = append(diags, leftStateDiagnostic(&tb, bgpRuns, "read them again", removeRoutesCommandInTable(snap.tableID)))
+		}
+		for _, p := range snap.routesLeft {
+			subject := peerSubject(snap.instance, textbuf.StringAddr(p.Addr))
+			var tb textbuf.Buffer
+			tb.Str("gtsm: network instance ").Str(snap.instance).Str(": the kernel still holds the host route to ").
+				Addr(p.Addr).Str(" in table ").Uint32(snap.tableID).
+				Str(", which no GTSM peer needs, so packets to that address can keep an old next hop;")
+			diag := leftStateDiagnostic(&tb, bgpRuns, "withdraw it", removeRouteCommandInTable(p.Addr, snap.tableID))
+			diag.Path = subject
+			diags = append(diags, diag)
+		}
 	}
 	return diags
 }
 
-// resolvableRouteDiagnostics is the offline answer: one diagnostic for each
-// configured peer the kernel resolves no route to, because that is the
-// install that will fail when the daemon applies this configuration.
+// resolvableRouteDiagnostics is the offline answer for the default instance:
+// one diagnostic for each configured peer the kernel resolves no route to,
+// because that is the install that will fail when the daemon applies this
+// configuration.
 func resolvableRouteDiagnostics(peers []Peer) []diagnostic.Diagnostic {
+	return resolvableRouteDiagnosticsInInstance("", "", peers)
+}
+
+func resolvableRouteDiagnosticsInInstance(instance, vrfDevice string, peers []Peer) []diagnostic.Diagnostic {
+	inst := canonicalInstance(instance)
 	var diags []diagnostic.Diagnostic
 	for _, p := range peers {
 		if p.HopLimit == 0 {
 			continue
 		}
-		err := peerRouteResolvable(p.Addr)
+		err := peerRouteResolvableInInstance(vrfDevice, p.Addr)
 		if err == nil {
 			continue
 		}
+		subject := peerSubject(inst, textbuf.StringAddr(p.Addr))
 		var tb textbuf.Buffer
-		tb.Str("gtsm: peer ").Addr(p.Addr).Str(": the kernel resolves no route to it (").Err(err).
+		tb.Str("gtsm: ")
+		if inst != "" {
+			tb.Str("network instance ").Str(inst).Byte(' ')
+		}
+		tb.Str("peer ").Addr(p.Addr).Str(": the kernel resolves no route to it (").Err(err).
 			Str("), so the host route carrying hop limit ").Uint(uint64(p.HopLimit)).
 			Str(" cannot be installed when the daemon applies this configuration")
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     CodeDoctorKernelState,
 			Severity: diagnostic.SeverityWarning,
 			Message:  tb.String(),
-			Path:     textbuf.StringAddr(p.Addr),
-			Fix:      routeGetCommand(p.Addr),
+			Path:     subject,
+			Fix:      routeGetCommandInInstance(p.Addr, vrfDevice),
 		})
 	}
 	return diags

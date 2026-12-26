@@ -25,6 +25,11 @@ const configRoot = "control-plane-protection"
 // CoPP stays opt-in.
 const bgpConfigRoot = "bgp"
 
+// instanceBGPConfigRoot is the per-VRF BGP root copp reads (never owns) so
+// CoPP learns neighbors configured inside named network instances while staying
+// opt-in.
+const instanceBGPConfigRoot = "network/instance/*/bgp"
+
 const firewallPluginName = "firewall"
 
 func init() {
@@ -34,7 +39,7 @@ func init() {
 		Features:     "yang",
 		YANG:         coppyang.ZeCoppConf,
 		ConfigRoots:  []string{configRoot},
-		ConfigReads:  []string{bgpConfigRoot, policy.RootName},
+		ConfigReads:  []string{bgpConfigRoot, instanceBGPConfigRoot, policy.RootName},
 		Dependencies: []string{firewallPluginName},
 		// The table goes into the daemon's firewall table registry
 		// (firewall.ApplyTables). A process of its own

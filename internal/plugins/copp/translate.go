@@ -3,6 +3,7 @@
 package copp
 
 import (
+	"cmp"
 	"net/netip"
 	"slices"
 
@@ -21,14 +22,16 @@ const coppTableName = "ze_copp"
 // reads the same from one apply to the next and the doctor check can name a
 // term the kernel lost.
 const (
-	inputChainName      = "input"
-	neighborChainName   = "bgp-neighbor"
-	neighborSetIPv4     = "bgp-neighbor-ipv4"
-	neighborSetIPv6     = "bgp-neighbor-ipv6"
-	establishedTermName = "established"
-	rateLimitTermName   = "rate-limit"
-	neighborAcceptName  = "neighbor-accept"
-	unknownSourceDrop   = "unknown-source-drop"
+	inputChainName       = "input"
+	neighborChainName    = "bgp-neighbor"
+	neighborSetIPv4      = "bgp-neighbor-ipv4"
+	neighborSetIPv6      = "bgp-neighbor-ipv6"
+	establishedTermName  = "established"
+	rateLimitTermName    = "rate-limit"
+	neighborAcceptName   = "neighbor-accept"
+	unknownSourceDrop    = "unknown-source-drop"
+	unknownSourceDropVRF = "unknown-source-drop-vrf"
+	vrfDeviceKind        = "vrf"
 )
 
 // matchTCP is the protocol match every term on the protected ports carries.
@@ -81,6 +84,42 @@ func translatePolicy(policy coppPolicy) firewall.Table {
 	}
 
 	var sets []firewall.Set
+	if len(policy.InstanceNeighbors) > 0 {
+		ordered := slices.Clone(policy.InstanceNeighbors)
+		slices.SortFunc(ordered, func(a, b instanceNeighbors) int {
+			return cmp.Compare(a.Instance, b.Instance)
+		})
+		for _, inst := range ordered {
+			dev := inst.Device
+			if dev == "" {
+				dev = inst.Instance
+			}
+			iv4, iv6 := splitByFamily(inst.Neighbors)
+			if len(iv4) > 0 {
+				name := instanceNeighborSetName(&tb, inst.Instance, "ipv4")
+				sets = append(sets, neighborSet(name, firewall.SetTypeIPv4, iv4))
+				terms = append(terms, instanceNeighborTerm(name, dev, ports))
+			}
+			if len(iv6) > 0 {
+				name := instanceNeighborSetName(&tb, inst.Instance, "ipv6")
+				sets = append(sets, neighborSet(name, firewall.SetTypeIPv6, iv6))
+				terms = append(terms, instanceNeighborTerm(name, dev, ports))
+			}
+		}
+		// Drop any other packet arriving on a VRF device to a protected port
+		// before default-instance neighbor terms run, so a spoofed or
+		// cross-VRF source never rides default's neighbor set or rate budget.
+		terms = append(terms, firewall.Term{
+			Name: unknownSourceDropVRF,
+			Matches: []firewall.Match{
+				matchTCP,
+				firewall.MatchInputInterfaceKind{Kind: vrfDeviceKind},
+				firewall.MatchDestinationPort{Ranges: ports},
+			},
+			Actions: []firewall.Action{firewall.Counter{}, firewall.Drop{}},
+		})
+	}
+
 	if len(v4) > 0 {
 		sets = append(sets, neighborSet(neighborSetIPv4, firewall.SetTypeIPv4, v4))
 		terms = append(terms, neighborTerm(neighborSetIPv4, ports))
@@ -152,6 +191,28 @@ func neighborTerm(setName string, ports []firewall.PortRange) firewall.Term {
 		Name: setName,
 		Matches: []firewall.Match{
 			matchTCP,
+			firewall.MatchDestinationPort{Ranges: ports},
+			firewall.MatchInSet{SetName: setName, MatchField: firewall.SetFieldSourceAddr},
+		},
+		Actions: []firewall.Action{firewall.Jump{Target: neighborChainName}},
+	}
+}
+
+// instanceNeighborSetName names one family's neighbor set for a named network
+// instance (e.g. bgp-neighbor-red-ipv4).
+func instanceNeighborSetName(tb *textbuf.Buffer, instance, family string) string {
+	return tb.Reset().Str("bgp-neighbor-").Str(instance).Byte('-').Str(family).String()
+}
+
+// instanceNeighborTerm sends TCP arriving on vrfDevice to a protected port
+// from a source in setName to the single shared bgp-neighbor chain. matchTCP
+// stays first for the IKE ESP fast-path analyzer.
+func instanceNeighborTerm(setName, vrfDevice string, ports []firewall.PortRange) firewall.Term {
+	return firewall.Term{
+		Name: setName,
+		Matches: []firewall.Match{
+			matchTCP,
+			firewall.MatchInputInterface{Name: vrfDevice},
 			firewall.MatchDestinationPort{Ranges: ports},
 			firewall.MatchInSet{SetName: setName, MatchField: firewall.SetFieldSourceAddr},
 		},

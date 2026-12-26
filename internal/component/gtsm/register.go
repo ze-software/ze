@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -36,6 +37,9 @@ func init() {
 			"bgp/peer[*]/connection/ttl",
 			"bgp/group[*]/connection/ttl",
 			"bgp/group[*]/peer[*]/connection/ttl",
+			"network/instance[*]/bgp/peer[*]/connection/ttl",
+			"network/instance[*]/bgp/group[*]/connection/ttl",
+			"network/instance[*]/bgp/group[*]/peer[*]/connection/ttl",
 		},
 	}); err != nil {
 		panic("BUG: gtsm: data-plane feature registration failed: " + err.Error())
@@ -49,22 +53,43 @@ func init() {
 // `ttl { set 1; }` or `ttl { set 2; }` only set IP_TTL/IPV6_UNICAST_HOPS on
 // the BGP socket and program no kernel GTSM state.
 func gtsmDataPlaneInUse(tree map[string]any) registry.DataPlaneFeatureUse {
-	bgpSection := configvalue.Section("bgp", tree)
+	if use := gtsmInBGPMap("bgp ", configvalue.Section("bgp", tree)); use.InUse {
+		return use
+	}
+	netSection := configvalue.Section(networkinstance.ConfigRoot, tree)
+	if netSection == nil {
+		return registry.DataPlaneFeatureUse{}
+	}
+	for _, entry := range configvalue.ListEntries(netSection[networkinstance.InstanceListKey]) {
+		bgpSection := configvalue.Section("bgp", entry.Fields)
+		if bgpSection == nil {
+			continue
+		}
+		var prefix textbuf.Buffer
+		prefix.Str("network instance ").Str(entry.Key).Str(" bgp ")
+		if use := gtsmInBGPMap(prefix.String(), bgpSection); use.InUse {
+			return use
+		}
+	}
+	return registry.DataPlaneFeatureUse{}
+}
+
+func gtsmInBGPMap(basePrefix string, bgpSection map[string]any) registry.DataPlaneFeatureUse {
 	if bgpSection == nil {
 		return registry.DataPlaneFeatureUse{}
 	}
 	for _, peer := range configvalue.ListEntries(bgpSection["peer"]) {
 		if leaf, ok := gtsmTTLLeaf(peer.Fields); ok {
-			return gtsmFeatureUse("bgp peer ", peer.Key, "", leaf)
+			return gtsmFeatureUse(basePrefix+"peer ", peer.Key, "", leaf)
 		}
 	}
 	for _, group := range configvalue.ListEntries(bgpSection["group"]) {
 		if leaf, ok := gtsmTTLLeaf(group.Fields); ok {
-			return gtsmFeatureUse("bgp group ", group.Key, "", leaf)
+			return gtsmFeatureUse(basePrefix+"group ", group.Key, "", leaf)
 		}
 		for _, peer := range configvalue.ListEntries(group.Fields["peer"]) {
 			if leaf, ok := gtsmTTLLeaf(peer.Fields); ok {
-				return gtsmFeatureUse("bgp group ", group.Key, peer.Key, leaf)
+				return gtsmFeatureUse(basePrefix+"group ", group.Key, peer.Key, leaf)
 			}
 		}
 	}

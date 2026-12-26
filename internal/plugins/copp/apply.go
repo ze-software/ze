@@ -190,6 +190,14 @@ func queuedPolicyLog(reason firewall.QueuedReason) string {
 	return "copp table is queued because a filter restore is in progress, and applies when it ends"
 }
 
+func totalNeighbors(policy *coppPolicy) int {
+	n := len(policy.Neighbors)
+	for _, inst := range policy.InstanceNeighbors {
+		n += len(inst.Neighbors)
+	}
+	return n
+}
+
 func logPolicy(policy *coppPolicy, result firewall.ReconcileResult) {
 	if result == firewall.ReconcileQueued {
 		logger().Info(queuedPolicyLog(firewall.LastQueuedReason()))
@@ -201,14 +209,14 @@ func logPolicy(policy *coppPolicy, result firewall.ReconcileResult) {
 	}
 	if policy.RateLimit == nil {
 		logger().Info("copp table applied",
-			"neighbors", len(policy.Neighbors),
+			"neighbors", totalNeighbors(policy),
 			"ports", policy.ProtectedPorts,
 			"rate", "none",
 		)
 		return
 	}
 	logger().Info("copp table applied",
-		"neighbors", len(policy.Neighbors),
+		"neighbors", totalNeighbors(policy),
 		"ports", policy.ProtectedPorts,
 		"rate", policy.RateLimit.Rate,
 		"unit", policy.RateLimit.RateUnit,

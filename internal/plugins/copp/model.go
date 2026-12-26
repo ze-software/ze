@@ -13,14 +13,27 @@ const (
 	overPolicyDrop   = "drop"
 )
 
+// instanceNeighbors holds the configured BGP neighbor prefixes for one named
+// network instance alongside its Linux VRF device name.
+type instanceNeighbors struct {
+	Instance  string
+	Device    string
+	Neighbors []netip.Prefix
+}
+
 // coppPolicy holds the parsed control-plane policing configuration.
 type coppPolicy struct {
 	ProtectedPorts []uint16
 	TrustedSources []netip.Prefix
-	// Neighbors are the sources a configured BGP neighbor may connect from,
-	// read from the bgp section (config.BGPNeighborSources): each static
-	// peer's address as a host prefix and each dynamic group's ranges.
+	// Neighbors are the sources a configured BGP neighbor may connect from in
+	// the default instance, read from the bgp section
+	// (config.BGPNeighborSources): each static peer's address as a host prefix
+	// and each dynamic group's ranges.
 	Neighbors []netip.Prefix
+	// InstanceNeighbors holds per-VRF BGP neighbor sources read from
+	// network/instance/*/bgp sections, sorted by instance name. Empty on a
+	// router with no BGP blocks in named instances.
+	InstanceNeighbors []instanceNeighbors
 	// RateLimit is the limiter on new connections from the neighbors. nil
 	// means the operator wrote no `rate`: the ACL stands alone and the table
 	// carries no limiter term.

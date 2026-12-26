@@ -20,6 +20,10 @@ import (
 // an error would make SetPeers retry on every reconcile, and there is nothing
 // a retry could install here.
 func applyHopLimitRoutes(wanted, previous []Peer) error {
+	return applyHopLimitRoutesInTable(defaultTableID, "", wanted, previous)
+}
+
+func applyHopLimitRoutesInTable(_ uint32, _ string, wanted, previous []Peer) error {
 	_ = previous
 	for _, p := range wanted {
 		if p.HopLimit == 0 {
@@ -35,6 +39,8 @@ func applyHopLimitRoutes(wanted, previous []Peer) error {
 // run left none.
 func listHopLimitRoutes() ([]Peer, error) { return nil, nil }
 
+func listHopLimitRoutesInTable(uint32) ([]Peer, error) { return nil, nil }
+
 // peerOnLink answers the address as it is: no rule of this build reaches a
 // kernel, so none needs the name of an interface.
 func peerOnLink(addr netip.Addr) (netip.Addr, error) { return addr, nil }
@@ -43,11 +49,11 @@ func peerOnLink(addr netip.Addr) (netip.Addr, error) { return addr, nil }
 // kernel this build runs on can hold it.
 var errNeedsLinux = errors.New("the GTSM hop-limit route needs Linux")
 
-// hopLimitRouteInstalled answers false on every other platform: the route
-// above is never installed, so a doctor run here reports what the daemon's
-// own warning says.
-func hopLimitRouteInstalled(Peer) (bool, error) { return false, nil }
+// hopLimitRouteInstalledInTable answers false on every non-Linux platform: the
+// route above is never installed, so a doctor run here reports what the
+// daemon's own warning says.
+func hopLimitRouteInstalledInTable(uint32, Peer) (bool, error) { return false, nil }
 
-// peerRouteResolvable answers the same reason: the route cannot be installed
-// here whatever the kernel resolves.
-func peerRouteResolvable(netip.Addr) error { return errNeedsLinux }
+// peerRouteResolvableInInstance answers the same reason: the route cannot be
+// installed here whatever the kernel resolves.
+func peerRouteResolvableInInstance(string, netip.Addr) error { return errNeedsLinux }

@@ -52,6 +52,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -67,8 +68,19 @@ const (
 	// filterChainName is the base chain at the input hook, where a packet
 	// addressed to this router's control plane arrives.
 	filterChainName = "input"
+	// preroutingChainName is the base chain at the prerouting hook, where
+	// link-local peers inside a named VRF are judged on their enslaved port
+	// before vrf_ip6_rcv rewrites iifname to the VRF device.
+	preroutingChainName = "prerouting"
 	// filterOwner is this package's identity in the firewall table registry.
 	filterOwner = "gtsm"
+	// defaultTableID is the Linux main routing table used by the default instance.
+	defaultTableID = networkinstance.DefaultTableID
+	// vrfDeviceKind is the Linux link kind carried by every VRF device.
+	vrfDeviceKind = "vrf"
+	// vrfAcceptTermName ends ze_gtsm's input chain for packets arriving on any
+	// VRF device so default-instance rules below never judge named-instance traffic.
+	vrfAcceptTermName = "vrf-accept"
 )
 
 // The ICMPv4 types that carry a quoted datagram and are related messages of
@@ -185,6 +197,9 @@ var (
 	// only reads the kernel, such as `ze doctor`, and the doctor check reads
 	// it to choose which question it can answer (doctor.go).
 	published bool
+	// instances holds per-instance GTSM state for named network instances.
+	// The default instance ("") stays in the package variables above.
+	instances map[string]*instanceEntry
 )
 
 // SetPeers reconciles the kernel to the GTSM peer set and the GTSM dynamic
@@ -269,6 +284,12 @@ type publishedSet struct {
 // index changes, and is published, once the interface is there. The caller MUST
 // hold mu.
 func nextSet(peers []Peer, ranges []Range) publishedSet {
+	return nextSetFor(current, currentRanges, peers, ranges)
+}
+
+// nextSetFor normalizes peers and ranges against the previous slice of one
+// instance. The caller MUST hold mu.
+func nextSetFor(prevPeers []Peer, prevRanges []Range, peers []Peer, ranges []Range) publishedSet {
 	published = true
 	// An error leaves the source as it was given, and unnamedLinks reports it when
 	// the source owes a rule.
@@ -284,7 +305,7 @@ func nextSet(peers []Peer, ranges []Range) publishedSet {
 		ranges[i].Link = named.Zone()
 	}
 	set := publishedSet{peers: sortedPeers(peers), ranges: owedRanges(sortedRanges(ranges))}
-	set.changed = !slices.Equal(set.peers, current) || !slices.Equal(set.ranges, currentRanges)
+	set.changed = !slices.Equal(set.peers, prevPeers) || !slices.Equal(set.ranges, prevRanges)
 	set.linkErr = unnamedLinks(set.peers, set.ranges)
 	return set
 }
@@ -366,7 +387,7 @@ func reconcileRoutes(wanted []Peer, changed bool) error {
 // reconcileFilter publishes the filter of the current set when the kernel can
 // hold another one. The caller MUST hold mu.
 func reconcileFilter(changed bool) error {
-	tables := FilterTables(current, currentRanges)
+	tables := FilterTablesForInstances(currentSlicesLocked())
 	if changed || filterFailure != nil {
 		filterFailure = publishFilter(tables)
 		if filterFailure != nil {
@@ -557,9 +578,11 @@ func (e *unresolvedRouteError) Unwrap() error { return e.cause }
 // without a kernel to ask, which is the seam vrrp's accept filter already uses.
 // The tagged Linux proofs drive the real ones.
 var (
-	applyRoutes = applyHopLimitRoutes
-	listRoutes  = listHopLimitRoutes
-	filterHeld  = kernelFilterHeld
+	applyRoutes        = applyHopLimitRoutes
+	listRoutes         = listHopLimitRoutes
+	applyRoutesInTable = applyHopLimitRoutesInTable
+	listRoutesInTable  = listHopLimitRoutesInTable
+	filterHeld         = kernelFilterHeld
 )
 
 // filterQueuedNotConnectedError is errFilterQueued when the rules wait because
@@ -622,7 +645,7 @@ func filterInForce() bool {
 			applied = append(applied, table)
 		}
 	}
-	return reflect.DeepEqual(applied, FilterTables(current, currentRanges))
+	return reflect.DeepEqual(applied, FilterTablesForInstances(currentSlicesLocked()))
 }
 
 // clearEarlierFilter removes the ze_gtsm table an earlier process left, for a
@@ -718,27 +741,7 @@ func earlierRulesGone() bool {
 // without a kernel, which tables the set it publishes yields; SetPeers is the
 // only caller that installs them.
 func FilterTables(peers []Peer, ranges []Range) []firewall.Table {
-	terms := make([]firewall.Term, 0, len(peers)*(len(relatedICMPTypes)*len(quotedPortSides)+1)+len(ranges))
-	for _, p := range peers {
-		if withoutLink(p.Addr) {
-			continue // it owns no packet, so it has nothing to claim either
-		}
-		terms = append(terms, peerTerms(p)...)
-		source := Range{Prefix: netip.PrefixFrom(p.Addr, p.Addr.BitLen()), Link: linkOf(p.Addr), Port: p.Port}
-		if claim, ok := claimTerm(source, ranges); ok {
-			terms = append(terms, claim)
-		}
-	}
-	// The narrowest source first: a range inside a wider one owns its
-	// addresses, so its drop and its claim go before the wider range's drop.
-	for _, r := range narrowestFirst(ranges) {
-		if term, ok := rangeTerm(r); ok {
-			terms = append(terms, term)
-		}
-		if claim, ok := claimTerm(r, ranges); ok {
-			terms = append(terms, claim)
-		}
-	}
+	terms := defaultInputTerms(peers, ranges)
 	if len(terms) == 0 {
 		return nil
 	}
@@ -762,6 +765,32 @@ func FilterTables(peers []Peer, ranges []Range) []firewall.Table {
 			Terms:  terms,
 		}},
 	}}
+}
+
+// defaultInputTerms builds the input-chain terms for the default instance.
+func defaultInputTerms(peers []Peer, ranges []Range) []firewall.Term {
+	terms := make([]firewall.Term, 0, len(peers)*(len(relatedICMPTypes)*len(quotedPortSides)+1)+len(ranges))
+	for _, p := range peers {
+		if withoutLink(p.Addr) {
+			continue // it owns no packet, so it has nothing to claim either
+		}
+		terms = append(terms, peerTerms(p)...)
+		source := Range{Prefix: netip.PrefixFrom(p.Addr, p.Addr.BitLen()), Link: linkOf(p.Addr), Port: p.Port}
+		if claim, ok := claimTerm(source, ranges); ok {
+			terms = append(terms, claim)
+		}
+	}
+	// The narrowest source first: a range inside a wider one owns its
+	// addresses, so its drop and its claim go before the wider range's drop.
+	for _, r := range narrowestFirst(ranges) {
+		if term, ok := rangeTerm(r); ok {
+			terms = append(terms, term)
+		}
+		if claim, ok := claimTerm(r, ranges); ok {
+			terms = append(terms, claim)
+		}
+	}
+	return terms
 }
 
 // peerTerms builds one peer's drop terms: its listen-port term, then, for an

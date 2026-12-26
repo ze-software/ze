@@ -3,16 +3,20 @@
 package copp
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/firewall"
 	policycomp "github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -91,17 +95,86 @@ func parseCoppSectionsWithLookup(sections []sdk.ConfigSection, coppData string, 
 	if !found {
 		return coppPolicy{}, false, nil
 	}
+	byInstance := make(map[string]instanceNeighbors)
 	for _, section := range sections {
-		if section.Root != bgpConfigRoot {
-			continue
+		switch section.Root {
+		case bgpConfigRoot:
+			neighbors, err := parseNeighborSources(section.Data, groups)
+			if err != nil {
+				return coppPolicy{}, false, err
+			}
+			policy.Neighbors = neighbors
+		case instanceBGPConfigRoot:
+			inst, present, err := parseInstanceNeighborSources(section, groups)
+			if err != nil {
+				return coppPolicy{}, false, err
+			}
+			if !present {
+				delete(byInstance, section.NetworkInstance)
+				continue
+			}
+			byInstance[inst.Instance] = inst
 		}
-		neighbors, err := parseNeighborSources(section.Data, groups)
-		if err != nil {
-			return coppPolicy{}, false, err
+	}
+	if len(byInstance) > 0 {
+		instList := make([]instanceNeighbors, 0, len(byInstance))
+		for _, inst := range byInstance {
+			instList = append(instList, inst)
 		}
-		policy.Neighbors = neighbors
+		slices.SortFunc(instList, func(a, b instanceNeighbors) int {
+			return cmp.Compare(a.Instance, b.Instance)
+		})
+		policy.InstanceNeighbors = instList
 	}
 	return policy, true, nil
+}
+
+// parseInstanceNeighborSources reads BGP neighbor sources from one
+// network/instance/*/bgp config section (wrapped as
+// {"network":{"instance":{"<name>":{"bgp":{...}}}}}). An empty body ("", "{}")
+// indicates the instance's BGP block was removed and answers present=false.
+func parseInstanceNeighborSources(section sdk.ConfigSection, groups policygroup.Lookup) (instanceNeighbors, bool, error) {
+	inst := section.NetworkInstance
+	if inst == "" {
+		return instanceNeighbors{}, false, errors.New("copp: network/instance/*/bgp section names no network instance")
+	}
+	if strings.TrimSpace(section.Data) == "" {
+		return instanceNeighbors{}, false, nil
+	}
+	var tree map[string]any
+	if err := json.Unmarshal([]byte(section.Data), &tree); err != nil {
+		return instanceNeighbors{}, false, fmt.Errorf("copp: unmarshal network instance %s bgp config: %w", inst, err)
+	}
+	body := instanceBGPBody(tree, inst)
+	// refuse-by-default: guards parseCoppSectionsWithLookup -- a removed instance bgp block arrives as {} and configures no neighbor
+	if body == nil {
+		return instanceNeighbors{}, false, nil
+	}
+	neighbors, err := config.BGPNeighborSources(body, groups)
+	if err != nil {
+		return instanceNeighbors{}, false, fmt.Errorf("copp: network instance %s bgp neighbors: %w", inst, err)
+	}
+	return instanceNeighbors{
+		Instance:  inst,
+		Device:    inst,
+		Neighbors: neighbors,
+	}, true, nil
+}
+
+// instanceBGPBody extracts the bgp map for instance from a wrapped
+// network/instance/*/bgp section payload.
+func instanceBGPBody(tree map[string]any, instance string) map[string]any {
+	netSection := configvalue.Section(networkinstance.ConfigRoot, tree)
+	if netSection == nil {
+		return nil
+	}
+	for _, entry := range configvalue.ListEntries(netSection[networkinstance.InstanceListKey]) {
+		if entry.Key != instance {
+			continue
+		}
+		return configvalue.Section(bgpConfigRoot, entry.Fields)
+	}
+	return nil
 }
 
 // parseNeighborSources reads the neighbor sources from one bgp section body,

@@ -27,10 +27,10 @@ func TestCoppRegistration(t *testing.T) {
 	if len(reg.ConfigRoots) != 1 || reg.ConfigRoots[0] != "control-plane-protection" {
 		t.Errorf("ConfigRoots = %v, want [control-plane-protection]", reg.ConfigRoots)
 	}
-	// bgp and policy are READ, never owned: a config that holds only bgp or
-	// policy must not load copp, which keeps CoPP opt-in.
-	if !slices.Equal(reg.ConfigReads, []string{bgpConfigRoot, policy.RootName}) {
-		t.Errorf("ConfigReads = %v, want [%s %s]", reg.ConfigReads, bgpConfigRoot, policy.RootName)
+	// bgp, network/instance/*/bgp, and policy are READ, never owned: a config
+	// that holds only bgp or policy must not load copp, which keeps CoPP opt-in.
+	if !slices.Equal(reg.ConfigReads, []string{bgpConfigRoot, instanceBGPConfigRoot, policy.RootName}) {
+		t.Errorf("ConfigReads = %v, want [%s %s %s]", reg.ConfigReads, bgpConfigRoot, instanceBGPConfigRoot, policy.RootName)
 	}
 	blockPath, _, matched := config.MatchServiceBlock("control-plane-protection/bgp/trusted-source")
 	if !matched || blockPath != configRoot {

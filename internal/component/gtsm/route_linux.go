@@ -35,6 +35,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/nldump"
 	"github.com/ze-software/ze/internal/core/rtproto"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // The netlink calls this file makes, with routesAt below. They are vars so a
@@ -48,13 +49,26 @@ var (
 	// keeps every other route out of memory: a router can hold a full table. The
 	// table can change during the read, and the read is then done again.
 	routeList = func(family int) ([]netlink.Route, error) {
+		return routeListInTable(family, unix.RT_TABLE_MAIN)
+	}
+	// routeListInTable answers with Ze's GTSM routes in one kernel routing table.
+	routeListInTable = func(family int, tableID uint32) ([]netlink.Route, error) {
 		return nldump.Complete(func() ([]netlink.Route, error) {
 			return netlink.RouteListFiltered(family,
-				&netlink.Route{Table: unix.RT_TABLE_MAIN, Protocol: netlink.RouteProtocol(rtproto.GTSM)},
+				&netlink.Route{Table: int(tableID), Protocol: netlink.RouteProtocol(rtproto.GTSM)},
 				netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
 		})
 	}
 )
+
+// listRoutesForTable reads Ze's GTSM routes in tableID, preserving the
+// routeList test seam for RT_TABLE_MAIN.
+func listRoutesForTable(family int, tableID uint32) ([]netlink.Route, error) {
+	if tableID == unix.RT_TABLE_MAIN {
+		return routeList(family)
+	}
+	return routeListInTable(family, tableID)
+}
 
 // interfaceAddrs answers every address of every interface, in both families. It is
 // a var for the reason routeList is.
@@ -67,27 +81,49 @@ var interfaceAddrs = func() ([]netlink.Addr, error) {
 // routesAt answers every route of the main table to one destination, whoever
 // owns it. It is a var for the reason routeList is.
 var routesAt = func(dst *net.IPNet) ([]netlink.Route, error) {
+	return routesAtInTable(dst, unix.RT_TABLE_MAIN)
+}
+
+// routesAtInTable answers every route of tableID to one destination, whoever
+// owns it.
+var routesAtInTable = func(dst *net.IPNet, tableID uint32) ([]netlink.Route, error) {
 	family := unix.AF_INET6
 	if dst.IP.To4() != nil {
 		family = unix.AF_INET
 	}
 	return nldump.Complete(func() ([]netlink.Route, error) {
-		return netlink.RouteListFiltered(family, &netlink.Route{Dst: dst, Table: unix.RT_TABLE_MAIN},
+		return netlink.RouteListFiltered(family, &netlink.Route{Dst: dst, Table: int(tableID)},
 			netlink.RT_FILTER_DST|netlink.RT_FILTER_TABLE)
 	})
 }
 
-// ownRoutes is what the kernel held of Ze's GTSM host routes when a route step
-// first asked. Each family is read once, because the kernel answers with its
-// whole table. A new value belongs to one step, or to one question of the
-// doctor. Not safe for concurrent use.
+func routesAtForTable(dst *net.IPNet, tableID uint32) ([]netlink.Route, error) {
+	if tableID == unix.RT_TABLE_MAIN {
+		return routesAt(dst)
+	}
+	return routesAtInTable(dst, tableID)
+}
+
+// ownRoutes is what the kernel held of Ze's GTSM host routes in one routing
+// table when a route step first asked. Each family is read once, because the
+// kernel answers with its whole table. A new value belongs to one step, or to
+// one question of the doctor. Not safe for concurrent use.
 type ownRoutes struct {
-	v4, v6 familyRoutes
+	tableID   uint32
+	vrfDevice string
+	v4, v6    familyRoutes
 	// addrs is every interface address, read once, and only when an unchanged
 	// peer has its route (followsItsSubnet).
 	addrs     []netlink.Addr
 	addrsErr  error
 	addrsRead bool
+}
+
+func (o *ownRoutes) effectiveTableID() uint32 {
+	if o.tableID == 0 {
+		return unix.RT_TABLE_MAIN
+	}
+	return o.tableID
 }
 
 type familyRoutes struct {
@@ -141,14 +177,15 @@ func (o *ownRoutes) family(addr netip.Addr) (*familyRoutes, error) {
 		return held, held.err
 	}
 	held.read = true
-	routes, err := routeList(number)
+	tableID := o.effectiveTableID()
+	routes, err := listRoutesForTable(number, tableID)
 	if err != nil {
 		held.err = err
 		return held, err
 	}
 	held.byKey = make(map[routeKey][]netlink.Route, len(routes))
 	for i := range routes {
-		if dst, ok := ownRouteAddr(&routes[i]); ok {
+		if dst, ok := ownRouteAddrInTable(&routes[i], tableID); ok {
 			key := heldKey(dst, &routes[i])
 			held.byKey[key] = append(held.byKey[key], routes[i])
 		}
@@ -165,32 +202,37 @@ func (o *ownRoutes) install(p Peer) error {
 	if err != nil {
 		return err
 	}
+	tableID := o.effectiveTableID()
 	var used *netlink.Route
 	for i := range own {
 		deleted, err := deleteRoute(p.Addr, &own[i])
 		if err != nil {
-			return putRouteBack(p.Addr, used, err)
+			return putRouteBackInTable(p.Addr, used, err, tableID)
 		}
 		if deleted && used == nil {
 			used = &own[i]
 		}
 	}
-	if err := installHopLimitRoute(p); err != nil {
-		return putRouteBack(p.Addr, used, err)
+	if err := installHopLimitRouteInTable(p, tableID, o.vrfDevice); err != nil {
+		return putRouteBackInTable(p.Addr, used, err, tableID)
 	}
 	return nil
 }
 
-// putRouteBack writes a withdrawn GTSM route again and answers cause, with the
-// error of the write when the kernel refused that too. A nil route is a peer
-// that had none.
+// putRouteBack writes a withdrawn GTSM route again in the main table and
+// answers cause, with the error of the write when the kernel refused that too.
+// A nil route is a peer that had none.
 func putRouteBack(addr netip.Addr, withdrawn *netlink.Route, cause error) error {
+	return putRouteBackInTable(addr, withdrawn, cause, unix.RT_TABLE_MAIN)
+}
+
+func putRouteBackInTable(addr netip.Addr, withdrawn *netlink.Route, cause error, tableID uint32) error {
 	if withdrawn == nil {
 		return cause
 	}
 	// Built again from what Ze sets on a route: the kernel also answers its own
 	// state in one it lists, such as the flags of a link that is down.
-	route := hostRoute(addr)
+	route := hostRouteInTable(addr, tableID)
 	route.LinkIndex = withdrawn.LinkIndex
 	route.Gw = withdrawn.Gw
 	route.Hoplimit = withdrawn.Hoplimit
@@ -316,10 +358,16 @@ func coversAddr(held *netlink.Addr, addr netip.Addr) bool {
 // ownRouteAddr answers the address of a GTSM host route in the main table, and
 // false for any other route.
 func ownRouteAddr(route *netlink.Route) (netip.Addr, bool) {
+	return ownRouteAddrInTable(route, unix.RT_TABLE_MAIN)
+}
+
+// ownRouteAddrInTable answers the address of a GTSM host route in tableID, and
+// false for any other route.
+func ownRouteAddrInTable(route *netlink.Route, tableID uint32) (netip.Addr, bool) {
 	if route.Protocol != netlink.RouteProtocol(rtproto.GTSM) {
 		return netip.Addr{}, false
 	}
-	if route.Table != unix.RT_TABLE_MAIN {
+	if route.Table != int(tableID) {
 		return netip.Addr{}, false
 	}
 	if route.Dst == nil {
@@ -356,7 +404,13 @@ func ownRouteAddr(route *netlink.Route) (netip.Addr, bool) {
 // and retries the route on the next reconcile. The error text names the peer
 // so an operator can see which half of GTSM is missing meanwhile.
 func applyHopLimitRoutes(wanted, previous []Peer) error {
-	var kernel ownRoutes
+	return applyHopLimitRoutesInTable(unix.RT_TABLE_MAIN, "", wanted, previous)
+}
+
+// applyHopLimitRoutesInTable reconciles GTSM host routes in tableID (resolving
+// non-link-local next hops through vrfDevice when non-empty).
+func applyHopLimitRoutesInTable(tableID uint32, vrfDevice string, wanted, previous []Peer) error {
+	kernel := ownRoutes{tableID: tableID, vrfDevice: vrfDevice}
 	var leftErrs, missingErrs []error
 	var left, missing []Peer
 	for _, p := range previous {
@@ -434,12 +488,16 @@ func applyHopLimitRoutes(wanted, previous []Peer) error {
 // The next hop is a copy. A path that changes later is seen when the peer is
 // resolved again (SetPeers), and a multipath route gives one of its paths.
 func installHopLimitRoute(p Peer) error {
-	resolved, err := resolveNextHop(p.Addr)
+	return installHopLimitRouteInTable(p, unix.RT_TABLE_MAIN, "")
+}
+
+func installHopLimitRouteInTable(p Peer, tableID uint32, vrfDevice string) error {
+	resolved, err := resolveNextHopInInstance(p.Addr, vrfDevice)
 	if err != nil {
 		return err
 	}
 
-	route := hostRoute(p.Addr)
+	route := hostRouteInTable(p.Addr, tableID)
 	route.LinkIndex = resolved.LinkIndex
 	route.Gw = resolved.Gw
 	route.Hoplimit = int(p.HopLimit)
@@ -503,7 +561,11 @@ func addRoute(route *netlink.Route) error {
 // needs, and what the operator does about it.
 func occupiedRouteError(wanted *netlink.Route, exists error) error {
 	owner := "another owner"
-	routes, err := routesAt(wanted.Dst)
+	tableID := uint32(wanted.Table)
+	if tableID == 0 {
+		tableID = unix.RT_TABLE_MAIN
+	}
+	routes, err := routesAtForTable(wanted.Dst, tableID)
 	for i := range routes {
 		if routes[i].Priority != wanted.Priority {
 			continue
@@ -519,28 +581,40 @@ func occupiedRouteError(wanted *netlink.Route, exists error) error {
 		owner = "protocol " + name
 		break
 	}
+	var tableSuffix textbuf.Buffer
+	if tableID != unix.RT_TABLE_MAIN {
+		tableSuffix.Str(" table ").Uint32(tableID)
+	}
 	return errors.Join(fmt.Errorf("a route to %s of %s has metric %d, which the GTSM route needs, and Ze does not replace it; "+
-		"give that route a higher metric or distance (ip -6 route show exact %s): %w", wanted.Dst, owner, wanted.Priority, wanted.Dst, exists), err)
+		"give that route a higher metric or distance (ip -6 route show exact %s%s): %w",
+		wanted.Dst, owner, wanted.Priority, wanted.Dst, tableSuffix.String(), exists), err)
 }
 
 // listHopLimitRoutes answers with the address of every GTSM host route the
-// kernel holds, in both families. SetPeers calls it once, at its first run, to
-// find the routes an earlier Ze process left. Only a route with Ze's GTSM
-// protocol is one of them. The hop limit it answers is the one Ze installs,
-// not the one the kernel holds: the route is Ze's to withdraw whatever metric
-// it carries. The address of a link-local route has its interface as the zone,
-// because the withdrawal takes the route of that interface alone.
+// kernel holds in the main table, in both families. SetPeers calls it once, at
+// its first run, to find the routes an earlier Ze process left. Only a route
+// with Ze's GTSM protocol is one of them. The hop limit it answers is the one
+// Ze installs, not the one the kernel holds: the route is Ze's to withdraw
+// whatever metric it carries. The address of a link-local route has its
+// interface as the zone, because the withdrawal takes the route of that
+// interface alone.
 //
 // RFC 5082 Section 3: "The TTL field in all IP packets used for transmission of messages associated with GTSM-enabled protocol sessions MUST be set to 255."
 func listHopLimitRoutes() ([]Peer, error) {
+	return listHopLimitRoutesInTable(unix.RT_TABLE_MAIN)
+}
+
+// listHopLimitRoutesInTable answers with every GTSM host route the kernel holds
+// in tableID, in both families.
+func listHopLimitRoutesInTable(tableID uint32) ([]Peer, error) {
 	var held []Peer
 	for _, family := range [...]int{unix.AF_INET, unix.AF_INET6} {
-		routes, err := routeList(family)
+		routes, err := listRoutesForTable(family, tableID)
 		if err != nil {
 			return nil, fmt.Errorf("list the GTSM host routes of an earlier run: %w", err)
 		}
 		for i := range routes {
-			addr, ok := ownRouteAddr(&routes[i])
+			addr, ok := ownRouteAddrInTable(&routes[i], tableID)
 			if !ok {
 				continue
 			}
@@ -569,11 +643,16 @@ const ipv6RoutePriority = 1
 // hostRoute is the route both directions agree on: this address, the whole
 // address, in the main table, under ze's GTSM protocol.
 func hostRoute(addr netip.Addr) netlink.Route {
+	return hostRouteInTable(addr, unix.RT_TABLE_MAIN)
+}
+
+// hostRouteInTable builds a GTSM host route template in tableID.
+func hostRouteInTable(addr netip.Addr, tableID uint32) netlink.Route {
 	ip := net.IP(addr.AsSlice())
 	bits := addr.BitLen()
 	route := netlink.Route{
 		Dst:      &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)},
-		Table:    unix.RT_TABLE_MAIN,
+		Table:    int(tableID),
 		Protocol: netlink.RouteProtocol(rtproto.GTSM),
 	}
 	if addr.Is6() {
@@ -582,25 +661,27 @@ func hostRoute(addr netip.Addr) netlink.Route {
 	return route
 }
 
-// hopLimitRouteInstalled reports whether the kernel holds ze's host route to
-// the peer carrying the hop limit the peer asks for. A route ze installed
-// without the metric, or a route another producer installed, answers false:
-// neither gives a related ICMP error the hop limit RFC 5082 requires.
-func hopLimitRouteInstalled(p Peer) (bool, error) {
-	var kernel ownRoutes
+// hopLimitRouteInstalledInTable reports whether tableID holds Ze's GTSM host
+// route to p carrying p.HopLimit. A route ze installed without the metric, or
+// a route another producer installed, answers false: neither gives a related
+// ICMP error the hop limit RFC 5082 requires.
+func hopLimitRouteInstalledInTable(tableID uint32, p Peer) (bool, error) {
+	kernel := ownRoutes{tableID: tableID}
 	return kernel.carries(p)
 }
 
-// peerRouteResolvable reports whether the kernel resolves a route to the peer
-// today, which is what installHopLimitRoute needs before it can install one.
-func peerRouteResolvable(addr netip.Addr) error {
-	_, err := resolveNextHop(addr)
+// peerRouteResolvableInInstance reports whether the kernel resolves a route to
+// addr today inside vrfDevice (empty for the default instance), which is what
+// installHopLimitRoute needs before it can install one.
+func peerRouteResolvableInInstance(vrfDevice string, addr netip.Addr) error {
+	_, err := resolveNextHopInInstance(addr, vrfDevice)
 	return err
 }
 
-// resolveNextHop asks the kernel which route it would use for the peer today.
-func resolveNextHop(addr netip.Addr) (netlink.Route, error) {
-	routes, err := resolvePeer(addr)
+// resolveNextHopInInstance asks the kernel which route it would use for addr
+// inside vrfDevice (empty for the default instance).
+func resolveNextHopInInstance(addr netip.Addr, vrfDevice string) (netlink.Route, error) {
+	routes, err := resolvePeerInInstance(addr, vrfDevice)
 	if err != nil {
 		return netlink.Route{}, &unresolvedRouteError{addr: addr, cause: err}
 	}

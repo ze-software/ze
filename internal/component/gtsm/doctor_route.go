@@ -14,23 +14,34 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// routeGetCommand is the command that shows which route the kernel uses for a peer.
-// `ip route get` takes no zone in the address: the interface follows it.
-func routeGetCommand(addr netip.Addr) string {
-	zone := addr.Zone()
-	if zone == "" {
+// routeGetCommandInInstance is the command that shows which route the kernel
+// uses for a peer, scoped to vrfDevice when non-empty. `ip route get` takes no
+// zone in the address: the interface follows it, and a link-local address
+// already names its enslaved port as oif.
+func routeGetCommandInInstance(addr netip.Addr, vrfDevice string) string {
+	if zone := addr.Zone(); zone != "" {
+		return "ip -6 route get " + textbuf.StringAddr(addr.WithZone("")) + " oif " + zone
+	}
+	if vrfDevice == "" {
 		return "ip route get " + textbuf.StringAddr(addr)
 	}
-	return "ip -6 route get " + textbuf.StringAddr(addr.WithZone("")) + " oif " + zone
+	var tb textbuf.Buffer
+	if addr.Is6() {
+		tb.Str("ip -6 route get ")
+	} else {
+		tb.Str("ip route get ")
+	}
+	tb.Addr(addr).Str(" oif ").Str(vrfDevice)
+	return tb.String()
 }
 
-// routeRefusal answers why Ze could not install the route of the peer at addr, for
-// a reason that a restart meets again, or nil. A peer without a path at the time,
-// most often because its interface was not up, is no such reason once the kernel
-// has a path: a restart then installs the route.
-func routeRefusal(addr netip.Addr) error {
-	refusal := routeInstallError(addr)
-	if _, unresolved := errors.AsType[*unresolvedRouteError](refusal); unresolved && peerRouteResolvable(addr) == nil {
+// routeRefusalInInstance answers why Ze could not install the route of the peer
+// at addr in instance, for a reason that a restart meets again, or nil. A peer
+// without a path at the time, most often because its interface was not up, is
+// no such reason once the kernel has a path: a restart then installs the route.
+func routeRefusalInInstance(instance, vrfDevice string, addr netip.Addr) error {
+	refusal := routeInstallErrorInInstance(instance, addr)
+	if _, unresolved := errors.AsType[*unresolvedRouteError](refusal); unresolved && peerRouteResolvableInInstance(vrfDevice, addr) == nil {
 		return nil
 	}
 	return refusal
@@ -42,50 +53,71 @@ func routeRefusal(addr netip.Addr) error {
 const routeRetry = "correct that cause, and Ze tries again at the next commit that changes a BGP peer, or at a restart;" +
 	" look at the route with: "
 
-// routeShowCommand is the command that shows every host route to addr. A route has
-// no zone, and PrefixFrom drops the one of addr.
-func routeShowCommand(addr netip.Addr) string {
-	family := "-6"
+// routeShowCommandInTable is the command that shows every host route to addr in
+// tableID, appending `table <id>` for named network-instance tables. A route
+// has no zone, and PrefixFrom drops the one of addr.
+func routeShowCommandInTable(addr netip.Addr, tableID uint32) string {
+	var tb textbuf.Buffer
 	if addr.Is4() {
-		family = "-4"
+		tb.Str("ip -4 route show exact ")
+	} else {
+		tb.Str("ip -6 route show exact ")
 	}
-	return "ip " + family + " route show exact " + netip.PrefixFrom(addr, addr.BitLen()).String()
+	tb.Prefix(netip.PrefixFrom(addr, addr.BitLen()))
+	if tableID != 0 && tableID != defaultTableID {
+		tb.Str(" table ").Uint32(tableID)
+	}
+	return tb.String()
 }
 
-// refusedRouteDiagnostic names the peer whose host route the kernel did not take,
-// the cause, and the command that shows it.
-func refusedRouteDiagnostic(p Peer, refusal error) diagnostic.Diagnostic {
-	look := routeGetCommand(p.Addr)
+// peerSubject formats a peer or range subject, prefixing named instances so
+// operator diagnostics identify which VRF owns the finding.
+func peerSubject(instance, source string) string {
+	inst := canonicalInstance(instance)
+	if inst == "" {
+		return source
+	}
+	var tb textbuf.Buffer
+	tb.Str("network instance ").Str(inst).Byte(' ').Str(source)
+	return tb.String()
+}
+
+// refusedRouteDiagnosticInInstance names the peer whose host route the kernel
+// did not take, the cause, and the command that shows it.
+func refusedRouteDiagnosticInInstance(instance, vrfDevice string, tableID uint32, p Peer, refusal error) diagnostic.Diagnostic {
+	look := routeGetCommandInInstance(p.Addr, vrfDevice)
 	// Another route holds the prefix and the metric (occupiedRouteError), which
 	// only an IPv6 route meets.
 	if errors.Is(refusal, fs.ErrExist) {
-		look = routeShowCommand(p.Addr)
+		look = routeShowCommandInTable(p.Addr, tableID)
 	}
+	subject := peerSubject(instance, textbuf.StringAddr(p.Addr))
 	var tb textbuf.Buffer
-	tb.Str("gtsm: ").Addr(p.Addr).Str(": Ze could not install the host route carrying hop limit ").Uint(uint64(p.HopLimit)).
+	tb.Str("gtsm: ").Str(subject).Str(": Ze could not install the host route carrying hop limit ").Uint(uint64(p.HopLimit)).
 		Str(", so ICMP errors to this peer leave with the default hop limit (").Err(refusal).
 		Str("); ").Str(routeRetry).Str(look)
-	return routeDiagnostic(p, tb.String(), look)
+	return routeDiagnostic(subject, tb.String(), look)
 }
 
-// failedMoveDiagnostic names a peer that has its GTSM route although the kernel
-// refused the last write of it: the route was put back (install), or another
-// program wrote it. The hop limit is right, and the next hop can be an old one.
-// The report ends when a publication settles the route.
-func failedMoveDiagnostic(p Peer, refusal error) diagnostic.Diagnostic {
-	look := routeShowCommand(p.Addr)
+// failedMoveDiagnosticInInstance names a peer that has its GTSM route although
+// the kernel refused the last write of it: the route was put back (install), or
+// another program wrote it. The hop limit is right, and the next hop can be an
+// old one. The report ends when a publication settles the route.
+func failedMoveDiagnosticInInstance(instance string, tableID uint32, p Peer, refusal error) diagnostic.Diagnostic {
+	look := routeShowCommandInTable(p.Addr, tableID)
+	subject := peerSubject(instance, textbuf.StringAddr(p.Addr))
 	var tb textbuf.Buffer
-	tb.Str("gtsm: ").Addr(p.Addr).Str(": Ze could not write the host route again (").Err(refusal).
+	tb.Str("gtsm: ").Str(subject).Str(": Ze could not write the host route again (").Err(refusal).
 		Str("), so packets to this peer can keep an old next hop; ").Str(routeRetry).Str(look)
-	return routeDiagnostic(p, tb.String(), look)
+	return routeDiagnostic(subject, tb.String(), look)
 }
 
-func routeDiagnostic(p Peer, message, look string) diagnostic.Diagnostic {
+func routeDiagnostic(subject, message, look string) diagnostic.Diagnostic {
 	return diagnostic.Diagnostic{
 		Code:     CodeDoctorKernelState,
 		Severity: diagnostic.SeverityWarning,
 		Message:  message,
-		Path:     textbuf.StringAddr(p.Addr),
+		Path:     subject,
 		Fix:      look,
 	}
 }

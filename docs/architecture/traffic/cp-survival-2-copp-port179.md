@@ -68,27 +68,31 @@ no retry of its own.
 <!-- test: internal/plugins/copp/refused_policy_test.go TestRefusedCommitKeepsTheRunningPolicy, TestCommitRefusedForAnotherOwnersTableKeepsTheRunningPolicy, TestRefusedFirstPolicyLeavesNothing, TestStartWithoutAnAnswerKeepsThePolicyRegistered, TestCommitWithALostAnswerPutsTheRunningPolicyBack, TestRollbackInstallsThePolicyACommitLost, TestRefusedRollbackRegistersThePolicyItGoesBackTo -->
 <!-- test: internal/plugins/copp/queued_reason_test.go TestQueuedTextsNameTheReason -->
 
-### The neighbors come from the bgp root copp reads
+### The neighbors come from the bgp roots copp reads
 
-<!-- source: internal/plugins/copp/register.go -- bgpConfigRoot, ConfigReads -->
-<!-- source: internal/plugins/copp/config.go -- parseCoppSections -->
+<!-- source: internal/plugins/copp/register.go -- bgpConfigRoot, instanceBGPConfigRoot, ConfigReads -->
+<!-- source: internal/plugins/copp/config.go -- parseCoppSections, parseCoppSectionsWithLookup, parseInstanceNeighborSources -->
 <!-- source: internal/component/config/bgp_neighbor_sources.go -- BGPNeighborSources -->
 
 RFC 7454 Section 4 asks for an ACL that discards traffic to port 179 "sourced
 from an address not known or permitted to become a BGP neighbor". copp learns
-those addresses from the configuration, never from the reactor. It lists `bgp`
-under `ConfigReads`, not `ConfigRoots`: the engine delivers the `bgp` section beside
-`control-plane-protection` at start and whole on every reload that changes
-either root, and a configuration that holds only `bgp` does not load copp, so
-CoPP stays opt-in.
+those addresses from the configuration, never from the reactor. It lists both
+`bgp` and `network/instance/*/bgp` under `ConfigReads`, not `ConfigRoots`: the
+engine delivers the top-level `bgp` section and every configured named
+instance's `bgp` section beside `control-plane-protection` at start and whole
+on every reload that changes any of those roots, and a configuration that holds
+only `bgp` or `network/instance/*/bgp` does not load copp, so CoPP stays opt-in.
 
-The section is read by `config.BGPNeighborSources`, the one reader of a peer's
-`connection > remote` container, which the BGP config resolve and the
-reactor's peer parse also call. Each static peer becomes a host prefix of its
-remote address, and each dynamic group contributes its `range` entries. A `bgp`
-section the BGP parse would refuse refuses the CoPP policy too, because a set
-built from part of it would drop a configured neighbor. The reader lives in the
-config component because copp (`ze_copp`) does not depend on BGP (`ze_bgp`).
+Each `bgp` section (default and per-VRF) is read by `config.BGPNeighborSources`,
+the one reader of a peer's `connection > remote` container, which the BGP
+config resolve and the reactor's peer parse also call. Each static peer becomes
+a host prefix of its remote address, and each dynamic group contributes its
+`range` entries. A `bgp` section the BGP parse would refuse refuses the CoPP
+policy too, because a set built from part of it would drop a configured
+neighbor. The reader lives in the config component because copp (`ze_copp`)
+does not depend on BGP (`ze_bgp`). Both config-time verification
+(`buildCoppTablesFromTree`) and the doctor check (`expectedTable`) request the
+same `network/instance/*/bgp` sections alongside `bgp`.
 
 ### The chain policy is always accept
 
@@ -105,30 +109,42 @@ port only.
 
 ### The ACL: neighbors in, every other source out
 
-<!-- source: internal/plugins/copp/translate.go -- translatePolicy, neighborChainTerms, intervalElements -->
+<!-- source: internal/plugins/copp/translate.go -- translatePolicy, neighborChainTerms, instanceNeighborTerm, intervalElements -->
 <!-- source: internal/plugins/copp/config.go -- parseRateLimit -->
+<!-- test: internal/plugins/copp/vrf_copp_test.go TestCoppJudgesOneInstance -->
 
-The `input` base chain holds, in this order:
+When only the default instance configures BGP (zero named instances with a
+`bgp` block), `ze_copp` emits no VRF terms or per-instance sets, keeping the
+table byte-identical to a non-VRF router. When any named network instance
+configures a `bgp` block, the `input` base chain holds, in this order:
 
 | Term | Matches | Action |
 |------|---------|--------|
 | `established` | connection state established or related | accept |
 | `trusted-<prefix>` | TCP to a protected port from one `trusted-source` prefix (`/` and `:` written as `-`) | accept |
-| `bgp-neighbor-ipv4`, `bgp-neighbor-ipv6` | TCP to a protected port from a source in that family's neighbor set | jump to `bgp-neighbor` |
+| `bgp-neighbor-<instance>-ipv4`, `bgp-neighbor-<instance>-ipv6` | TCP arriving on `iifname <vrf>` to a protected port from a source in that instance's family neighbor set (emitted in sorted instance order) | jump to `bgp-neighbor` |
+| `unknown-source-drop-vrf` | TCP arriving on any VRF device (`iifkind "vrf"`) to a protected port, any source, any state | count, drop |
+| `bgp-neighbor-ipv4`, `bgp-neighbor-ipv6` | TCP to a protected port from a source in the default instance's family neighbor set | jump to `bgp-neighbor` |
 | `unknown-source-drop` | TCP to a protected port, any source, any state | count, drop |
 
-The neighbor sets are interval sets named `bgp-neighbor-ipv4` and
-`bgp-neighbor-ipv6`, one per family that has a neighbor. A dynamic group's range
-inside the range of another is folded into the wider one, because the kernel
-refuses overlapping intervals. A family with no neighbor gets no set and no term.
+The default neighbor sets are interval sets named `bgp-neighbor-ipv4` and
+`bgp-neighbor-ipv6`, and each named instance with BGP neighbors gets its own
+interval sets named `bgp-neighbor-<instance>-ipv4` and
+`bgp-neighbor-<instance>-ipv6`, one per family that has a neighbor. A dynamic
+group's range inside the range of another is folded into the wider one, because
+the kernel refuses overlapping intervals. A family with no neighbor gets no set
+and no term. `unknown-source-drop-vrf` stands ahead of the default-instance
+neighbor terms so an unknown or cross-VRF source arriving on a VRF device is
+dropped and counted before it can match a default-instance neighbor set or
+spend the shared rate budget.
 
-The regular chain `bgp-neighbor` holds the limiter, when `rate` is set, then an
-accept. One limiter serves both families, so `rate` is one budget for all
-neighbors, as the operator wrote it. Only a source the input chain found in a
-neighbor set reaches it, so a flood from an unknown source is dropped before it
-can spend the neighbors' budget (RFC 7454 Section 4: "In addition to strict
-filtering, rate-limiting MAY be configured for accepted BGP traffic."). A
-`trusted-source` never meets the limiter.
+The single regular chain `bgp-neighbor` holds the limiter, when `rate` is set,
+then an accept. One limiter serves both families and all network instances, so
+`rate` is one budget for all neighbors, as the operator wrote it. Only a source
+the input chain found in a neighbor set reaches it, so a flood from an unknown
+source is dropped before it can spend the neighbors' budget (RFC 7454 Section
+4: "In addition to strict filtering, rate-limiting MAY be configured for
+accepted BGP traffic."). A `trusted-source` never meets the limiter.
 
 `rate` is optional. Without it the table carries the ACL and no limiter.
 `over-limit-policy` rides the limiter, as the nftables limiter and its inversion

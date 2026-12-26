@@ -23,14 +23,16 @@ func PublishedForTest() bool {
 func KeepFromKernelForTest() (restore func()) {
 	mu.Lock()
 	defer mu.Unlock()
-	apply, list, held, publish := applyRoutes, listRoutes, filterHeld, publishFilter
+	apply, list, applyTable, listTable, held, publish := applyRoutes, listRoutes, applyRoutesInTable, listRoutesInTable, filterHeld, publishFilter
 	applyRoutes = func([]Peer, []Peer) error { return nil }
 	listRoutes = func() ([]Peer, error) { return nil, nil }
+	applyRoutesInTable = func(uint32, string, []Peer, []Peer) error { return nil }
+	listRoutesInTable = func(uint32) ([]Peer, error) { return nil, nil }
 	filterHeld = func() (bool, error) { return false, nil }
 	publishFilter = func([]firewall.Table) error { return nil }
 	return func() {
 		mu.Lock()
 		defer mu.Unlock()
-		applyRoutes, listRoutes, filterHeld, publishFilter = apply, list, held, publish
+		applyRoutes, listRoutes, applyRoutesInTable, listRoutesInTable, filterHeld, publishFilter = apply, list, applyTable, listTable, held, publish
 	}
 }

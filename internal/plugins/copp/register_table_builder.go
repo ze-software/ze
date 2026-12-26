@@ -50,7 +50,7 @@ func buildCoppTablesFromTree(tree *config.Tree) ([]firewall.Table, error) {
 		return nil, nil
 	}
 
-	sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), []string{configRoot, bgpConfigRoot, policycomp.RootName})
+	sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), []string{configRoot, bgpConfigRoot, instanceBGPConfigRoot, policycomp.RootName})
 	if err != nil {
 		return nil, err
 	}
