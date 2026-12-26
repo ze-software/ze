@@ -1,0 +1,33 @@
+# Test: LDP label bindings leave a winning BGP-LU route in VPP untouched while
+#       decorating an eligible static positive-control route.
+#
+# Question: when BGP labeled-unicast (`10.30.0.0/24` label 100) and `static`
+# (`10.31.0.0/24`) are programmed into VPP by `fib-vpp` beside `ldp`, and
+# remote LDP FEC-to-label bindings arrive over the daemon bus on
+# `(mpls-fib, label-binding)` for both prefixes (`10.30.0.0/24 -> 200`,
+# `10.31.0.0/24 -> 201`), does VPP receive `[201]` for `10.31.0.0/24` while
+# keeping `10.30.0.0/24` at `[100]` with zero label-200 writes or deletes?
+# Why a unit test cannot decide it: unit tests drive `sysrib` or `fib-vpp` in
+# isolation; only a full daemon run against `le test vpp stub` exercises real
+# BGP-LU ingest, static + connected resolution, bus delivery of
+# `(mpls-fib, label-binding)` into `sysrib`, and `fib-vpp` programming VPP.
+#
+# VALIDATES: spec-fib-vpp-enabled-and-batching-leaves AC-2 -- BGP-LU selected
+#            route in VPP stays untouched under LDP label bindings while an
+#            eligible static control prefix receives its LDP label.
+# PREVENTS:  LDP bindings overwriting an already-labeled BGP-LU route in VPP,
+#            or a vacuous check where `(mpls-fib, label-binding)` never reaches
+#            `sysrib` -> `fib-vpp` -> VPP (caught by the `10.31.0.0/24 -> 201`
+#            positive control).
+
+option=needs-linux
+
+tmpfs=peer-script:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=update:value=send-route:prefix=10.30.0.0/24:next-hop=10.0.0.1:origin-as=65001:label=100
+EOF_PEER
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-mpls-push-keeps-selected-route $PORT:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: fib-vpp preserved BGP-LU 10\.30\.0\.0/24 \[100\] while LDP decorated static 10\.31\.0\.0/24 \[201\]

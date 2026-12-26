@@ -1,0 +1,35 @@
+# Test: `fib { vpp { batch-size 2; batch-interval-ms 20; } }` validates and
+#       programs announced BGP routes through `fib-vpp` into the VPP stub and
+#       `show fib vpp | json` with zero error logs.
+#
+# Question: when an operator configures `fib { vpp { batch-size 2;
+# batch-interval-ms 20; } }` and runs `ze start` with 4 BGP routes against the
+# VPP stub, does `ze config validate` accept the config, does `fib-vpp`'s
+# batching worker program all 4 prefixes into VPP (`ip_route_add_del_v2`), and
+# does `show fib vpp | json` report every prefix cleanly with zero errors?
+# Why a unit test cannot decide it: unit tests exercise `parseFibVPPConfig` and
+# `fibVPP.run` against fake channels; only a full daemon run against `le test
+# vpp stub` proves YANG + config validation, Stage 2 startup wiring, `sysrib`
+# best-change delivery through the batcher to GoVPP, and live `show fib vpp`.
+#
+# VALIDATES: spec-fib-vpp-enabled-and-batching-leaves AC-7 -- end-to-end
+#            validation, VPP stub programming, and `show fib vpp` reporting
+#            with `fib { vpp { batch-size 2; batch-interval-ms 20; } }`.
+# PREVENTS:  `fib-vpp` rejecting `batch-size`/`batch-interval-ms` at daemon
+#            start, dropping routes across chunk boundaries in the live daemon,
+#            or deadlocking `show fib vpp` while routes flush.
+
+option=needs-linux
+
+tmpfs=peer-script:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=update:value=send-route:prefix=10.20.0.0/24:next-hop=10.0.0.1:origin-as=65001
+option=update:value=send-route:prefix=10.21.0.0/24:next-hop=10.0.0.1:origin-as=65001
+option=update:value=send-route:prefix=10.22.0.0/24:next-hop=10.0.0.1:origin-as=65001
+option=update:value=send-route:prefix=10.23.0.0/24:next-hop=10.0.0.1:origin-as=65001
+EOF_PEER
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-fib-batching $PORT $PORT2:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: fib-vpp batching validated, programmed 4 BGP prefixes into stub, and reported all 4 via show fib vpp
