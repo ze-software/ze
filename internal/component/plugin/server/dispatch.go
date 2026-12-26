@@ -140,8 +140,9 @@ func (s *Server) dispatchPluginRPCContext(ctx context.Context, proc *process.Pro
 }
 
 const (
-	replyKindError  = "error"
-	replyKindResult = "result"
+	replyKindError    = "error"
+	replyKindResult   = "result"
+	unknownPluginName = "unknown-plugin"
 )
 
 // isClosedConnErr reports whether err indicates the peer connection or pipe is
@@ -194,7 +195,7 @@ func (s *Server) noteReplyDeliveryFailure(proc *process.Process, method, operati
 	}
 	displayName := pluginName
 	if displayName == "" {
-		displayName = "unknown-plugin"
+		displayName = unknownPluginName
 	}
 	if s.replySessionEnded(proc, err) {
 		// refuse-by-default: guards handleSingleProcessCommandsRPC -- connection closed or plugin/server stopping; process supervision reports plugin exit
@@ -385,52 +386,68 @@ func (s *Server) emitEvent(emitter *process.Process, params json.RawMessage) (*r
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid emit-event params: ").Err(err).String()}
 	}
+	resolved, err := enforceEndpointNetworkInstanceJSON(emitter, params, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
 	return s.emitEventInput(emitter, input)
 }
 
 // emitEventInput shares the decoded queue-only producer with applied admission.
 // It keeps the event body from being decoded and allocated twice.
 func (s *Server) emitEventInput(emitter *process.Process, input rpc.EmitEventInput) (*rpc.EmitEventOutput, error) {
-	delivered, err := s.deliverEvent(emitter, input.Namespace, input.EventType, input.Direction, input.PeerAddress, input.Event)
+	delivered, err := s.deliverEventInInstance(emitter, input.NetworkInstance, input.Namespace, input.EventType, input.Direction, input.PeerAddress, input.Event)
 	if err != nil {
 		return nil, err
 	}
 	return &rpc.EmitEventOutput{Delivered: delivered}, nil
 }
 
-// deliverEvent is the core emit-event logic shared by JSON and typed paths.
-// Payload semantics:
-//   - A nil payload is valid (signal events, registered via
-//     events.RegisterSignal).
-//   - An `any`-typed payload from engine code is passed through to engine
-//     subscribers directly and marshaled to JSON lazily only when at least
-//     one plugin-process subscriber exists.
-//   - A `string` payload (emitted via plugin RPC) is the JSON form;
-//     engine-side typed subscribers receive the unmarshaled Go value if the
-//     event has a registered payload type, otherwise the raw string. A typed
-//     payload that does not decode refuses the emit, whoever subscribes, and
-//     reaches nobody (refuseUndecodedPayload).
-//
-// Ordinary emission excludes the emitting process to prevent self-delivery
-// loops. Applied emission refuses a matching self subscription before delivery.
+// deliverEvent is the core emit-event logic shared by JSON and typed paths
+// for the default network instance.
 func (s *Server) deliverEvent(emitter *process.Process, namespace, eventType, direction, peerAddress string, payload any) (int, error) {
-	return s.deliverEventWithContext(context.Background(), emitter, namespace, eventType, direction, peerAddress, payload)
+	return s.deliverEventWithContextInInstance(context.Background(), emitter, "", namespace, eventType, direction, peerAddress, payload)
+}
+
+// deliverEventInInstance is deliverEvent scoped to networkInstance.
+func (s *Server) deliverEventInInstance(emitter *process.Process, networkInstance, namespace, eventType, direction, peerAddress string, payload any) (int, error) {
+	return s.deliverEventWithContextInInstance(context.Background(), emitter, networkInstance, namespace, eventType, direction, peerAddress, payload)
 }
 
 func (s *Server) deliverEventWithContext(ctx context.Context, emitter *process.Process, namespace, eventType, direction, peerAddress string, payload any) (int, error) {
+	return s.deliverEventWithContextInInstance(ctx, emitter, "", namespace, eventType, direction, peerAddress, payload)
+}
+
+func (s *Server) deliverEventWithContextInInstance(ctx context.Context, emitter *process.Process, networkInstance, namespace, eventType, direction, peerAddress string, payload any) (int, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return s.deliverEventCaptured(ctx, emitter, namespace, eventType, direction, peerAddress, payload, nil)
+	return s.deliverEventCapturedInInstance(ctx, emitter, networkInstance, namespace, eventType, direction, peerAddress, payload, nil)
 }
 
-// deliverEventCaptured is the same delivery producer. Applied emission captures
-// its exact process/connection and one buffered application result per receiver;
-// ordinary emission keeps the original queue-only behavior.
-func (s *Server) deliverEventCaptured(ctx context.Context, emitter *process.Process, namespace, eventType, direction, peerAddress string, payload any, capture *eventEmissionCapture) (int, error) {
+func filterProcsForInstance(procs []*process.Process, normInstance string) []*process.Process {
+	if len(procs) == 0 {
+		return procs
+	}
+	kept := procs[:0]
+	for _, proc := range procs {
+		if procPermittedForInstance(proc, normInstance) {
+			kept = append(kept, proc)
+		}
+	}
+	return kept
+}
+
+// deliverEventCapturedInInstance is the same delivery producer scoped to
+// networkInstance. Applied emission captures its exact process/connection and
+// one buffered application result per receiver; ordinary emission keeps the
+// original queue-only behavior.
+func (s *Server) deliverEventCapturedInInstance(ctx context.Context, emitter *process.Process, networkInstance, namespace, eventType, direction, peerAddress string, payload any, capture *eventEmissionCapture) (int, error) {
 	if namespace == "" || eventType == "" {
 		return 0, &rpc.RPCCallError{Message: "emit-event requires namespace and event-type"}
 	}
+	normInstance := normalizePeerInstance(networkInstance)
 
 	var msgBuf textbuf.Buffer
 	busMsg := msgBuf.Str(namespace).Byte(':').Str(eventType).String()
@@ -542,7 +559,7 @@ func (s *Server) deliverEventCaptured(ctx context.Context, emitter *process.Proc
 	// event has no peer" must never be the same answer (ai/rules/evidence.md).
 	var procs []*process.Process
 	if peerAddress == "" {
-		procs = s.subscriptions.getMatching(nsID, etID, dirID, "", "")
+		procs = filterProcsForInstance(s.subscriptions.getMatching(nsID, etID, dirID, "", ""), normInstance)
 		if capture != nil && slices.Contains(procs, emitter) {
 			return 0, eventAppliedSelfRefusal()
 		}
@@ -553,18 +570,18 @@ func (s *Server) deliverEventCaptured(ctx context.Context, emitter *process.Proc
 		} else {
 			procs = filterReceiversByCompiledSender(s.DeliveryGraph().Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
 		}
-	} else if g := s.DeliveryGraph(); stampedSender != "" && g.Compiled() != nil && g.Compiled().Filter(stampedSender) != nil && !g.PeerDeclaresSend(peerAddress, nsID, etID) {
+	} else if g := s.DeliveryGraph(); stampedSender != "" && g.Compiled() != nil && g.Compiled().Filter(stampedSender) != nil && !g.PeerDeclaresSendInInstance(normInstance, peerAddress, nsID, etID) {
 		// Endpoint-emitted peer-scoped events (such as bgp:rpki from bgp-rpki
 		// and bgp:update-rpki from bgp-rpki-decorator) are sent by the endpoint,
 		// not by the peer participant. Route them through the endpoint's compiled
 		// bus edges while keeping each subscriber's peer filter intact.
-		procs = s.subscriptions.getMatching(nsID, etID, dirID, peerAddress, "")
+		procs = filterProcsForInstance(s.subscriptions.getMatching(nsID, etID, dirID, peerAddress, ""), normInstance)
 		if capture != nil && slices.Contains(procs, emitter) {
 			return 0, eventAppliedSelfRefusal()
 		}
 		procs = filterReceiversByCompiledSender(g.Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
 	} else {
-		procs = s.PeerScopedProcs(nsID, etID, dirID, peerAddress, "")
+		procs = s.PeerScopedProcsInInstance(normInstance, nsID, etID, dirID, peerAddress, "")
 		if stampedSender == "" {
 			procs = filterReceiversByInboundTags(s.DeliveryGraph().Compiled(), nsID, etID, payload, procs)
 		} else {
@@ -797,10 +814,20 @@ func (s *Server) dispatchPluginRPCDirect(ctx context.Context, proc *process.Proc
 	return nil, &rpc.RPCCallError{Message: tb.Str("unknown method: ").Str(method).String()}
 }
 
-// handleUpdateRouteSelResultDirect handles the complete typed-selector answer.
-// Reuses the existing Dispatch path by stringifying the selector for the peer field.
+// handleUpdateRouteSelResultDirect handles the complete typed-selector answer
+// for the default network instance.
 func (s *Server) handleUpdateRouteSelResultDirect(ctx context.Context, proc *process.Process, sel *selector.Selector, command string, meta map[string]any, sourcePolicyEpoch uint64) (*rpc.UpdateRouteOutput, error) {
+	return s.handleUpdateRouteSelResultDirectInInstance(ctx, proc, "", sel, command, meta, sourcePolicyEpoch)
+}
+
+// handleUpdateRouteSelResultDirectInInstance handles the complete
+// typed-selector answer scoped to networkInstance (enforcing endpoint pinning).
+func (s *Server) handleUpdateRouteSelResultDirectInInstance(ctx context.Context, proc *process.Process, networkInstance string, sel *selector.Selector, command string, meta map[string]any, sourcePolicyEpoch uint64) (*rpc.UpdateRouteOutput, error) {
 	if err := proc.RequirePeerDeclarations(); err != nil {
+		return nil, err
+	}
+	resolvedInstance, err := enforceEndpointNetworkInstance(proc, networkInstance)
+	if err != nil {
 		return nil, err
 	}
 	if err := validateUpdateRouteSubcommand(command); err != nil {
@@ -817,6 +844,7 @@ func (s *Server) handleUpdateRouteSelResultDirect(ctx context.Context, proc *pro
 		Peer:              peer,
 		Meta:              meta,
 		SourcePolicyEpoch: sourcePolicyEpoch,
+		NetworkInstance:   resolvedInstance,
 		// After passing the bgp:update bus send gate above, dispatch internally
 		// under ReservedInternalRPCIdentity so a send allow-list holding only
 		// bgp:update works without also requiring "cli:send bgp" (Q-T4(b), S36).
@@ -901,20 +929,24 @@ func internalPluginIdentity(pluginName string) string {
 // It routes an exact registered plugin command with pre-tokenized args, avoiding
 // command-string tokenization for runtime data while preserving dispatch-command output.
 func (s *Server) dispatchCommandArgs(ctx context.Context, proc *process.Process, command string, args []string, peer string) (*rpc.DispatchCommandOutput, error) {
-	resp, err := s.dispatchCommandArgsResponse(ctx, proc, command, args, peer)
+	return s.dispatchCommandArgsInInstance(ctx, proc, "", command, args, peer)
+}
+
+// dispatchCommandArgsInInstance is dispatchCommandArgs scoped to networkInstance.
+func (s *Server) dispatchCommandArgsInInstance(ctx context.Context, proc *process.Process, networkInstance, command string, args []string, peer string) (*rpc.DispatchCommandOutput, error) {
+	resp, err := s.dispatchCommandArgsResponseInInstance(ctx, proc, networkInstance, command, args, peer)
 	if err != nil && resp == nil {
 		return nil, err
 	}
 	return responseToDispatchOutput(resp), err
 }
 
-// dispatchCommandArgsResponse is the core dispatch-command-args logic, and it
-// answers with the response the dispatcher produced rather than its wire
-// projection. The record path needs it unprojected: a generator payload is
-// walked once, so projecting it consumes the rows the records would carry
-// (Records, internal/component/plugin/types.go).
-func (s *Server) dispatchCommandArgsResponse(ctx context.Context, proc *process.Process, command string, args []string, peer string) (*plugin.Response, error) {
+func (s *Server) dispatchCommandArgsResponseInInstance(ctx context.Context, proc *process.Process, networkInstance, command string, args []string, peer string) (*plugin.Response, error) {
 	if err := proc.RequirePeerDeclarations(); err != nil {
+		return nil, err
+	}
+	resolvedInstance, err := enforceEndpointNetworkInstance(proc, networkInstance)
+	if err != nil {
 		return nil, err
 	}
 	// The bare command is what the bus permission of the plugin names, what the
@@ -943,6 +975,7 @@ func (s *Server) dispatchCommandArgsResponse(ctx context.Context, proc *process.
 		BusCLIMessage:       matchMsg,
 		BusCLIReportMessage: reportMsg,
 		Instance:            instance,
+		NetworkInstance:     resolvedInstance,
 	}
 	// The typed path bypasses Dispatch. Only the accounting copy is rendered;
 	// policy and forwarding continue to receive the original argument slice.
@@ -984,7 +1017,12 @@ func (s *Server) dispatchCommandArgsResponse(ctx context.Context, proc *process.
 // DirectBridge transports. The returned output retains any accepted lifecycle
 // action until the consuming transport completes delivery.
 func (s *Server) dispatchCommand(ctx context.Context, proc *process.Process, command string) (*rpc.DispatchCommandOutput, error) {
-	resp, err := s.dispatchCommandResponse(ctx, proc, command)
+	return s.dispatchCommandInInstance(ctx, proc, "", command)
+}
+
+// dispatchCommandInInstance is dispatchCommand scoped to networkInstance.
+func (s *Server) dispatchCommandInInstance(ctx context.Context, proc *process.Process, networkInstance, command string) (*rpc.DispatchCommandOutput, error) {
+	resp, err := s.dispatchCommandResponseInInstance(ctx, proc, networkInstance, command)
 	if err != nil && resp == nil {
 		return nil, err
 	}
@@ -1003,7 +1041,7 @@ func (s *Server) dispatchCommand(ctx context.Context, proc *process.Process, com
 // is the same boundary the socket keeps, where the action runs after the whole
 // sequence is written (serveEngineOpJSON, dispatch_registry.go).
 func (s *Server) dispatchCommandAnswer(ctx context.Context, proc *process.Process, command string) (*rpc.Answer, error) {
-	resp, err := s.dispatchCommandResponse(ctx, proc, command)
+	resp, err := s.dispatchCommandResponseInInstance(ctx, proc, "", command)
 	if err != nil {
 		return nil, err
 	}
@@ -1015,15 +1053,16 @@ func (s *Server) dispatchCommandAnswer(ctx context.Context, proc *process.Proces
 	return answer, nil
 }
 
-// dispatchCommandResponse is the core dispatch-command logic, and it answers
-// with the response the dispatcher produced rather than its wire projection.
-// See dispatchCommandArgsResponse for why the record path needs it unprojected.
-func (s *Server) dispatchCommandResponse(ctx context.Context, proc *process.Process, command string) (*plugin.Response, error) {
-	return s.dispatchCommandPeerResponse(ctx, proc, command, 0, 0, 0, 0)
+func (s *Server) dispatchCommandResponseInInstance(ctx context.Context, proc *process.Process, networkInstance, command string) (*plugin.Response, error) {
+	return s.dispatchCommandPeerResponseInInstance(ctx, proc, networkInstance, command, 0, 0, 0, 0)
 }
 
-func (s *Server) dispatchCommandPeerResponse(ctx context.Context, proc *process.Process, command string, owner, connection, destinationOwner, destinationSession uint64) (*plugin.Response, error) {
+func (s *Server) dispatchCommandPeerResponseInInstance(ctx context.Context, proc *process.Process, networkInstance, command string, owner, connection, destinationOwner, destinationSession uint64) (*plugin.Response, error) {
 	if err := proc.RequirePeerDeclarations(); err != nil {
+		return nil, err
+	}
+	resolvedInstance, err := enforceEndpointNetworkInstance(proc, networkInstance)
+	if err != nil {
 		return nil, err
 	}
 	// A bus permission names the bare command of an instance form.
@@ -1050,6 +1089,7 @@ func (s *Server) dispatchCommandPeerResponse(ctx context.Context, proc *process.
 		Sender:              sender,
 		BusCLIMessage:       cliMsg,
 		BusCLIReportMessage: cliMsg,
+		NetworkInstance:     resolvedInstance,
 	}
 
 	resp, dispatchErr := s.dispatcher.Dispatch(cmdCtx, command)

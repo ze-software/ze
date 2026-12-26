@@ -37,6 +37,7 @@ func appendFilterResultText(buf []byte, peer *plugin.PeerInfo, result bgpfilter.
 	buf = strconv.AppendUint(buf, msgID, 10)
 	buf = appendSourcePolicyEpochText(buf, sourcePolicyEpoch)
 	buf = appendSourceReceiptText(buf, sourceReceipt)
+	buf = appendNetworkInstanceText(buf, peer.NetworkInstance)
 	buf = appendPeerOwnerText(buf, peer.PeerOwner)
 	buf = appendConnectionIDText(buf, peer.ConnectionID)
 
@@ -428,6 +429,7 @@ func appendStateChangeText(buf []byte, peer *plugin.PeerInfo, state rpc.SessionS
 	buf = appendRemoteASText(buf, peer.PeerAS)
 	buf = append(buf, " state "...)
 	buf = state.AppendTo(buf)
+	buf = appendNetworkInstanceText(buf, peer.NetworkInstance)
 	buf = appendPeerOwnerText(buf, peer.PeerOwner)
 	buf = appendConnectionIDText(buf, peer.ConnectionID)
 	if reason != "" {

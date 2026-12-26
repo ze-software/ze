@@ -18,6 +18,15 @@ import (
 // ErrNoReactor is returned by protocol-specific methods when no reactor is registered.
 var ErrNoReactor = errors.New("no reactor loaded")
 
+// ErrUnsupportedNetworkInstance is returned when a caller addresses a named
+// network instance on a Coordinator whose attached BGP reactor does not
+// implement multi-VRF routing.
+var ErrUnsupportedNetworkInstance = errors.New("reactor does not support non-default network instance")
+
+func unsupportedNetworkInstanceError(op, instance string) error {
+	return fmt.Errorf("%s: network-instance %q: %w", op, instance, ErrUnsupportedNetworkInstance)
+}
+
 // Coordinator manages protocol reactors and shared plugin state.
 // It holds the config tree, lifecycle signaling, and a registry of named
 // protocol reactors. Protocol-specific methods delegate to the appropriate
@@ -301,6 +310,32 @@ func (c *Coordinator) Peers() []PeerInfo {
 	return nil
 }
 
+// PeersInInstance returns information about peers configured in the given
+// network instance ("" or "default" = default). When the attached reactor does
+// not implement ReactorInstanceIntrospector, Peers() is filtered by each peer's
+// normalized NetworkInstance.
+func (c *Coordinator) PeersInInstance(networkInstance string) []PeerInfo {
+	r := c.getReactor()
+	if r == nil {
+		return nil
+	}
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstanceIntrospector); ok {
+		return ir.PeersInInstance(inst)
+	}
+	all := r.Peers()
+	if len(all) == 0 {
+		return nil
+	}
+	var filtered []PeerInfo
+	for i := range all {
+		if normalizeCapabilityInstance(all[i].NetworkInstance) == inst {
+			filtered = append(filtered, all[i])
+		}
+	}
+	return filtered
+}
+
 // Stats returns reactor-level statistics.
 func (c *Coordinator) Stats() ReactorStats {
 	if r := c.getReactor(); r != nil {
@@ -337,58 +372,151 @@ func (c *Coordinator) Stop() {
 // TeardownPeer closes a peer session with the NOTIFICATION code, subcode and
 // Data field an operator named.
 func (c *Coordinator) TeardownPeer(addr netip.Addr, code, subcode uint8, data []byte) error {
-	if r := c.getReactor(); r != nil {
-		return r.TeardownPeer(addr, code, subcode, data)
+	return c.TeardownPeerInInstance("", addr, code, subcode, data)
+}
+
+// TeardownPeerInInstance closes a peer session in networkInstance ("" or
+// "default" = default), keeping reactors["bgp"] single-entry.
+func (c *Coordinator) TeardownPeerInInstance(networkInstance string, addr netip.Addr, code, subcode uint8, data []byte) error {
+	r := c.getReactor()
+	if r == nil {
+		return ErrNoReactor
 	}
-	return ErrNoReactor
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstancePeerController); ok {
+		return ir.TeardownPeerInInstance(inst, addr, code, subcode, data)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("teardown peer", inst)
+	}
+	return r.TeardownPeer(addr, code, subcode, data)
 }
 
 // DisablePeer holds a peer administratively down.
 func (c *Coordinator) DisablePeer(addr netip.Addr, shutdownMsg string) error {
-	if r := c.getReactor(); r != nil {
-		return r.DisablePeer(addr, shutdownMsg)
+	return c.DisablePeerInInstance("", addr, shutdownMsg)
+}
+
+// DisablePeerInInstance holds a peer administratively down in networkInstance.
+func (c *Coordinator) DisablePeerInInstance(networkInstance string, addr netip.Addr, shutdownMsg string) error {
+	r := c.getReactor()
+	if r == nil {
+		return ErrNoReactor
 	}
-	return ErrNoReactor
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstancePeerController); ok {
+		return ir.DisablePeerInInstance(inst, addr, shutdownMsg)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("disable peer", inst)
+	}
+	return r.DisablePeer(addr, shutdownMsg)
 }
 
 // EnablePeer releases a peer's administrative hold.
 func (c *Coordinator) EnablePeer(addr netip.Addr) error {
-	if r := c.getReactor(); r != nil {
-		return r.EnablePeer(addr)
+	return c.EnablePeerInInstance("", addr)
+}
+
+// EnablePeerInInstance releases a peer's administrative hold in networkInstance.
+func (c *Coordinator) EnablePeerInInstance(networkInstance string, addr netip.Addr) error {
+	r := c.getReactor()
+	if r == nil {
+		return ErrNoReactor
 	}
-	return ErrNoReactor
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstancePeerController); ok {
+		return ir.EnablePeerInInstance(inst, addr)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("enable peer", inst)
+	}
+	return r.EnablePeer(addr)
 }
 
 // PausePeer pauses reading from a specific peer's session.
 func (c *Coordinator) PausePeer(ctx context.Context, addr netip.Addr, owner, connection uint64) error {
-	if r := c.getReactor(); r != nil {
-		return r.PausePeer(ctx, addr, owner, connection)
+	return c.PausePeerInInstance(ctx, "", addr, owner, connection)
+}
+
+// PausePeerInInstance pauses reading from a peer's session in networkInstance.
+func (c *Coordinator) PausePeerInInstance(ctx context.Context, networkInstance string, addr netip.Addr, owner, connection uint64) error {
+	r := c.getReactor()
+	if r == nil {
+		return ErrNoReactor
 	}
-	return ErrNoReactor
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstancePeerController); ok {
+		return ir.PausePeerInInstance(ctx, inst, addr, owner, connection)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("pause peer", inst)
+	}
+	return r.PausePeer(ctx, addr, owner, connection)
 }
 
 // ResumePeer resumes reading from a specific peer's session.
 func (c *Coordinator) ResumePeer(ctx context.Context, addr netip.Addr, owner, connection uint64) error {
-	if r := c.getReactor(); r != nil {
-		return r.ResumePeer(ctx, addr, owner, connection)
+	return c.ResumePeerInInstance(ctx, "", addr, owner, connection)
+}
+
+// ResumePeerInInstance resumes reading from a peer's session in networkInstance.
+func (c *Coordinator) ResumePeerInInstance(ctx context.Context, networkInstance string, addr netip.Addr, owner, connection uint64) error {
+	r := c.getReactor()
+	if r == nil {
+		return ErrNoReactor
 	}
-	return ErrNoReactor
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstancePeerController); ok {
+		return ir.ResumePeerInInstance(ctx, inst, addr, owner, connection)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("resume peer", inst)
+	}
+	return r.ResumePeer(ctx, addr, owner, connection)
 }
 
 // AddDynamicPeer adds a peer from a YANG-parsed config tree.
 func (c *Coordinator) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
-	if r := c.getReactor(); r != nil {
-		return r.AddDynamicPeer(addr, tree)
+	return c.AddDynamicPeerInInstance("", addr, tree)
+}
+
+// AddDynamicPeerInInstance adds a peer from a YANG-parsed config tree in
+// networkInstance.
+func (c *Coordinator) AddDynamicPeerInInstance(networkInstance string, addr netip.Addr, tree map[string]any) error {
+	r := c.getReactor()
+	if r == nil {
+		return ErrNoReactor
 	}
-	return ErrNoReactor
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstancePeerController); ok {
+		return ir.AddDynamicPeerInInstance(inst, addr, tree)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("add dynamic peer", inst)
+	}
+	return r.AddDynamicPeer(addr, tree)
 }
 
 // RemovePeer removes a peer by address.
 func (c *Coordinator) RemovePeer(addr netip.Addr) error {
-	if r := c.getReactor(); r != nil {
-		return r.RemovePeer(addr)
+	return c.RemovePeerInInstance("", addr)
+}
+
+// RemovePeerInInstance removes a peer by address in networkInstance.
+func (c *Coordinator) RemovePeerInInstance(networkInstance string, addr netip.Addr) error {
+	r := c.getReactor()
+	if r == nil {
+		return ErrNoReactor
 	}
-	return ErrNoReactor
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstancePeerController); ok {
+		return ir.RemovePeerInInstance(inst, addr)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("remove peer", inst)
+	}
+	return r.RemovePeer(addr)
 }
 
 // FlushForwardPool blocks until all forward pool workers have drained.
@@ -401,10 +529,24 @@ func (c *Coordinator) FlushForwardPool(ctx context.Context) error {
 
 // FlushForwardPoolPeer blocks until the forward pool worker for a specific peer has drained.
 func (c *Coordinator) FlushForwardPoolPeer(ctx context.Context, addr string) error {
-	if r := c.getReactor(); r != nil {
-		return r.FlushForwardPoolPeer(ctx, addr)
+	return c.FlushForwardPoolPeerInInstance(ctx, "", addr)
+}
+
+// FlushForwardPoolPeerInInstance blocks until the forward pool worker for a
+// peer in networkInstance has drained.
+func (c *Coordinator) FlushForwardPoolPeerInInstance(ctx context.Context, networkInstance, addr string) error {
+	r := c.getReactor()
+	if r == nil {
+		return ErrNoReactor
 	}
-	return ErrNoReactor
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstancePeerController); ok {
+		return ir.FlushForwardPoolPeerInInstance(ctx, inst, addr)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("flush forward pool peer", inst)
+	}
+	return r.FlushForwardPoolPeer(ctx, addr)
 }
 
 // DrainPeerSync blocks until every Established peer has finished initial route
@@ -443,26 +585,72 @@ func (c *Coordinator) SignalPluginStartupComplete() error {
 
 // SignalPeerAPIReady signals that a peer-specific API initialization is complete. No-op without reactor.
 func (c *Coordinator) SignalPeerAPIReady(ctx context.Context, peerAddr string, sender Sender, initialReplay uint64) error {
-	if r := c.getReactor(); r != nil {
-		return r.SignalPeerAPIReady(ctx, peerAddr, sender, initialReplay)
+	return c.SignalPeerAPIReadyInInstance(ctx, "", peerAddr, sender, initialReplay)
+}
+
+// SignalPeerAPIReadyInInstance signals peer-specific API readiness within
+// networkInstance. No-op without reactor.
+func (c *Coordinator) SignalPeerAPIReadyInInstance(ctx context.Context, networkInstance, peerAddr string, sender Sender, initialReplay uint64) error {
+	r := c.getReactor()
+	if r == nil {
+		return nil
 	}
-	return nil
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstanceStartupCoordinator); ok {
+		return ir.SignalPeerAPIReadyInInstance(ctx, inst, peerAddr, sender, initialReplay)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("signal peer API ready", inst)
+	}
+	return r.SignalPeerAPIReady(ctx, peerAddr, sender, initialReplay)
 }
 
 // SetPeerUpBarrier declares how many barrier plugins a peer's peer-up event is
 // being delivered to. No-op without reactor.
 func (c *Coordinator) SetPeerUpBarrier(peerAddr string, expected int) {
-	if r := c.getReactor(); r != nil {
-		r.SetPeerUpBarrier(peerAddr, expected)
+	c.SetPeerUpBarrierInInstance("", peerAddr, expected)
+}
+
+// SetPeerUpBarrierInInstance declares the peer-up barrier count for a peer in
+// networkInstance. No-op without reactor.
+func (c *Coordinator) SetPeerUpBarrierInInstance(networkInstance, peerAddr string, expected int) {
+	r := c.getReactor()
+	if r == nil {
+		return
 	}
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstanceStartupCoordinator); ok {
+		ir.SetPeerUpBarrierInInstance(inst, peerAddr, expected)
+		return
+	}
+	if inst != "" {
+		return
+	}
+	r.SetPeerUpBarrier(peerAddr, expected)
 }
 
 // SignalPeerUpBarrier records that one barrier plugin has taken delivery of a
 // peer's peer-up event. No-op without reactor.
 func (c *Coordinator) SignalPeerUpBarrier(peerAddr string) {
-	if r := c.getReactor(); r != nil {
-		r.SignalPeerUpBarrier(peerAddr)
+	c.SignalPeerUpBarrierInInstance("", peerAddr)
+}
+
+// SignalPeerUpBarrierInInstance records one barrier delivery for a peer in
+// networkInstance. No-op without reactor.
+func (c *Coordinator) SignalPeerUpBarrierInInstance(networkInstance, peerAddr string) {
+	r := c.getReactor()
+	if r == nil {
+		return
 	}
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstanceStartupCoordinator); ok {
+		ir.SignalPeerUpBarrierInInstance(inst, peerAddr)
+		return
+	}
+	if inst != "" {
+		return
+	}
+	r.SignalPeerUpBarrier(peerAddr)
 }
 
 // --- ReactorCacheCoordinator ---
@@ -506,9 +694,22 @@ func (c *Coordinator) UnregisterCacheConsumer(name string) {
 // ForwardUpdatesDirect forwards cached UPDATEs to explicit destinations.
 // Returns ErrNoReactor when no BGP reactor is registered.
 func (c *Coordinator) ForwardUpdatesDirect(updateIDs []uint64, destinations []netip.AddrPort, pluginName string, sender Sender) error {
+	return c.ForwardUpdatesDirectInInstance("", updateIDs, destinations, pluginName, sender)
+}
+
+// ForwardUpdatesDirectInInstance forwards cached UPDATEs to explicit
+// destinations within networkInstance.
+func (c *Coordinator) ForwardUpdatesDirectInInstance(networkInstance string, updateIDs []uint64, destinations []netip.AddrPort, pluginName string, sender Sender) error {
 	r := c.getReactor()
 	if r == nil {
 		return ErrNoReactor
+	}
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstanceCacheCoordinator); ok {
+		return ir.ForwardUpdatesDirectInInstance(inst, updateIDs, destinations, pluginName, sender)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("forward updates direct", inst)
 	}
 	return r.ForwardUpdatesDirect(updateIDs, destinations, pluginName, sender)
 }
@@ -534,9 +735,22 @@ func (c *Coordinator) ReleaseUpdates(updateIDs []uint64, pluginName string) erro
 // per-route warning. ReactorLifecycle now composes ReactorRelayCoordinator so
 // that omission is a compile error rather than a runtime one.
 func (c *Coordinator) RelayStoredRoute(destination netip.Addr, routes []rpc.StoredRoute, sender Sender) error {
+	return c.RelayStoredRouteInInstance("", destination, routes, sender)
+}
+
+// RelayStoredRouteInInstance relays stored routes to a destination peer within
+// networkInstance.
+func (c *Coordinator) RelayStoredRouteInInstance(networkInstance string, destination netip.Addr, routes []rpc.StoredRoute, sender Sender) error {
 	r := c.getReactor()
 	if r == nil {
 		return ErrNoReactor
+	}
+	inst := normalizeCapabilityInstance(networkInstance)
+	if ir, ok := r.(ReactorInstanceRelayCoordinator); ok {
+		return ir.RelayStoredRouteInInstance(inst, destination, routes, sender)
+	}
+	if inst != "" {
+		return unsupportedNetworkInstanceError("relay stored route", inst)
 	}
 	return r.RelayStoredRoute(destination, routes, sender)
 }

@@ -218,9 +218,60 @@ func reserveBatchCacheDeliveries(msgs []bgptypes.RawMessage, procs []*process.Pr
 // monitorFormatKey is the format+encoding cache key for CLI monitors (always json+parsed).
 const monitorFormatKey = "parsed+json"
 
+const (
+	defaultNetworkInstance  = "default"
+	omitInstanceCacheSuffix = "\x00omit-instance"
+)
+
+// normalizeEventNetworkInstance maps "" and "default" to "" so default-instance
+// events leave StructuredEvent.NetworkInstance zero-valued (reflect.Value.IsZero).
+func normalizeEventNetworkInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == defaultNetworkInstance {
+		return ""
+	}
+	return instance
+}
+
+// procOmitInstance reports whether events formatted for proc must omit the
+// network-instance field (true for VRF-pinned external endpoints receiving
+// non-default peer events).
+func procOmitInstance(proc *process.Process, peer *plugin.PeerInfo) bool {
+	if peer == nil {
+		return false
+	}
+	if normalizeEventNetworkInstance(peer.NetworkInstance) == "" {
+		return false
+	}
+	return proc.NetworkInstance() != ""
+}
+
+// instanceFormatCacheKey incorporates omitInstance into the formatCache key.
+// Unpinned and default-instance paths return baseKey unchanged with zero allocs.
+func instanceFormatCacheKey(baseKey string, omitInstance bool) string {
+	if omitInstance {
+		return baseKey + omitInstanceCacheSuffix
+	}
+	return baseKey
+}
+
+// peerForFormatting returns peer unchanged when omitInstance is false, or a
+// copy with NetworkInstance cleared when formatting for a VRF-pinned endpoint.
+func peerForFormatting(peer *plugin.PeerInfo, omitInstance bool) *plugin.PeerInfo {
+	if !omitInstance {
+		return peer
+	}
+	omitted := *peer
+	omitted.NetworkInstance = ""
+	return &omitted
+}
+
 // getStructuredEvent returns a StructuredEvent from the pool with peer fields populated.
 func getStructuredEvent(peer *plugin.PeerInfo, msg *bgptypes.RawMessage) *rpc.StructuredEvent {
 	se := rpc.GetStructuredEvent()
+	se.NetworkInstance = normalizeEventNetworkInstance(peer.NetworkInstance)
 	se.PeerAddress = peer.AddrStr()
 	se.PeerOwner = peer.PeerOwner
 	se.ConnectionID = peer.ConnectionID
@@ -261,6 +312,7 @@ func getStructuredEvent(peer *plugin.PeerInfo, msg *bgptypes.RawMessage) *rpc.St
 // getStructuredStateEvent returns a StructuredEvent for a peer state change.
 func getStructuredStateEvent(peer *plugin.PeerInfo, state rpc.SessionState, reason string, unheldRoles []string) *rpc.StructuredEvent {
 	se := rpc.GetStructuredEvent()
+	se.NetworkInstance = normalizeEventNetworkInstance(peer.NetworkInstance)
 	se.UnheldRoles = unheldRoles
 	se.PeerAddress = peer.AddrStr()
 	se.PeerOwner = peer.PeerOwner
@@ -296,8 +348,9 @@ func getStructuredStateEvent(peer *plugin.PeerInfo, state rpc.SessionState, reas
 
 // formatCache is a stack-allocated cache for pre-formatted event outputs.
 // Replaces make(map[string]string, 2) to avoid per-event map allocation.
-// The key space is tiny: typically 1-2 distinct format+encoding combinations.
-const formatCacheSlots = 4
+// Eight slots cover format+encoding combinations multiplied by omitInstance
+// and selected-destination state variants without heap spilling.
+const formatCacheSlots = 8
 
 type formatCache struct {
 	keys   [formatCacheSlots]string
@@ -387,10 +440,11 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 		if proc.HasStructuredHandler() {
 			continue // DirectBridge — no text formatting needed
 		}
-		deliveryPeer := peer
-		cacheKey := proc.FormatCacheKey()
+		omit := procOmitInstance(proc, peer)
+		deliveryPeer := peerForFormatting(peer, omit)
+		cacheKey := instanceFormatCacheKey(proc.FormatCacheKey(), omit)
 		if msg.Type == msgtype.TypeROUTEREFRESH {
-			projected := selectedRefreshPeer(peer, proc.Name(), msg.Direction)
+			projected := selectedRefreshPeer(deliveryPeer, proc.Name(), msg.Direction)
 			deliveryPeer = &projected
 			cacheKey = selectedStateFormatKey(cacheKey, projected.SelectedDestination)
 		}
@@ -407,9 +461,10 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 	sent := 0
 
 	for _, proc := range procs {
-		deliveryPeer := peer
+		omit := procOmitInstance(proc, peer)
+		deliveryPeer := peerForFormatting(peer, omit)
 		if msg.Type == msgtype.TypeROUTEREFRESH {
-			projected := selectedRefreshPeer(peer, proc.Name(), msg.Direction)
+			projected := selectedRefreshPeer(deliveryPeer, proc.Name(), msg.Direction)
 			deliveryPeer = &projected
 		}
 		tracked := msg.CacheDelivery != nil && proc.IsCacheConsumer()
@@ -418,7 +473,7 @@ func onMessageReceived(s *pluginserver.Server, encoder *format.JSONEncoder, peer
 			se := getStructuredEvent(deliveryPeer, &msg)
 			delivery = process.EventDelivery{Event: se, Result: results}
 		} else {
-			cacheKey := proc.FormatCacheKey()
+			cacheKey := instanceFormatCacheKey(proc.FormatCacheKey(), omit)
 			if msg.Type == msgtype.TypeROUTEREFRESH {
 				cacheKey = selectedStateFormatKey(cacheKey, deliveryPeer.SelectedDestination)
 			}
@@ -606,9 +661,10 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 			if proc.HasStructuredHandler() {
 				continue
 			}
-			cacheKey := proc.FormatCacheKey()
+			omit := procOmitInstance(proc, peer)
+			cacheKey := instanceFormatCacheKey(proc.FormatCacheKey(), omit)
 			if _, ok := fmtCache.get(cacheKey); !ok {
-				fmtCache.set(cacheKey, formatMessageForSubscription(encoder, peer, msg, proc.Format(), proc.Encoding()))
+				fmtCache.set(cacheKey, formatMessageForSubscription(encoder, peerForFormatting(peer, omit), msg, proc.Format(), proc.Encoding()))
 			}
 		}
 
@@ -616,12 +672,17 @@ func onMessageBatchReceived(s *pluginserver.Server, encoder *format.JSONEncoder,
 		for _, proc := range procs {
 			consumer := proc.IsCacheConsumer()
 			tracked := msg.CacheDelivery != nil && consumer
+			omit := procOmitInstance(proc, peer)
 			var delivery process.EventDelivery
 			if proc.HasStructuredHandler() {
-				se := getStructuredEvent(peer, structuredMsg)
+				se := getStructuredEvent(peerForFormatting(peer, omit), structuredMsg)
 				delivery = process.EventDelivery{Event: se}
 			} else {
-				output, _ := fmtCache.get(proc.FormatCacheKey())
+				cacheKey := instanceFormatCacheKey(proc.FormatCacheKey(), omit)
+				output, cached := fmtCache.get(cacheKey)
+				if !cached {
+					output = formatMessageForSubscription(encoder, peerForFormatting(peer, omit), msg, proc.Format(), proc.Encoding())
+				}
 				output, err := envelopeCache.wrap(peer, msg, proc, output)
 				if err != nil {
 					if tracked {
@@ -806,27 +867,6 @@ func formatMessageForSubscription(encoder *format.JSONEncoder, peer *plugin.Peer
 // load when no monitors are registered (the common production case).
 func monitorDeliverLazyTyped(s *pluginserver.Server, et events.EventTypeID, dir events.Direction, peer *plugin.PeerInfo, build func() string) {
 	s.Monitors().DeliverLazyTyped(bgpNS(), et, dir, peer, build)
-}
-
-// deliverToProcs enqueues events to long-lived per-process delivery goroutines and
-// waits for all deliveries to complete. Used by non-cache-consumer event functions.
-func deliverToProcs(s *pluginserver.Server, procs []*process.Process, output, eventName string) {
-	results := make(chan process.EventResult, len(procs))
-	sent := 0
-
-	for _, proc := range procs {
-		if !proc.Deliver(process.EventDelivery{Output: output, Result: results}) {
-			continue
-		}
-		sent++
-	}
-
-	for range sent {
-		r := <-results
-		if r.Err != nil && s.Context().Err() == nil {
-			reportProcessWriteFailure(s.Context(), slog.LevelWarn, eventName, r.ProcName, r.Err)
-		}
-	}
 }
 
 // externalIdentity prefixes the delivery-order identity of a process that runs
@@ -1213,10 +1253,14 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 		}
 		enc := proc.Encoding()
 		projected := processStatePeer(peer, proc, state, reason)
+		omit := procOmitInstance(proc, &projected)
+		if omit {
+			projected.NetworkInstance = ""
+		}
 		if projected.UpdateSendDenied {
 			continue // Denied variants are formatted per delivery below.
 		}
-		key := selectedStateFormatKey(enc, projected.SelectedDestination)
+		key := instanceFormatCacheKey(selectedStateFormatKey(enc, projected.SelectedDestination), omit)
 		if _, ok := fmtCache.get(key); !ok {
 			scratch := format.AppendStateChange(scratch[:0], &projected, state, reason, unheldRoles, enc)
 			fmtCache.set(key, string(scratch))
@@ -1236,12 +1280,17 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 		var delivery process.EventDelivery
 		results := make(chan process.EventResult, 1)
 		projected := processStatePeer(peer, proc, state, reason)
+		omit := procOmitInstance(proc, &projected)
+		if omit {
+			projected.NetworkInstance = ""
+		}
 		if proc.HasStructuredHandler() {
 			se := getStructuredStateEvent(&projected, state, reason, unheldRoles)
 			delivery = process.EventDelivery{Event: se, Result: results}
 		} else {
-			output, _ := fmtCache.get(selectedStateFormatKey(proc.Encoding(), projected.SelectedDestination))
-			if projected.UpdateSendDenied {
+			key := instanceFormatCacheKey(selectedStateFormatKey(proc.Encoding(), projected.SelectedDestination), omit)
+			output, cached := fmtCache.get(key)
+			if projected.UpdateSendDenied || !cached {
 				// Keep denial out of the owner/observer cache: a sibling
 				// claimant with the same encoding may hold its own send grant.
 				output = string(format.AppendStateChange(scratch[:0], &projected, state, reason, unheldRoles, proc.Encoding()))
@@ -1394,7 +1443,43 @@ func onPeerBound(s *pluginserver.Server, encoder *format.JSONEncoder, peer *plug
 	if len(procs) == 0 {
 		return
 	}
-	deliverToProcs(s, procs, encoder.Negotiated(peer, decoded), "OnPeerBound")
+	deliverNegotiatedToProcs(s, encoder, peer, decoded, procs, "OnPeerBound")
+}
+
+// deliverNegotiatedToProcs formats and delivers a negotiated event, caching
+// separately for VRF-aware and VRF-pinned (omitInstance) subscribers.
+func deliverNegotiatedToProcs(s *pluginserver.Server, encoder *format.JSONEncoder, peer *plugin.PeerInfo, decoded format.DecodedNegotiated, procs []*process.Process, eventName string) (fullOutput string, hasFull bool) {
+	var omittedOutput string
+	var hasOmitted bool
+	results := make(chan process.EventResult, len(procs))
+	sent := 0
+	for _, proc := range procs {
+		var out string
+		if procOmitInstance(proc, peer) {
+			if !hasOmitted {
+				omittedOutput = encoder.Negotiated(peerForFormatting(peer, true), decoded)
+				hasOmitted = true
+			}
+			out = omittedOutput
+		} else {
+			if !hasFull {
+				fullOutput = encoder.Negotiated(peer, decoded)
+				hasFull = true
+			}
+			out = fullOutput
+		}
+		if !proc.Deliver(process.EventDelivery{Output: out, Result: results}) {
+			continue
+		}
+		sent++
+	}
+	for range sent {
+		r := <-results
+		if r.Err != nil && s.Context().Err() == nil {
+			reportProcessWriteFailure(s.Context(), slog.LevelWarn, eventName, r.ProcName, r.Err)
+		}
+	}
+	return fullOutput, hasFull
 }
 
 // peerBoundFedSet returns every process a peer feeds state events to once a
@@ -1442,9 +1527,7 @@ func onPeerNegotiated(s *pluginserver.Server, encoder *format.JSONEncoder, peer 
 	var output string
 	var formatted bool
 	if len(procs) > 0 {
-		output = encoder.Negotiated(peer, decoded)
-		formatted = true
-		deliverToProcs(s, procs, output, "OnPeerNegotiated")
+		output, formatted = deliverNegotiatedToProcs(s, encoder, peer, decoded, procs, "OnPeerNegotiated")
 	}
 
 	// Deliver to CLI monitors (negotiated is always JSON format) lazily.
@@ -1489,15 +1572,22 @@ func onEORReceived(s *pluginserver.Server, peer *plugin.PeerInfo, family string)
 	var scratchArr [256]byte
 	for _, proc := range procs {
 		enc := proc.Encoding()
-		if _, ok := fmtCache.get(enc); !ok {
-			scratch := format.AppendEOR(scratchArr[:0], peer, family, enc)
-			fmtCache.set(enc, string(scratch))
+		omit := procOmitInstance(proc, peer)
+		key := instanceFormatCacheKey(enc, omit)
+		if _, ok := fmtCache.get(key); !ok {
+			scratch := format.AppendEOR(scratchArr[:0], peerForFormatting(peer, omit), family, enc)
+			fmtCache.set(key, string(scratch))
 		}
 	}
 
 	// Deliver sequentially in dependency order.
 	for _, proc := range procs {
-		output, _ := fmtCache.get(proc.Encoding())
+		omit := procOmitInstance(proc, peer)
+		key := instanceFormatCacheKey(proc.Encoding(), omit)
+		output, cached := fmtCache.get(key)
+		if !cached {
+			output = string(format.AppendEOR(scratchArr[:0], peerForFormatting(peer, omit), family, proc.Encoding()))
+		}
 		results := make(chan process.EventResult, 1)
 		if !proc.Deliver(process.EventDelivery{Output: output, Result: results}) {
 			continue
@@ -1708,17 +1798,19 @@ func onMessageSent(s *pluginserver.Server, encoder *format.JSONEncoder, peer *pl
 		if proc.HasStructuredHandler() {
 			continue // DirectBridge — no text formatting needed
 		}
-		cacheKey := proc.FormatCacheKey()
+		omit := procOmitInstance(proc, peer)
+		cacheKey := instanceFormatCacheKey(proc.FormatCacheKey(), omit)
 		if _, ok := fmtCache.get(cacheKey); !ok {
+			targetPeer := peerForFormatting(peer, omit)
 			if isUpdate {
 				if sentScratch == nil {
 					sentScratch = getSentScratch()
 				}
 				content := bgptypes.ContentConfig{Encoding: proc.Encoding(), Format: proc.Format()}
-				*sentScratch = format.AppendSentMessage((*sentScratch)[:0], peer, &msg, content)
+				*sentScratch = format.AppendSentMessage((*sentScratch)[:0], targetPeer, &msg, content)
 				fmtCache.set(cacheKey, string(*sentScratch))
 			} else {
-				fmtCache.set(cacheKey, formatMessageForSubscription(encoder, peer, &msg, proc.Format(), proc.Encoding()))
+				fmtCache.set(cacheKey, formatMessageForSubscription(encoder, targetPeer, &msg, proc.Format(), proc.Encoding()))
 			}
 		}
 	}
@@ -1731,12 +1823,27 @@ func onMessageSent(s *pluginserver.Server, encoder *format.JSONEncoder, peer *pl
 	// is processing the original event and can't handle the re-entrant delivery.
 	// No result channel = no pooled StructuredEvent return (GC handles cleanup).
 	for _, proc := range procs {
+		omit := procOmitInstance(proc, peer)
 		var delivery process.EventDelivery
 		if proc.HasStructuredHandler() {
-			se := getStructuredEvent(peer, &msg)
+			se := getStructuredEvent(peerForFormatting(peer, omit), &msg)
 			delivery = process.EventDelivery{Event: se}
 		} else {
-			output, _ := fmtCache.get(proc.FormatCacheKey())
+			cacheKey := instanceFormatCacheKey(proc.FormatCacheKey(), omit)
+			output, cached := fmtCache.get(cacheKey)
+			if !cached {
+				targetPeer := peerForFormatting(peer, omit)
+				if isUpdate {
+					if sentScratch == nil {
+						sentScratch = getSentScratch()
+					}
+					content := bgptypes.ContentConfig{Encoding: proc.Encoding(), Format: proc.Format()}
+					*sentScratch = format.AppendSentMessage((*sentScratch)[:0], targetPeer, &msg, content)
+					output = string(*sentScratch)
+				} else {
+					output = formatMessageForSubscription(encoder, targetPeer, &msg, proc.Format(), proc.Encoding())
+				}
+			}
 			delivery = process.EventDelivery{Output: output}
 		}
 		proc.Deliver(delivery)
@@ -1788,32 +1895,30 @@ func deliverSentToMonitors(
 // onPeerCongestionChange handles forward-path congestion state transitions.
 // eventType is bgpevents.EventCongested or bgpevents.EventResumed.
 func onPeerCongestionChange(s *pluginserver.Server, peer *plugin.PeerInfo, eventType string) {
-	deliverPeerLine(s, peer, eventType, func(buf []byte, encoding string) []byte {
-		return format.AppendCongestion(buf, peer, eventType, encoding)
+	deliverPeerLine(s, peer, eventType, func(buf []byte, target *plugin.PeerInfo, encoding string) []byte {
+		return format.AppendCongestion(buf, target, eventType, encoding)
 	})
 }
 
 // onPeerConnected delivers the `connected` event: the peer's TCP connection
 // is established, before any OPEN.
 func onPeerConnected(s *pluginserver.Server, peer *plugin.PeerInfo) {
-	deliverPeerLine(s, peer, bgpevents.EventConnected, func(buf []byte, encoding string) []byte {
-		return format.AppendConnected(buf, peer, encoding)
-	})
+	deliverPeerLine(s, peer, bgpevents.EventConnected, format.AppendConnected)
 }
 
 // onPeerFSMChange delivers the `fsm` event: the peer's FSM moved from one
 // RFC 4271 Section 8.2.2 state to another.
 func onPeerFSMChange(s *pluginserver.Server, peer *plugin.PeerInfo, from, to fsm.State) {
-	deliverPeerLine(s, peer, bgpevents.EventFSM, func(buf []byte, encoding string) []byte {
-		return format.AppendFSM(buf, peer, from, to, encoding)
+	deliverPeerLine(s, peer, bgpevents.EventFSM, func(buf []byte, target *plugin.PeerInfo, encoding string) []byte {
+		return format.AppendFSM(buf, target, from, to, encoding)
 	})
 }
 
 // onPeerSignal delivers the `signal` event for one peer to the processes that
 // subscribed to it (EventDispatcher.OnPeerSignal).
 func onPeerSignal(s *pluginserver.Server, peer *plugin.PeerInfo, number int, name string) {
-	deliverPeerLine(s, peer, bgpevents.EventSignal, func(buf []byte, encoding string) []byte {
-		return format.AppendSignal(buf, peer, number, name, encoding)
+	deliverPeerLine(s, peer, bgpevents.EventSignal, func(buf []byte, target *plugin.PeerInfo, encoding string) []byte {
+		return format.AppendSignal(buf, target, number, name, encoding)
 	})
 }
 
@@ -1832,7 +1937,7 @@ func onPeerSignal(s *pluginserver.Server, peer *plugin.PeerInfo, number int, nam
 // order they were enqueued, which is the only order a subscriber relies on. A
 // failed write is logged by the delivery loop (deliverBatch), as for sent
 // events.
-func deliverPeerLine(s *pluginserver.Server, peer *plugin.PeerInfo, eventType string, render func(buf []byte, encoding string) []byte) {
+func deliverPeerLine(s *pluginserver.Server, peer *plugin.PeerInfo, eventType string, render func(buf []byte, target *plugin.PeerInfo, encoding string) []byte) {
 	if s.Context().Err() != nil {
 		return // Server shutting down, skip event delivery
 	}
@@ -1847,25 +1952,28 @@ func deliverPeerLine(s *pluginserver.Server, peer *plugin.PeerInfo, eventType st
 
 	logger().Debug("deliverPeerLine", "peer", peerAddr, "event", eventType, "count", len(procs))
 
-	// Pre-format once per distinct encoding. Stack-local scratch; one
-	// string(scratch) conversion at the cache edge, which is the boundary.
-	// Size rationale: each of these lines is "peer X remote as N <event> ..."
-	// or the JSON envelope with the peer object; always under 256B.
-	// See docs/architecture/api/process-protocol.md,
-	// "Text Event Formatting: the scratch discipline".
+	// Pre-format once per distinct encoding and omitInstance choice.
+	// Stack-local scratch; one string(scratch) conversion at the cache edge.
 	var fmtCache formatCache
 	var scratchArr [256]byte
 	for _, proc := range procs {
 		enc := proc.Encoding()
-		if _, ok := fmtCache.get(enc); !ok {
-			fmtCache.set(enc, string(render(scratchArr[:0], enc)))
+		omit := procOmitInstance(proc, peer)
+		key := instanceFormatCacheKey(enc, omit)
+		if _, ok := fmtCache.get(key); !ok {
+			fmtCache.set(key, string(render(scratchArr[:0], peerForFormatting(peer, omit), enc)))
 		}
 	}
 
 	// Enqueue without a result channel: the caller is the FSM or the signal
 	// publish, and neither may wait on a plugin.
 	for _, proc := range procs {
-		output, _ := fmtCache.get(proc.Encoding())
+		omit := procOmitInstance(proc, peer)
+		key := instanceFormatCacheKey(proc.Encoding(), omit)
+		output, cached := fmtCache.get(key)
+		if !cached {
+			output = string(render(scratchArr[:0], peerForFormatting(peer, omit), proc.Encoding()))
+		}
 		proc.Deliver(process.EventDelivery{Output: output})
 	}
 
@@ -1874,6 +1982,6 @@ func deliverPeerLine(s *pluginserver.Server, peer *plugin.PeerInfo, eventType st
 		if jsonOutput, ok := fmtCache.get(plugin.EncodingJSON); ok {
 			return jsonOutput
 		}
-		return string(render(scratchArr[:0], plugin.EncodingJSON))
+		return string(render(scratchArr[:0], peer, plugin.EncodingJSON))
 	})
 }

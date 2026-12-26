@@ -71,11 +71,12 @@ func startCount(t *testing.T, starts string) int {
 func queryingReader(budget time.Duration, plugins ...PluginConfig) ConfiguredPluginReader {
 	return func(ctx context.Context, _ string) (ConfiguredPlugins, error) {
 		queries := make(map[string]DeclarationQuery, len(plugins))
-		for _, configured := range plugins {
+		for i := range plugins {
+			configured := &plugins[i]
 			if !configured.RunsExternalProgram() {
 				continue
 			}
-			queries[configured.Name] = QueryDeclaration(ctx, configured, budget)
+			queries[configured.Name] = QueryDeclaration(ctx, *configured, budget)
 		}
 		return ConfiguredPlugins{Plugins: plugins, Queries: queries}, nil
 	}

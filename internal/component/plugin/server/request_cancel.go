@@ -82,11 +82,15 @@ func (requests *runtimeRequests) cancelAndJoin(ctx context.Context, id uint64, m
 }
 
 func selectedCancellationScope(s *Server, proc *process.Process, params json.RawMessage) (requestScope, error) {
-	destination, deadline, err := selectedCancellationHeader(params)
+	destination, rawInstance, deadline, err := selectedCancellationHeader(params)
 	if err != nil {
 		return requestScope{}, err
 	}
-	if !s.DeliveryGraph().MaySend(destination.String(), proc.Name(), "update") {
+	resolvedInstance, err := enforceEndpointNetworkInstanceJSON(proc, params, rawInstance)
+	if err != nil {
+		return requestScope{}, err
+	}
+	if !s.DeliveryGraph().MaySendInInstance(resolvedInstance, destination.String(), proc.Name(), "update") {
 		var problem, fix textbuf.Buffer
 		problem.Str("select-routes: endpoint ").Quoted(proc.Name()).Str(" is not permitted to send bgp:update to ").Str(destination.String())
 		fix.Str("bus { endpoint ").Str(proc.Name()).Str(" { send { allow [ bgp:update ]; } } }")
@@ -98,24 +102,25 @@ func selectedCancellationScope(s *Server, proc *process.Process, params json.Raw
 	return requestScopeFor(rpc.MethodSelectRoutes, destination, deadline), nil
 }
 
-func selectedCancellationHeader(params json.RawMessage) (netip.Addr, time.Time, error) {
+func selectedCancellationHeader(params json.RawMessage) (netip.Addr, string, time.Time, error) {
 	// Decode the scalar envelope only; route arrays remain raw for the shared
 	// selected constructor. The transport already bounds the complete message.
 	var envelope struct {
-		Destination string `json:"destination"`
-		DeadlineMS  int64  `json:"deadline-ms"`
+		NetworkInstance string `json:"network-instance"`
+		Destination     string `json:"destination"`
+		DeadlineMS      int64  `json:"deadline-ms"`
 	}
 	if err := json.Unmarshal(params, &envelope); err != nil {
-		return netip.Addr{}, time.Time{}, err
+		return netip.Addr{}, "", time.Time{}, err
 	}
 	destination, err := netip.ParseAddr(envelope.Destination)
 	if err != nil {
-		return netip.Addr{}, time.Time{}, err
+		return netip.Addr{}, "", time.Time{}, err
 	}
 	if envelope.DeadlineMS <= 0 {
-		return netip.Addr{}, time.Time{}, errors.New("select-routes: positive deadline-ms is required")
+		return netip.Addr{}, "", time.Time{}, errors.New("select-routes: positive deadline-ms is required")
 	}
-	return destination, time.UnixMilli(envelope.DeadlineMS), nil
+	return destination, envelope.NetworkInstance, time.UnixMilli(envelope.DeadlineMS), nil
 }
 
 func (s *Server) opCancelRequest(ctx context.Context, _ *process.Process, params json.RawMessage) (any, error) {

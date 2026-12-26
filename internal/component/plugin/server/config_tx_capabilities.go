@@ -49,6 +49,9 @@ func (b *configTxBridge) stageVerifiedCapabilities(name string, declared *rpc.De
 		if b.server.capInjector == nil {
 			return "plugin " + name + " declared capabilities, and this engine holds no capability store to install them in"
 		}
+		if err := enforceDeclareCapabilitiesNetworkInstance(b.lookupProcess(name), nil, declared); err != nil {
+			return err.Error()
+		}
 		caps := capabilitiesFromRPC(declared)
 		caps.PluginName = name
 		if stage.staged == nil {

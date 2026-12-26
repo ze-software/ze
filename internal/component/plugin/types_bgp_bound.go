@@ -18,3 +18,11 @@ type ReactorBoundForwardCoordinator interface {
 	ForwardUpdatesBound(context.Context, []uint64, []rpc.ForwardTarget, string, Sender, SelectedOwner) error
 	RelayStoredRouteBound(context.Context, netip.Addr, []rpc.StoredRoute, Sender, SelectedOwner) error
 }
+
+// ReactorInstanceBoundForwardCoordinator is the optional VRF-aware extension
+// of ReactorBoundForwardCoordinator for a single multi-VRF BGP reactor.
+type ReactorInstanceBoundForwardCoordinator interface {
+	SendRefreshBoundInInstance(context.Context, string, *selector.Selector, uint16, uint8, Sender) error
+	ForwardUpdatesBoundInInstance(context.Context, string, []uint64, []rpc.ForwardTarget, string, Sender, SelectedOwner) error
+	RelayStoredRouteBoundInInstance(context.Context, string, netip.Addr, []rpc.StoredRoute, Sender, SelectedOwner) error
+}

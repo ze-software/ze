@@ -39,6 +39,11 @@ func (request *SelectedRefresh) Destination() netip.Addr       { return request.
 func (request *SelectedRefresh) Family() family.Family         { return request.family }
 func (request *SelectedRefresh) Input() rpc.SelectRefreshInput { return request.input }
 
+// NetworkInstance returns the normalized network instance ("" = default).
+func (request *SelectedRefresh) NetworkInstance() string {
+	return normalizeCapabilityInstance(request.input.NetworkInstance)
+}
+
 // ReactorSelectedRefresher is optional protocol delegation. An unsupported
 // reactor MUST refuse; it MUST NOT return an empty successful receipt.
 type ReactorSelectedRefresher interface {

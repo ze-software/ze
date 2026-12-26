@@ -14,24 +14,138 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// insertDeclaredFilters inserts into each peer's filter list the members
-// plugins declared for the peers whose config needs them (rpc.FilterInsertion,
-// spec-filter-wire-6-stage-filters D-5). It reads only the declarations and
-// the resolved config: no plugin, feature or path is named here (D-5a), so a
-// plugin that declares an insertion is inserted with nobody editing this file.
+func normalizeFilterInstance(instance string) string {
+	var wire *string
+	if instance != "" {
+		wire = &instance
+	}
+	scope, err := networkinstance.ScopeFromWire(wire)
+	if err != nil {
+		panic("BUG: networkinstance.ScopeFromWire failed for checked instance: " + err.Error())
+	}
+	if scope.IsDefault() {
+		return ""
+	}
+	return scope.Name()
+}
+
+// PeersForInstanceFromConfigTree builds PeerSettings (including per-VRF
+// FilterInsertions and any-peer scoping) for one network instance's BGP tree:
+// top-level `bgp` when networkInstance is "" or "default", or
+// `network > instance <vrf> > bgp` for a named VRF.
+func PeersForInstanceFromConfigTree(tree *config.Tree, networkInstance string) ([]*reactor.PeerSettings, error) {
+	var pending pendingExternalCollector
+	peers, err := buildPeerPopulationsForInstance(tree, networkInstance, &pending)
+	if err != nil {
+		return nil, err
+	}
+	pending.commit()
+	return peers, nil
+}
+
+// PeersByInstanceFromConfigTree builds PeerSettings independently for every
+// configured BGP tree in tree: top-level `bgp` (stored under key "") and each
+// `network > instance <vrf> > bgp` (stored under key "<vrf>"). Each VRF tree
+// evaluates FilterInsertions and scope any-peer strictly within its own peers
+// and groups, and includes only external endpoint insertions active in that VRF.
+func PeersByInstanceFromConfigTree(tree *config.Tree) (map[string][]*reactor.PeerSettings, error) {
+	if tree == nil {
+		return map[string][]*reactor.PeerSettings{}, nil
+	}
+	result := make(map[string][]*reactor.PeerSettings)
+	var pending pendingExternalCollector
+	if tree.GetContainer(configRootBGP) != nil {
+		peers, err := buildPeerPopulationsForInstance(tree.Clone(), "", &pending)
+		if err != nil {
+			return nil, err
+		}
+		result[""] = peers
+	}
+	if netContainer := tree.GetContainer(networkinstance.ConfigRoot); netContainer != nil {
+		for _, entry := range netContainer.GetListOrdered(networkinstance.InstanceListKey) {
+			if entry.Value == nil {
+				continue
+			}
+			if entry.Value.GetContainer(configRootBGP) == nil {
+				continue
+			}
+			peers, err := buildPeerPopulationsForInstance(tree, entry.Key, &pending)
+			if err != nil {
+				return nil, err
+			}
+			result[entry.Key] = peers
+		}
+	}
+	pending.commit()
+	return result, nil
+}
+
+func buildPeerPopulationsForInstance(tree *config.Tree, networkInstance string,
+	collector *pendingExternalCollector,
+) ([]*reactor.PeerSettings, error) {
+	if tree == nil {
+		return nil, nil
+	}
+	inst := normalizeFilterInstance(networkInstance)
+	if inst == "" {
+		peers, _, _, err := buildPeerPopulationsCollectedInInstance(tree, "", collector)
+		return peers, err
+	}
+	scoped := scopedBGPTreeForInstance(tree, inst)
+	if scoped == nil {
+		return nil, nil
+	}
+	peers, _, _, err := buildPeerPopulationsCollectedInInstance(scoped, inst, collector)
+	return peers, err
+}
+
+func scopedBGPTreeForInstance(tree *config.Tree, instance string) *config.Tree {
+	netContainer := tree.GetContainer(networkinstance.ConfigRoot)
+	if netContainer == nil {
+		return nil
+	}
+	var vrfBGP *config.Tree
+	for _, entry := range netContainer.GetListOrdered(networkinstance.InstanceListKey) {
+		if entry.Key == instance && entry.Value != nil {
+			vrfBGP = entry.Value.GetContainer(configRootBGP)
+			break
+		}
+	}
+	if vrfBGP == nil {
+		return nil
+	}
+	scoped := config.NewTree()
+	scoped.SetContainer(configRootBGP, vrfBGP.Clone())
+	if policyTree := tree.GetContainer(policy.RootName); policyTree != nil {
+		scoped.SetContainer(policy.RootName, policyTree.Clone())
+	}
+	if busTree := tree.GetContainer(configBlockBus); busTree != nil {
+		scoped.SetContainer(configBlockBus, busTree.Clone())
+	}
+	return scoped
+}
+
+// insertDeclaredFiltersInInstance inserts declared filter members for one
+// network instance's BGP tree ("" or "default" = default, or a named VRF).
+// It reads only the declarations active for that instance and that VRF's
+// resolved config: no plugin, feature or path is named here (D-5a), and
+// `scope any-peer` is evaluated strictly across peers and groups within this
+// VRF tree so one VRF never triggers an insertion in another.
 //
 // It MUST run after the chains are canonical, so an operator's reference and
 // the inserted one compare in one form, and before the chains compile. It
 // answers, per dynamic group template, the members it inserted under a
 // session condition, for compileLibraryChains to judge per member peer.
-func insertDeclaredFilters(bgpTree map[string]any, peers []*reactor.PeerSettings,
+func insertDeclaredFiltersInInstance(networkInstance string, bgpTree map[string]any, peers []*reactor.PeerSettings,
 	groups []*reactor.DynamicGroupConfig, reg *policy.Registry, collector *pendingExternalCollector,
 ) (map[*reactor.PeerSettings]sessionMembers, error) {
-	insertions, err := declaredInsertions()
+	inst := normalizeFilterInstance(networkInstance)
+	insertions, err := declaredInsertionsForInstance(inst)
 	if err != nil {
 		return nil, err
 	}
@@ -42,10 +156,10 @@ func insertDeclaredFilters(bgpTree map[string]any, peers []*reactor.PeerSettings
 		return map[*reactor.PeerSettings]sessionMembers{}, nil
 	}
 	peerMap, _ := bgpTree["peer"].(map[string]any)
-	anyPeer := anyPeerHolds(insertions, peers, peerMap, groups)
+	anyPeer := anyPeerHoldsInInstance(inst, insertions, peers, peerMap, groups)
 	for _, ps := range peers {
 		resolved, _ := peerMap[ps.Name].(map[string]any)
-		if _, err := insertForPeer(ps, resolved, insertions, anyPeer, reg, collector); err != nil {
+		if _, err := insertForPeerInInstance(inst, ps, resolved, insertions, anyPeer, reg, collector); err != nil {
 			return nil, err
 		}
 	}
@@ -53,7 +167,7 @@ func insertDeclaredFilters(bgpTree map[string]any, peers []*reactor.PeerSettings
 	// is the resolved config its condition is judged against.
 	conditional := make(map[*reactor.PeerSettings]sessionMembers, len(groups))
 	for _, dg := range groups {
-		members, err := insertForPeer(dg.Settings, dg.Template, insertions, anyPeer, reg, collector)
+		members, err := insertForPeerInInstance(inst, dg.Settings, dg.Template, insertions, anyPeer, reg, collector)
 		if err != nil {
 			return nil, err
 		}
@@ -62,15 +176,16 @@ func insertDeclaredFilters(bgpTree map[string]any, peers []*reactor.PeerSettings
 	return conditional, nil
 }
 
-// anyPeerHolds answers, per insertion, the triggering config path of the first
-// static peer or dynamic group template whose config satisfies a
-// `scope any-peer` insertion (rpc.FilterScopeAnyPeer,
-// spec-filter-wire-6-stage-filters D-5), or "" when no peer satisfies it: a
-// source-keyed procedure acts on the routes a peer meeting it sent, which
-// every other peer's export list carries. The Stage 1 judge refuses any-peer
-// beside a session condition, so the config condition is the only one read.
-func anyPeerHolds(insertions []rpc.FilterInsertion, peers []*reactor.PeerSettings, peerMap map[string]any,
-	groups []*reactor.DynamicGroupConfig,
+// anyPeerHoldsInInstance answers, per insertion, the triggering config path of
+// the first static peer or dynamic group template within networkInstance's BGP
+// tree whose config satisfies a `scope any-peer` insertion (rpc.FilterScopeAnyPeer,
+// spec-filter-wire-6-stage-filters D-5), or "" when no peer in that VRF
+// satisfies it: a source-keyed procedure acts on the routes a peer meeting it
+// sent, which every other peer's export list in the same VRF carries. The Stage 1
+// judge refuses any-peer beside a session condition, so the config condition is
+// the only one read.
+func anyPeerHoldsInInstance(networkInstance string, insertions []rpc.FilterInsertion, peers []*reactor.PeerSettings,
+	peerMap map[string]any, groups []*reactor.DynamicGroupConfig,
 ) []string {
 	triggers := make([]string, len(insertions))
 	for i := range insertions {
@@ -81,7 +196,7 @@ func anyPeerHolds(insertions []rpc.FilterInsertion, peers []*reactor.PeerSetting
 		for _, ps := range peers {
 			resolved, _ := peerMap[ps.Name].(map[string]any)
 			if insertionConditionHolds(resolved, ins.Config, ins.Values) {
-				triggers[i] = insertionConfigTrigger(ps, ins)
+				triggers[i] = insertionConfigTriggerInInstance(networkInstance, ps, ins)
 				break
 			}
 		}
@@ -90,7 +205,7 @@ func anyPeerHolds(insertions []rpc.FilterInsertion, peers []*reactor.PeerSetting
 		}
 		for _, dg := range groups {
 			if insertionConditionHolds(dg.Template, ins.Config, ins.Values) {
-				triggers[i] = insertionConfigTrigger(dg.Settings, ins)
+				triggers[i] = insertionConfigTriggerInInstance(networkInstance, dg.Settings, ins)
 				break
 			}
 		}
@@ -127,9 +242,10 @@ type sessionMembers struct {
 // once per config. It reads the registrations without their compiled YANG,
 // whose copy cost a third of the CPU of a corpus validation, and asks the
 // registry for the owning module's name alone.
-func declaredInsertions() ([]rpc.FilterInsertion, error) {
+func declaredInsertionsForInstance(networkInstance string) ([]rpc.FilterInsertion, error) {
+	inst := normalizeFilterInstance(networkInstance)
 	var insertions []rpc.FilterInsertion
-	loaded, known := registry.LoadedPlugins()
+	loaded, known := registry.LoadedPluginsForInstance(inst)
 	for _, r := range registry.AllWithoutYANG() {
 		if len(r.FilterInsertions) == 0 {
 			continue
@@ -146,7 +262,7 @@ func declaredInsertions() ([]rpc.FilterInsertion, error) {
 		}
 		insertions = append(insertions, r.FilterInsertions...)
 	}
-	for _, runtime := range registry.RuntimeFilterInsertions() {
+	for _, runtime := range registry.RuntimeFilterInsertionsForInstance(inst) {
 		insertions = append(insertions, runtime.Insertions...)
 	}
 	slices.SortStableFunc(insertions, func(a, b rpc.FilterInsertion) int {
@@ -170,7 +286,7 @@ func declaredInsertions() ([]rpc.FilterInsertion, error) {
 // inserted in its place and answered as a session member, for each peer of
 // the group to keep or drop once its OPEN gives its AS
 // (templatedChain.CompileResolved).
-func insertForPeer(ps *reactor.PeerSettings, resolved map[string]any,
+func insertForPeerInInstance(networkInstance string, ps *reactor.PeerSettings, resolved map[string]any,
 	insertions []rpc.FilterInsertion, anyPeer []string, reg *policy.Registry, collector *pendingExternalCollector,
 ) (sessionMembers, error) {
 	var members sessionMembers
@@ -201,7 +317,7 @@ func insertForPeer(ps *reactor.PeerSettings, resolved map[string]any,
 				Direction: directionImport,
 				Position:  filterapi.ImpliedPositionHead,
 				Ref:       ref.Name,
-				ImpliedBy: insertionImpliedBy(ps, ins, anyPeer[i]),
+				ImpliedBy: insertionImpliedByInInstance(networkInstance, ps, ins, anyPeer[i]),
 				Required:  ins.Required,
 				Reason:    ins.Reason,
 			})
@@ -223,7 +339,7 @@ func insertForPeer(ps *reactor.PeerSettings, resolved map[string]any,
 			Direction: directionExport,
 			Position:  filterapi.ImpliedPositionHead,
 			Ref:       ref.Name,
-			ImpliedBy: insertionImpliedBy(ps, ins, anyPeer[i]),
+			ImpliedBy: insertionImpliedByInInstance(networkInstance, ps, ins, anyPeer[i]),
 			Required:  ins.Required,
 			Reason:    ins.Reason,
 		})
@@ -341,17 +457,17 @@ func requiredInsertionRefusal(ps *reactor.PeerSettings, direction string, ins *r
 		ps.Name, direction, ins.Filter, ins.Reason, ins.Filter, direction)
 }
 
-// insertionImpliedBy formats a generic human-readable provenance reason for
-// ins from its declared scope, triggering config path/values, or session facts
-// without hardcoding any plugin name.
-func insertionImpliedBy(ps *reactor.PeerSettings, ins *rpc.FilterInsertion, anyPeerTrigger string) string {
+// insertionImpliedByInInstance formats a generic human-readable provenance
+// reason for ins from its declared scope, triggering config path/values, or
+// session facts within networkInstance without hardcoding any plugin name.
+func insertionImpliedByInInstance(networkInstance string, ps *reactor.PeerSettings, ins *rpc.FilterInsertion, anyPeerTrigger string) string {
 	if ins.Scope == rpc.FilterScopeAnyPeer {
 		if anyPeerTrigger != "" {
 			return anyPeerTrigger
 		}
 	}
 	if len(ins.Config) > 0 {
-		return insertionConfigTrigger(ps, ins)
+		return insertionConfigTriggerInInstance(networkInstance, ps, ins)
 	}
 	if len(ins.Session) > 0 {
 		var tb textbuf.Buffer
@@ -371,11 +487,9 @@ func insertionImpliedBy(ps *reactor.PeerSettings, ins *rpc.FilterInsertion, anyP
 	return "plugin filter insertion"
 }
 
-// insertionConfigTrigger formats the config path on ps that triggered ins,
-// without naming any plugin or feature.
-func insertionConfigTrigger(ps *reactor.PeerSettings, ins *rpc.FilterInsertion) string {
+func insertionConfigTriggerInInstance(networkInstance string, ps *reactor.PeerSettings, ins *rpc.FilterInsertion) string {
 	var tb textbuf.Buffer
-	tb.Str(peerConfigPathPrefix(ps))
+	tb.Str(peerConfigPathPrefixInInstance(networkInstance, ps))
 	if len(ins.Config) > 0 {
 		tb.Str(" > ").Join(ins.Config, " ")
 		if len(ins.Values) > 0 {
@@ -385,13 +499,15 @@ func insertionConfigTrigger(ps *reactor.PeerSettings, ins *rpc.FilterInsertion) 
 	return tb.String()
 }
 
-// peerConfigPathPrefix formats ps's config path in Ze's `>` hierarchy
-// notation (standalone peer, grouped peer, or dynamic group template).
-func peerConfigPathPrefix(ps *reactor.PeerSettings) string {
-	if ps == nil {
-		return configRootBGP
-	}
+func peerConfigPathPrefixInInstance(networkInstance string, ps *reactor.PeerSettings) string {
+	inst := normalizeFilterInstance(networkInstance)
 	var tb textbuf.Buffer
+	if inst != "" {
+		tb.Str(networkinstance.ConfigRoot).Str(" > ").Str(networkinstance.InstanceListKey).Byte(' ').Str(inst).Str(" > ")
+	}
+	if ps == nil {
+		return tb.Str(configRootBGP).String()
+	}
 	if ps.IsDynamic {
 		return tb.Str("bgp > group ").Str(ps.GroupName).String()
 	}

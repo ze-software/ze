@@ -87,7 +87,7 @@ func noteCollisionAbortFailure(proc *process.Process, closeErr error) {
 	}
 	displayName := pluginName
 	if displayName == "" {
-		displayName = "unknown-plugin"
+		displayName = unknownPluginName
 	}
 	if isClosedConnErr(closeErr) {
 		// refuse-by-default: guards cleanupProcess -- connection already closed; cleanupProcess tears down the plugin

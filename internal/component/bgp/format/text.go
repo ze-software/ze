@@ -111,6 +111,21 @@ func appendReplacingByte(buf []byte, s string, from, to byte) []byte {
 	return buf
 }
 
+const defaultNetworkInstance = "default"
+
+// appendNetworkInstanceText appends ` network-instance <vrf>` after the fixed
+// text header for non-default instances. Default instances append nothing.
+func appendNetworkInstanceText(buf []byte, networkInstance string) []byte {
+	if networkInstance == "" {
+		return buf
+	}
+	if networkInstance == defaultNetworkInstance {
+		return buf
+	}
+	buf = append(buf, " network-instance "...)
+	return append(buf, networkInstance...)
+}
+
 // appendPeerJSON appends the peer JSON object (no leading comma) to buf.
 // Key order is alphabetical (matching json.Marshal output from peerMap).
 // Both local and remote blocks are always present with an address. Each carries
@@ -160,6 +175,11 @@ func appendPeerJSON(buf []byte, peer *plugin.PeerInfo) []byte {
 		buf = append(buf, '"')
 	}
 	buf = append(buf, `}}`...)
+	if peer.NetworkInstance != "" && peer.NetworkInstance != defaultNetworkInstance {
+		buf = append(buf, `,"network-instance":"`...)
+		buf = appendJSONString(buf, peer.NetworkInstance)
+		buf = append(buf, '"')
+	}
 	if peer.PeerOwner != 0 {
 		buf = append(buf, `,"peer-owner":`...)
 		buf = strconv.AppendUint(buf, peer.PeerOwner, 10)
@@ -187,6 +207,7 @@ func AppendOpen(buf []byte, peer *plugin.PeerInfo, open DecodedOpen, direction r
 	buf = direction.AppendTo(buf)
 	buf = append(buf, " open "...)
 	buf = strconv.AppendUint(buf, msgID, 10)
+	buf = appendNetworkInstanceText(buf, peer.NetworkInstance)
 	buf = appendPeerOwnerText(buf, peer.PeerOwner)
 	buf = appendConnectionIDText(buf, peer.ConnectionID)
 	buf = append(buf, " asn "...)
@@ -221,6 +242,7 @@ func AppendNotification(buf []byte, peer *plugin.PeerInfo, notify DecodedNotific
 	buf = direction.AppendTo(buf)
 	buf = append(buf, " notification "...)
 	buf = strconv.AppendUint(buf, msgID, 10)
+	buf = appendNetworkInstanceText(buf, peer.NetworkInstance)
 	buf = appendPeerOwnerText(buf, peer.PeerOwner)
 	buf = appendConnectionIDText(buf, peer.ConnectionID)
 	buf = append(buf, " code "...)
@@ -250,6 +272,7 @@ func AppendKeepalive(buf []byte, peer *plugin.PeerInfo, direction rpc.MessageDir
 	buf = direction.AppendTo(buf)
 	buf = append(buf, " keepalive "...)
 	buf = strconv.AppendUint(buf, msgID, 10)
+	buf = appendNetworkInstanceText(buf, peer.NetworkInstance)
 	buf = appendPeerOwnerText(buf, peer.PeerOwner)
 	buf = appendConnectionIDText(buf, peer.ConnectionID)
 	buf = append(buf, '\n')
@@ -270,6 +293,7 @@ func AppendRouteRefresh(buf []byte, peer *plugin.PeerInfo, decoded DecodedRouteR
 	buf = append(buf, decoded.SubtypeName...)
 	buf = append(buf, ' ')
 	buf = strconv.AppendUint(buf, msgID, 10)
+	buf = appendNetworkInstanceText(buf, peer.NetworkInstance)
 	buf = appendPeerOwnerText(buf, peer.PeerOwner)
 	buf = appendConnectionIDText(buf, peer.ConnectionID)
 	if peer.DestinationSession != 0 {
@@ -324,6 +348,7 @@ func AppendEOR(buf []byte, peer *plugin.PeerInfo, family, encoding string) []byt
 	buf = appendRemoteASText(buf, peer.PeerAS)
 	buf = append(buf, " eor "...)
 	buf = append(buf, family...)
+	buf = appendNetworkInstanceText(buf, peer.NetworkInstance)
 	buf = appendPeerOwnerText(buf, peer.PeerOwner)
 	buf = appendConnectionIDText(buf, peer.ConnectionID)
 	buf = append(buf, '\n')
@@ -348,6 +373,7 @@ func AppendCongestion(buf []byte, peer *plugin.PeerInfo, eventType, encoding str
 	buf = appendRemoteASText(buf, peer.PeerAS)
 	buf = append(buf, ' ')
 	buf = append(buf, eventType...)
+	buf = appendNetworkInstanceText(buf, peer.NetworkInstance)
 	buf = appendPeerOwnerText(buf, peer.PeerOwner)
 	buf = appendConnectionIDText(buf, peer.ConnectionID)
 	buf = append(buf, '\n')

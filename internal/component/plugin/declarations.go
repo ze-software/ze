@@ -333,14 +333,15 @@ func declarationRows(ctx context.Context, configPath string) ([]declarationRow, 
 		if readErr != nil {
 			return nil, readErr
 		}
-		for _, configuredPlugin := range configured.Plugins {
+		for i := range configured.Plugins {
+			configuredPlugin := &configured.Plugins[i]
 			// A compiled-in plugin that this binary carries is already
 			// answered from the registration walk above, whether running
 			// in-daemon or as a separate process.
 			if configuredPlugin.IsCompiled() && carried[configuredPlugin.CompiledIdentity()] {
 				continue
 			}
-			row := configuredDeclarationRow(ctx, configuredPlugin, configured.Queries, budget)
+			row := configuredDeclarationRow(ctx, *configuredPlugin, configured.Queries, budget)
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}

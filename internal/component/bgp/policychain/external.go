@@ -77,11 +77,12 @@ type ExternalCaller interface {
 // caller MUST clear the route (SetRoute(ExternalRoute{})) before the RunSets
 // returns to a pool.
 type ExternalRoute struct {
-	Caller    ExternalCaller
-	Direction string // "import" or "export"
-	Peer      string
-	PeerAS    uint32
-	Raw       []byte
+	Caller          ExternalCaller
+	NetworkInstance string // Network instance name, or "" for default
+	Direction       string // "import" or "export"
+	Peer            string
+	PeerAS          uint32
+	Raw             []byte
 	// Readvertise marks a run of the stale readvertise rail (RFC 9494
 	// Section 4.3): only the external members whose declaration opts in run,
 	// every other member is passed over, and a route reaching the end of the
@@ -185,10 +186,11 @@ func (c *Chain) judgeExternal(m *member, view *policyview.View, run *RunSets) (e
 		return externalVerdict{}, rpc.OnErrorReject, errExternalNoReads
 	}
 	header := rpc.FilterUpdateInput{
-		Filter:    m.external.filter,
-		Direction: route.Direction,
-		Peer:      route.Peer,
-		PeerAS:    route.PeerAS,
+		NetworkInstance: route.NetworkInstance,
+		Filter:          m.external.filter,
+		Direction:       route.Direction,
+		Peer:            route.Peer,
+		PeerAS:          route.PeerAS,
 	}
 	run.call.begin(run, view, decl.Reads)
 	defer run.call.end()

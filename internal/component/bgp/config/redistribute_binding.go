@@ -13,11 +13,12 @@ import (
 // registryName itself when auto-loaded without an explicit bus > endpoint
 // alias.
 func processNameFor(plugins []plugin.PluginConfig, registryName string) string {
-	for _, declared := range plugins {
+	for i := range plugins {
+		declared := &plugins[i]
 		if declared.CompiledIdentity() == registryName {
 			return declared.Name
 		}
-		if slices.Contains(plugin.RegistryNames(declared), registryName) {
+		if slices.Contains(plugin.RegistryNames(*declared), registryName) {
 			return declared.Name
 		}
 	}

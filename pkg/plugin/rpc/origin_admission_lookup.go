@@ -56,13 +56,14 @@ const (
 // The caller MUST use the original accepting connection and separately check
 // its process incarnation, actual grants and current concrete Peer publication.
 type OriginAdmissionLookupInput struct {
-	AdmissionID uint64                `json:"admission-id"`
-	Family      string                `json:"family"`
-	Prefix      string                `json:"prefix"`
-	Destination string                `json:"destination"`
-	PeerOwner   uint64                `json:"peer-owner"`
-	Operation   OriginIntakeOperation `json:"operation"`
-	DeadlineMS  int64                 `json:"deadline-ms"`
+	NetworkInstance string                `json:"network-instance,omitempty"`
+	AdmissionID     uint64                `json:"admission-id"`
+	Family          string                `json:"family"`
+	Prefix          string                `json:"prefix"`
+	Destination     string                `json:"destination"`
+	PeerOwner       uint64                `json:"peer-owner"`
+	Operation       OriginIntakeOperation `json:"operation"`
+	DeadlineMS      int64                 `json:"deadline-ms"`
 }
 
 // OriginAdmissionSnapshot is descriptive original accepted data, never proof
@@ -95,14 +96,15 @@ type OriginAdmissionSnapshot struct {
 // empty snapshot. A retiring record answers only exact withdrawal queries until
 // its cleanup joins; it MUST NOT authorize another announcement.
 type OriginAdmissionLookupOutput struct {
-	AdmissionID uint64                     `json:"admission-id"`
-	Family      string                     `json:"family"`
-	Prefix      string                     `json:"prefix"`
-	Destination string                     `json:"destination"`
-	PeerOwner   uint64                     `json:"peer-owner"`
-	Operation   OriginIntakeOperation      `json:"operation"`
-	State       OriginAdmissionRecordState `json:"state"`
-	Snapshot    OriginAdmissionSnapshot    `json:"snapshot"`
+	NetworkInstance string                     `json:"network-instance,omitempty"`
+	AdmissionID     uint64                     `json:"admission-id"`
+	Family          string                     `json:"family"`
+	Prefix          string                     `json:"prefix"`
+	Destination     string                     `json:"destination"`
+	PeerOwner       uint64                     `json:"peer-owner"`
+	Operation       OriginIntakeOperation      `json:"operation"`
+	State           OriginAdmissionRecordState `json:"state"`
+	Snapshot        OriginAdmissionSnapshot    `json:"snapshot"`
 }
 
 func originAdmissionLookupFields(data []byte, names ...string) error {
@@ -130,11 +132,16 @@ func (input *OriginAdmissionLookupInput) UnmarshalJSON(data []byte) error {
 	if err := originAdmissionLookupFields(data, "admission-id", "family", "prefix", "destination", "peer-owner", "operation", "deadline-ms"); err != nil {
 		return err
 	}
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
 	type raw OriginAdmissionLookupInput
 	var decoded raw
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
+	decoded.NetworkInstance = instance
 	*input = OriginAdmissionLookupInput(decoded)
 	return nil
 }
@@ -158,17 +165,25 @@ func (output *OriginAdmissionLookupOutput) UnmarshalJSON(data []byte) error {
 	if err := originAdmissionLookupFields(data, "admission-id", "family", "prefix", "destination", "peer-owner", "operation", "state", "snapshot"); err != nil {
 		return err
 	}
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
 	type raw OriginAdmissionLookupOutput
 	var decoded raw
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
+	decoded.NetworkInstance = instance
 	*output = OriginAdmissionLookupOutput(decoded)
 	return nil
 }
 
 // Validate checks the public value on both transports, not source authority.
 func (input OriginAdmissionLookupInput) Validate(now time.Time) error {
+	if err := ValidateNetworkInstance(input.NetworkInstance); err != nil {
+		return err
+	}
 	if input.AdmissionID == 0 {
 		return errors.New("origin-admission-lookup ID is zero; use the original accepted record ID")
 	}
@@ -251,6 +266,9 @@ func originAdmissionAddress(address string) error {
 func (output *OriginAdmissionLookupOutput) Validate(input OriginAdmissionLookupInput) error {
 	if output == nil {
 		return errors.New("origin-admission-lookup reply is missing; return the complete accepted snapshot")
+	}
+	if output.NetworkInstance != input.NetworkInstance {
+		return errors.New("origin-admission-lookup network-instance differs; echo the original network-instance")
 	}
 	if output.AdmissionID != input.AdmissionID {
 		return errors.New("origin-admission-lookup ID differs; echo the original accepted ID")

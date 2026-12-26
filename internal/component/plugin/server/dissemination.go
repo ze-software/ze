@@ -46,14 +46,24 @@ func (owner DisseminationOwner) Name() string { return owner.name }
 // Explicit reports whether the owner declares a Claim of this role.
 func (owner DisseminationOwner) Explicit() bool { return owner.explicit }
 
-// ResolveDisseminationOwner resolves a destination from one immutable graph.
-// Complete compiled-bus grants are required on the same process's source and
-// destination. One eligible claimant supersedes ordinary owners. Ambiguity in
-// the winning class is refused, never ordered by declarations. Safe for
-// concurrent use.
+// ResolveDisseminationOwner resolves a destination in the default network
+// instance from one immutable graph. Complete compiled-bus grants are required
+// on the same process's source and destination within that network instance.
+// One eligible claimant supersedes ordinary owners. Ambiguity in the winning
+// class is refused, never ordered by declarations. Safe for concurrent use.
 func (g *DeliveryGraph) ResolveDisseminationOwner(peer, role string, processes []DisseminationProcess) (DisseminationOwner, error) {
+	return g.ResolveDisseminationOwnerInInstance("", peer, role, processes)
+}
+
+// ResolveDisseminationOwnerInInstance resolves a destination in instance from
+// one immutable graph. Source and destination matching are strictly restricted
+// to the same network instance, while DisseminationProcess.Name remains
+// single-name. Safe for concurrent use.
+func (g *DeliveryGraph) ResolveDisseminationOwnerInInstance(instance, peer, role string, processes []DisseminationProcess) (DisseminationOwner, error) {
+	norm := normalizePeerInstance(instance)
+	pk := peerKey{instance: norm, addr: peer}
 	var ordinary, explicit []string
-	peerRIBFromDisabled := g.PeerRIBFromDisabledAddr(peer)
+	peerRIBFromDisabled := g.PeerRIBFromDisabledAddrInInstance(norm, peer)
 	for i := range processes {
 		process := &processes[i]
 		if process.Name == "" {
@@ -65,7 +75,7 @@ func (g *DeliveryGraph) ResolveDisseminationOwner(peer, role string, processes [
 		if err := registry.CheckDisseminationEvents(process.Name, process.Declarations); err != nil {
 			return DisseminationOwner{}, err
 		}
-		if !g.peerMatchesSessionFacts(peer, process.ClaimSessionScope) {
+		if !g.peerMatchesSessionFactsKey(pk, process.ClaimSessionScope) {
 			continue
 		}
 		for j := range process.Declarations {
@@ -80,10 +90,10 @@ func (g *DeliveryGraph) ResolveDisseminationOwner(peer, role string, processes [
 			if !isExplicit && peerRIBFromDisabled {
 				continue
 			}
-			if !g.disseminationDestination(peer, process.Name, decl) {
+			if !g.disseminationDestinationKey(pk, process.Name, decl) {
 				continue
 			}
-			if !g.disseminationSource(process.Name, decl) {
+			if !g.disseminationSourceInInstance(norm, process.Name, decl) {
 				continue
 			}
 			if isExplicit {
@@ -94,20 +104,26 @@ func (g *DeliveryGraph) ResolveDisseminationOwner(peer, role string, processes [
 		}
 	}
 	if len(explicit) > 0 {
-		return g.disseminationWinner(peer, role, explicit, true)
+		return g.disseminationWinnerKey(pk, role, explicit, true)
 	}
-	return g.disseminationWinner(peer, role, ordinary, false)
+	return g.disseminationWinnerKey(pk, role, ordinary, false)
 }
 
-// PeerMatchesSessionScope reports whether the session of peer has every fact of
-// scope, a registered ClaimSessionScope or ReplaySourceScope. An empty scope
-// holds every session.
+// PeerMatchesSessionScope reports whether the session of peer in the default
+// network instance has every fact of scope, a registered ClaimSessionScope or
+// ReplaySourceScope. An empty scope holds every session.
 func (g *DeliveryGraph) PeerMatchesSessionScope(peer string, scope []rpc.FilterSessionFact) bool {
-	return g.peerMatchesSessionFacts(peer, scope)
+	return g.PeerMatchesSessionScopeInInstance("", peer, scope)
 }
 
-func (g *DeliveryGraph) peerMatchesSessionFacts(peer string, scope []rpc.FilterSessionFact) bool {
-	return g.peerMatchesSessionFactsPD(g.peers[peer], scope)
+// PeerMatchesSessionScopeInInstance reports whether (instance, peer) has every
+// fact of scope. An empty scope holds every session.
+func (g *DeliveryGraph) PeerMatchesSessionScopeInInstance(instance, peer string, scope []rpc.FilterSessionFact) bool {
+	return g.peerMatchesSessionFactsKey(peerKey{instance: normalizePeerInstance(instance), addr: peer}, scope)
+}
+
+func (g *DeliveryGraph) peerMatchesSessionFactsKey(pk peerKey, scope []rpc.FilterSessionFact) bool {
+	return g.peerMatchesSessionFactsPD(g.peers[pk], scope)
 }
 
 func (g *DeliveryGraph) peerMatchesSessionFactsPD(pd *peerDelivery, scope []rpc.FilterSessionFact) bool {
@@ -140,7 +156,7 @@ func appendDisseminationOwner(owners []string, name string) []string {
 	return append(owners, name)
 }
 
-func (g *DeliveryGraph) disseminationWinner(peer, role string, names []string, explicit bool) (DisseminationOwner, error) {
+func (g *DeliveryGraph) disseminationWinnerKey(pk peerKey, role string, names []string, explicit bool) (DisseminationOwner, error) {
 	if len(names) == 0 {
 		return DisseminationOwner{}, nil
 	}
@@ -148,16 +164,15 @@ func (g *DeliveryGraph) disseminationWinner(peer, role string, names []string, e
 		return DisseminationOwner{name: names[0], explicit: explicit}, nil
 	}
 	slices.Sort(names)
-	return DisseminationOwner{}, fmt.Errorf("peer %q has conflicting processes %q for dissemination role %q", g.peerDisplayName(peer), names, role)
+	return DisseminationOwner{}, fmt.Errorf("peer %q has conflicting processes %q for dissemination role %q", g.peerDisplayNameKey(pk), names, role)
 }
 
-// peerDisplayName names peer in a refusal by what the operator configured: its
-// name, else its bus path, else the key it was resolved under. The key alone
-// would show an internal graph label such as "source-3" or "destination".
-func (g *DeliveryGraph) peerDisplayName(peer string) string {
-	destination := g.peers[peer]
+// peerDisplayNameKey names pk in a refusal by what the operator configured: its
+// name, else its bus path, else the address key it was resolved under.
+func (g *DeliveryGraph) peerDisplayNameKey(pk peerKey) string {
+	destination := g.peers[pk]
 	if destination == nil {
-		return peer
+		return pk.addr
 	}
 	if destination.name != "" {
 		return destination.name
@@ -165,37 +180,43 @@ func (g *DeliveryGraph) peerDisplayName(peer string) string {
 	if destination.path != "" {
 		return destination.path
 	}
-	return peer
+	return pk.addr
 }
 
-func (g *DeliveryGraph) disseminationSource(process string, decl *rpc.DisseminationDecl) bool {
-	for _, peer := range g.order {
-		if g.disseminationReceive(peer, process, decl.SourceReceive) {
+func (g *DeliveryGraph) disseminationSourceInInstance(normInstance, process string, decl *rpc.DisseminationDecl) bool {
+	for _, pk := range g.order {
+		if pk.instance != normInstance {
+			continue
+		}
+		if g.disseminationReceiveKey(pk, process, decl.SourceReceive) {
 			return true
 		}
 	}
-	for _, key := range g.sourceOnlyOrder {
-		if g.disseminationReceivePD(g.sourceOnlyPeers[key], process, decl.SourceReceive) {
+	for _, pk := range g.sourceOnlyOrder {
+		if pk.instance != normInstance {
+			continue
+		}
+		if g.disseminationReceivePD(g.sourceOnlyPeers[pk], process, decl.SourceReceive) {
 			return true
 		}
 	}
 	return false
 }
 
-func (g *DeliveryGraph) disseminationDestination(peer, process string, decl *rpc.DisseminationDecl) bool {
-	if !g.disseminationReceive(peer, process, decl.DestinationReceive) {
+func (g *DeliveryGraph) disseminationDestinationKey(pk peerKey, process string, decl *rpc.DisseminationDecl) bool {
+	if !g.disseminationReceiveKey(pk, process, decl.DestinationReceive) {
 		return false
 	}
 	for _, required := range decl.DestinationSend {
-		if !g.MaySend(peer, process, required) {
+		if !g.MaySendInInstance(pk.instance, pk.addr, process, required) {
 			return false
 		}
 	}
 	return true
 }
 
-func (g *DeliveryGraph) disseminationReceive(peer, process string, required []string) bool {
-	return g.disseminationReceivePD(g.peers[peer], process, required)
+func (g *DeliveryGraph) disseminationReceiveKey(pk peerKey, process string, required []string) bool {
+	return g.disseminationReceivePD(g.peers[pk], process, required)
 }
 
 func (g *DeliveryGraph) disseminationReceivePD(pd *peerDelivery, process string, required []string) bool {
@@ -214,8 +235,8 @@ func (g *DeliveryGraph) disseminationReceivePD(pd *peerDelivery, process string,
 	return len(required) > 0
 }
 
-func (g *DeliveryGraph) peerHasProcess(peer, process string) bool {
-	destination := g.peers[peer]
+func (g *DeliveryGraph) peerHasProcessKey(pk peerKey, process string) bool {
+	destination := g.peers[pk]
 	if destination == nil {
 		return false
 	}
@@ -241,11 +262,17 @@ func (g *DeliveryGraph) disseminationReceivesPD(pd *peerDelivery, process string
 }
 
 // ResolveDisseminationOwner reads prospective declarations under configured
-// names, using a runtime declaration when one exists. Callers that authorize a
-// write MUST separately authenticate and recheck that process's live lifetime.
-// It is a configuration/lifecycle lookup, not a per-route hot-path lookup.
+// names for the default network instance, using a runtime declaration when one
+// exists. Callers that authorize a write MUST separately authenticate and
+// recheck that process's live lifetime.
 func (s *Server) ResolveDisseminationOwner(peer, role string) (DisseminationOwner, error) {
-	return s.DeliveryGraph().ResolveDisseminationOwner(peer, role, s.disseminationProcesses())
+	return s.ResolveDisseminationOwnerInInstance("", peer, role)
+}
+
+// ResolveDisseminationOwnerInInstance reads prospective declarations under
+// configured names for instance. Safe for concurrent use.
+func (s *Server) ResolveDisseminationOwnerInInstance(instance, peer, role string) (DisseminationOwner, error) {
+	return s.DeliveryGraph().ResolveDisseminationOwnerInInstance(instance, peer, role, s.disseminationProcesses())
 }
 
 func (s *Server) disseminationProcesses() []DisseminationProcess {
@@ -310,17 +337,18 @@ func (s *Server) ResolveDisseminationOwnerWithRIB(peer DeliveryPeer, role string
 	busCfg := s.BusConfig()
 	endpoints := sortBusEndpointInputs(s.collectBusEndpointInputs(ns, busCfg))
 	peer.SourceOnly = false
+	inst := deliveryPeerInstance(&peer)
 	if node, ok := published.disseminationNodeIndex(&peer); ok {
 		graph, err := s.roleGraph(published, ns, busCfg, endpoints)
 		if err != nil {
 			return DisseminationOwner{}, PeerRIBState{}, err
 		}
 		label := disseminationSourceLabel(node)
-		owner, err := graph.ResolveDisseminationOwner(label, role, s.disseminationProcesses())
+		owner, err := graph.ResolveDisseminationOwnerInInstance(inst, label, role, s.disseminationProcesses())
 		if err != nil {
 			return DisseminationOwner{}, PeerRIBState{}, err
 		}
-		return owner, graph.PeerRIBState(label), nil
+		return owner, graph.PeerRIBStateInInstance(inst, label), nil
 	}
 	return s.resolveIsolatedDisseminationOwner(published, ns, &peer, role, busCfg, endpoints)
 }
@@ -342,9 +370,15 @@ func (s *Server) resolveIsolatedDisseminationOwner(
 		relabelDisseminationSource(&source, ns, i, &tb)
 		peers = append(peers, source)
 	}
+	inst := deliveryPeerInstance(peer)
+	peer.NetworkInstance = inst
 	peer.Addr = "destination"
 	if peer.Path == "" {
-		peer.Path = tb.Reset().Byte('/').Str(ns).Str("/destination").String()
+		tb.Reset()
+		if inst != "" {
+			tb.Str(networkInstancePathPrefix).Str(inst)
+		}
+		peer.Path = tb.Byte('/').Str(ns).Str("/destination").String()
 		peer.SecondaryPaths = nil
 	}
 	peers = append(peers, *peer)
@@ -352,11 +386,11 @@ func (s *Server) resolveIsolatedDisseminationOwner(
 	if err != nil {
 		return DisseminationOwner{}, PeerRIBState{}, err
 	}
-	owner, err := built.ResolveDisseminationOwner("destination", role, s.disseminationProcesses())
+	owner, err := built.ResolveDisseminationOwnerInInstance(inst, "destination", role, s.disseminationProcesses())
 	if err != nil {
 		return DisseminationOwner{}, PeerRIBState{}, err
 	}
-	return owner, built.PeerRIBState("destination"), nil
+	return owner, built.PeerRIBStateInInstance(inst, "destination"), nil
 }
 
 // sharedRoleGraph is the role graph compiled over one published node set:
@@ -441,11 +475,17 @@ func (s *Server) roleGraph(published *DeliveryGraph, ns string, busCfg plugin.Bu
 }
 
 // relabelDisseminationSource gives published node i its unique graph label, and
-// a path of its own when it has none.
+// a path of its own when it has none, preserving its network-instance scope.
 func relabelDisseminationSource(source *DeliveryPeer, ns string, i int, tb *textbuf.Buffer) {
+	inst := deliveryPeerInstance(source)
+	source.NetworkInstance = inst
 	source.Addr = disseminationSourceLabel(i)
 	if source.Path == "" {
-		source.Path = tb.Reset().Byte('/').Str(ns).Str("/source-").Int(int64(i)).String()
+		tb.Reset()
+		if inst != "" {
+			tb.Str(networkInstancePathPrefix).Str(inst)
+		}
+		source.Path = tb.Byte('/').Str(ns).Str("/source-").Int(int64(i)).String()
 		source.SecondaryPaths = nil
 	}
 }
@@ -529,9 +569,15 @@ func (s *Server) ValidateDisseminationBindings() error {
 	peers := cloneDeliveryPeers(graph.disseminationPeers)
 	var tb textbuf.Buffer
 	for i := range peers {
+		inst := deliveryPeerInstance(&peers[i])
+		peers[i].NetworkInstance = inst
 		peers[i].Addr = tb.Reset().Str("peer-").Int(int64(i)).String()
 		if peers[i].Path == "" {
-			peers[i].Path = tb.Reset().Byte('/').Str(graph.namespace).Str("/peer-").Int(int64(i)).String()
+			tb.Reset()
+			if inst != "" {
+				tb.Str(networkInstancePathPrefix).Str(inst)
+			}
+			peers[i].Path = tb.Byte('/').Str(graph.namespace).Str("/peer-").Int(int64(i)).String()
 			peers[i].SecondaryPaths = nil
 		}
 	}
@@ -573,12 +619,13 @@ func (s *Server) ResolveDisseminationOwnersWithRIB(
 		if peers[i].SourceOnly {
 			continue
 		}
-		owner, err := graph.ResolveDisseminationOwner(peers[i].Addr, role, processes)
+		inst := deliveryPeerInstance(&peers[i])
+		owner, err := graph.ResolveDisseminationOwnerInInstance(inst, peers[i].Addr, role, processes)
 		if err != nil {
 			return nil, nil, err
 		}
 		owners[peers[i].Addr] = owner
-		ribStates[peers[i].Addr] = graph.PeerRIBState(peers[i].Addr)
+		ribStates[peers[i].Addr] = graph.PeerRIBStateInInstance(inst, peers[i].Addr)
 	}
 	return owners, ribStates, nil
 }

@@ -16,6 +16,14 @@ func (input RelayStoredRouteInput) Bound() bool {
 }
 
 func (input RelayStoredRouteInput) Validate() error {
+	if err := ValidateNetworkInstance(input.NetworkInstance); err != nil {
+		return err
+	}
+	for i := range input.Routes {
+		if err := ValidateNetworkInstance(input.Routes[i].SourceNetworkInstance); err != nil {
+			return err
+		}
+	}
 	if !input.Bound() {
 		return nil
 	}
@@ -44,6 +52,14 @@ func (input *RelayStoredRouteInput) UnmarshalJSON(raw []byte) error {
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return errors.New("stored relay input is null; supply its complete request object")
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	instance, err := checkWireNetworkInstanceFields(fields, networkInstanceJSONKey)
+	if err != nil {
+		return err
+	}
 	type scalar RelayStoredRouteInput
 	var next scalar
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -51,10 +67,7 @@ func (input *RelayStoredRouteInput) UnmarshalJSON(raw []byte) error {
 	if err := decoder.Decode(&next); err != nil {
 		return err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		return err
-	}
+	next.NetworkInstance = instance
 	for _, key := range []string{"destination-owner", "destination-session", "deadline-ms"} {
 		value, present := fields[key]
 		if !present {

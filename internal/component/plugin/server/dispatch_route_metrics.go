@@ -16,11 +16,16 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-func (s *Server) opRouteMetrics(ctx context.Context, _ *process.Process, params json.RawMessage) (any, error) {
+func (s *Server) opRouteMetrics(ctx context.Context, proc *process.Process, params json.RawMessage) (any, error) {
 	var input rpc.RouteMetricsInput
 	if err := json.Unmarshal(params, &input); err != nil {
 		return nil, err
 	}
+	resolved, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
 	if len(input.Addresses) > rpc.RouteMetricsAddressMax {
 		return nil, fmt.Errorf("route-metrics: address count exceeds %d", rpc.RouteMetricsAddressMax)
 	}

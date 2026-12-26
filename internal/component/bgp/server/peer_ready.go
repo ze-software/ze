@@ -22,10 +22,11 @@ type PeerFilter struct {
 
 // PeerReadyQuestion is what PeerReady asks about one peer.
 type PeerReadyQuestion struct {
-	Peer     string     // the peer's name
-	Group    string     // its enclosing group, empty for a peer that stands alone
-	Address  netip.Addr // the peer's address
-	RemoteAS uint32     // zero while the peer's AS number is not known (rpc.PeerReadyInput)
+	NetworkInstance string     // the peer's network instance, empty for default
+	Peer            string     // the peer's name
+	Group           string     // its enclosing group, empty for a peer that stands alone
+	Address         netip.Addr // the peer's address
+	RemoteAS        uint32     // zero while the peer's AS number is not known (rpc.PeerReadyInput)
 	// Filters are the external members of the import chain, in chain order.
 	// PeerReady picks out those that hold their peers back.
 	Filters []PeerFilter
@@ -88,11 +89,12 @@ func (d *EventDispatcher) PeerReady(ctx context.Context, question *PeerReadyQues
 
 	for _, w := range waiting {
 		out, failure := d.server.CallPeerReady(ctx, w.name, &rpc.PeerReadyInput{
-			Peer:     question.Peer,
-			Group:    question.Group,
-			Address:  question.Address.String(),
-			RemoteAS: question.RemoteAS,
-			Filters:  w.filters,
+			NetworkInstance: question.NetworkInstance,
+			Peer:            question.Peer,
+			Group:           question.Group,
+			Address:         question.Address.String(),
+			RemoteAS:        question.RemoteAS,
+			Filters:         w.filters,
 		})
 		if failure != nil {
 			verdict.hold(w.name, failure.Problem(), failure.Fix())

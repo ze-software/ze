@@ -124,6 +124,9 @@ type BusParticipantInput struct {
 	// EndpointName is the endpoint or process name used for delivery when this
 	// participant is an endpoint; empty for non-endpoint participants.
 	EndpointName string
+	// NetworkInstance holds the pinned network-instance name for a VRF-pinned
+	// external endpoint; empty means unpinned (default or multi-VRF).
+	NetworkInstance string
 	// OwnerEndpoint names the authenticated endpoint permitted to stamp
 	// messages as this participant; empty when owned by EndpointName itself.
 	OwnerEndpoint string
@@ -257,11 +260,12 @@ type BusDormantReception struct {
 // compiled from registration, participant-side config, inherited parent config,
 // and central bus-side config for one participant.
 type CompiledParticipantFilter struct {
-	Path           string   `json:"path"`
-	EndpointName   string   `json:"endpoint-name,omitempty"`
-	OwnerEndpoint  string   `json:"owner-endpoint,omitempty"`
-	SecondaryPaths []string `json:"secondary-paths,omitempty"`
-	ParentPath     string   `json:"parent-path,omitempty"`
+	Path            string   `json:"path"`
+	EndpointName    string   `json:"endpoint-name,omitempty"`
+	NetworkInstance string   `json:"network-instance,omitempty"`
+	OwnerEndpoint   string   `json:"owner-endpoint,omitempty"`
+	SecondaryPaths  []string `json:"secondary-paths,omitempty"`
+	ParentPath      string   `json:"parent-path,omitempty"`
 
 	SendAllowNone        bool                            `json:"send-allow-none,omitempty"`
 	SendAllowAllDeclared bool                            `json:"send-allow-all-declared,omitempty"`
@@ -1325,6 +1329,7 @@ func compileParticipantFilter(
 	filter := &CompiledParticipantFilter{
 		Path:             p.Path,
 		EndpointName:     p.EndpointName,
+		NetworkInstance:  normalizePeerInstance(p.NetworkInstance),
 		OwnerEndpoint:    ownerEP,
 		SecondaryPaths:   slices.Clone(p.SecondaryPaths),
 		ParentPath:       p.ParentPath,

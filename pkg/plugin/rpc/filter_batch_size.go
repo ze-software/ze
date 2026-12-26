@@ -17,15 +17,15 @@ func filterUpdateInputJSONFixedSize() int {
 	// Unkeyed within the owning package on purpose: adding a schema field
 	// MUST fail compilation here until its size contribution is accounted
 	// for. JSON derives the keys and tags, so neither is copied into a bound.
-	probe := FilterUpdateInput{"x", "x", "x", uint32(math.MaxUint32), json.RawMessage("null"), []byte{0}}
+	probe := FilterUpdateInput{"x", "x", "x", "x", uint32(math.MaxUint32), json.RawMessage("null"), []byte{0}}
 	encoded, err := json.Marshal(&probe)
 	if err != nil {
 		panic("BUG: filter-update size probe is not encodable")
 	}
-	// Nonempty ASCII strings contribute three content bytes, Fields four
+	// Nonempty ASCII strings contribute four content bytes, Fields four
 	// bytes and Raw four base64 characters. All keys, quotes and delimiters
 	// stay in the fixed part, including optional fields' overhead.
-	return len(encoded) - 3 - 4 - 4
+	return len(encoded) - 4 - 4 - 4
 }
 
 // JSONSizeBound answers an allocation-free upper bound on input's canonical
@@ -36,7 +36,7 @@ func filterUpdateInputJSONFixedSize() int {
 // increase that bound; Raw is base64 rather than a quoted byte string.
 func (input *FilterUpdateInput) JSONSizeBound() int {
 	bound := filterUpdateInputJSONFixed
-	for _, octets := range [...]int{len(input.Filter), len(input.Direction), len(input.Peer), len(input.Fields)} {
+	for _, octets := range [...]int{len(input.NetworkInstance), len(input.Filter), len(input.Direction), len(input.Peer), len(input.Fields)} {
 		if octets > (MaxMessageSize-bound)/6 {
 			return MaxMessageSize + 1
 		}

@@ -22,18 +22,19 @@ const (
 // Config map keys for the direction-oriented participant-bus YANG schema block
 // and central bus section.
 const (
-	busKeyBus         = "bus"
-	busKeyEndpoint    = "endpoint"
-	busKeyParticipant = "participant"
-	busKeyReceive     = "receive"
-	busKeySend        = "send"
-	busKeyRIB         = "rib"
-	busKeyAllow       = "allow"
-	busKeyFrom        = "from"
-	busKeyTo          = "to"
-	busKeyMessage     = "message"
-	busKeyTag         = "tag"
-	busKeyValue       = "value"
+	busKeyBus             = "bus"
+	busKeyEndpoint        = "endpoint"
+	busKeyParticipant     = "participant"
+	busKeyNetworkInstance = "network-instance"
+	busKeyReceive         = "receive"
+	busKeySend            = "send"
+	busKeyRIB             = "rib"
+	busKeyAllow           = "allow"
+	busKeyFrom            = "from"
+	busKeyTo              = "to"
+	busKeyMessage         = "message"
+	busKeyTag             = "tag"
+	busKeyValue           = "value"
 )
 
 // BusMessageRule holds per-message target and tag overrides within one bus
@@ -190,17 +191,25 @@ type BusParticipantOverride struct {
 }
 
 // BusConfig holds the parsed central bus configuration: per-endpoint filter
-// blocks (from bus > endpoint <name>) and central participant overrides
-// (from bus > participant <path>).
+// blocks (from bus > endpoint <name>), optional per-endpoint VRF pinning
+// (from bus > endpoint <name> > network-instance), and central participant
+// overrides (from bus > participant <path>).
 type BusConfig struct {
-	Endpoints    map[string]BusBlock
-	Participants map[string]BusParticipantOverride
+	Endpoints         map[string]BusBlock
+	EndpointInstances map[string]string
+	Participants      map[string]BusParticipantOverride
 }
 
-// IsEmpty reports whether c carries neither endpoint blocks nor participant
-// overrides.
+// IsEmpty reports whether c carries no endpoint blocks, endpoint instance pins,
+// or participant overrides.
 func (c BusConfig) IsEmpty() bool {
-	return len(c.Endpoints) == 0 && len(c.Participants) == 0
+	if len(c.Endpoints) > 0 {
+		return false
+	}
+	if len(c.EndpointInstances) > 0 {
+		return false
+	}
+	return len(c.Participants) == 0
 }
 
 // Clone returns a deep copy of c.
@@ -211,6 +220,9 @@ func (c BusConfig) Clone() BusConfig {
 		for k, v := range c.Endpoints { //nolint:gocritic // rangeValCopy: a map value cannot be addressed; Clone copies each entry once
 			out.Endpoints[k] = v.Clone()
 		}
+	}
+	if len(c.EndpointInstances) > 0 {
+		out.EndpointInstances = maps.Clone(c.EndpointInstances)
 	}
 	if len(c.Participants) > 0 {
 		out.Participants = make(map[string]BusParticipantOverride, len(c.Participants))
@@ -267,6 +279,14 @@ func ParseBusConfigFromMap(busMap map[string]any) (BusConfig, error) {
 					return BusConfig{}, err
 				}
 				cfg.Endpoints[name] = block
+				if inst, present, instErr := parseEndpointNetworkInstance(entryMap, busKeyBus+" > "+busKeyEndpoint+" "+name); instErr != nil {
+					return BusConfig{}, instErr
+				} else if present {
+					if cfg.EndpointInstances == nil {
+						cfg.EndpointInstances = make(map[string]string)
+					}
+					cfg.EndpointInstances[name] = inst
+				}
 			}
 		}
 	}
@@ -726,6 +746,33 @@ func validateBusTargets(targets []string, loc string) error {
 		}
 	}
 	return nil
+}
+
+func parseEndpointNetworkInstance(entryMap map[string]any, loc string) (string, bool, error) {
+	raw, ok := entryMap[busKeyNetworkInstance]
+	if !ok {
+		return "", false, nil
+	}
+	inst, ok := raw.(string)
+	if !ok {
+		var problem, fix textbuf.Buffer
+		problem.Str(loc).Str(" > ").Str(busKeyNetworkInstance).Str(": expected a network-instance name")
+		fix.Str("set ").Str(busKeyNetworkInstance).Str(" <name>; inside ").Str(loc)
+		return "", false, opererr.New(
+			problem.String(),
+			"network-instance must be a string naming a configured network instance or default",
+			fix.String())
+	}
+	if inst == "" {
+		var problem, fix textbuf.Buffer
+		problem.Str(loc).Str(" > ").Str(busKeyNetworkInstance).Str(": network-instance must not be empty")
+		fix.Str("remove ").Str(busKeyNetworkInstance).Str(" from ").Str(loc).Str(" or set a valid network-instance name")
+		return "", false, opererr.New(
+			problem.String(),
+			"an empty network-instance names no VRF",
+			fix.String())
+	}
+	return inst, true, nil
 }
 
 func invalidBusContainerError(loc, child string) *opererr.Error {

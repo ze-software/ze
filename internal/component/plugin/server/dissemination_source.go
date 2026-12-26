@@ -39,7 +39,7 @@ func (s *Server) CheckDisseminationSource(proc *process.Process, peer DeliveryPe
 		if declared.Role != role {
 			continue
 		}
-		if graph.disseminationReceive(peer.Addr, proc.Name(), declared.SourceReceive) {
+		if graph.disseminationReceiveKey(peerKey{instance: deliveryPeerInstance(&peer), addr: peer.Addr}, proc.Name(), declared.SourceReceive) {
 			return nil
 		}
 		var problem textbuf.Buffer

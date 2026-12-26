@@ -233,9 +233,17 @@ func runStartupHandshake(ctx context.Context, sink startupSink) error {
 			return fmt.Errorf("stage 3 parse: %w", err)
 		}
 	}
-	if err := sink.onCapabilities(&capsInput); err != nil {
-		_ = conn.SendError(ctx, req.ID, err.Error())
-		return err
+	var capsErr error
+	if rawSink, ok := sink.(interface {
+		onCapabilitiesRaw(json.RawMessage, *rpc.DeclareCapabilitiesInput) error
+	}); ok {
+		capsErr = rawSink.onCapabilitiesRaw(req.Params, &capsInput)
+	} else {
+		capsErr = sink.onCapabilities(&capsInput)
+	}
+	if capsErr != nil {
+		_ = conn.SendError(ctx, req.ID, capsErr.Error())
+		return capsErr
 	}
 	if err := conn.SendResult(ctx, req.ID, nil); err != nil {
 		return fmt.Errorf("stage 3 respond: %w", err)

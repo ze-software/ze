@@ -23,8 +23,21 @@ func (s *Server) dispatchBatchValidation(ctx context.Context, proc *process.Proc
 		return nil, opererr.New("RPKI validation has no registered received-route store",
 			"Pending routes cannot be validated; configure a receive-store process serving "+rpc.BatchValidateCommand+" before restarting Ze", "ze request restart")
 	}
+	batchInstance := ""
+	if proc != nil {
+		batchInstance = normalizePeerInstance(proc.NetworkInstance())
+	}
 	args := make([]string, 0, len(decisions)*9)
 	for i, decision := range decisions {
+		resolved, err := enforceEndpointNetworkInstance(proc, decision.NetworkInstance)
+		if err != nil {
+			return nil, err
+		}
+		if i == 0 && batchInstance == "" {
+			batchInstance = resolved
+		} else if resolved != batchInstance {
+			batchInstance = ""
+		}
 		if decision.Accept && decision.Ineligible {
 			return nil, opererr.New("RPKI validation decision "+strconv.Itoa(i)+" both accepts and excludes the same route",
 				"No decision in this batch was sent; the validator must choose exactly one action", "ze show errors")
@@ -39,7 +52,7 @@ func (s *Server) dispatchBatchValidation(ctx context.Context, proc *process.Proc
 			strconv.FormatUint(uint64(decision.PathID), 10), strconv.FormatUint(uint64(decision.ValState), 10),
 			strconv.FormatUint(decision.MsgID, 10), strconv.FormatUint(decision.PeerOwner, 10), strconv.FormatUint(decision.ConnectionID, 10))
 	}
-	out, err := s.dispatchCommandArgs(ctx, proc, rpc.BatchValidateCommand, args, "")
+	out, err := s.dispatchCommandArgsInInstance(ctx, proc, batchInstance, rpc.BatchValidateCommand, args, "")
 	if err != nil {
 		return nil, err
 	}

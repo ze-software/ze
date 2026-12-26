@@ -235,7 +235,7 @@ func TestRuntimeCancellationConnectionIsolation(t *testing.T) {
 // socket test above uses the real DeliveryGraph grant validator instead.
 func testRuntimeRequests(ctx context.Context, allowed func(netip.Addr) bool) *runtimeRequests {
 	return newRuntimeRequests(ctx, func(_ *engineOp, params json.RawMessage) (requestScope, error) {
-		destination, deadline, err := selectedCancellationHeader(params)
+		destination, _, deadline, err := selectedCancellationHeader(params)
 		if err != nil {
 			return requestScope{}, err
 		}

@@ -46,6 +46,8 @@ const MetaKeyRebuilt = "rebuilt"
 // PeerFilterInfo holds BGP peer metadata for filter decisions.
 // Passed by the reactor to registered filter functions.
 type PeerFilterInfo struct {
+	// NetworkInstance names the peer's network instance, or "" for default.
+	NetworkInstance string
 	// PeerOwner is the immutable original runtime peer identity. Zero means
 	// unavailable (configuration-only facts), never an address-derived owner.
 	// This read-only fact grants no source or send authority.

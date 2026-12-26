@@ -34,7 +34,7 @@ func (cache *updateEnvelopeCache) wrap(peer *plugin.PeerInfo, message *bgptypes.
 	if !subscriber.Envelope() {
 		return output, nil
 	}
-	key := subscriber.FormatCacheKey()
+	key := instanceFormatCacheKey(subscriber.FormatCacheKey(), procOmitInstance(subscriber, peer))
 	if encoded, ok := cache.outputs.get(key); ok {
 		return encoded, nil
 	}

@@ -102,8 +102,8 @@ var engineOps = []engineOp{
 		native:            (*Server).nativeUpdateRoute,
 		cancellationScope: updateRouteCancellationScope,
 		typedWire: func(s *Server, proc *process.Process, b *rpc.DirectBridge) {
-			b.SetUpdateRouteSelResult(func(ctx context.Context, sel *selector.Selector, command string, meta map[string]any, sourcePolicyEpoch uint64) (*rpc.UpdateRouteOutput, error) {
-				return s.handleUpdateRouteSelResultDirect(ctx, proc, sel, command, meta, sourcePolicyEpoch)
+			b.SetUpdateRouteSelInstance(func(ctx context.Context, networkInstance string, sel *selector.Selector, command string, meta map[string]any, sourcePolicyEpoch uint64) (*rpc.UpdateRouteOutput, error) {
+				return s.handleUpdateRouteSelResultDirectInInstance(ctx, proc, networkInstance, sel, command, meta, sourcePolicyEpoch)
 			})
 		},
 	},
@@ -119,8 +119,8 @@ var engineOps = []engineOp{
 		// method, so a second entry would be a duplicate method rather than a
 		// second operation.
 		typedWire: func(s *Server, proc *process.Process, b *rpc.DirectBridge) {
-			b.SetDispatchCommand(func(ctx context.Context, command string) (*rpc.DispatchCommandOutput, error) {
-				return s.dispatchCommand(ctx, proc, command)
+			b.SetDispatchCommandInstance(func(ctx context.Context, networkInstance, command string) (*rpc.DispatchCommandOutput, error) {
+				return s.dispatchCommandInInstance(ctx, proc, networkInstance, command)
 			})
 			b.SetDispatchCommandAnswer(func(ctx context.Context, command string) (*rpc.Answer, error) {
 				return s.dispatchCommandAnswer(ctx, proc, command)
@@ -132,8 +132,8 @@ var engineOps = []engineOp{
 		BusMessage: busMsgDynamicCLI,
 		handle:     (*Server).opDispatchCommandArgs,
 		typedWire: func(s *Server, proc *process.Process, b *rpc.DirectBridge) {
-			b.SetDispatchCommandArgs(func(ctx context.Context, command string, args []string, peer string) (*rpc.DispatchCommandOutput, error) {
-				return s.dispatchCommandArgs(ctx, proc, command, args, peer)
+			b.SetDispatchCommandArgsInstance(func(ctx context.Context, networkInstance, command string, args []string, peer string) (*rpc.DispatchCommandOutput, error) {
+				return s.dispatchCommandArgsInInstance(ctx, proc, networkInstance, command, args, peer)
 			})
 		},
 	},
@@ -154,8 +154,12 @@ var engineOps = []engineOp{
 		handle:            (*Server).opEmitEvent,
 		cancellationScope: emitEventCancellationScope,
 		typedWire: func(s *Server, proc *process.Process, b *rpc.DirectBridge) {
-			b.SetEmitEvent(func(namespace, eventType, direction, peerAddress, event string) (int, error) {
-				return s.deliverEvent(proc, namespace, eventType, direction, peerAddress, event)
+			b.SetEmitEventInstance(func(networkInstance, namespace, eventType, direction, peerAddress, event string) (int, error) {
+				resolved, err := enforceEndpointNetworkInstance(proc, networkInstance)
+				if err != nil {
+					return 0, err
+				}
+				return s.deliverEventInInstance(proc, resolved, namespace, eventType, direction, peerAddress, event)
 			})
 		},
 	},
@@ -181,7 +185,10 @@ var engineOps = []engineOp{
 		BusExemptReason: "releases caller's own cache holds",
 		handle:          (*Server).opReleaseCached,
 		typedWire: func(s *Server, proc *process.Process, b *rpc.DirectBridge) {
-			b.SetReleaseCached(func(_ context.Context, ids []uint64) error {
+			b.SetReleaseCachedInstance(func(_ context.Context, networkInstance string, ids []uint64) error {
+				if _, err := enforceEndpointNetworkInstance(proc, networkInstance); err != nil {
+					return err
+				}
 				return s.releaseCached(proc, ids)
 			})
 		},
@@ -252,8 +259,11 @@ var engineOps = []engineOp{
 		BusMessage: busMsgBGPRaw,
 		handle:     (*Server).opInjectWireRoute,
 		typedWire: func(s *Server, proc *process.Process, b *rpc.DirectBridge) {
-			b.SetInjectWireRoute(func(protocol, peerKey string, updateBody []byte) error {
+			b.SetInjectWireRouteInstance(func(networkInstance, protocol, peerKey string, updateBody []byte) error {
 				if err := proc.RequirePeerDeclarations(); err != nil {
+					return err
+				}
+				if _, err := enforceEndpointNetworkInstance(proc, networkInstance); err != nil {
 					return err
 				}
 				if err := checkEngineOpBusSend(s, proc, busMsgBGPRaw); err != nil {
@@ -518,6 +528,11 @@ func (s *Server) opUpdateRoute(ctx context.Context, proc *process.Process, param
 	if err := json.Unmarshal(params, &input); err != nil {
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid update-route params: ").Err(err).String()}
 	}
+	resolved, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
 	return s.handleUpdateRoute(ctx, proc, &input)
 }
 
@@ -547,6 +562,11 @@ func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, i
 	if err := proc.RequirePeerDeclarations(); err != nil {
 		return nil, err
 	}
+	resolvedInstance, err := enforceEndpointNetworkInstance(proc, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolvedInstance
 	sender, err := plugin.SenderOf(proc.Name()).WithDestination(input.DestinationOwner, input.DestinationSession)
 	if err != nil {
 		return nil, err
@@ -572,6 +592,7 @@ func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, i
 		Peer:              peer,
 		Meta:              input.Meta,
 		SourcePolicyEpoch: input.SourcePolicyEpoch,
+		NetworkInstance:   resolvedInstance,
 		// After passing the bgp:update / bgp:refresh bus send gate above,
 		// dispatch internally under ReservedInternalRPCIdentity so a send
 		// allow-list holding only bgp:update works without also requiring
@@ -624,10 +645,15 @@ func (s *Server) opDispatchCommand(ctx context.Context, proc *process.Process, p
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid dispatch-command params: ").Err(err).String()}
 	}
+	resolved, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
 	if input.PeerBound() || input.DestinationBound() {
 		return s.dispatchPeerCommand(ctx, proc, input)
 	}
-	resp, err := s.dispatchCommandResponse(ctx, proc, input.Command)
+	resp, err := s.dispatchCommandResponseInInstance(ctx, proc, input.NetworkInstance, input.Command)
 	if err != nil {
 		return nil, err
 	}
@@ -641,7 +667,12 @@ func (s *Server) opDispatchCommandArgs(ctx context.Context, proc *process.Proces
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid dispatch-command-args params: ").Err(err).String()}
 	}
-	resp, err := s.dispatchCommandArgsResponse(ctx, proc, input.Command, input.Args, input.Peer)
+	resolved, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
+	resp, err := s.dispatchCommandArgsResponseInInstance(ctx, proc, input.NetworkInstance, input.Command, input.Args, input.Peer)
 	if err != nil {
 		return nil, err
 	}
@@ -695,6 +726,9 @@ func (s *Server) opInjectWireRoute(ctx context.Context, proc *process.Process, p
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid inject-wire-route params: ").Err(err).String()}
 	}
+	if _, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance); err != nil {
+		return nil, err
+	}
 	if err := s.injectWireRoute(ctx, input.Protocol, input.PeerKey, input.UpdateBody); err != nil {
 		return nil, &rpc.RPCCallError{Message: err.Error()}
 	}
@@ -745,6 +779,9 @@ func (s *Server) opBatchValidate(ctx context.Context, proc *process.Process, par
 	if err := json.Unmarshal(params, &input); err != nil {
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid batch-validate params: ").Err(err).String()}
+	}
+	if err := enforceBatchValidateNetworkInstance(proc, params, &input); err != nil {
+		return nil, err
 	}
 	return s.dispatchBatchValidation(ctx, proc, input.Decisions)
 }

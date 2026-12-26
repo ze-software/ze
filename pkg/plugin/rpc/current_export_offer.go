@@ -42,6 +42,7 @@ const (
 // candidate cut, and native key whose current owner authority is requested.
 // Callers borrow their input until the call returns.
 type CurrentExportOfferInput struct {
+	NetworkInstance    string `json:"network-instance,omitempty"`
 	Destination        string `json:"destination"`
 	DestinationOwner   uint64 `json:"destination-owner"`
 	DestinationSession uint64 `json:"destination-session"`
@@ -70,6 +71,7 @@ type CurrentExportOfferPayload struct {
 // CurrentExportOfferOutput is the exporter's explicit answer for one request.
 // Every scope and identity field MUST echo the request. Nil output is invalid.
 type CurrentExportOfferOutput struct {
+	NetworkInstance    string                     `json:"network-instance,omitempty"`
 	Destination        string                     `json:"destination"`
 	DestinationOwner   uint64                     `json:"destination-owner"`
 	DestinationSession uint64                     `json:"destination-session"`
@@ -162,11 +164,16 @@ func (input *CurrentExportOfferInput) UnmarshalJSON(data []byte) error {
 	if err := currentExportOfferFields(data, "destination", "destination-owner", "destination-session", "tx-id", "cut", "family", "key-nlri", "stale-level", "deadline-ms"); err != nil {
 		return err
 	}
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
 	type raw CurrentExportOfferInput
 	var decoded raw
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
+	decoded.NetworkInstance = instance
 	*input = CurrentExportOfferInput(decoded)
 	return nil
 }
@@ -176,17 +183,25 @@ func (out *CurrentExportOfferOutput) UnmarshalJSON(data []byte) error {
 	if err := currentExportOfferFields(data, "destination", "destination-owner", "destination-session", "tx-id", "cut", "family", "key-nlri", "status", "revision"); err != nil {
 		return err
 	}
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
 	type raw CurrentExportOfferOutput
 	var decoded raw
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
+	decoded.NetworkInstance = instance
 	*out = CurrentExportOfferOutput(decoded)
 	return nil
 }
 
 // Validate checks raw input at either transport's admission boundary.
 func (input CurrentExportOfferInput) Validate(now time.Time) error {
+	if err := ValidateNetworkInstance(input.NetworkInstance); err != nil {
+		return err
+	}
 	if _, err := netip.ParseAddr(input.Destination); err != nil {
 		return fmt.Errorf("current-export-offer destination %q is not an address; use the destination peer address: %w", input.Destination, err)
 	}
@@ -232,6 +247,9 @@ func (input CurrentExportOfferInput) Validate(now time.Time) error {
 func (out *CurrentExportOfferOutput) Validate(input CurrentExportOfferInput) error {
 	if out == nil {
 		return errors.New("current-export-offer reply is missing; return an explicit offered, absent or unresolved outcome")
+	}
+	if out.NetworkInstance != input.NetworkInstance {
+		return errors.New("current-export-offer reply network-instance differs; echo the requested network-instance")
 	}
 	if out.Destination != input.Destination {
 		return errors.New("current-export-offer reply destination differs; echo the requested destination")

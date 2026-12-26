@@ -20,13 +20,22 @@ import (
 // Both placements use the common cancellable RPC; this cold operation does not
 // borrow the ordinary DirectBridge slot whose contract is enqueue-only.
 func (p *Plugin) EmitEventApplied(ctx context.Context, namespace, eventType, direction, peerAddress, event string) (int, error) {
+	return p.EmitEventAppliedInInstance(ctx, "", namespace, eventType, direction, peerAddress, event)
+}
+
+// EmitEventAppliedInInstance waits for the exact matching subscribers in
+// networkInstance ("" for default) to apply this event and settle deferred work.
+func (p *Plugin) EmitEventAppliedInInstance(ctx context.Context, networkInstance, namespace, eventType, direction, peerAddress, event string) (int, error) {
+	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
+		return 0, err
+	}
 	work, cancel := context.WithTimeout(ctx, rpc.CancellableRequestTimeout)
 	defer cancel()
 	deadline, hasDeadline := work.Deadline()
 	if !hasDeadline {
 		return 0, errors.New("applied event has no work deadline; supply a bounded context")
 	}
-	input := &rpc.EmitEventInput{AwaitApplied: true, DeadlineMS: deadline.UnixMilli(), Namespace: namespace,
+	input := &rpc.EmitEventInput{NetworkInstance: networkInstance, AwaitApplied: true, DeadlineMS: deadline.UnixMilli(), Namespace: namespace,
 		EventType: eventType, Direction: direction, PeerAddress: peerAddress, Event: event}
 	var result json.RawMessage
 	var err error

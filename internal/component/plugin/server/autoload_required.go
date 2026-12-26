@@ -29,7 +29,8 @@ func (s *Server) hasWrittenPlugin(name string) bool {
 	if s.config == nil {
 		return false
 	}
-	for _, p := range s.config.Plugins {
+	for i := range s.config.Plugins {
+		p := &s.config.Plugins[i]
 		if p.Implied {
 			continue
 		}
@@ -57,7 +58,8 @@ func (s *Server) recordImpliedEndpointReasons() {
 	}
 	implied := make(map[string]bool)
 	var written, resolved []string
-	for _, p := range s.config.Plugins {
+	for i := range s.config.Plugins {
+		p := &s.config.Plugins[i]
 		id := p.CompiledIdentity()
 		if id == "" {
 			continue
@@ -112,11 +114,12 @@ func (s *Server) recordImpliedEndpointReasons() {
 
 	reasons := attributeResolvedReasons(roots, resolved, seedReasons, s.config.ConfigNeedHolds)
 	entries := make([]AutoLoadedEndpoint, 0, len(implied))
-	for _, p := range s.config.Plugins {
+	for i := range s.config.Plugins {
+		p := &s.config.Plugins[i]
 		if !p.Implied {
 			continue
 		}
-		entries = append(entries, AutoLoadedEndpoint{Config: p, Reason: reasons[p.CompiledIdentity()]})
+		entries = append(entries, AutoLoadedEndpoint{Config: *p, Reason: reasons[p.CompiledIdentity()]})
 	}
 	s.recordAutoLoadReasons(entries)
 }
@@ -213,11 +216,12 @@ func survivingRegistrations(pm *process.ProcessManager, stopping map[string]bool
 			names = append(names, reg.Name)
 		}
 	}
-	for _, cfg := range pm.ConfiguredConfigs() {
-		if stopping[cfg.Name] {
+	configured := pm.ConfiguredConfigs()
+	for i := range configured {
+		if stopping[configured[i].Name] {
 			continue
 		}
-		if reg := registryRow(cfg); reg != nil {
+		if reg := registryRow(configured[i]); reg != nil {
 			names = append(names, reg.Name)
 		}
 	}

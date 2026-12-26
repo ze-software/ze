@@ -22,8 +22,8 @@ func ValidatePluginReferences(tree *config.Tree, plugins []reactor.PluginConfig)
 
 	// Build set of known plugin names
 	pluginNames := make(map[string]bool, len(plugins))
-	for _, p := range plugins {
-		pluginNames[p.Name] = true
+	for i := range plugins {
+		pluginNames[plugins[i].Name] = true
 	}
 
 	// Walk grouped peer process bindings.

@@ -1062,6 +1062,39 @@ type FilterUpdateBatchInput struct {
 	Routes []FilterUpdateInput `json:"routes"`
 }
 
+// UnmarshalJSON avoids per-route json.Unmarshal overhead when no route in the
+// batch carries a network-instance key (the default-instance hot path), while
+// delegating to FilterUpdateInput.UnmarshalJSON whenever any route may carry
+// network-instance or a Unicode-escaped key.
+func (batch *FilterUpdateBatchInput) UnmarshalJSON(data []byte) error {
+	if !mayContainJSONKey(data, networkInstanceJSONKey) {
+		type plainRoute FilterUpdateInput
+		var raw struct {
+			Routes []plainRoute `json:"routes"`
+		}
+		if err := json.Unmarshal(data, &raw); err != nil {
+			return err
+		}
+		if raw.Routes == nil {
+			batch.Routes = nil
+			return nil
+		}
+		routes := make([]FilterUpdateInput, len(raw.Routes))
+		for i := range raw.Routes {
+			routes[i] = FilterUpdateInput(raw.Routes[i])
+		}
+		batch.Routes = routes
+		return nil
+	}
+	type raw FilterUpdateBatchInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*batch = FilterUpdateBatchInput(decoded)
+	return nil
+}
+
 // FilterUpdateBatchOutput is the output of ze-plugin-callback:filter-update:
 // one verdict per route, in request order. A reply holding more or fewer
 // verdicts than the request held routes is malformed: the engine applies none
@@ -1072,10 +1105,11 @@ type FilterUpdateBatchOutput struct {
 
 // FilterUpdateInput is one route of a filter-update exchange.
 type FilterUpdateInput struct {
-	Filter    string `json:"filter"`    // Filter name to invoke
-	Direction string `json:"direction"` // "import" or "export"
-	Peer      string `json:"peer"`      // Peer IP address
-	PeerAS    uint32 `json:"peer-as"`   // Peer ASN
+	NetworkInstance string `json:"network-instance,omitempty"` // Network instance name; omitted for default
+	Filter          string `json:"filter"`                     // Filter name to invoke
+	Direction       string `json:"direction"`                  // "import" or "export"
+	Peer            string `json:"peer"`                       // Peer IP address
+	PeerAS          uint32 `json:"peer-as"`                    // Peer ASN
 	// Fields holds the route fields the filter declared it reads (the Reads
 	// of its FilterDecl, raw aside), as one JSON object keyed by vocabulary
 	// field name, each value in the shape the UPDATE event's attr map uses
@@ -1089,6 +1123,22 @@ type FilterUpdateInput struct {
 	// instead of the former hex string (2x) with hand-rolled encode/decode -- see
 	// InjectWireRouteInput.UpdateBody for the same idiom.
 	Raw []byte `json:"raw,omitempty"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *FilterUpdateInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw FilterUpdateInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = FilterUpdateInput(decoded)
+	return nil
 }
 
 // FilterUpdateOutput is the verdict on one route of a filter-update exchange.
@@ -1226,10 +1276,27 @@ type DeclareCapabilitiesInput struct {
 
 // CapabilityDecl declares a BGP capability for OPEN injection.
 type CapabilityDecl struct {
-	Code     uint8       `json:"code"`
-	Encoding CapEncoding `json:"encoding,omitempty"` // hex / b64 / text
-	Payload  string      `json:"payload,omitempty"`
-	Peers    []string    `json:"peers,omitempty"`
+	NetworkInstance string      `json:"network-instance,omitempty"`
+	Code            uint8       `json:"code"`
+	Encoding        CapEncoding `json:"encoding,omitempty"` // hex / b64 / text
+	Payload         string      `json:"payload,omitempty"`
+	Peers           []string    `json:"peers,omitempty"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (decl *CapabilityDecl) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw CapabilityDecl
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*decl = CapabilityDecl(decoded)
+	return nil
 }
 
 // RegistryCommand is a command in the shared registry (Stage 4).
@@ -1378,6 +1445,7 @@ type ExecuteCommandOutput struct {
 
 // UpdateRouteInput is the input for ze-plugin-engine:update-route.
 type UpdateRouteInput struct {
+	NetworkInstance string `json:"network-instance,omitempty"`
 	// OriginAdmissionID names a record on this authenticated accepting connection.
 	// Zero is the explicit API/local rail; nonzero MUST pass independent lookup.
 	OriginAdmissionID uint64 `json:"origin-admission-id,omitempty"`
@@ -1402,6 +1470,22 @@ type UpdateRouteInput struct {
 	SourcePolicyEpoch uint64 `json:"source-policy-epoch"`
 }
 
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *UpdateRouteInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw UpdateRouteInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = UpdateRouteInput(decoded)
+	return nil
+}
+
 // UpdateRouteOutput is the output for ze-plugin-engine:update-route.
 type UpdateRouteOutput struct {
 	Announced  uint32           `json:"announced"`
@@ -1424,17 +1508,35 @@ type UpdateRouteOutput struct {
 // Destinations are peer IP addresses (strings); the engine parses them once
 // at the reactor boundary. Plugin name is taken from the caller process.
 type ForwardCachedInput struct {
-	targetsPresent bool            // Records an explicit empty/null raw constraint so it cannot become unbound.
-	Targets        []ForwardTarget `json:"targets,omitempty"`
-	DeadlineMS     int64           `json:"deadline-ms,omitempty"`
-	IDs            []uint64        `json:"ids"`
-	Destinations   []string        `json:"destinations"`
+	targetsPresent  bool            // Records an explicit empty/null raw constraint so it cannot become unbound.
+	NetworkInstance string          `json:"network-instance,omitempty"`
+	Targets         []ForwardTarget `json:"targets,omitempty"`
+	DeadlineMS      int64           `json:"deadline-ms,omitempty"`
+	IDs             []uint64        `json:"ids"`
+	Destinations    []string        `json:"destinations"`
 }
 
 // ReleaseCachedInput is the input for ze-plugin-engine:release-cached.
 // Acks the listed IDs for the calling plugin without forwarding to peers.
 type ReleaseCachedInput struct {
-	IDs []uint64 `json:"ids"`
+	NetworkInstance string   `json:"network-instance,omitempty"`
+	IDs             []uint64 `json:"ids"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *ReleaseCachedInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw ReleaseCachedInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = ReleaseCachedInput(decoded)
+	return nil
 }
 
 // NLRIFraming records how a StoredRoute's NLRIHex bytes are framed, so the
@@ -1534,7 +1636,8 @@ func (f *NLRIFraming) UnmarshalText(text []byte) error {
 // the A-1 note in spec-fixit-bgp-egress-rail-divergence), NextHopHex is
 // the next hop in wire form, NLRIHex is this route's own NLRI bytes.
 type StoredRoute struct {
-	SourcePeer string `json:"source-peer"`
+	SourceNetworkInstance string `json:"source-network-instance,omitempty"`
+	SourcePeer            string `json:"source-peer"`
 	// SourceOwner and SourceReceipt are unchanged original received facts.
 	// They acquire no lease: the engine verifies them against its issuing record.
 	// Both zero are explicit observation/manual data, never a current-source lookup.
@@ -1578,6 +1681,22 @@ type StoredRoute struct {
 	NLRIFraming NLRIFraming `json:"nlri-framing,omitempty"`
 }
 
+// UnmarshalJSON enforces the wire source-network-instance contract on decode.
+func (route *StoredRoute) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstanceKey(data, sourceNetworkInstanceJSONKey)
+	if err != nil {
+		return err
+	}
+	type raw StoredRoute
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.SourceNetworkInstance = instance
+	*route = StoredRoute(decoded)
+	return nil
+}
+
 // RelayStoredRouteInput is the input for ze-plugin-engine:relay-stored-route.
 // One call carries a whole peer-up replay: every stored route destined for a
 // single newly-established peer, so a replay costs one RPC rather than one per
@@ -1585,6 +1704,7 @@ type StoredRoute struct {
 // the reactor boundary exactly as forward-cached does.
 type RelayStoredRouteInput struct {
 	constraintsPresent bool          // Remembers an explicitly attempted bound raw shape.
+	NetworkInstance    string        `json:"network-instance,omitempty"`
 	DestinationOwner   uint64        `json:"destination-owner,string,omitempty"`
 	DestinationSession uint64        `json:"destination-session,string,omitempty"`
 	DeadlineMS         int64         `json:"deadline-ms,omitempty"`
@@ -1724,11 +1844,28 @@ const RouteMetricsAddressMax = 4096
 // table (254), and from no other table. A prospective route names that table.
 // An empty address list requests only the current routing revision.
 type RouteMetricsInput struct {
-	Addresses []string `json:"addresses,omitempty"`
+	NetworkInstance string   `json:"network-instance,omitempty"`
+	Addresses       []string `json:"addresses,omitempty"`
 	// ProspectiveRoutes, when present, supplies one independent proposed
 	// contribution per address. Each distance is computed after that one
 	// contribution; the batch never installs routes or combines proposals.
 	ProspectiveRoutes []RouteInstallEntry `json:"prospective-routes,omitempty"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *RouteMetricsInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw RouteMetricsInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = RouteMetricsInput(decoded)
+	return nil
 }
 
 // RouteMetric distinguishes an unresolved hop from a resolved zero-cost path.
@@ -1756,9 +1893,26 @@ type RouteMetricsOutput struct {
 // UPDATE payload (RFC 4271 Section 4.3, without the 19-byte header); it wire-
 // encodes as base64 in JSON.
 type InjectWireRouteInput struct {
-	Protocol   string `json:"protocol"`
-	PeerKey    string `json:"peer-key"`
-	UpdateBody []byte `json:"update-body"`
+	NetworkInstance string `json:"network-instance,omitempty"`
+	Protocol        string `json:"protocol"`
+	PeerKey         string `json:"peer-key"`
+	UpdateBody      []byte `json:"update-body"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *InjectWireRouteInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw InjectWireRouteInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = InjectWireRouteInput(decoded)
+	return nil
 }
 
 // BatchValidateCommand is the existing receive-store command served by the
@@ -1800,6 +1954,7 @@ type ResolveDNSOutput struct {
 // Plugins use this to invoke commands through the engine's command dispatcher,
 // enabling inter-plugin communication via the standard routing mechanism.
 type DispatchCommandInput struct {
+	NetworkInstance    string `json:"network-instance,omitempty"`
 	DestinationOwner   uint64 `json:"destination-owner,string,omitempty"`
 	DestinationSession uint64 `json:"destination-session,string,omitempty"`
 	Command            string `json:"command"`
@@ -1809,13 +1964,46 @@ type DispatchCommandInput struct {
 	DeadlineMS   int64  `json:"deadline-ms,omitempty"`
 }
 
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *DispatchCommandInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw DispatchCommandInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = DispatchCommandInput(decoded)
+	return nil
+}
+
 // DispatchCommandArgsInput is the input for ze-plugin-engine:dispatch-command-args.
 // Plugins use this to invoke an exact registered command with pre-tokenized
 // arguments, avoiding the command-string tokenizer for internal runtime data.
 type DispatchCommandArgsInput struct {
-	Command string   `json:"command"`
-	Args    []string `json:"args,omitempty"`
-	Peer    string   `json:"peer,omitempty"`
+	NetworkInstance string   `json:"network-instance,omitempty"`
+	Command         string   `json:"command"`
+	Args            []string `json:"args,omitempty"`
+	Peer            string   `json:"peer,omitempty"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *DispatchCommandArgsInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw DispatchCommandArgsInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = DispatchCommandArgsInput(decoded)
+	return nil
 }
 
 // DispatchCommandOutput is the serialized cross-process wire projection of the
@@ -1871,6 +2059,7 @@ func (o *DispatchCommandOutput) TransportComplete() {
 // Plugins use this to push events into the engine's delivery pipeline,
 // enabling plugin-to-plugin event communication (e.g., RPKI validation events).
 type EmitEventInput struct {
+	NetworkInstance string `json:"network-instance,omitempty"`
 	// AwaitApplied opts into captured-subscriber application/deferred settlement.
 	// False preserves ordinary enqueue-only EmitEvent behavior.
 	AwaitApplied bool `json:"await-applied,omitempty"`
@@ -1882,6 +2071,22 @@ type EmitEventInput struct {
 	Direction   string `json:"direction"`    // Direction for subscriber matching (e.g., "received")
 	PeerAddress string `json:"peer-address"` // Peer address for subscriber matching
 	Event       string `json:"event"`        // Full JSON event string
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *EmitEventInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw EmitEventInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = EmitEventInput(decoded)
+	return nil
 }
 
 // EmitEventOutput is the output for ze-plugin-engine:emit-event.
@@ -2275,6 +2480,7 @@ const (
 // SourcePolicyIdentity captures the original source, not a later incarnation.
 // ReceiveFrontier and TemplateGeneration may legitimately be zero.
 type SourcePolicyIdentity struct {
+	NetworkInstance    string `json:"network-instance,omitempty"`
 	Peer               string `json:"peer"`
 	PeerOwner          uint64 `json:"peer-owner"`
 	SessionGeneration  uint64 `json:"session-generation"`
@@ -2354,6 +2560,7 @@ type ValidateOpenMessage struct {
 // the peer this OPEN belongs to names a generation above it. Zero only from an
 // engine that does not stamp it.
 type ValidateOpenInput struct {
+	NetworkInstance string `json:"network-instance,omitempty"`
 	// Provisional validates an incoming connection that has not been selected.
 	// A plugin MUST check policy but MUST NOT publish peer-scoped learned state
 	// when true. Selection repeats the exact OPEN pair with false before the
@@ -2371,6 +2578,22 @@ type ValidateOpenInput struct {
 	Generation uint64              `json:"generation,omitempty"`
 	Local      ValidateOpenMessage `json:"local"`
 	Remote     ValidateOpenMessage `json:"remote"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *ValidateOpenInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw ValidateOpenInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = ValidateOpenInput(decoded)
+	return nil
 }
 
 // ValidateOpenOutput is the output for ze-plugin-callback:validate-open.

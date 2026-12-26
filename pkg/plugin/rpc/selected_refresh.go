@@ -4,6 +4,7 @@ package rpc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -24,6 +25,7 @@ const (
 // SelectRefreshInput narrows the captured destination; none of these fields
 // grants authority. The engine authenticates the caller and the exact peer.
 type SelectRefreshInput struct {
+	NetworkInstance    string                `json:"network-instance,omitempty"`
 	Destination        string                `json:"destination"`
 	PeerOwner          uint64                `json:"peer-owner"`
 	DestinationSession uint64                `json:"destination-session"`
@@ -32,7 +34,26 @@ type SelectRefreshInput struct {
 	DeadlineMS         int64                 `json:"deadline-ms"`
 }
 
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *SelectRefreshInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw SelectRefreshInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = SelectRefreshInput(decoded)
+	return nil
+}
+
 func (input SelectRefreshInput) Validate(now time.Time) error {
+	if err := ValidateNetworkInstance(input.NetworkInstance); err != nil {
+		return err
+	}
 	if input.Destination == "" {
 		return errors.New("select-refresh destination is missing; preserve the original peer address")
 	}
@@ -81,6 +102,7 @@ const (
 // MUST follow final socket completion; queue admission MUST NOT produce it.
 // A FailureCause replaces the outcome and leaves it unspecified.
 type SelectRefreshOutput struct {
+	NetworkInstance    string                 `json:"network-instance,omitempty"`
 	Destination        string                 `json:"destination"`
 	PeerOwner          uint64                 `json:"peer-owner"`
 	DestinationSession uint64                 `json:"destination-session"`
@@ -90,6 +112,22 @@ type SelectRefreshOutput struct {
 	FailureCause       SelectedFailureCause   `json:"failure-cause,omitempty"`
 }
 
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (output *SelectRefreshOutput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw SelectRefreshOutput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*output = SelectRefreshOutput(decoded)
+	return nil
+}
+
 // Err answers the failure of a validated output: ErrSelectedSessionEnded for a
 // destination session that has ended, and nil for a final marker outcome.
 func (output *SelectRefreshOutput) Err() error { return output.FailureCause.err() }
@@ -97,6 +135,9 @@ func (output *SelectRefreshOutput) Err() error { return output.FailureCause.err(
 func (output *SelectRefreshOutput) Validate(input SelectRefreshInput) error {
 	if output == nil {
 		return errors.New("select-refresh final receipt is missing; reconcile the captured destination")
+	}
+	if output.NetworkInstance != input.NetworkInstance {
+		return errors.New("select-refresh receipt names another network-instance; reconcile the captured destination")
 	}
 	if output.Destination != input.Destination {
 		return errors.New("select-refresh receipt names another destination; reconcile the captured destination")

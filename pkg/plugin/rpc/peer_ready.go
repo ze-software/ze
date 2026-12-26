@@ -5,6 +5,7 @@
 package rpc
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -109,11 +110,28 @@ func (a *PeerReadyAnswer) UnmarshalText(data []byte) error {
 // RemoteAS is the peer's AS number. Zero, omitted on the wire, says the engine
 // does not know it yet: no peer has AS 0 (RFC 7607 Section 2).
 type PeerReadyInput struct {
-	Peer     string   `json:"peer"`
-	Group    string   `json:"group,omitempty"`
-	Address  string   `json:"address"`
-	RemoteAS uint32   `json:"remote-as,omitempty"`
-	Filters  []string `json:"filters"`
+	NetworkInstance string   `json:"network-instance,omitempty"`
+	Peer            string   `json:"peer"`
+	Group           string   `json:"group,omitempty"`
+	Address         string   `json:"address"`
+	RemoteAS        uint32   `json:"remote-as,omitempty"`
+	Filters         []string `json:"filters"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *PeerReadyInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw PeerReadyInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = PeerReadyInput(decoded)
+	return nil
 }
 
 // PeerReadyOutput is the output for ze-plugin-callback:peer-ready. Reason and

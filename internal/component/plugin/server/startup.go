@@ -10,6 +10,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -1334,7 +1335,17 @@ func (e *engineStartupSink) deliverConfig(ctx context.Context) error {
 // Stage 3 records no answer shape. One answer has one encoding, so a command
 // answer is a head, its records and a terminator whatever this plugin declared
 // here (WriteRecordAnswer, pkg/plugin/rpc/answer_write.go).
+func (e *engineStartupSink) onCapabilitiesRaw(raw json.RawMessage, input *rpc.DeclareCapabilitiesInput) error {
+	if err := enforceDeclareCapabilitiesNetworkInstance(e.proc, raw, input); err != nil {
+		return err
+	}
+	return e.onCapabilities(input)
+}
+
 func (e *engineStartupSink) onCapabilities(input *rpc.DeclareCapabilitiesInput) error {
+	if err := enforceDeclareCapabilitiesNetworkInstance(e.proc, nil, input); err != nil {
+		return err
+	}
 	caps := capabilitiesFromRPC(input)
 	caps.PluginName = e.proc.Config().Name
 	e.proc.SetCapabilities(caps)
@@ -1975,10 +1986,11 @@ func capabilitiesFromRPC(input *rpc.DeclareCapabilitiesInput) *plugin.PluginCapa
 
 	for _, cap := range input.Capabilities {
 		caps.Capabilities = append(caps.Capabilities, plugin.PluginCapability{
-			Code:     cap.Code,
-			Encoding: cap.Encoding,
-			Payload:  cap.Payload,
-			Peers:    cap.Peers,
+			NetworkInstance: cap.NetworkInstance,
+			Code:            cap.Code,
+			Encoding:        cap.Encoding,
+			Payload:         cap.Payload,
+			Peers:           cap.Peers,
 		})
 	}
 

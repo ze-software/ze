@@ -161,7 +161,7 @@ func (s *Server) edgeDisagreements(g *DeliveryGraph, peer PeerEdges, edges Proce
 		if slices.Contains(granted, etID) {
 			continue
 		}
-		if !g.PeerDeclaresSend(peer.Peer, g.ns, etID) {
+		if !g.PeerDeclaresSendInInstance(peer.NetworkInstance, peer.Peer, g.ns, etID) {
 			continue
 		}
 		out = append(out, deliveryDisagreement{

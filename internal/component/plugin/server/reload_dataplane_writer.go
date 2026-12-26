@@ -82,7 +82,8 @@ func chosenFIBPlugins(tree map[string]any, selection []plugin.PluginConfig) []pl
 	seenKeys := make(map[fibProcessKey]bool)
 	selectedIDs := make(map[string]bool)
 
-	for _, pc := range selection {
+	for i := range selection {
+		pc := &selection[i]
 		if pc.RunsExternalProgram() {
 			continue
 		}
@@ -93,7 +94,7 @@ func chosenFIBPlugins(tree map[string]any, selection []plugin.PluginConfig) []pl
 		if !registry.ProgramsFIB(id) {
 			continue
 		}
-		entry := pc
+		entry := *pc
 		if entry.Encoder == "" {
 			entry.Encoder = encoderJSON
 		}
@@ -135,11 +136,11 @@ func sameChosenFIB(a, b []plugin.PluginConfig) bool {
 		return false
 	}
 	setA := make(map[fibProcessKey]bool, len(a))
-	for _, pc := range a {
-		setA[fibKeyOfConfig(pc)] = true
+	for i := range a {
+		setA[fibKeyOfConfig(a[i])] = true
 	}
-	for _, pc := range b {
-		if !setA[fibKeyOfConfig(pc)] {
+	for i := range b {
+		if !setA[fibKeyOfConfig(b[i])] {
 			return false
 		}
 	}
@@ -171,8 +172,8 @@ func chosenStateMatchesRunning(
 		if len(runningFIB) != len(candidateChosen) {
 			return false
 		}
-		for _, pc := range candidateChosen {
-			if _, ok := runningFIBByKey[fibKeyOfConfig(pc)]; !ok {
+		for i := range candidateChosen {
+			if _, ok := runningFIBByKey[fibKeyOfConfig(candidateChosen[i])]; !ok {
 				return false
 			}
 		}
@@ -233,20 +234,22 @@ func (s *Server) judgeReloadWriters(
 				runningFIBByKey[key] = proc
 			}
 		}
-		for _, cfg := range pm.ConfiguredConfigs() {
+		configured := pm.ConfiguredConfigs()
+		for i := range configured {
+			cfg := &configured[i]
 			if pm.Get(cfg.Name) != nil {
 				continue
 			}
-			reg := registryRow(cfg)
+			reg := registryRow(*cfg)
 			if reg == nil {
 				continue
 			}
 			if !reg.ProgramsFIB {
 				continue
 			}
-			downFIB = append(downFIB, cfg)
+			downFIB = append(downFIB, *cfg)
 			if _, stopped := pm.StopOf(cfg.Name); stopped {
-				stoppedFIBByKey[fibKeyOfConfig(cfg)] = true
+				stoppedFIBByKey[fibKeyOfConfig(*cfg)] = true
 			}
 		}
 	}
@@ -261,11 +264,12 @@ func (s *Server) judgeReloadWriters(
 	// Row 2: one or more chosen FIB plugins in the candidate.
 	if len(candidateChosen) > 0 {
 		chosenKeys := make(map[fibProcessKey]bool, len(candidateChosen))
-		for _, pc := range candidateChosen {
-			key := fibKeyOfConfig(pc)
+		for i := range candidateChosen {
+			pc := &candidateChosen[i]
+			key := fibKeyOfConfig(*pc)
 			chosenKeys[key] = true
 			if _, running := runningFIBByKey[key]; !running && !stoppedFIBByKey[key] {
-				verdict.start = append(verdict.start, pc)
+				verdict.start = append(verdict.start, *pc)
 				if pc.Name == pc.CompiledIdentity() && !pc.SeparateProcess {
 					if matchedRoot := firstMatchingConfigRoot(pc.Name, newPathSet); matchedRoot != "" {
 						if verdict.startReasons == nil {
@@ -291,8 +295,9 @@ func (s *Server) judgeReloadWriters(
 					"plugin", proc.Name())
 			}
 		}
-		for _, cfg := range downFIB {
-			if !chosenKeys[fibKeyOfConfig(cfg)] {
+		for i := range downFIB {
+			cfg := &downFIB[i]
+			if !chosenKeys[fibKeyOfConfig(*cfg)] {
 				if verdict.stop == nil {
 					verdict.stop = make(map[string]bool)
 				}
@@ -314,21 +319,21 @@ func (s *Server) judgeReloadWriters(
 			logger().Info("config reload: stopping FIB plugin because no route producer remains",
 				"plugin", proc.Name())
 		}
-		for _, cfg := range downFIB {
+		for i := range downFIB {
 			if verdict.stop == nil {
 				verdict.stop = make(map[string]bool)
 			}
-			verdict.stop[cfg.Name] = true
+			verdict.stop[downFIB[i].Name] = true
 			logger().Info("config reload: unconfiguring down FIB plugin because no route producer remains",
-				"plugin", cfg.Name)
+				"plugin", downFIB[i].Name)
 		}
 		return verdict, nil
 	}
 
 	// Row 3: zero chosen FIB plugins and one or more producers will run.
 	runningChosenKeys := make(map[fibProcessKey]bool, len(runningChosen))
-	for _, pc := range runningChosen {
-		runningChosenKeys[fibKeyOfConfig(pc)] = true
+	for i := range runningChosen {
+		runningChosenKeys[fibKeyOfConfig(runningChosen[i])] = true
 	}
 	var keptEngineWriter *process.Process
 	for _, proc := range runningFIB {
@@ -349,15 +354,15 @@ func (s *Server) judgeReloadWriters(
 			verdict.stop[proc.Name()] = true
 			logger().Info("config reload: stopping displaced FIB plugin", "plugin", proc.Name())
 		}
-		for _, cfg := range downFIB {
-			if cfg.Name == keptEngineWriter.Name() {
+		for i := range downFIB {
+			if downFIB[i].Name == keptEngineWriter.Name() {
 				continue
 			}
 			if verdict.stop == nil {
 				verdict.stop = make(map[string]bool)
 			}
-			verdict.stop[cfg.Name] = true
-			logger().Info("config reload: unconfiguring displaced down FIB plugin", "plugin", cfg.Name)
+			verdict.stop[downFIB[i].Name] = true
+			logger().Info("config reload: unconfiguring displaced down FIB plugin", "plugin", downFIB[i].Name)
 		}
 		return verdict, nil
 	}
@@ -398,8 +403,9 @@ func (s *Server) judgeReloadWriters(
 			verdict.stop[proc.Name()] = true
 			logger().Info("config reload: stopping displaced FIB plugin", "plugin", proc.Name())
 		}
-		for _, cfg := range downFIB {
-			if fibKeyOfConfig(cfg) == writerKey {
+		for i := range downFIB {
+			cfg := &downFIB[i]
+			if fibKeyOfConfig(*cfg) == writerKey {
 				continue
 			}
 			if verdict.stop == nil {
@@ -618,12 +624,13 @@ func (s *Server) selectReloadAutoLoadWithReasons(
 		}
 	}
 	chosenByCompiledID := make(map[string][]plugin.PluginConfig, len(verdict.start))
-	for _, pc := range verdict.start {
+	for i := range verdict.start {
+		pc := &verdict.start[i]
 		id := pc.CompiledIdentity()
 		if id == "" {
 			id = pc.Name
 		}
-		chosenByCompiledID[id] = append(chosenByCompiledID[id], pc)
+		chosenByCompiledID[id] = append(chosenByCompiledID[id], *pc)
 		if !resolveSeen[id] {
 			resolveSeen[id] = true
 			resolveInput = append(resolveInput, id)
@@ -643,10 +650,10 @@ func (s *Server) selectReloadAutoLoadWithReasons(
 	var entries []AutoLoadedEndpoint
 	for _, name := range resolved {
 		if configs := chosenByCompiledID[name]; len(configs) > 0 {
-			for _, pc := range configs {
+			for i := range configs {
 				entries = append(entries, AutoLoadedEndpoint{
-					Config: pc,
-					Reason: verdict.startReasons[pc.Name],
+					Config: configs[i],
+					Reason: verdict.startReasons[configs[i].Name],
 				})
 			}
 			continue
@@ -794,8 +801,9 @@ func stopOrderGraph(selected []plugin.PluginConfig) map[string][]string {
 	graph := selectedPluginGraph(selected)
 	var producers []string
 	var writers []string
-	for _, cfg := range selected {
-		reg := registryRow(cfg)
+	for i := range selected {
+		cfg := &selected[i]
+		reg := registryRow(*cfg)
 		if reg == nil {
 			continue
 		}

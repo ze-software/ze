@@ -66,6 +66,7 @@ type SelectedRoute struct {
 // InitialReplay token of the destination's UP, for live output as well as replay.
 // Revisions increase per native key and admitted scope in one owner lifetime.
 type SelectRoutesInput struct {
+	NetworkInstance    string `json:"network-instance,omitempty"`
 	Destination        string `json:"destination"`
 	DestinationSession uint64 `json:"destination-session"`
 	// Refresh asks the writer to readvertise eligible routes for an explicit
@@ -75,6 +76,22 @@ type SelectRoutesInput struct {
 	// it from their context; a socket request MUST carry a positive deadline.
 	DeadlineMS int64           `json:"deadline-ms,omitempty"`
 	Routes     []SelectedRoute `json:"routes"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *SelectRoutesInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw SelectRoutesInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = SelectRoutesInput(decoded)
+	return nil
 }
 
 // SelectedRouteOutcome is a final receipt. Zero and unknown values are refused.

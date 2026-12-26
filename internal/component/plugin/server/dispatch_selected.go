@@ -18,10 +18,16 @@ func (s *Server) opSelectRoutes(ctx context.Context, proc *process.Process, para
 	if err := json.Unmarshal(params, &input); err != nil {
 		return nil, fmt.Errorf("select-routes: invalid parameters: %w", err)
 	}
+	if err := enforceSelectRoutesNetworkInstance(proc, params, &input); err != nil {
+		return nil, err
+	}
 	return s.selectRoutes(ctx, proc, input)
 }
 
 func (s *Server) selectRoutes(ctx context.Context, proc *process.Process, input rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
+	if err := enforceSelectRoutesNetworkInstance(proc, nil, &input); err != nil {
+		return nil, err
+	}
 	ctx, cancel := rpc.SelectedCallContext(ctx, &input)
 	defer cancel()
 	if err := ctx.Err(); err != nil {

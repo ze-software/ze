@@ -46,6 +46,11 @@ func (s *Server) nativeDispatchPeerCommand(ctx context.Context, proc *process.Pr
 }
 
 func (s *Server) dispatchPeerCommand(ctx context.Context, proc *process.Process, input rpc.DispatchCommandInput) (*rpc.DispatchCommandOutput, error) {
+	resolved, err := enforceEndpointNetworkInstance(proc, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
 	if input.DestinationBound() {
 		return s.dispatchDestinationCommand(ctx, proc, input)
 	}
@@ -60,7 +65,7 @@ func (s *Server) dispatchPeerCommand(ctx context.Context, proc *process.Process,
 	if err := work.Err(); err != nil {
 		return nil, err
 	}
-	response, err := s.dispatchCommandPeerResponse(work, proc, input.Command, input.PeerOwner, input.ConnectionID, 0, 0)
+	response, err := s.dispatchCommandPeerResponseInInstance(work, proc, input.NetworkInstance, input.Command, input.PeerOwner, input.ConnectionID, 0, 0)
 	if err != nil {
 		return nil, err
 	}

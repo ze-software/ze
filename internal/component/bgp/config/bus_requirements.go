@@ -435,7 +435,8 @@ func buildBGPEndpointInputs(
 	}
 
 	// 1. Explicit endpoints declared under bus > endpoint.
-	for _, ep := range endpoints {
+	for i := range endpoints {
+		ep := &endpoints[i]
 		var reg *registry.Registration
 		if ep.IsCompiled() {
 			reg = registry.LookupWithoutYANG(ep.CompiledIdentity())
@@ -739,13 +740,14 @@ func checkFlowSpecRequirements(settings []*reactor.PeerSettings, busCtx *bgpComp
 
 	// In-daemon check for the selected-RIB owner and any replay claimant serving
 	// a FlowSpec peer.
-	for _, declared := range busCtx.endpoints {
+	for i := range busCtx.endpoints {
+		declared := &busCtx.endpoints[i]
 		if declared.RunsInDaemon() {
 			continue
 		}
 		id := declared.CompiledIdentity()
 		if id == "" {
-			if names := plugin.RegistryNames(declared); len(names) > 0 {
+			if names := plugin.RegistryNames(*declared); len(names) > 0 {
 				id = names[0]
 			}
 		}

@@ -162,11 +162,12 @@ type Server struct {
 	runningSelection    []plugin.PluginConfig
 	hasRunningSelection bool
 
-	// advertisedClaims records every exclusive-role token the engine told a
-	// plugin was claimed (Stage-2 configure), mapped to the claimants it was
-	// derived from. Read back in signalStartupComplete to prove each claimant
-	// actually reached Running -- see startup_claims.go.
-	advertisedClaims   map[string]map[string]bool
+	// advertisedClaims records every exclusive-role token keyed by
+	// claimScope{instance, token} mapped to the single-name claimants holding
+	// it (Stage-2 bootstrap plus dynamic runtime updates/retractions). Read
+	// back in signalStartupComplete and UnheldRolesInInstance -- see
+	// startup_claims.go.
+	advertisedClaims   map[claimScope]map[string]bool
 	advertisedClaimsMu sync.Mutex
 
 	// busDeclaredSends records each live plugin's Stage 1 Sends declarations

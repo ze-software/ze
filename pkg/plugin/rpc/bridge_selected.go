@@ -34,6 +34,9 @@ func (b *DirectBridge) SelectRoutes(ctx context.Context, input SelectRoutesInput
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := ValidateNetworkInstance(input.NetworkInstance); err != nil {
+		return nil, err
+	}
 	if !b.hasSelectRoutes.Load() {
 		return nil, errors.New("select-routes handler not set")
 	}

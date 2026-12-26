@@ -14,6 +14,11 @@ func (s *Server) dispatchDestinationCommand(ctx context.Context, proc *process.P
 	if proc == nil {
 		return nil, errors.New("destination command has no authenticated process; use its original connection")
 	}
+	resolved, err := enforceEndpointNetworkInstance(proc, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
 	if err := input.ValidateDestination(time.Now()); err != nil {
 		return nil, err
 	}
@@ -22,7 +27,7 @@ func (s *Server) dispatchDestinationCommand(ctx context.Context, proc *process.P
 	if err := work.Err(); err != nil {
 		return nil, err
 	}
-	response, err := s.dispatchCommandPeerResponse(work, proc, input.Command, 0, 0, input.DestinationOwner, input.DestinationSession)
+	response, err := s.dispatchCommandPeerResponseInInstance(work, proc, input.NetworkInstance, input.Command, 0, 0, input.DestinationOwner, input.DestinationSession)
 	if err != nil {
 		return nil, err
 	}

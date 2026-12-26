@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -233,10 +234,11 @@ type SchemaDeclaration struct {
 // PluginCapability represents a capability declaration from Stage 3.
 // Per-peer capabilities use Peers to scope to specific peers.
 type PluginCapability struct {
-	Code     uint8           // Capability type code
-	Encoding rpc.CapEncoding // Payload encoding (hex / b64 / text)
-	Payload  string          // Encoded capability value
-	Peers    []string        // Optional peer addresses (empty = global/all peers)
+	NetworkInstance string          // Optional network instance name ("" or "default" = default)
+	Code            uint8           // Capability type code
+	Encoding        rpc.CapEncoding // Payload encoding (hex / b64 / text)
+	Payload         string          // Encoded capability value
+	Peers           []string        // Optional peer addresses (empty = global/all peers)
 }
 
 // PluginCapabilities holds Stage 3 capability declarations.
@@ -244,6 +246,29 @@ type PluginCapabilities struct {
 	PluginName   string             // Plugin name
 	Capabilities []PluginCapability // Declared capabilities
 	Done         bool               // True when "open done" received
+}
+
+// PluginCapabilitiesFromRPC converts a wire DeclareCapabilitiesInput into
+// engine PluginCapabilities, normalizing each declaration's NetworkInstance.
+func PluginCapabilitiesFromRPC(pluginName string, input *rpc.DeclareCapabilitiesInput) *PluginCapabilities {
+	caps := &PluginCapabilities{
+		PluginName: pluginName,
+		Done:       true,
+	}
+	if input == nil {
+		return caps
+	}
+	caps.Capabilities = make([]PluginCapability, 0, len(input.Capabilities))
+	for _, decl := range input.Capabilities {
+		caps.Capabilities = append(caps.Capabilities, PluginCapability{
+			NetworkInstance: normalizeCapabilityInstance(decl.NetworkInstance),
+			Code:            decl.Code,
+			Encoding:        decl.Encoding,
+			Payload:         decl.Payload,
+			Peers:           slices.Clone(decl.Peers),
+		})
+	}
+	return caps
 }
 
 // PluginRegistry tracks all registered plugins and detects conflicts.
@@ -458,14 +483,53 @@ func (r *PluginRegistry) LookupCommand(cmd string) string {
 
 // InjectedCapability represents a decoded capability ready for OPEN injection.
 type InjectedCapability struct {
-	Code     uint8
-	Value    []byte
-	Plugin   string
-	PeerAddr string // Empty = global (applies to all peers)
+	NetworkInstance string // Normalized network instance ("" = default)
+	Code            uint8
+	Value           []byte
+	Plugin          string
+	PeerAddr        string // Empty = global (applies to all peers)
+}
+
+// capPeerKey identifies one peer selector within a single network instance.
+type capPeerKey struct {
+	instance string
+	selector string
+}
+
+// normalizeCapabilityInstance converts a wire or config network-instance name
+// through networkinstance.ScopeFromWire into the canonical map key: "" for the
+// default instance (whether omitted or written "default") and the VRF label for
+// named instances.
+func normalizeCapabilityInstance(instance string) string {
+	var wire *string
+	if instance != "" {
+		wire = &instance
+	}
+	scope, err := networkinstance.ScopeFromWire(wire)
+	if err != nil {
+		panic("BUG: networkinstance.ScopeFromWire failed for checked instance: " + err.Error())
+	}
+	if scope.IsDefault() {
+		return ""
+	}
+	return scope.Name()
+}
+
+// formatCapabilityScope describes a peer selector and optional network instance
+// for conflict diagnostics. Default-instance messages omit the instance suffix
+// to preserve existing wording.
+func formatCapabilityScope(instance, selector string) string {
+	if instance == "" {
+		return selector
+	}
+	if selector == "" {
+		return "network-instance " + instance
+	}
+	return selector + " in network-instance " + instance
 }
 
 // capabilityOwners tracks the shared payload value and owning endpoints for one
-// capability code within a single scope (global or one selector).
+// capability code within a single scope (global or one selector in one instance).
 type capabilityOwners struct {
 	value  []byte
 	owners []string
@@ -497,29 +561,32 @@ func (o *capabilityOwners) firstOwner() string {
 }
 
 // CapabilityInjector collects and manages plugin capabilities for OPEN messages.
-// Supports both global capabilities and per-selector capabilities. Identical
-// (code, value) declarations from multiple endpoints share ownership and
+// Supports both global capabilities and per-selector capabilities, scoped per
+// network instance (normalized "" = default). Identical (code, value)
+// declarations from multiple endpoints within one instance share ownership and
 // deduplicate on the wire; differing values for the same code within one scope
 // are refused.
 type CapabilityInjector struct {
 	mu           sync.RWMutex
-	globalCaps   []InjectedCapability                   // Capabilities for all destinations
-	peerCaps     map[string][]InjectedCapability        // selector -> capabilities
-	globalByCode map[uint8]*capabilityOwners            // code -> shared value and owners (global)
-	peerByCode   map[string]map[uint8]*capabilityOwners // selector -> code -> shared value and owners
+	globalCaps   map[string][]InjectedCapability            // instance -> global capabilities
+	peerCaps     map[capPeerKey][]InjectedCapability        // {instance, selector} -> capabilities
+	globalByCode map[string]map[uint8]*capabilityOwners     // instance -> code -> shared value and owners
+	peerByCode   map[capPeerKey]map[uint8]*capabilityOwners // {instance, selector} -> code -> shared value and owners
 }
 
 // NewCapabilityInjector creates a new capability injector.
 func NewCapabilityInjector() *CapabilityInjector {
 	return &CapabilityInjector{
-		globalByCode: make(map[uint8]*capabilityOwners),
-		peerCaps:     make(map[string][]InjectedCapability),
-		peerByCode:   make(map[string]map[uint8]*capabilityOwners),
+		globalCaps:   make(map[string][]InjectedCapability),
+		globalByCode: make(map[string]map[uint8]*capabilityOwners),
+		peerCaps:     make(map[capPeerKey][]InjectedCapability),
+		peerByCode:   make(map[capPeerKey]map[uint8]*capabilityOwners),
 	}
 }
 
 // AddPluginCapabilities adds capabilities from a plugin, checking for conflicts.
-// Capabilities with Peers list are stored per-peer; others are stored globally.
+// Capabilities with Peers list are stored per-peer; others are stored globally
+// in the capability's normalized network instance.
 // The batch is atomic: decode and conflict validation happen before any map or
 // slice is mutated.
 func (ci *CapabilityInjector) AddPluginCapabilities(caps *PluginCapabilities) error {
@@ -534,10 +601,36 @@ func (ci *CapabilityInjector) AddPluginCapabilities(caps *PluginCapabilities) er
 	return nil
 }
 
-// ReplacePluginCapabilities replaces every named owner's whole declaration as
-// one publication. A nil declaration removes that owner's capabilities; owners
-// absent from declarations retain theirs. Map keys identify owners, including
-// process records whose previous declaration was empty.
+// AddGlobalCapabilityInInstance adds one global capability for pluginName in
+// the given network instance ("" or "default" = default). Safe for concurrent use.
+func (ci *CapabilityInjector) AddGlobalCapabilityInInstance(instance, pluginName string, cap PluginCapability) error {
+	cap.NetworkInstance = normalizeCapabilityInstance(instance)
+	cap.Peers = nil
+	return ci.AddPluginCapabilities(&PluginCapabilities{
+		PluginName:   pluginName,
+		Capabilities: []PluginCapability{cap},
+		Done:         true,
+	})
+}
+
+// AddPeerCapabilityInInstance adds one per-peer capability for pluginName and
+// selector in the given network instance ("" or "default" = default). Safe for
+// concurrent use.
+func (ci *CapabilityInjector) AddPeerCapabilityInInstance(instance, pluginName, selector string, cap PluginCapability) error {
+	cap.NetworkInstance = normalizeCapabilityInstance(instance)
+	cap.Peers = []string{selector}
+	return ci.AddPluginCapabilities(&PluginCapabilities{
+		PluginName:   pluginName,
+		Capabilities: []PluginCapability{cap},
+		Done:         true,
+	})
+}
+
+// ReplacePluginCapabilities replaces every named owner's whole multi-VRF
+// declaration as one publication. A nil declaration removes that owner's
+// capabilities; owners absent from declarations retain theirs across all
+// network instances. Map keys identify owners, including process records whose
+// previous declaration was empty.
 //
 // Safe for concurrent use. OPEN readers see either complete generation. Any
 // decode or ownership conflict leaves the live store untouched. Callers MUST
@@ -546,7 +639,7 @@ func (ci *CapabilityInjector) ReplacePluginCapabilities(declarations map[string]
 	ci.mu.Lock()
 	defer ci.mu.Unlock()
 
-	candidate, err := ci.replacementLocked(declarations)
+	candidate, err := ci.replacementLocked(nil, declarations)
 	if err != nil {
 		return err
 	}
@@ -557,6 +650,22 @@ func (ci *CapabilityInjector) ReplacePluginCapabilities(declarations map[string]
 	return nil
 }
 
+// ReplaceRPCPluginCapabilities converts each plugin's wire
+// DeclareCapabilitiesInput (reading decl.NetworkInstance) and atomically swaps
+// the named owners' full multi-VRF capability declarations via
+// ReplacePluginCapabilities. Safe for concurrent use.
+func (ci *CapabilityInjector) ReplaceRPCPluginCapabilities(declarations map[string]*rpc.DeclareCapabilitiesInput) error {
+	converted := make(map[string]*PluginCapabilities, len(declarations))
+	for name, input := range declarations {
+		if input == nil {
+			converted[name] = nil
+			continue
+		}
+		converted[name] = PluginCapabilitiesFromRPC(name, input)
+	}
+	return ci.ReplacePluginCapabilities(converted)
+}
+
 // CheckReplacePluginCapabilities validates the whole transaction candidate
 // without publishing it. Callers MUST include every staged replacement, after
 // every verifier has answered, so an owner transferring a code can remove it.
@@ -565,25 +674,69 @@ func (ci *CapabilityInjector) CheckReplacePluginCapabilities(declarations map[st
 	ci.mu.RLock()
 	defer ci.mu.RUnlock()
 
-	_, err := ci.replacementLocked(declarations)
+	_, err := ci.replacementLocked(nil, declarations)
 	return err
 }
 
-// replacementLocked retains unchanged owners, then checks the named owners'
+// ReplacePluginCapabilitiesInInstance replaces every named owner's declarations
+// within one network instance without dropping that owner's surviving
+// capabilities (including OPEN-policy entries) in other network instances.
+// Safe for concurrent use.
+func (ci *CapabilityInjector) ReplacePluginCapabilitiesInInstance(instance string, declarations map[string]*PluginCapabilities) error {
+	inst := normalizeCapabilityInstance(instance)
+	ci.mu.Lock()
+	defer ci.mu.Unlock()
+
+	candidate, err := ci.replacementLocked(&inst, declarations)
+	if err != nil {
+		return err
+	}
+	ci.globalCaps = candidate.globalCaps
+	ci.peerCaps = candidate.peerCaps
+	ci.globalByCode = candidate.globalByCode
+	ci.peerByCode = candidate.peerByCode
+	return nil
+}
+
+// CheckReplacePluginCapabilitiesInInstance validates a single-instance
+// replacement candidate without publishing it. Safe for concurrent use.
+func (ci *CapabilityInjector) CheckReplacePluginCapabilitiesInInstance(instance string, declarations map[string]*PluginCapabilities) error {
+	inst := normalizeCapabilityInstance(instance)
+	ci.mu.RLock()
+	defer ci.mu.RUnlock()
+
+	_, err := ci.replacementLocked(&inst, declarations)
+	return err
+}
+
+// replacementLocked retains unchanged owners (and when onlyInstance is non-nil,
+// entries in other instances of replaced owners), then checks the named owners'
 // complete candidate with the same decoder and conflict rules as startup.
 // The caller MUST hold ci.mu; the returned store is private until publication.
-func (ci *CapabilityInjector) replacementLocked(declarations map[string]*PluginCapabilities) (*CapabilityInjector, error) {
+func (ci *CapabilityInjector) replacementLocked(onlyInstance *string, declarations map[string]*PluginCapabilities) (*CapabilityInjector, error) {
 	candidate := NewCapabilityInjector()
-	for i := range ci.globalCaps {
-		if _, replaced := declarations[ci.globalCaps[i].Plugin]; replaced {
-			continue
-		}
-		candidate.storeLocked(ci.globalCaps[i : i+1])
-	}
-	for _, caps := range ci.peerCaps {
+	for inst, caps := range ci.globalCaps {
 		for i := range caps {
 			if _, replaced := declarations[caps[i].Plugin]; replaced {
-				continue
+				if onlyInstance == nil {
+					continue
+				}
+				if inst == *onlyInstance {
+					continue
+				}
+			}
+			candidate.storeLocked(caps[i : i+1])
+		}
+	}
+	for key, caps := range ci.peerCaps {
+		for i := range caps {
+			if _, replaced := declarations[caps[i].Plugin]; replaced {
+				if onlyInstance == nil {
+					continue
+				}
+				if key.instance == *onlyInstance {
+					continue
+				}
 			}
 			candidate.storeLocked(caps[i : i+1])
 		}
@@ -598,7 +751,16 @@ func (ci *CapabilityInjector) replacementLocked(declarations map[string]*PluginC
 		if caps == nil {
 			continue
 		}
-		declaration := PluginCapabilities{PluginName: name, Capabilities: caps.Capabilities}
+		plannedCaps := caps.Capabilities
+		if onlyInstance != nil {
+			scoped := make([]PluginCapability, len(caps.Capabilities))
+			for i, cap := range caps.Capabilities {
+				cap.NetworkInstance = *onlyInstance
+				scoped[i] = cap
+			}
+			plannedCaps = scoped
+		}
+		declaration := PluginCapabilities{PluginName: name, Capabilities: plannedCaps}
 		pending, err := candidate.planLocked(&declaration)
 		if err != nil {
 			return nil, fmt.Errorf("plugin %s: %w", name, err)
@@ -808,12 +970,12 @@ func declaredASN4Error(pluginName string) error {
 //
 // The caller MUST hold ci.mu, or own the private unpublished store.
 func (ci *CapabilityInjector) planLocked(caps *PluginCapabilities) ([]InjectedCapability, error) {
-	addedGlobals := make(map[uint8][]byte)
-	addedTargets := make(map[string]map[uint8][]byte)
-	addedGlobalMP := make(map[string]struct{})
-	addedTargetMP := make(map[string]map[string]struct{})
-	var addedGlobalAP [][]byte
-	addedTargetAP := make(map[string][][]byte)
+	addedGlobals := make(map[string]map[uint8][]byte)
+	addedTargets := make(map[capPeerKey]map[uint8][]byte)
+	addedGlobalMP := make(map[string]map[string]struct{})
+	addedTargetMP := make(map[capPeerKey]map[string]struct{})
+	addedGlobalAP := make(map[string][][]byte)
+	addedTargetAP := make(map[capPeerKey][][]byte)
 	pending := make([]InjectedCapability, 0, len(caps.Capabilities))
 
 	for _, cap := range caps.Capabilities {
@@ -825,41 +987,48 @@ func (ci *CapabilityInjector) planLocked(caps *PluginCapabilities) ([]InjectedCa
 		if err != nil {
 			return nil, err
 		}
+		inst := normalizeCapabilityInstance(cap.NetworkInstance)
 
 		if cap.Code == capCodeMultiprotocol {
 			if len(cap.Peers) == 0 {
-				if ci.hasExactGlobal(caps.PluginName, cap.Code, value) {
+				if ci.hasExactGlobal(inst, caps.PluginName, cap.Code, value) {
 					continue
+				}
+				if addedGlobalMP[inst] == nil {
+					addedGlobalMP[inst] = make(map[string]struct{})
 				}
 				key := string(value)
-				if _, dup := addedGlobalMP[key]; dup {
+				if _, dup := addedGlobalMP[inst][key]; dup {
 					continue
 				}
-				addedGlobalMP[key] = struct{}{}
+				addedGlobalMP[inst][key] = struct{}{}
 				pending = append(pending, InjectedCapability{
-					Code:   cap.Code,
-					Value:  value,
-					Plugin: caps.PluginName,
+					NetworkInstance: inst,
+					Code:            cap.Code,
+					Value:           value,
+					Plugin:          caps.PluginName,
 				})
 				continue
 			}
 			for _, target := range cap.Peers {
-				if ci.hasExactPeer(target, caps.PluginName, cap.Code, value) {
+				pk := capPeerKey{instance: inst, selector: target}
+				if ci.hasExactPeer(pk, caps.PluginName, cap.Code, value) {
 					continue
 				}
-				if addedTargetMP[target] == nil {
-					addedTargetMP[target] = make(map[string]struct{})
+				if addedTargetMP[pk] == nil {
+					addedTargetMP[pk] = make(map[string]struct{})
 				}
 				key := string(value)
-				if _, dup := addedTargetMP[target][key]; dup {
+				if _, dup := addedTargetMP[pk][key]; dup {
 					continue
 				}
-				addedTargetMP[target][key] = struct{}{}
+				addedTargetMP[pk][key] = struct{}{}
 				pending = append(pending, InjectedCapability{
-					Code:     cap.Code,
-					Value:    value,
-					Plugin:   caps.PluginName,
-					PeerAddr: target,
+					NetworkInstance: inst,
+					Code:            cap.Code,
+					Value:           value,
+					Plugin:          caps.PluginName,
+					PeerAddr:        target,
 				})
 			}
 			continue
@@ -872,80 +1041,93 @@ func (ci *CapabilityInjector) planLocked(caps *PluginCapabilities) ([]InjectedCa
 			}
 			value = encodeAddPathTuples(tuples)
 			if len(cap.Peers) == 0 {
-				for _, existing := range ci.globalCaps {
+				globalScope := formatCapabilityScope(inst, "")
+				for _, existing := range ci.globalCaps[inst] {
 					if existing.Code != capCodeAddPath {
 						continue
 					}
-					if err := checkAddPathConflict("", existing.Plugin, existing.Value, caps.PluginName, value); err != nil {
+					if err := checkAddPathConflict(globalScope, existing.Plugin, existing.Value, caps.PluginName, value); err != nil {
 						return nil, err
 					}
 				}
-				for target, peerList := range ci.peerCaps {
+				for pk, peerList := range ci.peerCaps {
+					if pk.instance != inst {
+						continue
+					}
+					scope := formatCapabilityScope(inst, pk.selector)
 					for _, existing := range peerList {
 						if existing.Code != capCodeAddPath {
 							continue
 						}
-						if err := checkAddPathConflict(target, existing.Plugin, existing.Value, caps.PluginName, value); err != nil {
+						if err := checkAddPathConflict(scope, existing.Plugin, existing.Value, caps.PluginName, value); err != nil {
 							return nil, err
 						}
 					}
 				}
-				for _, prev := range addedGlobalAP {
-					if err := checkAddPathConflict("", caps.PluginName, prev, caps.PluginName, value); err != nil {
+				for _, prev := range addedGlobalAP[inst] {
+					if err := checkAddPathConflict(globalScope, caps.PluginName, prev, caps.PluginName, value); err != nil {
 						return nil, err
 					}
 				}
-				for target, prevList := range addedTargetAP {
+				for pk, prevList := range addedTargetAP {
+					if pk.instance != inst {
+						continue
+					}
+					scope := formatCapabilityScope(inst, pk.selector)
 					for _, prev := range prevList {
-						if err := checkAddPathConflict(target, caps.PluginName, prev, caps.PluginName, value); err != nil {
+						if err := checkAddPathConflict(scope, caps.PluginName, prev, caps.PluginName, value); err != nil {
 							return nil, err
 						}
 					}
 				}
-				addedGlobalAP = append(addedGlobalAP, value)
-				if !ci.hasExactGlobal(caps.PluginName, cap.Code, value) {
+				addedGlobalAP[inst] = append(addedGlobalAP[inst], value)
+				if !ci.hasExactGlobal(inst, caps.PluginName, cap.Code, value) {
 					pending = append(pending, InjectedCapability{
-						Code:   cap.Code,
-						Value:  value,
-						Plugin: caps.PluginName,
+						NetworkInstance: inst,
+						Code:            cap.Code,
+						Value:           value,
+						Plugin:          caps.PluginName,
 					})
 				}
 				continue
 			}
 			for _, target := range cap.Peers {
-				for _, existing := range ci.globalCaps {
+				pk := capPeerKey{instance: inst, selector: target}
+				scope := formatCapabilityScope(inst, target)
+				for _, existing := range ci.globalCaps[inst] {
 					if existing.Code != capCodeAddPath {
 						continue
 					}
-					if err := checkAddPathConflict(target, existing.Plugin, existing.Value, caps.PluginName, value); err != nil {
+					if err := checkAddPathConflict(scope, existing.Plugin, existing.Value, caps.PluginName, value); err != nil {
 						return nil, err
 					}
 				}
-				for _, existing := range ci.peerCaps[target] {
+				for _, existing := range ci.peerCaps[pk] {
 					if existing.Code != capCodeAddPath {
 						continue
 					}
-					if err := checkAddPathConflict(target, existing.Plugin, existing.Value, caps.PluginName, value); err != nil {
+					if err := checkAddPathConflict(scope, existing.Plugin, existing.Value, caps.PluginName, value); err != nil {
 						return nil, err
 					}
 				}
-				for _, prev := range addedGlobalAP {
-					if err := checkAddPathConflict(target, caps.PluginName, prev, caps.PluginName, value); err != nil {
+				for _, prev := range addedGlobalAP[inst] {
+					if err := checkAddPathConflict(scope, caps.PluginName, prev, caps.PluginName, value); err != nil {
 						return nil, err
 					}
 				}
-				for _, prev := range addedTargetAP[target] {
-					if err := checkAddPathConflict(target, caps.PluginName, prev, caps.PluginName, value); err != nil {
+				for _, prev := range addedTargetAP[pk] {
+					if err := checkAddPathConflict(scope, caps.PluginName, prev, caps.PluginName, value); err != nil {
 						return nil, err
 					}
 				}
-				addedTargetAP[target] = append(addedTargetAP[target], value)
-				if !ci.hasExactPeer(target, caps.PluginName, cap.Code, value) {
+				addedTargetAP[pk] = append(addedTargetAP[pk], value)
+				if !ci.hasExactPeer(pk, caps.PluginName, cap.Code, value) {
 					pending = append(pending, InjectedCapability{
-						Code:     cap.Code,
-						Value:    value,
-						Plugin:   caps.PluginName,
-						PeerAddr: target,
+						NetworkInstance: inst,
+						Code:            cap.Code,
+						Value:           value,
+						Plugin:          caps.PluginName,
+						PeerAddr:        target,
 					})
 				}
 			}
@@ -953,39 +1135,12 @@ func (ci *CapabilityInjector) planLocked(caps *PluginCapabilities) ([]InjectedCa
 		}
 
 		if len(cap.Peers) == 0 {
-			if existing, ok := ci.globalByCode[cap.Code]; ok {
-				if !bytes.Equal(existing.value, value) {
-					return nil, capabilityConflictError(
-						cap.Code, "", existing.firstOwner(), existing.value, caps.PluginName, value,
-					)
-				}
-				if slices.Contains(existing.owners, caps.PluginName) {
-					continue
-				}
-			}
-			if prev, ok := addedGlobals[cap.Code]; ok {
-				if !bytes.Equal(prev, value) {
-					return nil, capabilityConflictError(
-						cap.Code, "", caps.PluginName, prev, caps.PluginName, value,
-					)
-				}
-				continue
-			}
-			addedGlobals[cap.Code] = value
-			pending = append(pending, InjectedCapability{
-				Code:   cap.Code,
-				Value:  value,
-				Plugin: caps.PluginName,
-			})
-			continue
-		}
-
-		for _, target := range cap.Peers {
-			if targetCodes := ci.peerByCode[target]; targetCodes != nil {
-				if existing, ok := targetCodes[cap.Code]; ok {
+			globalScope := formatCapabilityScope(inst, "")
+			if instCodes := ci.globalByCode[inst]; instCodes != nil {
+				if existing, ok := instCodes[cap.Code]; ok {
 					if !bytes.Equal(existing.value, value) {
 						return nil, capabilityConflictError(
-							cap.Code, target, existing.firstOwner(), existing.value, caps.PluginName, value,
+							cap.Code, globalScope, existing.firstOwner(), existing.value, caps.PluginName, value,
 						)
 					}
 					if slices.Contains(existing.owners, caps.PluginName) {
@@ -993,23 +1148,60 @@ func (ci *CapabilityInjector) planLocked(caps *PluginCapabilities) ([]InjectedCa
 					}
 				}
 			}
-			if addedTargets[target] == nil {
-				addedTargets[target] = make(map[uint8][]byte)
+			if addedGlobals[inst] == nil {
+				addedGlobals[inst] = make(map[uint8][]byte)
 			}
-			if prev, ok := addedTargets[target][cap.Code]; ok {
+			if prev, ok := addedGlobals[inst][cap.Code]; ok {
 				if !bytes.Equal(prev, value) {
 					return nil, capabilityConflictError(
-						cap.Code, target, caps.PluginName, prev, caps.PluginName, value,
+						cap.Code, globalScope, caps.PluginName, prev, caps.PluginName, value,
 					)
 				}
 				continue
 			}
-			addedTargets[target][cap.Code] = value
+			addedGlobals[inst][cap.Code] = value
 			pending = append(pending, InjectedCapability{
-				Code:     cap.Code,
-				Value:    value,
-				Plugin:   caps.PluginName,
-				PeerAddr: target,
+				NetworkInstance: inst,
+				Code:            cap.Code,
+				Value:           value,
+				Plugin:          caps.PluginName,
+			})
+			continue
+		}
+
+		for _, target := range cap.Peers {
+			pk := capPeerKey{instance: inst, selector: target}
+			scope := formatCapabilityScope(inst, target)
+			if targetCodes := ci.peerByCode[pk]; targetCodes != nil {
+				if existing, ok := targetCodes[cap.Code]; ok {
+					if !bytes.Equal(existing.value, value) {
+						return nil, capabilityConflictError(
+							cap.Code, scope, existing.firstOwner(), existing.value, caps.PluginName, value,
+						)
+					}
+					if slices.Contains(existing.owners, caps.PluginName) {
+						continue
+					}
+				}
+			}
+			if addedTargets[pk] == nil {
+				addedTargets[pk] = make(map[uint8][]byte)
+			}
+			if prev, ok := addedTargets[pk][cap.Code]; ok {
+				if !bytes.Equal(prev, value) {
+					return nil, capabilityConflictError(
+						cap.Code, scope, caps.PluginName, prev, caps.PluginName, value,
+					)
+				}
+				continue
+			}
+			addedTargets[pk][cap.Code] = value
+			pending = append(pending, InjectedCapability{
+				NetworkInstance: inst,
+				Code:            cap.Code,
+				Value:           value,
+				Plugin:          caps.PluginName,
+				PeerAddr:        target,
 			})
 		}
 	}
@@ -1017,8 +1209,8 @@ func (ci *CapabilityInjector) planLocked(caps *PluginCapabilities) ([]InjectedCa
 	return pending, nil
 }
 
-func (ci *CapabilityInjector) hasExactGlobal(pluginName string, code uint8, value []byte) bool {
-	for _, existing := range ci.globalCaps {
+func (ci *CapabilityInjector) hasExactGlobal(instance, pluginName string, code uint8, value []byte) bool {
+	for _, existing := range ci.globalCaps[instance] {
 		if existing.Plugin == pluginName && existing.Code == code && bytes.Equal(existing.Value, value) {
 			return true
 		}
@@ -1026,8 +1218,8 @@ func (ci *CapabilityInjector) hasExactGlobal(pluginName string, code uint8, valu
 	return false
 }
 
-func (ci *CapabilityInjector) hasExactPeer(target, pluginName string, code uint8, value []byte) bool {
-	for _, existing := range ci.peerCaps[target] {
+func (ci *CapabilityInjector) hasExactPeer(key capPeerKey, pluginName string, code uint8, value []byte) bool {
+	for _, existing := range ci.peerCaps[key] {
 		if existing.Plugin == pluginName && existing.Code == code && bytes.Equal(existing.Value, value) {
 			return true
 		}
@@ -1082,38 +1274,44 @@ func capabilityConflictError(code uint8, scope, existingOwner string, existingVa
 // storeLocked adds entries planLocked accepted. The caller holds ci.mu.
 func (ci *CapabilityInjector) storeLocked(pending []InjectedCapability) {
 	for _, cap := range pending {
+		inst := normalizeCapabilityInstance(cap.NetworkInstance)
+		cap.NetworkInstance = inst
 		if cap.PeerAddr == "" {
-			ci.globalCaps = append(ci.globalCaps, cap)
+			ci.globalCaps[inst] = append(ci.globalCaps[inst], cap)
 			if cap.Code == capCodeMultiprotocol {
 				continue
 			}
 			if cap.Code == capCodeAddPath {
 				continue
 			}
-			if rec, ok := ci.globalByCode[cap.Code]; ok {
+			if ci.globalByCode[inst] == nil {
+				ci.globalByCode[inst] = make(map[uint8]*capabilityOwners)
+			}
+			if rec, ok := ci.globalByCode[inst][cap.Code]; ok {
 				rec.addOwner(cap.Plugin)
 			} else {
-				ci.globalByCode[cap.Code] = &capabilityOwners{
+				ci.globalByCode[inst][cap.Code] = &capabilityOwners{
 					value:  cap.Value,
 					owners: []string{cap.Plugin},
 				}
 			}
 			continue
 		}
-		ci.peerCaps[cap.PeerAddr] = append(ci.peerCaps[cap.PeerAddr], cap)
+		pk := capPeerKey{instance: inst, selector: cap.PeerAddr}
+		ci.peerCaps[pk] = append(ci.peerCaps[pk], cap)
 		if cap.Code == capCodeMultiprotocol {
 			continue
 		}
 		if cap.Code == capCodeAddPath {
 			continue
 		}
-		if ci.peerByCode[cap.PeerAddr] == nil {
-			ci.peerByCode[cap.PeerAddr] = make(map[uint8]*capabilityOwners)
+		if ci.peerByCode[pk] == nil {
+			ci.peerByCode[pk] = make(map[uint8]*capabilityOwners)
 		}
-		if rec, ok := ci.peerByCode[cap.PeerAddr][cap.Code]; ok {
+		if rec, ok := ci.peerByCode[pk][cap.Code]; ok {
 			rec.addOwner(cap.Plugin)
 		} else {
-			ci.peerByCode[cap.PeerAddr][cap.Code] = &capabilityOwners{
+			ci.peerByCode[pk][cap.Code] = &capabilityOwners{
 				value:  cap.Value,
 				owners: []string{cap.Plugin},
 			}
@@ -1121,36 +1319,63 @@ func (ci *CapabilityInjector) storeLocked(pending []InjectedCapability) {
 	}
 }
 
-// RemovePluginCapabilities removes all injected capabilities owned by a plugin.
+// RemovePluginCapabilities removes all injected capabilities owned by a plugin
+// across all network instances.
 func (ci *CapabilityInjector) RemovePluginCapabilities(pluginName string) {
 	ci.mu.Lock()
 	defer ci.mu.Unlock()
-	ci.removeLocked(pluginName)
+	ci.removeLocked(pluginName, nil)
 }
 
-// removeLocked drops every entry pluginName owns, deleting a code record only
-// when zero owners remain. The caller holds ci.mu.
-func (ci *CapabilityInjector) removeLocked(pluginName string) {
-	globalCaps := ci.globalCaps[:0]
-	for _, cap := range ci.globalCaps {
-		if cap.Plugin == pluginName {
-			if rec := ci.globalByCode[cap.Code]; rec != nil {
-				if rec.removeOwner(pluginName) {
-					delete(ci.globalByCode, cap.Code)
-				}
-			}
+// RemovePluginCapabilitiesInInstance removes injected capabilities owned by
+// pluginName only within the given network instance ("" or "default" = default),
+// leaving entries in other instances untouched.
+func (ci *CapabilityInjector) RemovePluginCapabilitiesInInstance(pluginName, instance string) {
+	inst := normalizeCapabilityInstance(instance)
+	ci.mu.Lock()
+	defer ci.mu.Unlock()
+	ci.removeLocked(pluginName, &inst)
+}
+
+// removeLocked drops every entry pluginName owns (all instances when
+// onlyInstance is nil, or just *onlyInstance), deleting a code record only when
+// zero owners remain. The caller holds ci.mu.
+func (ci *CapabilityInjector) removeLocked(pluginName string, onlyInstance *string) {
+	for inst, caps := range ci.globalCaps {
+		if onlyInstance != nil && inst != *onlyInstance {
 			continue
 		}
-		globalCaps = append(globalCaps, cap)
-	}
-	clear(ci.globalCaps[len(globalCaps):])
-	ci.globalCaps = globalCaps
-
-	for target, caps := range ci.peerCaps {
 		kept := caps[:0]
 		for _, cap := range caps {
 			if cap.Plugin == pluginName {
-				if targetCodes := ci.peerByCode[target]; targetCodes != nil {
+				if instCodes := ci.globalByCode[inst]; instCodes != nil {
+					if rec := instCodes[cap.Code]; rec != nil {
+						if rec.removeOwner(pluginName) {
+							delete(instCodes, cap.Code)
+						}
+					}
+				}
+				continue
+			}
+			kept = append(kept, cap)
+		}
+		clear(caps[len(kept):])
+		if len(kept) == 0 {
+			delete(ci.globalCaps, inst)
+			delete(ci.globalByCode, inst)
+			continue
+		}
+		ci.globalCaps[inst] = kept
+	}
+
+	for pk, caps := range ci.peerCaps {
+		if onlyInstance != nil && pk.instance != *onlyInstance {
+			continue
+		}
+		kept := caps[:0]
+		for _, cap := range caps {
+			if cap.Plugin == pluginName {
+				if targetCodes := ci.peerByCode[pk]; targetCodes != nil {
 					if rec := targetCodes[cap.Code]; rec != nil {
 						if rec.removeOwner(pluginName) {
 							delete(targetCodes, cap.Code)
@@ -1163,34 +1388,80 @@ func (ci *CapabilityInjector) removeLocked(pluginName string) {
 		}
 		clear(caps[len(kept):])
 		if len(kept) == 0 {
-			delete(ci.peerCaps, target)
-			delete(ci.peerByCode, target)
+			delete(ci.peerCaps, pk)
+			delete(ci.peerByCode, pk)
 			continue
 		}
-		ci.peerCaps[target] = kept
+		ci.peerCaps[pk] = kept
 	}
 }
 
-// AllCapabilities returns all stored capabilities (global + all per-peer).
-// Used to compute max restart-time across all peers for the GR marker.
+// AllCapabilities returns all stored capabilities (global + all per-peer) across
+// all network instances. Used to compute max restart-time across all peers for
+// the GR marker.
 func (ci *CapabilityInjector) AllCapabilities() []InjectedCapability {
 	ci.mu.RLock()
 	defer ci.mu.RUnlock()
 
-	total := len(ci.globalCaps)
+	total := 0
+	for _, caps := range ci.globalCaps {
+		total += len(caps)
+	}
 	for _, caps := range ci.peerCaps {
 		total += len(caps)
 	}
 	result := make([]InjectedCapability, 0, total)
-	result = append(result, ci.globalCaps...)
+	for _, caps := range ci.globalCaps {
+		result = append(result, caps...)
+	}
 	for _, caps := range ci.peerCaps {
 		result = append(result, caps...)
 	}
 	return result
 }
 
-// GetCapabilitiesForSelectors returns capabilities for one peer that several
-// selectors can name, resolving them in the order given.
+// AllCapabilitiesInInstance returns all stored capabilities (global + per-peer)
+// for the given network instance ("" or "default" = default).
+func (ci *CapabilityInjector) AllCapabilitiesInInstance(instance string) []InjectedCapability {
+	inst := normalizeCapabilityInstance(instance)
+	ci.mu.RLock()
+	defer ci.mu.RUnlock()
+
+	globals := ci.globalCaps[inst]
+	total := len(globals)
+	for pk, caps := range ci.peerCaps {
+		if pk.instance == inst {
+			total += len(caps)
+		}
+	}
+	result := make([]InjectedCapability, 0, total)
+	result = append(result, globals...)
+	for pk, caps := range ci.peerCaps {
+		if pk.instance == inst {
+			result = append(result, caps...)
+		}
+	}
+	return result
+}
+
+// GlobalCapabilitiesInInstance returns a copy of global capabilities stored for
+// the given network instance ("" or "default" = default).
+func (ci *CapabilityInjector) GlobalCapabilitiesInInstance(instance string) []InjectedCapability {
+	inst := normalizeCapabilityInstance(instance)
+	ci.mu.RLock()
+	defer ci.mu.RUnlock()
+	return slices.Clone(ci.globalCaps[inst])
+}
+
+// CapabilitiesForPeerInInstance returns capabilities resolved for one peer
+// selector within the given network instance ("" or "default" = default).
+func (ci *CapabilityInjector) CapabilitiesForPeerInInstance(instance, selector string) []InjectedCapability {
+	return ci.GetCapabilitiesForSelectorsInInstance(instance, selector)
+}
+
+// GetCapabilitiesForSelectors returns capabilities for one peer in the default
+// network instance that several selectors can name, resolving them in the order
+// given.
 //
 // A peer is reachable under more than one selector: the name the operator wrote,
 // its remote address, and the dynamic group whose template created it. For each
@@ -1204,10 +1475,19 @@ func (ci *CapabilityInjector) AllCapabilities() []InjectedCapability {
 // enough to cost every peer its per-peer declarations
 // (internal/plugins/exabgp/main_sdk.go declares code 2 with no Peers).
 func (ci *CapabilityInjector) GetCapabilitiesForSelectors(selectors ...string) []InjectedCapability {
+	return ci.GetCapabilitiesForSelectorsInInstance("", selectors...)
+}
+
+// GetCapabilitiesForSelectorsInInstance returns capabilities for one peer in
+// the given network instance ("" or "default" = default), resolving selectors in
+// order before falling back to instance-scoped globals.
+func (ci *CapabilityInjector) GetCapabilitiesForSelectorsInInstance(instance string, selectors ...string) []InjectedCapability {
+	inst := normalizeCapabilityInstance(instance)
 	ci.mu.RLock()
 	defer ci.mu.RUnlock()
 
-	result := make([]InjectedCapability, 0, len(ci.globalCaps)+len(selectors))
+	globals := ci.globalCaps[inst]
+	result := make([]InjectedCapability, 0, len(globals)+len(selectors))
 	seenCodes := make(map[uint8]bool)
 	seenMP := make(map[string]struct{})
 	var mergedAddPath []addPathTuple
@@ -1255,26 +1535,53 @@ func (ci *CapabilityInjector) GetCapabilitiesForSelectors(selectors ...string) [
 		if selector == "" {
 			continue
 		}
-		for _, cap := range ci.peerCaps[selector] {
+		pk := capPeerKey{instance: inst, selector: selector}
+		for _, cap := range ci.peerCaps[pk] {
 			collect(cap)
 		}
 	}
 
-	// Add global capabilities that were not overridden, merging Code 1 and Code 69.
-	for _, cap := range ci.globalCaps {
+	// Add global capabilities for this instance that were not overridden,
+	// merging Code 1 and Code 69.
+	for _, cap := range globals {
 		collect(cap)
 	}
 
 	if len(mergedAddPath) > 0 {
 		result = append(result, InjectedCapability{
-			Code:     capCodeAddPath,
-			Value:    encodeAddPathTuples(mergedAddPath),
-			Plugin:   addPathPlugin,
-			PeerAddr: addPathPeer,
+			NetworkInstance: inst,
+			Code:            capCodeAddPath,
+			Value:           encodeAddPathTuples(mergedAddPath),
+			Plugin:          addPathPlugin,
+			PeerAddr:        addPathPeer,
 		})
 	}
 
 	return result
+}
+
+// PluginsWithPerPeerOpenPolicyInInstance returns the sorted, deduplicated names
+// of plugins present in validators that hold a per-peer capability (PeerAddr !=
+// "") for any of selectors within the given network instance.
+func (ci *CapabilityInjector) PluginsWithPerPeerOpenPolicyInInstance(instance string, validators map[string]bool, selectors ...string) []string {
+	if len(validators) == 0 {
+		return nil
+	}
+	var names []string
+	for _, injected := range ci.GetCapabilitiesForSelectorsInInstance(instance, selectors...) {
+		if injected.PeerAddr == "" {
+			continue
+		}
+		if !validators[injected.Plugin] {
+			continue
+		}
+		if slices.Contains(names, injected.Plugin) {
+			continue
+		}
+		names = append(names, injected.Plugin)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // decodeCapabilityPayload decodes a plugin capability payload.

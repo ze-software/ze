@@ -4,6 +4,7 @@
 package rpc
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -70,12 +71,29 @@ const (
 // plugin cannot raise or clear under another owner's name: the request has no
 // source field.
 type ReportIssueInput struct {
-	Action   ReportAction   `json:"action"`
-	Severity ReportSeverity `json:"severity,omitempty"` // a raise; "warning" or empty on a clear
-	Code     string         `json:"code"`
-	Subject  string         `json:"subject"`
-	Message  string         `json:"message,omitempty"` // a raise
-	Fix      string         `json:"fix,omitempty"`     // a raise: the command that fixes the subject
+	NetworkInstance string         `json:"network-instance,omitempty"`
+	Action          ReportAction   `json:"action"`
+	Severity        ReportSeverity `json:"severity,omitempty"` // a raise; "warning" or empty on a clear
+	Code            string         `json:"code"`
+	Subject         string         `json:"subject"`
+	Message         string         `json:"message,omitempty"` // a raise
+	Fix             string         `json:"fix,omitempty"`     // a raise: the command that fixes the subject
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (in *ReportIssueInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw ReportIssueInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*in = ReportIssueInput(decoded)
+	return nil
 }
 
 // ValidateReportIssue refuses a request with a missing or oversized field, an
@@ -83,6 +101,9 @@ type ReportIssueInput struct {
 // field and its bound. Whether the code is one the daemon describes is the
 // engine's judgement, because only the engine holds the registry.
 func ValidateReportIssue(in *ReportIssueInput) error {
+	if err := ValidateNetworkInstance(in.NetworkInstance); err != nil {
+		return err
+	}
 	if err := reportField("code", in.Code, ReportCodeMax); err != nil {
 		return err
 	}

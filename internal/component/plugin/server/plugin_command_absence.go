@@ -62,11 +62,12 @@ func forwardRefusal(ctx *CommandContext, name string) error {
 		// and refuses with its own fix when no endpoint of that name exists.
 		return notRunningRefusal(ErrUnknownCommand, name, implementation)
 	}
-	for _, configured := range pm.ConfiguredConfigs() {
-		if configured.CompiledIdentity() != implementation {
+	configured := pm.ConfiguredConfigs()
+	for i := range configured {
+		if configured[i].CompiledIdentity() != implementation {
 			continue
 		}
-		return pluginNotRunningRefusal(name, configured.Name)
+		return pluginNotRunningRefusal(name, configured[i].Name)
 	}
 	var problem textbuf.Buffer
 	problem.Str("the command ").Quoted(name).Str(" is not available: plugin ").Quoted(implementation).

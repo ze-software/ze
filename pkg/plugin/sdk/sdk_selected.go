@@ -15,6 +15,9 @@ import (
 // A destination session that has ended returns the output carrying that cause
 // beside an error answering errors.Is(err, rpc.ErrSelectedSessionEnded).
 func (p *Plugin) SelectRoutes(ctx context.Context, input rpc.SelectRoutesInput) (*rpc.SelectRoutesOutput, error) {
+	if err := rpc.ValidateNetworkInstance(input.NetworkInstance); err != nil {
+		return nil, err
+	}
 	ctx, cancel := rpc.SelectedCallContext(ctx, &input)
 	defer cancel()
 	if p.engineBridgeActive() {

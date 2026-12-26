@@ -278,11 +278,12 @@ func validateOpenInput(peerAddr, group string, generation uint64, localOpen, rem
 // first asked about it. Generation MUST be the one of that first request: the
 // removal of the peer is ordered against it (rpc.ValidateOpenInput.Generation).
 type RepeatedOpen struct {
-	Peer       string
-	Group      string
-	Generation uint64
-	Local      *message.Open
-	Remote     *message.Open
+	NetworkInstance string
+	Peer            string
+	Group           string
+	Generation      uint64
+	Local           *message.Open
+	Remote          *message.Open
 }
 
 // RepeatValidateOpen gives proc alone the OPEN pair of a session that came up
@@ -294,6 +295,7 @@ func RepeatValidateOpen(ctx context.Context, proc *process.Process, open Repeate
 	if err != nil {
 		return nil, fmt.Errorf("OPEN of peer %s: %w", open.Peer, err)
 	}
+	input.NetworkInstance = open.NetworkInstance
 	input.Repeated = true
 
 	conn := proc.Conn()

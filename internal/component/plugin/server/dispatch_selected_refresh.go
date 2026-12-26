@@ -20,6 +20,11 @@ func (s *Server) opSelectRefresh(ctx context.Context, proc *process.Process, par
 	if err := DecodeEngineOperationInput(params, &input, "Selected refresh request"); err != nil {
 		return nil, err
 	}
+	resolved, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
 	return s.selectRefresh(ctx, proc, input)
 }
 
@@ -32,6 +37,11 @@ func (s *Server) selectRefreshNative(ctx context.Context, proc *process.Process,
 }
 
 func (s *Server) selectRefresh(ctx context.Context, proc *process.Process, input rpc.SelectRefreshInput) (*rpc.SelectRefreshOutput, error) {
+	resolved, err := enforceEndpointNetworkInstance(proc, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
 	request, err := plugin.NewSelectedRefresh(input)
 	if err != nil {
 		return nil, err
@@ -55,9 +65,15 @@ func (s *Server) selectRefresh(ctx context.Context, proc *process.Process, input
 	output, err := reactor.SelectRefresh(ctx, request, owner)
 	if errors.Is(err, rpc.ErrSelectedSessionEnded) {
 		// As in selectRoutes: the cause crosses the transport as a typed field.
-		output = &rpc.SelectRefreshOutput{Destination: input.Destination, PeerOwner: input.PeerOwner,
-			DestinationSession: input.DestinationSession, Family: input.Family, Action: input.Action,
-			FailureCause: rpc.SelectedFailureSessionEnded}
+		output = &rpc.SelectRefreshOutput{
+			NetworkInstance:    input.NetworkInstance,
+			Destination:        input.Destination,
+			PeerOwner:          input.PeerOwner,
+			DestinationSession: input.DestinationSession,
+			Family:             input.Family,
+			Action:             input.Action,
+			FailureCause:       rpc.SelectedFailureSessionEnded,
+		}
 		err = nil
 	}
 	if err != nil {
@@ -80,6 +96,11 @@ func selectedRefreshCancellationScope(s *Server, proc *process.Process, params j
 	if err := DecodeEngineOperationInput(params, &input, "Selected refresh request"); err != nil {
 		return requestScope{}, err
 	}
+	resolved, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance)
+	if err != nil {
+		return requestScope{}, err
+	}
+	input.NetworkInstance = resolved
 	request, err := plugin.NewSelectedRefresh(input)
 	if err != nil {
 		return requestScope{}, err
@@ -87,7 +108,7 @@ func selectedRefreshCancellationScope(s *Server, proc *process.Process, params j
 	if proc == nil {
 		return requestScope{}, errors.New("select-refresh caller is unavailable; reconnect the selecting process")
 	}
-	if !s.DeliveryGraph().MaySend(request.Destination().String(), proc.Name(), "update") {
+	if !s.DeliveryGraph().MaySendInInstance(resolved, request.Destination().String(), proc.Name(), "update") {
 		var problem, fix textbuf.Buffer
 		problem.Str("select-refresh: endpoint ").Quoted(proc.Name()).
 			Str(" is not permitted to send bgp:update to ").Str(request.Destination().String())

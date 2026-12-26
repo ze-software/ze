@@ -413,9 +413,9 @@ func RecordDaemonUnanswered(asked DaemonUnanswered) {
 // plugins declared and before it serves a command (cmd/ze/hub runYANGConfig).
 // Each entry MUST carry a specified outcome. Safe for concurrent use.
 func RecordStartedPlugins(started []StartedPlugin) {
-	for _, entry := range started {
-		if entry.Schema == SchemaOutcomeUnspecified {
-			panic("BUG: a started plugin was recorded with no schema outcome: " + entry.Declaration.Name)
+	for i := range started {
+		if started[i].Schema == SchemaOutcomeUnspecified {
+			panic("BUG: a started plugin was recorded with no schema outcome: " + started[i].Declaration.Name)
 		}
 	}
 	declaredStep.mu.Lock()
@@ -430,7 +430,8 @@ func RecordStartedPlugins(started []StartedPlugin) {
 // The caller MUST hold declaredStep.mu.
 func startedWithoutSchemaLocked(external plugin.PluginConfig) bool {
 	external.WorkDir = ""
-	for _, entry := range declaredStep.started {
+	for i := range declaredStep.started {
+		entry := &declaredStep.started[i]
 		if entry.Declaration != external {
 			continue
 		}

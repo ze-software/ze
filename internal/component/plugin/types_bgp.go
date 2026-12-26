@@ -291,6 +291,8 @@ type PeerInfo struct {
 	// SentObservation pins only the original Session's event publication.
 	// It grants no forwarding or retention right and never enters wire JSON.
 	SentObservation SentObservation `json:"-"`
+	// NetworkInstance names the peer's network instance, or "" for default.
+	NetworkInstance string
 	// PeerOwner is the immutable engine Peer incarnation; zero is unrecorded.
 	PeerOwner uint64
 	// ConnectionID is the exact physical Session captured by this event.
@@ -1004,6 +1006,50 @@ type ReactorLifecycle interface {
 	// assertion at RUNTIME, degrading every peer-up replay to a warning.
 	// Composing it makes a missing delegation a compile error.
 	ReactorRelayCoordinator
+}
+
+// ReactorInstanceIntrospector is an optional interface implemented by a
+// VRF-aware BGP reactor (stored under the single reactors["bgp"] entry) to
+// answer peer snapshots scoped to one network instance.
+type ReactorInstanceIntrospector interface {
+	PeersInInstance(networkInstance string) []PeerInfo
+}
+
+// ReactorInstancePeerController is an optional interface implemented by a
+// VRF-aware BGP reactor to route peer-addressed lifecycle operations by
+// (networkInstance, addr) without duplicating reactor entries.
+type ReactorInstancePeerController interface {
+	TeardownPeerInInstance(networkInstance string, addr netip.Addr, code, subcode uint8, data []byte) error
+	DisablePeerInInstance(networkInstance string, addr netip.Addr, shutdownMsg string) error
+	EnablePeerInInstance(networkInstance string, addr netip.Addr) error
+	PausePeerInInstance(ctx context.Context, networkInstance string, addr netip.Addr, owner, connection uint64) error
+	ResumePeerInInstance(ctx context.Context, networkInstance string, addr netip.Addr, owner, connection uint64) error
+	AddDynamicPeerInInstance(networkInstance string, addr netip.Addr, tree map[string]any) error
+	RemovePeerInInstance(networkInstance string, addr netip.Addr) error
+	FlushForwardPoolPeerInInstance(ctx context.Context, networkInstance, addr string) error
+}
+
+// ReactorInstanceStartupCoordinator is an optional interface implemented by a
+// VRF-aware BGP reactor to coordinate per-peer API readiness and peer-up
+// barriers within one network instance.
+type ReactorInstanceStartupCoordinator interface {
+	SignalPeerAPIReadyInInstance(ctx context.Context, networkInstance, peerAddr string, sender Sender, initialReplay uint64) error
+	SetPeerUpBarrierInInstance(networkInstance, peerAddr string, expected int)
+	SignalPeerUpBarrierInInstance(networkInstance, peerAddr string)
+}
+
+// ReactorInstanceCacheCoordinator is an optional interface implemented by a
+// VRF-aware BGP reactor to forward cached UPDATEs to peers in one network
+// instance.
+type ReactorInstanceCacheCoordinator interface {
+	ForwardUpdatesDirectInInstance(networkInstance string, updateIDs []uint64, destinations []netip.AddrPort, pluginName string, sender Sender) error
+}
+
+// ReactorInstanceRelayCoordinator is an optional interface implemented by a
+// VRF-aware BGP reactor to relay stored routes to a destination peer in one
+// network instance.
+type ReactorInstanceRelayCoordinator interface {
+	RelayStoredRouteInInstance(networkInstance string, destination netip.Addr, routes []rpc.StoredRoute, sender Sender) error
 }
 
 // enumNameNone is the String of each reason enum's none value.

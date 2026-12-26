@@ -65,11 +65,16 @@ func (source *SourcePolicyIdentity) UnmarshalJSON(data []byte) error {
 	if err := sourcePolicyFields(data, "peer", "peer-owner", "session-generation", "policy-epoch", "receive-frontier", "template-generation"); err != nil {
 		return err
 	}
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
 	type identity SourcePolicyIdentity
 	var decoded identity
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
+	decoded.NetworkInstance = instance
 	*source = SourcePolicyIdentity(decoded)
 	return nil
 }
@@ -105,6 +110,9 @@ func (out *SourcePolicyOutput) UnmarshalJSON(data []byte) error {
 // Validate rejects malformed or expired raw requests on both transport boundaries.
 // The coordinator MUST additionally enforce monotonic targets across operations.
 func (input SourcePolicyInput) Validate(now time.Time) error {
+	if err := ValidateNetworkInstance(input.Source.NetworkInstance); err != nil {
+		return err
+	}
 	if input.TransactionID == "" {
 		return fmt.Errorf("source-policy requires a transaction")
 	}

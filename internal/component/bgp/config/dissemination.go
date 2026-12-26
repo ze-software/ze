@@ -52,8 +52,9 @@ func validateDisseminationOnGraph(settings []*reactor.PeerSettings, busCtx *bgpC
 		}
 	}
 
-	for _, ep := range busCtx.endpoints {
-		ids := plugin.RegistryNames(ep)
+	for i := range busCtx.endpoints {
+		ep := &busCtx.endpoints[i]
+		ids := plugin.RegistryNames(*ep)
 		if id := ep.CompiledIdentity(); id != "" && !slices.Contains(ids, id) {
 			ids = append([]string{id}, ids...)
 		}

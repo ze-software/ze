@@ -132,6 +132,10 @@ func buildPeerPopulationsWithResolved(tree *config.Tree) ([]*reactor.PeerSetting
 // buildPeerPopulationsCollected builds peers, dynamic groups, and the resolved
 // BGP map, staging pending external references into collector when non-nil.
 func buildPeerPopulationsCollected(tree *config.Tree, collector *pendingExternalCollector) ([]*reactor.PeerSettings, []*reactor.DynamicGroupConfig, map[string]any, error) {
+	return buildPeerPopulationsCollectedInInstance(tree, "", collector)
+}
+
+func buildPeerPopulationsCollectedInInstance(tree *config.Tree, networkInstance string, collector *pendingExternalCollector) ([]*reactor.PeerSettings, []*reactor.DynamicGroupConfig, map[string]any, error) {
 	// A daemon may configure another subsystem alone. Absence is an empty BGP
 	// population, not permission to invent a bgp block in its running tree.
 	if tree.GetContainer("bgp") == nil {
@@ -387,7 +391,7 @@ func buildPeerPopulationsCollected(tree *config.Tree, collector *pendingExternal
 	// stays at the head of every import chain, and append the RFC 4271 default
 	// next-hop:auto step to the tail of every export chain unless an explicit
 	// built-in next-hop:* step is already present.
-	conditional, err := insertDeclaredFilters(bgpTree, peers, groups, filterReg, collector)
+	conditional, err := insertDeclaredFiltersInInstance(networkInstance, bgpTree, peers, groups, filterReg, collector)
 	if err != nil {
 		return nil, nil, nil, err
 	}

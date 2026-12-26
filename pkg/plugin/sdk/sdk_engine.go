@@ -44,12 +44,26 @@ func (p *Plugin) UpdateRouteSelWithMeta(ctx context.Context, sel *selector.Selec
 
 // UpdateRouteSelWithMetaResult preserves the actual typed or framed result.
 func (p *Plugin) UpdateRouteSelWithMetaResult(ctx context.Context, sel *selector.Selector, command string, meta map[string]any) (*rpc.UpdateRouteOutput, error) {
+	return p.UpdateRouteSelWithMetaResultInInstance(ctx, "", sel, command, meta)
+}
+
+// UpdateRouteSelWithMetaResultInInstance routes a typed-selector update to
+// networkInstance ("" for default) over DirectBridge or framed JSON RPC.
+func (p *Plugin) UpdateRouteSelWithMetaResultInInstance(ctx context.Context, networkInstance string, sel *selector.Selector, command string, meta map[string]any) (*rpc.UpdateRouteOutput, error) {
+	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
+		return nil, err
+	}
 	if p.bridge != nil {
 		if p.bridge.HasUpdateRouteSelResult() {
-			return p.bridge.UpdateRouteSelResult(ctx, sel, command, meta, 0)
+			return p.bridge.UpdateRouteSelResultInInstance(ctx, networkInstance, sel, command, meta, 0)
 		}
 	}
-	return p.UpdateRouteWithMetaResult(ctx, sel.String(), command, meta)
+	return p.UpdateRouteRequestResult(ctx, rpc.UpdateRouteInput{
+		NetworkInstance: networkInstance,
+		PeerSelector:    sel.String(),
+		Command:         command,
+		Meta:            meta,
+	})
 }
 
 // UpdateRouteWithMeta keeps the count/error contract; metadata is not authority.
@@ -72,6 +86,9 @@ func (p *Plugin) UpdateRouteRequest(ctx context.Context, input rpc.UpdateRouteIn
 // from zero counts. A partial command failure returns its result and an error;
 // a transport failure returns no fabricated result. Nil/null output is missing.
 func (p *Plugin) UpdateRouteRequestResult(ctx context.Context, input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+	if err := rpc.ValidateNetworkInstance(input.NetworkInstance); err != nil {
+		return nil, err
+	}
 	work, cancel := context.WithTimeout(ctx, rpc.CancellableRequestTimeout)
 	defer cancel()
 	if input.DeadlineMS > 0 {
@@ -177,10 +194,19 @@ func (p *Plugin) ForwardCached(ctx context.Context, input rpc.ForwardCachedInput
 }
 
 func (p *Plugin) ReleaseCached(ctx context.Context, updateIDs []uint64) error {
-	if p.bridge != nil && p.bridge.HasReleaseCached() {
-		return p.bridge.ReleaseCached(ctx, updateIDs)
+	return p.ReleaseCachedInInstance(ctx, "", updateIDs)
+}
+
+// ReleaseCachedInInstance acks cached UPDATE IDs in networkInstance ("" for
+// default) over DirectBridge or framed JSON RPC.
+func (p *Plugin) ReleaseCachedInInstance(ctx context.Context, networkInstance string, updateIDs []uint64) error {
+	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
+		return err
 	}
-	input := &rpc.ReleaseCachedInput{IDs: updateIDs}
+	if p.bridge != nil && p.bridge.HasReleaseCached() {
+		return p.bridge.ReleaseCachedInInstance(ctx, networkInstance, updateIDs)
+	}
+	input := &rpc.ReleaseCachedInput{NetworkInstance: networkInstance, IDs: updateIDs}
 	_, err := p.callEngineWithResult(ctx, rpc.MethodReleaseCached, input)
 	return err
 }
@@ -255,16 +281,34 @@ func (p *Plugin) RouteRemove(ctx context.Context, routes []rpc.RouteRemoveEntry)
 
 // RouteMetrics uses the registered engine RPC on both socket and Direct rails.
 func (p *Plugin) RouteMetrics(ctx context.Context, addresses []string) (*rpc.RouteMetricsOutput, error) {
-	return p.routeMetrics(ctx, &rpc.RouteMetricsInput{Addresses: addresses})
+	return p.RouteMetricsInInstance(ctx, "", addresses)
+}
+
+// RouteMetricsInInstance resolves next-hop distances in networkInstance ("" for
+// default) over the registered engine RPC.
+func (p *Plugin) RouteMetricsInInstance(ctx context.Context, networkInstance string, addresses []string) (*rpc.RouteMetricsOutput, error) {
+	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
+		return nil, err
+	}
+	return p.routeMetrics(ctx, &rpc.RouteMetricsInput{NetworkInstance: networkInstance, Addresses: addresses})
 }
 
 // RouteMetricsProspective resolves each address after its matching proposed
 // contribution, without installing any route. The proposals are independent.
 func (p *Plugin) RouteMetricsProspective(ctx context.Context, addresses []string, routes []rpc.RouteInstallEntry) (*rpc.RouteMetricsOutput, error) {
+	return p.RouteMetricsProspectiveInInstance(ctx, "", addresses, routes)
+}
+
+// RouteMetricsProspectiveInInstance resolves each address in networkInstance
+// ("" for default) after its matching proposed contribution.
+func (p *Plugin) RouteMetricsProspectiveInInstance(ctx context.Context, networkInstance string, addresses []string, routes []rpc.RouteInstallEntry) (*rpc.RouteMetricsOutput, error) {
+	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
+		return nil, err
+	}
 	if len(routes) != len(addresses) {
 		return nil, fmt.Errorf("route-metrics: got %d prospective routes for %d addresses", len(routes), len(addresses))
 	}
-	return p.routeMetrics(ctx, &rpc.RouteMetricsInput{Addresses: addresses, ProspectiveRoutes: routes})
+	return p.routeMetrics(ctx, &rpc.RouteMetricsInput{NetworkInstance: networkInstance, Addresses: addresses, ProspectiveRoutes: routes})
 }
 
 func (p *Plugin) routeMetrics(ctx context.Context, input *rpc.RouteMetricsInput) (*rpc.RouteMetricsOutput, error) {
@@ -291,10 +335,24 @@ func (p *Plugin) routeMetrics(ctx context.Context, input *rpc.RouteMetricsInput)
 // the JSON codec over the socket (rpc.MethodInjectWireRoute). The method has no
 // ctx parameter, so the fallback uses a background context.
 func (p *Plugin) InjectWireRoute(protocol, peerKey string, updateBody []byte) error {
-	if p.bridge != nil && p.bridge.HasInjectWireRoute() {
-		return p.bridge.InjectWireRoute(protocol, peerKey, updateBody)
+	return p.InjectWireRouteInInstance("", protocol, peerKey, updateBody)
+}
+
+// InjectWireRouteInInstance sends raw BGP UPDATE body bytes to the RIB under
+// networkInstance ("" for default) over DirectBridge or framed JSON RPC.
+func (p *Plugin) InjectWireRouteInInstance(networkInstance, protocol, peerKey string, updateBody []byte) error {
+	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
+		return err
 	}
-	input := &rpc.InjectWireRouteInput{Protocol: protocol, PeerKey: peerKey, UpdateBody: updateBody}
+	if p.bridge != nil && p.bridge.HasInjectWireRoute() {
+		return p.bridge.InjectWireRouteInInstance(networkInstance, protocol, peerKey, updateBody)
+	}
+	input := &rpc.InjectWireRouteInput{
+		NetworkInstance: networkInstance,
+		Protocol:        protocol,
+		PeerKey:         peerKey,
+		UpdateBody:      updateBody,
+	}
 	_, err := p.callEngineWithResult(context.Background(), rpc.MethodInjectWireRoute, input)
 	return err
 }
@@ -311,6 +369,11 @@ func (p *Plugin) InjectWireRoute(protocol, peerKey string, updateBody []byte) er
 // applies only to a route already pending or installed and is otherwise dropped
 // and counted in BatchValidateResult.Dropped.
 func (p *Plugin) BatchValidate(ctx context.Context, decisions []rpc.ValidationDecision) (*rpc.BatchValidateResult, error) {
+	for i := range decisions {
+		if err := rpc.ValidateNetworkInstance(decisions[i].NetworkInstance); err != nil {
+			return nil, err
+		}
+	}
 	if p.bridge != nil && p.bridge.HasBatchValidate() {
 		return p.bridge.BatchValidate(decisions)
 	}
@@ -390,11 +453,27 @@ type DispatchResult struct {
 // whole answer, its warning lines included. The command's own failure is the
 // Go error, as for DispatchCommand.
 func (p *Plugin) DispatchCommandResult(ctx context.Context, command string) (DispatchResult, error) {
+	return p.DispatchCommandResultInInstance(ctx, "", command)
+}
+
+// DispatchCommandInInstance dispatches command in networkInstance ("" for
+// default) through the engine's command dispatcher.
+func (p *Plugin) DispatchCommandInInstance(ctx context.Context, networkInstance, command string) (status string, data json.RawMessage, err error) {
+	result, err := p.DispatchCommandResultInInstance(ctx, networkInstance, command)
+	return result.Status, result.Data, err
+}
+
+// DispatchCommandResultInInstance dispatches command in networkInstance ("" for
+// default) over DirectBridge or framed JSON RPC and returns the whole answer.
+func (p *Plugin) DispatchCommandResultInInstance(ctx context.Context, networkInstance, command string) (DispatchResult, error) {
+	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
+		return DispatchResult{}, err
+	}
 	if p.bridge != nil && p.bridge.HasDispatchCommand() {
-		out, dispatchErr := p.bridge.DispatchCommand(ctx, command)
+		out, dispatchErr := p.bridge.DispatchCommandInInstance(ctx, networkInstance, command)
 		return dispatchDirectCommandResult(out, dispatchErr)
 	}
-	input := &rpc.DispatchCommandInput{Command: command}
+	input := &rpc.DispatchCommandInput{NetworkInstance: networkInstance, Command: command}
 	return p.dispatchCommandValue(ctx, rpc.MethodDispatchCommand, input, "dispatch-command")
 }
 
@@ -402,18 +481,35 @@ func (p *Plugin) DispatchCommandResult(ctx context.Context, command string) (Dis
 // arguments through the engine's command dispatcher. It preserves the external
 // dispatch-command API while avoiding command-string tokenization for internal data.
 func (p *Plugin) DispatchCommandArgs(ctx context.Context, command string, args []string, peer string) (status string, data json.RawMessage, err error) {
-	result, err := p.DispatchCommandArgsResult(ctx, command, args, peer)
+	result, err := p.DispatchCommandArgsResultInInstance(ctx, "", command, args, peer)
+	return result.Status, result.Data, err
+}
+
+// DispatchCommandArgsInInstance dispatches an exact registered command with
+// pre-tokenized arguments in networkInstance ("" for default).
+func (p *Plugin) DispatchCommandArgsInInstance(ctx context.Context, networkInstance, command string, args []string, peer string) (status string, data json.RawMessage, err error) {
+	result, err := p.DispatchCommandArgsResultInInstance(ctx, networkInstance, command, args, peer)
 	return result.Status, result.Data, err
 }
 
 // DispatchCommandArgsResult is DispatchCommandArgs with the warning text, as
 // DispatchCommandResult is to DispatchCommand.
 func (p *Plugin) DispatchCommandArgsResult(ctx context.Context, command string, args []string, peer string) (DispatchResult, error) {
+	return p.DispatchCommandArgsResultInInstance(ctx, "", command, args, peer)
+}
+
+// DispatchCommandArgsResultInInstance dispatches an exact registered command
+// with pre-tokenized arguments in networkInstance ("" for default) over
+// DirectBridge or framed JSON RPC.
+func (p *Plugin) DispatchCommandArgsResultInInstance(ctx context.Context, networkInstance, command string, args []string, peer string) (DispatchResult, error) {
+	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
+		return DispatchResult{}, err
+	}
 	if p.bridge != nil && p.bridge.HasDispatchCommandArgs() {
-		out, dispatchErr := p.bridge.DispatchCommandArgs(ctx, command, args, peer)
+		out, dispatchErr := p.bridge.DispatchCommandArgsInInstance(ctx, networkInstance, command, args, peer)
 		return dispatchDirectCommandResult(out, dispatchErr)
 	}
-	input := &rpc.DispatchCommandArgsInput{Command: command, Args: args, Peer: peer}
+	input := &rpc.DispatchCommandArgsInput{NetworkInstance: networkInstance, Command: command, Args: args, Peer: peer}
 	return p.dispatchCommandValue(ctx, rpc.MethodDispatchCommandArgs, input, "dispatch-command-args")
 }
 
@@ -565,18 +661,28 @@ func dispatchCommandResult(out *rpc.DispatchCommandOutput, err error) (DispatchR
 // The engine finds subscribers matching the namespace, event type, direction, and peer,
 // then delivers the event string to each. Returns the number of subscribers reached.
 func (p *Plugin) EmitEvent(ctx context.Context, namespace, eventType, direction, peerAddress, event string) (int, error) {
+	return p.EmitEventInInstance(ctx, "", namespace, eventType, direction, peerAddress, event)
+}
+
+// EmitEventInInstance pushes an event scoped to networkInstance ("" for
+// default) into the engine's delivery pipeline over DirectBridge or JSON RPC.
+func (p *Plugin) EmitEventInInstance(ctx context.Context, networkInstance, namespace, eventType, direction, peerAddress, event string) (int, error) {
+	if err := rpc.ValidateNetworkInstance(networkInstance); err != nil {
+		return 0, err
+	}
 	// Fast path: typed DirectBridge emit (no JSON serialization).
 	if p.bridge != nil && p.bridge.HasEmitEvent() {
-		return p.bridge.EmitEvent(namespace, eventType, direction, peerAddress, event)
+		return p.bridge.EmitEventInInstance(networkInstance, namespace, eventType, direction, peerAddress, event)
 	}
 
 	// Slow path: JSON-based RPC (external plugins or pre-startup).
 	input := &rpc.EmitEventInput{
-		Namespace:   namespace,
-		EventType:   eventType,
-		Direction:   direction,
-		PeerAddress: peerAddress,
-		Event:       event,
+		NetworkInstance: networkInstance,
+		Namespace:       namespace,
+		EventType:       eventType,
+		Direction:       direction,
+		PeerAddress:     peerAddress,
+		Event:           event,
 	}
 	result, err := p.callEngineWithResult(ctx, rpc.MethodEmitEvent, input)
 	if err != nil {

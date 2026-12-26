@@ -95,6 +95,9 @@ func (e *JSONEncoder) message(peer *plugin.PeerInfo, msgType string) (outer, inn
 		jsonKeyPeer: peerMap(peer),
 		msgType:     inner,
 	}
+	if peer.NetworkInstance != "" && peer.NetworkInstance != defaultNetworkInstance {
+		outer["network-instance"] = peer.NetworkInstance
+	}
 	if peer.PeerOwner != 0 {
 		outer["peer-owner"] = peer.PeerOwner
 	}
@@ -144,6 +147,9 @@ func (e *JSONEncoder) StateUp(peer *plugin.PeerInfo) string {
 		jsonKeyPeer:  peerMap(peer),
 		jsonKeyState: "up",
 	}
+	if peer.NetworkInstance != "" && peer.NetworkInstance != defaultNetworkInstance {
+		payload["network-instance"] = peer.NetworkInstance
+	}
 	return e.marshal(payload)
 }
 
@@ -157,6 +163,9 @@ func (e *JSONEncoder) StateDown(peer *plugin.PeerInfo, reason string) string {
 		jsonKeyPeer:  peerMap(peer),
 		jsonKeyState: "down",
 		"reason":     reason,
+	}
+	if peer.NetworkInstance != "" && peer.NetworkInstance != defaultNetworkInstance {
+		payload["network-instance"] = peer.NetworkInstance
 	}
 	return e.marshal(payload)
 }

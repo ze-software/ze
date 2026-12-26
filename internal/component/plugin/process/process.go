@@ -594,6 +594,12 @@ func (p *Process) Name() string {
 	return p.config.Name
 }
 
+// NetworkInstance returns the pinned network instance configured on this
+// endpoint, or empty string when the endpoint is not pinned to a VRF.
+func (p *Process) NetworkInstance() string {
+	return p.config.NetworkInstance
+}
+
 // RegistrationName returns the compiled registration identity this process
 // runs, or empty string for a foreign external program. State grants, doctor
 // snapshots, and compiled filter references key on this identity regardless of

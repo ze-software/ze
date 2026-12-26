@@ -31,6 +31,11 @@ func cachedWriteOwner(ctx context.Context, proc *process.Process, owner, session
 	return sender, captured, err
 }
 func (s *Server) forwardCachedRequest(ctx context.Context, proc *process.Process, input rpc.ForwardCachedInput) (*rpc.CachedWriteOutput, error) {
+	resolved, err := enforceEndpointNetworkInstance(proc, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
 	if err := input.Validate(); err != nil {
 		return nil, err
 	}
@@ -57,6 +62,9 @@ func (s *Server) forwardCachedRequest(ctx context.Context, proc *process.Process
 	return rpc.CompletedCachedWrite(input.DeadlineMS, result), nil
 }
 func (s *Server) relayStoredRouteRequest(ctx context.Context, proc *process.Process, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
+	if err := enforceRelayStoredRoutesNetworkInstance(proc, nil, &input); err != nil {
+		return nil, err
+	}
 	if err := input.Validate(); err != nil {
 		return nil, err
 	}

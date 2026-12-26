@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -236,7 +237,7 @@ func TestAdvertiseClaimsResolvesRenamedImplementation(t *testing.T) {
 	// The claimant must be recorded under the PROCESS name, which is what
 	// ProcessManager.Get keys on.
 	s.advertisedClaimsMu.Lock()
-	claimants := s.advertisedClaims[role]
+	claimants := s.advertisedClaims[claimScope{instance: networkinstance.DefaultScope(), token: role}]
 	s.advertisedClaimsMu.Unlock()
 	assert.True(t, claimants["shortname"],
 		"the claimant must be recorded under its process name, not its registry name")

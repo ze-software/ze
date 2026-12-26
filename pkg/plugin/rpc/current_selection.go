@@ -37,10 +37,27 @@ type CurrentSelectionKey struct {
 // CurrentSelectionInput identifies one destination incarnation on this selecting
 // connection. Callers borrow their input until the call returns.
 type CurrentSelectionInput struct {
+	NetworkInstance    string                `json:"network-instance,omitempty"`
 	Destination        string                `json:"destination"`
 	DestinationSession uint64                `json:"destination-session"`
 	DeadlineMS         int64                 `json:"deadline-ms"`
 	Keys               []CurrentSelectionKey `json:"keys"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *CurrentSelectionInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw CurrentSelectionInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = CurrentSelectionInput(decoded)
+	return nil
 }
 
 // CurrentSelectionResult echoes a query. An absent key has CurrentRevision zero;
@@ -56,6 +73,7 @@ type CurrentSelectionResult struct {
 // CurrentSelectionOutput is raw callback output, never forwarding authority.
 // Explicit zero Cut denotes a fresh empty scope. Nil output is invalid.
 type CurrentSelectionOutput struct {
+	NetworkInstance    string                   `json:"network-instance,omitempty"`
 	Destination        string                   `json:"destination"`
 	DestinationSession uint64                   `json:"destination-session"`
 	Cut                uint64                   `json:"cut"`
@@ -84,11 +102,16 @@ func (out *CurrentSelectionOutput) UnmarshalJSON(data []byte) error {
 	if err := currentSelectionFields(data, "destination", "destination-session", "cut", "results"); err != nil {
 		return err
 	}
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
 	type raw CurrentSelectionOutput
 	var decoded raw
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
+	decoded.NetworkInstance = instance
 	*out = CurrentSelectionOutput(decoded)
 	return nil
 }
@@ -109,6 +132,9 @@ func (result *CurrentSelectionResult) UnmarshalJSON(data []byte) error {
 
 // Validate checks raw input at either transport's admission boundary.
 func (input CurrentSelectionInput) Validate(now time.Time) error {
+	if err := ValidateNetworkInstance(input.NetworkInstance); err != nil {
+		return err
+	}
 	if _, err := netip.ParseAddr(input.Destination); err != nil {
 		return fmt.Errorf("current-selection destination %q is not an address; use the destination peer address: %w", input.Destination, err)
 	}
@@ -151,6 +177,9 @@ func (input CurrentSelectionInput) Validate(now time.Time) error {
 func (out *CurrentSelectionOutput) Validate(input CurrentSelectionInput) error {
 	if out == nil {
 		return errors.New("current-selection reply is missing; return the complete scope snapshot")
+	}
+	if out.NetworkInstance != input.NetworkInstance {
+		return errors.New("current-selection reply network-instance differs; echo the requested network-instance")
 	}
 	if out.Destination != input.Destination {
 		return errors.New("current-selection reply destination differs; echo the requested destination")
@@ -209,7 +238,7 @@ func CurrentSelectionExchangeSize(input CurrentSelectionInput) (int, error) {
 		return 0, err
 	}
 	size := idPrefixMax + len(MethodCurrentSelection) + 1 + len(encoded)
-	out := CurrentSelectionOutput{Destination: input.Destination, DestinationSession: input.DestinationSession,
+	out := CurrentSelectionOutput{NetworkInstance: input.NetworkInstance, Destination: input.Destination, DestinationSession: input.DestinationSession,
 		Cut: math.MaxUint64, Results: make([]CurrentSelectionResult, len(input.Keys))}
 	for i, key := range input.Keys {
 		out.Results[i] = CurrentSelectionResult{Family: key.Family, KeyNLRI: key.KeyNLRI, Revision: key.Revision,

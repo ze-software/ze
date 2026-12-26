@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -29,6 +30,7 @@ const (
 	busLeafInternal         = "internal"
 	busLeafProcess          = "process"
 	busContainerExternal    = "external"
+	busLeafNetworkInstance  = "network-instance"
 	busLeafEncoding         = "encoding"
 	busLeafDeliveryQueueMax = "delivery-queue-max"
 	busLeafOnExit           = "on-exit"
@@ -66,6 +68,9 @@ func ValidateBusConfig(tree *Tree) error {
 	// 1. Validate structural endpoint definitions and collect endpoint entries.
 	endpoints, endpointBlocks, endpointKindMap, err := parseBusEndpoints(tree)
 	if err != nil {
+		return err
+	}
+	if err := validateEndpointNetworkInstances(tree, endpoints); err != nil {
 		return err
 	}
 
@@ -301,6 +306,23 @@ func parseSingleEndpointConfig(name string, ep *Tree) (plugin.PluginConfig, stri
 			pc.OnExit = v
 		}
 		kind = name
+	}
+
+	if v, ok := ep.Get(busLeafNetworkInstance); ok {
+		if internalSet {
+			var problem, fix textbuf.Buffer
+			problem.Str("bus endpoint ").Str(name).
+				Str(": network-instance pinning is only supported on external endpoints (built-in internal plugins serve all configured network instances in one process)")
+			fix.Str("remove network-instance from bus endpoint ").Str(name)
+			return plugin.PluginConfig{}, "", opererr.New(
+				problem.String(),
+				"internal endpoints run compiled-in Ze plugins that serve all configured network instances in one process",
+				fix.String())
+		}
+		if err := validateEndpointNetworkInstanceSyntax(name, v); err != nil {
+			return plugin.PluginConfig{}, "", err
+		}
+		pc.NetworkInstance = v
 	}
 
 	if v, ok := ep.Get(busLeafEncoding); ok && v != "" {
@@ -974,6 +996,52 @@ func parsePositiveDuration(raw string) (time.Duration, error) {
 		return 0, errors.New("timeout must be positive")
 	}
 	return d, nil
+}
+
+func validateEndpointNetworkInstanceSyntax(endpointName, instVal string) error {
+	if instVal == "" {
+		var problem, fix textbuf.Buffer
+		problem.Str("bus endpoint ").Str(endpointName).Str(": network-instance must not be empty")
+		fix.Str("remove network-instance from bus endpoint ").Str(endpointName).
+			Str(", or set bus endpoint ").Str(endpointName).Str(" network-instance <name>")
+		return opererr.New(
+			problem.String(),
+			"network-instance must name default or a 1..15-byte VRF label",
+			fix.String())
+	}
+	if instVal == ni.DefaultName {
+		return nil
+	}
+	if err := ni.ValidateName(instVal); err != nil {
+		var problem, why, fix textbuf.Buffer
+		problem.Str("bus endpoint ").Str(endpointName).Str(": invalid network-instance ").Quoted(instVal)
+		why.Str("network-instance must be default or a valid 1..15-byte VRF name")
+		fix.Str("set bus endpoint ").Str(endpointName).Str(" network-instance to default or a valid VRF name")
+		return opererr.Wrap(err, problem.String(), why.String(), fix.String())
+	}
+	return nil
+}
+
+func validateEndpointNetworkInstances(tree *Tree, endpoints []plugin.PluginConfig) error {
+	for i := range endpoints {
+		ep := &endpoints[i]
+		if ep.NetworkInstance == "" {
+			continue
+		}
+		if ep.NetworkInstance == ni.DefaultName {
+			continue
+		}
+		if declaresInstance(tree, ep.NetworkInstance) {
+			continue
+		}
+		var problem, why, fix textbuf.Buffer
+		problem.Str("bus endpoint ").Str(ep.Name).Str(": unknown network-instance ").Quoted(ep.NetworkInstance)
+		why.Str("network instance ").Quoted(ep.NetworkInstance).Str(" is not declared in this configuration")
+		fix.Str("define network instance ").Str(ep.NetworkInstance).
+			Str(" before referencing it, or change bus endpoint ").Str(ep.Name).Str(" network-instance")
+		return opererr.New(problem.String(), why.String(), fix.String())
+	}
+	return nil
 }
 
 func parseDeliveryQueueMax(raw string) (int, error) {

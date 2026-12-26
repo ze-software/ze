@@ -27,11 +27,24 @@ type SourcePolicyOwner struct {
 }
 
 // CaptureSourcePolicyOwnersOf preflights the selected running processes' Stage 1
-// roles. A process still in its handshake is unavailable until StageRunning.
-// Observers are excluded. A declared owner without a handler refuses the whole
-// capture before any callback runs, with an operator remedy that needs no
-// lifecycle support: take the peer down around the change. Callers MUST capture before policy publication.
+// roles under their single-name identities. A process still in its handshake is
+// unavailable until StageRunning. Observers are excluded. A declared owner
+// without a handler refuses the whole capture before any callback runs, with an
+// operator remedy that needs no lifecycle support: take the peer down around
+// the change. Callers MUST capture before policy publication.
 func (s *Server) CaptureSourcePolicyOwnersOf(names []string) ([]*SourcePolicyOwner, error) {
+	return s.captureSourcePolicyOwnersOf(names, false, "")
+}
+
+// CaptureSourcePolicyOwnersOfInInstance preflights the selected running
+// single-name processes eligible for instance: unpinned multi-VRF owners and
+// external owners pinned to instance are captured, while external owners pinned
+// to another VRF are excluded.
+func (s *Server) CaptureSourcePolicyOwnersOfInInstance(instance string, names []string) ([]*SourcePolicyOwner, error) {
+	return s.captureSourcePolicyOwnersOf(names, true, normalizePeerInstance(instance))
+}
+
+func (s *Server) captureSourcePolicyOwnersOf(names []string, filterInstance bool, normInstance string) ([]*SourcePolicyOwner, error) {
 	pm := s.procManager.Load()
 	if pm == nil {
 		return nil, fmt.Errorf("source-policy: plugin process manager is unavailable")
@@ -46,6 +59,9 @@ func (s *Server) CaptureSourcePolicyOwnersOf(names []string) ([]*SourcePolicyOwn
 		proc := pm.GetRunning(name)
 		if proc == nil {
 			return nil, fmt.Errorf("source-policy owner %s: selected process is unavailable", name)
+		}
+		if filterInstance && !procPermittedForInstance(proc, normInstance) {
+			continue
 		}
 		reg := proc.Registration()
 		if reg == nil {
@@ -110,13 +126,21 @@ func orderSourcePolicyOwners(owners []*SourcePolicyOwner) ([]*SourcePolicyOwner,
 // DrainEventSubscribers waits until every plugin process subscribed to the
 // (namespace, eventType) event has applied each such event queued for it
 // before the call, so work a subscriber issues in answer (a destination write)
-// has been issued when it returns. The processes are the ones deliverEvent
-// feeds for an event carrying no peer address. Engine-side subscribers need no
-// drain: they run synchronously inside the emit. A coordinator calls it after
-// an owner callback that publishes the event and before it settles the writers
-// that work reaches. ctx bounds every wait. Callers MUST NOT hold locks the
-// subscribers' handlers need. Safe for concurrent use.
+// has been issued when it returns.
 func (s *Server) DrainEventSubscribers(ctx context.Context, namespace, eventType string) error {
+	return s.drainEventSubscribers(ctx, false, "", namespace, eventType)
+}
+
+// DrainEventSubscribersInInstance waits until every plugin process eligible for
+// instance and subscribed to (namespace, eventType) has applied each queued
+// event before the call. VRF-pinned processes belonging to other network
+// instances are skipped so a reload on one VRF does not wait on another VRF's
+// pinned endpoint. Safe for concurrent use.
+func (s *Server) DrainEventSubscribersInInstance(ctx context.Context, instance, namespace, eventType string) error {
+	return s.drainEventSubscribers(ctx, true, normalizePeerInstance(instance), namespace, eventType)
+}
+
+func (s *Server) drainEventSubscribers(ctx context.Context, filterInstance bool, normInstance, namespace, eventType string) error {
 	if !events.IsValidEvent(namespace, eventType) {
 		return fmt.Errorf("drain subscribers of %s/%s: event is not registered", namespace, eventType)
 	}
@@ -128,6 +152,9 @@ func (s *Server) DrainEventSubscribers(ctx context.Context, namespace, eventType
 		events.DirUnspecified, "", "")
 	var result error
 	for _, proc := range procs {
+		if filterInstance && !procPermittedForInstance(proc, normInstance) {
+			continue
+		}
 		if err := proc.DrainEventsApplied(ctx); err != nil {
 			result = errors.Join(result, fmt.Errorf("subscriber of %s/%s: %w", namespace, eventType, err))
 		}
@@ -143,7 +170,19 @@ func (owner *SourcePolicyOwner) Name() string { return owner.name }
 // this method then strictly drains event application. Callers MUST NOT hold any
 // locks handlers need. Owners MUST settle asynchronous and downstream work before
 // acknowledging; the process FIFO alone cannot establish that settlement.
+//
+// Source.NetworkInstance is normalized ("default" -> "") so default-instance
+// receipts stay byte-identical while VRF reloads scope strictly to
+// (NetworkInstance, Peer, PeerOwner, SessionGeneration, PolicyEpoch). A
+// VRF-pinned external owner refuses cross-VRF calls fail-closed and omits
+// NetworkInstance on matching calls so unmodified external scripts see standard
+// wire bytes.
 func (owner *SourcePolicyOwner) Call(ctx context.Context, input rpc.SourcePolicyInput) error {
+	normInst, err := rpc.NormalizeWireNetworkInstance(input.Source.NetworkInstance)
+	if err != nil {
+		return err
+	}
+	input.Source.NetworkInstance = normInst
 	if err := input.Validate(time.Now()); err != nil {
 		return err
 	}
@@ -154,6 +193,13 @@ func (owner *SourcePolicyOwner) Call(ctx context.Context, input rpc.SourcePolicy
 	}
 	if err := owner.current(); err != nil {
 		return err
+	}
+	if pin := normalizePeerInstance(owner.proc.NetworkInstance()); pin != "" {
+		if normInst != pin {
+			return refusePinnedNetworkInstanceMismatch(owner.proc, pin, normInst)
+		}
+		// Unmodified VRF-pinned external owner: omit network-instance on wire.
+		input.Source.NetworkInstance = ""
 	}
 	if input.Operation == rpc.SourcePolicyPrepare {
 		if err := owner.proc.DrainEventsApplied(ctx); err != nil {

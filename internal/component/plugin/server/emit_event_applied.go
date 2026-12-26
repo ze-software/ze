@@ -95,6 +95,11 @@ func eventEmissionInput(proc *process.Process, raw json.RawMessage) (rpc.EmitEve
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return input, fmt.Errorf("invalid emit-event params: %w", err)
 	}
+	resolved, err := enforceEndpointNetworkInstanceJSON(proc, raw, input.NetworkInstance)
+	if err != nil {
+		return input, err
+	}
+	input.NetworkInstance = resolved
 	if err := eventEmissionHeader(proc, input.AwaitApplied, input.DeadlineMS); err != nil {
 		return input, err
 	}
@@ -149,7 +154,7 @@ func (s *Server) emitEventApplied(ctx context.Context, emitter *process.Process,
 	if err := work.Err(); err != nil {
 		return nil, eventAppliedRefusal("the emitter", "its work deadline ended before publication", err)
 	}
-	delivered, err := s.deliverEventApplied(work, emitter, input.Namespace, input.EventType, input.Direction, input.PeerAddress, input.Event)
+	delivered, err := s.deliverEventAppliedInInstance(work, emitter, input.NetworkInstance, input.Namespace, input.EventType, input.Direction, input.PeerAddress, input.Event)
 	if err != nil {
 		return nil, err
 	}
@@ -165,15 +170,16 @@ func (s *Server) emitEventApplied(ctx context.Context, emitter *process.Process,
 func (s *Server) EmitEngineEventApplied(ctx context.Context, namespace, eventType string, payload any) error {
 	work, cancel := context.WithTimeout(ctx, rpc.CancellableRequestTimeout)
 	defer cancel()
-	_, err := s.deliverEventApplied(work, nil, namespace, eventType, "", "", payload)
+	_, err := s.deliverEventAppliedInInstance(work, nil, "", namespace, eventType, "", "", payload)
 	return err
 }
 
-// deliverEventApplied delivers one event and joins every receiver it captured.
-// A nil emitter is the engine. The caller MUST give work a deadline.
-func (s *Server) deliverEventApplied(work context.Context, emitter *process.Process, namespace, eventType, direction, peerAddress string, payload any) (int, error) {
+// deliverEventAppliedInInstance delivers one event scoped to networkInstance
+// and joins every receiver it captured. A nil emitter is the engine. The caller
+// MUST give work a deadline.
+func (s *Server) deliverEventAppliedInInstance(work context.Context, emitter *process.Process, networkInstance, namespace, eventType, direction, peerAddress string, payload any) (int, error) {
 	captured := eventEmissionCapture{engine: emitter == nil}
-	delivered, err := s.deliverEventCaptured(work, emitter, namespace, eventType, direction, peerAddress, payload, &captured)
+	delivered, err := s.deliverEventCapturedInInstance(work, emitter, networkInstance, namespace, eventType, direction, peerAddress, payload, &captured)
 	if err != nil {
 		return 0, err
 	}

@@ -986,8 +986,8 @@ func (s *Server) reloadRestartDownNames(pm *process.ProcessManager, removed map[
 	}
 	configs := pm.ConfiguredConfigs()
 	configByName := make(map[string]plugin.PluginConfig, len(configs))
-	for _, cfg := range configs {
-		configByName[cfg.Name] = cfg
+	for i := range configs {
+		configByName[configs[i].Name] = configs[i]
 	}
 	selected := make([]plugin.PluginConfig, 0, len(stopped))
 	for _, name := range stopped {

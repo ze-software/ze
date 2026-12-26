@@ -5,6 +5,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -31,6 +32,10 @@ type DeliveryPeer struct {
 	// Addr is the lookup key (e.g. remote address string) used on the delivery
 	// hot path.
 	Addr string
+	// NetworkInstance is the optional network-instance name for this peer
+	// ("" or "default" means the default network instance). When empty,
+	// VRF paths such as "/network/instance/<vrf>/bgp/peer/<name>" supply it.
+	NetworkInstance string
 	// Name is the optional configured entry name.
 	Name string
 	// Path is the canonical short bus path, e.g. "/proto/entry/c1".
@@ -97,12 +102,13 @@ type ProcessEdges struct {
 // PeerEdges is the operator view of all compiled delivery relationships for
 // one participant address entry.
 type PeerEdges struct {
-	Peer       string         `json:"peer"`
-	Name       string         `json:"name,omitempty"`
-	Path       string         `json:"path,omitempty"`
-	ParentPath string         `json:"parent-path,omitempty"`
-	Dynamic    bool           `json:"dynamic,omitempty"`
-	Processes  []ProcessEdges `json:"processes"`
+	Peer            string         `json:"peer"`
+	NetworkInstance string         `json:"network-instance,omitempty"`
+	Name            string         `json:"name,omitempty"`
+	Path            string         `json:"path,omitempty"`
+	ParentPath      string         `json:"parent-path,omitempty"`
+	Dynamic         bool           `json:"dynamic,omitempty"`
+	Processes       []ProcessEdges `json:"processes"`
 }
 
 // DeliveryEdge describes one compiled bus delivery relationship across any
@@ -134,23 +140,37 @@ type peerSendKey struct {
 	sendType string
 }
 
+// peerKey scopes a DeliveryGraph participant address by its normalized
+// network-instance name ("" for the default instance). Comparable so hot-path
+// map lookups allocate nothing.
+type peerKey struct {
+	instance string
+	addr     string
+}
+
+func comparePeerKeys(a, b peerKey) int {
+	return cmp.Or(strings.Compare(a.instance, b.instance), strings.Compare(a.addr, b.addr))
+}
+
 // DeliveryGraph is an immutable runtime delivery index backed by one
 // CompiledBus snapshot. Readers take it atomically via Server.DeliveryGraph so
 // reloads swap whole snapshots with zero partial state.
 type DeliveryGraph struct {
 	compiled           *CompiledBus
 	disseminationPeers []DeliveryPeer
-	peers              map[string]*peerDelivery
-	sourceOnlyPeers    map[string]*peerDelivery
-	pathToAddr         map[string]string
+	peers              map[peerKey]*peerDelivery
+	sourceOnlyPeers    map[peerKey]*peerDelivery
+	pathToAddr         map[string]peerKey
+	endpointPin        map[string]string
 	dynamicGroupByPath map[string]string
-	order              []string
-	sourceOnlyOrder    []string
+	order              []peerKey
+	sourceOnlyOrder    []peerKey
 	namespace          string
 	ns                 events.NamespaceID
 }
 
 type peerDelivery struct {
+	instance        string
 	name            string
 	path            string
 	parentPath      string
@@ -336,14 +356,29 @@ func buildDeliveryGraph(
 func NewDeliveryGraphFromCompiled(namespace string, peers []DeliveryPeer, compiled *CompiledBus) *DeliveryGraph {
 	nsID := events.LookupNamespaceID(namespace)
 	stateETID := events.LookupEventTypeID("state")
+	endpointPin := make(map[string]string)
+	if compiled != nil {
+		for _, f := range compiled.filters {
+			if f == nil {
+				continue
+			}
+			if f.EndpointName == "" {
+				continue
+			}
+			if pin := normalizePeerInstance(f.NetworkInstance); pin != "" {
+				endpointPin[f.EndpointName] = pin
+			}
+		}
+	}
 	g := &DeliveryGraph{
 		compiled:           compiled,
 		disseminationPeers: cloneDeliveryPeers(peers),
-		peers:              make(map[string]*peerDelivery, len(peers)),
-		sourceOnlyPeers:    make(map[string]*peerDelivery),
-		pathToAddr:         make(map[string]string, len(peers)*2),
+		peers:              make(map[peerKey]*peerDelivery, len(peers)),
+		sourceOnlyPeers:    make(map[peerKey]*peerDelivery),
+		pathToAddr:         make(map[string]peerKey, len(peers)*2),
+		endpointPin:        endpointPin,
 		dynamicGroupByPath: make(map[string]string),
-		order:              make([]string, 0, len(peers)),
+		order:              make([]peerKey, 0, len(peers)),
 		namespace:          namespace,
 		ns:                 nsID,
 	}
@@ -351,15 +386,18 @@ func NewDeliveryGraphFromCompiled(namespace string, peers []DeliveryPeer, compil
 	for i := range peers {
 		p := &peers[i]
 		pPath := deliveryPeerPath(namespace, p)
+		inst := deliveryPeerInstance(p)
 		if p.SourceOnly {
-			key := p.Addr
-			if key == "" {
-				key = pPath
+			addrKey := p.Addr
+			if addrKey == "" {
+				addrKey = pPath
 			}
-			if key == "" {
+			if addrKey == "" {
 				continue
 			}
+			pk := peerKey{instance: inst, addr: addrKey}
 			pd := &peerDelivery{
+				instance:      inst,
 				name:          p.Name,
 				path:          pPath,
 				parentPath:    p.ParentPath,
@@ -371,25 +409,26 @@ func NewDeliveryGraphFromCompiled(namespace string, peers []DeliveryPeer, compil
 				recvState:     make(map[string]bool),
 			}
 			if compiled != nil {
-				populatePeerDeliveryFromCompiled(pd, namespace, nsID, stateETID, pPath, compiled)
+				populatePeerDeliveryFromCompiled(pd, namespace, nsID, stateETID, pPath, compiled, endpointPin)
 				if f := compiled.Filter(pPath); f != nil {
 					pd.ribFromDisabled = f.RIBFromDisabled()
 					pd.ribToDisabled = f.RIBToDisabled()
 				}
 			}
-			if _, exists := g.sourceOnlyPeers[key]; !exists {
-				g.sourceOnlyOrder = append(g.sourceOnlyOrder, key)
+			if _, exists := g.sourceOnlyPeers[pk]; !exists {
+				g.sourceOnlyOrder = append(g.sourceOnlyOrder, pk)
 			}
-			g.sourceOnlyPeers[key] = pd
+			g.sourceOnlyPeers[pk] = pd
 			continue
 		}
 		if p.Addr == "" {
 			continue
 		}
-		g.pathToAddr[pPath] = p.Addr
+		pk := peerKey{instance: inst, addr: p.Addr}
+		g.pathToAddr[pPath] = pk
 		for _, sp := range p.SecondaryPaths {
 			if sp != "" {
-				g.pathToAddr[sp] = p.Addr
+				g.pathToAddr[sp] = pk
 			}
 		}
 
@@ -407,6 +446,7 @@ func NewDeliveryGraphFromCompiled(namespace string, peers []DeliveryPeer, compil
 		}
 
 		pd := &peerDelivery{
+			instance:      inst,
 			name:          p.Name,
 			path:          pPath,
 			parentPath:    p.ParentPath,
@@ -419,22 +459,32 @@ func NewDeliveryGraphFromCompiled(namespace string, peers []DeliveryPeer, compil
 		}
 
 		if compiled != nil {
-			populatePeerDeliveryFromCompiled(pd, namespace, nsID, stateETID, pPath, compiled)
+			populatePeerDeliveryFromCompiled(pd, namespace, nsID, stateETID, pPath, compiled, endpointPin)
 			if f := compiled.Filter(pPath); f != nil {
 				pd.ribFromDisabled = f.RIBFromDisabled()
 				pd.ribToDisabled = f.RIBToDisabled()
 			}
 		}
 
-		if _, exists := g.peers[p.Addr]; !exists {
-			g.order = append(g.order, p.Addr)
+		if _, exists := g.peers[pk]; !exists {
+			g.order = append(g.order, pk)
 		}
-		g.peers[p.Addr] = pd
+		g.peers[pk] = pd
 	}
 
-	slices.Sort(g.order)
-	slices.Sort(g.sourceOnlyOrder)
+	slices.SortFunc(g.order, comparePeerKeys)
+	slices.SortFunc(g.sourceOnlyOrder, comparePeerKeys)
 	return g
+}
+
+func endpointPermittedForInstance(epName, peerInstance string, endpointPin map[string]string) bool {
+	if len(endpointPin) == 0 {
+		return true
+	}
+	if pin, pinned := endpointPin[epName]; pinned {
+		return pin == peerInstance
+	}
+	return true
 }
 
 func populatePeerDeliveryFromCompiled(
@@ -444,6 +494,7 @@ func populatePeerDeliveryFromCompiled(
 	stateETID events.EventTypeID,
 	pPath string,
 	compiled *CompiledBus,
+	endpointPin map[string]string,
 ) {
 	procMeta := make(map[string]*processDelivery)
 	ensureProc := func(epName, epPath string, origin BusEdgeOrigin) *processDelivery {
@@ -477,6 +528,9 @@ func populatePeerDeliveryFromCompiled(
 					continue
 				}
 				epName := r.EndpointName
+				if !endpointPermittedForInstance(epName, pd.instance, endpointPin) {
+					continue
+				}
 				if !slices.Contains(names, epName) {
 					names = append(names, epName)
 				}
@@ -491,7 +545,9 @@ func populatePeerDeliveryFromCompiled(
 				}
 			}
 			slices.Sort(names)
-			pd.receive[dk] = names
+			if len(names) > 0 {
+				pd.receive[dk] = names
+			}
 		}
 	}
 
@@ -505,6 +561,9 @@ func populatePeerDeliveryFromCompiled(
 		}
 		epName := sFilter.EndpointName
 		if epName == "" {
+			continue
+		}
+		if !endpointPermittedForInstance(epName, pd.instance, endpointPin) {
 			continue
 		}
 		for _, msg := range slices.Sorted(maps.Keys(sFilter.SendRules)) {
@@ -601,6 +660,7 @@ func cloneDeliveryPeers(peers []DeliveryPeer) []DeliveryPeer {
 	for i := range peers {
 		out[i] = DeliveryPeer{
 			Addr:               peers[i].Addr,
+			NetworkInstance:    peers[i].NetworkInstance,
 			Name:               peers[i].Name,
 			Path:               peers[i].Path,
 			ParentPath:         peers[i].ParentPath,
@@ -623,6 +683,19 @@ func cloneDeliveryPeers(peers []DeliveryPeer) []DeliveryPeer {
 	return out
 }
 
+func deliveryPeerInstance(p *DeliveryPeer) string {
+	if p == nil {
+		return ""
+	}
+	if p.NetworkInstance != "" {
+		return normalizePeerInstance(p.NetworkInstance)
+	}
+	if inst := networkInstanceFromBusPath(p.Path); inst != "" {
+		return inst
+	}
+	return networkInstanceFromBusPath(p.ParentPath)
+}
+
 func deliveryPeerPath(namespace string, p *DeliveryPeer) string {
 	if p.Path != "" {
 		return p.Path
@@ -631,6 +704,9 @@ func deliveryPeerPath(namespace string, p *DeliveryPeer) string {
 	prefix := namespace
 	if prefix == "" {
 		prefix = "participant"
+	}
+	if inst := normalizePeerInstance(p.NetworkInstance); inst != "" {
+		tb.Str(networkInstancePathPrefix).Str(inst)
 	}
 	if p.Name != "" {
 		return tb.Byte('/').Str(prefix).Str("/entry/").Str(p.Name).String()
@@ -830,13 +906,37 @@ func (g *DeliveryGraph) Compiled() *CompiledBus {
 	return g.compiled
 }
 
-// PeerRIBState returns the compiled RIB exchange disables for peerAddr.
+// EndpointNetworkInstance returns the normalized VRF pin of endpointName, or
+// empty string when endpointName is not pinned to a named network instance.
 // Allocates nothing.
+func (g *DeliveryGraph) EndpointNetworkInstance(endpointName string) string {
+	if g == nil {
+		return ""
+	}
+	return g.endpointPin[endpointName]
+}
+
+// RecipientOmitInstance reports whether outbound BGP events formatted for
+// endpointName must omit the wire "network-instance" field (true for
+// VRF-pinned external/ExaBGP endpoints so unmodified scripts receive standard
+// default-shaped bytes). Allocates nothing.
+func (g *DeliveryGraph) RecipientOmitInstance(endpointName string) bool {
+	return g.EndpointNetworkInstance(endpointName) != ""
+}
+
+// PeerRIBState returns the compiled RIB exchange disables for peerAddr in the
+// default network instance. Allocates nothing.
 func (g *DeliveryGraph) PeerRIBState(peerAddr string) PeerRIBState {
+	return g.PeerRIBStateInInstance("", peerAddr)
+}
+
+// PeerRIBStateInInstance returns the compiled RIB exchange disables for
+// (instance, peerAddr). Allocates nothing.
+func (g *DeliveryGraph) PeerRIBStateInInstance(instance, peerAddr string) PeerRIBState {
 	if g == nil {
 		return PeerRIBState{}
 	}
-	pd := g.peers[peerAddr]
+	pd := g.peers[peerKey{instance: normalizePeerInstance(instance), addr: peerAddr}]
 	// refuse-by-default: guards Server.ResolveDisseminationOwnerWithRIB -- an absent peer carries no compiled rib disable lines, so default-enabled PeerRIBState is intentional.
 	if pd == nil {
 		return PeerRIBState{}
@@ -847,40 +947,64 @@ func (g *DeliveryGraph) PeerRIBState(peerAddr string) PeerRIBState {
 	}
 }
 
-// PeerRIBFromDisabled reports whether the peer at addr has `rib from disable`
-// in its compiled bus filter.
+// PeerRIBFromDisabled reports whether the peer at addr in the default network
+// instance has `rib from disable` in its compiled bus filter.
 func (g *DeliveryGraph) PeerRIBFromDisabled(addr netip.Addr) bool {
+	return g.PeerRIBFromDisabledInInstance("", addr)
+}
+
+// PeerRIBFromDisabledInInstance reports whether (instance, addr) has
+// `rib from disable` in its compiled bus filter.
+func (g *DeliveryGraph) PeerRIBFromDisabledInInstance(instance string, addr netip.Addr) bool {
 	if g == nil {
 		return false
 	}
 	if !addr.IsValid() {
 		return false
 	}
-	return g.PeerRIBFromDisabledAddr(addr.String())
+	return g.PeerRIBFromDisabledAddrInInstance(instance, addr.String())
 }
 
-// PeerRIBToDisabled reports whether the peer at addr has `rib to disable` in
-// its compiled bus filter.
+// PeerRIBToDisabled reports whether the peer at addr in the default network
+// instance has `rib to disable` in its compiled bus filter.
 func (g *DeliveryGraph) PeerRIBToDisabled(addr netip.Addr) bool {
+	return g.PeerRIBToDisabledInInstance("", addr)
+}
+
+// PeerRIBToDisabledInInstance reports whether (instance, addr) has
+// `rib to disable` in its compiled bus filter.
+func (g *DeliveryGraph) PeerRIBToDisabledInInstance(instance string, addr netip.Addr) bool {
 	if g == nil {
 		return false
 	}
 	if !addr.IsValid() {
 		return false
 	}
-	return g.PeerRIBToDisabledAddr(addr.String())
+	return g.PeerRIBToDisabledAddrInInstance(instance, addr.String())
 }
 
-// PeerRIBFromDisabledAddr reports whether peerAddr has `rib from disable` in
-// its compiled bus filter. Allocates nothing.
+// PeerRIBFromDisabledAddr reports whether peerAddr in the default network
+// instance has `rib from disable` in its compiled bus filter. Allocates nothing.
 func (g *DeliveryGraph) PeerRIBFromDisabledAddr(peerAddr string) bool {
-	return g.PeerRIBState(peerAddr).FromDisabled
+	return g.PeerRIBFromDisabledAddrInInstance("", peerAddr)
 }
 
-// PeerRIBToDisabledAddr reports whether peerAddr has `rib to disable` in its
-// compiled bus filter. Allocates nothing.
+// PeerRIBFromDisabledAddrInInstance reports whether (instance, peerAddr) has
+// `rib from disable` in its compiled bus filter. Allocates nothing.
+func (g *DeliveryGraph) PeerRIBFromDisabledAddrInInstance(instance, peerAddr string) bool {
+	return g.PeerRIBStateInInstance(instance, peerAddr).FromDisabled
+}
+
+// PeerRIBToDisabledAddr reports whether peerAddr in the default network
+// instance has `rib to disable` in its compiled bus filter. Allocates nothing.
 func (g *DeliveryGraph) PeerRIBToDisabledAddr(peerAddr string) bool {
-	return g.PeerRIBState(peerAddr).ToDisabled
+	return g.PeerRIBToDisabledAddrInInstance("", peerAddr)
+}
+
+// PeerRIBToDisabledAddrInInstance reports whether (instance, peerAddr) has
+// `rib to disable` in its compiled bus filter. Allocates nothing.
+func (g *DeliveryGraph) PeerRIBToDisabledAddrInInstance(instance, peerAddr string) bool {
+	return g.PeerRIBStateInInstance(instance, peerAddr).ToDisabled
 }
 
 // SenderRIBToDisabled reports whether the endpoint named process has `rib to
@@ -893,13 +1017,21 @@ func (g *DeliveryGraph) SenderRIBToDisabled(process string) bool {
 }
 
 // Receivers returns the endpoint names that receive (ns, et, dir) from
-// peerAddr. It performs a single map lookup after resolving peerAddr and
-// allocates nothing; callers MUST treat the returned slice as read-only.
+// peerAddr in the default network instance. It performs a single map lookup
+// after resolving peerAddr and allocates nothing; callers MUST treat the
+// returned slice as read-only.
 func (g *DeliveryGraph) Receivers(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr string) []string {
+	return g.ReceiversInInstance("", ns, et, dir, peerAddr)
+}
+
+// ReceiversInInstance returns the endpoint names that receive (ns, et, dir)
+// from (instance, peerAddr). Allocates nothing; callers MUST treat the returned
+// slice as read-only.
+func (g *DeliveryGraph) ReceiversInInstance(instance string, ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr string) []string {
 	if g == nil {
 		return nil
 	}
-	pd := g.peers[peerAddr]
+	pd := g.peers[peerKey{instance: normalizePeerInstance(instance), addr: peerAddr}]
 	if pd == nil {
 		return nil
 	}
@@ -907,19 +1039,32 @@ func (g *DeliveryGraph) Receivers(ns events.NamespaceID, et events.EventTypeID, 
 }
 
 // ReceiversForPeer returns the sorted endpoint names receiving (ns, et, dir)
-// from peerAddr with zero heap allocations.
+// from peerAddr in the default network instance with zero heap allocations.
 func (g *DeliveryGraph) ReceiversForPeer(peerAddr string, ns events.NamespaceID, et events.EventTypeID, dir events.Direction) []string {
-	return g.Receivers(ns, et, dir, peerAddr)
+	return g.ReceiversInInstance("", ns, et, dir, peerAddr)
+}
+
+// ReceiversForPeerInInstance returns the sorted endpoint names receiving
+// (ns, et, dir) from (instance, peerAddr) with zero heap allocations.
+func (g *DeliveryGraph) ReceiversForPeerInInstance(instance, peerAddr string, ns events.NamespaceID, et events.EventTypeID, dir events.Direction) []string {
+	return g.ReceiversInInstance(instance, ns, et, dir, peerAddr)
 }
 
 // MaySend reports whether processName is permitted to send sendType (either a
 // bare token such as "update" or a qualified message name such as
-// "bgp:update") to peerAddr. Allocates nothing on the hot path.
+// "bgp:update") to peerAddr in the default network instance. Allocates nothing
+// on the hot path.
 func (g *DeliveryGraph) MaySend(peerAddr, processName, sendType string) bool {
+	return g.MaySendInInstance("", peerAddr, processName, sendType)
+}
+
+// MaySendInInstance reports whether processName is permitted to send sendType
+// to (instance, peerAddr). Allocates nothing on the hot path.
+func (g *DeliveryGraph) MaySendInInstance(instance, peerAddr, processName, sendType string) bool {
 	if g == nil {
 		return false
 	}
-	pd := g.peers[peerAddr]
+	pd := g.peers[peerKey{instance: normalizePeerInstance(instance), addr: peerAddr}]
 	if pd == nil {
 		return false
 	}
@@ -927,13 +1072,20 @@ func (g *DeliveryGraph) MaySend(peerAddr, processName, sendType string) bool {
 }
 
 // SendersForPeer returns the sorted endpoint names permitted to send sendType
-// (bare or qualified) to peerAddr. Allocates nothing; callers MUST treat the
-// returned slice as read-only.
+// (bare or qualified) to peerAddr in the default network instance. Allocates
+// nothing; callers MUST treat the returned slice as read-only.
 func (g *DeliveryGraph) SendersForPeer(peerAddr, sendType string) []string {
+	return g.SendersForPeerInInstance("", peerAddr, sendType)
+}
+
+// SendersForPeerInInstance returns the sorted endpoint names permitted to send
+// sendType (bare or qualified) to (instance, peerAddr). Allocates nothing;
+// callers MUST treat the returned slice as read-only.
+func (g *DeliveryGraph) SendersForPeerInInstance(instance, peerAddr, sendType string) []string {
 	if g == nil {
 		return nil
 	}
-	pd := g.peers[peerAddr]
+	pd := g.peers[peerKey{instance: normalizePeerInstance(instance), addr: peerAddr}]
 	// refuse-by-default: guards sendersByType -- unknown participant has no senders.
 	if pd == nil {
 		return nil
@@ -941,13 +1093,19 @@ func (g *DeliveryGraph) SendersForPeer(peerAddr, sendType string) []string {
 	return pd.sendersByType[sendType]
 }
 
-// ParticipantPathForAddr returns the canonical short bus path for peerAddr, or
-// empty when peerAddr is unknown.
+// ParticipantPathForAddr returns the canonical short bus path for peerAddr in
+// the default network instance, or empty when peerAddr is unknown.
 func (g *DeliveryGraph) ParticipantPathForAddr(peerAddr string) string {
+	return g.ParticipantPathForAddrInInstance("", peerAddr)
+}
+
+// ParticipantPathForAddrInInstance returns the canonical short bus path for
+// (instance, peerAddr), or empty when unknown.
+func (g *DeliveryGraph) ParticipantPathForAddrInInstance(instance, peerAddr string) string {
 	if g == nil {
 		return ""
 	}
-	pd := g.peers[peerAddr]
+	pd := g.peers[peerKey{instance: normalizePeerInstance(instance), addr: peerAddr}]
 	// refuse-by-default: guards DeliveryGraph.Inspect -- unknown address has no registered path.
 	if pd == nil {
 		return ""
@@ -956,12 +1114,18 @@ func (g *DeliveryGraph) ParticipantPathForAddr(peerAddr string) string {
 }
 
 // ProcessReceivesState reports whether processName receives state events from
-// peerAddr. Allocates nothing.
+// peerAddr in the default network instance. Allocates nothing.
 func (g *DeliveryGraph) ProcessReceivesState(peerAddr, processName string) bool {
+	return g.ProcessReceivesStateInInstance("", peerAddr, processName)
+}
+
+// ProcessReceivesStateInInstance reports whether processName receives state
+// events from (instance, peerAddr). Allocates nothing.
+func (g *DeliveryGraph) ProcessReceivesStateInInstance(instance, peerAddr, processName string) bool {
 	if g == nil {
 		return false
 	}
-	pd := g.peers[peerAddr]
+	pd := g.peers[peerKey{instance: normalizePeerInstance(instance), addr: peerAddr}]
 	if pd == nil {
 		return false
 	}
@@ -969,13 +1133,20 @@ func (g *DeliveryGraph) ProcessReceivesState(peerAddr, processName string) bool 
 }
 
 // ProcessListForPeer returns the sorted list of all endpoint names interacting
-// (receiving or sending) with peerAddr. Callers MUST treat the returned slice
-// as read-only.
+// (receiving or sending) with peerAddr in the default network instance. Callers
+// MUST treat the returned slice as read-only.
 func (g *DeliveryGraph) ProcessListForPeer(peerAddr string) []string {
+	return g.ProcessListForPeerInInstance("", peerAddr)
+}
+
+// ProcessListForPeerInInstance returns the sorted list of all endpoint names
+// interacting (receiving or sending) with (instance, peerAddr). Callers MUST
+// treat the returned slice as read-only.
+func (g *DeliveryGraph) ProcessListForPeerInInstance(instance, peerAddr string) []string {
 	if g == nil {
 		return nil
 	}
-	pd := g.peers[peerAddr]
+	pd := g.peers[peerKey{instance: normalizePeerInstance(instance), addr: peerAddr}]
 	// refuse-by-default: guards allProcs -- unknown participant has no endpoint edges.
 	if pd == nil {
 		return nil
@@ -983,11 +1154,19 @@ func (g *DeliveryGraph) ProcessListForPeer(peerAddr string) []string {
 	return pd.allProcs
 }
 
-// EdgeDiff compares g (previous graph) against next for peerAddr and returns
-// the sorted endpoint names added in next and removed from g.
+// EdgeDiff compares g (previous graph) against next for peerAddr in the default
+// network instance and returns the sorted endpoint names added in next and
+// removed from g.
 func (g *DeliveryGraph) EdgeDiff(next *DeliveryGraph, peerAddr string) (added, removed []string) {
-	oldList := g.ProcessListForPeer(peerAddr)
-	newList := next.ProcessListForPeer(peerAddr)
+	return g.EdgeDiffInInstance(next, "", peerAddr)
+}
+
+// EdgeDiffInInstance compares g (previous graph) against next for
+// (instance, peerAddr) and returns the sorted endpoint names added in next and
+// removed from g.
+func (g *DeliveryGraph) EdgeDiffInInstance(next *DeliveryGraph, instance, peerAddr string) (added, removed []string) {
+	oldList := g.ProcessListForPeerInInstance(instance, peerAddr)
+	newList := next.ProcessListForPeerInInstance(instance, peerAddr)
 	for _, name := range newList {
 		if !slices.Contains(oldList, name) {
 			added = append(added, name)
@@ -1040,15 +1219,15 @@ func (g *DeliveryGraph) projectParticipantFilter(f *CompiledParticipantFilter) *
 	buildTarget := func(targetPath string) rpc.BusFilterTarget {
 		t := rpc.BusFilterTarget{
 			Path:    targetPath,
-			Address: g.pathToAddr[targetPath],
+			Address: g.pathToAddr[targetPath].addr,
 		}
 		if tf := g.compiled.Filter(targetPath); tf != nil {
 			t.EndpointName = tf.EndpointName
 			t.SecondaryPaths = slices.Clone(tf.SecondaryPaths)
 			if t.Address == "" {
 				for _, sp := range tf.SecondaryPaths {
-					if addr := g.pathToAddr[sp]; addr != "" {
-						t.Address = addr
+					if pk, ok := g.pathToAddr[sp]; ok && pk.addr != "" {
+						t.Address = pk.addr
 						break
 					}
 				}
@@ -1111,24 +1290,26 @@ func (g *DeliveryGraph) projectParticipantFilter(f *CompiledParticipantFilter) *
 	return out
 }
 
-// Inspect returns the graph as plain inspection data ordered by address.
+// Inspect returns the graph as plain inspection data ordered by
+// (network-instance, address).
 func (g *DeliveryGraph) Inspect() []PeerEdges {
 	if g == nil {
 		return nil
 	}
 	out := make([]PeerEdges, 0, len(g.order))
-	for _, addr := range g.order {
-		pd := g.peers[addr]
+	for _, pk := range g.order {
+		pd := g.peers[pk]
 		entry := PeerEdges{
-			Peer:       addr,
-			Name:       pd.name,
-			Path:       pd.path,
-			ParentPath: pd.parentPath,
-			Dynamic:    pd.dynamic,
-			Processes:  make([]ProcessEdges, 0, len(pd.procs)),
+			Peer:            pk.addr,
+			NetworkInstance: pk.instance,
+			Name:            pd.name,
+			Path:            pd.path,
+			ParentPath:      pd.parentPath,
+			Dynamic:         pd.dynamic,
+			Processes:       make([]ProcessEdges, 0, len(pd.procs)),
 		}
 		for _, proc := range pd.procs {
-			recvTokens := g.receiveTokens(addr, proc.name)
+			recvTokens := g.receiveTokensInInstance(pk.instance, pk.addr, proc.name)
 			origins := g.tokenOriginsForProcess(proc, recvTokens)
 			entry.Processes = append(entry.Processes, ProcessEdges{
 				Process: proc.name,
@@ -1439,10 +1620,11 @@ func compiledEdgeTags(sendRule *BusCompiledSendRule, recvRule *BusCompiledReceiv
 	return nil
 }
 
-// receiveTokens reads the event types indexed for one endpoint on one address
-// back out of the index, formatted as operator tokens.
-func (g *DeliveryGraph) receiveTokens(peerAddr, processName string) []string {
-	pd := g.peers[peerAddr]
+// receiveTokensInInstance reads the event types indexed for one endpoint on one
+// (instance, address) back out of the index, formatted as operator tokens.
+func (g *DeliveryGraph) receiveTokensInInstance(instance, peerAddr, processName string) []string {
+	norm := normalizePeerInstance(instance)
+	pd := g.peers[peerKey{instance: norm, addr: peerAddr}]
 	type nsET struct {
 		ns events.NamespaceID
 		et events.EventTypeID
@@ -1455,9 +1637,9 @@ func (g *DeliveryGraph) receiveTokens(peerAddr, processName string) []string {
 			continue
 		}
 		seen[pair] = struct{}{}
-		hasRec := slices.Contains(g.Receivers(k.ns, k.et, events.DirReceived, peerAddr), processName)
-		hasSent := slices.Contains(g.Receivers(k.ns, k.et, events.DirSent, peerAddr), processName)
-		hasAny := slices.Contains(g.Receivers(k.ns, k.et, events.DirUnspecified, peerAddr), processName)
+		hasRec := slices.Contains(g.ReceiversInInstance(norm, k.ns, k.et, events.DirReceived, peerAddr), processName)
+		hasSent := slices.Contains(g.ReceiversInInstance(norm, k.ns, k.et, events.DirSent, peerAddr), processName)
+		hasAny := slices.Contains(g.ReceiversInInstance(norm, k.ns, k.et, events.DirUnspecified, peerAddr), processName)
 		if !hasRec && !hasSent && !hasAny {
 			continue
 		}
@@ -1537,24 +1719,32 @@ func (s *Server) DeliveryGraph() *DeliveryGraph {
 	return emptyDeliveryGraph
 }
 
-// PeerProcessEdges returns the resolved ProcessEdges for one peer address,
-// matching the entries Inspect produces. Returns nil if g is nil or peerAddr
-// is absent.
+// PeerProcessEdges returns the resolved ProcessEdges for one peer address in
+// the default network instance, matching the entries Inspect produces. Returns
+// nil if g is nil or peerAddr is absent.
 func (g *DeliveryGraph) PeerProcessEdges(peerAddr string) []ProcessEdges {
+	return g.PeerProcessEdgesInInstance("", peerAddr)
+}
+
+// PeerProcessEdgesInInstance returns the resolved ProcessEdges for
+// (instance, peerAddr), matching the entries Inspect produces. Returns nil if g
+// is nil or (instance, peerAddr) is absent.
+func (g *DeliveryGraph) PeerProcessEdgesInInstance(instance, peerAddr string) []ProcessEdges {
 	if g == nil {
 		return nil
 	}
 	if peerAddr == "" {
 		return nil
 	}
-	pd, ok := g.peers[peerAddr]
+	norm := normalizePeerInstance(instance)
+	pd, ok := g.peers[peerKey{instance: norm, addr: peerAddr}]
 	// refuse-by-default: guards DeliveryGraph.Inspect -- a peer absent from the graph snapshot has no resolved process edges.
 	if !ok {
 		return nil
 	}
 	out := make([]ProcessEdges, 0, len(pd.procs))
 	for _, proc := range pd.procs {
-		recvTokens := g.receiveTokens(peerAddr, proc.name)
+		recvTokens := g.receiveTokensInInstance(norm, peerAddr, proc.name)
 		origins := g.tokenOriginsForProcess(proc, recvTokens)
 		out = append(out, ProcessEdges{
 			Process: proc.name,
@@ -1714,7 +1904,7 @@ func (s *Server) busEndpointInputsWithTree(namespace string, busCfg plugin.BusCo
 	seen := make(map[string]bool)
 	var out []BusParticipantInput
 
-	addEndpoint := func(epName, regName string, liveReg *plugin.PluginRegistration) {
+	addEndpoint := func(epName, regName, networkInstance string, liveReg *plugin.PluginRegistration) {
 		if epName == "" {
 			return
 		}
@@ -1807,6 +1997,7 @@ func (s *Server) busEndpointInputsWithTree(namespace string, busCfg plugin.BusCo
 		out = append(out, BusParticipantInput{
 			Path:                  canonicalPath,
 			EndpointName:          epName,
+			NetworkInstance:       normalizePeerInstance(networkInstance),
 			SecondaryPaths:        secondary,
 			Sends:                 sends,
 			Receives:              receives,
@@ -1822,20 +2013,21 @@ func (s *Server) busEndpointInputsWithTree(namespace string, busCfg plugin.BusCo
 	if pm := s.procManager.Load(); pm != nil {
 		for _, proc := range pm.AllProcesses() {
 			if bootSchemas == nil {
-				addEndpoint(proc.Name(), proc.RegistrationName(), proc.Registration())
+				addEndpoint(proc.Name(), proc.RegistrationName(), proc.NetworkInstance(), proc.Registration())
 				continue
 			}
 			reg, held := proc.BootBusRegistration()
 			if len(held) != 0 {
 				*bootSchemas = append(*bootSchemas, busTagSource{path: plugin.EndpointPath(proc.Name()), sends: held})
 			}
-			addEndpoint(proc.Name(), proc.RegistrationName(), reg)
+			addEndpoint(proc.Name(), proc.RegistrationName(), proc.NetworkInstance(), reg)
 		}
 	}
 
 	if s.config != nil {
-		for _, pc := range s.config.Plugins {
-			addEndpoint(pc.Name, pc.CompiledIdentity(), nil)
+		for i := range s.config.Plugins {
+			pc := &s.config.Plugins[i]
+			addEndpoint(pc.Name, pc.CompiledIdentity(), pc.NetworkInstance, nil)
 		}
 	}
 
@@ -1847,10 +2039,26 @@ func (s *Server) busEndpointInputsWithTree(namespace string, busCfg plugin.BusCo
 		if !isExternalBusEndpointInTree(cfgTree, epName) && registry.LookupWithoutYANG(epName) != nil {
 			regName = epName
 		}
-		addEndpoint(epName, regName, nil)
+		addEndpoint(epName, regName, busEndpointNetworkInstanceInTree(cfgTree, epName), nil)
 	}
 
 	return out
+}
+
+func busEndpointNetworkInstanceInTree(cfgTree map[string]any, epName string) string {
+	if len(cfgTree) == 0 {
+		return ""
+	}
+	if busMap, ok := cfgTree[configSectionBus].(map[string]any); ok {
+		if endpoints, ok := busMap["endpoint"].(map[string]any); ok {
+			if epMap, ok := endpoints[epName].(map[string]any); ok {
+				if inst, ok := epMap[wireKeyNetworkInstance].(string); ok {
+					return normalizePeerInstance(inst)
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func isExternalBusEndpointInTree(cfgTree map[string]any, epName string) bool {
@@ -1958,10 +2166,33 @@ func (s *Server) DiscardRuntimeSubscriptions() {
 	s.subscriptions.clearRuntimeOverrides()
 }
 
-// PeerScopedProcs returns the processes that take delivery of one scoped event:
-// the intersection of the process's live subscription and the compiled
-// DeliveryGraph receivers for peerAddr. Allocates nothing beyond getMatching.
+// procPermittedForInstance reports whether proc may receive an event belonging
+// to normalized instance ("" = default, non-empty = named VRF). Unpinned
+// processes accept all instances; VRF-pinned external processes accept only
+// their pinned VRF.
+func procPermittedForInstance(proc *process.Process, normInstance string) bool {
+	if proc == nil {
+		return false
+	}
+	pin := normalizePeerInstance(proc.NetworkInstance())
+	if pin == "" {
+		return true
+	}
+	return pin == normInstance
+}
+
+// PeerScopedProcs returns the processes that take delivery of one scoped event
+// in the default network instance: the intersection of the process's live
+// subscription and the compiled DeliveryGraph receivers for peerAddr.
 func (s *Server) PeerScopedProcs(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string) []*process.Process {
+	return s.PeerScopedProcsInInstance("", ns, et, dir, peerAddr, peerName)
+}
+
+// PeerScopedProcsInInstance returns the processes that take delivery of one
+// scoped event in instance: the intersection of the process's live subscription,
+// the compiled DeliveryGraph receivers for (instance, peerAddr), and endpoint
+// VRF pinning. Allocates nothing beyond getMatching.
+func (s *Server) PeerScopedProcsInInstance(instance string, ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string) []*process.Process {
 	if s.subscriptions == nil {
 		return nil
 	}
@@ -1969,12 +2200,16 @@ func (s *Server) PeerScopedProcs(ns events.NamespaceID, et events.EventTypeID, d
 	if len(procs) == 0 {
 		return procs
 	}
-	granted := s.DeliveryGraph().Receivers(ns, et, dir, peerAddr)
+	norm := normalizePeerInstance(instance)
+	granted := s.DeliveryGraph().ReceiversInInstance(norm, ns, et, dir, peerAddr)
 	if len(granted) == 0 {
 		return nil
 	}
 	kept := procs[:0]
 	for _, proc := range procs {
+		if !procPermittedForInstance(proc, norm) {
+			continue
+		}
 		if slices.Contains(granted, proc.Name()) {
 			kept = append(kept, proc)
 		}
@@ -1983,13 +2218,19 @@ func (s *Server) PeerScopedProcs(ns events.NamespaceID, et events.EventTypeID, d
 }
 
 // PeerScopedProcsNamed returns the subset of PeerScopedProcs whose endpoint
-// name appears in names. Every scoped lifecycle delivery passes through the
-// compiled bus filter with no bypass.
+// name appears in names in the default network instance.
 func (s *Server) PeerScopedProcsNamed(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string, names []string) []*process.Process {
+	return s.PeerScopedProcsNamedInInstance("", ns, et, dir, peerAddr, peerName, names)
+}
+
+// PeerScopedProcsNamedInInstance returns the subset of PeerScopedProcsInInstance
+// whose endpoint name appears in names. Every scoped lifecycle delivery passes
+// through the compiled bus filter with no bypass.
+func (s *Server) PeerScopedProcsNamedInInstance(instance string, ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string, names []string) []*process.Process {
 	if len(names) == 0 {
 		return nil
 	}
-	procs := s.PeerScopedProcs(ns, et, dir, peerAddr, peerName)
+	procs := s.PeerScopedProcsInInstance(instance, ns, et, dir, peerAddr, peerName)
 	if len(procs) == 0 {
 		return nil
 	}
@@ -2002,18 +2243,24 @@ func (s *Server) PeerScopedProcsNamed(ns events.NamespaceID, et events.EventType
 	return kept
 }
 
-// PeerDeclaresSend reports whether the peer participant at peerAddr declares
+// PeerDeclaresSend reports whether the peer participant at peerAddr in the
+// default network instance declares sending (ns, et) in its compiled bus filter.
+func (g *DeliveryGraph) PeerDeclaresSend(peerAddr string, ns events.NamespaceID, et events.EventTypeID) bool {
+	return g.PeerDeclaresSendInInstance("", peerAddr, ns, et)
+}
+
+// PeerDeclaresSendInInstance reports whether (instance, peerAddr) declares
 // sending (ns, et) in its compiled bus filter. When the peer is unknown or the
 // graph carries no compiled bus, it returns true so callers stay on the
 // fail-closed PeerScopedProcs path.
-func (g *DeliveryGraph) PeerDeclaresSend(peerAddr string, ns events.NamespaceID, et events.EventTypeID) bool {
+func (g *DeliveryGraph) PeerDeclaresSendInInstance(instance, peerAddr string, ns events.NamespaceID, et events.EventTypeID) bool {
 	if g == nil {
 		return true
 	}
 	if g.compiled == nil {
 		return true
 	}
-	pd, ok := g.peers[peerAddr]
+	pd, ok := g.peers[peerKey{instance: normalizePeerInstance(instance), addr: peerAddr}]
 	// refuse-by-default: guards Server.BroadcastEvent -- an unknown peer stays on the fail-closed PeerScopedProcs path.
 	if !ok {
 		return true
@@ -2027,11 +2274,15 @@ func (g *DeliveryGraph) PeerDeclaresSend(peerAddr string, ns events.NamespaceID,
 }
 
 // EndpointAcceptsFrom reports whether endpointName's compiled inbound receive
-// filter in g permits receiving (ns, et) from peerAddr, independent of
-// peerAddr's outbound send rules. Used during pre-publish peer-attach delivery
-// (PeerScopedProcsBind) where the caller stages the peer's new send block
-// before publishing the next DeliveryGraph snapshot.
+// filter in g permits receiving (ns, et) from peerAddr in the default instance.
 func (g *DeliveryGraph) EndpointAcceptsFrom(peerAddr, endpointName string, ns events.NamespaceID, et events.EventTypeID) bool {
+	return g.EndpointAcceptsFromInInstance("", peerAddr, endpointName, ns, et)
+}
+
+// EndpointAcceptsFromInInstance reports whether endpointName's compiled inbound
+// receive filter in g permits receiving (ns, et) from (instance, peerAddr),
+// respecting VRF pinning on endpointName.
+func (g *DeliveryGraph) EndpointAcceptsFromInInstance(instance, peerAddr, endpointName string, ns events.NamespaceID, et events.EventTypeID) bool {
 	if g == nil {
 		return false
 	}
@@ -2047,7 +2298,11 @@ func (g *DeliveryGraph) EndpointAcceptsFrom(peerAddr, endpointName string, ns ev
 	if endpointName == "" {
 		return false
 	}
-	pd := g.peers[peerAddr]
+	norm := normalizePeerInstance(instance)
+	if !endpointPermittedForInstance(endpointName, norm, g.endpointPin) {
+		return false
+	}
+	pd := g.peers[peerKey{instance: norm, addr: peerAddr}]
 	if pd == nil {
 		return false
 	}
@@ -2107,11 +2362,16 @@ func (g *DeliveryGraph) EndpointAcceptsFrom(peerAddr, endpointName string, ns ev
 }
 
 // PeerScopedProcsBind returns the subset of subscribed processes in names
-// admitted either by the current compiled DeliveryGraph or (for pre-publish
-// peer-attach delivery while the peer's new send block is staged) by the
-// endpoint's own compiled receive filter for peerAddr. An endpoint whose
-// compiled receive filter rejects the message or peerAddr receives nothing.
+// admitted for peerAddr in the default network instance.
 func (s *Server) PeerScopedProcsBind(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string, names []string) []*process.Process {
+	return s.PeerScopedProcsBindInInstance("", ns, et, dir, peerAddr, peerName, names)
+}
+
+// PeerScopedProcsBindInInstance returns the subset of subscribed processes in
+// names admitted either by the current compiled DeliveryGraph or (for
+// pre-publish peer-attach delivery while the peer's new send block is staged)
+// by the endpoint's own compiled receive filter for (instance, peerAddr).
+func (s *Server) PeerScopedProcsBindInInstance(instance string, ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string, names []string) []*process.Process {
 	if s.subscriptions == nil {
 		return nil
 	}
@@ -2122,12 +2382,16 @@ func (s *Server) PeerScopedProcsBind(ns events.NamespaceID, et events.EventTypeI
 	if len(procs) == 0 {
 		return nil
 	}
+	norm := normalizePeerInstance(instance)
 	g := s.DeliveryGraph()
-	granted := g.Receivers(ns, et, dir, peerAddr)
+	granted := g.ReceiversInInstance(norm, ns, et, dir, peerAddr)
 	var preview *DeliveryGraph
 	previewLoaded := false
 	kept := procs[:0]
 	for _, proc := range procs {
+		if !procPermittedForInstance(proc, norm) {
+			continue
+		}
 		name := proc.Name()
 		if !slices.Contains(names, name) {
 			continue
@@ -2136,7 +2400,7 @@ func (s *Server) PeerScopedProcsBind(ns events.NamespaceID, et events.EventTypeI
 			kept = append(kept, proc)
 			continue
 		}
-		if g.EndpointAcceptsFrom(peerAddr, name, ns, et) {
+		if g.EndpointAcceptsFromInInstance(norm, peerAddr, name, ns, et) {
 			kept = append(kept, proc)
 			continue
 		}
@@ -2146,7 +2410,7 @@ func (s *Server) PeerScopedProcsBind(ns events.NamespaceID, et events.EventTypeI
 				preview = cand
 			}
 		}
-		if preview != nil && (slices.Contains(preview.Receivers(ns, et, dir, peerAddr), name) || preview.EndpointAcceptsFrom(peerAddr, name, ns, et)) {
+		if preview != nil && (slices.Contains(preview.ReceiversInInstance(norm, ns, et, dir, peerAddr), name) || preview.EndpointAcceptsFromInInstance(norm, peerAddr, name, ns, et)) {
 			kept = append(kept, proc)
 		}
 	}
@@ -2154,10 +2418,15 @@ func (s *Server) PeerScopedProcsBind(ns events.NamespaceID, et events.EventTypeI
 }
 
 // PeerScopedProcsUnbind returns the subset of subscribed processes in names
-// admitted by either the current compiled DeliveryGraph or the immediately
-// preceding DeliveryGraph (for terminal detach delivery right after a graph
-// swap removes an edge). A process admitted by neither receives nothing.
+// admitted for peerAddr in the default network instance.
 func (s *Server) PeerScopedProcsUnbind(ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string, names []string) []*process.Process {
+	return s.PeerScopedProcsUnbindInInstance("", ns, et, dir, peerAddr, peerName, names)
+}
+
+// PeerScopedProcsUnbindInInstance returns the subset of subscribed processes in
+// names admitted by either the current compiled DeliveryGraph or the
+// immediately preceding DeliveryGraph for (instance, peerAddr).
+func (s *Server) PeerScopedProcsUnbindInInstance(instance string, ns events.NamespaceID, et events.EventTypeID, dir events.Direction, peerAddr, peerName string, names []string) []*process.Process {
 	if s.subscriptions == nil {
 		return nil
 	}
@@ -2168,13 +2437,17 @@ func (s *Server) PeerScopedProcsUnbind(ns events.NamespaceID, et events.EventTyp
 	if len(procs) == 0 {
 		return nil
 	}
-	cur := s.DeliveryGraph().Receivers(ns, et, dir, peerAddr)
+	norm := normalizePeerInstance(instance)
+	cur := s.DeliveryGraph().ReceiversInInstance(norm, ns, et, dir, peerAddr)
 	var prev []string
 	if pg := s.prevDeliveryGraph.Load(); pg != nil {
-		prev = pg.Receivers(ns, et, dir, peerAddr)
+		prev = pg.ReceiversInInstance(norm, ns, et, dir, peerAddr)
 	}
 	kept := procs[:0]
 	for _, proc := range procs {
+		if !procPermittedForInstance(proc, norm) {
+			continue
+		}
 		name := proc.Name()
 		if !slices.Contains(names, name) {
 			continue

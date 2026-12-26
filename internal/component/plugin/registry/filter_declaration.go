@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -163,6 +164,10 @@ type loadedPluginsLookup struct {
 	query func() []string
 }
 
+type loadedPluginsInInstanceLookup struct {
+	query func(instance string) []string
+}
+
 // filterDeclarations holds the two seams of filter declarations: the judge,
 // filled from init() by the subsystem that runs filters, and the runtime
 // answer, filled by the plugin server, which owns the running processes.
@@ -178,6 +183,9 @@ var filterDeclarations struct {
 	// loaded answers the registry names of the plugins this daemon runs
 	// (SetRuntimeLoadedPlugins).
 	loaded *loadedPluginsLookup
+	// loadedInInstance answers the plugins active for a specific network
+	// instance (SetRuntimeLoadedPluginsForInstance).
+	loadedInInstance *loadedPluginsInInstanceLookup
 }
 
 // SetFilterDeclarationCheck installs the judge of Stage 1 filter
@@ -278,9 +286,12 @@ func RuntimeFilterDeclarations(process string) ([]DeclaredFilter, bool) {
 // ProcessFilterInsertions is the filter insertions one running process
 // declared at Stage 1, already judged there (CheckFilterInsertions and the
 // condition-path judge), under the process name its references use.
+// NetworkInstance holds the endpoint's pinned VRF name (e.g. "red" or
+// "default"), or "" when the endpoint is unpinned and serves all instances.
 type ProcessFilterInsertions struct {
-	Process    string
-	Insertions []rpc.FilterInsertion
+	Process         string
+	NetworkInstance string
+	Insertions      []rpc.FilterInsertion
 }
 
 // SetRuntimeFilterInsertions installs the seam that answers the Stage 1
@@ -322,6 +333,29 @@ func RuntimeFilterInsertions() []ProcessFilterInsertions {
 	return insertions.query()
 }
 
+// RuntimeFilterInsertionsForInstance filters RuntimeFilterInsertions to the
+// processes active in networkInstance ("" or "default" = default). Unpinned
+// processes (NetworkInstance == "") apply to every network instance; a pinned
+// process applies only when its normalized NetworkInstance matches.
+func RuntimeFilterInsertionsForInstance(networkInstance string) []ProcessFilterInsertions {
+	all := RuntimeFilterInsertions()
+	if len(all) == 0 {
+		return nil
+	}
+	want := normalizeRegistryInstance(networkInstance)
+	out := make([]ProcessFilterInsertions, 0, len(all))
+	for _, entry := range all {
+		if entry.NetworkInstance == "" {
+			out = append(out, entry)
+			continue
+		}
+		if normalizeRegistryInstance(entry.NetworkInstance) == want {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
 // SetRuntimeLoadedPlugins installs the seam that answers the registry names
 // of every plugin process this daemon runs, configured or auto-loaded, under
 // each name its config files it by (an alias's `use` included). Config load
@@ -359,4 +393,56 @@ func LoadedPlugins() (names []string, known bool) {
 		return nil, false
 	}
 	return loaded.query(), true
+}
+
+// SetRuntimeLoadedPluginsForInstance installs the optional per-VRF seam that
+// answers which plugin names are active in a specific network instance. Called
+// once at plugin server startup; nil removes it.
+//
+// It is a runtime seam, callable after Seal: the plugin server starts after
+// the registry is sealed.
+func SetRuntimeLoadedPluginsForInstance(fn func(instance string) []string) func() {
+	var publication *loadedPluginsInInstanceLookup
+	if fn != nil {
+		publication = &loadedPluginsInInstanceLookup{query: fn}
+	}
+	filterDeclarations.mu.Lock()
+	filterDeclarations.loadedInInstance = publication
+	filterDeclarations.mu.Unlock()
+	return func() {
+		filterDeclarations.mu.Lock()
+		defer filterDeclarations.mu.Unlock()
+		if filterDeclarations.loadedInInstance == publication {
+			filterDeclarations.loadedInInstance = nil
+		}
+	}
+}
+
+// LoadedPluginsForInstance answers the registry names of the plugins active in
+// networkInstance ("" or "default" = default). When no per-instance seam is
+// installed, it delegates to LoadedPlugins because compiled-in plugins serve
+// all configured network instances from one process.
+func LoadedPluginsForInstance(networkInstance string) (names []string, known bool) {
+	filterDeclarations.mu.RLock()
+	perInst := filterDeclarations.loadedInInstance
+	filterDeclarations.mu.RUnlock()
+	if perInst != nil {
+		return perInst.query(normalizeRegistryInstance(networkInstance)), true
+	}
+	return LoadedPlugins()
+}
+
+func normalizeRegistryInstance(instance string) string {
+	var wire *string
+	if instance != "" {
+		wire = &instance
+	}
+	scope, err := networkinstance.ScopeFromWire(wire)
+	if err != nil {
+		panic("BUG: networkinstance.ScopeFromWire failed for checked instance: " + err.Error())
+	}
+	if scope.IsDefault() {
+		return ""
+	}
+	return scope.Name()
 }

@@ -20,11 +20,12 @@ import (
 // under that code; Fix is the command that fixes Subject, or empty when the
 // plugin knows none.
 type Issue struct {
-	Severity rpc.ReportSeverity
-	Code     string
-	Subject  string
-	Message  string
-	Fix      string
+	NetworkInstance string
+	Severity        rpc.ReportSeverity
+	Code            string
+	Subject         string
+	Message         string
+	Fix             string
 }
 
 // reportsHeldMax bounds the raises and clears a plugin makes while Run drives
@@ -179,12 +180,13 @@ func (h *reportHold) drop() []*heldReport {
 // cause.
 func (p *Plugin) RaiseIssue(ctx context.Context, issue Issue) error {
 	in := rpc.ReportIssueInput{
-		Action:   rpc.ReportRaise,
-		Severity: issue.Severity,
-		Code:     issue.Code,
-		Subject:  issue.Subject,
-		Message:  issue.Message,
-		Fix:      issue.Fix,
+		NetworkInstance: issue.NetworkInstance,
+		Action:          rpc.ReportRaise,
+		Severity:        issue.Severity,
+		Code:            issue.Code,
+		Subject:         issue.Subject,
+		Message:         issue.Message,
+		Fix:             issue.Fix,
 	}
 	return p.reportCall(ctx, &in)
 }
@@ -193,7 +195,18 @@ func (p *Plugin) RaiseIssue(ctx context.Context, issue Issue) error {
 // raised. Clearing a warning that is not active succeeds and changes nothing.
 // A clear made during the startup handshake is held as RaiseIssue describes.
 func (p *Plugin) ClearIssue(ctx context.Context, code, subject string) error {
-	in := rpc.ReportIssueInput{Action: rpc.ReportClear, Code: code, Subject: subject}
+	return p.ClearIssueInInstance(ctx, "", code, subject)
+}
+
+// ClearIssueInInstance removes the active warning of code and subject this
+// plugin raised in networkInstance ("" for default).
+func (p *Plugin) ClearIssueInInstance(ctx context.Context, networkInstance, code, subject string) error {
+	in := rpc.ReportIssueInput{
+		NetworkInstance: networkInstance,
+		Action:          rpc.ReportClear,
+		Code:            code,
+		Subject:         subject,
+	}
 	return p.reportCall(ctx, &in)
 }
 

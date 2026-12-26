@@ -5,6 +5,7 @@ package server
 import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 const (
@@ -119,7 +120,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"This plugin was started again while ze ran, after it ended or by `request plugin restart`, and its new declaration carries other modules: another module text, name or namespace, a module where it declared none, or none where it declared one. " +
 			"ze refused the plugin at its first startup stage and does not run it. The running configuration, the modules ze holds and every other plugin are unchanged. " +
 			"The warning says what differs. Restart ze to load the new modules, or put back the program that declares the modules ze started with and restart the plugin.",
-		Examples: []string{exampleShowDoctor, "ze show warnings", "ze show diagnostic doctor-plugin-schema-changed"},
+		Examples: []string{exampleShowDoctor, fixShowWarnings, "ze show diagnostic doctor-plugin-schema-changed"},
 	},
 	{
 		Code:  CodeDoctorManagedClientNotifyDropped,
@@ -231,7 +232,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"A configuration section that only this plugin's schema defines is then an unknown keyword, and ze refuses to start with it; the refusal names this code beside the unknown keyword, and `ze doctor` reports the plugin from the record that refusal leaves, until ze next starts cleanly. " +
 			"A configuration with no such section starts, the plugin that sent no declaration does not run, and the warning stays until ze restarts. " +
 			"The fix is the conformance check of the plugin's run line, which starts the program the way ze does and shows what its declaration lacks. Correct the program or the run line, then restart ze.",
-		Examples:     []string{exampleShowDoctor, "ze show warnings", "ze show diagnostic doctor-plugin-schema-undeclared"},
+		Examples:     []string{exampleShowDoctor, fixShowWarnings, "ze show diagnostic doctor-plugin-schema-undeclared"},
 		RelatedCodes: []string{diagnostic.CodeDoctorPluginStopped, CodeDoctorPluginSchemaRefused},
 	},
 	{
@@ -381,6 +382,15 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "A reload was refused and the daemon could not restore the capabilities the plugins had declared before it, " +
 			"so what the daemon advertises may not match the running configuration until the next reload commits.",
 		Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-plugin-capabilities-not-restored"},
+	},
+	{
+		Code:  report.CodeReportQuotaExceeded,
+		Title: "Per-instance report bus warning quota exceeded",
+		Description: "A named network instance reached its per-(source, network-instance) or aggregate named-VRF active warning quota on the report bus, " +
+			"so the oldest active warning in that named-VRF scope was evicted while default-instance warnings stayed protected. " +
+			"Clear stale warnings in the noisy network instance or raise ze.report.warnings.max if the router legitimately holds more active warnings.",
+		Examples:     []string{exampleShowDoctor, fixShowWarnings, "ze show diagnostic doctor-report-quota-exceeded"},
+		RelatedCodes: []string{diagnostic.CodeDoctorReportBusFull},
 	},
 }
 

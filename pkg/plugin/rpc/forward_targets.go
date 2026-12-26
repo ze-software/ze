@@ -42,6 +42,9 @@ func (input ForwardCachedInput) Bound() bool {
 }
 
 func (input ForwardCachedInput) Validate() error {
+	if err := ValidateNetworkInstance(input.NetworkInstance); err != nil {
+		return err
+	}
 	if !input.Bound() {
 		return nil
 	}
@@ -67,10 +70,11 @@ func (input ForwardCachedInput) Validate() error {
 // empty, and refuses unknown scalar constraints instead of ignoring authority.
 func (input *ForwardCachedInput) UnmarshalJSON(raw []byte) error {
 	var fields struct {
-		IDs          []uint64        `json:"ids"`
-		Destinations []string        `json:"destinations"`
-		Targets      json.RawMessage `json:"targets"`
-		DeadlineMS   json.RawMessage `json:"deadline-ms"`
+		NetworkInstance json.RawMessage `json:"network-instance"`
+		IDs             []uint64        `json:"ids"`
+		Destinations    []string        `json:"destinations"`
+		Targets         json.RawMessage `json:"targets"`
+		DeadlineMS      json.RawMessage `json:"deadline-ms"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -80,7 +84,20 @@ func (input *ForwardCachedInput) UnmarshalJSON(raw []byte) error {
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return errors.New("forward-cached input is null; supply its complete request object")
 	}
-	next := ForwardCachedInput{IDs: fields.IDs, Destinations: fields.Destinations, targetsPresent: fields.Targets != nil || fields.DeadlineMS != nil}
+	var instance string
+	if fields.NetworkInstance != nil {
+		var err error
+		instance, err = checkWireNetworkInstanceRaw(fields.NetworkInstance, networkInstanceJSONKey)
+		if err != nil {
+			return err
+		}
+	}
+	next := ForwardCachedInput{
+		NetworkInstance: instance,
+		IDs:             fields.IDs,
+		Destinations:    fields.Destinations,
+		targetsPresent:  fields.Targets != nil || fields.DeadlineMS != nil,
+	}
 	if fields.DeadlineMS != nil {
 		if bytes.Equal(bytes.TrimSpace(fields.DeadlineMS), []byte("null")) {
 			return errors.New("forward-cached deadline is null; supply its positive absolute deadline")

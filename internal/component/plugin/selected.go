@@ -120,6 +120,11 @@ func NewSelectedBatch(input rpc.SelectRoutesInput) (*SelectedBatch, error) {
 // Destination is the parsed address, so the reactor never reparses a string.
 func (batch *SelectedBatch) Destination() netip.Addr { return batch.destination }
 
+// NetworkInstance returns the normalized network instance ("" = default).
+func (batch *SelectedBatch) NetworkInstance() string {
+	return normalizeCapabilityInstance(batch.input.NetworkInstance)
+}
+
 // Input borrows the validated snapshot until the selected operation completes.
 // The consumer MUST NOT mutate it or retain its slices beyond that completion.
 func (batch *SelectedBatch) Input() rpc.SelectRoutesInput { return batch.input }

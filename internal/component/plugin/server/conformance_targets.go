@@ -20,14 +20,15 @@ func (s *Server) SetAcceptedExternalPlugins(targets []plugin.PluginConfig) {
 		return
 	}
 	next := make(map[string]plugin.PluginConfig, len(targets))
-	for _, target := range targets {
+	for i := range targets {
+		target := &targets[i]
 		if target.Name == "" {
 			continue
 		}
 		if strings.TrimSpace(target.Run) == "" {
 			continue
 		}
-		next[target.Name] = target
+		next[target.Name] = *target
 	}
 	s.acceptedExternalMu.Lock()
 	s.acceptedExternalTargets = next

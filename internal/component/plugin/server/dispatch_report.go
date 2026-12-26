@@ -29,7 +29,7 @@ const jsonEscapeOctetsMax = 6
 
 // reportIssueFraming is a report-issue request whose values are all empty:
 // the keys, quotes and punctuation json.Marshal writes around the values.
-const reportIssueFraming = `{"action":"","severity":"","code":"","subject":"","message":"","fix":""}`
+const reportIssueFraming = `{"action":"","severity":"","code":"","subject":"","message":"","fix":"","network-instance":""}`
 
 // reportIssueEncodedMax bounds one encoded report-issue request before it is
 // decoded. It is derived from the field bounds: the framing, the longest
@@ -39,7 +39,7 @@ const reportIssueFraming = `{"action":"","severity":"","code":"","subject":"","m
 // and the SDK and the engine agree; a sender that pads the JSON with
 // whitespace between tokens may not, and is refused here.
 const reportIssueEncodedMax = len(reportIssueFraming) + len(rpc.ReportRaise) + len(rpc.ReportWarning) +
-	jsonEscapeOctetsMax*(rpc.ReportCodeMax+rpc.ReportSubjectMax+rpc.ReportMessageMax+rpc.ReportFixMax)
+	jsonEscapeOctetsMax*(rpc.ReportCodeMax+rpc.ReportSubjectMax+rpc.ReportMessageMax+rpc.ReportFixMax+rpc.NetworkInstanceLabelMax)
 
 // opReportIssue raises or clears one problem on the daemon's report bus for a
 // plugin, which is the only bus show doctor reads: a forked plugin's own bus
@@ -61,6 +61,11 @@ func (s *Server) opReportIssue(_ context.Context, proc *process.Process, params 
 	if proc == nil {
 		return nil, errors.New("report-issue has no plugin owner")
 	}
+	resolvedInstance, err := enforceEndpointNetworkInstanceJSON(proc, params, in.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	in.NetworkInstance = resolvedInstance
 	// The report bus bounds a source as it bounds every field; a raise takes
 	// its source from the plugin's name, so a name past the bound would be
 	// dropped by the bus, and the raise is refused instead.
@@ -86,7 +91,7 @@ func (s *Server) opReportIssue(_ context.Context, proc *process.Process, params 
 	}
 	switch in.Action {
 	case rpc.ReportClear:
-		if err := report.TryClearWarning(source, in.Code, in.Subject); err != nil {
+		if err := report.TryClearWarningInInstance(in.NetworkInstance, source, in.Code, in.Subject); err != nil {
 			return nil, err
 		}
 		return nil, nil //nolint:nilnil // no result payload; (nil,nil) is success-with-no-content
@@ -122,7 +127,7 @@ func (s *Server) raiseReported(source string, in *rpc.ReportIssueInput) (any, er
 			return nil, err
 		}
 	case rpc.ReportError:
-		report.RaiseErrorFix(source, in.Code, in.Subject, in.Message, in.Fix)
+		report.RaiseErrorFixInInstance(in.NetworkInstance, source, in.Code, in.Subject, in.Message, in.Fix)
 	default: // open set: ValidateReportIssue refused every other severity
 		return nil, fmt.Errorf("report-issue raise severity %q is neither %q nor %q", in.Severity, rpc.ReportWarning, rpc.ReportError)
 	}
@@ -209,7 +214,15 @@ func (r *pluginReportRate) raiseWarningWithin(source string, in *rpc.ReportIssue
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	active, present, warningCap := report.SourceWarnings(source, in.Code, in.Subject)
+	if in.NetworkInstance != "" {
+		// Named-VRF active warnings are governed by the report bus's bounded
+		// fairness quotas: per-(source, instance) cap (warningCap/32 = 32),
+		// aggregate named-VRF cap (warningCap/4 = 256), and default-protecting
+		// eviction with doctor-report-quota-exceeded.
+		return report.TryRaiseWarningFixInInstance(in.NetworkInstance, source, in.Code, in.Subject, in.Message, in.Fix)
+	}
+
+	active, present, warningCap := report.SourceWarningsInInstance("", source, in.Code, in.Subject)
 	limit := activeWarningsMax(warningCap)
 	if !present && active >= limit {
 		// Logged once per rate window of the plugin, apart from the bus
@@ -229,7 +242,7 @@ func (r *pluginReportRate) raiseWarningWithin(source string, in *rpc.ReportIssue
 		return fmt.Errorf("report-issue from plugin %s refused: it keeps %d warnings active, the most one plugin may keep (the report bus holds %d, and one plugin gets 1/%d of it); clear a warning that no longer holds with ClearIssue, then raise again",
 			source, active, warningCap, rpc.ReportActiveWarningsShare)
 	}
-	return report.TryRaiseWarningFix(source, in.Code, in.Subject, in.Message, in.Fix)
+	return report.TryRaiseWarningFixInInstance("", source, in.Code, in.Subject, in.Message, in.Fix)
 }
 
 // refusePluginRequest raises the refusal of a request from plugin as a

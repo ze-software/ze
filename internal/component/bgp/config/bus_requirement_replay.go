@@ -139,7 +139,8 @@ func servesSession(settings []*reactor.PeerSettings, busCtx *bgpCompiledBusConte
 // endpointRegistration returns the compiled-in plugin that endpointName runs, or
 // nil for an external program.
 func endpointRegistration(busCtx *bgpCompiledBusContext, endpointName string) *registry.Registration {
-	for _, declared := range busCtx.endpoints {
+	for i := range busCtx.endpoints {
+		declared := &busCtx.endpoints[i]
 		if declared.Name == endpointName {
 			return registry.LookupWithoutYANG(declared.CompiledIdentity())
 		}

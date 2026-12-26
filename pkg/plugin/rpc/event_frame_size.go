@@ -28,7 +28,7 @@ var eventFramesFixed = eventFramesFixedSize()
 func eventFramesFixedSize() int {
 	// Unkeyed, nonempty probes deliberately fail compilation when either
 	// schema grows. A new field MUST join the bound before this compiles.
-	requestProbe := EmitEventInput{true, math.MaxInt64, "x", "x", "x", "x", "null"}
+	requestProbe := EmitEventInput{"x", true, math.MaxInt64, "x", "x", "x", "x", "null"}
 	request, err := json.Marshal(&requestProbe)
 	if err != nil {
 		panic("BUG: measuring emit-event syntax failed")
@@ -71,7 +71,7 @@ func (input *EmitEventInput) CanonicalPayloadBudget() int {
 	remaining := MaxMessageSize - eventFramesFixed
 	// A metadata byte needs at most six bytes per quoting layer. Reserve two
 	// layers for every field, even the fields not repeated in an envelope.
-	for _, value := range [...]string{input.Namespace, input.EventType, input.Direction, input.PeerAddress} {
+	for _, value := range [...]string{input.NetworkInstance, input.Namespace, input.EventType, input.Direction, input.PeerAddress} {
 		if len(value) > remaining/36 {
 			return 0
 		}

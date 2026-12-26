@@ -94,17 +94,37 @@ type OriginBuild struct {
 // authority to arbitrary plugin-to-engine callers. Receipt is the existing
 // SelectedRoute.OriginReceipt, not a second source-reference namespace.
 type OriginIntakeInput struct {
-	Operation     OriginIntakeOperation `json:"operation"`
-	Destination   string                `json:"destination"`
-	PeerOwner     uint64                `json:"peer-owner"`
-	OriginReceipt uint64                `json:"origin-receipt"`
-	DeadlineMS    int64                 `json:"deadline-ms"`
-	Producer      OriginProducer        `json:"producer"`
-	Source        OriginSource          `json:"source"`
-	Route         OriginBuild           `json:"route"`
+	NetworkInstance string                `json:"network-instance,omitempty"`
+	Operation       OriginIntakeOperation `json:"operation"`
+	Destination     string                `json:"destination"`
+	PeerOwner       uint64                `json:"peer-owner"`
+	OriginReceipt   uint64                `json:"origin-receipt"`
+	DeadlineMS      int64                 `json:"deadline-ms"`
+	Producer        OriginProducer        `json:"producer"`
+	Source          OriginSource          `json:"source"`
+	Route           OriginBuild           `json:"route"`
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (input *OriginIntakeInput) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw OriginIntakeInput
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*input = OriginIntakeInput(decoded)
+	return nil
 }
 
 func (input OriginIntakeInput) Validate(now time.Time) error {
+	if err := ValidateNetworkInstance(input.NetworkInstance); err != nil {
+		return err
+	}
 	// The public operation enum is open; unrecognized values fail closed.
 	switch input.Operation {
 	case OriginIntakeAnnounce, OriginIntakeWithdraw:

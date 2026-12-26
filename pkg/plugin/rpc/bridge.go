@@ -58,23 +58,23 @@ type DirectBridge struct {
 	dispatchRPC              func(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
 	hasDispatchRPC           atomic.Bool // set atomically when dispatchRPC is written
 	dispatchNative           func(context.Context, string, any) (any, bool, error)
-	dispatchCommand          DispatchCommandHandler       // Typed fast path (no JSON)
-	hasDispatchCmd           atomic.Bool                  // set atomically when dispatchCommand is written
-	dispatchCommandArgs      DispatchCommandArgsHandler   // Typed fast path with pre-tokenized args (no JSON)
-	hasDispatchCmdArgs       atomic.Bool                  // set atomically when dispatchCommandArgs is written
-	dispatchCommandAnswer    DispatchCommandAnswerHandler // Typed answer path: a head, its records, a terminator
-	hasDispatchCmdAnswer     atomic.Bool                  // set atomically when dispatchCommandAnswer is written
-	executeCommand           ExecuteCommandHandler        // Typed engine->plugin command handler (no JSON input)
-	hasExecuteCommand        atomic.Bool                  // set atomically when executeCommand is written
-	executeCommandCh         chan ExecuteCommandRequest   // Engine->plugin typed execute-command callbacks
-	emitEvent                EmitEventHandler             // Typed fast path (no JSON)
-	hasEmitEvent             atomic.Bool                  // set atomically when emitEvent is written
-	forwardCached            ForwardCachedHandler         // Typed fast path (no JSON) -- rs-fastpath-3
-	hasForwardCached         atomic.Bool                  // set atomically when forwardCached is written
-	releaseCached            ReleaseCachedHandler         // Typed fast path (no JSON) -- rs-fastpath-3
-	hasReleaseCached         atomic.Bool                  // set atomically when releaseCached is written
-	relayStoredRoute         RelayStoredRouteHandler      // Typed fast path (no JSON) -- egress-rail
-	hasRelayStoredRoute      atomic.Bool                  // set atomically when relayStoredRoute is written
+	dispatchCommand          DispatchCommandInstanceHandler     // Typed fast path (no JSON)
+	hasDispatchCmd           atomic.Bool                        // set atomically when dispatchCommand is written
+	dispatchCommandArgs      DispatchCommandArgsInstanceHandler // Typed fast path with pre-tokenized args (no JSON)
+	hasDispatchCmdArgs       atomic.Bool                        // set atomically when dispatchCommandArgs is written
+	dispatchCommandAnswer    DispatchCommandAnswerHandler       // Typed answer path: a head, its records, a terminator
+	hasDispatchCmdAnswer     atomic.Bool                        // set atomically when dispatchCommandAnswer is written
+	executeCommand           ExecuteCommandHandler              // Typed engine->plugin command handler (no JSON input)
+	hasExecuteCommand        atomic.Bool                        // set atomically when executeCommand is written
+	executeCommandCh         chan ExecuteCommandRequest         // Engine->plugin typed execute-command callbacks
+	emitEvent                EmitEventInstanceHandler           // Typed fast path (no JSON)
+	hasEmitEvent             atomic.Bool                        // set atomically when emitEvent is written
+	forwardCached            ForwardCachedHandler               // Typed fast path (no JSON) -- rs-fastpath-3
+	hasForwardCached         atomic.Bool                        // set atomically when forwardCached is written
+	releaseCached            ReleaseCachedInstanceHandler       // Typed fast path (no JSON) -- rs-fastpath-3
+	hasReleaseCached         atomic.Bool                        // set atomically when releaseCached is written
+	relayStoredRoute         RelayStoredRouteHandler            // Typed fast path (no JSON) -- egress-rail
+	hasRelayStoredRoute      atomic.Bool                        // set atomically when relayStoredRoute is written
 	selectRoutes             SelectRoutesHandler
 	hasSelectRoutes          atomic.Bool
 	originIntake             OriginIntakeHandler
@@ -101,18 +101,18 @@ type DirectBridge struct {
 	hasInteractiveOutput     atomic.Bool
 	interactiveExit          InteractiveExitHandler
 	hasInteractiveExit       atomic.Bool
-	injectWireRoute          InjectWireRouteHandler      // Typed fast path (no JSON) -- bmp-6
-	hasInjectWireRoute       atomic.Bool                 // set atomically when injectWireRoute is written
-	updateRouteSel           UpdateRouteSelResultHandler // Typed fast path with *selector.Selector
-	hasUpdateRouteSel        atomic.Bool                 // set atomically when updateRouteSel is written
-	batchValidate            BatchValidateHandler        // Typed fast path (no string serialization) -- rpki batching
-	hasBatchValidate         atomic.Bool                 // set atomically when batchValidate is written
-	callbackCh               chan BridgeCallback         // Engine->plugin callbacks (replaces pipe after startup)
-	callbacksStopped         chan struct{}               // Wakes queue and result waiters before channel closure.
-	closeOnce                sync.Once                   // Guards callbackCh close (Stop may be called multiple times)
-	sendMu                   sync.RWMutex                // Held for reading by senders, for writing by CloseCallbacks
-	sendClosed               bool                        // Guarded by sendMu: the callback channels are closed
-	dispatchMu               sync.Mutex                  // Serializes dispatch admission with StopDispatch.
+	injectWireRoute          InjectWireRouteInstanceHandler // Typed fast path (no JSON) -- bmp-6
+	hasInjectWireRoute       atomic.Bool                    // set atomically when injectWireRoute is written
+	updateRouteSel           UpdateRouteSelInstanceHandler  // Typed fast path with *selector.Selector
+	hasUpdateRouteSel        atomic.Bool                    // set atomically when updateRouteSel is written
+	batchValidate            BatchValidateHandler           // Typed fast path (no string serialization) -- rpki batching
+	hasBatchValidate         atomic.Bool                    // set atomically when batchValidate is written
+	callbackCh               chan BridgeCallback            // Engine->plugin callbacks (replaces pipe after startup)
+	callbacksStopped         chan struct{}                  // Wakes queue and result waiters before channel closure.
+	closeOnce                sync.Once                      // Guards callbackCh close (Stop may be called multiple times)
+	sendMu                   sync.RWMutex                   // Held for reading by senders, for writing by CloseCallbacks
+	sendClosed               bool                           // Guarded by sendMu: the callback channels are closed
+	dispatchMu               sync.Mutex                     // Serializes dispatch admission with StopDispatch.
 	dispatchClosed           bool
 	dispatchWG               sync.WaitGroup
 	deliveryMu               sync.Mutex // Serializes event admission with StopDelivery.
@@ -435,19 +435,44 @@ func (b *DirectBridge) DeliverEvents(events []string) error {
 // the separate error field without re-encoding.
 type DispatchCommandHandler func(ctx context.Context, command string) (*DispatchCommandOutput, error)
 
+// DispatchCommandInstanceHandler is the VRF-aware typed handler for
+// dispatch-command via DirectBridge. Empty networkInstance means default.
+type DispatchCommandInstanceHandler func(ctx context.Context, networkInstance, command string) (*DispatchCommandOutput, error)
+
+// SetDispatchCommandInstance registers the VRF-aware engine-side typed
+// dispatch-command handler.
+func (b *DirectBridge) SetDispatchCommandInstance(fn DispatchCommandInstanceHandler) {
+	b.dispatchCommand = fn
+	b.hasDispatchCmd.Store(fn != nil)
+}
+
 // SetDispatchCommand registers the engine-side typed dispatch-command handler.
 // Called by the engine after startup alongside SetDispatchRPC.
 // The hasDispatchCmd atomic creates a happens-before edge so that readers
 // calling HasDispatchCommand or DispatchCommand see the function pointer.
 func (b *DirectBridge) SetDispatchCommand(fn DispatchCommandHandler) {
-	b.dispatchCommand = fn
-	b.hasDispatchCmd.Store(fn != nil)
+	if fn == nil {
+		b.SetDispatchCommandInstance(nil)
+		return
+	}
+	b.SetDispatchCommandInstance(func(ctx context.Context, networkInstance, command string) (*DispatchCommandOutput, error) {
+		if networkInstance != "" {
+			return nil, errors.New("dispatch-command handler does not support network-instance")
+		}
+		return fn(ctx, command)
+	})
 }
 
 // DispatchCommand calls the engine's typed dispatch-command handler directly.
 // Returns error if the handler is not set. The caller owns any transport
 // completion action attached to the returned output.
 func (b *DirectBridge) DispatchCommand(ctx context.Context, command string) (*DispatchCommandOutput, error) {
+	return b.DispatchCommandInInstance(ctx, "", command)
+}
+
+// DispatchCommandInInstance calls the engine's typed dispatch-command handler
+// for networkInstance ("" for default) with zero heap allocations.
+func (b *DirectBridge) DispatchCommandInInstance(ctx context.Context, networkInstance, command string) (*DispatchCommandOutput, error) {
 	if !b.beginDispatch() {
 		return nil, ErrBridgeClosed
 	}
@@ -455,10 +480,13 @@ func (b *DirectBridge) DispatchCommand(ctx context.Context, command string) (*Di
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := ValidateNetworkInstance(networkInstance); err != nil {
+		return nil, err
+	}
 	if !b.hasDispatchCmd.Load() {
 		return nil, errors.New("dispatch-command handler not set")
 	}
-	return b.dispatchCommand(ctx, command)
+	return b.dispatchCommand(ctx, networkInstance, command)
 }
 
 // HasDispatchCommand reports whether the typed dispatch-command handler is set.
@@ -470,13 +498,32 @@ func (b *DirectBridge) HasDispatchCommand() bool {
 // It carries the exact registered command name, pre-tokenized args, and peer selector.
 type DispatchCommandArgsHandler func(ctx context.Context, command string, args []string, peer string) (*DispatchCommandOutput, error)
 
+// DispatchCommandArgsInstanceHandler is the VRF-aware typed handler for
+// dispatch-command-args via DirectBridge. Empty networkInstance means default.
+type DispatchCommandArgsInstanceHandler func(ctx context.Context, networkInstance, command string, args []string, peer string) (*DispatchCommandOutput, error)
+
+// SetDispatchCommandArgsInstance registers the VRF-aware engine-side typed
+// dispatch-command-args handler.
+func (b *DirectBridge) SetDispatchCommandArgsInstance(fn DispatchCommandArgsInstanceHandler) {
+	b.dispatchCommandArgs = fn
+	b.hasDispatchCmdArgs.Store(fn != nil)
+}
+
 // SetDispatchCommandArgs registers the engine-side typed dispatch-command-args handler.
 // Called by the engine after startup alongside SetDispatchRPC.
 // The hasDispatchCmdArgs atomic creates a happens-before edge so that readers
 // calling HasDispatchCommandArgs or DispatchCommandArgs see the function pointer.
 func (b *DirectBridge) SetDispatchCommandArgs(fn DispatchCommandArgsHandler) {
-	b.dispatchCommandArgs = fn
-	b.hasDispatchCmdArgs.Store(fn != nil)
+	if fn == nil {
+		b.SetDispatchCommandArgsInstance(nil)
+		return
+	}
+	b.SetDispatchCommandArgsInstance(func(ctx context.Context, networkInstance, command string, args []string, peer string) (*DispatchCommandOutput, error) {
+		if networkInstance != "" {
+			return nil, errors.New("dispatch-command-args handler does not support network-instance")
+		}
+		return fn(ctx, command, args, peer)
+	})
 }
 
 // DispatchCommandArgs calls the engine's typed dispatch-command-args handler
@@ -484,6 +531,12 @@ func (b *DirectBridge) SetDispatchCommandArgs(fn DispatchCommandArgsHandler) {
 // atomic load creates a happens-before from SetDispatchCommandArgs' write. The
 // caller owns any transport completion action attached to the returned output.
 func (b *DirectBridge) DispatchCommandArgs(ctx context.Context, command string, args []string, peer string) (*DispatchCommandOutput, error) {
+	return b.DispatchCommandArgsInInstance(ctx, "", command, args, peer)
+}
+
+// DispatchCommandArgsInInstance calls the engine's typed dispatch-command-args
+// handler for networkInstance ("" for default) with zero heap allocations.
+func (b *DirectBridge) DispatchCommandArgsInInstance(ctx context.Context, networkInstance, command string, args []string, peer string) (*DispatchCommandOutput, error) {
 	if !b.beginDispatch() {
 		return nil, ErrBridgeClosed
 	}
@@ -491,10 +544,13 @@ func (b *DirectBridge) DispatchCommandArgs(ctx context.Context, command string, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := ValidateNetworkInstance(networkInstance); err != nil {
+		return nil, err
+	}
 	if !b.hasDispatchCmdArgs.Load() {
 		return nil, errors.New("dispatch-command-args handler not set")
 	}
-	return b.dispatchCommandArgs(ctx, command, args, peer)
+	return b.dispatchCommandArgs(ctx, networkInstance, command, args, peer)
 }
 
 // HasDispatchCommandArgs reports whether the typed dispatch-command-args handler is set.
@@ -596,10 +652,21 @@ type UpdateRouteSelHandler func(ctx context.Context, sel *selector.Selector, com
 // nonnil output remains observable when err reports a partial failure.
 type UpdateRouteSelResultHandler func(ctx context.Context, sel *selector.Selector, command string, meta map[string]any, sourcePolicyEpoch uint64) (*UpdateRouteOutput, error)
 
+// UpdateRouteSelInstanceHandler is the VRF-aware typed handler for
+// update-route carrying networkInstance by value ("" for default).
+type UpdateRouteSelInstanceHandler func(ctx context.Context, networkInstance string, sel *selector.Selector, command string, meta map[string]any, sourcePolicyEpoch uint64) (*UpdateRouteOutput, error)
+
+// SetUpdateRouteSelInstance installs the VRF-aware typed answer for the
+// existing update-route RPC.
+func (b *DirectBridge) SetUpdateRouteSelInstance(fn UpdateRouteSelInstanceHandler) {
+	b.updateRouteSel = fn
+	b.hasUpdateRouteSel.Store(fn != nil)
+}
+
 // SetUpdateRouteSel preserves the count-only registration contract.
 func (b *DirectBridge) SetUpdateRouteSel(fn UpdateRouteSelHandler) {
 	if fn == nil {
-		b.SetUpdateRouteSelResult(nil)
+		b.SetUpdateRouteSelInstance(nil)
 		return
 	}
 	b.SetUpdateRouteSelResult(func(ctx context.Context, sel *selector.Selector, command string, meta map[string]any, epoch uint64) (*UpdateRouteOutput, error) {
@@ -610,13 +677,21 @@ func (b *DirectBridge) SetUpdateRouteSel(fn UpdateRouteSelHandler) {
 
 // SetUpdateRouteSelResult installs the full typed answer for the existing RPC.
 func (b *DirectBridge) SetUpdateRouteSelResult(fn UpdateRouteSelResultHandler) {
-	b.updateRouteSel = fn
-	b.hasUpdateRouteSel.Store(fn != nil)
+	if fn == nil {
+		b.SetUpdateRouteSelInstance(nil)
+		return
+	}
+	b.SetUpdateRouteSelInstance(func(ctx context.Context, networkInstance string, sel *selector.Selector, command string, meta map[string]any, epoch uint64) (*UpdateRouteOutput, error) {
+		if networkInstance != "" {
+			return nil, errors.New("update-route-sel handler does not support network-instance")
+		}
+		return fn(ctx, sel, command, meta, epoch)
+	})
 }
 
 // UpdateRouteSel returns the legacy counts without suppressing a real failure.
 func (b *DirectBridge) UpdateRouteSel(ctx context.Context, sel *selector.Selector, command string, meta map[string]any, epoch uint64) (uint32, uint32, error) {
-	output, err := b.UpdateRouteSelResult(ctx, sel, command, meta, epoch)
+	output, err := b.UpdateRouteSelResultInInstance(ctx, "", sel, command, meta, epoch)
 	if output == nil {
 		return 0, 0, err
 	}
@@ -626,6 +701,12 @@ func (b *DirectBridge) UpdateRouteSel(ctx context.Context, sel *selector.Selecto
 // UpdateRouteSelResult preserves counts, warnings and admission facts. It
 // transfers the returned value to its caller; neither side may mutate aliases.
 func (b *DirectBridge) UpdateRouteSelResult(ctx context.Context, sel *selector.Selector, command string, meta map[string]any, epoch uint64) (*UpdateRouteOutput, error) {
+	return b.UpdateRouteSelResultInInstance(ctx, "", sel, command, meta, epoch)
+}
+
+// UpdateRouteSelResultInInstance calls the VRF-aware typed update-route slot
+// for networkInstance ("" for default) with zero added heap allocations.
+func (b *DirectBridge) UpdateRouteSelResultInInstance(ctx context.Context, networkInstance string, sel *selector.Selector, command string, meta map[string]any, epoch uint64) (*UpdateRouteOutput, error) {
 	if !b.beginDispatch() {
 		return nil, ErrBridgeClosed
 	}
@@ -633,10 +714,13 @@ func (b *DirectBridge) UpdateRouteSelResult(ctx context.Context, sel *selector.S
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := ValidateNetworkInstance(networkInstance); err != nil {
+		return nil, err
+	}
 	if !b.hasUpdateRouteSel.Load() {
 		return nil, errors.New("update-route-sel handler not set")
 	}
-	output, err := b.updateRouteSel(ctx, sel, command, meta, epoch)
+	output, err := b.updateRouteSel(ctx, networkInstance, sel, command, meta, epoch)
 	if err != nil {
 		return output, err
 	}
@@ -772,27 +856,55 @@ func (b *DirectBridge) HasExecuteCommand() bool {
 // Skips all JSON serialization -- takes Go strings, returns delivered count.
 type EmitEventHandler func(namespace, eventType, direction, peerAddress, event string) (int, error)
 
+// EmitEventInstanceHandler is the VRF-aware typed handler for emit-event via
+// DirectBridge. Empty networkInstance means default.
+type EmitEventInstanceHandler func(networkInstance, namespace, eventType, direction, peerAddress, event string) (int, error)
+
+// SetEmitEventInstance registers the VRF-aware engine-side typed emit-event
+// handler.
+func (b *DirectBridge) SetEmitEventInstance(fn EmitEventInstanceHandler) {
+	b.emitEvent = fn
+	b.hasEmitEvent.Store(fn != nil)
+}
+
 // SetEmitEvent registers the engine-side typed emit-event handler.
 // Called by the engine after startup alongside SetDispatchRPC.
 // The hasEmitEvent atomic creates a happens-before edge so that readers
 // calling HasEmitEvent or EmitEvent see the function pointer.
 func (b *DirectBridge) SetEmitEvent(fn EmitEventHandler) {
-	b.emitEvent = fn
-	b.hasEmitEvent.Store(fn != nil)
+	if fn == nil {
+		b.SetEmitEventInstance(nil)
+		return
+	}
+	b.SetEmitEventInstance(func(networkInstance, namespace, eventType, direction, peerAddress, event string) (int, error) {
+		if networkInstance != "" {
+			return 0, errors.New("emit-event handler does not support network-instance")
+		}
+		return fn(namespace, eventType, direction, peerAddress, event)
+	})
 }
 
 // EmitEvent calls the engine's typed emit-event handler directly.
 // Returns error if the handler is not set. The hasEmitEvent atomic load
 // creates a happens-before from SetEmitEvent's write.
 func (b *DirectBridge) EmitEvent(namespace, eventType, direction, peerAddress, event string) (int, error) {
+	return b.EmitEventInInstance("", namespace, eventType, direction, peerAddress, event)
+}
+
+// EmitEventInInstance calls the engine's typed emit-event handler for
+// networkInstance ("" for default) with zero heap allocations.
+func (b *DirectBridge) EmitEventInInstance(networkInstance, namespace, eventType, direction, peerAddress, event string) (int, error) {
 	if !b.beginDispatch() {
 		return 0, ErrBridgeClosed
 	}
 	defer b.endDispatch()
+	if err := ValidateNetworkInstance(networkInstance); err != nil {
+		return 0, err
+	}
 	if !b.hasEmitEvent.Load() {
 		return 0, errors.New("emit-event handler not set")
 	}
-	return b.emitEvent(namespace, eventType, direction, peerAddress, event)
+	return b.emitEvent(networkInstance, namespace, eventType, direction, peerAddress, event)
 }
 
 // HasEmitEvent reports whether the typed emit-event handler is set.
@@ -852,17 +964,42 @@ func (b *DirectBridge) HasForwardCached() bool {
 // ctx is checked before dispatch; a canceled context short-circuits the call.
 type ReleaseCachedHandler func(ctx context.Context, ids []uint64) error
 
+// ReleaseCachedInstanceHandler is the VRF-aware typed handler for
+// release-cached via DirectBridge. Empty networkInstance means default.
+type ReleaseCachedInstanceHandler func(ctx context.Context, networkInstance string, ids []uint64) error
+
+// SetReleaseCachedInstance registers the VRF-aware engine-side typed
+// release-cached handler.
+func (b *DirectBridge) SetReleaseCachedInstance(fn ReleaseCachedInstanceHandler) {
+	b.releaseCached = fn
+	b.hasReleaseCached.Store(fn != nil)
+}
+
 // SetReleaseCached registers the engine-side typed release-cached handler.
 // Called by the engine after startup alongside SetDispatchRPC.
 func (b *DirectBridge) SetReleaseCached(fn ReleaseCachedHandler) {
-	b.releaseCached = fn
-	b.hasReleaseCached.Store(fn != nil)
+	if fn == nil {
+		b.SetReleaseCachedInstance(nil)
+		return
+	}
+	b.SetReleaseCachedInstance(func(ctx context.Context, networkInstance string, ids []uint64) error {
+		if networkInstance != "" {
+			return errors.New("release-cached handler does not support network-instance")
+		}
+		return fn(ctx, ids)
+	})
 }
 
 // ReleaseCached calls the engine's typed release-cached handler directly.
 // Returns ctx.Err() when ctx is already canceled before dispatch, or the
 // handler's error otherwise. Not-set returns an error without dispatching.
 func (b *DirectBridge) ReleaseCached(ctx context.Context, ids []uint64) error {
+	return b.ReleaseCachedInInstance(ctx, "", ids)
+}
+
+// ReleaseCachedInInstance calls the engine's typed release-cached handler for
+// networkInstance ("" for default) with zero heap allocations.
+func (b *DirectBridge) ReleaseCachedInInstance(ctx context.Context, networkInstance string, ids []uint64) error {
 	if !b.beginDispatch() {
 		return ErrBridgeClosed
 	}
@@ -870,10 +1007,13 @@ func (b *DirectBridge) ReleaseCached(ctx context.Context, ids []uint64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := ValidateNetworkInstance(networkInstance); err != nil {
+		return err
+	}
 	if !b.hasReleaseCached.Load() {
 		return errors.New("release-cached handler not set")
 	}
-	return b.releaseCached(ctx, ids)
+	return b.releaseCached(ctx, networkInstance, ids)
 }
 
 // HasReleaseCached reports whether the typed release-cached handler is set.
@@ -933,6 +1073,10 @@ func (b *DirectBridge) HasRelayStoredRoute() bool {
 // (RFC 4271 Section 4.3, without the 19-byte BGP header).
 type InjectWireRouteHandler func(protocol, peerKey string, updateBody []byte) error
 
+// InjectWireRouteInstanceHandler is the VRF-aware typed handler for
+// inject-wire-route via DirectBridge. Empty networkInstance means default.
+type InjectWireRouteInstanceHandler func(networkInstance, protocol, peerKey string, updateBody []byte) error
+
 // globalRouteInjector holds the process-wide InjectWireRouteHandler registered
 // by the RIB plugin. The engine-side bridge handler reads this to dispatch
 // inject-wire-route calls from any plugin to the RIB.
@@ -954,24 +1098,48 @@ func GetRouteInjector() InjectWireRouteHandler {
 	return fn
 }
 
+// SetInjectWireRouteInstance registers the VRF-aware engine-side typed
+// inject-wire-route handler.
+func (b *DirectBridge) SetInjectWireRouteInstance(fn InjectWireRouteInstanceHandler) {
+	b.injectWireRoute = fn
+	b.hasInjectWireRoute.Store(fn != nil)
+}
+
 // SetInjectWireRoute registers the engine-side typed inject-wire-route handler.
 // Called by the engine after startup alongside SetDispatchRPC.
 func (b *DirectBridge) SetInjectWireRoute(fn InjectWireRouteHandler) {
-	b.injectWireRoute = fn
-	b.hasInjectWireRoute.Store(fn != nil)
+	if fn == nil {
+		b.SetInjectWireRouteInstance(nil)
+		return
+	}
+	b.SetInjectWireRouteInstance(func(networkInstance, protocol, peerKey string, updateBody []byte) error {
+		if networkInstance != "" {
+			return errors.New("inject-wire-route handler does not support network-instance")
+		}
+		return fn(protocol, peerKey, updateBody)
+	})
 }
 
 // InjectWireRoute calls the engine's typed inject-wire-route handler directly.
 // Returns error if the handler is not set.
 func (b *DirectBridge) InjectWireRoute(protocol, peerKey string, updateBody []byte) error {
+	return b.InjectWireRouteInInstance("", protocol, peerKey, updateBody)
+}
+
+// InjectWireRouteInInstance calls the engine's typed inject-wire-route handler
+// for networkInstance ("" for default) with zero heap allocations.
+func (b *DirectBridge) InjectWireRouteInInstance(networkInstance, protocol, peerKey string, updateBody []byte) error {
 	if !b.beginDispatch() {
 		return ErrBridgeClosed
 	}
 	defer b.endDispatch()
+	if err := ValidateNetworkInstance(networkInstance); err != nil {
+		return err
+	}
 	if !b.hasInjectWireRoute.Load() {
 		return errors.New("inject-wire-route handler not set")
 	}
-	return b.injectWireRoute(protocol, peerKey, updateBody)
+	return b.injectWireRoute(networkInstance, protocol, peerKey, updateBody)
 }
 
 // HasInjectWireRoute reports whether the typed inject-wire-route handler is set.
@@ -986,9 +1154,10 @@ func (b *DirectBridge) HasInjectWireRoute() bool {
 // pending or installed route currently stored for that exact source; when no route
 // is stored it is dropped without buffering and counted in BatchValidateResult.Dropped.
 type ValidationDecision struct {
-	Accept     bool
-	Ineligible bool
-	PeerAddr   string
+	NetworkInstance string `json:"network-instance,omitempty"`
+	Accept          bool
+	Ineligible      bool
+	PeerAddr        string
 	// PeerOwner and ConnectionID are captured original received facts.
 	// Both zero name observations only; neither is an address wildcard.
 	PeerOwner    uint64 `json:"peer-owner,string"`
@@ -998,6 +1167,22 @@ type ValidationDecision struct {
 	PathID       uint32
 	ValState     uint8 // Origin state for accepted or retained routes: 1=Valid, 2=NotFound, 3=Invalid.
 	MsgID        uint64
+}
+
+// UnmarshalJSON enforces the wire network-instance contract on decode.
+func (decision *ValidationDecision) UnmarshalJSON(data []byte) error {
+	instance, err := checkWireNetworkInstance(data)
+	if err != nil {
+		return err
+	}
+	type raw ValidationDecision
+	var decoded raw
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	decoded.NetworkInstance = instance
+	*decision = ValidationDecision(decoded)
+	return nil
 }
 
 // BatchValidateResult carries the outcome counters from a batch validation.
@@ -1144,11 +1329,14 @@ func (b *DirectBridge) DispatchRPC(ctx context.Context, method string, params js
 // Pooled via GetStructuredEvent/PutStructuredEvent — callers MUST return via
 // PutStructuredEvent after all consumers have processed the event.
 type StructuredEvent struct {
-	PeerAddress string   // Source peer address string
-	PeerName    string   // Peer name from config
-	PeerGroup   string   // Peer group name from config
-	PeerAS      RemoteAS // Remote peer AS number, unknown before a dynamic peer's OPEN
-	LocalAS     uint32   // Local AS number
+	// NetworkInstance names the network instance this event belongs to. Empty
+	// means the default network instance so reflect.Value.IsZero stays true.
+	NetworkInstance string
+	PeerAddress     string   // Source peer address string
+	PeerName        string   // Peer name from config
+	PeerGroup       string   // Peer group name from config
+	PeerAS          RemoteAS // Remote peer AS number, unknown before a dynamic peer's OPEN
+	LocalAS         uint32   // Local AS number
 	// RouterID is THIS speaker's BGP Identifier for the session, taken from the
 	// peer's configuration (plugin.PeerInfo.RouterID). It said "Remote peer's
 	// BGP Identifier (from OPEN)" until 2026-08-31 and never carried one, which
@@ -1227,6 +1415,7 @@ func GetStructuredEvent() *StructuredEvent {
 // PutStructuredEvent returns a StructuredEvent to the pool after clearing all fields.
 // MUST be called after all consumers have processed the event.
 func PutStructuredEvent(se *StructuredEvent) {
+	se.NetworkInstance = ""
 	se.PeerAddress = ""
 	se.PeerName = ""
 	se.PeerGroup = ""

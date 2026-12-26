@@ -276,6 +276,13 @@ type CommandContext struct {
 	// with one, and its handler MUST answer for that instance alone.
 	Instance string
 
+	// NetworkInstance is the RPC-level network-instance scope validated and
+	// stamped by enforceEndpointNetworkInstance for BGP engine RPCs
+	// (update-route, dispatch-command, dispatch-command-args). Distinct from
+	// Instance (which tracks the CLI "network instance <name>" line prefix).
+	// Empty means the default network instance.
+	NetworkInstance string
+
 	// pipeOperations is the declared list of the line Dispatch is running:
 	// the operations the command declares, in chain order. Only the engine
 	// sets it, Dispatch from the partition and the RPC route (wrapHandler)

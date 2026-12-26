@@ -435,8 +435,8 @@ func (pm *ProcessManager) StartAll(ctx context.Context, configs []plugin.PluginC
 func (pm *ProcessManager) startConfigs(configs []plugin.PluginConfig) error {
 	// Every spawn is admitted and owned before Start; a failure remains owned
 	// through its real process/engine join, including a terminal stop racing it.
-	for _, cfg := range configs {
-		if err := pm.startProcess(cfg, nil); err != nil {
+	for i := range configs {
+		if err := pm.startProcess(configs[i], nil); err != nil {
 			// Stop already started processes
 			pm.Stop()
 			return err

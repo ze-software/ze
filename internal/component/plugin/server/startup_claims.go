@@ -12,7 +12,15 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
+
+// claimScope keys an exclusive-role claim by its network-instance scope and
+// opaque role token. Single-name process claimants live in the value set.
+type claimScope struct {
+	instance networkinstance.Scope
+	token    string
+}
 
 // errUnbackedClaim reports that a plugin stood its own default behavior down for
 // a claimant that never reached Running. It is NOT fatal and is never returned:
@@ -55,16 +63,37 @@ var errUnbackedClaim = errors.New("plugin startup: exclusive role claimed by a p
 func (s *Server) advertiseClaims(forPlugin string) []string {
 	var tokens []string
 	seen := make(map[string]bool)
+	prospective := s.prospectivePlugins()
 
-	for _, pp := range s.prospectivePlugins() {
+	forPluginScope := networkinstance.DefaultScope()
+	for _, pp := range prospective {
+		if pp.process == forPlugin {
+			if sc, err := scopeFromInstanceName(pp.networkInstance); err == nil {
+				forPluginScope = sc
+			}
+			break
+		}
+	}
+
+	for _, pp := range prospective {
 		if pp.process == forPlugin {
 			continue
+		}
+		claimInst, err := scopeFromInstanceName(pp.networkInstance)
+		if err != nil {
+			claimInst = networkinstance.DefaultScope()
 		}
 		for _, token := range s.claimsForPlugin(pp) {
 			if token == "" {
 				continue
 			}
-			s.recordAdvertisedClaim(token, pp.process)
+			s.recordAdvertisedClaimInInstance(claimInst, token, pp.process)
+			if !forPluginScope.IsDefault() && claimInst != forPluginScope {
+				continue
+			}
+			if forPluginScope.IsDefault() && !claimInst.IsDefault() {
+				continue
+			}
 			if seen[token] {
 				continue
 			}
@@ -88,8 +117,9 @@ func (s *Server) advertiseClaims(forPlugin string) []string {
 // claimant is running by its registry name finds no process and would report a
 // live claimant as unbacked.
 type prospectivePlugin struct {
-	process  string   // the name ProcessManager.Get keys on
-	registry []string // candidate names registry.ClaimsFor keys on
+	process         string   // the name ProcessManager.Get keys on
+	networkInstance string   // pinned VRF name for external endpoints; "" for unpinned
+	registry        []string // candidate names registry.ClaimsFor keys on
 }
 
 // prospectivePlugins returns every plugin the engine already knows will be part
@@ -101,15 +131,22 @@ func (s *Server) prospectivePlugins() []prospectivePlugin {
 	index := make(map[string]int)
 	var out []prospectivePlugin
 
-	add := func(process string, registryNames ...string) {
+	add := func(process, networkInstance string, registryNames ...string) {
 		if process == "" {
 			return
 		}
+		normInst := normalizePeerInstance(networkInstance)
 		i, ok := index[process]
 		if !ok {
 			index[process] = len(out)
-			out = append(out, prospectivePlugin{process: process, registry: []string{process}})
+			out = append(out, prospectivePlugin{
+				process:         process,
+				networkInstance: normInst,
+				registry:        []string{process},
+			})
 			i = len(out) - 1
+		} else if out[i].networkInstance == "" && normInst != "" {
+			out[i].networkInstance = normInst
 		}
 		for _, rn := range registryNames {
 			if rn != "" && !slices.Contains(out[i].registry, rn) {
@@ -123,12 +160,12 @@ func (s *Server) prospectivePlugins() []prospectivePlugin {
 	// run/use spelling resolves to (`use bgp-rs`, `run ze.bgp-rs`,
 	// `run ze plugin bgp-adj-rib-in`).
 	addConfig := func(p plugin.PluginConfig) {
-		add(p.Name, plugin.RegistryNames(p)...)
+		add(p.Name, p.NetworkInstance, plugin.RegistryNames(p)...)
 	}
 
 	if s.config != nil {
-		for _, p := range s.config.Plugins {
-			addConfig(p)
+		for i := range s.config.Plugins {
+			addConfig(s.config.Plugins[i])
 		}
 	}
 
@@ -137,7 +174,7 @@ func (s *Server) prospectivePlugins() []prospectivePlugin {
 	// registry name coincide.
 	s.loadedPluginsMu.Lock()
 	for name := range s.loadedPlugins {
-		add(name)
+		add(name, "")
 	}
 	s.loadedPluginsMu.Unlock()
 
@@ -181,26 +218,134 @@ func (s *Server) claimsForPlugin(pp prospectivePlugin) []string {
 }
 
 // recordAdvertisedClaim remembers that the engine told some plugin that token
-// is claimed, and by whom, so verifyAdvertisedClaims can check the claimant
-// actually came up.
+// is claimed in the default network instance, and by whom, so
+// verifyAdvertisedClaims can check the claimant actually came up.
 func (s *Server) recordAdvertisedClaim(token, claimant string) {
+	s.recordAdvertisedClaimInInstance(networkinstance.DefaultScope(), token, claimant)
+}
+
+// recordAdvertisedClaimInInstance records claimant as holding token in
+// instance.
+func (s *Server) recordAdvertisedClaimInInstance(instance networkinstance.Scope, token, claimant string) {
+	if err := instance.Validate(); err != nil {
+		return
+	}
+	if token == "" {
+		return
+	}
+	if claimant == "" {
+		return
+	}
+	scope := claimScope{instance: instance, token: token}
 	s.advertisedClaimsMu.Lock()
 	defer s.advertisedClaimsMu.Unlock()
 	if s.advertisedClaims == nil {
-		s.advertisedClaims = make(map[string]map[string]bool)
+		s.advertisedClaims = make(map[claimScope]map[string]bool)
 	}
-	if s.advertisedClaims[token] == nil {
-		s.advertisedClaims[token] = make(map[string]bool)
+	if s.advertisedClaims[scope] == nil {
+		s.advertisedClaims[scope] = make(map[string]bool)
 	}
-	s.advertisedClaims[token][claimant] = true
+	s.advertisedClaims[scope][claimant] = true
+}
+
+// RecordClaim records a dynamic runtime exclusive-role claim held by single-name
+// claimant in instance. Returns an error if instance is unstated or token or
+// claimant is empty. Safe for concurrent use.
+func (s *Server) RecordClaim(instance networkinstance.Scope, token, claimant string) error {
+	if err := instance.Validate(); err != nil {
+		return err
+	}
+	if token == "" {
+		return errors.New("exclusive claim token must not be empty")
+	}
+	if claimant == "" {
+		return errors.New("exclusive claim claimant must not be empty")
+	}
+	s.recordAdvertisedClaimInInstance(instance, token, claimant)
+	return nil
+}
+
+// RetractClaim dynamically removes single-name claimant's claim on token in
+// instance without affecting other claimants or other network instances.
+// Safe for concurrent use.
+func (s *Server) RetractClaim(instance networkinstance.Scope, token, claimant string) error {
+	if err := instance.Validate(); err != nil {
+		return err
+	}
+	if token == "" {
+		return errors.New("exclusive claim token must not be empty")
+	}
+	if claimant == "" {
+		return errors.New("exclusive claim claimant must not be empty")
+	}
+	scope := claimScope{instance: instance, token: token}
+	s.advertisedClaimsMu.Lock()
+	defer s.advertisedClaimsMu.Unlock()
+	claimants := s.advertisedClaims[scope]
+	if len(claimants) == 0 {
+		return nil
+	}
+	delete(claimants, claimant)
+	if len(claimants) == 0 {
+		delete(s.advertisedClaims, scope)
+	}
+	return nil
+}
+
+// ReplaceClaims atomically updates the set of exclusive-role tokens held by
+// single-name claimant in instance, adding new claims and retracting dropped
+// claims without disturbing claimant's claims in other network instances or
+// other claimants in instance. Safe for concurrent use.
+func (s *Server) ReplaceClaims(instance networkinstance.Scope, claimant string, tokens []string) error {
+	if err := instance.Validate(); err != nil {
+		return err
+	}
+	if claimant == "" {
+		return errors.New("exclusive claim claimant must not be empty")
+	}
+	desired := make(map[string]bool, len(tokens))
+	for _, token := range tokens {
+		if token != "" {
+			desired[token] = true
+		}
+	}
+	s.advertisedClaimsMu.Lock()
+	defer s.advertisedClaimsMu.Unlock()
+	for scope, claimants := range s.advertisedClaims {
+		if scope.instance != instance {
+			continue
+		}
+		if !claimants[claimant] {
+			continue
+		}
+		if desired[scope.token] {
+			continue
+		}
+		delete(claimants, claimant)
+		if len(claimants) == 0 {
+			delete(s.advertisedClaims, scope)
+		}
+	}
+	if len(desired) == 0 {
+		return nil
+	}
+	if s.advertisedClaims == nil {
+		s.advertisedClaims = make(map[claimScope]map[string]bool)
+	}
+	for token := range desired {
+		scope := claimScope{instance: instance, token: token}
+		if s.advertisedClaims[scope] == nil {
+			s.advertisedClaims[scope] = make(map[string]bool)
+		}
+		s.advertisedClaims[scope][claimant] = true
+	}
+	return nil
 }
 
 // advertisedClaimants copies the advertised-claim index out from under its
-// lock, as token -> claimant process names. It returns nil when nothing was
-// ever advertised. That is the common case, and it keeps the two readers below
-// off the lock on a daemon that runs no claiming plugin.
-//
-// Safe for concurrent use.
+// lock across all network instances, as token -> deduplicated claimant process
+// names. It returns nil when nothing was ever advertised. Safe for concurrent
+// use.
 func (s *Server) advertisedClaimants() map[string][]string {
 	s.advertisedClaimsMu.Lock()
 	defer s.advertisedClaimsMu.Unlock()
@@ -209,51 +354,73 @@ func (s *Server) advertisedClaimants() map[string][]string {
 		return nil
 	}
 	advertised := make(map[string][]string, len(s.advertisedClaims))
-	for token, claimants := range s.advertisedClaims {
+	for scope, claimants := range s.advertisedClaims {
 		for claimant := range claimants {
-			advertised[token] = append(advertised[token], claimant)
+			if !slices.Contains(advertised[scope.token], claimant) {
+				advertised[scope.token] = append(advertised[scope.token], claimant)
+			}
 		}
 	}
 	return advertised
 }
 
-// UnheldRoles returns the advertised exclusive-role tokens that NO process in
-// procs holds, sorted. It is the engine RETRACTING, for one event, a promise it
-// made before any peer started.
-//
-// advertiseClaims tells a plugin at Stage 2 that a role is claimed, and that
-// plugin stands its own default behavior down for it. The promise is necessarily
-// about the DAEMON, because Stage 2 runs before any session exists. Two things
-// make it wrong for one peer, and the plugin that stood down can see neither:
-//
-//   - The claimant takes no delivery of this peer's events. Delivery is
-//     per-peer: a peer's `bus` delivery rules grant it, and
-//     PeerScopedProcs takes the overlap of that grant with what the plugin
-//     subscribed to. Take a peer that gives `state` to bgp-adj-rib-in and not
-//     to bgp-rs. The claimant cannot act on it, and the claim keeps the other
-//     plugin's peer-up replay off. Nobody serves that peer.
-//   - The claimant never reached Running. verifyAdvertisedClaims says so and
-//     can do nothing else, because the Stage-2 handshake is over by the time it
-//     is known.
-//
-// procs is the set the event is being delivered to, never the delivery graph's
-// edges alone: a process that is granted the event but has not subscribed to it
-// takes no delivery and will not act on it either.
-// eligible can impose the event's capability requirements on a delivered
-// claimant. A nil predicate imposes no additional requirement. Role tokens
-// remain opaque here; protocol delivery owns their permission semantics.
+// advertisedClaimantsInInstance copies the active claim index for instance out
+// from under its lock, as token -> claimant process names. Returns nil when
+// instance is unstated or holds no claims. Safe for concurrent use.
+func (s *Server) advertisedClaimantsInInstance(instance networkinstance.Scope) map[string][]string {
+	if instance.Name() == "" {
+		return nil
+	}
+	s.advertisedClaimsMu.Lock()
+	defer s.advertisedClaimsMu.Unlock()
+
+	if len(s.advertisedClaims) == 0 {
+		return nil
+	}
+	var advertised map[string][]string
+	for scope, claimants := range s.advertisedClaims {
+		if scope.instance != instance {
+			continue
+		}
+		if advertised == nil {
+			advertised = make(map[string][]string)
+		}
+		for claimant := range claimants {
+			advertised[scope.token] = append(advertised[scope.token], claimant)
+		}
+	}
+	return advertised
+}
+
+// UnheldRoles returns the advertised exclusive-role tokens in the default
+// network instance that NO process in procs holds, sorted. It is the engine
+// RETRACTING, for one event, a promise it made before any peer started.
 //
 // Safe for concurrent use.
 func (s *Server) UnheldRoles(procs []*process.Process, eligible func(string, *process.Process) bool) []string {
-	advertised := s.advertisedClaimants()
+	return s.UnheldRolesInInstance(networkinstance.DefaultScope(), procs, eligible)
+}
+
+// UnheldRolesInInstance returns the exclusive-role tokens claimed for instance
+// that NO process in procs holds, sorted. Claims in other network instances do
+// not affect instance, and a VRF-pinned claimant only satisfies its pinned
+// instance.
+//
+// Safe for concurrent use.
+func (s *Server) UnheldRolesInInstance(instance networkinstance.Scope, procs []*process.Process, eligible func(string, *process.Process) bool) []string {
+	advertised := s.advertisedClaimantsInInstance(instance)
 	if len(advertised) == 0 {
 		return nil
 	}
+	normInst := peerInstanceFromScope(instance)
 
 	var unheld []string
 	for token, claimants := range advertised {
 		held := false
 		for _, proc := range procs {
+			if !procPermittedForInstance(proc, normInst) {
+				continue
+			}
 			if slices.Contains(claimants, proc.Name()) && (eligible == nil || eligible(token, proc)) {
 				held = true
 				break

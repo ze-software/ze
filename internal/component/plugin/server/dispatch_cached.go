@@ -30,6 +30,11 @@ func (s *Server) opForwardCached(ctx context.Context, proc *process.Process, par
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid forward-cached params: ").Err(err).String()}
 	}
+	resolved, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance)
+	if err != nil {
+		return nil, err
+	}
+	input.NetworkInstance = resolved
 	return s.forwardCachedRequest(ctx, proc, input)
 }
 
@@ -38,6 +43,9 @@ func (s *Server) opReleaseCached(ctx context.Context, proc *process.Process, par
 	if err := json.Unmarshal(params, &input); err != nil {
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid release-cached params: ").Err(err).String()}
+	}
+	if _, err := enforceEndpointNetworkInstanceJSON(proc, params, input.NetworkInstance); err != nil {
+		return nil, err
 	}
 	if err := s.releaseCached(proc, input.IDs); err != nil {
 		return nil, err
@@ -57,6 +65,9 @@ func (s *Server) opRelayStoredRoute(ctx context.Context, proc *process.Process, 
 	if err := json.Unmarshal(params, &input); err != nil {
 		var tb textbuf.Buffer
 		return nil, &rpc.RPCCallError{Message: tb.Str("invalid relay-stored-route params: ").Err(err).String()}
+	}
+	if err := enforceRelayStoredRoutesNetworkInstance(proc, params, &input); err != nil {
+		return nil, err
 	}
 	return s.relayStoredRouteRequest(ctx, proc, input)
 }

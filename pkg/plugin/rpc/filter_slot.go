@@ -53,6 +53,9 @@ func ViewFilterRoute(header *FilterUpdateInput, view FilterView) FilterRoute {
 	return FilterRoute{input: header, view: view}
 }
 
+// NetworkInstance answers the network instance name, or "" for default.
+func (r *FilterRoute) NetworkInstance() string { return r.input.NetworkInstance }
+
 // Filter answers the name of the filter the route is sent to.
 func (r *FilterRoute) Filter() string { return r.input.Filter }
 
@@ -100,11 +103,12 @@ func (r *FilterRoute) Input() (FilterUpdateInput, error) {
 		return *r.input, nil
 	}
 	input := FilterUpdateInput{
-		Filter:    r.input.Filter,
-		Direction: r.input.Direction,
-		Peer:      r.input.Peer,
-		PeerAS:    r.input.PeerAS,
-		Raw:       r.view.Raw(),
+		NetworkInstance: r.input.NetworkInstance,
+		Filter:          r.input.Filter,
+		Direction:       r.input.Direction,
+		Peer:            r.input.Peer,
+		PeerAS:          r.input.PeerAS,
+		Raw:             r.view.Raw(),
 	}
 	fields, err := r.view.Fields()
 	if err != nil {
