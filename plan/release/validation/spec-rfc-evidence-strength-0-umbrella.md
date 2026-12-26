@@ -117,7 +117,7 @@ work in child 3, and both are owner decisions below.
 
 | # | Spec | Bucket | Priority | Status |
 |---|------|--------|----------|--------|
-| 1 | `plan/release/validation/spec-rfc-evidence-strength-1-targeted-mutant-ratchet.md` | pre-release | 1 | design |
+| 1 | `spec-rfc-evidence-strength-1-targeted-mutant-ratchet` (closed; see `docs/contributing/rfc-conformance-gates.md`) | pre-release | 1 | closed |
 | 2 | `plan/release/validation/spec-rfc-evidence-strength-2-revert-upgrade-burndown.md` | pre-release | 1 | skeleton |
 | 3 | `plan/release/validation/spec-rfc-evidence-strength-3-owed-musts-and-enrolment.md` | pre-release | 2 | design |
 | 4 | `plan/release/validation/spec-rfc-evidence-strength-4-prose-second-walk.md` | pre-release | 3 | design |

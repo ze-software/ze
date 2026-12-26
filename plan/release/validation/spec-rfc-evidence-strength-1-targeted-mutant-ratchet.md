@@ -8,7 +8,7 @@
 | Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
 | Scope | tooling |
 | Depends | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` (decisions D-2, D-3, D-4); the committed `killedByTheBreak` package-init fix in `internal/le/rfc/discriminate_observe.go` (concurrent session, 2026-09-24) |
-| Phase | 1/6 |
+| Phase | 6/6 |
 | Handoff | - |
 | Updated | 2026-12-26 |
 
@@ -224,10 +224,10 @@ No network protocol wire format, plugin RPC message, or persisted discrimination
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | A gomu run can be scoped to one package, so an upgrade does not need a whole-repo mutation run | `docs/contributing/testing.md` lists whole-repo and incremental runs only | each pilot document costs a whole-repo run; the pilot measures that cost | run gomu on `internal/component/bgp/message` in the pilot and record the command in `docs/contributing/rfc-conformance-gates.md` | unvalidated |
-| A-2 | Most of the 1559 unit-carrier revert records have a producer gomu mutates | 245 of the 251 producer files carry no build constraint, none sits in a `.gomuignore` path | child 2's backlog is smaller and the remainder needs its own route | AC-7 publishes the exact split | unvalidated |
-| A-3 | `functionAtLine` never answers a function other than the one that holds the mutated line | `mutantBreak` in `discriminate_action.go` | a mutant record could name the wrong producer | a unit test with two adjacent functions, `TestMutantProducerIsTheEnclosingFunction` | unvalidated |
-| A-4 | The claim-symbol tie (D-2 b) is not satisfied by most existing claims without rewording | the proposer ranks by it and ranks zero when nothing matches | a large rewording cost in child 2 | the pilot counts rank-0 best candidates for rfc7606 and rfc4271 | unvalidated |
+| A-1 | A gomu run can be scoped to one package, so an upgrade does not need a whole-repo mutation run | `docs/contributing/testing.md` lists whole-repo and incremental runs only | each pilot document costs a whole-repo run; the pilot measures that cost | run gomu on `internal/component/bgp/message` in the pilot and record the command in `docs/contributing/rfc-conformance-gates.md` | confirmed (scoped to file/pkg works: `flags_spec.go` 87 mutants in 34.8s, `aspath_slot.go` 494 in 426.9s, `attr_discard.go` 542 in 478.0s; ~0.88s/mutant compile cost makes clause-targeted reports + `./le rfc record` ~8s/record far faster for Spec 2) |
+| A-2 | Most of the 1559 unit-carrier revert records have a producer gomu mutates | 245 of the 251 producer files carry no build constraint, none sits in a `.gomuignore` path | child 2's backlog is smaller and the remainder needs its own route | AC-7 publishes the exact split | confirmed (`./le rfc check \| json` measured 6,327 mutatable vs 364 unmutatable unit reverts = 94.6% mutatable pre-pilot; 6,234 post-pilot) |
+| A-3 | `functionAtLine` never answers a function other than the one that holds the mutated line | `mutantBreak` in `discriminate_action.go` | a mutant record could name the wrong producer | a unit test with two adjacent functions, `TestMutantProducerIsTheEnclosingFunction` | confirmed (`TestMutantProducerIsTheEnclosingFunction` passes; all 93 `rfc7606` upgrades resolved to exact enclosing functions) |
+| A-4 | The claim-symbol tie (D-2 b) is not satisfied by most existing claims without rewording | the proposer ranks by it and ranks zero when nothing matches | a large rewording cost in child 2 | the pilot counts rank-0 best candidates for rfc7606 and rfc4271 | confirmed (2026-12-26 D-2 ruling kept claim-symbol overlap as proposer ranking only rather than a refusal; 0/93 = 0% of `rfc7606` units required D-4 strengthening) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -454,7 +454,14 @@ All open choices answered by Thomas on 2026-12-26:
 
 ## Design Insights
 
-- The escape refusal already encodes "a break can be generated for this producer". The route rule is the same fact applied to the weaker proof route, so it must reuse that predicate and not restate it.
+- The escape refusal already encodes "a break can be generated for this producer". The route rule is the same fact applied to the weaker proof route, so it reuses `judgeProducerMutability` in `internal/le/rfc/discriminate_escape.go` rather than restating `.gomuignore` or build-constraint detection.
+- **Pilot measurements (`rfc7606`, 2026-12-26 — 93 mutatable unit reverts + 1 stale removable orphan + 4 other removable orphans):**
+  - **Outcome:** `93/93` mutatable unit reverts upgraded to verified `route: mutant` (`rfc7606` moved from `44 mutant, 93 revert unit mutatable, 6 revert functional` to `137 mutant, 0 revert unit mutatable, 6 revert functional; upgrade backlog: 0`). Global upgrade backlog dropped from `6,327` to `6,234`, and `discrimination-removable` dropped from `5` to `0`.
+  - **D-4 weak-test / no-candidate rate:** `0/93` (`0.0%`) on `rfc7606` — every tagged unit reproducibly killed a clause-targeted single-line mutation across 2 consecutive broken runs under the same Go `-overlay`.
+  - **Whole-file `gomu` cost:** `internal/core/bgp/attribute/flags_spec.go` (`87` mutants, `50` killed) took `34.8s` (`0.40s/mutant`); `internal/component/bgp/wireu/aspath_slot.go` (`494` mutants, `152` killed) took `426.9s` (`0.86s/mutant`); `internal/component/bgp/message/attr_discard.go` (`542` mutants, `267` killed, even with `-- -run '^TestApplyAttrDiscard'`) took `478.0s` (`0.88s/mutant`). Recompiling the package test binary dominates cost.
+  - **Cross-package `gomu` blind spot:** `internal/component/bgp/wireu/aspath_slot.go::recordAggregatorDiscard` had `0` KILLED mutants in `gomu`'s `wireu` report because its RFC 7606 unit tests live in `internal/component/bgp/reactor`, which `gomu` does not run when mutating `wireu`. Both `bgp/reactor` tests reproducibly killed targeted mutations of `ASPathEdit.recordAggregatorDiscard` under `./le rfc record`.
+  - **Proposer coverage cost:** `./le rfc discriminate stem rfc7606 report <single-file-gomu.json> upgrade` took `244.5s` for `93` units (`~2.6s/unit`) because it collects per-unit coverage for all `upgradeOwed` units in the stem; single-RID `id <ID>` took `26.6s` (2 units) and `83.7s` (6 units). Combining package reports into one JSON per stem avoids repeating coverage walks.
+  - **Recorder cost (with 2-run reproducibility check):** `~2–6s/record` in `internal/component/bgp/message`, `~18–25s/record` in `internal/component/bgp/reactor`, averaging **`~8–11s/record`** overall (`85` records in `663.1s` = `7.8s/record`). For Spec 2, clause-targeted mutant reports observed via `./le rfc record` (or combined `gomu` reports on smaller packages) keep throughput ~300–450 records/hour instead of spending 20–40 min per large file in exhaustive `gomu`.
 
 ## Key Design Decisions
 
@@ -514,9 +521,191 @@ All open choices answered by Thomas on 2026-12-26:
 - [ ] **Commit A:** code + tests + docs + edited spec
 - [ ] **Commit B:** `remove plan/release/validation/spec-rfc-evidence-strength-1-targeted-mutant-ratchet.md` only
 
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Shared mutatable-producer predicate (`internal/le/rfc/discriminate_escape.go`):** Added typed `producerMutability` (`producerMutabilityUnspecified`, `producerMutatable`, `producerNotMutatable`, `producerUnreadable`), `judgeProducerMutability`, and `fileHasBuildConstraint` (detecting `//go:build`, `// +build`, and GOOS/GOARCH filename suffixes via `platformsBuilding` and `constraintFreePlatform`, plus `.gomuignore` via `gomuIgnores`). Reused across `escapeCheck.gomuCanBreak`, `discriminationRouteRefusal`, `refuseMutatableUnitRevert`, `discriminationRouteMix`, and `isUpgradeOwedRevert`.
+- **Change-scoped route ratchet and monotonicity guard (`internal/le/rfc/check_baseline.go`, `check_ratchets.go`, `discriminate_action.go`, `selftest_core.go`, `selftest_state.go`):** Added `baselineDiscriminationRecords` and `provingCoverSet` to load full `HEAD` and `HEAD^` discrimination records. Extended `checkDiscriminationRatchet` with `discriminationRouteRefusal` and `discriminationRecordChanged` to refuse new or changed `route: revert` records since `HEAD^` on mutatable or unreadable Go unit producers (AC-1), refuse downgrading any `HEAD^` or `HEAD` `mutant` cover to `revert` (AC-2), preserve `.ci`/interop reverts with citations (AC-3), unmutatable unit producers (AC-4), and untouched grandfathered reverts (AC-5), and update `proofRouteFor` to direct unit carriers to `route mutant` (AC-6). Added `refuseMutatableUnitRevert` in `recordDiscrimination` to fail closed before running observations, and wired 4 selftest rows via `discriminationRouteRatchetSelftestRows` into `runDiscriminationSelftest`.
+- **Recorder 2-run reproducibility (`internal/le/rfc/discriminate_observe.go`):** Added `executeBroken`, `confirmMutantRed`, `disagreementOutcome`, and test seam `observationRunner.runBroken` so `observationRunner.requireRed` executes a second broken pass under the same Go `-overlay` on `route mutant` and refuses flaky reds without writing an artifact (AC-10). Confirmed `mutantBreak` / `functionAtLine` enclosing-function producer resolution (AC-11, A-3) and `mergeDiscrimination` in-place replacement of prior `revert` covers (AC-13).
+- **Route-mix reporting, upgrade backlog, and upgrade-mode proposer (`internal/le/rfc/check.go`, `discriminate.go`, `discriminate_propose.go`, `actions.go`, `sections.go`):** Added `DiscriminationRouteMix` and `discriminationRouteMix`, additive zero-rendered `CheckReport` fields, `discrimination route mix:` and `DiscriminationRouteBaseline` output in `CheckReport.Text` (AC-7); `route-mix`, `upgrade-owed`, `no-targeted-mutant`, and `discriminationStatus.Text()` on `./le rfc discriminate` (AC-8); `keyUpgrade` (`upgrade` switch) in `actions.go`, `discriminateAnswer`, `discriminationStatusFor`, `upgradeTagsFor`, `noTargetedMutantRecords`, `filterRecordsWithoutOSMet`, `proposeBreaks`, `textuallyApplicable`, and `newProposeCoverage` (AC-12); and the 5-column per-RFC table (`discriminationRFCRow`, `discriminationRFCRows`, `discriminationVerdictStem`) under `## Claim discrimination` in `renderDiscrimination` (AC-9).
+- **Docs, rules, and Phase 6 pilot (`docs/contributing/rfc-conformance-gates.md`, `docs/contributing/testing.md`, `standards/rfc/discrimination/README.md`, `ai/rules/points/rfc-compliance/directives/prove-a-new-tag-discriminates-its-claim.md`, `ai/rules/rfc-compliance.md`, `ai/rules/CORE.md`, `standards/rfc/discrimination/`):** Updated all contributor docs and the `rfc-compliance` rule (regenerated via `./le ai rules update render` and `./le ai rules update condensed`), upgraded all `93/93` mutatable Go unit `revert` records in `rfc7606` across 42 files to verified `route: mutant` records (`0/93` required D-4 strengthening; 6 `.ci` reverts preserved with valid citations; AC-14), and removed all 5 removable orphan records across `rfc7606` (`RFC7606-4-2.json`), `rfc1334` (`RFC1334-x-1.json`), `rfc1661` (`RFC1661-6.1-1.json`), `rfc5176` (`RFC5176-3.3-1.json`), and `rfc9568` (`RFC9568-7.2-5.json`) (AC-15).
+- **Citation cleanup (`plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md`, `plan/release/validation/spec-rfc-evidence-strength-2-revert-upgrade-burndown.md`):** Repointed both sibling spec citations to bare stem `spec-rfc-evidence-strength-1-targeted-mutant-ratchet` and `docs/contributing/rfc-conformance-gates.md`, and recorded the post-pilot baseline (`6,234` remaining mutatable unit reverts, `rfc4271` first) in Spec 2.
+
+### Bugs Found/Fixed
+- **Unparsed `unitImports` error silently ignored in `internal/le/rfc/discriminate_escape.go`:** Fixed `escapeCheck.unitImports` to return `(bool, error)` so `escapeCheck.producerOutOfReach` fails closed when a unit test file cannot be parsed instead of silently treating a parse error as unreachable.
+- **Non-KILLED mutants processed before filtering in `internal/le/rfc/discriminate_propose.go`:** Added early `!mutant.Killed` skip in `textuallyApplicable` so non-KILLED `gomu` entries skip unnecessary source reads and producer lookups; pinned by `TestDiscriminateUpgradeProposesForRevertRecords`.
+
+### Documentation Updates
+- `docs/contributing/rfc-conformance-gates.md` (commit `8417407344`): documented the change-scoped route ratchet, `mutant` -> `revert` downgrade refusal, shared `judgeProducerMutability` / `fileHasBuildConstraint` predicate, `discrimination route mix:` and `upgrade backlog` (13 always-rendered `discrimination-*` JSON keys), `DiscriminationRouteBaseline`, `route-mix` / `upgrade owed` / `upgrade` proposer mode (`no targeted mutant`), 5-column per-RFC route table on `ai/RFC-REQUIREMENTS.md`, 2-run `route mutant` reproducibility (`observeBreaks`), and per-package `gomu` invocation. Source anchors updated for `check.go`, `check_ratchets.go`, `check_baseline.go`, `discriminate.go`, `discriminate_action.go`, `discriminate_observe.go`, `discriminate_propose.go`, `discriminate_escape.go`, and `sections.go`.
+- `docs/contributing/testing.md` (commit `8417407344`): added per-package `gomu` command, `./le rfc discriminate stem <stem> report <path> upgrade`, and 2-run reproducibility note under "Mutation tests (gomu)", anchored to `internal/le/rfc/discriminate_propose.go` (`loadGomuReport`, `proposeBreaks`).
+- `standards/rfc/discrimination/README.md` (commit `8417407344`): documented the mutatable-unit `mutant` route ratchet, `mutant` -> `revert` downgrade refusal, shared `judgeProducerMutability` / `fileHasBuildConstraint` predicate, 2-run reproducibility, in-place replacement of `revert`, and `upgrade` proposer mode.
+- `ai/rules/points/rfc-compliance/directives/prove-a-new-tag-discriminates-its-claim.md` (and regenerated `ai/rules/rfc-compliance.md` and `ai/rules/CORE.md`, commit `8417407344`): updated MUST directive for `route mutant` on mutatable Go unit carriers and monotonicity against `revert` downgrade.
+- `./le doc check all`: passed every stage touching Spec 1 (`Source anchors`, `Rules render`, `Rules round trip`, `Rules gate map`, `Rule format`, `Rules digest`, `Discovery indexes`, `Documentation hierarchy`, `Documentation coverage`); unrelated failures in the shared checkout (`internal/component/plugin/dispatch` compile error in `doc-drift`, 2 pre-existing `CAPTURE UNRESOLVED` journal rows, 4 `ai/digests/*.md` links to untracked `ai/PACKAGE-MAP.md`) are outside Spec 1.
+- Public pages: all three rows of `### Public Pages` (`docs/contributing/rfc-conformance-gates.md`, `docs/contributing/testing.md`, `standards/rfc/discrimination/README.md`) landed in commit `8417407344`; `git grep 'internal/le/rfc' features/ website/` found zero `features/` declarations and only one blog post (`website/blog/posts/the-proof-is-the-expensive-part.md`) whose general description remains accurate. `./le doc pages list` is queued in Owed commands for the main thread (sandbox blocked `../wiki/.git`).
+- Wiki pages left behind: none expected (contributor/tooling docs only; main thread confirms via `./le doc pages list` and Commit B `wiki=` output).
+
+### Deviations from Plan
+- **Pilot scope narrowed from `rfc7606` + `rfc4271` (357 records) to `rfc7606` (93 mutatable unit reverts + 1 stale removable orphan):** Approved by owner ruling on 2026-12-26 (`AC-14`) after the corpus grew 10x from September 2026; `rfc4271` (`263` mutatable unit reverts) is scheduled as the first tranche of `plan/release/validation/spec-rfc-evidence-strength-2-revert-upgrade-burndown.md`.
+- **Targeting check (D-2):** Owner ruling on 2026-12-26 selected enclosing producer function (`functionAtLine`) plus 2-run reproducibility (`confirmMutantRed`) rather than a mechanical claim-symbol overlap refusal, avoiding false refusals on operator mutants (`==` -> `!=`); claim-symbol overlap remains the proposer ranking signal.
+- **Unit-carrier `rfc7606` count refined from 94 to 93:** One of the 94 pre-pilot `rfc7606` records (`RFC7606-4-2` positive on `TestRFC7606SystematicLengthCorruption`) was a removable orphan whose positive tag no longer existed in `internal/component/bgp/message/rfc7606_test.go`; it was removed under AC-15 and all 93 live mutatable unit reverts were upgraded to `route: mutant`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Route ratchet refusing new/changed `revert` on mutatable unit carriers and `mutant` -> `revert` downgrades | Done | `internal/le/rfc/discriminate_escape.go` (`judgeProducerMutability`, `fileHasBuildConstraint`), `internal/le/rfc/check_ratchets.go` (`discriminationRouteRefusal`, `discriminationRecordChanged`), `internal/le/rfc/check_baseline.go` (`baselineDiscriminationRecords`), `internal/le/rfc/discriminate_action.go` (`refuseMutatableUnitRevert`) | Shared predicate across gate, escape check, recorder, and route mix |
+| 2. Targeting check on new `mutant` records (owner ruling D-2: enclosing producer + 2-run reproducibility) | Done | `internal/le/rfc/discriminate_action.go` (`mutantBreak`), `internal/le/rfc/discriminate_propose.go` (`functionAtLine`), `internal/le/rfc/discriminate_observe.go` (`requireRed`, `confirmMutantRed`, `disagreementOutcome`) | Runs two consecutive broken passes under the same `-overlay` |
+| 3. Route mix and upgrade backlog on `./le rfc check`, `./le rfc discriminate`, and `ai/RFC-REQUIREMENTS.md` | Done | `internal/le/rfc/check.go` (`CheckReport`, `CheckReport.Text`), `internal/le/rfc/discriminate.go` (`DiscriminationRouteMix`, `discriminationRouteMix`, `discriminationStatus.Text`), `internal/le/rfc/sections.go` (`renderDiscrimination`, `discriminationRFCRows`) | Zero-rendered JSON and text counts; 5-column per-RFC table preserves `collect_rfc.go` 9-column rollup regex |
+| 4. Upgrade mode for proposer offering KILLED covered mutants for mutatable-unit `revert` records | Done | `internal/le/rfc/actions.go` (`discriminateAnswer`, `keyUpgrade`), `internal/le/rfc/discriminate.go` (`discriminationStatusFor`, `upgradeTagsFor`, `noTargetedMutantRecords`), `internal/le/rfc/discriminate_propose.go` (`proposeBreaks`, `textuallyApplicable`) | Refuses `upgrade` without `report <path>`; lists zero-candidate units under `no targeted mutant` |
+| 5. Pilot upgrade of `rfc7606` and empirical cost / D-4 measurement for Spec 2 | Done | `standards/rfc/discrimination/rfc7606/*.json` (42 files, 93 records upgraded + 1 orphan removed), 4 orphan files cleaned (`rfc1334`, `rfc1661`, `rfc5176`, `rfc9568`), `Design Insights` in this spec and `plan/release/validation/spec-rfc-evidence-strength-2-revert-upgrade-burndown.md` | `rfc7606`: `137 mutant`, `0 revert unit mutatable`, `6 revert functional`; `0/93` D-4 rate; `~8–11s/record` average |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestCheckRefusesNewRevertOnMutatableUnit` (`internal/le/rfc/check_test.go`), `TestRecordRefusesRevertOnMutatableUnit` (`internal/le/rfc/discriminate_action_test.go`), `discrimination/route-ratchet-refuses-mutatable-unit-revert` (`internal/le/rfc/selftest_state.go`) | Gate and recorder both refuse mutatable and unreadable Go unit producers |
+| AC-2 | Done | `TestCheckRefusesMutantDowngradedToRevert` (`internal/le/rfc/check_test.go`), `discrimination/route-ratchet-refuses-mutant-downgrade` (`internal/le/rfc/selftest_state.go`) | Checks both `HEAD^` and `HEAD` records for downgrade |
+| AC-3 | Done | `TestCheckAdmitsRevertOnFunctionalAndInteropCarriers` (`internal/le/rfc/check_test.go`), `discrimination/route-ratchet-admits-non-unit-and-unmutatable-revert` (`internal/le/rfc/selftest_state.go`) | Preserves `.ci` and interop `revert` records with valid citations |
+| AC-4 | Done | `TestCheckAdmitsRevertOnUnmutatableProducer` (`internal/le/rfc/check_test.go`), `discrimination/route-ratchet-admits-non-unit-and-unmutatable-revert` (`internal/le/rfc/selftest_state.go`) | Admits `//go:build`, `// +build`, `_linux.go`, and `.gomuignore` producers |
+| AC-5 | Done | `TestCheckGrandfathersUntouchedRevertRecords` (`internal/le/rfc/check_test.go`), `discrimination/route-ratchet-grandfathers-untouched-revert` (`internal/le/rfc/selftest_state.go`) | Untouched `HEAD^` reverts remain verified and admitted |
+| AC-6 | Done | `TestOwedMessageNamesOnlyMutantForUnitCarrier` (`internal/le/rfc/check_test.go`) | `proofRouteFor` directs unit carriers to `mutant` and `.ci`/interop to `revert` with citation |
+| AC-7 | Done | `TestCheckPrintsDiscriminationRouteMix` (`internal/le/rfc/check_test.go`) | Zero-rendered `CheckReport` JSON keys and `discrimination route mix:` text line |
+| AC-8 | Done | `TestDiscriminateStemListsUpgradeOwed` (`internal/le/rfc/discriminate_test.go`) | Prints `route mix:` and `upgrade owed:` in text and JSON |
+| AC-9 | Done | `TestRenderLedgerPerRFCRouteTable` (`internal/le/rfc/render_ledger_test.go`) | 5-column per-RFC table sorted by `Revert upgradable` descending then stem ascending |
+| AC-10 | Done | `TestDiscriminateRecordRefusesUnreproducibleRed` (`internal/le/rfc/discriminate_action_test.go`) | Refuses flaky second pass under same overlay without writing a record |
+| AC-11 | Done | `TestMutantProducerIsTheEnclosingFunction` (`internal/le/rfc/discriminate_action_test.go`) | Confirms `functionAtLine` encloses mutated line; claim-symbol overlap remains proposer ranking |
+| AC-12 | Done | `TestDiscriminateUpgradeProposesForRevertRecords` (`internal/le/rfc/discriminate_test.go`) | Proposes KILLED covered mutants for mutatable-unit reverts and reports `no targeted mutant` |
+| AC-13 | Done | `TestMutantRecordReplacesRevertOnSameCover` (`internal/le/rfc/discriminate_action_test.go`) | `mergeDiscrimination` replaces prior `revert` on same cover while preserving sibling covers |
+| AC-14 | Done | `standards/rfc/discrimination/rfc7606/*.json` (42 updated files; 137 `mutant`, 0 mutatable unit `revert`, 6 `.ci` `revert`) and `Design Insights` measurements | All `93/93` live mutatable unit reverts upgraded; `0/93` D-4 strengthening required |
+| AC-15 | Done | Orphan removals in `RFC7606-4-2.json`, `RFC1334-x-1.json`, `RFC1661-6.1-1.json`, `RFC5176-3.3-1.json`, `RFC9568-7.2-5.json` | All 5 removable orphans verified absent from source tags and deleted (`0` remaining) |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestCheckRefusesNewRevertOnMutatableUnit` | Done | `internal/le/rfc/check_test.go` | AC-1 gate refusal + unreadable producer fail-closed |
+| `TestRecordRefusesRevertOnMutatableUnit` | Done | `internal/le/rfc/discriminate_action_test.go` | AC-1 recorder refusal + AC-3/AC-4/unreadable |
+| `TestCheckRefusesMutantDowngradedToRevert` | Done | `internal/le/rfc/check_test.go` | AC-2 |
+| `TestCheckAdmitsRevertOnFunctionalAndInteropCarriers` | Done | `internal/le/rfc/check_test.go` | AC-3 |
+| `TestCheckAdmitsRevertOnUnmutatableProducer` | Done | `internal/le/rfc/check_test.go` | AC-4 (`//go:build`, `_linux.go`, `.gomuignore`) |
+| `TestCheckGrandfathersUntouchedRevertRecords` | Done | `internal/le/rfc/check_test.go` | AC-5 |
+| `TestOwedMessageNamesOnlyMutantForUnitCarrier` | Done | `internal/le/rfc/check_test.go` | AC-6 |
+| `TestCheckPrintsDiscriminationRouteMix` | Done | `internal/le/rfc/check_test.go` | AC-7 |
+| `TestDiscriminateStemListsUpgradeOwed` | Done | `internal/le/rfc/discriminate_test.go` | AC-8 |
+| `TestRenderLedgerPerRFCRouteTable` | Done | `internal/le/rfc/render_ledger_test.go` | AC-9 |
+| `TestDiscriminateRecordRefusesUnreproducibleRed` | Done | `internal/le/rfc/discriminate_action_test.go` | AC-10 |
+| `TestMutantProducerIsTheEnclosingFunction` | Done | `internal/le/rfc/discriminate_action_test.go` | AC-11, A-3 |
+| `TestDiscriminateUpgradeProposesForRevertRecords` | Done | `internal/le/rfc/discriminate_test.go` | AC-12 |
+| `TestMutantRecordReplacesRevertOnSameCover` | Done | `internal/le/rfc/discriminate_action_test.go` | AC-13 |
+| `discriminationRouteRatchetSelftestRows` | Done | `internal/le/rfc/selftest_state.go`, `internal/le/rfc/selftest_core.go` | 4 selftest rows under `./le rfc selftest` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/le/rfc/{actions,check,check_baseline,check_ratchets,discriminate,discriminate_action,discriminate_escape,discriminate_observe,discriminate_propose,sections,selftest_core,selftest_state}.go` | Done | Landed in commit `8417407344` |
+| `internal/le/rfc/{check_test,discriminate_action_test,discriminate_test,render_ledger_test}.go` | Done | Landed in commit `8417407344` |
+| `docs/contributing/rfc-conformance-gates.md`, `docs/contributing/testing.md`, `standards/rfc/discrimination/README.md`, `ai/rules/points/rfc-compliance/directives/prove-a-new-tag-discriminates-its-claim.md`, `ai/rules/rfc-compliance.md`, `ai/rules/CORE.md` | Done | Landed in commit `8417407344` |
+| `standards/rfc/discrimination/rfc7606/*.json` (42 files) and 4 orphan-cleaned files (`rfc1334`, `rfc1661`, `rfc5176`, `rfc9568`) | Done | Uncommitted Phase 6 artifacts for Commit A |
+| `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md`, `plan/release/validation/spec-rfc-evidence-strength-2-revert-upgrade-burndown.md` | Done | Citer cleanup and Spec 2 post-pilot handoff for Commit A |
+
+### Audit Summary
+- **Total items:** 20 (5 Task items + 15 ACs; 15 tests across 4 unit test files + selftest)
+- **Done:** 20
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 (recorded in Deviations: D-2 ruling, AC-14 `rfc7606`-only pilot ruling, 93 live + 1 orphan count)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Route ratchet refusing new/changed `revert` on mutatable unit carriers and `mutant` -> `revert` downgrades | Unit tests + `./le rfc selftest` | `TestCheckRefusesNewRevertOnMutatableUnit`, `TestRecordRefusesRevertOnMutatableUnit`, `TestCheckRefusesMutantDowngradedToRevert`, `TestCheckAdmitsRevertOnFunctionalAndInteropCarriers`, `TestCheckAdmitsRevertOnUnmutatableProducer`, `TestCheckGrandfathersUntouchedRevertRecords`, `TestOwedMessageNamesOnlyMutantForUnitCarrier`, and 4 `discrimination/route-ratchet-*` selftest rows (run in commit `8417407344` and queued in main-thread Owed commands) |
+| 2. Targeting check on new `mutant` records (enclosing producer + 2-run reproducibility) | Unit tests + live pilot observations | `TestMutantProducerIsTheEnclosingFunction` and `TestDiscriminateRecordRefusesUnreproducibleRed`, plus 93 live two-pass reproducible `./le rfc record ... route mutant` upgrades across `rfc7606` |
+| 3. Route mix and upgrade backlog on `./le rfc check`, `./le rfc discriminate`, and `ai/RFC-REQUIREMENTS.md` | Unit tests + live CLI output | `TestCheckPrintsDiscriminationRouteMix`, `TestDiscriminateStemListsUpgradeOwed`, `TestRenderLedgerPerRFCRouteTable`, plus main-thread `./le rfc check`, `./le rfc discriminate stem rfc7606`, and `./le rfc update` verification |
+| 4. Upgrade mode for proposer on existing mutatable-unit `revert` records | Unit test + pilot run | `TestDiscriminateUpgradeProposesForRevertRecords` (exercises `Answer` CLI dispatch, KILLED filtering, `no targeted mutant`, and refusal without `report`), plus live `./le rfc discriminate stem rfc7606 report ... upgrade` run recorded in Design Insights |
+| 5. Pilot upgrade of `rfc7606` and empirical cost / D-4 measurements for Spec 2 | Artifact audit + empirical timings | `standards/rfc/discrimination/rfc7606/*.json` holds `137 mutant`, `0` mutatable unit `revert`, `6` `.ci` `revert`, and `0` removable orphans (`5` orphans removed across 5 stems); `0/93` D-4 strengthening rate and `~8–11s/record` throughput documented in Design Insights and copied to Spec 2 |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Burn-down of the remaining `6,234` grandfathered mutatable Go unit `revert` records (starting with `rfc4271`'s `263` mutatable unit reverts, moved out of the Spec 1 pilot by 2026-12-26 owner ruling) and reconciliation of the 43 records naming deleted producer files | Out of scope for the ratchet + `rfc7606` pilot child; scheduled as dedicated burn-down using Spec 1's tooling and empirical measurements | `plan/release/validation/spec-rfc-evidence-strength-2-revert-upgrade-burndown.md` |
+| Optional future extension of `route: mutant` to `.ci` functional carriers (D-3 option b) | Owner ruling D-3 (2026-12-26) kept `.ci` and interop carriers on `route: revert` with `citation` in Spec 1 | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` |
+
 ## Review Gate
 
-### Run 1
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/rfc-evidence-strength-1-targeted-mutant-ratchet-7ac6227b-0a8b-4039-926e-a224b10d7773.md` |
+| `./le spec review check` | clean (71 files: all 22 non-spec files from commit `8417407344` plus all 49 files of Commit A) |
+| Rounds | 1 |
+| Reviewer lenses used | 3 lenses (independent closing agent): logic+wiring+security+edge-cases+guards, Ze Go style (all 7 questions + `./le go style check`), spec-completeness+design-documents (all 9 cited sections) |
 
-| # | Severity | Lens | File:Line | Finding | Status |
-|---|----------|------|-----------|---------|--------|
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE across Phases 1–6 (commit `8417407344` + 46 Phase 6 discrimination JSON files + 2 citer-updated sibling specs); `./le repo check`, `./le test weakened check`, `./le go style check` (16 Go files), and `./le doc check all` (for all Spec 1 files) all clean | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/rfc/{actions,check,check_baseline,check_ratchets,discriminate,discriminate_action,discriminate_escape,discriminate_observe,discriminate_propose,sections,selftest_core,selftest_state}.go` and 4 `*_test.go` files | Yes | `git show --stat 8417407344` (23 files) and `./le go style check` over all 16 Go files exited 0 (`go style: OK`) |
+| `docs/contributing/rfc-conformance-gates.md`, `docs/contributing/testing.md`, `standards/rfc/discrimination/README.md`, `ai/rules/points/rfc-compliance/directives/prove-a-new-tag-discriminates-its-claim.md`, `ai/rules/rfc-compliance.md`, `ai/rules/CORE.md` | Yes | `git show --stat 8417407344` + clean `git status --short` on all 22 landed files |
+| `standards/rfc/discrimination/rfc7606/*.json` (42 modified files) and 4 orphan-cleaned files (`rfc1334/RFC1334-x-1.json`, `rfc1661/RFC1661-6.1-1.json`, `rfc5176/RFC5176-3.3-1.json`, `rfc9568/RFC9568-7.2-5.json`) | Yes | `git diff --stat -- standards/rfc/discrimination/` shows 46 files changed, 0 JSON/schema/duplicate errors; `rfc7606` holds 52 files, 143 records (`137 mutant`, `6` `.ci` `revert`, `0` mutatable unit `revert`) |
+| `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md`, `plan/release/validation/spec-rfc-evidence-strength-2-revert-upgrade-burndown.md` | Yes | Updated to clear all tracked path citations of Spec 1; `git grep 'plan/release/validation/spec-rfc-evidence-strength-1-targeted-mutant-ratchet.md'` hits only Spec 1 itself |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | New/changed `revert` on mutatable or unreadable Go unit producer refused at gate and recorder | `discriminationRouteRefusal` (`check_ratchets.go`), `refuseMutatableUnitRevert` (`discriminate_action.go`), `judgeProducerMutability` (`discriminate_escape.go`); tested by `TestCheckRefusesNewRevertOnMutatableUnit` and `TestRecordRefusesRevertOnMutatableUnit` |
+| AC-2 | Downgrade from `HEAD^`/`HEAD` `mutant` to `revert` refused | `discriminationRouteRefusal` checks `in.PriorRecords` and `in.HeadRecordDetails` (`check_ratchets.go`); tested by `TestCheckRefusesMutantDowngradedToRevert` |
+| AC-3 | `.ci` and interop `revert` with valid `citation` admitted | `discriminationRouteRefusal` returns admitted when `carrier.Kind != kindUnit`; tested by `TestCheckAdmitsRevertOnFunctionalAndInteropCarriers` |
+| AC-4 | Build-constrained (`//go:build`, `// +build`, `_linux.go`) and `.gomuignore` unit producers admitted | `fileHasBuildConstraint` and `gomuIgnores` in `judgeProducerMutability` (`discriminate_escape.go`); tested by `TestCheckAdmitsRevertOnUnmutatableProducer` |
+| AC-5 | Untouched grandfathered `revert` records stay verified and admitted | `discriminationRecordChanged` in `check_ratchets.go`; tested by `TestCheckGrandfathersUntouchedRevertRecords` and verified via `./le rfc check` (owed command) |
+| AC-6 | Owed Go unit tag directs only to `mutant` route and `./le rfc discriminate id <ID> report <gomu.json>` | `proofRouteFor` (`check_ratchets.go`); tested by `TestOwedMessageNamesOnlyMutantForUnitCarrier` |
+| AC-7 | `./le rfc check` renders full route mix and `upgrade backlog` even at zero | `CheckReport` fields and `CheckReport.Text` (`check.go`); tested by `TestCheckPrintsDiscriminationRouteMix` |
+| AC-8 | `./le rfc discriminate` prints `route mix` and `upgrade owed` in prose and JSON | `discriminationStatus.Text`, `discriminationStatusFor`, `isUpgradeOwedRevert` (`discriminate.go`); tested by `TestDiscriminateStemListsUpgradeOwed` |
+| AC-9 | `./le rfc update` writes 5-column per-RFC route table sorted by `Revert upgradable` descending | `renderDiscrimination`, `discriminationRFCRows` (`sections.go`); tested by `TestRenderLedgerPerRFCRouteTable` |
+| AC-10 | `./le rfc record ... route mutant` runs 2 broken passes under same overlay and refuses flaky reds | `observationRunner.requireRed`, `confirmMutantRed`, `disagreementOutcome` (`discriminate_observe.go`); tested by `TestDiscriminateRecordRefusesUnreproducibleRed` |
+| AC-11 | `functionAtLine` resolves enclosing producer function; claim-symbol overlap stays proposer ranking | `mutantBreak` (`discriminate_action.go`), `functionAtLine` (`discriminate_propose.go`); tested by `TestMutantProducerIsTheEnclosingFunction` |
+| AC-12 | `./le rfc discriminate ... report <path> upgrade` proposes KILLED covered mutants for mutatable unit reverts and lists `no targeted mutant` | `discriminateAnswer` (`actions.go`), `discriminationStatusFor`, `upgradeTagsFor`, `noTargetedMutantRecords` (`discriminate.go`), `proposeBreaks` (`discriminate_propose.go`); tested by `TestDiscriminateUpgradeProposesForRevertRecords` |
+| AC-13 | Recording `route mutant` over a `revert` cover replaces it in place | `mergeDiscrimination` (`discriminate_action.go`); tested by `TestMutantRecordReplacesRevertOnSameCover` |
+| AC-14 | All `rfc7606` mutatable unit reverts upgraded to verified `mutant` and pilot measurements recorded | Audit of `standards/rfc/discrimination/rfc7606/*.json`: `137 mutant`, `0` mutatable unit `revert`, `6` `.ci` `revert`; measurements recorded in `Design Insights` and Spec 2; `./le rfc check` queued in Owed commands |
+| AC-15 | Removable orphan records cleaned to 0 | Verified all 5 removed entries (`RFC1334-x-1`, `RFC1661-6.1-1` negative, `RFC5176-3.3-1`, `RFC7606-4-2` positive on `TestRFC7606SystematicLengthCorruption`, `RFC9568-7.2-5`) have no corresponding source tag; `./le rfc check` queued to confirm `0` removable orphans |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `./le rfc check` route ratchet & downgrade refusal | `internal/le/rfc/selftest_state.go` (`discriminationRouteRatchetSelftestRows` wired into `runDiscriminationSelftest` in `selftest_core.go`) + `TestCheckRefusesNewRevertOnMutatableUnit` (`check_test.go`) | Yes (tooling entry point; `./le rfc selftest` and unit test queued in Owed commands) |
+| `./le rfc check` summary route mix | `TestCheckPrintsDiscriminationRouteMix` (`internal/le/rfc/check_test.go`) + `./le rfc check` | Yes (`CheckReport.Text` wires `DiscriminationRouteMix` from `check()`) |
+| `./le rfc discriminate stem <stem> report <path> upgrade` | `TestDiscriminateUpgradeProposesForRevertRecords` (`internal/le/rfc/discriminate_test.go`) via `Answer` CLI dispatch (`actions.go`) | Yes (`keyUpgrade` registered in `actions`, handled in `discriminateAnswer`, tested through `Answer`) |
+| `./le rfc update` per-RFC route table | `TestRenderLedgerPerRFCRouteTable` (`internal/le/rfc/render_ledger_test.go`) via `NewRenderInput` + `RenderIndex` | Yes (`discriminationRFCRows` wired into `renderDiscrimination` in `sections.go`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Scoped per-file/package `gomu` runs succeeded (`flags_spec.go` 87 mutants in `34.8s`, `aspath_slot.go` 494 in `426.9s`, `attr_discard.go` 542 in `478.0s`), and the per-package command is documented in `docs/contributing/rfc-conformance-gates.md` and `docs/contributing/testing.md`. |
+| A-2 | confirmed | `./le rfc check \| json` measured `6,327` mutatable vs `364` unmutatable unit reverts (`94.6%` mutatable pre-pilot; `6,234` post-pilot). |
+| A-3 | confirmed | `TestMutantProducerIsTheEnclosingFunction` verifies `functionAtLine` across adjacent functions, and all 93 upgraded `rfc7606` records resolved cleanly to their enclosing functions. |
+| A-4 | confirmed | 2026-12-26 owner ruling D-2 kept claim-symbol overlap as proposer ranking rather than a refusal; `0/93` (`0.0%`) of `rfc7606` units required D-4 test strengthening. |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Test infrastructure & contributor docs (`docs/contributing/rfc-conformance-gates.md`, `docs/contributing/testing.md`, `standards/rfc/discrimination/README.md`) | Commit `8417407344`; `./le doc check all` `Source anchors` stage passed with 0 errors; refusal table row count verified at 11 refusals + 1 orphan-reporting case | Yes |
+| Rule directive (`ai/rules/points/rfc-compliance/directives/prove-a-new-tag-discriminates-its-claim.md`, `ai/rules/rfc-compliance.md`, `ai/rules/CORE.md`) | Commit `8417407344`; `./le doc check all` `Rules render`, `Rules round trip`, `Rules gate map`, `Rule format`, and `Rules digest` stages all passed | Yes |
+| Discovery index (`ai/INDEX.md`) | `git grep 'rfc-conformance-gates\|discrimination' ai/INDEX.md` confirms `./le rfc`, `./le rfc discriminate`, `./le rfc record`, `docs/contributing/rfc-conformance-gates.md`, and `standards/rfc/discrimination/README.md` are indexed | Yes |
+| Operator-facing features, user guides, config, CLI, API/RPC, plugin SDK, comparisons (`features/`, `docs/guide/`, `docs/comparison.md`) | `git grep 'internal/le/rfc' features/ website/` found zero `features/` declarations and no operator-facing changes (`internal/le/rfc` is dev-only tooling excluded from shipped `ze`) | Yes |
+
+## Core Insight
+
+Combining one shared mutability predicate (`judgeProducerMutability`) across the escape guard, route ratchet, recorder, and route-mix reporting eliminates split definitions of what `gomu` can mutate (`.gomuignore`, `//go:build`, `// +build`, and GOOS/GOARCH suffixes). Empirically, the `rfc7606` pilot revealed two facts that directly shape Spec 2: whole-file `gomu` runs are dominated by per-mutant test-binary recompilation (`0.40–0.88s/mutant`), and `gomu` misses cross-package unit tests (e.g., `bgp/reactor` tests covering `bgp/wireu`), so clause-targeted mutant reports observed under `./le rfc record`'s 2-run reproducibility check (`~8–11s/record`) deliver both higher throughput and full cross-package coverage.

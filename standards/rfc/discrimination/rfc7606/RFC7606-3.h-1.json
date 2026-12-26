@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606CollectAllErrors",
     "unit-sha": "b7638f56003c746d",
     "claim-sha": "c04be7ade25e59d5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 523: \"if result.Action == RFC7606ActionSessionReset {\" -\u003e \"if true {\""
   }
 ]

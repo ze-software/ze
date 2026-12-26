@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc7606_shape_test.go::TestNLRIBearingFieldCountEveryCombination",
     "unit-sha": "b3367822eba486cd",
     "claim-sha": "18412dd68147107f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_shape.go::NLRIBearingFieldCount",
     "producer-sha": "1f73af544175ef7c",
-    "break": "body of NLRIBearingFieldCount replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 30: \"if len(withdrawn) \u003e 0 {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC7606-5.1-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc7606_shape_test.go::TestSplitCompliantPassesThroughCompliantUpdate",
     "unit-sha": "0b4d5b30d1ca67e5",
     "claim-sha": "060339711cb48b2b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_split.go::SplitCompliant",
     "producer-sha": "b7a3a7d53d70d461",
-    "break": "body of SplitCompliant replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 208: \"return s.Split(u, maxSize, addPathFor, emit)\" -\u003e \"return s.splitByShape(u, maxSize, addPathFor, emit)\""
   },
   {
     "rid": "RFC7606-5.1-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/message/rfc7606_shape_test.go::TestSplitCompliantSplitsMixedUpdateThatFits",
     "unit-sha": "c35a01e456a20574",
     "claim-sha": "0ed5d43a1b046561",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_split.go::SplitCompliant",
     "producer-sha": "b7a3a7d53d70d461",
-    "break": "body of SplitCompliant replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 207: \"if u.IsEndOfRIB() || !u.MixesNLRIFields() {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC7606-5.1-2",

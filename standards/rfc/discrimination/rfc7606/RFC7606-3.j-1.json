@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MPUnreachTooShort",
     "unit-sha": "87cdc26b63abfbba",
     "claim-sha": "bfbd3b852f2750e0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::validateMPAttrLength",
     "producer-sha": "dbb4f2073ee8f0dc",
-    "break": "body of validateMPAttrLength replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1070: \"if length \u003e= 3 {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC7606-3.j-1",

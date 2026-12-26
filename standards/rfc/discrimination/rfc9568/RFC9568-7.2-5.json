@@ -12,17 +12,6 @@
   },
   {
     "rid": "RFC9568-7.2-5",
-    "polarity": "negative",
-    "unit": "internal/plugins/vrrp/packet/packet_test.go::TestDecodeV3IPv4ChecksumOnlyConfiguredForm",
-    "unit-sha": "a88c84561257e6ff",
-    "claim-sha": "c6cb3985b2b4f6a7",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/packet/checksum.go::verifyReceived",
-    "producer-sha": "618856748a37e535",
-    "break": "body of verifyReceived replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC9568-7.2-5",
     "polarity": "positive",
     "unit": "internal/plugins/vrrp/packet/packet_test.go::TestEncodeGoldenV3IPv4",
     "unit-sha": "426437dba8db9f30",

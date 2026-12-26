@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw",
     "unit-sha": "7138b50d871e8963",
     "claim-sha": "8958633a69116e69",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606",
-    "producer-sha": "08cad94dbcc5b75b",
-    "break": "body of ValidateUpdateRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 426: \"if pos+attrLen \u003e len(pathAttrs) {\" -\u003e \"if pos+attrLen \u003e= len(pathAttrs) {\""
   },
   {
     "rid": "RFC7606-4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw",
     "unit-sha": "7138b50d871e8963",
     "claim-sha": "a194da078c7f3793",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606",
-    "producer-sha": "08cad94dbcc5b75b",
-    "break": "body of ValidateUpdateRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 368: \"Action:           RFC7606ActionTreatAsWithdraw,\" -\u003e \"Action:           RFC7606ActionSessionReset,\""
   },
   {
     "rid": "RFC7606-4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606AttributeLengthConflictTreatAsWithdraw",
     "unit-sha": "d9367cfa8bc07ddb",
     "claim-sha": "bcdd882862436411",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 368: \"Action:           RFC7606ActionTreatAsWithdraw,\" -\u003e \"Action:           RFC7606ActionSessionReset,\""
   },
   {
     "rid": "RFC7606-4-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption",
     "unit-sha": "a5b85689aac05495",
     "claim-sha": "94937e9eb49dd1cf",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 426: \"if pos+attrLen \u003e len(pathAttrs) {\" -\u003e \"if pos+attrLen \u003e= len(pathAttrs) {\""
   }
 ]

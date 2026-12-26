@@ -12,17 +12,6 @@
   },
   {
     "rid": "RFC5176-3.3-1",
-    "polarity": "positive",
-    "unit": "internal/component/l2tp/plugins/authradius/rfc5176_account_identity_test.go::TestCoALiveAccountingOwnerIdentitySurvivesRegistryMiss",
-    "unit-sha": "c8852208173a50a9",
-    "claim-sha": "9f11bb9d593a2c35",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::findSessions",
-    "producer-sha": "86e72c485ba26764",
-    "break": "body of findSessions replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC5176-3.3-1",
     "polarity": "negative",
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_account_identity_test.go::TestCoAOldAccountingIdentityCannotSelectNewIncarnation",
     "unit-sha": "8f48e405bb6c9bc7",

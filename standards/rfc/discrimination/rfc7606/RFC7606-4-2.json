@@ -5,21 +5,10 @@
     "unit": "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606ZeroLengthAttributeMalformed",
     "unit-sha": "072bda5c45e87d67",
     "claim-sha": "490724f9a6d459e3",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::validateAttribute",
-    "producer-sha": "357614a912acafb2",
-    "break": "body of validateAttribute replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7606-4-2",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption",
-    "unit-sha": "a5b85689aac05495",
-    "claim-sha": "82ee545538e53bb1",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::validateCommunityAttr",
+    "producer-sha": "a3827acae04b28a7",
+    "break": "line 965: \"if length == 0 || length%4 != 0 {\" -\u003e \"if length != 0 \u0026\u0026 length%4 != 0 {\""
   },
   {
     "rid": "RFC7606-4-2",
@@ -27,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption",
     "unit-sha": "a5b85689aac05495",
     "claim-sha": "82ee545538e53bb1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::validateAtomicAggAttr",
     "producer-sha": "764875a235fc6eac",
-    "break": "body of validateAtomicAggAttr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 904: \"if length != 0 {\" -\u003e \"if length == 0 {\""
   },
   {
     "rid": "RFC7606-4-2",
@@ -38,10 +27,10 @@
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate",
     "unit-sha": "2fd921c722ef4656",
     "claim-sha": "7b7ba0d3301d5fe4",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::validateASPathAttr",
-    "producer-sha": "75775f0066447367",
-    "break": "body of validateASPathAttr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::validateASPathPolicy",
+    "producer-sha": "962ce246b0a79ae2",
+    "break": "line 1304: \"if len(data) == 0 {\" -\u003e \"if len(data) == 0 { return \u0026RFC7606ValidationResult{Action: RFC7606ActionTreatAsWithdraw, AttrCode: attrCodeASPath} } else if false {\""
   },
   {
     "rid": "RFC7606-4-2",
@@ -49,9 +38,9 @@
     "unit": "internal/component/bgp/message/rfc7606_zero_length_attributes_test.go::TestRFC7606ZeroLengthAttributeActions",
     "unit-sha": "19bc9379f4bb9a74",
     "claim-sha": "5897e44fd01cdd1c",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::validateAttribute",
-    "producer-sha": "357614a912acafb2",
-    "break": "body of validateAttribute replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::validateOriginAttr",
+    "producer-sha": "22301565e0d2748a",
+    "break": "line 803: \"if length != 1 {\" -\u003e \"if length != 1 \u0026\u0026 length != 0 {\""
   }
 ]

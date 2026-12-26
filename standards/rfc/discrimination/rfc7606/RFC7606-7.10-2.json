@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC7606-7.10-2",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606ClusterListIBGPNonMultipleOf4IsMalformed",
-    "unit-sha": "046ab9ac47e1d4e9",
-    "claim-sha": "3826959137138e8f",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::validateClusterListAttr",
-    "producer-sha": "eae65e6709db9991",
-    "break": "body of validateClusterListAttr replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7606-7.10-2",
     "polarity": "negative",
     "unit": "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606ClusterListIBGPNonMultipleOf4IsMalformed",
     "unit-sha": "046ab9ac47e1d4e9",
     "claim-sha": "ffdf53896c27c636",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::validateClusterListAttr",
     "producer-sha": "eae65e6709db9991",
-    "break": "body of validateClusterListAttr replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1011: \"if length == 0 || length%4 != 0 {\" -\u003e \"if false {\""
+  },
+  {
+    "rid": "RFC7606-7.10-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606ClusterListIBGPNonMultipleOf4IsMalformed",
+    "unit-sha": "046ab9ac47e1d4e9",
+    "claim-sha": "3826959137138e8f",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::validateClusterListAttr",
+    "producer-sha": "eae65e6709db9991",
+    "break": "line 1011: \"if length == 0 || length%4 != 0 {\" -\u003e \"if length == 0 || length%4 == 0 {\""
   }
 ]

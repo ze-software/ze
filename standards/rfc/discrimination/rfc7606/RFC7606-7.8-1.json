@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption",
     "unit-sha": "a5b85689aac05495",
     "claim-sha": "0ab493077ee39a02",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::validateCommunityAttr",
+    "producer-sha": "a3827acae04b28a7",
+    "break": "line 965: \"if length == 0 || length%4 != 0 {\" -\u003e \"if length == 0 || length%4 == 0 {\""
   }
 ]

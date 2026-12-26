@@ -7,7 +7,7 @@
 | Subsystem | evidence |
 | Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
 | Scope | tooling |
-| Depends | `plan/release/validation/spec-rfc-evidence-strength-1-targeted-mutant-ratchet.md` (the upgrade mode, the backlog count, and the pilot's cost per record) |
+| Depends | `spec-rfc-evidence-strength-1-targeted-mutant-ratchet` (closed — upgrade mode, backlog count, and pilot measurements landed; see `docs/contributing/rfc-conformance-gates.md`) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-09-24 |
@@ -34,7 +34,8 @@ Reconcile the source programme by permanent requirement id and record which rele
 
 **2026-12-26 population reconciliation & burndown ordering:**
 - Unit-carrier `revert` records have grown from 1,559 (2026-09-24) to **6,696** (out of 8,983 total records across 3,491 files; 2,294 of 3,490 RIDs are `revert`-only).
-- Prioritize the burndown queue by **producer fan-out × release criticality** rather than arbitrary RFC order: the top 34 producers cited by >10 RIDs (e.g., `applyRFC7606` with 65 records, `xfrmStateFromParams` with 54, `doInstallVIPs` and `Preference` with 41, `ValidateUpdateRFC7606Peer` with 40) carry the highest risk that whole-function panic replacement masks clause-specific assertion gaps.
+- **Post-pilot baseline (`spec-rfc-evidence-strength-1-targeted-mutant-ratchet`, 2026-12-26):** `rfc7606` completed (`93/93` mutatable unit reverts upgraded to `route: mutant`, `0/93` D-4 strengthening required, `137 mutant / 0 revert unit mutatable / 6 revert functional`); global upgrade backlog stands at **6,234** mutatable unit reverts (`0` removable orphans). Recorder throughput with 2-run reproducibility averaged `~8–11s/record` (`~2–6s` in `bgp/message`, `~18–25s` in `bgp/reactor`; whole-file `gomu` ran `0.40–0.88s/mutant`), so Spec 2 starts with `rfc4271` (`263` mutatable unit reverts) using clause-targeted reports or combined per-package `gomu` reports.
+- Prioritize the burndown queue by **producer fan-out × release criticality** rather than arbitrary RFC order: the top remaining producers cited by >10 RIDs (e.g., `xfrmStateFromParams` with 54, `doInstallVIPs` and `Preference` with 41) carry the highest risk that whole-function panic replacement masks clause-specific assertion gaps.
 - Reconcile the **43** existing records whose recorded producer file path no longer exists in the checkout.
 
 ## Work Not Done
@@ -52,6 +53,7 @@ The release-scope and spec-split rules in `ai/META-DECISIONS.md` approve this sc
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `two-owners-share-one-name.md` | 2026-10-30 | le rfc record `producerLineSpan` |
+| `reference-checked-claim-unchecked.md` | 2026-11-06 | panic breaks recorded for RFC1661-2-1, 3.6-3, 5.7-1, 3.5-3 and RFC2918-4-3 |
 
 ## Historical source record
 

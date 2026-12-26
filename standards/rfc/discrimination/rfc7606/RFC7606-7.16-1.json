@@ -5,21 +5,10 @@
     "unit": "internal/component/bgp/message/rfc7606_attribute_envelope_test.go::TestRFC7606AttrSetMalformedInnerAttributes",
     "unit-sha": "905d0402014ec941",
     "claim-sha": "1248e59cd86bffec",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_optional_attrs.go::validateAttrSetDepth",
     "producer-sha": "27048304eac7aefd",
-    "break": "body of validateAttrSetDepth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7606-7.16-1",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/message/rfc7606_attrset_context_test.go::TestRFC7606AttrSetIncludedASSetKeepsRoute",
-    "unit-sha": "a7584e1c38149e0f",
-    "claim-sha": "c2a484cee1dfb875",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606_optional_attrs.go::validateAttrSetDepth",
-    "producer-sha": "27048304eac7aefd",
-    "break": "body of validateAttrSetDepth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 242: \"r.Action != RFC7606ActionNone {\" -\u003e \"r.Action != RFC7606ActionNone \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7606-7.16-1",
@@ -27,10 +16,21 @@
     "unit": "internal/component/bgp/message/rfc7606_attrset_context_test.go::TestRFC7606AttrSetIncludedASSetKeepsRoute",
     "unit-sha": "a7584e1c38149e0f",
     "claim-sha": "ffa6c5dfed4c48a0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_optional_attrs.go::validateAttrSetDepth",
     "producer-sha": "27048304eac7aefd",
-    "break": "body of validateAttrSetDepth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 242: \"r.Action != RFC7606ActionNone {\" -\u003e \"r.Action != RFC7606ActionNone \u0026\u0026 false {\""
+  },
+  {
+    "rid": "RFC7606-7.16-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/message/rfc7606_attrset_context_test.go::TestRFC7606AttrSetIncludedASSetKeepsRoute",
+    "unit-sha": "a7584e1c38149e0f",
+    "claim-sha": "c2a484cee1dfb875",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606_optional_attrs.go::validateAttrSetDepth",
+    "producer-sha": "27048304eac7aefd",
+    "break": "line 241: \"receivePolicy{acceptASSet: true}\" -\u003e \"receivePolicy{acceptASSet: false}\""
   },
   {
     "rid": "RFC7606-7.16-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/message/rfc7606_attrset_context_test.go::TestRFC7606AttrSetInnerASPathAlwaysFourOctet",
     "unit-sha": "692bd133f40d17bd",
     "claim-sha": "e86a6a0cb136762b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_optional_attrs.go::validateAttrSetDepth",
     "producer-sha": "27048304eac7aefd",
-    "break": "body of validateAttrSetDepth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 241: \"validateAttribute(innerCode, innerLen, innerData, true, true, receivePolicy{acceptASSet: true})\" -\u003e \"validateAttribute(innerCode, innerLen, innerData, true, false, receivePolicy{acceptASSet: true})\""
   },
   {
     "rid": "RFC7606-7.16-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/message/rfc7606_attrset_context_test.go::TestRFC7606AttrSetInnerIBGPAttributesOnEBGPSession",
     "unit-sha": "0100d0c526618e7f",
     "claim-sha": "5ea3531ad36146e9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_optional_attrs.go::validateAttrSetDepth",
     "producer-sha": "27048304eac7aefd",
-    "break": "body of validateAttrSetDepth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 241: \"validateAttribute(innerCode, innerLen, innerData, true, true, receivePolicy{acceptASSet: true})\" -\u003e \"validateAttribute(innerCode, innerLen, innerData, false, true, receivePolicy{acceptASSet: true})\""
   },
   {
     "rid": "RFC7606-7.16-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/message/rfc7606_attrset_context_test.go::TestRFC7606AttrSetInnerMalformedStillWithdraws",
     "unit-sha": "bc40ec1687cda036",
     "claim-sha": "6bf49e924e671586",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_optional_attrs.go::validateAttrSetDepth",
     "producer-sha": "27048304eac7aefd",
-    "break": "body of validateAttrSetDepth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 242: \"r.Action != RFC7606ActionNone {\" -\u003e \"r.Action != RFC7606ActionNone \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7606-7.16-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/message/rfc7606_attrset_context_test.go::TestRFC7606AttrSetNestingCapBoundary",
     "unit-sha": "fb63710113f47a1b",
     "claim-sha": "79e72ec3f2a7900f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_optional_attrs.go::validateAttrSetDepth",
     "producer-sha": "27048304eac7aefd",
-    "break": "body of validateAttrSetDepth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 137: \"if depth \u003e= attrSetMaxDepth {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC7606-7.16-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/message/rfc7606_attrset_discard_test.go::TestRFC7606AttrSetInnerDiscardWithdraws",
     "unit-sha": "cbe57ca75d8524e5",
     "claim-sha": "8c1591dca72a2444",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_optional_attrs.go::validateAttrSetDepth",
     "producer-sha": "27048304eac7aefd",
-    "break": "body of validateAttrSetDepth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 242: \"r.Action != RFC7606ActionNone {\" -\u003e \"r.Action \u003e RFC7606ActionAttributeDiscard {\""
   },
   {
     "rid": "RFC7606-7.16-1",
@@ -93,9 +93,9 @@
     "unit": "internal/component/bgp/reactor/rfc7606_attribute_envelope_test.go::TestRFC7606AttributeEnvelopeSession",
     "unit-sha": "45c281a3f8f0599e",
     "claim-sha": "628062caada98b12",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606_optional_attrs.go::validateAttrSetDepth",
+    "producer-sha": "27048304eac7aefd",
+    "break": "line 242: \"r.Action != RFC7606ActionNone {\" -\u003e \"r.Action != RFC7606ActionNone \u0026\u0026 false {\""
   }
 ]

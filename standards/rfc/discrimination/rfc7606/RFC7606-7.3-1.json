@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption",
     "unit-sha": "a5b85689aac05495",
     "claim-sha": "e7bf973e75df440d",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::validateNextHopAttr",
+    "producer-sha": "ab8ded21ccc42260",
+    "break": "line 831: \"if length != 4 {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC7606-7.3-1",

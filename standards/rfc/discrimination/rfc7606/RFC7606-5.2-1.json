@@ -5,21 +5,10 @@
     "unit": "internal/component/bgp/message/rfc7606_attribute_envelope_test.go::TestRFC7606EmptyMPReachEscalatesToReset",
     "unit-sha": "50b270a977c0059a",
     "claim-sha": "031d951348e876ba",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7606-5.2-1",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/message/rfc7606_mpunreach_only_test.go::TestRFC7606Section52MPUnreachOnlyNotEscalated",
-    "unit-sha": "48b58c0e5077eb87",
-    "claim-sha": "4f666c8103052fcd",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 681: \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionAttributeDiscard {\" -\u003e \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionSessionReset {\""
   },
   {
     "rid": "RFC7606-5.2-1",
@@ -27,21 +16,21 @@
     "unit": "internal/component/bgp/message/rfc7606_mpunreach_only_test.go::TestRFC7606Section52MPUnreachOnlyNotEscalated",
     "unit-sha": "48b58c0e5077eb87",
     "claim-sha": "ab0eeb5d7db4da8d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 681: \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionAttributeDiscard {\" -\u003e \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionSessionReset {\""
   },
   {
     "rid": "RFC7606-5.2-1",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption",
-    "unit-sha": "a5b85689aac05495",
-    "claim-sha": "9de8cbc90870d559",
-    "route": "revert",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/message/rfc7606_mpunreach_only_test.go::TestRFC7606Section52MPUnreachOnlyNotEscalated",
+    "unit-sha": "48b58c0e5077eb87",
+    "claim-sha": "4f666c8103052fcd",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 681: \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionAttributeDiscard {\" -\u003e \"if !hasReachableNLRI \u0026\u0026 (hasAttrOtherThanMPUnreach || true) \u0026\u0026 strongest \u003e RFC7606ActionAttributeDiscard {\""
   },
   {
     "rid": "RFC7606-5.2-1",
@@ -49,10 +38,21 @@
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption",
     "unit-sha": "a5b85689aac05495",
     "claim-sha": "78a47241dce44e81",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 681: \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionAttributeDiscard {\" -\u003e \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e= RFC7606ActionAttributeDiscard {\""
+  },
+  {
+    "rid": "RFC7606-5.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption",
+    "unit-sha": "a5b85689aac05495",
+    "claim-sha": "9de8cbc90870d559",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 681: \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionAttributeDiscard {\" -\u003e \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionSessionReset {\""
   },
   {
     "rid": "RFC7606-5.2-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc7606_attribute_envelope_test.go::TestRFC7606AttributeEnvelopeSession",
     "unit-sha": "45c281a3f8f0599e",
     "claim-sha": "4292ab151ee0ff9d",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 681: \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionAttributeDiscard {\" -\u003e \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionSessionReset {\""
   },
   {
     "rid": "RFC7606-5.2-1",
@@ -71,9 +71,9 @@
     "unit": "internal/component/bgp/reactor/rfc9830_nlri_receive_test.go::TestRFC9830NLRILengthReceiveVerdicts",
     "unit-sha": "f4cf52e8db297093",
     "claim-sha": "f9ead22efdcc089a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
-    "producer-sha": "56a82251688aac11",
-    "break": "body of ValidateUpdateRFC7606Peer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 681: \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionAttributeDiscard {\" -\u003e \"if !hasReachableNLRI \u0026\u0026 hasAttrOtherThanMPUnreach \u0026\u0026 strongest \u003e RFC7606ActionSessionReset {\""
   }
 ]
