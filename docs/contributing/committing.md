@@ -578,12 +578,12 @@ judges a spec closure (the commit that removes the spec, as `closedSpecStem`
 decides) whose `## Design documents` table, as the spec stood at the parent,
 carries `departs` rows, and refuses each row in one of two ways:
 
-- A row no approval of this design text lists: the refusal names the page
-  departed from and the `./le spec design approve` line Thomas runs from his
-  own terminal once the departure was presented to him. The approval is the
-  one `specdesign.Approved` finds, his local record or a reachable
-  `Design-approved:` line, so an approval of an earlier text of the design
-  lists nothing.
+- A row no approval or judge review of this design text lists: the refusal names
+  the page departed from and the `./le spec design check` and `ze-design-judge`
+  commands needed to approve the departure. The lookup is
+  `specdesign.ApprovedOrJudged` (a current `ze-design-judge` approval, a
+  historical owner or carried approval, or a reachable `Design-approved:`
+  trailer), so an approval of an earlier text of the design lists nothing.
 - A row whose page the spec's change set does not modify: once Thomas agrees
   to a departure, the page it departs from is corrected in the same work. The
   change set is the one the closure review covers (`closureChangeSet`): every

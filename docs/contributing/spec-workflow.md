@@ -105,7 +105,7 @@ unjudged cell is not a valid one. The empty and repeated items stay warnings.
 | Event | Status change | Phase | Updated |
 |-------|--------------|-------|---------|
 | Start research | `skeleton` to `design` | - | Yes |
-| Spec approved: Thomas ran `./le spec design approve`, then the main session sets the Status | `design` to `ready` | - | No: the move changes the Status row alone, because his approval already covers the design |
+| Spec judged ready: `./le spec design check` passes and `ze-design-judge` recorded `approve`, then the main session sets the Status | `design` to `ready` | - | No: the move changes the Status row alone, because the judge verdict already covers the design |
 | Start coding: `./le spec claim`, which re-checks the approval | `ready` to `in-progress` | Set `1/N` | Yes |
 | Finish a phase | - | Increment | Yes |
 | Hand off for review (`Handoff: verify` only) | `in-progress` to `verification` | - | Yes |
@@ -435,17 +435,23 @@ refuses a judge that has not read the `## Design decisions` section of every
 derived page with a decision row, even when the table's row on that page names
 another section.
 
-### Thomas approves
+### Design admission (no manual terminal approval required)
 
+<!-- source: internal/le/spec/design/admission.go -- Admit, OwedApprovalTrailer -->
 <!-- source: internal/le/spec/design/approve.go -- answerApprove, approve -->
-The main session presents the `## Design presentation` to Thomas. He runs,
-from his own terminal, `./le spec design approve spec <path> words "<what he
-said>"`. The terminal gate (`human.RequireAuthorization`) runs before anything
-is read, so an agent's call is refused with the command to hand him. The
-action then runs the check with the judge's approval owed and refuses while
-any problem stands. A spec in any Status is accepted, so a departure found
-during implementation can be approved. On a pass it writes the approval record
-and prints the next step: the main session sets Status to `ready`.
+The main session presents the `## Design presentation` to Thomas on screen and
+resolves any open choices (carrying on without blocking when Thomas is away, to
+present on return). Once `./le spec design check` passes and the independent
+`ze-design-judge` has recorded `approve` for the current design digest,
+`specdesign.Admit` admits the spec directly: the main session sets `Status` to
+`ready` and implements it without asking Thomas to run `./le spec design
+approve`. The next commit carrying the spec records a `Design-approved:`
+trailer from that judge verdict (`OwedApprovalTrailer`).
+
+`./le spec design approve spec <path> words "<what he said>"` remains available
+as a historical owner-terminal command (`human.RequireAuthorization`), and
+historical owner or carried approvals still satisfy `Admit`, but agents never
+stop to ask Thomas to run it.
 
 <!-- source: internal/le/spec/design/approval.go -- DesignDigest, subsystemsBody, withoutChoices -->
 The record binds the design digest: the SHA-256 of four sections, in order,

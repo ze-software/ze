@@ -260,7 +260,7 @@ start").
      while the spec's change set leaves a departed page untouched, and refuses a `departs` row
      his approval does not list. A departure the implementation finds that the table does not
      carry is not implemented: STOP and report it, because the design goes back to the judge
-     and to Thomas (`./le spec design approve` accepts an `in-progress` spec).
+     and to Thomas if it needs an owner ruling (`./le spec design check` and a fresh `ze-design-judge` `approve` verdict admit the updated design; no manual `./le spec design approve` command is required).
    - **Prepare the RFC proof records this phase owes, IN this phase (BLOCKING,
      `ai/rules/planning.md`, "Work Phases and the Review Loop").** For every
      `RFC requirement:` tagged unit the phase added, or whose behavior or claim it

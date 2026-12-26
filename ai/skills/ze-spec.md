@@ -426,28 +426,32 @@ Answer all three before presenting the gate. If any answer is "no", redesign.
 
 8. **Mandatory challenge:** Name the weakest part of this spec -- the section most likely to cause confusion or rework during implementation.
 9. **Present the design to Thomas yourself, whole:** the `## Design presentation`
-   as written (what changes, the before and after examples, the alternatives set
-   aside, every document departed from with its before and after), every owner
-   ruling and decision row it was checked against, and the choices left to him.
-   A subagent never presents a design.
-10. **GATE:** ASK user: "Ready to approve? The weakest part is [X] -- should we strengthen it?"
-    Iterate on feedback until approved. Record his answers in `### Choices for Thomas`;
-    that subsection is outside the digest, so recording them owes no new judgment.
-11. **Thomas approves from his own terminal.** Hand him the exact line:
-    `./le spec design approve spec <path> words "<what he said>"`. Never run it
-    yourself: the owner-terminal gate refuses an agent and prints the same
-    line. It re-runs the check, requires the judge's current approval, and
-    prints `approved ...` with the next step. While Thomas is recorded away
-    (`./le spec design away`), a judged fix spec under `plan/release/fixes/`
-    with no `departs` row needs no approval; any other spec waits for him
-    (`docs/contributing/spec-workflow.md`, "Design approval").
-    A later change that only adds rows for decisions he made (rows of a
-    page's `## Design decisions` section), or follows a rename on a page a
-    row quotes, is not put back to him: have `ze-design-judge` judge the new
-    text, then run `./le spec design carry spec <path>`. It refuses any
-    other change by name, and that change goes back to him.
-12. **Status transition:** only after the approval printed `approved`, edit the spec: set `Status` to `ready`, `Updated` to today. The write hook `writeSpecReady` refuses the edit without a matching approval, and always from a subagent. `./le spec design pending` lists every ready spec still waiting for him.
-13. Save the spec at its bucket path. Do not stage it: `git add` is banned as a direct call (`ai/rules/git-safety.md`), and `./le commit create` names the file instead; the commit that carries the spec writes its `Design-approved:` trailer.
+   as written (what changes, concrete configuration or API examples, a
+   high-level integration diagram, the before and after examples, the
+   alternatives set aside, every document departed from with its before and
+   after), every owner ruling and decision row it was checked against, and any
+   choices left to him. A subagent never presents a design.
+10. **GATE (only when open choices remain):** If `### Choices for Thomas` has
+    unanswered choices (or a design departs from documented design/rulings that
+    no RFC, owner ruling, or design fit already settles), ask Thomas those open
+    questions and name the weakest part of the spec ("The weakest part is [X]").
+    Record his answers in `### Choices for Thomas`; that subsection is outside
+    the digest, so recording them owes no new judgment. When Thomas is marked
+    away from keyboard (or when no open choice remains), carry on without
+    blocking and give him the high-level presentation when he returns.
+11. **No manual terminal-approval command is required.** Once open questions
+    are answered, `./le spec design check` passes, and the independent
+    `ze-design-judge` recorded `approve` for the current design digest, the
+    spec is admitted directly (`specdesign.Admit` / `ApprovedOrJudged`). Do NOT
+    ask Thomas to run `./le spec design approve`. (Historical owner approvals
+    and `./le spec design carry` remain supported only for specs carrying an
+    older manual approval record.)
+12. **Status transition:** once `./le spec design check` passes and
+    `ze-design-judge` recorded `approve` for this digest (and any open choices
+    are resolved), edit the spec directly: set `Status` to `ready`, `Updated`
+    to today. The write hook `writeSpecReady` accepts the judge-approved design
+    from the main session (never from a subagent).
+13. Save the spec at its bucket path. Do not stage it: `git add` is banned as a direct call (`ai/rules/git-safety.md`), and `./le commit create` names the file instead; the commit that carries the spec writes its `Design-approved:` trailer from the judge verdict.
 
 ---
 
@@ -463,4 +467,4 @@ Answer all three before presenting the gate. If any answer is "no", redesign.
 
 ## Done when
 
-Done when `./le spec design check` reports `ready to present`, Thomas approved the design from his terminal (`./le spec design approve`) or, while he is recorded away, the spec is a judged fix spec with no `departs` row, and the spec is saved at its bucket path with `Status` `ready` and `Updated` set to today.
+Done when `./le spec design check` reports `ready to present`, any open choices are resolved (or deferred for return-from-away presentation), the independent `ze-design-judge` recorded `approve` for the current design digest, and the spec is saved at its bucket path with `Status` `ready` and `Updated` set to today. No manual `./le spec design approve` terminal command is required.
