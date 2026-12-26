@@ -78,6 +78,33 @@ func (r *parentReqCtx) ReceiveReply(msg api.Message) error {
 			return r.ch.createErr
 		}
 		reply.SwIfIndex = r.ch.subIdx
+		if req, ok := r.req.(*interfaces.CreateVlanSubif); ok {
+			if r.ch.details == nil {
+				r.ch.details = make(map[interface_types.InterfaceIndex]interfaces.SwInterfaceDetails)
+			}
+			r.ch.details[r.ch.subIdx] = interfaces.SwInterfaceDetails{
+				SwIfIndex:      r.ch.subIdx,
+				SupSwIfIndex:   uint32(req.SwIfIndex),
+				Type:           interface_types.IF_API_TYPE_SUB,
+				SubOuterVlanID: uint16(req.VlanID),
+				InterfaceName:  fmt.Sprintf("xe0.%d", req.VlanID),
+			}
+		}
+	case *interfaces.SwInterfaceTagAddDelReply:
+		if req, ok := r.req.(*interfaces.SwInterfaceTagAddDel); ok {
+			if details, held := r.ch.details[req.SwIfIndex]; held {
+				if req.IsAdd {
+					details.Tag = req.Tag
+				} else {
+					details.Tag = ""
+				}
+				r.ch.details[req.SwIfIndex] = details
+			}
+		}
+	case *interfaces.DeleteSubifReply:
+		if req, ok := r.req.(*interfaces.DeleteSubif); ok {
+			delete(r.ch.details, req.SwIfIndex)
+		}
 	case *interfaces.SwInterfaceSetMtuReply:
 		return r.ch.swErr
 	case *interfaces.DeleteLoopbackReply:
@@ -107,12 +134,13 @@ func (r *parentReqCtx) ReceiveReply(msg api.Message) error {
 // link MTUs, admin up.
 func parentDetails(l3MTU uint32, linkMTU uint16) interfaces.SwInterfaceDetails {
 	return interfaces.SwInterfaceDetails{
-		SwIfIndex:    3,
-		SupSwIfIndex: 3,
-		Type:         interface_types.IF_API_TYPE_HARDWARE,
-		Flags:        interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
-		LinkMtu:      linkMTU,
-		Mtu:          []uint32{l3MTU, 0, 0, 0},
+		SwIfIndex:     3,
+		SupSwIfIndex:  3,
+		InterfaceName: "xe0",
+		Type:          interface_types.IF_API_TYPE_HARDWARE,
+		Flags:         interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+		LinkMtu:       linkMTU,
+		Mtu:           []uint32{l3MTU, 0, 0, 0},
 	}
 }
 

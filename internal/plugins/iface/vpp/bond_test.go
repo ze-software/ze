@@ -43,11 +43,14 @@ func (c *bondFakeChannel) SendRequest(msg api.Message) api.RequestCtx {
 
 func (c *bondFakeChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
 	c.requests = append(c.requests, msg)
-	switch msg.(type) {
+	switch dump := msg.(type) {
 	case *interfaces.SwInterfaceDump:
 		items := make([]api.Message, 0, len(c.swDetails))
 		for i := range c.swDetails {
 			d := c.swDetails[i]
+			if dump.SwIfIndex != ^interface_types.InterfaceIndex(0) && d.SwIfIndex != dump.SwIfIndex {
+				continue
+			}
 			items = append(items, &d)
 		}
 		return &bondFakeMultiCtx{items: items}
@@ -95,8 +98,37 @@ func (r *bondFakeReqCtx) ReceiveReply(reply api.Message) error {
 	switch out := reply.(type) {
 	case *bond.BondCreate2Reply:
 		out.SwIfIndex = r.ch.bondIdx
-	case *bond.BondDeleteReply, *bond.BondAddMemberReply, *bond.BondDetachMemberReply, *lcp.LcpItfPairAddDelReply,
-		*interfaces.SwInterfaceTagAddDelReply:
+	case *bond.BondDeleteReply:
+		if req, ok := r.req.(*bond.BondDelete); ok {
+			for i := range r.ch.swDetails {
+				if r.ch.swDetails[i].SwIfIndex == req.SwIfIndex {
+					r.ch.swDetails = append(r.ch.swDetails[:i], r.ch.swDetails[i+1:]...)
+					break
+				}
+			}
+		}
+	case *interfaces.SwInterfaceTagAddDelReply:
+		if req, ok := r.req.(*interfaces.SwInterfaceTagAddDel); ok {
+			updated := false
+			for i := range r.ch.swDetails {
+				if r.ch.swDetails[i].SwIfIndex == req.SwIfIndex {
+					if req.IsAdd {
+						r.ch.swDetails[i].Tag = req.Tag
+					} else {
+						r.ch.swDetails[i].Tag = ""
+					}
+					updated = true
+					break
+				}
+			}
+			if !updated && req.IsAdd {
+				r.ch.swDetails = append(r.ch.swDetails, interfaces.SwInterfaceDetails{
+					SwIfIndex: req.SwIfIndex,
+					Tag:       req.Tag,
+				})
+			}
+		}
+	case *bond.BondAddMemberReply, *bond.BondDetachMemberReply, *lcp.LcpItfPairAddDelReply:
 	default:
 		return fmt.Errorf("unexpected reply type %T", reply)
 	}

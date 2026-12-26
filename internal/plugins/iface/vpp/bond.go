@@ -44,6 +44,8 @@ func (b *vppBackendImpl) CreateBond(spec iface.BondSpec) error {
 	if err != nil {
 		return err
 	}
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
 	if err := b.ensureChannel(); err != nil {
 		return err
 	}
@@ -72,8 +74,10 @@ func (b *vppBackendImpl) CreateBond(spec iface.BondSpec) error {
 	}
 	b.names.Add(spec.Name, uint32(idx), vppName)
 	name := spec.Name
-	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteBond(name, idx) })
-	return b.finishCreate(name, iface.TypeBond, idx)
+	b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
+		return on.deleteBond(name, verified)
+	})
+	return b.finishCreateLocked(name, iface.TypeBond, idx)
 }
 
 // deleteBond deletes the bond at idx and forgets its members.
@@ -108,6 +112,12 @@ func (b *vppBackendImpl) BondAddMember(bondName, portName string, spec iface.Bon
 	if err := iface.ValidateIfaceName(portName); err != nil {
 		return fmt.Errorf("ifacevpp: bond add member: port: %w", err)
 	}
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	portIdx, _, err := b.resolveVerifiedLocked(portName)
+	if err != nil {
+		return fmt.Errorf("bond member %q: %w", portName, err)
+	}
 	paired, err := b.hasLCPHost(portName)
 	if err != nil {
 		return fmt.Errorf("bond member %q: %w", portName, err)
@@ -119,13 +129,9 @@ func (b *vppBackendImpl) BondAddMember(bondName, portName string, spec iface.Bon
 			"remove the LCP pair on "+portName+" before adding it to bond "+bondName,
 		)
 	}
-	bondIdx, err := b.resolveIndex(bondName)
+	bondIdx, _, err := b.resolveVerifiedLocked(bondName)
 	if err != nil {
 		return fmt.Errorf("bond %q: %w", bondName, err)
-	}
-	portIdx, err := b.resolveIndex(portName)
-	if err != nil {
-		return fmt.Errorf("bond member %q: %w", portName, err)
 	}
 	req := &bond.BondAddMember{
 		SwIfIndex:     portIdx,
@@ -149,7 +155,9 @@ func (b *vppBackendImpl) BondDelMember(portName string) error {
 	if err := iface.ValidateIfaceName(portName); err != nil {
 		return fmt.Errorf("ifacevpp: bond del member: %w", err)
 	}
-	portIdx, err := b.resolveIndex(portName)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	portIdx, _, err := b.resolveVerifiedLocked(portName)
 	if err != nil {
 		return fmt.Errorf("bond member %q: %w", portName, err)
 	}

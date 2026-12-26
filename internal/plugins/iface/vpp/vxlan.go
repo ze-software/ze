@@ -31,11 +31,15 @@ const vxlanMaxVNI = 16777215
 // vxlanDefaultPort is the IANA-assigned VXLAN UDP destination port (RFC 7348).
 const vxlanDefaultPort = 4789
 
-// createVxlanTunnel programs a vxlan_add_del_tunnel_v3. VNI is validated
+// createVxlanTunnelLocked programs a vxlan_add_del_tunnel_v3. VNI is validated
 // backend-side (1..16777215) as defense in depth behind the YANG range, and
-// the UDP destination port defaults to 4789 when the operator omits it.
-func (b *vppBackendImpl) createVxlanTunnel(spec iface.TunnelSpec) error {
-	if !spec.VNISet || spec.VNI == 0 {
+// the UDP destination port defaults to 4789 when the operator omits it. The
+// caller MUST hold opMu.
+func (b *vppBackendImpl) createVxlanTunnelLocked(spec iface.TunnelSpec) error {
+	if !spec.VNISet {
+		return fmt.Errorf("ifacevpp: vxlan %q: vni is required (1..%d)", spec.Name, vxlanMaxVNI)
+	}
+	if spec.VNI == 0 {
 		return fmt.Errorf("ifacevpp: vxlan %q: vni is required (1..%d)", spec.Name, vxlanMaxVNI)
 	}
 	if spec.VNI > vxlanMaxVNI {
@@ -45,7 +49,7 @@ func (b *vppBackendImpl) createVxlanTunnel(spec iface.TunnelSpec) error {
 	if err != nil {
 		return err
 	}
-	kept, err := b.keepTunnel(&spec, src, dst)
+	kept, err := b.keepTunnelLocked(&spec, src, dst)
 	if err != nil {
 		return err
 	}
@@ -75,10 +79,13 @@ func (b *vppBackendImpl) createVxlanTunnel(spec iface.TunnelSpec) error {
 	b.names.Add(spec.Name, uint32(reply.SwIfIndex), spec.Name)
 	del := *req
 	del.IsAdd = false
-	del.Instance = uint32(reply.SwIfIndex)
 	name := spec.Name
-	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteVxlan(name, &del) })
-	return b.finishCreate(name, spec.Kind.String(), reply.SwIfIndex)
+	b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
+		d := del
+		d.Instance = uint32(verified)
+		return on.deleteVxlan(name, &d)
+	})
+	return b.finishCreateLocked(name, spec.Kind.String(), reply.SwIfIndex)
 }
 
 // vxlanDecapNext answers the number by which the VXLAN input node of the family

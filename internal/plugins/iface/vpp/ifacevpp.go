@@ -32,6 +32,7 @@ import (
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/component/vpp/incarnation"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -83,16 +84,27 @@ type vppBackendImpl struct {
 
 // backendState is what every handle on one backend shares.
 type backendState struct {
+	// opMu serializes mutating, querying-by-name, and deleting VPP interface
+	// operations across resolveVerifiedLocked and the follow-up RPC so no two
+	// Ze operations can race on a reused sw_if_index.
+	//
+	// Strict lock order (outermost to innermost):
+	//   opMu -> ensureChannel (chMu, namesMu) -> {addressMu, inputMu, qosMu} ->
+	//   {hostSides.mu, bondMu, mirMu, delMu, wgRoutes.mu} -> monMu ->
+	//   publicationMu -> names.mu.
+	// opMu MUST NOT be acquired inside monitor.handleEvent, StartMonitor,
+	// StopMonitor, nameMap.mu, or hostSideState.mu.
+	opMu sync.Mutex
+
 	// chMu guards the channel of the shared handle, chReady, closed and
 	// firstGeneration.
 	chMu sync.Mutex
 	// qosMu serializes installVLANQoS and clearNewVLANQoS, which each send
-	// several requests (R-17). Taken after resolveIndex.
+	// several requests (R-17). Taken after resolveVerifiedLocked.
 	qosMu sync.Mutex
-	// inputMu serializes DeleteInterface, ReplaceMPLSInput and ReplaceIPv4RPF.
-	// Each reads what VPP has turned on and then changes it, and an operator's
-	// delete can run beside an apply: a read made stale in between leaves a
-	// count on a freed index, or takes one below zero. Never taken under qosMu.
+	// inputMu serializes DeleteInterface, ReplaceMPLSInput, ReplaceIPv4RPF,
+	// and clearNewInputFeaturesLocked. Each reads what VPP has turned on and
+	// then changes it. Never taken under qosMu.
 	inputMu sync.Mutex
 	chReady bool // ch acquired (may be nil in tests that inject directly)
 	closed  bool // Close ran
@@ -159,10 +171,11 @@ type backendState struct {
 	wgRoutes wireguardRouteState
 }
 
-// deleter deletes one interface through the handle it is given. It outlives the
-// commit that recorded it, so it MUST NOT capture a handle: the view of that
-// commit is closed when the interface is deleted.
-type deleter func(on *vppBackendImpl) error
+// deleter deletes one interface through the handle and verified sw_if_index
+// it is given. It outlives the commit that recorded it, so it MUST NOT capture
+// a handle or a raw sw_if_index: the view of that commit is closed when the
+// interface is deleted, and resolveVerifiedLocked supplies the verified index.
+type deleter func(on *vppBackendImpl, idx interface_types.InterfaceIndex) error
 
 // recordDeleter registers a kind-specific teardown closure for a created
 // netdev. Lazily initializes the map so tests that construct vppBackendImpl
@@ -374,21 +387,141 @@ func errNotSupported(method string) error {
 	return fmt.Errorf("ifacevpp: %s not supported on VPP backend", method)
 }
 
-// resolveIndex looks up the VPP SwIfIndex for a ze interface name. It also
-// acts as the lazy-channel tripwire for every method that resolves a name
-// before calling VPP: if the channel is not yet up, operations fail fast
-// with a clear error instead of deref-ing a nil channel.
-func (b *vppBackendImpl) resolveIndex(name string) (interface_types.InterfaceIndex, error) {
+// resolveVerified acquires opMu and verifies that name's cached sw_if_index
+// still names the expected interface in VPP.
+func (b *vppBackendImpl) resolveVerified(name string) (interface_types.InterfaceIndex, error) {
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	idx, _, err := b.resolveVerifiedLocked(name)
+	return idx, err
+}
+
+// resolveVerifiedLocked looks up the VPP SwIfIndex for name and verifies its
+// identity against a live SwInterfaceDump(idx) before returning. It also acts
+// as the lazy-channel tripwire for every method that resolves a name before
+// calling VPP.
+//
+// If VPP reports no interface at idx (missed external delete), the stale
+// mapping is evicted and an error wrapping iface.ErrInterfaceNotFound is
+// returned. If VPP reports a different occupant at idx (sw_if_index reuse),
+// only the stale name mapping is evicted (preserving any live occupant at
+// idx) and a structured *opererr.Error wrapping iface.ErrStaleInterfaceIndex
+// is returned without sending any mutating RPC.
+//
+// The caller MUST hold opMu and MUST NOT hold inputMu, qosMu, or addressMu.
+func (b *vppBackendImpl) resolveVerifiedLocked(name string) (interface_types.InterfaceIndex, *interfaces.SwInterfaceDetails, error) {
 	if err := b.ensureChannel(); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	if idx, ok := b.names.lookupIndex(name); ok {
-		return interface_types.InterfaceIndex(idx), nil
+	idxRaw, ok := b.names.lookupIndex(name)
+	lookedUpByNative := false
+	if !ok {
+		idxRaw, ok = b.names.lookupNativeIndex(name)
+		lookedUpByNative = ok
 	}
-	if idx, ok := b.names.lookupNativeIndex(name); ok {
-		return interface_types.InterfaceIndex(idx), nil
+	if !ok {
+		return 0, nil, fmt.Errorf("ifacevpp: unknown interface %q: %w", name, iface.ErrInterfaceNotFound)
 	}
-	return 0, fmt.Errorf("ifacevpp: unknown interface %q", name)
+	idx := interface_types.InterfaceIndex(idxRaw)
+	expectedZeName := name
+	if lookedUpByNative {
+		if logical, known := b.names.lookupName(idxRaw); known {
+			expectedZeName = logical
+		}
+	}
+	details, present, err := b.dumpByIndexOptional(idx)
+	if err != nil {
+		return 0, nil, err
+	}
+	if !present {
+		b.evictMissingLocked(expectedZeName, idx)
+		return 0, nil, fmt.Errorf("ifacevpp: interface %q (sw_if_index %d) is no longer present in VPP: %w", name, idx, iface.ErrInterfaceNotFound)
+	}
+	if !b.matchesOccupant(expectedZeName, details) {
+		b.evictStaleNameLocked(expectedZeName, idx)
+		return 0, nil, staleIndexError(name, idx, details)
+	}
+	return idx, details, nil
+}
+
+// matchesOccupant reports whether details from SwInterfaceDump(idx) still
+// identifies the interface Ze recorded under expectedZeName.
+func (b *vppBackendImpl) matchesOccupant(expectedZeName string, details *interfaces.SwInterfaceDetails) bool {
+	tagName, ours := madeName(details.Tag)
+	if b.madeByZe(expectedZeName) {
+		if !ours {
+			return false
+		}
+		return tagName == expectedZeName
+	}
+	if ours {
+		return false
+	}
+	return trimCString(details.InterfaceName) == expectedZeName
+}
+
+// evictMissingLocked drops all cached state for an interface whose sw_if_index
+// is confirmed absent from VPP.
+func (b *vppBackendImpl) evictMissingLocked(zeName string, idx interface_types.InterfaceIndex) {
+	b.names.evictNameOnly(zeName, uint32(idx))
+	b.delMu.Lock()
+	delete(b.deleters, zeName)
+	delete(b.made, zeName)
+	b.delMu.Unlock()
+	b.hostSides.forget(idx)
+}
+
+// evictStaleNameLocked drops only the stale zeName mapping and its Ze-creation
+// metadata after VPP reassigned idx to another interface, preserving any live
+// occupant registered under toName[idx].
+func (b *vppBackendImpl) evictStaleNameLocked(zeName string, idx interface_types.InterfaceIndex) {
+	b.names.evictNameOnly(zeName, uint32(idx))
+	b.delMu.Lock()
+	delete(b.deleters, zeName)
+	delete(b.made, zeName)
+	b.delMu.Unlock()
+}
+
+// evictStaleAtLiveIndex evicts any cached name pointing at idx whose identity
+// does not match the live VPP interface details, without disturbing a matching
+// live occupant. Safe to call from monitor.handleEvent without opMu.
+func (b *vppBackendImpl) evictStaleAtLiveIndex(idx interface_types.InterfaceIndex, details *interfaces.SwInterfaceDetails) {
+	for _, cached := range b.names.namesAtIndex(uint32(idx)) {
+		if b.matchesOccupant(cached, details) {
+			continue
+		}
+		b.evictStaleNameLocked(cached, idx)
+	}
+}
+
+// describeOccupant formats the live VPP interface currently occupying a reused
+// sw_if_index for operator error text.
+func describeOccupant(details *interfaces.SwInterfaceDetails) string {
+	vppName := trimCString(details.InterfaceName)
+	tag := trimCString(details.Tag)
+	var tb textbuf.Buffer
+	if vppName == "" {
+		tb.Str("unnamed interface")
+	} else {
+		tb.Quoted(vppName)
+	}
+	if tag != "" {
+		tb.Str(" (tag ").Quoted(tag).Byte(')')
+	}
+	return tb.String()
+}
+
+// staleIndexError builds a structured operator error wrapping
+// iface.ErrStaleInterfaceIndex when VPP reused idx for another interface.
+func staleIndexError(name string, idx interface_types.InterfaceIndex, details *interfaces.SwInterfaceDetails) error {
+	var problem textbuf.Buffer
+	problem.Str("interface ").Quoted(name).Str(" cached at VPP sw_if_index ").Int(int64(idx)).
+		Str(" now belongs to ").Str(describeOccupant(details))
+	var why textbuf.Buffer
+	why.Str("VPP reused sw_if_index ").Int(int64(idx)).
+		Str(" after an out-of-band interface change, so operating on it would modify the wrong live interface")
+	return opererr.Wrap(iface.ErrStaleInterfaceIndex, problem.String(), why.String(),
+		"ze show interface; commit")
 }
 
 // HoldsUnlisted reports whether name is a bridge domain, which no interface read shows.
@@ -412,6 +545,8 @@ func (b *vppBackendImpl) resolveBridgeDomain(name string) (uint32, error) {
 // --- Interface lifecycle ---
 
 func (b *vppBackendImpl) CreateDummy(name string) error {
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
 	if err := b.ensureChannel(); err != nil {
 		return err
 	}
@@ -433,7 +568,7 @@ func (b *vppBackendImpl) CreateDummy(name string) error {
 		return fmt.Errorf("ifacevpp: CreateLoopback retval=%d", reply.Retval)
 	}
 	b.names.Add(name, uint32(reply.SwIfIndex), name)
-	return b.finishCreate(name, iface.TypeDummy, reply.SwIfIndex)
+	return b.finishCreateLocked(name, iface.TypeDummy, reply.SwIfIndex)
 }
 
 func (b *vppBackendImpl) CreateVeth(_, _ string) error {
@@ -441,6 +576,8 @@ func (b *vppBackendImpl) CreateVeth(_, _ string) error {
 }
 
 func (b *vppBackendImpl) CreateBridge(name string) error {
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
 	if err := b.ensureChannel(); err != nil {
 		return err
 	}
@@ -460,6 +597,9 @@ func (b *vppBackendImpl) CreateBridge(name string) error {
 	}
 	if reply.Retval != 0 {
 		return fmt.Errorf("ifacevpp: BridgeDomainAddDelV2 retval=%d", reply.Retval)
+	}
+	if b.bridgeDomains == nil {
+		b.bridgeDomains = make(map[string]uint32)
 	}
 	b.bridgeDomains[name] = bdID
 	return nil
@@ -496,7 +636,10 @@ func errOwnedDeviceRefused(kind, name, why string) error {
 }
 
 func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
-	if spec.VLANID < 1 || spec.VLANID > 4094 {
+	if spec.VLANID < 1 {
+		return fmt.Errorf("ifacevpp: VLAN ID %d out of range (1-4094)", spec.VLANID)
+	}
+	if spec.VLANID > 4094 {
 		return fmt.Errorf("ifacevpp: VLAN ID %d out of range (1-4094)", spec.VLANID)
 	}
 	for pcp, prio := range spec.IngressQoSMap {
@@ -504,7 +647,9 @@ func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
 			return fmt.Errorf("ifacevpp: ingress qos map pcp %d -> priority %d: VPP only supports identity mapping", pcp, prio)
 		}
 	}
-	parentIdx, err := b.resolveIndex(spec.Parent)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	parentIdx, _, err := b.resolveVerifiedLocked(spec.Parent)
 	if err != nil {
 		return err
 	}
@@ -518,7 +663,7 @@ func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
 		var refused api.VPPApiError
 		if errors.As(err, &refused) && refused == api.VLAN_ALREADY_EXISTS {
-			if adoptErr := b.adoptVLANMTU(parentIdx, subName); adoptErr != nil {
+			if adoptErr := b.adoptVLANMTULocked(parentIdx, subName); adoptErr != nil {
 				return errors.Join(fmt.Errorf("ifacevpp: CreateVlanSubif: %w", err), adoptErr)
 			}
 		}
@@ -528,32 +673,43 @@ func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
 		return fmt.Errorf("ifacevpp: CreateVlanSubif retval=%d", reply.Retval)
 	}
 	subIdx := reply.SwIfIndex
+	// Record identity, stamp the "ze:" tag, and scrub any stale per-index input
+	// features BEFORE MTU, QoS, SetAdminUp, or any error-path DeleteInterface
+	// so every subsequent resolveVerifiedLocked check succeeds.
 	b.names.Add(subName, uint32(subIdx), subName)
+	b.recordMade(subName)
+	if err := b.tagCreatedLocked(subName, subIdx); err != nil {
+		return errors.Join(fmt.Errorf("ifacevpp: record the name of %q in VPP: %w", subName, err), b.deleteUntaggedCreatedLocked(subName, subIdx))
+	}
+	if err := b.clearNewInputFeaturesLocked(subIdx); err != nil {
+		return errors.Join(fmt.Errorf("%s input features: %w", subName, err), b.deleteInterfaceLocked(subName))
+	}
 	if err := b.inheritParentMTU(parentIdx, subIdx); err != nil {
 		// The caller reads a failed create whose interface exists as one that
 		// already existed, so a sub-interface left behind here would keep the
 		// MTU VPP reads as 9000 with nothing recorded to remove it.
-		return errors.Join(fmt.Errorf("ifacevpp: %s mtu: %w", subName, err), b.DeleteInterface(subName))
+		return errors.Join(fmt.Errorf("%s mtu: %w", subName, err), b.deleteInterfaceLocked(subName))
 	}
 
 	if err := b.clearNewVLANQoS(subIdx); err != nil {
-		return errors.Join(fmt.Errorf("ifacevpp: %s qos: %w", subName, err), b.DeleteInterface(subName))
+		return errors.Join(fmt.Errorf("ifacevpp: %s qos: %w", subName, err), b.deleteInterfaceLocked(subName))
 	}
 	if len(spec.IngressQoSMap) > 0 || len(spec.EgressQoSMap) > 0 {
 		if err := b.installVLANQoS(subIdx, spec.IngressQoSMap, spec.EgressQoSMap); err != nil {
 			// Deleted for the reason the MTU step above deletes it: left
 			// behind, the existing interface would turn the failed create
 			// into a green commit with the QoS maps not applied.
-			return errors.Join(fmt.Errorf("ifacevpp: %s qos: %w", subName, err), b.DeleteInterface(subName))
+			return errors.Join(fmt.Errorf("ifacevpp: %s qos: %w", subName, err), b.deleteInterfaceLocked(subName))
 		}
 	}
 	// VPP makes a sub-interface admin down, and drops what arrives for it. The caller has a VLAN
 	// that is up, as from the Linux backend. It is up before it gets a Linux device, because VPP
 	// gives that device the state of the interface when it makes it.
-	if err := b.SetAdminUp(subName); err != nil {
-		return errors.Join(fmt.Errorf("vlan %s: %w", subName, err), b.DeleteInterface(subName))
+	if err := b.setAdminUpLocked(subName); err != nil {
+		return errors.Join(fmt.Errorf("vlan %s: %w", subName, err), b.deleteInterfaceLocked(subName))
 	}
-	return b.finishCreate(subName, "vlan", subIdx)
+	b.emitCreated(subName, "vlan", subIdx)
+	return nil
 }
 
 func (b *vppBackendImpl) CreateXFRM(_ iface.XFRMSpec) error {
@@ -574,7 +730,9 @@ func (b *vppBackendImpl) AddAddress(ifaceName, cidr string) error {
 	if err != nil {
 		return fmt.Errorf("ifacevpp: invalid CIDR %q: %w", cidr, err)
 	}
-	idx, err := b.resolveIndex(ifaceName)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	idx, _, err := b.resolveVerifiedLocked(ifaceName)
 	if err != nil {
 		return err
 	}
@@ -595,7 +753,9 @@ func (b *vppBackendImpl) RemoveAddress(ifaceName, cidr string) error {
 	if err != nil {
 		return fmt.Errorf("ifacevpp: invalid CIDR %q: %w", cidr, err)
 	}
-	idx, err := b.resolveIndex(ifaceName)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	idx, _, err := b.resolveVerifiedLocked(ifaceName)
 	if err != nil {
 		return err
 	}
@@ -666,39 +826,46 @@ func (b *vppBackendImpl) ListRoutes(_, _ string) ([]iface.RouteInfo, error) {
 // --- Link state ---
 
 func (b *vppBackendImpl) SetAdminUp(ifaceName string) error {
-	idx, err := b.resolveIndex(ifaceName)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	return b.setAdminUpLocked(ifaceName)
+}
+
+func (b *vppBackendImpl) setAdminUpLocked(ifaceName string) error {
+	idx, _, err := b.resolveVerifiedLocked(ifaceName)
 	if err != nil {
 		return err
 	}
-	req := &interfaces.SwInterfaceSetFlags{
-		SwIfIndex: idx,
-		Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
-	}
-	reply := &interfaces.SwInterfaceSetFlagsReply{}
-	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("ifacevpp: SetAdminUp: %w", err)
-	}
-	if reply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: SetAdminUp retval=%d", reply.Retval)
-	}
-	return nil
+	return b.setAdminFlagsLocked("SetAdminUp", idx, interface_types.IF_STATUS_API_FLAG_ADMIN_UP)
 }
 
 func (b *vppBackendImpl) SetAdminDown(ifaceName string) error {
-	idx, err := b.resolveIndex(ifaceName)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	return b.setAdminDownLocked(ifaceName)
+}
+
+func (b *vppBackendImpl) setAdminDownLocked(ifaceName string) error {
+	idx, _, err := b.resolveVerifiedLocked(ifaceName)
 	if err != nil {
 		return err
 	}
+	return b.setAdminFlagsLocked("SetAdminDown", idx, 0)
+}
+
+// setAdminFlagsLocked sends SwInterfaceSetFlags for an already-verified idx.
+// The caller MUST hold opMu.
+func (b *vppBackendImpl) setAdminFlagsLocked(op string, idx interface_types.InterfaceIndex, flags interface_types.IfStatusFlags) error {
 	req := &interfaces.SwInterfaceSetFlags{
 		SwIfIndex: idx,
-		Flags:     0,
+		Flags:     flags,
 	}
 	reply := &interfaces.SwInterfaceSetFlagsReply{}
 	if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-		return fmt.Errorf("ifacevpp: SetAdminDown: %w", err)
+		return fmt.Errorf("ifacevpp: %s: %w", op, err)
 	}
 	if reply.Retval != 0 {
-		return fmt.Errorf("ifacevpp: SetAdminDown retval=%d", reply.Retval)
+		return fmt.Errorf("ifacevpp: %s retval=%d", op, reply.Retval)
 	}
 	return nil
 }
@@ -726,13 +893,15 @@ func (b *vppBackendImpl) GetStats(name string) (*iface.InterfaceStats, error) {
 // truly clears the counters, so we return nil on success and the dispatch
 // layer skips the baseline path.
 func (b *vppBackendImpl) ResetCounters(name string) error {
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
 	req := &interfaces.SwInterfaceClearStats{SwIfIndex: allSwIfIndex}
 	if name == "" {
 		if err := b.ensureChannel(); err != nil {
 			return err
 		}
 	} else {
-		idx, err := b.resolveIndex(name)
+		idx, _, err := b.resolveVerifiedLocked(name)
 		if err != nil {
 			return err
 		}
@@ -754,11 +923,13 @@ func (b *vppBackendImpl) BridgeAddPort(bridgeName, portName string) error {
 	if err := b.refuseIfBondMember(portName, "bridge member"); err != nil {
 		return err
 	}
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
 	bdID, err := b.resolveBridgeDomain(bridgeName)
 	if err != nil {
 		return err
 	}
-	portIdx, err := b.resolveIndex(portName)
+	portIdx, _, err := b.resolveVerifiedLocked(portName)
 	if err != nil {
 		return err
 	}
@@ -778,7 +949,9 @@ func (b *vppBackendImpl) BridgeAddPort(bridgeName, portName string) error {
 }
 
 func (b *vppBackendImpl) BridgeDelPort(portName string) error {
-	portIdx, err := b.resolveIndex(portName)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	portIdx, _, err := b.resolveVerifiedLocked(portName)
 	if err != nil {
 		return err
 	}

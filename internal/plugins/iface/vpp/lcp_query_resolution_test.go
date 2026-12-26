@@ -100,9 +100,11 @@ func TestGetLinkLearnsActualNameForLCP(t *testing.T) {
 	withLCPSettings(t, vppcomp.LCPSettings{Enabled: true, Netns: "dataplane"})
 	channel := addressTestChannel()
 	channel.details[0].InterfaceName = asciiName("loop1.100")
+	channel.details[0].Tag = asciiName(madeTagPrefix + "logical.100")
 	b := &vppBackendImpl{ch: channel, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	b.names.Add("logical.100", 10, "logical.100")
+	b.recordMade("logical.100")
 	info, err := b.GetLink("logical.100")
 	if err != nil {
 		t.Fatal(err)

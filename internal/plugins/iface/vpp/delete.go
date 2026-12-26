@@ -16,50 +16,79 @@ import (
 	"go.fd.io/govpp/binapi/urpf"
 )
 
-// DeleteInterface deletes name from VPP, with the state VPP would otherwise
-// keep for its index and apply to the next interface given that index.
+// DeleteInterface deletes name from VPP, verifying its sw_if_index identity
+// first and releasing the per-index state VPP would otherwise keep for the
+// next interface given that index.
 func (b *vppBackendImpl) DeleteInterface(name string) error {
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	return b.deleteInterfaceLocked(name)
+}
+
+// deleteInterfaceLocked verifies name's identity in VPP and deletes it under
+// inputMu. The caller MUST hold opMu and MUST NOT hold inputMu.
+func (b *vppBackendImpl) deleteInterfaceLocked(name string) error {
+	idx, _, err := b.resolveVerifiedLocked(name)
+	if err != nil {
+		return err
+	}
 	b.inputMu.Lock()
 	defer b.inputMu.Unlock()
-	idx, resolveErr := b.resolveIndex(name)
-	restore := func() error { return nil }
-	var subs []interface_types.InterfaceIndex
-	if resolveErr == nil {
-		var err error
-		if subs, err = b.subInterfacesOf(name, idx); err != nil {
-			return fmt.Errorf("delete %s: %w", name, err)
-		}
-		if restore, err = b.releaseInputFeatures(idx); err != nil {
-			return fmt.Errorf("delete %s: %w", name, err)
-		}
-		// A delete that fails gives the routes to WireGuard peers back too.
-		restoreFeatures := restore
-		restore = func() error {
-			return errors.Join(restoreFeatures(), b.settleWireguardRoutes(name, idx))
-		}
-		if err := b.withdrawWireguardRoutes(name, idx, everyRoute); err != nil {
-			return errors.Join(fmt.Errorf("delete %s: %w", name, err), restore())
-		}
+	return b.deleteAtIndexLocked(name, idx)
+}
+
+// deleteUntaggedCreatedLocked tears down a freshly created interface whose
+// initial SwInterfaceTagAddDel failed. Because VPP never stored the "ze:" tag,
+// resolveVerifiedLocked cannot verify by tag; the caller MUST hold opMu and
+// pass the idx returned by the just-completed create RPC.
+func (b *vppBackendImpl) deleteUntaggedCreatedLocked(name string, idx interface_types.InterfaceIndex) error {
+	b.inputMu.Lock()
+	defer b.inputMu.Unlock()
+	return b.deleteAtIndexLocked(name, idx)
+}
+
+// deleteAtIndexLocked releases per-index input features, WireGuard peer
+// routes, and LCP pairs for idx, deletes idx using its verified kind-specific
+// deleter (or generic subif/loopback delete), forgets the index, and
+// synchronously clears monitor-retained addresses for idx and its sub-interfaces.
+// The caller MUST hold opMu and inputMu.
+func (b *vppBackendImpl) deleteAtIndexLocked(name string, idx interface_types.InterfaceIndex) error {
+	subs, err := b.subInterfacesOf(name, idx)
+	if err != nil {
+		return fmt.Errorf("delete %s: %w", name, err)
+	}
+	restoreFeatures, err := b.releaseInputFeatures(idx)
+	if err != nil {
+		return fmt.Errorf("delete %s: %w", name, err)
+	}
+	// A delete that fails gives the routes to WireGuard peers back too.
+	restore := func() error {
+		return errors.Join(restoreFeatures(), b.settleWireguardRoutes(name, idx))
+	}
+	if err := b.withdrawWireguardRoutes(name, idx, everyRoute); err != nil {
+		return errors.Join(fmt.Errorf("delete %s: %w", name, err), restore())
 	}
 	// The LCP pair goes after the release, because linux-cp turns MPLS input
 	// off on the pair's TAP only while the pair exists, and VPP keeps the
 	// TAP's count by index too. It goes before the interface, whose index it
-	// references. removePairs does nothing when VPP holds no pair Ze made.
-	pairs, err := b.removePairs(name, subs)
+	// references. removePairsLocked does nothing when VPP holds no pair Ze made.
+	pairs, err := b.removePairsLocked(name, subs)
 	if err != nil {
 		return errors.Join(err, restore())
 	}
-	if err := b.deleteByKind(name, idx, resolveErr); err != nil {
+	if err := b.deleteByKindLocked(name, idx); err != nil {
 		// The interface stays, so it MUST keep its source check: VPP refuses
 		// the delete of a physical port, which an operator can ask for. The
 		// pairs come back first, so linux-cp copies the restored MPLS input
 		// to each new TAP.
-		return errors.Join(err, b.restorePairs(pairs), restore())
+		return errors.Join(err, b.restorePairsLocked(pairs), restore())
 	}
-	if resolveErr == nil {
-		b.untrackWireguard(idx)
-		b.forgetDeleted(idx, subs)
+	b.untrackWireguard(idx)
+	b.forgetDeleted(idx, subs)
+	for _, sub := range subs {
+		b.clearMonitorAddresses(sub)
 	}
+	b.clearMonitorAddresses(idx)
 	return nil
 }
 
@@ -70,13 +99,14 @@ type removedPair struct {
 	wasUp bool
 }
 
-// removePairs removes the pairs Ze made for the interface called name and for
-// its sub-interfaces at subs. It answers them in the order they went, for
-// restorePairs. A call that returns an error has already brought them back.
+// removePairsLocked removes the pairs Ze made for the interface called name
+// and for its sub-interfaces at subs. It answers them in the order they went,
+// for restorePairsLocked. A call that returns an error has already brought
+// them back. The caller MUST hold opMu.
 //
 // The pair of a VLAN goes first. Linux deletes the device of a VLAN with the TAP
 // of its parent, and linux-nl then deletes the VLAN in VPP.
-func (b *vppBackendImpl) removePairs(name string, subs []interface_types.InterfaceIndex) ([]removedPair, error) {
+func (b *vppBackendImpl) removePairsLocked(name string, subs []interface_types.InterfaceIndex) ([]removedPair, error) {
 	names := make([]string, 0, len(subs)+1)
 	for _, sub := range subs {
 		// Ze made no pair for a sub-interface it has no name for.
@@ -88,9 +118,9 @@ func (b *vppBackendImpl) removePairs(name string, subs []interface_types.Interfa
 
 	gone := make([]removedPair, 0, len(names))
 	for _, paired := range names {
-		removed, ok, err := b.removePair(paired)
+		removed, ok, err := b.removePairLocked(paired, false)
 		if err != nil {
-			return nil, errors.Join(err, b.restorePairs(gone))
+			return nil, errors.Join(err, b.restorePairsLocked(gone))
 		}
 		if ok {
 			gone = append(gone, removed)
@@ -99,37 +129,32 @@ func (b *vppBackendImpl) removePairs(name string, subs []interface_types.Interfa
 	return gone, nil
 }
 
-// restorePairs makes the pairs removePairs answered again, the last one first:
-// the device of a VLAN is on the TAP of its parent.
-func (b *vppBackendImpl) restorePairs(gone []removedPair) error {
+// restorePairsLocked makes the pairs removePairsLocked answered again, the
+// last one first: the device of a VLAN is on the TAP of its parent. The caller
+// MUST hold opMu.
+func (b *vppBackendImpl) restorePairsLocked(gone []removedPair) error {
 	errs := make([]error, 0, len(gone))
 	for i := range slices.Backward(gone) {
-		errs = append(errs, b.restorePair(&gone[i]))
+		errs = append(errs, b.restorePairLocked(&gone[i]))
 	}
 	return errors.Join(errs...)
 }
 
-// deleteByKind sends the delete message of name's kind. idx is its index, and
-// means nothing when resolveErr says the name map does not hold the name.
-func (b *vppBackendImpl) deleteByKind(name string, idx interface_types.InterfaceIndex, resolveErr error) error {
-	// Kind-specific teardown (tunnel, VXLAN, WireGuard, LCP) recorded at
+// deleteByKindLocked sends the delete message of name's kind for the verified
+// sw_if_index idx. The caller MUST hold opMu and inputMu.
+func (b *vppBackendImpl) deleteByKindLocked(name string, idx interface_types.InterfaceIndex) error {
+	// Kind-specific teardown (tunnel, VXLAN, WireGuard, bond) recorded at
 	// create time takes precedence: VPP has no generic delete-interface, so
-	// each netdev family is torn down with its own message. It carries its own
-	// index, so it runs for a name the map no longer holds too.
+	// each netdev family is torn down with its own message using the verified
+	// idx from resolveVerifiedLocked.
 	if fn, ok := b.takeDeleter(name); ok {
-		err := b.ensureChannel()
-		if err == nil {
-			err = fn(b)
-		}
+		err := fn(b, idx)
 		if err != nil {
 			// The interface can still be there, and no other message deletes it:
 			// the undo of a commit, or the next one, needs this deleter again.
 			b.recordDeleter(name, fn)
 		}
 		return err
-	}
-	if resolveErr != nil {
-		return resolveErr
 	}
 	// The sub-interface delete goes first because it is the one that refuses
 	// the wrong kind. delete_loopback resolves a sub-interface to its parent's
@@ -234,4 +259,42 @@ func (b *vppBackendImpl) releaseInputFeatures(idx interface_types.InterfaceIndex
 		undo = append(undo, func() error { return b.urpfUpdate(check.SwIfIndex, check.Mode) })
 	}
 	return restore, nil
+}
+
+// clearNewInputFeaturesLocked scrubs residual MPLS input enable counts and
+// IPv4 receive uRPF state that VPP may still hold on a newly allocated
+// sw_if_index after an out-of-band delete or prior crash.
+//
+// It queries live VPP state first (mpls_interface_dump and
+// urpf_interface_dump) and sends disable RPCs only when VPP reports idx
+// enabled, avoiding blind disables on clean count-zero indices. The caller
+// MUST hold opMu and have already called ensureChannel.
+func (b *vppBackendImpl) clearNewInputFeaturesLocked(idx interface_types.InterfaceIndex) error {
+	b.inputMu.Lock()
+	defer b.inputMu.Unlock()
+	labeled, err := b.mplsEnabledInterfaces()
+	if err != nil {
+		return err
+	}
+	if slices.Contains(labeled, idx) {
+		if err := b.setMPLSInput(idx, false); err != nil {
+			return err
+		}
+	}
+	// A VPP without the urpf plugin holds no source check to scrub.
+	if b.urpfAvailable() == nil {
+		checked, err := b.urpfInstalledIPv4()
+		if err != nil {
+			return err
+		}
+		for _, row := range checked {
+			if row.SwIfIndex == idx {
+				if err := b.urpfUpdate(idx, urpf.URPF_API_MODE_OFF); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
+	return nil
 }

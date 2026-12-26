@@ -203,6 +203,15 @@ func (r *deleteVPPReq) ReceiveReply(msg api.Message) error {
 			link.Flags = req.Flags
 			c.links[req.SwIfIndex] = link
 		}
+	case *interfaces.SwInterfaceTagAddDel:
+		if link, held := c.links[req.SwIfIndex]; held {
+			if req.IsAdd {
+				link.Tag = req.Tag
+			} else {
+				link.Tag = ""
+			}
+			c.links[req.SwIfIndex] = link
+		}
 	case *lcp.LcpItfPairAddDel:
 		if c.onPairDel != nil && !req.IsAdd {
 			c.onPairDel(req.SwIfIndex)

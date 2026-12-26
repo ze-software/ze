@@ -64,9 +64,9 @@ func newPairVPP(t *testing.T, settings vppcomp.LCPSettings) (*pairVPP, *vppBacke
 	vpp.swDetails = []interfaces.SwInterfaceDetails{
 		{SwIfIndex: pairPort, SupSwIfIndex: uint32(pairPort), InterfaceName: "eth0", InterfaceDevType: "dpdk"},
 		{SwIfIndex: pairVLAN, SupSwIfIndex: uint32(pairPort), InterfaceName: "eth0.100", Type: interface_types.IF_API_TYPE_SUB},
-		{SwIfIndex: pairDummy, SupSwIfIndex: uint32(pairDummy), InterfaceName: "loop0", InterfaceDevType: vppDevClassLoopback},
-		{SwIfIndex: pairBond, SupSwIfIndex: uint32(pairBond), InterfaceName: "BondEthernet0", InterfaceDevType: iface.TypeBond},
-		{SwIfIndex: pairTunnel, SupSwIfIndex: uint32(pairTunnel), InterfaceName: "ipip0", InterfaceDevType: vppDevClassIPIP},
+		{SwIfIndex: pairDummy, SupSwIfIndex: uint32(pairDummy), InterfaceName: "loop0", InterfaceDevType: vppDevClassLoopback, Tag: madeTagPrefix + "dum0"},
+		{SwIfIndex: pairBond, SupSwIfIndex: uint32(pairBond), InterfaceName: "BondEthernet0", InterfaceDevType: iface.TypeBond, Tag: madeTagPrefix + "bond0"},
+		{SwIfIndex: pairTunnel, SupSwIfIndex: uint32(pairTunnel), InterfaceName: "ipip0", InterfaceDevType: vppDevClassIPIP, Tag: madeTagPrefix + "tun0"},
 	}
 	b := &vppBackendImpl{ch: vpp, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
@@ -75,6 +75,9 @@ func newPairVPP(t *testing.T, settings vppcomp.LCPSettings) (*pairVPP, *vppBacke
 	} {
 		b.names.Add(name, uint32(index), name)
 	}
+	b.recordMade("dum0")
+	b.recordMade("bond0")
+	b.recordMade("tun0")
 
 	stream, look, open, write, sync, external, peer := newLCPQueryStream, lookHostDevice, openHostNetns, writeHostSetting, syncLCPPairs, getActiveVPPExternal, vppPeerNetns
 	t.Cleanup(func() {

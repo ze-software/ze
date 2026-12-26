@@ -37,18 +37,20 @@ const vppAutoInstance = ^uint32(0)
 // annotation can never silently no-op an unsupported kind. A tunnel VPP already
 // holds with the same endpoints is kept (kept.go).
 func (b *vppBackendImpl) CreateTunnel(spec iface.TunnelSpec) error {
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
 	if err := b.ensureChannel(); err != nil {
 		return err
 	}
 	switch spec.Kind {
 	case iface.TunnelKindGRE:
-		return b.createGRETunnel(spec, gre.GRE_API_TUNNEL_TYPE_L3)
+		return b.createGRETunnelLocked(spec, gre.GRE_API_TUNNEL_TYPE_L3)
 	case iface.TunnelKindGRETap:
-		return b.createGRETunnel(spec, gre.GRE_API_TUNNEL_TYPE_TEB)
+		return b.createGRETunnelLocked(spec, gre.GRE_API_TUNNEL_TYPE_TEB)
 	case iface.TunnelKindIPIP:
-		return b.createIPIPTunnel(spec)
+		return b.createIPIPTunnelLocked(spec)
 	case iface.TunnelKindVxlan:
-		return b.createVxlanTunnel(spec)
+		return b.createVxlanTunnelLocked(spec)
 	case iface.TunnelKindUnknown, iface.TunnelKindIP6GRE, iface.TunnelKindIP6GRETap,
 		iface.TunnelKindSIT, iface.TunnelKindIP6Tnl, iface.TunnelKindIPIP6:
 		// These named kinds retain the unsupported-kind error below.
@@ -87,10 +89,11 @@ func (b *vppBackendImpl) tunnelEndpoints(spec iface.TunnelSpec) (src, dst ip_typ
 	return src, dst, nil
 }
 
-// createGRETunnel programs a gre_tunnel_add_del for the gre (L3) or gretap
-// (TEB) kind. The v0.13.0 gre_tunnel API carries no GRE key field, so a
-// configured key is rejected rather than silently dropped.
-func (b *vppBackendImpl) createGRETunnel(spec iface.TunnelSpec, typ gre.GreTunnelType) error {
+// createGRETunnelLocked programs a gre_tunnel_add_del for the gre (L3) or
+// gretap (TEB) kind. The v0.13.0 gre_tunnel API carries no GRE key field, so a
+// configured key is rejected rather than silently dropped. The caller MUST
+// hold opMu.
+func (b *vppBackendImpl) createGRETunnelLocked(spec iface.TunnelSpec, typ gre.GreTunnelType) error {
 	if spec.KeySet {
 		return fmt.Errorf("ifacevpp: tunnel %q: GRE key not supported on VPP backend (gre_tunnel API has no key field)", spec.Name)
 	}
@@ -98,7 +101,7 @@ func (b *vppBackendImpl) createGRETunnel(spec iface.TunnelSpec, typ gre.GreTunne
 	if err != nil {
 		return err
 	}
-	kept, err := b.keepTunnel(&spec, src, dst)
+	kept, err := b.keepTunnelLocked(&spec, src, dst)
 	if err != nil {
 		return err
 	}
@@ -121,10 +124,13 @@ func (b *vppBackendImpl) createGRETunnel(spec iface.TunnelSpec, typ gre.GreTunne
 	}
 	b.names.Add(spec.Name, uint32(reply.SwIfIndex), spec.Name)
 	delTun := tun
-	delTun.SwIfIndex = reply.SwIfIndex
 	name := spec.Name
-	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteGRE(name, delTun) })
-	return b.finishCreate(name, spec.Kind.String(), reply.SwIfIndex)
+	b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
+		t := delTun
+		t.SwIfIndex = verified
+		return on.deleteGRE(name, t)
+	})
+	return b.finishCreateLocked(name, spec.Kind.String(), reply.SwIfIndex)
 }
 
 // deleteGRE deletes tun, which VPP finds by its type and endpoints.
@@ -151,14 +157,15 @@ func (b *vppBackendImpl) deleteKeptGRE(name string, idx interface_types.Interfac
 	return b.deleteGRE(name, tun)
 }
 
-// createIPIPTunnel programs an ipip_add_tunnel (RFC 2003 IPv4-in-IPv4). Delete
-// uses ipip_del_tunnel keyed on the returned sw_if_index.
-func (b *vppBackendImpl) createIPIPTunnel(spec iface.TunnelSpec) error {
+// createIPIPTunnelLocked programs an ipip_add_tunnel (RFC 2003 IPv4-in-IPv4).
+// Delete uses ipip_del_tunnel keyed on the verified sw_if_index. The caller
+// MUST hold opMu.
+func (b *vppBackendImpl) createIPIPTunnelLocked(spec iface.TunnelSpec) error {
 	src, dst, err := b.tunnelEndpoints(spec)
 	if err != nil {
 		return err
 	}
-	kept, err := b.keepTunnel(&spec, src, dst)
+	kept, err := b.keepTunnelLocked(&spec, src, dst)
 	if err != nil {
 		return err
 	}
@@ -181,8 +188,10 @@ func (b *vppBackendImpl) createIPIPTunnel(spec iface.TunnelSpec) error {
 	b.names.Add(spec.Name, uint32(reply.SwIfIndex), spec.Name)
 	idx := reply.SwIfIndex
 	name := spec.Name
-	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteIPIP(name, idx) })
-	return b.finishCreate(name, spec.Kind.String(), idx)
+	b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
+		return on.deleteIPIP(name, verified)
+	})
+	return b.finishCreateLocked(name, spec.Kind.String(), idx)
 }
 
 // deleteIPIP deletes the IPIP tunnel at idx.
@@ -201,10 +210,9 @@ func (b *vppBackendImpl) deleteIPIP(name string, idx interface_types.InterfaceIn
 // interface via VPP's GRE, IPIP, and VXLAN dump APIs. Returns an error when
 // the interface does not exist or is not one of VPP's supported tunnel kinds.
 func (b *vppBackendImpl) GetTunnelInfo(name string) (iface.TunnelInfo, error) {
-	if err := b.ensureChannel(); err != nil {
-		return iface.TunnelInfo{}, err
-	}
-	idx, err := b.resolveIndex(name)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	idx, _, err := b.resolveVerifiedLocked(name)
 	if err != nil {
 		return iface.TunnelInfo{}, err
 	}

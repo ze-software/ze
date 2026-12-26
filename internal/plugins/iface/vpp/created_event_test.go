@@ -53,7 +53,7 @@ func TestCreateEmitsCreatedEvent(t *testing.T) {
 			name: "vlan",
 			create: func(b *vppBackendImpl) error {
 				b.names.Add("xe0", 3, "xe0")
-				parent := interfaces.SwInterfaceDetails{SwIfIndex: 3, SupSwIfIndex: 3, LinkMtu: 1500, Mtu: []uint32{1500, 0, 0, 0}}
+				parent := interfaces.SwInterfaceDetails{SwIfIndex: 3, SupSwIfIndex: 3, InterfaceName: "xe0", LinkMtu: 1500, Mtu: []uint32{1500, 0, 0, 0}}
 				ch, ok := b.ch.(*progChannel)
 				if !ok {
 					return fmt.Errorf("channel is %T, want *progChannel", b.ch)

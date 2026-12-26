@@ -27,9 +27,11 @@ import (
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/ipip"
 	"go.fd.io/govpp/binapi/lcp"
+	"go.fd.io/govpp/binapi/mpls"
 	"go.fd.io/govpp/binapi/qos"
 	"go.fd.io/govpp/binapi/span"
 	"go.fd.io/govpp/binapi/tunnel_types"
+	"go.fd.io/govpp/binapi/urpf"
 	"go.fd.io/govpp/binapi/vlib"
 	"go.fd.io/govpp/binapi/vxlan"
 	"go.fd.io/govpp/binapi/wireguard"
@@ -84,12 +86,28 @@ type progChannel struct {
 
 var _ api.Channel = (*progChannel)(nil)
 
+func (c *progChannel) upsertSwDetail(d interfaces.SwInterfaceDetails) {
+	for i := range c.swDetails {
+		if c.swDetails[i].SwIfIndex == d.SwIfIndex {
+			c.swDetails[i] = d
+			return
+		}
+	}
+	c.swDetails = append(c.swDetails, d)
+}
+
+func (c *progChannel) deleteSwDetail(idx interface_types.InterfaceIndex) {
+	c.swDetails = slices.DeleteFunc(c.swDetails, func(d interfaces.SwInterfaceDetails) bool {
+		return d.SwIfIndex == idx
+	})
+}
+
 func (c *progChannel) SendRequest(msg api.Message) api.RequestCtx {
 	c.requests = append(c.requests, msg)
 	if c.sendErr == nil && c.retval == 0 {
 		c.holdWireguard(msg)
 	}
-	return &progReqCtx{ch: c}
+	return &progReqCtx{ch: c, req: msg}
 }
 
 // holdWireguard keeps what VPP keeps of a WireGuard change, because the backend
@@ -114,6 +132,19 @@ func (c *progChannel) holdWireguard(msg api.Message) {
 }
 
 func (c *progChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	switch dump := msg.(type) {
+	case *interfaces.SwInterfaceDump:
+		ctx := &progMultiCtx{}
+		for i := range c.swDetails {
+			d := c.swDetails[i]
+			if d.SwIfIndex == dump.SwIfIndex || dump.SwIfIndex == ^interface_types.InterfaceIndex(0) {
+				ctx.details = append(ctx.details, &d)
+			}
+		}
+		return ctx
+	case *mpls.MplsInterfaceDump, *urpf.UrpfInterfaceDump:
+		return &progMultiCtx{}
+	}
 	c.requests = append(c.requests, msg)
 	switch dump := msg.(type) {
 	case *wireguard.WireguardInterfaceDump:
@@ -157,15 +188,6 @@ func (c *progChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
 			}
 		}
 		return ctx
-	case *interfaces.SwInterfaceDump:
-		ctx := &progMultiCtx{}
-		for i := range c.swDetails {
-			d := c.swDetails[i]
-			if d.SwIfIndex == dump.SwIfIndex || dump.SwIfIndex == ^interface_types.InterfaceIndex(0) {
-				ctx.details = append(ctx.details, &d)
-			}
-		}
-		return ctx
 	default:
 		return &progMultiCtx{}
 	}
@@ -181,7 +203,10 @@ func (c *progChannel) CheckCompatiblity(...api.Message) error { return nil }
 
 func (c *progChannel) Close() {}
 
-type progReqCtx struct{ ch *progChannel }
+type progReqCtx struct {
+	ch  *progChannel
+	req api.Message
+}
 
 func (r *progReqCtx) ReceiveReply(msg api.Message) error {
 	if r.ch.sendErr != nil {
@@ -191,33 +216,138 @@ func (r *progReqCtx) ReceiveReply(msg api.Message) error {
 	case *interfaces.CreateLoopbackReply:
 		reply.Retval = r.ch.retval
 		reply.SwIfIndex = r.ch.loopbackIndex
+		if r.ch.retval == 0 {
+			idx := r.ch.loopbackIndex
+			r.ch.upsertSwDetail(interfaces.SwInterfaceDetails{
+				SwIfIndex:        idx,
+				SupSwIfIndex:     uint32(idx),
+				InterfaceName:    fmt.Sprintf("loop%d", idx),
+				InterfaceDevType: vppDevClassLoopback,
+			})
+		}
 		r.ch.loopbackIndex++
 	case *interfaces.SwInterfaceTagAddDelReply:
 		reply.Retval = r.ch.tagRetval
+		if r.ch.tagRetval == 0 {
+			if req, ok := r.req.(*interfaces.SwInterfaceTagAddDel); ok {
+				updated := false
+				for i := range r.ch.swDetails {
+					if r.ch.swDetails[i].SwIfIndex == req.SwIfIndex {
+						if req.IsAdd {
+							r.ch.swDetails[i].Tag = req.Tag
+						} else {
+							r.ch.swDetails[i].Tag = ""
+						}
+						updated = true
+						break
+					}
+				}
+				if !updated && req.IsAdd {
+					r.ch.upsertSwDetail(interfaces.SwInterfaceDetails{
+						SwIfIndex: req.SwIfIndex,
+						Tag:       req.Tag,
+					})
+				}
+			}
+		}
 	case *interfaces.CreateVlanSubifReply:
 		reply.Retval = r.ch.retval
 		reply.SwIfIndex = r.ch.swIfIndex
+		if r.ch.retval == 0 {
+			if req, ok := r.req.(*interfaces.CreateVlanSubif); ok {
+				r.ch.upsertSwDetail(interfaces.SwInterfaceDetails{
+					SwIfIndex:      r.ch.swIfIndex,
+					SupSwIfIndex:   uint32(req.SwIfIndex),
+					Type:           interface_types.IF_API_TYPE_SUB,
+					SubOuterVlanID: uint16(req.VlanID),
+				})
+			}
+		}
+	case *interfaces.DeleteSubifReply:
+		reply.Retval = r.ch.retval
+		if r.ch.retval == 0 {
+			if req, ok := r.req.(*interfaces.DeleteSubif); ok {
+				r.ch.deleteSwDetail(req.SwIfIndex)
+			}
+		}
+	case *interfaces.DeleteLoopbackReply:
+		reply.Retval = r.ch.retval
+		if r.ch.retval == 0 {
+			if req, ok := r.req.(*interfaces.DeleteLoopback); ok {
+				r.ch.deleteSwDetail(req.SwIfIndex)
+			}
+		}
 	case *gre.GreTunnelAddDelReply:
 		reply.Retval = r.ch.retval
 		reply.SwIfIndex = r.ch.swIfIndex
+		if r.ch.retval == 0 {
+			if req, ok := r.req.(*gre.GreTunnelAddDel); ok {
+				if req.IsAdd {
+					r.ch.upsertSwDetail(interfaces.SwInterfaceDetails{
+						SwIfIndex:        r.ch.swIfIndex,
+						SupSwIfIndex:     uint32(r.ch.swIfIndex),
+						InterfaceDevType: vppDevClassGRE,
+					})
+				} else {
+					r.ch.deleteSwDetail(req.Tunnel.SwIfIndex)
+				}
+			}
+		}
 	case *ipip.IpipAddTunnelReply:
 		reply.Retval = r.ch.retval
 		reply.SwIfIndex = r.ch.swIfIndex
+		if r.ch.retval == 0 {
+			r.ch.upsertSwDetail(interfaces.SwInterfaceDetails{
+				SwIfIndex:        r.ch.swIfIndex,
+				SupSwIfIndex:     uint32(r.ch.swIfIndex),
+				InterfaceDevType: vppDevClassIPIP,
+			})
+		}
 	case *ipip.IpipDelTunnelReply:
 		reply.Retval = r.ch.retval
+		if r.ch.retval == 0 {
+			if req, ok := r.req.(*ipip.IpipDelTunnel); ok {
+				r.ch.deleteSwDetail(req.SwIfIndex)
+			}
+		}
 	case *vlib.AddNodeNextReply:
 		reply.Retval = r.ch.retval
 		reply.NextIndex = fakeEthernetInputNext
 	case *vxlan.VxlanAddDelTunnelV3Reply:
 		reply.Retval = r.ch.retval
 		reply.SwIfIndex = r.ch.swIfIndex
+		if r.ch.retval == 0 {
+			if req, ok := r.req.(*vxlan.VxlanAddDelTunnelV3); ok {
+				if req.IsAdd {
+					r.ch.upsertSwDetail(interfaces.SwInterfaceDetails{
+						SwIfIndex:        r.ch.swIfIndex,
+						SupSwIfIndex:     uint32(r.ch.swIfIndex),
+						InterfaceDevType: vppDevClassVxlan,
+					})
+				} else {
+					r.ch.deleteSwDetail(interface_types.InterfaceIndex(req.Instance))
+				}
+			}
+		}
 	case *span.SwInterfaceSpanEnableDisableReply:
 		reply.Retval = r.ch.retval
 	case *wireguard.WireguardInterfaceCreateReply:
 		reply.Retval = r.ch.retval
 		reply.SwIfIndex = r.ch.swIfIndex
+		if r.ch.retval == 0 {
+			r.ch.upsertSwDetail(interfaces.SwInterfaceDetails{
+				SwIfIndex:        r.ch.swIfIndex,
+				SupSwIfIndex:     uint32(r.ch.swIfIndex),
+				InterfaceDevType: vppDevClassWireguard,
+			})
+		}
 	case *wireguard.WireguardInterfaceDeleteReply:
 		reply.Retval = r.ch.retval
+		if r.ch.retval == 0 {
+			if req, ok := r.req.(*wireguard.WireguardInterfaceDelete); ok {
+				r.ch.deleteSwDetail(req.SwIfIndex)
+			}
+		}
 	case *wireguard.WireguardPeerAddReply:
 		reply.Retval = r.ch.retval
 		reply.PeerIndex = r.ch.peerIndex
@@ -274,6 +404,7 @@ func (m *progMultiCtx) ReceiveReply(msg api.Message) (bool, error) {
 func newLCPBackend(ch *progChannel) *vppBackendImpl {
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {}) // short-circuit ensureChannel populate
+	ch.upsertSwDetail(interfaces.SwInterfaceDetails{SwIfIndex: 5, InterfaceName: "loop0"})
 	b.names.Add("loop0", 5, "loop0")
 	return b
 }
@@ -488,6 +619,8 @@ func TestDeleteInterfaceRemovesLCPPair(t *testing.T) {
 func newMirrorBackend(ch *progChannel) *vppBackendImpl {
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {}) // short-circuit ensureChannel populate
+	ch.upsertSwDetail(interfaces.SwInterfaceDetails{SwIfIndex: 4, InterfaceName: "xe0"})
+	ch.upsertSwDetail(interfaces.SwInterfaceDetails{SwIfIndex: 9, InterfaceName: "xe1"})
 	b.names.Add("xe0", 4, "xe0")
 	b.names.Add("xe1", 9, "xe1")
 	return b
@@ -622,6 +755,8 @@ func TestRemoveMirrorAfterDestinationRecreated(t *testing.T) {
 		t.Fatalf("SetupMirror: %v", err)
 	}
 	b.names.Remove("xe1")
+	ch.deleteSwDetail(9)
+	ch.upsertSwDetail(interfaces.SwInterfaceDetails{SwIfIndex: 21, InterfaceName: "xe1"})
 	b.names.Add("xe1", 21, "xe1")
 
 	if err := b.RemoveMirror("xe0"); err != nil {
@@ -652,6 +787,7 @@ func TestRemoveMirrorAfterDestinationRecreated(t *testing.T) {
 func TestRemoveMirrorDisablesEveryDestination(t *testing.T) {
 	ch := &progChannel{}
 	b := newMirrorBackend(ch)
+	ch.upsertSwDetail(interfaces.SwInterfaceDetails{SwIfIndex: 11, InterfaceName: "xe2"})
 	b.names.Add("xe2", 11, "xe2")
 
 	if err := b.SetupMirror("xe0", "xe1", true, false); err != nil {
@@ -805,13 +941,14 @@ func (b *recordingBus) at(i int) capturedEvent {
 //   - exposes a "push" hook so tests can deliver synthetic SwInterfaceEvents
 //     via the notification channel
 type monitorChannel struct {
-	mu       sync.Mutex
-	notif    chan api.Message
-	sendErr  error
-	want     interfaces.WantInterfaceEvents
-	wantOffs []bool // history of enable values observed
-	reply    interfaces.WantInterfaceEventsReply
-	closed   bool
+	mu        sync.Mutex
+	notif     chan api.Message
+	sendErr   error
+	want      interfaces.WantInterfaceEvents
+	wantOffs  []bool // history of enable values observed
+	reply     interfaces.WantInterfaceEventsReply
+	swDetails []interfaces.SwInterfaceDetails
+	closed    bool
 }
 
 var _ api.Channel = (*monitorChannel)(nil)
@@ -826,7 +963,15 @@ func (c *monitorChannel) SendRequest(msg api.Message) api.RequestCtx {
 	return &monitorReqCtx{ch: c}
 }
 
-func (c *monitorChannel) SendMultiRequest(_ api.Message) api.MultiRequestCtx {
+func (c *monitorChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	if dump, ok := msg.(*interfaces.SwInterfaceDump); ok {
+		c.mu.Lock()
+		details := slices.Clone(c.swDetails)
+		c.mu.Unlock()
+		if len(details) > 0 {
+			return swDetailsReply(dump.SwIfIndex, details...)
+		}
+	}
 	// populateNameMap inside ensureChannel issues SwInterfaceDump. Return a
 	// multi-reply ctx that reports "last" immediately so dumpAllRaw sees
 	// zero interfaces and returns cleanly.
@@ -1428,6 +1573,7 @@ type clearStatsReplyTarget = interfaces.SwInterfaceClearStatsReply
 type routeChannel struct {
 	lastRequest   api.Message
 	allRequests   []api.Message
+	swDetails     []interfaces.SwInterfaceDetails
 	v4Details     []ip.IPRouteV2Details
 	v6Details     []ip.IPRouteV2Details
 	clearReply    clearStatsReply
@@ -1450,6 +1596,9 @@ func (c *routeChannel) SendRequest(msg api.Message) api.RequestCtx {
 }
 
 func (c *routeChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	if dump, ok := msg.(*interfaces.SwInterfaceDump); ok {
+		return swDetailsReply(dump.SwIfIndex, c.swDetails...)
+	}
 	c.lastRequest = msg
 	c.allRequests = append(c.allRequests, msg)
 	isIP6 := false
@@ -2051,7 +2200,7 @@ func TestVPPListInterfacesLearnsLateNativeInterface(t *testing.T) {
 	b.names.Add("host-veth-boot", 1, "host-veth-boot")
 	b.names.Add("lo0", 2, "loop0")
 
-	if _, err := b.resolveIndex("host-veth-new"); err == nil {
+	if _, err := b.resolveVerified("host-veth-new"); err == nil {
 		t.Fatal("expected host-veth-new to be unknown before ListInterfaces")
 	}
 
@@ -2069,12 +2218,12 @@ func TestVPPListInterfacesLearnsLateNativeInterface(t *testing.T) {
 		t.Errorf("got[3].Name = %q, want host-veth-new", got[3].Name)
 	}
 
-	idx, err := b.resolveIndex("host-veth-new")
+	idx, err := b.resolveVerified("host-veth-new")
 	if err != nil {
-		t.Fatalf("resolveIndex(host-veth-new) after ListInterfaces: %v", err)
+		t.Fatalf("resolveVerified(host-veth-new) after ListInterfaces: %v", err)
 	}
 	if idx != 7 {
-		t.Errorf("resolveIndex(host-veth-new) = %d, want 7", idx)
+		t.Errorf("resolveVerified(host-veth-new) = %d, want 7", idx)
 	}
 
 	if name, ok := b.names.lookupName(2); !ok || name != "lo0" {
@@ -2086,8 +2235,8 @@ func TestVPPListInterfacesLearnsLateNativeInterface(t *testing.T) {
 	if _, ok := b.names.lookupName(8); ok {
 		t.Error("unmapped Ze-tagged interface 8 must not be learned as a native interface")
 	}
-	if _, err := b.resolveIndex("loop1"); err == nil {
-		t.Error("resolveIndex(loop1) succeeded for an unmapped Ze-tagged interface, want error")
+	if _, err := b.resolveVerified("loop1"); err == nil {
+		t.Error("resolveVerified(loop1) succeeded for an unmapped Ze-tagged interface, want error")
 	}
 }
 
@@ -2151,7 +2300,9 @@ func TestGetMACAddressFromDetails(t *testing.T) {
 
 func TestSetMACAddressSendsRequest(t *testing.T) {
 	// VALIDATES: SwInterfaceSetMacAddress invoked with parsed MAC bytes
-	ch := &dumpChannel{}
+	ch := &dumpChannel{
+		details: []interfaces.SwInterfaceDetails{{SwIfIndex: 3, InterfaceName: asciiName("xe0")}},
+	}
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 3, "xe0")
 
@@ -2173,7 +2324,10 @@ func TestSetMACAddressSendsRequest(t *testing.T) {
 
 func TestSetMACAddressRetvalError(t *testing.T) {
 	// VALIDATES: non-zero retval produces error
-	ch := &dumpChannel{macReply: interfaces.SwInterfaceSetMacAddressReply{Retval: -1}}
+	ch := &dumpChannel{
+		details:  []interfaces.SwInterfaceDetails{{SwIfIndex: 1, InterfaceName: asciiName("xe0")}},
+		macReply: interfaces.SwInterfaceSetMacAddressReply{Retval: -1},
+	}
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 1, "xe0")
 
@@ -2880,6 +3034,7 @@ func TestConfigureWireguardReplacesPeers(t *testing.T) {
 func TestGetWireguardRoundTrip(t *testing.T) {
 	ch := &progChannel{}
 	b := newWireguardBackend(ch)
+	ch.upsertSwDetail(interfaces.SwInterfaceDetails{SwIfIndex: 8, InterfaceName: "wg0"})
 	b.names.Add("wg0", 8, "wg0")
 
 	priv := wgKey(0x88)
@@ -2967,7 +3122,9 @@ func TestResetCountersAllInterfaces(t *testing.T) {
 // VALIDATES: ResetCounters(name) targets the resolved SwIfIndex.
 // PREVENTS: silently clearing the wrong interface (or all of them).
 func TestResetCountersSingleInterface(t *testing.T) {
-	ch := &routeChannel{}
+	ch := &routeChannel{
+		swDetails: []interfaces.SwInterfaceDetails{{SwIfIndex: 3, InterfaceName: "xe3"}},
+	}
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe3", 3, "xe3")
 
@@ -3151,7 +3308,9 @@ func TestRejectionIsNotAWedgedDataplane(t *testing.T) {
 // VALIDATES: AC-14 -- VPP egress map update on live sub-interface.
 // PREVENTS: regression in dynamic CoS map application.
 func TestVPPUpdateVLANQoSMap(t *testing.T) {
-	ch := &routeChannel{}
+	ch := &routeChannel{
+		swDetails: []interfaces.SwInterfaceDetails{{SwIfIndex: 42, InterfaceName: "xe0.100"}},
+	}
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	b.names.Add("xe0.100", 42, "xe0.100")
@@ -3236,6 +3395,7 @@ func (r *qosRequestCtx) ReceiveReply(reply api.Message) error {
 func TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark(t *testing.T) {
 	newBackend := func(retval int32) (*vppBackendImpl, *qosChannel) {
 		ch := &qosChannel{markRetval: retval}
+		ch.swDetails = []interfaces.SwInterfaceDetails{{SwIfIndex: 42, InterfaceName: "xe0.100"}}
 		b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 		b.populate.Do(func() {})
 		b.names.Add("xe0.100", 42, "xe0.100")
@@ -3312,7 +3472,11 @@ func TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark(t *testing.T) {
 // reply returned, so the recorded requests are A's three (record, map, mark)
 // then B's three. The stub reports no record enabled, so each call sends one.
 func TestVPPUpdateVLANQoSMapSerialised(t *testing.T) {
-	ch := &qosChannel{holdEgress: make(chan struct{}), held: make(chan struct{}, 1)}
+	ch := &qosChannel{
+		holdEgress: make(chan struct{}),
+		held:       make(chan struct{}, 1),
+	}
+	ch.swDetails = []interfaces.SwInterfaceDetails{{SwIfIndex: 42, InterfaceName: "xe0.100"}}
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
 	b.names.Add("xe0.100", 42, "xe0.100")
@@ -3449,14 +3613,27 @@ func TestVPPGetTunnelInfoRoundTrip(t *testing.T) {
 	}
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.populate.Do(func() {})
-	b.names.Add("gre0", 10, "gre0")
-	b.names.Add("gretap0", 11, "gre1")
-	b.names.Add("ipip0", 12, "ipip0")
-	b.names.Add("vxlan10", 13, "vxlan_tunnel0")
-	b.names.Add("loop0", 14, "loop0")
-	b.names.Add("mgre0", 15, "gre2")
-	b.names.Add("gre6", 16, "gre3")
-	b.names.Add("ipip6", 17, "ipip1")
+	for _, entry := range []struct {
+		zeName, vppName string
+		idx             interface_types.InterfaceIndex
+	}{
+		{"gre0", "gre0", 10},
+		{"gretap0", "gre1", 11},
+		{"ipip0", "ipip0", 12},
+		{"vxlan10", "vxlan_tunnel0", 13},
+		{"loop0", "loop0", 14},
+		{"mgre0", "gre2", 15},
+		{"gre6", "gre3", 16},
+		{"ipip6", "ipip1", 17},
+	} {
+		ch.upsertSwDetail(interfaces.SwInterfaceDetails{
+			SwIfIndex:     entry.idx,
+			InterfaceName: entry.vppName,
+			Tag:           madeTagPrefix + entry.zeName,
+		})
+		b.names.Add(entry.zeName, uint32(entry.idx), entry.vppName)
+		b.recordMade(entry.zeName)
+	}
 
 	cases := []struct {
 		name string

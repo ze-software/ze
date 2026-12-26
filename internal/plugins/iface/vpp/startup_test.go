@@ -15,6 +15,7 @@ import (
 	"go.fd.io/govpp/adapter"
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/gre"
+	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/ipip"
 	"go.fd.io/govpp/binapi/tunnel_types"
@@ -190,6 +191,11 @@ func TestTunnelReadbackWithoutOtherKindsPlugin(t *testing.T) {
 	greDump, vxlanDump := (*gre.GreTunnelDump)(nil).GetMessageName(), (*vxlan.VxlanTunnelV2Dump)(nil).GetMessageName()
 	newBackend := func(absent ...string) *vppBackendImpl {
 		channel := &absentPluginChannel{absent: make(map[string]bool)}
+		channel.swDetails = []interfaces.SwInterfaceDetails{
+			{SwIfIndex: 12, InterfaceName: "ipip0"},
+			{SwIfIndex: 13, InterfaceName: "vxlan_tunnel0", Tag: madeTagPrefix + "vxlan0"},
+			{SwIfIndex: 14, InterfaceName: "loop0"},
+		}
 		channel.ipipDetails = []ipip.IpipTunnelDetails{{Tunnel: ipip.IpipTunnel{
 			SwIfIndex: 12, Mode: tunnel_types.TUNNEL_API_MODE_P2P, Src: local, Dst: remote}}}
 		channel.vxlanDetails = []vxlan.VxlanTunnelV2Details{{SwIfIndex: 13, SrcAddress: local, DstAddress: remote, Vni: 100}}
@@ -200,6 +206,7 @@ func TestTunnelReadbackWithoutOtherKindsPlugin(t *testing.T) {
 		b.populate.Do(func() {})
 		b.names.Add("ipip0", 12, "ipip0")
 		b.names.Add("vxlan0", 13, "vxlan_tunnel0")
+		b.recordMade("vxlan0")
 		b.names.Add("loop0", 14, "loop0")
 		return b
 	}

@@ -14,6 +14,8 @@ import (
 	"go.fd.io/govpp/binapi/lcp"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // pairOwner says who made a pair.
@@ -106,25 +108,63 @@ func (s *hostSideState) setPlace(place pairPlace) {
 	s.place, s.settled = place, place
 }
 
-// ownLinuxIndex answers the index of the Linux device of the interface at index,
-// and an error when Ze knows of none in the network namespace it runs in.
-func (s *hostSideState) ownLinuxIndex(index interface_types.InterfaceIndex) (int, error) {
+// fixVPPLCPControl names the configuration change and diagnostic command that
+// repair a missing Linux Control Plane (LCP) device on a VPP interface.
+const fixVPPLCPControl = "set vpp lcp enabled true; ze show doctor"
+
+// noLinuxDeviceError builds a structured operator error explaining why label
+// has no usable Linux LCP control-plane device in Ze's network namespace.
+func noLinuxDeviceError(label, why string) error {
+	var problem textbuf.Buffer
+	problem.Str("interface ").Quoted(label).Str(" has no Linux control device on VPP")
+	return opererr.Wrap(errNoLinuxDevice, problem.String(), why, fixVPPLCPControl)
+}
+
+// ownLinuxDevice answers the Linux control-plane device (name and kernel
+// ifindex) of the interface at index when VPP holds a verified LCP pair in
+// Ze's own network namespace. Otherwise it returns a structured *opererr.Error
+// naming label, the reason no Linux device is available, and the fix.
+func (s *hostSideState) ownLinuxDevice(index interface_types.InterfaceIndex, label string) (iface.LinuxControlDevice, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	pair, held := s.pairs[index]
 	if !held {
-		return 0, errNoLinuxDevice
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(label,
+			"VPP has no Linux Control Plane (LCP) pair for this interface in Ze's network namespace")
 	}
-	if s.settled.kind != placeOwn {
-		return 0, errNoLinuxDevice
+	switch s.settled.kind {
+	case placeOwn:
+	case placeUndecided:
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(label,
+			"VPP LCP placement is not active in Ze's network namespace (LCP may be disabled or pairs were not yet read)")
+	case placeNamed:
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(label,
+			"VPP places LCP devices in a different network namespace than Ze")
+	case placeUnopened:
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(label,
+			"Ze cannot open the network namespace where VPP places LCP devices")
+	case placeElsewhere:
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(label,
+			"VPP runs in a different network namespace than Ze")
+	case placeUnknown:
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(label,
+			"Ze could not confirm that VPP runs in Ze's network namespace")
+	default:
+		panic("BUG: ifacevpp: unknown pairPlaceKind")
 	}
 	if pair.netns != s.settled.netns {
-		return 0, errNoLinuxDevice
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(label,
+			"the interface's LCP pair lives in a different network namespace than Ze")
 	}
-	if pair.linuxIndex == 0 {
-		return 0, errNoLinuxDevice
+	if pair.hostName == "" {
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(label,
+			"VPP reported no Linux device name for the interface's LCP pair")
 	}
-	return pair.linuxIndex, nil
+	if pair.linuxIndex <= 0 {
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(label,
+			"VPP has not reported a valid Linux interface index for the interface's LCP pair")
+	}
+	return iface.LinuxControlDevice{Name: pair.hostName, Index: pair.linuxIndex}, nil
 }
 
 func (s *hostSideState) pluginAbsent() bool {

@@ -268,16 +268,24 @@ func (b *vppBackendImpl) fillParentMAC(info *iface.InterfaceInfo, d *interfaces.
 }
 
 // detailsByName returns the SwInterfaceDetails of the interface named name.
-// Registered names resolve to their VPP interface index, as writes do. A
-// missing registered index is inconsistent readback and refuses the read.
+// Registered names are verified through resolveVerifiedLocked: a missed
+// external delete evicts the stale entry and returns wrapped
+// iface.ErrInterfaceNotFound, a reused sw_if_index returns wrapped
+// iface.ErrStaleInterfaceIndex, and transport errors propagate intact.
 // Unregistered names use VPP's substring filter, followed by an exact name
-// check; only an absent unregistered name wraps iface.ErrInterfaceNotFound.
+// check; an absent unregistered name wraps iface.ErrInterfaceNotFound.
 func (b *vppBackendImpl) detailsByName(name string) (*interfaces.SwInterfaceDetails, error) {
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	return b.detailsByNameLocked(name)
+}
+
+func (b *vppBackendImpl) detailsByNameLocked(name string) (*interfaces.SwInterfaceDetails, error) {
 	if err := b.ensureChannel(); err != nil {
 		return nil, err
 	}
-	if idx, ok := b.names.lookupIndex(name); ok {
-		details, err := b.dumpByIndex(interface_types.InterfaceIndex(idx))
+	if _, ok := b.names.lookupIndex(name); ok {
+		_, details, err := b.resolveVerifiedLocked(name)
 		if err != nil {
 			return nil, err
 		}
@@ -364,16 +372,18 @@ func (b *vppBackendImpl) LinkSpeedDuplex(_ string) (int, string) { return 0, "" 
 // parsed from the Ethernet-standard colon form ("aa:bb:cc:dd:ee:ff"). VPP
 // rejects multicast and broadcast MACs with a non-zero retval.
 func (b *vppBackendImpl) SetMACAddress(ifaceName, mac string) error {
-	idx, err := b.resolveIndex(ifaceName)
-	if err != nil {
-		return err
-	}
 	hw, err := net.ParseMAC(mac)
 	if err != nil {
 		return fmt.Errorf("ifacevpp: parse MAC %q: %w", mac, err)
 	}
 	if len(hw) != 6 {
 		return fmt.Errorf("ifacevpp: MAC %q is not EUI-48", mac)
+	}
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	idx, _, err := b.resolveVerifiedLocked(ifaceName)
+	if err != nil {
+		return err
 	}
 	req := &interfaces.SwInterfaceSetMacAddress{SwIfIndex: idx}
 	copy(req.MacAddress[:], hw)

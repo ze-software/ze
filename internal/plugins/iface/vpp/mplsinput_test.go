@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go.fd.io/govpp/api"
+	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/lcp"
 	"go.fd.io/govpp/binapi/mpls"
@@ -32,8 +33,26 @@ func (c *mplsChannel) SendRequest(msg api.Message) api.RequestCtx {
 }
 
 func (c *mplsChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	if dump, ok := msg.(*interfaces.SwInterfaceDump); ok {
+		return swDetailsReply(dump.SwIfIndex,
+			interfaces.SwInterfaceDetails{SwIfIndex: 1, InterfaceName: "xe0"},
+			interfaces.SwInterfaceDetails{SwIfIndex: 2, InterfaceName: "xe1"},
+			interfaces.SwInterfaceDetails{SwIfIndex: 3, InterfaceName: "xe1.100"},
+		)
+	}
 	c.requests = append(c.requests, msg)
 	return &mplsMultiCtx{rows: c.enabled}
+}
+
+func swDetailsReply(idx interface_types.InterfaceIndex, all ...interfaces.SwInterfaceDetails) api.MultiRequestCtx {
+	ctx := &progMultiCtx{}
+	for i := range all {
+		d := all[i]
+		if idx == ^interface_types.InterfaceIndex(0) || d.SwIfIndex == idx {
+			ctx.details = append(ctx.details, &d)
+		}
+	}
+	return ctx
 }
 
 func (c *mplsChannel) SubscribeNotification(_ chan api.Message, _ api.Message) (api.SubscriptionCtx, error) {

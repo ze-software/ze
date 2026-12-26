@@ -177,6 +177,7 @@ type fakeVPP struct {
 	channels   []*fakeVPPChannel
 	requests   []api.Message // what VPP received
 	nextIndex  interface_types.InterfaceIndex
+	links      map[interface_types.InterfaceIndex]interfaces.SwInterfaceDetails
 	// failure answers the error a request ends with, and nil for an answer.
 	failure func(api.Message) error
 	// pairRetval is VPP's answer to the add of an LCP pair.
@@ -277,12 +278,24 @@ type fakeVPPChannel struct {
 }
 
 func (c *fakeVPPChannel) SendRequest(msg api.Message) api.RequestCtx {
-	return &fakeVPPReply{vpp: c.vpp, err: c.vpp.accept(c, msg)}
+	return &fakeVPPReply{vpp: c.vpp, req: msg, err: c.vpp.accept(c, msg)}
 }
 
 func (c *fakeVPPChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
-	_, interfaceDump := msg.(*interfaces.SwInterfaceDump)
-	return &fakeVPPDump{err: c.vpp.accept(c, msg), last: !interfaceDump}
+	err := c.vpp.accept(c, msg)
+	dump, interfaceDump := msg.(*interfaces.SwInterfaceDump)
+	if !interfaceDump {
+		return &fakeVPPDump{err: err}
+	}
+	c.vpp.mu.Lock()
+	var rows []interfaces.SwInterfaceDetails
+	for idx := range c.vpp.links {
+		if dump.SwIfIndex == ^interface_types.InterfaceIndex(0) || idx == dump.SwIfIndex {
+			rows = append(rows, c.vpp.links[idx])
+		}
+	}
+	c.vpp.mu.Unlock()
+	return &fakeVPPDump{err: err, rows: rows}
 }
 
 func (c *fakeVPPChannel) SubscribeNotification(chan api.Message, api.Message) (api.SubscriptionCtx, error) {
@@ -305,6 +318,7 @@ func (c *fakeVPPChannel) Close() {
 
 type fakeVPPReply struct {
 	vpp *fakeVPP
+	req api.Message
 	err error
 }
 
@@ -314,39 +328,67 @@ func (r *fakeVPPReply) ReceiveReply(msg api.Message) error {
 	}
 	r.vpp.mu.Lock()
 	defer r.vpp.mu.Unlock()
+	if r.vpp.links == nil {
+		r.vpp.links = map[interface_types.InterfaceIndex]interfaces.SwInterfaceDetails{}
+	}
 	switch reply := msg.(type) {
 	case *interfaces.CreateLoopbackReply:
 		r.vpp.nextIndex++
-		reply.SwIfIndex = r.vpp.nextIndex
+		idx := r.vpp.nextIndex
+		reply.SwIfIndex = idx
+		r.vpp.links[idx] = interfaces.SwInterfaceDetails{SwIfIndex: idx, SupSwIfIndex: uint32(idx), InterfaceName: "loop"}
 	case *gre.GreTunnelAddDelReply:
+		if req, ok := r.req.(*gre.GreTunnelAddDel); ok && !req.IsAdd {
+			delete(r.vpp.links, req.Tunnel.SwIfIndex)
+			return nil
+		}
 		r.vpp.nextIndex++
-		reply.SwIfIndex = r.vpp.nextIndex
+		idx := r.vpp.nextIndex
+		reply.SwIfIndex = idx
+		r.vpp.links[idx] = interfaces.SwInterfaceDetails{SwIfIndex: idx, SupSwIfIndex: uint32(idx), InterfaceName: "gre"}
+	case *interfaces.SwInterfaceTagAddDelReply:
+		if req, ok := r.req.(*interfaces.SwInterfaceTagAddDel); ok {
+			if details, held := r.vpp.links[req.SwIfIndex]; held {
+				if req.IsAdd {
+					details.Tag = req.Tag
+				} else {
+					details.Tag = ""
+				}
+				r.vpp.links[req.SwIfIndex] = details
+			}
+		}
+	case *interfaces.DeleteSubifReply:
+		if req, ok := r.req.(*interfaces.DeleteSubif); ok {
+			delete(r.vpp.links, req.SwIfIndex)
+		}
+	case *interfaces.DeleteLoopbackReply:
+		if req, ok := r.req.(*interfaces.DeleteLoopback); ok {
+			delete(r.vpp.links, req.SwIfIndex)
+		}
 	case *lcp.LcpItfPairAddDelReply:
 		reply.Retval = r.vpp.pairRetval
 	}
 	return nil
 }
 
-// fakeVPPDump answers one interface, eth0 at index 5, or nothing when last is
-// already true.
+// fakeVPPDump answers the matching SwInterfaceDetails rows or nothing.
 type fakeVPPDump struct {
 	err  error
-	last bool
+	rows []interfaces.SwInterfaceDetails
+	pos  int
 }
 
 func (d *fakeVPPDump) ReceiveReply(msg api.Message) (bool, error) {
 	if d.err != nil {
 		return false, d.err
 	}
-	if d.last {
+	if d.pos >= len(d.rows) {
 		return true, nil
 	}
-	d.last = true
 	if details, ok := msg.(*interfaces.SwInterfaceDetails); ok {
-		details.SwIfIndex = 5
-		details.SupSwIfIndex = 5
-		details.InterfaceName = "eth0"
+		*details = d.rows[d.pos]
 	}
+	d.pos++
 	return false, nil
 }
 
@@ -354,7 +396,14 @@ func (d *fakeVPPDump) ReceiveReply(msg api.Message) (bool, error) {
 // backend made by the registered factory over it.
 func newFakeVPPBackend(t *testing.T) (*fakeVPP, *vppBackendImpl) {
 	t.Helper()
-	vpp := &fakeVPP{connected: true, generation: 1, nextIndex: 100}
+	vpp := &fakeVPP{
+		connected:  true,
+		generation: 1,
+		nextIndex:  100,
+		links: map[interface_types.InterfaceIndex]interfaces.SwInterfaceDetails{
+			5: {SwIfIndex: 5, SupSwIfIndex: 5, InterfaceName: "eth0"},
+		},
+	}
 	t.Cleanup(withConnector(vpp))
 	return vpp, newRestoredTestBackend(t)
 }

@@ -35,19 +35,30 @@ func madeName(tag string) (string, bool) {
 	return vppcomp.InterfaceTagName(tag)
 }
 
-// finishCreate records in VPP that the interface at idx is Ze's name, then
-// announces it. The caller MUST have added name to the name map, and recorded
-// its deleter when its kind needs one. An interface that cannot be recorded is
-// deleted again, because a later Ze could not tell that it is this one.
-func (b *vppBackendImpl) finishCreate(name, kind string, idx interface_types.InterfaceIndex) error {
-	b.recordMade(name)
+// tagCreatedLocked stamps the "ze:" + name tag onto idx in VPP. The caller
+// MUST hold opMu.
+func (b *vppBackendImpl) tagCreatedLocked(name string, idx interface_types.InterfaceIndex) error {
 	reply := &interfaces.SwInterfaceTagAddDelReply{}
 	err := b.ch.SendRequest(&interfaces.SwInterfaceTagAddDel{IsAdd: true, SwIfIndex: idx, Tag: vppcomp.InterfaceTag(name)}).ReceiveReply(reply)
 	if err == nil {
 		err = api.RetvalToVPPApiError(reply.Retval)
 	}
-	if err != nil {
-		return errors.Join(fmt.Errorf("ifacevpp: record the name of %q in VPP: %w", name, err), b.DeleteInterface(name))
+	return err
+}
+
+// finishCreateLocked records in VPP that the interface at idx is Ze's name,
+// scrubs any residual MPLS input or IPv4 uRPF state on idx, and announces it.
+// The caller MUST hold opMu, have added name to the name map, and have
+// recorded its deleter when its kind needs one. An interface that cannot be
+// recorded or scrubbed is deleted again, because a later Ze could not tell
+// that it is this one.
+func (b *vppBackendImpl) finishCreateLocked(name, kind string, idx interface_types.InterfaceIndex) error {
+	b.recordMade(name)
+	if err := b.tagCreatedLocked(name, idx); err != nil {
+		return errors.Join(fmt.Errorf("ifacevpp: record the name of %q in VPP: %w", name, err), b.deleteUntaggedCreatedLocked(name, idx))
+	}
+	if err := b.clearNewInputFeaturesLocked(idx); err != nil {
+		return errors.Join(fmt.Errorf("scrub input features on %q: %w", name, err), b.deleteInterfaceLocked(name))
 	}
 	b.emitCreated(name, kind, idx)
 	return nil
@@ -61,16 +72,26 @@ func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceD
 	b.recordMade(name)
 	switch vppInterfaceType(details) {
 	case vppDevTypeGRE:
-		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteKeptGRE(name, idx) })
+		b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
+			return on.deleteKeptGRE(name, verified)
+		})
 	case vppDevTypeIPIP:
-		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteIPIP(name, idx) })
+		b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
+			return on.deleteIPIP(name, verified)
+		})
 	case vppDevTypeVxlan:
-		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteKeptVxlan(name, idx) })
+		b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
+			return on.deleteKeptVxlan(name, verified)
+		})
 	case vppDevTypeWireguard:
 		b.trackWireguard(idx) // populateNameMap settles its routes, once it knows every interface.
-		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteWireguard(name, idx) })
+		b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
+			return on.deleteWireguard(name, verified)
+		})
 	case iface.TypeBond:
-		b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteBond(name, idx) })
+		b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
+			return on.deleteBond(name, verified)
+		})
 		members, err := b.dumpBondMembers(idx)
 		if err != nil {
 			return fmt.Errorf("read the members of bond %q: %w", name, err)
@@ -80,7 +101,7 @@ func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceD
 				b.recordBondMember(port, name)
 			}
 		}
-	default: // A loopback or a VLAN: deleteByKind deletes it by index.
+	default: // A loopback or a VLAN: deleteByKindLocked deletes it by index.
 	}
 	return nil
 }
@@ -118,13 +139,18 @@ func (b *vppBackendImpl) madeByZe(name string) bool {
 func (b *vppBackendImpl) forgetDeleted(idx interface_types.InterfaceIndex, subs []interface_types.InterfaceIndex) {
 	b.delMu.Lock()
 	defer b.delMu.Unlock()
-	for _, gone := range append(subs, idx) {
+	dropOne := func(gone interface_types.InterfaceIndex) {
 		b.hostSides.forget(gone) // VPP deletes the pair of an interface with it.
 		if name, known := b.names.lookupName(uint32(gone)); known {
 			delete(b.made, name)
+			delete(b.deleters, name)
 		}
 		b.names.release(uint32(gone))
 	}
+	for _, sub := range subs {
+		dropOne(sub)
+	}
+	dropOne(idx)
 }
 
 // subInterfacesOf answers the indexes of the sub-interfaces of idx. It asks VPP
@@ -147,15 +173,22 @@ func (b *vppBackendImpl) subInterfacesOf(name string, idx interface_types.Interf
 	return subs, nil
 }
 
-// keepTunnel reports whether VPP already holds the tunnel spec asks for, so
-// nothing is left to create. A tunnel that Ze made with other endpoints is
-// deleted first. One that Ze did not make is refused.
-func (b *vppBackendImpl) keepTunnel(spec *iface.TunnelSpec, src, dst ip_types.Address) (bool, error) {
-	index, held := b.names.lookupIndex(spec.Name)
-	if !held {
+// keepTunnelLocked reports whether VPP already holds the tunnel spec asks for,
+// so nothing is left to create. A tunnel that Ze made with other endpoints is
+// deleted first. One that Ze did not make is refused. The caller MUST hold
+// opMu.
+func (b *vppBackendImpl) keepTunnelLocked(spec *iface.TunnelSpec, src, dst ip_types.Address) (bool, error) {
+	if _, held := b.names.lookupIndex(spec.Name); !held {
 		return false, nil
 	}
-	same, err := b.isTunnelOf(spec, src, dst, interface_types.InterfaceIndex(index))
+	idx, _, err := b.resolveVerifiedLocked(spec.Name)
+	if err != nil {
+		if errors.Is(err, iface.ErrInterfaceNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	same, err := b.isTunnelOf(spec, src, dst, idx)
 	if err != nil {
 		return false, err
 	}
@@ -165,7 +198,7 @@ func (b *vppBackendImpl) keepTunnel(spec *iface.TunnelSpec, src, dst ip_types.Ad
 	if !b.madeByZe(spec.Name) {
 		return false, fmt.Errorf("ifacevpp: tunnel %q: VPP already has an interface of that name, which Ze did not make; delete it in VPP, or give the tunnel another name", spec.Name)
 	}
-	return false, b.DeleteInterface(spec.Name)
+	return false, b.deleteInterfaceLocked(spec.Name)
 }
 
 // isTunnelOf reports whether the interface at idx is a tunnel of the kind,

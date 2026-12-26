@@ -46,11 +46,13 @@ func (w *wholeDevices) remake(name string) (made bool, err error) {
 	}
 	peer := w.was[name].peer
 	var errs []error
-	errs = append(errs, remakeHostSide(w.cfg, w.devices, name, w.b))
-	errs = append(errs, w.giveBack(name))
+	hostErr := remakeHostSide(w.cfg, w.devices, name, w.b)
+	giveErr := w.giveBack(name)
+	errs = append(errs, hostErr, giveErr)
 	if peer != "" {
-		errs = append(errs, remakeHostSide(w.cfg, w.devices, peer, w.b))
-		errs = append(errs, w.giveBack(peer))
+		peerHostErr := remakeHostSide(w.cfg, w.devices, peer, w.b)
+		peerGiveErr := w.giveBack(peer)
+		errs = append(errs, peerHostErr, peerGiveErr)
 	}
 	devices, parents := []string{name, peer}, w.cfg.vlanParents(w.devices)
 	for _, vlan := range slices.Sorted(maps.Keys(parents)) {
@@ -65,8 +67,9 @@ func (w *wholeDevices) remake(name string) (made bool, err error) {
 		there, err := w.makeAgain(vlan)
 		errs = append(errs, err)
 		if there {
-			errs = append(errs, remakeHostSide(w.cfg, w.devices, vlan, w.b))
-			errs = append(errs, w.giveBack(vlan))
+			vlanHostErr := remakeHostSide(w.cfg, w.devices, vlan, w.b)
+			vlanGiveErr := w.giveBack(vlan)
+			errs = append(errs, vlanHostErr, vlanGiveErr)
 		}
 	}
 	for _, device := range devices {

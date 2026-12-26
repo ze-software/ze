@@ -29,19 +29,21 @@ import (
 // state to it (lcp_mpls_sync_state_cb), and a disable sent for it would stop
 // labeled frames from Linux while the interface still accepts them.
 func (b *vppBackendImpl) ReplaceMPLSInput(interfaces []string) error {
-	b.inputMu.Lock()
-	defer b.inputMu.Unlock()
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	if err := b.ensureChannel(); err != nil {
+		return err
+	}
 	want := make([]interface_types.InterfaceIndex, 0, len(interfaces))
 	for _, name := range interfaces {
-		idx, err := b.resolveIndex(name)
+		idx, _, err := b.resolveVerifiedLocked(name)
 		if err != nil {
 			return fmt.Errorf("ifacevpp: mpls enable on %s: %w", name, err)
 		}
 		want = append(want, idx)
 	}
-	if err := b.ensureChannel(); err != nil {
-		return err
-	}
+	b.inputMu.Lock()
+	defer b.inputMu.Unlock()
 	if len(want) > 0 {
 		if err := b.createMPLSTableZero(); err != nil {
 			return err

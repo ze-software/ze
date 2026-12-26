@@ -34,14 +34,31 @@ import (
 
 var _ iface.HostSideBackend = (*vppBackendImpl)(nil)
 
-var _ iface.LinuxIndexBackend = (*vppBackendImpl)(nil)
+var _ iface.LinuxControlBackend = (*vppBackendImpl)(nil)
 
 // errNoLinuxDevice is an interface that VPP forwards on and Linux does not have.
 var errNoLinuxDevice = errors.New("VPP has this interface, and the network namespace of Ze has no Linux device for it (see: ze show doctor)")
 
-// LinuxIndex implements iface.LinuxIndexBackend from the records of the pairs.
-func (b *vppBackendImpl) LinuxIndex(index int) (int, error) {
-	return b.hostSides.ownLinuxIndex(interface_types.InterfaceIndex(index))
+// formatSwIfIndex formats a raw sw_if_index value for operator error messages.
+func formatSwIfIndex(index int) string {
+	var tb textbuf.Buffer
+	return tb.Str("sw_if_index ").Int(int64(index)).String()
+}
+
+// LinuxControlDevice implements iface.LinuxControlBackend from the cached LCP
+// pair records without blocking on the VPP data plane.
+func (b *vppBackendImpl) LinuxControlDevice(index int) (iface.LinuxControlDevice, error) {
+	if index <= 0 {
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(formatSwIfIndex(index),
+			"VPP sw_if_index must be greater than zero to map to an LCP Linux control device")
+	}
+	if uint64(index) >= uint64(allSwIfIndex) {
+		return iface.LinuxControlDevice{}, noLinuxDeviceError(formatSwIfIndex(index),
+			"VPP sw_if_index is out of range")
+	}
+	swIdx := interface_types.InterfaceIndex(index)
+	label := b.nameAt(swIdx)
+	return b.hostSides.ownLinuxDevice(swIdx, label)
 }
 
 // syncLCPPairs makes VPP copy the addresses of every paired interface to its
@@ -169,7 +186,9 @@ func (b *vppBackendImpl) EnsureHostSide(req iface.HostSideRequest) (iface.HostSi
 	if req.Kind == iface.HostSideVLAN && !settings.AutoSubint {
 		return iface.HostSideResult{}, nil
 	}
-	index, err := b.resolveIndex(req.Interface)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	index, _, err := b.resolveVerifiedLocked(req.Interface)
 	if err != nil {
 		return iface.HostSideResult{}, fmt.Errorf("lcp pair %q: %w", req.Interface, err)
 	}
@@ -643,7 +662,9 @@ func (b *vppBackendImpl) FailHostSide(name string, cause error) error {
 
 // RemoveHostSide implements iface.HostSideBackend.
 func (b *vppBackendImpl) RemoveHostSide(name string) (bool, error) {
-	_, removed, err := b.removePair(name)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	_, removed, err := b.removePairLocked(name, true)
 	return removed, err
 }
 
@@ -730,10 +751,13 @@ func (b *vppBackendImpl) waitVLANAdminDown(index interface_types.InterfaceIndex)
 	}
 }
 
-// removePair removes the pair Ze made for the interface called name, and answers
-// it so the caller can make it again. A pair of an earlier Ze is known by its name,
-// or by an interface that only Ze can have made.
-func (b *vppBackendImpl) removePair(name string) (removedPair, bool, error) {
+// removePairLocked removes the pair Ze made for the interface called name, and
+// answers it so the caller can make it again. A pair of an earlier Ze is known
+// by its name, or by an interface that only Ze can have made. When verify is
+// true, the interface identity is verified in VPP before removing the pair so
+// a reused sw_if_index cannot have its LCP pair torn down. The caller MUST
+// hold opMu.
+func (b *vppBackendImpl) removePairLocked(name string, verify bool) (removedPair, bool, error) {
 	if err := b.readPairsOnce(); err != nil {
 		return removedPair{}, false, err
 	}
@@ -752,11 +776,18 @@ func (b *vppBackendImpl) removePair(name string) (removedPair, bool, error) {
 			return removedPair{}, false, nil
 		}
 	}
+	if verify {
+		verifiedIdx, _, err := b.resolveVerifiedLocked(name)
+		if err != nil {
+			return removedPair{}, false, err
+		}
+		index = verifiedIdx
+	}
 	quiescedUp := b.quiesceVLANPairHost(index, &pair)
 	removed, err := b.deletePair(index, &pair)
 	if err != nil {
 		if quiescedUp {
-			err = errors.Join(err, b.SetAdminUp(name))
+			err = errors.Join(err, b.setAdminUpLocked(name))
 		}
 		return removedPair{}, false, err
 	}
@@ -784,14 +815,15 @@ func (b *vppBackendImpl) deletePair(index interface_types.InterfaceIndex, pair *
 	return true, nil
 }
 
-// restorePair makes again the pair that removePair answered for gone.name.
-func (b *vppBackendImpl) restorePair(gone *removedPair) error {
+// restorePairLocked makes again the pair that removePairLocked answered for
+// gone.name. The caller MUST hold opMu.
+func (b *vppBackendImpl) restorePairLocked(gone *removedPair) error {
 	if gone.wasUp {
-		if err := b.SetAdminUp(gone.name); err != nil {
+		if err := b.setAdminUpLocked(gone.name); err != nil {
 			return err
 		}
 	}
-	index, err := b.resolveIndex(gone.name)
+	index, _, err := b.resolveVerifiedLocked(gone.name)
 	if err != nil {
 		return err
 	}

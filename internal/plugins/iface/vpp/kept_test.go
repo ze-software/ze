@@ -176,11 +176,17 @@ func TestReportOfADeleteKeepsTheNextInterface(t *testing.T) {
 	names.Add("vpn0", 5, "wg0")
 	names.release(5)
 	names.Add("vpn0", 5, "wg0")
-	names.removeReported(5)
+	_, wasReleased := names.removeReported(5)
+	if !wasReleased {
+		t.Fatal("the report of the first delete was not marked released")
+	}
 	if _, held := names.lookupIndex("vpn0"); !held {
 		t.Fatal("the report of the first delete dropped the interface made after it")
 	}
-	names.removeReported(5)
+	_, wasReleased = names.removeReported(5)
+	if wasReleased {
+		t.Fatal("an external delete was marked as Ze's own release")
+	}
 	if _, held := names.lookupIndex("vpn0"); held {
 		t.Error("an interface that somebody else deleted keeps its name")
 	}

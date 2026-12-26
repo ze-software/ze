@@ -23,7 +23,9 @@ func (b *vppBackendImpl) UpdateVLANQoSMap(ifaceName string, ingress, egress map[
 			return fmt.Errorf("ifacevpp: UpdateVLANQoSMap %q: ingress pcp %d -> priority %d: VPP only supports identity mapping", ifaceName, pcp, prio)
 		}
 	}
-	subIdx, err := b.resolveIndex(ifaceName)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	subIdx, _, err := b.resolveVerifiedLocked(ifaceName)
 	if err != nil {
 		return fmt.Errorf("vlan qos map on %q: %w", ifaceName, err)
 	}
@@ -46,8 +48,8 @@ func (b *vppBackendImpl) UpdateVLANQoSMap(ifaceName string, ingress, egress map[
 // undo for a step that failed, and VPP reports no maps to compare, so nothing
 // later would repair a record left at the new state.
 //
-// MUST be called after resolveIndex, which can take chMu, so chMu is never
-// nested inside qosMu.
+// MUST be called after resolveVerifiedLocked, which can take chMu, so chMu is
+// never nested inside qosMu.
 func (b *vppBackendImpl) installVLANQoS(subIdx interface_types.InterfaceIndex, ingress, egress map[uint32]uint32) error {
 	b.qosMu.Lock()
 	defer b.qosMu.Unlock()

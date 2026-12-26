@@ -57,15 +57,17 @@ func (b *vppBackendImpl) ReplaceIPv6RPF(checks []iface.RPFCheck) error {
 // so a check whose leaf or interface left the config while ze was down does
 // not survive the next apply. Transmit and IPv6 settings are not touched.
 func (b *vppBackendImpl) ReplaceIPv4RPF(checks []iface.RPFCheck) error {
-	b.inputMu.Lock()
-	defer b.inputMu.Unlock()
-	want, err := b.urpfWanted(checks)
-	if err != nil {
-		return err
-	}
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
 	if err := b.ensureChannel(); err != nil {
 		return err
 	}
+	want, err := b.urpfWantedLocked(checks)
+	if err != nil {
+		return err
+	}
+	b.inputMu.Lock()
+	defer b.inputMu.Unlock()
 	if err := b.urpfAvailable(); err != nil {
 		// A VPP without the plugin holds no uRPF check, so an empty set is
 		// already what it enforces. This is the answer for every config
@@ -125,13 +127,13 @@ func wanted(want []urpfWant, idx interface_types.InterfaceIndex) bool {
 	return false
 }
 
-// urpfWanted resolves each check to VPP's index and mode, refusing an
-// interface VPP does not know and a check without a mode before any message
-// reaches VPP.
-func (b *vppBackendImpl) urpfWanted(checks []iface.RPFCheck) ([]urpfWant, error) {
+// urpfWantedLocked resolves and verifies each check's interface index and mode,
+// refusing an interface VPP does not know or whose index was reused before any
+// message reaches VPP. The caller MUST hold opMu and MUST NOT hold inputMu.
+func (b *vppBackendImpl) urpfWantedLocked(checks []iface.RPFCheck) ([]urpfWant, error) {
 	want := make([]urpfWant, 0, len(checks))
 	for _, c := range checks {
-		idx, err := b.resolveIndex(c.Interface)
+		idx, _, err := b.resolveVerifiedLocked(c.Interface)
 		if err != nil {
 			return nil, fmt.Errorf("ifacevpp: ipv4 rpf-check on %s: %w", c.Interface, err)
 		}

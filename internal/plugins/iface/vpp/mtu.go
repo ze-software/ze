@@ -43,11 +43,9 @@ func (b *vppBackendImpl) SetMTU(ifaceName string, mtu int) error {
 	if mtu > 65535 {
 		return fmt.Errorf("ifacevpp: MTU %d out of range (68-65535)", mtu)
 	}
-	idx, err := b.resolveIndex(ifaceName)
-	if err != nil {
-		return err
-	}
-	details, err := b.dumpByIndex(idx)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	idx, details, err := b.resolveVerifiedLocked(ifaceName)
 	if err != nil {
 		return err
 	}
@@ -63,7 +61,7 @@ func (b *vppBackendImpl) SetMTU(ifaceName string, mtu int) error {
 		return b.setProtocolMTU(idx, mtu)
 	}
 	if errors.Is(err, api.BUSY) {
-		return b.raiseStoppedLink(ifaceName, details, mtu, err)
+		return b.raiseStoppedLinkLocked(ifaceName, details, mtu, err)
 	}
 	return b.serveRefusedLink(ifaceName, idx, mtu, linkMTU, err)
 }
@@ -95,7 +93,7 @@ func (b *vppBackendImpl) serveRefusedLink(ifaceName string, idx interface_types.
 // The stop interrupts the link, so it happens only when it is needed: an MTU
 // the link already carries is served by the protocol MTU alone, as for any
 // other refusal, and a port that is already down is not touched.
-func (b *vppBackendImpl) raiseStoppedLink(ifaceName string, details *interfaces.SwInterfaceDetails, mtu int, busy error) error {
+func (b *vppBackendImpl) raiseStoppedLinkLocked(ifaceName string, details *interfaces.SwInterfaceDetails, mtu int, busy error) error {
 	idx, linkMTU := details.SwIfIndex, int(details.LinkMtu)
 	if !exceedsLink(mtu, linkMTU) {
 		return b.serveRefusedLink(ifaceName, idx, mtu, linkMTU, busy)
@@ -105,12 +103,12 @@ func (b *vppBackendImpl) raiseStoppedLink(ifaceName string, details *interfaces.
 	}
 	logger().Info("ifacevpp: driver changes the frame size of a stopped port only, setting it down to raise its link MTU",
 		"interface", ifaceName, "mtu", mtu, "link-mtu", details.LinkMtu)
-	if err := b.SetAdminDown(ifaceName); err != nil {
+	if err := b.setAdminFlagsLocked("SetAdminDown", idx, 0); err != nil {
 		return fmt.Errorf("ifacevpp: interface %s: the driver raises its link MTU only on a stopped port, "+
 			"and setting it down failed: %w", ifaceName, err)
 	}
 	raised := b.setLinkMTU(idx, mtu)
-	if err := b.SetAdminUp(ifaceName); err != nil {
+	if err := b.setAdminFlagsLocked("SetAdminUp", idx, interface_types.IF_STATUS_API_FLAG_ADMIN_UP); err != nil {
 		return fmt.Errorf("ifacevpp: interface %s is left admin down: it was set down to raise its link MTU to %d, "+
 			"and setting it up again failed: %w; commit again to bring it up", ifaceName, mtu, err)
 	}
@@ -148,14 +146,14 @@ func (b *vppBackendImpl) inheritParentMTU(parentIdx, subIdx interface_types.Inte
 	return b.setProtocolMTU(subIdx, mtu)
 }
 
-// adoptVLANMTU gives a configured VLAN that VPP already holds its parent's
-// MTU when VPP has none on it. The sub-interface may come from an earlier
-// run, a VPP startup script or Linux-CP mirroring a Linux VLAN: each starts
-// it at L3 MTU 0, which VPP forwards as 9000. A VLAN that already carries an
-// MTU keeps it. The caller still returns VPP's VLAN_ALREADY_EXISTS, so
-// config-apply keeps the VLAN as one it did not create.
-func (b *vppBackendImpl) adoptVLANMTU(parentIdx interface_types.InterfaceIndex, subName string) error {
-	sub, err := b.detailsByName(subName)
+// adoptVLANMTULocked gives a configured VLAN that VPP already holds its
+// parent's MTU when VPP has none on it. The sub-interface may come from an
+// earlier run, a VPP startup script or Linux-CP mirroring a Linux VLAN: each
+// starts it at L3 MTU 0, which VPP forwards as 9000. A VLAN that already
+// carries an MTU keeps it. The caller MUST hold opMu and still returns VPP's
+// VLAN_ALREADY_EXISTS, so config-apply keeps the VLAN as one it did not create.
+func (b *vppBackendImpl) adoptVLANMTULocked(parentIdx interface_types.InterfaceIndex, subName string) error {
+	sub, err := b.detailsByNameLocked(subName)
 	if err != nil {
 		return fmt.Errorf("ifacevpp: read existing VLAN %q for its MTU: %w", subName, err)
 	}
@@ -176,15 +174,16 @@ func exceedsLink(mtu, linkMTU int) bool {
 	return mtu > linkMTU
 }
 
-// dumpByIndex returns VPP's details for one sw interface.
-func (b *vppBackendImpl) dumpByIndex(idx interface_types.InterfaceIndex) (*interfaces.SwInterfaceDetails, error) {
+// dumpByIndexOptional returns VPP's details for one sw interface, or
+// (nil, false, nil) when VPP reports zero rows for idx.
+func (b *vppBackendImpl) dumpByIndexOptional(idx interface_types.InterfaceIndex) (*interfaces.SwInterfaceDetails, bool, error) {
 	ctx := b.ch.SendMultiRequest(&interfaces.SwInterfaceDump{SwIfIndex: idx})
 	var found *interfaces.SwInterfaceDetails
 	for {
 		details := &interfaces.SwInterfaceDetails{}
 		last, err := ctx.ReceiveReply(details)
 		if err != nil {
-			return nil, fmt.Errorf("ifacevpp: SwInterfaceDump(index %d): %w", idx, err)
+			return nil, false, fmt.Errorf("ifacevpp: SwInterfaceDump(index %d): %w", idx, err)
 		}
 		if last {
 			break
@@ -194,6 +193,18 @@ func (b *vppBackendImpl) dumpByIndex(idx interface_types.InterfaceIndex) (*inter
 		}
 	}
 	if found == nil {
+		return nil, false, nil
+	}
+	return found, true, nil
+}
+
+// dumpByIndex returns VPP's details for one sw interface.
+func (b *vppBackendImpl) dumpByIndex(idx interface_types.InterfaceIndex) (*interfaces.SwInterfaceDetails, error) {
+	found, ok, err := b.dumpByIndexOptional(idx)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
 		return nil, fmt.Errorf("ifacevpp: VPP reports no interface at index %d", idx)
 	}
 	return found, nil

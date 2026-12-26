@@ -7,6 +7,7 @@ package ifacevpp
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -41,16 +42,67 @@ func (m *nameMap) release(swIfIndex uint32) {
 	m.drop(swIfIndex)
 }
 
+// consumeReleased reports whether swIfIndex was previously released by a
+// Ze-initiated delete, consuming that one-shot marker when present.
+func (m *nameMap) consumeReleased(swIfIndex uint32) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.released[swIfIndex] {
+		return false
+	}
+	delete(m.released, swIfIndex)
+	return true
+}
+
 // removeReported drops the name of swIfIndex, which VPP reports as deleted,
-// unless the report is about an interface Ze deleted (release).
-func (m *nameMap) removeReported(swIfIndex uint32) {
+// unless the report is about an interface Ze deleted (release). It returns the
+// removed name (empty when wasReleased is true or unknown) and whether the
+// deletion matched a Ze-initiated release.
+func (m *nameMap) removeReported(swIfIndex uint32) (name string, wasReleased bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.released[swIfIndex] {
 		delete(m.released, swIfIndex)
-		return
+		return "", true
 	}
+	name = m.toName[swIfIndex]
 	m.drop(swIfIndex)
+	return name, false
+}
+
+// evictNameOnly removes zeName from toIndex when it still maps to expectedIdx,
+// and drops toName/vppNames for expectedIdx only when toName[expectedIdx]
+// still points to zeName. A live new occupant at expectedIdx is preserved.
+func (m *nameMap) evictNameOnly(zeName string, expectedIdx uint32) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if cur, ok := m.toIndex[zeName]; ok && cur == expectedIdx {
+		delete(m.toIndex, zeName)
+	}
+	if curName, ok := m.toName[expectedIdx]; ok && curName == zeName {
+		delete(m.toName, expectedIdx)
+		delete(m.vppNames, expectedIdx)
+	}
+}
+
+// namesAtIndex returns every zeName currently mapped to swIfIndex in toIndex
+// (plus toName[swIfIndex] if distinct). Used to evict stale aliases when VPP
+// reports a live new occupant at swIfIndex.
+func (m *nameMap) namesAtIndex(swIfIndex uint32) []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []string
+	for name, idx := range m.toIndex {
+		if idx == swIfIndex {
+			out = append(out, name)
+		}
+	}
+	if cur, ok := m.toName[swIfIndex]; ok && cur != "" {
+		if !slices.Contains(out, cur) {
+			out = append(out, cur)
+		}
+	}
+	return out
 }
 
 // drop forgets swIfIndex. The caller MUST hold mu.

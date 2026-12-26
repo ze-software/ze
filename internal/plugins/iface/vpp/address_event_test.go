@@ -7,6 +7,8 @@ package ifacevpp
 import (
 	"encoding/json"
 	"testing"
+
+	interfaces "go.fd.io/govpp/binapi/interface"
 )
 
 // TestAddressChangeEmitsEvent proves that the VPP backend announces an address
@@ -19,7 +21,11 @@ import (
 // for an event VPP never sends, timing out after 5s, and rolling the whole
 // reload back (test/plugin/vpp-loopback-reapply.ci).
 func TestAddressChangeEmitsEvent(t *testing.T) {
-	ch := &monitorChannel{}
+	ch := &monitorChannel{
+		swDetails: []interfaces.SwInterfaceDetails{
+			{SwIfIndex: 12, InterfaceName: "lo0"},
+		},
+	}
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	bus := &recordingBus{}
 	if err := b.StartMonitor(bus); err != nil {

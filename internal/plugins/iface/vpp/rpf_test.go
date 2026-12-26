@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.fd.io/govpp/api"
+	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/urpf"
@@ -36,6 +37,13 @@ func (c *urpfChannel) SendRequest(msg api.Message) api.RequestCtx {
 }
 
 func (c *urpfChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	if dump, ok := msg.(*interfaces.SwInterfaceDump); ok {
+		return swDetailsReply(dump.SwIfIndex,
+			interfaces.SwInterfaceDetails{SwIfIndex: 1, InterfaceName: "xe0"},
+			interfaces.SwInterfaceDetails{SwIfIndex: 2, InterfaceName: "xe1"},
+			interfaces.SwInterfaceDetails{SwIfIndex: 3, InterfaceName: "xe1.100"},
+		)
+	}
 	c.requests = append(c.requests, msg)
 	return &urpfMultiCtx{rows: c.installed}
 }

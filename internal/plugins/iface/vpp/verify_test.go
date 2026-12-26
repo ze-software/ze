@@ -43,6 +43,7 @@ func TestSetupLCPPairNameTooLong(t *testing.T) {
 	withLCPSettings(t, vppcomp.LCPSettings{Enabled: true, Netns: "host"})
 	ch := &progChannel{}
 	b := newLCPBackend(ch)
+	ch.swDetails = append(ch.swDetails, interfaces.SwInterfaceDetails{SwIfIndex: 6, InterfaceName: "sixteencharacter"})
 	b.names.Add("sixteencharacter", 6, "sixteencharacter")
 	err := b.SetupLCPPair("sixteencharacter", "sixteencharacter") // 16 chars
 	if err == nil {
@@ -62,6 +63,7 @@ func TestSetupLCPPairCollision(t *testing.T) {
 	withLCPSettings(t, vppcomp.LCPSettings{Enabled: true, Netns: "host"})
 	ch := &progChannel{}
 	b := newLCPBackend(ch)
+	ch.swDetails = append(ch.swDetails, interfaces.SwInterfaceDetails{SwIfIndex: 7, InterfaceName: "loop1"})
 	b.names.Add("loop1", 7, "loop1")
 
 	if err := b.SetupLCPPair("loop0", "shadow0"); err != nil {

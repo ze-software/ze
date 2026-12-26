@@ -141,6 +141,36 @@ func (b *vppBackendImpl) emitAddress(eventType, ifaceName string, idx interface_
 	m.emit(eventType, payload)
 }
 
+// clearMonitorAddresses synchronously removes monitor-retained addresses for
+// idx right after DeleteInterface deletes idx in VPP. Doing this before
+// DeleteInterface returns prevents a delayed SwInterfaceEvent(Deleted) from
+// wiping addresses of a later interface that reuses idx.
+func (b *vppBackendImpl) clearMonitorAddresses(idx interface_types.InterfaceIndex) {
+	b.monMu.Lock()
+	m := b.mon
+	b.monMu.Unlock()
+	if m == nil {
+		return
+	}
+	m.clearAddresses(idx)
+}
+
+func (m *monitor) clearAddresses(idx interface_types.InterfaceIndex) {
+	m.publicationMu.Lock()
+	defer m.publicationMu.Unlock()
+	select {
+	case <-m.stopped:
+		return
+	default:
+	}
+	for key, payload := range m.addresses {
+		if key.index == idx {
+			delete(m.addresses, key)
+			m.emit(ifaceevents.EventAddrRemoved, payload)
+		}
+	}
+}
+
 // emitCreated announces an interface the backend has just created.
 //
 // VPP sends no sw_interface_event when an interface is created, only when its
@@ -362,6 +392,9 @@ func (m *monitor) safeHandleEvent(ev *interfaces.SwInterfaceEvent) {
 // handleEvent translates a VPP sw_interface_event into the ze iface namespace.
 // VPP emits one event for every interface state transition; Deleted=true
 // distinguishes interface removal from an admin/link-state change.
+//
+// NEVER acquires opMu: lock ordering puts opMu strictly outside publicationMu
+// and names.mu.
 func (m *monitor) handleEvent(ev *interfaces.SwInterfaceEvent) {
 	idx := uint32(ev.SwIfIndex)
 	name, hasName := m.b.names.lookupName(idx)
@@ -370,6 +403,20 @@ func (m *monitor) handleEvent(ev *interfaces.SwInterfaceEvent) {
 		name = bIdx.Reset().Str("sw_if_index_").Int(int64(idx)).String()
 	}
 	if ev.Deleted {
+		// Ze-initiated delete: DeleteInterface already synchronously cleared
+		// the prior occupant's addresses and marked released[idx]. A delayed
+		// ev.Deleted MUST NOT wipe a newly created occupant's addresses or
+		// emit a spurious EventDown for it.
+		if m.b.names.consumeReleased(idx) {
+			return
+		}
+		// Unexpected external delete: probe VPP before touching m.addresses
+		// or emitting EventDown in case VPP already reused idx for a new live
+		// occupant before this notification arrived.
+		if details, live, err := m.b.dumpByIndexOptional(ev.SwIfIndex); err == nil && live {
+			m.b.evictStaleAtLiveIndex(ev.SwIfIndex, details)
+			return
+		}
 		m.publicationMu.Lock()
 		defer m.publicationMu.Unlock()
 		for key, payload := range m.addresses {
@@ -378,7 +425,13 @@ func (m *monitor) handleEvent(ev *interfaces.SwInterfaceEvent) {
 				m.emit(ifaceevents.EventAddrRemoved, payload)
 			}
 		}
-		m.b.names.removeReported(idx)
+		reportedName, wasReleased := m.b.names.removeReported(idx)
+		if wasReleased {
+			return
+		}
+		if reportedName != "" {
+			name = reportedName
+		}
 		m.emit(ifaceevents.EventDown, linkEventPayload{
 			Name: name, Index: int(idx),
 		})

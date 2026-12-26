@@ -114,7 +114,7 @@ func TestClosedBackendRefusesACall(t *testing.T) {
 		}
 	}
 
-	_, err := b.resolveIndex("eth0")
+	_, err := b.resolveVerified("eth0")
 	if !errors.Is(err, errBackendClosed) {
 		t.Errorf("a call after Close = %v, want %v", err, errBackendClosed)
 	}

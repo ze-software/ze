@@ -26,11 +26,13 @@ func TestVPPQueriesResolveConfiguredAlias(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ch := addressTestChannel()
 			ch.details[0].InterfaceName = asciiName("loop1.100")
+			ch.details[0].Tag = asciiName(madeTagPrefix + "qos0.100")
 			b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 			if err := b.ensureChannel(); err != nil {
 				t.Fatal(err)
 			}
 			b.names.Add("qos0.100", 10, "qos0.100")
+			b.recordMade("qos0.100")
 			read := b.GetLink
 			if addresses {
 				read = b.GetInterface
@@ -54,35 +56,49 @@ func TestVPPQueriesResolveConfiguredAlias(t *testing.T) {
 	}
 }
 
-// TestVPPQueriesKeepAliasReadFailures validates refusal when a registered
-// identity cannot be read. It prevents treating a failed read as permission
-// to create an interface again.
+// TestVPPQueriesKeepAliasReadFailures validates that a transport failure on a
+// registered alias refuses without ErrInterfaceNotFound and keeps the mapping,
+// while a clean SwInterfaceDump reporting zero rows for the index (missed
+// external delete, AC-9) evicts the stale mapping and returns
+// ErrInterfaceNotFound so config apply can recreate it.
 func TestVPPQueriesKeepAliasReadFailures(t *testing.T) {
 	transport := errors.New("VPP dump unavailable")
-	for _, failure := range []struct {
-		name string
-		err  error
-	}{
-		{name: "missing-index"},
-		{name: "transport", err: transport},
-	} {
-		t.Run(failure.name, func(t *testing.T) {
-			ch := addressTestChannel()
-			b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
-			if err := b.ensureChannel(); err != nil {
-				t.Fatal(err)
-			}
-			b.names.Add("qos0.100", 11, "qos0.100")
-			ch.receiveErr = failure.err
-			_, err := b.GetLink("qos0.100")
-			if err == nil || errors.Is(err, iface.ErrInterfaceNotFound) {
-				t.Fatalf("registered alias read must refuse, got %v", err)
-			}
-			if failure.err != nil && !errors.Is(err, failure.err) {
-				t.Fatalf("lost transport failure: %v", err)
-			}
-		})
-	}
+	t.Run("missing-index", func(t *testing.T) {
+		ch := addressTestChannel()
+		b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
+		if err := b.ensureChannel(); err != nil {
+			t.Fatal(err)
+		}
+		b.names.Add("qos0.100", 11, "qos0.100")
+		b.recordMade("qos0.100")
+		_, err := b.GetLink("qos0.100")
+		if !errors.Is(err, iface.ErrInterfaceNotFound) {
+			t.Fatalf("clean missing-index read must return ErrInterfaceNotFound (AC-9), got %v", err)
+		}
+		if _, held := b.names.lookupIndex("qos0.100"); held {
+			t.Fatal("stale missing-index alias was not evicted from nameMap")
+		}
+	})
+	t.Run("transport", func(t *testing.T) {
+		ch := addressTestChannel()
+		b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
+		if err := b.ensureChannel(); err != nil {
+			t.Fatal(err)
+		}
+		b.names.Add("qos0.100", 11, "qos0.100")
+		b.recordMade("qos0.100")
+		ch.receiveErr = transport
+		_, err := b.GetLink("qos0.100")
+		if err == nil || errors.Is(err, iface.ErrInterfaceNotFound) {
+			t.Fatalf("transport failure must refuse without ErrInterfaceNotFound, got %v", err)
+		}
+		if !errors.Is(err, transport) {
+			t.Fatalf("lost transport failure: %v", err)
+		}
+		if _, held := b.names.lookupIndex("qos0.100"); !held {
+			t.Fatal("transport failure must keep registered alias in nameMap")
+		}
+	})
 }
 
 // TestVPPQueriesFindUnmappedRawName validates discovery after initial map

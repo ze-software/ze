@@ -74,9 +74,23 @@ func newReplayChannel() *replayChannel {
 	}}
 }
 
+func (c *replayChannel) push(ev *interfaces.SwInterfaceEvent) {
+	if ev != nil && ev.Deleted {
+		c.addressMu.Lock()
+		c.dump.details = slices.DeleteFunc(c.dump.details, func(d interfaces.SwInterfaceDetails) bool {
+			return d.SwIfIndex == ev.SwIfIndex
+		})
+		c.addressMu.Unlock()
+	}
+	c.monitorChannel.push(ev)
+}
+
 func (c *replayChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
 	c.addressMu.Lock()
 	defer c.addressMu.Unlock()
+	if dump, ok := msg.(*interfaces.SwInterfaceDump); ok {
+		return swDetailsReply(dump.SwIfIndex, slices.Clone(c.dump.details)...)
+	}
 	return c.dump.SendMultiRequest(msg)
 }
 

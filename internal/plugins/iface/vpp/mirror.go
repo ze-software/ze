@@ -40,11 +40,13 @@ func (b *vppBackendImpl) SetupMirror(srcIface, dstIface string, ingress, egress 
 	if !ingress && !egress {
 		return fmt.Errorf("ifacevpp: mirror %q: at least one of ingress or egress must be set", srcIface)
 	}
-	fromIdx, err := b.resolveIndex(srcIface)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	fromIdx, _, err := b.resolveVerifiedLocked(srcIface)
 	if err != nil {
 		return fmt.Errorf("ifacevpp: mirror src %q: %w", srcIface, err)
 	}
-	toIdx, err := b.resolveIndex(dstIface)
+	toIdx, _, err := b.resolveVerifiedLocked(dstIface)
 	if err != nil {
 		return fmt.Errorf("ifacevpp: mirror dst %q: %w", dstIface, err)
 	}
@@ -68,11 +70,13 @@ func (b *vppBackendImpl) SetupMirror(srcIface, dstIface string, ingress, egress 
 // copying traffic with no record left to replay. The operator removed that
 // mirror and it keeps running.
 func (b *vppBackendImpl) RemoveMirror(srcIface string) error {
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
 	dests := b.takeMirrors(srcIface)
 	if len(dests) == 0 {
 		return nil
 	}
-	fromIdx, err := b.resolveIndex(srcIface)
+	fromIdx, _, err := b.resolveVerifiedLocked(srcIface)
 	if err != nil {
 		return fmt.Errorf("ifacevpp: mirror src %q: %w", srcIface, err)
 	}
@@ -86,7 +90,7 @@ func (b *vppBackendImpl) RemoveMirror(srcIface string) error {
 		// deleted and recreated since, which gives it a new SwIfIndex under
 		// the same name. Disabling SPAN on the index it held then would leave
 		// the live copy running.
-		toIdx, err := b.resolveIndex(dst)
+		toIdx, _, err := b.resolveVerifiedLocked(dst)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("ifacevpp: mirror dst %q: %w", dst, err))
 			continue

@@ -23,6 +23,7 @@ package ifacevpp
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -58,7 +59,9 @@ func (b *vppBackendImpl) CreateWireguardDevice(name string) error {
 // The routes to a peer go before it does and are added after it, so that VPP
 // ties each next hop to a peer it has (wireguard_routes.go).
 func (b *vppBackendImpl) ConfigureWireguardDevice(spec iface.WireguardSpec) error {
-	idx, err := b.ensureWireguardInterface(spec)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	idx, err := b.ensureWireguardInterfaceLocked(spec)
 	if err != nil {
 		return err
 	}
@@ -169,13 +172,13 @@ func (b *vppBackendImpl) removeWireguardPeer(ifaceName string, index uint32) err
 	return nil
 }
 
-// ensureWireguardInterface returns the SwIfIndex for spec.Name, creating the
-// VPP wireguard interface on first use. The private key, the listen port and the
-// source address are set at create time (VPP has no update path), so an
-// interface that holds other ones is deleted and made again. A per-name deleter
-// is recorded so DeleteInterface tears the interface down with
-// wireguard_interface_delete.
-func (b *vppBackendImpl) ensureWireguardInterface(spec iface.WireguardSpec) (interface_types.InterfaceIndex, error) {
+// ensureWireguardInterfaceLocked returns the verified SwIfIndex for spec.Name,
+// creating the VPP wireguard interface on first use. The private key, the
+// listen port and the source address are set at create time (VPP has no update
+// path), so an interface that holds other ones is deleted and made again. A
+// per-name deleter is recorded so DeleteInterface tears the interface down
+// with wireguard_interface_delete. The caller MUST hold opMu.
+func (b *vppBackendImpl) ensureWireguardInterfaceLocked(spec iface.WireguardSpec) (interface_types.InterfaceIndex, error) {
 	// VPP sends from the address it was given, and from 0.0.0.0 when that was
 	// none. The validator refuses such a config. This is its pair on the apply.
 	if !spec.SourceAddress.IsValid() {
@@ -188,20 +191,22 @@ func (b *vppBackendImpl) ensureWireguardInterface(spec iface.WireguardSpec) (int
 	if err := b.ensureChannel(); err != nil {
 		return 0, err
 	}
-	if existing, ok := b.names.lookupIndex(spec.Name); ok {
-		held, err := b.GetWireguardDevice(spec.Name)
-		if err != nil {
+	if _, ok := b.names.lookupIndex(spec.Name); ok {
+		existing, held, err := b.getWireguardDeviceWithIndexLocked(spec.Name)
+		if err != nil && !errors.Is(err, iface.ErrInterfaceNotFound) {
 			return 0, err
 		}
-		if held.PrivateKey == spec.PrivateKey && held.SourceAddress == spec.SourceAddress && (!spec.ListenPortSet || held.ListenPort == spec.ListenPort) {
-			b.trackWireguard(interface_types.InterfaceIndex(existing))
-			return interface_types.InterfaceIndex(existing), nil
-		}
-		if !b.madeByZe(spec.Name) {
-			return 0, fmt.Errorf("ifacevpp: wireguard %q: VPP already has an interface of that name, which Ze did not make; delete it in VPP, or give this one another name", spec.Name)
-		}
-		if err := b.DeleteInterface(spec.Name); err != nil {
-			return 0, err
+		if err == nil {
+			if held.PrivateKey == spec.PrivateKey && held.SourceAddress == spec.SourceAddress && (!spec.ListenPortSet || held.ListenPort == spec.ListenPort) {
+				b.trackWireguard(existing)
+				return existing, nil
+			}
+			if !b.madeByZe(spec.Name) {
+				return 0, fmt.Errorf("ifacevpp: wireguard %q: VPP already has an interface of that name, which Ze did not make; delete it in VPP, or give this one another name", spec.Name)
+			}
+			if err := b.deleteInterfaceLocked(spec.Name); err != nil {
+				return 0, err
+			}
 		}
 	}
 	req := &wireguard.WireguardInterfaceCreate{
@@ -223,11 +228,13 @@ func (b *vppBackendImpl) ensureWireguardInterface(spec iface.WireguardSpec) (int
 	idx := reply.SwIfIndex
 	b.names.Add(spec.Name, uint32(idx), spec.Name)
 	name := spec.Name
-	b.recordDeleter(name, func(on *vppBackendImpl) error { return on.deleteWireguard(name, idx) })
+	b.recordDeleter(name, func(on *vppBackendImpl, verified interface_types.InterfaceIndex) error {
+		return on.deleteWireguard(name, verified)
+	})
 	// The interface exists from here. The peer set ConfigureWireguardDevice
 	// installs next is configuration it reconciles on every apply, not part of
 	// the create, and a peer that fails leaves this interface in place.
-	if err := b.finishCreate(name, vppDevTypeWireguard, idx); err != nil {
+	if err := b.finishCreateLocked(name, vppDevTypeWireguard, idx); err != nil {
 		return 0, err
 	}
 	return idx, b.trackNewWireguard(idx)
@@ -290,9 +297,16 @@ func (b *vppBackendImpl) addWireguardPeer(ifaceName string, wanted *wantedPeer) 
 // interface and maps it back to an iface.WireguardSpec (interface key/port plus
 // the peer set), so reconciliation can compare desired against current.
 func (b *vppBackendImpl) GetWireguardDevice(name string) (iface.WireguardSpec, error) {
-	idx, err := b.resolveIndex(name)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	_, spec, err := b.getWireguardDeviceWithIndexLocked(name)
+	return spec, err
+}
+
+func (b *vppBackendImpl) getWireguardDeviceWithIndexLocked(name string) (interface_types.InterfaceIndex, iface.WireguardSpec, error) {
+	idx, _, err := b.resolveVerifiedLocked(name)
 	if err != nil {
-		return iface.WireguardSpec{}, err
+		return 0, iface.WireguardSpec{}, err
 	}
 	spec := iface.WireguardSpec{Name: name}
 
@@ -301,7 +315,7 @@ func (b *vppBackendImpl) GetWireguardDevice(name string) (iface.WireguardSpec, e
 		d := &wireguard.WireguardInterfaceDetails{}
 		last, err := ifCtx.ReceiveReply(d)
 		if err != nil {
-			return iface.WireguardSpec{}, fmt.Errorf("ifacevpp: WireguardInterfaceDump %q: %w", name, err)
+			return 0, iface.WireguardSpec{}, fmt.Errorf("ifacevpp: WireguardInterfaceDump %q: %w", name, err)
 		}
 		if last {
 			break
@@ -311,7 +325,7 @@ func (b *vppBackendImpl) GetWireguardDevice(name string) (iface.WireguardSpec, e
 		copy(spec.PrivateKey[:], d.Interface.PrivateKey)
 		source, err := vppAddrToNetip(d.Interface.SrcIP)
 		if err != nil {
-			return iface.WireguardSpec{}, fmt.Errorf("ifacevpp: WireguardInterfaceDump %q source: %w", name, err)
+			return 0, iface.WireguardSpec{}, fmt.Errorf("ifacevpp: WireguardInterfaceDump %q source: %w", name, err)
 		}
 		if !source.IsUnspecified() {
 			spec.SourceAddress = source
@@ -320,7 +334,7 @@ func (b *vppBackendImpl) GetWireguardDevice(name string) (iface.WireguardSpec, e
 
 	peers, err := b.wireguardPeersOf(name, idx)
 	if err != nil {
-		return iface.WireguardSpec{}, err
+		return 0, iface.WireguardSpec{}, err
 	}
 	for i := range peers {
 		ps := iface.WireguardPeerSpec{
@@ -337,7 +351,7 @@ func (b *vppBackendImpl) GetWireguardDevice(name string) (iface.WireguardSpec, e
 		}
 		spec.Peers = append(spec.Peers, ps)
 	}
-	return spec, nil
+	return idx, spec, nil
 }
 
 // wireguardPeersOf reads the peers VPP holds on the interface at idx.

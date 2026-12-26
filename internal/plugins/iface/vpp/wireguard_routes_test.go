@@ -85,6 +85,9 @@ func (v *wireguardVPP) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
 	switch request := msg.(type) {
 	case *interfaces.SwInterfaceDump:
 		for _, idx := range slices.Sorted(maps.Keys(v.links)) {
+			if request.SwIfIndex != ^interface_types.InterfaceIndex(0) && request.SwIfIndex != idx {
+				continue
+			}
 			details := v.links[idx]
 			rows.rows = append(rows.rows, &details)
 		}

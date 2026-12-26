@@ -209,6 +209,12 @@ func TestVPPUpdateVLANQoSMapReturnsARefusal(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				ch := newQoSRefusingChannel(s.step, retval)
+				ch.details[7] = interfaces.SwInterfaceDetails{
+					SwIfIndex:     7,
+					SupSwIfIndex:  3,
+					Type:          interface_types.IF_API_TYPE_SUB,
+					InterfaceName: "xe0.100",
+				}
 				b := newParentBackend(ch.parentChannel)
 				b.ch = ch
 				b.names.Add("xe0.100", 7, "xe0.100")
