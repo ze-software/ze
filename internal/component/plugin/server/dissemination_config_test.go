@@ -139,17 +139,17 @@ func TestStage1HeldSenderTagSchema(t *testing.T) {
 			if tc.name == "collector first" {
 				graph, buildErr := s.disseminationGraphForPeers(disseminationTestNamespace, nil, cfg, true)
 				require.NoError(t, buildErr)
-				allowed, why := graph.compiled.MaySend(plugin.EndpointPath(sender.Name()), message, "")
+				allowed, why := graph.Compiled().MaySend(plugin.EndpointPath(sender.Name()), message, "")
 				require.False(t, allowed)
 				require.Equal(t, busgraph.SendRefusedUnknownSender, why)
-				require.Len(t, graph.compiled.Filter(plugin.EndpointPath(collector.Name())).DormantReceptions, 1)
+				require.Len(t, graph.Compiled().Filter(plugin.EndpointPath(collector.Name())).DormantReceptions, 1)
 				registerSender()
 			}
 			graph, err := s.buildDeliveryGraphForPeers(disseminationTestNamespace, nil, cfg)
 			require.NoError(t, err)
 			receivers := func(value string) []string {
-				tag := graph.compiled.Interner().InternTagValue("source", value)
-				return graph.compiled.Receivers(plugin.EndpointPath(sender.Name()), events.LookupNamespaceID(disseminationTestNamespace),
+				tag := graph.Compiled().Interner().InternTagValue("source", value)
+				return graph.Compiled().Receivers(plugin.EndpointPath(sender.Name()), events.LookupNamespaceID(disseminationTestNamespace),
 					events.LookupEventTypeID(event), events.DirUnspecified, []busgraph.BusTagValue{tag}, nil)
 			}
 			require.Equal(t, []string{collector.Name()}, receivers("bgp"))

@@ -252,7 +252,7 @@ func TestParticipantFilterParticipantHostHasNoProjection(t *testing.T) {
 		p := &controlledFilterPeer{proc: proc, mux: mux}
 
 		// Stage 2 runs before the host publishes, so the graph has no namespace.
-		require.Empty(t, s.DeliveryGraph().namespace)
+		require.Empty(t, s.DeliveryGraph().Namespace())
 		configured := make(chan error, 1)
 		go func() { configured <- s.deliverConfigRPC(s.ctx, p.proc) }()
 		configure := p.take(t, "ze-plugin-callback:configure")
@@ -307,7 +307,7 @@ func TestParticipantFilterExternalParticipantHostHasNoProjection(t *testing.T) {
 		p := &controlledFilterPeer{proc: proc, mux: mux}
 
 		// Stage 2 runs before the host publishes, so the graph has no namespace.
-		require.Empty(t, s.DeliveryGraph().namespace)
+		require.Empty(t, s.DeliveryGraph().Namespace())
 		configured := make(chan error, 1)
 		go func() { configured <- s.deliverConfigRPC(s.ctx, p.proc) }()
 		configure := p.take(t, "ze-plugin-callback:configure")
@@ -371,7 +371,7 @@ func TestParticipantHostReceptionWaitsForItsFirstPublication(t *testing.T) {
 	receiverPath := plugin.EndpointPath(receiver)
 
 	s.RefreshDeliveryGraph()
-	require.Empty(t, s.DeliveryGraph().namespace)
+	require.Empty(t, s.DeliveryGraph().Namespace())
 	before := s.DeliveryGraph().Compiled().Filter(receiverPath)
 	require.NotNil(t, before, "the receiver must be compiled as an endpoint")
 	require.True(t, slices.ContainsFunc(before.DormantReceptions, func(r busgraph.BusDormantReception) bool {
@@ -417,7 +417,7 @@ func TestParticipantFilterFirstConfigureMissingProjection(t *testing.T) {
 				configured := make(chan error, 1)
 				go func() { configured <- s.deliverConfigRPC(s.ctx, p.proc) }()
 				synctest.Wait()
-				peers := s.DeliveryGraph().disseminationPeers
+				peers := s.DeliveryGraph().DisseminationPeers()
 				require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, peers, nil))
 				require.Nil(t, s.DeliveryGraph().Stage2FilterFor(p.proc.Name()))
 				close(release)

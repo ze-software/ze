@@ -71,8 +71,8 @@ func isolatedRoleAnswer(srv *Server, peer busgraph.DeliveryPeer) (busgraph.Disse
 	published := srv.DeliveryGraph()
 	busCfg := srv.BusConfig()
 	peer.SourceOnly = false
-	endpoints := srv.collectBusEndpointInputs(published.namespace, busCfg)
-	return srv.resolveIsolatedDisseminationOwner(published, published.namespace, &peer, disseminationTestRole, busCfg, endpoints)
+	endpoints := srv.collectBusEndpointInputs(published.Namespace(), busCfg)
+	return srv.resolveIsolatedDisseminationOwner(published, published.Namespace(), &peer, disseminationTestRole, busCfg, endpoints)
 }
 
 // requireIsolatedAnswer requires that peer takes the shared role graph exactly

@@ -374,7 +374,7 @@ declares both messages at Stage 1: the engine hands an event one plugin emits
 only to the endpoints whose registration receives it, and `request subscribe`
 cannot widen that.
 <!-- source: internal/test/fixture/dhcp_server_dns_replay_hold_gate_linux.go -- replayHoldReceives, replayHoldGate.closeAfterLease, replayHoldGate.watch -->
-<!-- source: internal/component/plugin/server/bus_op_gate.go -- filterReceiversByCompiledSender -->
+<!-- source: internal/component/plugin/busgraph/bus_runtime_tag.go -- FilterReceiversByCompiledSender -->
 <!-- test: test/pppoe/dhcp-server-dns-replay-hold.ci -->
 
 ## Related

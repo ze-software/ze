@@ -21,12 +21,8 @@ func disseminationTestDeclaration() rpc.DisseminationDecl {
 	}
 }
 
-func disseminationTestProcess(name string, explicit bool) DisseminationProcess {
-	process := DisseminationProcess{Name: name, Declarations: []rpc.DisseminationDecl{disseminationTestDeclaration()}}
-	if explicit {
-		process.Claims = []string{disseminationTestRole}
-	}
-	return process
+func disseminationTestProcess(name string) DisseminationProcess {
+	return DisseminationProcess{Name: name, Declarations: []rpc.DisseminationDecl{disseminationTestDeclaration()}}
 }
 
 func init() {

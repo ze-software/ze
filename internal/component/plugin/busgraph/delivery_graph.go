@@ -978,6 +978,19 @@ func (g *DeliveryGraph) DisseminationPeers() []DeliveryPeer {
 	return CloneDeliveryPeers(g.disseminationPeers)
 }
 
+// PeerAddressForPath returns the resolved (networkInstance, addr) recorded for
+// canonical or secondary participant path, or ok == false if absent.
+func (g *DeliveryGraph) PeerAddressForPath(path string) (instance, addr string, ok bool) {
+	if g == nil {
+		return "", "", false
+	}
+	pk, found := g.pathToAddr[path]
+	if !found {
+		return "", "", false
+	}
+	return pk.instance, pk.addr, true
+}
+
 // EndpointNetworkInstance returns the normalized VRF pin of endpointName, or
 // empty string when endpointName is not pinned to a named network instance.
 // Allocates nothing.

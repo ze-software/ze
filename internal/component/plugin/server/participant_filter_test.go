@@ -381,8 +381,11 @@ func TestRefreshDeliveryGraphDoesNotClobberConcurrentPeerPublish(t *testing.T) {
 		wg.Wait()
 
 		got := s.DeliveryGraph()
-		require.Equal(t, graphNS, got.namespace, "concurrent RefreshDeliveryGraph clobbered namespace")
-		require.Len(t, got.disseminationPeers, 1, "concurrent RefreshDeliveryGraph clobbered published peer set")
-		require.Equal(t, peerKey{addr: peerAddr}, got.pathToAddr[peerPath], "resolved peer address lost after concurrent refresh")
+		require.Equal(t, graphNS, got.Namespace(), "concurrent RefreshDeliveryGraph clobbered namespace")
+		require.Len(t, got.DisseminationPeers(), 1, "concurrent RefreshDeliveryGraph clobbered published peer set")
+		gotInst, gotAddr, gotFound := got.PeerAddressForPath(peerPath)
+		require.True(t, gotFound, "resolved peer address lost after concurrent refresh")
+		require.Empty(t, gotInst, "resolved peer instance unexpected after concurrent refresh")
+		require.Equal(t, peerAddr, gotAddr, "resolved peer address lost after concurrent refresh")
 	}
 }

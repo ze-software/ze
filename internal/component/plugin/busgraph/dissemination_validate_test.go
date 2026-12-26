@@ -60,7 +60,7 @@ func TestDisseminationValidationCompletesConfiguredInstance(t *testing.T) {
 			}, plugin.BusConfig{}, []BusParticipantInput{table, other})
 			require.NoError(t, err)
 			err = graph.ValidateDisseminationBindings([]DisseminationProcess{
-				disseminationTestProcess("table", false), disseminationTestProcess("other-table", false),
+				disseminationTestProcess("table"), disseminationTestProcess("other-table"),
 			})
 			if defect == "none" {
 				require.NoError(t, err)
@@ -109,11 +109,11 @@ func TestDisseminationPeerOptOutIsAllowed(t *testing.T) {
 		},
 	}, plugin.BusConfig{}, []BusParticipantInput{table, collector})
 	require.NoError(t, err)
-	require.NoError(t, graph.ValidateDisseminationBindings([]DisseminationProcess{disseminationTestProcess("table", false)}))
-	ownerEdge, err := graph.ResolveDisseminationOwner("192.0.2.1", disseminationTestRole, []DisseminationProcess{disseminationTestProcess("table", false)})
+	require.NoError(t, graph.ValidateDisseminationBindings([]DisseminationProcess{disseminationTestProcess("table")}))
+	ownerEdge, err := graph.ResolveDisseminationOwner("192.0.2.1", disseminationTestRole, []DisseminationProcess{disseminationTestProcess("table")})
 	require.NoError(t, err)
 	require.Equal(t, "table", ownerEdge.Name())
-	ownerLab, err := graph.ResolveDisseminationOwner("192.0.2.9", disseminationTestRole, []DisseminationProcess{disseminationTestProcess("table", false)})
+	ownerLab, err := graph.ResolveDisseminationOwner("192.0.2.9", disseminationTestRole, []DisseminationProcess{disseminationTestProcess("table")})
 	require.NoError(t, err)
 	require.False(t, ownerLab.IsSet())
 }
@@ -124,7 +124,7 @@ func TestDisseminationPeerOptOutIsAllowed(t *testing.T) {
 // VALIDATES: retained disseminationPeers preserve distinct source entries.
 // PREVENTS: address-index collapse hiding a valid source or leaking grants.
 func TestDisseminationExactDestinationPreservesSources(t *testing.T) {
-	processes := []DisseminationProcess{disseminationTestProcess("table", false)}
+	processes := []DisseminationProcess{disseminationTestProcess("table")}
 	source := DeliveryPeer{Addr: "192.0.2.1", Name: "src", Path: "/" + disseminationTestNamespace + "/entry/src"}
 	sibling := DeliveryPeer{
 		Addr: source.Addr,
