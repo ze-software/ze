@@ -2,15 +2,15 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | in-progress |
 | Priority | P2 |
 | Subsystem | evidence |
 | Release reason | Required evidence for shipped behavior or truthful release support claims; historical work and proof debts remain distinct. |
 | Scope | tooling |
-| Depends | `spec-rfc-evidence-strength-1-targeted-mutant-ratchet` (closed — upgrade mode, backlog count, and pilot measurements landed; see `docs/contributing/rfc-conformance-gates.md`) |
-| Phase | - |
+| Depends | `spec-rfc-evidence-strength-1-targeted-mutant-ratchet` (closed in `ffb6dcb4c6` — upgrade mode, backlog count, and `rfc7606` pilot measurements landed; see `docs/contributing/rfc-conformance-gates.md`) |
+| Phase | 2/4 (Tranche 1 rfc4271 landed; Tranche 0 nearly complete; paused for VPP/VRF priority) |
 | Handoff | - |
-| Updated | 2026-09-24 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -22,21 +22,120 @@ Own the required release-evidence slice of this programme. The release populatio
 
 The original criterion ids are retained below for this file’s slice only. Cross-cutting criteria are partitioned by the ownership table; the companion owns the other portion, not a duplicate implementation.
 
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-------------------|
-| AC-1 | each document finished by this spec | `./le rfc discriminate stem <stem>` lists no "upgrade owed" unit outside the D-4 finding list |
-| AC-2 | programme end | `./le rfc check` prints an upgrade backlog of 0, or the D-4 list count |
-| AC-3 | each unit with no targeted mutant | either a strengthened test with an `RFC-approved:` trailer and a mutant record, or a finding row the owner ruled on; never a silently retained revert record |
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1 | each enrolled document finished by this spec | `./le rfc discriminate stem <stem>` lists `0` `upgrade owed` units (every mutatable Go unit `revert` record replaced by a verified `route: mutant` record observed across 2 consecutive broken runs) | `.ci` and interop `revert` records with valid citations (D-3), unmutatable Go unit producers (build constraints, platform suffixes, `.gomuignore`), and any unit ruled on by Thomas under D-4 |
+| AC-2 | programme end (release slice) | every enrolled RFC shows `0` `Revert upgradable` in `ai/RFC-REQUIREMENTS.md` (`./le rfc update`) and `./le rfc discriminate stem <stem>`, and `./le rfc check` reports an `upgrade backlog` equal solely to the post-release companion's unenrolled survivor count (`143` across `rfc9190`, `draft-ietf-sidrops-8210bis`, `rfc9384`, `rfc1035`, `rfc8362`) plus any D-4 owner-ruled findings | Unenrolled RFCs (143 mutatable-unit records owned by `plan/post-release/engineering/spec-rfc-evidence-strength-2-revert-upgrade-burndown-corpus-expansion.md`), unmutatable Go unit producers (~323 post-AC-4, down from 364 once `rfc7950`'s 41 moved producers are upgraded), `.ci` (83), interop (9), and any D-4 owner-ruled findings |
+| AC-3 | each unit killing no targeted mutant (D-4) | either a strengthened test with independent `ze-test-judge` approval (`./le rfc approve` -> `RFC-approved:` trailer) plus a verified `mutant` record, or an explicit owner-ruled finding row; never a silently retained `revert` record | None: weak tests are never silently grandfathered |
+| AC-4 | the 43 existing records whose recorded producer file path no longer exists (`41` in `rfc7950`, `2` in `rfc4301`) | each record is reconciled to its live producer path and upgraded to a verified `route: mutant` record (or confirmed unmutatable if its live producer carries a Linux build constraint such as `_linux.go`) | Records whose live producer sits in a build-constrained `_linux.go` file remain admitted on `revert` per Spec 1 AC-4 |
+| AC-5 | the 5 journal-owned panic breaks in `plan/journal/reference-checked-claim-unchecked.md` (2026-11-06: `RFC1661-2-1`, `RFC1661-3.6-3`, `RFC1661-5.7-1`, `RFC1661-3.5-3`, `RFC2918-4-3`) | every remaining `revert` record on those five RIDs is upgraded to a verified `route: mutant` record and the journal row Fix cell is marked `fixed:` | Non-unit `.ci` records (e.g., `test/plugin/refresh-config-static.ci` on `RFC2918-4-3`) remain `revert` with citation per D-3 |
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Upgrade-mode candidate proposer | `internal/le/rfc/discriminate.go` (`discriminationStatusFor`), `internal/le/rfc/discriminate_propose.go` (`proposeBreaks`) | Lists `upgrade owed` mutatable-unit `revert` records and proposes KILLED covered mutants from a gomu report | Consumes directly (no code change): runs `./le rfc discriminate stem <stem>` and `upgrade` mode per document |
+| Reproducible mutant recorder | `internal/le/rfc/discriminate_action.go` (`recordDiscrimination`, `mergeDiscrimination`), `internal/le/rfc/discriminate_observe.go` (`confirmMutantRed`) | Applies single-line mutation via Go `-overlay`, resolves enclosing producer via `functionAtLine`, requires 2 consecutive attributed broken reds + 1 green run, and replaces prior `revert` record in place | Consumes directly (no code change): every upgraded record is observed through `./le rfc record ... route mutant` |
+| Hand-written single-break report contract | `docs/contributing/rfc-conformance-gates.md`, "Producing a record: the two proof routes" | Allows clause-targeted single-line mutations labeled `status: "HAND_WRITTEN"` with descriptive `id`/`note` when exhaustive `gomu` is prohibitively slow or misses cross-package tests | Consumes directly: used for large/cross-package producers while keeping every red observed twice by `./le rfc record` |
+| Independent RFC test-change approval | `internal/le/rfc/approve.go` (`Approve`), `ai/skills/ze-test-judge.md` | Records `ze-test-judge` approval for edits to RFC-tagged Go tests and emits `RFC-approved:` commit trailers | Consumes directly whenever D-4 requires strengthening a test that kills no targeted mutant |
+
+## Subsystems changed
+
+- `standards/rfc/discrimination` - per-requirement JSON proof artifacts upgraded from `route: revert` to verified `route: mutant` (one document per commit)
+- `plan/journal` - mark the 2026-11-06 panic-break row in `plan/journal/reference-checked-claim-unchecked.md` fixed once its five RIDs are upgraded
+
+### Public Pages
+
+| Page | Class | Phase | Why |
+|------|-------|-------|-----|
+| none | - | - | Proof-artifact burn-down changes no Ze binary behavior, config, CLI, API, or user guide; `./le rfc update` regenerates the untracked ledger `ai/RFC-REQUIREMENTS.md` and `docs/features/rfc-status.md`. |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | Ze is a platform, and other people's code runs against it | platform door (every change) | "A change under `pkg/` is a change to a published contract." | agrees | Proof-artifact upgrades touch no `pkg/` API, plugin wire protocol, or daemon runtime behavior |
+| `docs/architecture/route-selection.md` | Design decisions | anchored to `standards/rfc/discrimination/rfc4271/RFC4271-9.1.2.1-2.json` | "The BGP RIB resolves next hops against directly connected networks without the operator writing a `connected { }` block. It loads the connected routes source itself, as a dependency its own registration declares, and the load is shown as implied. A written `connected { }` block keeps working and never starts a second instance." | agrees | Upgrades only the discrimination proof records in `standards/rfc/discrimination/`; does not alter BGP RIB next-hop resolution or implied `connected` loading |
+| `docs/contributing/rfc-conformance-gates.md` | Producing a record: the two proof routes | governing workflow for `route: mutant` and `HAND_WRITTEN` reports | "The `mutant` route reads the report and does not check how it was made." | agrees | Every upgraded record is re-observed twice under `./le rfc record ... route mutant` (never fingerprint-copied); any hand-written clause-targeted report uses `status: "HAND_WRITTEN"`, descriptive `id`/`note`, and states hand-written origin in the commit body |
+| `docs/contributing/rfc-conformance-gates.md` | Design decisions | governing RFC gate rulings | "A requirement the kernel or a library meets for Ze counts as proven once a positive test shows that behavior" | agrees | Preserves `{lower-layer}` exclusion; upgrades only standing Ze-code unit-carrier `revert` records |
+| `docs/contributing/rfc-conformance-gates.md` | Design decisions | governing RFC gate rulings | "A commit whose shipped Go code starts to follow an RFC that no profile lists waits until Thomas brings that RFC into a profile" | agrees | Does not touch scope records or introduce new RFCs; upgrades existing discrimination proofs only |
+| `standards/rfc/discrimination/README.md` | Fields | persisted JSON artifact contract | "All three fingerprints are minted by `sealDiscrimination`" | agrees | Keeps the exact closed `DiscriminationRecord` JSON schema and writes every upgraded record strictly through `./le rfc record` |
+
+### Changed-Wire Census
+
+No network protocol wire format, plugin RPC message, CLI JSON envelope, or persisted discrimination JSON schema changes in this spec. All edits write standard `route: "mutant"` records conforming to the existing `DiscriminationRecord` schema in `standards/rfc/discrimination/README.md`.
+
+## Design presentation
+
+### What changes
+
+Burns down the grandfathered mutatable-unit `revert` proof backlog across all enrolled RFCs (6,091 of 6,234 post-pilot records; the 143 unenrolled records stay with the post-release companion), reconciles the 43 deleted-producer records (`41` in `rfc7950`, `2` in `rfc4301`), and closes the 5 journal-owned panic breaks (`RFC1661-*`, `RFC2918-4-3`). Work lands one document per commit so every tranche is independently verifiable and reversible.
+
+### Before and after
+
+- **Before (post-Spec-1 baseline, 2026-12-26):** `2,269` `mutant` records, `6,234` mutatable-unit `revert` records (`6,091` enrolled, `143` unenrolled: `rfc9190` 124, `draft-ietf-sidrops-8210bis` 10, `rfc9384` 4, `rfc1035` 4, `rfc8362` 1), `364` unmutatable-unit `revert` (which currently includes the `43` deleted-producer records bucketed as `producerUnreadable`: `41` in `rfc7950` across `internal/component/config/yang/{loader,loader_structure,loader_source,loader_grammar,enum_assignment,reference_path}.go` and `2` in `rfc4301` at `internal/component/ike/transport/bypass_linux.go`), `83` `.ci`, `9` interop, `19` escaped; 1 open journal row for 5 panic-break RIDs.
+- **After:** Every enrolled RFC's mutatable-unit `revert` records are replaced by verified `route: mutant` proofs (reproducible across 2 broken runs under `./le rfc record`), all 43 deleted-producer records are reconciled to live producers (moving `rfc7950`'s 41 to `mutant` and lowering `RevertUnitNotMutatable` from `364` to `~323`), `./le rfc check` reports `upgrade backlog` equal solely to the `143` companion-owned unenrolled records (+ any D-4 findings), and the 2026-11-06 journal row is marked `fixed:`.
+
+### Alternatives set aside
+
+- **Exhaustive `gomu` on every producer package before upgrading:** Spec 1's pilot measured `0.40–0.88s/mutant` compile cost (`478s` for one 400-line file `attr_discard.go`) and proved `gomu` misses cross-package tests (`bgp/reactor` testing `bgp/wireu::recordAggregatorDiscard` had 0 KILLED mutants in `wireu`'s report). Running exhaustive `gomu` across 70+ packages would add tens of hours without catching cross-package kills. Instead, use `gomu` on small self-contained packages and clause-targeted `HAND_WRITTEN` single-line mutant reports (per `docs/contributing/rfc-conformance-gates.md`) on large or cross-package producers, always observed through `./le rfc record ... route mutant` (2-run red confirmation).
+- **Single bulk commit across all documents:** Violates per-document rollback and creates merge friction with concurrent sessions. One document per commit keeps diffs small and verifiable.
+
+### Documents departed from
+
+None. Every cited section in `## Design documents` carries an `agrees` verdict.
+
+### Choices for Thomas
+
+- **Tranche pacing (informational, no blocker on starting Tranche 0 & Tranche 1):** At Spec 1's measured `~8–11s/record` serial observation rate, upgrading all `6,091` enrolled records takes ~14–19 hours of cumulative `./le rfc record` wall-clock across ~180 documents. Tranche 0 (43 deleted-producer reconciliations + 5 journal-owned panic breaks) and Tranche 1 (`rfc4271`, 263 records — already approved as the first Spec 2 tranche on 2026-12-26) can start immediately; subsequent tranches (`rfc5880` 227, `rfc7296` 225, `rfc2661` 200, `rfc2328` 186, ...) land one document per commit across follow-up sessions until the enrolled backlog reaches 0.
 
 ## Implementation Steps
 
-Reconcile the source programme by permanent requirement id and record which release capability or support claim makes each retained row required. Run the original acceptance/proof method for that release population; shared tooling and truthful aggregate reporting are implemented here once. Retain all original prerequisites and independent-judge requirements.
+Calibrated from Spec 1's `rfc7606` pilot (`93/93` upgraded, `0%` D-4 rate, `~8–11s/record` under `./le rfc record` with 2-run reproducibility):
 
-**2026-12-26 population reconciliation & burndown ordering:**
-- Unit-carrier `revert` records have grown from 1,559 (2026-09-24) to **6,696** (out of 8,983 total records across 3,491 files; 2,294 of 3,490 RIDs are `revert`-only).
-- **Post-pilot baseline (`spec-rfc-evidence-strength-1-targeted-mutant-ratchet`, 2026-12-26):** `rfc7606` completed (`93/93` mutatable unit reverts upgraded to `route: mutant`, `0/93` D-4 strengthening required, `137 mutant / 0 revert unit mutatable / 6 revert functional`); global upgrade backlog stands at **6,234** mutatable unit reverts (`0` removable orphans). Recorder throughput with 2-run reproducibility averaged `~8–11s/record` (`~2–6s` in `bgp/message`, `~18–25s` in `bgp/reactor`; whole-file `gomu` ran `0.40–0.88s/mutant`), so Spec 2 starts with `rfc4271` (`263` mutatable unit reverts) using clause-targeted reports or combined per-package `gomu` reports.
-- Prioritize the burndown queue by **producer fan-out × release criticality** rather than arbitrary RFC order: the top remaining producers cited by >10 RIDs (e.g., `xfrmStateFromParams` with 54, `doInstallVIPs` and `Preference` with 41) carry the highest risk that whole-function panic replacement masks clause-specific assertion gaps.
-- Reconcile the **43** existing records whose recorded producer file path no longer exists in the checkout.
+1. **Tranche 0 (Hygiene & Journal rows — ~60 records, ~10 min):**
+   - Reconcile the 43 deleted-producer records (`41` in `rfc7950` under `internal/component/config/yang/`, `2` in `rfc4301` under `internal/component/ike/transport/bypass_linux.go`) to their current live producers and upgrade every mutatable unit record to `route: mutant`.
+   - Upgrade all remaining `revert` unit records on the 5 journal-owned RIDs (`RFC1661-2-1`, `RFC1661-3.6-3`, `RFC1661-5.7-1`, `RFC1661-3.5-3`, `RFC2918-4-3`) to `route: mutant` and mark `plan/journal/reference-checked-claim-unchecked.md` (2026-11-06) `fixed:`.
+2. **Tranche 1 (`rfc4271` — 263 mutatable unit reverts, ~45 min):**
+   - Upgrade all 263 mutatable-unit `revert` records in `standards/rfc/discrimination/rfc4271/` to verified `route: mutant` (one commit for `rfc4271`), prioritizing high-fan-out producers in `bgp/reactor`, `bgp/message`, `bgp/fsm`, and `bgp/plugins/rib`.
+3. **Tranche 2 (Top fan-out & release-critical enrolled documents — 1,853 records across 13 documents, one commit per document):**
+   - `rfc5880` (227), `rfc7296` (225), `rfc2661` (200), `rfc2328` (186), `rfc9830` (152), `rfc3748` (130), `rfc5798` (130), `rfc9552` (114), `rfc8907` (106), `rfc2865` (98), `rfc9494` (96), `rfc4301` (95), `rfc7950` (94).
+4. **Tranche 3..N (Remaining enrolled RFCs — ~3,964 records, one commit per document):**
+   - Burn down all remaining enrolled RFCs ordered by `Revert upgradable` descending from `ai/RFC-REQUIREMENTS.md` until enrolled upgrade backlog reaches `0` (or D-4 owner-ruled findings only).
+   - For any unit killing no targeted mutant in any tranche, strengthen the test under D-4 with independent `ze-test-judge` approval (`./le rfc approve`) before recording `route: mutant`.
+
+### Current Progress & Resume State (2026-12-26)
+
+Paused after Tranche 1 (`rfc4271`) to free the `./le` job slot for VPP and VRF work.
+
+- **Landed commits on `main`:**
+  - `ec30ca0a14`: Tranche 0 Part A — reconciled and upgraded all `41/41` moved-producer `rfc7950` records to `route: mutant` (`internal/component/config/yang/compiler/*.go` and `loader_reference.go`; `0` stale).
+  - `e45ed72f77`: Tranche 0 Part B (`rfc1661`) — upgraded all 4 journal-owned `RFC1661-*` panic-break RIDs (`RFC1661-2-1`, `3.5-3`, `3.6-3`, `5.7-1`) to `route: mutant`; strengthened `internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized` under D-4 with independent `ze-test-judge` approval (`RFC-approved:`).
+  - `2ff61f079e`: Tranche 1 (`rfc4271`) — upgraded all `263/263` mutatable-unit `revert` records to verified `route: mutant` (`455 mutant, 0 revert unit mutatable, 2 revert unit not mutatable, 6 revert functional, 1 revert interop, 0 escaped; upgrade backlog: 0; 464 verified, 0 stale`; `0/263` D-4 weak tests).
+  - `954e3409af`: Tranche 0 Part B (`rfc2918`, partial) — upgraded `6/8` unit records on `RFC2918-4-3` (`test/plugin/refresh-config-static.ci` stays `revert` with citation per D-3).
+- **Live corpus tally (after `954e3409af`):** `2,588` `mutant` (+319 in Spec 2; +412 including Spec 1 pilot), `~5,974` mutatable-unit `revert` remaining repo-wide (`~5,831` enrolled, `143` unenrolled companion), `~309` unmutatable-unit `revert`, `83` `.ci`, `9` interop, `19` escaped.
+- **Immediate resume steps (finish Tranche 0, then start Tranche 2):**
+  1. **Close `RFC2918-4-3` + `2026-11-06` journal row** (once `internal/component/bgp/plugins/rib/` and `internal/component/plugin/server/` are clean on disk — Go's `-coverpkg` for paired mutants reads disk files and cannot isolate dirty files in the target package):
+     - Record `RFC2918-4-3 negative` on `internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp` using a 2-mutant paired break across `internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.currentRefreshSession` (drop `!r.peerUp[owner] ||`) and `RIBManager.replayLegacyRefresh` (skip `if !r.peerUp[owner]`).
+     - Record `RFC2918-4-3 negative` on `internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918RefreshDoesNotSendToDownPeer` using a 3-mutant paired break across `RIBManager.currentRefreshSession` (`return false` -> `return true` on the `metadata == nil` branch) plus `RIBManager.replayLegacyRefresh` (skip `!r.peerUp[owner]` and `target.session != session`).
+     - Mark the `2026-11-06` row in `plan/journal/reference-checked-claim-unchecked.md` `fixed:` (keeping total row length under 600 chars) and commit `RFC2918-4-3.json` + the journal row.
+  2. **Re-stamp `rfc1661` audit verdicts shifted/staled by `e45ed72f77`:**
+     - Run `./le rfc reseal stem rfc1661` (re-stamps the 6 shifted verdicts in `rfc1661_clauses_test.go`), and re-audit `RFC1661-2-1` via `/ze-rfc-audit` (staled because `TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized` gained 2 additive wire assertions).
+  3. **Reconcile the 2 Linux-only deleted-producer records in `rfc4301` (`RFC4301-5.2-4`):**
+     - `rfc4301_ike_bypass_forward_integration_linux_test.go` moved from `internal/component/ike/transport/bypass_linux.go::bypassIKESocket` to `internal/component/ike/dataplane/ike_socket_bypass_linux.go`; requires a Linux/QEMU guest run (confirm unmutatable per Spec 1 AC-4 or re-record on guest).
+  4. **Start Tranche 2 (one document per commit):**
+     - Begin with `rfc5880` (227), `rfc7296` (225), `rfc2661` (200), `rfc2328` (186), `rfc9830` (152), `rfc3748` (130), `rfc5798` (130), `rfc9552` (114), `rfc8907` (103), `rfc2865` (98), `rfc4301` (96), `rfc9494` (96), `rfc7950` (95).
+- **Operational notes for resuming:**
+  - Always pass `file standards/rfc/discrimination/<stem>/<rid>.json` to `./le rfc record` on single-break mutants to isolate from concurrent sessions.
+  - Tests that bind/dial `127.0.0.1` loopback TCP sockets (such as BGP reactor peer tests) require unsandboxed loopback socket access.
+  - Prune spent `tmp/session/<id>/scratch/discrimination/run-*` directories between batches (~20 MiB per run can grow to >10 GiB across a 260-record tranche).
+
+## Review Gate
+
+### Run 1
+
+| # | Severity | Lens | File:Line | Finding | Status |
+|---|----------|------|-----------|---------|--------|
 
 ## Work Not Done
 
