@@ -883,16 +883,31 @@ func allocateMessage(root, session, tag string) (string, error) {
 	return "", errors.New("cannot allocate an unused commit message path")
 }
 
+// scriptNonce fills the random suffix of a script path, matching messageNonce
+// so a test can observe O_EXCL stepping over an existing reservation.
+var scriptNonce = rand.Read
+
+// allocateScript creates an empty script file under a suffix no other prepared
+// commit holds, and answers its path relative to the checkout root. O_EXCL
+// makes the reservation atomic, matching allocateMessage.
 func allocateScript(root, session, tag string) (string, error) {
 	for range 64 {
 		var nonce [3]byte
-		if _, err := rand.Read(nonce[:]); err != nil {
+		if _, err := scriptNonce(nonce[:]); err != nil {
 			return "", err
 		}
 		relative := filepath.ToSlash(filepath.Join("tmp", "commit-"+session+"-"+tag+"-"+hex.EncodeToString(nonce[:])+".sh"))
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(relative))); errors.Is(err, os.ErrNotExist) {
-			return relative, nil
+		file, err := os.OpenFile(filepath.Join(root, filepath.FromSlash(relative)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o750) //nolint:gosec // the path is this session's prepared commit script under the checkout root
+		if errors.Is(err, os.ErrExist) {
+			continue
 		}
+		if err != nil {
+			return "", err
+		}
+		if err := file.Close(); err != nil {
+			return "", err
+		}
+		return relative, nil
 	}
 	return "", errors.New("cannot allocate an unused commit script path")
 }

@@ -83,16 +83,19 @@ func preparePush(root, authorisation string) (pushPrepared, int, error) {
 	if err != nil {
 		return prepared, 3, err
 	}
+	if err := os.MkdirAll(filepath.Join(root, "tmp"), 0o750); err != nil {
+		return prepared, 3, err
+	}
 	prepared.Script, err = pushScriptPath(root, session)
 	if err != nil {
 		return prepared, exitCodeOrCouldNotRun(err), err
 	}
 	text := renderPushScript(root, session, reason, &prepared)
-	if err := os.MkdirAll(filepath.Join(root, "tmp"), 0o750); err != nil {
-		return prepared, 3, err
-	}
 	full := filepath.Join(root, filepath.FromSlash(prepared.Script))
 	if err := os.WriteFile(full, []byte(text), 0o750); err != nil { //nolint:gosec // the prepared push script is executed, so it needs the owner execute bit
+		if info, statErr := os.Stat(full); statErr == nil && info.Size() == 0 {
+			_ = os.Remove(full)
+		}
 		return prepared, 3, err
 	}
 	if err := os.Chmod(full, 0o750); err != nil { //nolint:gosec // the prepared push script is executed, so it needs the owner execute bit

@@ -622,3 +622,65 @@ func TestPrepareAppendMessageIsolation(t *testing.T) {
 		t.Fatalf("published history refused derivation: %v", debt.Refusals)
 	}
 }
+
+// TestAllocateScriptUsesOExcl proves allocateScript reserves its path
+// atomically with O_EXCL and that a dry-run Create leaves no empty script
+// reservation behind on disk.
+//
+// MUTATION: dropping O_EXCL from allocateScript's OpenFile flags
+// (`os.O_CREATE|os.O_EXCL|os.O_WRONLY` -> `os.O_CREATE|os.O_WRONLY`) turns it
+// red: the second allocation reuses the first reservation's path instead of
+// stepping to the next nonce.
+func TestAllocateScriptUsesOExcl(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "tmp"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	draws := 0
+	saved := scriptNonce
+	scriptNonce = func(nonce []byte) (int, error) {
+		value := draws / 2
+		draws++
+		for index := range nonce {
+			nonce[index] = byte(value >> (8 * index))
+		}
+		return len(nonce), nil
+	}
+	t.Cleanup(func() { scriptNonce = saved })
+
+	first, err := allocateScript(root, "script-excl", "a")
+	if err != nil {
+		t.Fatalf("first allocateScript: %v", err)
+	}
+	second, err := allocateScript(root, "script-excl", "a")
+	if err != nil {
+		t.Fatalf("second allocateScript: %v", err)
+	}
+	if first == second {
+		t.Fatalf("second allocateScript reused reserved path %s", first)
+	}
+	if draws != 3 {
+		t.Fatalf("two allocations drew %d nonces, want 3 (1 first, 2 second)", draws)
+	}
+	for _, rel := range []string{first, second} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("allocated script %s not created on disk: %v", rel, err)
+		}
+	}
+
+	// Verify DryRun Create cleans up its empty script reservation.
+	repo := newOwedRepository(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "script-dryrun")
+	writeCommitFixture(t, repo, "dryrun.txt", "dryrun content\n")
+	dry, err := Create(repo, &Options{
+		Subject: "dry run cleanup",
+		Files:   []string{"dryrun.txt"},
+		DryRun:  true,
+	})
+	if err != nil {
+		t.Fatalf("dry-run Create: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(dry.Script))); !os.IsNotExist(err) {
+		t.Fatalf("dry-run Create left reserved script %s behind (err=%v)", dry.Script, err)
+	}
+}

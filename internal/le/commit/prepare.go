@@ -413,23 +413,34 @@ func Create(root string, options *Options) (Prepared, error) {
 	if err != nil {
 		return result, err
 	}
-	// nextTag allocates the message file for EVERY tag, named or automatic, so
-	// every path it hands back is this call's reservation and this call owns
-	// cleaning it. An empty one left behind holds a name for nothing.
+	// nextTag allocates the message file for EVERY tag, named or automatic, and
+	// targetScript allocates a new script file when not reusing an existing one,
+	// so this call owns cleaning any empty reservation left behind on error or
+	// dry run.
 	keepReservation := false
+	keepScriptReservation := false
+	reservedScript := ""
 	defer func() {
-		if keepReservation {
-			return
+		if !keepReservation {
+			info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(messagePath)))
+			if statErr == nil && info.Size() == 0 {
+				_ = os.Remove(filepath.Join(root, filepath.FromSlash(messagePath)))
+			}
 		}
-		info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(messagePath)))
-		if statErr == nil && info.Size() == 0 {
-			_ = os.Remove(filepath.Join(root, filepath.FromSlash(messagePath)))
+		if !keepScriptReservation && reservedScript != "" {
+			info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(reservedScript)))
+			if statErr == nil && info.Size() == 0 {
+				_ = os.Remove(filepath.Join(root, filepath.FromSlash(reservedScript)))
+			}
 		}
 	}()
 
 	scriptPath, existing, err := targetScript(root, session, tag, options)
 	if err != nil {
 		return result, err
+	}
+	if existing == "" {
+		reservedScript = scriptPath
 	}
 	result.RFCApprovals, err = mergeSelectedRFCApprovals(result.RFCApprovals, explicitApprovals)
 	if err != nil {
@@ -503,6 +514,7 @@ func Create(root string, options *Options) (Prepared, error) {
 	if err := os.WriteFile(fullScript, []byte(scriptText), 0o750); err != nil { //nolint:gosec // the prepared commit script is executed, so it needs the owner execute bit
 		return result, err
 	}
+	keepScriptReservation = true
 	if err := os.Chmod(fullScript, 0o750); err != nil { //nolint:gosec // the prepared commit script is executed, so it needs the owner execute bit
 		return result, err
 	}
