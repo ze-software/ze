@@ -5,7 +5,26 @@ package source
 import (
 	"net/netip"
 	"sync"
+
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
+
+// peerSourceKey scopes a peer IP reverse lookup to its normalized network
+// instance ("" for default).
+type peerSourceKey struct {
+	instance string
+	ip       netip.Addr
+}
+
+func normalizeInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == networkinstance.DefaultName {
+		return ""
+	}
+	return instance
+}
 
 // Registry manages source registration and lookup.
 // Thread-safe for concurrent access.
@@ -21,7 +40,7 @@ type Registry struct {
 	nextAPIID  SourceID
 
 	// Reverse indexes for O(1) lookup
-	peerIdx map[netip.Addr]SourceID
+	peerIdx map[peerSourceKey]SourceID
 	apiIdx  map[string]SourceID
 }
 
@@ -31,7 +50,7 @@ func NewRegistry() *Registry {
 		sources:    make(map[SourceID]*Source),
 		nextPeerID: SourceIDPeerMin,
 		nextAPIID:  SourceIDAPIMin,
-		peerIdx:    make(map[netip.Addr]SourceID),
+		peerIdx:    make(map[peerSourceKey]SourceID),
 		apiIdx:     make(map[string]SourceID),
 	}
 	// Pre-register singleton config source
@@ -42,15 +61,26 @@ func NewRegistry() *Registry {
 	return r
 }
 
-// RegisterPeer registers a BGP peer and returns its SourceID.
-// If the peer IP is already registered, reactivates and updates AS.
-// Returns InvalidSourceID if peer ID space exhausted.
+// RegisterPeer registers a BGP peer in the default network instance and
+// returns its SourceID. If the peer IP is already registered, reactivates and
+// updates AS. Returns InvalidSourceID if peer ID space exhausted.
 func (r *Registry) RegisterPeer(ip netip.Addr, as uint32) SourceID {
+	return r.RegisterPeerInInstance("", ip, as)
+}
+
+// RegisterPeerInInstance registers a BGP peer in instance ("" or "default"
+// normalizes to the default network instance) and returns its SourceID. If
+// (instance, ip) is already registered, reactivates it and updates AS.
+// Returns InvalidSourceID if peer ID space is exhausted.
+func (r *Registry) RegisterPeerInInstance(instance string, ip netip.Addr, as uint32) SourceID {
+	norm := normalizeInstance(instance)
+	key := peerSourceKey{instance: norm, ip: ip}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	// Check if already registered
-	if id, ok := r.peerIdx[ip]; ok {
+	if id, ok := r.peerIdx[key]; ok {
 		src := r.sources[id]
 		src.Active = true
 		src.PeerAS = as
@@ -67,12 +97,13 @@ func (r *Registry) RegisterPeer(ip netip.Addr, as uint32) SourceID {
 	r.nextPeerID++
 
 	r.sources[id] = &Source{
-		ID:     id,
-		Active: true,
-		PeerIP: ip,
-		PeerAS: as,
+		ID:              id,
+		Active:          true,
+		NetworkInstance: norm,
+		PeerIP:          ip,
+		PeerAS:          as,
 	}
-	r.peerIdx[ip] = id
+	r.peerIdx[key] = id
 	return id
 }
 
@@ -133,14 +164,31 @@ func (r *Registry) Get(id SourceID) (Source, bool) {
 	return *src, true
 }
 
-// getByPeerIP looks up a peer by IP address.
+// LookupPeer looks up a peer in the default network instance by IP address.
 // Returns (InvalidSourceID, false) if not found.
-func (r *Registry) getByPeerIP(ip netip.Addr) (SourceID, bool) {
+func (r *Registry) LookupPeer(ip netip.Addr) (SourceID, bool) {
+	return r.LookupPeerInInstance("", ip)
+}
+
+// LookupPeerInInstance looks up a peer in instance ("" or "default" normalizes
+// to default) by IP address. Returns (InvalidSourceID, false) if not found.
+func (r *Registry) LookupPeerInInstance(instance string, ip netip.Addr) (SourceID, bool) {
+	key := peerSourceKey{instance: normalizeInstance(instance), ip: ip}
+
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	id, ok := r.peerIdx[ip]
-	return id, ok
+	id, ok := r.peerIdx[key]
+	if !ok {
+		return InvalidSourceID, false
+	}
+	return id, true
+}
+
+// getByPeerIP looks up a peer by IP address in the default network instance.
+// Returns (InvalidSourceID, false) if not found.
+func (r *Registry) getByPeerIP(ip netip.Addr) (SourceID, bool) {
+	return r.LookupPeerInInstance("", ip)
 }
 
 // getByAPIName looks up an API by name.

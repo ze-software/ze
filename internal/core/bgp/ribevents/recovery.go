@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // RecoveryRequest names one destination and the keys it asks the RIB to decide.
@@ -20,7 +21,8 @@ import (
 // source excluded) and an owner withdrawal (nobody excluded) differ only in
 // data: there is no mode field.
 type RecoveryRequest struct {
-	Destination netip.Addr `json:"destination"`
+	NetworkInstance string     `json:"network-instance,omitempty"`
+	Destination     netip.Addr `json:"destination"`
 	// DestinationOwner is the original configured Peer, never resolved from Address.
 	DestinationOwner uint64        `json:"destination-owner"`
 	Family           family.Family `json:"family"`
@@ -127,22 +129,30 @@ func ParseRecoveryKey(encoded string) (RecoveryKey, error) {
 	return key, nil
 }
 
-// recoveryLimitKeyword introduces the optional limit pair in the command form.
-const recoveryLimitKeyword = "limit"
+// recoveryLimitKeyword and recoveryInstanceKeyword introduce the optional pairs
+// in the command form.
+const (
+	recoveryLimitKeyword    = "limit"
+	recoveryInstanceKeyword = "network-instance"
+)
 
 // recoveryUsage is the `request bgp rib recovery` argument form, quoted by
 // every refusal so the caller sees the shape it must write.
 const recoveryUsage = "usage: request bgp rib recovery <destination> <destination-owner> <family> <add-path> <sent-add-path> " +
-	"[limit <paths>] <nlri-hex>=<excluded,...> [<nlri-hex>=<excluded,...> ...]"
+	"[network-instance <instance>] [limit <paths>] <nlri-hex>=<excluded,...> [<nlri-hex>=<excluded,...> ...]"
 
 // AppendRecoveryArgs writes request in the `request bgp rib recovery` form
 // that ParseRecoveryArgs reads, so the reactor's IPC writer and the RIB's
-// command parser share one declaration of it. The limit pair is written only
-// for a nonzero Limit: an unlimited request carries none.
+// command parser share one declaration of it. The network-instance pair is
+// written only for a non-default instance, and the limit pair only for a
+// nonzero Limit: default unlimited requests carry neither.
 // Draft-abraitis-idr-addpath-paths-limit Section 1.
 func AppendRecoveryArgs(args []string, request *RecoveryRequest) []string {
 	args = append(args, request.Destination.String(), strconv.FormatUint(request.DestinationOwner, 10), request.Family.String(),
 		strconv.FormatBool(request.AddPath), strconv.FormatBool(request.SentAddPath))
+	if inst := normalizeNetworkInstance(request.NetworkInstance); inst != "" {
+		args = append(args, recoveryInstanceKeyword, inst)
+	}
 	if request.Limit > 0 {
 		args = append(args, recoveryLimitKeyword, strconv.Itoa(int(request.Limit)))
 	}
@@ -153,8 +163,9 @@ func AppendRecoveryArgs(args []string, request *RecoveryRequest) []string {
 }
 
 // ParseRecoveryArgs reads AppendRecoveryArgs's form. A request names at least
-// one key, and a stated limit is 1 to 65535: zero is written by omitting the
-// pair, so "limit 0" is a malformed request, never an unbounded one.
+// one key, a stated network-instance is 1 to networkinstance.MaxNameLen bytes,
+// and a stated limit is 1 to 65535: zero is written by omitting the pair, so
+// "limit 0" is a malformed request, never an unbounded one.
 // Draft-abraitis-idr-addpath-paths-limit Section 1.
 func ParseRecoveryArgs(args []string) (RecoveryRequest, error) {
 	if len(args) < 6 {
@@ -182,12 +193,35 @@ func ParseRecoveryArgs(args []string) (RecoveryRequest, error) {
 	}
 	request := RecoveryRequest{Destination: destination, DestinationOwner: owner, Family: fam, AddPath: addPath, SentAddPath: sentAddPath}
 	keys := args[5:]
-	if keys[0] == recoveryLimitKeyword {
-		if request.Limit, err = parseRecoveryLimit(keys[1:]); err != nil {
-			return RecoveryRequest{}, err
+	seenInstance := false
+	seenLimit := false
+	for len(keys) > 0 {
+		switch keys[0] {
+		case recoveryInstanceKeyword:
+			if seenInstance {
+				return RecoveryRequest{}, fmt.Errorf("recovery network-instance repeated: %s", recoveryUsage)
+			}
+			inst, instErr := parseRecoveryInstance(keys[1:])
+			if instErr != nil {
+				return RecoveryRequest{}, instErr
+			}
+			request.NetworkInstance = inst
+			seenInstance = true
+			keys = keys[2:]
+		case recoveryLimitKeyword:
+			if seenLimit {
+				return RecoveryRequest{}, fmt.Errorf("recovery limit repeated: %s", recoveryUsage)
+			}
+			if request.Limit, err = parseRecoveryLimit(keys[1:]); err != nil {
+				return RecoveryRequest{}, err
+			}
+			seenLimit = true
+			keys = keys[2:]
+		default:
+			goto parseKeys
 		}
-		keys = keys[2:]
 	}
+parseKeys:
 	if len(keys) == 0 {
 		return RecoveryRequest{}, fmt.Errorf("request bgp rib recovery names no key: %s", recoveryUsage)
 	}
@@ -200,6 +234,21 @@ func ParseRecoveryArgs(args []string) (RecoveryRequest, error) {
 		request.Keys = append(request.Keys, key)
 	}
 	return request, nil
+}
+
+// parseRecoveryInstance reads and bounds the value after network-instance.
+func parseRecoveryInstance(rest []string) (string, error) {
+	if len(rest) == 0 {
+		return "", fmt.Errorf("recovery network-instance has no value: %s", recoveryUsage)
+	}
+	inst := rest[0]
+	if inst == "" {
+		return "", fmt.Errorf("recovery network-instance must not be empty: omit the pair for the default network instance")
+	}
+	if len(inst) > networkinstance.MaxNameLen {
+		return "", fmt.Errorf("recovery network-instance %q exceeds %d bytes", inst, networkinstance.MaxNameLen)
+	}
+	return normalizeNetworkInstance(inst), nil
 }
 
 // parseRecoveryOwner refuses absent authority rather than resolving an address.

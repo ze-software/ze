@@ -3,9 +3,10 @@
 //
 // Package locatororigin defines the leaf EventBus contract and read-locked
 // in-daemon index mapping SRv6 locator prefixes to their IGP originating
-// router's IPv6 and IPv4 addresses and prefixes. It imports only the Go standard library
-// and internal/core/events so BGP can consult IGP locator originators with zero
-// RPC on the receive hot path and zero package coupling to IS-IS.
+// router's IPv6 and IPv4 addresses and prefixes. It imports only the Go standard
+// library, internal/core/events, and internal/core/networkinstance so BGP can
+// consult IGP locator originators with zero RPC on the receive hot path and
+// zero package coupling to IS-IS.
 package locatororigin
 
 import (
@@ -156,10 +157,11 @@ const (
 // for that source. Active false marks a graceful shutdown or unconfigured IGP
 // instance, removing the source's locators while retaining its generation floor.
 type Snapshot struct {
-	Source     string         `json:"source"`
-	Generation uint64         `json:"generation"`
-	Active     bool           `json:"active"`
-	Entries    []LocatorEntry `json:"entries,omitempty"`
+	Source          string         `json:"source"`
+	NetworkInstance string         `json:"network-instance,omitempty"`
+	Generation      uint64         `json:"generation"`
+	Active          bool           `json:"active"`
+	Entries         []LocatorEntry `json:"entries,omitempty"`
 }
 
 // LocatorEntry describes the resolved originator state for one advertised SRv6

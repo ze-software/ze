@@ -4,6 +4,7 @@
 package transaction
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 var (
@@ -35,12 +37,30 @@ var (
 	ErrCommitChanged  = errCommitChanged
 )
 
+// commitKey scopes a named commit to its normalized network instance
+// ("" for default).
+type commitKey struct {
+	instance string
+	name     string
+}
+
+func normalizeInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == networkinstance.DefaultName {
+		return ""
+	}
+	return instance
+}
+
 // Transaction holds routes for a single named commit.
 // Routes queued in a transaction are held until EndAt or Rollback.
 type Transaction struct {
-	name         string
-	peerSelector string
-	createdAt    time.Time
+	networkInstance string
+	name            string
+	peerSelector    string
+	createdAt       time.Time
 
 	mu          sync.RWMutex
 	announces   map[string]map[string]*heldAnnouncement // nlri index -> selector -> the line announcing it
@@ -55,24 +75,31 @@ type Transaction struct {
 	budget      *holdBudget                             // shared by the open commits of one manager
 }
 
-// NewTransaction creates a new named transaction that shares its bound with no
-// other.
+// NewTransaction creates a new named transaction in the default network
+// instance that shares its bound with no other.
 func NewTransaction(name, peerSelector string) *Transaction {
-	return newTransactionAt(name, peerSelector, time.Now(), &holdBudget{})
+	return NewTransactionInInstance("", name, peerSelector)
+}
+
+// NewTransactionInInstance creates a new named transaction scoped to instance
+// ("" or "default" normalizes to default) that shares its bound with no other.
+func NewTransactionInInstance(instance, name, peerSelector string) *Transaction {
+	return newTransactionAt(normalizeInstance(instance), name, peerSelector, time.Now(), &holdBudget{})
 }
 
 // newTransactionAt creates a named transaction stamped with createdAt, which
 // takes what it holds from budget.
-func newTransactionAt(name, peerSelector string, createdAt time.Time, budget *holdBudget) *Transaction {
+func newTransactionAt(instance, name, peerSelector string, createdAt time.Time, budget *holdBudget) *Transaction {
 	return &Transaction{
-		name:         name,
-		peerSelector: peerSelector,
-		createdAt:    createdAt,
-		announces:    make(map[string]map[string]*heldAnnouncement),
-		lines:        make(map[*heldAnnouncement]struct{}),
-		paths:        make(map[string]int),
-		withdrawals:  make(map[string]nlri.NLRI),
-		budget:       budget,
+		networkInstance: instance,
+		name:            name,
+		peerSelector:    peerSelector,
+		createdAt:       createdAt,
+		announces:       make(map[string]map[string]*heldAnnouncement),
+		lines:           make(map[*heldAnnouncement]struct{}),
+		paths:           make(map[string]int),
+		withdrawals:     make(map[string]nlri.NLRI),
+		budget:          budget,
 	}
 }
 
@@ -82,6 +109,12 @@ func (t *Transaction) closeLocked() {
 	t.closed = true
 	t.budget.give(t.taken)
 	t.taken = holding{}
+}
+
+// NetworkInstance returns the normalized network instance of the transaction
+// ("" for the default network instance).
+func (t *Transaction) NetworkInstance() string {
+	return t.networkInstance
 }
 
 // Name returns the transaction name.
@@ -205,18 +238,19 @@ func (t *Transaction) Families() []family.Family {
 
 // OpenCommit is a point-in-time snapshot of an open named commit transaction.
 type OpenCommit struct {
-	Name         string
-	PeerSelector string
-	CreatedAt    time.Time
-	Age          time.Duration
-	Queued       int
+	NetworkInstance string
+	Name            string
+	PeerSelector    string
+	CreatedAt       time.Time
+	Age             time.Duration
+	Queued          int
 }
 
-// CommitManager tracks multiple concurrent named commits.
-// Safe for concurrent use from multiple API handlers.
+// CommitManager tracks multiple concurrent named commits keyed by
+// (network-instance, name). Safe for concurrent use from multiple API handlers.
 type CommitManager struct {
 	mu      sync.RWMutex
-	commits map[string]*Transaction
+	commits map[commitKey]*Transaction
 	now     func() time.Time
 	budget  *holdBudget // what the open commits hold together
 }
@@ -233,7 +267,7 @@ func NewCommitManagerWithClock(now func() time.Time) *CommitManager {
 		now = time.Now
 	}
 	return &CommitManager{
-		commits: make(map[string]*Transaction),
+		commits: make(map[commitKey]*Transaction),
 		now:     now,
 		budget:  &holdBudget{},
 	}
@@ -246,35 +280,52 @@ func (m *CommitManager) clockNow() time.Time {
 	return m.now()
 }
 
-// Start begins a new named commit.
+// Start begins a new named commit in the default network instance.
 // Returns error if name is empty, commit already exists, or openCommitsMax are
 // open.
 func (m *CommitManager) Start(name, peerSelector string) error {
+	return m.StartInInstance("", name, peerSelector)
+}
+
+// StartInInstance begins a new named commit scoped to instance ("" or "default"
+// normalizes to default). Returns error if name is empty, commit already exists
+// in that instance, or openCommitsMax are open across all instances.
+func (m *CommitManager) StartInInstance(instance, name, peerSelector string) error {
 	if name == "" {
 		return ErrEmptyName
 	}
+	inst := normalizeInstance(instance)
+	key := commitKey{instance: inst, name: name}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.commits[name]; exists {
+	if _, exists := m.commits[key]; exists {
 		return fmt.Errorf("%w: %q", ErrCommitExists, name)
 	}
 
 	if len(m.commits) >= openCommitsMax {
 		return ErrTooManyCommits
 	}
-	m.commits[name] = newTransactionAt(name, peerSelector, m.clockNow(), m.budget)
+	m.commits[key] = newTransactionAt(inst, name, peerSelector, m.clockNow(), m.budget)
 	return nil
 }
 
-// Get returns a commit by name without removing it.
-// Returns error if commit doesn't exist.
+// Get returns a commit in the default network instance by name without removing
+// it. Returns error if commit doesn't exist.
 func (m *CommitManager) Get(name string) (*Transaction, error) {
+	return m.GetInInstance("", name)
+}
+
+// GetInInstance returns a commit scoped to instance by name without removing
+// it. Returns error if commit does not exist in that instance.
+func (m *CommitManager) GetInInstance(instance, name string) (*Transaction, error) {
+	key := commitKey{instance: normalizeInstance(instance), name: name}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	tx, exists := m.commits[name]
+	tx, exists := m.commits[key]
 	if !exists {
 		return nil, fmt.Errorf("%w: %q", ErrCommitNotFound, name)
 	}
@@ -286,10 +337,12 @@ func (m *CommitManager) Get(name string) (*Transaction, error) {
 // ErrCommitChanged, and the commit stays open, when another caller queued one
 // since: it was never judged. ErrCommitNotFound says tx ended meanwhile.
 func (m *CommitManager) EndAt(tx *Transaction, revision uint64) error {
+	key := commitKey{instance: tx.networkInstance, name: tx.name}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.commits[tx.name] != tx {
+	if m.commits[key] != tx {
 		return fmt.Errorf("%w: %q", ErrCommitNotFound, tx.name)
 	}
 	tx.mu.Lock()
@@ -298,16 +351,25 @@ func (m *CommitManager) EndAt(tx *Transaction, revision uint64) error {
 		return fmt.Errorf("%w: %q", ErrCommitChanged, tx.name)
 	}
 	tx.closeLocked()
-	delete(m.commits, tx.name)
+	delete(m.commits, key)
 	return nil
 }
 
-// Rollback removes a commit and returns the count of discarded routes.
+// Rollback removes a commit in the default network instance and returns the
+// count of discarded routes.
 func (m *CommitManager) Rollback(name string) (int, error) {
+	return m.RollbackInInstance("", name)
+}
+
+// RollbackInInstance removes a commit scoped to instance and returns the count
+// of discarded routes.
+func (m *CommitManager) RollbackInInstance(instance, name string) (int, error) {
+	key := commitKey{instance: normalizeInstance(instance), name: name}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	tx, exists := m.commits[name]
+	tx, exists := m.commits[key]
 	if !exists {
 		return 0, fmt.Errorf("%w: %q", ErrCommitNotFound, name)
 	}
@@ -316,45 +378,61 @@ func (m *CommitManager) Rollback(name string) (int, error) {
 	tx.closeLocked()
 	discarded := tx.count + len(tx.withdrawals)
 	tx.mu.Unlock()
-	delete(m.commits, name)
+	delete(m.commits, key)
 	return discarded, nil
 }
 
-// List returns names of all active commits.
+// List returns names of all active commits in the default network instance.
 func (m *CommitManager) List() []string {
+	return m.ListInInstance("")
+}
+
+// ListInInstance returns names of all active commits scoped to instance.
+func (m *CommitManager) ListInInstance(instance string) []string {
+	inst := normalizeInstance(instance)
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	names := make([]string, 0, len(m.commits))
-	for name := range m.commits {
-		names = append(names, name)
+	for key := range m.commits {
+		if key.instance == inst {
+			names = append(names, key.name)
+		}
 	}
 	return names
 }
 
-// OpenCommits returns a deterministic snapshot of all open named commits with
-// their name, age, and queued operation count. Safe for concurrent use.
+// OpenCommits returns a deterministic snapshot of all open named commits across
+// all network instances with their instance, name, age, and queued operation
+// count. Safe for concurrent use.
 func (m *CommitManager) OpenCommits() []OpenCommit {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	now := m.clockNow()
-	names := make([]string, 0, len(m.commits))
-	for name := range m.commits {
-		names = append(names, name)
+	keys := make([]commitKey, 0, len(m.commits))
+	for key := range m.commits {
+		keys = append(keys, key)
 	}
-	slices.Sort(names)
+	slices.SortFunc(keys, func(a, b commitKey) int {
+		if order := cmp.Compare(a.instance, b.instance); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.name, b.name)
+	})
 
-	out := make([]OpenCommit, 0, len(names))
-	for _, name := range names {
-		tx := m.commits[name]
+	out := make([]OpenCommit, 0, len(keys))
+	for _, key := range keys {
+		tx := m.commits[key]
 		age := max(now.Sub(tx.createdAt), 0)
 		out = append(out, OpenCommit{
-			Name:         tx.name,
-			PeerSelector: tx.peerSelector,
-			CreatedAt:    tx.createdAt,
-			Age:          age,
-			Queued:       tx.TotalCount(),
+			NetworkInstance: tx.networkInstance,
+			Name:            tx.name,
+			PeerSelector:    tx.peerSelector,
+			CreatedAt:       tx.createdAt,
+			Age:             age,
+			Queued:          tx.TotalCount(),
 		})
 	}
 	return out

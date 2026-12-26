@@ -184,8 +184,9 @@ func (t SourceType) String() string {
 
 // Source contains metadata about a message source.
 type Source struct {
-	ID     SourceID
-	Active bool
+	ID              SourceID
+	Active          bool
+	NetworkInstance string `json:"network-instance,omitempty"`
 
 	// Peer-specific
 	PeerIP netip.Addr
@@ -201,14 +202,18 @@ func (s Source) Type() SourceType {
 }
 
 // String returns a formatted string identifying this source.
-// Format: "config:1", "peer:<ip>", "api:<name>".
+// Format: "config:1", "peer:<ip>", "peer:<instance>:<ip>", "api:<name>".
 func (s Source) String() string {
 	switch s.Type() {
 	case SourceUnknown:
 		return unknown
 	case SourcePeer:
 		var tb textbuf.Buffer
-		return tb.Str("peer:").Addr(s.PeerIP).String()
+		tb.Str("peer:")
+		if s.NetworkInstance != "" {
+			tb.Str(s.NetworkInstance).Byte(':')
+		}
+		return tb.Addr(s.PeerIP).String()
 	case SourceAPI:
 		var tb textbuf.Buffer
 		return tb.Str("api:").Str(s.Name).String()

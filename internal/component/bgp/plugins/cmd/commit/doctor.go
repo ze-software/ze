@@ -102,8 +102,11 @@ func diagnoseOpenCommits(cm *transaction.CommitManager) []diagnostic.Diagnostic 
 
 func formatOpenCommitMessage(c transaction.OpenCommit) string {
 	var tb textbuf.Buffer
-	tb.Str("Named BGP route commit ").Quoted(c.Name).
-		Str(" has been open for ").Str(c.Age.Truncate(time.Second).String()).
+	tb.Str("Named BGP route commit ").Quoted(c.Name)
+	if c.NetworkInstance != "" {
+		tb.Str(" in network-instance ").Str(c.NetworkInstance)
+	}
+	tb.Str(" has been open for ").Str(c.Age.Truncate(time.Second).String()).
 		Str(" with ").Int(int64(c.Queued))
 	if c.Queued == 1 {
 		tb.Str(" queued route operation")

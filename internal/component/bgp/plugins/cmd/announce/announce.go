@@ -257,6 +257,10 @@ func prefixToFamily(prefix netip.Prefix) family.Family {
 }
 
 func announceAndTrack(ctx context.Context, reg *Registry, bgpReactor bgptypes.BGPReactor, sel *selector.Selector, batch bgptypes.NLRIBatch, opts announceOpts, source string, sender plugin.Sender) (*plugin.Response, error) { //nolint:gocritic // hugeParam: the batch is this call's own copy, rewritten below (OriginOwner); a pointer would hand the rewrite back to the caller.
+	return announceAndTrackInInstance(ctx, "", reg, bgpReactor, sel, batch, opts, source, sender)
+}
+
+func announceAndTrackInInstance(ctx context.Context, instance string, reg *Registry, bgpReactor bgptypes.BGPReactor, sel *selector.Selector, batch bgptypes.NLRIBatch, opts announceOpts, source string, sender plugin.Sender) (*plugin.Response, error) { //nolint:gocritic // hugeParam: the batch is this call's own copy, rewritten below (OriginOwner); a pointer would hand the rewrite back to the caller.
 	if _, named := sender.Issuer(); named {
 		if owner, err := plugin.OriginProducerFromContext(ctx); err == nil && owner.Sender().SameIssuer(sender) {
 			batch.OriginOwner = owner
@@ -317,7 +321,7 @@ func announceAndTrack(ctx context.Context, reg *Registry, bgpReactor bgptypes.BG
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
 	}
 	batch.OriginRetirement = retirement
-	id, err := reg.Announce(opts.tagKey, opts.tagValue, sel, batch, source, sender, opts.duration)
+	id, err := reg.AnnounceInInstance(instance, opts.tagKey, opts.tagValue, sel, batch, source, sender, opts.duration)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
 	}
@@ -424,7 +428,7 @@ parseOpts:
 		Attrs:   builder,
 	}
 
-	return announceAndTrack(ctx.OriginContext(), reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
+	return announceAndTrackInInstance(ctx.OriginContext(), ctx.Instance, reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
 }
 
 func handleAnnounceBlackhole(ctx *pluginserver.CommandContext, bgpReactor bgptypes.BGPReactor, reg *Registry, args []string) (*plugin.Response, error) {
@@ -478,7 +482,7 @@ parseOpts:
 		Attrs:   builder,
 	}
 
-	return announceAndTrack(ctx.OriginContext(), reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
+	return announceAndTrackInInstance(ctx.OriginContext(), ctx.Instance, reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
 }
 
 // handleAnnounceFlowspec originates a tracked FlowSpec rule on demand. Grammar:
@@ -542,7 +546,7 @@ func handleAnnounceFlowspec(ctx *pluginserver.CommandContext, bgpReactor bgptype
 		NextHop: bgptypes.NewNextHopSelf(),
 		Attrs:   builder,
 	}
-	return announceAndTrack(ctx.OriginContext(), reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
+	return announceAndTrackInInstance(ctx.OriginContext(), ctx.Instance, reg, bgpReactor, sel, batch, opts, "cli", ctx.Sender)
 }
 
 // splitFlowspecArgs separates the match components from the traffic action and
@@ -647,7 +651,7 @@ func handleWithdrawTag(ctx *pluginserver.CommandContext, validated command.Valid
 	if err != nil {
 		return errResp, err
 	}
-	return withdrawByTag(reg, ctx.PeerSelector(), withdrawTagWords(validated))
+	return withdrawByTagInInstance(reg, ctx.Instance, ctx.PeerSelector(), withdrawTagWords(validated))
 }
 
 // withdrawTagWords answers the tag key the line gives, then the tag value when it
@@ -678,7 +682,7 @@ func handleWithdrawID(ctx *pluginserver.CommandContext, _ command.ValidatedArgs)
 	if err != nil {
 		return errResp, err
 	}
-	return withdrawByID(reg, ctx.PeerSelector(), ctx.Selector("id"))
+	return withdrawByIDInInstance(reg, ctx.Instance, ctx.PeerSelector(), ctx.Selector("id"))
 }
 
 // handleWithdrawAll answers `send bgp <selector> withdraw all`.
@@ -692,20 +696,24 @@ func handleWithdrawAll(ctx *pluginserver.CommandContext, _ command.ValidatedArgs
 	if err != nil {
 		return errResp, err
 	}
-	return withdrawEvery(reg, ctx.PeerSelector())
+	return withdrawEveryInInstance(reg, ctx.Instance, ctx.PeerSelector())
 }
 
-// withdrawByTag withdraws the announcements made to peer under args: the tag key,
-// then the tag value. A key of `*` is every tagged announcement, and an absent
-// value, or `*`, is every value of the key.
-func withdrawByTag(reg *Registry, peer string, args []string) (*plugin.Response, error) {
+// withdrawByTag withdraws the default-instance announcements under args: the
+// tag key, then the tag value. A key of `*` is every tagged announcement, and
+// an absent value, or `*`, is every value of the key.
+func withdrawByTag(reg *Registry, args []string) (*plugin.Response, error) {
+	return withdrawByTagInInstance(reg, "", "", args)
+}
+
+func withdrawByTagInInstance(reg *Registry, instance, peer string, args []string) (*plugin.Response, error) {
 	if len(args) < 1 {
 		return nil, errors.New("withdraw tag requires <key> [<value|*>]")
 	}
 
 	key := args[0]
 	if key == "*" {
-		n, err := reg.withdrawAll(peer)
+		n, err := reg.withdrawAllInInstance(instance, peer)
 		if err != nil {
 			return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
 		}
@@ -723,9 +731,9 @@ func withdrawByTag(reg *Registry, peer string, args []string) (*plugin.Response,
 	var n int
 	var wErr error
 	if value == "*" {
-		n, wErr = reg.withdrawTagKey(peer, key)
+		n, wErr = reg.withdrawTagKeyInInstance(instance, peer, key)
 	} else {
-		n, wErr = reg.withdrawTag(peer, key, value)
+		n, wErr = reg.withdrawTagInInstance(instance, peer, key, value)
 	}
 	if wErr != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: wErr.Error()}, wErr
@@ -737,7 +745,11 @@ func withdrawByTag(reg *Registry, peer string, args []string) (*plugin.Response,
 	}, nil
 }
 
-func withdrawByID(reg *Registry, peer, idArg string) (*plugin.Response, error) {
+func withdrawByID(reg *Registry, idArg string) (*plugin.Response, error) {
+	return withdrawByIDInInstance(reg, "", "", idArg)
+}
+
+func withdrawByIDInInstance(reg *Registry, instance, peer, idArg string) (*plugin.Response, error) {
 	if idArg == "" {
 		return nil, errors.New("withdraw id requires <id>")
 	}
@@ -747,7 +759,7 @@ func withdrawByID(reg *Registry, peer, idArg string) (*plugin.Response, error) {
 		return nil, fmt.Errorf("invalid id: %w", err)
 	}
 
-	found, wErr := reg.withdrawEntryByID(peer, id)
+	found, wErr := reg.withdrawEntryByIDInInstance(instance, peer, id)
 	if !found {
 		var tb textbuf.Buffer
 		msg := tb.Str("announcement id ").Uint(id).Str(" not found").String()
@@ -775,7 +787,11 @@ func withdrawByID(reg *Registry, peer, idArg string) (*plugin.Response, error) {
 }
 
 func withdrawEvery(reg *Registry, peer string) (*plugin.Response, error) {
-	n, err := reg.withdrawAll(peer)
+	return withdrawEveryInInstance(reg, "", peer)
+}
+
+func withdrawEveryInInstance(reg *Registry, instance, peer string) (*plugin.Response, error) {
+	n, err := reg.withdrawAllInInstance(instance, peer)
 	if err != nil {
 		return &plugin.Response{Status: plugin.StatusError, Error: err.Error()}, err
 	}
@@ -799,6 +815,10 @@ func handleShowAnnouncements(ctx *pluginserver.CommandContext, validated command
 	}
 
 	var filter listFilter
+	if ctx.Instance != "" {
+		filter.NetworkInstance = ctx.Instance
+		filter.InstanceScoped = true
+	}
 	for i := 0; i < len(args)-1; i++ {
 		switch strings.ToLower(args[i]) {
 		case kwTag:
@@ -824,6 +844,9 @@ func handleShowAnnouncements(ctx *pluginserver.CommandContext, validated command
 			"selector":  e.Selector.String(),
 			"source":    e.Source,
 			"created":   e.CreatedAt.Format(time.RFC3339),
+		}
+		if e.NetworkInstance != "" {
+			m["network-instance"] = e.NetworkInstance
 		}
 		if e.ExpiresAt != nil {
 			m["expires"] = e.ExpiresAt.Format(time.RFC3339)

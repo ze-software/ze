@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -25,16 +26,17 @@ const (
 
 // PacketRecord is one captured offending wire frame stored in the ring.
 type PacketRecord struct {
-	ID          string    `json:"id"`
-	CapturedAt  time.Time `json:"captured-at"`
-	Protocol    string    `json:"protocol"`
-	Peer        string    `json:"peer,omitempty"`
-	MessageType string    `json:"message-type,omitempty"`
-	Action      string    `json:"action"`
-	Reason      string    `json:"reason"`
-	Length      int       `json:"length"`
-	Truncated   bool      `json:"truncated,omitempty"`
-	Hex         string    `json:"hex"`
+	ID              string    `json:"id"`
+	CapturedAt      time.Time `json:"captured-at"`
+	Protocol        string    `json:"protocol"`
+	NetworkInstance string    `json:"network-instance,omitempty"`
+	Peer            string    `json:"peer,omitempty"`
+	MessageType     string    `json:"message-type,omitempty"`
+	Action          string    `json:"action"`
+	Reason          string    `json:"reason"`
+	Length          int       `json:"length"`
+	Truncated       bool      `json:"truncated,omitempty"`
+	Hex             string    `json:"hex"`
 }
 
 type ring struct {
@@ -60,11 +62,30 @@ func CopyBounded(raw []byte) []byte {
 	return out
 }
 
-// Record stores an offending wire frame in the bounded circular ring and
-// returns its monotonic identifier ("pkt-<N>"). Payloads larger than
-// MaxPayloadBytes are truncated while Length preserves the original byte count.
-// Safe for concurrent use.
+func normalizeInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == networkinstance.DefaultName {
+		return ""
+	}
+	return instance
+}
+
+// Record stores an offending wire frame for the default network instance in the
+// bounded circular ring and returns its monotonic identifier ("pkt-<N>").
+// Payloads larger than MaxPayloadBytes are truncated while Length preserves the
+// original byte count. Safe for concurrent use.
 func Record(protocol, peer, messageType, action, reason string, raw []byte) string {
+	return RecordInInstance("", protocol, peer, messageType, action, reason, raw)
+}
+
+// RecordInInstance stores an offending wire frame scoped to instance ("" or
+// "default" normalizes to the default network instance) in the bounded circular
+// ring and returns its monotonic identifier ("pkt-<N>"). Safe for concurrent
+// use.
+func RecordInInstance(instance, protocol, peer, messageType, action, reason string, raw []byte) string {
+	norm := normalizeInstance(instance)
 	origLen := len(raw)
 	truncated := origLen > MaxPayloadBytes
 	keep := min(origLen, MaxPayloadBytes)
@@ -75,16 +96,17 @@ func Record(protocol, peer, messageType, action, reason string, raw []byte) stri
 	seq := defaultRing.count.Add(1)
 	id := textbuf.StrUint("pkt-", seq)
 	defaultRing.entries[defaultRing.head] = PacketRecord{
-		ID:          id,
-		CapturedAt:  now,
-		Protocol:    protocol,
-		Peer:        peer,
-		MessageType: messageType,
-		Action:      action,
-		Reason:      reason,
-		Length:      origLen,
-		Truncated:   truncated,
-		Hex:         hexPayload,
+		ID:              id,
+		CapturedAt:      now,
+		Protocol:        protocol,
+		NetworkInstance: norm,
+		Peer:            peer,
+		MessageType:     messageType,
+		Action:          action,
+		Reason:          reason,
+		Length:          origLen,
+		Truncated:       truncated,
+		Hex:             hexPayload,
 	}
 	defaultRing.head = (defaultRing.head + 1) % MaxRecords
 	if defaultRing.length < MaxRecords {

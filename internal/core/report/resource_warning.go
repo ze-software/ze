@@ -80,6 +80,9 @@ func NewResourceWarning(source, subject string) (*ResourceWarning, error) {
 		return nil, errors.New("resource warning reservation is full: export a larger ze.report.warnings.max before admitting native work")
 	}
 	for ordinary := range s.warnings {
+		if ordinary.networkInstance != "" {
+			continue
+		}
 		if ordinary.source != source {
 			continue
 		}
@@ -235,6 +238,7 @@ func (episode *ResourceWarningEpisode) Clear() error {
 	}
 	key := warningKey{source: owner.key.source, code: episode.issue.Code, subject: owner.key.subject}
 	delete(s.warnings, key)
+	delete(s.warningSeq, key)
 	delete(s.evicted, key)
 	episode.cleared = true
 	owner.episode = nil
@@ -269,6 +273,9 @@ func (owner *ResourceWarning) Close() error {
 
 // Both helpers require s.mu. Resources reserve a slot even before publication.
 func (s *store) resourceOwnsLocked(key warningKey) bool {
+	if key.networkInstance != "" {
+		return false
+	}
 	return s.resources[resourceWarningKey{source: key.source, subject: key.subject}] != nil
 }
 func (s *store) warningSlotsLocked() int {
@@ -288,11 +295,21 @@ func (s *store) warningSlotsLocked() int {
 // warning. A protected resource subject returns a refusal; legacy void callers
 // still preserve that subject through store.raiseWarning's same ownership gate.
 func TryRaiseWarningFix(source, code, subject, message, fix string) error {
+	return TryRaiseWarningFixInInstance("", source, code, subject, message, fix)
+}
+
+// TryRaiseWarningFixInInstance is TryRaiseWarningFix scoped to instance
+// ("" or "default" normalizes to the default network instance).
+func TryRaiseWarningFixInInstance(instance, source, code, subject, message, fix string) error {
+	norm := normalizeNetworkInstance(instance)
+	if !validNetworkInstance(norm) {
+		return errors.New("warning network-instance exceeds its bound: shorten the instance name before publication")
+	}
 	if !validFields(source, code, subject, message, fix, nil) {
 		return errors.New("warning fields exceed their bounds: shorten the report before publication")
 	}
 	s := pkg.Load()
-	key := warningKey{source: source, code: code, subject: subject}
+	key := warningKey{source: source, networkInstance: norm, code: code, subject: subject}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.resourceOwnsLocked(key) {
@@ -305,6 +322,11 @@ func TryRaiseWarningFix(source, code, subject, message, fix string) error {
 // TryClearWarning is the acknowledged ordinary clear boundary. It never
 // returns success for a retained resource warning it could not clear.
 func TryClearWarning(source, code, subject string) error {
+	return TryClearWarningInInstance("", source, code, subject)
+}
+
+// TryClearWarningInInstance is TryClearWarning scoped to instance.
+func TryClearWarningInInstance(instance, source, code, subject string) error {
 	if source == "" {
 		return errors.New("warning source is absent")
 	}
@@ -314,14 +336,19 @@ func TryClearWarning(source, code, subject string) error {
 	if subject == "" {
 		return errors.New("warning subject is absent")
 	}
+	norm := normalizeNetworkInstance(instance)
+	if !validNetworkInstance(norm) {
+		return errors.New("warning network-instance exceeds its bound")
+	}
 	s := pkg.Load()
-	key := warningKey{source: source, code: code, subject: subject}
+	key := warningKey{source: source, networkInstance: norm, code: code, subject: subject}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.resourceOwnsLocked(key) {
 		return ErrResourceWarningOwned
 	}
 	delete(s.warnings, key)
+	delete(s.warningSeq, key)
 	delete(s.evicted, key)
 	return nil
 }

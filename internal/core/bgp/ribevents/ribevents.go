@@ -23,17 +23,27 @@ package ribevents
 import (
 	"encoding/json"
 	"net/netip"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/rib/nexthop"
 	"github.com/ze-software/ze/internal/core/rib/routetype"
 )
+
+func normalizeNetworkInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == networkinstance.DefaultName {
+		return ""
+	}
+	return instance
+}
 
 // Namespace is the event namespace for the BGP RIB plugin.
 const Namespace = "bgp-rib"
@@ -55,13 +65,16 @@ const (
 // Downstream FIB writers extend their stale-route sweep deadline past MaxDelay
 // so preserved forwarding entries are not deleted before BGP selects routes.
 type SelectionDeferredEvent struct {
-	MaxDelay time.Duration `json:"max_delay"`
+	NetworkInstance string        `json:"network-instance,omitempty"`
+	MaxDelay        time.Duration `json:"max_delay"`
 }
 
 // SelectionCompleteEvent signals that the BGP RIB finished RFC 4724 Section 4.1
 // deferred route selection across all families and published its selected routes,
 // so downstream FIB writers can now sweep any remaining unrefreshed stale routes.
-type SelectionCompleteEvent struct{}
+type SelectionCompleteEvent struct {
+	NetworkInstance string `json:"network-instance,omitempty"`
+}
 
 // SelectionDeferred is the typed EventBus handle for EventSelectionDeferred.
 var SelectionDeferred = events.Register[*SelectionDeferredEvent](Namespace, EventSelectionDeferred)
@@ -69,34 +82,67 @@ var SelectionDeferred = events.Register[*SelectionDeferredEvent](Namespace, Even
 // SelectionComplete is the typed EventBus handle for EventSelectionComplete.
 var SelectionComplete = events.Register[*SelectionCompleteEvent](Namespace, EventSelectionComplete)
 
-// selectionDeferralMaxDelayNS holds the active RFC 4724 Section 4.1
-// Selection_Deferral_Timer upper bound (in nanoseconds) while bgp-rib is
-// deferring route selection. Recording this state alongside the EventBus
-// signal closes the startup race where bgp-rib arms deferral at Stage 2
-// (OnConfigure) before downstream FIB writers subscribe at Stage 5 (OnStarted).
-var selectionDeferralMaxDelayNS atomic.Int64
+// selectionDeferrals holds the active RFC 4724 Section 4.1
+// Selection_Deferral_Timer upper bound per normalized network instance ("" for
+// default) while bgp-rib is deferring route selection. Recording this state
+// alongside the EventBus signal closes the startup race where bgp-rib arms
+// deferral at Stage 2 (OnConfigure) before downstream FIB writers subscribe at
+// Stage 5 (OnStarted).
+var (
+	selectionDeferralsMu sync.RWMutex
+	selectionDeferrals   = make(map[string]time.Duration)
+)
 
 // NoteSelectionDeferred records that bgp-rib armed RFC 4724 Section 4.1
-// route selection deferral bounded by maxDelay.
+// route selection deferral bounded by maxDelay for the default network instance.
 func NoteSelectionDeferred(maxDelay time.Duration) {
+	NoteSelectionDeferredInInstance("", maxDelay)
+}
+
+// NoteSelectionDeferredInInstance records that bgp-rib armed RFC 4724 Section
+// 4.1 route selection deferral bounded by maxDelay for instance ("" or
+// "default" normalizes to default).
+func NoteSelectionDeferredInInstance(instance string, maxDelay time.Duration) {
+	norm := normalizeNetworkInstance(instance)
+	selectionDeferralsMu.Lock()
+	defer selectionDeferralsMu.Unlock()
 	if maxDelay <= 0 {
-		selectionDeferralMaxDelayNS.Store(0)
+		delete(selectionDeferrals, norm)
 		return
 	}
-	selectionDeferralMaxDelayNS.Store(maxDelay.Nanoseconds())
+	selectionDeferrals[norm] = maxDelay
 }
 
 // ClearSelectionDeferred clears the active RFC 4724 Section 4.1 selection
-// deferral state once deferred route selection completes or stops.
+// deferral state for the default network instance once deferred route
+// selection completes or stops.
 func ClearSelectionDeferred() {
-	selectionDeferralMaxDelayNS.Store(0)
+	ClearSelectionDeferredInInstance("")
+}
+
+// ClearSelectionDeferredInInstance clears the active RFC 4724 Section 4.1
+// selection deferral state for instance.
+func ClearSelectionDeferredInInstance(instance string) {
+	norm := normalizeNetworkInstance(instance)
+	selectionDeferralsMu.Lock()
+	defer selectionDeferralsMu.Unlock()
+	delete(selectionDeferrals, norm)
 }
 
 // ActiveSelectionDeferral returns the active RFC 4724 Section 4.1
-// Selection_Deferral_Timer duration if bgp-rib is currently deferring route
-// selection, or 0 if no deferral is active.
+// Selection_Deferral_Timer duration for the default network instance if
+// bgp-rib is currently deferring route selection, or 0 if no deferral is active.
 func ActiveSelectionDeferral() time.Duration {
-	return time.Duration(selectionDeferralMaxDelayNS.Load())
+	return ActiveSelectionDeferralInInstance("")
+}
+
+// ActiveSelectionDeferralInInstance returns the active RFC 4724 Section 4.1
+// Selection_Deferral_Timer duration for instance, or 0 if no deferral is active.
+func ActiveSelectionDeferralInInstance(instance string) time.Duration {
+	norm := normalizeNetworkInstance(instance)
+	selectionDeferralsMu.RLock()
+	defer selectionDeferralsMu.RUnlock()
+	return selectionDeferrals[norm]
 }
 
 // BestChangeAction values for BestChangeEntry.Action. Aliases on the typed
@@ -221,8 +267,9 @@ const FrameEntriesMax = 4096
 // emitted per (protocol, family) combination. IsReplay() distinguishes a
 // full-table replay batch from an incremental change batch.
 type BestChangeBatch struct {
-	Protocol string        `json:"protocol"` // always "bgp" for the BGP RIB plugin
-	Family   family.Family `json:"family"`   // typed family; JSON "ipv4/unicast" etc. via MarshalText
+	Protocol        string        `json:"protocol"`                   // always "bgp" for the BGP RIB plugin
+	NetworkInstance string        `json:"network-instance,omitempty"` // empty = default network instance
+	Family          family.Family `json:"family"`                     // typed family; JSON "ipv4/unicast" etc. via MarshalText
 	// ReplayID is the replay correlation token echoed from the replay request:
 	// 0 for an incremental change, replay.Broadcast for a broadcast full-table
 	// replay, or a caller-allocated token for a targeted replay such as a BMP

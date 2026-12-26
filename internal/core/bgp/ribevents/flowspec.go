@@ -15,6 +15,7 @@ import (
 // Communities contain concatenated values without their attribute headers:
 // eight octets for ExtendedCommunities, twenty for IPv6ExtendedCommunities.
 type FlowSpecChange struct {
+	NetworkInstance         string `json:"network-instance,omitempty"`
 	Family                  family.Family
 	NLRI                    []byte
 	ExtendedCommunities     []byte

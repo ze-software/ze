@@ -154,12 +154,13 @@ type RetainedAnswer struct {
 // (omitted) stays distinct from the real position 0. bgp-rs waits on it before
 // it trusts an empty answer (rs/server_handlers.go, replayProgress.coversCut).
 type ReplayPage struct {
-	Routes        []rpc.StoredRoute `json:"routes"`
-	LastIndex     uint64            `json:"last-index"`
-	More          bool              `json:"more"`
-	IngestedMsgID *uint64           `json:"ingested-msg-id,omitempty"`
-	Family        string            `json:"family,omitempty"`
-	LastCursor    string            `json:"last-cursor,omitempty"`
+	NetworkInstance string            `json:"network-instance,omitempty"`
+	Routes          []rpc.StoredRoute `json:"routes"`
+	LastIndex       uint64            `json:"last-index"`
+	More            bool              `json:"more"`
+	IngestedMsgID   *uint64           `json:"ingested-msg-id,omitempty"`
+	Family          string            `json:"family,omitempty"`
+	LastCursor      string            `json:"last-cursor,omitempty"`
 }
 
 // ReplayTupleCursor is the (MsgID, Sequence) resume position of a family-scoped

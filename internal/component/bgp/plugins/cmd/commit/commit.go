@@ -19,18 +19,20 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Keys of the response payload every commit handler returns.
 const (
-	jsonKeyCommit  = "commit"
-	jsonKeyMessage = "message"
-	jsonKeyPeer    = "peer"
-	jsonKeyAction  = "action"
-	jsonKeyQueued  = "queued"
-	jsonKeyWithdr  = "withdrawals"
+	jsonKeyCommit          = "commit"
+	jsonKeyNetworkInstance = "network-instance"
+	jsonKeyMessage         = "message"
+	jsonKeyPeer            = "peer"
+	jsonKeyAction          = "action"
+	jsonKeyQueued          = "queued"
+	jsonKeyWithdr          = "withdrawals"
 
 	// What the commit HELD. Named apart from the delivered counts because a
 	// count of offered work read as delivered work is the defect this answer
@@ -363,13 +365,23 @@ func dispatchCommitAction(ctx *pluginserver.CommandContext, action, name, route 
 	}
 }
 
-// handleCommitList returns all active commit names.
+func normalizeInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == networkinstance.DefaultName {
+		return ""
+	}
+	return instance
+}
+
+// handleCommitList returns all active commit names in ctx.Instance.
 func handleCommitList(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
 	cm, errResp, err := requireCommitManager(ctx)
 	if err != nil {
 		return errResp, err
 	}
-	names := cm.List()
+	names := cm.ListInInstance(ctx.Instance)
 	return &plugin.Response{
 		Status: plugin.StatusDone,
 		Data: plugin.Map{
@@ -379,7 +391,7 @@ func handleCommitList(ctx *pluginserver.CommandContext) (*plugin.Response, error
 	}, nil
 }
 
-// handleNamedCommitStart begins a new named commit.
+// handleNamedCommitStart begins a new named commit in ctx.Instance.
 func handleNamedCommitStart(ctx *pluginserver.CommandContext, name string) (*plugin.Response, error) {
 	cm, errResp, err := requireCommitManager(ctx)
 	if err != nil {
@@ -387,7 +399,7 @@ func handleNamedCommitStart(ctx *pluginserver.CommandContext, name string) (*plu
 	}
 	peerSelector := ctx.PeerSelector()
 
-	if err := cm.Start(name, peerSelector); err != nil {
+	if err := cm.StartInInstance(ctx.Instance, name, peerSelector); err != nil {
 		if errors.Is(err, transaction.ErrTooManyCommits) {
 			return announceRefusal(startRefusal(name, err))
 		}
@@ -397,13 +409,17 @@ func handleNamedCommitStart(ctx *pluginserver.CommandContext, name string) (*plu
 		}, err
 	}
 
+	data := plugin.Map{
+		jsonKeyCommit:  name,
+		jsonKeyPeer:    peerSelector,
+		jsonKeyMessage: "commit started",
+	}
+	if inst := normalizeInstance(ctx.Instance); inst != "" {
+		data[jsonKeyNetworkInstance] = inst
+	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			jsonKeyCommit:  name,
-			jsonKeyPeer:    peerSelector,
-			jsonKeyMessage: "commit started",
-		},
+		Data:   data,
 	}, nil
 }
 
@@ -419,7 +435,7 @@ func handleNamedCommitEnd(ctx *pluginserver.CommandContext, name string, sendEOR
 	if cmErr != nil {
 		return errResp, cmErr
 	}
-	tx, err := cm.Get(name)
+	tx, err := cm.GetInInstance(ctx.Instance, name)
 	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -478,6 +494,9 @@ func handleNamedCommitEnd(ctx *pluginserver.CommandContext, name string, sendEOR
 		jsonKeyWithdrawalResults: released.withdrawalRows,
 		jsonKeyAnnouncements:     released.announcementRows,
 	}
+	if inst := tx.NetworkInstance(); inst != "" {
+		data[jsonKeyNetworkInstance] = inst
+	}
 
 	// A commit that only announced asked the reactor about no peer, so it has no
 	// row: the rows of jsonKeyAnnouncements are its outcome.
@@ -530,7 +549,7 @@ func handleNamedCommitRollback(ctx *pluginserver.CommandContext, name string) (*
 	if cmErr != nil {
 		return errResp, cmErr
 	}
-	tx, err := cm.Get(name)
+	tx, err := cm.GetInInstance(ctx.Instance, name)
 	if err != nil {
 		return rollbackFailure(err)
 	}
@@ -573,7 +592,7 @@ func handleNamedCommitShow(ctx *pluginserver.CommandContext, name string) (*plug
 	if cmErr != nil {
 		return errResp, cmErr
 	}
-	tx, err := cm.Get(name)
+	tx, err := cm.GetInInstance(ctx.Instance, name)
 	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -589,18 +608,23 @@ func handleNamedCommitShow(ctx *pluginserver.CommandContext, name string) (*plug
 		familyStrs[i] = b.Reset().Int(int64(f.AFI)).Byte('/').Int(int64(f.SAFI)).String()
 	}
 
+	data := plugin.Map{
+		jsonKeyCommit: name,
+		jsonKeyPeer:   tx.PeerSelector(),
+		jsonKeyQueued: tx.Count(),
+		jsonKeyWithdr: tx.WithdrawalCount(),
+		"families":    familyStrs,
+
+		jsonKeyAnnouncements:    announcementRows(announcements),
+		jsonKeyWithdrawalRoutes: withdrawalRows(withdrawals),
+	}
+	if inst := tx.NetworkInstance(); inst != "" {
+		data[jsonKeyNetworkInstance] = inst
+	}
+
 	return &plugin.Response{
 		Status: plugin.StatusDone,
-		Data: plugin.Map{
-			jsonKeyCommit: name,
-			jsonKeyPeer:   tx.PeerSelector(),
-			jsonKeyQueued: tx.Count(),
-			jsonKeyWithdr: tx.WithdrawalCount(),
-			"families":    familyStrs,
-
-			jsonKeyAnnouncements:    announcementRows(announcements),
-			jsonKeyWithdrawalRoutes: withdrawalRows(withdrawals),
-		},
+		Data:   data,
 	}, nil
 }
 
@@ -617,7 +641,7 @@ func handleNamedCommitWithdraw(ctx *pluginserver.CommandContext, name, route str
 	if cmErr != nil {
 		return errResp, cmErr
 	}
-	tx, err := cm.Get(name)
+	tx, err := cm.GetInInstance(ctx.Instance, name)
 	if err != nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,

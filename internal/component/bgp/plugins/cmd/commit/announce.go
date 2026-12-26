@@ -49,7 +49,7 @@ func handleNamedCommitAnnounce(ctx *pluginserver.CommandContext, name, peer, tex
 	if err != nil {
 		return errResp, err
 	}
-	tx, err := cm.Get(name)
+	tx, err := cm.GetInInstance(ctx.Instance, name)
 	if err != nil {
 		var problem, fix textbuf.Buffer
 		problem.Str("no commit named ").Quoted(name).Str(" is open")

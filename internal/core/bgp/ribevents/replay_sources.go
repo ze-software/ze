@@ -16,10 +16,11 @@ import (
 // ReplaySource identifies a physical ingress and its last required UPDATE.
 // An ingress's serial read loop makes this a causal position for that ingress.
 type ReplaySource struct {
-	Address      netip.Addr `json:"address"`
-	PeerOwner    uint64     `json:"peer-owner,string"`
-	ConnectionID uint64     `json:"connection-id,string"`
-	MessageID    uint64     `json:"msg-id,string"`
+	NetworkInstance string     `json:"network-instance,omitempty"`
+	Address         netip.Addr `json:"address"`
+	PeerOwner       uint64     `json:"peer-owner,string"`
+	ConnectionID    uint64     `json:"connection-id,string"`
+	MessageID       uint64     `json:"msg-id,string"`
 }
 
 // ReplaySourceProgressArgument selects the projection-only replay command.

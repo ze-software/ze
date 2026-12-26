@@ -7,21 +7,41 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
-// sourceState holds one named source's latest applied snapshot.
+// sourceKey scopes one source's snapshot state to its normalized network
+// instance ("" for default).
+type sourceKey struct {
+	instance string
+	source   string
+}
+
+func normalizeInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == networkinstance.DefaultName {
+		return ""
+	}
+	return instance
+}
+
+// sourceState holds one named source's latest applied snapshot in one instance.
 type sourceState struct {
 	generation uint64
 	active     bool
 	entries    []LocatorEntry
 }
 
-// Index holds the latest locator-originator snapshots per named source under a
-// read-write mutex so BGP receive validation reads with zero RPC and zero write
-// contention. The zero value is ready for use. Safe for concurrent use.
+// Index holds the latest locator-originator snapshots per (network-instance,
+// source) under a read-write mutex so BGP receive validation reads with zero
+// RPC and zero write contention. The zero value is ready for use. Safe for
+// concurrent use.
 type Index struct {
 	mu      sync.RWMutex
-	sources map[string]sourceState
+	sources map[sourceKey]sourceState
 }
 
 // NewIndex returns an empty Index ready for use.
@@ -37,17 +57,32 @@ func ApplySnapshot(snap *Snapshot) bool {
 	return defaultIndex.ApplySnapshot(snap)
 }
 
-// ClearSource removes source from the package-level default index so an abrupt
-// process exit clears stale entries and allows a replacement incarnation to
-// start at generation 1. Safe for concurrent use.
+// ClearSource removes source across all network instances from the
+// package-level default index so an abrupt process exit clears stale entries
+// and allows a replacement incarnation to start at generation 1. Safe for
+// concurrent use.
 func ClearSource(source string) {
 	defaultIndex.ClearSource(source)
 }
 
-// Resolve queries the package-level default index for the originator of the
-// longest advertised locator covering sid. Safe for concurrent use.
+// ClearSourceInInstance removes source for one network instance from the
+// package-level default index. Safe for concurrent use.
+func ClearSourceInInstance(instance, source string) {
+	defaultIndex.ClearSourceInInstance(instance, source)
+}
+
+// Resolve queries the package-level default index in the default network
+// instance for the originator of the longest advertised locator covering sid.
+// Safe for concurrent use.
 func Resolve(sid netip.Addr) Result {
-	return defaultIndex.Resolve(sid)
+	return defaultIndex.ResolveInInstance("", sid)
+}
+
+// ResolveInInstance queries the package-level default index in instance
+// ("" or "default" normalizes to default) for the originator of the longest
+// advertised locator covering sid. Safe for concurrent use.
+func ResolveInInstance(instance string, sid netip.Addr) Result {
+	return defaultIndex.ResolveInInstance(instance, sid)
 }
 
 // ResetForTest clears the package-level default index. Test use only.
@@ -74,13 +109,18 @@ func (idx *Index) ApplySnapshot(snap *Snapshot) bool {
 		return false
 	}
 
+	key := sourceKey{
+		instance: normalizeInstance(snap.NetworkInstance),
+		source:   snap.Source,
+	}
+
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 
 	if idx.sources == nil {
-		idx.sources = make(map[string]sourceState)
+		idx.sources = make(map[sourceKey]sourceState)
 	}
-	if cur, exists := idx.sources[snap.Source]; exists {
+	if cur, exists := idx.sources[key]; exists {
 		if snap.Generation <= cur.generation {
 			return false
 		}
@@ -93,32 +133,60 @@ func (idx *Index) ApplySnapshot(snap *Snapshot) bool {
 	if snap.Active {
 		next.entries = cloneEntries(snap.Entries)
 	}
-	idx.sources[snap.Source] = next
+	idx.sources[key] = next
 	return true
 }
 
-// ClearSource deletes source's state and generation floor from idx so a
-// disconnected or stopped process leaves no stale locators and a replacement
-// incarnation starting at generation 1 is accepted. Safe for concurrent use.
+// ClearSource deletes source's state and generation floor across all network
+// instances from idx so a disconnected or stopped process leaves no stale
+// locators and a replacement incarnation starting at generation 1 is accepted.
+// Safe for concurrent use.
 func (idx *Index) ClearSource(source string) {
 	if source == "" {
 		return
 	}
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
-	delete(idx.sources, source)
+	for k := range idx.sources {
+		if k.source == source {
+			delete(idx.sources, k)
+		}
+	}
+}
+
+// ClearSourceInInstance deletes source's state and generation floor for one
+// network instance from idx. Safe for concurrent use.
+func (idx *Index) ClearSourceInInstance(instance, source string) {
+	if source == "" {
+		return
+	}
+	key := sourceKey{instance: normalizeInstance(instance), source: source}
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	delete(idx.sources, key)
 }
 
 // Resolve finds the longest-matching advertised SRv6 locator covering sid across
-// all active sources. When no source is active or no locator covers sid, it
-// returns Known=false with a named ReasonClass and Reason, never an empty
-// address set treated as a mismatch. Safe for concurrent use.
+// all active sources in the default network instance. Safe for concurrent use.
 func (idx *Index) Resolve(sid netip.Addr) Result {
+	return idx.ResolveInInstance("", sid)
+}
+
+// ResolveInInstance finds the longest-matching advertised SRv6 locator covering
+// sid across all active sources in instance ("" or "default" normalizes to
+// default). When no source is active in that instance or no locator covers sid,
+// it returns Known=false with a named ReasonClass and Reason, never an empty
+// address set treated as a mismatch. Safe for concurrent use.
+func (idx *Index) ResolveInInstance(instance string, sid netip.Addr) Result {
+	norm := normalizeInstance(instance)
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 
 	activeSources := 0
-	for _, src := range idx.sources {
+	for k, src := range idx.sources {
+		if k.instance != norm {
+			continue
+		}
 		if src.active {
 			activeSources++
 		}
@@ -154,7 +222,10 @@ func (idx *Index) Resolve(sid netip.Addr) Result {
 
 	bestBits := -1
 	var best []LocatorEntry
-	for _, src := range idx.sources {
+	for k, src := range idx.sources {
+		if k.instance != norm {
+			continue
+		}
 		if !src.active {
 			continue
 		}

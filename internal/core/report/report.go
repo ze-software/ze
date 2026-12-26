@@ -6,8 +6,10 @@
 //
 // Warnings are state-based: a warning represents a current condition that may
 // resolve. Producers raise it when the condition starts and clear it when the
-// condition ends. The bus deduplicates on (Source, Code, Subject); re-raising
-// updates the message and timestamp without creating a duplicate Issue.
+// condition ends. The bus deduplicates on (Source, NetworkInstance, Code,
+// Subject); re-raising updates the message and timestamp without creating a
+// duplicate Issue. Named-VRF warnings are bounded per (source, instance) and in
+// aggregate so a noisy VRF cannot evict default-instance warnings.
 // ResourceWarning reserves one bounded slot before native work and protects its
 // original failure episode from ordinary source cleanup, raises and eviction.
 //
@@ -96,6 +98,8 @@ func (s *Severity) UnmarshalJSON(data []byte) error {
 // Issue is a single operator-visible report on the bus.
 //
 // Source identifies the producing subsystem ("bgp", "config", "iface", ...).
+// NetworkInstance names the non-default network instance when the report is
+// VRF-scoped, and is empty (omitted in JSON) for the default network instance.
 // Code is a stable, kebab-case identifier of the condition or event.
 // Subject is what the Issue is about (peer address, transaction id, file path).
 // Message is a human-readable one-liner suitable for an operator UI.
@@ -108,16 +112,17 @@ func (s *Severity) UnmarshalJSON(data []byte) error {
 // Updated is the most recent raise time. For warnings this advances on every
 // re-raise. For errors Updated equals Raised since errors are events.
 type Issue struct {
-	Source   string         `json:"source"`
-	Code     string         `json:"code"`
-	Severity Severity       `json:"severity"`
-	Subject  string         `json:"subject"`
-	Message  string         `json:"message"`
-	OpID     string         `json:"operation-id,omitempty"`
-	Detail   map[string]any `json:"detail,omitempty"`
-	Fix      string         `json:"fix,omitempty"`
-	Raised   time.Time      `json:"raised"`
-	Updated  time.Time      `json:"updated"`
+	Source          string         `json:"source"`
+	NetworkInstance string         `json:"network-instance,omitempty"`
+	Code            string         `json:"code"`
+	Severity        Severity       `json:"severity"`
+	Subject         string         `json:"subject"`
+	Message         string         `json:"message"`
+	OpID            string         `json:"operation-id,omitempty"`
+	Detail          map[string]any `json:"detail,omitempty"`
+	Fix             string         `json:"fix,omitempty"`
+	Raised          time.Time      `json:"raised"`
+	Updated         time.Time      `json:"updated"`
 }
 
 const detailKeyOperationID = "operation-id"
@@ -154,8 +159,27 @@ const (
 	SubjectMax    = 256
 	MessageMax    = 1024
 	maxDetailKeys = 16
+	// NetworkInstanceMax matches networkinstance.MaxNameLen (15 bytes, Linux
+	// IFNAMSIZ - 1). Spelled here because core/report is imported by
+	// core/events, which core/networkinstance reaches through core/policygroup.
+	NetworkInstanceMax = 15
 	// FixMax bounds a fix: one command line, never a paragraph.
 	FixMax = 256
+
+	// defaultNetworkInstanceName matches networkinstance.DefaultName without
+	// importing internal/core/networkinstance (cycle via events).
+	defaultNetworkInstanceName = "default"
+
+	// ReportActiveWarningsPerInstanceShare is the denominator of warningCap
+	// defining the active-warning quota for one (source, named-instance) pair
+	// (max(1, warningCap/32), 32 at default warningCap=1024).
+	ReportActiveWarningsPerInstanceShare = 32
+	// reportActiveWarningsNamedShare is the denominator of warningCap defining
+	// the aggregate active-warning quota across all named VRFs
+	// (max(1, warningCap/4), 256 at default warningCap=1024).
+	reportActiveWarningsNamedShare = 4
+	// quotaLogWindow throttles per-instance and aggregate quota overflow logs.
+	quotaLogWindow = time.Minute
 )
 
 // Env var keys.
@@ -181,9 +205,10 @@ var (
 
 // warningKey is the dedup key for active warnings.
 type warningKey struct {
-	source  string
-	code    string
-	subject string
+	source          string
+	networkInstance string
+	code            string
+	subject         string
 }
 
 // store is the package-private bus state.
@@ -192,15 +217,18 @@ type warningKey struct {
 // each iteration; the bus owns the entries and snapshots dereference to copy.
 // errors uses *Issue for the same reason.
 type store struct {
-	mu         sync.RWMutex
-	warnings   map[warningKey]*Issue
-	resources  map[resourceWarningKey]*ResourceWarning
-	errors     []*Issue // ring buffer of pointers
-	errorHead  int      // index of next write position
-	errorCount int      // number of valid entries (capped at len(errors))
-	warningCap int
-	errorCap   int
-	logger     *slog.Logger
+	mu           sync.RWMutex
+	warnings     map[warningKey]*Issue
+	warningSeq   map[warningKey]uint64
+	nextSeq      uint64
+	lastQuotaLog time.Time
+	resources    map[resourceWarningKey]*ResourceWarning
+	errors       []*Issue // ring buffer of pointers
+	errorHead    int      // index of next write position
+	errorCount   int      // number of valid entries (capped at len(errors))
+	warningCap   int
+	errorCap     int
+	logger       *slog.Logger
 
 	// warningsEvicted counts the active warnings evictOldestWarning dropped,
 	// and errorsOverwritten the error events the ring wrapped over, for the
@@ -266,6 +294,7 @@ func newStore(warningCap, errorCap int) *store {
 
 	return &store{
 		warnings:   make(map[warningKey]*Issue, warningCap),
+		warningSeq: make(map[warningKey]uint64, warningCap),
 		resources:  make(map[resourceWarningKey]*ResourceWarning),
 		errors:     make([]*Issue, errorCap),
 		warningCap: warningCap,
@@ -300,10 +329,28 @@ func resetWithCaps(warningCap, errorCap int) {
 	pkg.Store(newStore(warningCap, errorCap))
 }
 
+// normalizeNetworkInstance maps "" and "default" to "" so default-instance
+// reports share one canonical key and omit network-instance in JSON.
+func normalizeNetworkInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == defaultNetworkInstanceName {
+		return ""
+	}
+	return instance
+}
+
 // validFields returns true if all fields are non-empty and within length bounds.
 // Returns false (with no logging here, the caller logs) for any violation.
 func validFields(source, code, subject, message, fix string, detail map[string]any) bool {
-	if source == "" || code == "" || subject == "" {
+	if source == "" {
+		return false
+	}
+	if code == "" {
+		return false
+	}
+	if subject == "" {
 		return false
 	}
 	if len(fix) > FixMax {
@@ -325,6 +372,12 @@ func validFields(source, code, subject, message, fix string, detail map[string]a
 		return false
 	}
 	return true
+}
+
+// validNetworkInstance reports whether a normalized network instance fits the
+// network-instance-label bound.
+func validNetworkInstance(instance string) bool {
+	return len(instance) <= NetworkInstanceMax
 }
 
 // FitMessage answers message cut to the longest message the bus accepts, at a
@@ -359,7 +412,13 @@ func FitMessage(message string) string {
 // at store and again at snapshot time; values inside the map are shared by
 // reference, so callers MUST NOT mutate values they have passed in.
 func RaiseWarning(source, code, subject, message string, detail ...map[string]any) {
-	pkg.Load().raiseWarning(source, code, subject, message, "", "", firstDetail(detail))
+	pkg.Load().raiseWarning("", source, code, subject, message, "", "", firstDetail(detail))
+}
+
+// RaiseWarningInInstance is RaiseWarning scoped to instance ("" or "default"
+// normalizes to the default network instance).
+func RaiseWarningInInstance(instance, source, code, subject, message string, detail ...map[string]any) {
+	pkg.Load().raiseWarning(instance, source, code, subject, message, "", "", firstDetail(detail))
 }
 
 // RaiseWarningFix is RaiseWarning for a producer that knows the command that
@@ -367,21 +426,32 @@ func RaiseWarning(source, code, subject, message string, detail ...map[string]an
 // raise is rejected like any oversized field) and a re-raise refreshes it.
 // An empty fix is the same as RaiseWarning.
 func RaiseWarningFix(source, code, subject, message, fix string, detail ...map[string]any) {
-	pkg.Load().raiseWarning(source, code, subject, message, fix, "", firstDetail(detail))
+	pkg.Load().raiseWarning("", source, code, subject, message, fix, "", firstDetail(detail))
+}
+
+// RaiseWarningFixInInstance is RaiseWarningFix scoped to instance.
+func RaiseWarningFixInInstance(instance, source, code, subject, message, fix string, detail ...map[string]any) {
+	pkg.Load().raiseWarning(instance, source, code, subject, message, fix, "", firstDetail(detail))
 }
 
 // RaiseWarningContext is RaiseWarningFix that attaches the operation
 // correlation ID from ctx (falling back to a string "operation-id" entry in
 // detail) to Issue.OpID without mutating the caller's detail map.
 func RaiseWarningContext(ctx context.Context, source, code, target, msg, fix string, detail ...map[string]any) {
-	pkg.Load().raiseWarning(source, code, target, msg, fix, opid.From(ctx), firstDetail(detail))
+	pkg.Load().raiseWarning("", source, code, target, msg, fix, opid.From(ctx), firstDetail(detail))
 }
 
 // ClearWarning removes the active warning identified by (Source, Code, Subject).
 // No-op if no Issue matches or its subject belongs to a retained resource.
 // Empty fields are silently ignored. Acknowledged callers use TryClearWarning.
 func ClearWarning(source, code, subject string) {
-	pkg.Load().clearWarning(source, code, subject)
+	pkg.Load().clearWarning("", source, code, subject)
+}
+
+// ClearWarningInInstance removes the active warning identified by
+// (Source, instance, Code, Subject).
+func ClearWarningInInstance(instance, source, code, subject string) {
+	pkg.Load().clearWarning(instance, source, code, subject)
 }
 
 // ClearSource removes ordinary active warnings whose Source matches.
@@ -402,20 +472,25 @@ func ClearSource(source string) {
 //
 // Detail is optional and follows the same shallow-clone contract as RaiseWarning.
 func RaiseError(source, code, subject, message string, detail ...map[string]any) {
-	pkg.Load().raiseError(source, code, subject, message, "", "", firstDetail(detail))
+	pkg.Load().raiseError("", source, code, subject, message, "", "", firstDetail(detail))
 }
 
 // RaiseErrorFix is RaiseError for a producer that knows the command that
 // fixes the subject, with the fix contract of RaiseWarningFix.
 func RaiseErrorFix(source, code, subject, message, fix string, detail ...map[string]any) {
-	pkg.Load().raiseError(source, code, subject, message, fix, "", firstDetail(detail))
+	pkg.Load().raiseError("", source, code, subject, message, fix, "", firstDetail(detail))
+}
+
+// RaiseErrorFixInInstance is RaiseErrorFix scoped to instance.
+func RaiseErrorFixInInstance(instance, source, code, subject, message, fix string, detail ...map[string]any) {
+	pkg.Load().raiseError(instance, source, code, subject, message, fix, "", firstDetail(detail))
 }
 
 // RaiseErrorContext is RaiseErrorFix that attaches the operation correlation
 // ID from ctx (falling back to a string "operation-id" entry in detail) to
 // Issue.OpID without mutating the caller's detail map.
 func RaiseErrorContext(ctx context.Context, source, code, target, msg, fix string, detail ...map[string]any) {
-	pkg.Load().raiseError(source, code, target, msg, fix, opid.From(ctx), firstDetail(detail))
+	pkg.Load().raiseError("", source, code, target, msg, fix, opid.From(ctx), firstDetail(detail))
 }
 
 // RaiseErrorFixOnce is RaiseErrorFix for an event a third party can drive,
@@ -468,6 +543,24 @@ func SourceWarnings(source, code, subject string) (active int, present bool, war
 	return active, present, s.warningCap
 }
 
+// SourceWarningsInInstance answers, in one read of the bus, how many active
+// warnings carry (source, instance), whether the warning of
+// (source, instance, code, subject) is already present, and the bus's warning
+// cap. Safe for concurrent use.
+func SourceWarningsInInstance(instance, source, code, subject string) (active int, present bool, warningCap int) {
+	norm := normalizeNetworkInstance(instance)
+	s := pkg.Load()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for k := range s.warnings {
+		if k.source == source && k.networkInstance == norm {
+			active++
+		}
+	}
+	_, present = s.warnings[warningKey{source: source, networkInstance: norm, code: code, subject: subject}]
+	return active, present, s.warningCap
+}
+
 // firstDetail returns the first map from a variadic detail argument, or nil.
 func firstDetail(detail []map[string]any) map[string]any {
 	if len(detail) == 0 {
@@ -517,7 +610,13 @@ func extractOpID(ctxOpID string, detail map[string]any) string {
 	return id
 }
 
-func (s *store) raiseWarning(source, code, subject, message, fix, opID string, detail map[string]any) {
+func (s *store) raiseWarning(instance, source, code, subject, message, fix, opID string, detail map[string]any) {
+	norm := normalizeNetworkInstance(instance)
+	if !validNetworkInstance(norm) {
+		s.logger.Debug("rejected RaiseWarning: invalid network-instance",
+			"source", source, "network_instance_len", len(norm), "code", code)
+		return
+	}
 	if !validFields(source, code, subject, message, fix, detail) {
 		s.logger.Debug("rejected RaiseWarning: invalid fields",
 			"source", source, "code", code, "subject_len", len(subject),
@@ -525,7 +624,7 @@ func (s *store) raiseWarning(source, code, subject, message, fix, opID string, d
 		return
 	}
 	resolvedOpID := extractOpID(opID, detail)
-	key := warningKey{source: source, code: code, subject: subject}
+	key := warningKey{source: source, networkInstance: norm, code: code, subject: subject}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.resourceOwnsLocked(key) {
@@ -540,14 +639,67 @@ func (s *store) raiseWarningLocked(key warningKey, message, fix string, detail m
 	s.raiseWarningWithOpLocked(key, message, fix, extractOpID("", detail), detail)
 }
 
+func (s *store) perInstanceCapLocked() int {
+	return max(1, s.warningCap/ReportActiveWarningsPerInstanceShare)
+}
+
+func (s *store) namedAggregateCapLocked() int {
+	return max(1, s.warningCap/reportActiveWarningsNamedShare)
+}
+
+func (s *store) countSourceInstanceLocked(source, instance string) int {
+	count := 0
+	for k := range s.warnings {
+		if k.source == source && k.networkInstance == instance {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *store) countNamedWarningsLocked() int {
+	count := 0
+	for k := range s.warnings {
+		if k.networkInstance != "" {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *store) raiseWarningWithOpLocked(key warningKey, message, fix, opID string, detail map[string]any) {
 	now := time.Now()
+	s.nextSeq++
+	seq := s.nextSeq
 	if existing, ok := s.warnings[key]; ok {
 		existing.Updated = now
 		existing.Message = message
 		existing.OpID = opID
 		existing.Detail = copyDetail(detail)
 		existing.Fix = fix
+		s.warningSeq[key] = seq
+		return
+	}
+
+	if key.networkInstance != "" {
+		if !s.admitNamedWarningLocked(key, now) {
+			return
+		}
+		delete(s.evicted, key)
+		s.warnings[key] = &Issue{
+			Source:          key.source,
+			NetworkInstance: key.networkInstance,
+			Code:            key.code,
+			Severity:        SeverityWarning,
+			Subject:         key.subject,
+			Message:         message,
+			OpID:            opID,
+			Detail:          copyDetail(detail),
+			Fix:             fix,
+			Raised:          now,
+			Updated:         now,
+		}
+		s.warningSeq[key] = seq
 		return
 	}
 
@@ -565,23 +717,73 @@ func (s *store) raiseWarningWithOpLocked(key warningKey, message, fix, opID stri
 		Raised:   now,
 		Updated:  now,
 	}
+	s.warningSeq[key] = seq
 
 	if s.warningSlotsLocked() > s.warningCap {
 		s.evictOldestWarning()
 	}
 }
 
-func (s *store) clearWarning(source, code, subject string) {
-	if source == "" || code == "" || subject == "" {
+// admitNamedWarningLocked enforces per-(source, instance), named-VRF aggregate,
+// and global warningCap fairness bounds before inserting a named-VRF warning.
+// It never evicts a default-instance warning. Caller MUST hold s.mu.
+func (s *store) admitNamedWarningLocked(key warningKey, now time.Time) bool {
+	perCap := s.perInstanceCapLocked()
+	if s.countSourceInstanceLocked(key.source, key.networkInstance) >= perCap {
+		evictedKey, ok := s.evictOldestMatchingLocked(func(k warningKey) bool {
+			return k.source == key.source && k.networkInstance == key.networkInstance
+		})
+		if !ok {
+			return false
+		}
+		s.logQuotaOverflowLocked(now, evictedKey, "per-instance", perCap)
+	}
+	namedCap := s.namedAggregateCapLocked()
+	if s.countNamedWarningsLocked() >= namedCap {
+		evictedKey, ok := s.evictOldestMatchingLocked(func(k warningKey) bool {
+			return k.networkInstance != ""
+		})
+		if !ok {
+			return false
+		}
+		s.logQuotaOverflowLocked(now, evictedKey, "named-vrf-aggregate", namedCap)
+	}
+	if s.warningSlotsLocked() >= s.warningCap {
+		evictedKey, ok := s.evictOldestMatchingLocked(func(k warningKey) bool {
+			return k.networkInstance != ""
+		})
+		if !ok {
+			// Default warnings fill the entire bus; protect them by refusing to
+			// admit this named-VRF warning.
+			s.warningsEvicted++
+			s.recordEvictedKeyLocked(key)
+			s.logQuotaOverflowLocked(now, key, "global-default-protected", s.warningCap)
+			return false
+		}
+		s.logQuotaOverflowLocked(now, evictedKey, "global-named-vrf", s.warningCap)
+	}
+	return true
+}
+
+func (s *store) clearWarning(instance, source, code, subject string) {
+	if source == "" {
 		return
 	}
-	key := warningKey{source: source, code: code, subject: subject}
+	if code == "" {
+		return
+	}
+	if subject == "" {
+		return
+	}
+	norm := normalizeNetworkInstance(instance)
+	key := warningKey{source: source, networkInstance: norm, code: code, subject: subject}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.resourceOwnsLocked(key) {
 		return
 	}
 	delete(s.warnings, key)
+	delete(s.warningSeq, key)
 	// The owner says the condition ended, which settles an evicted copy too.
 	delete(s.evicted, key)
 }
@@ -598,6 +800,7 @@ func (s *store) clearSource(source string) {
 				continue
 			}
 			delete(s.warnings, k)
+			delete(s.warningSeq, k)
 		}
 	}
 	for k := range s.evicted {
@@ -610,7 +813,13 @@ func (s *store) clearSource(source string) {
 	}
 }
 
-func (s *store) raiseError(source, code, subject, message, fix, opID string, detail map[string]any) {
+func (s *store) raiseError(instance, source, code, subject, message, fix, opID string, detail map[string]any) {
+	norm := normalizeNetworkInstance(instance)
+	if !validNetworkInstance(norm) {
+		s.logger.Debug("rejected RaiseError: invalid network-instance",
+			"source", source, "network_instance_len", len(norm), "code", code)
+		return
+	}
 	if !validFields(source, code, subject, message, fix, detail) {
 		s.logger.Debug("rejected RaiseError: invalid fields",
 			"source", source, "code", code, "subject_len", len(subject),
@@ -618,14 +827,15 @@ func (s *store) raiseError(source, code, subject, message, fix, opID string, det
 		return
 	}
 	issue := &Issue{
-		Source:   source,
-		Code:     code,
-		Severity: SeverityError,
-		Subject:  subject,
-		Message:  message,
-		OpID:     extractOpID(opID, detail),
-		Detail:   copyDetail(detail),
-		Fix:      fix,
+		Source:          source,
+		NetworkInstance: norm,
+		Code:            code,
+		Severity:        SeverityError,
+		Subject:         subject,
+		Message:         message,
+		OpID:            extractOpID(opID, detail),
+		Detail:          copyDetail(detail),
+		Fix:             fix,
 	}
 
 	s.mu.Lock()
@@ -727,29 +937,73 @@ func (s *store) snapshotErrors(limit int) []Issue {
 	return out
 }
 
-// evictOldestWarning removes the Issue with the oldest Updated timestamp.
-// Caller MUST hold s.mu (write lock). O(n) over the warning map; with
-// warningCap clamped to maxWarningCap (10000) the worst-case scan is fast.
-func (s *store) evictOldestWarning() {
+// evictOldestMatchingLocked removes the oldest non-resource-owned warning
+// matching predicate, breaking ties deterministically by warningSeq.
+// Caller MUST hold s.mu (write lock).
+func (s *store) evictOldestMatchingLocked(match func(warningKey) bool) (warningKey, bool) {
 	var oldestKey warningKey
 	var oldestTime time.Time
-	first := true
+	var oldestSeq uint64
+	found := false
 	for k, v := range s.warnings {
 		if s.resourceOwnsLocked(k) {
 			continue
 		}
-		if first || v.Updated.Before(oldestTime) {
+		if match != nil && !match(k) {
+			continue
+		}
+		seq := s.warningSeq[k]
+		if !found || v.Updated.Before(oldestTime) || (v.Updated.Equal(oldestTime) && seq < oldestSeq) {
 			oldestKey = k
 			oldestTime = v.Updated
-			first = false
+			oldestSeq = seq
+			found = true
 		}
 	}
+	if !found {
+		return warningKey{}, false
+	}
 	delete(s.warnings, oldestKey)
+	delete(s.warningSeq, oldestKey)
 	s.warningsEvicted++
+	s.recordEvictedKeyLocked(oldestKey)
+	return oldestKey, true
+}
+
+func (s *store) recordEvictedKeyLocked(key warningKey) {
 	if len(s.evicted) < s.warningCap {
-		s.evicted[oldestKey] = struct{}{}
-	} else {
-		s.evictedUntracked = true
+		s.evicted[key] = struct{}{}
+		return
+	}
+	s.evictedUntracked = true
+}
+
+func (s *store) logQuotaOverflowLocked(now time.Time, evicted warningKey, scope string, limit int) {
+	if !s.lastQuotaLog.IsZero() && now.Sub(s.lastQuotaLog) < quotaLogWindow {
+		return
+	}
+	s.lastQuotaLog = now
+	s.logger.Warn("report bus per-instance warning quota exceeded: evicted oldest named-VRF warning while protecting default-instance warnings; clear stale warnings or export a larger "+envWarningCap,
+		"source", evicted.source, "network-instance", evicted.networkInstance,
+		"evicted-code", evicted.code, "subject", evicted.subject,
+		"quota", scope, "limit", limit, "cap", s.warningCap, "code", CodeReportQuotaExceeded)
+}
+
+// evictOldestWarning removes the oldest active warning to stay within
+// warningCap, preferring named-VRF warnings so default-instance warnings stay
+// protected while named-VRF warnings are present. Caller MUST hold s.mu (write
+// lock). O(n) over the warning map; with warningCap clamped to maxWarningCap
+// (10000) the worst-case scan is fast.
+func (s *store) evictOldestWarning() {
+	if evictedKey, ok := s.evictOldestMatchingLocked(func(k warningKey) bool {
+		return k.networkInstance != ""
+	}); ok {
+		s.logQuotaOverflowLocked(time.Now(), evictedKey, "global-default-protected", s.warningCap)
+		return
+	}
+	oldestKey, ok := s.evictOldestMatchingLocked(nil)
+	if !ok {
+		return
 	}
 	s.logger.Warn("report bus full: the oldest active warning was dropped, so show warnings and the health rows no longer see it; export a larger "+envWarningCap,
 		"source", oldestKey.source, "evicted-code", oldestKey.code, "subject", oldestKey.subject,
@@ -776,6 +1030,12 @@ func (s *store) mayHaveEvicted(codes []string) bool {
 // diagnostic.CodeDoctorReportBusFull, imports this package;
 // TestReportBusFullRow (internal/component/plugin/doctor) compares the two.
 const CodeReportBusFull = "doctor-report-bus-full"
+
+// CodeReportQuotaExceeded is the doctor code logged when a named network
+// instance exceeds its per-(source, instance) or named-VRF aggregate active
+// warning quota. Its diagnostic.CodeMeta is registered in
+// internal/component/plugin/server/doctor_codes.go.
+const CodeReportQuotaExceeded = "doctor-report-quota-exceeded"
 
 // CodeInternalDefect is the doctor code of a state only a defect in Ze
 // produces, for a raiser that diagnostic imports and so cannot import

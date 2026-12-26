@@ -6,6 +6,7 @@ package ribevents
 import (
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/netip"
 	"sync/atomic"
@@ -13,13 +14,17 @@ import (
 
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // ValidationRoute identifies a received path without its attribute bytes.
 type ValidationRoute struct {
-	Peer netip.Addr
+	// NetworkInstance is empty for the default network instance and holds the
+	// 1..15-byte VRF label for a named network instance.
+	NetworkInstance string
+	Peer            netip.Addr
 	// PeerOwner is the original stable engine Peer identity. Zero is
 	// unrecorded provenance; exact lookups MUST NOT infer it from Peer.
 	PeerOwner uint64
@@ -39,21 +44,23 @@ type ValidationRoute struct {
 // ValidationChange receives it: kebab-case keys, and the NLRI as hex, because
 // JSON replaces bytes that are not valid UTF-8 and a FlowSpec key is binary.
 type validationRouteJSON struct {
-	Peer         netip.Addr    `json:"peer-address"`
-	PeerOwner    uint64        `json:"peer-owner"`
-	ConnectionID uint64        `json:"connection-id,string"`
-	Family       family.Family `json:"family"`
-	Prefix       netip.Prefix  `json:"prefix"`
-	PathID       uint32        `json:"path-id"`
-	NLRI         string        `json:"nlri,omitempty"`
+	NetworkInstance string        `json:"network-instance,omitempty"`
+	Peer            netip.Addr    `json:"peer-address"`
+	PeerOwner       uint64        `json:"peer-owner"`
+	ConnectionID    uint64        `json:"connection-id,string"`
+	Family          family.Family `json:"family"`
+	Prefix          netip.Prefix  `json:"prefix"`
+	PathID          uint32        `json:"path-id"`
+	NLRI            string        `json:"nlri,omitempty"`
 }
 
 var validationRouteJSONFixed = validationRouteJSONFixedSize()
 
 func validationRouteJSONFixedSize() int {
 	// Unkeyed and nonempty on purpose: a schema addition MUST update the byte
-	// bound before compilation succeeds. Keep the optional NLRI key present.
-	probe := validationRouteJSON{netip.Addr{}, math.MaxUint64, math.MaxUint64, family.IPv4Unicast, netip.Prefix{}, math.MaxUint32, "x"}
+	// bound before compilation succeeds. Keep the optional NetworkInstance and
+	// NLRI keys present.
+	probe := validationRouteJSON{"x", netip.Addr{}, math.MaxUint64, math.MaxUint64, family.IPv4Unicast, netip.Prefix{}, math.MaxUint32, "x"}
 	encoded, err := json.Marshal(probe)
 	if err != nil {
 		panic("BUG: validation route size probe is not encodable")
@@ -64,13 +71,13 @@ func validationRouteJSONFixedSize() int {
 // JSONSizeBound is an allocation-free upper bound on MarshalJSON, saturated
 // at the RPC ceiling plus one. It is a fit proof, never a refusal. Peer and
 // prefix text need at most 46 and 49 ASCII bytes excluding a peer's zone;
-// arbitrary zone/family names may need six bytes per source byte. Native NLRI
-// is hex, exactly twice its source width. The probe includes maximum PathID
-// and both original identity fields.
+// arbitrary zone, family, and network-instance names may need six bytes per
+// source byte. Native NLRI is hex, exactly twice its source width. The probe
+// includes maximum PathID and both original identity fields.
 // The receiver MUST be non-nil.
 func (r *ValidationRoute) JSONSizeBound() int {
 	bound := validationRouteJSONFixed + 46 + 49
-	for _, value := range [...]string{r.Peer.Zone(), r.Family.String()} {
+	for _, value := range [...]string{r.NetworkInstance, r.Peer.Zone(), r.Family.String()} {
 		if len(value) > (rpc.MaxMessageSize-bound)/6 {
 			return rpc.MaxMessageSize + 1
 		}
@@ -82,32 +89,52 @@ func (r *ValidationRoute) JSONSizeBound() int {
 	return bound + 2*len(r.NLRI)
 }
 
-// MarshalJSON writes the route in the form validationRouteJSON names.
+// MarshalJSON writes the route in the form validationRouteJSON names. A
+// network-instance longer than networkinstance.MaxNameLen (15 bytes) is
+// refused before serialization.
 func (r ValidationRoute) MarshalJSON() ([]byte, error) {
+	inst := normalizeNetworkInstance(r.NetworkInstance)
+	if len(inst) > networkinstance.MaxNameLen {
+		return nil, fmt.Errorf("ribevents: validation route network-instance %q exceeds %d bytes", inst, networkinstance.MaxNameLen)
+	}
 	return json.Marshal(validationRouteJSON{
-		Peer:         r.Peer,
-		PeerOwner:    r.PeerOwner,
-		ConnectionID: r.ConnectionID,
-		Family:       r.Family,
-		Prefix:       r.Prefix,
-		PathID:       r.PathID,
-		NLRI:         hex.EncodeToString([]byte(r.NLRI)),
+		NetworkInstance: inst,
+		Peer:            r.Peer,
+		PeerOwner:       r.PeerOwner,
+		ConnectionID:    r.ConnectionID,
+		Family:          r.Family,
+		Prefix:          r.Prefix,
+		PathID:          r.PathID,
+		NLRI:            hex.EncodeToString([]byte(r.NLRI)),
 	})
 }
 
-// UnmarshalJSON reads the form MarshalJSON writes. An nlri that is not hex
-// refuses the route, so a decoder never invents a key; r changes only on
-// success.
+// UnmarshalJSON reads the form MarshalJSON writes. An nlri that is not hex or
+// a network-instance exceeding networkinstance.MaxNameLen refuses the route,
+// so a decoder never invents a key; r changes only on success.
 func (r *ValidationRoute) UnmarshalJSON(data []byte) error {
 	var wire validationRouteJSON
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
+	inst := normalizeNetworkInstance(wire.NetworkInstance)
+	if len(inst) > networkinstance.MaxNameLen {
+		return fmt.Errorf("ribevents: validation route network-instance %q exceeds %d bytes", inst, networkinstance.MaxNameLen)
+	}
 	nlri, err := hex.DecodeString(wire.NLRI)
 	if err != nil {
 		return err
 	}
-	*r = ValidationRoute{Peer: wire.Peer, PeerOwner: wire.PeerOwner, ConnectionID: wire.ConnectionID, Family: wire.Family, Prefix: wire.Prefix, PathID: wire.PathID, NLRI: string(nlri)}
+	*r = ValidationRoute{
+		NetworkInstance: inst,
+		Peer:            wire.Peer,
+		PeerOwner:       wire.PeerOwner,
+		ConnectionID:    wire.ConnectionID,
+		Family:          wire.Family,
+		Prefix:          wire.Prefix,
+		PathID:          wire.PathID,
+		NLRI:            string(nlri),
+	}
 	return nil
 }
 

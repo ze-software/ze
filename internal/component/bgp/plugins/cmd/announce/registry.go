@@ -13,11 +13,22 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+func normalizeInstance(instance string) string {
+	if instance == "" {
+		return ""
+	}
+	if instance == networkinstance.DefaultName {
+		return ""
+	}
+	return instance
+}
 
 const (
 	// reportSourceBGPAnnounce identifies timed-announcement report bus events.
@@ -36,15 +47,16 @@ var announceLogger = slogutil.LazyLoggerWithDesc("bgp.announce", "BGP on-demand 
 
 // tagEntry is a tracked on-demand announcement in the tag registry.
 type tagEntry struct {
-	ID        uint64
-	TagKey    string
-	TagValue  string
-	Family    string
-	Selector  *selector.Selector
-	Batch     types.NLRIBatch
-	CreatedAt time.Time
-	ExpiresAt *time.Time
-	Source    string
+	ID              uint64
+	NetworkInstance string
+	TagKey          string
+	TagValue        string
+	Family          string
+	Selector        *selector.Selector
+	Batch           types.NLRIBatch
+	CreatedAt       time.Time
+	ExpiresAt       *time.Time
+	Source          string
 	// Sender is who made this announcement: an attached process, or the
 	// operator. The withdraw that retracts it carries the same sender, so a
 	// timed announce expires under the permission that placed it rather than
@@ -78,20 +90,28 @@ func NewRegistry(withdraw withdrawer) *Registry {
 	return r
 }
 
-// Announce registers a tagged announcement and returns its entry ID.
+// Announce registers a tagged announcement in the default network instance and
+// returns its entry ID.
 func (r *Registry) Announce(key, value string, sel *selector.Selector, batch types.NLRIBatch, source string, sender plugin.Sender, duration time.Duration) (uint64, error) { //nolint:gocritic // hugeParam: the registry stores its own copy of the batch for the timed withdrawal, apart from the caller's.
+	return r.AnnounceInInstance("", key, value, sel, batch, source, sender, duration)
+}
+
+// AnnounceInInstance registers a tagged announcement scoped to instance ("" or
+// "default" normalizes to default) and returns its entry ID.
+func (r *Registry) AnnounceInInstance(instance, key, value string, sel *selector.Selector, batch types.NLRIBatch, source string, sender plugin.Sender, duration time.Duration) (uint64, error) { //nolint:gocritic // hugeParam: the registry stores its own copy of the batch for the timed withdrawal, apart from the caller's.
 	id := r.nextID.Add(1) - 1
 
 	entry := &tagEntry{
-		ID:        id,
-		TagKey:    key,
-		TagValue:  value,
-		Family:    batch.Family.String(),
-		Selector:  sel,
-		Batch:     batch,
-		CreatedAt: r.nowFunc(),
-		Source:    source,
-		Sender:    sender,
+		ID:              id,
+		NetworkInstance: normalizeInstance(instance),
+		TagKey:          key,
+		TagValue:        value,
+		Family:          batch.Family.String(),
+		Selector:        sel,
+		Batch:           batch,
+		CreatedAt:       r.nowFunc(),
+		Source:          source,
+		Sender:          sender,
 	}
 
 	r.mu.Lock()
@@ -109,8 +129,8 @@ func (r *Registry) Announce(key, value string, sel *selector.Selector, batch typ
 	return id, nil
 }
 
-// withdrawMatching withdraws every entry the peer filter and the predicate both
-// accept, and answers how many it withdrew.
+// withdrawMatchingInInstance withdraws every entry in instance that the peer
+// filter and the predicate both accept, and answers how many it withdrew.
 //
 // peer is the selector the operator typed after `send bgp`. Every send form
 // registers RequiresSelector, so it is never empty on the command path. It is
@@ -124,10 +144,14 @@ func (r *Registry) Announce(key, value string, sel *selector.Selector, batch typ
 //
 // The removal happens under the lock and the wire withdraw happens after it, so
 // a slow or refusing peer never holds the registry.
-func (r *Registry) withdrawMatching(peer string, match func(*tagEntry) bool) (int, error) {
+func (r *Registry) withdrawMatchingInInstance(instance, peer string, match func(*tagEntry) bool) (int, error) {
+	inst := normalizeInstance(instance)
 	r.mu.Lock()
 	var matched []*tagEntry
 	for _, e := range r.entries {
+		if e.NetworkInstance != inst {
+			continue
+		}
 		if peer != "" && e.Selector.String() != peer {
 			continue
 		}
@@ -152,19 +176,33 @@ func (r *Registry) withdrawMatching(peer string, match func(*tagEntry) bool) (in
 // spelling must not become.
 func taggedAs(e *tagEntry, key string) bool { return key != "" && e.TagKey == key }
 
-// withdrawTag withdraws the entries carrying one tag key and one tag value.
+// withdrawTag withdraws the default-instance entries carrying one tag key and
+// one tag value.
 func (r *Registry) withdrawTag(peer, key, value string) (int, error) {
-	return r.withdrawMatching(peer, func(e *tagEntry) bool {
+	return r.withdrawTagInInstance("", peer, key, value)
+}
+
+// withdrawTagInInstance withdraws the entries in instance carrying one tag key
+// and one tag value.
+func (r *Registry) withdrawTagInInstance(instance, peer, key, value string) (int, error) {
+	return r.withdrawMatchingInInstance(instance, peer, func(e *tagEntry) bool {
 		return taggedAs(e, key) && e.TagValue == value
 	})
 }
 
-// withdrawTagKey withdraws every entry under a tag key, whatever its value.
+// withdrawTagKey withdraws every default-instance entry under a tag key,
+// whatever its value.
 func (r *Registry) withdrawTagKey(peer, key string) (int, error) {
-	return r.withdrawMatching(peer, func(e *tagEntry) bool { return taggedAs(e, key) })
+	return r.withdrawTagKeyInInstance("", peer, key)
 }
 
-// withdrawAll withdraws every entry the registry holds.
+// withdrawTagKeyInInstance withdraws every entry in instance under a tag key,
+// whatever its value.
+func (r *Registry) withdrawTagKeyInInstance(instance, peer, key string) (int, error) {
+	return r.withdrawMatchingInInstance(instance, peer, func(e *tagEntry) bool { return taggedAs(e, key) })
+}
+
+// withdrawAll withdraws every default-instance entry the registry holds.
 //
 // It answers both `withdraw all` and `withdraw tag *`. Those two name one set
 // rather than two. An announcement enters the registry only when the operator
@@ -172,10 +210,15 @@ func (r *Registry) withdrawTagKey(peer, key string) (int, error) {
 // one. A second function for the tagged subset would differ from this one in
 // name only.
 func (r *Registry) withdrawAll(peer string) (int, error) {
-	return r.withdrawMatching(peer, func(*tagEntry) bool { return true })
+	return r.withdrawAllInInstance("", peer)
 }
 
-// withdrawEntryByID withdraws a single entry by ID.
+// withdrawAllInInstance withdraws every entry in instance the registry holds.
+func (r *Registry) withdrawAllInInstance(instance, peer string) (int, error) {
+	return r.withdrawMatchingInInstance(instance, peer, func(*tagEntry) bool { return true })
+}
+
+// withdrawEntryByID withdraws a single default-instance entry by ID.
 //
 // peer narrows the same way it does for every other form. An id whose
 // announcement went to a different fan-out is reported as not found. A scoped
@@ -188,8 +231,17 @@ func (r *Registry) withdrawAll(peer string) (int, error) {
 // peer's attach block turns every later withdraw for that peer into a refusal
 // (reactor/send_permission.go).
 func (r *Registry) withdrawEntryByID(peer string, id uint64) (found bool, err error) {
+	return r.withdrawEntryByIDInInstance("", peer, id)
+}
+
+// withdrawEntryByIDInInstance withdraws a single entry by ID within instance.
+func (r *Registry) withdrawEntryByIDInInstance(instance, peer string, id uint64) (found bool, err error) {
+	inst := normalizeInstance(instance)
 	r.mu.Lock()
 	e, ok := r.entries[id]
+	if ok && e.NetworkInstance != inst {
+		ok = false
+	}
 	if ok && peer != "" && e.Selector.String() != peer {
 		ok = false
 	}
@@ -215,19 +267,30 @@ func (r *Registry) withdrawEntryByID(peer string, id uint64) (found bool, err er
 
 // listFilter controls which entries List returns.
 type listFilter struct {
-	TagKey   string
-	TagValue string
-	Selector string
-	Family   string
+	NetworkInstance string
+	InstanceScoped  bool
+	TagKey          string
+	TagValue        string
+	Selector        string
+	Family          string
 }
 
 // List returns entries matching the filter. Empty filter fields match everything.
 func (r *Registry) List(f listFilter) []*tagEntry {
+	filterInst := f.InstanceScoped
+	if f.NetworkInstance != "" {
+		filterInst = true
+	}
+	wantInst := normalizeInstance(f.NetworkInstance)
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	var result []*tagEntry
 	for _, e := range r.entries {
+		if filterInst && e.NetworkInstance != wantInst {
+			continue
+		}
 		if f.TagKey != "" && !taggedAs(e, f.TagKey) {
 			continue
 		}
@@ -294,7 +357,7 @@ func (r *Registry) withdrawEntryByTimer(id uint64) {
 		msg.Str("Timed BGP announcement ").Uint(id).Str(" (").Str(e.Family).
 			Str(" on ").Str(sel).Str(") expired, but its automatic withdrawal was refused: ").
 			Err(err).Str(". The route may still be advertised on the peer and is no longer tracked.")
-		report.RaiseErrorFix(reportSourceBGPAnnounce, codeDoctorBGPTimedWithdrawRefused,
+		report.RaiseErrorFixInInstance(e.NetworkInstance, reportSourceBGPAnnounce, codeDoctorBGPTimedWithdrawRefused,
 			subject, report.FitMessage(msg.String()), fix)
 		announceLogger().Error("timed announcement expired but its withdraw was refused",
 			"code", codeDoctorBGPTimedWithdrawRefused,
