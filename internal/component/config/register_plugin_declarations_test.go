@@ -36,9 +36,9 @@ func writeDeclaringConfig(t *testing.T, run, section string) string {
 // the test when the reader did not list the plugin.
 func declaredPlugin(t *testing.T, plugins []plugin.PluginConfig, name string) plugin.PluginConfig {
 	t.Helper()
-	for _, configured := range plugins {
-		if configured.Name == name {
-			return configured
+	for i := range plugins {
+		if plugins[i].Name == name {
+			return plugins[i]
 		}
 	}
 	require.Failf(t, "plugin not listed", "the reader did not list plugin %q: %v", name, plugins)

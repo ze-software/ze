@@ -2049,6 +2049,7 @@ func Reset() {
 // RegistrySnapshot holds a complete copy of the registry state for test save/restore.
 type RegistrySnapshot struct {
 	plugins                     map[string]*Registration
+	builtinFamilies             map[string]string
 	waitingNeeds                map[string][]ConfigNeed
 	standaloneDataPlaneFeatures []DataPlaneFeature
 	setupResults                map[string]SetupResult
@@ -2074,6 +2075,8 @@ func Snapshot() RegistrySnapshot {
 
 	ps := make(map[string]*Registration, len(plugins))
 	maps.Copy(ps, plugins)
+	bf := make(map[string]string, len(builtinFamilies))
+	maps.Copy(bf, builtinFamilies)
 	dpf := cloneStandaloneDataPlaneFeatures(standaloneDataPlaneFeatures)
 	sr := make(map[string]SetupResult, len(setupResults))
 	maps.Copy(sr, setupResults)
@@ -2085,7 +2088,7 @@ func Snapshot() RegistrySnapshot {
 	loaded := filterDeclarations.loaded
 	filterDeclarations.mu.RUnlock()
 	return RegistrySnapshot{
-		plugins: ps, waitingNeeds: cloneWaitingNeeds(waitingNeeds), standaloneDataPlaneFeatures: dpf, setupResults: sr, rpcHandlers: rh,
+		plugins: ps, builtinFamilies: bf, waitingNeeds: cloneWaitingNeeds(waitingNeeds), standaloneDataPlaneFeatures: dpf, setupResults: sr, rpcHandlers: rh,
 		eventBusInstance: eventBusInstance, ntpSyncProvider: ntpSyncProvider,
 		runtimeSessionReady: runtimeSessionReady, runtimeReplayFence: runtimeReplayFence,
 		runtimeRegistryNames: runtimeRegistryNames,
@@ -2099,6 +2102,8 @@ func Restore(snap RegistrySnapshot) {
 	mu.Lock()
 	defer mu.Unlock()
 	plugins = snap.plugins
+	builtinFamilies = make(map[string]string, len(snap.builtinFamilies))
+	maps.Copy(builtinFamilies, snap.builtinFamilies)
 	waitingNeeds = cloneWaitingNeeds(snap.waitingNeeds)
 	standaloneDataPlaneFeatures = cloneStandaloneDataPlaneFeatures(snap.standaloneDataPlaneFeatures)
 	setupResults = snap.setupResults

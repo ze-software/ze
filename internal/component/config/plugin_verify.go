@@ -205,8 +205,8 @@ func verifyTree(previous map[string]any, candidate *Tree) []error {
 func refuseUnresolvableDependencies(tree *Tree, declared []plugin.PluginConfig) error {
 	names, external := dependencyRequest(declared)
 	configured := make(map[string]bool, len(declared))
-	for _, pc := range declared {
-		for _, name := range plugin.RegistryNames(pc) {
+	for i := range declared {
+		for _, name := range plugin.RegistryNames(declared[i]) {
 			configured[name] = true
 		}
 	}

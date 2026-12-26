@@ -202,7 +202,7 @@ func allBusParticipantCompletions() []string {
 
 // AddressFamilyValidator returns a validator that checks if a value is a registered address family.
 // Queries the plugin registry at validation time (not creation time) so it reflects
-// whatever families are currently registered.
+// whatever families are currently registered, including engine-builtin families.
 func AddressFamilyValidator() yang.CustomValidator {
 	return yang.CustomValidator{
 		ValidateFn: func(path string, value any) error {
@@ -210,14 +210,14 @@ func AddressFamilyValidator() yang.CustomValidator {
 			if !ok {
 				return fmt.Errorf("expected string, got %T", value)
 			}
-			families := registry.FamilyMap()
+			families := registry.AllFamilies()
 			if _, registered := families[str]; !registered {
 				return fmt.Errorf("%q is not a registered address family", str)
 			}
 			return nil
 		},
 		CompleteFn: func() []string {
-			families := registry.FamilyMap()
+			families := registry.AllFamilies()
 			names := make([]string, 0, len(families))
 			for name := range families {
 				names = append(names, name)

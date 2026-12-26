@@ -587,8 +587,8 @@ func ExtractPluginsFromTree(tree *Tree) ([]plugin.PluginConfig, error) {
 	pluginExtractorMu.RUnlock()
 
 	explicit := make(map[string]bool, len(plugins))
-	for _, p := range plugins {
-		explicit[p.Name] = true
+	for i := range plugins {
+		explicit[plugins[i].Name] = true
 	}
 
 	for _, extractor := range extractors {
@@ -596,10 +596,10 @@ func ExtractPluginsFromTree(tree *Tree) ([]plugin.PluginConfig, error) {
 		if err != nil {
 			return nil, &PluginExtractionError{Section: extractor.section, Err: err}
 		}
-		for _, ip := range inline {
-			if !explicit[ip.Name] {
-				plugins = append(plugins, ip)
-				explicit[ip.Name] = true
+		for i := range inline {
+			if !explicit[inline[i].Name] {
+				plugins = append(plugins, inline[i])
+				explicit[inline[i].Name] = true
 			}
 		}
 	}
@@ -652,8 +652,8 @@ func MergeCliPlugins(plugins []plugin.PluginConfig, cliPlugins []string) ([]plug
 	}
 
 	existing := make(map[string]bool)
-	for _, p := range plugins {
-		existing[p.Name] = true
+	for i := range plugins {
+		existing[plugins[i].Name] = true
 	}
 
 	var newPlugins []plugin.PluginConfig
@@ -731,7 +731,8 @@ func ExpandDependencies(plugins []plugin.PluginConfig, needHolds registry.NeedHo
 func dependencyRequest(plugins []plugin.PluginConfig) (names []string, external map[string]bool) {
 	names = make([]string, 0, len(plugins))
 	external = make(map[string]bool, len(plugins))
-	for _, p := range plugins {
+	for i := range plugins {
+		p := &plugins[i]
 		// An `external` block names a foreign program, and that program declares
 		// its own dependencies over the protocol. Where this binary also carries
 		// a plugin of that name, the registration is NOT this block's: expanding

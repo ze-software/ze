@@ -44,6 +44,37 @@ func TestAddressFamilyValidator_Validate(t *testing.T) {
 	assert.Contains(t, err.Error(), "not a registered")
 }
 
+// TestAddressFamilyValidator_BuiltinFamilies verifies engine-builtin address
+// families (registered via registry.RegisterBuiltinFamilies rather than a
+// plugin) are accepted by ValidateFn and offered by CompleteFn.
+//
+// VALIDATES: AddressFamilyValidator reads registry.AllFamilies() so builtin
+// families (such as ipv4/unicast and ipv6/unicast) validate under walked
+// sections including network/instance/*/bgp while unknown families are still
+// rejected.
+// PREVENTS: AddressFamilyValidator reading registry.FamilyMap() alone and
+// refusing ipv4/unicast on graceful-restart or pre-policy-rib leaves under
+// `network { instance <vrf> { bgp { ... } } }`.
+func TestAddressFamilyValidator_BuiltinFamilies(t *testing.T) {
+	snap := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snap) })
+	registry.Reset()
+
+	registry.RegisterBuiltinFamilies("builtin", []string{"ipv4/unicast", "ipv6/unicast"})
+
+	v := AddressFamilyValidator()
+	assert.NoError(t, v.ValidateFn("network/instance[red]/bgp/pre-policy-rib/peer[ce-red]/family", "ipv4/unicast"))
+	assert.NoError(t, v.ValidateFn("network/instance[red]/bgp/group[g]/session/capability/graceful-restart/long-lived/family", "ipv6/unicast"))
+
+	err := v.ValidateFn("network/instance[red]/bgp/pre-policy-rib/peer[ce-red]/family", "invalid/builtin")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid/builtin")
+
+	values := v.CompleteFn()
+	assert.Contains(t, values, "ipv4/unicast")
+	assert.Contains(t, values, "ipv6/unicast")
+}
+
 // TestNonzeroIPv4Validator verifies IPv4 validation rejecting 0.0.0.0.
 //
 // VALIDATES: Valid IPv4 accepted, 0.0.0.0 and non-IPv4 rejected (AC-19, AC-20).

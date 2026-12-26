@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // ReferenceSourceName is the ze:reference argument a chain's filters leaf
@@ -212,24 +213,43 @@ func refusedAnswer(err error) yang.ReferenceAnswer {
 	return yang.ReferenceAnswer{Check: func(string) error { return err }}
 }
 
+// stripNetworkInstanceScope strips a leading `network instance <name>`
+// prefix from a data path so a protocol nested under a network instance
+// resolves its filter attachment against the same registered root as its
+// top-level counterpart.
+func stripNetworkInstanceScope(at []string) []string {
+	if len(at) < 4 {
+		return at
+	}
+	if at[0] != networkinstance.ConfigRoot {
+		return at
+	}
+	if at[1] != networkinstance.InstanceListKey {
+		return at
+	}
+	return at[3:]
+}
+
 // chainLeafAt answers the attachment of the chain leaf at the data path at,
 // a path MustRegisterRouteChainPath declared, else
-// `<root> ... filter <direction> filters`: a Loc-RIB import registered for
-// root, else a site MustRegisterChainLeaf declared.
+// `<root> ... filter <direction> filters` (optionally scoped under
+// `network instance <name>`): a Loc-RIB import registered for root, else a site
+// MustRegisterChainLeaf declared.
 func chainLeafAt(at []string) (chainLeaf, error) {
 	if leaf, ok := routeChainLeafAt(at); ok {
 		return leaf, nil
 	}
-	last := len(at) - 1
+	scoped := stripNetworkInstanceScope(at)
+	last := len(scoped) - 1
 	if last < 3 {
 		return chainLeaf{}, fmt.Errorf("policy: %q is not a filter chain: a chain is <root> filter <direction> filters",
 			strings.Join(at, " "))
 	}
-	if at[last-2] != chainFilterContainer {
+	if scoped[last-2] != chainFilterContainer {
 		return chainLeaf{}, fmt.Errorf("policy: %q is not a filter chain: a chain is <root> filter <direction> filters",
 			strings.Join(at, " "))
 	}
-	site := chainSite{root: at[0], direction: at[last-1]}
+	site := chainSite{root: scoped[0], direction: scoped[last-1]}
 	for _, imp := range ribReg.importList() {
 		if imp.Root != site.root {
 			continue

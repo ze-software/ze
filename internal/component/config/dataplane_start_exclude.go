@@ -212,8 +212,9 @@ func stripPluginFromTree(tree *Tree, selection []plugin.PluginConfig, regName st
 	if len(endpoints) == 0 {
 		return
 	}
-	for _, pc := range selection {
-		if !selectedPluginMatches(pc, regName) {
+	for i := range selection {
+		pc := &selection[i]
+		if !selectedPluginMatches(*pc, regName) {
 			continue
 		}
 		if _, isEndpoint := endpoints[pc.Name]; !isEndpoint {

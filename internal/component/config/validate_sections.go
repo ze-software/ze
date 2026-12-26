@@ -110,9 +110,10 @@ var ErrCustomValidation = errors.New("config validation failed")
 //   - Most of the top-level sections the schema derives (Validator.Sections)
 //     are absent.
 //
-// Widening it is gated on AddressFamilyValidator, which reads
-// registry.FamilyMap() and excludes builtin families, so adding `bgp` and
-// `redistribute` would refuse 742 + 33 family sites across 687 shipped configs.
+// Widening it to `bgp`, `redistribute`, and `policy` awaits measuring the
+// existing shipped config population against every custom validator in those
+// sections (AddressFamilyValidator now reads registry.AllFamilies(), so
+// engine-builtin families are accepted when reached under `network`).
 // enumeration: exempt (this is the policy of which config sections the walk checks, each admitted after its configs were measured; it lists sections, not the plugins that share six of the words)
 var validatedSections = []string{
 	sectionInterface, "sysctl", "fib", sectionBus, sectionWeb, "ssh", "dns",
@@ -402,20 +403,18 @@ func isSensitiveLeaf(path string, sensitiveKeys map[string]bool) bool {
 // and had never been recorded.
 // enumeration: exempt (this records a decision and its reason for each config section the walk leaves out; it lists sections, not the plugins that share three of the words)
 var knownUnwalkedValidatorSections = map[string]string{
-	"bgp": "AddressFamilyValidator reads registry.FamilyMap(), which omits the " +
-		"builtin families, so walking bgp refuses 742 family sites across 687 " +
-		"shipped configs. The validator is the defect, not the section.",
-	"redistribute": "The same AddressFamilyValidator defect, over 33 further " +
-		"family sites.",
+	"bgp": "Awaits measuring the 687 shipped configs against every custom " +
+		"validator under bgp before widening validatedSections (AddressFamilyValidator " +
+		"now reads registry.AllFamilies()).",
+	"redistribute": "Awaits measuring shipped configs against redistribute custom " +
+		"validators before widening validatedSections.",
 	"policy": "The one exclusion with a user-visible cost: all four annotated " +
 		"`policy route ... rule ... from` leaves accept a value their annotation " +
 		"forbids, because the policyroute parser checks next-hop alone, so a " +
 		"typo in a match prefix yields a rule that matches nothing and no " +
 		"surface says so. Widening is not a measurement run: the population is " +
-		"71 configs, the section holds the BGP routing-policy tree as well as " +
-		"policy routing, and ze-types.yang carries ze:validate " +
-		"\"registered-address-family\" in a grouping, so walking policy can arm " +
-		"the AddressFamilyValidator defect above. Settle that reachability first.",
+		"71 configs and the section holds both the BGP routing-policy tree and " +
+		"policy routing.",
 	"static": "Inert, and nothing is user-visible: the static parser refuses a " +
 		"malformed prefix itself. Owes the measurement run service had.",
 	// `control-plane-protection` dropped its only ze:validate when

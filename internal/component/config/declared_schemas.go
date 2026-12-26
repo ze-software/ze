@@ -545,7 +545,8 @@ func publishDeclaredSchemas(ctx context.Context, sources []ConfigSource, bestEff
 	}
 
 	published, _ := yang.PublishedExternalModules()
-	for _, external := range externals {
+	for i := range externals {
+		external := &externals[i]
 		// A plugin the process published a module of is not named: either
 		// that module defines its section, or its modules add only commands
 		// and rpcs and it defines no section (SchemaNone). Neither explains a
@@ -554,14 +555,14 @@ func publishDeclaredSchemas(ctx context.Context, sources []ConfigSource, bestEff
 		if slices.ContainsFunc(published, ofPlugin) {
 			continue
 		}
-		if startedWithoutSchemaLocked(external) {
+		if startedWithoutSchemaLocked(*external) {
 			continue
 		}
 		if slices.Contains(declared.queried, external.Name) {
 			continue
 		}
 		declared.plugins = append(declared.plugins, external.Name)
-		cause, asked := declaredStep.failures[external]
+		cause, asked := declaredStep.failures[*external]
 		if !asked {
 			cause = "its program was not run, because this process already fixed the config schemas it uses"
 		}
@@ -619,8 +620,9 @@ func queryExternalDeclarations(ctx context.Context, externals []plugin.PluginCon
 		failures: make(map[plugin.PluginConfig]string),
 	}
 
-	for _, pc := range externals {
-		q := plugin.QueryDeclaration(ctx, pc, budget)
+	for i := range externals {
+		pc := &externals[i]
+		q := plugin.QueryDeclaration(ctx, *pc, budget)
 		if err := ctx.Err(); err != nil {
 			return nil, nil, queriedDeclarations{}, opererr.Wrap(err,
 				"the config was not read: the command stopped while external plugin \""+pc.Name+"\" was asked for its declaration",
@@ -630,9 +632,9 @@ func queryExternalDeclarations(ctx context.Context, externals []plugin.PluginCon
 		queried.runs[pc.Name] = q
 		if cause := declarationFailure(pc.Name, &q, budget); cause != "" {
 			if !bestEffort {
-				return nil, nil, queriedDeclarations{}, externalQueryRefusal(pc, cause)
+				return nil, nil, queriedDeclarations{}, externalQueryRefusal(*pc, cause)
 			}
-			queried.failures[pc] = cause
+			queried.failures[*pc] = cause
 			continue
 		}
 		for i := range q.Declaration.Schemas {
@@ -756,7 +758,8 @@ func declaredExternalPlugins(sources []ConfigSource) []plugin.PluginConfig {
 			continue
 		}
 		workDir := externalWorkDir(source.Path, firstPass.ConfigDir)
-		for _, external := range firstPass.External {
+		for i := range firstPass.External {
+			external := firstPass.External[i]
 			if external.WorkDir == "" {
 				external.WorkDir = workDir
 			}

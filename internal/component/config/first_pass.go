@@ -120,9 +120,9 @@ func FirstPass(input, configPath string, cliPlugins []string) (*FirstPassResult,
 	}
 
 	external := make([]plugin.PluginConfig, 0, len(declared))
-	for _, candidate := range declared {
-		if candidate.RunsExternalProgram() {
-			external = append(external, candidate)
+	for i := range declared {
+		if declared[i].RunsExternalProgram() {
+			external = append(external, declared[i])
 		}
 	}
 

@@ -140,8 +140,8 @@ func setupStartExcludeTest(t *testing.T) {
 }
 
 func hasPluginNamed(plugins []plugin.PluginConfig, name string) bool {
-	for _, p := range plugins {
-		if p.Name == name || p.CompiledPlugin == name {
+	for i := range plugins {
+		if plugins[i].Name == name || plugins[i].CompiledPlugin == name {
 			return true
 		}
 	}

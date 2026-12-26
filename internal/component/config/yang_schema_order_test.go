@@ -331,6 +331,13 @@ var positionalMeaningChangesReviewed = map[string]string{
 		"The check of the whole configuration then refuses false as an instance the " +
 		"config does not declare. When an instance has that name, the entry is refused " +
 		"because the looking glass listens in the default instance only",
+	"network/instance/isis/key-chains/key": "shared named-instance IS-IS grouping " +
+		"introduced under definition order (f51eb5f7fc), matching isis/key-chains/key: " +
+		"slots are algorithm secret where the old converter order ended at algorithm",
+	"system/log/syslog/host": "new list introduced under definition order; uses " +
+		"zt:source-address is declared between port and facility, so slots are " +
+		"port source-address last:facility (where the old rule would have placed " +
+		"facility before source-address). No prior configuration exists for this list",
 }
 
 // These lists reuse declarations at their original positions. The old converter
@@ -359,7 +366,7 @@ var sharedListSlots = map[string]string{
 	"bgp/peer/bus/send/message":                         "to",
 	"bus/endpoint/send/message":                         "to",
 	"bus/participant/send/message":                      "to",
-	"bus/endpoint":                                      "internal process external encoding delivery-queue-max rib receive last:send",
+	"bus/endpoint":                                      "internal process external network-instance encoding delivery-queue-max rib receive last:send",
 	"bus/participant":                                   "rib receive last:send",
 	"bus/hub/client":                                    "address port secret source-address last:ca",
 	"interface/bond/unit":                               interfaceUnitSlots,
@@ -372,9 +379,12 @@ var sharedListSlots = map[string]string{
 	"interface/wireguard/unit":                          interfaceUnitSlots,
 	"interface/xfrm/unit":                               interfaceUnitSlots,
 	"isis/key-chains/key":                               "algorithm secret",
-	"network/instance/redistribute/destination/import":  "filters last:final",
-	"redistribute/destination/import":                   "filters last:final",
-	"system/authentication/radius/server":               "port key require-message-authenticator last:source-address",
+	"network/instance/bgp/group/peer/session/capability/add-path/family": addPathSlots,
+	"network/instance/bgp/group/session/capability/add-path/family":      addPathSlots,
+	"network/instance/bgp/peer/session/capability/add-path/family":       addPathSlots,
+	"network/instance/redistribute/destination/import":                   "filters last:final",
+	"redistribute/destination/import":                                    "filters last:final",
+	"system/authentication/radius/server":                                "port key require-message-authenticator last:source-address",
 }
 
 const (

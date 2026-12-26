@@ -1063,7 +1063,8 @@ func resolveFIBPluginUse(
 	}
 
 	var cliFallback fibPluginUse
-	for _, pc := range selection {
+	for i := range selection {
+		pc := &selection[i]
 		if pc.RunsExternalProgram() {
 			continue
 		}
@@ -1081,7 +1082,7 @@ func resolveFIBPluginUse(
 			cliFallback = fibPluginUse{
 				reg:    reg,
 				kind:   fibUseCLIPlugin,
-				cliArg: cliPluginArgument(pc),
+				cliArg: cliPluginArgument(*pc),
 			}
 		}
 	}
@@ -1296,8 +1297,9 @@ func findSelectedPluginSource(tree *Tree, selection []plugin.PluginConfig, regNa
 	var cliFallback pluginSelectionSource
 	endpoints := activeBusEndpoints(tree)
 
-	for _, pc := range selection {
-		if !selectedPluginMatches(pc, regName) {
+	for i := range selection {
+		pc := &selection[i]
+		if !selectedPluginMatches(*pc, regName) {
 			continue
 		}
 		if _, ok := endpoints[pc.Name]; ok {
@@ -1310,7 +1312,7 @@ func findSelectedPluginSource(tree *Tree, selection []plugin.PluginConfig, regNa
 		if !cliFallback.matched {
 			cliFallback = pluginSelectionSource{
 				matched: true,
-				cliArg:  cliPluginArgument(pc),
+				cliArg:  cliPluginArgument(*pc),
 			}
 		}
 	}

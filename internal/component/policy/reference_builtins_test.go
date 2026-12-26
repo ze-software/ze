@@ -187,3 +187,70 @@ func TestMustRegisterChainBuiltinsPanicsOnMisuse(t *testing.T) {
 		assertBugPanic(t, func() { MustRegisterChainBuiltins(probeRoot, dirExport, refSelf) })
 	})
 }
+
+// TestChainLeafAtNetworkInstanceScoped verifies that policy-filter chain
+// references nested under `network instance <name> <root> ... filter <dir>
+// filters` resolve against the protocol root rather than `"network"`.
+//
+// VALIDATES: global and nested peer/group filter chains under
+// `network instance <name> <root>` resolve to the same attachment, built-ins,
+// and ChainMemberCheck as top-level `<root>`; unregistered protocol roots under
+// a network instance refuse naming that protocol root rather than `"network"`.
+//
+// PREVENTS: `ze config validate` refusing BGP (or any protocol's) filter
+// chains under `network { instance <vrf> { <proto> { filter { ... } } } }`
+// with `no filter attachment is registered for network filter import`.
+func TestChainLeafAtNetworkInstanceScoped(t *testing.T) {
+	snapshotChainReferenceState(t)
+
+	const (
+		probeRoot      = "probe-vrf-chain"
+		probeExportAtt = "probe-vrf-chain export"
+		probeImportAtt = "probe-vrf-chain import"
+		refSelf        = "next-hop:self"
+		refCommunity   = "bgp-filter-community:ingress"
+	)
+
+	MustRegisterAttachment(probeRoot, probeExportAtt, nil, nil)
+	MustRegisterAttachment(probeRoot, probeImportAtt, nil, nil)
+	MustRegisterChainLeaf(probeRoot, "export", probeExportAtt, func(_ *Registry, member, _ string) error {
+		if member == refSelf {
+			return nil
+		}
+		return errors.New("not accepted on export")
+	})
+	MustRegisterChainLeaf(probeRoot, "import", probeImportAtt, func(_ *Registry, member, _ string) error {
+		if member == refCommunity {
+			return nil
+		}
+		return errors.New("not accepted on import")
+	})
+	MustRegisterChainBuiltins(probeRoot, "export", refSelf)
+
+	importGlobal := filterReference(map[string]any{}, []string{
+		"network", "instance", "red", probeRoot, "filter", "import", "filters",
+	})
+	require.NoError(t, importGlobal.Check(refCommunity))
+	require.Error(t, importGlobal.Check(refSelf))
+
+	exportPeer := filterReference(map[string]any{}, []string{
+		"network", "instance", "red", probeRoot, "group", "g1", "peer", "p1", "filter", "export", "filters",
+	})
+	require.Equal(t, []string{refSelf}, exportPeer.Names)
+	require.NoError(t, exportPeer.Check(refSelf))
+	require.Error(t, exportPeer.Check(refCommunity))
+
+	unknownProto := filterReference(map[string]any{}, []string{
+		"network", "instance", "red", "unregistered-proto", "filter", "import", "filters",
+	})
+	err := unknownProto.Check("any")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "unregistered-proto filter import")
+
+	tooShort := filterReference(map[string]any{}, []string{
+		"network", "instance", "red", probeRoot,
+	})
+	shortErr := tooShort.Check("any")
+	require.Error(t, shortErr)
+	require.Contains(t, shortErr.Error(), "network instance red "+probeRoot)
+}

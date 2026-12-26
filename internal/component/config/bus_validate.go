@@ -467,7 +467,8 @@ func discoverParticipants(
 	}
 
 	explicitCompiledKinds := make(map[string]bool)
-	for _, ep := range endpoints {
+	for i := range endpoints {
+		ep := &endpoints[i]
 		epPath := plugin.EndpointPath(ep.Name)
 		kind := endpointKindMap[ep.Name]
 		p := &BusValidatedParticipant{
