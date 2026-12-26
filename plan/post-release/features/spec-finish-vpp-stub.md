@@ -8,7 +8,7 @@
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Complete native VPP stub coverage and fault evidence for the existing supported backend, not a new dataplane implementation. |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-11-28 |
+| Updated | 2026-12-26 |
 
 ## Post-Compaction Recovery
 
@@ -356,3 +356,22 @@ coverage. No present-day handler count or runtime pass is asserted here.
 - [ ] Existing fixtures and real-VPP evidence remain valid
 - [ ] `./le verify worktree` passes
 - [ ] Independent review and closure requirements are complete
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-26 |
+| Checked at | bc8cdd8174 |
+| Verdict | REWORK |
+| Baseline | a8e653a32c (2026-12-19) |
+| Landed AC-13 stats segment | `deb428cb71`, `2acc3bdcaf` (`internal/test/cli/cmd_vpp_stub_stats_linux.go` `newVPPStubStatsServer`, `--stats-socket`, `test/vpp/vpp-telemetry-groups.ci`) |
+| Landed fault injection | `0dee7064a5` (`internal/test/cli/cmd_vpp_stub_inject.go` `vppStubSilence`, file-triggered `--inject <msg>:no-reply\|refuse\|refuse-once:while=<path>`) |
+| Landed stateful handlers and fixtures | `6657c04612`, `22534579f9`, `fb26af73ef`, `c76b97a09e`, `91a7e75dd0`, `a259c0cfc3` (`cmd_vpp_stub_interfaces.go`, `cmd_vpp_stub_acl.go`, `cmd_vpp_stub_mpls.go`, `cmd_vpp_stub_srv6.go`; 25 `test/vpp/*.ci` files) |
+| Remaining obligations | AC-1 parity check in `internal/le/repo/repository.go`, AC-14 `--strict`, AC-3 explicit BGP withdraw, AC-4 restart, AC-5 stateful route table and `ip_route_v2_dump`, AC-6 count/retval injection, AC-7..12/15/16 remaining handlers and fixtures |
+| Unvendored AC-17 packages | `sflow`, `dev`, and `flow` do not exist under `vendor/go.fd.io/govpp/binapi/` (owned by unimplemented `plan/private/spec-vpp-edge-*`) |
+| Moved or stale references | `internal/le/functional/suites.go` moved to `internal/le/test/functional/suites.go`; Checklist cites banned `./le verify worktree`; spec lacks `## Subsystems changed` and `## Design documents` (owes a verdict for `docs/architecture/vpp-host-tuning.md`'s 2026-11-23 decision) |
+
+The goal holds, so this spec is neither obsolete nor superseded, but the design does not fit today's `main` without rework. Roughly half of the emulator surface has already landed across modular stub files (`cmd_vpp_stub_interfaces.go`, `cmd_vpp_stub_acl.go`, `cmd_vpp_stub_mpls.go`, `cmd_vpp_stub_srv6.go`, `cmd_vpp_stub_inject.go`, and `cmd_vpp_stub_stats_linux.go`), and 25 `test/vpp/*.ci` tests now exist. Implementing AC-6 or AC-13 as originally written would layer a second injection or stats path beside the mechanisms already landed, and AC-17 requires `sflow`, `dev`, and `flow` binapi packages that are not yet vendored, which would prevent the AC-1 parity check from passing today.
+
+Smallest redesign to fit `main`: refresh the request-to-handler inventory against current `internal/` producers and the eight `cmd_vpp_stub*.go` files; update `## Existing Mechanisms` to extend `vppStubSilence`, `vppStubStatsServer`, and the four landed state tables rather than building parallel flags or transports; split or dependency-gate AC-17's unvendored `sflow`, `dev`, and `flow` handlers onto the edge spec that vendors them; add `## Subsystems changed` and `## Design documents` (recording the verdict for `docs/architecture/vpp-host-tuning.md`); repoint `internal/le/test/functional/suites.go`; and replace the banned `./le verify worktree` line with scoped test commands. Rework runs through `/ze-spec` in its own session.
