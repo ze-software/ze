@@ -321,6 +321,7 @@ func (v *VPP) runFWWaitExternalSubcase(container, work string, topo *fwWaitTopol
 	initCfg := vppFWWaitConfig(fwWaitConfigSpec{
 		externalVPP:   true,
 		withLCP:       true,
+		allowIPIP:     true,
 		withFirewall:  true,
 		withLimitRate: true,
 		loginBlock:    topo.login,

@@ -245,6 +245,7 @@ type fwWaitConfigSpec struct {
 	withIn3IPv6   bool
 	withTunnels   bool
 	withIPIPOnly  bool
+	allowIPIP     bool
 	wgRouterPriv  string
 	wgFarPub      string
 	withFirewall  bool
@@ -417,7 +418,11 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 		}
 		tb.Str("        chain filter-main {\n            type filter;\n            hook ").Str(hook).
 			Str(";\n            priority ").Str(prio).Str(";\n            policy drop;\n")
-		tb.Str("            term allow-permit {\n                when { protocol udp; destination-port ").
+		tb.Str("            term allow-permit {\n                when { ")
+		if spec.withLimitRate {
+			tb.Str("destination-address 10.61.2.0/24; ")
+		}
+		tb.Str("protocol udp; destination-port ").
 			Int(fwWaitPermitPort).Str("; }\n                then { ")
 		if spec.withLimitRate {
 			tb.Str("limit-rate { rate 125kbytes/second; } ")
@@ -436,7 +441,7 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 			tb.Str("            term allow-bgp-src { when { protocol tcp; source-port 179; } then { accept; } }\n")
 			tb.Str("            term allow-icmpv6 { when { protocol icmpv6; } then { accept; } }\n")
 		}
-		if spec.withTunnels || spec.withIPIPOnly {
+		if spec.withTunnels || spec.withIPIPOnly || spec.allowIPIP {
 			tb.Str("            term allow-ipip { when { source-address ").Str(fwWaitInHostIP).
 				Str("/32; destination-address ").Str(fwWaitInRtrIP).Str("/32; } then { accept; } }\n")
 		}
