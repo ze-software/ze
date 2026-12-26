@@ -1,22 +1,43 @@
 // Design: docs/architecture/firewall/README.md -- a backend asks for its tables again
+// Design: docs/architecture/firewall/table-ownership-and-shutdown-flush.md -- missing-answer predicate and reapply finding
 // Related: registry.go -- applyPass, the one path every apply takes
 
 package firewall
 
 import (
+	"errors"
+	"strings"
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/report"
 )
 
 // codeDoctorFirewallReapply names a dataplane that lost its firewall and did not
-// get it back.
+// get it back, or a failed pass/link raise while VPP links wait admin down.
 const codeDoctorFirewallReapply = "doctor-firewall-reapply"
 
 const (
 	reapplySubject = "dataplane"
-	reapplyFix     = "ze request plugin restart firewall"
+	reapplyFix     = "correct what the error names, then commit"
 )
+
+// IsMissingAnswer reports whether err carries a missing answer from the
+// dataplane (a reply timeout or an unconfirmed apply), wherever it appears in
+// the error chain, including inside sdk.ErrRunningConfigLost.
+//
+// It is deliberately separate from refusedTables: refusedTables still treats
+// sdk.ErrRunningConfigLost as a refusal so fallback runs when queued tables
+// wait for a verdict, while IsMissingAnswer tells the retry worker and
+// diagnostics that the dataplane gave no answer rather than refusing the rules.
+func IsMissingAnswer(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrKernelTimeout) {
+		return true
+	}
+	return errors.Is(err, ErrApplyUnconfirmed)
+}
 
 // ReapplyFinding identifies an active warning raised on the report bus by a
 // custom ReapplyCause so clearReapplyFailure can withdraw it on the next
@@ -40,6 +61,13 @@ type reapplyFindingKey struct {
 	code   string
 }
 
+type reapplyFailureReport struct {
+	backend       string
+	waitingLinks  []string
+	cause         error
+	missingAnswer bool
+}
+
 var (
 	reapplyFindingsMu sync.Mutex
 	reapplyFindings   = make(map[reapplyFindingKey]string)
@@ -51,21 +79,60 @@ var (
 // no longer the firewall. It takes its turn with every other reconcile, so a
 // commit in progress ends first. Safe for concurrent use.
 //
-// A failure is logged and raised under codeDoctorFirewallReapply, and the next
-// reconcile that succeeds clears it. The error is returned for the caller's own
-// use.
+// A failure is logged and raised under codeDoctorFirewallReapply from
+// applyPass after reconcileMu is released, and the next reconcile that
+// succeeds with no link-raise error clears it. The error is returned for the
+// caller's own use.
 func ReapplyBackend(backend string) error {
-	_, err := applyPass(reconcilePass{only: backend})
-	if err == nil {
-		return nil
+	_, err := applyPass(reconcilePass{only: backend, reapply: true})
+	return err
+}
+
+func raiseReapplyFailure(f *reapplyFailureReport) {
+	if f == nil {
+		return
+	}
+	if f.cause == nil {
+		return
+	}
+	backend := f.backend
+	if backend == "" {
+		backend = reportSourceFirewall
+	}
+	if len(f.waitingLinks) > 0 {
+		links := strings.Join(f.waitingLinks, ", ")
+		if f.missingAnswer {
+			loggerPtr.Load().Error("firewall: the dataplane gave no answer while applying the firewall; waiting links stay down and Ze tries again every 30 seconds",
+				"backend", backend, "links", links, "error", f.cause,
+				"code", codeDoctorFirewallReapply, "fix", reapplyFix)
+			report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallReapply, reapplySubject,
+				report.FitMessage("the "+backend+" dataplane gave no answer while applying the firewall; these links stay down and Ze tries again every 30 seconds: "+links+" ("+f.cause.Error()+")"),
+				reapplyFix)
+			return
+		}
+		loggerPtr.Load().Error("firewall: the dataplane refused the firewall; waiting links stay down",
+			"backend", backend, "links", links, "error", f.cause,
+			"code", codeDoctorFirewallReapply, "fix", reapplyFix)
+		report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallReapply, reapplySubject,
+			report.FitMessage("the "+backend+" dataplane refused the firewall; these links stay down: "+links+" ("+f.cause.Error()+")"),
+			reapplyFix)
+		return
+	}
+	if f.missingAnswer {
+		loggerPtr.Load().Error("firewall: the dataplane gave no answer while reapplying its firewall tables, so its traffic is not filtered",
+			"backend", backend, "error", f.cause,
+			"code", codeDoctorFirewallReapply, "fix", reapplyFix)
+		report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallReapply, reapplySubject,
+			report.FitMessage("the "+backend+" dataplane gave no answer while reapplying its firewall tables, so its traffic is not filtered: "+f.cause.Error()),
+			reapplyFix)
+		return
 	}
 	loggerPtr.Load().Error("firewall: the restarted dataplane did not take the firewall back, so its traffic is not filtered",
-		"backend", backend, "error", err,
+		"backend", backend, "error", f.cause,
 		"code", codeDoctorFirewallReapply, "fix", reapplyFix)
 	report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallReapply, reapplySubject,
-		report.FitMessage("the "+backend+" dataplane restarted and did not take its firewall tables back, so its traffic is not filtered: "+err.Error()),
+		report.FitMessage("the "+backend+" dataplane restarted and did not take its firewall tables back, so its traffic is not filtered: "+f.cause.Error()),
 		reapplyFix)
-	return err
 }
 
 // ReapplyBackendWithCause applies the tables of every owner again for backend

@@ -126,6 +126,20 @@ type Backend interface {
 	Close() error
 }
 
+// LinkHoldPassOutcome summarizes the final outcome of one non-flush reconcile
+// pass for a LinkHoldBackend so it can arm or disarm its retry timer or
+// publish terminal refusal for waiting links.
+type LinkHoldPassOutcome struct {
+	Result                    ReconcileResult
+	Err                       error // Apply/verifier error, or fallback refusal when ConfigRefusedWithoutPrior is true.
+	RaiseErr                  error // Non-nil when CompleteLinkHoldApply failed to raise one or more links.
+	ReachedApply              bool
+	IsConfigApply             bool
+	HasPriorAcceptedConfig    bool
+	FellBack                  bool // True when fallback ran and succeeded.
+	ConfigRefusedWithoutPrior bool // True when fallback dropped an unconfirmed config with no earlier accepted config.
+}
+
 // LinkHoldBackend is an optional interface a Backend implements when dataplane
 // links wait for firewall rules before going admin up (the kernel backend does
 // not implement it). Every method runs inside reconcileMu; implementations MUST
@@ -146,11 +160,19 @@ type LinkHoldBackend interface {
 	// filtered mark while leaving links that are already up untouched.
 	OnLinkHoldFlush()
 
-	// OnLinkHoldApplyOutcome reports a failed pass, a fallback pass that left
-	// no operator firewall configuration in the dataplane, or a raise error
-	// from CompleteLinkHoldApply so the backend can arm its retry or publish
-	// terminal refusal for waiting links.
-	OnLinkHoldApplyOutcome(err error, reachedApply, isConfigApply, hasPriorAcceptedConfig bool)
+	// WaitingLinkNames returns the sorted names of links currently waiting in
+	// the dataplane hold, excluding links belonging to an open commit.
+	WaitingLinkNames() []string
+
+	// IsLinkHoldDisconnected reports whether err indicates that the dataplane
+	// is not connected or that its connection broke during the pass, rather
+	// than refusing the rules or leaving a request unanswered.
+	IsLinkHoldDisconnected(err error) bool
+
+	// OnLinkHoldApplyOutcome reports the final outcome of every non-flush pass
+	// (including clean successes so an armed retry stops, failures, fallback
+	// outcomes, and raise errors from CompleteLinkHoldApply).
+	OnLinkHoldApplyOutcome(outcome LinkHoldPassOutcome)
 }
 
 // Verifier is a stateless pre-apply check specific to a backend. It runs during

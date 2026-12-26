@@ -37,10 +37,15 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + CodeDoctorFirewallPending},
 	},
 	{
-		Code:        codeDoctorFirewallReapply,
-		Title:       "Restarted dataplane did not take its firewall back",
-		Description: "The dataplane restarted while Ze kept running, which removes every firewall table and NAT rule, and applying them again failed. Its traffic is not filtered until they are applied. The finding holds the dataplane's answer. When it names an interface that is not present, clear the interface finding `doctor-iface-vpp-restore` first. Then run `ze request plugin restart firewall`. The finding clears at the next firewall reconcile that succeeds.",
-		Examples:    []string{exampleShowDoctor, exampleShowWarnings, reapplyFix, "ze show diagnostic doctor-firewall-reapply"},
+		Code:  codeDoctorFirewallReapply,
+		Title: "Dataplane did not apply the firewall or left waiting links down",
+		Description: "Applying firewall tables to the dataplane failed (or raising waiting VPP links got no answer). " +
+			"When the dataplane gave no answer while VPP links wait, those links stay admin down, routing protocols are not told, and Ze tries again every 30 seconds; if the finding stays because VPP never answers the firewall, restart VPP. " +
+			"When the dataplane refused the rules while VPP links wait, those links stay admin down and Ze notifies routing protocols; correct what the error names and commit (do not restart the firewall plugin, because restarting flushes rules on links that are already up). " +
+			"When no links are held down on a restarted dataplane, traffic is not filtered until the tables apply again. " +
+			"When the error names an interface that is not present, clear `doctor-iface-vpp-restore` first. " +
+			"The finding clears at the next firewall reconcile and link release that succeeds.",
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, contributionInspect, "ze show diagnostic doctor-firewall-reapply"},
 	},
 	{
 		Code:        codeDoctorFirewallClose,

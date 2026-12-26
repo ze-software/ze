@@ -1,19 +1,31 @@
-// Design: docs/architecture/firewall/fw-6-firewall-vpp.md -- the firewall after a VPP restart
+// Design: docs/architecture/firewall/fw-6-firewall-vpp.md -- the firewall after a VPP restart, PPPoE wake, and 30-second retry
 // Related: backend_linux.go -- newBackend and Close own the follower
+// Related: link_hold_linux.go -- OnLinkHoldApplyOutcome drives the 30-second retry state
+// Related: nat_events_linux.go -- natTimer abstraction shared for deterministic retry tests
 
 //go:build linux
 
 package firewallvpp
 
 import (
+	"sync"
+	"time"
+
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/component/vpp/incarnation"
+	"github.com/ze-software/ze/pkg/ze"
 )
 
 // backendName is the name register.go gives this backend.
 const backendName = "vpp"
+
+// reapplyRetryInterval is the wait before an unanswered firewall pass or link
+// raise tries again while non-open-commit VPP links wait (Rule 1a, matching
+// FlowSpec's 30-second retry).
+const reapplyRetryInterval = 30 * time.Second
 
 // codeProcessUnidentified is the diagnostic code the VPP interface backend
 // (internal/plugins/iface/vpp/register_doctor_codes.go) registers and raises
@@ -39,21 +51,267 @@ func (b *backend) forgetRestartedProcess(source incarnation.Source) {
 	}
 }
 
-// followRestoredInterfaces applies every owner's firewall tables again after
-// each VPP restart, once the interfaces they bind to are back. Apply reads the
-// ACLs VPP holds each time, and forgetRestartedProcess drops the rate limits, so
-// no index of the old process survives into it. It answers nil when the process
-// has no EventBus to follow.
-func followRestoredInterfaces() *iface.RestoreFollower {
+// restoredFollower runs one long-lived worker goroutine that reapplies the VPP
+// firewall when:
+//  1. the interface component signals that dataplane interfaces are restored
+//     (iface.FollowDataplaneRestored),
+//  2. LinkHold signals that a non-commit link such as a PPPoE subscriber
+//     session began waiting (coalesced so concurrent sessions share one apply),
+//  3. a 30-second retry timer fires after any pass or link raise ended with no
+//     answer while non-open-commit links wait and VPP stays connected.
+//
+// Lifecycle: followRestoredInterfaces or newRestoredFollower starts the worker;
+// the owner MUST call Stop on teardown (and MAY call Wait when holding no lock
+// that reapply takes). Safe for concurrent use.
+type restoredFollower struct {
+	hold          *vppcomp.LinkHold
+	isConnected   func() bool
+	reapply       func() error
+	retryInterval time.Duration
+	newTimer      func(time.Duration) natTimer
+
+	wake     chan struct{}
+	holdWake <-chan struct{}
+
+	outcomeMu   sync.Mutex
+	wantRetry   bool
+	outcomeSeq  uint64
+	outcomeWake chan struct{}
+
+	restoredSub *iface.RestoreFollower
+	unsubWake   func()
+
+	stop chan struct{}
+	done chan struct{}
+	once sync.Once
+}
+
+// followRestoredInterfaces starts a restoredFollower attached to the process
+// EventBus and hold, returning nil when no EventBus exists (as in bare unit
+// tests).
+func followRestoredInterfaces(hold *vppcomp.LinkHold, isConnected func() bool) *restoredFollower {
 	bus := registry.GetEventBus()
 	if bus == nil {
 		return nil
 	}
-	return iface.FollowDataplaneRestored(bus, func() {
-		if err := firewall.ReapplyBackend(backendName); err != nil {
-			// ReapplyBackend logged and raised it with its fix.
+	return newRestoredFollower(
+		bus,
+		hold,
+		isConnected,
+		func() error {
+			return firewall.ReapplyBackend(backendName)
+		},
+		reapplyRetryInterval,
+		newRealNATTimer,
+	)
+}
+
+// newRestoredFollower creates and starts a restoredFollower with explicit
+// dependencies for production and deterministic unit testing. reapply MUST NOT
+// be nil. bus and hold MAY be nil in focused tests. The caller MUST call Stop
+// when done.
+func newRestoredFollower(
+	bus ze.EventBus,
+	hold *vppcomp.LinkHold,
+	isConnected func() bool,
+	reapply func() error,
+	retryInterval time.Duration,
+	newTimer func(time.Duration) natTimer,
+) *restoredFollower {
+	if newTimer == nil {
+		newTimer = newRealNATTimer
+	}
+	if retryInterval <= 0 {
+		retryInterval = reapplyRetryInterval
+	}
+	f := &restoredFollower{
+		hold:          hold,
+		isConnected:   isConnected,
+		reapply:       reapply,
+		retryInterval: retryInterval,
+		newTimer:      newTimer,
+		wake:          make(chan struct{}, 1),
+		outcomeWake:   make(chan struct{}, 1),
+		stop:          make(chan struct{}),
+		done:          make(chan struct{}),
+	}
+	if hold != nil {
+		f.holdWake, f.unsubWake = hold.SubscribeWake()
+	}
+	if bus != nil {
+		f.restoredSub = iface.FollowDataplaneRestored(bus, func() {
+			nonBlockingSignal(f.wake)
+		})
+	}
+	go f.run()
+	return f
+}
+
+// Stop unsubscribes from restored and LinkHold wake signals and ends the worker
+// and any active retry timer. It does not wait for a reapply in progress, so
+// an owner may call it under a lock that reapply also takes. Idempotent.
+func (f *restoredFollower) Stop() {
+	if f == nil {
+		return
+	}
+	f.once.Do(func() {
+		if f.restoredSub != nil {
+			f.restoredSub.Stop()
+		}
+		if f.unsubWake != nil {
+			f.unsubWake()
+		}
+		close(f.stop)
+	})
+}
+
+// Wait blocks until the worker goroutine (and its restored relay, if any) has
+// exited. The caller MUST have called Stop and MUST NOT hold a lock that
+// reapply takes.
+func (f *restoredFollower) Wait() {
+	if f == nil {
+		return
+	}
+	<-f.done
+	if f.restoredSub != nil {
+		f.restoredSub.Wait()
+	}
+}
+
+// notifyOutcome records whether the just-finished pass should arm a 30-second
+// retry (true) or stop any armed retry (false). Safe to call from inside
+// reconcileMu or from inside f.reapply itself without blocking.
+func (f *restoredFollower) notifyOutcome(shouldRetry bool) {
+	if f == nil {
+		return
+	}
+	f.outcomeMu.Lock()
+	f.wantRetry = shouldRetry
+	f.outcomeSeq++
+	f.outcomeMu.Unlock()
+	nonBlockingSignal(f.outcomeWake)
+}
+
+func (f *restoredFollower) isStopped() bool {
+	select {
+	case <-f.stop:
+		return true
+	default:
+		return false
+	}
+}
+
+func (f *restoredFollower) hasWaitingLinks() bool {
+	if f.hold == nil {
+		return false
+	}
+	return f.hold.HasWaitingLinks(true)
+}
+
+func (f *restoredFollower) canRetry() bool {
+	if !f.hasWaitingLinks() {
+		return false
+	}
+	if f.isConnected == nil {
+		return false
+	}
+	return f.isConnected()
+}
+
+func (f *restoredFollower) runReapply() {
+	if err := f.reapply(); err != nil {
+		// applyPass logged and raised any finding with its fix.
+		return
+	}
+	logger().Debug("firewall-vpp: firewall applied again after a VPP reconnect or link-hold wake")
+}
+
+// run is the single long-lived worker goroutine. It runs until f.stop is closed.
+func (f *restoredFollower) run() {
+	defer close(f.done)
+
+	var (
+		armedSeq   uint64
+		retryTimer natTimer
+		retryCh    <-chan time.Time
+	)
+	stopRetry := func() {
+		if retryTimer != nil {
+			retryTimer.Stop()
+			retryTimer = nil
+		}
+		retryCh = nil
+	}
+	defer stopRetry()
+
+	syncRetryTimer := func() {
+		f.outcomeMu.Lock()
+		want := f.wantRetry
+		seq := f.outcomeSeq
+		f.outcomeMu.Unlock()
+		if seq == armedSeq {
 			return
 		}
-		logger().Debug("firewall-vpp: firewall applied again after a VPP reconnect")
-	})
+		armedSeq = seq
+		stopRetry()
+		if !want {
+			return
+		}
+		if f.isStopped() {
+			return
+		}
+		if !f.canRetry() {
+			return
+		}
+		retryTimer = f.newTimer(f.retryInterval)
+		retryCh = retryTimer.C()
+	}
+
+	for {
+		select {
+		case <-f.stop:
+			return
+		case <-f.outcomeWake:
+			syncRetryTimer()
+		case <-f.wake:
+			if f.isStopped() {
+				return
+			}
+			stopRetry()
+			f.runReapply()
+			syncRetryTimer()
+		case <-f.holdWake:
+			if f.isStopped() {
+				return
+			}
+			if !f.canRetry() {
+				continue
+			}
+			stopRetry()
+			f.runReapply()
+			syncRetryTimer()
+		case <-retryCh:
+			retryTimer = nil
+			retryCh = nil
+			if f.isStopped() {
+				return
+			}
+			f.outcomeMu.Lock()
+			want := f.wantRetry
+			seq := f.outcomeSeq
+			f.outcomeMu.Unlock()
+			if seq != armedSeq {
+				syncRetryTimer()
+				continue
+			}
+			if !want {
+				continue
+			}
+			if !f.canRetry() {
+				continue
+			}
+			f.runReapply()
+			syncRetryTimer()
+		}
+	}
 }

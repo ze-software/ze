@@ -387,25 +387,54 @@ requires the tag to be absent.
 A VPP that restarts while Ze runs holds no ACL. Because the new VPP process
 drops every link-hold mark (`LinkHold.OnConnected`), interfaces recreated on it
 stay admin down (and tunnels carry the `ze-hold/deny` ACL) until the firewall
-reapplies. The backend waits until the interface component has put the
-interfaces back (`iface.FollowDataplaneRestored`), then calls
-`firewall.ReapplyBackend("vpp")`, which reconciles the tables of every owner,
-marks the interfaces it bound, and releases the waiting links. The wait matters:
-an ACL binds to the interfaces VPP holds at that moment. Because each
-reconciliation reads the live ACLs, no index of the old process is used in the
-new one.
-<!-- source: internal/plugins/firewall/vpp/restored_linux.go -- followRestoredInterfaces -->
-<!-- source: internal/component/firewall/reapply.go -- ReapplyBackend -->
-<!-- test: internal/plugins/firewall/vpp/restored_linux_test.go TestApplyAfterAVPPRestartCreatesAndBindsAgain -->
+reapplies. One long-lived worker (`restoredFollower` in `restored_linux.go`)
+serializes firewall reapplies (`firewall.ReapplyBackend("vpp")`) across three
+triggers:
 
-A VPP that refuses the tables is reported as `doctor-firewall-reapply`, and the
-next reconciliation that succeeds clears the finding.
+1. **Restored interfaces (`iface.FollowDataplaneRestored`):** runs after a VPP
+   restart or reconnect once the interface component has put interfaces back, so
+   ACLs bind to the interfaces VPP holds at that moment. Because each
+   reconciliation reads the live ACLs and `forgetRestartedProcess` drops stale
+   rate-limit state on a new process, no index of the old process is used in the
+   new one.
+2. **PPPoE / non-commit link wakes (`LinkHold.SubscribeWake`):** runs when a
+   runtime link outside any configuration commit (such as a PPPoE subscriber
+   session) begins waiting. Concurrent wakes coalesce on one buffered channel so
+   many subscribers connecting together share one apply.
+3. **30-second missing-answer retry (`reapplyRetryInterval`):** armed whenever
+   any pass (from `ReapplyBackend`, an operator commit, or another owner such as
+   FlowSpec) or link raise (`CompleteLinkHoldApply`) ends with
+   `firewall.IsMissingAnswer(err)` true while non-open-commit links wait and VPP
+   remains connected. `firewall.IsMissingAnswer` checks `ErrKernelTimeout` and
+   `ErrApplyUnconfirmed` even when wrapped in `sdk.ErrRunningConfigLost` (NAT
+   write failure, `removeReplaced` failure, or failed undo), separately from
+   `refusedTables` so queued-table fallback still runs while retries and
+   `doctor-firewall-reapply` report "no answer" rather than a refusal.
+
+The 30-second retry stops and does not arm after a clean pass with no raise
+error, after an answered refusal (which publishes terminal `interface/down` once
+instead of retrying), when no non-open-commit links wait (including when only
+open-commit links wait), when VPP is not connected or the socket broke during
+the pass or raise (reconnect brings the next signal, with no `interface/down`),
+or when the worker stops (`Close`).
+
+Any failed pass or unanswered link raise while non-open-commit links wait raises
+`doctor-firewall-reapply` from `applyPass` after releasing `reconcileMu` (naming
+the waiting links, distinguishing "no answer" with 30-second retries from a
+refusal, never claiming traffic is unfiltered while links are down, and giving
+the fix `correct what the error names, then commit`), and clears it only when a
+pass succeeds with no link-raise error.
+<!-- source: internal/plugins/firewall/vpp/restored_linux.go -- restoredFollower, followRestoredInterfaces, newRestoredFollower, reapplyRetryInterval, forgetRestartedProcess -->
+<!-- source: internal/plugins/firewall/vpp/link_hold_linux.go -- OnLinkHoldApplyOutcome, WaitingLinkNames, IsLinkHoldDisconnected -->
+<!-- source: internal/component/firewall/reapply.go -- IsMissingAnswer, ReapplyBackend, raiseReapplyFailure -->
+<!-- source: internal/component/firewall/reconcile_pass.go -- reportLinkHoldOutcome, recordReapplyReport, reportLateRefusal -->
+<!-- test: internal/plugins/firewall/vpp/restored_linux_test.go TestApplyAfterAVPPRestartCreatesAndBindsAgain, TestReapplyTriesAgainAfterNoAnswer -->
+<!-- test: internal/component/firewall/not_ready_test.go TestMissingAnswerIsNotTheFallbackTest, TestReapplyFindingFromAnyPassWhileLinksWait -->
 
 The same reapply runs when an external VPP lost only its API connection. The ACLs
 are then replaced in place, and so are the rate limits. Before each apply the
 backend compares the connected VPP process with the one it programmed, and only a
 different process makes it forget the policer and table indexes.
-<!-- source: internal/plugins/firewall/vpp/restored_linux.go -- forgetRestartedProcess -->
 <!-- test: internal/plugins/firewall/vpp/limit_linux_test.go TestLimitAppliedTwice, TestLimitAfterVPPRestartedEmpty -->
 
 ## NAT44-ED translation and ownership

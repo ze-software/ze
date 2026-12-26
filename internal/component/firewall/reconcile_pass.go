@@ -33,6 +33,7 @@ const (
 type reconcilePass struct {
 	flush         bool   // Take the tables of every owner away first (FlushAllTables).
 	only          string // Do nothing unless this backend is the active one. Empty means any backend.
+	reapply       bool   // True for ReapplyBackend so failures without waiting links still raise doctor-firewall-reapply.
 	isConfigApply bool   // True for the firewall engine's startup or commit apply passes.
 
 	// candidate holds the desired set of each owner it names, in place of the
@@ -58,6 +59,7 @@ type reconcilePass struct {
 	wentBack bool
 
 	// Link-hold tracking captured by applyMerged and consumed by applyOnce.
+	backendName               string
 	configAcceptedBefore      bool
 	configRefusedWithoutPrior bool
 	linkHold                  LinkHoldBackend
@@ -121,6 +123,7 @@ func applyOnce(pass *reconcilePass, seen *passReport) (ReconcileResult, error) {
 	first := seen.next()
 	result, err := applyMerged(pass, first)
 	reached := first.result != ""
+	fellBack := false
 	if refusedTables(err, reached) && pass.fallBack() {
 		second := seen.next()
 		refusal := err
@@ -128,32 +131,108 @@ func applyOnce(pass *reconcilePass, seen *passReport) (ReconcileResult, error) {
 		reached = second.result != ""
 		if err == nil {
 			seen.refusal = refusal
+			fellBack = true
 		} else if errors.Is(refusal, sdk.ErrRunningConfigLost) {
 			err, reached = refusal, true // A plain refusal now does not bring the lost tables back.
 		}
 	}
 	seen.dropped = append(seen.dropped, pass.settle(result, err, reached)...)
-	reportLinkHoldOutcome(pass, err, reached, seen.refusal)
+	reportLinkHoldOutcome(pass, result, err, reached, seen.refusal, fellBack)
+	recordReapplyReport(pass, seen, err, reached)
 	return result, err
 }
 
-func reportLinkHoldOutcome(pass *reconcilePass, err error, reached bool, refusal error) {
+func reportLinkHoldOutcome(
+	pass *reconcilePass,
+	result ReconcileResult,
+	err error,
+	reached bool,
+	refusal error,
+	fellBack bool,
+) {
 	if pass.linkHold == nil {
 		return
 	}
 	if pass.flush {
 		return
 	}
-	if err != nil {
-		pass.linkHold.OnLinkHoldApplyOutcome(err, reached, pass.isConfigApply, pass.configAcceptedBefore)
+	outcome := LinkHoldPassOutcome{
+		Result:                    result,
+		Err:                       err,
+		RaiseErr:                  pass.raiseErr,
+		ReachedApply:              reached,
+		IsConfigApply:             pass.isConfigApply,
+		HasPriorAcceptedConfig:    pass.configAcceptedBefore,
+		FellBack:                  fellBack,
+		ConfigRefusedWithoutPrior: pass.configRefusedWithoutPrior,
+	}
+	if pass.configRefusedWithoutPrior && outcome.Err == nil {
+		outcome.Err = refusal
+	}
+	pass.linkHold.OnLinkHoldApplyOutcome(outcome)
+}
+
+func recordReapplyReport(pass *reconcilePass, seen *passReport, err error, reached bool) {
+	if err == nil {
+		if !reached {
+			return
+		}
+		if pass.raiseErr == nil {
+			if !pass.configRefusedWithoutPrior {
+				seen.clearReapply = true
+				seen.reapplyFailure = nil
+			}
+			return
+		}
+	}
+	if pass.flush {
 		return
 	}
-	if pass.configRefusedWithoutPrior {
-		pass.linkHold.OnLinkHoldApplyOutcome(refusal, true, pass.isConfigApply, false)
+	cause := err
+	if cause == nil {
+		cause = pass.raiseErr
+	}
+	if cause == nil {
 		return
 	}
-	if pass.raiseErr != nil {
-		pass.linkHold.OnLinkHoldApplyOutcome(pass.raiseErr, true, pass.isConfigApply, true)
+	var waiting []string
+	var disconnected bool
+	if pass.linkHold != nil {
+		waiting = pass.linkHold.WaitingLinkNames()
+		disconnected = pass.linkHold.IsLinkHoldDisconnected(cause)
+	}
+	if len(waiting) > 0 {
+		if disconnected {
+			return
+		}
+		if !reached {
+			if !pass.isConfigApply {
+				if !pass.configAcceptedBefore {
+					return
+				}
+			}
+		}
+		seen.clearReapply = false
+		seen.reapplyFailure = &reapplyFailureReport{
+			backend:       pass.backendName,
+			waitingLinks:  waiting,
+			cause:         cause,
+			missingAnswer: IsMissingAnswer(cause),
+		}
+		return
+	}
+	if !pass.reapply {
+		return
+	}
+	backend := pass.only
+	if backend == "" {
+		backend = pass.backendName
+	}
+	seen.clearReapply = false
+	seen.reapplyFailure = &reapplyFailureReport{
+		backend:       backend,
+		cause:         cause,
+		missingAnswer: IsMissingAnswer(cause),
 	}
 }
 
@@ -361,9 +440,11 @@ type droppedSet struct {
 
 // passReport collects what one applyPass reports after it released reconcileMu.
 type passReport struct {
-	applies []*applyObservation
-	dropped []droppedSet
-	refusal error // Why dropped was refused.
+	applies        []*applyObservation
+	dropped        []droppedSet
+	refusal        error // Why dropped was refused or went unanswered.
+	clearReapply   bool
+	reapplyFailure *reapplyFailureReport
 }
 
 func (r *passReport) next() *applyObservation {
@@ -375,6 +456,11 @@ func (r *passReport) next() *applyObservation {
 func (r *passReport) report() {
 	for _, seen := range r.applies {
 		seen.report()
+	}
+	if r.clearReapply {
+		clearReapplyFailure()
+	} else if r.reapplyFailure != nil {
+		raiseReapplyFailure(r.reapplyFailure)
 	}
 	for _, set := range r.dropped {
 		reportLateRefusal(set, r.refusal)
@@ -391,6 +477,15 @@ func reportLateRefusal(set droppedSet, refusal error) {
 	}
 	slices.Sort(names)
 	tables := strings.Join(names, ", ")
+	if IsMissingAnswer(refusal) {
+		loggerPtr.Load().Error("firewall: the dataplane gave no answer while applying unconfirmed tables, so Ze took them out and the owner has its last accepted tables",
+			"owner", set.owner, "tables", tables, "error", refusal,
+			"code", codeDoctorFirewallLateRefusal, "fix", fix)
+		report.RaiseErrorFix(reportSourceFirewall, codeDoctorFirewallLateRefusal, set.owner,
+			report.FitMessage("the dataplane gave no answer while applying the unconfirmed tables "+tables+" of "+set.owner+
+				", so Ze took them out and the previous tables are active: "+refusal.Error()), fix)
+		return
+	}
 	loggerPtr.Load().Error("firewall: tables that the firewall had not confirmed were refused, so Ze took them out and the owner has its last accepted tables",
 		"owner", set.owner, "tables", tables, "error", refusal,
 		"code", codeDoctorFirewallLateRefusal, "fix", fix)

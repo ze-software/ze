@@ -272,14 +272,28 @@ whether those tables are active or wait for a filter restore.
 The FlowSpec bridge follows the middle column, and applies a change that got no answer again
 every 30 seconds. ddos-local and anomaly-shape do so every 10 seconds, and take a refused rule
 out of the registry.
+
+The VPP firewall backend follows the same 30-second pattern whenever any pass or link raise
+gets no answer while non-open-commit VPP links wait and VPP stays connected (`restoredFollower`).
+`IsMissingAnswer` tests for `ErrKernelTimeout` or `ErrApplyUnconfirmed` anywhere in the error
+chain — including inside `sdk.ErrRunningConfigLost` — separately from `refusedTables` so
+fallback still runs for queued tables while the retry worker and `doctor-firewall-reapply`
+treat the failure as a missing answer rather than a refusal. Any failed pass or unanswered
+link raise while waiting links remain down raises `doctor-firewall-reapply` from `applyPass`
+after releasing `reconcileMu`, whoever started the pass, and clears it only when a pass
+succeeds with no link-raise error.
 <!-- source: internal/plugins/copp/apply.go -- startPolicy, replacePolicy -->
 <!-- source: internal/component/firewall/plugins/wireguard/apply.go -- startTables, replaceTables -->
 <!-- source: internal/component/firewall/answer.go -- AnswerPutBack, JoinPutBackFailure -->
 <!-- source: internal/plugins/flowspec-firewall/apply.go -- settle, retryRules -->
 <!-- source: internal/component/firewall/registry.go -- ApplyTables, ReplaceTables, applyOwnerTables, applyPass -->
-<!-- source: internal/component/firewall/reconcile_pass.go -- candidateRule, reconcilePass.keeps, queueCandidate -->
+<!-- source: internal/component/firewall/reapply.go -- IsMissingAnswer, ReapplyBackend, raiseReapplyFailure -->
+<!-- source: internal/component/firewall/reconcile_pass.go -- candidateRule, reconcilePass.keeps, queueCandidate, reportLinkHoldOutcome, recordReapplyReport -->
+<!-- source: internal/plugins/firewall/vpp/restored_linux.go -- restoredFollower, followRestoredInterfaces -->
 <!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, withdrawContributedTables -->
 <!-- test: internal/component/firewall/late_refusal_test.go TestReplaceTablesChangesNothingAfterAnError, TestReplaceTablesRegistersWhatIsAccepted -->
+<!-- test: internal/component/firewall/not_ready_test.go TestMissingAnswerIsNotTheFallbackTest, TestReapplyFindingFromAnyPassWhileLinksWait -->
+<!-- test: internal/plugins/firewall/vpp/restored_linux_test.go TestReapplyTriesAgainAfterNoAnswer -->
 <!-- test: internal/component/firewall/apply_tables_test.go TestApplyTablesKeepsWhatWasNotRefused, TestApplyTablesRefusesAForeignName, TestApplyTablesDuringARestore, TestApplyTablesOvertakenByARestore -->
 <!-- test: internal/component/firewall/engine_refused_commit_test.go TestRefusedCommitIsNeverSeenByAnotherOwner -->
 
@@ -295,7 +309,8 @@ The kernel can refuse the marked tables later. They must not then block another 
 - When a pass is refused and another owner has marked tables, the pass runs once more with the
   accepted tables of that owner.
 - When the second try is accepted, that owner is back on its accepted tables, or has none. Ze
-  raises the error `doctor-firewall-late-refusal`, which names the owner and the refusal.
+  raises the error `doctor-firewall-late-refusal`, which names the owner and the reason (stating
+  no answer rather than a refusal when `IsMissingAnswer` is true for the failed first try).
 - When the second try is refused too, the marked tables stay registered.
 
 An owner can also have its new tables refused while its own previous ones are marked.

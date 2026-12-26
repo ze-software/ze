@@ -405,17 +405,37 @@ order:
 The routes of the main table do not wait: `fib-vpp` sends them as soon as VPP
 answers.
 
-Until the firewall is back, VPP forwards traffic that no rule filters. Tunnels of
-`vpn ipsec` are not put back by this. If VPP refuses a part, Ze keeps running and
-`ze show doctor` names the part that is missing and the fix:
+With `firewall backend vpp`, the recreated VPP links stay admin down (and
+waiting tunnels carry the `ze-hold/deny` deny-all ACL) until the firewall
+applies again and binds their ACLs, so VPP does not forward unfiltered traffic
+over them during recovery. Tunnels of `vpn ipsec` are not put back by this.
+
+While VPP leaves a firewall apply or link raise unanswered, the waiting links
+stay down, Ze tries again every 30 seconds, `doctor-firewall-reapply` reports
+the unanswered try and the waiting links, and routing protocols are not told so
+their routes stay in place during recovery. When the finding stays because VPP
+never answers the firewall again, restart VPP. If VPP refuses the rules (or
+refuses to raise a filtered link), Ze stops retrying on a timer, publishes
+`interface/down` for those links, and `ze show doctor` names the part that is
+missing and the fix:
 
 | Code | What is missing |
 |------|-----------------|
 | `doctor-iface-vpp-restore` | the interfaces Ze made, a config committed before VPP connected, the Linux device of a dummy or a bond, or the earlier interfaces after a refused commit ([When VPP does not answer](#when-vpp-does-not-answer)) |
-| `doctor-firewall-reapply` | the firewall |
+| `doctor-firewall-reapply` | the firewall, or waiting links held down after an unanswered or refused apply (fix: correct what the error names, then commit — do not restart the firewall plugin, which flushes rules on links that are already up) |
 | `doctor-traffic-reapply` | the traffic control |
 | `doctor-static-route-skipped` | a static route |
 | `doctor-fib-vpp-route-failed` | a route of `fib vpp` ([When VPP does not answer](#when-vpp-does-not-answer)) <!-- source: internal/plugins/fib/vpp/doctor_reply_timeout.go -- codeRouteFailed --> |
+
+If you turn `vpp` off (`delete vpp` or `vpp enabled false`) beside an external
+VPP while links are still waiting for the firewall, Ze disconnects without
+raising them and leaves them admin down. To bring a waiting link up by hand on
+that external VPP, run `vppctl set interface state <name> up`. For a waiting
+tunnel that still carries Ze's `ze-hold/deny` deny-all ACL, find its index with
+`vppctl show acl-plugin acl`, detach it with
+`vppctl set acl-plugin interface <name> input acl <index> del`, delete the ACL
+object once no interface binds it with `vppctl delete acl-plugin acl index <index>`,
+and then run `vppctl set interface state <name> up`.
 
 When an external VPP keeps running while Ze restarts, or loses only its
 connection to Ze, the interfaces are still there and Ze does not make them again.
@@ -672,11 +692,14 @@ neither does a commit that needs a plugin another feature already loaded.
 Ze programs the interfaces, the firewall and the traffic control again after such
 a restart ([After VPP restarts](#after-vpp-restarts)).
 
-A later commit that adds a tunnel without a restart does not add the firewall to
-that tunnel until the next firewall commit, so commit a firewall change with it.
-The exception is a tunnel named as the NAT outside interface. Its
-`interface/created` and `interface/up` events reapply all firewall tables, so
-NAT and filter ACLs reach it without a second firewall commit.
+A later commit that adds an interface or tunnel without restarting VPP holds
+the new link admin down (and binds `ze-hold/deny` on a new tunnel) until Ze
+reapplies the firewall after the commit ends, binds its ACLs, and sets the link
+up — no separate firewall commit is needed. For a tunnel named as the NAT
+outside interface, `natEventFollower` also watches `interface/created` and
+`interface/up` to reapply NAT and filter rules if the interface appears or is
+recreated later.
+<!-- source: internal/plugins/firewall/vpp/restored_linux.go -- restoredFollower, followRestoredInterfaces -->
 <!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower, followNATInterfaceEvents -->
 
 With `vpp external true`, Ze writes no `startup.conf`: enable the plugin there

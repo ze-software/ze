@@ -67,6 +67,12 @@ func (b *backend) CompleteLinkHoldApply(ticket any, mayMark, isConfigApply bool)
 	}
 	bound, conn := b.takeLinkHoldReleaseInputs()
 
+	var startGen uint64
+	var genErr error
+	if conn != nil {
+		startGen, genErr = conn.Generation()
+	}
+
 	hold := b.linkHold()
 	hold.MarkFiltered(linkTicket, bound, isConfigApply)
 	report := hold.ReleaseWaiting(conn, true)
@@ -127,6 +133,17 @@ func (b *backend) CompleteLinkHoldApply(ticket any, mayMark, isConfigApply bool)
 	}
 
 	if len(noAnswerErrs) > 0 {
+		if conn != nil {
+			if genErr == nil {
+				curGen, curErr := conn.Generation()
+				if curErr != nil {
+					return fmt.Errorf("%w: %w", errVPPConnectionLost, errors.Join(noAnswerErrs...))
+				}
+				if curGen != startGen {
+					return fmt.Errorf("%w: %w", errVPPConnectionLost, errors.Join(noAnswerErrs...))
+				}
+			}
+		}
 		return fmt.Errorf("firewall-vpp: %w: %w", firewall.ErrKernelTimeout, errors.Join(noAnswerErrs...))
 	}
 	return nil
@@ -139,17 +156,73 @@ func (b *backend) OnLinkHoldFlush() {
 	b.linkHold().FlushMarks()
 }
 
-// OnLinkHoldApplyOutcome notifies LinkHold when a pass ended in a refusal so
-// non-open-commit waiting links publish terminal interface/down once. Missing
-// answers, disconnected states, and broken sockets leave waiting links silent
-// because another try is still to come.
-func (b *backend) OnLinkHoldApplyOutcome(err error, reachedApply, isConfigApply, hasPriorAcceptedConfig bool) {
-	if !isRulesRefusal(err) {
+// WaitingLinkNames returns the sorted names of links currently waiting in
+// LinkHold, excluding links that belong to an open configuration commit.
+func (b *backend) WaitingLinkNames() []string {
+	links := b.linkHold().WaitingLinks(true)
+	if len(links) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(links))
+	for _, link := range links {
+		names = append(names, link.Name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// IsLinkHoldDisconnected reports whether err indicates that VPP is not
+// connected or that its connection broke during the pass.
+func (b *backend) IsLinkHoldDisconnected(err error) bool {
+	return isConnectionError(err)
+}
+
+// OnLinkHoldApplyOutcome drives the 30-second retry worker and terminal
+// interface/down notification for every non-flush pass:
+//   - Clean pass (or queued pass): stops any armed retry timer.
+//   - Broken socket or absent connection: stops any armed retry timer and
+//     stays silent (reconnect brings the next apply).
+//   - Missing answer (including ErrRunningConfigLost wrapping a timeout or an
+//     unanswered raise): arms the 30-second retry when non-open-commit links
+//     wait and VPP stays connected; never publishes interface/down.
+//   - Answered refusal (or fallback dropping the only unconfirmed config with
+//     no prior accepted config): stops any armed retry timer and publishes
+//     terminal interface/down once for non-open-commit waiting links.
+func (b *backend) OnLinkHoldApplyOutcome(outcome firewall.LinkHoldPassOutcome) {
+	if outcome.ConfigRefusedWithoutPrior {
+		b.notifyRestoredOutcome(false)
+		if !isConnectionError(outcome.Err) {
+			b.linkHold().NotifyRulesRefused()
+		}
 		return
 	}
-	if !reachedApply {
-		if !isConfigApply {
-			if !hasPriorAcceptedConfig {
+
+	cause := outcome.Err
+	if cause == nil {
+		cause = outcome.RaiseErr
+	}
+	if cause == nil {
+		b.notifyRestoredOutcome(false)
+		return
+	}
+	if isConnectionError(cause) {
+		b.notifyRestoredOutcome(false)
+		return
+	}
+	if firewall.IsMissingAnswer(cause) {
+		shouldRetry := b.linkHold().HasWaitingLinks(true) && b.isConnected()
+		b.notifyRestoredOutcome(shouldRetry)
+		return
+	}
+	if isMissingAnswerError(cause) {
+		b.notifyRestoredOutcome(false)
+		return
+	}
+
+	b.notifyRestoredOutcome(false)
+	if !outcome.ReachedApply {
+		if !outcome.IsConfigApply {
+			if !outcome.HasPriorAcceptedConfig {
 				// Another owner's verifier refusal before the firewall engine
 				// registered any configuration: the engine's apply is still to come.
 				return
@@ -157,6 +230,12 @@ func (b *backend) OnLinkHoldApplyOutcome(err error, reachedApply, isConfigApply,
 		}
 	}
 	b.linkHold().NotifyRulesRefused()
+}
+
+func (b *backend) notifyRestoredOutcome(shouldRetry bool) {
+	if b.restored != nil {
+		b.restored.notifyOutcome(shouldRetry)
+	}
 }
 
 func (b *backend) takeLinkHoldReleaseInputs() ([]uint32, *vppcomp.Connector) {
@@ -200,10 +279,7 @@ func waitingIndexSet(links []vppcomp.WaitingLink) map[uint32]bool {
 }
 
 func isMissingAnswerError(err error) bool {
-	if errors.Is(err, firewall.ErrKernelTimeout) {
-		return true
-	}
-	if errors.Is(err, firewall.ErrApplyUnconfirmed) {
+	if firewall.IsMissingAnswer(err) {
 		return true
 	}
 	if errors.Is(err, core.ErrReplyTimeout) {
@@ -233,14 +309,4 @@ func isConnectionError(err error) bool {
 	}
 	_, isNetOp := errors.AsType[*net.OpError](err)
 	return isNetOp
-}
-
-func isRulesRefusal(err error) bool {
-	if err == nil {
-		return false
-	}
-	if isMissingAnswerError(err) {
-		return false
-	}
-	return !isConnectionError(err)
 }

@@ -32,7 +32,6 @@ import (
 	"go.fd.io/govpp/core"
 
 	"github.com/ze-software/ze/internal/component/firewall"
-	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/component/vpp/incarnation"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -47,9 +46,10 @@ const waitConnectorPoll = 50 * time.Millisecond
 const aclTagPrefix = "ze/"
 
 type backend struct {
-	mu        sync.Mutex
-	connector func() *vppcomp.Connector
-	hold      *vppcomp.LinkHold
+	mu          sync.Mutex
+	connector   func() *vppcomp.Connector
+	connectedFn func() bool
+	hold        *vppcomp.LinkHold
 
 	// aclIndexes maps desired "ze/<table>/<chain>" tags to discovered or
 	// successfully created VPP indexes, including after a partial failure.
@@ -79,9 +79,11 @@ type backend struct {
 	// process is the VPP process limits describes (forgetRestartedProcess).
 	process incarnation.Tracker
 
-	// restored applies the firewall again after a VPP restart. Nil when the
-	// process has no EventBus, as in a unit test.
-	restored *iface.RestoreFollower
+	// restored applies the firewall again after a VPP restart, on a LinkHold
+	// wake (PPPoE session waiting), or every 30s after an unanswered pass or
+	// link raise while links wait. Nil when the process has no EventBus, as in
+	// a unit test.
+	restored *restoredFollower
 
 	// natEvents watches interface/created and interface/up for the outside NAT
 	// interface and stale outside records, retrying failed reapplies every 30s.
@@ -111,10 +113,28 @@ func newBackend() (firewall.Backend, error) {
 		connector:  vppcomp.GetActiveConnector,
 		hold:       vppcomp.ActiveLinkHold(),
 		aclIndexes: make(map[string]uint32),
-		restored:   followRestoredInterfaces(),
 	}
+	b.restored = followRestoredInterfaces(b.hold, b.isConnected)
 	b.natEvents = followNATInterfaceEvents(b.natEventState)
 	return b, nil
+}
+
+// isConnected reports whether VPP currently has an active API connection.
+// connector and connectedFn are set at construction and never mutated
+// concurrently, so this reads them without b.mu to avoid blocking behind a
+// slow Apply call.
+func (b *backend) isConnected() bool {
+	if b.connectedFn != nil {
+		return b.connectedFn()
+	}
+	if b.connector == nil {
+		return false
+	}
+	conn := b.connector()
+	if conn == nil {
+		return false
+	}
+	return conn.IsConnected()
 }
 
 func (b *backend) Apply(desired []firewall.Table) error {
@@ -459,9 +479,7 @@ func (b *backend) GetCounters(tableName string) ([]firewall.ChainCounters, error
 func (b *backend) Close() error {
 	b.natEvents.Stop()
 	b.clearPendingNATFinding()
-	if b.restored != nil {
-		b.restored.Stop()
-	}
+	b.restored.Stop()
 	return b.process.Close()
 }
 

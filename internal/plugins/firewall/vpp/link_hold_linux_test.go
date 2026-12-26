@@ -699,7 +699,13 @@ func TestUnansweredRaiseIsAMissingAnswer(t *testing.T) {
 		if !errors.Is(err, firewall.ErrKernelTimeout) {
 			t.Fatalf("CompleteLinkHoldApply error = %v, want firewall.ErrKernelTimeout", err)
 		}
-		b.OnLinkHoldApplyOutcome(err, true, true, true)
+		b.OnLinkHoldApplyOutcome(firewall.LinkHoldPassOutcome{
+			Result:                 firewall.ReconcileApplied,
+			RaiseErr:               err,
+			ReachedApply:           true,
+			IsConfigApply:          true,
+			HasPriorAcceptedConfig: true,
+		})
 		if len(terminalDown) != 0 {
 			t.Fatalf("unanswered raise published terminal down: %v", terminalDown)
 		}
@@ -779,7 +785,12 @@ func TestUnansweredRaiseIsAMissingAnswer(t *testing.T) {
 			})
 			hold.RequestUp(vppcomp.WaitingLink{SwIfIndex: 5, Name: "eth0", Owner: owner})
 			b := newLinkHoldTestBackend(hold, nil)
-			b.OnLinkHoldApplyOutcome(tc.err, true, true, true)
+			b.OnLinkHoldApplyOutcome(firewall.LinkHoldPassOutcome{
+				Err:                    tc.err,
+				ReachedApply:           true,
+				IsConfigApply:          true,
+				HasPriorAcceptedConfig: true,
+			})
 			unsub()
 			if len(terminalDown) != 0 {
 				t.Errorf("%s: unexpectedly published terminal down: %v", tc.name, terminalDown)
@@ -800,15 +811,20 @@ func TestUnansweredRaiseIsAMissingAnswer(t *testing.T) {
 
 		b := newLinkHoldTestBackend(hold, nil)
 		refusal := errors.New("vpp refused ACL")
-		b.OnLinkHoldApplyOutcome(refusal, false, false, false)
+		b.OnLinkHoldApplyOutcome(firewall.LinkHoldPassOutcome{Err: refusal})
 		if len(terminalDown) != 0 {
 			t.Fatalf("pre-config verifier refusal published terminal down: %v", terminalDown)
 		}
 
 		// Real rules refusal publishes terminal down once for non-open-commit link 5
 		// and skips open-commit link 6.
-		b.OnLinkHoldApplyOutcome(refusal, true, false, true)
-		b.OnLinkHoldApplyOutcome(refusal, true, false, true)
+		refusalOutcome := firewall.LinkHoldPassOutcome{
+			Err:                    refusal,
+			ReachedApply:           true,
+			HasPriorAcceptedConfig: true,
+		}
+		b.OnLinkHoldApplyOutcome(refusalOutcome)
+		b.OnLinkHoldApplyOutcome(refusalOutcome)
 		if !slices.Equal(terminalDown, []uint32{5}) {
 			t.Fatalf("rules refusal terminalDown = %v, want [5] (once, skipping open-commit 6)", terminalDown)
 		}

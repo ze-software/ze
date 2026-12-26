@@ -39,9 +39,12 @@ type recordingLinkHoldBackend struct {
 	hookMu       sync.Mutex
 	nextTicket   int
 	completeErr  error
+	waitingLinks []string
+	disconnected func(error) bool
 	completes    []linkHoldCompleteEvent
 	flushes      int
 	outcomes     []linkHoldOutcomeEvent
+	allOutcomes  []LinkHoldPassOutcome
 	prepareOrder []string
 }
 
@@ -75,15 +78,62 @@ func (b *recordingLinkHoldBackend) OnLinkHoldFlush() {
 	b.prepareOrder = append(b.prepareOrder, "flush")
 }
 
-func (b *recordingLinkHoldBackend) OnLinkHoldApplyOutcome(err error, reachedApply, isConfigApply, hasPriorAcceptedConfig bool) {
+func (b *recordingLinkHoldBackend) WaitingLinkNames() []string {
 	b.hookMu.Lock()
 	defer b.hookMu.Unlock()
+	if len(b.waitingLinks) == 0 {
+		return nil
+	}
+	out := make([]string, len(b.waitingLinks))
+	copy(out, b.waitingLinks)
+	return out
+}
+
+func (b *recordingLinkHoldBackend) IsLinkHoldDisconnected(err error) bool {
+	b.hookMu.Lock()
+	fn := b.disconnected
+	b.hookMu.Unlock()
+	if fn == nil {
+		return false
+	}
+	return fn(err)
+}
+
+func (b *recordingLinkHoldBackend) OnLinkHoldApplyOutcome(outcome LinkHoldPassOutcome) {
+	b.hookMu.Lock()
+	defer b.hookMu.Unlock()
+	b.allOutcomes = append(b.allOutcomes, outcome)
+	cause := outcome.Err
+	if cause == nil {
+		cause = outcome.RaiseErr
+	}
+	if cause == nil {
+		return
+	}
 	b.outcomes = append(b.outcomes, linkHoldOutcomeEvent{
-		err:                    err,
-		reachedApply:           reachedApply,
-		isConfigApply:          isConfigApply,
-		hasPriorAcceptedConfig: hasPriorAcceptedConfig,
+		err:                    cause,
+		reachedApply:           outcome.ReachedApply,
+		isConfigApply:          outcome.IsConfigApply,
+		hasPriorAcceptedConfig: outcome.HasPriorAcceptedConfig,
 	})
+}
+
+func (b *recordingLinkHoldBackend) setWaitingLinks(names ...string) {
+	b.hookMu.Lock()
+	defer b.hookMu.Unlock()
+	b.waitingLinks = append([]string(nil), names...)
+}
+
+func (b *recordingLinkHoldBackend) setDisconnected(fn func(error) bool) {
+	b.hookMu.Lock()
+	defer b.hookMu.Unlock()
+	b.disconnected = fn
+}
+
+func (b *recordingLinkHoldBackend) allOutcomesSnapshot() []LinkHoldPassOutcome {
+	b.hookMu.Lock()
+	defer b.hookMu.Unlock()
+	return append([]LinkHoldPassOutcome(nil), b.allOutcomes...)
 }
 
 func (b *recordingLinkHoldBackend) snapshot() ([]linkHoldCompleteEvent, int, []linkHoldOutcomeEvent) {

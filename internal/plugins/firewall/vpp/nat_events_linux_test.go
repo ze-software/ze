@@ -589,8 +589,8 @@ func TestApplyNATReapplyFails(t *testing.T) {
 	if len(restartWarns) != 1 {
 		t.Fatalf("VPP-restart warnings = %+v, want 1", restartWarns)
 	}
-	if restartWarns[0].Fix != "ze request plugin restart firewall" {
-		t.Errorf("VPP-restart fix = %q, want plugin restart fix", restartWarns[0].Fix)
+	if restartWarns[0].Fix != "correct what the error names, then commit" {
+		t.Errorf("VPP-restart fix = %q, want reapply fix", restartWarns[0].Fix)
 	}
 }
 

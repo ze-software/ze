@@ -450,6 +450,7 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 	}
 	lh, _ := b.(LinkHoldBackend)
 	pass.linkHold = lh
+	pass.backendName = backendName
 	// Plugin-owned tables bypass OnConfigVerify. Verify the same merged state
 	// Apply will receive, using the verifier captured with that backend under
 	// backendsMu. The callback runs outside that mutex, but inside reconcileMu.
@@ -492,7 +493,6 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 		// of an older build's tables happens. Record it so the empty-set
 		// exemption above lasts one reconcile rather than the whole process.
 		legacySweepReached()
-		clearReapplyFailure()
 
 		// Record the merged set here, at the one call site of Backend.Apply,
 		// because this is the only place that knows what the kernel now holds:
@@ -512,7 +512,7 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 		if lh != nil && !pass.flush {
 			if raiseErr := lh.CompleteLinkHoldApply(linkHoldTicket, mayMark, pass.isConfigApply); raiseErr != nil {
 				loggerPtr.Load().Warn("firewall: link release after apply reported an error",
-					"code", codeDoctorFirewallReapply, "error", raiseErr)
+					"code", codeDoctorFirewallReapply, "fix", reapplyFix, "error", raiseErr)
 				pass.raiseErr = raiseErr
 			}
 		}
