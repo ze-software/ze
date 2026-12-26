@@ -67,6 +67,11 @@ const (
 	// to PID reuse or kernel-thread collisions.
 	flockField = "FLOCK"
 	flockHeld  = "1"
+	// laneField marks an entry occupying the dedicated fast lane for
+	// lightweight single-package unit tests rather than the general Slots pool.
+	laneField     = "LANE"
+	laneFast      = "fast"
+	fastLaneSlots = 1
 )
 
 // owner is who asked for a job: the harness session and, for a subagent, the
@@ -191,6 +196,9 @@ type pending struct {
 	// unshared says the claim shares in neither direction (Admission.Unshared):
 	// its tree stays Unknown and is never measured, and take writes it no log.
 	unshared bool
+	// fastLane requests the dedicated 1-slot fast lane instead of the general
+	// Slots pool (Admission.FastLane).
+	fastLane bool
 	// who is the caller that asked, resolved once before the queue (admit) and
 	// written into the entry and the waiter record.
 	who owner
@@ -244,6 +252,8 @@ type entry struct {
 	command string
 	// flocked reports whether the entry records FLOCK=1.
 	flocked bool
+	// fastLane reports whether the entry records LANE=fast.
+	fastLane bool
 }
 
 // claim asks the registry once, under the registry lock, and answers what it
@@ -315,6 +325,9 @@ func (a *Admission) scanAndClaim(ctx context.Context, job *pending) outcome {
 			}
 		}
 
+		if held.fastLane != job.fastLane {
+			continue
+		}
 		occupied++
 		if result.holder == "?" {
 			result.holder = held.label
@@ -330,7 +343,11 @@ func (a *Admission) scanAndClaim(ctx context.Context, job *pending) outcome {
 	if share != nil {
 		return outcome{state: stateAttach, entry: a.rel(share.path), log: share.log, pid: share.pid, flocked: share.flocked}
 	}
-	if occupied >= a.Slots {
+	limit := a.Slots
+	if job.fastLane {
+		limit = fastLaneSlots
+	}
+	if occupied >= limit {
 		return result
 	}
 	if err := ctx.Err(); err != nil {
@@ -466,6 +483,9 @@ func (a *Admission) take(job *pending, now time.Time) (result outcome) {
 	// that knows only those reads this entry as it read the older ones.
 	writeOwner(&tb, job.who)
 	writeField(&tb, flockField, flockHeld)
+	if job.fastLane {
+		writeField(&tb, laneField, laneFast)
+	}
 	written := []byte(tb.String())
 
 	if _, err := file.Write(written); err != nil {
@@ -766,8 +786,9 @@ func (a *Admission) readEntry(path string) (entry, bool) {
 		who:   ownerOf(body),
 		// The writer put the command on one line (writeField), so this line
 		// is the whole of it, shown as text and never run.
-		command: field(body, commandField),
-		flocked: field(body, flockField) == flockHeld,
+		command:  field(body, commandField),
+		flocked:  field(body, flockField) == flockHeld,
+		fastLane: field(body, laneField) == laneFast,
 	}
 	// A STARTED nobody wrote leaves the job as old as this instant, which
 	// makes its elapsed time zero rather than fifty years. Elapsed time is

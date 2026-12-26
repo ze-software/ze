@@ -105,7 +105,9 @@ func SetChangedSelectorForTest(selector ChangedSelector) (restore func()) {
 }
 
 // admittedQuietRun is the quiet run of internal/le/job over the checkout dir
-// names, which is the root the action resolved its toolchain from.
+// names, which is the root the action resolved its toolchain from. Single-package
+// unit-pkg runs take the dedicated fast lane so they do not wait minutes behind
+// long-running lint or multi-package jobs occupying the general slots.
 func admittedQuietRun(label string, argv []string, dir string, environ []string) (job.Report, int) {
 	adm, err := job.NewIn(dir)
 	if err != nil {
@@ -116,7 +118,60 @@ func admittedQuietRun(label string, argv []string, dir string, environ []string)
 			"correct or unset "+job.SlotsKey+" and "+job.StallKey+", then run ./le test unit pkg again"))
 		return job.Report{Label: label, Command: argv, Code: 2}, 2
 	}
+	if singlePackageUnitTestArgv(label, argv) {
+		adm.FastLane = true
+	}
 	return adm.RunQuiet(label, argv, dir, environ)
+}
+
+// singlePackageUnitTestArgv reports whether a unit-pkg command targets exactly
+// one non-wildcard Go package, qualifying it for the dedicated fast lane.
+func singlePackageUnitTestArgv(label string, argv []string) bool {
+	if label != testLabel {
+		return false
+	}
+	if len(argv) < 3 {
+		return false
+	}
+	if argv[0] != "go" {
+		return false
+	}
+	if argv[1] != "test" {
+		return false
+	}
+	packages := 0
+	skipNext := false
+	for _, arg := range argv[2:] {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if arg == "--" {
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			if !strings.Contains(arg, "=") && goTestFlagTakesValue(arg) {
+				skipNext = true
+			}
+			continue
+		}
+		if strings.Contains(arg, "...") {
+			return false
+		}
+		packages++
+	}
+	return packages == 1
+}
+
+func goTestFlagTakesValue(flag string) bool {
+	switch flag {
+	case "-tags", "-timeout", "-p", "-parallel", "-run", "-skip", "-bench", "-benchtime",
+		"-count", "-cpu", "-covermode", "-coverpkg", "-coverprofile", "-o", "-exec",
+		"-vet", "-mod", "-gcflags", "-ldflags", "-overlay", "-outputdir", "-fuzz", "-fuzztime":
+		return true
+	default:
+		return false
+	}
 }
 
 // pkgParameters is the action's grammar. Every value follows its keyword, and

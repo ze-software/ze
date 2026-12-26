@@ -1,7 +1,7 @@
-// Related: storetrim.go -- storeTrimBeforeDispatch, the hook this test reaches through le
-// Related: register.go -- the registration that hands the hook to le's root handler
+// Related: scratch/storetrim.go -- storeTrimBeforeDispatch, the hook this test reaches through le
+// Related: scratch/register.go -- the registration that hands the hook to le's root handler
 
-package scratch_test
+package le_test
 
 import (
 	"os"
@@ -46,15 +46,14 @@ func TestLeInvocationSpawnsStoreTrimWhenDue(t *testing.T) {
 
 	var spawned []string
 	var leadings [][]string
-	original := *scratch.StoreTrimSpawn
-	*scratch.StoreTrimSpawn = func(leading []string) scratch.TrimSpawn {
+	restore := scratch.SetStoreTrimSpawnForTest(func(leading []string) func(root string) error {
 		return func(root string) error {
 			leadings = append(leadings, leading)
 			spawned = append(spawned, root)
 			return nil
 		}
-	}
-	t.Cleanup(func() { *scratch.StoreTrimSpawn = original })
+	})
+	t.Cleanup(restore)
 
 	// The test binary is not named le, so the handler dispatches as `ze le`,
 	// and the trim child's argv must lead with the root handler's name.

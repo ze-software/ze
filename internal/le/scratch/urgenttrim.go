@@ -15,8 +15,10 @@ import (
 // urgentFree is the free space under which a relief stops protecting what a
 // running build may still open. Every build on a full disk fails, and with
 // many sessions one build is always running, so waiting for a quiet moment
-// fills the disk. The owner agreed to it on 2026-12-23.
-const urgentFree = 5 << 30
+// fills the disk. Raised from 5 GiB to 20 GiB after live telemetry showed
+// go-cache growing at >1 GiB/min under concurrent sessions (leaving <4 min of
+// runway at 5 GiB).
+const urgentFree = 20 << 30
 
 // urgentEntryAge is how old an entry must be for that removal. A build that
 // looked one up before then and opens it afterwards fails once and is run again.

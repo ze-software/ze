@@ -264,6 +264,16 @@ func storeTrimBeforeDispatch(program string) {
 // instead of starting a child of the test binary.
 var storeTrimSpawn = detachedTrim
 
+// SetStoreTrimSpawnForTest replaces the background-trim spawn seam for one
+// test and returns the function that restores it.
+func SetStoreTrimSpawnForTest(spawn func(leading []string) func(root string) error) (restore func()) {
+	previous := storeTrimSpawn
+	storeTrimSpawn = func(leading []string) trimSpawn {
+		return spawn(leading)
+	}
+	return func() { storeTrimSpawn = previous }
+}
+
 // startStoreTrimWhenDue starts the background trim when the hourly stamp is
 // due, and answers what it did. It never prints and never waits for the trim.
 //

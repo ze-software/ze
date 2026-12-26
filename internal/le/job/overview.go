@@ -437,6 +437,9 @@ type HolderRow struct {
 	Command string `json:"command"`
 	// Entry is the registry file, relative to the checkout root.
 	Entry string `json:"entry"`
+	// FastLane reports whether this holder occupies the dedicated fast lane
+	// rather than a general slot.
+	FastLane bool `json:"fast-lane,omitempty"`
 }
 
 // WaiterRow is one job waiting for a slot.
@@ -557,7 +560,13 @@ func (a *Admission) overview(pass overviewPass) (*Overview, error) {
 		}
 	}
 
-	view.Occupied = len(view.Holders)
+	occupied := 0
+	for _, holder := range view.Holders {
+		if !holder.FastLane {
+			occupied++
+		}
+	}
+	view.Occupied = occupied
 	view.Free = max(view.Slots-view.Occupied, 0)
 	return view, nil
 }
@@ -633,6 +642,7 @@ func (a *Admission) holderRow(path string, table processTable, now time.Time) (H
 		Agent:    held.who.agent,
 		Command:  truncate(held.command, commandShown),
 		Entry:    a.rel(path),
+		FastLane: held.fastLane,
 	}
 	if held.startedKnown {
 		age := int64(max(now.Sub(held.started), 0) / time.Second)

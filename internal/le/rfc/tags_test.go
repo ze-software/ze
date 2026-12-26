@@ -239,8 +239,9 @@ func TestOnlyAScheduledWorkflowGrantsANightlyTier(t *testing.T) {
 }
 
 // VALIDATES: a scheduled workflow that runs an interop lab through `./le test
-// qemu docker-lab lab "<le words>"` credits that lab's action, read from the
-// live registry the le binary links (registry_test.go).
+// qemu docker-lab lab "<le words>"` credits that lab's action, reading the
+// docker-lab wrapper from the live `test qemu` registry (linked by rfc) and
+// the nested interop command from interopTrees (internal/le/interoplab/suites).
 // PREVENTS: moving the Docker labs into the Ze-kernel guest (owner D-6) from
 // dropping every interop tree to unrun, which refuses each of its RFC tags.
 func TestALabRunInsideTheDockerLabGuestIsScheduled(t *testing.T) {

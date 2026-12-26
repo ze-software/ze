@@ -1799,7 +1799,7 @@ space again after each, and stops at the first one that is enough:
 | 1 | the store trim, as `./le scratch trim` | safe |
 | 2 | `./le scratch clean`: cache entries no running build may still open | safe |
 | 3 | `./le scratch clean all`: every cache, when that reaches the size or at least doubles the free space | refused, and left to the next run |
-| 4 | only when a build stopped step 3 and less than 5 GiB is free: Go cache entries over 30 minutes old, oldest first, until the disk has the size asked for | a build can lose an entry and must be run again |
+| 4 | only when a build stopped step 3 and less than 20 GiB is free: Go cache entries over 30 minutes old, oldest first, until the disk has the size asked for | a build can lose an entry and must be run again |
 
 It exits 1 when a step fails, or when the disk is still short and le has nothing
 left worth removing. A step 3 refused for a running build exits 0 and says what
@@ -1815,7 +1815,7 @@ Step 4 exists because several sessions leave no moment without a build. On
 where every build fails. A step 4 that costs one build a rerun is the better
 loss. The limit cannot be "not read for 30 minutes": macOS does not record a
 read, and Go refreshes the time of an entry it uses at most once an hour, so
-above 5 GiB the age floor holds. Run the job at normal priority: the Mac's first
+above 20 GiB the age floor holds. Run the job at normal priority: the Mac's first
 one ran as a launchd `Background` process, and one relief took half an hour.
 <!-- source: internal/le/scratch/urgenttrim.go -- urgentTrim, urgentFree, urgentEntryAge -->
 

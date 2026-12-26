@@ -286,6 +286,10 @@ type Admission struct {
 	// stdin. Admission MUST join the group owner before releasing its ticket.
 	// The default preserves the command's inherited terminal and stdin.
 	OwnProcessGroup bool
+	// FastLane admits lightweight single-package unit tests onto a dedicated
+	// 1-slot lane (LANE=fast) so they do not queue behind multi-minute lint or
+	// multi-package jobs occupying the general Slots pool.
+	FastLane bool
 	// Out is where the job's output goes, a followed job's replayed log
 	// included.
 	Out io.Writer
@@ -622,6 +626,7 @@ func (a *Admission) admit(ctx context.Context, label string, argv []string) (*Ti
 		key:       jobKey(argv),
 		mayAttach: a.MayAttach && !a.Unshared,
 		unshared:  a.Unshared,
+		fastLane:  a.FastLane,
 		// Resolved here, once and outside the registry lock: reading the
 		// session can walk this process's ancestors.
 		who: a.caller(label),

@@ -15,7 +15,7 @@ import (
 // running build exits 0 and says it will be tried again, while one refused
 // because the process table could not be read exits 1 and never says the caches
 // are gone; caches too small to matter are left alone, and a failed step 2 rules
-// nothing out; under 5G free, a refusal for a running build is
+// nothing out; under 20G free, a refusal for a running build is
 // followed by the urgent removal of exactly what is missing; a device still short after every step exits 1; a failed reading stops the relief.
 // PREVENTS: a schedule emptying a cache that a cheaper step had already made
 // room beside, and a relief that ran out of things to remove reading as done.
@@ -38,9 +38,9 @@ func TestRelieveStopsAtTheFirstStepThatIsEnough(t *testing.T) {
 		{name: "the trim is enough", free: []uint64{29, 30}, steps: []string{"trim"}},
 		{name: "old entries are enough", free: []uint64{5, 10, 31}, steps: []string{"trim", "old"}},
 		{name: "the empty is enough", free: []uint64{5, 6, 7, 40}, young: 23, steps: []string{"trim", "old", everythingMode}},
-		{name: "a build runs", free: []uint64{5, 6, 7}, young: 33, empty: busy, steps: []string{"trim", "old", everythingMode}, short: "next run"},
-		{name: "a build runs and the disk is almost full", free: []uint64{5, 5, 4, 31}, young: 33, empty: busy, steps: []string{"trim", "old", everythingMode, "urgent"}, need: 26},
-		{name: "still short after the urgent step", free: []uint64{5, 5, 4, 9}, young: 33, empty: busy, steps: []string{"trim", "old", everythingMode, "urgent"}, need: 26, short: "next run"},
+		{name: "a build runs", free: []uint64{20, 20, 20}, young: 33, empty: busy, steps: []string{"trim", "old", everythingMode}, short: "next run"},
+		{name: "a build runs and the disk is almost full", free: []uint64{20, 20, 19, 31}, young: 33, empty: busy, steps: []string{"trim", "old", everythingMode, "urgent"}, need: 11},
+		{name: "still short after the urgent step", free: []uint64{20, 20, 19, 25}, young: 33, empty: busy, steps: []string{"trim", "old", everythingMode, "urgent"}, need: 11, short: "next run"},
 		{name: "processes unreadable", free: []uint64{5, 6, 7, 7}, young: 33, empty: blind, steps: []string{"trim", "old", everythingMode}, code: 1, short: "not all emptied"},
 		{name: "nothing left", free: []uint64{5, 6, 7, 15}, young: 8, steps: []string{"trim", "old", everythingMode}, code: 1, short: "nothing left"},
 		{name: "caches too small to matter", free: []uint64{5, 6, 7}, young: 6, steps: []string{"trim", "old"}, code: 1, short: "too little"},

@@ -56,7 +56,7 @@ var actions = leaction.New(area,
 	leaction.Action{Verb: relieveVerb, Does: "clean", Summary: "free the cache disk when it runs low, for a scheduled job", Why: "read the free space of the disk that holds" +
 		" the build caches, and do nothing while it is at least `" + belowKeyword + "`. Under it, run the least costly step that" +
 		" is enough: the store trim, then `./le scratch clean`, then `./le scratch clean " + everythingMode + "`, which" +
-		" waits for the next run while any build may be reading a cache, unless less than 5G is free: the oldest" +
+		" waits for the next run while any build may be reading a cache, unless less than 20G is free: the oldest" +
 		" Go cache entries over 30 minutes old then go, builds or not. A scheduled job runs this one command, so" +
 		" what may be removed is decided here and never in the schedule",
 		Writes: true,
