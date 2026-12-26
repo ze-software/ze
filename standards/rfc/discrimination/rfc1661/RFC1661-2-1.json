@@ -3,23 +3,23 @@
     "rid": "RFC1661-2-1",
     "polarity": "positive",
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized",
-    "unit-sha": "e213f078694f2ff2",
+    "unit-sha": "cb87e6695c544a2c",
     "claim-sha": "5fff424f0b824f8c",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/session_run.go::rejectUnsupportedProtocol",
-    "producer-sha": "0e912d3f18f3ad7a",
-    "break": "body of rejectUnsupportedProtocol replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::sendProtocolReject",
+    "producer-sha": "5579919251e8a79f",
+    "break": "line 1524: \"off := WriteFrame(buf, 0, ProtoLCP, nil)\" -\u003e \"off := WriteFrame(buf, 0, ProtoLCP^0x0100, nil)\""
   },
   {
     "rid": "RFC1661-2-1",
     "polarity": "negative",
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized",
-    "unit-sha": "e213f078694f2ff2",
+    "unit-sha": "cb87e6695c544a2c",
     "claim-sha": "6189aad719fc07df",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/session_run.go::rejectUnsupportedProtocol",
     "producer-sha": "0e912d3f18f3ad7a",
-    "break": "body of rejectUnsupportedProtocol replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1477: \"return !s.sendProtocolReject(proto, info)\" -\u003e \"_, _ = proto, info; return false\""
   },
   {
     "rid": "RFC1661-2-1",

@@ -69,6 +69,12 @@ func TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized(t *testing.T) {
 	if len(frames) != 1 {
 		t.Fatalf("wrote %d frames for Protocol 0xC121, want one Protocol-Reject", len(frames))
 	}
+	if frames[0].Proto != ProtoLCP {
+		t.Fatalf("Protocol-Reject transmitted under Protocol %#04x, want %#04x", frames[0].Proto, ProtoLCP)
+	}
+	if frames[0].Proto&0x0001 == 0 || frames[0].Proto&0x0100 != 0 {
+		t.Fatalf("transmitted Protocol %#04x violates RFC 1661 Section 2 parity rules", frames[0].Proto)
+	}
 	if frames[0].Pkt.Code != LCPProtocolReject {
 		t.Fatalf("answered %s, want Protocol-Reject", LCPCodeName(frames[0].Pkt.Code))
 	}

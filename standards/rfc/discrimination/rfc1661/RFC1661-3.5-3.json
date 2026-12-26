@@ -1,17 +1,6 @@
 [
   {
     "rid": "RFC1661-3.5-3",
-    "polarity": "negative",
-    "unit": "internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go::TestRFC1661NoNetworkPhaseBeforeAuthenticationCompletes",
-    "unit-sha": "7590775a7fc1c5a5",
-    "claim-sha": "81707b4d585f5429",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/session_run.go::runAuthPhase",
-    "producer-sha": "16b68ded075d3f96",
-    "break": "body of runAuthPhase replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC1661-3.5-3",
     "polarity": "positive",
     "unit": "internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go::TestRFC1661NoNetworkPhaseBeforeAuthenticationCompletes",
     "unit-sha": "7590775a7fc1c5a5",
@@ -20,6 +9,17 @@
     "producer": "internal/component/l2tp/ppp/ncp.go::runNCPPhase",
     "producer-sha": "1eebc490c7a86d56",
     "break": "line 50: \"ipcpEnabled := !s.disableIPCP\" -\u003e \"ipcpEnabled := false\""
+  },
+  {
+    "rid": "RFC1661-3.5-3",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go::TestRFC1661NoNetworkPhaseBeforeAuthenticationCompletes",
+    "unit-sha": "7590775a7fc1c5a5",
+    "claim-sha": "81707b4d585f5429",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::runAuthPhase",
+    "producer-sha": "16b68ded075d3f96",
+    "break": "line 1113: \"return s.runCHAPAuthPhase()\" -\u003e \"return true\""
   },
   {
     "rid": "RFC1661-3.5-3",
