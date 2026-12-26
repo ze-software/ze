@@ -138,3 +138,37 @@ func TestChangeCheckRegistryNamesItsChecksSorted(t *testing.T) {
 		}
 	}
 }
+
+// TestChangeChecksTreatRemovedFileAsAbsentOnAfter holds that Change.After
+// reports a path named in Removed as absent even while the working-tree copy
+// stays on disk waiting for the commit script to delete it.
+//
+// VALIDATES: changeOf.After masks removed files from change-set checks.
+// PREVENTS: doctor-coverage and other change checks judging a relocated file's
+// untouched working-tree copy as if the commit kept it.
+func TestChangeChecksTreatRemovedFileAsAbsentOnAfter(t *testing.T) {
+	root := dependencyBaseline(t, map[string]string{
+		"internal/x/old.go": "package x\n// " + fixtureMarker + "\n",
+	})
+	var afterPresent bool
+	var afterText string
+	var beforePresent bool
+	probe := changecheck.Check{Name: "removed probe", Judge: func(change changecheck.Change) (string, error) {
+		var err error
+		afterText, afterPresent, err = change.After("internal/x/old.go")
+		if err != nil {
+			return "", err
+		}
+		_, beforePresent, err = change.Before("internal/x/old.go")
+		return "", err
+	}}
+	if err := judgeChange(changeOf(root, nil, []string{"internal/x/old.go"}, nil, "HEAD"), []changecheck.Check{probe}); err != nil {
+		t.Fatalf("judgeChange failed: %v", err)
+	}
+	if !beforePresent {
+		t.Fatal("Before reported the tracked removed file as absent")
+	}
+	if afterPresent || afterText != "" {
+		t.Fatalf("After reported removed file present=%v text=%q, want absent", afterPresent, afterText)
+	}
+}

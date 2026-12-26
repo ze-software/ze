@@ -36,9 +36,25 @@ func runChangeChecks(root string, paths []string, checks []changecheck.Check) er
 }
 
 // changeOf is the commit being prepared as a check reads it. Create fills
-// OwnerWords on it after the owner terminal admitted them.
+// OwnerWords on it after the owner terminal admitted them. A path in removed
+// stays on disk until the commit script lands (committing.md, "remove"), so
+// After answers absent for removed paths instead of reading the working tree.
 func changeOf(root string, paths, removed []string, selection hunks.Selection, head string) changecheck.Change {
 	sides := workingTreeSides(root, head, selection)
+	after := sideReader(sides.After)
+	if len(removed) > 0 {
+		removedSet := make(map[string]struct{}, len(removed))
+		for _, path := range removed {
+			removedSet[path] = struct{}{}
+		}
+		baseAfter := after
+		after = func(path string) (string, bool, error) {
+			if _, isRemoved := removedSet[path]; isRemoved {
+				return "", false, nil
+			}
+			return baseAfter(path)
+		}
+	}
 	return changecheck.Change{
 		Root:    root,
 		Paths:   paths,
@@ -47,7 +63,7 @@ func changeOf(root string, paths, removed []string, selection hunks.Selection, h
 		BeforeUnder: func(dir string) (map[string]string, error) {
 			return committedUnder(root, head, dir)
 		},
-		After: sideReader(sides.After),
+		After: after,
 	}
 }
 
