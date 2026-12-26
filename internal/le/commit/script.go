@@ -49,6 +49,11 @@ type commitBlock struct {
 	// by design, so the drift note does not report it.
 	Selected    []string
 	MessagePath string
+	// MessageHash is the Git blob object ID of the prepared message bytes.
+	// When non-empty, the generated script verifies the message file against
+	// this hash before `git commit-tree` so post-preparation edits cannot
+	// bypass the gates that validated the message and its trailers.
+	MessageHash string
 	ReviewCheck string
 	// Approvals is each owner approval file of the session, RFC and test
 	// weakening, with the exact lines the block removes from it once its
@@ -160,14 +165,13 @@ func renderLandedStat() string {
 // Kind and namespace were captured during preparation; runtime session state
 // cannot redirect the native transaction to a different approval ledger.
 //
-// The cleanup runs an le of its own, so it can fail for reasons this commit
-// does not hold: a working tree that does not compile (approvalCleanCommand
-// names a build of it), a launcher that cannot start, a ledger it cannot lock.
-// A failure leaves the rows in the file and the commit published, so the step
-// says the commit landed, that the rows were not dropped, why (the cleanup's
-// own error, printed above the report), and the command that drops them. It
-// runs after the shared-index repair, so its failure never leaves the shared
-// index behind HEAD.
+// The cleanup runs the default HEAD launcher, so it can fail for reasons this
+// commit does not hold: a launcher that cannot start or a ledger it cannot
+// lock. A failure leaves the rows in the file and the commit published, so the
+// step says the commit landed, that the rows were not dropped, why (the
+// cleanup's own error, printed above the report), and the command that drops
+// them. It runs after the shared-index repair, so its failure never leaves the
+// shared index behind HEAD.
 func renderApprovalPrune(approvals approvalPrune) string {
 	command := approvalCleanCommand(approvals.Kind, approvals.Session, approvals.Dropped)
 	lines := []string{
@@ -267,6 +271,11 @@ func renderPublish(block commitBlock, scriptPath string) string {
 		renderRefusal(`-z "$_ze_text"`, notPublished,
 			`echo "Its message file $_ze_message holds no message once blank lines are stripped, and git commit refuses an empty message too."`,
 			`echo "Write the message into that file, then run this script again."`),
+	)
+	if check := renderMessageIntegrity(block, notPublished); check != "" {
+		lines = append(lines, check)
+	}
+	lines = append(lines,
 		// git config answers 1 for an unset key and 128 for a value it cannot
 		// read as a boolean, where `git commit` stops rather than guess.
 		statusReset,
@@ -377,6 +386,11 @@ func renderEmptyPublish(block commitBlock, scriptPath string) string {
 		`_ze_text=$(git stripspace < "$_ze_message")`,
 		renderRefusal(`-z "$_ze_text"`, notPublished,
 			`echo "Its message file $_ze_message holds no message once blank lines are stripped."`),
+	}
+	if check := renderMessageIntegrity(block, notPublished); check != "" {
+		lines = append(lines, check)
+	}
+	lines = append(lines,
 		statusReset,
 		`_ze_gpgsign=$(git config --type=bool --get commit.gpgsign) || _ze_status=$?`,
 		renderRefusal(`"$_ze_status" -gt 1`, notPublished,
@@ -398,8 +412,8 @@ func renderEmptyPublish(block commitBlock, scriptPath string) string {
 			`echo "An attestation must not change the tree, and this commit changes paths against its parent $_ze_parent:"`,
 			`printf '%s\n' "$_ze_changed"`,
 			`echo "This is a defect in the generated script: report it with this script's path."`),
-		`if _ze_swap=$(git update-ref -m ` + shellQuote("commit: "+commentSafe(block.Subject)) + ` HEAD "$_ze_commit" "$_ze_parent" 2>&1); then`,
-		"  " + ownBookkeeping,
+		`if _ze_swap=$(git update-ref -m `+shellQuote("commit: "+commentSafe(block.Subject))+` HEAD "$_ze_commit" "$_ze_parent" 2>&1); then`,
+		"  "+ownBookkeeping,
 		`  break`,
 		`fi`,
 		renderRefusal(`"$_ze_attempt" -ge `+strconv.Itoa(publishAttemptsMax), notPublished,
@@ -407,8 +421,22 @@ func renderEmptyPublish(block commitBlock, scriptPath string) string {
 			`printf '%s\n' "$_ze_swap"`),
 		`_ze_attempt=$((_ze_attempt + 1))`,
 		`done`,
-	}
+	)
 	return strings.Join(lines, "\n")
+}
+
+// renderMessageIntegrity emits a Git blob-hash check over the message file
+// right after the empty-message refusal. `Create` validated the message and
+// every trailer it carries against the prepared bytes; checking the hash
+// before `git commit-tree` refuses any post-preparation edit.
+func renderMessageIntegrity(block commitBlock, notPublished string) string {
+	if block.MessageHash == "" {
+		return ""
+	}
+	return `_ze_msg_hash=$(git hash-object -- "$_ze_message")` + "\n" +
+		renderRefusal(`"$_ze_msg_hash" != `+shellQuote(block.MessageHash), notPublished,
+			`echo "Its message file $_ze_message changed on disk after this commit was prepared (expected `+block.MessageHash+`, got $_ze_msg_hash)."`,
+			`echo "Prepare the commit again with ./le commit create so every gate and trailer matches the message."`)
 }
 
 // ownBookkeeping is the line a block runs once its swap succeeds, recording the
@@ -592,21 +620,23 @@ func renderDriftNote(paths []string) string {
 // A block that names no path and removes none, an approval-only publication,
 // has nothing to repair, and the answer is empty.
 func renderSharedIndexRepair(block commitBlock) string {
-	steps := make([]string, 0, 2)
-	if len(block.Paths) != 0 {
-		steps = append(steps, "git --literal-pathspecs ls-tree -z HEAD -- "+quotePaths(block.Paths)+" | git update-index -z --index-info")
-	}
-	if len(block.Removed) != 0 {
-		steps = append(steps, "git update-index --force-remove -- "+quotePaths(block.Removed))
-	}
-	if len(steps) == 0 {
+	stale := unique(slices.Concat(block.Paths, block.Removed))
+	if len(stale) == 0 {
 		return ""
 	}
-	stale := append(append([]string{}, block.Paths...), block.Removed...)
+	quoted := quotePaths(stale)
+	// Sync every path this block touched against live HEAD in one atomic
+	// `git update-index -z --index-info` transaction: first feed mode-0 entries
+	// to clear every named path, then stream live HEAD's `ls-tree` entries so
+	// every path present in HEAD is set to its exact HEAD blob and mode while
+	// every path absent from HEAD is removed from the shared index. Checking
+	// live HEAD for both added and removed paths preserves a peer's concurrent
+	// re-creation of a removed path and clears a path a peer concurrently deleted.
+	step := `{ printf '0 0000000000000000000000000000000000000000\t%s\0' ` + quoted + `; git --literal-pathspecs ls-tree -z HEAD -- ` + quoted + `; } | git update-index -z --index-info`
 	lines := []string{
 		"# Point the shared index at what was committed, before any step that can fail. Nothing else in it is touched.",
 		`_ze_waited=0`,
-		`until _ze_said=$({ ` + strings.Join(steps, " && ") + `; } 2>&1); do`,
+		`until _ze_said=$({ ` + step + `; } 2>&1); do`,
 		`  case "$_ze_said" in`,
 		`    *index.lock*)`,
 		`      if [ "$_ze_waited" -lt ` + strconv.Itoa(indexLockWaitSeconds) + ` ]; then`,
@@ -621,14 +651,14 @@ func renderSharedIndexRepair(block commitBlock) string {
 		`  echo "ERROR: commit $_ze_commit landed, but the shared index could not be pointed at it." >&2`,
 		`  echo "git said: $_ze_said" >&2`,
 		`  echo "These paths read as staged changes in every session until the repair runs:" >&2`,
-		`  printf '%s\n' ` + quotePaths(stale) + ` >&2`,
+		`  printf '%s\n' ` + quoted + ` >&2`,
 		`  echo "Any later commit in this script did not run." >&2`,
 		`  printf 'Run this from %s once .git/index.lock is released:\n' "$PWD" >&2`,
+		`  echo ` + shellQuote(step) + ` >&2`,
+		"  _ze_failed=1",
+		"  break",
+		"done",
 	}
-	for _, step := range steps {
-		lines = append(lines, `  echo `+shellQuote(step)+` >&2`)
-	}
-	lines = append(lines, "  _ze_failed=1", "  break", "done")
 	return strings.Join(lines, "\n")
 }
 

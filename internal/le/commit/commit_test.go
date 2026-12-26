@@ -211,7 +211,7 @@ func TestGeneratedBlockQuotesPathsAndCommitsFromItsOwnIndex(t *testing.T) {
 		"_ze_parent='" + preparedHeadFixture + "'",
 		`_ze_moved=$(git --literal-pathspecs rev-list "$_ze_seen..$_ze_parent" -- 'plain.txt'`,
 		`git update-ref -m 'commit: quote fixture' HEAD "$_ze_commit" "$_ze_parent"`,
-		"git --literal-pathspecs ls-tree -z HEAD -- 'plain.txt' 'space name.txt' 'quote'\"'\"'s.txt' | git update-index -z --index-info",
+		`{ printf '0 0000000000000000000000000000000000000000\t%s\0' 'plain.txt' 'space name.txt' 'quote'"'"'s.txt' 'old name.txt'; git --literal-pathspecs ls-tree -z HEAD -- 'plain.txt' 'space name.txt' 'quote'"'"'s.txt' 'old name.txt'; } | git update-index -z --index-info`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("generated block lacks %q:\n%s", want, script)
@@ -1069,7 +1069,7 @@ func TestARemovalRendersTheWorkingTreeDeletionAfterTheCommit(t *testing.T) {
 		`_ze_removed=$(GIT_INDEX_FILE="$_ze_index" git --literal-pathspecs ls-files -s -z -- ` + quoted + ` | tr '\0' '\n')`,
 		`GIT_INDEX_FILE="$_ze_index" git update-index --force-remove -- ` + quoted,
 		`git update-ref -m `,
-		`until _ze_said=$({ git update-index --force-remove -- ` + quoted,
+		`until _ze_said=$({ { printf '0 0000000000000000000000000000000000000000\t%s\0' ` + quoted + `; git --literal-pathspecs ls-tree -z HEAD -- ` + quoted + `; } | git update-index -z --index-info; } 2>&1); do`,
 		`_ze_gone=(` + quoted + `)`,
 		`rm -f -- "$_ze_path"`,
 	}

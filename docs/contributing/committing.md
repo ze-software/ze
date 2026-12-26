@@ -119,21 +119,17 @@ sidecar and replace the ledger through a unique sibling file. A failed staged
 write leaves earlier rows intact. Cleanup removes only the exact captured
 whole rows, so a renewed verdict for the same unit survives. Missing ledgers
 stay missing, and preparation or failed publication consumes no row.
-The generated script calls `./le --name commit-approval-<eight-hex namespace>
-commit approval clean kind <rfc|weakening>
+The generated script calls `./le commit approval clean kind <rfc|weakening>
 session <eight-hex namespace> row "<exact consumed ledger row>"`; `row` repeats
 for each consumed row. The source kind and approval namespace are captured
 during preparation and never inferred from the script's runtime session.
-The explicit named launcher builds synchronously from the working tree, so a
-commit that introduces cleanup can run it immediately while the shared HEAD
-launcher is still rebuilding its previous binary. A failed named build refuses
-cleanup and leaves its pending rows available for the same native command.
-Because that build compiles the working tree, it also fails while another
-session's uncommitted edit does not compile. The cleanup therefore runs after
-the shared-index repair, as the block's last step ("What the generated script
-contains", step 10): its failure never leaves the shared index behind HEAD,
-and it is reported with the landed commit's SHA and the command that drops the
-rows once the cause is fixed.
+Using the default HEAD launcher avoids a synchronous working-tree `go build` on
+every approval-bearing commit and keeps cleanup independent of unrelated peers'
+uncommitted edits. A failed cleanup leaves its pending rows available for the
+same native command. The cleanup runs after the shared-index repair, as the
+block's last step ("What the generated script contains", step 10): its failure
+never leaves the shared index behind HEAD, and it is reported with the landed
+commit's SHA and the command that drops the rows once the cause is fixed.
 <!-- source: internal/le/commit/approval_actions.go -- approvalTable, answerApprovalClean, approvalCleanCommand -->
 <!-- source: internal/le/rfc/approval_storage.go -- withApprovalLedgerLock, PruneApprovals -->
 <!-- source: internal/le/commit/script.go -- renderPublish, renderEmptyPublish -->
@@ -1223,14 +1219,17 @@ them. One commit block holds, in order:
 1. A `# Commit <tag>: <subject>` comment and a `# ze-commit-block:` marker
    naming the tag and every path.
 2. The critical-review gate re-check, when the commit closes a spec.
-3. Before the loop, three checks on the message and the signing setting, then
+3. Before the loop, four checks on the message and the signing setting, then
    the starting point. A missing message file is refused first: a block deletes
    its message once its commit lands, so a missing one on a rerun means the
    block already published or the file was cleaned up, and the refusal says to
    check `git log` for the subject and prepare whatever is still uncommitted
    again. The message is then passed through `git stripspace`, the cleanup
    `git commit -F` applies, and an empty result is refused, as `git commit`
-   refuses it. `commit.gpgSign` is read with `git config --type=bool`: unset
+   refuses it. Next, `git hash-object -- "$_ze_message"` is checked against the
+   Git blob hash `create` recorded for the prepared message, so a
+   post-preparation edit cannot smuggle unchecked trailers or an unvalidated
+   subject past the gates. `commit.gpgSign` is read with `git config --type=bool`: unset
    means unsigned, as with `git commit`, and a value git cannot read as a
    boolean is refused rather than read as unset. Last, `_ze_parent` is set to
    the block's recorded `PreparedHead`, the HEAD `create` read just before it
@@ -1286,10 +1285,14 @@ them. One commit block holds, in order:
    unchanged by that block, never by the run, since an earlier block of the same
    script can have published in this run. The subject the refusal prints is
    quoted once as a whole, so no character in it is shell syntax.
-7. The shared-index repair (`renderSharedIndexRepair`): `git ls-tree HEAD --
-   <paths> | git update-index --index-info`, and `git update-index
-   --force-remove` for the `remove` paths, which point the SHARED index at what
-   was just committed. Without it every other session reads those paths as
+7. The shared-index repair (`renderSharedIndexRepair`): one atomic
+   `git update-index -z --index-info` transaction that clears every touched path
+   (`Paths` and `Removed`) with a mode-0 entry and then streams live `HEAD`'s
+   `git --literal-pathspecs ls-tree -z HEAD -- <all>` entries into the same
+   invocation, pointing the SHARED index at live `HEAD` for every path the
+   block touched. Reading live `HEAD` for both added and removed paths preserves
+   a peer's concurrent re-creation of a removed path and clears a path a peer
+   concurrently deleted. Without it every other session reads those paths as
    staged changes of yours that reverse the commit. It is the first step after
    the publish, because every later one can fail: on 2026-11-18 the approval
    cleanup of step 10, then rendered before the repair, failed twice on a
@@ -1299,7 +1302,7 @@ them. One commit block holds, in order:
    refuses over a `.git/index.lock` that a peer holds, the repair retries once
    a second for up to 30 seconds. Any other failure, or a lock still held after
    that, prints `ERROR: commit <sha> landed, but the shared index could not be
-   pointed at it.`, the paths left stale, and the exact commands to run from
+   pointed at it.`, the paths left stale, and the exact command to run from
    the checkout once the lock is released. The block's other steps still run,
    so its message is deleted and its removals happen, and the script stops at
    the end of the block: a later block in the same script has not run.
@@ -1352,16 +1355,17 @@ them. One commit block holds, in order:
     own error, and the exact command that drops them once the cause is fixed.
     The rows stay in the file, the shared-index repair of step 7 has already
     run, and the script stops at the end of the block.
-<!-- source: internal/le/commit/script.go -- renderBlock, renderPublish, renderPrivateIndex, renderLostBlobs, publishAttemptsMax, renderWorkingTreeRemoval, renderSharedIndexRepair, renderLandedStat, renderApprovalPrune, indexLockWaitSecondsMax -->
+<!-- source: internal/le/commit/script.go -- renderBlock, renderPublish, renderMessageIntegrity, renderPrivateIndex, renderLostBlobs, publishAttemptsMax, renderWorkingTreeRemoval, renderSharedIndexRepair, renderLandedStat, renderApprovalPrune, indexLockWaitSecondsMax -->
 
 The script opens with `set -euo pipefail` and a `cd` to the checkout it was
 PREPARED for, named as an absolute path, so a failed step stops it and a script
 prepared for one tree never stages in another. A commit script never pushes:
 a push is a script of its own (Pushing, above).
 
-The message file is read when the SCRIPT runs, not when `create` wrote it. So
-repairing the message file in place before you run the script is the correct fix
-for a bad message, and it is allowed.
+The script verifies the message file's Git blob hash against the prepared
+message bytes before `git commit-tree`, so editing the message file on disk
+after `create` is refused; to change the message, prepare the commit again with
+`./le commit create` so every gate and trailer matches the message.
 
 ## Never put a backtick in an argument
 

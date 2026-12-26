@@ -56,6 +56,11 @@ const (
 	// (a mutation tester, a probe) is rebuilt on each use, so a day with no
 	// write anywhere in it is a day nobody used it.
 	agentFileIdleAge = 24 * time.Hour
+	// commitArtifactIdleAge: spent commit scripts stay briefly so an accidental
+	// rerun reports the missing message file with its `git log` check, while
+	// abandoned scripts, private indexes and messages older than a week are no
+	// longer active preparations.
+	commitArtifactIdleAge = 7 * 24 * time.Hour
 	// buildsKept is how many builds of each platform stay in bin/builds: the
 	// newest, which the launcher runs, and the one before it, which
 	// `./le rollback` falls back to.
@@ -70,15 +75,16 @@ const (
 
 // The liveness store rows and skip reasons.
 const (
-	launcherStore    = "launchers"
-	sessionStore     = "sessions"
-	testbinStore     = "testbins"
-	testTempStore    = "test-temp"
-	buildsStore      = "builds"
-	agentFilesStore  = "agent-files"
-	noSessionRoot    = "no tmp/session directory"
-	testbinPIDPrefix = "testbin-pid-"
-	scratchSubdir    = "scratch"
+	launcherStore        = "launchers"
+	sessionStore         = "sessions"
+	testbinStore         = "testbins"
+	testTempStore        = "test-temp"
+	buildsStore          = "builds"
+	agentFilesStore      = "agent-files"
+	commitArtifactsStore = "commit-artifacts"
+	noSessionRoot        = "no tmp/session directory"
+	testbinPIDPrefix     = "testbin-pid-"
+	scratchSubdir        = "scratch"
 )
 
 // livenessPass is what one liveness trim reads besides the tree: the clock,
@@ -156,6 +162,7 @@ func trimLiveness(ctx context.Context, root string, pass *livenessPass) []StoreT
 	trimLaunchers(ctx, &rows[0], pass)
 	trimBuilds(ctx, &rows[3], pass)
 	trimAgentFiles(ctx, &rows[4], pass)
+	trimCommitArtifacts(ctx, &rows[5], pass)
 	kept, unwalked := trimSessions(ctx, &rows[1], pass)
 	if unwalked != "" {
 		rows[2].Skipped = unwalked
@@ -166,8 +173,8 @@ func trimLiveness(ctx context.Context, root string, pass *livenessPass) []StoreT
 }
 
 // livenessRows answers the liveness rows, untouched, in report order:
-// launchers, sessions, testbins, builds, agent files. trimLiveness indexes
-// them in this order.
+// launchers, sessions, testbins, builds, agent files, commit artifacts.
+// trimLiveness indexes them in this order.
 func livenessRows(root string) []StoreTrim {
 	return []StoreTrim{
 		{Name: launcherStore, Path: filepath.Join(root, "bin")},
@@ -175,6 +182,7 @@ func livenessRows(root string) []StoreTrim {
 		{Name: testbinStore, Path: session.RootDir(root)},
 		{Name: buildsStore, Path: gotoolchain.BuildsDir(root)},
 		{Name: agentFilesStore, Path: filepath.Join(root, "bin")},
+		{Name: commitArtifactsStore, Path: filepath.Join(root, "tmp")},
 	}
 }
 
@@ -490,6 +498,70 @@ func leOwnedBinEntry(name string) bool {
 		return true
 	}
 	return gotoolchain.IsBuildsDirName(name)
+}
+
+// trimCommitArtifacts removes aged commit preparation files directly under
+// tmp/ (`commit-*.sh`, `commit-*.index`, `commit-msg-*.txt`) once they are at
+// least commitArtifactIdleAge old and no running process names them in argv.
+// Regular files only: directories, symlinks, approval ledgers, and any other
+// tmp/ entries are never touched.
+func trimCommitArtifacts(ctx context.Context, row *StoreTrim, pass *livenessPass) {
+	entries, err := os.ReadDir(row.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		row.Skipped = "no tmp/ directory"
+		return
+	}
+	if err != nil {
+		row.Error = err.Error()
+		return
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		name := entry.Name()
+		if !isCommitArtifactName(name) {
+			continue
+		}
+		path := filepath.Join(row.Path, name)
+		info, infoErr := entry.Info()
+		if errors.Is(infoErr, fs.ErrNotExist) {
+			continue
+		}
+		if infoErr != nil {
+			row.Error = infoErr.Error()
+			row.Kept++
+			continue
+		}
+		size := measureEntry(row, path)
+		if !olderThan(info.ModTime(), pass.now, commitArtifactIdleAge) {
+			row.Kept++
+			continue
+		}
+		if pathNamedInArgv(pass.processes, filepath.Join("tmp", name)) {
+			row.Kept++
+			continue
+		}
+		removeLivenessEntry(ctx, row, pass, path, size)
+	}
+}
+
+// isCommitArtifactName answers whether name is a prepared commit script,
+// private index, or commit message file directly under tmp/.
+func isCommitArtifactName(name string) bool {
+	if strings.Contains(name, "approved") {
+		return false
+	}
+	if strings.HasPrefix(name, "commit-msg-") {
+		return strings.HasSuffix(name, ".txt")
+	}
+	if !strings.HasPrefix(name, "commit-") {
+		return false
+	}
+	if strings.HasSuffix(name, ".sh") {
+		return true
+	}
+	return strings.HasSuffix(name, ".index")
 }
 
 // pathNamedInArgv answers whether a running process names a path under the

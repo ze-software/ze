@@ -29,6 +29,13 @@ if [ -z "$_ze_text" ]; then
   echo "Write the message into that file, then run this script again." >&2
   exit 1
 fi
+_ze_msg_hash=$(git hash-object -- "$_ze_message")
+if [ "$_ze_msg_hash" != 'ee60aa24ffcb98bf12b45a08bd29a5ea3d383497' ]; then
+  echo 'ERROR: commit golden (commit: one golden create line) was not published, and HEAD is unchanged by it.' >&2
+  echo "Its message file $_ze_message changed on disk after this commit was prepared (expected ee60aa24ffcb98bf12b45a08bd29a5ea3d383497, got $_ze_msg_hash)." >&2
+  echo "Prepare the commit again with ./le commit create so every gate and trailer matches the message." >&2
+  exit 1
+fi
 _ze_status=0
 _ze_gpgsign=$(git config --type=bool --get commit.gpgsign) || _ze_status=$?
 if [ "$_ze_status" -gt 1 ]; then
@@ -131,7 +138,7 @@ done
 _ze_failed=
 # Point the shared index at what was committed, before any step that can fail. Nothing else in it is touched.
 _ze_waited=0
-until _ze_said=$({ git --literal-pathspecs ls-tree -z HEAD -- 'mine.txt' 'docs/listed.md' 'pkg/shared.txt' | git update-index -z --index-info && git update-index --force-remove -- 'gone.txt'; } 2>&1); do
+until _ze_said=$({ { printf '0 0000000000000000000000000000000000000000\t%s\0' 'mine.txt' 'docs/listed.md' 'pkg/shared.txt' 'gone.txt'; git --literal-pathspecs ls-tree -z HEAD -- 'mine.txt' 'docs/listed.md' 'pkg/shared.txt' 'gone.txt'; } | git update-index -z --index-info; } 2>&1); do
   case "$_ze_said" in
     *index.lock*)
       if [ "$_ze_waited" -lt 30 ]; then
@@ -147,8 +154,7 @@ until _ze_said=$({ git --literal-pathspecs ls-tree -z HEAD -- 'mine.txt' 'docs/l
   printf '%s\n' 'mine.txt' 'docs/listed.md' 'pkg/shared.txt' 'gone.txt' >&2
   echo "Any later commit in this script did not run." >&2
   printf 'Run this from %s once .git/index.lock is released:\n' "$PWD" >&2
-  echo 'git --literal-pathspecs ls-tree -z HEAD -- '"'"'mine.txt'"'"' '"'"'docs/listed.md'"'"' '"'"'pkg/shared.txt'"'"' | git update-index -z --index-info' >&2
-  echo 'git update-index --force-remove -- '"'"'gone.txt'"'"'' >&2
+  echo '{ printf '"'"'0 0000000000000000000000000000000000000000\t%s\0'"'"' '"'"'mine.txt'"'"' '"'"'docs/listed.md'"'"' '"'"'pkg/shared.txt'"'"' '"'"'gone.txt'"'"'; git --literal-pathspecs ls-tree -z HEAD -- '"'"'mine.txt'"'"' '"'"'docs/listed.md'"'"' '"'"'pkg/shared.txt'"'"' '"'"'gone.txt'"'"'; } | git update-index -z --index-info' >&2
   _ze_failed=1
   break
 done

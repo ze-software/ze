@@ -121,19 +121,19 @@ func TestGeneratedApprovalCleanupKeepsRenewedSameUnitVerdict(t *testing.T) {
 	}
 }
 
-// Goal: the first publication introducing native cleanup can run that cleanup
-// without waiting for a shared HEAD launcher to rebuild. Method: record the
-// actual rendered command's argv; a stale shared-helper control refuses ONLY
-// unnamed cleanup, while the selected named route dispatches the real Answer.
-// Removing the explicit named selector makes this unit fail after publication
-// at the stale-helper sentinel, leaving the exact used row unconsumed.
-func TestGeneratedApprovalCleanupUsesNamedLauncher(t *testing.T) {
+// Goal: post-publication approval cleanup runs through the default HEAD
+// launcher without a `--name` working-tree rebuild. Method: record the actual
+// rendered command's argv; a guard refuses any `--name` selector, while the
+// default route dispatches the real Answer. Re-introducing `--name` makes this
+// unit fail after publication at the named-selector sentinel, leaving the
+// exact used row unconsumed.
+func TestGeneratedApprovalCleanupUsesDefaultLauncher(t *testing.T) {
 	root := newLedgerRepository(t)
 	weakenLedgerTest(t, root, "pkg/one_test.go", "TestOne")
-	if _, err := testweakened.Approve(root, sessionOne, "pkg.TestOne", "actual named cleanup consumed verdict"); err != nil {
+	if _, err := testweakened.Approve(root, sessionOne, "pkg.TestOne", "actual default cleanup consumed verdict"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testweakened.Approve(root, sessionOne, "pkg.TestTwo", "actual named cleanup unrelated verdict"); err != nil {
+	if _, err := testweakened.Approve(root, sessionOne, "pkg.TestTwo", "actual default cleanup unrelated verdict"); err != nil {
 		t.Fatal(err)
 	}
 	bridge := filepath.Join(root, "native-approval-dispatch")
@@ -141,10 +141,10 @@ func TestGeneratedApprovalCleanupUsesNamedLauncher(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := filepath.Join(t.TempDir(), "actual-cleanup-argv")
-	stale := filepath.Join(t.TempDir(), "stale-unnamed-cleanup-reached")
+	namedSentinel := filepath.Join(t.TempDir(), "named-cleanup-reached")
 	guard := "#!/bin/bash\nprintf '%s\\0' \"$@\" >> " + shellQuote(record) + "\nprintf '\\n' >> " + shellQuote(record) + "\n" +
-		"if [ \"${1:-}\" = commit ] && [ \"${2:-}\" = approval ] && [ \"${3:-}\" = clean ]; then\n" +
-		"  : > " + shellQuote(stale) + "\n  exit 97\nfi\n" +
+		"if [ \"${1:-}\" = --name ]; then\n" +
+		"  : > " + shellQuote(namedSentinel) + "\n  exit 97\nfi\n" +
 		"exec " + shellQuote(bridge) + " \"$@\"\n"
 	writeCommitFixture(t, root, "le", guard)
 	if err := os.Chmod(filepath.Join(root, "le"), 0o700); err != nil { //nolint:gosec // owned executable test bridge
@@ -156,42 +156,44 @@ func TestGeneratedApprovalCleanupUsesNamedLauncher(t *testing.T) {
 	}
 	beforeHead := headOf(t, root)
 	output, runErr := runScript(t, root, prepared.Script)
-	if _, statErr := os.Stat(stale); statErr == nil {
+	if _, statErr := os.Stat(namedSentinel); statErr == nil {
 		if headOf(t, root) == beforeHead {
-			t.Fatalf("stale-cleanup control fired before actual publication:\n%s", output)
+			t.Fatalf("named-cleanup guard fired before actual publication:\n%s", output)
 		}
 		pending := readLedgerFile(t, root, testweakened.ApprovalPath(sessionOne))
-		if !strings.Contains(pending, "| pkg.TestOne | actual named cleanup consumed verdict |") {
-			t.Fatalf("stale-cleanup control unexpectedly consumed the captured row:\n%s", pending)
+		if !strings.Contains(pending, "| pkg.TestOne | actual default cleanup consumed verdict |") {
+			t.Fatalf("named-cleanup guard unexpectedly consumed the captured row:\n%s", pending)
 		}
-		if !strings.Contains(pending, "| pkg.TestTwo | actual named cleanup unrelated verdict |") {
-			t.Fatalf("stale-cleanup control lost the unrelated row:\n%s", pending)
+		if !strings.Contains(pending, "| pkg.TestTwo | actual default cleanup unrelated verdict |") {
+			t.Fatalf("named-cleanup guard lost the unrelated row:\n%s", pending)
 		}
-		t.Fatalf("generated cleanup reached the stale unnamed helper after publication; used rows remain pending: %v\n%s", runErr, output)
+		t.Fatalf("generated cleanup invoked --name instead of the default launcher after publication; used rows remain pending: %v\n%s", runErr, output)
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatal(statErr)
 	}
 	if runErr != nil {
-		t.Fatalf("named generated cleanup did not finish actual publication: %v\n%s", runErr, output)
+		t.Fatalf("default generated cleanup did not finish actual publication: %v\n%s", runErr, output)
 	}
 	if headOf(t, root) == beforeHead {
-		t.Fatal("named cleanup control never published its actual commit")
+		t.Fatal("default cleanup control never published its actual commit")
 	}
 	actual, err := os.ReadFile(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Join([]string{"--name", "commit-approval-" + sessionOne,
-		"commit", "approval", "clean", "kind", "weakening", "session", sessionOne}, "\x00") + "\x00"
+	want := strings.Join([]string{"commit", "approval", "clean", "kind", "weakening", "session", sessionOne}, "\x00") + "\x00"
 	if count := strings.Count(string(actual), want); count != 1 {
-		t.Fatalf("actual cleanup argv held the captured named selector %d times, want exactly once: %q", count, actual)
+		t.Fatalf("actual cleanup argv held the default cleanup command %d times, want exactly once: %q", count, actual)
+	}
+	if strings.Contains(string(actual), "--name\x00") {
+		t.Fatalf("actual cleanup argv unexpectedly passed --name: %q", actual)
 	}
 	after := readLedgerFile(t, root, testweakened.ApprovalPath(sessionOne))
 	if strings.Contains(after, "| pkg.TestOne |") {
-		t.Fatalf("actual named native cleanup retained its consumed row:\n%s", after)
+		t.Fatalf("actual default native cleanup retained its consumed row:\n%s", after)
 	}
-	if !strings.Contains(after, "| pkg.TestTwo | actual named cleanup unrelated verdict |") {
-		t.Fatalf("actual named native cleanup lost the unrelated row:\n%s", after)
+	if !strings.Contains(after, "| pkg.TestTwo | actual default cleanup unrelated verdict |") {
+		t.Fatalf("actual default native cleanup lost the unrelated row:\n%s", after)
 	}
 }
 

@@ -507,7 +507,7 @@ func TestTrimSkipsLivenessWithoutSessions(t *testing.T) {
 		now: now, scope: isolated, processes: noCLI, judge: judgeIn(t, root),
 		startedAt: func(int) time.Time { return time.Time{} }, remove: refusingRemove(t),
 	})
-	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore} {
+	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore, commitArtifactsStore} {
 		if got := rowNamed(t, rows, name).Skipped; got != isolated.Reason {
 			t.Errorf("%s row skipped = %q, want %q", name, got, isolated.Reason)
 		}
@@ -521,7 +521,7 @@ func TestTrimSkipsLivenessWithoutSessions(t *testing.T) {
 		now: now, scope: unknown, processes: noCLI, judge: judgeIn(t, root),
 		startedAt: func(int) time.Time { return time.Time{} }, remove: refusingRemove(t),
 	})
-	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore} {
+	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore, commitArtifactsStore} {
 		if got := rowNamed(t, errRows, name).Error; got != unknown.Reason {
 			t.Errorf("%s row error = %q, want %q", name, got, unknown.Reason)
 		}
@@ -538,7 +538,7 @@ func TestTrimSkipsLivenessWithoutSessions(t *testing.T) {
 	if got := rowNamed(t, report.Stores, checkoutCache); got.Skipped != "" || got.SizeBefore == 0 {
 		t.Errorf("checkout cache row = %+v, want it measured: the caches trim without host liveness", got)
 	}
-	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore} {
+	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore, commitArtifactsStore} {
 		if got := rowNamed(t, report.Stores, name).Skipped; got != isolated.Reason {
 			t.Errorf("trimStores %s row skipped = %q, want %q", name, got, isolated.Reason)
 		}
@@ -1289,6 +1289,7 @@ func TestTrimLivenessRunsUnderCodexAntigravityAndPlainShell(t *testing.T) {
 				agedBuild(t, filepath.Join(gotoolchain.BuildsDir(root), name), now, day)
 			}
 			agedFile(t, filepath.Join(root, "bin", "gomu"), now, day)
+			agedFile(t, filepath.Join(root, "tmp", "commit-01234567-a-abcdef.sh"), now, commitArtifactIdleAge+time.Hour)
 			dead := agedSessionDir(t, filepath.Join(root, "tmp", "session", "2026-01-01-dead"), now, day)
 			kept := filepath.Join(root, "tmp", "session", "2026-01-01-live")
 			agedDir(t, filepath.Join(kept, scratchSubdir, "testbin-pid-999999-old"), now, day)
@@ -1308,7 +1309,7 @@ func TestTrimLivenessRunsUnderCodexAntigravityAndPlainShell(t *testing.T) {
 				startedAt: func(int) time.Time { return time.Time{} },
 				remove:    recordingRemove(t, &removed),
 			})
-			for _, store := range []string{launcherStore, buildsStore, agentFilesStore, sessionStore, testbinStore} {
+			for _, store := range []string{launcherStore, buildsStore, agentFilesStore, commitArtifactsStore, sessionStore, testbinStore} {
 				row := rowNamed(t, rows, store)
 				if row.Skipped != "" || row.Error != "" || row.EntriesRemoved != 1 {
 					t.Errorf("%s row = %+v, want 1 removed and no skip/error", store, row)

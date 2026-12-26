@@ -87,6 +87,21 @@ func checkSnapshot(paths []string, listed string) ([]string, error) {
 	return entries, nil
 }
 
+// gitBlobHash computes the Git blob object ID of content without writing it to
+// the object database.
+func gitBlobHash(root, content string) (string, error) {
+	command := exec.CommandContext(context.Background(), "git", "hash-object", "--stdin") // #nosec G204 -- executable and arguments are closed constants.
+	command.Dir = root
+	command.Stdin = strings.NewReader(content)
+	var out, complaint bytes.Buffer
+	command.Stdout = &out
+	command.Stderr = &complaint
+	if err := command.Run(); err != nil {
+		return "", errors.New(strings.TrimSpace(complaint.String() + " " + err.Error()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
 // gitIndexOutput runs git over the private index at indexPath and answers what
 // it wrote to stdout.
 func gitIndexOutput(root, indexPath string, args ...string) (string, error) {

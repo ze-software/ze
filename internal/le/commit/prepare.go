@@ -459,11 +459,15 @@ func Create(root string, options *Options) (Prepared, error) {
 			return result, err
 		}
 	}
+	messageHash, err := gitBlobHash(root, message)
+	if err != nil {
+		return result, couldNotRun(fmt.Errorf("hash the prepared commit message: %w", err))
+	}
 	block := commitBlock{
 		Tag: tag, Subject: strings.TrimSpace(options.Subject), Paths: paths, Removed: removed,
 		Selected:     hunkPaths,
 		PreparedHead: preparedHead,
-		IndexEntries: entries, MessagePath: messagePath, ReviewCheck: reviewCheck,
+		IndexEntries: entries, MessagePath: messagePath, MessageHash: messageHash, ReviewCheck: reviewCheck,
 		ApprovalTargets:   result.RFCApprovals.targets,
 		OrdinaryApprovals: selectedOrdinaryApprovalTrailers(result.RFCApprovals, result.WeakeningApprovals.Trailers),
 		Approvals: []approvalPrune{

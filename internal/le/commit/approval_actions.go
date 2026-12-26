@@ -135,14 +135,12 @@ func (kind approvalKind) file(session string) rfc.ApprovalFile {
 }
 
 func approvalCleanCommand(kind approvalKind, session string, rows []string) string {
-	// Cleanup can be introduced by the commit that just published. A shared
-	// HEAD launcher can still serve its previous binary while rebuilding in
-	// the background, so this edge MUST select a synchronous working-tree build.
-	// The prepared eight-hex namespace is a safe, stable explicit build name.
-	// That build compiles the working tree, so it fails while a peer's
-	// uncommitted edit does not compile: renderApprovalPrune reports that
-	// failure after the shared-index repair, with this command to redo it.
-	prefix := [...]string{leLauncherPath, "--name", "commit-approval-" + session, area, actionApprovalCheck, approvalClean,
+	// Cleanup runs through the default HEAD launcher rather than a synchronous
+	// `--name` working-tree build: `commit approval clean` is already in HEAD,
+	// so invoking `./le` avoids rebuilding a ~105 MB binary on every commit
+	// that carries an approval and avoids failing when a peer's uncommitted
+	// edit does not compile.
+	prefix := [...]string{leLauncherPath, area, actionApprovalCheck, approvalClean,
 		approvalKindKeyword, kind.name(), keywordSession, session}
 	words := make([]string, 0, len(prefix)+2*len(rows))
 	words = append(words, prefix[:]...)

@@ -1746,6 +1746,7 @@ command still running from a superseded build keeps its file.
 | `builds` | `.previous-legacy/` | a build of this checkout's own platform exists |
 | `builds` | `.building/`, anything else | never: the launcher reclaims a lock whose owner died |
 | `agent-files` | any `bin/` entry but `le`, `le-*`, `le.*`, `ze*` and `builds`, in the Ze checkout only, whose `.gitignore` ignores `/bin/` | nothing in it (its newest mtime, the whole tree for a directory) was written for a day; a symbolic link is never removed |
+| `commit-artifacts` | regular files directly under `tmp/` matching `commit-*.sh`, `commit-*.index`, or `commit-msg-*.txt` (excluding approval files, directories, and symlinks) | the file is at least 7 days old and no running process names it in its argv |
 
 The `test-temp` row is the per-user Go temp base `~/.cache/zt` (see
 "Where a Go test keeps its temp dirs"). No session owns an entry, because every
