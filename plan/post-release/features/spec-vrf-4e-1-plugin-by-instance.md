@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | design |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | forwarding |
@@ -11,7 +11,7 @@
 | Depends | spec-vrf-4a-instance-base-and-static |
 | Phase | 4e-1 |
 | Handoff | - |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1374,3 +1374,16 @@ N-A: no RFC behavior changes.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-26 |
+| Checked at | `9d6f1a7174` |
+| Verdict | SUPERSEDED |
+| Ruling | `plan/records/ruling-vrf-single-process-protocols.md` (owner Option B2 ruling of 2026-12-25) |
+| Unwind completed | `spec-vrf-4e-0-unwind-plugin-copies.md` closed at `9d6f1a7174` (removed the Option A `instancekey` package, `fakecopy`, and all six Option A plugin-copy commits) |
+| Replacement | `plan/post-release/features/spec-vrf-4e-1-bgp-vrf-foundation.md` (Option B2 single-process multi-VRF BGP foundation) |
+
+Option A (per-VRF copies of built-in routing plugins) was superseded by Option B2 (`plan/records/ruling-vrf-single-process-protocols.md`), and all six Option A plugin-copy commits were unwound by `spec-vrf-4e-0-unwind-plugin-copies.md` at `9d6f1a7174`. The spec's status is cleared from `in-progress` to `design` with verdict `SUPERSEDED` so it no longer holds a WIP slot.
