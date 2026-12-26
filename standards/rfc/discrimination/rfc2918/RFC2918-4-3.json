@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918ConfigStaticRetainedForRefresh",
     "unit-sha": "93d9ac68daf07abd",
     "claim-sha": "08eef7c8adfedc90",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/ribout_entry.go::collectRibOutRoutes",
     "producer-sha": "abb974742b8fc713",
-    "break": "body of collectRibOutRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 328: \"routes = append(routes, route)\" -\u003e \"_ = route\""
   },
   {
     "rid": "RFC2918-4-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_InternalState",
     "unit-sha": "41f4a541c4ed58e4",
     "claim-sha": "365dcdddfa2cf2a0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_commands.go::sendRoutes",
-    "producer-sha": "711a1c52182d0708",
-    "break": "body of sendRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5b79b37718783c1a",
+    "break": "line 1003: \"err := r.sendReplay(context.Background(), target, input)\" -\u003e \"var err error; _, _ = target, input\""
   },
   {
     "rid": "RFC2918-4-3",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy",
     "unit-sha": "3d5fd674055a8df3",
     "claim-sha": "60d783732f3ab45a",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/egress_inject_filter.go::Reactor.exportFilterFromFacts",
-    "producer-sha": "98c30d70b1c50be7",
-    "break": "body of Reactor.exportFilterFromFacts replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/egress_inject_filter.go::exportFilterFromFactsGrouped",
+    "producer-sha": "acfa89a73dd8ac6f",
+    "break": "line 172: \"if !res.accept {\" -\u003e \"if res.accept {\""
   },
   {
     "rid": "RFC2918-4-3",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy",
     "unit-sha": "3d5fd674055a8df3",
     "claim-sha": "d5c5e5ac9e6743c2",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/egress_inject_filter.go::Reactor.exportFilterFromFacts",
-    "producer-sha": "98c30d70b1c50be7",
-    "break": "body of Reactor.exportFilterFromFacts replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/egress_inject_filter.go::exportFilterFromFactsGrouped",
+    "producer-sha": "acfa89a73dd8ac6f",
+    "break": "line 172: \"if !res.accept {\" -\u003e \"if !res.accept \u0026\u0026 false {\""
   },
   {
     "rid": "RFC2918-4-3",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRefreshSentFeedbackRetainsReplayOrigin",
     "unit-sha": "cecf84e938e623f1",
     "claim-sha": "c89ca1a7c20cd43b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_write.go::sendUpdateCounted",
-    "producer-sha": "df416e2a901c068a",
-    "break": "body of sendUpdateCounted replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "4d0dd231ea7c13cf",
+    "break": "line 1662: \"if replay.IsReplay() {\" -\u003e \"if replay.IsReplay() \u0026\u0026 false {\""
   },
   {
     "rid": "RFC2918-4-3",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer",
     "unit-sha": "cc7213c4e1dfb7db",
     "claim-sha": "19254e7d9a13cac1",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::ResendDirectAndConfiguredForPeer",
     "producer-sha": "dae6e8b336626fd7",
-    "break": "body of Reactor.ResendDirectAndConfiguredForPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 54: \"if !r.DeliveryGraph().PeerRIBFromDisabledAddr(peer.addrString) {\" -\u003e \"if r.DeliveryGraph().PeerRIBFromDisabledAddr(peer.addrString) {\""
   },
   {
     "rid": "RFC2918-4-3",
