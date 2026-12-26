@@ -2297,7 +2297,7 @@ under `reloadGen.mu` without ever acquiring `Server.txLock`:
 
 | Field | Meaning |
 |-------|---------|
-| `entries` | Newest-first array of reload records; each entry carries `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state` (`committed`, `aborted`, `rolled-back`, `no-op`), per-plugin `plugins` steps (`plugin`, `network-instance`, `verify-ms`, `apply-ms`, `rollback-ms`, `status`, `error`), and optional top-level `error`. A step has `network-instance` only for a copy of a plugin that serves a named network instance; every plugin serves the default one today, so no step has it yet. |
+| `entries` | Newest-first array of reload records; each entry carries `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state` (`committed`, `aborted`, `rolled-back`, `no-op`), per-plugin `plugins` steps (`plugin`, `verify-ms`, `apply-ms`, `rollback-ms`, `status`, `error`), and optional top-level `error`. |
 | `count` | Number of entries returned. |
 
 <!-- source: internal/component/plugin/server/reload_history.go -- ReloadRecord, ReloadPluginStep, ReloadTrace -->

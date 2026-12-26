@@ -2895,8 +2895,8 @@ repeating callbacks. Operation verify/apply/rollback/commit requests also carry
 `source-policy` is a separate lifecycle from shutdown drain and config completion.
 Stage 1 `source-policy-owner` declares retained source state; `source-policy`
 declares handler support. `OnSourcePolicy` sets both. A pure observer declares
-neither. The server's `CaptureSourcePolicyOwnersOf(keys)` finds each selected
-process by its network instance and its name, examines its registration, excludes observers and refuses any declared owner without
+neither. The server's `CaptureSourcePolicyOwnersOf(names)` finds each selected
+process by its name, examines its registration, excludes observers and refuses any declared owner without
 support before invoking anyone. Third-party state owners MUST declare ownership;
 a Go plugin with no handler sets `Registration.SourcePolicyOwner` itself. The
 refusal names the plugin, says it cannot remove the peer's routes when the

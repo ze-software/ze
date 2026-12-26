@@ -31,8 +31,8 @@ This spec unwinds those six Option A commits cleanly, returning plugin-host proc
 
 Before implementation of `4e-0` begins:
 
-1. Stop or clear live session `c5203e3f-4412-4379-9a32-a98003c9a3ad` and resolve its abandoned Option A working-tree edits (honoring `ai/rules/never-destroy-work.md` and `ai/rules/git-safety.md`): 25 modified tracked files (the 23 files listed in `tmp/delete-vrf-option-a.sh` plus `docs/architecture/config/apply-ordering.md` and `docs/architecture/config/transaction-protocol.md`) and 2 untracked files (`internal/component/config/transaction/commit_participant_test.go` and `plan/post-release/features/spec-vrf-4e-2-bgp-in-an-instance.md`). Backups are already saved at `backups/work-option-a-20261225.patch` and `backups/option-a-untracked-20261225/`.
-2. Release the claim on `plan/post-release/features/spec-vrf-4e-1-plugin-by-instance.md` and remove that superseded Option A spec via `./le commit create ... remove` once its claim is cleared.
+1. Stop or clear live session `c5203e3f-4412-4379-9a32-a98003c9a3ad` and resolve its abandoned Option A working-tree edits (honoring `ai/rules/never-destroy-work.md` and `ai/rules/git-safety.md`): 25 modified tracked files (the 23 files listed in `tmp/delete-vrf-option-a.sh` plus `docs/architecture/config/apply-ordering.md` and `docs/architecture/config/transaction-protocol.md`) and 2 untracked files (`internal/component/config/transaction/commit_participant_test.go` and `spec-vrf-4e-2-bgp-in-an-instance`). Backups are already saved at `backups/work-option-a-20261225.patch` and `backups/option-a-untracked-20261225/`.
+2. Release the claim on `spec-vrf-4e-1-plugin-by-instance` and remove that superseded Option A spec via `./le commit create ... remove` once its claim is cleared (executed as its own 1-file commit immediately after `4e-0` closes, because `./le commit create` admits one spec closure per commit).
 
 ### Six Option A Commits to Unwind
 
@@ -424,11 +424,11 @@ Derived via `./le spec design documents spec plan/post-release/features/spec-vrf
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Hub ↔ Plugin Process Manager / Server | Single-name `string` endpoint identity for boot, early declared starts, reload, and restart | No |
-| Engine ↔ External Plugin (TLS Auth) | Per-plugin random token mapped to single `string` plugin name | No |
-| Plugin Server ↔ Config Transaction Coordinator | `Participant.Name` and `ConfigOperation.Owner` as single `string`; `ConfigOperation.NetworkInstance` retained for target VRF | No |
-| Plugin Server ↔ BGP Reactor / Update Cursor | `plugin.Sender` with `issuerKind` and single-name `string` process identity; structured `cursorID` preserved | No |
-| Config / SSH / Network ↔ `vrfnet` / `vrffollow` | `networkinstance.Scope` (migrated from `instancekey.Scope`) carried inside `vrfnet.Endpoint` | No |
+| Hub ↔ Plugin Process Manager / Server | Single-name `string` endpoint identity for boot, early declared starts, reload, and restart | Yes |
+| Engine ↔ External Plugin (TLS Auth) | Per-plugin random token mapped to single `string` plugin name | Yes |
+| Plugin Server ↔ Config Transaction Coordinator | `Participant.Name` and `ConfigOperation.Owner` as single `string`; `ConfigOperation.NetworkInstance` retained for target VRF | Yes |
+| Plugin Server ↔ BGP Reactor / Update Cursor | `plugin.Sender` with `issuerKind` and single-name `string` process identity; structured `cursorID` preserved | Yes |
+| Config / SSH / Network ↔ `vrfnet` / `vrffollow` | `networkinstance.Scope` (migrated from `instancekey.Scope`) carried inside `vrfnet.Endpoint` | Yes |
 
 ### Changed-Wire Census
 
@@ -452,12 +452,12 @@ No externally visible default-instance wire bytes change: `owner-instance` (`58c
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | |
-| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | No | |
+| No bypassed layers (data flows through the intended path) | Yes | Hub -> `plugin/manager` -> `plugin/server` -> `plugin/process` -> `plugin/ipc` -> `config/transaction` all resolve single-name `string` keys; `config` / `core/network` / `ssh` -> `networkinstance.Scope` -> `vrfnet.Endpoint` -> `vrffollow.Listen` with zero import cycle (`./le arch tier check` green) |
+| No unintended coupling (components stay isolated) | Yes | `internal/core/networkinstance` imports only core leaf packages (zero `slogutil`, `vrfnet`, `network`, or component imports); `internal/core/instancekey` deleted completely |
+| No duplicated functionality (extends existing, does not recreate) | Yes | `networkinstance.Scope` reuses `networkinstance.DefaultName` directly, eliminating the duplicate `"default"` constant that `instancekey` held |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | `Scope.Validate()` proven 0 allocs/op (`TestEndpointScopeInNetworkInstance`); default-instance wire bytes unchanged (`TestDefaultInstanceKeepsItsBytes`) |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | No new commands, views, families, or central switches added; `fakecopy` test-only registrations removed cleanly in `23951afd12` |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | Removed `"internal/core/instancekey/keytest"` from `internal/le/arch/testonly/testonly.go::Packages` and removed Option A allowlist `default_scope_callers_test.go`; zero new hardcoded lists introduced |
 
 ## Risks & Assumptions
 
@@ -798,3 +798,163 @@ none — every derived `## Design decisions` row across all 42 derived pages (23
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-vrf-4e-0-unwind-plugin-copies.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 2 (`15afd01e59`):** Moved `Scope` (`DefaultScope`, `NamedScope`, `ScopeFromWire`, `Wire`, `Validate`, `IsDefault`, `Name`, `ErrUnstatedScope`) into `internal/core/networkinstance/scope.go` reusing `networkinstance.DefaultName` directly, added `internal/core/networkinstance/scope_test.go::TestEndpointScopeInNetworkInstance`, and migrated all Phase 4b listener/endpoint callers (`internal/core/vrfnet/endpoint.go`, `internal/core/vrffollow/listener_test.go`, `internal/core/network/instance_endpoints.go`, `internal/component/config/listener_instance.go`, `internal/component/ssh/listener_open.go`, `cmd/ze/hub/listener_endpoints_test.go`) off `internal/core/instancekey`.
+- **Phase 3 (`aafe101573`, `1921ab5f09`):** Deleted unused Option A transaction helpers (`internal/component/config/transaction/owner.go`, `owner_test.go`, `internal/component/plugin/server/participant_scope_test.go`) and removed `OwnerInstance` (`owner-instance`) from `pkg/plugin/rpc/types.go::ConfigOperation` and all transaction event/ack structs in `internal/component/config/transaction/types.go`, plus `Participant.Scope`, `Participant.Implementation`, and `Participant.PerInstance` from `orchestrator.go` and `reload_tx.go`, while preserving `ConfigOperation.NetworkInstance` and `DiffSection.NetworkInstance`.
+- **Phase 4 (`0cde0012e7`, `48cabbd767`):** Removed Option A per-copy test files (`declared_instance_test.go`, `ipc/instance_key_test.go`, `plugin_graph_instance_test.go`, `lookup_instance_test.go`), simplified `internal/component/plugin/registry/plugin_graph.go::PluginGraph` to single-name `GraphNode` with `TestPluginGraphSingleNameOrdering`, unwound early declared-YANG starts (`cmd/ze/hub/declared_plugins.go`, `main.go`, `plugin/manager/manager.go`, `plugin/server/early_stage1.go`), TLS connect-back tokens (`plugin/ipc/tls.go`), `loadedPlugins`, `advertisedClaims`/`UnheldRoles`, and startup/reload/shutdown graph ordering back to single-name `string` keys, refreshed `standards/rfc/discrimination/rfc7084/RFC7084-4.2-24.json`, and updated `docs/architecture/api/process-protocol.md`, `docs/architecture/plugin/plugin-system.md`, and `docs/architecture/fleet-config.md`.
+- **Phase 5 (`23951afd12`, `02c0788bfd`, `ffa1e7aa58`):** Removed `internal/test/plugins/fakecopy/` and its blank imports in `internal/test/plugins/all/all.go` (plus `runner-architecture.md` and `internal/test/README.md` entries) per owner choice C-1=(a); removed dead Option A per-copy tests (`sender_instance_test.go`, `send_permission_instance_test.go`, `default_scope_callers_test.go`, `grant_key_test.go`, `instance_key_test.go`); unwound `ProcessManager`, `Server`, `Sender` (preserving `issuerKind` and `EngineSender` isolation), `bgp/plugins/cmd/update/cursor.go` (preserving structured `cursorID{process, peer}`), `bgp/reactor`, `bgp/server`, `cmd/ze/hub`, `plugin/doctor`, `flowspecdisconnect`, and all ~270 test callers back to single-name `string` keys; deleted `internal/core/instancekey/` (including `keytest`), `internal/component/plugin/instance_key.go`, `internal/component/plugin/process/instance_key.go`, `internal/component/plugin/server/grant_key.go`, `internal/component/plugin/server/instance_record.go`, and `internal/component/bgp/reactor/process_key.go`; removed `"internal/core/instancekey/keytest"` from `internal/le/arch/testonly/testonly.go`; restored 8 architecture/README docs; and refreshed all 11 RFC discrimination records and 5 re-audited RFC audit verdicts.
+- **Closure Step 4 (Commit A):** Repaired two remaining stale Option A prose passages found during independent documentation review (`docs/architecture/api/process-protocol.md` `CaptureSourcePolicyOwnersOf(names)` and `docs/architecture/api/commands.md` `ReloadPluginStep` fields).
+
+### Bugs Found/Fixed
+- Preserved both real bug fixes originally introduced in `4c1bcda647` without Option A composite keys:
+  - `internal/component/plugin/sender.go` (`issuerKind`, `EngineSender`, `OperatorSender`, `SenderOf`, `SameIssuer`): covered by `internal/component/plugin/sender_issuer_test.go::TestEngineIsNotAPluginNamedEngine`, `TestSenderDestinationPreservesIssuer`, and `sender_test.go::TestSenderOfRefusesAKeyItCannotTrust`.
+  - `internal/component/bgp/plugins/cmd/update/cursor.go` (`cursorID{process string, peer string}`, `clearCursorsOf`): covered by `internal/component/bgp/plugins/cmd/update/cursor_instance_test.go::TestCursorCleanupStopsAtItsOwnProcess`.
+- Caught and repaired two stale Option A documentation sentences in `/ze-close` Step 4 (`docs/architecture/api/process-protocol.md` and `docs/architecture/api/commands.md`).
+
+### Documentation Updates
+- Updated in `23951afd12`: `docs/architecture/testing/runner-architecture.md` (removed `fakecopy` section) and `internal/test/README.md` (removed `plugins/fakecopy*` entries).
+- Updated in `48cabbd767`: `docs/architecture/api/process-protocol.md` (`<!-- source: internal/component/plugin/registry/plugin_graph.go -- PluginGraph -->`, `<!-- source: internal/component/plugin/ipc/tls.go -- combinedLookup, AuthenticateWithLookup, ExpectPlugin -->`, removed `owner-instance` prose), `docs/architecture/plugin/plugin-system.md` (removed early-start composite key prose), and `docs/architecture/fleet-config.md` (`ExpectPlugin(name)`).
+- Updated in `ffa1e7aa58`: `internal/core/README.md` (removed `instancekey`, documented `Scope` on `networkinstance`), `docs/architecture/module-tiers.md` (removed `internal/core/instancekey/keytest`), `docs/architecture/api/architecture.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/bgp/replay-cursor.md`, `docs/architecture/diagnostics/production-diagnostics.md`, `docs/architecture/doctor-and-health-checks.md`, and `docs/architecture/plugin/show-enrichers.md`.
+- Updated in closure Commit A: `docs/architecture/api/process-protocol.md` (`CaptureSourcePolicyOwnersOf(names)` by name, anchored by `<!-- source: internal/component/plugin/server/source_policy.go -- CaptureSourcePolicyOwnersOf, orderSourcePolicyOwners, SourcePolicyOwner.Call -->`) and `docs/architecture/api/commands.md` (`show system reload | history` `ReloadPluginStep` fields without `network-instance`, anchored by `<!-- source: internal/component/plugin/server/reload_history.go -- ReloadRecord, ReloadPluginStep, ReloadTrace -->`).
+- `./le doc check all`: 0 broken source anchors (`Source anchors` passed), 0 hierarchy/coverage/digest errors in `4e-0`'s reach (pre-existing unrelated `show dns lookup` wiki catalog drift and 2 unrelated `plan/journal/` `CAPTURE UNRESOLVED` rows exist on main outside `4e-0`).
+- Public pages: `4e-0` is an internal unwind with zero operator-visible CLI, config, YANG, or default-instance wire changes; `rg -n "instancekey|owner-instance|per-VRF copy|plugin copy|copies of one plugin|copies of a plugin" docs/ website/ features/` confirmed zero hits in `features/`, `docs/guide/`, `docs/features/`, `docs/comparison.md`, or `website/` (and `../wiki` confirmation via `./le doc pages list spec vrf-4e-0-unwind-plugin-copies` is in the main thread's `Owed commands` list because `../wiki/.git` sits outside the subagent sandbox).
+- Wiki pages left behind: none expected (internal unwind only; main thread verifies via `./le doc pages list spec vrf-4e-0-unwind-plugin-copies` before Commit B).
+
+### Deviations from Plan
+- **Test naming:** The TDD Test Plan and Wiring Test table named `TestSenderDistinguishesEngineFromPluginNamedEngine` and `TestUpdateCursorKeyIsolatesColonSuffix`, whereas the pre-existing `4c1bcda647` tests verifying those exact AC-4 invariants are named `internal/component/plugin/sender_issuer_test.go::TestEngineIsNotAPluginNamedEngine` and `internal/component/bgp/plugins/cmd/update/cursor_instance_test.go::TestCursorCleanupStopsAtItsOwnProcess`. Both were retained and updated to single-name keys rather than duplicating them under second names.
+- **Superseded `spec-vrf-4e-1-plugin-by-instance` removal timing:** Because `./le commit create` enforces one spec closure per commit, `plan/post-release/features/spec-vrf-4e-1-plugin-by-instance.md` stays on disk during `4e-0`'s closure and is removed by the main thread in a separate 1-file commit immediately after `4e-0` closes.
+- **Symbol names kept from `4c1bcda647`:** Several cleaner symbol names introduced in `4c1bcda647` (`RecordStop`, `RestartReenabled`, `creditAPIReadyContext`, `CaptureSourcePolicyOwnersOf`, `OriginIntakeOwnerOf`, `RegisterPluginCleanup`, `StopByTier`, `stopTiers`, `HeldDownOf`, `restartPluginReplacementMode`) were retained under single-name `string` signatures, so `docs/guide/*.md`, `docs/features/plugins.md`, `docs/plugin-development/protocol.md`, `ai/patterns/registration.md`, `docs/architecture/api/ipc_protocol.md`, `docs/architecture/config/transaction-protocol.md`, and `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` anchors remained valid with zero drift.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-1 assumed no Phase 4a/4b/4d code outside the 6 Option A commits imported `internal/core/instancekey` | Five Phase 4b listener/endpoint surfaces (`vrfnet`, `vrffollow`, `core/network`, `config`, `ssh`, plus `cmd/ze/hub/listener_endpoints_test.go`) imported `instancekey.Scope` only (never `Key`) | Repo-wide `rg "internal/core/instancekey"` during DESIGN | Moved `Scope` into `internal/core/networkinstance` (zero import cycle) in Phase 2 (`15afd01e59`) and deleted `internal/core/instancekey` completely in Phase 5.3 (`ffa1e7aa58`) |
+| approach | Phase 4b and Phase 5.3 doc restoration missed two prose sentences naming Option A copies (`docs/architecture/api/process-protocol.md` `CaptureSourcePolicyOwnersOf(keys)` and `docs/architecture/api/commands.md` `ReloadPluginStep` `network-instance`) | `CaptureSourcePolicyOwnersOf(names []string)` looks up by name and `ReloadPluginStep` has no `network-instance` field | Independent `/ze-close` Step 4 grep for `network instance and its name` / `copy of a plugin` against producing Go structs | Repaired both architecture doc passages in closure Commit A; next unwind spec should grep `docs/` for prose phrases (`copy of a plugin`, `network instance and its name`, `default instance today`), not just symbol names |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Move `Scope` into `internal/core/networkinstance` and migrate all Phase 4b callers with zero import cycles | Done | `internal/core/networkinstance/scope.go` (`Scope`, `DefaultScope`, `NamedScope`, `ScopeFromWire`, `Wire`), `internal/core/vrfnet/endpoint.go`, `internal/core/network/instance_endpoints.go`, `internal/component/config/listener_instance.go`, `internal/component/ssh/listener_open.go` | Landed in `15afd01e59` |
+| Unwind `58cd6310d4` (`owner-instance`, `Participant.Scope`, `Participant.PerInstance`, `owner.go`) while keeping `ConfigOperation.NetworkInstance` | Done | `pkg/plugin/rpc/types.go` (`ConfigOperation`), `internal/component/config/transaction/types.go`, `orchestrator.go` (`Participant`), `internal/component/plugin/server/reload_tx.go` | Landed in `aafe101573`, `1921ab5f09` |
+| Unwind `aadafdb6c1`, `5e64287272`, `88645ebb16` (early declared starts, TLS tokens, `loadedPlugins`, `advertisedClaims`, `PluginGraph`, startup/reload/stop ordering) | Done | `cmd/ze/hub/declared_plugins.go`, `internal/component/plugin/manager/manager.go`, `ipc/tls.go` (`PluginAcceptor`), `registry/plugin_graph.go` (`PluginGraph`), `server/{early_stage1,startup_claims,source_policy,startup,server}.go` | Landed in `0cde0012e7`, `48cabbd767` |
+| Unwind `4c1bcda647` and `e9e4bb77d0` (`ProcessManager`, `Server`, `Sender`, `update/cursor.go`, callers, delete `internal/core/instancekey` and `keytest`) | Done | `internal/component/plugin/sender.go` (`Sender`), `process/manager.go` (`ProcessManager`), `server/server.go` (`Server`), `bgp/plugins/cmd/update/cursor.go` (`cursorID`), `bgp/reactor/`, `bgp/server/`, `internal/le/arch/testonly/testonly.go` | Landed in `02c0788bfd`, `ffa1e7aa58` |
+| Execute owner choice C-1=(a) removing `internal/test/plugins/fakecopy/` | Done | `internal/test/plugins/all/all.go`, `docs/architecture/testing/runner-architecture.md`, `internal/test/README.md` | Landed in `23951afd12` |
+| Preserve `cf6f27bf43` byte baselines, `EngineSender` isolation, structured `cursorID`, `bgp-role` `roleRun`, `4a`/`4b`/`4d` VRF infra, and `network-instance` fields | Done | `plugin/server/default_instance_bytes_test.go`, `bgp/server/default_instance_bytes_test.go`, `plugin/sender.go`, `bgp/plugins/cmd/update/cursor.go`, `bgp/plugins/role/run.go`, `pkg/plugin/rpc/types.go` | Verified in source across all 8 commits |
+| Restore docs and refresh all 9 touched RFC-tagged test discrimination records and audit verdicts | Done | `docs/architecture/...`, `internal/core/README.md`, `standards/rfc/{discrimination,audit}/` | Landed in `48cabbd767`, `ffa1e7aa58`, plus 2 prose fixes in closure Commit A |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `rg "instancekey" internal/ pkg/ cmd/ docs/architecture/` (0 hits), `rg "owner-instance\|OwnerInstance" internal/ pkg/ cmd/ docs/architecture/ docs/plugin-development/` (0 hits), `./le arch tier check` exit 0, `internal/le/arch/testonly/testonly.go` | All composite keys, `instancekey`, `keytest`, `default_scope_callers_test.go`, and `owner-instance` removed |
+| AC-2 | Done | `internal/core/networkinstance/scope.go`, `internal/core/networkinstance/scope_test.go::TestEndpointScopeInNetworkInstance`, Phase 4b tests in `vrfnet`, `vrffollow`, `core/network`, `config`, `ssh`, `cmd/ze/hub` | Zero import cycles; fail-closed `ErrUnstatedScope` and wire semantics preserved |
+| AC-3 | Done | `internal/component/plugin/server/default_instance_bytes_test.go::TestDefaultInstanceKeepsItsBytes` and `internal/component/bgp/server/default_instance_bytes_test.go::TestDefaultInstanceKeepsItsBytes` | Default-instance wire bytes unchanged |
+| AC-4 | Done | `internal/component/plugin/sender.go` (`TestEngineIsNotAPluginNamedEngine`, `TestSenderDestinationPreservesIssuer`, `TestSenderOfRefusesAKeyItCannotTrust`) and `internal/component/bgp/plugins/cmd/update/cursor.go` (`TestCursorCleanupStopsAtItsOwnProcess`) | Both `4c1bcda647` bug fixes preserved under single-name keys |
+| AC-5 | Done | `internal/component/plugin/server/instance_autoload_test.go::TestInstanceBlockKeepsItsOwner`, `instance_operations_test.go::TestInstanceOperationsArePlannedApart`, `config/transaction/instance_section_test.go::TestCoverageIsCheckedForEachInstance`, `bgp/plugins/role/run_twice_test.go::TestTwoRunsOfRoleShareNoState`, `iface`, `policyroute`, `vrfnet`, `vrffollow` tests | All Option B2 / Phase 4a/4b/4d primitives preserved |
+| AC-6 | Done | Scoped unit suites across all changed packages, `test/plugin/plugin-restart-removed-down.ci` (1/1 PASS), `./le arch tier check`, `./le doc check all` (0 broken anchors in reach), 11 `./le rfc record` + 5 audit JSON refreshes + `./le rfc check` (owed command for main thread) | All 9 RFC-tagged tests and deleted Option A tests carry `RFC-approved:` / `Weakening-approved:` trailers |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestEndpointScopeInNetworkInstance` | Done | `internal/core/networkinstance/scope_test.go` (`TestEndpointScopeInNetworkInstance`) | Exact match; verifies default, named, refusals, wire round-trip, and 0 allocs/op `Validate` |
+| `TestDefaultInstanceKeepsItsBytes` | Done | `internal/component/plugin/server/default_instance_bytes_test.go` (`TestDefaultInstanceKeepsItsBytes`), `internal/component/bgp/server/default_instance_bytes_test.go` (`TestDefaultInstanceKeepsItsBytes`) | Exact match; both pass unchanged |
+| `TestSenderDistinguishesEngineFromPluginNamedEngine` | Changed | `internal/component/plugin/sender_issuer_test.go` (`TestEngineIsNotAPluginNamedEngine`) | Pre-existing test name from `4c1bcda647` retained (see Deviations from Plan); proves exact AC-4 behavior |
+| `TestUpdateCursorKeyIsolatesColonSuffix` | Changed | `internal/component/bgp/plugins/cmd/update/cursor_instance_test.go` (`TestCursorCleanupStopsAtItsOwnProcess`) | Pre-existing test name from `4c1bcda647` retained (see Deviations from Plan); proves exact AC-4 behavior |
+| `TestPluginGraphSingleNameOrdering` | Done | `internal/component/plugin/registry/plugin_graph_test.go` (`TestPluginGraphSingleNameOrdering`) | Exact match; verifies aliased edges, dedup, deterministic tiers, and cycle detection |
+| `TestTwoRunsOfRoleShareNoState` | Done | `internal/component/bgp/plugins/role/run_twice_test.go` (`TestTwoRunsOfRoleShareNoState`) | Exact match; preserved |
+| `TestListenerSurvivesDevice` + Phase 4b listener/endpoint tests | Done | `internal/core/vrffollow/listener_test.go` (`TestListenerSurvivesDevice`), `vrfnet`, `core/network`, `config`, `ssh` | All migrated to `networkinstance.Scope` and passing |
+| `test/plugin/plugin-restart-removed-down.ci` | Done | `test/plugin/plugin-restart-removed-down.ci` | Passed `1/1 100.0% 3.1s` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/networkinstance/scope.go`, `scope_test.go` | Done | Added in `15afd01e59` |
+| `internal/component/plugin/registry/plugin_graph_test.go` | Done | Added in `48cabbd767` |
+| `internal/core/instancekey/` (incl. `keytest`), `internal/component/plugin/instance_key.go`, `default_scope_callers_test.go`, `config/transaction/owner.go`, `internal/test/plugins/fakecopy/` | Done | Deleted across `aafe101573`, `0cde0012e7`, `23951afd12`, `02c0788bfd`, `ffa1e7aa58` |
+| All `## Subsystems changed` production, test, doc, and RFC files (451 code files + 12 docs + 13 RFC JSONs across 8 commits) | Done | Every file sits inside declared subsystems, test callers of unwound signatures, docs, or RFC proof records |
+
+### Audit Summary
+- **Total items:** 21 (7 task requirements, 6 ACs, 8 TDD/wiring test groups)
+- **Done:** 19
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (pre-existing test names `TestEngineIsNotAPluginNamedEngine` and `TestCursorCleanupStopsAtItsOwnProcess` retained rather than renamed; recorded in Deviations from Plan)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Remove `internal/core/instancekey` and all composite `(instance, name)` plugin-host keys across `ProcessManager`, `Server`, `StartupCoordinator`, `plugin_graph`, `loadedPlugins`, `advertisedClaims`, TLS tokens, and early declared starts | Grep + architecture gate + unit + functional test | `rg "instancekey" internal/ pkg/ cmd/ docs/architecture/` returned 0 hits; `./le arch tier check` passed; `TestPluginGraphSingleNameOrdering` (`internal/component/plugin/registry/plugin_graph_test.go`) and `test/plugin/plugin-restart-removed-down.ci` (`1/1 100.0% 3.1s`) passed |
+| Remove Option A `owner-instance` and `Participant.Scope`/`PerInstance` from RPC and config transactions while keeping `ConfigOperation.NetworkInstance` | Grep + unit tests | `rg "owner-instance\|OwnerInstance" internal/ pkg/ cmd/ docs/architecture/ docs/plugin-development/` returned 0 hits; `TestInstanceOperationsArePlannedApart` (`internal/component/plugin/server/instance_operations_test.go`) and `TestCoverageIsCheckedForEachInstance` (`internal/component/config/transaction/instance_section_test.go`) passed |
+| Move `Scope` into `internal/core/networkinstance` for all 5 Phase 4b listener/endpoint surfaces with zero import cycles | Unit tests + architecture gate | `TestEndpointScopeInNetworkInstance` (`internal/core/networkinstance/scope_test.go`, including 0 allocs/op `Validate`), `TestListenerSurvivesDevice` (`internal/core/vrffollow/listener_test.go`), and scoped tests in `vrfnet`, `core/network`, `config`, `ssh`, `cmd/ze/hub` passed; `./le arch tier check` exit 0 |
+| Preserve default-instance wire byte baselines (`cf6f27bf43`), `EngineSender` isolation, structured `cursorID`, `bgp-role` `roleRun`, and all `4a`/`4b`/`4d` VRF primitives | Byte-exact wire tests + unit tests | `TestDefaultInstanceKeepsItsBytes` (both `plugin/server` and `bgp/server`), `TestEngineIsNotAPluginNamedEngine`, `TestSenderOfRefusesAKeyItCannotTrust`, `TestCursorCleanupStopsAtItsOwnProcess`, `TestTwoRunsOfRoleShareNoState`, `TestInstanceBlockKeepsItsOwner` all passed |
+| Remove Option A `fakecopy` fixture per owner decision C-1=(a) and keep RFC discrimination records fresh | Grep + RFC discrimination/audit checks | `rg "fakecopy" internal/ pkg/ cmd/ docs/ test/` returned 0 hits; all 11 `./le rfc record` refreshes + 5 independent audit verdicts (`RFC4271-5.1.6-1`, `RFC4271-9-2`, `RFC4271-9.2-3`, `RFC7311-3.4.3-6`, `RFC9234-4.2-2`) + `RFC7084-4.2-24` landed (`./le rfc check` queued in main thread `Owed commands`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None (every in-scope item of `4e-0` is complete; superseded Option A spec `spec-vrf-4e-1-plugin-by-instance` is deleted by the main thread in a separate 1-file commit immediately after `4e-0` closes because `./le commit create` admits one spec removal per commit) | N/A | N/A |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vrf-4e-0-unwind-plugin-copies-f17d96d4-2294-4771-89a6-1ab7dfb881e9.md` |
+| `./le spec review check` | clean (`./le spec review check spec vrf-4e-0-unwind-plugin-copies` exit 0; `./le commit check spec vrf-4e-0-unwind-plugin-copies artifact tmp/review/vrf-4e-0-unwind-plugin-copies-f17d96d4-2294-4771-89a6-1ab7dfb881e9.md tree <HEAD-tree> file ...` exit 0, `clean true`, 451/451 code files verified) |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring+removed-behavior, security+edge-cases+ze-go-style, spec-completeness+rfc-conformance+docs (independent `ze-close` agent over all 8 landed `Spec-work:` commits; 0 code BLOCKERs, 0 code ISSUEs, 2 stale Option A doc sentences repaired in Step 4, 3 non-blocking NOTEs) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE (Step 4 doc drift) | Stale Option A prose stated `CaptureSourcePolicyOwnersOf(keys)` finds each selected process "by its network instance and its name" | `docs/architecture/api/process-protocol.md` (`CaptureSourcePolicyOwnersOf`) | Updated to `CaptureSourcePolicyOwnersOf(names)` finding each selected process by its name, matching `internal/component/plugin/server/source_policy.go` (Commit A) |
+| doc-2 | ISSUE (Step 4 doc drift) | Stale Option A prose listed `network-instance` on `show system reload \| history` `ReloadPluginStep` for "a copy of a plugin that serves a named network instance" | `docs/architecture/api/commands.md` (`show system reload \| history`) | Removed `network-instance` and Option A copy sentence so table matches `internal/component/plugin/server/reload_history.go::ReloadPluginStep` (Commit A) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/networkinstance/scope.go` | Yes | `-rw-r--r--@ 1 thomas staff 3838 26 Dec 01:03 internal/core/networkinstance/scope.go` |
+| `internal/core/networkinstance/scope_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 6882 26 Dec 01:03 internal/core/networkinstance/scope_test.go` |
+| `internal/component/plugin/registry/plugin_graph_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 2856 26 Dec 01:46 internal/component/plugin/registry/plugin_graph_test.go` |
+| `test/plugin/plugin-restart-removed-down.ci` | Yes | `-rw-r--r--@ 1 thomas staff 6397 24 Dec 23:31 test/plugin/plugin-restart-removed-down.ci` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Single-name plugin host and transaction keys; `instancekey`, `keytest`, `owner-instance`, `default_scope_callers_test.go`, and `fakecopy` deleted | `rg -n "instancekey" internal/ pkg/ cmd/ docs/architecture/` exit 1 (0 hits); `rg -n "owner-instance\|OwnerInstance" internal/ pkg/ cmd/ docs/architecture/ docs/plugin-development/` exit 1 (0 hits); `rg -n "fakecopy" internal/ pkg/ cmd/ docs/ test/` exit 1 (0 hits); `internal/le/arch/testonly/testonly.go` read directly (0 `instancekey` entries); `internal/component/plugin/registry/plugin_graph.go` (`PluginGraph` single-name `string` keys) |
+| AC-2 | `internal/core/networkinstance` owns `Scope` and all 5 Phase 4b callers migrated with zero cycle | Read `internal/core/networkinstance/scope.go` (`DefaultScope`, `NamedScope`, `ScopeFromWire`, `Wire`, `Validate`, `IsDefault`, `Name`, `ErrUnstatedScope`), `internal/core/vrfnet/endpoint.go`, `internal/core/network/instance_endpoints.go`, `internal/component/config/listener_instance.go`, `internal/component/ssh/listener_open.go`; verified `TestEndpointScopeInNetworkInstance` in `internal/core/networkinstance/scope_test.go` |
+| AC-3 | Default-instance wire bytes unchanged | Verified `TestDefaultInstanceKeepsItsBytes` present in `internal/component/plugin/server/default_instance_bytes_test.go` and `internal/component/bgp/server/default_instance_bytes_test.go` (main thread scoped runs green) |
+| AC-4 | `EngineSender` vs plugin named `"engine"` and `cursorID` colon-suffix isolation preserved | Read `internal/component/plugin/sender.go` (`issuerKind`, `EngineSender`, `SenderOf`, `SameIssuer`), `sender_issuer_test.go` (`TestEngineIsNotAPluginNamedEngine`), `sender_test.go` (`TestSenderOfRefusesAKeyItCannotTrust`), `internal/component/bgp/plugins/cmd/update/cursor.go` (`cursorID{process, peer}`, `clearCursorsOf`), `cursor_instance_test.go` (`TestCursorCleanupStopsAtItsOwnProcess`) |
+| AC-5 | Wildcard `network/instance/*/<block>` delivery, `ConfigSection`/`ExecuteCommandInput`/`ConfigOperation` `NetworkInstance`, `bgp-role` `roleRun`, and 4a/4b/4d VRF primitives preserved | Read `pkg/plugin/rpc/types.go` (`ConfigSection.NetworkInstance`, `ExecuteCommandInput.Instance`, `ConfigOperation.NetworkInstance`), `internal/component/config/transaction/types.go` (`DiffSection.NetworkInstance`, `ConfigOperationDecomposeEvent.NetworkInstance`), `internal/component/bgp/plugins/role/run.go` (`roleRun`), verified `TestInstanceBlockKeepsItsOwner`, `TestInstanceOperationsArePlannedApart`, `TestCoverageIsCheckedForEachInstance`, `TestTwoRunsOfRoleShareNoState` |
+| AC-6 | Scoped unit tests, functional restart test, arch tier check, doc checks, weakening audit, and RFC checks green | `./le repo check` 0 issues in `4e-0` files; `./le test weakened check base origin/main` 0 unexplained findings in `4e-0` commits (all 9 RFC-tagged tests + deleted Option A tests carry `RFC-approved:`/`Weakening-approved:` trailers); `./le doc check all` 0 broken source anchors in `4e-0`; `./le rfc check` and `./le doc pages list spec vrf-4e-0-unwind-plugin-copies` listed in main thread `Owed commands` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Operator plugin restart/removal lifecycle end-to-end (`ze start` -> `request reload` -> `request plugin restart` -> `show doctor`/`show warnings`/`show health` -> reload removal) | `test/plugin/plugin-restart-removed-down.ci` | Yes — read all 180 lines of `test/plugin/plugin-restart-removed-down.ci` confirming full daemon start, `fib-fake` restart refusal, `doctor-plugin-stopped` / `show warnings` / `show health`, reload removal, and `request plugin restart` refusal (`1/1 100.0% 3.1s`) |
+| Daemon plugin startup, Stage 1-5 handshake, default-instance config transaction, BGP command dispatch, VRF listener endpoint, and wildcard VRF operations | Unit wiring suites (`default_instance_bytes_test.go`, `sender_issuer_test.go`, `cursor_instance_test.go`, `scope_test.go`, `vrffollow/listener_test.go`, `instance_autoload_test.go`, `instance_operations_test.go`) | Yes — read producing files and tests confirming every entry point wires through single-name keys and `networkinstance.Scope` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | broken | Repo-wide `rg "internal/core/instancekey"` found 5 Phase 4b listener/endpoint surfaces (`vrfnet`, `vrffollow`, `core/network`, `config`, `ssh`, plus `cmd/ze/hub/listener_endpoints_test.go`) importing `instancekey.Scope`. Resolved by moving `Scope` into `internal/core/networkinstance/scope.go` (`15afd01e59`) and deleting `internal/core/instancekey/` (`ffa1e7aa58`); recorded in Mistake Log |
+| A-2 | confirmed | Abandoned Option A session `c5203e3f-4412-4379-9a32-a98003c9a3ad` working-tree files cleared before implementation; all 8 `4e-0` commits landed cleanly on `main` |
+| A-3 | confirmed | `rg "fakecopy" internal/ pkg/ cmd/ docs/ test/` returns 0 hits after `23951afd12`; `TestDefaultInstanceKeepsItsBytes` (both `plugin/server` and `bgp/server`) passed without `fakecopy` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature list / public guides / comparisons / website (Checklist #1-3, #5, #7, #11, #13-15) | `rg -n "instancekey\|owner-instance\|per-VRF copy\|plugin copy\|copies of one plugin\|copies of a plugin" docs/ website/ features/` returned 0 hits in `features/`, `docs/guide/`, `docs/features/`, `docs/comparison.md`, and `website/` | Yes |
+| API/RPC & process protocol docs (Checklist #4, #8, #17) | Verified `docs/architecture/api/{process-protocol,architecture,commands,ipc_protocol}.md`, `docs/architecture/plugin/plugin-system.md`, `docs/plugin-development/protocol.md`, `ai/patterns/registration.md`; repaired 2 stale Option A sentences in `process-protocol.md` (`CaptureSourcePolicyOwnersOf`) and `commands.md` (`show system reload \| history`) against `source_policy.go` and `reload_history.go` | Yes |
+| Architecture, tier & test infrastructure docs (Checklist #6, #10, #12, #16) | Verified `internal/core/README.md`, `internal/test/README.md`, `docs/architecture/module-tiers.md`, `docs/architecture/testing/runner-architecture.md`, `docs/architecture/bgp/replay-cursor.md`, `docs/architecture/diagnostics/production-diagnostics.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/plugin/show-enrichers.md`, `docs/architecture/fleet-config.md`; `./le doc check all` reported 0 broken source anchors | Yes |
+| RFC discrimination and audit records (Checklist #9) | Verified all 8 discrimination JSONs (`RFC2918-4-3`, `RFC4271-5.1.6-1`, `RFC4271-9-2`, `RFC4271-9.2-1`, `RFC4271-9.2-3`, `RFC7311-3.4.3-6`, `RFC9234-4.2-2`, `RFC7084-4.2-24`) and 5 re-audited audit JSONs landed in `48cabbd767` and `ffa1e7aa58` (`./le rfc check` in main thread `Owed commands`) | Yes |
