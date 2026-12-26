@@ -1,13 +1,19 @@
 {
-  "note": "(a) forbidden: an ingress PE forwarding an SRv6 service route without IPv6 encapsulation. TestSRv6ServiceSIDSelectsIPv6Encapsulation asserts SEG6 encap mode 1 with the SID for the kernel backend (buildRichRoute). The VPP backend (internal/plugins/fib/vpp/srv6.go) has no test. The negative-tagged TestRouteWithoutServiceSIDKeepsMPLSEncapsulation proves a route without a SID keeps MPLS, which is not a violation of this row.",
+  "note": "Independent re-judgment (blind Phase 1 from RFC 9252 Section 5) against: \"the BGP ingress PE receiving this route MUST perform IPv6 encapsulation and insert an SRH [RFC8754] when required; second, it indicates the value of the Service SID to be used in the encapsulation.\" Both prior weak findings are resolved. On fib-kernel (internal/plugins/fib/kernel/nexthop_linux.go::buildRichRoute, buildRouteEncap, validateSRv6SID): TestSRv6ServiceSIDSelectsIPv6Encapsulation (positive, mutant record on buildRouteEncap) asserts SEG6Encap Mode=1 (H.Encaps, outer IPv6 + SRH) with Segments=[sid] even when NLRI labels carry transposed bits (0xabcd0); TestRouteWithoutServiceSIDKeepsMPLSEncapsulation (negative, boundary) proves non-SID labeled routes retain MPLS without spurious SEG6 encap; TestSRv6KernelRejectsInvalidServiceSID (negative) proves buildRichRoute refuses IPv4, IPv4-mapped IPv6, unspecified (::), multicast, and zoned SIDs (with and without labels) returning error and nil route instead of degrading to plain IP, MPLS, or bogus SEG6. On fib-vpp (internal/plugins/fib/vpp/srv6.go::addSRv6Steer, acquirePolicy, resolveActiveLocator, allocateBSID): TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID (positive) asserts an encapsulating SR policy (IsEncap=true, H.Encaps.Red where single-SID shortest-path steering per Section 5 para 5 requires no SRH; NumSids=1, Sids=[sid]) created before steering under a deterministic local BSID inside the configured locator distinct from the remote Service SID; TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap (negative) proves fail-closed refusal with zero VPP mutations and zero durable state on unset locator, ambiguous multi-locator, 6 invalid SID forms, and exhausted /126 locator. All 5 tagged units carry discrimination records. Minor note: VPP positive does not explicitly assert steer.Prefix/TrafficType and tagged positives use IPv4 inner prefixes, both covered by sibling tests (TestSRv6ConsumerLifecycle, srv6_integration_linux_test.go, test/vpp/vpp-srv6-service-policy.ci, TestVPPSRv6ServiceRouteProbe). Multi-SID Color/SRv6 Policy steering (Section 5 para 7) is not implemented in Ze, so SRH-when-required is satisfied by H.Encaps (kernel) and single-SID H.Encaps.Red (VPP).",
   "requirement_sha": "18afd49fba316531",
   "tests": {
-    "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestRouteWithoutServiceSIDKeepsMPLSEncapsulation": "afeaff4068947c99",
-    "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestSRv6ServiceSIDSelectsIPv6Encapsulation": "afeaff4068947c99"
+    "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestRouteWithoutServiceSIDKeepsMPLSEncapsulation": "b7cf9d7623581b50",
+    "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestSRv6KernelRejectsInvalidServiceSID": "b7cf9d7623581b50",
+    "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestSRv6ServiceSIDSelectsIPv6Encapsulation": "b7cf9d7623581b50",
+    "internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go::TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID": "700bf6600483d34f",
+    "internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go::TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap": "700bf6600483d34f"
   },
   "units": {
     "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestRouteWithoutServiceSIDKeepsMPLSEncapsulation": "731be302b1ae9384",
-    "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestSRv6ServiceSIDSelectsIPv6Encapsulation": "2ba9af606b60e898"
+    "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestSRv6KernelRejectsInvalidServiceSID": "91b4396a72de0cda",
+    "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestSRv6ServiceSIDSelectsIPv6Encapsulation": "2ba9af606b60e898",
+    "internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go::TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID": "8bc355a0c410f81e",
+    "internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go::TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap": "259c318b18258170"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

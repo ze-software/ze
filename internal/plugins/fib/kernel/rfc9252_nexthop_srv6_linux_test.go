@@ -54,3 +54,44 @@ func TestRouteWithoutServiceSIDKeepsMPLSEncapsulation(t *testing.T) {
 		t.Fatalf("labels = %v, want [16000]", encap.Labels)
 	}
 }
+
+// VALIDATES: buildRichRoute refuses an SRv6 service route carrying an invalid
+// non-empty Service SID (IPv4, IPv4-mapped IPv6, unspecified, multicast, or
+// zoned) both with and without MPLS labels, returning an error and nil route.
+// PREVENTS: fib-kernel silently dropping IPv6 encapsulation and forwarding an
+// SRv6 service route as plain IP or MPLS, or installing a bogus SEG6 segment.
+// RFC requirement: RFC9252-5-3 negative.
+func TestSRv6KernelRejectsInvalidServiceSID(t *testing.T) {
+	invalidSIDs := []netip.Addr{
+		netip.MustParseAddr("192.0.2.1"),
+		netip.MustParseAddr("::ffff:192.0.2.1"),
+		netip.MustParseAddr("::"),
+		netip.MustParseAddr("ff02::1"),
+		netip.MustParseAddr("fe80::1%eth0"),
+	}
+	labelCases := []struct {
+		name   string
+		labels []uint32
+	}{
+		{name: "without labels", labels: nil},
+		{name: "with labels", labels: []uint32{16000}},
+	}
+	for _, sid := range invalidSIDs {
+		for _, lc := range labelCases {
+			t.Run(sid.String()+"/"+lc.name, func(t *testing.T) {
+				route, err := buildRichRoute(RichRoute{
+					Prefix:  netip.MustParsePrefix("192.0.2.0/24"),
+					NextHop: netip.MustParseAddr("2001:db8::1"),
+					Labels:  lc.labels,
+					SRv6SID: sid,
+				})
+				if err == nil {
+					t.Fatalf("buildRichRoute accepted invalid SRv6 SID %v (%s), got route %+v", sid, lc.name, route)
+				}
+				if route != nil {
+					t.Fatalf("buildRichRoute returned non-nil route %+v alongside error %v for invalid SRv6 SID %v (%s)", route, err, sid, lc.name)
+				}
+			})
+		}
+	}
+}

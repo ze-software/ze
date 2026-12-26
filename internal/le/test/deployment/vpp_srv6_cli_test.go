@@ -50,6 +50,13 @@ L3 203.0.113.0/24 (table 0)	via SR policy BSID 2001:db8:96::1
 		t.Fatalf("positive control with table annotation failed: %v", err)
 	}
 
+	// Real VPP v26.06 emits trailing ", \b\b " inside segment lists to erase the
+	// last comma on a terminal.
+	policiesWithBackspaces := strings.Replace(validPolicies, "< 2001:db8:5::1, >", "< 2001:db8:5::1, \b\b >", 1)
+	if err := checkVPPSRv6CLIState(policiesWithBackspaces, validSteering, wantPrefix, locator, wantSID); err != nil {
+		t.Fatalf("positive control with VPP backspace trailer failed: %v", err)
+	}
+
 	cases := []struct {
 		name     string
 		policies string

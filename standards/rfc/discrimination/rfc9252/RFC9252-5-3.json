@@ -1,6 +1,28 @@
 [
   {
     "rid": "RFC9252-5-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestRouteWithoutServiceSIDKeepsMPLSEncapsulation",
+    "unit-sha": "6963a3c3372ee0d2",
+    "claim-sha": "e3b0c44298fc1c14",
+    "route": "revert",
+    "producer": "internal/plugins/fib/kernel/nexthop_linux.go::buildRouteEncap",
+    "producer-sha": "009d09dd82c9db06",
+    "break": "body of buildRouteEncap replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC9252-5-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestSRv6KernelRejectsInvalidServiceSID",
+    "unit-sha": "d4f17e31ca3378f5",
+    "claim-sha": "e3b0c44298fc1c14",
+    "route": "revert",
+    "producer": "internal/plugins/fib/kernel/nexthop_linux.go::validateSRv6SID",
+    "producer-sha": "a48e432a3437e7f1",
+    "break": "body of validateSRv6SID replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC9252-5-3",
     "polarity": "positive",
     "unit": "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestSRv6ServiceSIDSelectsIPv6Encapsulation",
     "unit-sha": "6694dd1b1aec2f7f",
@@ -9,5 +31,27 @@
     "producer": "internal/plugins/fib/kernel/nexthop_linux.go::buildRouteEncap",
     "producer-sha": "009d09dd82c9db06",
     "break": "line 358: \"sid.Is6()\" -\u003e \"sid.Is6() \u0026\u0026 len(labels) == 0\""
+  },
+  {
+    "rid": "RFC9252-5-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go::TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID",
+    "unit-sha": "a3bb28f16a42b341",
+    "claim-sha": "e3b0c44298fc1c14",
+    "route": "revert",
+    "producer": "internal/plugins/fib/vpp/srv6.go::govppSRv6Backend.acquirePolicy",
+    "producer-sha": "6a6b4b075a4d1078",
+    "break": "body of govppSRv6Backend.acquirePolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC9252-5-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go::TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap",
+    "unit-sha": "0a7de507da251f91",
+    "claim-sha": "e3b0c44298fc1c14",
+    "route": "revert",
+    "producer": "internal/plugins/fib/vpp/srv6.go::govppSRv6Backend.addSRv6Steer",
+    "producer-sha": "15d8ba89e50ba14b",
+    "break": "body of govppSRv6Backend.addSRv6Steer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

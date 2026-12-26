@@ -3,8 +3,6 @@
 
 package fibvpp
 
-// RFC naming: untagged -- this API model is not evidence of VPP packet forwarding.
-
 import (
 	"errors"
 	"fmt"
@@ -247,15 +245,16 @@ func (c *srModelChannel) SetReplyTimeout(time.Duration)          {}
 func (c *srModelChannel) CheckCompatiblity(...api.Message) error { return nil }
 func (c *srModelChannel) Close()                                 {}
 
-// VALIDATES: the VPP backend programs an SRv6 service route so that VPP
-// encapsulates it in IPv6 toward the received Service SID: an SR policy in
-// encapsulation mode whose segment list is exactly the SID, and a steering
-// entry for the prefix that names that policy's BSID.
-// PREVENTS: addSRv6Steer sending only sr_steering_add_del with the remote
-// Service SID as the BSID. VPP refuses that with retval -2 because no local SR
-// policy carries the BSID, so the route is never installed and an ingress PE
-// on VPP does not perform the IPv6 encapsulation RFC 9252 Section 5 requires.
-// The model proves API state, not RFC interoperability or packet forwarding.
+// VALIDATES: fib-vpp programs an SRv6 service route with an encapsulating SR
+// policy (IsEncap=true, segment list [SID]) under a deterministic local BSID
+// inside the configured locator prefix (distinct from the remote Service SID),
+// and steers the prefix to that policy's BSID.
+// PREVENTS: addSRv6Steer reusing the remote Service SID as the BSID or sending
+// sr_steering_add_del without an encapsulating SR policy, which leaves a VPP
+// ingress PE unable to perform the IPv6 encapsulation RFC 9252 Section 5
+// requires. This unit checks GoVPP API state against srModelChannel; real VPP
+// packet forwarding is verified separately by TestVPPSRv6ServiceRoute.
+// RFC requirement: RFC9252-5-3 positive.
 func TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID(t *testing.T) {
 	channel := &srModelChannel{policies: map[ip_types.IP6Address]sr.SrPolicyAdd{}}
 	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
@@ -292,12 +291,14 @@ func TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID(t *testing.T) {
 	}
 }
 
-// VALIDATES: VPP SRv6 service-route programming fails closed with zero VPP
+// VALIDATES: fib-vpp SRv6 service-route programming fails closed with zero VPP
 // mutations and zero stray durable ownership keys when no local locator is
 // configured, when multiple locators are ambiguous without a selector, when
 // the Service SID is invalid, or when the active locator prefix is exhausted.
 // PREVENTS: silent fallback to random fd00::/8 BSIDs, reuse of remote Service
-// SIDs, or partial durable/VPP state after a refused SRv6 encapsulation.
+// SIDs, or partial VPP/durable state after a refused RFC 9252 Section 5
+// encapsulation.
+// RFC requirement: RFC9252-5-3 negative.
 func TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap(t *testing.T) {
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	validSID := netip.MustParseAddr("2001:db8:1:2:abcd::")

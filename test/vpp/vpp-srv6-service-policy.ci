@@ -1,0 +1,36 @@
+# Test: `fib-vpp` allocates a deterministic local BSID inside a configured
+#       `segment-routing srv6 locator` and installs `sr_policy_add` before
+#       `sr_steering_add_del` for an RFC 9252 BGP service route, and fails
+#       closed with `doctor-fib-vpp-srv6-refused` when no locator is configured.
+#
+# Question: when a live `ze` daemon with a persistent disk store and `fib { vpp {} }`
+# receives an RFC 9252 BGP Prefix-SID L3 Service TLV route (`192.0.2.0/24`,
+# Service SID `2001:db8:95::a`) against `le test vpp stub`, (a) with
+# `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }`
+# configured, does `fib-vpp` install an encapsulating `sr_policy_add`
+# (`bsid=2001:db8:96::1`, `sids=[2001:db8:95::a]`) before `sr_steering_add_del`
+# (`prefix=192.0.2.0/24`, `bsid=2001:db8:96::1`), and (b) with no
+# `segment-routing` block configured, does `fib-vpp` fail closed with zero
+# SRv6 VPP RPCs and surface `doctor-fib-vpp-srv6-refused` carrying a
+# `set segment-routing srv6 locator` fix in `show doctor | json`?
+# Why a unit test cannot decide it: unit tests exercise `govppSRv6Backend` with
+# an in-memory channel and pre-parsed config; only a full daemon run against
+# `le test vpp stub` proves BGP RFC 9252 Prefix-SID ingest, Loc-RIB SID
+# resolvability, `ConfigReads` delivery of `segment-routing/srv6`, durable
+# disk `statestore` persistence under `meta/fib-vpp/srv6/`, GoVPP `binapi/sr`
+# framing, and runtime `fib-vpp-srv6` doctor reporting over SSH `show doctor`.
+#
+# VALIDATES: spec-vpp-srv6-service-policy AC-1, AC-2, AC-5 -- end-to-end BGP
+#            RFC 9252 service-route policy-before-steering install with
+#            deterministic locator BSID (`2001:db8:96::1`) and fail-closed
+#            unset-locator refusal via `doctor-fib-vpp-srv6-refused`.
+# PREVENTS:  `ConfigReads` failing to deliver `segment-routing/srv6` to
+#            `fib-vpp`, steering firing before policy creation, silent fallback
+#            to random ULA BSIDs when no locator is configured, or missing
+#            operator fix text in `show doctor`.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-srv6-service-policy $PORT $PORT2 $PORT3:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: fib-vpp SRv6 service-policy installed deterministic BSID 2001:db8:96::1 policy before steering and failed closed with doctor-fib-vpp-srv6-refused when locator unset

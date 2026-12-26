@@ -182,6 +182,12 @@ func buildRichRoute(r RichRoute) (*netlink.Route, error) {
 		return route, nil
 	}
 
+	if r.SRv6SID.IsValid() {
+		if err := validateSRv6SID(r.SRv6SID); err != nil {
+			return nil, err
+		}
+	}
+
 	if len(r.ECMPPaths) > 0 {
 		route.MultiPath, err = buildMultiPath(r, r.ECMPPaths)
 		if err != nil {
@@ -392,4 +398,24 @@ func buildSEG6Encap(sid netip.Addr) *netlink.SEG6Encap {
 		Mode:     seg6IptunModeEncap,
 		Segments: []net.IP{net.IP(ip6[:])},
 	}
+}
+
+// validateSRv6SID rejects non-empty Service SIDs that cannot be encoded as a
+// routable IPv6 SRv6 outer destination so buildRichRoute refuses the route
+// instead of degrading to plain IP or MPLS forwarding.
+// RFC 9252 Section 5: "This TLV serves two purposes -- first, it indicates that the egress PE supports SRv6 overlay, and the BGP ingress PE receiving this route MUST perform IPv6 encapsulation and insert an SRH [RFC8754] when required; second, it indicates the value of the Service SID to be used in the encapsulation."
+func validateSRv6SID(sid netip.Addr) error {
+	if !sid.Is6() {
+		return fmt.Errorf("SRv6 service SID %s must be IPv6", sid)
+	}
+	if sid.Is4In6() {
+		return fmt.Errorf("SRv6 service SID %s must not be IPv4-mapped", sid)
+	}
+	if !sid.IsGlobalUnicast() {
+		return fmt.Errorf("SRv6 service SID %s must be global unicast", sid)
+	}
+	if sid.Zone() != "" {
+		return fmt.Errorf("SRv6 service SID %s must not have a zone", sid)
+	}
+	return nil
 }

@@ -325,7 +325,9 @@ func parseVPPSRv6PoliciesCLI(output string) ([]vppCLIPolicy, error) {
 				return nil, fmt.Errorf("unterminated segment list in %q", trimmed)
 			}
 			for token := range strings.FieldsSeq(inside) {
-				cleaned := strings.TrimRight(token, ",")
+				// VPP v26.06 formats segment lists with trailing ", \b\b "
+				// (two backspaces to erase the last comma on a terminal).
+				cleaned := strings.Trim(token, ",\b")
 				if cleaned == "" {
 					continue
 				}
