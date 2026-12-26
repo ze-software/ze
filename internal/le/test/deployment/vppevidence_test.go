@@ -376,10 +376,151 @@ func TestVPPNAT44ConfigAndParsers(t *testing.T) {
 	if fault := nat44CleanStateFault("203.0.113.10", "", ""); fault == "" {
 		t.Fatal("nat44CleanStateFault missed leftover pool address")
 	}
+	if fault := nat44CleanStateFault(nat44SwapExtraIP, "", ""); fault == "" {
+		t.Fatal("nat44CleanStateFault missed leftover swap pool address")
+	}
 	if fault := nat44CleanStateFault("", "tag {ze-nat/pool}", ""); fault == "" {
 		t.Fatal("nat44CleanStateFault missed leftover ownership tag")
 	}
 	if fault := nat44CleanStateFault("", "", "tap42 output-feature"); fault == "" {
 		t.Fatal("nat44CleanStateFault missed leftover output interface")
+	}
+}
+
+// TestVPPNAT44LifecycleHelpers validates the Phase 5 config rendering, refusal
+// matching, single-listing validation, and delayed-socket startup config.
+//
+// VALIDATES: custom dnatDestIP renders in vppNAT44Config, nat44ReloadRefusalFault
+// requires the foreign IP and foreign/fix text, nat44SingleListingFault accepts
+// single-listed state (including A-7's resolved+bound outside pair) and catches
+// every duplicate or missing object, and nat44DelayedSocketStartupConfig binds
+// api.early without disturbing cli.sock or linux-cp.
+// PREVENTS: silent duplicate VPP NAT objects after Ze restart or false passes
+// when a reload refusal omits the foreign pool address.
+func TestVPPNAT44LifecycleHelpers(t *testing.T) {
+	swapCfg := vppNAT44Config(vppNAT44ConfigSpec{
+		source:       nat44SourceSNAT,
+		outIfaceAddr: nat44FollowOfflineIP + "/24",
+		snatRange:    nat44SwapRange,
+		withDNAT:     true,
+		dnatDestIP:   nat44FollowOfflineIP,
+	})
+	for _, want := range []string{
+		"address [ 203.0.113.4/24 ];",
+		`snat { to "203.0.113.4-203.0.113.5"; }`,
+		"destination-address 203.0.113.4/32;",
+		`dnat { to "10.44.1.2:8080"; }`,
+	} {
+		if !strings.Contains(swapCfg, want) {
+			t.Fatalf("swap config missing %q:\n%s", want, swapCfg)
+		}
+	}
+
+	if fault := nat44ReloadRefusalFault(
+		"reload error: VPP NAT44 pool holds foreign address 203.0.113.12",
+		"fix: vppctl nat44 add address 203.0.113.12 del",
+	); fault != "" {
+		t.Fatalf("nat44ReloadRefusalFault rejected valid refusal: %s", fault)
+	}
+	if fault := nat44ReloadRefusalFault(
+		"reload error: VPP NAT44 pool holds foreign address 203.0.113.99",
+		"",
+	); fault == "" {
+		t.Fatal("nat44ReloadRefusalFault accepted refusal missing expected foreign IP")
+	}
+	if fault := nat44ReloadRefusalFault(
+		"reload error: timeout on 203.0.113.12",
+		"",
+	); fault == "" {
+		t.Fatal("nat44ReloadRefusalFault accepted refusal without foreign or nat44 add address")
+	}
+
+	goodAddrs := "NAT44 pool addresses:\n203.0.113.1\n  tenant VRF independent\nNAT44 twice-nat pool addresses:\n"
+	goodMappings := "NAT44 static mappings:\n" +
+		" tcp local 10.44.1.2:8080 external 203.0.113.1:8443 vrf 0 out2in-only tag ze/ze_wan-nat/dstnat/web\n" +
+		" proto 255 local 127.0.0.1:65535 external 203.0.113.1:65535 vrf 0 out2in-only tag ze-nat/outside\n" +
+		" proto 255 local 127.0.0.1:65535 external tap42:65535 vrf 0 tag ze-nat/outside\n"
+	goodIfaces := "NAT44 interfaces:\n tap42 output-feature\n"
+
+	if fault := nat44SingleListingFault(goodAddrs, goodMappings, goodIfaces); fault != "" {
+		t.Fatalf("nat44SingleListingFault rejected valid A-7 state: %s", fault)
+	}
+
+	badCases := []struct {
+		name                    string
+		addrs, mappings, ifaces string
+	}{
+		{
+			name:     "duplicate pool address",
+			addrs:    goodAddrs + "203.0.113.1\n",
+			mappings: goodMappings,
+			ifaces:   goodIfaces,
+		},
+		{
+			name:     "wrong pool address",
+			addrs:    "NAT44 pool addresses:\n203.0.113.4\n",
+			mappings: goodMappings,
+			ifaces:   goodIfaces,
+		},
+		{
+			name:     "duplicate DNAT mapping",
+			addrs:    goodAddrs,
+			mappings: goodMappings + " tcp local 10.44.1.2:8080 external 203.0.113.1:8443 vrf 0 tag ze/ze_wan-nat/dstnat/web\n",
+			ifaces:   goodIfaces,
+		},
+		{
+			name:     "leftover pool record",
+			addrs:    goodAddrs,
+			mappings: goodMappings + " proto 255 local 203.0.113.11:1 external 203.0.113.10:1 vrf 0 tag ze-nat/pool\n",
+			ifaces:   goodIfaces,
+		},
+		{
+			name:     "duplicate outside record line",
+			addrs:    goodAddrs,
+			mappings: goodMappings + " proto 255 local 127.0.0.1:65535 external tap42:65535 vrf 0 tag ze-nat/outside\n",
+			ifaces:   goodIfaces,
+		},
+		{
+			name:     "missing outside record",
+			addrs:    goodAddrs,
+			mappings: "NAT44 static mappings:\n tcp local 10.44.1.2:8080 external 203.0.113.1:8443 vrf 0 tag ze/ze_wan-nat/dstnat/web\n",
+			ifaces:   goodIfaces,
+		},
+		{
+			name:     "duplicate interface line",
+			addrs:    goodAddrs,
+			mappings: goodMappings,
+			ifaces:   goodIfaces + " tap42 output-feature\n",
+		},
+		{
+			name:     "interface missing output-feature",
+			addrs:    goodAddrs,
+			mappings: goodMappings,
+			ifaces:   "NAT44 interfaces:\n tap42 out\n",
+		},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if fault := nat44SingleListingFault(tc.addrs, tc.mappings, tc.ifaces); fault == "" {
+				t.Fatalf("nat44SingleListingFault accepted %s", tc.name)
+			}
+		})
+	}
+
+	delayed := nat44DelayedSocketStartupConfig()
+	if !strings.Contains(delayed, "socket-name "+nat44EarlyAPISocket) {
+		t.Fatalf("delayed startup config missing %s:\n%s", nat44EarlyAPISocket, delayed)
+	}
+	if strings.Contains(delayed, "socket-name "+nat44APISocket) {
+		t.Fatalf("delayed startup config still binds %s:\n%s", nat44APISocket, delayed)
+	}
+	if !strings.Contains(delayed, "linux_cp_plugin.so") {
+		t.Fatalf("delayed startup config lost linux-cp plugin:\n%s", delayed)
+	}
+	if !hasTap42OutputFeature(goodIfaces) {
+		t.Fatal("hasTap42OutputFeature rejected valid tap42 output-feature line")
+	}
+	if hasTap42OutputFeature("NAT44 interfaces:\n tap42 in\n") {
+		t.Fatal("hasTap42OutputFeature accepted tap42 without output-feature")
 	}
 }

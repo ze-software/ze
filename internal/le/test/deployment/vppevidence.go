@@ -36,16 +36,18 @@ import (
 )
 
 const (
-	vppPeerWait        = 5 * time.Second
-	vppApplyWait       = 25 * time.Second
-	vppQueryWait       = 15 * time.Second
-	vppWithdrawWait    = 15 * time.Second
-	vppReconcileWait   = 25 * time.Second
-	vppQueryPoll       = 500 * time.Millisecond
-	vppPeerReadyLine   = "listening on"
-	vppTrafficLogLine  = "traffic-control config applied"
-	vppFirewallLine    = "firewall config applied"
-	vppDaemonReadyLine = "Ze running."
+	vppPeerWait           = 5 * time.Second
+	vppApplyWait          = 25 * time.Second
+	vppQueryWait          = 15 * time.Second
+	vppWithdrawWait       = 15 * time.Second
+	vppReconcileWait      = 25 * time.Second
+	vppQueryPoll          = 500 * time.Millisecond
+	vppPeerReadyLine      = "listening on"
+	vppTrafficLogLine     = "traffic-control config applied"
+	vppFirewallLine       = "firewall config applied"
+	vppDaemonReadyLine    = "Ze running."
+	vppReloadCompleteLine = "sighup reload complete"
+	vppReloadErrorLine    = "reload error:"
 )
 
 // vppStaleSweepWait bounds the stale IP route sweep wait: fib-vpp fires its
@@ -498,7 +500,13 @@ func (v *VPP) startEvidenceDaemonWithEnv(container, configFile string, port int,
 	if err := v.stageConfig(container, configFile); err != nil {
 		return nil, nil, err
 	}
-	seen := newCollector(vppTrafficLogLine, vppFirewallLine, vppDaemonReadyLine)
+	seen := newCollector(
+		vppTrafficLogLine,
+		vppFirewallLine,
+		vppDaemonReadyLine,
+		vppReloadCompleteLine,
+		vppReloadErrorLine,
+	)
 	spec := v.evidenceDaemonExecWithEnv(container, configFile, port, extra)
 	daemon, err := startWatchedExec(v.ctx, v.Docker, spec, "ze> ", seen, v.Progress)
 	if err != nil {

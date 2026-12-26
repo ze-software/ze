@@ -58,6 +58,9 @@ const (
 	nat44SNATAddr2       = "203.0.113.12"
 	nat44SNATPoolInitial = nat44SNATAddr0 + "-" + nat44SNATAddr2
 	nat44SNATPoolShrunk  = nat44SNATAddr0 + "-" + nat44SNATAddr1
+	nat44SwapExtraIP     = "203.0.113.5"
+	nat44SwapRange       = nat44FollowOfflineIP + "-" + nat44SwapExtraIP
+	nat44SwapDNATAddr    = nat44FollowOfflineIP + ":8443"
 
 	nat44CheckMasquerade  = "masquerade-reply"
 	nat44CheckRouter      = "router-reachable"
@@ -67,7 +70,9 @@ const (
 	nat44CheckRangeShrunk = "range-shrunk"
 	nat44CheckRemoved     = "removed"
 
-	nat44ShowAddressesCmd = "show nat44 addresses"
+	nat44ShowAddressesCmd      = "show nat44 addresses"
+	nat44ShowStaticMappingsCmd = "show nat44 static mappings"
+	nat44DNATTag               = "ze/ze_wan-nat/dstnat/web"
 
 	nat44OutTCPAddr  = "203.0.113.2:9000"
 	nat44OutUDPAddr  = "203.0.113.2:9001"
@@ -96,8 +101,7 @@ const (
 )
 
 // vppNAT44ConfigSpec describes one configuration step of the firewall-nat44
-// scenario. Phase 4 adds outIfaceAddr and GRE tunnel fields for address-follow,
-// late-interface, and interface-remade.
+// scenario.
 type vppNAT44ConfigSpec struct {
 	source          nat44SourceKind
 	outIface        string
@@ -106,6 +110,7 @@ type vppNAT44ConfigSpec struct {
 	greTunnelRemote string
 	greTunnelAddr   string
 	snatRange       string
+	dnatDestIP      string
 	withDNAT        bool
 	withExtraFilter bool
 	flushOnShutdown *bool
@@ -201,8 +206,12 @@ firewall {
 			if outIf == "" {
 				outIf = nat44OutVPPIf
 			}
+			dnatIP := spec.dnatDestIP
+			if dnatIP == "" {
+				dnatIP = nat44OutRtrIP
+			}
 			tb.Str("        chain dstnat {\n            type nat;\n            hook prerouting;\n            priority -100;\n            policy accept;\n            term web {\n                when {\n                    input-interface ").
-				Str(outIf).Str(";\n                    destination-address ").Str(nat44OutRtrIP).
+				Str(outIf).Str(";\n                    destination-address ").Str(dnatIP).
 				Str("/32;\n                    protocol tcp;\n                    destination-port 8443;\n                }\n                then { dnat { to ").
 				Quoted(nat44InSrvAddr).Str("; } }\n            }\n        }\n")
 		}
@@ -250,7 +259,7 @@ func (v *VPP) runFirewallNAT44(container, work string) (report VPPScenarioReport
 		}
 	}()
 
-	checks := make([]VPPCheck, 0, 10)
+	checks := make([]VPPCheck, 0, 14)
 	if !v.waitDaemonLine(seen, daemon, vppFirewallLine) {
 		checks = append(checks, failVPPCheck(nat44CheckMasquerade,
 			"firewall apply log not observed for initial no-NAT baseline", "", seen))
@@ -341,7 +350,17 @@ func (v *VPP) runFirewallNAT44(container, work string) (report VPPScenarioReport
 		return finishVPPScenario(VPPScenarioFirewallNAT44, checks), nil
 	}
 
-	// 7-9. Phase 4 checks: late-interface (AC-17), interface-remade (AC-25),
+	// 7. failed-apply (AC-9 / AC-13): foreign pool address inside the next range.
+	failedApplyCheck, err := v.checkNAT44FailedApply(container, daemon, seen)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	checks = append(checks, failedApplyCheck)
+	if failedApplyCheck.Verdict != VPPProofPass {
+		return finishVPPScenario(VPPScenarioFirewallNAT44, checks), nil
+	}
+
+	// 8-10. Phase 4 checks: late-interface (AC-17), interface-remade (AC-25),
 	// and address-follow (AC-20 & AC-21).
 	eventChecks, nextDaemon, nextSeen, err := v.runNAT44EventChecks(container, work, daemon, seen)
 	daemon, seen = nextDaemon, nextSeen
@@ -355,7 +374,21 @@ func (v *VPP) runFirewallNAT44(container, work string) (report VPPScenarioReport
 		}
 	}
 
-	// 10. removed (AC-8): restore tap42 to 203.0.113.1/24 and remove all NAT.
+	// 11-13. Phase 5 lifecycle checks: snat-masquerade-swap (AC-22),
+	// ze-restart (AC-10), and vpp-restart (AC-12).
+	lifecycleChecks, nextDaemon, nextSeen, err := v.runNAT44LifecycleChecks(container, work, topo, daemon, seen)
+	daemon, seen = nextDaemon, nextSeen
+	checks = append(checks, lifecycleChecks...)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	for i := range lifecycleChecks {
+		if lifecycleChecks[i].Verdict != VPPProofPass {
+			return finishVPPScenario(VPPScenarioFirewallNAT44, checks), nil
+		}
+	}
+
+	// 14. removed (AC-8): restore tap42 to 203.0.113.1/24 and remove all NAT.
 	flushTrue := true
 	removedCfg := vppNAT44Config(vppNAT44ConfigSpec{
 		source:          nat44SourceNone,
@@ -397,6 +430,22 @@ func (v *VPP) setupNAT44Topology(container, work string) (*nat44Topology, error)
 		}
 	}
 
+	if err := v.bringUpNAT44Links(container); err != nil {
+		return nil, err
+	}
+
+	servers, err := v.startNAT44ProbeServers(container)
+	if err != nil {
+		return nil, err
+	}
+	return &nat44Topology{servers: servers}, nil
+}
+
+// bringUpNAT44Links creates VPP's tap41/tap42 and LCP mirror rtr-out0, moves
+// the host ends into nat-in and nat-out, and configures addresses and routes.
+// Safe to call both on initial topology setup and after a VPP restart once the
+// new VPP process is answering vppctl.
+func (v *VPP) bringUpNAT44Links(container string) error {
 	for _, query := range []string{
 		vppCommand("create tap id 41 host-if-name", nat44InHostIf),
 		vppCommand("set interface state", nat44InVPPIf, "up"),
@@ -407,7 +456,7 @@ func (v *VPP) setupNAT44Topology(container, work string) (*nat44Topology, error)
 		vppCommand("set interface ip address", nat44OutVPPIf, nat44OutRtrIP+"/24"),
 	} {
 		if _, err := v.query(container, query); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
@@ -419,13 +468,13 @@ func (v *VPP) setupNAT44Topology(container, work string) (*nat44Topology, error)
 	for _, cmd := range [][]string{
 		{"ip", ipLink, ipSet, nat44InHostIf, ipNetns, nat44NSIn},
 		{"ip", "-n", nat44NSIn, ipLink, ipSet, "lo", "up"},
-		{"ip", "-n", nat44NSIn, ipAddr, ipAdd, nat44InHostIP + "/24", ipDev, nat44InHostIf},
+		{"ip", "-n", nat44NSIn, ipAddr, ipReplace, nat44InHostIP + "/24", ipDev, nat44InHostIf},
 		{"ip", "-n", nat44NSIn, ipLink, ipSet, nat44InHostIf, "up"},
 		{"ip", "-n", nat44NSIn, ipRoute, ipReplace, "default", ipVia, nat44InRouterIP, ipDev, nat44InHostIf},
 
 		{"ip", ipLink, ipSet, nat44OutHostIf, ipNetns, nat44NSOut},
 		{"ip", "-n", nat44NSOut, ipLink, ipSet, "lo", "up"},
-		{"ip", "-n", nat44NSOut, ipAddr, ipAdd, nat44OutHostIP + "/24", ipDev, nat44OutHostIf},
+		{"ip", "-n", nat44NSOut, ipAddr, ipReplace, nat44OutHostIP + "/24", ipDev, nat44OutHostIf},
 		{"ip", "-n", nat44NSOut, ipLink, ipSet, nat44OutHostIf, "up"},
 		{"ip", "-n", nat44NSOut, ipRoute, ipReplace, nat44InSubnet, ipVia, nat44OutRtrIP, ipDev, nat44OutHostIf},
 
@@ -433,11 +482,14 @@ func (v *VPP) setupNAT44Topology(container, work string) (*nat44Topology, error)
 		{"ip", ipLink, ipSet, nat44RtrHostIf, "up"},
 	} {
 		if out, ok := v.containerText(container, cmd...); !ok {
-			return nil, errors.New(tbDetail("configure NAT44 netns link (", strings.Join(cmd, " "), "): ", out))
+			return errors.New(tbDetail("configure NAT44 netns link (", strings.Join(cmd, " "), "): ", out))
 		}
 	}
+	return nil
+}
 
-	topo := &nat44Topology{}
+func (v *VPP) startNAT44ProbeServers(container string) ([]nat44ServerHandle, error) {
+	servers := make([]nat44ServerHandle, 0, 3)
 	for _, srv := range []struct {
 		ns, label, tcp, udp string
 	}{
@@ -447,12 +499,25 @@ func (v *VPP) setupNAT44Topology(container, work string) (*nat44Topology, error)
 	} {
 		handle, err := v.startNAT44ProbeServer(container, srv.ns, srv.label, srv.tcp, srv.udp)
 		if err != nil {
-			v.teardownNAT44Topology(topo)
+			for i := range servers {
+				v.stopVPPProcess(servers[i].proc, servers[i].seen)
+			}
 			return nil, err
 		}
-		topo.servers = append(topo.servers, handle)
+		servers = append(servers, handle)
 	}
-	return topo, nil
+	return servers, nil
+}
+
+func (v *VPP) restartNAT44ProbeServers(container string, topo *nat44Topology) error {
+	v.teardownNAT44Topology(topo)
+	topo.servers = nil
+	servers, err := v.startNAT44ProbeServers(container)
+	if err != nil {
+		return err
+	}
+	topo.servers = servers
+	return nil
 }
 
 func (v *VPP) teardownNAT44Topology(topo *nat44Topology) {
@@ -464,11 +529,11 @@ func (v *VPP) teardownNAT44Topology(topo *nat44Topology) {
 	}
 }
 
-func (v *VPP) restartVPPWithConfig(container, work, startupConf string) error {
+func (v *VPP) stopVPPDaemon(container, work string) {
 	_, _ = v.containerText(container, "pkill", "-TERM", "-x", "vpp")
 	deadline := time.Now().Add(nat44VPPStopWait)
 	for {
-		if _, running := v.containerText(container, "pgrep", "-x", "vpp"); !running {
+		if _, alive := v.containerText(container, "pgrep", "-x", "vpp"); !alive {
 			break
 		}
 		if !time.Now().Before(deadline) {
@@ -477,10 +542,18 @@ func (v *VPP) restartVPPWithConfig(container, work, startupConf string) error {
 		}
 		time.Sleep(socketPoll)
 	}
-	for _, sock := range []string{"api.sock", "cli.sock", "stats.sock"} {
+	for _, sock := range []string{"api.sock", nat44EarlyAPIName, "cli.sock", "stats.sock"} {
 		_ = os.Remove(filepath.Join(work, sock))
 	}
-	if err := os.WriteFile(filepath.Join(work, "startup.conf"), []byte(startupConf), 0o644); err != nil { //nolint:gosec // scratch startup.conf VPP reads
+}
+
+func (v *VPP) writeVPPStartupConf(work, startupConf string) error {
+	return os.WriteFile(filepath.Join(work, "startup.conf"), []byte(startupConf), 0o644) //nolint:gosec // scratch startup.conf VPP reads
+}
+
+func (v *VPP) restartVPPWithConfig(container, work, startupConf string) error {
+	v.stopVPPDaemon(container, work)
+	if err := v.writeVPPStartupConf(work, startupConf); err != nil {
 		return err
 	}
 	return v.startVPP(container, work)
@@ -520,20 +593,25 @@ func (v *VPP) nat44ProbeArgv(ns string, probeArgs ...string) []string {
 }
 
 func (v *VPP) reloadNAT44AndAwait(container, content string, daemon *running, seen *collector) error {
-	before := len(seen.carrying(vppFirewallLine))
+	beforeDone := len(seen.carrying(vppReloadCompleteLine))
+	beforeErr := len(seen.carrying(vppReloadErrorLine))
 	if err := v.reloadEvidenceConfig(container, vppNAT44ConfigFile, content, daemon); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(v.vppApplyWait())
 	for {
-		if len(seen.carrying(vppFirewallLine)) > before {
+		if len(seen.carrying(vppReloadCompleteLine)) > beforeDone {
 			return nil
+		}
+		errHits := seen.carrying(vppReloadErrorLine)
+		if len(errHits) > beforeErr {
+			return errors.New(tbDetail("firewall-nat44 reload refused: ", errHits[len(errHits)-1]))
 		}
 		if daemon.exited() {
 			return errors.New("ze daemon exited while applying firewall-nat44 reload")
 		}
 		if !time.Now().Before(deadline) {
-			return errors.New("firewall apply log did not advance after firewall-nat44 reload")
+			return errors.New("reload completion log did not advance after firewall-nat44 reload")
 		}
 		time.Sleep(vppQueryPoll)
 	}
@@ -739,32 +817,16 @@ func (v *VPP) checkNAT44DNATReply(container string, seen *collector) VPPCheck {
 }
 
 func (v *VPP) checkNAT44RecommitKeepsSession(container string, daemon *running, seen *collector) (VPPCheck, error) {
-	readyFile := vppNAT44StepDir + "/recommit-ready"
-	goFile := vppNAT44StepDir + "/recommit-go"
-	_, _ = v.containerText(container, "rm", "-f", readyFile, goFile)
-
 	expect := tbDetail(nat44LabelOutside, " peer=", nat44OutRtrIP)
-	holdSeen := newCollector(vppNAT44HoldBeforePrefix, vppNAT44HoldAfterPrefix)
-	holdProc, err := startWatchedExec(v.ctx, v.Docker, interoplab.ContainerExec{
-		Container: container,
-		Command: v.nat44ProbeArgv(nat44NSIn,
-			"-vpp-nat44-mode", nat44ProbeModeTCPHold,
-			"-vpp-nat44-tcp", nat44OutTCPAddr,
-			"-vpp-nat44-expect", expect,
-			"-vpp-nat44-ready-file", readyFile,
-			"-vpp-nat44-go-file", goFile,
-		),
-	}, "nat44-hold> ", holdSeen, v.Progress)
+	hold, failTail, err := v.startNAT44TCPHold(container, nat44NSIn, nat44OutTCPAddr, expect, "recommit")
 	if err != nil {
 		return VPPCheck{}, err
 	}
-	defer v.stopVPPProcess(holdProc, holdSeen)
-
-	if !await(holdSeen, vppNAT44HoldBeforePrefix, holdProc, nat44ProbeWait) {
+	if hold == nil {
 		return failVPPCheck(nat44CheckRecommit,
-			"long-lived TCP session did not complete initial exchange before reload",
-			strings.Join(holdSeen.tailLines(), "\n"), seen), nil
+			"long-lived TCP session did not complete initial exchange before reload", failTail, seen), nil
 	}
+	defer v.stopNAT44TCPHold(hold)
 
 	// Reload with unchanged NAT plus a new filter chain (AC-5).
 	nextCfg := vppNAT44Config(vppNAT44ConfigSpec{
@@ -776,13 +838,14 @@ func (v *VPP) checkNAT44RecommitKeepsSession(container string, daemon *running, 
 		return failVPPCheck(nat44CheckRecommit, err.Error(), "", seen), nil
 	}
 
-	if out, ok := v.containerText(container, "touch", goFile); !ok {
-		return VPPCheck{}, errors.New(tbDetail("touch ", goFile, ": ", out))
+	ok, afterTail, err := v.finishNAT44TCPHold(container, hold)
+	if err != nil {
+		return VPPCheck{}, err
 	}
-	if !await(holdSeen, vppNAT44HoldAfterPrefix, holdProc, nat44ProbeWait) {
+	// refuse-by-default: guards appendVPPScenario -- the failed check is the answer, and it stops the run
+	if !ok {
 		return failVPPCheck(nat44CheckRecommit,
-			"open translated TCP session failed to carry data after ACL-only recommit",
-			strings.Join(holdSeen.tailLines(), "\n"), seen), nil
+			"open translated TCP session failed to carry data after ACL-only recommit", afterTail, seen), nil
 	}
 	return passVPPCheck(nat44CheckRecommit,
 		"open translated TCP session carried data across unchanged-NAT ACL recommit"), nil
@@ -862,17 +925,16 @@ func (v *VPP) checkNAT44Removed(container string, seen *collector) (VPPCheck, er
 	if err != nil {
 		return VPPCheck{}, err
 	}
-	mappings, err := v.query(container, "show nat44 static mappings")
+	mappings, err := v.query(container, nat44ShowStaticMappingsCmd)
 	if err != nil {
 		return VPPCheck{}, err
 	}
-	ifaces, err := v.query(container, "show nat44 interfaces")
+	ifaces, err := v.query(container, nat44ShowInterfacesCmd)
 	if err != nil {
 		return VPPCheck{}, err
 	}
 	if fault := nat44CleanStateFault(addrs, mappings, ifaces); fault != "" {
-		evidence := tbDetail("addresses:\n", addrs, "\nmappings:\n", mappings, "\ninterfaces:\n", ifaces)
-		return failVPPCheck(nat44CheckRemoved, fault, evidence, seen), nil
+		return failVPPCheck(nat44CheckRemoved, fault, nat44StateEvidence(addrs, mappings, ifaces), seen), nil
 	}
 	return passVPPCheck(nat44CheckRemoved,
 		tbDetail("after removing NAT chains, inside traffic arrived untranslated (", peer, ") and VPP holds no Ze NAT state")), nil
@@ -996,7 +1058,7 @@ func nat44ShowAddressesMatches(output string, present, absent []string) bool {
 func nat44CleanStateFault(addrs, mappings, ifaces string) string {
 	for _, leftover := range []string{
 		nat44SNATAddr0, nat44SNATAddr1, nat44SNATAddr2,
-		nat44OutRtrIP, nat44FollowLiveIP, nat44FollowOfflineIP, nat44TunnelOverlayRtr,
+		nat44OutRtrIP, nat44FollowLiveIP, nat44FollowOfflineIP, nat44SwapExtraIP, nat44TunnelOverlayRtr,
 	} {
 		if strings.Contains(addrs, leftover) {
 			return tbDetail("VPP NAT44 pool still holds ", leftover, " after NAT removal")
