@@ -51,10 +51,11 @@ L3 203.0.113.0/24 (table 0)	via SR policy BSID 2001:db8:96::1
 	}
 
 	// Real VPP v26.06 emits trailing ", \b\b " inside segment lists to erase the
-	// last comma on a terminal.
+	// last comma on a terminal, and prints steering entries as `L3 <prefix>\t<bsid>`.
 	policiesWithBackspaces := strings.Replace(validPolicies, "< 2001:db8:5::1, >", "< 2001:db8:5::1, \b\b >", 1)
-	if err := checkVPPSRv6CLIState(policiesWithBackspaces, validSteering, wantPrefix, locator, wantSID); err != nil {
-		t.Fatalf("positive control with VPP backspace trailer failed: %v", err)
+	const vpp26Steering = "SR steering policies:\nTraffic\t\tSR policy BSID\nL3 203.0.113.0/24\t2001:db8:96::1\n"
+	if err := checkVPPSRv6CLIState(policiesWithBackspaces, vpp26Steering, wantPrefix, locator, wantSID); err != nil {
+		t.Fatalf("positive control with VPP v26.06 CLI format failed: %v", err)
 	}
 
 	cases := []struct {

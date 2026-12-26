@@ -378,6 +378,13 @@ func parseVPPSRv6SteeringCLI(output string) ([]vppCLISteering, error) {
 			bsid = parsed
 			break
 		}
+		if !bsid.IsValid() && len(fields) >= 3 {
+			// Real VPP v26.06 formats `show sr steering-policies` as
+			// `L3 <prefix>\t<bsid>` (two columns, no "via sr policy BSID" words).
+			if parsed, err := netip.ParseAddr(strings.TrimRight(fields[len(fields)-1], ",;")); err == nil && parsed.Is6() {
+				bsid = parsed
+			}
+		}
 		if !bsid.IsValid() {
 			return nil, fmt.Errorf("steering entry %q carries no policy BSID", trimmed)
 		}
