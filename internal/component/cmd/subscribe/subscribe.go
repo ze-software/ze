@@ -10,7 +10,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // Sentinel errors for subscribe/unsubscribe handlers.
@@ -46,14 +45,10 @@ func handleSubscribe(ctx *plugindispatch.CommandContext, validated command.Valid
 		}, ErrNoProcessContext
 	}
 
-	srv, ok := ctx.Server.(*pluginserver.Server)
-	if !ok {
-		return plugin.OperatorErrorResponse(opererr.New("subscription manager not available", "subscriptions require the running plugin server", "ze show system subsystem list")), ErrNoSubscriptionManager
+	var subs *pluginserver.SubscriptionManager
+	if srv, ok := ctx.Server.(*pluginserver.Server); ok && srv != nil {
+		subs = srv.Subscriptions()
 	}
-	if srv == nil {
-		return plugin.OperatorErrorResponse(opererr.New("subscription manager not available", "subscriptions require the running plugin server", "ze show system subsystem list")), ErrNoSubscriptionManager
-	}
-	subs := srv.Subscriptions()
 	if subs == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
@@ -95,14 +90,10 @@ func handleUnsubscribe(ctx *plugindispatch.CommandContext, validated command.Val
 		}, ErrNoProcessContext
 	}
 
-	srv, ok := ctx.Server.(*pluginserver.Server)
-	if !ok {
-		return plugin.OperatorErrorResponse(opererr.New("subscription manager not available", "subscriptions require the running plugin server", "ze show system subsystem list")), ErrNoSubscriptionManager
+	var subs *pluginserver.SubscriptionManager
+	if srv, ok := ctx.Server.(*pluginserver.Server); ok && srv != nil {
+		subs = srv.Subscriptions()
 	}
-	if srv == nil {
-		return plugin.OperatorErrorResponse(opererr.New("subscription manager not available", "subscriptions require the running plugin server", "ze show system subsystem list")), ErrNoSubscriptionManager
-	}
-	subs := srv.Subscriptions()
 	if subs == nil {
 		return &plugin.Response{
 			Status: plugin.StatusError,
