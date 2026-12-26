@@ -12,3 +12,5 @@ func inHostNetns(string, func() error) error { return errNetnsNotLinux }
 func hostDevice(string) (index int, found bool, err error) { return 0, false, errNetnsNotLinux }
 
 func setHostIPv6(_, _, _ string) error { return errNetnsNotLinux }
+
+func hostDeviceDown(string) (bool, error) { return false, errNetnsNotLinux }

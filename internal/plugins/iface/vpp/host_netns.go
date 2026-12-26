@@ -92,6 +92,17 @@ var (
 		return inHostNetns(netns, func() error { return setHostIPv6(device, leaf, value) })
 	}
 
+	// downHostDevice sets the Linux device called name administratively down in
+	// the namespace called netns, or in Ze's own for an empty one. wasUp is true
+	// when the device existed and was administratively up before this call.
+	downHostDevice = func(netns, name string) (wasUp bool, err error) {
+		err = inHostNetns(netns, func() (failure error) {
+			wasUp, failure = hostDeviceDown(name)
+			return failure
+		})
+		return wasUp, err
+	}
+
 	// vppPeerNetns says whether the connected VPP process runs in Ze's namespace.
 	vppPeerNetns = func() (vppcomp.PeerNetworkNamespace, error) {
 		connector := vppcomp.GetActiveConnector()

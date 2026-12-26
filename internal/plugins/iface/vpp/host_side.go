@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/gre"
@@ -646,34 +647,121 @@ func (b *vppBackendImpl) RemoveHostSide(name string) (bool, error) {
 	return removed, err
 }
 
+// vlanQuiescePoll and vlanQuiesceWait bound how long removePair waits for
+// VPP's linux-nl batch loop (default 50ms) to process a Linux VLAN link-down
+// notification before deleting the LCP pair and sub-interface.
+var (
+	vlanQuiescePoll = 10 * time.Millisecond
+	vlanQuiesceWait = 500 * time.Millisecond
+)
+
+// quiesceVLANPairHost brings a paired VLAN's Linux device administratively down
+// and waits for VPP's linux-nl loop to reflect that down state before the LCP
+// pair is deleted.
+//
+// In VPP v26.06 with lcp-auto-subint on, lcp_itf_pair_delete_by_index removes
+// the pair from VPP's table before calling rtnl_link_delete on the Linux VLAN
+// device. Deleting an UP Linux device emits RTM_NEWLINK (down) before
+// RTM_DELLINK; when VPP's batched linux-nl loop processes that RTM_NEWLINK
+// after DeleteSubif has removed the VLAN, lcp_router_link_add finds no pair for
+// the vif, sees a VLAN on the still-paired parent, and recreates the VLAN and a
+// fresh LCP pair. Bringing the Linux VLAN down while its pair still exists lets
+// linux-nl consume RTM_NEWLINK cleanly so the subsequent rtnl_link_delete emits
+// only RTM_DELLINK.
+func (b *vppBackendImpl) quiesceVLANPairHost(index interface_types.InterfaceIndex, pair *hostPair) bool {
+	settings, enabled := enabledLCP()
+	// refuse-by-default: guards removePair -- with LCP off, linux-nl never recreates VLANs from RTM_NEWLINK
+	if !enabled {
+		return false
+	}
+	if !settings.AutoSubint {
+		return false
+	}
+	details, err := b.dumpByIndex(index)
+	// refuse-by-default: guards removePair -- without interface details, pair deletion still runs instead of blocking removal
+	if err != nil {
+		return false
+	}
+	if details.Type != interface_types.IF_API_TYPE_SUB {
+		return false
+	}
+	vppWasUp := details.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0
+	place, err := b.placeOfPair(pair.netns, settings.Netns)
+	// refuse-by-default: guards removePair -- an unreachable or unknown pair namespace still lets pair deletion proceed
+	if err != nil {
+		return false
+	}
+	if !place.reachable() {
+		return false
+	}
+	linuxWasUp, err := downHostDevice(place.entry(), pair.hostName)
+	// refuse-by-default: guards removePair -- a netlink failure to down the Linux VLAN is logged and still lets pair deletion proceed
+	if err != nil {
+		logger().Warn("ifacevpp: bring down Linux VLAN device before pair deletion",
+			"device", pair.hostName, "err", err, "code", codeDoctorVPPLCPPair)
+		return false
+	}
+	if !linuxWasUp {
+		return false
+	}
+	if !vppWasUp {
+		return false
+	}
+	b.waitVLANAdminDown(index)
+	return true
+}
+
+// waitVLANAdminDown polls VPP until linux-nl processes the Linux link-down
+// notification and clears ADMIN_UP on index, or until vlanQuiesceWait elapses.
+func (b *vppBackendImpl) waitVLANAdminDown(index interface_types.InterfaceIndex) {
+	deadline := time.Now().Add(vlanQuiesceWait)
+	for {
+		details, err := b.dumpByIndex(index)
+		if err != nil {
+			return
+		}
+		if details.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP == 0 {
+			return
+		}
+		if !time.Now().Before(deadline) {
+			return
+		}
+		time.Sleep(vlanQuiescePoll)
+	}
+}
+
 // removePair removes the pair Ze made for the interface called name, and answers
 // it so the caller can make it again. A pair of an earlier Ze is known by its name,
 // or by an interface that only Ze can have made.
-func (b *vppBackendImpl) removePair(name string) (hostPair, bool, error) {
+func (b *vppBackendImpl) removePair(name string) (removedPair, bool, error) {
 	if err := b.readPairsOnce(); err != nil {
-		return hostPair{}, false, err
+		return removedPair{}, false, err
 	}
 	index, pair, held := b.pairOf(name)
 	if !held {
 		b.hostSides.clearFault(name)
-		return hostPair{}, false, nil
+		return removedPair{}, false, nil
 	}
 	switch pair.owner {
 	case ownerZe:
 	case ownerForeign:
-		return hostPair{}, false, nil
+		return removedPair{}, false, nil
 	case ownerUndecided:
 		ours := pair.hostName == name || b.madeByZe(name)
 		if !ours {
-			return hostPair{}, false, nil
+			return removedPair{}, false, nil
 		}
 	}
+	quiescedUp := b.quiesceVLANPairHost(index, &pair)
 	removed, err := b.deletePair(index, &pair)
 	if err != nil {
-		return hostPair{}, false, err
+		if quiescedUp {
+			err = errors.Join(err, b.SetAdminUp(name))
+		}
+		return removedPair{}, false, err
 	}
 	b.hostSides.clearFault(name)
-	return pair, removed, nil
+	return removedPair{name: name, pair: pair, wasUp: quiescedUp}, removed, nil
 }
 
 // deletePair deletes a pair, and drops its record only when VPP holds it no
@@ -696,17 +784,23 @@ func (b *vppBackendImpl) deletePair(index interface_types.InterfaceIndex, pair *
 	return true, nil
 }
 
-// restorePair makes again the pair that removePair answered for name.
-func (b *vppBackendImpl) restorePair(name string, pair *hostPair) error {
-	index, err := b.resolveIndex(name)
+// restorePair makes again the pair that removePair answered for gone.name.
+func (b *vppBackendImpl) restorePair(gone *removedPair) error {
+	if gone.wasUp {
+		if err := b.SetAdminUp(gone.name); err != nil {
+			return err
+		}
+	}
+	index, err := b.resolveIndex(gone.name)
 	if err != nil {
 		return err
 	}
-	if err := b.lcpItfPair(true, index, pair); err != nil {
+	pair := gone.pair
+	if err := b.lcpItfPair(true, index, &pair); err != nil {
 		return err
 	}
 	pair.linuxIndex = 0 // The new device has an index of its own.
-	b.hostSides.recordNew(index, pair)
+	b.hostSides.recordNew(index, &pair)
 	return nil
 }
 

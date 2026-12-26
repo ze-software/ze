@@ -8,6 +8,7 @@ package ifacevpp
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -75,6 +76,34 @@ func hostDevice(name string) (index int, found bool, err error) {
 		return 0, false, fmt.Errorf("look for the Linux device %q: %w", name, err)
 	}
 	return link.Attrs().Index, true, nil
+}
+
+// hostDeviceDown sets the Linux device called name administratively down in the
+// namespace of the calling thread. wasUp is true only when the device existed
+// and had IFF_UP set before this call.
+func hostDeviceDown(name string) (wasUp bool, err error) {
+	handle, err := netlink.NewHandle(unix.NETLINK_ROUTE)
+	if err != nil {
+		return false, fmt.Errorf("bring down the Linux device %q: %w", name, err)
+	}
+	defer handle.Close()
+	link, err := handle.LinkByName(name)
+	if err != nil {
+		if _, absent := errors.AsType[netlink.LinkNotFoundError](err); absent {
+			return false, nil
+		}
+		return false, fmt.Errorf("look for the Linux device %q: %w", name, err)
+	}
+	if link.Attrs().Flags&net.FlagUp == 0 {
+		return false, nil
+	}
+	if err := handle.LinkSetDown(link); err != nil {
+		if _, absent := errors.AsType[netlink.LinkNotFoundError](err); absent {
+			return false, nil
+		}
+		return false, fmt.Errorf("bring down the Linux device %q: %w", name, err)
+	}
+	return true, nil
 }
 
 // setHostIPv6 writes one IPv6 setting of a device in the namespace of the calling

@@ -65,8 +65,9 @@ func (b *vppBackendImpl) DeleteInterface(name string) error {
 
 // removedPair is a pair DeleteInterface took from the interface called name.
 type removedPair struct {
-	name string
-	pair hostPair
+	name  string
+	pair  hostPair
+	wasUp bool
 }
 
 // removePairs removes the pairs Ze made for the interface called name and for
@@ -87,12 +88,12 @@ func (b *vppBackendImpl) removePairs(name string, subs []interface_types.Interfa
 
 	gone := make([]removedPair, 0, len(names))
 	for _, paired := range names {
-		pair, removed, err := b.removePair(paired)
+		removed, ok, err := b.removePair(paired)
 		if err != nil {
 			return nil, errors.Join(err, b.restorePairs(gone))
 		}
-		if removed {
-			gone = append(gone, removedPair{name: paired, pair: pair})
+		if ok {
+			gone = append(gone, removed)
 		}
 	}
 	return gone, nil
@@ -103,7 +104,7 @@ func (b *vppBackendImpl) removePairs(name string, subs []interface_types.Interfa
 func (b *vppBackendImpl) restorePairs(gone []removedPair) error {
 	errs := make([]error, 0, len(gone))
 	for i := range slices.Backward(gone) {
-		errs = append(errs, b.restorePair(gone[i].name, &gone[i].pair))
+		errs = append(errs, b.restorePair(&gone[i]))
 	}
 	return errors.Join(errs...)
 }

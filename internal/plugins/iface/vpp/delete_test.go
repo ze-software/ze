@@ -47,6 +47,7 @@ type deleteVPP struct {
 	// underflow is set when a disable is sent for a count of zero, which VPP
 	// wraps to 255.
 	underflow bool
+	onPairDel func(interface_types.InterfaceIndex)
 }
 
 var _ api.Channel = (*deleteVPP)(nil)
@@ -197,7 +198,15 @@ func (r *deleteVPPReq) ReceiveReply(msg api.Message) error {
 			return fmt.Errorf("reply %T for %T", msg, req)
 		}
 		reply.SwIfIndex = c.add(req.SwIfIndex, uint16(req.VlanID))
+	case *interfaces.SwInterfaceSetFlags:
+		if link, held := c.links[req.SwIfIndex]; held {
+			link.Flags = req.Flags
+			c.links[req.SwIfIndex] = link
+		}
 	case *lcp.LcpItfPairAddDel:
+		if c.onPairDel != nil && !req.IsAdd {
+			c.onPairDel(req.SwIfIndex)
+		}
 		c.setPair(req.SwIfIndex, req.IsAdd)
 	case *interfaces.DeleteLoopback:
 		if c.refuseDelete {
@@ -506,4 +515,91 @@ func TestVPPListsWhatZeCreatesByItsKind(t *testing.T) {
 	if !maps.Equal(got, want) {
 		t.Fatalf("types = %v, want %v", got, want)
 	}
+}
+
+// TestVPPDeleteVLANQuiescesHostSideBeforePairDelete proves deleting a paired
+// VLAN with lcp-auto-subint brings the Linux VLAN device down and waits for VPP
+// to reflect ADMIN_DOWN before sending LcpItfPairAddDel(delete) and DeleteSubif.
+// VALIDATES: quiesceVLANPairHost runs before deletePair for VLANs when
+// AutoSubint is enabled, and skips non-VLANs or when AutoSubint is disabled.
+// PREVENTS: VPP's linux-nl batch loop processing RTM_NEWLINK(down) after
+// lcp_itf_pair_delete + DeleteSubif and resurrecting the deleted VLAN.
+func TestVPPDeleteVLANQuiescesHostSideBeforePairDelete(t *testing.T) {
+	origDown := downHostDevice
+	origPoll, origWait := vlanQuiescePoll, vlanQuiesceWait
+	t.Cleanup(func() {
+		downHostDevice = origDown
+		vlanQuiescePoll, vlanQuiesceWait = origPoll, origWait
+	})
+	vlanQuiescePoll = time.Millisecond
+	vlanQuiesceWait = 50 * time.Millisecond
+
+	t.Run("auto-subint on quiesces VLAN before pair delete", func(t *testing.T) {
+		withLCPSettings(t, vppcomp.LCPSettings{Enabled: true, AutoSubint: true})
+		ch := newDeleteVPP()
+		b := newDeleteBackend(t, ch)
+		b.hostSides.setPlace(pairPlace{kind: placeOwn})
+		// Mark both parent and VLAN as paired in VPP and admin up.
+		b.hostSides.record(1, &hostPair{hostName: "dum0", owner: ownerZe, kind: iface.HostSideOwned})
+		b.hostSides.record(2, &hostPair{hostName: "dum0.100", owner: ownerZe, kind: iface.HostSideVLAN})
+		ch.setPair(1, true)
+		ch.setPair(2, true)
+		if err := b.SetAdminUp("dum0"); err != nil {
+			t.Fatalf("SetAdminUp(dum0): %v", err)
+		}
+		if err := b.SetAdminUp("dum0.100"); err != nil {
+			t.Fatalf("SetAdminUp(dum0.100): %v", err)
+		}
+
+		var events []string
+		downHostDevice = func(netns, name string) (bool, error) {
+			events = append(events, fmt.Sprintf("down:%s:%s", netns, name))
+			// Simulate linux-nl clearing ADMIN_UP on VPP when it processes RTM_NEWLINK(down).
+			link := ch.links[2]
+			link.Flags &^= interface_types.IF_STATUS_API_FLAG_ADMIN_UP
+			ch.links[2] = link
+			return true, nil
+		}
+		ch.onPairDel = func(idx interface_types.InterfaceIndex) {
+			up := ch.links[idx].Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0
+			events = append(events, fmt.Sprintf("pair-del:%d:up=%t", idx, up))
+		}
+
+		if err := b.DeleteInterface("dum0.100"); err != nil {
+			t.Fatalf("DeleteInterface(dum0.100): %v", err)
+		}
+		wantVLAN := []string{"down::dum0.100", "pair-del:2:up=false"}
+		if !slices.Equal(events, wantVLAN) {
+			t.Fatalf("events after VLAN delete = %v, want %v", events, wantVLAN)
+		}
+		// Deleting a non-VLAN parent must not call downHostDevice.
+		events = nil
+		if err := b.DeleteInterface("dum0"); err != nil {
+			t.Fatalf("DeleteInterface(dum0): %v", err)
+		}
+		wantParent := []string{"pair-del:1:up=true"}
+		if !slices.Equal(events, wantParent) {
+			t.Fatalf("events after parent delete = %v, want %v", events, wantParent)
+		}
+	})
+
+	t.Run("auto-subint off skips Linux quiesce", func(t *testing.T) {
+		withLCPSettings(t, vppcomp.LCPSettings{Enabled: true, AutoSubint: false})
+		ch := newDeleteVPP()
+		b := newDeleteBackend(t, ch)
+		b.hostSides.setPlace(pairPlace{kind: placeOwn})
+		b.hostSides.record(2, &hostPair{hostName: "dum0.100", owner: ownerZe, kind: iface.HostSideVLAN})
+		ch.setPair(2, true)
+		downCalled := false
+		downHostDevice = func(_, _ string) (bool, error) {
+			downCalled = true
+			return true, nil
+		}
+		if err := b.DeleteInterface("dum0.100"); err != nil {
+			t.Fatalf("DeleteInterface(dum0.100): %v", err)
+		}
+		if downCalled {
+			t.Fatal("downHostDevice called when AutoSubint is false")
+		}
+	})
 }
