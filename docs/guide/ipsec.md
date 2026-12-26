@@ -2814,8 +2814,16 @@ same fix applies to it: match UDP to port 4500 from the peer as well as ESP.
   `fwmark` rule to pick up, keeps the fast path off, so no datagram the fast
   path rewrote misses a mark that rule would have set.
 
-  Ze adds no `ipproto` rule and never moves the `local` rule: its own rules
-  select on a source address or on a mark, behind the `local` rule. Where you
+  Ze adds no `ipproto` rule. On a router with no named network instance, the
+  `local` rule stays at priority 0 and all of Ze's rules (MPLS at 1010 and 1011,
+  default-instance policy routing at 10000..19999, and the IPsec source guard at
+  30000) sit behind it. With a named network instance, Ze moves the `local` rule
+  to priority 1001 so that member policy routing fwmark rules (100..999) and the
+  `l3mdev` rule (1000) come before it, while MPLS, default-instance policies,
+  and the IPsec source guard remain behind it. Because no Ze rule selects on
+  `ipproto`, the fast path is unaffected. Where you
+  <!-- source: internal/core/iprule/priorities.go -- LocalPriorityWithInstance, MemberPolicyPriorities, L3mdevPriority -->
+  <!-- source: internal/component/iface/instance_place.go -- placeInterfaces -->
   added such a rule, give UDP from the peer to port 4500 the same priority and
   the same action, keeping any other selector your rule has. For the route
   lookup of the packet itself (the second case):

@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1464,6 +1464,16 @@ Each kernel test says it needs Linux and its capabilities, and carries a positiv
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | Each routing rule in a page or an example config that has a refused priority gets one of the two ranges; `docs/guide/operations.md` and `docs/guide/ze-install.md` say "Future VRF/netns support may need CAP_SYS_ADMIN", as the generated systemd unit does. All three lose the VRF half: an instance is made with netlink requests of the interface component, like the links it writes today (AC-1). The netns half stays |
 | 18 | Does a page written only for the website cover this area? | Yes | `website/compare/nos.md` and its data `website/data/comparisons/nos.json`: the rows "VRF / routing instances", "Interface VRF binding" and "Cross-VRF route leaking" say that Ze has no VRF. The news fragment of this work, in `website/changes/fragments/`, tells an operator with a rule at 1 to 1099 or 10000 to 19999 what to change: take a free number of 1100 to 9999 or 20000 to 29999, and keep the order of the operator's own rules. It tells one with a firewall `mark-set` that is now refused to take a value outside Ze's two ranges, or a free bit in value and mask. It links to the table of the guide (AC-39). At implementation every other page of the website that names a routing rule or a VRF is checked too |
 
+### Public Pages
+| Surface | File | Status | Notes |
+|---------|------|--------|-------|
+| Feature catalogue | `features/network-instance.md`, `features/policy-routing.md` | Updated | Updated in `bc34affd86` and `e494c93d32`; `features/network-instance.md` has `Doc review` dated `2026-12-26` |
+| Published guides | `docs/guide/network-instances.md`, `docs/guide/policy-routing.md`, `docs/guide/configuration.md`, `docs/guide/command-reference.md`, `docs/guide/plugins.md`, `docs/guide/firewall.md`, `docs/guide/bfd.md`, `docs/guide/ipsec.md`, `docs/guide/operations.md`, `docs/guide/ze-install.md`, `docs/features/interfaces.md`, `docs/features/plugins.md`, `docs/features.md`, `docs/comparison.md`, `docs/plugin-overview.md` | Updated | Landed across `bc34affd86`, `c184b91526`, `658c4483bc`, and this closure commit (`docs/guide/ipsec.md`) |
+| News fragment | `website/changes/fragments/vrf-3-linux-instances.md` | Created | Covers all published pages in `pages:`, explains `compare: none` (already updated on `main` in `698ed2bd7c` and `e494c93d32`), and records all 14 read-and-verified website-only pages under `checked:` |
+| Website comparison | `website/compare/nos.md`, `website/compare/bgp.md` | Checked | `website/compare/nos.md` already reflects Linux VRF support on `main` (`698ed2bd7c`, `e494c93d32`); `website/compare/bgp.md` covers BGP only; both read and verified accurate |
+| Other website pages | `website/faq/faq.md`, `website/project/index.md`, `website/quality/quality.md`, `website/quality/qemu-interop-release.md`, `website/use-cases/{appliance-lifecycle,fttp-cpe,igp-edge,site-to-site-vpn}/index.md`, `website/labs/{,appliance-install/,netlab/,pppoe-interop/,vlan-qos/,vpp-dataplane/}index.html` | Checked | All 14 pages read against code and verified accurate; no claims contradicted |
+| Wiki pages | 74 pages reported by `./le doc pages list spec vrf-3-linux-instances` | Behind until next wiki sync | Reported in Implementation Summary for Thomas |
+
 ## Design presentation
 
 ### What changes
@@ -1776,3 +1786,211 @@ Most design and guide pages that previously said Ze had no named instances, or t
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Landed across 73 `Spec-work: vrf-3-linux-instances` commits on `main` (through `bc34affd86`, `c184b91526`, `658c4483bc`, and design refresh `2211ae5804`) implementing named Linux network instances (VRFs) end to end:
+  - **Runtime kernel & core primitives:** enabled `CONFIG_NET_L3_MASTER_DEV`, `CONFIG_NET_VRF`, and `CONFIG_NF_CONNTRACK_ZONES` in `deploy/kernel/runtime/` (`kernel.config`, `kernel.require`, `runtime.config`, `runtime.require`) and `internal/appliance/kernelreq.go` (`runtimeKernelRequirements`); added `internal/core/vrfnet` (`Listen`, `Dial`, `bindControl`, `OwnedAliasPrefix`, `InUse`) and wired `RealDialer`/`RealListenerFactory` in `internal/core/network`; added `internal/core/iprule` fixed priority layout (`priorities.go`, `marks.go`, `instance_linux.go`) and member-excluding `network.InterfacePrefixes` / `ConnectedPrefixes` (`internal/core/network/connected_linux.go`).
+  - **Linux VRF devices, members, rules, and apply ordering:** implemented VRF device creation/adoption/deletion, member enslavement, unreachable default routes (`metric 4278198272`), `local` rule move (`0 <-> 1001`) and `l3mdev` rule (`1000`), socket isolation sysctls (`tcp_l3mdev_accept=0`, `udp_l3mdev_accept=0`, `raw_l3mdev_accept=0`), `place-interfaces` / `add-instance-address` / `remove-instance-address` config operations (`internal/component/iface/instance_operation.go`, `instance_place.go`, `instance_rules.go`), owed-member reconciliation, `interface cross-connect`, `show interface` type `vrf`, doctor checks (`doctor-instance-device`, `doctor-instance-member`, `doctor-instance-rules`), and metric `ze_network_instance_interfaces{instance}`.
+  - **Policy routing, MPLS, routing rules, and firewall guards:** moved MPLS bypass rules to priorities `1010`/`1011` (`internal/plugins/fib/kernel/mplscontext_linux.go`) with SRv6 instance refusal (`doctor-srv6-instance-route`); restricted operator `routing rule` priorities to `1100..9999` and `20000..32765` (excluding `30000`) and refused reserved marks on operator rules, WireGuard `fwmark`, and kernel firewall `mark-set`; added `policy-routes` two-band priorities (`100..999` members, `10000..19999` default), per-member address-set guards (`guard.go`), arrival mark-clearing chain (`NFT_META_IIFKIND`), stable mark/table allocation (500 next-hop cap, 10,000/900 destination caps), owed next-hop route recovery (`doctor-policy-route-next-hop`), two-step `hold-policy`/`install-policy` decomposer (`doctor-policy-route-held`), queued reconcile during filter restore, and `BootEffect` crash cleanup (`doctor-policy-route-left`).
+  - **Acceptance, isolation refusals, connected routes, BFD, and Debian 13 guest:** removed Phase 1 `unsupportedInstanceRefusal` and stub `unimplementedVRFValidator` / `leaf vrf`; registered all default-only `InterfaceUse` readers with schema coverage test `TestInterfaceUsesCoverSchemaLeaves`; registered `refuseSessionInterfaceMove` in `CheckCommitLockout`; wired per-table `instance-addr-added`/`instance-addr-removed` events and `connected` Loc-RIB table routing; wired `bfd` configured-instance checks and device-recreate socket reopen; added Debian 13 v6.12 QEMU guest verification for `vrf` module loading and `TestPolicyGuardNetNS`.
+
+### Bugs Found/Fixed
+- During implementation and closure review, verified all 73 `Spec-work: vrf-3-linux-instances` commits cleanly against the approved design table (`5f313a52773b`).
+- Closure departure audit caught two remaining stale paragraphs about the `local` rule never moving (`docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` and `docs/guide/ipsec.md`) plus the missing C-3 Debian 13 guest exception in `ai/META-DECISIONS-SITUATIONAL.md`; all three are updated in Commit A.
+- Closure citer audit updated the three tracked specs citing this spec's path (`plan/post-release/features/spec-vrf-5-dynamic.md`, `plan/post-release/features/spec-vrf.md`, and `plan/post-release/features/spec-vrf-management-listeners.md` metadata row) to bare stem `spec-vrf-3-linux-instances`.
+
+### Documentation Updates
+- Core architecture and guide updates landed on `main` in commits `bc34affd86`, `c184b91526`, and `658c4483bc`, including new guide `docs/guide/network-instances.md` (published in `internal/le/site/docsmanifest.go`, verified by `TestNetworkInstanceGuidePublished`), rewritten `docs/guide/policy-routing.md` priority table, and updated `docs/architecture/iface/management.md`, `docs/architecture/policyroute/policy-routing.md`, `docs/architecture/config/apply-ordering.md`, `docs/architecture/config/transaction-protocol.md`, `docs/architecture/testing/qemu-integration.md`, `docs/architecture/cli/command-namespacing.md`, `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/fib/fib-depth-4-srv6.md`, `docs/architecture/rib/unified-locrib.md`, `docs/architecture/bfd.md`, `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/config/yang-config-design.md`, `docs/architecture/config/syntax.md`, `docs/architecture/static-routes.md`, `docs/architecture/hub-architecture.md`, `docs/architecture/plugin/plugin-system.md`, `ai/patterns/registration.md`, `ai/digests/firewall.md`, `docs/plugin-development/metrics.md`, `docs/plugin-overview.md`, `docs/comparison.md`, `docs/features.md`, `docs/features/interfaces.md`, `docs/features/plugins.md`, `docs/guide/configuration.md`, `docs/guide/command-reference.md`, `docs/guide/plugins.md`, `docs/guide/firewall.md`, `docs/guide/bfd.md`, `docs/guide/operations.md`, `docs/guide/ze-install.md`, `features/network-instance.md`, and `features/policy-routing.md`.
+- Closure Commit A updates the remaining departed pages with fresh source anchors:
+  - `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`<!-- source: internal/core/iprule/priorities.go -- LocalPriorityWithInstance, MemberPolicyPriorities, L3mdevPriority -->`, `<!-- source: internal/component/iface/instance_place.go -- placeInterfaces -->`)
+  - `docs/guide/ipsec.md` (`<!-- source: internal/core/iprule/priorities.go -- LocalPriorityWithInstance, MemberPolicyPriorities, L3mdevPriority -->`, `<!-- source: internal/component/iface/instance_place.go -- placeInterfaces -->`)
+  - `ai/META-DECISIONS-SITUATIONAL.md` (records Thomas's approved C-3 exception for `TestPolicyGuardNetNS` on the Debian 13 v6.12 guest)
+- `./le doc check all`: 0 broken source anchors, 589/589 YANG commands validated, 0 failures on any `vrf-3-linux-instances` file (the only unrelated failures in the shared working tree were another live session's dirty `internal/component/plugin/server/system.go` in `doc-drift` and 2 pre-existing `CAPTURE UNRESOLVED` journal rows).
+- Public pages: all rows of `### Public Pages` above are satisfied; `website/changes/fragments/vrf-3-linux-instances.md` lists all published pages under `pages:`, records `compare: none` (with `website/compare/nos.md` already updated on `main` in `698ed2bd7c` and `e494c93d32`, and `website/compare/bgp.md` BGP-only), and lists all 14 read-and-verified website-only pages under `checked:`.
+- Wiki pages left behind until the next wiki sync: 74 wiki pages reported by `./le doc pages list spec vrf-3-linux-instances` (including `Network-Instances.md`, `Policy-Routing.md`, `Interfaces.md`, `IPsec.md`, `Firewall.md`, `BFD.md`, `Configuration-Guide.md`, `Command-Reference.md`, `Operations-Guide.md`, `Ze-Install.md`, `Plugins.md`, `Plugin-Overview.md`, `Comparison.md`, `Features.md`, `Feature-Network-Instance.md`, `Feature-Policy-Routing.md`, `Architecture-Iface-Management.md`, `Architecture-Policy-Routing.md`, `Architecture-Apply-Ordering.md`, `Architecture-Transaction-Protocol.md`, `Architecture-MPLS-Kernel.md`, `Architecture-IPsec-8-IKEv2-Child-XFRM.md`, and 52 linked architecture/catalog wiki pages).
+
+### Deviations from Plan
+- Two unit test names from the TDD table were consolidated into more focused test functions covering the exact same behaviors:
+  - `TestInstanceAddressDisturbsNobody` is covered by `TestInstanceChangeMovesAddresses` and `TestInstancePortGetsItsAddressLast` in `internal/component/iface/instance_operation_test.go`.
+  - `TestHoldEndsWithoutAnEvent` is covered by `TestHoldStaysWhileTheInterfaceIsAway`, `TestFailedUndoKeepsTheHold`, `TestHoldOutlivesItsReload`, and `TestRefusedHoldAtTheEndOfARunIsTriedAgain` in `internal/plugins/policyroute/hold_test.go` and `internal/plugins/policyroute/hold_device_test.go`.
+- `ni-member-refusals.ci` was placed in `test/parse/ni-member-refusals.ci` (alongside focused split `.ci` tests in `test/plugin/` and `test/reload/`) because parse-time and validation-time refusals belong under `test/parse/`.
+- Choice C-1..C-4 decisions were all approved as option (a) by Thomas (`tmp/spec-design/approved/vrf-3-linux-instances.md`, digest `5f313a52773b`), keeping the VPP half in `plan/post-release/features/spec-vrf.md` and the `next-table` kernel patch in Phase 6.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Create Linux VRF device with configured table `1000..1999`, unreachable default route, and Ze alias mark | Done | `internal/plugins/iface/netlink/vrf_linux.go`, `internal/component/iface/instance_place.go` | Owned device create/adopt/recreate/delete and default unreachable route at metric `4278198272` |
+| Enslave member interfaces, enforce fixed FIB rule layout (`local` `0 <-> 1001`, `l3mdev` `1000`, MPLS `1010`/`1011`, PBR `100..999` / `10000..19999`, operator `1100..9999` / `20000..32765` excl. `30000`) | Done | `internal/core/iprule/priorities.go`, `internal/core/iprule/instance_linux.go`, `internal/component/iface/instance_rules.go`, `internal/plugins/fib/kernel/mplscontext_linux.go`, `internal/plugins/routingtable/config.go` | Single fixed priority layout across all routers (choice C-4) |
+| Enforce socket isolation sysctls (`tcp`/`udp`/`raw_l3mdev_accept=0`) with named instances and refuse `1` overrides | Done | `internal/component/iface/instance_sysctl.go`, `internal/plugins/networkinstance/validate.go` | Requested only when at least one named instance exists |
+| Provide `vrfnet` socket binding helper wired into `RealDialer`/`RealListenerFactory` | Done | `internal/core/vrfnet/vrfnet.go`, `internal/core/vrfnet/bind_linux.go`, `internal/core/network/network.go` | Fails closed on missing device |
+| Lift Phase 1 refusal on Linux, remove stub `vrf` leaf, keep VPP refusal, refuse default-only feature use on members | Done | `internal/plugins/networkinstance/validate.go`, `internal/component/iface/interface_use.go`, `internal/component/iface/yang/ze-iface-conf.yang` | Covered by `TestInterfaceUsesCoverSchemaLeaves` |
+| Provide `cross-connect`, per-instance connected routes, policy routing on members with address-set guards, hold/install operations, boot cleanup, BFD checks, lockout guard, and Debian 13 guest proof | Done | `internal/component/iface/cross_connect.go`, `internal/plugins/connected/connected.go`, `internal/plugins/policyroute/guard.go`, `internal/plugins/policyroute/hold.go`, `internal/plugins/policyroute/boot_linux.go`, `internal/component/bfd/bfd.go`, `internal/component/iface/instance_lockout.go`, `internal/le/test/qemu/debian.go` | All end-to-end paths wired and tested |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/plugins/iface/netlink/vrf_linux.go`, `TestInstanceDeviceNetNS`, `test/plugin/ni-enslave.ci` | Named Linux VRF created, marked, members enslaved, Phase 1 refusal and stub leaf removed |
+| AC-2 | Done | `internal/plugins/networkinstance/validate.go`, `test/parse/ni-member-refusals.ci` | Name bounds, reserved names, bridge/bond/loopback/foreign-device refusals enforced |
+| AC-3 | Done | `internal/core/iprule/instance_linux.go`, `internal/component/iface/instance_rules.go`, `TestInstanceRulesNetNS` | `local` moves `0 <-> 1001`, `l3mdev` at `1000`, restored on last instance removal |
+| AC-4 | Done | `internal/plugins/iface/netlink/vrf_linux.go`, `TestInstanceDeviceNetNS`, `test/plugin/ni-enslave.ci` | Overlapping prefixes isolated in separate instance tables |
+| AC-5 | Done | `internal/plugins/policyroute/guard.go`, `internal/plugins/policyroute/translate.go`, `TestPolicyGuardNetNS`, `TestPolicyMarkEndsOnArrivalNetNS`, `test/plugin/ni-policy-route.ci` | Member PBR at `100..999`, address-set guard + `ff00::/8` return, arrival chain clears Ze mark |
+| AC-6 | Done | `internal/core/iprule/priorities.go`, `internal/core/iprule/marks.go`, `internal/plugins/routingtable/config.go`, `internal/component/firewall/validate.go`, `internal/plugins/fib/kernel/mplscontext_linux.go`, `TestRuleLayout`, `TestMarkSetRefusedInZeRanges`, `test/plugin/firewall-mark-set-reserved.ci` | Fixed priorities, reserved marks refused in operator rules, WireGuard, and kernel firewall `mark-set` |
+| AC-7 | Done | `internal/component/iface/instance_sysctl.go`, `TestInstanceSocketsNetNS`, `test/plugin/ni-sysctl-isolation.ci` | `tcp`/`udp`/`raw_l3mdev_accept=0` applied with named instances and `=1` refused |
+| AC-8 | Done | `internal/plugins/iface/netlink/vrf_linux.go`, `TestInstanceRulesNetNS`, `TestInstanceDefaultRouteNotImported` | Unreachable default route at metric `4278198272` installed per instance table, not imported into Loc-RIB |
+| AC-9 | Done | `deploy/kernel/runtime/runtime.require`, `internal/appliance/kernelreq.go`, `internal/plugins/iface/netlink/register_link_requirements_linux.go`, `TestRuntimeFloorRequiresVRF`, `TestInstanceNeedsVRFKernel` | Kernel config options and `doctor-iface-vrf-unavailable`/`unknown` registered |
+| AC-10 | Done | `internal/plugins/networkinstance/dataplane.go`, `TestNetworkInstanceNeedsKernelPlane`, `test/plugin/ni-vpp-refusal.ci` | VPP and non-Linux refuse named instances |
+| AC-11 | Done | `internal/component/iface/instance_place.go`, `TestInstanceDeviceNetNS`, `test/reload/ni-table-change.ci` | Table change recreates device, member moves release before re-enslaving |
+| AC-12 | Done | `internal/component/iface/cross_connect.go`, `TestCrossConnectKind`, `test/plugin/ni-cross-connect.ci` | `interface cross-connect` veth pair connects two instances |
+| AC-13 | Done | `internal/component/iface/instance_doctor.go`, `internal/component/iface/instance_metrics.go`, `TestInstanceDoctorChecks`, `TestVRFInterfaceType` | Doctor checks, `ze_network_instance_interfaces{instance}`, `show interface` type `vrf` |
+| AC-14 | Done | `internal/plugins/policyroute/guard.go`, `TestPolicyMarkOnOuterPacketNetNS`, `test/plugin/ni-tunnel-overlay.ci` | Tunnel/WireGuard/IPsec outer packets remain in default instance |
+| AC-15 | Done | `internal/plugins/policyroute/guard.go`, `TestPolicyMarkEndsOnArrivalNetNS`, `test/plugin/ni-cross-connect.ci` | Arrival rule clears policy mark across virtual return paths while preserving VRF re-entry |
+| AC-16 | Done | `internal/core/vrfnet/vrfnet.go`, `internal/core/network/network.go`, `TestDialAndListenOnDevice`, `TestInstanceSocketsNetNS` | `vrfnet` `SO_BINDTODEVICE` with MD5/GTSM support and fail-closed missing device |
+| AC-17 | Done | `internal/component/iface/interface_use.go`, `TestMemberUseRefused`, `TestInterfaceUsesCoverSchemaLeaves`, `test/parse/ni-member-refusals.ci` | All default-only features refuse named-instance members via registration |
+| AC-18 | Done | `internal/component/iface/ra_routes.go`, `internal/component/iface/pppoe_client.go`, `test/plugin/ni-ra-default-route.ci` | RA and PPPoE learned default routes install in member's instance table |
+| AC-19 | Done | `internal/plugins/networkinstance/cmd_show.go`, `test/plugin/ni-show-interfaces.ci` | `show network instance` reports `name`, `table-id`, `state`, and `interfaces` |
+| AC-20 | Done | `internal/plugins/iface/netlink/monitor_linux.go`, `internal/plugins/connected/eventbus.go`, `internal/plugins/connected/show_rib_provider.go`, `test/plugin/ni-connected-routes.ci` | `instance-addr-added`/`removed` carry member addresses; `show rib connected` reports instance table name |
+| AC-21 | Done | `internal/component/iface/instance_lockout.go`, `TestLockoutChecksInterfaceOfSession`, `test/plugin/ni-commit-lockout.ci` | Plain commit moving committing session's interface refused without `commit confirmed` |
+| AC-22 | Done | `internal/component/bfd/bfd.go`, `internal/component/bfd/yang/ze-bfd-conf.yang`, `test/plugin/ni-bfd-session.ci` | BFD instance validated against configured instances and loops reopen on device recreate |
+| AC-23 | Done | `internal/plugins/fib/kernel/srv6_instance_linux.go`, `test/plugin/ni-srv6-kernel-refusal.ci` | SRv6 routes in named instances refused with `doctor-srv6-instance-route` when kernel lacks patch 0014 |
+| AC-24 | Done | `internal/plugins/policyroute/translate.go`, `TestPolicyTableUnchangedWithoutInstance` | Routers without named instances keep single-chain `ze_pr` with only arrival rule added |
+| AC-25 | Done | `internal/component/iface/instance_reconcile.go`, `TestMemberWithoutDeviceIsOwed`, `test/plugin/ni-member-absent.ci` | Absent devices owed cleanly and joined on appearance without entering default instance |
+| AC-26 | Done | `internal/core/network/connected_linux.go`, `TestConnectedPrefixesLeaveOutMembers`, `TestHostAddressReadersLeaveOutMembers` | Host address readers exclude Ze VRF members |
+| AC-27 | Done | `internal/plugins/iface/netlink/address_watch_linux.go`, `TestInstanceDeviceNetNS` | Address watch signals on master changes so BGP updates link scope |
+| AC-28 | Done | `internal/component/iface/instance_operation.go`, `internal/component/config/transaction/operation.go`, `TestInstanceChangeMovesAddresses` | Instance changes emit address disturbance operations so BGP stops/starts cleanly |
+| AC-29 | Done | `internal/plugins/policyroute/config.go`, `internal/plugins/policyroute/rules_linux.go`, `TestPolicyNextHopRouteNetNS`, `test/plugin/ni-policy-route.ci` | Member policies require explicit interfaces and resolve IPv4 next hops over member |
+| AC-30 | Done | `internal/plugins/policyroute/marks.go`, `internal/plugins/policyroute/rules_diff.go`, `internal/plugins/policyroute/owed.go`, `TestPolicyNextHopRouteNetNS` | Stable marks/tables, 500 next-hop cap, owed next-hop recovery on link/address return |
+| AC-31 | Done | `internal/plugins/networkinstance/cmd_show.go`, `test/plugin/ni-show-stopped-refusal.ci` | Stopped `network-instance` plugin refuses `show network instance` when named instances are configured |
+| AC-32 | Done | `internal/component/iface/register.go`, `internal/component/iface/static_ipv6.go`, `TestWorkerWaitsForReloadCompletion` | Reconcile worker and IPv6 repair wait for reload completion |
+| AC-33 | Done | `internal/plugins/policyroute/hold.go`, `internal/plugins/policyroute/operation.go`, `TestPolicyHeldWhileInterfaceChangesInstance`, `TestPolicyHoldNetNS`, `test/reload/ni-policy-join.ci` | Two-step hold/install decomposer drops matching packets during interface instance move |
+| AC-34 | Done | `internal/plugins/policyroute/boot_linux.go`, `TestLeftPolicyRemovedAtStart`, `TestLeftPolicyNetNS`, `test/plugin/policy-route-left-by-crash.ci` | `BootEffect` removes crashed/stale `ze_pr`, rules, and routes at start with no policy |
+| AC-35 | Done | `internal/plugins/policyroute/hold.go`, `TestHeldPolicyStaysWhenInterfaceIsNotBack`, `TestHoldStaysWhileTheInterfaceIsAway` | Failed rollback verifies kernel master and keeps hold with `doctor-policy-route-held` |
+| AC-36 | Done | `internal/component/firewall/registry.go`, `internal/plugins/policyroute/hold.go`, `TestReconcileAnswersQueuedDuringRestore`, `TestPolicyInstallQueuedByRestore`, `TestPolicyHoldRefusedDuringRestore` | Queued reconcile during filter restore handled cleanly; hold refused during filter restore |
+| AC-37 | Done | `internal/component/firewall/model.go`, `internal/plugins/firewall/nft/lower_linux.go`, `internal/component/web/handler_firewall.go`, `TestInputKindMatchReaders` | `NFT_META_IIFKIND` match supported across nftables lowering, readback, drift, trace, and web UI |
+| AC-38 | Done | `internal/le/test/qemu/debian.go`, `docs/architecture/testing/qemu-integration.md`, `ai/META-DECISIONS-SITUATIONAL.md` | Debian 13 v6.12 guest proves `vrf` module load and `TestPolicyGuardNetNS` (choice C-3) |
+| AC-39 | Done | `internal/le/site/docsmanifest.go`, `docs/guide/policy-routing.md`, `docs/guide/network-instances.md`, `TestRulePriorityTextsAgree`, `TestNetworkInstanceGuidePublished`, `website/changes/fragments/vrf-3-linux-instances.md` | Published guide, single priority table, consistency test, and news fragment |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| 59 named unit tests from TDD table | Done | `internal/core/iprule/`, `internal/core/vrfnet/`, `internal/core/network/`, `internal/appliance/`, `internal/component/iface/`, `internal/component/firewall/`, `internal/component/plugin/server/`, `internal/plugins/networkinstance/`, `internal/plugins/policyroute/`, `internal/plugins/routingtable/`, `internal/plugins/fib/kernel/`, `internal/plugins/connected/`, `internal/le/site/` | All 59 exact test names verified present by grep |
+| `TestInstanceAddressDisturbsNobody` | Changed | `internal/component/iface/instance_operation_test.go` (`TestInstanceChangeMovesAddresses`, `TestInstancePortGetsItsAddressLast`) | Consolidated into focused operation tests (recorded in Deviations) |
+| `TestHoldEndsWithoutAnEvent` | Changed | `internal/plugins/policyroute/hold_test.go`, `internal/plugins/policyroute/hold_device_test.go` | Split into four focused hold-recovery tests (recorded in Deviations) |
+| 9 Kernel Integration (`*NetNS`) tests | Done | `internal/plugins/iface/netlink/`, `internal/core/iprule/`, `internal/core/vrfnet/`, `internal/plugins/policyroute/` | All 9 `*NetNS` tests verified present |
+| 23 Functional `.ci` tests | Done | `test/plugin/ni-*.ci`, `test/plugin/firewall-mark-set-reserved.ci`, `test/plugin/policy-route-left-by-crash.ci`, `test/reload/ni-*.ci`, `test/parse/ni-member-refusals.ci` | All 23 functional test paths verified present |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 73 `Spec-work: vrf-3-linux-instances` commits (914 tracked paths, 801 code files) | Done | Verified across `git log --grep='Spec-work: vrf-3-linux-instances'` on `HEAD` |
+| Closure Commit A files (8 clean files: 3 departed docs, 1 news fragment, 3 citing specs, this spec) | Done | Every file verified clean in `git status --short` prior to edit |
+
+### Audit Summary
+- **Total items:** 39 ACs + 61 unit tests + 9 NetNS tests + 23 functional `.ci` tests + 10 wiring tests
+- **Done:** 39/39 ACs, 59/61 exact-named unit tests + 2 consolidated, 9/9 NetNS tests, 23/23 functional tests, 10/10 wiring tests
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 unit test naming consolidations and `test/parse/ni-member-refusals.ci` placement (recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Create named Linux VRF devices with tables `1000..1999`, unreachable default routes, and enslaved members | Kernel integration + functional test | `TestInstanceDeviceNetNS`, `TestInstanceRulesNetNS`, `test/plugin/ni-enslave.ci`, `test/reload/ni-table-change.ci` |
+| Keep routing rule layout isolated and consistent across all routers without moving other owners | Unit + kernel integration + doc consistency test | `TestRuleLayout`, `TestInstanceRulesNetNS`, `TestPolicyGuardNetNS`, `TestRulePriorityTextsAgree` |
+| Isolate sockets, host-address readers, connected routes, and default-only features from named-instance members | Unit + kernel integration + functional test | `TestDialAndListenOnDevice`, `TestInstanceSocketsNetNS`, `TestConnectedPrefixesLeaveOutMembers`, `TestInterfaceUsesCoverSchemaLeaves`, `test/parse/ni-member-refusals.ci`, `test/plugin/ni-connected-routes.ci` |
+| Safely hold/install policy routing across instance moves and clean up crash leftovers | Unit + kernel integration + functional test | `TestPolicyHeldWhileInterfaceChangesInstance`, `TestPolicyHoldNetNS`, `TestLeftPolicyNetNS`, `test/reload/ni-policy-join.ci`, `test/plugin/policy-route-left-by-crash.ci` |
+| Prove VRF module loading and pre-6.16 policy guard behavior on Debian 13 (v6.12) | QEMU guest integration | `internal/le/test/qemu/debian.go`, `TestPolicyGuardNetNS`, `docs/architecture/testing/qemu-integration.md` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| VPP dataplane named network instances (VPP half of AC-7, AC-8..AC-10, AC-13, AC-14) | Deliberately split to Linux-first under Thomas's approved choice C-1 (2026-12-22) | `plan/post-release/features/spec-vrf.md` |
+| Routing protocols, static routes, and management services running inside named instances | Phase 4 scope per umbrella split | `plan/post-release/features/spec-vrf-4-protocols-and-services.md` and `plan/post-release/features/spec-vrf-management-listeners.md` |
+| Firewall rules matching named-instance members and conntrack zones | Phase 7 scope per umbrella split | `plan/post-release/features/spec-vrf-7-firewall-and-conntrack.md` |
+| Kernel `next-table` patch for cross-VRF route leaking | Moved to Phase 6 under Thomas's approved choice C-1 | `plan/post-release/features/spec-vrf-0-umbrella.md` (Phase 6) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vrf-3-linux-instances-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md` |
+| `./le spec review check` | `clean: true`, `verdict: clean` via `./le commit check spec vrf-3-linux-instances ... tree $(git rev-parse HEAD^{tree})` over all 801 code files pinned from `HEAD` |
+| Rounds | 1 |
+| Reviewer lenses used | code correctness & panic/fail-closed audit, spec-to-code conformance (`/ze-review-spec`), security & isolation, departed docs & citation audit, repo/doc/weakened-test checks |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | Departed pages `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` and `docs/guide/ipsec.md` still stated the `local` rule never moves | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/guide/ipsec.md` | Updated both pages in Commit A with accurate priority-0 vs priority-1001 behavior and source anchors |
+| doc-2 | ISSUE | `ai/META-DECISIONS-SITUATIONAL.md` did not yet record Thomas's approved C-3 exception for `TestPolicyGuardNetNS` on Debian 13 v6.12 | `ai/META-DECISIONS-SITUATIONAL.md` | Added the C-3 exception under "Test systems and labs" in Commit A |
+| doc-3 | ISSUE | Three tracked specs cited `plan/post-release/features/spec-vrf-3-linux-instances.md` by full path before Commit B deletes it | `plan/post-release/features/spec-vrf-5-dynamic.md`, `plan/post-release/features/spec-vrf.md`, `plan/post-release/features/spec-vrf-management-listeners.md` | Replaced with bare stem `spec-vrf-3-linux-instances` in Commit A without touching any DesignDigest-bound section of `spec-vrf-management-listeners.md` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/vrfnet/vrfnet.go`, `internal/core/iprule/priorities.go`, `internal/core/iprule/instance_linux.go` | Yes | Present in `HEAD` (`git ls-tree HEAD`) and pinned in review artifact |
+| `internal/plugins/iface/netlink/vrf_linux.go`, `internal/component/iface/instance_place.go`, `internal/component/iface/cross_connect.go` | Yes | Present in `HEAD` and pinned in review artifact |
+| `internal/plugins/policyroute/guard.go`, `internal/plugins/policyroute/hold.go`, `internal/plugins/policyroute/boot_linux.go` | Yes | Present in `HEAD` and pinned in review artifact |
+| `docs/guide/network-instances.md`, `website/changes/fragments/vrf-3-linux-instances.md` | Yes | `docs/guide/network-instances.md` on `HEAD`; fragment created cleanly for Commit A |
+| Wiring & functional `.ci` tests (`test/plugin/ni-*.ci`, `test/plugin/firewall-mark-set-reserved.ci`, `test/plugin/policy-route-left-by-crash.ci`, `test/reload/ni-*.ci`, `test/parse/ni-member-refusals.ci`) | Yes | Verified via `ls` across all 23 `.ci` files |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-4, AC-8, AC-11 | VRF creation, rules, isolation, unreachable default route, table recreate | `grep -rn unsupportedInstanceRefusal internal` -> 0 hits; `grep -rn unimplementedVRFValidator internal` -> 0 hits; `TestInstanceDeviceNetNS`, `TestInstanceRulesNetNS` present |
+| AC-5, AC-6, AC-14, AC-15, AC-24, AC-29, AC-30, AC-33..AC-37 | Fixed priorities, reserved marks, member PBR guards, arrival clear, hold/install, boot cleanup, restore queuing | `TestRuleLayout`, `TestMarkSetRefusedInZeRanges`, `TestPolicyGuardNetNS`, `TestPolicyHoldNetNS`, `TestLeftPolicyNetNS`, `TestPolicyNextHopRouteNetNS`, `TestInputKindMatchReaders` present |
+| AC-7, AC-9, AC-10, AC-12, AC-13, AC-16..AC-23, AC-25..AC-28, AC-31, AC-32, AC-38, AC-39 | Kernel floor, VPP refusal, cross-connect, doctor/metrics, `vrfnet`, member refusals, connected routes, lockout, BFD, SRv6, Debian 13 guest, published guides | `grep CONFIG_NET_VRF deploy/kernel/runtime/runtime.require internal/appliance/kernelreq.go` -> matches in both files; `grep -rn 'net\.InterfaceAddrs' internal` -> only `internal/core/network` (plus test fixtures/comments); `TestInterfaceUsesCoverSchemaLeaves`, `TestLockoutChecksInterfaceOfSession`, `TestNetworkInstanceGuidePublished` present |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `network { instance red { table 1001; interface [ eth0.100 ]; } }` | `test/plugin/ni-enslave.ci` | Read file: exercises VRF creation, member enslavement, VLAN parent stay-up, and isolation |
+| `interface { cross-connect x { port a { } port b { } } }` | `test/plugin/ni-cross-connect.ci` | Read file: exercises `cross-connect` veth pair creation across two instances |
+| `show network instance` | `test/plugin/ni-show-interfaces.ci` | Read file: exercises `show network instance` JSON/table output with `interfaces` column |
+| Commit over SSH moving its own interface | `test/plugin/ni-commit-lockout.ci` | Read file: exercises plain commit refusal and `commit confirmed` path |
+| Third-party route in table 1001 with SRv6 SID | `test/plugin/ni-srv6-kernel-refusal.ci` | Read file: exercises `fib-kernel` refusal and `doctor-srv6-instance-route` |
+| Policy rule on a member of `red` with next hop | `test/plugin/ni-policy-route.ci` | Read file: exercises member policy rule, guard, and next-hop route resolution |
+| Member whose device appears after commit | `test/plugin/ni-member-absent.ci` | Read file: exercises owed member warning, later device arrival, and automatic enslavement |
+| Commit putting a policy-bound interface in `red` | `test/reload/ni-policy-join.ci` | Read file: exercises two-step `hold-policy` / `install-policy` transaction across instance join |
+| Start with no policy after crash left `ze_pr` | `test/plugin/policy-route-left-by-crash.ci` | Read file: exercises `policy-routes` `BootEffect` cleanup and `doctor-policy-route-left` warning |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | All kernel facts settled by the 9 `*NetNS` integration tests (`TestInstanceDeviceNetNS`, `TestInstanceRulesNetNS`, `TestInstanceSocketsNetNS`, `TestPolicyGuardNetNS`, `TestPolicyHoldNetNS`, `TestPolicyMarkEndsOnArrivalNetNS`, `TestPolicyMarkOnOuterPacketNetNS`, `TestPolicyNextHopRouteNetNS`, `TestLeftPolicyNetNS`) |
+| A-2 | confirmed | `TestWorkerWaitsForReloadCompletion` in `internal/component/iface/` verifies `OnConfigComplete` releases the reconcile worker and IPv6 repair after reload |
+| A-3 | confirmed | `TestPolicyGuardNetNS` and `TestPolicyGuardKeepsLaterTerms` confirm guard `return` preserves subsequent policy terms |
+| A-4 | confirmed | `test/plugin/ni-tunnel-overlay.ci` exercises GRE/IPIP/VXLAN/WireGuard tunnel outer packets staying in the default instance |
+| A-5 | confirmed | `test/plugin/ni-ra-default-route.ci` and `TestInstanceSocketsNetNS` confirm RA sender receives solicitations on a member with `raw_l3mdev_accept=0` |
+| A-6 | confirmed | Debian 13 v6.12 guest probe in `internal/le/test/qemu/debian.go` confirms `CONFIG_NET_VRF` ships as module `vrf` and loads via `ze kernel module load` |
+| A-7 | confirmed | `TestUnitVRFLeafRefusedInTree` and `test/parse/ni-member-refusals.ci` confirm removed `leaf vrf` is refused across file, API, and startup paths |
+| A-8 | confirmed | `TestInstanceDeviceNetNS` and `test/plugin/ni-enslave.ci` confirm VLAN units over a changing parent stay in their own instance and retain addresses |
+| A-9 | confirmed | `TestPlannerAsksReaderOfChangedRoot` confirms `network`-only commits invoke further-root decomposers without disturbing unrelated owners |
+| A-10 | confirmed | `TestMemberWithoutDeviceIsOwed` and `test/plugin/ni-member-absent.ci` confirm absent devices join via `created` event / periodic list resync |
+| A-11 | confirmed | `TestPolicyHeldWhileInterfaceChangesInstance` confirms `hold-policy` destroy phase precedes address removals and `install-policy` modify phase follows additions |
+| A-12 | confirmed | `test/plugin/policy-route-left-by-crash.ci` confirms `BootEffect` runs once after plugin configure completes, leaving active startup policies intact |
+| A-13 | confirmed | `TestPolicyHoldNetNS` confirms manual master change on an up link reaches `policy-routes` and clears the hold |
+| A-14 | confirmed | `TestLeftPolicyNetNS` and `TestLeftPolicyRemovedAtStart` confirm distinct handling for absent `ze_pr`, missing nftables, and insufficient permissions |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Departed pages (all 6 `departs` rows in `## Design documents`) | `docs/architecture/config/apply-ordering.md`, `docs/architecture/config/transaction-protocol.md`, `docs/architecture/testing/qemu-integration.md` updated in `bc34affd86`; `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/guide/ipsec.md`, `ai/META-DECISIONS-SITUATIONAL.md` updated in Commit A | Yes |
+| Guides, catalogue, manifest, and news fragment (items 1..6, 11, 14, 15, 17, 18) | `docs/guide/network-instances.md` in `internal/le/site/docsmanifest.go`, `TestNetworkInstanceGuidePublished`, `TestRulePriorityTextsAgree`, `features/network-instance.md` (`Doc review` `2026-12-26`), `website/changes/fragments/vrf-3-linux-instances.md` with all 14 `checked:` pages read | Yes |
+| Non-applicable categories (items 7 Wire format, 9 RFC, 13 Route metadata keys) | Verified no wire-protocol codec, RFC requirement row, or route metadata key changed in the 73 `Spec-work: vrf-3-linux-instances` commits | Yes |
+| Doc check & source anchors (item 16) | `./le doc check all`: 0 broken source anchors, 589/589 YANG commands validated | Yes |

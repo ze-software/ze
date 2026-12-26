@@ -8,7 +8,7 @@
 | Subsystem | mgmt-security |
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`); putting management listeners in a `network-instance` needs them first |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-vrf-3-linux-instances.md`, `plan/post-release/features/spec-vrf-4-protocols-and-services.md` (contracts K-10, K-12, K-13 and K-20). Phase 7 alone: `spec-env-cli-layering-and-system-log` |
+| Depends | `spec-vrf-3-linux-instances`, `plan/post-release/features/spec-vrf-4-protocols-and-services.md` (contracts K-10, K-12, K-13 and K-20). Phase 7 alone: `spec-env-cli-layering-and-system-log` |
 | Phase | 4 |
 | Handoff | - |
 | Updated | 2026-12-25 |

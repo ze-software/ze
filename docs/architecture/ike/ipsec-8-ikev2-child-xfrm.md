@@ -2631,11 +2631,19 @@ meets the same limit.
   nftables: a rule that can match ESP and sets a mark is a `meta` write, which
   keeps the fast path off (`espFormHarmless`). So only a routing rule written by
   hand that selects on `ipproto esp` reaches it, unread by the walk in the same
-  way as an iptables-legacy rule. Ze installs no `ipproto` rule
-  and keeps the `local` rule ahead of its own: the IPsec source guard at
-  `iprule.IPsecSourceGuardPriority` (30000), the policy routing plugin's fwmark
-  rules from 10000, and the MPLS context rules at 1010 and 1011, whose installer leaves
-  the kernel's priority-0 `local` rule in place (`ensureMPLSSelector`).
+  way as an iptables-legacy rule. Ze installs no `ipproto` rule. On a router
+  with no named network instance, Ze leaves the kernel's priority-0 `local`
+  rule in place (`ensureMPLSSelector`) ahead of its own rules: the MPLS context
+  rules at 1010 and 1011, the default-instance policy routing fwmark rules at
+  10000..19999, and the IPsec source guard at `iprule.IPsecSourceGuardPriority`
+  (30000). With a named network instance, Ze moves the `local` rule to
+  `iprule.LocalPriorityWithInstance` (1001), placing only member policy routing
+  fwmark rules (`iprule.MemberPolicyPriorities`, 100..999) and the `l3mdev`
+  rule (`iprule.L3mdevPriority`, 1000) ahead of it, while MPLS, default-instance
+  policies, and the IPsec source guard remain behind it. Because no Ze rule
+  selects ESP by protocol, the fast path remains unaffected.
+  <!-- source: internal/core/iprule/priorities.go -- LocalPriorityWithInstance, MemberPolicyPriorities, L3mdevPriority -->
+  <!-- source: internal/component/iface/instance_place.go -- placeInterfaces -->
 
 The guide's "Both ESP wire forms" gives the operator's fix for each.
 

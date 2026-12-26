@@ -135,7 +135,10 @@ benchmarks and perf/alloc figures.
   development tooling and never carries a product feature. It acts only when
   the running kernel is not Ze's, and is proven on booted Debian, Ubuntu,
   Rocky and Fedora VMs: the one exception to Ze's kernel in test guests, and
-  only for behaviour that exists off Ze's kernel.
+  only for behaviour that exists off Ze's kernel. Alongside the `vrf` module
+  load probe, the booted Debian 13 (Linux v6.12) guest also runs
+  `TestPolicyGuardNetNS`, because `fib daddr type` behaves differently for VRF
+  members before Linux v6.16.
 - A performance figure (a number that is reported, compared or recorded)
   comes only from a machine whose performance is known: real hardware, or a
   VM running on a host whose performance is known, so the VM's resources are

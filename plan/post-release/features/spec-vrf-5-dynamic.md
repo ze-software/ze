@@ -26,7 +26,7 @@ Phase 5 child of `plan/post-release/features/spec-vrf-0-umbrella.md`. Owns runti
 
 ### Architecture Docs
 - [ ] `plan/post-release/features/spec-vrf-0-umbrella.md` - dynamic lifecycle and AC-20
-- [ ] `plan/post-release/features/spec-vrf-3-linux-instances.md` - owns the live move of the Linux local rule with the first and the last instance
+- [ ] `spec-vrf-3-linux-instances` - owns the live move of the Linux local rule with the first and the last instance
 - [ ] `plan/post-release/features/spec-vrf.md` - owns the VPP teardown ordering
 
 ### RFC Summaries
