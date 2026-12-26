@@ -61,7 +61,7 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 
 			// 1. Removing one server entry closes only the removed listener.
 			keepOne := makeServiceBlockTree(svc.blockPath, "true", []vrfnet.Endpoint{
-				{Addr: "127.0.0.1:19101"},
+				testEndpoint(t, "", "127.0.0.1:19101"),
 			})
 			// For unauthenticated non-web services, mark authenticated while open.
 			if svc.name != svcLG && svc.name != svcSSH {
@@ -81,7 +81,7 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 				m.markUnauthenticated(svc.name)
 			}
 			disabled := makeServiceBlockTree(svc.blockPath, "false", []vrfnet.Endpoint{
-				{Addr: "127.0.0.1:19101"},
+				testEndpoint(t, "", "127.0.0.1:19101"),
 			})
 			_, err = m.reloadListeners(context.Background(), disabled)
 			require.NoError(t, err)
@@ -94,7 +94,7 @@ func TestCommitClosesRemovedListener(t *testing.T) {
 				m.markAuthenticated(svc.name)
 			}
 			reenabled := makeServiceBlockTree(svc.blockPath, "true", []vrfnet.Endpoint{
-				{Addr: "127.0.0.1:19103"},
+				testEndpoint(t, "", "127.0.0.1:19103"),
 			})
 			_, err = m.reloadListeners(context.Background(), reenabled)
 			require.NoError(t, err)

@@ -59,7 +59,7 @@ type webCommitAnswer struct {
 // with no HTTP peer address. Callers serving an HTTP request use runCommitFrom
 // so the management commit lockout guard receives r.RemoteAddr.
 func (m *EditorManager) runCommit(username string, req contract.CommitRequest) (webCommitAnswer, error) {
-	return m.runCommitFrom(username, req, nil, "", "")
+	return m.runCommitFrom(username, req, nil, "", "", "")
 }
 
 // runCommitFrom runs one parsed commit subcommand for username carrying the
@@ -75,9 +75,9 @@ func (m *EditorManager) runCommit(username string, req contract.CommitRequest) (
 // position the commit was typed at, the one its refusal's fixes are framed for
 // (cli.CommitRefusal); a caller that holds no position (the commit modal,
 // CommitNow) passes nil and gets the root form.
-func (m *EditorManager) runCommitFrom(username string, req contract.CommitRequest, operator []string, remoteAddr, localAddr string) (webCommitAnswer, error) {
+func (m *EditorManager) runCommitFrom(username string, req contract.CommitRequest, operator []string, remoteAddr, localAddr, networkInstance string) (webCommitAnswer, error) {
 	if req.Action == contract.CommitVerify {
-		return m.verifyCommitFrom(username, remoteAddr, localAddr)
+		return m.verifyCommitFrom(username, remoteAddr, localAddr, networkInstance)
 	}
 	m.beginWindowCommit(username)
 	defer m.endWindowCommit(username)
@@ -88,7 +88,7 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 		remoteAddr,
 		req.Action == contract.CommitConfirmed,
 		window != nil && m.store != nil,
-	).WithLocalAddr(localAddr).WithForce(req.Force)
+	).WithLocalAddr(localAddr).WithNetworkInstance(networkInstance).WithForce(req.Force)
 	forced := contract.ForcedCommand(req)
 	var refusal string
 	var skipped int
@@ -240,13 +240,13 @@ func (m *EditorManager) appliedAnswer(username string, req contract.CommitReques
 
 // verifyCommit validates username's view and applies nothing (AC-26).
 func (m *EditorManager) verifyCommit(username string) (webCommitAnswer, error) {
-	return m.verifyCommitFrom(username, "", "")
+	return m.verifyCommitFrom(username, "", "", "")
 }
 
 // verifyCommitFrom runs static verification and, when installed, the daemon's
 // live verify-only hook for the committing HTTP socket address without
 // mutating editor or daemon state (AC-8, AC-26).
-func (m *EditorManager) verifyCommitFrom(username, remoteAddr, localAddr string) (webCommitAnswer, error) {
+func (m *EditorManager) verifyCommitFrom(username, remoteAddr, localAddr, networkInstance string) (webCommitAnswer, error) {
 	us, err := m.GetOrCreate(username)
 	if err != nil {
 		return webCommitAnswer{}, err
@@ -268,7 +268,7 @@ func (m *EditorManager) verifyCommitFrom(username, remoteAddr, localAddr string)
 		remoteAddr,
 		false,
 		m.daemonWindow() != nil && m.store != nil,
-	).WithLocalAddr(localAddr)
+	).WithLocalAddr(localAddr).WithNetworkInstance(networkInstance)
 	warnings, err := liveVerify(origin, us.editor.WorkingContent())
 	if err != nil {
 		return webCommitAnswer{}, err

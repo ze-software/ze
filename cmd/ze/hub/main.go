@@ -1315,6 +1315,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// The listener migrator exists before Stage 2 management startup, which hands
 	// it the SSH server it builds (setupHubManagement).
 	lm := newListenerMigrator()
+	defer resetLockoutResolveInputs()
 	lm.setResolveInputs(listenerResolveInputs{
 		WebEnabled:    webFlagEnabled,
 		WebListenAddr: webListenAddr,

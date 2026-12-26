@@ -1106,6 +1106,7 @@ func (s *RESTServer) handleConfigCommit(w http.ResponseWriter, r *http.Request) 
 	commitReq := fromRESTConfigCommitRequest(caller.Username, id)
 	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, false, false).
 		WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context())).
+		WithNetworkInstance(sourceaccess.HTTPNetworkInstance(r.Context())).
 		WithForce(body.Force)
 	if err := s.sessions.Commit(commitReq); err != nil {
 		writeSessionError(w, err)
@@ -1138,7 +1139,8 @@ func (s *RESTServer) handleConfigVerify(w http.ResponseWriter, r *http.Request, 
 	}
 	verifyReq := fromRESTConfigVerifyRequest(caller.Username, id)
 	verifyReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, false, false).
-		WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context()))
+		WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context())).
+		WithNetworkInstance(sourceaccess.HTTPNetworkInstance(r.Context()))
 	res, err := s.sessions.Verify(verifyReq)
 	if err != nil {
 		writeSessionError(w, err)

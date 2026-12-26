@@ -31,8 +31,8 @@ type LockoutMapProvider interface {
 // block that a registered commit check reads is without its inactive parts and in
 // Tree.ToPluginMap form, as the owner of the block receives it. ToMap does not say which
 // parts are inactive, so with it a check would take a block that this commit activates for
-// one that was active before. The blocks the source lists are read from stay as ToMap gives
-// them. It does not change tree. Every caller of CheckCommitLockout that holds a tree MUST
+// one that was active before. Any block that no registered check reads stays as ToMap gives
+// it. It does not change tree. Every caller of CheckCommitLockout that holds a tree MUST
 // use it.
 func LockoutMap(tree *Tree, schema *Schema) map[string]any {
 	lowered := tree.ToMap()

@@ -42,7 +42,10 @@ type CallerIdentity struct {
 	// LocalAddr is the address of this router that the caller is connected to. A transport
 	// that cannot tell it leaves it empty.
 	LocalAddr string
-	Surface   string
+	// NetworkInstance is the named network instance of the accepting listener,
+	// or empty for the default instance.
+	NetworkInstance string
+	Surface         string
 	// ReadOnly means the surface that admitted the caller serves reads only, as
 	// the looking glass does. The API engine denies every write of such a caller.
 	// It never stands for a caller that did not log in: the management transports

@@ -94,7 +94,9 @@ func lgListenersFromResolved(endpoints []vrfnet.Endpoint, configured []zeconfig.
 	}
 	tlsByEndpoint := make(map[vrfnet.Endpoint]zeconfig.LGServerTLS, len(configured))
 	for _, srv := range configured {
-		tlsByEndpoint[vrfnet.Endpoint{Instance: srv.Instance, Addr: srv.Listen()}] = srv.TLS
+		if ep, err := srv.Endpoint(); err == nil {
+			tlsByEndpoint[ep] = srv.TLS
+		}
 	}
 	listeners := make([]lgListener, 0, len(endpoints))
 	for _, ep := range endpoints {

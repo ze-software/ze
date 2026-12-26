@@ -182,7 +182,8 @@ func (e *APIEngine) Execute(ctx context.Context, req *ExecuteRequest) (*ExecResu
 			req.Caller.RemoteAddr,
 			false,
 			false,
-		).WithLocalAddr(req.Caller.LocalAddr),
+		).WithLocalAddr(req.Caller.LocalAddr).
+			WithNetworkInstance(req.Caller.NetworkInstance),
 	)
 	resp, err := e.executor(execCtx, req.Caller, input)
 	if err != nil {

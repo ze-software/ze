@@ -613,6 +613,7 @@ func (s *GRPCServer) checkAuth(ctx context.Context) (api.CallerIdentity, error) 
 	}
 	authenticated.RemoteAddr = remoteAddr
 	authenticated.LocalAddr = grpcLocalAddr(ctx)
+	authenticated.NetworkInstance = grpcNetworkInstance(ctx)
 	authenticated.Surface = audit.GRPC
 	return authenticated, nil
 }
@@ -1267,7 +1268,8 @@ func (s *zeConfigServiceImpl) VerifySession(ctx context.Context, req *zepb.Sessi
 	remoteAddr := grpcPeerAddr(ctx, caller.RemoteAddr)
 	verifyReq := fromProtoVerifyRequest(req, caller.Username)
 	verifyReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, false, false).
-		WithLocalAddr(grpcLocalAddr(ctx))
+		WithLocalAddr(grpcLocalAddr(ctx)).
+		WithNetworkInstance(grpcNetworkInstance(ctx))
 	res, err := s.sessions.Verify(verifyReq)
 	if err != nil {
 		return nil, sessionStatusError(err)
@@ -1295,6 +1297,7 @@ func (s *zeConfigServiceImpl) CommitSession(ctx context.Context, req *zepb.Commi
 	commitReq := fromProtoCommitRequest(req, caller.Username)
 	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, false, false).
 		WithLocalAddr(grpcLocalAddr(ctx)).
+		WithNetworkInstance(grpcNetworkInstance(ctx)).
 		WithForce(req.GetForce())
 	if err := s.sessions.Commit(commitReq); err != nil {
 		return nil, sessionStatusError(err)
@@ -1363,6 +1366,17 @@ func grpcLocalAddr(ctx context.Context) string {
 	if p, ok := peer.FromContext(ctx); ok {
 		if p.LocalAddr != nil {
 			return p.LocalAddr.String()
+		}
+	}
+	return ""
+}
+
+// grpcNetworkInstance returns the named network instance of the listener that
+// accepted the RPC's connection, or empty for the default instance.
+func grpcNetworkInstance(ctx context.Context) string {
+	if p, ok := peer.FromContext(ctx); ok {
+		if p.LocalAddr != nil {
+			return sourceaccess.AddrNetworkInstance(p.LocalAddr)
 		}
 	}
 	return ""

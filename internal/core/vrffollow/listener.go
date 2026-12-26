@@ -308,7 +308,7 @@ func (l *Listener) Accept() (net.Conn, error) {
 		}
 		conn, err := socket.Accept()
 		if err == nil {
-			return conn, nil
+			return vrfnet.WrapConnInstance(conn, l.inputs.Endpoint.Scope()), nil
 		}
 		if l.holds(socket) {
 			return nil, err

@@ -16,12 +16,33 @@ import (
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
+
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         "ze.test-mgmt.listen",
+	Subsystem:   "test",
+	Description: "Synthetic management listen variable for listener resolver unit tests",
+})
+
+func testEndpoint(t *testing.T, instance, addr string) vrfnet.Endpoint {
+	t.Helper()
+	ep, err := endpointWithInstance(instance, addr)
+	require.NoError(t, err)
+	return ep
+}
+
+func setTestEnv(t *testing.T, key, value string) {
+	t.Helper()
+	t.Setenv(key, value)
+	env.ResetCache()
+}
 
 func clearAllMgmtListenEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
+		"ze.test-mgmt.listen",
 		"ze.web.listen",
 		"ze.web.enabled",
 		"ze.web.insecure",
@@ -39,6 +60,8 @@ func clearAllMgmtListenEnv(t *testing.T) {
 	} {
 		t.Setenv(key, "")
 	}
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
 }
 
 func makeServiceBlockTree(blockPath string, enabled string, entries []vrfnet.Endpoint) *zeconfig.Tree {
@@ -51,17 +74,17 @@ func makeServiceBlockTree(blockPath string, enabled string, entries []vrfnet.End
 		cur.Set("enabled", enabled)
 	}
 	for i, ep := range entries {
-		host, port, err := net.SplitHostPort(ep.Addr)
+		host, port, err := net.SplitHostPort(ep.Address())
 		if err != nil {
-			host = ep.Addr
+			host = ep.Address()
 		}
 		entry := zeconfig.NewTree()
 		entry.Set("ip", host)
 		if port != "" {
 			entry.Set("port", port)
 		}
-		if ep.Instance != "" {
-			entry.Set("network-instance", ep.Instance)
+		if dev := ep.Device(); dev != "" {
+			entry.Set("network-instance", dev)
 		}
 		name := "s" + string(rune('a'+i))
 		cur.AddListEntry("server", name, entry)
@@ -109,12 +132,12 @@ func TestListenersOfConfiguration(t *testing.T) {
 			tree := makeServiceBlockTree(tc.blockPath, "true", nil)
 			eps, err := resolveServiceListeners(tc.service, tree, listenerResolveInputs{})
 			require.NoError(t, err)
-			require.Equal(t, []vrfnet.Endpoint{{Addr: tc.wantAddr}}, eps)
+			require.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", tc.wantAddr)}, eps)
 		})
 
 		t.Run("disabled_block_"+tc.service, func(t *testing.T) {
 			clearAllMgmtListenEnv(t)
-			tree := makeServiceBlockTree(tc.blockPath, "false", []vrfnet.Endpoint{{Addr: "127.0.0.1:19999"}})
+			tree := makeServiceBlockTree(tc.blockPath, "false", []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:19999")})
 			eps, err := resolveServiceListeners(tc.service, tree, listenerResolveInputs{})
 			require.NoError(t, err)
 			assert.Empty(t, eps)
@@ -127,100 +150,100 @@ func TestListenersOfConfiguration(t *testing.T) {
 
 		eps, err := resolveServiceListeners(svcWeb, empty, listenerResolveInputs{WebEnabled: true})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: defaultListenWeb}}, eps)
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", defaultListenWeb)}, eps)
 
 		eps, err = resolveServiceListeners(svcWeb, empty, listenerResolveInputs{WebListenAddr: "127.0.0.1:13443"})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: "127.0.0.1:13443"}}, eps)
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:13443")}, eps)
 
 		eps, err = resolveServiceListeners(svcMCP, empty, listenerResolveInputs{MCPAddr: "127.0.0.1:18080"})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: "127.0.0.1:18080"}}, eps)
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:18080")}, eps)
 
-		t.Setenv("ze.web.listen", "127.0.0.1:23443")
+		setTestEnv(t, "ze.web.listen", "127.0.0.1:23443")
 		eps, err = resolveServiceListeners(svcWeb, empty, listenerResolveInputs{})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: "127.0.0.1:23443"}}, eps)
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:23443")}, eps)
 
-		t.Setenv("ze.web.listen", "")
-		t.Setenv("ze.web.enabled", "1")
+		setTestEnv(t, "ze.web.listen", "")
+		setTestEnv(t, "ze.web.enabled", "1")
 		eps, err = resolveServiceListeners(svcWeb, empty, listenerResolveInputs{})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: defaultListenWeb}}, eps)
-		t.Setenv("ze.web.enabled", "")
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", defaultListenWeb)}, eps)
+		setTestEnv(t, "ze.web.enabled", "")
 
-		t.Setenv("ze.looking-glass.listen", "127.0.0.1:18443")
+		setTestEnv(t, "ze.looking-glass.listen", "127.0.0.1:18443")
 		eps, err = resolveServiceListeners(svcLG, empty, listenerResolveInputs{})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: "127.0.0.1:18443"}}, eps)
-		t.Setenv("ze.looking-glass.listen", "")
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:18443")}, eps)
+		setTestEnv(t, "ze.looking-glass.listen", "")
 
-		t.Setenv("ze.looking-glass.enabled", "1")
+		setTestEnv(t, "ze.looking-glass.enabled", "1")
 		eps, err = resolveServiceListeners(svcLG, empty, listenerResolveInputs{})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: lgDefaultListen}}, eps)
-		t.Setenv("ze.looking-glass.enabled", "")
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", lgDefaultListen)}, eps)
+		setTestEnv(t, "ze.looking-glass.enabled", "")
 
-		t.Setenv("ze.mcp.listen", "127.0.0.1:28080")
+		setTestEnv(t, "ze.mcp.listen", "127.0.0.1:28080")
 		eps, err = resolveServiceListeners(svcMCP, empty, listenerResolveInputs{})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: "127.0.0.1:28080"}}, eps)
-		t.Setenv("ze.mcp.listen", "")
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:28080")}, eps)
+		setTestEnv(t, "ze.mcp.listen", "")
 
-		t.Setenv("ze.mcp.enabled", "1")
+		setTestEnv(t, "ze.mcp.enabled", "1")
 		eps, err = resolveServiceListeners(svcMCP, empty, listenerResolveInputs{})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: defaultListenMCP}}, eps)
-		t.Setenv("ze.mcp.enabled", "")
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", defaultListenMCP)}, eps)
+		setTestEnv(t, "ze.mcp.enabled", "")
 
 		// REST, gRPC, and gNMI listen variables override only when enabled.
-		t.Setenv("ze.api-server.rest.listen", "127.0.0.1:18081")
+		setTestEnv(t, "ze.api-server.rest.listen", "127.0.0.1:18081")
 		eps, err = resolveServiceListeners(svcREST, empty, listenerResolveInputs{})
 		require.NoError(t, err)
 		assert.Empty(t, eps)
-		t.Setenv("ze.api-server.rest.enabled", "1")
+		setTestEnv(t, "ze.api-server.rest.enabled", "1")
 		eps, err = resolveServiceListeners(svcREST, empty, listenerResolveInputs{})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: "127.0.0.1:18081"}}, eps)
-		t.Setenv("ze.api-server.rest.listen", "")
-		t.Setenv("ze.api-server.rest.enabled", "")
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:18081")}, eps)
+		setTestEnv(t, "ze.api-server.rest.listen", "")
+		setTestEnv(t, "ze.api-server.rest.enabled", "")
 
-		t.Setenv("ze.api-server.grpc.listen", "127.0.0.1:15051")
+		setTestEnv(t, "ze.api-server.grpc.listen", "127.0.0.1:15051")
 		eps, err = resolveServiceListeners(svcGRPC, empty, listenerResolveInputs{})
 		require.NoError(t, err)
 		assert.Empty(t, eps)
-		t.Setenv("ze.api-server.grpc.enabled", "1")
+		setTestEnv(t, "ze.api-server.grpc.enabled", "1")
 		eps, err = resolveServiceListeners(svcGRPC, empty, listenerResolveInputs{})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: "127.0.0.1:15051"}}, eps)
-		t.Setenv("ze.api-server.grpc.listen", "")
-		t.Setenv("ze.api-server.grpc.enabled", "")
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:15051")}, eps)
+		setTestEnv(t, "ze.api-server.grpc.listen", "")
+		setTestEnv(t, "ze.api-server.grpc.enabled", "")
 
-		t.Setenv("ze.gnmi.listen", "127.0.0.1:19339")
+		setTestEnv(t, "ze.gnmi.listen", "127.0.0.1:19339")
 		eps, err = resolveServiceListeners(svcGNMI, empty, listenerResolveInputs{})
 		require.NoError(t, err)
 		assert.Empty(t, eps)
-		t.Setenv("ze.gnmi.enabled", "1")
+		setTestEnv(t, "ze.gnmi.enabled", "1")
 		eps, err = resolveServiceListeners(svcGNMI, empty, listenerResolveInputs{})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: "127.0.0.1:19339"}}, eps)
-		t.Setenv("ze.gnmi.listen", "")
-		t.Setenv("ze.gnmi.enabled", "")
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:19339")}, eps)
+		setTestEnv(t, "ze.gnmi.listen", "")
+		setTestEnv(t, "ze.gnmi.enabled", "")
 
 		// ze.ssh.ephemeral starts SSH only when config has no SSH.
-		t.Setenv("ze.ssh.ephemeral", "/tmp/ssh-ephemeral-addr")
+		setTestEnv(t, "ze.ssh.ephemeral", "/tmp/ssh-ephemeral-addr")
 		eps, err = resolveServiceListeners(svcSSH, empty, listenerResolveInputs{})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: "127.0.0.1:0"}}, eps)
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:0")}, eps)
 
 		eps, err = resolveServiceListeners(svcSSH, empty, listenerResolveInputs{EphemeralSSHAddr: "127.0.0.1:41234"})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Addr: "127.0.0.1:41234"}}, eps)
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "", "127.0.0.1:41234")}, eps)
 
-		sshConfigured := makeServiceBlockTree(blockPathSSH, "true", []vrfnet.Endpoint{{Instance: "mgmt", Addr: "192.0.2.1:2222"}})
+		sshConfigured := makeServiceBlockTree(blockPathSSH, "true", []vrfnet.Endpoint{testEndpoint(t, "mgmt", "192.0.2.1:2222")})
 		eps, err = resolveServiceListeners(svcSSH, sshConfigured, listenerResolveInputs{EphemeralSSHAddr: "127.0.0.1:41234"})
 		require.NoError(t, err)
-		assert.Equal(t, []vrfnet.Endpoint{{Instance: "mgmt", Addr: "192.0.2.1:2222"}}, eps)
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "mgmt", "192.0.2.1:2222")}, eps)
 	})
 }
 
@@ -276,19 +299,19 @@ func TestListenVariableKeepsInstance(t *testing.T) {
 			clearAllMgmtListenEnv(t)
 			resetServicesNotStarted()
 			if tc.enabledVar != "" {
-				t.Setenv(tc.enabledVar, "1")
+				setTestEnv(t, tc.enabledVar, "1")
 			}
-			t.Setenv(tc.listenVar, tc.routableAddr)
+			setTestEnv(t, tc.listenVar, tc.routableAddr)
 
 			tree := makeServiceBlockTree(tc.blockPath, "true", []vrfnet.Endpoint{
-				{Instance: "mgmt", Addr: "198.51.100.10:9000"},
+				testEndpoint(t, "mgmt", "198.51.100.10:9000"),
 			})
 
 			var logBuf bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 			eps, err := resolveServiceListeners(tc.service, tree, listenerResolveInputs{Logger: log})
 			require.NoError(t, err)
-			require.Equal(t, []vrfnet.Endpoint{{Instance: "mgmt", Addr: tc.routableAddr}}, eps)
+			require.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "mgmt", tc.routableAddr)}, eps)
 			assert.Contains(t, logBuf.String(), tc.listenVar)
 			assert.Contains(t, logBuf.String(), "mgmt")
 			assert.Contains(t, logBuf.String(), "198.51.100.10:9000")
@@ -298,12 +321,12 @@ func TestListenVariableKeepsInstance(t *testing.T) {
 			clearAllMgmtListenEnv(t)
 			resetServicesNotStarted()
 			if tc.enabledVar != "" {
-				t.Setenv(tc.enabledVar, "1")
+				setTestEnv(t, tc.enabledVar, "1")
 			}
-			t.Setenv(tc.listenVar, tc.loopbackAddr)
+			setTestEnv(t, tc.listenVar, tc.loopbackAddr)
 
 			tree := makeServiceBlockTree(tc.blockPath, "true", []vrfnet.Endpoint{
-				{Instance: "mgmt", Addr: "198.51.100.10:9000"},
+				testEndpoint(t, "mgmt", "198.51.100.10:9000"),
 			})
 			eps, err := resolveServiceListeners(tc.service, tree, listenerResolveInputs{})
 			require.Error(t, err)
@@ -317,13 +340,13 @@ func TestListenVariableKeepsInstance(t *testing.T) {
 			clearAllMgmtListenEnv(t)
 			resetServicesNotStarted()
 			if tc.enabledVar != "" {
-				t.Setenv(tc.enabledVar, "1")
+				setTestEnv(t, tc.enabledVar, "1")
 			}
-			t.Setenv(tc.listenVar, tc.routableAddr)
+			setTestEnv(t, tc.listenVar, tc.routableAddr)
 
 			configured := []vrfnet.Endpoint{
-				{Instance: "", Addr: "192.0.2.1:9000"},
-				{Instance: "mgmt", Addr: "198.51.100.10:9000"},
+				testEndpoint(t, "", "192.0.2.1:9000"),
+				testEndpoint(t, "mgmt", "198.51.100.10:9000"),
 			}
 			tree := makeServiceBlockTree(tc.blockPath, "true", configured)
 
@@ -350,14 +373,14 @@ func TestListenVariableKeepsInstance(t *testing.T) {
 		clearAllMgmtListenEnv(t)
 		resetServicesNotStarted()
 		tree := makeServiceBlockTree(blockPathWeb, "true", []vrfnet.Endpoint{
-			{Instance: "mgmt", Addr: "198.51.100.10:3443"},
+			testEndpoint(t, "mgmt", "198.51.100.10:3443"),
 		})
 
-		t.Setenv("ze.web.listen", "192.0.2.99:4443")
+		setTestEnv(t, "ze.web.listen", "192.0.2.99:4443")
 		startPlan := planWebStartup(tree, nil, "", false, false, "ze.conf")
 		require.True(t, startPlan.enabled)
 		require.Empty(t, startPlan.down)
-		require.Equal(t, []vrfnet.Endpoint{{Instance: "mgmt", Addr: "192.0.2.99:4443"}}, startPlan.endpoints)
+		require.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "mgmt", "192.0.2.99:4443")}, startPlan.endpoints)
 
 		live := &recordingReconfigurable{addrs: []string{"127.0.0.1:3443"}}
 		m := newListenerMigrator()
@@ -365,10 +388,10 @@ func TestListenVariableKeepsInstance(t *testing.T) {
 		changes, err := m.buildChanges(tree)
 		require.NoError(t, err)
 		require.Len(t, changes, 1)
-		assert.Equal(t, []vrfnet.Endpoint{{Instance: "mgmt", Addr: "192.0.2.99:4443"}}, changes[0].newAddr)
+		assert.Equal(t, []vrfnet.Endpoint{testEndpoint(t, "mgmt", "192.0.2.99:4443")}, changes[0].newAddr)
 
 		// Loopback value keeps web down at start and refuses reload.
-		t.Setenv("ze.web.listen", "127.0.0.1:3443")
+		setTestEnv(t, "ze.web.listen", "127.0.0.1:3443")
 		downPlan := planWebStartup(tree, nil, "", false, false, "ze.conf")
 		assert.False(t, downPlan.enabled)
 		assert.Empty(t, downPlan.addrs)
@@ -383,10 +406,10 @@ func TestListenVariableKeepsInstance(t *testing.T) {
 	t.Run("ze_mcp_enabled_loopback_in_named_instance_refused_at_start_and_reload", func(t *testing.T) {
 		clearAllMgmtListenEnv(t)
 		resetServicesNotStarted()
-		t.Setenv("ze.mcp.enabled", "1")
+		setTestEnv(t, "ze.mcp.enabled", "1")
 
 		tree := makeServiceBlockTree(blockPathMCP, "false", []vrfnet.Endpoint{
-			{Instance: "mgmt", Addr: "198.51.100.20:8080"},
+			testEndpoint(t, "mgmt", "198.51.100.20:8080"),
 		})
 
 		startPlan := planMCPStartup(tree, nil, "", "", "ze.conf")

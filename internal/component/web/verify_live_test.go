@@ -48,7 +48,7 @@ func TestCommitVerifyCallsLiveVerifyOnly(t *testing.T) {
 	})
 
 	require.NoError(t, mgr.SetValue("alice", []string{"bgp"}, "router-id", "2.2.2.2"))
-	ans, err := mgr.runCommitFrom("alice", contract.CommitRequest{Action: contract.CommitVerify}, nil, "198.51.100.7:54000", "10.255.0.1:443")
+	ans, err := mgr.runCommitFrom("alice", contract.CommitRequest{Action: contract.CommitVerify}, nil, "198.51.100.7:54000", "10.255.0.1:443", "")
 	require.NoError(t, err)
 	assert.True(t, called)
 	assert.True(t, ans.hasWarnings)
@@ -78,7 +78,7 @@ func TestSurfaceCommitOriginPlumbing(t *testing.T) {
 	})
 
 	require.NoError(t, mgr.SetValue("alice", []string{"bgp"}, "router-id", "2.2.2.2"))
-	ans, err := mgr.runCommitFrom("alice", contract.CommitRequest{Action: contract.CommitNow, Force: true}, nil, "198.51.100.7:54000", "10.255.0.1:443")
+	ans, err := mgr.runCommitFrom("alice", contract.CommitRequest{Action: contract.CommitNow, Force: true}, nil, "198.51.100.7:54000", "10.255.0.1:443", "")
 	require.NoError(t, err)
 	assert.True(t, ans.applied)
 	require.Len(t, origins, 1)
@@ -95,7 +95,7 @@ func TestSurfaceCommitOriginPlumbing(t *testing.T) {
 func TestForceDoesNotBypassCheckCommitLockout(t *testing.T) {
 	mgr, _, _ := newWindowEditorManager(t)
 	require.NoError(t, mgr.SetValue("alice", []string{"environment", "web"}, "allow-from", "192.0.2.1"))
-	_, err := mgr.runCommitFrom("alice", contract.CommitRequest{Action: contract.CommitNow, Force: true}, nil, "198.51.100.7:54000", "10.255.0.1:443")
+	_, err := mgr.runCommitFrom("alice", contract.CommitRequest{Action: contract.CommitNow, Force: true}, nil, "198.51.100.7:54000", "10.255.0.1:443", "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "198.51.100.7")
 	assert.Contains(t, err.Error(), "commit confirmed")

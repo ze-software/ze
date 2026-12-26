@@ -23,7 +23,8 @@ func artifactRestoreConfig(ctx *plugindispatch.CommandContext, owner *artifact.O
 		restoreCtx = sourceaccess.WithCommitOrigin(
 			restoreCtx,
 			sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(ctx.Surface), ctx.RemoteAddr, false, false).
-				WithLocalAddr(sourceaccess.HTTPLocalAddr(restoreCtx)),
+				WithLocalAddr(sourceaccess.HTTPLocalAddr(restoreCtx)).
+				WithNetworkInstance(sourceaccess.HTTPNetworkInstance(restoreCtx)),
 		)
 	}
 	sourceName := artifactValue(args, "name")

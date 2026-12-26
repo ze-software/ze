@@ -2180,6 +2180,7 @@ type VerifyOrigin struct {
 	Surface         string        `json:"surface,omitempty"`
 	RemoteAddr      string        `json:"remote-addr,omitempty"`
 	LocalAddr       string        `json:"local-addr,omitempty"`
+	NetworkInstance string        `json:"network-instance,omitempty"`
 	LocalVerified   bool          `json:"local-verified,omitempty"`
 	Confirmed       bool          `json:"confirmed,omitempty"`
 	SupportsConfirm bool          `json:"supports-confirm,omitempty"`

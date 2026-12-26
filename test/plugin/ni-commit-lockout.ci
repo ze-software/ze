@@ -8,7 +8,7 @@
 # SSH socket and the interface from a real route lookup. That the session is cut
 # and comes back is made by the kernel.
 #
-# VALIDATES: spec-vrf-3-linux-instances AC-21.
+# VALIDATES: spec-vrf-3-linux-instances AC-21; spec-vrf-management-listeners AC-14.
 # PREVENTS:  an operator who loses the router with one commit, and a rollback
 #            that leaves eth0 in the instance.
 #
@@ -66,7 +66,7 @@ send set network instance red table 1001
 send set network instance red interface eth0
 send commit now
 wait this commit would move interface "eth0"
-wait the management services answer in the default
+wait moving the interface to another network instance ends this session
 wait commit confirmed <seconds>
 # Nothing was applied, and the session is alive to read it.
 cli show network instance | json compact

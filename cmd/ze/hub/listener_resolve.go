@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -56,6 +57,32 @@ type listenerResolveInputs struct {
 	EphemeralSSHAddr string
 	ExcludedBlocks   map[string]bool
 	Logger           *slog.Logger
+	// ReadOnly suppresses logs and live doctor diagnostic mutations when
+	// evaluating candidate configurations (for example, in the commit lockout
+	// guard).
+	ReadOnly bool
+}
+
+func defaultEndpoint(addr string) vrfnet.Endpoint {
+	ep, err := vrfnet.NewEndpoint(networkinstance.DefaultScope(), addr)
+	if err != nil {
+		panic("BUG: hub: default listener endpoint " + addr + ": " + err.Error())
+	}
+	return ep
+}
+
+func endpointWithInstance(instance, addr string) (vrfnet.Endpoint, error) {
+	if instance == "" {
+		return vrfnet.NewEndpoint(networkinstance.DefaultScope(), addr)
+	}
+	if instance == networkinstance.DefaultName {
+		return vrfnet.NewEndpoint(networkinstance.DefaultScope(), addr)
+	}
+	scope, err := networkinstance.NamedScope(instance)
+	if err != nil {
+		return vrfnet.Endpoint{}, err
+	}
+	return vrfnet.NewEndpoint(scope, addr)
 }
 
 func (in listenerResolveInputs) log() *slog.Logger {
@@ -295,7 +322,9 @@ func resolveServiceListeners(name string, tree *zeconfig.Tree, in listenerResolv
 }
 
 func resolveManagementService(spec managementServiceSpec, tree *zeconfig.Tree, in listenerResolveInputs) ([]vrfnet.Endpoint, error) {
-	clearListenVariableIgnored(spec.name)
+	if !in.ReadOnly {
+		clearListenVariableIgnored(spec.name)
+	}
 	if in.ExcludedBlocks[spec.blockPath] {
 		return nil, nil
 	}
@@ -361,7 +390,7 @@ func resolveManagementService(spec managementServiceSpec, tree *zeconfig.Tree, i
 	}
 
 	if overrideSource != "" {
-		return applyListenOverride(spec, explicitEntries, overrideSource, overrideAddrs, in.log())
+		return applyListenOverride(spec, explicitEntries, overrideSource, overrideAddrs, in)
 	}
 
 	if len(explicitEntries) > 0 {
@@ -374,7 +403,7 @@ func resolveManagementService(spec managementServiceSpec, tree *zeconfig.Tree, i
 		return nil, nil
 	}
 
-	return []vrfnet.Endpoint{{Addr: spec.defaultListen}}, nil
+	return []vrfnet.Endpoint{defaultEndpoint(spec.defaultListen)}, nil
 }
 
 func resolveSSHServiceListeners(tree *zeconfig.Tree, in listenerResolveInputs) []vrfnet.Endpoint {
@@ -383,14 +412,14 @@ func resolveSSHServiceListeners(tree *zeconfig.Tree, in listenerResolveInputs) [
 		if len(cfg.Listeners) > 0 {
 			return slices.Clone(cfg.Listeners)
 		}
-		return []vrfnet.Endpoint{{Addr: defaultListenSSH}}
+		return []vrfnet.Endpoint{defaultEndpoint(defaultListenSSH)}
 	}
 	if env.Get("ze.ssh.ephemeral") != "" {
 		addr := in.EphemeralSSHAddr
 		if addr == "" {
 			addr = "127.0.0.1:0"
 		}
-		return []vrfnet.Endpoint{{Addr: addr}}
+		return []vrfnet.Endpoint{defaultEndpoint(addr)}
 	}
 	return nil
 }
@@ -426,10 +455,11 @@ func extractExplicitEndpoints(container *zeconfig.Tree, listPath string) []vrfne
 	}
 	out := make([]vrfnet.Endpoint, 0, len(entries))
 	for _, entry := range entries {
-		out = append(out, vrfnet.Endpoint{
-			Instance: entry.Instance,
-			Addr:     entry.Listen(),
-		})
+		ep, err := entry.Endpoint()
+		if err != nil {
+			continue
+		}
+		out = append(out, ep)
 	}
 	return out
 }
@@ -473,18 +503,24 @@ func parseListenOverrideValue(spec managementServiceSpec, raw string) ([]string,
 //   - entries in 2+ instances: ignore the override, keep the config entries,
 //     log one Warn under doctor-listen-variable-ignored, and record a doctor
 //     warning finding.
-func applyListenOverride(spec managementServiceSpec, configEntries []vrfnet.Endpoint, source string, addrs []string, log *slog.Logger) ([]vrfnet.Endpoint, error) {
+func applyListenOverride(spec managementServiceSpec, configEntries []vrfnet.Endpoint, source string, addrs []string, in listenerResolveInputs) ([]vrfnet.Endpoint, error) {
 	if len(configEntries) == 0 {
 		out := make([]vrfnet.Endpoint, 0, len(addrs))
 		for _, addr := range addrs {
-			out = append(out, vrfnet.Endpoint{Addr: addr})
+			ep, err := endpointWithInstance("", addr)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, ep)
 		}
 		return out, nil
 	}
 
 	instances := distinctInstances(configEntries)
 	if len(instances) >= 2 {
-		recordIgnoredListenVariable(spec, source, configEntries, log)
+		if !in.ReadOnly {
+			recordIgnoredListenVariable(spec, source, configEntries, in.log())
+		}
 		return slices.Clone(configEntries), nil
 	}
 
@@ -499,27 +535,34 @@ func applyListenOverride(spec managementServiceSpec, configEntries []vrfnet.Endp
 
 	out := make([]vrfnet.Endpoint, 0, len(addrs))
 	for _, addr := range addrs {
-		out = append(out, vrfnet.Endpoint{Instance: instance, Addr: addr})
+		ep, err := endpointWithInstance(instance, addr)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ep)
 	}
-	instanceLabel := instance
-	if instanceLabel == "" {
-		instanceLabel = "default"
+	if !in.ReadOnly {
+		instanceLabel := instance
+		if instanceLabel == "" {
+			instanceLabel = networkinstance.DefaultName
+		}
+		in.log().Info("listen variable replaced configured addresses",
+			"service", spec.name,
+			"variable", source,
+			"instance", instanceLabel,
+			"replaced", endpointTexts(configEntries),
+			"effective", endpointTexts(out),
+		)
 	}
-	log.Info("listen variable replaced configured addresses",
-		"service", spec.name,
-		"variable", source,
-		"instance", instanceLabel,
-		"replaced", endpointTexts(configEntries),
-		"effective", endpointTexts(out),
-	)
 	return out, nil
 }
 
 func distinctInstances(entries []vrfnet.Endpoint) []string {
 	var seen []string
 	for _, entry := range entries {
-		if !slices.Contains(seen, entry.Instance) {
-			seen = append(seen, entry.Instance)
+		dev := entry.Device()
+		if !slices.Contains(seen, dev) {
+			seen = append(seen, dev)
 		}
 	}
 	return seen

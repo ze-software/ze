@@ -25,8 +25,9 @@ import (
 var ensureLockoutBackend = EnsureBackend
 
 // refuseSessionInterfaceMove refuses a plain commit that newly puts the interface of its
-// own session in a named network instance. The management services answer in the default
-// instance only, so that session could not come back.
+// own session in a named network instance. Moving the interface breaks the live connection
+// and changes which routing table carries it, so the operator must use commit confirmed and
+// verify reachability in the new instance before keeping the change.
 //
 // The interfaces of a session are the one that holds the address it is connected to, the
 // one its answers leave by, and those of the outer packets when that one is a tunnel. A
@@ -177,7 +178,7 @@ func sessionMoveRefusal(origin sourceaccess.CommitOrigin, member *instanceMember
 	}
 	problem.Str(", which ").Str(role).Str(", to network instance ").Str(member.Instance)
 	return opererr.New(problem.String(),
-		"the management services answer in the default network instance only, so this session could not reconnect",
+		"moving the interface to another network instance ends this session, so you must verify reachability in the new instance before keeping the change",
 		origin.ConfirmFix())
 }
 

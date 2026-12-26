@@ -1430,8 +1430,10 @@ func sshRemoteAddr(addr net.Addr) string {
 
 // sshCommitOrigin returns the origin of a commit that sess makes from remoteAddr.
 func sshCommitOrigin(sess ssh.Session, remoteAddr string, supportsConfirm bool) sourceaccess.CommitOrigin {
+	local := sess.LocalAddr()
 	return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, supportsConfirm).
-		WithLocalAddr(sshRemoteAddr(sess.LocalAddr()))
+		WithLocalAddr(sshRemoteAddr(local)).
+		WithNetworkInstance(sourceaccess.AddrNetworkInstance(local))
 }
 
 // sessionCloseMiddleware captures the stable generation assembled by Start

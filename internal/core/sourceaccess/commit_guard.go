@@ -2,6 +2,7 @@
 // Related: policy.go -- Policy compilation and source lookup
 // Related: commit_check.go -- the registered checks that run after the source lists
 // Related: commit_local_addr.go -- the address of this router that the session is connected to
+// Related: commit_instance.go -- the network instance of the listener that accepted the session
 // Related: regions.go -- Canonical winning regions for effective policy comparison
 
 package sourceaccess
@@ -100,7 +101,12 @@ type CommitOrigin struct {
 	RemoteAddr netip.Addr
 	// LocalAddr is the address of this router that the session is connected to. It is
 	// invalid when the transport cannot tell it.
-	LocalAddr       netip.Addr
+	LocalAddr netip.Addr
+	// NetworkInstance is the named network instance of the accepting listener
+	// (for example "mgmt"), or empty for the default instance. It MUST come
+	// from the accepting listener, never inferred from LocalAddr because two
+	// instances can hold the same address.
+	NetworkInstance string
 	LocalVerified   bool
 	Confirmed       bool
 	SupportsConfirm bool
@@ -176,6 +182,9 @@ func (o CommitOrigin) ToVerifyOrigin() *rpc.VerifyOrigin {
 	}
 	if o.LocalAddr.IsValid() {
 		vo.LocalAddr = o.LocalAddr.String()
+	}
+	if o.NetworkInstance != "" {
+		vo.NetworkInstance = o.NetworkInstance
 	}
 	if o.SessionRoute != nil {
 		copied := *o.SessionRoute

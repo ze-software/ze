@@ -1389,10 +1389,15 @@ Every remote management commit (SSH, web, REST, gRPC, gNMI, MCP) passes its
 trusted socket identity through `CheckCommitLockout` and refuses a plain commit
 that would exclude the committing session unless `commit confirmed` is used.
 A commit that the source lists permit is then judged by each check a component
-registered with `RegisterCommitCheck`. The interface component registers one: a
-plain commit is refused when it newly puts an interface of the session in a
-named network instance, because the management services answer in the default
-instance only. The interfaces of a session are:
+registered with `RegisterCommitCheck`. Two registered checks guard the
+committing session's own access:
+
+1. **Interface move (`iface`):** a plain commit is refused when it newly puts
+   an interface of the session in a named network instance. Management services
+   can now answer in a named network instance, but moving the interface still
+   ends the live session and changes its routing table, so the operator must
+   use `commit confirmed` and verify reachability in the new instance before
+   keeping the change. The interfaces of a session are:
 
 - the one that holds the address the session is connected to
   (`CommitOrigin.LocalAddr`), which each transport reads from its socket;
@@ -1401,6 +1406,26 @@ instance only. The interfaces of a session are:
 - when that one is a tunnel, the interface of the outer packets, down to one that
   is no tunnel. For WireGuard Ze takes the endpoint of the peer that is allowed
   the address, and for the other tunnels their far end.
+
+2. **Own listener removed or moved (`hub`):** a plain commit is refused when
+   the listeners resolved before the commit accept the session's
+   `(CommitOrigin.NetworkInstance, CommitOrigin.LocalAddr)` and the listeners
+   resolved after the commit do not (including deleting the `server` entry,
+   moving it to another address or network instance, setting `enabled false`,
+   or replacing `ze.ssh.ephemeral` with an SSH configuration that omits
+   `127.0.0.1`). The session's `NetworkInstance` comes from the accepting
+   listener (`vrfnet.WrapConnInstance`, `sourceaccess.AddrNetworkInstance`,
+   `sourceaccess.HTTPNetworkInstance`), never inferred from `LocalAddr`,
+   because two instances can share an IP address. Port-only changes are
+   allowed. For surfaces without confirmed commit (REST, gRPC, MCP, web
+   upload/terminal), the refusal directs the operator to an SSH or web session,
+   or to add a keeping listener / use the local console when neither SSH nor
+   web remains enabled.
+
+`config.LockoutMap` lowers every root declared in `CommitCheckRoots()`
+(including `environment` for the hub's listener check) through `PruneInactive`
+and `ToPluginMap`, while `sourceaccess.CheckCommitLockout` continues to read
+`allow-from` and `deny-from` identically from that lowered block.
 
 When Ze cannot find these interfaces (no address, a failed route lookup, a
 WireGuard peer with no endpoint), it refuses a commit that adds a member. The far
@@ -1429,9 +1454,15 @@ than leaving WireGuard unfiltered.
 <!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
 <!-- source: internal/core/sourceaccess/commit_check.go -- RegisterCommitCheck, CommitCheckRoots -->
 <!-- source: internal/core/sourceaccess/commit_local_addr.go -- WithLocalAddr, HTTPLocalAddr -->
+<!-- source: internal/core/sourceaccess/commit_instance.go -- WithNetworkInstance, AddrNetworkInstance, HTTPNetworkInstance -->
+<!-- source: internal/core/vrfnet/conn_instance.go -- InstanceAddr, WrapConnInstance, TagAddrInstance -->
 <!-- source: internal/component/iface/instance_lockout.go -- refuseSessionInterfaceMove, sessionDevice -->
 <!-- source: internal/component/iface/instance_lockout_path.go -- sessionPath, tunnelOuter, wireguardEndpoint, deviceHoldsAddress -->
+<!-- source: cmd/ze/hub/register_listener_lockout.go -- init -->
+<!-- source: cmd/ze/hub/listener_lockout.go -- judgeSessionListenerCommit, findAcceptingListener -->
 <!-- source: internal/component/config/commit_lockout.go -- LockoutMap -->
+<!-- test: internal/component/config/commit_lockout_test.go TestSourceListsReadTheLoweredEnvironment -->
+<!-- test: cmd/ze/hub/listener_lockout_test.go TestCommitKeepsSessionListener -->
 <!-- test: internal/component/iface/instance_lockout_test.go TestLockoutChecksInterfaceOfSession, TestLockoutRefusesWhenTheInterfaceIsUnknown, TestLockoutAsksNothingWithoutAChange -->
 <!-- test: internal/component/iface/instance_lockout_path_test.go TestLockoutChecksTheLocalAddress, TestLockoutChecksTheOuterInterfaceOfATunnel, TestLockoutRefusesWhenTheOuterInterfaceIsUnknown, TestLockoutLoadsABackendWhenNoneIsLoaded -->
 <!-- source: internal/core/sourceaccess/regions.go -- BuildRegions -->

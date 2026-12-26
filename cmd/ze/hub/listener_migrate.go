@@ -251,6 +251,7 @@ func (m *listenerMigrator) setResolveInputs(in listenerResolveInputs) {
 	in.EphemeralSSHAddr = m.resolveInputs.EphemeralSSHAddr
 	m.resolveInputs = in
 	m.sourceAccessMu.Unlock()
+	setLockoutResolveInputs(in)
 }
 
 // setEphemeralSSHAddr records the bound address of an ephemeral SSH server so
@@ -259,6 +260,7 @@ func (m *listenerMigrator) setEphemeralSSHAddr(addr string) {
 	m.sourceAccessMu.Lock()
 	m.resolveInputs.EphemeralSSHAddr = addr
 	m.sourceAccessMu.Unlock()
+	setLockoutEphemeralSSHAddr(addr)
 }
 
 func (m *listenerMigrator) resolveInputsForReload() listenerResolveInputs {

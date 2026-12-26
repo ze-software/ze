@@ -59,6 +59,7 @@ func (s *RESTServer) withAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		caller.RemoteAddr = r.RemoteAddr
 		caller.LocalAddr = sourceaccess.HTTPLocalAddr(r.Context())
+		caller.NetworkInstance = sourceaccess.HTTPNetworkInstance(r.Context())
 		caller.Surface = audit.REST
 
 		ctx := context.WithValue(r.Context(), callerKey, caller)
