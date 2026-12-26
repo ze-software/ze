@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/wgctrl"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
@@ -119,6 +120,24 @@ func runFWWaitSender(t *testing.T) {
 		t.Fatalf("listen udp4 sender: %v", err)
 	}
 	defer conn.Close() //nolint:errcheck // best-effort cleanup of finished probe socket
+
+	// Linux veth TX checksum offload leaves inner UDP checksums CHECKSUM_PARTIAL
+	// inside ipip/gre tunnels; VPP's af_packet reads raw frames without vnet_hdr,
+	// so the receiver netns would drop 65535/65536 tunneled UDP packets on bad
+	// checksum. Zero IPv4 UDP checksum (RFC 768) avoids partial-offload corruption.
+	rawConn, err := conn.SyscallConn()
+	if err != nil {
+		t.Fatalf("sender SyscallConn: %v", err)
+	}
+	var sockErr error
+	if err := rawConn.Control(func(fd uintptr) {
+		sockErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_NO_CHECK, 1)
+	}); err != nil {
+		t.Fatalf("sender rawConn.Control: %v", err)
+	}
+	if sockErr != nil {
+		t.Fatalf("sender SO_NO_CHECK: %v", sockErr)
+	}
 
 	deniedDst := &net.UDPAddr{IP: dstIP, Port: *vppFWWaitDeniedPort}
 	permitDst := &net.UDPAddr{IP: dstIP, Port: *vppFWWaitPermitPort}
