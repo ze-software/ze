@@ -103,12 +103,10 @@ func TestCollectFleetSampleReportCanonicalOrdering(t *testing.T) {
 	b := newFakeSampleSourceBackend()
 	b.add("show fleet source host", func(context.Context) (*plugin.Response, error) {
 		return plugin.NewResponse(plugin.StatusDone, fleetSnapshotResponse{
-			SourceSnapshot: fleet.SourceSnapshot{
-				Owner: fleet.SampleOwnerHost,
-				Readings: []fleet.SourceReading{
-					{Figure: fleet.FigureUptime, Unit: fleet.SampleUnitSeconds, Value: 3600},
-					{Figure: fleet.FigureCPUUsed, Unit: fleet.SampleUnitPercent, Value: 42.5},
-				},
+			Owner: fleet.SampleOwnerHost,
+			Readings: []fleet.SourceReading{
+				{Figure: fleet.FigureUptime, Unit: fleet.SampleUnitSeconds, Value: 3600},
+				{Figure: fleet.FigureCPUUsed, Unit: fleet.SampleUnitPercent, Value: 42.5},
 			},
 		}), nil
 	})

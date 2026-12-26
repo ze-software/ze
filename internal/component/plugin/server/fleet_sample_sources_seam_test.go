@@ -102,12 +102,10 @@ func TestServerAndDispatcherSampleSourceSeam(t *testing.T) {
 	require.NoError(t, d.RegisterWithOptions("show fleet source host", func(ctx *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		observedUser = ctx.Username
 		return plugin.NewResponse(plugin.StatusDone, seamFleetSnapshotResponse{
-			SourceSnapshot: fleet.SourceSnapshot{
-				Owner: fleet.SampleOwnerHost,
-				Readings: []fleet.SourceReading{
-					{Figure: fleet.FigureUptime, Unit: fleet.SampleUnitSeconds, Value: 3600},
-					{Figure: fleet.FigureCPUUsed, Unit: fleet.SampleUnitPercent, Value: 42.5},
-				},
+			Owner: fleet.SampleOwnerHost,
+			Readings: []fleet.SourceReading{
+				{Figure: fleet.FigureUptime, Unit: fleet.SampleUnitSeconds, Value: 3600},
+				{Figure: fleet.FigureCPUUsed, Unit: fleet.SampleUnitPercent, Value: 42.5},
 			},
 		}), nil
 	}, "Host source", RegisterOptions{Hidden: true, ReadOnly: true}))
