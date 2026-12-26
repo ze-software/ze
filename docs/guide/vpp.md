@@ -435,7 +435,7 @@ old name and refuses a second one of the same kind with the same endpoints, so
 the new Ze cannot apply its interfaces (`Interface already exists`). Put the old
 name back and start Ze. Then remove the tunnel, commit, add it under the new
 name, and commit again.
-<!-- source: internal/plugins/iface/vpp/kept.go -- madeName, finishCreate, keepTunnel -->
+<!-- source: internal/plugins/iface/vpp/kept.go -- madeName, finishCreateLocked, keepTunnelLocked -->
 <!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, notifyDataplaneRestored -->
 <!-- source: internal/component/iface/config_apply.go -- reconcileOnVPPReady -->
 <!-- source: internal/component/firewall/reapply.go -- ReapplyBackend -->
@@ -894,7 +894,7 @@ know that interface and does not remove it. It stays under VPP's own name, such 
 `loop0` or `gre0`, until VPP restarts, and VPP then refuses a second tunnel with the
 same endpoints. `vppctl show interface` lists it. When a commit is refused for it,
 restart VPP: Ze then applies its own configuration to the new process.
-<!-- source: internal/plugins/iface/vpp/kept.go -- finishCreate -->
+<!-- source: internal/plugins/iface/vpp/kept.go -- finishCreateLocked -->
 <!-- source: internal/component/iface/config_apply.go -- reconcileOnVPPEvent -->
 <!-- source: internal/component/iface/commit_step.go -- missingAnswerError, oweUndo, settleOwedUndo, reportUndoOwed -->
 <!-- source: internal/component/iface/instance_undo.go -- configUndo.begin -->

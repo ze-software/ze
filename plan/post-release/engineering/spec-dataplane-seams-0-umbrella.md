@@ -64,7 +64,7 @@ and child 4 still requires the design decision recorded below.
 | # | Spec | Size | Coordinates with |
 |---|------|------|------------------|
 | 1 | `plan/post-release/engineering/spec-dataplane-seams-1-route-type-numbering.md` | small | - |
-| 2 | `plan/post-release/features/spec-dataplane-seams-2-backend-typed-index.md` | medium | the static-interface-nexthops ruling, `docs/architecture/iface/logical-name-resolution.md` |
+| 2 | `spec-dataplane-seams-2-backend-typed-index` (closed 2026-12-26; see `docs/architecture/iface/logical-name-resolution.md`) | medium | the static-interface-nexthops ruling, `docs/architecture/iface/logical-name-resolution.md` |
 | 3 | `plan/post-release/engineering/spec-dataplane-seams-3-route-egress-interface.md` | research first, may cancel | `spec-fib-depth` (in-progress) |
 | 4 | `plan/post-release/engineering/spec-dataplane-seams-4-control-packet-rx.md` | design only | `spec-cp-survival-0-umbrella` (closed) |
 | 5 | `plan/post-release/features/spec-dataplane-seams-5-copp-non-tcp.md` | medium | `spec-cp-survival-0-umbrella` (closed; owned copp) |
@@ -228,7 +228,7 @@ and child 4 still requires the design decision recorded below.
 
 ## Files to Create
 - `plan/post-release/engineering/spec-dataplane-seams-1-route-type-numbering.md` - child 1
-- `plan/post-release/features/spec-dataplane-seams-2-backend-typed-index.md` - child 2
+- `spec-dataplane-seams-2-backend-typed-index` - child 2 (closed 2026-12-26; see `docs/architecture/iface/logical-name-resolution.md`)
 - `plan/post-release/engineering/spec-dataplane-seams-3-route-egress-interface.md` - child 3
 - `plan/post-release/engineering/spec-dataplane-seams-4-control-packet-rx.md` - child 4
 - `plan/post-release/features/spec-dataplane-seams-5-copp-non-tcp.md` - child 5

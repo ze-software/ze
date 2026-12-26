@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P3 |
 | Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Absorbs Finding 12, D-8, and AC-36 from `plan/post-release/features/spec-vpp-failure-lifecycle.md` and the 2026-12-22 VPP `sw_if_index` reuse journal row. |
 | Scope | plugin |
 | Depends | `plan/post-release/engineering/spec-dataplane-seams-0-umbrella.md` (finding F-2) |
-| Phase | - |
-| Updated | 2026-12-25 |
+| Phase | 5/5 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -378,10 +378,10 @@ No network wire format, bus event/command JSON schema, YANG configuration schema
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | No external SDK (`pkg/`) code references `iface.Binding` or `iface.ResolveIndex`. | Direct grep `grep -rn 'iface\.Binding\b' pkg/ --include='*.go'` returned 0 hits (2026-12-25). | Would require maintaining a compatibility wrapper under `pkg/`. | Confirmed by grep + full repo build | confirmed |
-| A-2 | `finishCreate` (`kept.go`) tags every Ze-created VPP interface with `"ze:" + name`, and VPP preserves `Tag` in `SwInterfaceDump`. | Read `internal/plugins/iface/vpp/kept.go` (`finishCreate`), `query.go` (`populateNameMap`), `mtu.go` (`dumpByIndex`), and `ifacevpp.go` (`CreateVLAN`, which currently runs `SetAdminUp` before `finishCreate`). | Untagged Ze-created interfaces or early `SetAdminUp` in `CreateVLAN` would falsely trigger `ErrStaleInterfaceIndex`. | `TestVPPIndexReuseMonitorAndScrubWiring` (including VLAN create/mutate/delete) + VPP deployment run | unvalidated |
-| A-3 | `hostSideState` (`host_side_state.go`) accurately holds `hostName`, `linuxIndex`, and `settled.kind == placeOwn` for every LCP pair in Ze's network namespace. | Read `internal/plugins/iface/vpp/host_side_state.go` (`ownLinuxIndex`, `hostSideState`). | `ResolveLinuxControl` could return stale or missing TAP info for OSPF/IS-IS/LDP/RA. | `TestVPPLinuxControlDevicePlacementStates` + VPP LCP deployment run | unvalidated |
-| A-4 | Querying `mplsEnabledInterfaces()` (`mpls.MplsInterfaceDump`) and `urpfInstalledIPv4()` (`urpf.UrpfInterfaceDump`) in `clearNewInputFeatures(idx)` before calling `setMPLSInput(idx, false)` (`mpls.SwInterfaceSetMplsEnable`) / `urpfUpdate(idx, URPF_API_MODE_OFF)` (`urpf.UrpfUpdate`) clears residual VPP per-index state on reused `sw_if_index` without touching clean indices. | Read `internal/plugins/iface/vpp/mplsinput.go`, `rpf.go`, `delete.go` (`releaseInputFeatures`), and `docs/research/vpp-deployment-reference.md` `## Facts`. | External delete + `sw_if_index` reuse could still leave MPLS/uRPF out of sync if VPP's dump omits or misreports residual counts. | `TestVPPClearNewInputFeatures` + VPP v26.06 deployment run (settles the `unverified` Facts row) | unvalidated |
-| A-5 | Adding `opMu` outside `inputMu`, `qosMu`, `hostSide.mu`, and `nameMap.mu` creates no lock inversion with `monitor.handleEvent` or LCP callbacks. | Read `internal/plugins/iface/vpp/ifacevpp.go`, `monitor.go`, `naming.go`, `host_side.go`. | Deadlock under concurrent apply + VPP monitor events. | `-race` concurrent stress test in `index_reuse_wiring_test.go` | unvalidated |
+| A-2 | `finishCreate` (`kept.go`) tags every Ze-created VPP interface with `"ze:" + name`, and VPP preserves `Tag` in `SwInterfaceDump`. | Read `internal/plugins/iface/vpp/kept.go` (`finishCreate`), `query.go` (`populateNameMap`), `mtu.go` (`dumpByIndex`), and `ifacevpp.go` (`CreateVLAN`, which currently runs `SetAdminUp` before `finishCreate`). | Untagged Ze-created interfaces or early `SetAdminUp` in `CreateVLAN` would falsely trigger `ErrStaleInterfaceIndex`. | `TestVPPIndexReuseMonitorAndScrubWiring` (including VLAN create/mutate/delete) + VPP deployment run | confirmed |
+| A-3 | `hostSideState` (`host_side_state.go`) accurately holds `hostName`, `linuxIndex`, and `settled.kind == placeOwn` for every LCP pair in Ze's network namespace. | Read `internal/plugins/iface/vpp/host_side_state.go` (`ownLinuxIndex`, `hostSideState`). | `ResolveLinuxControl` could return stale or missing TAP info for OSPF/IS-IS/LDP/RA. | `TestVPPLinuxControlDevicePlacementStates` + VPP LCP deployment run | confirmed |
+| A-4 | Querying `mplsEnabledInterfaces()` (`mpls.MplsInterfaceDump`) and `urpfInstalledIPv4()` (`urpf.UrpfInterfaceDump`) in `clearNewInputFeatures(idx)` before calling `setMPLSInput(idx, false)` (`mpls.SwInterfaceSetMplsEnable`) / `urpfUpdate(idx, URPF_API_MODE_OFF)` (`urpf.UrpfUpdate`) clears residual VPP per-index state on reused `sw_if_index` without touching clean indices. | Read `internal/plugins/iface/vpp/mplsinput.go`, `rpf.go`, `delete.go` (`releaseInputFeatures`), and `docs/research/vpp-deployment-reference.md` `## Facts`. | External delete + `sw_if_index` reuse could still leave MPLS/uRPF out of sync if VPP's dump omits or misreports residual counts. | `TestVPPClearNewInputFeatures` + VPP v26.06 deployment run (settles the `unverified` Facts row) | confirmed |
+| A-5 | Adding `opMu` outside `inputMu`, `qosMu`, `hostSide.mu`, and `nameMap.mu` creates no lock inversion with `monitor.handleEvent` or LCP callbacks. | Read `internal/plugins/iface/vpp/ifacevpp.go`, `monitor.go`, `naming.go`, `host_side.go`. | Deadlock under concurrent apply + VPP monitor events. | `-race` concurrent stress test in `index_reuse_wiring_test.go` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -711,3 +711,185 @@ An interface binding resolved by `iface` no longer exposes a raw integer index t
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Typed `iface.Binding` and atomic generation-stamped resolver (`8681ac18cb`, `7521c885f9`):** Unexported `Binding.ifindex` + `Binding.backend` behind `VPPIndex()`, `KernelIndex()`, opaque `LinkIdentity()`, and `SameLink(LinkEvent)` (`internal/component/iface/iface.go`); added `NewTestBinding` / `NewTestLinkEvent` and `ErrStaleInterfaceIndex`; deleted untyped `iface.ResolveIndex` and legacy `iface.LinuxIndexBackend`; added atomic `captureActiveBackend()` (`backend.go`) and generation-stamped `cachedBinding` / `resolveCaptured` (`resolve.go`); routed `ResolveVPPIndex` through `ResolveForBackend("vpp", name)` + `VPPIndex()`; added `CheckResolvable`, `LinuxControlDevice`, `LinuxControlBackend`, and `ResolveLinuxControl` (`resolve_kernel.go`); exempted `ErrStaleInterfaceIndex` in `takenAway` (`already_gone.go`); updated `wholeDevices.remake` (`remade_device.go`) to invoke `remakeHostSide` unconditionally before `giveBack`, followed by `finishRemadeHostSides` (`host_side_apply.go`).
+- **VPP `LinuxControlDevice`, `resolveVerified`, monitor safety, and create-time input-feature scrubbing (`55a37dc792`):** Replaced `hostSideState.ownLinuxIndex` with `ownLinuxDevice` and implemented `vppBackendImpl.LinuxControlDevice` (`host_side_state.go`, `host_side.go`) requiring settled `placeOwn` + matching netns + non-empty `hostName` + positive `linuxIndex` (refusing with `*opererr.Error` naming `set vpp lcp enabled true; ze show doctor`); added `opMu` and central `resolveVerified` / `resolveVerifiedLocked` built on `dumpByIndexOptional` (`mtu.go`, `ifacevpp.go`) across every mutator, `GetLink`/`detailsByName`, `GetTunnelInfo`, `GetWireguardDevice`, and `DeleteInterface`; parameterized `b.deleters` by verified `idx` across `bond.go`, `tunnel.go`, `vxlan.go`, `wireguard.go`, `kept.go`, and `delete.go` (eliminating the unverified deleter-only path); ordered `CreateVLAN` tagging (`"ze:" + subName`), `b.recordMade`, and `clearNewInputFeaturesLocked` before `inheritParentMTU`, QoS, `setAdminUpLocked`, or error-path `deleteInterfaceLocked`; updated `monitor.handleEvent` (`monitor.go`, `naming.go`) to honor `consumeReleased`/`removeReported` (`wasReleased`) and live-occupant probing (`evictStaleAtLiveIndex`) alongside synchronous `clearMonitorAddresses`; added `clearNewInputFeaturesLocked` querying `mplsEnabledInterfaces()` / `urpfInstalledIPv4()` before disabling residual state on newly allocated `sw_if_index`.
+- **Repo-wide caller migration and kernel-only `trafficusage` `DataPlaneFeatures` (`227383d13b`, `7521c885f9`):** Migrated OSPFv2, OSPFv3, IS-IS, LDP, and RA to `iface.ResolveLinuxControl` (and RA `wanResolver.holdsDefault` to `iface.ResolveLinuxIndex`), absorbing Finding 12 / D-8 / AC-36 from `plan/post-release/features/spec-vpp-failure-lifecycle.md`; migrated `iface/netlink` `captureNativeVLANDirect` to `KernelIndex()`; migrated `static/link.go` to `LinkIdentity` and `static/locrib.go` to `CheckResolvable`; guarded VRRP, `trafficusage`, `flowexport/sampling`, kernel PPPoE client (`pppoe/resolve.go`), PPPoE kernel/VPP `prepare.go`, and IKE XFRM (`unmatched_xfrm_interface.go`) with `ResolveForBackend` + `KernelIndex()`/`VPPIndex()`; registered `DataPlaneFeatures` (`Planes: ["kernel"]`) in `internal/plugins/trafficusage/register.go`; refreshed `standards/rfc/discrimination/rfc5340/RFC5340-4.2.2-2.json` via `./le rfc record` in Linux guest.
+- **Live VPP v26.06 fact settlement (`a73ca3a383`):** Verified MPLS/uRPF persistence across external delete + `sw_if_index` reuse and measured count-0 `sw_interface_set_mpls_enable(enable=false)` (`retval: -3` without MPLS table 0; `retval: 0` with counter underflow causing clean index to appear enabled in `mpls_interface_dump` when MPLS table 0 exists) on `ze-vpp-deployment:latest` (`vpp v26.06-release`).
+
+### Bugs Found/Fixed
+- **VPP `CreateVLAN` ordering (Risk R-1):** `CreateVLAN` previously called `SetAdminUp(subName)` and error-path `DeleteInterface(subName)` before stamping `"ze:" + subName` and recording `b.made[subName]`, which would fail `resolveVerifiedLocked`; moved tagging, `recordMade`, and `clearNewInputFeaturesLocked` immediately after `CreateVlanSubif` (`55a37dc792`, proven by `TestVPPIndexReuseMonitorAndScrubWiring`).
+- **VPP `sw_interface_set_mpls_enable(enable=false)` count-0 underflow:** Live `vat2` + `vppctl` measurement on VPP v26.06 (`a73ca3a383`) proved that blind count-0 disable returns `retval: -3` without MPLS table 0 and underflows the enable count (making a clean index appear enabled in `mpls_interface_dump`) with MPLS table 0 present; `clearNewInputFeaturesLocked` prevents this by querying `mplsEnabledInterfaces()` first (`TestVPPClearNewInputFeatures`).
+- **Closure Step 4 doc sync:** Adding `DataPlaneFeatures` to `internal/plugins/trafficusage/register.go` made generated `docs/guide/dataplane-features.md` stale (remediated by owed `./le doc yang-contract update`), and renaming `keepTunnel`/`ensureWireguardInterface`/`deleteByKind`/`finishCreate` to `*Locked` left 6 stale source anchors in `docs/features/interfaces.md`, `docs/guide/vpp.md`, and `docs/research/vpp-deployment-reference.md` (repaired in Commit A).
+
+### Documentation Updates
+- `docs/architecture/iface/logical-name-resolution.md` (`7521c885f9`, `departs` page): updated `Where the resolver lives, and what it returns` and `Migrating a consumer couples its tests to a backend` for unexported `Binding.ifindex` + `backend`, `VPPIndex()`, `KernelIndex()`, `LinkIdentity()`, `SameLink(LinkEvent)`, generation-stamped `cachedBinding` / `resolveCaptured`, `CheckResolvable`, `LinuxControlBackend`, `ResolveLinuxControl`, and `ResolveLinuxIndex` (`<!-- source: internal/component/iface/iface.go -->`, `resolve.go`, `resolve_backend.go`, `backend.go`, `resolve_kernel.go`, `internal/plugins/iface/vpp/host_side.go`, `host_side_state.go`).
+- `docs/features/interfaces.md` (`7521c885f9` + Commit A): added VPP `resolveVerified` / `ErrStaleInterfaceIndex` (`takenAway`), monitor `consumeReleased`/`evictStaleAtLiveIndex`, `wholeDevices.remake` rollback LCP restoration, and `clearNewInputFeaturesLocked` scrubbing with anchors; updated renamed `*Locked` anchors (`keepTunnelLocked`, `ensureWireguardInterfaceLocked`, `deleteByKindLocked`).
+- `docs/architecture/mpls/mpls-kernel.md` (`7521c885f9`): documented `clearNewInputFeaturesLocked` and LDP `ResolveLinuxControl` (`<!-- source: internal/plugins/iface/vpp/delete.go -- clearNewInputFeaturesLocked -->`, `internal/plugins/ldp/register.go -- resolveDiscoveryInterface`).
+- `docs/architecture/static-routes.md` (`7521c885f9`): updated `ResolveIndex` / `Binding.Ifindex` claims to `ResolveLinuxIndex`, `CheckResolvable`, `LinkIdentity`, and `ResolveVPPIndex` (`<!-- source: internal/plugins/static/locrib.go -->`, `link.go`).
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (`7521c885f9`): updated `planXFRMInterfaceEntries` / `readXFRMInterface` to `ResolveForBackend("kernel", name)` + `KernelIndex()` (`<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -->`).
+- `docs/guide/vpp.md` (`7521c885f9` + Commit A): documented `ResolveLinuxControl` LCP binding / `set vpp lcp enabled true` refusal and kernel-only `traffic usage` `DataPlaneFeatures` refusal; updated `finishCreateLocked` / `keepTunnelLocked` anchors.
+- `docs/research/vpp-deployment-reference.md` (`a73ca3a383` + Commit A): settled MPLS/uRPF persistence and count-0 `sw_interface_set_mpls_enable(enable=false)` row from `unverified:` to `verified:`; updated `ensureWireguardInterfaceLocked` reference.
+- `docs/guide/dataplane-features.md` (owed `./le doc yang-contract update` before Commit A): regenerated to include `traffic-usage` (`traffic usage` -> `kernel`) under Fixed-Plane and Host-Side Features.
+- `features/interfaces.md` (Commit A): renewed `Doc review` row for the 2026-12-26 `docs/features/interfaces.md` additions.
+- `./le doc check all`: ran during closure; surfaced `docs/guide/dataplane-features.md` drift (remediated via owed `./le doc yang-contract update`); remaining failures in the shared worktree were unrelated (`cmd/ze/help_command.go` foreign `plugin/server` compile error, pre-existing `ai/digests/*` `PACKAGE-MAP.md` anchors, pre-existing `CAPTURE UNRESOLVED` journal rows).
+- Public pages accounted for in `website/changes/fragments/dataplane-seams-2-backend-typed-index.md`: `feature: interfaces`; `pages: docs/features/interfaces.md, docs/guide/vpp.md, docs/guide/dataplane-features.md`; `checked: docs/guide/pppoe.md, website/use-cases/site-to-site-vpn/index.md, website/compare/nos.md` (all three read and verified accurate against the diff).
+- Wiki pages left behind until the next wiki sync: `../wiki/` is outside the agent sandbox (`./le doc pages list spec dataplane-seams-2-backend-typed-index` owed in main thread); mirror updates from `docs/features/interfaces.md`, `docs/guide/vpp.md`, and `docs/guide/dataplane-features.md` on the next `/ze-doc-update` wiki sync.
+
+### Deviations from Plan
+- **Test naming split for per-package tests:** The TDD Plan grouped protocol tests as `TestControlPlaneProtocolsUseResolveLinuxControl` and kernel-only caller tests as `TestKernelOnlyCallersFailClosedOnVPP`; each owning package carries its own focused test (`TestOSPFv2ResolveLinuxControl`, `TestOSPFv3ResolveLinuxControl`, `TestISISResolveLinuxControl`, `TestLDPResolveLinuxControl`, `TestRAResolveLinuxControl`, `TestParentIfindexRequiresKernelBackend`, `TestOpenInstanceRequiresKernelBackend`, `TestTrafficUsageDataPlaneFeature`, `TestResolveBindingRequiresKernelBackend`, `TestSamplingResolversRequireKernelBackend`, `TestResolveInterfaceRequiresKernelBackend`, `TestReadXFRMInterfaceRequiresKernelBackend`), proving every requirement in the owning package.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 4B added `DataPlaneFeatures` to `internal/plugins/trafficusage/register.go` and Phase 3 renamed `keepTunnel`/`ensureWireguardInterface`/`deleteByKind`/`finishCreate` to `*Locked` without updating `docs/guide/dataplane-features.md` or the 6 doc anchors in the same phase. | `docs/guide/dataplane-features.md` is generated from live `DataPlaneFeatures` registrations (`./le doc yang-contract update`), and doc source anchors must track renamed helpers in the same diff. | Closure Step 4 `./le doc check all` and symbol grep across `docs/`. | Repaired all 6 anchors in Commit A and listed `./le doc yang-contract update` as an owed command before Commit A. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Backend-typed `Binding` + atomic generation-stamped resolver | Done | `internal/component/iface/iface.go`, `backend.go`, `resolve.go`, `resolve_backend.go`, `resolve_kernel.go` | `ifindex` + `backend` unexported; `ResolveIndex` and `LinuxIndexBackend` deleted |
+| 2. Repo-wide call-site migration, live VPP control-plane fixes (Finding 12/D-8/AC-36), and kernel-only `trafficusage` `DataPlaneFeatures` | Done | `ospf/transport`, `ospf/v3/transport`, `isis/transport`, `ldp`, `iface/ra`, `iface/netlink`, `static`, `vrrp`, `vrrp/transport`, `trafficusage`, `flowexport/sampling`, `l2tp/pppoe/...`, `ike/engine` | Zero bare `Binding.Ifindex` or `ResolveIndex` outside `internal/component/iface` |
+| 3. VPP `sw_if_index` identity/tag verification, parameterized `b.deleters`, `CreateVLAN` ordering, `already_gone.go` exemption, and monitor safety | Done | `internal/plugins/iface/vpp/ifacevpp.go`, `delete.go`, `kept.go`, `mtu.go`, `monitor.go`, `naming.go`, `bond.go`, `mirror.go`, `tunnel.go`, `vxlan.go`, `wireguard.go`, `qos_vlan.go`, `mplsinput.go`, `rpf.go`, `host_side.go`; `internal/component/iface/already_gone.go` | `resolveVerifiedLocked` under `opMu`; `takenAway` preserves `ErrStaleInterfaceIndex` |
+| 4. Managed-interface rollback LCP pair restore | Done | `internal/component/iface/remade_device.go`, `host_side_apply.go` | Unconditional `remakeHostSide` before `giveBack`, followed by `finishRemadeHostSides` |
+| 5. Create-time MPLS input and IPv4 uRPF scrubbing on newly allocated `sw_if_index` | Done | `internal/plugins/iface/vpp/delete.go` (`clearNewInputFeaturesLocked`), `kept.go` (`finishCreateLocked`), `ifacevpp.go` (`CreateVLAN`) | Queries `mplsEnabledInterfaces()` / `urpfInstalledIPv4()` first; avoids VPP v26.06 count-0 underflow |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/component/iface/iface.go` (`Binding.ifindex`), `resolve.go`, `resolve_kernel.go`; repo grep (0 hits) + 61 reverse-dependent packages compiled (`7521c885f9`) | Only permitted survivors remain (`netlink.XfrmPolicy.Ifindex`, `unix.SockaddrLinklayer.Ifindex`, `pppoe.InterfaceBinding.Ifindex`, `iface` internal) |
+| AC-2 | Done | `internal/component/iface/binding_typed_test.go` (`TestBindingTypedAccessors`) | Valid/mismatched backend, `0` (`local0`), `-1`, `^uint32(0)`, overflow all verified |
+| AC-3 | Done | `internal/component/iface/resolve_typed_wiring_test.go` (`TestResolveTypedBackendAndControlWiring`) | Concurrent `-race` `LoadBackend`/`CloseBackend` swaps + kernel `<= 0` rejection |
+| AC-4 | Done | `internal/plugins/iface/vpp/host_side_control_test.go` (`TestVPPLinuxControlDevicePlacementStates`), `ospf`/`ospfv3`/`isis`/`ldp`/`ra` `Test*ResolveLinuxControl` | Absorbs `spec-vpp-failure-lifecycle` AC-36; `wanResolver.holdsDefault` uses `ResolveLinuxIndex` |
+| AC-5 | Done | `vrrp` (`TestParentIfindexRequiresKernelBackend`, `TestOpenInstanceRequiresKernelBackend`), `trafficusage` (`TestTrafficUsageDataPlaneFeature`, `TestResolveBindingRequiresKernelBackend`), `flowexport/sampling` (`TestSamplingResolversRequireKernelBackend`), `pppoe` (`TestResolveInterfaceRequiresKernelBackend`), `ike/engine` (`TestReadXFRMInterfaceRequiresKernelBackend`), `plugin/all` | `trafficusage` `DataPlaneFeatures` (`Planes: ["kernel"]`) refuses on VPP |
+| AC-6 | Done | `internal/plugins/static/link_identity_test.go` (`TestStaticLinkIdentityAndCheckResolvable`) | `static/link.go` compares `LinkIdentity`; `static/locrib.go` calls `CheckResolvable` |
+| AC-7 | Done | `internal/plugins/iface/vpp/index_reuse_wiring_test.go` (`TestVPPIndexReuseMonitorAndScrubWiring`) | Tag/native-name mismatch evicts only stale `toIndex[old]`, sends 0 mutating/delete RPCs, returns `ErrStaleInterfaceIndex` |
+| AC-8 | Done | `internal/component/iface/already_gone_test.go` (`TestTakenAwayPreservesStaleIndexError`) | Preserves `ErrStaleInterfaceIndex`; tolerates genuine `ErrInterfaceNotFound` |
+| AC-9 | Done | `internal/plugins/iface/vpp/index_reuse_wiring_test.go`, `query_alias_test.go` (`TestVPPQueriesKeepAliasReadFailures`, `Weakening-approved`) | Clean 0-row dump evicts stale alias and returns wrapped `ErrInterfaceNotFound` |
+| AC-10 | Done | `internal/plugins/iface/vpp/index_reuse_wiring_test.go` (`TestVPPIndexReuseMonitorAndScrubWiring`) | Both Ze-initiated (`consumeReleased`) and external-delete live-occupant (`evictStaleAtLiveIndex`) paths verified |
+| AC-11 | Done | `internal/component/iface/remade_device_test.go` (`TestRemoveWholeRollbackRestoresDummyLCPPair`) | `remakeHostSide` runs before `giveBack`, followed by `finishRemadeHostSides` |
+| AC-12 | Done | `internal/plugins/iface/vpp/input_features_scrub_test.go` (`TestVPPClearNewInputFeatures`) + live VPP v26.06 `vat2`+`vppctl` probe (`a73ca3a383`) | Scrubs residual MPLS/uRPF on `finishCreateLocked` and `CreateVLAN`; zero disable RPCs when clean |
+| AC-13 | Done | `7521c885f9`, `a73ca3a383`, Commit A (`docs/architecture/iface/logical-name-resolution.md`, `docs/features/interfaces.md`, `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/static-routes.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/guide/vpp.md`, `docs/guide/dataplane-features.md`, `docs/research/vpp-deployment-reference.md`) | All docs and source anchors current |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestBindingTypedAccessors` | Done | `internal/component/iface/binding_typed_test.go` | Exact name |
+| `TestResolveTypedBackendAndControlWiring` | Done | `internal/component/iface/resolve_typed_wiring_test.go` | Exact name |
+| `TestTakenAwayPreservesStaleIndexError` | Done | `internal/component/iface/already_gone_test.go` | Exact name |
+| `TestRemoveWholeRollbackRestoresDummyLCPPair` | Done | `internal/component/iface/remade_device_test.go` | Exact name |
+| `TestVPPLinuxControlDevicePlacementStates` | Done | `internal/plugins/iface/vpp/host_side_control_test.go` | Exact name |
+| `TestVPPIndexReuseMonitorAndScrubWiring` | Done | `internal/plugins/iface/vpp/index_reuse_wiring_test.go` | Exact name |
+| `TestVPPClearNewInputFeatures` | Done | `internal/plugins/iface/vpp/input_features_scrub_test.go` | Exact name |
+| `TestControlPlaneProtocolsUseResolveLinuxControl` | Changed (split per package) | `ospf/transport`, `ospf/v3/transport`, `isis/transport`, `ldp`, `iface/ra` | `TestOSPFv2ResolveLinuxControl`, `TestOSPFv3ResolveLinuxControl`, `TestISISResolveLinuxControl`, `TestLDPResolveLinuxControl`, `TestRAResolveLinuxControl` |
+| `TestKernelOnlyCallersFailClosedOnVPP` | Changed (split per package) | `vrrp`, `vrrp/transport`, `trafficusage`, `flowexport/sampling`, `l2tp/pppoe`, `ike/engine` | `TestParentIfindexRequiresKernelBackend`, `TestOpenInstanceRequiresKernelBackend`, `TestTrafficUsageDataPlaneFeature`, `TestResolveBindingRequiresKernelBackend`, `TestSamplingResolversRequireKernelBackend`, `TestResolveInterfaceRequiresKernelBackend`, `TestReadXFRMInterfaceRequiresKernelBackend` |
+| `TestStaticLinkIdentityAndCheckResolvable` | Done | `internal/plugins/static/link_identity_test.go` | Exact name |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 17 directories in `## Subsystems changed` | Done | Every changed Go file lies within the 17 declared subsystem directories (`8681ac18cb`, `55a37dc792`, `227383d13b`, `7521c885f9`) |
+| `standards/rfc/discrimination/rfc5340/RFC5340-4.2.2-2.json` | Done | Refreshed via `./le rfc record` in Linux guest after `RFC-approved` test fixture migration (`227383d13b`) |
+| 8 documentation/feature pages + news fragment + journal row + 3 repointed sibling specs | Done | `7521c885f9`, `a73ca3a383`, and Commit A |
+
+### Audit Summary
+- **Total items:** 28 (5 Task requirements, 13 ACs, 10 TDD test entries)
+- **Done:** 26
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (TDD test groupings split into per-package unit tests; recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Compile-time typed `Binding` index extraction and atomic generation-stamped resolver | Unit + `-race` wiring + repo compile | `TestBindingTypedAccessors`, `TestResolveTypedBackendAndControlWiring` PASS (`-race` on macOS & Linux); 61 reverse-dependent packages compiled cleanly (`7521c885f9`); `git grep 'iface\.ResolveIndex'` = 0 code hits |
+| 2. Live VPP control-plane protocols bind LCP TAP or refuse with `vpp lcp enabled true`; kernel-only callers & `traffic usage` fail closed on VPP | Unit (`-race` Linux) + VPP functional + `plugin/all` | `TestVPPLinuxControlDevicePlacementStates`, `TestOSPFv2ResolveLinuxControl`, `TestOSPFv3ResolveLinuxControl`, `TestISISResolveLinuxControl`, `TestLDPResolveLinuxControl`, `TestRAResolveLinuxControl`, `TestTrafficUsageDataPlaneFeature`, `TestResolveBindingRequiresKernelBackend`, `TestParentIfindexRequiresKernelBackend`, `TestOpenInstanceRequiresKernelBackend`, `TestSamplingResolversRequireKernelBackend`, `TestResolveInterfaceRequiresKernelBackend`, `TestReadXFRMInterfaceRequiresKernelBackend`, `TestEveryPlaneNameIsAnInterfaceBackend` PASS (`-race`); `./le test vpp -a` 13/13 PASS; `./le test deployment vpp-iface` 20/20 OK (including `lcp`, `bgp-session`) |
+| 3. VPP `sw_if_index` tag/native-name verification, `already_gone.go` preservation, and monitor reused-index safety | Unit (`-race` Linux) + real VPP v26.06 deployment | `TestVPPIndexReuseMonitorAndScrubWiring`, `TestTakenAwayPreservesStaleIndexError` PASS (`-race`); `./le test deployment vpp-iface` 20/20 OK (`interface-delete`, `vlan-qos-reload`, `mpls-recreate`) |
+| 4. Managed-interface removal rollback restores LCP TAP pair and addresses | Unit (`-race`) + real VPP v26.06 deployment | `TestRemoveWholeRollbackRestoresDummyLCPPair` PASS (`-race` macOS & Linux); `./le test deployment vpp-iface` 20/20 OK |
+| 5. Create-time MPLS input and IPv4 uRPF scrubbing without count-0 underflow | Unit (`-race` Linux) + live VPP v26.06 `vat2`+`vppctl` measurement | `TestVPPClearNewInputFeatures` PASS (`-race`); live VPP v26.06 probe (`a73ca3a383`) confirmed residual MPLS/uRPF persistence across external delete + reuse, clean scrub via `sw_interface_set_mpls_enable(enable=false)` + `urpf_update(URPF_API_MODE_OFF)`, and count-0 underflow avoidance; `./le test deployment vpp-iface` (`mpls-recreate`, `interface-delete`) PASS |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+
+All in-scope items (AC-1..AC-13) are complete; nothing was deferred.
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/dataplane-seams-2-backend-typed-index-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `review_gate: OK (107 code files, clean, hashes match tmp/review/dataplane-seams-2-backend-typed-index-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 1 (0 code BLOCKER, 0 code ISSUE; Step 4 documentation gaps fixed in Commit A without editing Go code) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents+style+spec-completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE (docs) | `docs/guide/dataplane-features.md` drifted after `trafficusage` added `DataPlaneFeatures` (`./le doc check all`) | `docs/guide/dataplane-features.md` | Owed `./le doc yang-contract update` before Commit A; included in Commit A and news fragment |
+| doc-2 | ISSUE (docs) | Six source anchors still named pre-refactor symbols (`keepTunnel`, `ensureWireguardInterface`, `deleteByKind`, `finishCreate`) instead of `*Locked` | `docs/features/interfaces.md`, `docs/guide/vpp.md`, `docs/research/vpp-deployment-reference.md` | Updated all 6 anchors in Commit A |
+| doc-3 | ISSUE (docs) | `features/interfaces.md` needed a renewed `Doc review` entry for the 2026-12-26 `docs/features/interfaces.md` additions | `features/interfaces.md` | Prepended `2026-12-26` `Doc review` entry in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/iface/binding_typed_test.go`, `resolve_typed_wiring_test.go` | Yes | `ls -l`: 5496B, 15829B |
+| `internal/plugins/iface/vpp/host_side_control_test.go`, `index_reuse_wiring_test.go`, `input_features_scrub_test.go` | Yes | `ls -l`: 6157B, 29737B, 17158B |
+| `internal/plugins/{ospf,ospf/v3,isis}/transport/control_plane_resolve_linux_test.go`, `ldp/control_plane_resolve_test.go`, `iface/ra/control_plane_resolve_linux_test.go` | Yes | `ls -l`: 4599B, 5024B, 4482B, 5142B, 5771B |
+| `internal/plugins/{vrrp/backend_guard_test.go,vrrp/transport/backend_guard_linux_test.go,trafficusage/dataplane_test.go,flowexport/sampling/backend_guard_linux_test.go}`, `internal/component/{l2tp/pppoe/resolve_backend_test.go,ike/engine/unmatched_xfrm_interface_backend_test.go}`, `internal/plugins/static/link_identity_test.go` | Yes | `ls -l`: 3321B, 3722B, 6682B, 3738B, 4165B, 4769B, 4184B |
+| `website/changes/fragments/dataplane-seams-2-backend-typed-index.md` | Yes | `ls -l`: 2514B |
+| Referenced `.ci` functional tests (`test/vpp/{vpp-iface-create,fib-dummy-vpp-backend,vpp-mpls-ldp-pop}.ci`, `test/static/{static-kernel-interface-nexthop,static-interface-nexthop-no-backend}.ci`, `test/{ospf/ospf-config,ospfv3/ospfv3-nbma,isis/isis-logical-name,ldp/ldp-session,vrrp/vrrp-macvlan-parent-selector,flow-export/sampling-config,pppoe/pppoe-basic,ipsec/ipsec-childless-ike-sa-recovers}.ci`) | Yes | `ls -l` confirmed all 13 `.ci` files present |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `Binding.ifindex` unexported; `iface.ResolveIndex` & `LinuxIndexBackend` deleted | `git grep -n 'iface\.ResolveIndex\b' internal/ pkg/` returned only 2 comments in `fib/kernel/*_test.go`; `git grep -n '\.Ifindex\b' -- internal/ pkg/ ':!*_test.go'` returned only permitted survivors (`netlink`, `unix`, `xfrm`, `pppoe.InterfaceBinding`, `routewatch`); `internal/component/iface/iface.go:344` (`ifindex int`) |
+| AC-2 | `VPPIndex()` & `KernelIndex()` bounds/backend enforcement | Read `internal/component/iface/iface.go:398-430`; `TestBindingTypedAccessors` PASS (`-race` macOS & Linux) |
+| AC-3 | Atomic generation capture & stale-cache eviction | Read `internal/component/iface/backend.go` (`captureActiveBackend`), `resolve.go:196-240` (`resolveCaptured`), `resolve_kernel.go`; `TestResolveTypedBackendAndControlWiring` PASS (`-race` macOS & Linux) |
+| AC-4 | Control-plane protocols bind LCP TAP via `ResolveLinuxControl` or refuse with `vpp lcp enabled true` | Read `vpp/host_side_state.go:123-168` (`ownLinuxDevice`), `ospf/transport`, `ospf/v3/transport`, `isis/transport`, `ldp`, `iface/ra`; all 6 Linux `-race` test suites PASS |
+| AC-5 | Kernel-only callers fail closed on VPP + `trafficusage` `DataPlaneFeatures` | Read `vrrp/register.go`, `vrrp/transport/backend_linux.go`, `trafficusage/{monitor,register}.go`, `flowexport/sampling/{link,tc}_linux.go`, `l2tp/pppoe/resolve.go`, `ike/engine/unmatched_xfrm_interface.go`; all 6 suites + `plugin/all` PASS (`-race`) |
+| AC-6 | `static/link.go` `LinkIdentity` + `static/locrib.go` `CheckResolvable` | Read `internal/plugins/static/link.go:24-174` & `locrib.go:216`; `TestStaticLinkIdentityAndCheckResolvable` PASS (`-race` macOS & Linux) |
+| AC-7 | `resolveVerifiedLocked` refuses reused `sw_if_index` with 0 mutating RPCs | Read `internal/plugins/iface/vpp/ifacevpp.go:420-520`, `delete.go`, `bond.go`, `mirror.go`, `tunnel.go`, `vxlan.go`, `wireguard.go`, `qos_vlan.go`, `mplsinput.go`, `rpf.go`, `mtu.go`, `host_side.go`; `TestVPPIndexReuseMonitorAndScrubWiring` PASS (`-race` Linux) |
+| AC-8 | `takenAway` preserves `ErrStaleInterfaceIndex` | Read `internal/component/iface/already_gone.go:34-42`; `TestTakenAwayPreservesStaleIndexError` PASS (`-race` macOS & Linux) |
+| AC-9 | Clean 0-row dump evicts stale alias as `ErrInterfaceNotFound` | Read `internal/plugins/iface/vpp/ifacevpp.go:445-448` (`evictMissingLocked`), `query.go:284-296`; `TestVPPIndexReuseMonitorAndScrubWiring` + `TestVPPQueriesKeepAliasReadFailures` PASS (`-race` Linux) |
+| AC-10 | Monitor `consumeReleased` + live-occupant probe on `ev.Deleted` | Read `internal/plugins/iface/vpp/monitor.go:489-520`, `naming.go:44-96`, `delete.go:80-84`; `TestVPPIndexReuseMonitorAndScrubWiring` PASS (`-race` Linux) |
+| AC-11 | `wholeDevices.remake` unconditionally restores LCP TAP before `giveBack` + `finishRemadeHostSides` | Read `internal/component/iface/remade_device.go:42-78`, `host_side_apply.go:501-508`; `TestRemoveWholeRollbackRestoresDummyLCPPair` PASS (`-race` macOS & Linux) |
+| AC-12 | `clearNewInputFeaturesLocked` scrubs residual MPLS/uRPF on create; verified `DeleteInterface` runs `releaseInputFeatures` | Read `internal/plugins/iface/vpp/delete.go:270-300`, `kept.go:62-75`, `ifacevpp.go:687-695`; `TestVPPClearNewInputFeatures` PASS (`-race` Linux) + live VPP v26.06 `vat2`+`vppctl` probe (`a73ca3a383`) |
+| AC-13 | Docs and anchors updated | Verified all 8 pages + `features/interfaces.md` + 0 stale `ResolveIndex`/`Binding.Ifindex`/`*Locked` anchors |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `iface.ResolveVPPIndex`, `ResolveForBackend("kernel")`, `ResolveLinuxControl`, `ResolveLinuxIndex`, `CheckResolvable`, `LinkIdentity` | `internal/component/iface/resolve_typed_wiring_test.go` (`TestResolveTypedBackendAndControlWiring`) + `test/vpp/vpp-iface-create.ci`, `test/vpp/fib-dummy-vpp-backend.ci`, `test/vpp/vpp-mpls-ldp-pop.ci` (`./le test vpp -a` 13/13 PASS) | Yes |
+| `vppBackendImpl` mutators, `GetLink`, `DeleteInterface`, `monitor.handleEvent`, `finishCreateLocked` / `CreateVLAN` | `internal/plugins/iface/vpp/index_reuse_wiring_test.go` (`TestVPPIndexReuseMonitorAndScrubWiring`) + `./le test deployment vpp-iface` (20/20 OK on VPP v26.06) | Yes |
+| `removeWhole` commit rollback -> `wholeDevices.remake` -> `remakeHostSide` -> `giveBack` -> `finishRemadeHostSides` | `internal/component/iface/remade_device_test.go` (`TestRemoveWholeRollbackRestoresDummyLCPPair`) + `./le test deployment vpp-iface` (20/20 OK) | Yes |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `grep -rn 'iface\.Binding\b' pkg/` = 0 hits; 61 reverse-dependent packages compiled cleanly (`7521c885f9`) |
+| A-2 | confirmed | `finishCreateLocked` and `CreateVLAN` stamp `"ze:" + name` before any subsequent `resolveVerifiedLocked`; proven by `TestVPPIndexReuseMonitorAndScrubWiring` + `./le test deployment vpp-iface` (20/20 OK) |
+| A-3 | confirmed | `hostSideState.ownLinuxDevice` verified across all 6 `pairPlaceKind` states in `TestVPPLinuxControlDevicePlacementStates` + `lcp` deployment scenario |
+| A-4 | confirmed | `TestVPPClearNewInputFeatures` + live VPP v26.06 `vat2`+`vppctl` probe (`a73ca3a383`) confirmed both residual persistence and count-0 `sw_interface_set_mpls_enable(enable=false)` underflow, proving query-first scrubbing is required and effective |
+| A-5 | confirmed | `opMu` strict lock hierarchy documented in `ifacevpp.go:88-96` (`monitor.handleEvent` never acquires `opMu`); `-race` stress test in `TestVPPIndexReuseMonitorAndScrubWiring` PASS on Linux |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/iface/logical-name-resolution.md` (`departs` page) | Checked against `iface.go`, `backend.go`, `resolve.go`, `resolve_backend.go`, `resolve_kernel.go`, `vpp/host_side.go`, `vpp/host_side_state.go` (`7521c885f9`) | Yes |
+| `docs/features/interfaces.md` & `features/interfaces.md` | Checked against `vpp/ifacevpp.go`, `delete.go`, `monitor.go`, `naming.go`, `already_gone.go`, `remade_device.go`, `host_side_apply.go`; 3 `*Locked` anchors repaired & `Doc review` renewed in Commit A | Yes |
+| `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/static-routes.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `docs/guide/vpp.md`, `docs/research/vpp-deployment-reference.md` | Checked against producing Go code (`7521c885f9`, `a73ca3a383`); 3 `*Locked` anchors repaired in Commit A; `git grep` confirms 0 stale `ResolveIndex`/`Binding.Ifindex`/`LinuxIndexBackend` claims | Yes |
+| `docs/guide/dataplane-features.md` | Flagged by `./le doc check all`; owed `./le doc yang-contract update` regenerates `traffic-usage` (`kernel`) row before Commit A | Yes (owed before Commit A) |
+| Checked public pages (`docs/guide/pppoe.md`, `website/use-cases/site-to-site-vpn/index.md`, `website/compare/nos.md`) | Read each page at its source-linked claims and verified accurate; recorded under `checked:` in `website/changes/fragments/dataplane-seams-2-backend-typed-index.md` | Yes |
+| Sibling spec citations (`plan/`) | Repointed all 4 tracked citations (`spec-dataplane-seams-0-umbrella.md`, `spec-dataplane-seams-3-route-egress-interface.md`, `spec-sai-switch-dataplane.md`); `git grep` confirms 0 remaining path citations | Yes |

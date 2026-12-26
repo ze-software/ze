@@ -91,6 +91,7 @@ act only on packets punted to Linux, not on packets forwarded by VPP.
 | `policy-routes` | `policy route` | `kernel` | no | config root present | policy routing programs Linux kernel ip rule entries and nftables marks |
 | `routing-table` | `routing rule` | `kernel` | no | predicate matches config | standalone routing rules program Linux kernel ip rule entries |
 | `sysctl` | `sysctl` | `kernel` | yes | config root present | sysctl sets the Linux kernel's own tunables |
+| `traffic-usage` | `traffic usage` | `kernel` | no | predicate matches config | traffic usage attaches Linux kernel eBPF TCX programs that see none of the traffic VPP forwards |
 
 ## YANG `ze:backend` Feature Gates
 

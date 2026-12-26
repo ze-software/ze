@@ -1106,7 +1106,7 @@ holds the name. A tunnel of the configured kind with the same endpoints is kept.
 Any other interface that Ze made is deleted, and the tunnel is made again. Ze
 refuses to replace an interface that it did not make. The
 [VPP guide](../guide/vpp.md) says how Ze recognizes its own interfaces.
-<!-- source: internal/plugins/iface/vpp/kept.go -- keepTunnel, isTunnelOf -->
+<!-- source: internal/plugins/iface/vpp/kept.go -- keepTunnelLocked, isTunnelOf -->
 
 ## Tunnel Validation Scope
 
@@ -1192,7 +1192,7 @@ that changes the address makes the interface again, which ends its sessions.
 
 <!-- source: internal/plugins/iface/vpp/yang/ze-iface-vpp-conf.yang -- augment /iface:interface/iface:wireguard, leaf source-address -->
 <!-- source: internal/plugins/iface/vpp/verify_wireguard_source.go -- verifyWireguardSourceTree -->
-<!-- source: internal/plugins/iface/vpp/wireguard.go -- ensureWireguardInterface -->
+<!-- source: internal/plugins/iface/vpp/wireguard.go -- ensureWireguardInterfaceLocked -->
 <!-- test: internal/plugins/iface/vpp/kept_test.go TestWireguardSourceOnVPP -->
 
 ### Packet mark of the tunnel
@@ -2291,7 +2291,7 @@ ones it made before. When VPP leaves that read unanswered, the call fails and th
 next call reads again. An interface whose delete VPP does not answer, or refuses,
 can be deleted by a later call.
 <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- ensureChannel, readNames -->
-<!-- source: internal/plugins/iface/vpp/delete.go -- deleteByKind -->
+<!-- source: internal/plugins/iface/vpp/delete.go -- deleteByKindLocked -->
 <!-- test: internal/plugins/iface/vpp/channels_test.go TestCommitViewKeepsFirstMissingAnswer, TestStoredDeleteOutlivesItsView -->
 
 Under `opMu`, every VPP mutating operation, `GetLink`/`detailsByName`, and
