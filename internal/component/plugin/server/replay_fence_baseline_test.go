@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -23,7 +24,7 @@ func TestExternalReplayFenceDeclarationRequiresReady(t *testing.T) {
 		var declaration rpc.DeclareRegistrationInput
 		require.NoError(t, json.Unmarshal([]byte(row.body), &declaration))
 		declaration.ProtocolVersion = rpc.ProtocolVersion
-		err := refuseDriverChecks("external-fence", "external-fence", &declaration)
+		err := stage1.RefuseDriverChecks("external-fence", "external-fence", &declaration)
 		if row.refused {
 			require.ErrorContains(t, err, "signals-session-ready")
 		} else {

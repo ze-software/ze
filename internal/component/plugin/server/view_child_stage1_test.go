@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -23,7 +24,7 @@ func TestStage1ViewNamedLikeOwnChildRefused(t *testing.T) {
 		{Command: "show vc own", Name: "stats", Argument: "none"},
 		{Command: "show vc own", Name: "stats", Expansion: "table"},
 	} {
-		err := validatePipeDecls([]rpc.PipeDecl{pipe}, commands)
+		err := stage1.ValidatePipeDecls([]rpc.PipeDecl{pipe}, commands)
 		if err == nil {
 			t.Fatalf("pipe %+v accepted; want the view/child refusal", pipe)
 		}
@@ -35,7 +36,7 @@ func TestStage1ViewNamedLikeOwnChildRefused(t *testing.T) {
 		}
 	}
 	grandchild := []rpc.CommandDecl{{Name: "show vc own"}, {Name: "show vc own other stats"}}
-	if err := validatePipeDecls([]rpc.PipeDecl{{Command: "show vc own", Name: "stats", Argument: "none"}}, grandchild); err != nil {
+	if err := stage1.ValidatePipeDecls([]rpc.PipeDecl{{Command: "show vc own", Name: "stats", Argument: "none"}}, grandchild); err != nil {
 		t.Fatalf("a grandchild was compared with the view: %v", err)
 	}
 }
@@ -57,7 +58,7 @@ func TestStage1ViewNamedLikeRegisteredChildRefused(t *testing.T) {
 	}
 	commands := []rpc.CommandDecl{{Name: "show vc held"}}
 	pipes := []rpc.PipeDecl{{Command: "show vc held", Name: "stats", Argument: "none"}}
-	if err := validatePipeDecls(pipes, commands); err != nil {
+	if err := stage1.ValidatePipeDecls(pipes, commands); err != nil {
 		t.Fatalf("the message alone holds no clash: %v", err)
 	}
 	err := registerPluginPipes(owner, pipes, commands)

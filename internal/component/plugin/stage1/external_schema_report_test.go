@@ -1,4 +1,4 @@
-package server
+package stage1
 
 import (
 	"errors"
@@ -44,7 +44,7 @@ func TestReportUndeclaredSchemaRaisesTheWarning(t *testing.T) {
 	ReportUndeclaredSchema(cfg.Name, notStartedRefusal(cfg, errors.New("fork/exec ./no-such-plugin-program: no such file or directory")))
 
 	issue := issueOf(t, report.Warnings(), CodeDoctorPluginSchemaUndeclared)
-	assert.Equal(t, serverEventSource, issue.Source)
+	assert.Equal(t, stage1EventSource, issue.Source)
 	assert.Equal(t, "absent-plugin", issue.Subject)
 	assert.Contains(t, issue.Message, `external plugin "absent-plugin" could not be started, so it declared nothing`)
 	assert.Contains(t, issue.Message, "refused as an unknown keyword")
@@ -92,7 +92,7 @@ func TestReportRefusedSchemaRaisesTheError(t *testing.T) {
 	ReportRefusedSchema(refusal)
 
 	issue := issueOf(t, report.Errors(0), CodeDoctorPluginSchemaRefused)
-	assert.Equal(t, serverEventSource, issue.Source)
+	assert.Equal(t, stage1EventSource, issue.Source)
 	assert.Equal(t, schemaJoinSubject, issue.Subject)
 	assert.Contains(t, issue.Message, `plugin "broken-module" declared YANG module "acme-broken-conf"`)
 	assert.Equal(t, `ze show plugin conformance run "./broken"`, issue.Fix)
@@ -114,12 +114,12 @@ func TestReportRefusedSchemaRaisesTheError(t *testing.T) {
 func TestExternalConfigRootsFollowTheRunningPlugin(t *testing.T) {
 	t.Cleanup(SetExternalConfigRootsForTest(nil))
 
-	recordExternalConfigRoots(plugin.PluginConfig{Name: "acme-monitor", Run: "./acme"}, []string{"acme-monitor", "service/chrony"})
-	recordExternalConfigRoots(plugin.PluginConfig{Name: "bgp-rib", Internal: true}, []string{"bgp"})
-	recordExternalConfigRoots(plugin.PluginConfig{Name: "wants-nothing", Run: "./quiet"}, nil)
+	RecordExternalConfigRoots(plugin.PluginConfig{Name: "acme-monitor", Run: "./acme"}, []string{"acme-monitor", "service/chrony"})
+	RecordExternalConfigRoots(plugin.PluginConfig{Name: "bgp-rib", Internal: true}, []string{"bgp"})
+	RecordExternalConfigRoots(plugin.PluginConfig{Name: "wants-nothing", Run: "./quiet"}, nil)
 
 	assert.Equal(t, map[string][]string{"acme-monitor": {"acme-monitor", "service/chrony"}}, ExternalConfigRoots())
 
-	forgetExternalConfigRoots("acme-monitor")
+	ForgetExternalConfigRoots("acme-monitor")
 	assert.Empty(t, ExternalConfigRoots())
 }

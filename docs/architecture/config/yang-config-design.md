@@ -611,9 +611,10 @@ logged and raised as the warning `doctor-plugin-schema-changed`, the published
 set is not written, and the config under the plugin's root stays loaded. The
 first Stage 1 of a plugin takes the same check, with the declaration boot
 published. A plugin compiled into `ze` is not compared.
-<!-- source: internal/component/plugin/server/stage1_schema.go -- refuseChangedSchema, schemaDifference, moduleDifference -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
-<!-- source: internal/component/plugin/server/stage1_schema_test.go -- TestStage1RefusesChangedDeclaration, TestStage1AcceptsUnchangedDeclaration, TestOnRegistrationRefusesChangedSchema -->
+<!-- source: internal/component/plugin/stage1/stage1_schema.go -- RefuseChangedSchema, SchemaDifference, ModuleDifference -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
+<!-- source: internal/component/plugin/stage1/stage1_schema_test.go -- TestStage1RefusesChangedDeclaration, TestStage1AcceptsUnchangedDeclaration -->
+<!-- source: internal/component/plugin/server/stage1_live_test.go -- TestOnRegistrationRefusesChangedSchema -->
 
 A `Resolved` is immutable, so a reader that already holds one keeps the set it
 took, and a reader that asks after the publish gets the joined set. The swap
@@ -2320,7 +2321,7 @@ shows a blank cell. A compiled module is refused when ze is built, by
 Stage 1 by the `help-texts` check, which names the plugin, the module and the
 node path; a container a module compiled into ze also declares takes its
 summary from there.
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseUnsummarizedCommandNodes -->
 
 Two modules can contribute the same command path. `mergeHelpText` decides each
 of the two fields on its own, in three cases:

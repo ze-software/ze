@@ -5,7 +5,7 @@ import (
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -28,7 +28,7 @@ func TestSchemaOutcomeOfACommandOnlyPlugin(t *testing.T) {
 	withConfig := append([]rpc.SchemaDecl{
 		{Module: "acme-monitor-conf", Namespace: "urn:acme:conf", YANGText: "module acme-monitor-conf {}"},
 	}, commandModules...)
-	declarations := []pluginserver.EarlyDeclaration{
+	declarations := []stage1.EarlyDeclaration{
 		{Plugin: "commands-only", Schemas: commandModules},
 		{Plugin: "config-and-commands", Schemas: withConfig},
 	}

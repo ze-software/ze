@@ -439,14 +439,14 @@ daemon, leaves the start to the row builder.
 ## One table of Stage 1 checks, and the conformance checker
 
 The checks a Stage 1 declaration must pass are one ordered table,
-`stage1Checks` in `internal/component/plugin/server/stage1_checks.go`. The
+`stage1Checks` in `internal/component/plugin/stage1/stage1_checks.go`. The
 daemon takes its checks from the table: `refuseDriverChecks` runs the
 driver-phase entries in `runStartupHandshake`, and `refuseSinkChecks` runs the
 sink-phase entries in `onRegistration`. The order is part of the contract,
 because the first failed check is the reason the plugin reads. The validator
 functions stay in their own files. The table holds what the call sites held
 before: the order, the wrap prefix and the log line of each refusal.
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, refuseDriverChecks, refuseSinkChecks -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, RefuseDriverChecks, RefuseSinkChecks -->
 
 Each entry says how it is judged:
 
@@ -456,7 +456,7 @@ Each entry says how it is judged:
 | `live` is set | The daemon the startup sink belongs to | Unjudged, with the daemon state the entry names |
 | Phase `stage1PhaseInline` | Its own statements in `onRegistration`, where the check and the write it guards are one step | Unjudged, with the daemon state the entry names |
 | Phase `stage1PhaseReady` | The daemon at Stage 5, where a failure refuses a command and keeps the plugin | A verdict whose `KeepsPlugin` is true |
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Check, stage1Phase -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Check, stage1Phase -->
 
 `server.JudgeDeclaration` runs the same entries for a program nobody started.
 It answers one verdict for each entry that needs no daemon state, in the
@@ -464,7 +464,7 @@ daemon's order, with every failure and not only the first. The entries that
 need daemon state come back as unjudged. The daemon and a checker therefore
 cannot disagree about what a valid declaration is. A judge call writes no log
 line: the daemon asks for the refusal log and a checker does not.
-<!-- source: internal/component/plugin/server/stage1_checks.go -- JudgeDeclaration, stage1Check.refusal -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- JudgeDeclaration, stage1Check.refusal -->
 
 The `protocol-providers` entry shows how one member splits between the two
 kinds of entry. It is an isolated sink entry, after `command-declarations`,
@@ -483,8 +483,8 @@ a second provider of one command and protocol or a name the command already
 holds, is the inline `registration-conflicts` step: `onRegistration`
 registers the providers right after the pipes, and `JudgeDeclaration` answers
 it unjudged.
-<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, providerBoundsRefusal, providerArrivalRefusal, providerHiddenCommandRefusal, registerPluginProtocolProviders -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
+<!-- source: internal/component/plugin/stage1/stage1_providers.go -- ValidateProtocolProviderDecls, providerBoundsRefusal, providerArrivalRefusal, providerHiddenCommandRefusal, RegisterPluginProtocolProviders -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
 
 The judge reaches `internal/component/plugin` through a seam. The server
 package holds the table and imports the plugin package, so the plugin package
@@ -734,7 +734,7 @@ Offline validation reads the same numeric identity from the endpoint's
 existing declaration query. It can check the peer without starting the
 endpoint's run loop.
 
-<!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- readEarlyDeclaration -->
 <!-- source: internal/component/plugin/server/server.go -- HeldConfigFamily -->
 <!-- source: internal/core/family/registry.go -- MustRegister -->
 <!-- source: internal/component/plugin/server/startup.go -- registerPluginFamilies -->
@@ -797,10 +797,10 @@ are fixed for the life of the daemon: a reload that changes `external`
 declarations is refused (`RefuseChangedDeclarations`), and a restarted plugin
 that declares a different module set is failed at Stage 1 (`refuseChangedSchema`,
 `doctor-plugin-schema-changed`), naming a restart of `ze`.
-<!-- source: internal/component/plugin/server/early_stage1.go -- HoldDeclaredPlugins -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- HoldDeclaredPlugins -->
 <!-- source: internal/component/plugin/manager/manager.go -- StartDeclared, SpawnMore -->
 <!-- source: internal/component/plugin/server/reload_declarations.go -- RefuseChangedDeclarations -->
-<!-- source: internal/component/plugin/server/stage1_schema.go -- refuseChangedSchema -->
+<!-- source: internal/component/plugin/stage1/stage1_schema.go -- RefuseChangedSchema -->
 
 `ProcessManager` stays strictly single-name (Option B2): each built-in routing
 plugin runs as one VRF-aware process serving all configured network instances
@@ -1276,7 +1276,7 @@ that transport, or from arriving after the compiled-in set:
 | With no daemon running, a command that parses a config starts each declared external program in query mode, never its run loop, and validates against its declaration. Detached restore uses the available schema and refuses an unresolved selection before staging | Offline validation can query a program's declaration. The restore source is a backup and cannot authorize execution |
 | A module name or namespace already in the set is refused | It arrives after the compiled-in set, so the name already exists |
 | A protocol provider's protocol, key and redirect kinds, redirect keys and families are judged at Stage 1, and its lists and texts are bounded there | It arrives after the compiled-in set fixed those names and after the registry walk test judged the compiled-in providers, and its declaration is read off a connection |
-<!-- source: internal/component/plugin/server/stage1_providers.go -- providerBoundsRefusal, providerArrivalRefusal -->
+<!-- source: internal/component/plugin/stage1/stage1_providers.go -- providerBoundsRefusal, providerArrivalRefusal -->
 
 When a detached configuration restore selects a configuration from a backup,
 it uses the available schema to identify the filter inputs. It refuses before

@@ -6,7 +6,7 @@ import (
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -20,7 +20,7 @@ import (
 // PREVENTS: the second module of a plugin dropped before the join, so its
 // commands never exist.
 func TestDeclaredModulesTakesEveryModuleOfEachPlugin(t *testing.T) {
-	declarations := []pluginserver.EarlyDeclaration{
+	declarations := []stage1.EarlyDeclaration{
 		{Plugin: "acme-monitor", Schemas: []rpc.SchemaDecl{
 			{Module: "acme-monitor-conf", Namespace: "urn:acme:conf", YANGText: "module acme-monitor-conf {}"},
 			{Module: "acme-monitor-empty"},
@@ -46,7 +46,7 @@ func TestDeclaredModulesTakesEveryModuleOfEachPlugin(t *testing.T) {
 	if outcome := schemaOutcome("acme-monitor", declarations); outcome != zeconfig.SchemaDeclared {
 		t.Errorf("acme-monitor has outcome %v, want SchemaDeclared", outcome)
 	}
-	none := []pluginserver.EarlyDeclaration{{Plugin: "bare", Schemas: []rpc.SchemaDecl{{Module: "bare-conf"}}}}
+	none := []stage1.EarlyDeclaration{{Plugin: "bare", Schemas: []rpc.SchemaDecl{{Module: "bare-conf"}}}}
 	if outcome := schemaOutcome("bare", none); outcome != zeconfig.SchemaNone {
 		t.Errorf("a plugin whose only entry has no text has outcome %v, want SchemaNone", outcome)
 	}

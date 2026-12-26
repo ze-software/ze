@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -156,11 +156,11 @@ func TestHasFailedDeclaration(t *testing.T) {
 	if hasFailedDeclaration(nil) {
 		t.Fatal("expected false for nil declarations")
 	}
-	okOnly := []pluginserver.EarlyDeclaration{{Plugin: "p1"}}
+	okOnly := []stage1.EarlyDeclaration{{Plugin: "p1"}}
 	if hasFailedDeclaration(okOnly) {
 		t.Fatal("expected false when every declaration succeeded")
 	}
-	withErr := []pluginserver.EarlyDeclaration{
+	withErr := []stage1.EarlyDeclaration{
 		{Plugin: "p1"},
 		{Plugin: "p2", Err: errors.New("exit status 1")},
 	}

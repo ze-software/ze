@@ -1,7 +1,7 @@
 // Design: docs/architecture/hub-architecture.md -- management-before-routing boot staging and distance-ordered staggered routing activation
 // Design: docs/architecture/config/apply-ordering.md -- management and routing apply order
 // Related: startup.go -- runPluginStartup, signalStartupComplete
-// Related: stage1_checks.go -- Stage-1 routing-distance validation
+// Related: ../stage1/stage1_checks.go -- Stage-1 routing-distance validation
 // Related: reload.go -- live reload management hook and auto-load routing activation
 
 package server
@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -112,65 +111,6 @@ func (s *Server) runManagementReady(ctx context.Context) error {
 		return err
 	}
 	return fn(ctx)
-}
-
-// validateRoutingDistanceDecl enforces Stage-1 routing-distance rules
-// fail-closed with an operator error naming the plugin, invalid key, and fix.
-func validateRoutingDistanceDecl(pluginName string, input *rpc.DeclareRegistrationInput, site stage1Site) error {
-	if input == nil {
-		return nil
-	}
-	if input.RoutingDistanceKey != "" {
-		if !registry.ValidRoutingDistanceKey(input.RoutingDistanceKey) {
-			return opererr.New(
-				"plugin \""+pluginName+"\" declared invalid routing-distance-key \""+input.RoutingDistanceKey+"\"",
-				"routing-distance-key must match [a-z][a-z0-9-]* (1..64 bytes) and name a leaf under rib/distance",
-				"set routing-distance-key to a valid rib/distance leaf name in Stage 1 declare-registration")
-		}
-		schema, err := config.YANGSchema()
-		if err != nil {
-			return opererr.Wrap(err,
-				"plugin \""+pluginName+"\" routing-distance-key validation failed: could not load YANG schema",
-				"Stage-1 routing-distance-key validation requires the linked YANG schema",
-				"check YANG schema registration and retry")
-		}
-		if schema != nil {
-			if node := schema.LookupTokenPath([]string{"rib", "distance"}); node != nil {
-				if distNode, ok := node.(*config.ContainerNode); ok {
-					child := distNode.Get(input.RoutingDistanceKey)
-					if child == nil {
-						return opererr.New(
-							"plugin \""+pluginName+"\" declared unknown routing-distance-key \""+input.RoutingDistanceKey+"\"",
-							"key \""+input.RoutingDistanceKey+"\" is not a leaf under rib/distance in the linked YANG schema (known keys: "+strings.Join(distNode.Children(), ", ")+")",
-							"set routing-distance-key to a valid rib/distance leaf or augment rib/distance in the plugin YANG module")
-					}
-					if child.Kind() != config.NodeLeaf {
-						return opererr.New(
-							"plugin \""+pluginName+"\" declared non-leaf routing-distance-key \""+input.RoutingDistanceKey+"\"",
-							"key \""+input.RoutingDistanceKey+"\" is not a leaf under rib/distance in the linked YANG schema (known keys: "+strings.Join(distNode.Children(), ", ")+")",
-							"set routing-distance-key to a valid rib/distance leaf or augment rib/distance in the plugin YANG module")
-					}
-				}
-			}
-		}
-		return nil
-	}
-	if input.DeferRoutingActivate {
-		if site.compiledIn {
-			id := site.compiledIdentity
-			if id == "" {
-				id = pluginName
-			}
-			if reg := registry.LookupWithoutYANG(id); reg != nil && reg.RoutingDistance.ResolveKey != nil {
-				return nil
-			}
-		}
-		return opererr.New(
-			"plugin \""+pluginName+"\" declared defer-routing-activate without routing-distance-key",
-			"a plugin that defers routing activation must declare which rib/distance leaf orders its activation",
-			"declare routing-distance-key matching a leaf under rib/distance in Stage 1 declare-registration")
-	}
-	return nil
 }
 
 // partitionBootStages splits the selected boot plugins into Stage 1

@@ -1,6 +1,6 @@
-// Design: docs/architecture/diagnostics/production-diagnostics.md -- daemon drift-check RPC fan-out across internal and forked plugins
-// Related: stage1_checks.go -- Stage 1 drift-subsystems validation and recording
-// Related: server.go -- StartWithContext registers remote collector/lister; Stop unregisters
+// Design: docs/architecture/diagnostics/production-diagnostics.md -- daemon drift-check RPC fan-out across internal and forked plugins.
+// Related: ../stage1/stage1_checks.go -- Stage 1 drift-subsystems validation.
+// Related: server.go -- StartWithContext registers remote collector/lister; Stop unregisters.
 
 package server
 
@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,67 +17,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-const (
-	maxDriftSubsystemsPerPlugin = 16
-	maxDriftSubsystemNameLen    = 64
-	driftCheckTimeout           = 5 * time.Second
-)
-
-// validateDriftSubsystemDecls validates Stage 1 drift-subsystems declarations:
-// at most 16 subsystems per plugin, each 1..64 ASCII [a-z0-9-]+ characters,
-// with no duplicates within one declaration.
-func validateDriftSubsystemDecls(subsystems []string) error {
-	if len(subsystems) > maxDriftSubsystemsPerPlugin {
-		var tb textbuf.Buffer
-		tb.Str("too many drift subsystems: ").Int(int64(len(subsystems))).
-			Str(" (max ").Int(maxDriftSubsystemsPerPlugin).Byte(')')
-		return errors.New(tb.String())
-	}
-	seen := make(map[string]struct{}, len(subsystems))
-	for _, sub := range subsystems {
-		if sub == "" {
-			return errors.New("drift subsystem name must not be empty")
-		}
-		if len(sub) > maxDriftSubsystemNameLen {
-			var tb textbuf.Buffer
-			tb.Str("drift subsystem name ").Str(strconv.Quote(sub)).
-				Str(" exceeds max length ").Int(maxDriftSubsystemNameLen)
-			return errors.New(tb.String())
-		}
-		if !isValidDriftSubsystemName(sub) {
-			var tb textbuf.Buffer
-			tb.Str("invalid drift subsystem name ").Str(strconv.Quote(sub)).
-				Str(" (must match [a-z0-9-]+)")
-			return errors.New(tb.String())
-		}
-		if _, dup := seen[sub]; dup {
-			return errors.New("duplicate drift subsystem " + strconv.Quote(sub))
-		}
-		seen[sub] = struct{}{}
-	}
-	return nil
-}
-
-// isValidDriftSubsystemName reports whether s consists solely of ASCII [a-z0-9-]+.
-func isValidDriftSubsystemName(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		if c >= 'a' && c <= 'z' {
-			continue
-		}
-		if c >= '0' && c <= '9' {
-			continue
-		}
-		if c == '-' {
-			continue
-		}
-		return false
-	}
-	return true
-}
+const driftCheckTimeout = 5 * time.Second
 
 // registerPluginDriftSubsystems atomically claims the Stage 1 validated
 // drift-subsystems for proc, pruning retired or stopped processes first and

@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -63,10 +64,14 @@ func TestPluginInfraDoctorCodesDescribed(t *testing.T) {
 		process.CodeDoctorPluginGroupSignalFailed,
 		process.CodeDoctorPluginStderrDrainUnbounded,
 
+		// Owned by plugin/stage1.
+		stage1.CodeDoctorPluginSchemaChanged,
+		stage1.CodeDoctorPluginSchemaUndeclared,
+		stage1.CodeDoctorPluginSchemaRefused,
+
 		// Owned by plugin/server.
 		server.CodeDoctorPluginAnswerUndelivered,
 		server.CodeDoctorPluginDrainIncomplete,
-		server.CodeDoctorPluginSchemaChanged,
 		server.CodeDoctorCommandEnsureRollbackFailed,
 		server.CodeDoctorConfigReloadRefused,
 		server.CodeDoctorPluginConfigUnapplied,
@@ -76,8 +81,6 @@ func TestPluginInfraDoctorCodesDescribed(t *testing.T) {
 		server.CodeDoctorPluginDeliveryDisagreement,
 		server.CodeDoctorPluginClaimUnbacked,
 		server.CodeDoctorPluginPostStartupUndelivered,
-		server.CodeDoctorPluginSchemaUndeclared,
-		server.CodeDoctorPluginSchemaRefused,
 		server.CodeDoctorPluginEnricherUnavailable,
 		server.CodeDoctorPluginRemovalUnrecovered,
 		server.CodeDoctorPluginCapabilitiesNotRestored,

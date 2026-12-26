@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -29,7 +29,7 @@ func TestSchemalessPluginsAreNamedBesideAnUnknownSection(t *testing.T) {
 		{Name: "no-text", Run: "./no-text --flag"},
 		{Name: "silent", Run: "./silent"},
 	}
-	declarations := []pluginserver.EarlyDeclaration{
+	declarations := []stage1.EarlyDeclaration{
 		{Plugin: "with-module", Schemas: []rpc.SchemaDecl{{Module: "m-conf", YANGText: "module m-conf {}"}}},
 		{Plugin: "no-schema"},
 		{Plugin: "no-text", Schemas: []rpc.SchemaDecl{{Module: "n-conf"}}},

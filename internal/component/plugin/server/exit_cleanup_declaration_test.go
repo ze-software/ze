@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -56,7 +57,7 @@ func TestExitCleanupCompiledDeclarationRequiresAgreement(t *testing.T) {
 				sink := &engineStartupSink{s: s, proc: proc}
 				input := validStage1Declaration()
 				input.ExitConfirmsCleanup = declared
-				err := sink.refuseSinkChecks(input)
+				err := stage1.RefuseSinkChecks(sink, input)
 				if compiled == declared {
 					if err != nil {
 						t.Fatalf("matching declaration refused: %v", err)
@@ -93,7 +94,7 @@ func TestExitCleanupExternalDeclarationNeverBorrowsCompiledName(t *testing.T) {
 				sink := &engineStartupSink{s: s, proc: proc}
 				input := validStage1Declaration()
 				input.ExitConfirmsCleanup = declared
-				if err := sink.refuseSinkChecks(input); err != nil {
+				if err := stage1.RefuseSinkChecks(sink, input); err != nil {
 					t.Fatalf("external declaration borrowed compiled metadata: %v", err)
 				}
 			})

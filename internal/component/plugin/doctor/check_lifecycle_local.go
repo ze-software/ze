@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -194,7 +195,7 @@ func schemaRefusedRow(entry *server.LastStopEntry) diagnostic.Diagnostic {
 	message.Str("ze refused to start at ").Str(at).
 		Str(" because it refused a YANG module an external plugin declared: ").Str(entry.Detail)
 	return diagnostic.Diagnostic{
-		Code:     server.CodeDoctorPluginSchemaRefused,
+		Code:     stage1.CodeDoctorPluginSchemaRefused,
 		Severity: diagnostic.SeverityError,
 		Message:  message.String(),
 		Fix:      schemaStopFix(entry, at),
@@ -212,7 +213,7 @@ func schemaUndeclaredRow(entry *server.LastStopEntry) diagnostic.Diagnostic {
 		Str(" on a configuration name no schema defines, and it held no config schema of external plugin ").
 		Quoted(entry.Plugin).Str(", so a section written for that plugin is such a name: ").Str(entry.Detail)
 	return diagnostic.Diagnostic{
-		Code:     server.CodeDoctorPluginSchemaUndeclared,
+		Code:     stage1.CodeDoctorPluginSchemaUndeclared,
 		Severity: diagnostic.SeverityError,
 		Message:  message.String(),
 		Fix:      schemaStopFix(entry, at),

@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -36,7 +37,7 @@ func TestPluginPipeDeclWithArgumentIsAnOperation(t *testing.T) {
 		{Command: path, Name: "top-talkers", Description: "Rank the rows by bytes.", Argument: "count"},
 		{Command: path, Name: "totals", Description: "The counters alone", Expansion: "select kind"},
 	}
-	require.NoError(t, validatePipeDecls(pipes, commands))
+	require.NoError(t, stage1.ValidatePipeDecls(pipes, commands))
 	require.NoError(t, registerPluginPipes(owner, pipes, commands))
 
 	assert.Equal(t,
@@ -67,13 +68,13 @@ func TestPluginPipeDeclBothOrNeitherRefused(t *testing.T) {
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
-			err := validatePipeDecls([]rpc.PipeDecl{row.decl}, commands)
+			err := stage1.ValidatePipeDecls([]rpc.PipeDecl{row.decl}, commands)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), row.decl.Name)
 			assert.Contains(t, err.Error(), row.want)
 		})
 	}
-	require.NoError(t, validatePipeDecls([]rpc.PipeDecl{{Command: "show x", Name: "one-kind", Argument: "none"}}, commands),
+	require.NoError(t, stage1.ValidatePipeDecls([]rpc.PipeDecl{{Command: "show x", Name: "one-kind", Argument: "none"}}, commands),
 		"an entry stating an argument alone is an operation")
 }
 

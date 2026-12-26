@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -21,12 +22,12 @@ var (
 
 // Hub orchestrates plugin communication and command routing.
 type Hub struct {
-	registry   *SchemaRegistry
+	registry   *stage1.SchemaRegistry
 	subsystems *SubsystemManager
 }
 
 // NewHub creates a new Hub with the given registry and subsystem manager.
-func NewHub(registry *SchemaRegistry, subsystems *SubsystemManager) *Hub {
+func NewHub(registry *stage1.SchemaRegistry, subsystems *SubsystemManager) *Hub {
 	return &Hub{
 		registry:   registry,
 		subsystems: subsystems,

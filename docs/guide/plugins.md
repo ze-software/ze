@@ -253,12 +253,12 @@ command. `l2tp-pool` refuses with a log line of its own once it has connected.
 
 An external plugin can bring its own YANG modules in its Stage 1 `schemas` list: a `-conf` module for its own configuration root (or an `augment` of a shared container such as `service`), a `-cmd` module for its CLI commands and argument leaves, and an `-api` module for MCP, REST, and gRPC command parameters. At `ze start`, the daemon parses the `bus` and `environment` blocks first (`config.FirstPass`), starts every declared external endpoint, reads each plugin's Stage 1 `schemas` list while holding Stage 1 unanswered, joins and publishes those modules once for the daemon's life, and then parses the full configuration against the combined schema. Each plugin continues its five-stage handshake in its startup tier without being forked a second time, and receives its configuration section at start and on every commit.
 <!-- source: cmd/ze/hub/declared_plugins.go -- joinDeclaredPlugins -->
-<!-- source: internal/component/plugin/server/early_stage1.go -- HoldDeclaredPlugins -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- HoldDeclaredPlugins -->
 <!-- source: internal/component/config/yang/publish.go -- PublishExternalModules -->
 
 External endpoint declarations and their YANG modules are fixed until `ze` restarts. A reload (`SIGHUP` or commit) that adds, removes, or changes a `bus { endpoint <name> { external { run ... } } }` declaration is refused whole under `doctor-config-reload-refused`, leaving the running configuration unchanged. If a running external plugin restarts and declares different YANG modules than the ones published at start, that plugin is failed at Stage 1 under `doctor-plugin-schema-changed` and its commands are released until `ze` restarts. Invalid, clashing, or unheld-registration modules refuse startup and record `doctor-plugin-schema-refused`; a declared plugin that fails to declare records `doctor-plugin-schema-undeclared`.
 <!-- source: internal/component/plugin/server/reload_declarations.go -- RefuseChangedDeclarations -->
-<!-- source: internal/component/plugin/server/stage1_schema.go -- refuseChangedSchema -->
+<!-- source: internal/component/plugin/stage1/stage1_schema.go -- RefuseChangedSchema -->
 <!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorPluginSchemaChanged, CodeDoctorPluginSchemaRefused, CodeDoctorPluginSchemaUndeclared -->
 
 When no `ze` daemon answers, offline configuration commands (`ze config validate`, `fmt`, `dump`, `diff`, `graph`, `migrate`, `completion`, and `edit`) use `PublishDeclaredSchemas` to start declared external programs in query mode (`ZE_PLUGIN_MODE=declare`, never running their main loop) so Ze publishes their YANG schemas and bus declarations before it parses the config. Offline inspection commands (`doctor`, `support`, and `show plugin declarations`) use best-effort declaration queries so missing or non-executable external binaries can still be diagnosed. Running an external plugin command from the shell (`ze show ...`) forwards to the running daemon and reports the command unavailable when no daemon is running. See [YANG Schema Authoring](../plugin-development/schema.md) and [Adding Commands](../plugin-development/commands.md) for module examples and rules.
@@ -1923,7 +1923,7 @@ branch of your handler answer the same shape whatever argument it takes. The
 field list, the bounds and the four refusals are in
 [plugin-development/commands](../plugin-development/commands.md#declaring-what-your-answer-holds).
 <!-- source: pkg/plugin/sdk/sdk_types.go -- CommandDecl, Registration -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateShapeDecls -->
 
 ### Naming a pipe alias for your own command
 
@@ -1966,7 +1966,8 @@ A declared alias resolves over `ze cli -c "<command>"` and in the interactive
 session a plain ssh client reaches. It does NOT resolve in `ze cli` with no
 command argument, which expands the chain in the client process and answers
 `pipe error: unknown pipe operator: totals`.
-<!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls, registerPluginPipes -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginPipes -->
 <!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
 
 ## Dependencies

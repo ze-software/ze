@@ -5,8 +5,6 @@ package server
 import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // declaresReplayFence projects fencing from the same current Process
@@ -75,16 +73,4 @@ func (s *Server) sessionReplayDeclarations(name string) (ready, fence bool) {
 		return ready, false
 	}
 	return ready, fence
-}
-
-func validateReplayFenceDeclaration(name string, input *rpc.DeclareRegistrationInput) error {
-	if !input.FencesLiveForwards {
-		return nil
-	}
-	if input.SignalsSessionReady {
-		return nil
-	}
-	return opererr.New("Plugin "+name+" declares fences-live-forwards without signals-session-ready",
-		"The replay fence can be released only by the plugin's session-ready report",
-		"Declare signals-session-ready true beside fences-live-forwards in the plugin's Stage 1 registration")
 }

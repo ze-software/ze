@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -28,7 +29,7 @@ const (
 // the process's commands.
 func registerDeclaredCommands(t *testing.T, registry *CommandRegistry, commands []rpc.CommandDecl) {
 	t.Helper()
-	require.NoError(t, validateTimeoutDecls(commands))
+	require.NoError(t, stage1.ValidateTimeoutDecls(commands))
 	proc := process.NewProcess(plugin.PluginConfig{Name: "query"})
 	registration := registrationFromRPC(&rpc.DeclareRegistrationInput{Commands: commands})
 	registerProcessCommands(registry, proc, registration)
@@ -69,12 +70,12 @@ func TestDeclaredCommandTimeoutReachesTheRegistry(t *testing.T) {
 func TestDeclaredCommandTimeoutBounds(t *testing.T) {
 	accepted := []int{0, 1, rpc.CommandTimeoutCeilingSeconds}
 	for _, bound := range accepted {
-		err := validateTimeoutDecls([]rpc.CommandDecl{{Name: boundedCommand, Timeout: bound}})
+		err := stage1.ValidateTimeoutDecls([]rpc.CommandDecl{{Name: boundedCommand, Timeout: bound}})
 		assert.NoError(t, err, "bound %d", bound)
 	}
 	refused := []int{-1, rpc.CommandTimeoutCeilingSeconds + 1}
 	for _, bound := range refused {
-		err := validateTimeoutDecls([]rpc.CommandDecl{{Name: boundedCommand, Timeout: bound}})
+		err := stage1.ValidateTimeoutDecls([]rpc.CommandDecl{{Name: boundedCommand, Timeout: bound}})
 		require.Error(t, err, "bound %d", bound)
 		assert.Contains(t, err.Error(), boundedCommand)
 		assert.Contains(t, err.Error(), "3600 s")

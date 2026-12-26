@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 )
 
 // TestCommandRegistry_Register verifies command registration.
@@ -520,7 +521,7 @@ func TestValidateCommandNameRejectsMalformed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateCommandName(tc.cmd)
+			err := stage1.ValidateCommandName(tc.cmd)
 			if err == nil {
 				t.Fatalf("expected error for %q", tc.cmd)
 			}
@@ -545,7 +546,7 @@ func TestValidateCommandNameAcceptsShippingCommands(t *testing.T) {
 		"commit start",
 		"cache retain",
 	} {
-		assert.NoError(t, validateCommandName(name), "should accept %q", name)
+		assert.NoError(t, stage1.ValidateCommandName(name), "should accept %q", name)
 	}
 }
 
@@ -557,12 +558,12 @@ func TestValidateCommandNameAcceptsShippingCommands(t *testing.T) {
 // PREVENTS: the plugin gate and the grammar gate disagreeing on the verb set.
 func TestValidateCommandNameUsesCanonicalVerbs(t *testing.T) {
 	for verb := range command.Verbs {
-		if err := validateCommandName(verb + " fixture status"); err != nil {
+		if err := stage1.ValidateCommandName(verb + " fixture status"); err != nil {
 			t.Errorf("canonical verb %q rejected: %v", verb, err)
 		}
 	}
 	// R7: a mutation token (add/remove) is rejected even under a valid verb.
-	if err := validateCommandName("request interface addr add"); err == nil {
+	if err := stage1.ValidateCommandName("request interface addr add"); err == nil {
 		t.Error("expected mutation-token command to be rejected (R7)")
 	}
 }
@@ -574,7 +575,7 @@ func TestValidateCommandNameUsesCanonicalVerbs(t *testing.T) {
 // VALIDATES: error message names the command, the bad verb, and lists verbs.
 // PREVENTS: opaque registration errors; a drifting second verb list.
 func TestValidateCommandNameErrorNamesOffender(t *testing.T) {
-	err := validateCommandName("frob status")
+	err := stage1.ValidateCommandName("frob status")
 	if err == nil {
 		t.Fatal("expected error")
 	}

@@ -18,6 +18,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -125,7 +126,7 @@ func TestStage1ProtocolProviderDeclared(t *testing.T) {
 	openProviderCommand(t)
 
 	t.Run("the checker accepts it", func(t *testing.T) {
-		verdict := verdictNamed(t, JudgeDeclaration(providerPlugin, providerDeclaration()), "protocol-providers")
+		verdict := verdictNamed(t, stage1.JudgeDeclaration(providerPlugin, providerDeclaration()), "protocol-providers")
 		require.NoError(t, verdict.Err)
 	})
 
@@ -281,7 +282,7 @@ func TestStage1ProtocolProviderRefusals(t *testing.T) {
 			p.Redirect[0].Why = "two\nlines"
 		}), "control character"},
 		"a 257-byte view description": {providerPlugin, providerWith(func(p *rpc.ProtocolProviderDecl) {
-			p.Views[0].Description = strings.Repeat("d", maxSummaryLen+1)
+			p.Views[0].Description = strings.Repeat("d", stage1.MaxSummaryLen+1)
 		}), "a one-line description of at most 256 bytes"},
 		"a view argument outside the vocabulary": {providerPlugin, providerWith(func(p *rpc.ProtocolProviderDecl) {
 			p.Views[0].Argument = "bogus"
@@ -314,7 +315,7 @@ func TestStage1ProtocolProviderRefusals(t *testing.T) {
 	}
 	for name, tc := range isolated {
 		t.Run(name, func(t *testing.T) {
-			verdict := verdictNamed(t, JudgeDeclaration(tc.plugin, tc.declaration), "protocol-providers")
+			verdict := verdictNamed(t, stage1.JudgeDeclaration(tc.plugin, tc.declaration), "protocol-providers")
 			require.Error(t, verdict.Err)
 			assert.Contains(t, verdict.Err.Error(), tc.want)
 			assert.Contains(t, verdict.Err.Error(), "fix:", "the refusal names no fix")
@@ -324,7 +325,7 @@ func TestStage1ProtocolProviderRefusals(t *testing.T) {
 	t.Run("a family the same message declares is accepted", func(t *testing.T) {
 		declaration := providerWith(func(p *rpc.ProtocolProviderDecl) { p.Families = []string{"acme/declared"} })
 		declaration.Families = []rpc.FamilyDecl{{Name: "acme/declared", Mode: "both", AFI: 1, SAFI: 241}}
-		require.NoError(t, verdictNamed(t, JudgeDeclaration(providerPlugin, declaration), "protocol-providers").Err)
+		require.NoError(t, verdictNamed(t, stage1.JudgeDeclaration(providerPlugin, declaration), "protocol-providers").Err)
 	})
 
 	t.Run("the daemon refuses an isolated fault before storing anything", func(t *testing.T) {
@@ -523,12 +524,12 @@ func TestStage1CommandLeftoverRedirect(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			commands, pipes := commandRedirectDeclaration()
 			tc.change(&commands[0])
-			err := validateCommandDeclarations(commands, pipes)
+			err := stage1.ValidateCommandDeclarations(commands, pipes)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), `command "`+path+`" leftover-redirect`)
 			assert.Contains(t, err.Error(), tc.want)
 
-			verdict := verdictNamed(t, JudgeDeclaration("acme-widget", &rpc.DeclareRegistrationInput{
+			verdict := verdictNamed(t, stage1.JudgeDeclaration("acme-widget", &rpc.DeclareRegistrationInput{
 				ProtocolVersion: rpc.ProtocolVersion, Commands: commands, Pipes: pipes,
 			}), "command-declarations")
 			require.Error(t, verdict.Err, "the checker accepts what the daemon refuses")

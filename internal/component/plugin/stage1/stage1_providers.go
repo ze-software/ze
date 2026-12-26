@@ -1,10 +1,10 @@
-// Design: docs/architecture/plugin/plugin-system.md -- One table of Stage 1 checks: the protocol-providers entry
-// Related: stage1_checks.go -- the protocol-providers entry of the Stage 1 table, which calls validateProtocolProviderDecls
-// Related: startup.go -- onRegistration, which registers the providers under the plugin's name after its pipes
-// Related: stage1_commands.go -- commandModules, the module set the hidden-command check reads
-// Related: restart.go -- releasePluginRegistrations, which takes the providers back with the plugin
+// Design: docs/architecture/plugin/plugin-system.md -- One table of Stage 1 checks: the protocol-providers entry.
+// Related: stage1_checks.go -- the protocol-providers entry of the Stage 1 table, which calls ValidateProtocolProviderDecls.
+// Related: ../server/startup.go -- onRegistration, which registers the providers under the plugin's name after its pipes.
+// Related: stage1_commands.go -- commandModules, the module set the hidden-command check reads.
+// Related: ../server/restart.go -- releasePluginRegistrations, which takes the providers back with the plugin.
 
-package server
+package stage1
 
 import (
 	"slices"
@@ -23,23 +23,16 @@ import (
 const providerBoundWhy = "a Stage 1 declaration is read off a connection, so every list it carries is bounded " +
 	"before anything stores it, as a pipe's keys and a message's pipes are"
 
-// validateProtocolProviderDecls judges the protocol providers the plugin named
+// ValidateProtocolProviderDecls judges the protocol providers the plugin named
 // name declares at Stage 1, before any is stored. For each provider it asks
 // command.ValidateProtocolProvider first, the one validator a compiled-in
 // provider passes too, then the checks only a provider that arrives at Stage 1
-// owes (spec-show-rib-2 D-8): the bounds of its lists and of its texts, since
-// the declaration is read off a connection; the protocol, the kinds and the
-// redirect keys the registry walk test judges for a compiled-in provider, and
-// the families, because the plugin arrives after the walk ran and after the
-// compiled-in set fixed those names; and its hidden command, a command of this
-// message whose node in the plugin's own module carries ze:hidden, because the
-// plugin's commands and modules arrive at Stage 1.
-//
-// What needs the live provider registry (a second provider of one command and
-// protocol, a command not open to providers, a name that clashes with the
-// command's children, views or keys) is judged when onRegistration registers
-// the providers (registerPluginProtocolProviders).
-func validateProtocolProviderDecls(name string, input *rpc.DeclareRegistrationInput, site stage1Site) error {
+// owes: the bounds of its lists and of its texts, since the declaration is
+// read off a connection; the protocol, the kinds and the redirect keys the
+// registry walk test judges for a compiled-in provider, and the families; and
+// its hidden command, a command of this message whose node in the plugin's own
+// module carries ze:hidden.
+func ValidateProtocolProviderDecls(name string, input *rpc.DeclareRegistrationInput, site Site) error {
 	decls := input.ProtocolProviders
 	if len(decls) > rpc.ProtocolProvidersMax {
 		var problem textbuf.Buffer
@@ -49,7 +42,7 @@ func validateProtocolProviderDecls(name string, input *rpc.DeclareRegistrationIn
 	}
 	for i := range decls {
 		decl := &decls[i]
-		provider, err := protocolProviderFromDecl(decl)
+		provider, err := ProtocolProviderFromDecl(decl)
 		if err != nil {
 			return err
 		}
@@ -69,12 +62,12 @@ func validateProtocolProviderDecls(name string, input *rpc.DeclareRegistrationIn
 	return nil
 }
 
-// protocolProviderFromDecl converts one Stage 1 provider entry into the
+// ProtocolProviderFromDecl converts one Stage 1 provider entry into the
 // provider a compiled-in plugin registers for the same meaning, every list
 // kept in its declared order. A view whose argument is outside the vocabulary
 // a pipe operation states is refused here, because it has no argument kind to
 // convert to.
-func protocolProviderFromDecl(decl *rpc.ProtocolProviderDecl) (command.ProtocolProvider, error) {
+func ProtocolProviderFromDecl(decl *rpc.ProtocolProviderDecl) (command.ProtocolProvider, error) {
 	provider := command.ProtocolProvider{
 		Command:       decl.Command,
 		Protocol:      decl.Protocol,
@@ -90,9 +83,9 @@ func protocolProviderFromDecl(decl *rpc.ProtocolProviderDecl) (command.ProtocolP
 		argument, known := command.PipeArgKindNamed(view.Argument)
 		if !known {
 			return command.ProtocolProvider{}, providerDeclRefusal(decl,
-				"declares the view "+clampDeclared(view.Name)+" with the argument "+quotedName(clampDeclared(view.Argument)),
+				"declares the view "+ClampDeclared(view.Name)+" with the argument "+quotedName(ClampDeclared(view.Argument)),
 				"a view is a pipe operation, and its argument is one a pipe operation states",
-				"give the view "+clampDeclared(view.Name)+" one of the arguments none, optional, text, count, fields or path")
+				"give the view "+ClampDeclared(view.Name)+" one of the arguments none, optional, text, count, fields or path")
 		}
 		provider.Views = append(provider.Views, command.PipeFilter{
 			Name:           view.Name,
@@ -120,9 +113,7 @@ func providerBoundsRefusal(decl *rpc.ProtocolProviderDecl) error {
 	}
 	for i := range decl.Views {
 		view := &decl.Views[i]
-		// A view's description is the one-line summary completion and help
-		// print, bounded as a pipe's is (validatePipeDecls).
-		if err := validateDeclaredText(view.Description, maxSummaryLen, textOneLine); err != nil {
+		if err := ValidateDeclaredText(view.Description, MaxSummaryLen, TextOneLine); err != nil {
 			return providerDeclRefusal(decl, "declares the view "+view.Name+" with a description of "+err.Error(),
 				"a view's description is one line help and completion print, bounded as a pipe's description is",
 				"give the view "+view.Name+" a one-line description of at most 256 bytes")
@@ -148,13 +139,8 @@ func providerCountRefusal(decl *rpc.ProtocolProviderDecl, count, bound int, list
 
 // providerArrivalRefusal refuses what the registry walk test judges for a
 // compiled-in provider once every init() has run, and a Stage 1 plugin arrives
-// too late for: a protocol the engine did not register, a key kind or redirect
-// kind no package registered, a redirect key neither the command's own
-// `| limit` nor the provider declares, and a supported family neither
-// registered nor declared by the same message's families member.
+// too late for.
 func providerArrivalRefusal(provider command.ProtocolProvider, declaredFamilies []rpc.FamilyDecl) error {
-	// A protocol name is looked up, never registered: a name read off a
-	// connection would pollute the process-global registry (resolveProtocol).
 	if _, registered := redistevents.ProtocolIDOf(provider.Protocol); !registered {
 		return providerKindRefusal(provider, "names a protocol the engine did not register",
 			"a plugin answers for a protocol the engine knows, and cannot add a protocol name",
@@ -220,20 +206,18 @@ func providerRedirectKeys(provider command.ProtocolProvider) []string {
 
 // providerHiddenCommandRefusal refuses a provider whose hidden command is not
 // a command this message declares, and, for a plugin not compiled into ze,
-// one whose node in the plugin's own modules is missing or is not hidden. A
-// compiled-in plugin's modules are judged when ze is built, the split
-// refuseUnservedCommandNodes states.
+// one whose node in the plugin's own modules is missing or is not hidden.
 func providerHiddenCommandRefusal(name string, provider command.ProtocolProvider, input *rpc.DeclareRegistrationInput,
-	site stage1Site,
+	site Site,
 ) error {
-	hidden := commandPathKey(provider.HiddenCommand)
-	declared := slices.ContainsFunc(input.Commands, func(c rpc.CommandDecl) bool { return commandPathKey(c.Name) == hidden })
+	hidden := CommandPathKey(provider.HiddenCommand)
+	declared := slices.ContainsFunc(input.Commands, func(c rpc.CommandDecl) bool { return CommandPathKey(c.Name) == hidden })
 	if !declared {
 		return providerKindRefusal(provider, "names the hidden command "+hidden+", which this message does not declare",
 			"a line selecting the protocol is forwarded to the hidden command, and a plugin serves only the commands it declares",
 			"declare "+hidden+" in the commands of the same Stage 1 message")
 	}
-	if site.compiledIn {
+	if site.CompiledIn {
 		// A compiled-in plugin's modules are judged when ze is built.
 		return nil
 	}
@@ -265,7 +249,7 @@ func providerHiddenCommandRefusal(name string, provider command.ProtocolProvider
 // command.ValidateProtocolProvider names it.
 func providerKindRefusal(provider command.ProtocolProvider, fault, why, fix string) error {
 	var problem textbuf.Buffer
-	problem.Str("the protocol provider ").Quoted(provider.Protocol).Str(" of ").Quoted(commandPathKey(provider.Command)).
+	problem.Str("the protocol provider ").Quoted(provider.Protocol).Str(" of ").Quoted(CommandPathKey(provider.Command)).
 		Str(" ").Str(fault)
 	return opererr.New(problem.String(), why, fix)
 }
@@ -274,27 +258,22 @@ func providerKindRefusal(provider command.ProtocolProvider, fault, why, fix stri
 // names clamped, since they were read off a connection unjudged.
 func providerDeclRefusal(decl *rpc.ProtocolProviderDecl, fault, why, fix string) error {
 	var problem textbuf.Buffer
-	problem.Str("the protocol provider ").Quoted(clampDeclared(decl.Protocol)).Str(" of ").
-		Quoted(clampDeclared(decl.Command)).Str(" ").Str(fault)
+	problem.Str("the protocol provider ").Quoted(ClampDeclared(decl.Protocol)).Str(" of ").
+		Quoted(ClampDeclared(decl.Command)).Str(" ").Str(fault)
 	return opererr.New(problem.String(), why, fix)
 }
 
-// registerPluginProtocolProviders registers the providers the plugin named
+// RegisterPluginProtocolProviders registers the providers the plugin named
 // owner declares into the provider registry under its name, all or none
-// (command.RegisterPluginProtocolProviders). validateProtocolProviderDecls has
+// (command.RegisterPluginProtocolProviders). ValidateProtocolProviderDecls has
 // judged every entry; what needs the live registry is refused here.
-//
-// It runs under startupRegistrationMu right after registerPluginPipes, and
-// every later failure of onRegistration takes the providers back with
-// command.UnregisterPluginProtocolProviders, as releasePluginRegistrations and
-// the stop hook do.
-func registerPluginProtocolProviders(owner string, decls []rpc.ProtocolProviderDecl) error {
+func RegisterPluginProtocolProviders(owner string, decls []rpc.ProtocolProviderDecl) error {
 	if len(decls) == 0 {
 		return nil
 	}
 	providers := make([]command.ProtocolProvider, 0, len(decls))
 	for i := range decls {
-		provider, err := protocolProviderFromDecl(&decls[i])
+		provider, err := ProtocolProviderFromDecl(&decls[i])
 		if err != nil {
 			return err
 		}

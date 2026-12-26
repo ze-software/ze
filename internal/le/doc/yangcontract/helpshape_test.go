@@ -1181,7 +1181,7 @@ func TestHelpShapeRefusesALongTextThatRestatesItsSummary(t *testing.T) {
 // VALIDATES: a long text past command.MaxDescriptionBytes is refused, and the
 // refusal states the measured size beside the bound.
 // PREVENTS: two gates disagreeing about what a long explanation may be.
-// refuseNodeHelp in internal/component/plugin/server/stage1_help.go
+// RefuseNodeHelp in internal/component/plugin/stage1/stage1_help.go
 // enforces the same bound on the modules an external plugin sends.
 func TestHelpShapeRefusesALongTextPastItsByteCap(t *testing.T) {
 	long := strings.Repeat("a", command.MaxDescriptionBytes+1)

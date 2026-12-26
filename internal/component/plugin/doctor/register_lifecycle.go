@@ -11,6 +11,7 @@ package doctor
 import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -59,7 +60,7 @@ func init() {
 			Platforms:    []string{diagnostic.DoctorPlatformAny},
 			Codes: []string{
 				server.CodeDoctorPluginFatalStop, process.CodeDoctorPluginStopCleanupLate,
-				server.CodeDoctorPluginSchemaRefused, server.CodeDoctorPluginSchemaUndeclared,
+				stage1.CodeDoctorPluginSchemaRefused, stage1.CodeDoctorPluginSchemaUndeclared,
 				process.CodeDoctorPluginShutdownOrder,
 				diagnostic.CodeDoctorBuildRegistrationUnheld,
 			},

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	_ "github.com/ze-software/ze/internal/component/config/yang/coreyang" // ze-extensions and ze-types, which the modules import and the ze binary links
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -59,7 +59,7 @@ func requireHelperCommandsAreNodes(t *testing.T, name string, declared *sdk.Regi
 	}
 	registration.ProtocolVersion = rpc.ProtocolVersion
 	judged := 0
-	for _, verdict := range pluginserver.JudgeDeclaration(name, &registration).Verdicts {
+	for _, verdict := range stage1.JudgeDeclaration(name, &registration).Verdicts {
 		if verdict.Check != helperCheckCommandsAreNodes && verdict.Check != helperCheckNodesServed {
 			continue
 		}
@@ -73,7 +73,7 @@ func requireHelperCommandsAreNodes(t *testing.T, name string, declared *sdk.Regi
 	}
 
 	registration.Schemas = nil
-	for _, verdict := range pluginserver.JudgeDeclaration(name, &registration).Verdicts {
+	for _, verdict := range stage1.JudgeDeclaration(name, &registration).Verdicts {
 		if verdict.Check != helperCheckCommandsAreNodes {
 			continue
 		}

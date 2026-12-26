@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/show"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -74,7 +75,7 @@ func TestProxyEnricherCleanupNonExistent(t *testing.T) {
 }
 
 func TestValidateEnricherDeclsValid(t *testing.T) {
-	err := validateEnricherDecls([]rpc.EnricherDecl{
+	err := stage1.ValidateEnricherDecls([]rpc.EnricherDecl{
 		{Command: "show subscriber detail", Key: "cos"},
 		{Command: "show subscriber detail", Key: "radius"},
 	})
@@ -84,7 +85,7 @@ func TestValidateEnricherDeclsValid(t *testing.T) {
 }
 
 func TestValidateEnricherDeclsEmptyCommand(t *testing.T) {
-	err := validateEnricherDecls([]rpc.EnricherDecl{
+	err := stage1.ValidateEnricherDecls([]rpc.EnricherDecl{
 		{Command: "", Key: "cos"},
 	})
 	if err == nil {
@@ -93,7 +94,7 @@ func TestValidateEnricherDeclsEmptyCommand(t *testing.T) {
 }
 
 func TestValidateEnricherDeclsEmptyKey(t *testing.T) {
-	err := validateEnricherDecls([]rpc.EnricherDecl{
+	err := stage1.ValidateEnricherDecls([]rpc.EnricherDecl{
 		{Command: "show subscriber detail", Key: ""},
 	})
 	if err == nil {
@@ -102,7 +103,7 @@ func TestValidateEnricherDeclsEmptyKey(t *testing.T) {
 }
 
 func TestValidateEnricherDeclsNonKebabKey(t *testing.T) {
-	err := validateEnricherDecls([]rpc.EnricherDecl{
+	err := stage1.ValidateEnricherDecls([]rpc.EnricherDecl{
 		{Command: "show subscriber detail", Key: "COS_Profile"},
 	})
 	if err == nil {
@@ -111,7 +112,7 @@ func TestValidateEnricherDeclsNonKebabKey(t *testing.T) {
 }
 
 func TestValidateEnricherDeclsDuplicateKey(t *testing.T) {
-	err := validateEnricherDecls([]rpc.EnricherDecl{
+	err := stage1.ValidateEnricherDecls([]rpc.EnricherDecl{
 		{Command: "show subscriber detail", Key: "cos"},
 		{Command: "show subscriber detail", Key: "cos"},
 	})
@@ -125,7 +126,7 @@ func TestValidateEnricherDeclsTooMany(t *testing.T) {
 	for i := range decls {
 		decls[i] = rpc.EnricherDecl{Command: "show test", Key: "k-" + string(rune('a'+i))}
 	}
-	err := validateEnricherDecls(decls)
+	err := stage1.ValidateEnricherDecls(decls)
 	if err == nil {
 		t.Fatal("expected error for too many enrichers")
 	}
@@ -138,17 +139,17 @@ func TestValidateEnricherDeclsTooMany(t *testing.T) {
 //
 // PREVENTS: two declared commands that agree on the prefix the record keeps
 // cutting to one doctor record, so a success of one clears the other's
-// failure. Red: the length check in validateEnricherDecls.
+// failure. Red: the length check in stage1.ValidateEnricherDecls.
 func TestValidateEnricherDeclsCommandBound(t *testing.T) {
 	atBound := strings.Repeat("c", process.DoctorNameMax)
-	if err := validateEnricherDecls([]rpc.EnricherDecl{{Command: atBound, Key: "cos"}}); err != nil {
+	if err := stage1.ValidateEnricherDecls([]rpc.EnricherDecl{{Command: atBound, Key: "cos"}}); err != nil {
 		t.Fatalf("a command at the bound was refused: %v", err)
 	}
 	if process.BoundDoctorName(atBound) != atBound {
 		t.Fatal("the doctor record cuts a command at the declaration bound, so the bound does not prevent the collision")
 	}
 
-	err := validateEnricherDecls([]rpc.EnricherDecl{{Command: atBound + "c", Key: "cos"}})
+	err := stage1.ValidateEnricherDecls([]rpc.EnricherDecl{{Command: atBound + "c", Key: "cos"}})
 	if err == nil {
 		t.Fatal("a command one octet past the bound was accepted")
 	}
@@ -160,7 +161,7 @@ func TestValidateEnricherDeclsCommandBound(t *testing.T) {
 }
 
 func TestValidateEnricherDeclsNil(t *testing.T) {
-	if err := validateEnricherDecls(nil); err != nil {
+	if err := stage1.ValidateEnricherDecls(nil); err != nil {
 		t.Fatalf("nil should be valid: %v", err)
 	}
 }

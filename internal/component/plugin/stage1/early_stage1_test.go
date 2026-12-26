@@ -1,4 +1,4 @@
-package server
+package stage1
 
 import (
 	"context"
@@ -11,10 +11,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// muxPluginConn wires the engine's end of a plugin connection through a MuxConn.
+func muxPluginConn(t *testing.T, engineSide net.Conn) *ipc.PluginConn {
+	t.Helper()
+
+	mux := rpc.NewMuxConn(rpc.NewConn(engineSide, engineSide))
+	t.Cleanup(func() { _ = mux.Close() })
+	return ipc.NewMuxPluginConn(mux)
+}
 
 // fakeDeclaredSpawner stands in for the plugin manager: it forks nothing and
 // answers the processes and the start failures a test gave it.
@@ -60,11 +69,7 @@ func heldPlugin(t *testing.T, manager *process.ProcessManager, cfg plugin.Plugin
 // is read before the full parse and the plugin is then held at the barrier:
 // the early step answers the module the declaration carries and sends the
 // plugin nothing, and the request it kept is the one the plugin's startup
-// tier reads next and answers. The plugin waits for its Stage 1 answer, with
-// no stage timer on it, and gets that answer on the request it sent.
-//
-// Method: a real PluginConn over a pipe, the plugin end sending a real
-// declare-registration call that blocks until it is answered.
+// tier reads next and answers.
 func TestEarlyStage1HoldsAtBarrier(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -94,35 +99,8 @@ func TestEarlyStage1HoldsAtBarrier(t *testing.T) {
 	assert.Equal(t, "urn:acme:monitor", declarations[0].Schemas[0].Namespace)
 	assert.Equal(t, "module acme-monitor-conf {}", declarations[0].Schemas[0].YANGText)
 	assert.Empty(t, spawner.failed, "a plugin that declared is not failed")
-	reactor := &startupCompleteRefusalReactor{
-		Coordinator: plugin.NewCoordinator(map[string]any{}),
-	}
-	s, err := NewServer(&ServerConfig{}, reactor)
-	require.NoError(t, err)
-	s.procManager.Store(manager)
-	private := family.Family{AFI: family.AFIIPv4, SAFI: 246}
-	got, ok := s.HeldConfigFamily("ipv4/held-private")
-	require.True(t, ok)
-	require.Equal(t, private, got)
-	_, ok = s.HeldConfigFamily("ipv4/held-typo")
-	require.False(t, ok)
-	_, live := family.LookupFamily("ipv4/held-private")
-	require.False(t, live, "holding a declaration must not install a runtime family")
-	require.Empty(t, s.GetDecodeFamilies())
 
-	// No provider installed this declaration. Even while this connection
-	// remains open the final reactor callback must use live families only.
-	reactor.onComplete = func() error {
-		_, known := s.HeldConfigFamily("ipv4/held-private")
-		require.False(t, known)
-		return errPostStartupRefusal
-	}
-	s.signalStartupComplete()
-	require.ErrorIs(t, s.WaitForStartupComplete(ctx), errPostStartupRefusal)
-
-	// Held: the early step answered nothing, so the plugin's call is still
-	// waiting. The wait is longer than the plugin's stage timeout would be
-	// if a timer measured the hold.
+	// Held: the early step answered nothing, so the plugin's call is still waiting.
 	select {
 	case err := <-answered:
 		t.Fatalf("the early step answered the plugin's Stage 1 (err=%v); the answer belongs to its startup tier", err)

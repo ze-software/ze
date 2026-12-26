@@ -20,7 +20,7 @@ import (
 	"slices"
 	"sort"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -95,7 +95,7 @@ func dataHandlers(command.ValidatedArgs) command.LocalAnswer {
 // dataMethods answers `show schema methods [module]`.
 func dataMethods(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
-	return schemaEntryRows(args, "methods", func(reg *pluginserver.SchemaRegistry, module string) []schemaEntry {
+	return schemaEntryRows(args, "methods", func(reg *stage1.SchemaRegistry, module string) []schemaEntry {
 		rpcs := reg.ListRPCs(module)
 		entries := make([]schemaEntry, len(rpcs))
 		for i, rpc := range rpcs {
@@ -108,7 +108,7 @@ func dataMethods(validated command.ValidatedArgs) command.LocalAnswer {
 // dataEvents answers `show schema events [module]`.
 func dataEvents(validated command.ValidatedArgs) command.LocalAnswer {
 	args := validated.Tokens()
-	return schemaEntryRows(args, "events", func(reg *pluginserver.SchemaRegistry, module string) []schemaEntry {
+	return schemaEntryRows(args, "events", func(reg *stage1.SchemaRegistry, module string) []schemaEntry {
 		notifs := reg.ListNotifications(module)
 		entries := make([]schemaEntry, len(notifs))
 		for i, notif := range notifs {
@@ -121,7 +121,7 @@ func dataEvents(validated command.ValidatedArgs) command.LocalAnswer {
 // schemaEntryRows is the shared half of methods and events: both list wire
 // methods, optionally narrowed to one module.
 func schemaEntryRows(args []string, key string,
-	listFn func(*pluginserver.SchemaRegistry, string) []schemaEntry,
+	listFn func(*stage1.SchemaRegistry, string) []schemaEntry,
 ) command.LocalAnswer {
 	var module string
 	if len(args) > 0 {

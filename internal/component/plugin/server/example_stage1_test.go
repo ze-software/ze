@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -154,9 +155,9 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				var err error
 				require.NotPanics(t, func() {
-					err = validateExampleDecls(tc.commands)
+					err = stage1.ValidateExampleDecls(tc.commands)
 				})
-				judgement := JudgeDeclaration("example-bounds-plugin", &rpc.DeclareRegistrationInput{
+				judgement := stage1.JudgeDeclaration("example-bounds-plugin", &rpc.DeclareRegistrationInput{
 					ProtocolVersion: rpc.ProtocolVersion,
 					Commands:        tc.commands,
 				})
@@ -176,7 +177,7 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 			})
 		}
 
-		longErr := validateExampleDecls([]rpc.CommandDecl{{
+		longErr := stage1.ValidateExampleDecls([]rpc.CommandDecl{{
 			Name: strings.Repeat("z", 4096),
 			Examples: []rpc.CommandExampleDecl{{
 				Command: strings.Repeat("c", 4096),

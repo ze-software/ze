@@ -1,4 +1,4 @@
-package server
+package stage1
 
 import (
 	"strings"
@@ -37,7 +37,7 @@ func TestSchemaRegistry_Register(t *testing.T) {
 	assert.Equal(t, schema, got)
 
 	// Verify handler lookup
-	got, err = reg.getByHandler("bgp/peer")
+	got, err = reg.GetByHandler("bgp/peer")
 	require.NoError(t, err)
 	assert.Equal(t, schema, got)
 }
@@ -190,7 +190,7 @@ func TestSchemaRegistry_GetByModule_NotFound(t *testing.T) {
 func TestSchemaRegistry_GetByHandler_NotFound(t *testing.T) {
 	reg := NewSchemaRegistry()
 
-	_, err := reg.getByHandler("nonexistent")
+	_, err := reg.GetByHandler("nonexistent")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrSchemaNotFound)
 }
@@ -345,22 +345,22 @@ func TestSchemaRegistry_RegisterRPCs(t *testing.T) {
 	require.NoError(t, err)
 
 	// Lookup by the wire method each row carries
-	rpc, err := reg.findRPC("ze-bgp:peer-list")
+	rpcEntry, err := reg.FindRPC("ze-bgp:peer-list")
 	require.NoError(t, err)
-	assert.Equal(t, "ze-bgp-api", rpc.Module)
-	assert.Equal(t, "peer-list", rpc.Name)
-	assert.Equal(t, "ze-bgp:peer-list", rpc.WireMethod)
-	assert.Equal(t, "List BGP peers", rpc.ShortHelp)
-	require.Len(t, rpc.Input, 1)
-	assert.Equal(t, "selector", rpc.Input[0].Name)
+	assert.Equal(t, "ze-bgp-api", rpcEntry.Module)
+	assert.Equal(t, "peer-list", rpcEntry.Name)
+	assert.Equal(t, "ze-bgp:peer-list", rpcEntry.WireMethod)
+	assert.Equal(t, "List BGP peers", rpcEntry.ShortHelp)
+	require.Len(t, rpcEntry.Input, 1)
+	assert.Equal(t, "selector", rpcEntry.Input[0].Name)
 
 	// Second RPC
-	rpc, err = reg.findRPC("ze-bgp:peer-detail")
+	rpcEntry, err = reg.FindRPC("ze-bgp:peer-detail")
 	require.NoError(t, err)
-	assert.Equal(t, "peer-detail", rpc.Name)
+	assert.Equal(t, "peer-detail", rpcEntry.Name)
 
 	// Unknown wire method
-	_, err = reg.findRPC("ze-bgp:nonexistent")
+	_, err = reg.FindRPC("ze-bgp:nonexistent")
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrRPCNotFound)
 }
@@ -386,17 +386,17 @@ func TestRegisterRPCsCarriesBothHelpTexts(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	rpc, err := reg.findRPC("ze-bgp:peer-list")
+	rpcEntry, err := reg.FindRPC("ze-bgp:peer-list")
 	require.NoError(t, err)
-	assert.Equal(t, "List the configured BGP peers.", rpc.ShortHelp)
-	assert.Equal(t, "One row per peer.\nThe row carries the negotiated families.", rpc.Description)
+	assert.Equal(t, "List the configured BGP peers.", rpcEntry.ShortHelp)
+	assert.Equal(t, "One row per peer.\nThe row carries the negotiated families.", rpcEntry.Description)
 
 	// An RPC nobody wrote an explanation for carries an empty long form, never
 	// a copy of its summary.
-	rpc, err = reg.findRPC("ze-bgp:peer-detail")
+	rpcEntry, err = reg.FindRPC("ze-bgp:peer-detail")
 	require.NoError(t, err)
-	assert.Equal(t, "Show one peer.", rpc.ShortHelp)
-	assert.Empty(t, rpc.Description)
+	assert.Equal(t, "Show one peer.", rpcEntry.ShortHelp)
+	assert.Empty(t, rpcEntry.Description)
 }
 
 // TestSchemaRegistry_RegisterRPCs_Duplicate verifies duplicate wire method rejection.
@@ -431,22 +431,22 @@ func TestSchemaRegistry_FindRPCByCommand(t *testing.T) {
 	require.NoError(t, reg.RegisterRPCs(rpcs))
 
 	// Register CLI command mappings
-	require.NoError(t, reg.registerCLICommand("peer list", "ze-bgp:peer-list"))
-	require.NoError(t, reg.registerCLICommand("peer teardown", "ze-bgp:peer-teardown"))
+	require.NoError(t, reg.RegisterCLICommand("peer list", "ze-bgp:peer-list"))
+	require.NoError(t, reg.RegisterCLICommand("peer teardown", "ze-bgp:peer-teardown"))
 
 	// Lookup by CLI command
-	rpc, err := reg.findRPCByCommand("peer list")
+	rpcEntry, err := reg.FindRPCByCommand("peer list")
 	require.NoError(t, err)
-	assert.Equal(t, "peer-list", rpc.Name)
-	assert.Equal(t, "peer list", rpc.CLICommand)
+	assert.Equal(t, "peer-list", rpcEntry.Name)
+	assert.Equal(t, "peer list", rpcEntry.CLICommand)
 
 	// Second command
-	rpc, err = reg.findRPCByCommand("peer teardown")
+	rpcEntry, err = reg.FindRPCByCommand("peer teardown")
 	require.NoError(t, err)
-	assert.Equal(t, "peer-teardown", rpc.Name)
+	assert.Equal(t, "peer-teardown", rpcEntry.Name)
 
 	// Unknown command
-	_, err = reg.findRPCByCommand("peer nonexistent")
+	_, err = reg.FindRPCByCommand("peer nonexistent")
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrRPCNotFound)
 }
@@ -458,7 +458,7 @@ func TestSchemaRegistry_FindRPCByCommand(t *testing.T) {
 func TestSchemaRegistry_RegisterCLICommand_UnknownMethod(t *testing.T) {
 	reg := NewSchemaRegistry()
 
-	err := reg.registerCLICommand("peer list", "ze-bgp:peer-list")
+	err := reg.RegisterCLICommand("peer list", "ze-bgp:peer-list")
 	assert.Error(t, err)
 	assert.ErrorIs(t, err, ErrRPCNotFound)
 }

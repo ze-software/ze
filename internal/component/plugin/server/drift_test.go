@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -62,21 +63,21 @@ func TestValidateDriftSubsystemDecls(t *testing.T) {
 
 	t.Run("valid declarations", func(t *testing.T) {
 		t.Parallel()
-		require.NoError(t, validateDriftSubsystemDecls(nil))
-		require.NoError(t, validateDriftSubsystemDecls([]string{}))
-		require.NoError(t, validateDriftSubsystemDecls([]string{"firewall", "fib-kernel", "interface", "dp0"}))
-		require.NoError(t, validateDriftSubsystemDecls([]string{strings.Repeat("a", maxDriftSubsystemNameLen)}))
+		require.NoError(t, stage1.ValidateDriftSubsystemDecls(nil))
+		require.NoError(t, stage1.ValidateDriftSubsystemDecls([]string{}))
+		require.NoError(t, stage1.ValidateDriftSubsystemDecls([]string{"firewall", "fib-kernel", "interface", "dp0"}))
+		require.NoError(t, stage1.ValidateDriftSubsystemDecls([]string{strings.Repeat("a", stage1.MaxDriftSubsystemNameLen)}))
 
-		maxAllowed := make([]string, maxDriftSubsystemsPerPlugin)
+		maxAllowed := make([]string, stage1.MaxDriftSubsystemsPerPlugin)
 		for i := range maxAllowed {
 			maxAllowed[i] = "sub-" + strconv.Itoa(i)
 		}
-		require.NoError(t, validateDriftSubsystemDecls(maxAllowed))
+		require.NoError(t, stage1.ValidateDriftSubsystemDecls(maxAllowed))
 	})
 
 	t.Run("invalid declarations", func(t *testing.T) {
 		t.Parallel()
-		tooMany := make([]string, maxDriftSubsystemsPerPlugin+1)
+		tooMany := make([]string, stage1.MaxDriftSubsystemsPerPlugin+1)
 		for i := range tooMany {
 			tooMany[i] = "sub-" + strconv.Itoa(i)
 		}
@@ -87,7 +88,7 @@ func TestValidateDriftSubsystemDecls(t *testing.T) {
 		}{
 			{name: "too many", in: tooMany},
 			{name: "empty name", in: []string{""}},
-			{name: "too long", in: []string{strings.Repeat("x", maxDriftSubsystemNameLen+1)}},
+			{name: "too long", in: []string{strings.Repeat("x", stage1.MaxDriftSubsystemNameLen+1)}},
 			{name: "uppercase", in: []string{"Firewall"}},
 			{name: "space", in: []string{"bad name"}},
 			{name: "tab", in: []string{"bad\tname"}},
@@ -99,7 +100,7 @@ func TestValidateDriftSubsystemDecls(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				require.Error(t, validateDriftSubsystemDecls(tc.in))
+				require.Error(t, stage1.ValidateDriftSubsystemDecls(tc.in))
 			})
 		}
 	})

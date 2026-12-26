@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -162,9 +163,9 @@ func hiddenProviderRefusal(ctx *CommandContext, name string) *opererr.Error {
 // hidden command is name, and false when name is no provider's hidden
 // command. Safe for concurrent use.
 func providerOfHiddenCommand(name string) (command.ProtocolProvider, bool) {
-	key := commandPathKey(name)
+	key := stage1.CommandPathKey(name)
 	for _, provider := range command.ProtocolProviders() {
-		if commandPathKey(provider.HiddenCommand) == key {
+		if stage1.CommandPathKey(provider.HiddenCommand) == key {
 			return provider, true
 		}
 	}

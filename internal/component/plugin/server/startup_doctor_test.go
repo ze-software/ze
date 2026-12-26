@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -83,7 +84,7 @@ func TestDoctorCheckDeclValidation(t *testing.T) {
 			Codes: []string{"doctor-valid-fail"},
 		},
 	}
-	require.NoError(t, validateDoctorCheckDecls(valid))
+	require.NoError(t, stage1.ValidateDoctorCheckDecls(valid))
 
 	tests := []struct {
 		name   string
@@ -160,7 +161,7 @@ func TestDoctorCheckDeclValidation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := validateDoctorCheckDecls(tt.checks)
+			err := stage1.ValidateDoctorCheckDecls(tt.checks)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.errMsg)
 		})

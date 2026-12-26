@@ -17,6 +17,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -656,18 +657,18 @@ func (m *SubsystemManager) allCommands() []string {
 }
 
 // AllSchemas returns all schemas from all subsystems.
-func (m *SubsystemManager) AllSchemas() []*Schema {
+func (m *SubsystemManager) AllSchemas() []*stage1.Schema {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var schemas []*Schema
+	var schemas []*stage1.Schema
 	for _, handler := range m.handlers {
 		for _, s := range handler.Schemas() {
 			priority := s.Priority
 			if priority == 0 {
 				priority = 1000 // Default priority
 			}
-			schemas = append(schemas, &Schema{
+			schemas = append(schemas, &stage1.Schema{
 				Module:    s.Module,
 				Namespace: s.Namespace,
 				Yang:      s.Yang,
@@ -681,7 +682,7 @@ func (m *SubsystemManager) AllSchemas() []*Schema {
 }
 
 // RegisterSchemas registers all subsystem schemas with the given registry.
-func (m *SubsystemManager) RegisterSchemas(registry *SchemaRegistry) error {
+func (m *SubsystemManager) RegisterSchemas(registry *stage1.SchemaRegistry) error {
 	schemas := m.AllSchemas()
 	for _, s := range schemas {
 		if err := registry.Register(s); err != nil {

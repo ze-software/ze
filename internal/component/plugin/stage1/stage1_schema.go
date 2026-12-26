@@ -1,10 +1,10 @@
-// Design: docs/architecture/hub-architecture.md -- an external plugin's YANG modules change only when ze restarts
-// Related: stage1_checks.go -- the Stage 1 table, whose schema-unchanged entry calls refuseChangedSchema
-// Related: reload_declarations.go -- the same rule for the plugin declarations of a reload
-// Related: ../../config/yang/publish.go -- PublishedModule, the set a declaration is compared with
-// Related: ../../../../cmd/ze/hub/declared_plugins.go -- declaredModules, which builds what boot published
+// Design: docs/architecture/hub-architecture.md -- an external plugin's YANG modules change only when ze restarts.
+// Related: stage1_checks.go -- the Stage 1 table, whose schema-unchanged entry calls RefuseChangedSchema.
+// Related: ../server/reload_declarations.go -- the same rule for the plugin declarations of a reload.
+// Related: ../../config/yang/publish.go -- PublishedModule, the set a declaration is compared with.
+// Related: ../../../../cmd/ze/hub/declared_plugins.go -- declaredModules, which builds what boot published.
 
-package server
+package stage1
 
 import (
 	"slices"
@@ -24,27 +24,28 @@ const schemaFixedWhy = "ze reads the YANG modules of an external plugin once, wh
 	"and of the commands keeps them. ze does not run the plugin with other ones; the running config, the modules ze holds " +
 	"and every other plugin are unchanged"
 
-// refuseChangedSchema refuses the Stage 1 declaration of an external plugin
+// RefuseChangedSchema refuses the Stage 1 declaration of an external plugin
 // whose YANG modules (config, command or rpc modules) are not the ones the
 // process published for it when ze started (yang.PublishExternalModules). It
-// runs for every Stage 1 of the
-// plugin: the first, which declares what boot read and published, and each
-// later one, after a respawn or `request plugin restart`.
+// runs for every Stage 1 of the plugin: the first, which declares what boot
+// read and published, and each later one, after a respawn or `request plugin
+// restart`.
 //
 // The refusal is an operator error that says what differs and names the
 // restart of ze. It is logged and raised as doctor-plugin-schema-changed
 // here, and the published set is never written. A declaration that carries
 // the published modules clears that warning.
-func refuseChangedSchema(cfg plugin.PluginConfig, schemas []rpc.SchemaDecl) error {
+func RefuseChangedSchema(cfg plugin.PluginConfig, schemas []rpc.SchemaDecl) error {
 	if !cfg.RunsExternalProgram() {
 		// A plugin compiled into ze declares a module ze registered at
 		// init(): the published external layer never holds it, and it cannot
 		// change while the binary runs.
 		return nil
 	}
-	difference, differs := schemaDifference(cfg.Name, schemas)
+	difference, differs := SchemaDifference(cfg.Name, schemas)
+	// refuse-by-default: guards RefuseSinkChecks -- no schema difference means the restarted plugin declared the same modules as boot published, so startup proceeds
 	if !differs {
-		report.ClearWarning(serverEventSource, CodeDoctorPluginSchemaChanged, fitSubject(cfg.Name))
+		report.ClearWarning(stage1EventSource, CodeDoctorPluginSchemaChanged, fitSubject(cfg.Name))
 		return nil
 	}
 	var problem textbuf.Buffer
@@ -56,21 +57,21 @@ func refuseChangedSchema(cfg plugin.PluginConfig, schemas []rpc.SchemaDecl) erro
 		"fix", restartDaemonFix, "code", CodeDoctorPluginSchemaChanged)
 	var message textbuf.Buffer
 	message.Str(refusal.Problem()).Str(". ").Str(refusal.Why())
-	report.RaiseWarningFix(serverEventSource, CodeDoctorPluginSchemaChanged, fitSubject(cfg.Name),
+	report.RaiseWarningFix(stage1EventSource, CodeDoctorPluginSchemaChanged, fitSubject(cfg.Name),
 		report.FitMessage(message.String()), restartDaemonFix)
 	return refusal
 }
 
-// schemaDifference compares the modules the plugin named name declares now
+// SchemaDifference compares the modules the plugin named name declares now
 // with the modules the process published for it, and says how they differ.
 // differs is false when they are the same: the same modules, or none on both
 // sides. The first difference is named: a module declared now that differs
 // from the published one of its name or was not published, then a published
 // module the plugin no longer declares.
-func schemaDifference(name string, schemas []rpc.SchemaDecl) (difference string, differs bool) {
+func SchemaDifference(name string, schemas []rpc.SchemaDecl) (difference string, differs bool) {
 	published, fixed := yang.PublishedExternalModules()
 	if !fixed {
-		// refuse-by-default: guards refuseChangedSchema -- a process that published no external layer started no external plugin before its full parse, so it holds no schema this declaration could differ from; boot publishes, with no module too, whenever it starts one (cmd/ze/hub joinDeclaredPlugins)
+		// refuse-by-default: guards RefuseChangedSchema -- a process that published no external layer started no external plugin before its full parse, so it holds no schema this declaration could differ from; boot publishes, with no module too, whenever it starts one (cmd/ze/hub joinDeclaredPlugins)
 		return "", false
 	}
 	var held []yang.ExternalModule
@@ -125,10 +126,10 @@ func schemaDifference(name string, schemas []rpc.SchemaDecl) (difference string,
 func changedModuleDifference(held, declared []yang.ExternalModule, module yang.ExternalModule) string {
 	same := slices.IndexFunc(held, func(published yang.ExternalModule) bool { return published.Module == module.Module })
 	if same >= 0 {
-		return moduleDifference(held[same], module)
+		return ModuleDifference(held[same], module)
 	}
 	if len(held) == 1 && len(declared) == 1 {
-		return moduleDifference(held[0], module)
+		return ModuleDifference(held[0], module)
 	}
 	var text textbuf.Buffer
 	text.Str("it declares YANG module ").Quoted(module.Module).Str(" now, which it did not declare when ze started")
@@ -156,10 +157,10 @@ func DeclaredModules(name string, schemas []rpc.SchemaDecl) []yang.ExternalModul
 	return modules
 }
 
-// moduleDifference says in which field declared differs from published, the
+// ModuleDifference says in which field declared differs from published, the
 // module of the same plugin: the name first, then the namespace, then the
 // text. The caller MUST pass two modules that differ.
-func moduleDifference(published, declared yang.ExternalModule) string {
+func ModuleDifference(published, declared yang.ExternalModule) string {
 	var text textbuf.Buffer
 	if published.Module != declared.Module {
 		text.Str("it declares YANG module ").Quoted(declared.Module).Str(" now, and declared module ").

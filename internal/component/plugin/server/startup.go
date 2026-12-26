@@ -18,19 +18,19 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -1078,6 +1078,81 @@ func (e *engineStartupSink) conn() *plugipc.PluginConn { return e.proc.Conn() }
 
 func (e *engineStartupSink) pluginName() string { return e.proc.Config().Name }
 
+// PluginName implements stage1.LiveSink.
+func (e *engineStartupSink) PluginName() string { return e.proc.Config().Name }
+
+// Site implements stage1.LiveSink, returning what the daemon knows of the
+// declaration of the sink's plugin: whether the operator's block runs a
+// compiled-in plugin, and what the command registry holds beside the plugin now.
+func (e *engineStartupSink) Site() stage1.Site {
+	cfg := e.proc.Config()
+	site := stage1.Site{
+		CompiledIn:       cfg.IsCompiled(),
+		CompiledIdentity: cfg.CompiledIdentity(),
+	}
+	if e.s.dispatcher == nil {
+		return site
+	}
+	held := e.s.dispatcher.Registry()
+	if held == nil {
+		return site
+	}
+	site.Routing = held.RoutingBeside(cfg.Name)
+	return site
+}
+
+// RefuseAmbiguousRegistration implements stage1.LiveSink.
+func (e *engineStartupSink) RefuseAmbiguousRegistration(input *rpc.DeclareRegistrationInput) error {
+	return e.s.refuseAmbiguousRegistration(e.proc, input)
+}
+
+// CheckTerminalCleanupDeclaration implements stage1.LiveSink.
+func (e *engineStartupSink) CheckTerminalCleanupDeclaration(exitConfirmsCleanup bool) error {
+	return e.proc.CheckTerminalCleanupDeclaration(exitConfirmsCleanup)
+}
+
+// RefuseUndrainedByProtocol implements stage1.LiveSink.
+func (e *engineStartupSink) RefuseUndrainedByProtocol(drainBudget int, drainHandler bool) error {
+	return refuseUndrainedByProtocol(e.registrationName(), drainBudget, drainHandler)
+}
+
+// RefuseDoctorCheckDeclaredTwice implements stage1.LiveSink.
+func (e *engineStartupSink) RefuseDoctorCheckDeclaredTwice(checks []rpc.DoctorCheckDecl) error {
+	return refuseDoctorCheckDeclaredTwice(e.proc.Config().Name, registryRow(e.proc.Config()), checks)
+}
+
+// RefuseBusDeclarationDisagreement implements stage1.LiveSink.
+func (e *engineStartupSink) RefuseBusDeclarationDisagreement(input *rpc.DeclareRegistrationInput) error {
+	return refuseBusDeclarationDisagreement(e.proc.Config(), input)
+}
+
+// RefuseRespawnDisagreement implements stage1.LiveSink.
+func (e *engineStartupSink) RefuseRespawnDisagreement(failurePolicy rpc.FailurePolicy) error {
+	return refuseRespawnDisagreement(e.proc.Config().Name, e.proc.Config().Respawn, failurePolicy)
+}
+
+// RefuseChangedSchema implements stage1.LiveSink.
+func (e *engineStartupSink) RefuseChangedSchema(input *rpc.DeclareRegistrationInput) error {
+	cfg := e.proc.Config()
+	if err := stage1.RefuseChangedSchema(cfg, input.Schemas); err != nil {
+		return err
+	}
+	if cfg.RunsExternalProgram() {
+		selected, scoped := e.s.pluginConfigureConfig(e.proc)
+		if !scoped {
+			schema, err := yang.DefaultLoader()
+			if err != nil {
+				return err
+			}
+			selected.schema = schema
+		}
+		if plan := selected.schema.Projection(cfg.Name); plan != nil {
+			return plan.CheckRoots(input.WantsConfig)
+		}
+	}
+	return nil
+}
+
 func (e *engineStartupSink) registrationName() string {
 	if reg := e.proc.RegistrationName(); reg != "" {
 		return reg
@@ -1108,8 +1183,8 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 
 	// The sink-phase checks of the Stage 1 table run before conversion, in
 	// table order, so a refused declaration stores nothing. Each entry carries
-	// its reason, its wrap prefix and its log line (stage1_checks.go).
-	if err := e.refuseSinkChecks(input); err != nil {
+	// its reason, its wrap prefix and its log line (../stage1/stage1_checks.go).
+	if err := stage1.RefuseSinkChecks(e, input); err != nil {
 		return err
 	}
 	if err := proc.AdmitTerminalCleanup(input.ExitConfirmsCleanup); err != nil {
@@ -1180,7 +1255,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	// the live registry gives (a second provider of one command and protocol,
 	// a command not open to providers, a name the command already holds) is
 	// the Stage 1 refusal, and every later failure takes them back.
-	if err := registerPluginProtocolProviders(owner, input.ProtocolProviders); err != nil {
+	if err := stage1.RegisterPluginProtocolProviders(owner, input.ProtocolProviders); err != nil {
 		command.UnregisterPluginAliases(owner)
 		command.UnregisterPluginPipeFilters(owner)
 		s.registry.Unregister(reg.Name)
@@ -1312,7 +1387,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	}
 	// The roots an external plugin wants exist only in this declaration: keep
 	// them for the doctor check that asks which config reaches a consumer.
-	recordExternalConfigRoots(proc.Config(), reg.WantsConfigRoots)
+	stage1.RecordExternalConfigRoots(proc.Config(), reg.WantsConfigRoots)
 	return nil
 }
 
@@ -1882,7 +1957,7 @@ func registrationFromRPC(input *rpc.DeclareRegistrationInput) *plugin.PluginRegi
 		WantsValidateOpen:     input.WantsValidateOpen,
 		Claims:                input.Claims,
 		ParticipantNodes:      slices.Clone(input.ParticipantNodes),
-		Sends:                 cloneMessageSendDecls(input.Sends),
+		Sends:                 stage1.CloneMessageSendDecls(input.Sends),
 		Receives:              cloneMessageReceiveDecls(input.Receives),
 		Dissemination:         input.Dissemination,
 		SignalsSessionReady:   input.SignalsSessionReady,
@@ -1997,33 +2072,12 @@ func capabilitiesFromRPC(input *rpc.DeclareCapabilitiesInput) *plugin.PluginCapa
 	return caps
 }
 
-// validateDrainDecl refuses a Stage 1 drain declaration the daemon cannot
-// honor: a negative budget, a budget above the daemon drain ceiling, which
-// the daemon would cut short and the supervisor's stop timeout does not
-// cover, or a budget with no drain handler to answer the drain. Each refusal
-// names the plugin, the budget and the ceiling.
-func validateDrainDecl(name string, budgetSeconds int, handler bool) error {
-	if budgetSeconds < 0 {
-		return fmt.Errorf("plugin %q declares drain-budget %d s: a budget is 0 to %d s (the daemon drain ceiling)",
-			name, budgetSeconds, rpc.DrainCeilingSeconds)
-	}
-	if budgetSeconds > rpc.DrainCeilingSeconds {
-		return fmt.Errorf("plugin %q declares drain-budget %d s, above the daemon drain ceiling of %d s",
-			name, budgetSeconds, rpc.DrainCeilingSeconds)
-	}
-	if budgetSeconds > 0 && !handler {
-		return fmt.Errorf("plugin %q declares drain-budget %d s (daemon drain ceiling %d s) and no drain handler",
-			name, budgetSeconds, rpc.DrainCeilingSeconds)
-	}
-	return nil
-}
-
 // refuseUndrainedByProtocol refuses a loaded plugin named by a registered
 // redistevents protocol's `drained by <plugin>` disposition when the plugin's
 // Stage 1 declaration omitted either a drain handler or a positive drain
-// budget (AC-24). Negative budgets are left for validateDrainDecl so malformed
-// values keep their own refusal. Each refusal names both the protocol and the
-// plugin.
+// budget (AC-24). Negative budgets are left for stage1.ValidateDrainDecl so
+// malformed values keep their own refusal. Each refusal names both the
+// protocol and the plugin.
 func refuseUndrainedByProtocol(pluginName string, budgetSeconds int, handler bool) error {
 	if budgetSeconds < 0 {
 		return nil
@@ -2073,218 +2127,6 @@ func refuseDoctorCheckDeclaredTwice(pluginName string, row *registry.Registratio
 	return nil
 }
 
-// validateDoctorCheckDecls validates doctor check declarations from Stage 1 registration.
-func validateDoctorCheckDecls(checks []rpc.DoctorCheckDecl) error {
-	const maxChecks = 32
-	const maxNameLen = 128
-	const maxOrder = 9999
-	const maxCodes = 16
-
-	if len(checks) > maxChecks {
-		return fmt.Errorf("too many doctor checks: %d (max %d)", len(checks), maxChecks)
-	}
-	seen := make(map[string]struct{}, len(checks))
-	for _, dc := range checks {
-		if dc.Name == "" || len(dc.Name) > maxNameLen {
-			return fmt.Errorf("invalid doctor check name %q (must be 1-%d chars)", dc.Name, maxNameLen)
-		}
-		if !isLowerKebab(dc.Name) {
-			return fmt.Errorf("invalid doctor check name %q (must be kebab-case)", dc.Name)
-		}
-		if _, exists := seen[dc.Name]; exists {
-			return fmt.Errorf("duplicate doctor check name %q", dc.Name)
-		}
-		seen[dc.Name] = struct{}{}
-		if !dc.Phase.Valid() {
-			return fmt.Errorf("invalid doctor check phase %q for %q", dc.Phase, dc.Name)
-		}
-		if dc.Order < 0 || dc.Order > maxOrder {
-			return fmt.Errorf("invalid doctor check order %d for %q (must be 0-%d)", dc.Order, dc.Name, maxOrder)
-		}
-		if len(dc.Codes) == 0 || len(dc.Codes) > maxCodes {
-			return fmt.Errorf("invalid doctor check codes count %d for %q (must be 1-%d)", len(dc.Codes), dc.Name, maxCodes)
-		}
-		for _, code := range dc.Codes {
-			if !strings.HasPrefix(code, "doctor-") {
-				return fmt.Errorf("invalid doctor check code %q for %q (must start with \"doctor-\")", code, dc.Name)
-			}
-		}
-	}
-	return nil
-}
-
-// validatePipeDecls validates the pipe declarations of Stage 1 registration,
-// aliases and operations alike. It reads the shape of each declaration, and it
-// confirms the plugin declared the command path the word sits on in the same
-// message. Whether a NAME is already taken is decided by the alias registry
-// and the pipe filter registry, which are the only holders of that answer.
-//
-// An entry is an alias when it states an expansion and an operation when it
-// states an argument kind, and it MUST state exactly one: both, or neither, is
-// refused by name, because an entry that states nothing would otherwise be
-// read as one kind by default.
-//
-// An alias sits on a command PATH, and a path the plugin did not declare belongs
-// to whoever did. The check reads the declared command names and refuses every
-// path it does not find there, so a plugin that declares no command declares no
-// alias either.
-func validatePipeDecls(pipes []rpc.PipeDecl, commands []rpc.CommandDecl) error {
-	const maxPipes = 32
-	const maxNameLen = 64
-
-	if len(pipes) > maxPipes {
-		return fmt.Errorf("too many pipe aliases: %d (max %d)", len(pipes), maxPipes)
-	}
-	declared := make(map[string]struct{}, len(commands))
-	for i := range commands {
-		c := &commands[i]
-		if path := commandPathKey(c.Name); path != "" {
-			declared[path] = struct{}{}
-		}
-	}
-	for i := range pipes {
-		p := &pipes[i]
-		if strings.TrimSpace(p.Command) == "" {
-			return fmt.Errorf("pipe alias %q declares no command path", p.Name)
-		}
-		if p.Name == "" || len(p.Name) > maxNameLen {
-			return fmt.Errorf("invalid pipe alias name %q (must be 1-%d chars)", p.Name, maxNameLen)
-		}
-		if !isLowerKebab(p.Name) {
-			return fmt.Errorf("invalid pipe alias name %q (must be kebab-case)", p.Name)
-		}
-		expands := strings.TrimSpace(p.Expansion) != ""
-		var argKind command.PipeArgKind
-		if p.Argument != "" {
-			if expands {
-				return fmt.Errorf("pipe word %q on %q states both an expansion and an argument; "+
-					"an alias states its expansion, an operation its argument", p.Name, p.Command)
-			}
-			var known bool
-			argKind, known = command.PipeArgKindNamed(p.Argument)
-			if !known {
-				return fmt.Errorf("pipe operation %q on %q states argument %q "+
-					"(must be one of none, optional, text, count, fields, path)", p.Name, p.Command, p.Argument)
-			}
-		} else if !expands {
-			return fmt.Errorf("pipe alias %q on %q expands to nothing, and states no argument "+
-				"that would make it an operation", p.Name, p.Command)
-		}
-		if err := validatePipeKeys(p, argKind); err != nil {
-			return err
-		}
-		// An alias stands for a chain of operators, each of which already says
-		// whether it replaces the answer; only an operation is a view of its own.
-		// Where the mark cannot hold on an operation (a generic's override,
-		// limit), the pipe filter registry refuses it (registerPluginPipes).
-		if p.ReplacesAnswer && p.Argument == "" {
-			return fmt.Errorf("pipe alias %q on %q declares replaces-answer, which is permitted only on pipe operations",
-				p.Name, clampDeclared(p.Command))
-		}
-		// The alias description is a one-line summary, and completion writes it
-		// into the same tab-separated format a command summary goes into.
-		if err := validateDeclaredText(p.Description, maxSummaryLen, textOneLine); err != nil {
-			return fmt.Errorf("pipe alias %q declares an invalid description: %w", p.Name, err)
-		}
-		if _, owned := declared[commandPathKey(p.Command)]; !owned {
-			return fmt.Errorf("pipe alias %q sits on %q, a command this plugin does not declare", p.Name, p.Command)
-		}
-		// A view named like a child command this message declares one word
-		// below would answer only through the pipe: the child wins the word.
-		if _, child := declared[commandPathKey(p.Command+" "+p.Name)]; child {
-			view := command.ViewPipeOperation
-			if p.Argument == "" {
-				view = command.ViewPipeAlias
-			}
-			return command.ViewChildClash(commandPathKey(p.Command), strings.ToLower(p.Name), view)
-		}
-	}
-	return nil
-}
-
-const (
-	maxPipeKeys   = 16
-	maxPipeKeyLen = 64
-)
-
-// validatePipeKeys validates PipeDecl.Keys for one Stage 1 pipe entry.
-// Keys are permitted only on operations whose argument kind is text (never on
-// an alias or any other argument kind), bounded to maxPipeKeys entries, each a
-// unique 1..64-byte lowercase ASCII token matching [a-z][a-z0-9-]*.
-func validatePipeKeys(p *rpc.PipeDecl, argKind command.PipeArgKind) error {
-	if len(p.Keys) == 0 {
-		return nil
-	}
-	if p.Argument == "" {
-		return fmt.Errorf("pipe alias %q on %q declares keys, which are permitted only on pipe operations with argument \"text\"",
-			p.Name, clampDeclared(p.Command))
-	}
-	if argKind != command.ArgText {
-		return fmt.Errorf("pipe operation %q on %q declares keys with argument %q (keys require argument \"text\")",
-			p.Name, clampDeclared(p.Command), p.Argument)
-	}
-	if len(p.Keys) > maxPipeKeys {
-		return fmt.Errorf("pipe operation %q on %q declares %d keys (max %d)",
-			p.Name, clampDeclared(p.Command), len(p.Keys), maxPipeKeys)
-	}
-	seen := make(map[string]struct{}, len(p.Keys))
-	for _, key := range p.Keys {
-		if !isValidPipeKey(key) {
-			return fmt.Errorf("pipe operation %q on %q declares invalid key %q (must be 1-%d lowercase ASCII chars [a-z0-9-] starting with [a-z])",
-				p.Name, clampDeclared(p.Command), clampDeclared(key), maxPipeKeyLen)
-		}
-		if _, dup := seen[key]; dup {
-			return fmt.Errorf("pipe operation %q on %q declares duplicate key %q",
-				p.Name, clampDeclared(p.Command), key)
-		}
-		seen[key] = struct{}{}
-	}
-	return nil
-}
-
-// isValidPipeKey reports whether key is a 1..64-byte lowercase ASCII token
-// starting with [a-z] and containing only [a-z0-9-].
-func isValidPipeKey(key string) bool {
-	if key == "" {
-		return false
-	}
-	if len(key) > maxPipeKeyLen {
-		return false
-	}
-	first := key[0]
-	if first < 'a' {
-		return false
-	}
-	if first > 'z' {
-		return false
-	}
-	for i := 1; i < len(key); i++ {
-		ch := key[i]
-		if ch >= 'a' && ch <= 'z' {
-			continue
-		}
-		if ch >= '0' && ch <= '9' {
-			continue
-		}
-		if ch == '-' {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
-// commandPathKey is the one spelling of a command path the ownership check
-// compares. It matches what the alias registry stores: lowercase, with one
-// space between words.
-//
-// Two spellings of one path MUST answer the same here. A path that carries
-// nothing but spaces answers the empty string, which no declared command can
-// match, so it is refused rather than confirmed.
-func commandPathKey(command string) string {
-	return strings.ToLower(textbuf.Join(strings.Fields(command), " "))
-}
-
 // registerPluginPipes writes the declared pipe words under the plugin's name:
 // each operation (an entry with an argument) into the pipe filter registry the
 // partition reads, each alias (an entry with an expansion) into the alias
@@ -2303,9 +2145,10 @@ func commandPathKey(command string) string {
 // The plugin's own command names travel with it. Each registry derives from
 // them the empty declaration that stops a word reaching a command below the
 // one it sits on, so a declaring author never has to know how a command
-// resolves a pipe word. The names are the same list validatePipeDecls read to
-// decide the plugin owns the paths it named, and validatePipeDecls has already
-// refused an entry stating both kinds, neither, or an unknown argument kind.
+// resolves a pipe word. The names are the same list stage1.ValidatePipeDecls
+// read to decide the plugin owns the paths it named, and ValidatePipeDecls has
+// already refused an entry stating both kinds, neither, or an unknown argument
+// kind.
 //
 // The owner is what Server.declarationOwner answers for the plugin, and what
 // UnregisterPluginPipeFilters and UnregisterPluginAliases take the declaration
@@ -2353,213 +2196,6 @@ func (s *Server) declarationOwner(name string) string {
 	return s.declarationScope.Owner(name)
 }
 
-// validateShapeDecls validates the answer-shape declarations the Stage 1
-// command declarations carry: the wire spelling of the shape, the column order
-// and the address-field list.
-//
-// It runs where validatePipeDecls runs, before onRegistration converts
-// anything. A declaration that reaches a registry decides which operators the
-// command publishes and which it refuses before dispatch, so a refusal happens
-// before the write.
-//
-// Five declarations are refused, and the message names the command and the
-// value each time:
-//
-//   - a spelling no shape writes. Read as ShapeDoc it would publish the
-//     operators of a document and refuse the row operators the command
-//     supports, in silence;
-//   - a column order or an address-field list with no shape. Such a declaration
-//     can never act: validateDeclaredShape (pipe.go) returns before it reads the
-//     address fields when the command declares no shape;
-//   - a declaration on no command path. A shape belongs to the command it is
-//     declared on, so a nameless command declares nothing;
-//   - a list or a name past its bound. The strings arrive from another process
-//     (docs/contributing/ze-go-style.md, "A limit on everything");
-//   - a field name carrying a control character. A declared column reaches the
-//     operator's terminal as a `| display` completion candidate and as a table
-//     header, so it is bound by the rule a command's description is bound by.
-//
-// The bounds are the spec's: 64 columns and 16 address fields for one command,
-// each name 1 to 64 bytes. They are the widest answer in the tree with room
-// over it, and a plugin past one of them has a defect rather than a wide table.
-func validateShapeDecls(commands []rpc.CommandDecl) error {
-	const maxColumns = 64
-	const maxAddressFields = 16
-	const maxFieldNameLen = 64
-
-	for i := range commands {
-		c := &commands[i]
-		if c.Shape == "" {
-			if len(c.Columns) == 0 && len(c.AddressFields) == 0 {
-				continue
-			}
-			return fmt.Errorf("command %q declares answer fields but no answer shape", clampDeclared(c.Name))
-		}
-		if commandPathKey(c.Name) == "" {
-			return fmt.Errorf("answer shape %q is declared for no command path", clampDeclared(c.Shape))
-		}
-		if _, known := command.ParseAnswerShape(c.Shape); !known {
-			return fmt.Errorf("command %q declares answer shape %q, which is not %s",
-				clampDeclared(c.Name), clampDeclared(c.Shape), command.AnswerShapeSpellings())
-		}
-		if len(c.Columns) > maxColumns {
-			return fmt.Errorf("command %q declares %d columns (max %d)",
-				clampDeclared(c.Name), len(c.Columns), maxColumns)
-		}
-		if len(c.AddressFields) > maxAddressFields {
-			return fmt.Errorf("command %q declares %d address fields (max %d)",
-				clampDeclared(c.Name), len(c.AddressFields), maxAddressFields)
-		}
-		for _, name := range c.Columns {
-			if err := validateDeclaredFieldName(c.Name, "column", name, maxFieldNameLen); err != nil {
-				return err
-			}
-		}
-		for _, name := range c.AddressFields {
-			if err := validateDeclaredFieldName(c.Name, "address field", name, maxFieldNameLen); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// validateDeclaredFieldName refuses a declared field name that names nothing,
-// runs past the bound, or carries a control character. The kind is the word the
-// message uses for it, "column" or "address field", so one check reports both
-// lists.
-//
-// A field name reaches the operator's terminal: completeDisplayFields
-// (internal/component/command/completer.go) offers each declared column as a
-// `| display` candidate, and the table and text renderers write it as a header.
-// So it is a declared text under the same rule as a command's description, and
-// validateDeclaredText is what enforces both the bound and the control
-// characters. A tab breaks the completion format for every candidate after it,
-// and an ESC writes an ANSI sequence to the terminal.
-func validateDeclaredFieldName(command, kind, name string, maxNameLen int) error {
-	if strings.TrimSpace(name) == "" {
-		return fmt.Errorf("command %q declares a %s with no name", clampDeclared(command), kind)
-	}
-	if err := validateDeclaredText(name, maxNameLen, textOneLine); err != nil {
-		return fmt.Errorf("command %q declares an invalid %s %q: %w",
-			clampDeclared(command), kind, clampDeclared(name), err)
-	}
-	return nil
-}
-
-// The bounds on the two help texts a plugin declares. They are the widest text
-// in this repository with room over it. The longest declared summary in the
-// tree is 64 bytes, and an authored summary is one sentence of at most 25
-// words. A declaration past a bound has a defect rather than a long
-// explanation. The strings also arrive from another process
-// (docs/contributing/ze-go-style.md, "A limit on everything").
-const (
-	maxSummaryLen = 256
-	// The description bound is command.MaxDescriptionBytes rather than a number of
-	// its own, so this validator and `le doc yang-contract help-shape` cannot disagree
-	// about what a long explanation is allowed to be.
-	maxDescriptionLen = command.MaxDescriptionBytes
-)
-
-// textShape says whether a declared text is read as one line or as a
-// paragraph. The zero value is the stricter reading, so a text whose shape
-// nobody stated is held to the one-line rule.
-type textShape uint8
-
-const (
-	textOneLine   textShape = iota // No control character at all.
-	textParagraph                  // Newlines are kept; every other control character is refused.
-)
-
-// validateTimeoutDecls refuses a command bound the engine cannot honor as
-// declared: a negative one, and one above rpc.CommandTimeoutCeilingSeconds.
-// It never clamps, so a plugin never runs under a bound it did not declare.
-// Each refusal names the command, the bound and the ceiling.
-func validateTimeoutDecls(commands []rpc.CommandDecl) error {
-	for i := range commands {
-		c := &commands[i]
-		if c.Timeout < 0 {
-			return fmt.Errorf("command %q declares timeout %d s: a bound is 1 to %d s, or absent for the default of %s",
-				clampDeclared(c.Name), c.Timeout, rpc.CommandTimeoutCeilingSeconds, DefaultCommandTimeout)
-		}
-		if c.Timeout > rpc.CommandTimeoutCeilingSeconds {
-			return fmt.Errorf("command %q declares timeout %d s, above the ceiling of %d s",
-				clampDeclared(c.Name), c.Timeout, rpc.CommandTimeoutCeilingSeconds)
-		}
-	}
-	return nil
-}
-
-// validateFailureDecls validates the operational failure declarations carried
-// by Stage 1 command declarations before any registry write.
-//
-// It delegates to command.PluginFailuresFromDecls so built-in registration,
-// running plugins, offline conformance checks, and compiled-tree tests enforce
-// the exact same bounds, one-line control-character ban, required fields,
-// uniqueness rule, and clamped refusal text.
-func validateFailureDecls(commands []rpc.CommandDecl) error {
-	_, err := command.PluginFailuresFromDecls(commands)
-	return err
-}
-
-// validateExampleDecls validates the canonical example declarations carried by
-// Stage 1 command declarations before any registry write.
-//
-// It delegates to command.PluginExamplesFromDecls so built-in registration,
-// running plugins, offline conformance checks, and compiled-tree tests enforce
-// the exact same bounds, one-line control-character ban, prefix match,
-// uniqueness rule, and clamped refusal text.
-func validateExampleDecls(commands []rpc.CommandDecl) error {
-	_, err := command.PluginExamplesFromDecls(commands)
-	return err
-}
-
-// validateDeclaredText refuses a declared text that runs past its bound or
-// carries a control character its shape does not allow. The caller names the
-// declaration the text belongs to, because this reports on the text alone.
-//
-// An empty text is valid: it says the plugin declared nothing there.
-func validateDeclaredText(text string, maxLen int, shape textShape) error {
-	if len(text) > maxLen {
-		return fmt.Errorf("%d bytes (max %d)", len(text), maxLen)
-	}
-	for i := range len(text) {
-		c := text[i]
-		if c == '\n' && shape == textParagraph {
-			continue
-		}
-		if c >= 0x20 && c != 0x7f {
-			continue
-		}
-		return fmt.Errorf("control character %#02x at byte %d", c, i)
-	}
-	return nil
-}
-
-// clampDeclared bounds a string from a plugin message before it reaches an error
-// message, and through it the daemon log.
-//
-// A refusal names the value it refused, which is what makes it actionable, and
-// the value is whatever the other process sent. Mirroring it whole gives a
-// plugin an unbounded write to the operator's log and to the disk under it.
-//
-// The clamp stops on a rune boundary, so a log line never carries half a rune.
-func clampDeclared(value string) string {
-	const maxReportedLen = 64
-
-	if len(value) <= maxReportedLen {
-		return value
-	}
-	clamped := value[:maxReportedLen]
-	for clamped != "" && !utf8.ValidString(clamped) {
-		clamped = clamped[:len(clamped)-1]
-	}
-
-	var tb textbuf.Buffer
-	tb.Str(clamped).Str("...")
-	return tb.String()
-}
-
 // registerPluginShapes writes the declared answer shapes, column orders and
 // address-field lists into the three registries the pipe layer reads, under the
 // plugin's name.
@@ -2575,8 +2211,8 @@ func clampDeclared(value string) string {
 //
 // The conversion from a declaration to a shape is command.PluginShapesFromDecls,
 // the one function a test that renders a plugin's answers under its own
-// declarations calls too. validateShapeDecls has refused every shape spelling
-// that conversion would refuse, so its error is not expected here.
+// declarations calls too. stage1.ValidateShapeDecls has refused every shape
+// spelling that conversion would refuse, so its error is not expected here.
 func registerPluginShapes(owner string, commands []rpc.CommandDecl) error {
 	declared, err := command.PluginShapesFromDecls(commands)
 	if err != nil {
@@ -2597,76 +2233,11 @@ func registerPluginShapes(owner string, commands []rpc.CommandDecl) error {
 	return nil
 }
 
-// validateCommandDeclarations judges the per-command members of a Stage 1
-// message (rpc.ValidateCommandDeclarations), then asks what only the engine
-// can answer: whether each value kind a key or a default-selector choice names
-// is registered in this build. A key kind no package registered would refuse
-// every value of its key at dispatch, and a choice kind would take no word, so
-// the plugin is refused before it starts. A command's leftover-redirect is
-// judged the same way (validateLeftoverRedirectKinds).
-func validateCommandDeclarations(commands []rpc.CommandDecl, pipes []rpc.PipeDecl) error {
-	if err := rpc.ValidateCommandDeclarations(commands, pipes); err != nil {
-		return err
-	}
-	for i := range pipes {
-		for _, kv := range pipes[i].KeyValues {
-			if _, registered := command.LookupValueKind(kv.Kind); !registered {
-				return fmt.Errorf("pipe %q on %q key-values gives key %s the value kind %q, which no package in this build registers (registered: %s)",
-					pipes[i].Name, pipes[i].Command, kv.Key, kv.Kind, strings.Join(command.ValueKindNames(), ", "))
-			}
-		}
-	}
-	for i := range commands {
-		for _, choice := range commands[i].DefaultSelectorChoices {
-			if choice.Kind == "" {
-				continue
-			}
-			if _, registered := command.LookupValueKind(choice.Kind); !registered {
-				return fmt.Errorf("command %q default-selector-choices gives key %s the value kind %q, which no package in this build registers (registered: %s)",
-					commands[i].Name, choice.Key, choice.Kind, strings.Join(command.ValueKindNames(), ", "))
-			}
-		}
-		if err := validateLeftoverRedirectKinds(&commands[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// validateLeftoverRedirectKinds judges a command's leftover-redirect past what
-// rpc.ValidateCommandDeclarations judged from the message alone (the bounds
-// and each key among the command's `| limit` keys): the shape of each entry,
-// by command.ValidateLeftoverRedirect, the one check a compiled-in owner's
-// redirect passes too, then whether each kind it names is registered in this
-// build, which the registry walk test judges for a compiled-in owner and a
-// Stage 1 plugin arrives too late for.
-func validateLeftoverRedirectKinds(c *rpc.CommandDecl) error {
-	entries := command.RedirectEntriesFromDecls(c.LeftoverRedirect)
-	if err := command.ValidateLeftoverRedirect(entries); err != nil {
-		return fmt.Errorf("command %q leftover-redirect: %w", clampDeclared(c.Name), err)
-	}
-	for i := range entries {
-		kind := entries[i].Kind
-		if kind == "" {
-			continue
-		}
-		if _, registered := command.LookupValueKind(kind); !registered {
-			var problem textbuf.Buffer
-			problem.Str("command ").Quoted(clampDeclared(c.Name)).Str(" leftover-redirect entry ").Int(int64(i + 1)).
-				Str(" names the value kind ").Quoted(kind).Str(", which no package in this build registers")
-			return opererr.New(problem.String(),
-				"the kind recognizes a word left over after the command, and a kind no package registers would take no word",
-				"name one of the kinds this build registers: "+strings.Join(command.ValueKindNames(), ", "))
-		}
-	}
-	return nil
-}
-
 // registerPluginFailures writes the declared command failures into
 // command.failureRegistry under the plugin's name.
 //
 // It runs under startupRegistrationMu right after registerPluginShapes, and its
-// failure unwinds every write above it. validateFailureDecls has already
+// failure unwinds every write above it. stage1.ValidateFailureDecls has already
 // validated the declarations in stage1Checks before conversion.
 func registerPluginFailures(owner string, commands []rpc.CommandDecl) error {
 	declared, err := command.PluginFailuresFromDecls(commands)
@@ -2683,8 +2254,8 @@ func registerPluginFailures(owner string, commands []rpc.CommandDecl) error {
 // command.exampleRegistry under the plugin's name.
 //
 // It runs under startupRegistrationMu right after registerPluginFailures, and
-// its failure unwinds every write above it. validateExampleDecls has already
-// validated the declarations in stage1Checks before conversion.
+// its failure unwinds every write above it. stage1.ValidateExampleDecls has
+// already validated the declarations in stage1Checks before conversion.
 func registerPluginExamples(owner string, commands []rpc.CommandDecl) error {
 	declared, err := command.PluginExamplesFromDecls(commands)
 	if err != nil {
@@ -2694,28 +2265,4 @@ func registerPluginExamples(owner string, commands []rpc.CommandDecl) error {
 		return nil
 	}
 	return command.RegisterPluginExamples(owner, declared)
-}
-
-// isLowerKebab reports whether s is a valid lower-kebab-case identifier.
-func isLowerKebab(s string) bool {
-	if s == "" {
-		return false
-	}
-	prevHyphen := true
-	for i := range len(s) {
-		c := s[i]
-		if c == '-' {
-			if prevHyphen {
-				return false
-			}
-			prevHyphen = true
-			continue
-		}
-		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
-			prevHyphen = false
-			continue
-		}
-		return false
-	}
-	return !prevHyphen
 }

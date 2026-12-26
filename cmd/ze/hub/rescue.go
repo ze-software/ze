@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -500,7 +501,7 @@ func recordRecoveryIfSettled(store storage.Storage, configPath string, window *c
 // hasFailedDeclaration reports whether any declared external plugin failed to
 // send a Stage 1 declaration. An unknown-node refusal beside such a failure is
 // not a configuration text refusal.
-func hasFailedDeclaration(declarations []pluginserver.EarlyDeclaration) bool {
+func hasFailedDeclaration(declarations []stage1.EarlyDeclaration) bool {
 	for i := range declarations {
 		if declarations[i].Err != nil {
 			return true

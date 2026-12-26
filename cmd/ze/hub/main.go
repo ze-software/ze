@@ -54,6 +54,7 @@ import (
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	resolvecmd "github.com/ze-software/ze/internal/component/resolve/cmd"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/crashlog"
@@ -627,7 +628,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	pm := pluginmgr.NewManager()
 	var caRoot *zepki.Root
 	var earlyCASource zepki.LocalCASource
-	var declarations []pluginserver.EarlyDeclaration
+	var declarations []stage1.EarlyDeclaration
 	// startedExternal is the external plugins this daemon starts with, as the
 	// first pass answers them. A reload whose config declares others is
 	// refused (diskConfigLoaders): they change only when ze restarts.
@@ -699,7 +700,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				// daemon runs after it, so the terminal and the log carry
 				// it now, and the last-stop record carries it to the next
 				// `ze doctor`, until a clean start deletes the record.
-				pluginserver.ReportRefusedSchema(joinErr)
+				stage1.ReportRefusedSchema(joinErr)
 				pluginserver.RecordRefusedSchemaStop(joinErr)
 				if ConfigRefused != nil {
 					ConfigRefused(joinErr)
@@ -715,7 +716,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				// ze holds no config schema of this plugin. The daemon still
 				// starts when the config holds no section of it, and doctor
 				// then reports the plugin under this code.
-				pluginserver.ReportUndeclaredSchema(declaration.Plugin, declaration.Err)
+				stage1.ReportUndeclaredSchema(declaration.Plugin, declaration.Err)
 			}
 		}
 		// What each started plugin declared, kept for the commands this
@@ -756,7 +757,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 				schemaless := schemalessPlugins(firstPass.External, declarations)
 				unknownFromFailedPlugin = hasFailedDeclaration(declarations)
 				for _, declared := range schemaless {
-					pluginserver.ReportUndeclaredSchema(declared.Name, pluginserver.SchemalessRefusal(declared))
+					stage1.ReportUndeclaredSchema(declared.Name, stage1.SchemalessRefusal(declared))
 				}
 				// The start ends here and the report bus with it: the
 				// last-stop record carries each such plugin to the next

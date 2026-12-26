@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -34,7 +35,7 @@ func TestSchemaStopSurvivesTheRefusedStart(t *testing.T) {
 		`ze show plugin conformance run "./broken"`)
 	require.True(t, RecordRefusedSchemaStop(refused), "the refused module wrote no record")
 	cfg := plugin.PluginConfig{Name: "no-schema", Run: "./no-schema-plugin"}
-	require.True(t, RecordUndeclaredSchemaStop(cfg.Name, SchemalessRefusal(cfg)), "the schemaless plugin wrote no record")
+	require.True(t, RecordUndeclaredSchemaStop(cfg.Name, stage1.SchemalessRefusal(cfg)), "the schemaless plugin wrote no record")
 	require.True(t, RecordRefusedSchemaStop(errors.New("resolve failed")))
 
 	record, found, err := ReadLastStop()
@@ -44,7 +45,7 @@ func TestSchemaStopSurvivesTheRefusedStart(t *testing.T) {
 
 	first := record.Entries[0]
 	assert.Equal(t, LastStopSchemaRefused, first.Reason)
-	assert.Equal(t, CodeDoctorPluginSchemaRefused, first.Reason.Code())
+	assert.Equal(t, stage1.CodeDoctorPluginSchemaRefused, first.Reason.Code())
 	assert.Empty(t, first.Plugin, "the join's refusal names its plugins in its own text")
 	assert.Equal(t, `plugin "broken-module" declared YANG module "acme-broken-conf", which does not compile. `+
 		"ze cannot parse a config against a module with no schema", first.Detail)
@@ -53,7 +54,7 @@ func TestSchemaStopSurvivesTheRefusedStart(t *testing.T) {
 
 	second := record.Entries[1]
 	assert.Equal(t, LastStopSchemaUndeclared, second.Reason)
-	assert.Equal(t, CodeDoctorPluginSchemaUndeclared, second.Reason.Code())
+	assert.Equal(t, stage1.CodeDoctorPluginSchemaUndeclared, second.Reason.Code())
 	assert.Equal(t, "no-schema", second.Plugin)
 	assert.Contains(t, second.Detail, `external plugin "no-schema" declared no YANG module`)
 	assert.Equal(t, `ze show plugin conformance run './no-schema-plugin'`, second.Fix)

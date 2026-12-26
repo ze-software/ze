@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
@@ -712,7 +713,7 @@ func TestValidateShapeDecls(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateShapeDecls(tc.commands)
+			err := stage1.ValidateShapeDecls(tc.commands)
 			if len(tc.refuses) == 0 {
 				require.NoError(t, err)
 				return
@@ -732,7 +733,7 @@ func TestValidateShapeDecls(t *testing.T) {
 // PREVENTS: an unbounded string from another process being mirrored into the
 // daemon log, which is the log the operator reads and the disk it fills.
 func TestValidateShapeDeclsClampsTheValueItReports(t *testing.T) {
-	err := validateShapeDecls([]rpc.CommandDecl{{
+	err := stage1.ValidateShapeDecls([]rpc.CommandDecl{{
 		Name:  strings.Repeat("z", 4096),
 		Shape: strings.Repeat("q", 4096),
 	}})
@@ -1195,7 +1196,7 @@ func TestValidateHelpDecls(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := refuseNodeHelp(helpSubject, yang.CommandHelpNode{
+			err := stage1.RefuseNodeHelp(helpSubject, yang.CommandHelpNode{
 				Path: "show x", Module: "acme-help-cmd", Command: tc.summary != "", Shared: tc.summary == "",
 				Summary: tc.summary, Explanation: tc.explanation,
 			})
@@ -1253,7 +1254,7 @@ func TestValidateHelpDeclsAcceptsADeclarationWithNoRetiredKey(t *testing.T) {
 	assert.Equal(t, helpStatus, declaration.Commands[0].Name)
 	require.Len(t, declaration.Schemas, 1)
 	assert.Equal(t, module.YANGText, declaration.Schemas[0].YANGText)
-	require.NoError(t, verdictNamed(t, JudgeDeclaration(helpSubject, &declaration), "help-texts").Err)
+	require.NoError(t, verdictNamed(t, stage1.JudgeDeclaration(helpSubject, &declaration), "help-texts").Err)
 }
 
 // TestValidatePipeDeclsBoundsTheDescription checks the alias summary is held to
@@ -1266,7 +1267,7 @@ func TestValidateHelpDeclsAcceptsADeclarationWithNoRetiredKey(t *testing.T) {
 func TestValidatePipeDeclsBoundsTheDescription(t *testing.T) {
 	commands := []rpc.CommandDecl{{Name: "show x"}}
 
-	err := validatePipeDecls([]rpc.PipeDecl{{
+	err := stage1.ValidatePipeDecls([]rpc.PipeDecl{{
 		Command: "show x", Name: "best", Expansion: "match state best",
 		Description: "Best routes.\nAnd more.",
 	}}, commands)
@@ -1277,7 +1278,7 @@ func TestValidatePipeDeclsBoundsTheDescription(t *testing.T) {
 		t.Errorf("refusal = %q, want it to name the control character", err.Error())
 	}
 
-	err = validatePipeDecls([]rpc.PipeDecl{{
+	err = stage1.ValidatePipeDecls([]rpc.PipeDecl{{
 		Command: "show x", Name: "best", Expansion: "match state best",
 		Description: strings.Repeat("a", 257),
 	}}, commands)
@@ -1646,8 +1647,8 @@ func TestValidateFailureDeclsBoundsAndControlChars(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateFailureDecls(tc.commands)
-			judgement := JudgeDeclaration("failure-bounds-plugin", &rpc.DeclareRegistrationInput{
+			err := stage1.ValidateFailureDecls(tc.commands)
+			judgement := stage1.JudgeDeclaration("failure-bounds-plugin", &rpc.DeclareRegistrationInput{
 				ProtocolVersion: rpc.ProtocolVersion,
 				Commands:        tc.commands,
 			})
@@ -1670,7 +1671,7 @@ func TestValidateFailureDeclsBoundsAndControlChars(t *testing.T) {
 	t.Run("long untrusted strings are clamped in refusal", func(t *testing.T) {
 		longName := strings.Repeat("z", 4096)
 		longMsg := strings.Repeat("m", 4096)
-		err := validateFailureDecls([]rpc.CommandDecl{{
+		err := stage1.ValidateFailureDecls([]rpc.CommandDecl{{
 			Name: longName,
 			Failures: []rpc.CommandFailureDecl{
 				{Message: longMsg, Fix: validFix},

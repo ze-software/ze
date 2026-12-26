@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -41,7 +42,7 @@ func TestPluginPipeDeclKeysValidation(t *testing.T) {
 			Keys:        []string{"peer"},
 		}}
 
-		require.NoError(t, validatePipeDecls(pipes, commands))
+		require.NoError(t, stage1.ValidatePipeDecls(pipes, commands))
 		require.NoError(t, stage1PipeAliasVerdict(owner, commands, pipes))
 		require.NoError(t, registerPluginPipes(owner, pipes, commands))
 
@@ -85,11 +86,11 @@ func TestPluginPipeDeclKeysValidation(t *testing.T) {
 			command.UnregisterPluginAliases(owner)
 		})
 
-		keys := make([]string, 0, maxPipeKeys)
-		for i := range maxPipeKeys - 1 {
+		keys := make([]string, 0, stage1.MaxPipeKeys)
+		for i := range stage1.MaxPipeKeys - 1 {
 			keys = append(keys, fmt.Sprintf("key-%02d", i+1))
 		}
-		keys = append(keys, strings.Repeat("a", maxPipeKeyLen))
+		keys = append(keys, strings.Repeat("a", stage1.MaxPipeKeyLen))
 
 		commands := []rpc.CommandDecl{{Name: path}}
 		pipes := []rpc.PipeDecl{{
@@ -100,7 +101,7 @@ func TestPluginPipeDeclKeysValidation(t *testing.T) {
 			Keys:        keys,
 		}}
 
-		require.NoError(t, validatePipeDecls(pipes, commands))
+		require.NoError(t, stage1.ValidatePipeDecls(pipes, commands))
 		require.NoError(t, stage1PipeAliasVerdict(owner, commands, pipes))
 		require.NoError(t, registerPluginPipes(owner, pipes, commands))
 
@@ -109,7 +110,7 @@ func TestPluginPipeDeclKeysValidation(t *testing.T) {
 		assert.Equal(t, keys, registered[0].Keys)
 	})
 
-	tooManyKeys := make([]string, maxPipeKeys+1)
+	tooManyKeys := make([]string, stage1.MaxPipeKeys+1)
 	for i := range tooManyKeys {
 		tooManyKeys[i] = fmt.Sprintf("key-%02d", i+1)
 	}
@@ -133,7 +134,7 @@ func TestPluginPipeDeclKeysValidation(t *testing.T) {
 		},
 		{
 			name: "65-byte key",
-			decl: rpc.PipeDecl{Command: path, Name: "limit", Argument: "text", Keys: []string{strings.Repeat("a", maxPipeKeyLen+1)}},
+			decl: rpc.PipeDecl{Command: path, Name: "limit", Argument: "text", Keys: []string{strings.Repeat("a", stage1.MaxPipeKeyLen+1)}},
 			want: "invalid key",
 		},
 		{
@@ -200,7 +201,7 @@ func TestPluginPipeDeclKeysValidation(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validatePipeDecls([]rpc.PipeDecl{tc.decl}, commands)
+			err := stage1.ValidatePipeDecls([]rpc.PipeDecl{tc.decl}, commands)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.decl.Name)
 			assert.Contains(t, err.Error(), tc.want)
@@ -215,7 +216,7 @@ func TestPluginPipeDeclKeysValidation(t *testing.T) {
 // stage1PipeAliasVerdict returns the JudgeDeclaration verdict error for the
 // pipe-aliases Stage 1 check.
 func stage1PipeAliasVerdict(name string, commands []rpc.CommandDecl, pipes []rpc.PipeDecl) error {
-	judgement := JudgeDeclaration(name, &rpc.DeclareRegistrationInput{
+	judgement := stage1.JudgeDeclaration(name, &rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,
 		Commands:        commands,
 		Pipes:           pipes,

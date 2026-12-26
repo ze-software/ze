@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -36,13 +36,13 @@ func unclaimedRoots(diags []diagnostic.Diagnostic, roots ...string) []string {
 func TestDoctorClaimsCountExternalRoots(t *testing.T) {
 	tree := treeWith("acme-monitor", "nobody-claims-this")
 
-	t.Cleanup(pluginserver.SetExternalConfigRootsForTest(map[string][]string{"acme-monitor": {"acme-monitor"}}))
+	t.Cleanup(stage1.SetExternalConfigRootsForTest(map[string][]string{"acme-monitor": {"acme-monitor"}}))
 	running := unclaimedRoots(checkConfigClaims(tree), "acme-monitor", "nobody-claims-this")
 	if len(running) != 1 || running[0] != "nobody-claims-this" {
 		t.Errorf("with the plugin running, want only nobody-claims-this reported, got %v", running)
 	}
 
-	restore := pluginserver.SetExternalConfigRootsForTest(nil)
+	restore := stage1.SetExternalConfigRootsForTest(nil)
 	defer restore()
 	ended := unclaimedRoots(checkConfigClaims(tree), "acme-monitor", "nobody-claims-this")
 	if len(ended) != 2 {

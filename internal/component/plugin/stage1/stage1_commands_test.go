@@ -1,4 +1,4 @@
-package server
+package stage1
 
 import (
 	"errors"
@@ -7,10 +7,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	_ "github.com/ze-software/ze/internal/component/cmd/show/yang" // Registers shared show verb summary, which external command modules extend and the ze binary links.
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
-	plugin "github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/component/plugin/process"
+	_ "github.com/ze-software/ze/internal/component/config/yang/coreyang" // Registers ze-extensions, which external command modules import and the ze binary links.
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -110,11 +110,6 @@ func requireUnserved(t *testing.T, err error, path string) {
 	assert.Contains(t, refusal.Fix(), `add "`+path+`" to the commands that plugin "acme" declares at Stage 1`)
 }
 
-// otherPlugin answers a process of another external plugin, named name.
-func otherPlugin(name string) *process.Process {
-	return process.NewProcess(externalBlock(name))
-}
-
 // TestStage1RefusesACommandNodeNoDeclaredCommandReaches: a plugin whose -cmd
 // module holds a ze:command node that none of its Stage 1 commands reaches is
 // refused, naming the plugin, the command and the module; a node reached by an
@@ -125,103 +120,66 @@ func otherPlugin(name string) *process.Process {
 // to the rule `./le doc yang-contract command-contract` holds the compiled-in
 // modules to: every ze:command node has a handler.
 // PREVENTS: a command of a plugin's own module that answers "not registered".
-// MUTATION: dropping the word boundary in commandReaches makes the
+// MUTATION: dropping the word boundary in CommandReaches makes the
 // "show acme-pro" case pass, and this test red.
 func TestStage1RefusesACommandNodeNoDeclaredCommandReaches(t *testing.T) {
 	publishProbeCommands(t)
 
-	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), programAlone()))
-	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), programAlone()),
+	require.NoError(t, RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), ProgramAlone()))
+	require.NoError(t, RefuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), ProgramAlone()),
 		"a declared command a node starts with reaches it, as the dispatcher routes it")
 
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, "show acme-probe targets"),
-		programAlone()), probeTarget)
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring("show acme-pro"), programAlone()),
+	requireUnserved(t, RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, "show acme-probe targets"),
+		ProgramAlone()), probeTarget)
+	requireUnserved(t, RefuseUnservedCommandNodes(schemaSubject, declaring("show acme-pro"), ProgramAlone()),
 		probeStatus)
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring(), programAlone()), probeStatus)
+	requireUnserved(t, RefuseUnservedCommandNodes(schemaSubject, declaring(), ProgramAlone()), probeStatus)
 }
 
 // TestStage1CommandNodeNeedsANameRegisterAccepts: a declared name that
-// CommandRegistry.Register refuses at Stage 5 serves no node, whatever it
-// spells: a name with leading or trailing whitespace, a name the name rule
-// refuses (upper case), and a name a builtin holds.
+// CommandNameRefusal refuses serves no node, whatever it spells: a name with
+// leading or trailing whitespace, a name the name rule refuses (upper case),
+// and a name a builtin holds.
 //
 // VALIDATES: the check counts only a name the dispatcher will route
-// (commandNameRefusal, the predicate Register applies).
+// (CommandNameRefusal, the predicate Register applies).
 // PREVENTS: a node called served by a name Register drops with a warning,
 // which then answers "not registered" while the check passed.
 func TestStage1CommandNodeNeedsANameRegisterAccepts(t *testing.T) {
 	publishProbeCommands(t)
 
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring(" "+probeStatus, probeTarget),
-		programAlone()), probeStatus)
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring(probeStatus+" ", probeTarget),
-		programAlone()), probeStatus)
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring("SHOW ACME-PROBE STATUS", probeTarget),
-		programAlone()), probeStatus)
+	requireUnserved(t, RefuseUnservedCommandNodes(schemaSubject, declaring(" "+probeStatus, probeTarget),
+		ProgramAlone()), probeStatus)
+	requireUnserved(t, RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus+" ", probeTarget),
+		ProgramAlone()), probeStatus)
+	requireUnserved(t, RefuseUnservedCommandNodes(schemaSubject, declaring("SHOW ACME-PROBE STATUS", probeTarget),
+		ProgramAlone()), probeStatus)
 
-	held := newCommandRegistry()
-	held.AddBuiltin(probeStatus)
-	builtin := stage1Site{routing: held.routingBeside(schemaSubject)}
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), builtin),
+	builtin := Site{Routing: CommandRouting{Builtins: map[string]bool{probeStatus: true}}}
+	requireUnserved(t, RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), builtin),
 		probeStatus)
-	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), programAlone()),
+	require.NoError(t, RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), ProgramAlone()),
 		"the same declaration is served where no builtin holds the name")
 }
 
 // TestStage1CommandNodeGoesToTheLongestCommand: when another plugin
 // registered a longer command that reaches a node, the dispatcher routes the
 // node there, so the plugin that brought it does not serve it; a shorter
-// command of the other plugin leaves the node to the plugin's longer one. The
-// registry routingBeside reads leaves the plugin's own commands out.
+// command of the other plugin leaves the node to the plugin's longer one.
 //
-// VALIDATES: the check and matchPluginCommand pick the node's command by one
-// rule (longestReach) over the same names.
+// VALIDATES: commandServed picks the node's command by LongestReach over
+// routing.Commands and the plugin's own accepted declarations.
 // PREVENTS: a check that accepts acme's `show acme-probe` while every
 // `show acme-probe status` line reaches the other plugin.
 func TestStage1CommandNodeGoesToTheLongestCommand(t *testing.T) {
 	publishProbeCommands(t)
 
-	longer := newCommandRegistry()
-	longer.Register(otherPlugin("other"), []CommandDef{{Name: probeStatus}})
-	longer.Register(otherPlugin(schemaSubject), []CommandDef{{Name: "show acme-probe"}})
-	site := stage1Site{routing: longer.routingBeside(schemaSubject)}
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), site), probeStatus)
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), site), probeStatus)
+	site := Site{Routing: CommandRouting{Commands: map[string]string{probeStatus: "other"}}}
+	requireUnserved(t, RefuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), site), probeStatus)
+	requireUnserved(t, RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), site), probeStatus)
 
-	shorter := newCommandRegistry()
-	shorter.Register(otherPlugin("other"), []CommandDef{{Name: "show acme-probe"}})
-	// The plugin's own earlier registration, as before a restart, holds no
-	// name against it.
-	shorter.Register(otherPlugin(schemaSubject), []CommandDef{{Name: probeStatus}})
-	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget),
-		stage1Site{routing: shorter.routingBeside(schemaSubject)}))
-
-	// The dispatcher routes the same line to the same plugin.
-	d := NewDispatcher()
-	d.registry = longer
-	matched := d.matchPluginCommand(probeStatus)
-	require.NotNil(t, matched)
-	assert.Equal(t, "other", matched.Process.Config().Name)
-}
-
-// TestStage1CommandNodesAtTheDaemonReadItsRegistry: the sink's site holds
-// what the daemon's command registry holds beside the plugin, so a node
-// another plugin's longer command takes is refused in the daemon.
-//
-// VALIDATES: engineStartupSink.site feeds the registry to the check.
-// PREVENTS: the daemon judging every declaration as a checker does.
-func TestStage1CommandNodesAtTheDaemonReadItsRegistry(t *testing.T) {
-	publishProbeCommands(t)
-	s, _ := newLifecycleStartupServer(t)
-	s.dispatcher.Registry().Register(otherPlugin("other"), []CommandDef{{Name: probeStatus}})
-
-	sink := &engineStartupSink{s: s, proc: process.NewProcess(externalBlock(schemaSubject))}
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), sink.site()), probeStatus)
-
-	compiledIn := &engineStartupSink{s: s, proc: process.NewProcess(plugin.PluginConfig{Name: schemaSubject, Internal: true})}
-	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, declaring(), compiledIn.site()),
-		"a compiled-in plugin's modules are judged when ze is built")
+	shorter := Site{Routing: CommandRouting{Commands: map[string]string{"show acme-probe": "other"}}}
+	require.NoError(t, RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), shorter))
 }
 
 // TestStage1CommandNodesJoinTheDeclaredModulesWithNoPublish: a process that
@@ -235,14 +193,14 @@ func TestStage1CommandNodesAtTheDaemonReadItsRegistry(t *testing.T) {
 func TestStage1CommandNodesJoinTheDeclaredModulesWithNoPublish(t *testing.T) {
 	t.Cleanup(yang.ResetPublishedModulesForTest())
 
-	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), programAlone()))
-	requireUnserved(t, refuseUnservedCommandNodes(schemaSubject, declaring(probeStatus), programAlone()), probeTarget)
+	require.NoError(t, RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), ProgramAlone()))
+	requireUnserved(t, RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus), ProgramAlone()), probeTarget)
 
 	broken := &rpc.DeclareRegistrationInput{
 		Schemas:  []rpc.SchemaDecl{{Module: "acme-broken-cmd", Namespace: "urn:acme:broken:cmd", YANGText: "module acme-broken-cmd {"}},
 		Commands: declared(probeStatus),
 	}
-	err := refuseUnservedCommandNodes(schemaSubject, broken, programAlone())
+	err := RefuseUnservedCommandNodes(schemaSubject, broken, ProgramAlone())
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "declares no command at Stage 1", "a join refusal is not an unserved node")
 }
@@ -259,36 +217,36 @@ func TestStage1CommandNodesJoinTheDeclaredModulesWithNoPublish(t *testing.T) {
 // nodeless command accepted by both entries.
 func TestStage1CommandNodesNeedAModuleThePluginBrought(t *testing.T) {
 	t.Cleanup(yang.ResetPublishedModulesForTest())
-	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, &rpc.DeclareRegistrationInput{}, programAlone()),
+	require.NoError(t, RefuseUnservedCommandNodes(schemaSubject, &rpc.DeclareRegistrationInput{}, ProgramAlone()),
 		"a declaration with no module, judged with no publish, has no node")
 
 	publishProbeCommands(t)
-	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, declaring(), stage1Site{compiledIn: true}))
+	require.NoError(t, RefuseUnservedCommandNodes(schemaSubject, declaring(), Site{CompiledIn: true}))
 	silent := &rpc.DeclareRegistrationInput{Commands: declared("show beta status")}
-	require.NoError(t, refuseUnservedCommandNodes(schemaSilent, silent, programAlone()),
+	require.NoError(t, RefuseUnservedCommandNodes(schemaSilent, silent, ProgramAlone()),
 		"a plugin that brought no module has no node of its own to serve")
-	requireNodeless(t, refuseNodelessCommands(schemaSilent, silent, programAlone()), schemaSilent, "show beta status")
+	requireNodeless(t, RefuseNodelessCommands(schemaSilent, silent, ProgramAlone()), schemaSilent, "show beta status")
 	extra := declaring(probeStatus, probeTarget, probeReset)
-	require.NoError(t, refuseUnservedCommandNodes(schemaSubject, extra, programAlone()),
+	require.NoError(t, RefuseUnservedCommandNodes(schemaSubject, extra, ProgramAlone()),
 		"every node of the module is served")
-	requireNodeless(t, refuseNodelessCommands(schemaSubject, extra, programAlone()), schemaSubject, probeReset)
+	requireNodeless(t, RefuseNodelessCommands(schemaSubject, extra, ProgramAlone()), schemaSubject, probeReset)
 }
 
 // probeReset is a command probeCommandsText holds no node for.
 const probeReset = "request acme-probe reset"
 
-// requireNodeless asserts err is the refusal of command, declared by the
+// requireNodeless asserts err is the refusal of cmd, declared by the
 // plugin named name with no ze:command node: the problem names the plugin and
 // the command, and the fix declares the node in the plugin's command module.
-func requireNodeless(t *testing.T, err error, name, command string) {
+func requireNodeless(t *testing.T, err error, name, cmd string) {
 	t.Helper()
 	require.Error(t, err)
 	refusal, ok := errors.AsType[*opererr.Error](err)
 	require.True(t, ok, "the refusal is an operator error: %v", err)
-	assert.Equal(t, `plugin "`+name+`" declares command "`+command+`" at Stage 1, and no ze:command node has that path, `+
+	assert.Equal(t, `plugin "`+name+`" declares command "`+cmd+`" at Stage 1, and no ze:command node has that path, `+
 		`in the modules it brings or in ze's own`, refusal.Problem())
 	assert.Equal(t, nodelessCommandWhy, refusal.Why())
-	assert.Equal(t, `declare the node "`+command+`" in the command module plugin "`+name+`" sends at Stage 1 `+
+	assert.Equal(t, `declare the node "`+cmd+`" in the command module plugin "`+name+`" sends at Stage 1 `+
 		`(a module whose name ends in -cmd), with ze:command on it and a leaf for each word its handler reads, `+
 		`then restart ze`, refusal.Fix())
 }
@@ -311,8 +269,8 @@ func requireNodeless(t *testing.T, err error, name, command string) {
 func TestStage1RefusesADeclaredCommandWithNoNode(t *testing.T) {
 	// A checker: no publish, the declared modules joined to the compiled-in set.
 	t.Cleanup(yang.ResetPublishedModulesForTest())
-	require.NoError(t, refuseNodelessCommands(schemaSubject, declaring(probeStatus, probeTarget), programAlone()))
-	requireNodeless(t, refuseNodelessCommands(schemaSubject, declaring(probeStatus, probeReset), programAlone()),
+	require.NoError(t, RefuseNodelessCommands(schemaSubject, declaring(probeStatus, probeTarget), ProgramAlone()))
+	requireNodeless(t, RefuseNodelessCommands(schemaSubject, declaring(probeStatus, probeReset), ProgramAlone()),
 		schemaSubject, probeReset)
 
 	compiled, err := yang.DefaultLoader()
@@ -326,21 +284,21 @@ func TestStage1RefusesADeclaredCommandWithNoNode(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, shipped, "the compiled-in schema holds no ze:command node to declare")
-	require.NoError(t, refuseNodelessCommands(schemaSilent, &rpc.DeclareRegistrationInput{Commands: declared(shipped)},
-		programAlone()), "a ze:command node compiled into ze is a node path")
+	require.NoError(t, RefuseNodelessCommands(schemaSilent, &rpc.DeclareRegistrationInput{Commands: declared(shipped)},
+		ProgramAlone()), "a ze:command node compiled into ze is a node path")
 
 	// The daemon: the published set holds the plugin's module.
 	publishProbeCommands(t)
-	require.NoError(t, refuseNodelessCommands(schemaSubject, declaring(probeStatus, probeTarget), programAlone()))
-	requireNodeless(t, refuseNodelessCommands(schemaSubject, declaring("show acme-probe"), programAlone()),
+	require.NoError(t, RefuseNodelessCommands(schemaSubject, declaring(probeStatus, probeTarget), ProgramAlone()))
+	requireNodeless(t, RefuseNodelessCommands(schemaSubject, declaring("show acme-probe"), ProgramAlone()),
 		schemaSubject, "show acme-probe")
-	requireNodeless(t, refuseNodelessCommands(schemaSubject, declaring(probeStatus, probeReset), programAlone()),
+	requireNodeless(t, RefuseNodelessCommands(schemaSubject, declaring(probeStatus, probeReset), ProgramAlone()),
 		schemaSubject, probeReset)
-	requireNodeless(t, refuseNodelessCommands(schemaSilent,
-		&rpc.DeclareRegistrationInput{Commands: declared(probeStatus)}, programAlone()), schemaSilent, probeStatus)
+	requireNodeless(t, RefuseNodelessCommands(schemaSilent,
+		&rpc.DeclareRegistrationInput{Commands: declared(probeStatus)}, ProgramAlone()), schemaSilent, probeStatus)
 
-	require.NoError(t, refuseNodelessCommands(schemaSilent,
-		&rpc.DeclareRegistrationInput{Commands: declared("show beta status")}, stage1Site{compiledIn: true}),
+	require.NoError(t, RefuseNodelessCommands(schemaSilent,
+		&rpc.DeclareRegistrationInput{Commands: declared("show beta status")}, Site{CompiledIn: true}),
 		"a compiled-in plugin's commands are judged when ze is built")
 }
 
@@ -375,15 +333,15 @@ func TestSchemalessRefusalNamesTheCommandModules(t *testing.T) {
 func TestDeclaresConfigReadsTheDeclaredModules(t *testing.T) {
 	commandDecl := probeCommandsDecl()
 
-	config, err := DeclaresConfig(schemaSubject, []rpc.SchemaDecl{*schemaSubjectDecl(), commandDecl})
+	definesConfig, err := DeclaresConfig(schemaSubject, []rpc.SchemaDecl{*schemaSubjectDecl(), commandDecl})
 	require.NoError(t, err)
-	assert.True(t, config, "a -conf module and a -cmd module declare config")
+	assert.True(t, definesConfig, "a -conf module and a -cmd module declare config")
 
-	config, err = DeclaresConfig(schemaSubject, []rpc.SchemaDecl{commandDecl})
+	definesConfig, err = DeclaresConfig(schemaSubject, []rpc.SchemaDecl{commandDecl})
 	require.NoError(t, err)
-	assert.False(t, config, "a -cmd module alone declares no config")
+	assert.False(t, definesConfig, "a -cmd module alone declares no config")
 
-	config, err = DeclaresConfig(schemaSubject, []rpc.SchemaDecl{{Module: "acme-monitor-conf"}})
+	definesConfig, err = DeclaresConfig(schemaSubject, []rpc.SchemaDecl{{Module: "acme-monitor-conf"}})
 	require.NoError(t, err)
-	assert.False(t, config, "an entry with no text brings no module")
+	assert.False(t, definesConfig, "an entry with no text brings no module")
 }

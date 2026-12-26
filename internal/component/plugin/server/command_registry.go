@@ -3,8 +3,6 @@
 package server
 
 import (
-	"errors"
-	"fmt"
 	"maps"
 	"strings"
 	"sync"
@@ -12,12 +10,9 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
-	"github.com/ze-software/ze/internal/component/command/grammar"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 )
-
-var errCommandNameCannotBeEmpty = errors.New("command name cannot be empty")
 
 // frozenCommands holds an immutable snapshot of the CommandRegistry's command
 // maps and maxTokens bound. Created by Freeze() after startup, used by
@@ -28,79 +23,9 @@ type frozenCommands struct {
 	maxTokens int
 }
 
-// The canonical closed set of first tokens (verbs) a plugin command may begin
-// with lives in command.Verbs (internal/component/command), the single source of
-// truth shared with the grammar gate (ai/rules/cli.md, evidence.md).
-// validateCommandName below checks against it; adding a verb is a deliberate edit
-// to command.Verbs, not a second list here.
-//
-// Scope: this registration gate applies ONLY to plugin-registered commands
-// (Register). Core builtins are registered through a
-// separate path (AddBuiltin) and are covered instead by the static grammar gate
-// (internal/le/cli/grammar/register.go) walking the YANG command tree.
-//
-// validVerbList returns the sorted, comma-separated list of valid command verbs,
-// derived from the canonical command.Verbs registry (internal/component/command)
-// so there is no second verb list to drift (ai/rules/evidence.md).
-func validVerbList() string {
-	return textbuf.Join(command.VerbList(), ", ")
-}
-
-// validateCommandName checks that a command name is well-formed for dispatch.
-// A name is one or more single-space-separated tokens; each token is ASCII
-// lowercase letters, digits, and interior hyphens. The first token must be a
-// known verb (commandVerbs). Rejecting uppercase, Unicode, repeated whitespace,
-// empty tokens, and unknown verbs prevents command shadowing and ambiguous
-// dispatch keys leaking into every command surface.
-func validateCommandName(name string) error {
-	if name == "" {
-		return errCommandNameCannotBeEmpty
-	}
-	if name != strings.TrimSpace(name) {
-		return fmt.Errorf("command name %q has leading or trailing whitespace", name)
-	}
-	tokens := strings.Split(name, " ")
-	for _, tok := range tokens {
-		if tok == "" {
-			return fmt.Errorf("command name %q contains repeated whitespace", name)
-		}
-		if err := validateCommandToken(name, tok); err != nil {
-			return err
-		}
-	}
-	if !command.IsVerb(tokens[0]) {
-		return fmt.Errorf("command name %q has unknown verb %q (valid verbs: %s)", name, tokens[0], validVerbList())
-	}
-	// The remaining grammar rules (e.g. mutation tokens like add/remove, R7) come
-	// from the shared checker so plugin commands obey the same grammar as the gate.
-	if findings := grammar.CheckName(name); len(findings) > 0 {
-		f := findings[0]
-		return fmt.Errorf("command name %q violates %s: %s", name, f.Rule, f.Message)
-	}
-	return nil
-}
-
-// validateCommandToken checks a single non-empty command token: ASCII lowercase
-// letters, digits, and hyphens only, with no leading or trailing hyphen. name is
-// included for error context.
-func validateCommandToken(name, tok string) error {
-	if tok[0] == '-' || tok[len(tok)-1] == '-' {
-		return fmt.Errorf("command name %q has a token %q with a leading or trailing hyphen", name, tok)
-	}
-	for _, r := range tok {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-':
-			// allowed
-		default:
-			return fmt.Errorf("command name %q contains invalid character %q (only lowercase ASCII letters, digits, hyphens within tokens, and single spaces allowed)", name, string(r))
-		}
-	}
-	return nil
-}
-
 // Default timeouts for plugin commands.
 const (
-	DefaultCommandTimeout = 30 * time.Second
+	DefaultCommandTimeout = stage1.DefaultCommandTimeout
 	CompletionTimeout     = 500 * time.Millisecond
 )
 
@@ -242,11 +167,18 @@ func (r *CommandRegistry) Register(proc *process.Process, defs []CommandDef) []R
 	now := time.Now()
 	maxTok := int(r.maxTokens.Load())
 
+	ownerOf := func(lowerKey string) (string, bool) {
+		if existing, held := r.commands[lowerKey]; held {
+			return existing.Process.Config().Name, true
+		}
+		return "", false
+	}
+
 	for i, def := range defs {
 		key := strings.ToLower(def.Name)
 		results[i].Name = def.Name
 
-		if refusal, owner, refused := commandNameRefusal(def.Name, r.builtins, r.commands); refused {
+		if refusal, owner, refused := stage1.CommandNameRefusal(def.Name, r.builtins, ownerOf); refused {
 			results[i].OK = false
 			results[i].Error = refusal
 			results[i].Owner = owner
@@ -291,44 +223,7 @@ func (r *CommandRegistry) Register(proc *process.Process, defs []CommandDef) []R
 	return results
 }
 
-// commandNameRefusal answers why Register refuses the command name, given the
-// builtin names no plugin may take and the commands registered so far, both
-// keyed by lower-case name, and who holds the name when the refusal is a
-// conflict (another plugin's process name, or CommandOwnerBuiltin). refused is
-// false when Register accepts the name.
-//
-// It is the one rule that decides which declared names reach the dispatcher:
-// Register applies it at Stage 5, and the Stage 1 check command-nodes-served
-// counts only a name it accepts (commandServed), so the check never calls a
-// node served by a name the dispatcher would never route.
-func commandNameRefusal(name string, builtins map[string]bool, commands map[string]*RegisteredCommand) (refusal, owner string, refused bool) {
-	if err := validateCommandName(name); err != nil {
-		return err.Error(), "", true
-	}
-	key := strings.ToLower(name)
-	var text textbuf.Buffer
-	if builtins[key] {
-		return text.Str("conflicts with builtin: ").Str(name).String(), CommandOwnerBuiltin, true
-	}
-	if existing, held := commands[key]; held {
-		holder := existing.Process.Config().Name
-		return text.Str("already registered by process: ").Str(holder).String(), holder, true
-	}
-	return "", "", false
-}
-
-// commandRouting is what decides, beside one plugin's own declaration, which
-// plugin a command line reaches: the builtin names no plugin may take, and the
-// commands other plugins registered, both keyed by lower-case name. The daemon
-// reads it from its registry (CommandRegistry.routingBeside); a checker that
-// runs one program in isolation holds no daemon, and judges with none of either
-// (programAlone).
-type commandRouting struct {
-	builtins map[string]bool
-	commands map[string]*RegisteredCommand
-}
-
-// routingBeside answers what the registry holds now beside the plugin named
+// RoutingBeside answers what the registry holds now beside the plugin named
 // name: every builtin name, and the commands of every other plugin. At Stage 1
 // that is the commands of the plugins that reached Stage 5 before this one, in
 // an earlier tier or before this plugin was started again; a plugin of the same
@@ -336,18 +231,19 @@ type commandRouting struct {
 // declares is not seen here. The plugin's own commands are left out: a plugin
 // started again registers them again at its own Stage 5. Safe for concurrent
 // use: the answer is a copy.
-func (r *CommandRegistry) routingBeside(name string) commandRouting {
+func (r *CommandRegistry) RoutingBeside(name string) stage1.CommandRouting {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	routing := commandRouting{
-		builtins: maps.Clone(r.builtins),
-		commands: make(map[string]*RegisteredCommand, len(r.commands)),
+	routing := stage1.CommandRouting{
+		Builtins: maps.Clone(r.builtins),
+		Commands: make(map[string]string, len(r.commands)),
 	}
 	for key, cmd := range r.commands {
-		if cmd.Process.Config().Name == name {
+		holder := cmd.Process.Config().Name
+		if holder == name {
 			continue
 		}
-		routing.commands[key] = cmd
+		routing.Commands[key] = holder
 	}
 	return routing
 }

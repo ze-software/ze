@@ -27,6 +27,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/hub/yang" // registers the owner of environment
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -227,7 +228,7 @@ func sortedChildren(node *command.Node) []string {
 // the registry would otherwise publish no documented RPC, and `ze help ai`
 // and the MCP ze_reference tool would answer with a shorter list and no
 // reason.
-func SchemaRegistry() (*pluginserver.SchemaRegistry, error) {
+func SchemaRegistry() (*stage1.SchemaRegistry, error) {
 	loader, err := loadSchema()
 	if err != nil {
 		return nil, err
@@ -238,12 +239,12 @@ func SchemaRegistry() (*pluginserver.SchemaRegistry, error) {
 // schemaRegistryFrom registers the rpcs the loader publishes. Each rpc is
 // published under the method of the command node that points at it; the
 // plugin IPC protocol is not an operator method and stays out.
-func schemaRegistryFrom(resolved *yang.Resolved) (*pluginserver.SchemaRegistry, error) {
+func schemaRegistryFrom(resolved *yang.Resolved) (*stage1.SchemaRegistry, error) {
 	pub, err := yang.PublishedRPCs(resolved)
 	if err != nil {
 		return nil, fmt.Errorf("YANG rpc publication: %w", err)
 	}
-	schemaReg := pluginserver.NewSchemaRegistry()
+	schemaReg := stage1.NewSchemaRegistry()
 	if err := schemaReg.RegisterRPCs(pub.Commands); err != nil {
 		return nil, fmt.Errorf("YANG rpc registration: %w", err)
 	}

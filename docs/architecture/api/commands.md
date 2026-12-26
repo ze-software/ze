@@ -1692,7 +1692,7 @@ Every interactive registration requires `oneShot` to be `InteractiveOneShotBound
 
 <!-- source: internal/component/plugin/server/interactive.go -- InteractiveOneShotForm, InteractiveOneShotBounded, RegisterInteractiveHandler, RegisterPluginInteractiveHandler, validateInteractiveOneShot, SessionManager, SessionManager.Open -->
 <!-- source: internal/component/plugin/server/interactive_plugin.go -- RegisterPluginInteractiveProxy, SessionManager.RegisterDynamicPluginInteractive, SessionManager.UnregisterDynamicPluginInteractive, SessionManager.EndPluginSessions -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- validateInteractiveDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateInteractiveDecls -->
 
 #### Derived bounded one-shot run
 
@@ -5363,7 +5363,7 @@ blank one, and of each container on the way to one that no module compiled
 into ze also declares, and it holds the node texts to the bounds of the Stage 1
 texts (`refuseUnsummarizedCommandNodes`). `ze show plugin conformance run`
 reports the same verdict in its `help-texts` row.
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseUnsummarizedCommandNodes -->
 <!-- source: internal/component/config/yang/join_command.go -- CommandHelpNodes -->
 <!-- source: internal/le/doc/yangcontract/helpshape.go -- ruleMissingSummary -->
 
@@ -5406,7 +5406,7 @@ holds an external plugin's node texts to are in
 `docs/architecture/api/process-protocol.md`.
 <!-- source: internal/component/plugin/server/command_registry.go -- Register, Complete -->
 <!-- source: internal/component/command/node.go -- MergeCommandPaths -->
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseUnsummarizedCommandNodes -->
 
 For builtins and plugin commands, `command help "<name>"` returns the
 summary under `short-help` and the explanation under `description`.
@@ -5486,7 +5486,7 @@ name alone. The selected candidate's summary is on message line 2, whole
 (`docs/architecture/cli/error-surface.md`).
 
 <!-- source: internal/component/command/help.go -- HelpEntries, describeChildren -->
-<!-- source: internal/component/plugin/server/schema.go -- RegisteredRPC, RegisterRPCs -->
+<!-- source: internal/component/plugin/stage1/schema.go -- RegisteredRPC, RegisterRPCs -->
 <!-- source: internal/component/aihelp/aihelp.go -- RPC, Build -->
 <!-- source: internal/core/helpfmt/helpfmt.go -- Page, (*Page).WriteTo -->
 <!-- source: internal/plugins/help/help_command.go -- commandEntry, catalogAnswer, drawCatalog, printCommandTable, printCommandVerbose -->
@@ -5556,7 +5556,7 @@ converts into a `ProtocolProvider` and registers under the plugin's name with
 Declaration (Stage 1)").
 <!-- source: internal/component/command/command_scope.go -- declaredSelector, SelectByFirstAccepting, RedirectEntriesFromDecls, PluginCommandDeclarationsFromDecls -->
 <!-- source: internal/component/command/instance_line.go -- RegisterInstanceCommand, AnswersInInstance -->
-<!-- source: internal/component/plugin/server/stage1_providers.go -- protocolProviderFromDecl, registerPluginProtocolProviders -->
+<!-- source: internal/component/plugin/stage1/stage1_providers.go -- ProtocolProviderFromDecl, RegisterPluginProtocolProviders -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices -->
 
 The flags typed after a command are declared in the one flag registry, the
@@ -6795,7 +6795,7 @@ Two rules govern what such an entry carries.
   and how to type its arguments. The `grammar` tokens distinguish literal
   keywords from values. Stage 1 refuses a plugin command that has no node.
 <!-- source: internal/component/command/usage.go -- Usage, UsageLine -->
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseNodelessCommands -->
 
 <!-- source: internal/component/command/declared.go -- DeclaredForCommand -->
 <!-- source: internal/component/plugin/registry/registry.go -- Registration.Commands -->

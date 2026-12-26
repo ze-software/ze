@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -418,7 +419,7 @@ func TestDrainRoundBudgetMax(t *testing.T) {
 // ceiling is refused, naming the plugin, the budget and the ceiling; the
 // ceiling itself is accepted.
 func TestDrainBudgetAboveCeilingRefused(t *testing.T) {
-	err := validateDrainDecl("p1", rpc.DrainCeilingSeconds+1, true)
+	err := stage1.ValidateDrainDecl("p1", rpc.DrainCeilingSeconds+1, true)
 	if err == nil {
 		t.Fatal("a budget above the ceiling was accepted")
 	}
@@ -426,10 +427,10 @@ func TestDrainBudgetAboveCeilingRefused(t *testing.T) {
 	if err.Error() != want {
 		t.Fatalf("refusal %q, want %q", err, want)
 	}
-	if err := validateDrainDecl("p1", rpc.DrainCeilingSeconds, true); err != nil {
+	if err := stage1.ValidateDrainDecl("p1", rpc.DrainCeilingSeconds, true); err != nil {
 		t.Fatalf("the ceiling itself was refused: %v", err)
 	}
-	if err := validateDrainDecl("p1", -1, true); err == nil {
+	if err := stage1.ValidateDrainDecl("p1", -1, true); err == nil {
 		t.Fatal("a negative budget was accepted")
 	}
 }
@@ -437,7 +438,7 @@ func TestDrainBudgetAboveCeilingRefused(t *testing.T) {
 // TestDrainBudgetWithoutHandlerRefused proves AC-4's second half: a budget
 // with no drain handler is refused; no budget needs no handler.
 func TestDrainBudgetWithoutHandlerRefused(t *testing.T) {
-	err := validateDrainDecl("p2", 5, false)
+	err := stage1.ValidateDrainDecl("p2", 5, false)
 	if err == nil {
 		t.Fatal("a budget with no handler was accepted")
 	}
@@ -445,7 +446,7 @@ func TestDrainBudgetWithoutHandlerRefused(t *testing.T) {
 	if err.Error() != want {
 		t.Fatalf("refusal %q, want %q", err, want)
 	}
-	if err := validateDrainDecl("p2", 0, false); err != nil {
+	if err := stage1.ValidateDrainDecl("p2", 0, false); err != nil {
 		t.Fatalf("no budget and no handler was refused: %v", err)
 	}
 }

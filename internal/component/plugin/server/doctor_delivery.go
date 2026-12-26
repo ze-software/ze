@@ -29,10 +29,6 @@ import (
 // serverRecordMax bounds each server-side doctor record list.
 const serverRecordMax = 16
 
-// CommandOwnerBuiltin is the owner a refusal names when the name is a
-// builtin command.
-const CommandOwnerBuiltin = "builtin"
-
 // registerProcessCommands registers the commands a plugin declared, and
 // records each refusal on the plugin's process, naming
 // the owner of a name already held, for the doctor (AC-13). Each command is

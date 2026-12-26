@@ -1,4 +1,4 @@
-package server
+package stage1
 
 import (
 	"context"
@@ -25,9 +25,8 @@ type refusedDeclaration struct {
 	absent []string
 }
 
-// refusedDeclarations are the declarations both decoder entries refuse. Each
-// declares protocol version 1, so the refusal is the decoder's and never the
-// version check's.
+// refusedDeclarations are the declarations the decoder refuses. Each declares
+// protocol version 1, so the refusal is the decoder's and never the version check's.
 var refusedDeclarations = []refusedDeclaration{
 	{
 		name:   "a former top-level key",
@@ -48,11 +47,6 @@ var refusedDeclarations = []refusedDeclaration{
 		},
 	},
 	{
-		// Ze cannot start one copy of a plugin for each network instance yet.
-		// A plugin that asks for it is refused, and never runs as if it had
-		// not asked. MUTATION: a field of rpc.DeclareRegistrationInput with
-		// this key turns the case red. The commit that adds the field replaces
-		// the case.
 		name:   "one copy for each network instance",
 		params: `{"protocol-version":1,"per-instance":true}`,
 		want: []string{
@@ -126,8 +120,6 @@ var refusedDeclarations = []refusedDeclaration{
 		absent: []string{"retired key", "-cmd module"},
 	},
 	{
-		// AC-119: the member that declared a command's former spellings is
-		// deleted, so the strict decode refuses it as any unknown key.
 		name:   "former command key retired-spellings",
 		params: `{"protocol-version":1,"commands":[{"name":"show x","retired-spellings":[{"pattern":"old","why":"gone","fix":"show x"}]}]}`,
 		want: []string{
@@ -139,7 +131,6 @@ var refusedDeclarations = []refusedDeclaration{
 		absent: []string{"retired key", "-cmd module"},
 	},
 	{
-		// AC-119: the deprecated-command-alias member is deleted whole.
 		name:   "former command key deprecated-names",
 		params: `{"protocol-version":1,"commands":[{"name":"show x","deprecated-names":["show old-x"]}]}`,
 		want: []string{
@@ -150,59 +141,6 @@ var refusedDeclarations = []refusedDeclaration{
 		},
 		absent: []string{"retired key", "-cmd module", "show old-x"},
 	},
-}
-
-// TestStage1HandshakeRefusesUndecodableDeclaration proves the startup
-// handshake refuses a declaration that carries a key ze does not know, a
-// former key ("schema") among them: the handshake fails with the operator
-// error naming the plugin and the fix, the plugin reads that same text as its
-// Stage 1 answer, and no stage hook runs, so the sink publishes no module.
-//
-// Method: a real PluginConn over a pipe, the plugin end sending the raw JSON
-// a plugin in another language would write.
-func TestStage1HandshakeRefusesUndecodableDeclaration(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range refusedDeclarations {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			engineConn, pluginMux := newDriverPipe(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-
-			callErr := make(chan error, 1)
-			go func() {
-				_, err := pluginMux.CallRPC(ctx, rpc.MethodDeclareRegistration, json.RawMessage(tc.params))
-				callErr <- err
-			}()
-
-			sink := &recordingSink{pc: engineConn}
-			err := runStartupHandshake(ctx, sink)
-			require.Error(t, err)
-			_, refused := errors.AsType[*opererr.Error](err)
-			assert.True(t, refused, "the refusal is an operator error, got %T: %v", err, err)
-			assert.Contains(t, err.Error(), `plugin "widget"`)
-			for _, want := range tc.want {
-				assert.Contains(t, err.Error(), want)
-			}
-			for _, absent := range tc.absent {
-				assert.NotContains(t, err.Error(), absent, "the refusal names no replacement")
-			}
-			assert.NotContains(t, err.Error(), "declared no protocol version", "the decoder refuses it, not the version check")
-
-			select {
-			case answerErr := <-callErr:
-				require.Error(t, answerErr, "the plugin's Stage 1 call is answered with the refusal")
-				for _, want := range tc.want {
-					assert.Contains(t, answerErr.Error(), want, "the plugin reads the operator's text")
-				}
-			case <-time.After(2 * time.Second):
-				t.Fatal("the plugin did not receive the refusal")
-			}
-			assert.Equal(t, []string{"Conn"}, sink.order, "the refusal is the only answer: OnRegistration never runs, so no module is published")
-		})
-	}
 }
 
 // TestEarlyStage1RefusesUndecodableDeclaration proves the early read at

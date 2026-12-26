@@ -11,27 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 var errResolverCacheNoProcessManager = errors.New("resolver-cache-clear: no process manager")
-
-// validateResolverCacheDecls refuses a Stage 1 declaration naming a resolver
-// cache ze does not have, or one cache twice.
-func validateResolverCacheDecls(name string, caches []string) error {
-	for i, cache := range caches {
-		if !rpc.KnownResolverCache(cache) {
-			return fmt.Errorf("plugin %q declares resolver cache %q, which ze does not have: declare one of %s",
-				name, cache, strings.Join(rpc.ResolverCacheNames(), ", "))
-		}
-		if slices.Contains(caches[:i], cache) {
-			return fmt.Errorf("plugin %q declares resolver cache %q twice: declare each cache once", name, cache)
-		}
-	}
-	return nil
-}
 
 // ResolverCacheOwners returns, sorted, the names of the plugins currently at
 // plugin.StageRunning that declared cache at Stage 1. Processes still in their

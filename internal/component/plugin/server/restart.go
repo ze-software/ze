@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -103,7 +104,7 @@ var errRestartHandshakeLate = errors.New("the new process did not finish its sta
 func restartHandshakeBound(proc *process.Process) time.Duration {
 	stage := proc.Config().StageTimeout
 	if stage == 0 {
-		stage = stageTimeoutFromEnv()
+		stage = stage1.StageTimeoutFromEnv()
 	}
 	return restartHandshakeStages * stage
 }

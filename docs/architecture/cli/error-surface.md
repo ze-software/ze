@@ -138,7 +138,7 @@ this tree. Stage 1 checks the `ze:help` summaries in command modules an external
 plugin sends. The renderer also keeps the feedback on one row.
 
 <!-- source: internal/component/cli/model_render.go -- messageLines, feedbackLine, warningText, oneRow -->
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseNodeHelp -->
 
 ## What this rule does not say
 

@@ -1,4 +1,4 @@
-package server
+package stage1
 
 import (
 	"errors"
@@ -10,7 +10,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -119,7 +118,7 @@ func TestStage1RefusesChangedDeclaration(t *testing.T) {
 			if tc.schema != nil {
 				schemas = []rpc.SchemaDecl{*tc.schema}
 			}
-			err := refuseChangedSchema(externalBlock(tc.plugin), schemas)
+			err := RefuseChangedSchema(externalBlock(tc.plugin), schemas)
 			require.Error(t, err, "a changed declaration was accepted")
 			refusal, operator := errors.AsType[*opererr.Error](err)
 			require.True(t, operator, "the refusal is no operator error: %v", err)
@@ -155,7 +154,6 @@ func schemaProbeDecl() rpc.SchemaDecl {
 
 // publishTwoModules makes the process one that booted with schemaSubject
 // declaring two modules, in the order schemaSubjectDecl then schemaProbeDecl.
-// It MUST run before the test builds a plugin server.
 func publishTwoModules(t *testing.T) []yang.ExternalModule {
 	t.Helper()
 	t.Cleanup(yang.ResetPublishedModulesForTest())
@@ -173,7 +171,7 @@ func publishTwoModules(t *testing.T) []yang.ExternalModule {
 // judge a restart that drops one and a restart that renames one, and read the
 // operator error each answers.
 //
-// VALIDATES: the two refusals schemaDifference holds only for a set of
+// VALIDATES: the two refusals SchemaDifference holds only for a set of
 // modules: a published module the plugin no longer declares, and a module
 // declared now beside the published ones that it did not declare at start.
 // Each names the plugin, the module and the restart of ze, and leaves the
@@ -198,7 +196,7 @@ func TestStage1RefusesChangedModuleSet(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			published := publishTwoModules(t)
 
-			err := refuseChangedSchema(externalBlock(schemaSubject), tc.schemas)
+			err := RefuseChangedSchema(externalBlock(schemaSubject), tc.schemas)
 			require.Error(t, err, "a changed module set was accepted")
 			refusal, operator := errors.AsType[*opererr.Error](err)
 			require.True(t, operator, "the refusal is no operator error: %v", err)
@@ -222,7 +220,7 @@ func TestStage1RefusesChangedModuleSet(t *testing.T) {
 // declares the same schema. Method: publish two modules, then judge the same
 // two modules in the order they were published and reversed.
 //
-// VALIDATES: what schemaDifference promises: each declared module is the
+// VALIDATES: what SchemaDifference promises: each declared module is the
 // published one of its name, and each published module is declared, whatever
 // the order of the list.
 // PREVENTS: a plugin refused at restart because its runtime built the list in
@@ -230,9 +228,9 @@ func TestStage1RefusesChangedModuleSet(t *testing.T) {
 func TestStage1ModuleSetOrderDoesNotMatter(t *testing.T) {
 	publishTwoModules(t)
 
-	require.NoError(t, refuseChangedSchema(externalBlock(schemaSubject),
+	require.NoError(t, RefuseChangedSchema(externalBlock(schemaSubject),
 		[]rpc.SchemaDecl{*schemaSubjectDecl(), schemaProbeDecl()}))
-	require.NoError(t, refuseChangedSchema(externalBlock(schemaSubject),
+	require.NoError(t, RefuseChangedSchema(externalBlock(schemaSubject),
 		[]rpc.SchemaDecl{schemaProbeDecl(), *schemaSubjectDecl()}))
 
 	_, raised := schemaChangedWarning(schemaSubject)
@@ -252,14 +250,14 @@ func TestStage1ModuleSetOrderDoesNotMatter(t *testing.T) {
 func TestStage1AcceptsUnchangedDeclaration(t *testing.T) {
 	publishSchemaSubject(t)
 
-	require.NoError(t, refuseChangedSchema(externalBlock(schemaSubject), []rpc.SchemaDecl{*schemaSubjectDecl()}))
-	require.NoError(t, refuseChangedSchema(externalBlock(schemaSilent), nil))
-	require.NoError(t, refuseChangedSchema(externalBlock(schemaSilent), []rpc.SchemaDecl{{Module: "beta-conf"}}))
+	require.NoError(t, RefuseChangedSchema(externalBlock(schemaSubject), []rpc.SchemaDecl{*schemaSubjectDecl()}))
+	require.NoError(t, RefuseChangedSchema(externalBlock(schemaSilent), nil))
+	require.NoError(t, RefuseChangedSchema(externalBlock(schemaSilent), []rpc.SchemaDecl{{Module: "beta-conf"}}))
 
 	compiledIn := plugin.PluginConfig{Name: schemaSubject, Internal: true, Run: schemaSubject}
 	changed := schemaSubjectDecl()
 	changed.YANGText += "\n"
-	require.NoError(t, refuseChangedSchema(compiledIn, []rpc.SchemaDecl{*changed}))
+	require.NoError(t, RefuseChangedSchema(compiledIn, []rpc.SchemaDecl{*changed}))
 
 	_, raised := schemaChangedWarning(schemaSubject)
 	assert.False(t, raised, "an accepted declaration raised the warning")
@@ -275,11 +273,11 @@ func TestStage1AcceptsUnchangedDeclaration(t *testing.T) {
 func TestStage1UnchangedDeclarationClearsTheWarning(t *testing.T) {
 	publishSchemaSubject(t)
 
-	require.Error(t, refuseChangedSchema(externalBlock(schemaSubject), nil))
+	require.Error(t, RefuseChangedSchema(externalBlock(schemaSubject), nil))
 	_, raised := schemaChangedWarning(schemaSubject)
 	require.True(t, raised)
 
-	require.NoError(t, refuseChangedSchema(externalBlock(schemaSubject), []rpc.SchemaDecl{*schemaSubjectDecl()}))
+	require.NoError(t, RefuseChangedSchema(externalBlock(schemaSubject), []rpc.SchemaDecl{*schemaSubjectDecl()}))
 	_, raised = schemaChangedWarning(schemaSubject)
 	assert.False(t, raised, "the warning outlived the declaration that ended it")
 }
@@ -297,29 +295,5 @@ func TestStage1SchemaCheckNeedsAPublishedSet(t *testing.T) {
 
 	_, fixed := yang.PublishedExternalModules()
 	require.False(t, fixed)
-	require.NoError(t, refuseChangedSchema(externalBlock(schemaSubject), []rpc.SchemaDecl{*schemaSubjectDecl()}))
-}
-
-// TestOnRegistrationRefusesChangedSchema: the comparison is reached by the
-// Stage 1 of a real sink. Method: publish, build a server, and hand the
-// sink's onRegistration a declaration with another module text.
-//
-// VALIDATES: the schema-unchanged entry of the Stage 1 table runs in
-// onRegistration and its refusal is the answer the plugin reads.
-// PREVENTS: the comparison existing with no caller in the handshake.
-func TestOnRegistrationRefusesChangedSchema(t *testing.T) {
-	publishSchemaSubject(t)
-	s, _ := newLifecycleStartupServer(t)
-	sink := &engineStartupSink{s: s, proc: process.NewProcess(externalBlock(schemaSubject))}
-
-	declaration := validStage1Declaration()
-	declaration.Schemas = []rpc.SchemaDecl{*schemaSubjectDecl()}
-	declaration.Schemas[0].YANGText += "\n"
-
-	err := sink.onRegistration(declaration)
-	require.Error(t, err)
-	refusal, operator := errors.AsType[*opererr.Error](err)
-	require.True(t, operator, "onRegistration answered another refusal: %v", err)
-	assert.Contains(t, refusal.Problem(), `plugin "acme" was started again with other YANG modules`)
-	assert.Equal(t, "restart ze", refusal.Fix())
+	require.NoError(t, RefuseChangedSchema(externalBlock(schemaSubject), []rpc.SchemaDecl{*schemaSubjectDecl()}))
 }

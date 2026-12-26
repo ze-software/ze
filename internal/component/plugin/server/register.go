@@ -11,6 +11,7 @@ package server
 
 import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -19,11 +20,8 @@ import (
 // docs/architecture/doctor-and-health-checks.md, "Event codes"): a payload or
 // state only a defect produces, a refused plugin request, an answer or a
 // queue that never reached its plugin, a config parent left behind, a
-// configuration reload the server refused, a restarted external
-// plugin whose YANG modules are not the ones ze started with
-// (stage1_schema.go), an external plugin that gave boot no config schema and a
-// module boot refused at the join (external_schema_report.go), and an external
-// plugin's connect-back refused by the acceptor the server starts (plugin/ipc
+// configuration reload the server refused, and an external plugin's
+// connect-back refused by the acceptor the server starts (plugin/ipc
 // tls.go; ipc cannot import diagnostic without a cycle).
 var serverEventCodes = []diagnostic.EventCode{
 	{Code: ipc.ConnectBackRefusedCode},
@@ -34,9 +32,6 @@ var serverEventCodes = []diagnostic.EventCode{
 	{Code: CodeDoctorCommandEnsureRollbackFailed},
 	{Code: CodeDoctorCommandHandlerHung},
 	{Code: CodeDoctorConfigReloadRefused},
-	{Code: CodeDoctorPluginSchemaChanged},
-	{Code: CodeDoctorPluginSchemaUndeclared},
-	{Code: CodeDoctorPluginSchemaRefused},
 	{Code: diagnostic.CodeDoctorBuildRegistrationUnheld},
 }
 
@@ -50,6 +45,6 @@ func init() {
 	// A plugin's proxy enrichers and their doctor failures go with its process.
 	RegisterPluginCleanup(func(name string) { unregisterProxyEnrichers(name) })
 	// The config roots an external plugin declared stop counting as delivered
-	// when its process ends (external_roots.go).
-	RegisterPluginCleanup(func(name string) { forgetExternalConfigRoots(name) })
+	// when its process ends (../stage1/external_roots.go).
+	RegisterPluginCleanup(func(name string) { stage1.ForgetExternalConfigRoots(name) })
 }

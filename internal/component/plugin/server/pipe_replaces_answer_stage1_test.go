@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -41,7 +42,7 @@ func TestPluginPipeDeclReplacesAnswer(t *testing.T) {
 	require.Len(t, input.Pipes, 2)
 	assert.True(t, input.Pipes[0].ReplacesAnswer)
 
-	require.NoError(t, validatePipeDecls(input.Pipes, input.Commands))
+	require.NoError(t, stage1.ValidatePipeDecls(input.Pipes, input.Commands))
 	require.NoError(t, stage1PipeAliasVerdict(owner, input.Commands, input.Pipes))
 	require.NoError(t, registerPluginPipes(owner, input.Pipes, input.Commands))
 
@@ -63,7 +64,7 @@ func TestPluginPipeDeclReplacesAnswer(t *testing.T) {
 	commands := []rpc.CommandDecl{{Name: path}}
 	t.Run("an alias carrying the mark is refused", func(t *testing.T) {
 		pipes := []rpc.PipeDecl{{Command: path, Name: "brief", Expansion: "table", ReplacesAnswer: true}}
-		err := validatePipeDecls(pipes, commands)
+		err := stage1.ValidatePipeDecls(pipes, commands)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "replaces-answer")
 	})
@@ -81,7 +82,7 @@ func TestPluginPipeDeclReplacesAnswer(t *testing.T) {
 			refused.Command = refusedPath
 			pipes := []rpc.PipeDecl{refused}
 			refusedCommands := []rpc.CommandDecl{{Name: refusedPath}}
-			require.NoError(t, validatePipeDecls(pipes, refusedCommands))
+			require.NoError(t, stage1.ValidatePipeDecls(pipes, refusedCommands))
 			err := registerPluginPipes(refusedOwner, pipes, refusedCommands)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "replaces")

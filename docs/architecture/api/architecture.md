@@ -2464,7 +2464,7 @@ CLI: when `ze_gnmi` is compiled in, `show gnmi` returns server status (`enabled`
 | `internal/component/plugin/server/rpc_register.go` | Built-in RPC registration |
 | `internal/component/plugin/server/events.go` | Event and NLRI routing |
 | `internal/component/plugin/server/session.go` | Session handlers (ready, ping, bye) |
-| `internal/component/plugin/server/schema.go` | SchemaRegistry (YANG RPC/notification indexing) |
+| `internal/component/plugin/stage1/schema.go` | SchemaRegistry (YANG RPC/notification indexing) |
 | `internal/component/plugin/ipc/rpc.go` | Engine-side PluginConn wrapper |
 | `internal/component/plugin/ipc/tls.go` | External TLS connect-back transport |
 | `internal/component/plugin/registry/registry.go` | Compile-time plugin registry |

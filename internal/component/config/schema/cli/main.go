@@ -14,7 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/suggest"
@@ -318,7 +318,7 @@ func printSchemaTable(header, kind string, entries []schemaEntry) {
 
 // cmdMethods lists RPCs from YANG API modules.
 func cmdMethods(args, plugins []string) int {
-	return cmdListSchema(args, plugins, "methods", "RPC", "Method", func(reg *pluginserver.SchemaRegistry, module string) []schemaEntry {
+	return cmdListSchema(args, plugins, "methods", "RPC", "Method", func(reg *stage1.SchemaRegistry, module string) []schemaEntry {
 		rpcs := reg.ListRPCs(module)
 		entries := make([]schemaEntry, len(rpcs))
 		for i, rpc := range rpcs {
@@ -330,7 +330,7 @@ func cmdMethods(args, plugins []string) int {
 
 // cmdEvents lists notifications from YANG API modules.
 func cmdEvents(args, plugins []string) int {
-	return cmdListSchema(args, plugins, "events", "notification", "Event", func(reg *pluginserver.SchemaRegistry, module string) []schemaEntry {
+	return cmdListSchema(args, plugins, "events", "notification", "Event", func(reg *stage1.SchemaRegistry, module string) []schemaEntry {
 		notifs := reg.ListNotifications(module)
 		entries := make([]schemaEntry, len(notifs))
 		for i, notif := range notifs {
@@ -347,7 +347,7 @@ func cmdListSchema(
 	subcommand string,
 	kind string,
 	header string,
-	listFn func(*pluginserver.SchemaRegistry, string) []schemaEntry,
+	listFn func(*stage1.SchemaRegistry, string) []schemaEntry,
 ) int {
 	positional, err := commandArguments(subcommand, "one module name", args, 1)
 	if err != nil {
@@ -376,7 +376,7 @@ func cmdListSchema(
 }
 
 // loadAPIRPCs registers operation metadata from the checked schema.
-func loadAPIRPCs(registry *pluginserver.SchemaRegistry, schema *yang.Resolved) error {
+func loadAPIRPCs(registry *stage1.SchemaRegistry, schema *yang.Resolved) error {
 	// Each rpc is published under the method of the command node that points
 	// at it (yang.PublishedRPCs). A notification declares its own event name.
 	pub, err := yang.PublishedRPCs(schema)
@@ -401,12 +401,12 @@ func loadAPIRPCs(registry *pluginserver.SchemaRegistry, schema *yang.Resolved) e
 // buildSchemaRegistry builds a registry with all available YANG schemas.
 // Loads ze-bgp, internal plugins, and optionally external plugins.
 // Also loads API YANG modules for RPC/notification indexing.
-func buildSchemaRegistry(extPlugins []string) (*pluginserver.SchemaRegistry, error) {
+func buildSchemaRegistry(extPlugins []string) (*stage1.SchemaRegistry, error) {
 	schema, err := yang.DefaultLoader()
 	if err != nil {
 		return nil, fmt.Errorf("resolve YANG: %w", err)
 	}
-	registry := pluginserver.NewSchemaRegistry()
+	registry := stage1.NewSchemaRegistry()
 	loaded := make(map[string]bool)
 
 	// Register ze-bgp schema first (base module) - it provides config, doesn't want it.
@@ -462,7 +462,7 @@ func buildSchemaRegistry(extPlugins []string) (*pluginserver.SchemaRegistry, err
 	// any: it joined them once, at start, and this reads that set and never
 	// the plugin again. A command with no daemon holds none.
 	published, _ := yang.PublishedExternalModules()
-	wanted := pluginserver.ExternalConfigRoots()
+	wanted := stage1.ExternalConfigRoots()
 	for _, module := range published {
 		if err := registerPublishedYANG(registry, schema, module, wanted[module.Plugin], loaded); err != nil {
 			return nil, fmt.Errorf("register the module of plugin %s: %w", module.Plugin, err)
@@ -494,7 +494,7 @@ func moduleImports(module *model.Module) []string {
 
 // registerYANG registers a linked internal module and preserves its handlers
 // and claimed configuration roots.
-func registerYANG(registry *pluginserver.SchemaRegistry, schema *yang.Resolved, module *model.Module, pluginName string, handlers, wantsConfig []string, loaded map[string]bool) error {
+func registerYANG(registry *stage1.SchemaRegistry, schema *yang.Resolved, module *model.Module, pluginName string, handlers, wantsConfig []string, loaded map[string]bool) error {
 	if module == nil {
 		return fmt.Errorf("plugin %s has no linked YANG module", pluginName)
 	}
@@ -544,7 +544,7 @@ func registerYANG(registry *pluginserver.SchemaRegistry, schema *yang.Resolved, 
 		}
 	}
 
-	return registry.Register(&pluginserver.Schema{
+	return registry.Register(&stage1.Schema{
 		Module:      module.Name,
 		Namespace:   yang.FormatNamespace(module.Namespace),
 		Yang:        module.SourceText(),
@@ -556,7 +556,7 @@ func registerYANG(registry *pluginserver.SchemaRegistry, schema *yang.Resolved, 
 }
 
 // tryAutoLoadInternal adds the linked module that supplies an import.
-func tryAutoLoadInternal(registry *pluginserver.SchemaRegistry, schema *yang.Resolved, moduleName string, loaded map[string]bool) bool {
+func tryAutoLoadInternal(registry *stage1.SchemaRegistry, schema *yang.Resolved, moduleName string, loaded map[string]bool) bool {
 	if _, err := registry.GetByModule(moduleName); err == nil {
 		loaded[moduleName] = true
 		return true
@@ -576,7 +576,7 @@ func tryAutoLoadInternal(registry *pluginserver.SchemaRegistry, schema *yang.Res
 }
 
 // registerInternalYANG registers an imported linked module.
-func registerInternalYANG(registry *pluginserver.SchemaRegistry, module *model.Module, handlers []string, pluginID string, loaded map[string]bool) error {
+func registerInternalYANG(registry *stage1.SchemaRegistry, module *model.Module, handlers []string, pluginID string, loaded map[string]bool) error {
 	if handlers == nil {
 		handlers = []string{}
 	}
@@ -594,7 +594,7 @@ func registerInternalYANG(registry *pluginserver.SchemaRegistry, module *model.M
 		wantsConfig = plugin.GetInternalPluginWantsConfig(pluginName)
 	}
 
-	if err := registry.Register(&pluginserver.Schema{
+	if err := registry.Register(&stage1.Schema{
 		Module:      module.Name,
 		Namespace:   yang.FormatNamespace(module.Namespace),
 		Yang:        module.SourceText(),
@@ -661,7 +661,7 @@ func getPluginYANG(pluginSpec string) (*model.Module, string, error) {
 // ze started, with wantsConfig the config roots that plugin declared it
 // wants. The join that published the module already resolved its imports
 // against the whole module set (yang.Join), so none is checked again here.
-func registerPublishedYANG(registry *pluginserver.SchemaRegistry, schema *yang.Resolved, module yang.ExternalModule, wantsConfig []string, loaded map[string]bool) error {
+func registerPublishedYANG(registry *stage1.SchemaRegistry, schema *yang.Resolved, module yang.ExternalModule, wantsConfig []string, loaded map[string]bool) error {
 	linked, held := schema.Module(module.Module)
 	if !held {
 		return fmt.Errorf("published module %s has no linked schema", module.Module)
@@ -672,7 +672,7 @@ func registerPublishedYANG(registry *pluginserver.SchemaRegistry, schema *yang.R
 			displayImports = append(displayImports, imp)
 		}
 	}
-	if err := registry.Register(&pluginserver.Schema{
+	if err := registry.Register(&stage1.Schema{
 		Module:      linked.Name,
 		Namespace:   yang.FormatNamespace(linked.Namespace),
 		Yang:        linked.SourceText(),
@@ -744,7 +744,7 @@ func externalNotShown(plugins []string) *opererr.Error {
 // shows nothing of (writeExternalNotShown). Every `ze schema` command that
 // answers from the registry builds it here; a command the daemon serves names
 // no plugin and calls buildSchemaRegistry.
-func commandLineRegistry(plugins []string) (*pluginserver.SchemaRegistry, error) {
+func commandLineRegistry(plugins []string) (*stage1.SchemaRegistry, error) {
 	registry, err := buildSchemaRegistry(plugins)
 	if err != nil {
 		return nil, err

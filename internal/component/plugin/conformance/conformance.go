@@ -6,7 +6,7 @@
 // way docs/plugin-development/protocol.md says a plugin behaves. It starts
 // the program in declare mode, the one fork Ze already makes for `show plugin
 // declarations`, and judges what the program wrote with the daemon's own
-// Stage 1 check table (plugin/server, JudgeDeclaration).
+// Stage 1 check table (plugin/stage1, JudgeDeclaration).
 //
 // A report holds one row for each check. A behavior this version does not
 // judge is a row too, with the verdict not-judged, so a report with no failed
@@ -26,7 +26,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 )
 
 // Verdict is what one row says about one check.
@@ -210,7 +210,7 @@ func Run(ctx context.Context, target Target, budget time.Duration) (Report, erro
 	}
 	// The judge is called for a program that declared nothing too: its check
 	// names are what the rows of an unread declaration are listed under.
-	evidence.Judgement = server.JudgeDeclaration(target.Name, &evidence.Query.Declaration)
+	evidence.Judgement = stage1.JudgeDeclaration(target.Name, &evidence.Query.Declaration)
 
 	report := Report{Plugin: target.Name, Run: target.Run, Verdict: VerdictPass}
 	for _, check := range registered() {

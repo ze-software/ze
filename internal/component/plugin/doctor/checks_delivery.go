@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -94,7 +95,7 @@ func commandRefusalRow(name string, refusal *process.CommandRefusal) diagnostic.
 	switch refusal.Owner {
 	case "":
 		fix.Str("run a version of plugin ").Str(name).Str(" whose command names are valid")
-	case server.CommandOwnerBuiltin:
+	case stage1.CommandOwnerBuiltin:
 		fix.Str("`").Str(refusal.Command).Str("` is a ze builtin: remove plugin ").Str(name).
 			Str(" from the config, or run a version of it that does not declare the name")
 	default:

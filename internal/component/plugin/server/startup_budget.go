@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 )
 
 func declaredConfigureBudget(registration *plugin.PluginRegistration) time.Duration {
@@ -56,7 +57,7 @@ func restartStartupHandshakeBound(proc *process.Process, budget restartStartupBu
 	stage := proc.Config().StageTimeout
 	explicit := stage != 0
 	if !explicit {
-		stage = stageTimeoutFromEnv()
+		stage = stage1.StageTimeoutFromEnv()
 	}
 	// Keep nonpositive restart bounds immediately expired, as before.
 	if stage <= 0 {
@@ -73,7 +74,7 @@ func startupStageStall(coord *plugin.StartupCoordinator, proc *process.Process, 
 	if timeout != 0 {
 		return timeout
 	}
-	timeout = stageTimeoutFromEnv()
+	timeout = stage1.StageTimeoutFromEnv()
 	if complete == plugin.StageConfig && wait == plugin.StageCapability {
 		return coord.ConfigureStall(timeout)
 	}
@@ -85,7 +86,7 @@ func restartConfigureHandshakeBound(proc *process.Process, configureBudget time.
 	if proc.Config().StageTimeout != 0 {
 		return ordinary
 	}
-	stage := stageTimeoutFromEnv()
+	stage := stage1.StageTimeoutFromEnv()
 	// Preserve the existing immediate-expiry meaning of nonpositive restart
 	// bounds, rather than enabling a declaration to turn them into a wait.
 	if stage <= 0 || configureBudget <= stage {

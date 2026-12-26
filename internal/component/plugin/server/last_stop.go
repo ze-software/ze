@@ -24,6 +24,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -85,9 +86,9 @@ func (r LastStopReason) Code() string {
 	case LastStopCleanupLate:
 		return process.CodeDoctorPluginStopCleanupLate
 	case LastStopSchemaRefused:
-		return CodeDoctorPluginSchemaRefused
+		return stage1.CodeDoctorPluginSchemaRefused
 	case LastStopSchemaUndeclared:
-		return CodeDoctorPluginSchemaUndeclared
+		return stage1.CodeDoctorPluginSchemaUndeclared
 	case LastStopShutdownOrder:
 		return process.CodeDoctorPluginShutdownOrder
 	case LastStopBuildRegistrationUnheld:
@@ -240,6 +241,37 @@ func RecordStopCleanupLate(owner, detail string) {
 	recordLastStopLogged(LastStopEntry{Reason: LastStopCleanupLate, Plugin: owner, Detail: detail})
 }
 
+// RecordRefusedSchemaStop writes to the last-stop record that this start ended
+// because the join refused a declared module: the refusal's problem and why,
+// and its fix. The report bus ends with the process, so this record is what
+// the next `ze doctor` reads, with no daemon running, to report
+// doctor-plugin-schema-refused; the next clean start deletes it
+// (Server.settleLastStop). It reports whether the record was written; a failed
+// write is logged under the same code.
+//
+// The caller MUST call it only where the start ends: the record says why ze
+// did not start.
+func RecordRefusedSchemaStop(refusal error) bool {
+	detail, fix := stage1.RefusalParts(refusal, "")
+	return recordLastStopLogged(LastStopEntry{Reason: LastStopSchemaRefused, Detail: detail, Fix: fix})
+}
+
+// RecordUndeclaredSchemaStop writes to the last-stop record that this start
+// ended on a config name no schema defines while ze held no config schema of
+// the declared external plugin named name: refusal says why ze holds none and
+// names the fix (the Err of the plugin's EarlyDeclaration, or
+// stage1.SchemalessRefusal). The next `ze doctor` reads it to report
+// doctor-plugin-schema-undeclared with no daemon running, and the next clean
+// start deletes it. It reports whether the record was written.
+//
+// The caller MUST call it only where the load refused such a name and the
+// start ends. A plugin that gave no schema refuses nothing by itself, and a
+// daemon that starts reports it from the report bus (stage1.ReportUndeclaredSchema).
+func RecordUndeclaredSchemaStop(name string, refusal error) bool {
+	detail, fix := stage1.RefusalParts(refusal, "")
+	return recordLastStopLogged(LastStopEntry{Reason: LastStopSchemaUndeclared, Plugin: name, Detail: detail, Fix: fix})
+}
+
 // ReadLastStop answers the record, false when none is stored, or the read or
 // decode error; statestore.ErrUnavailable when this process has no store. The
 // local doctor checks read it on the run after the stop. Safe for concurrent
@@ -314,12 +346,12 @@ func recordLastStopLogged(entry LastStopEntry) bool {
 	}
 	if entry.Reason == LastStopSchemaRefused {
 		logger().Warn("could not record why ze is stopping, so the next ze doctor cannot name it; run ze init if this daemon has no store",
-			"plugin", entry.Plugin, "detail", entry.Detail, "error", err, "code", CodeDoctorPluginSchemaRefused)
+			"plugin", entry.Plugin, "detail", entry.Detail, "error", err, "code", stage1.CodeDoctorPluginSchemaRefused)
 		return false
 	}
 	if entry.Reason == LastStopSchemaUndeclared {
 		logger().Warn("could not record why ze is stopping, so the next ze doctor cannot name it; run ze init if this daemon has no store",
-			"plugin", entry.Plugin, "detail", entry.Detail, "error", err, "code", CodeDoctorPluginSchemaUndeclared)
+			"plugin", entry.Plugin, "detail", entry.Detail, "error", err, "code", stage1.CodeDoctorPluginSchemaUndeclared)
 		return false
 	}
 	if entry.Reason == LastStopBuildRegistrationUnheld {

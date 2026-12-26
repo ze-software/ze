@@ -19,6 +19,7 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -179,7 +180,7 @@ func runStartupHandshake(ctx context.Context, sink startupSink) error {
 	// the declaration, in table order: the protocol version first, so a
 	// text-era plugin gets that one refusal and no other (D-2), then the
 	// filters and their insertions (stage1_checks.go).
-	if err := refuseDriverChecks(sink.pluginName(), sink.registrationName(), &regInput); err != nil {
+	if err := stage1.RefuseDriverChecks(sink.pluginName(), sink.registrationName(), &regInput); err != nil {
 		_ = conn.SendError(ctx, req.ID, err.Error())
 		return err
 	}

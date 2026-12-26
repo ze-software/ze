@@ -1,6 +1,6 @@
 // Design: docs/architecture/hub-architecture.md -- Startup Flow: the declared plugins run and declare before the full parse.
 // Related: main.go -- runYANGConfig calls joinDeclaredPlugins before LoadConfig.
-// Related: ../../../internal/component/plugin/server/early_stage1.go -- HoldDeclaredPlugins reads and keeps each Stage 1.
+// Related: ../../../internal/component/plugin/stage1/early_stage1.go -- HoldDeclaredPlugins reads and keeps each Stage 1.
 // Related: ../../../internal/component/config/first_pass.go -- FirstPass answers the declared plugins.
 
 package hub
@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -63,7 +64,7 @@ func pluginServerConfigs(plugins []zePlugin.PluginConfig, workDir string) []zePl
 // The caller MUST call it before it parses the full config, before
 // pluginserver.NewServer and before any gNMI server exists: each of those
 // keeps the module set it finds (yang.KeepsModuleSet).
-func joinDeclaredPlugins(ctx context.Context, firstPass *zeconfig.FirstPassResult, spawner pluginserver.DeclaredSpawner, prepare func() error) ([]pluginserver.EarlyDeclaration, error) {
+func joinDeclaredPlugins(ctx context.Context, firstPass *zeconfig.FirstPassResult, spawner stage1.DeclaredSpawner, prepare func() error) ([]stage1.EarlyDeclaration, error) {
 	if len(firstPass.External) == 0 {
 		return nil, nil
 	}
@@ -76,7 +77,7 @@ func joinDeclaredPlugins(ctx context.Context, firstPass *zeconfig.FirstPassResul
 	// cannot leave settings that win over those of the accepted configuration.
 	earlyEnv := append(slogutil.SystemLogEnvEntries(&firstPass.SystemLog),
 		zeconfig.EnvironmentEntries(firstPass.Environment)...)
-	declarations := pluginserver.HoldDeclaredPlugins(ctx, spawner,
+	declarations := stage1.HoldDeclaredPlugins(ctx, spawner,
 		pluginServerConfigs(firstPass.External, firstPass.ConfigDir),
 		earlyEnv)
 	wants := make(map[string][]string, len(declarations))
@@ -107,15 +108,15 @@ func joinDeclaredPlugins(ctx context.Context, firstPass *zeconfig.FirstPassResul
 // for each entry with a module text, so a plugin that brings a config module
 // and a command module contributes both. A plugin that did not declare, and an
 // entry with no module text, contribute none. A later Stage 1 of the plugin is
-// compared with what this answers (pluginserver.DeclaredModules).
-func declaredModules(declarations []pluginserver.EarlyDeclaration) []yang.ExternalModule {
+// compared with what this answers (stage1.DeclaredModules).
+func declaredModules(declarations []stage1.EarlyDeclaration) []yang.ExternalModule {
 	var modules []yang.ExternalModule
 	for i := range declarations {
 		declaration := &declarations[i]
 		if declaration.Err != nil {
 			continue
 		}
-		modules = append(modules, pluginserver.DeclaredModules(declaration.Plugin, declaration.Schemas)...)
+		modules = append(modules, stage1.DeclaredModules(declaration.Plugin, declaration.Schemas)...)
 	}
 	return modules
 }
@@ -127,7 +128,7 @@ func declaredModules(declarations []pluginserver.EarlyDeclaration) []yang.Extern
 // declarations what joinDeclaredPlugins answered for it. A plugin with no
 // declaration read, for any reason, is recorded as unread: boot does not know
 // whether it defines a config section.
-func startedPlugins(external []zePlugin.PluginConfig, declarations []pluginserver.EarlyDeclaration) []zeconfig.StartedPlugin {
+func startedPlugins(external []zePlugin.PluginConfig, declarations []stage1.EarlyDeclaration) []zeconfig.StartedPlugin {
 	started := make([]zeconfig.StartedPlugin, 0, len(external))
 	for _, declared := range external {
 		started = append(started, zeconfig.StartedPlugin{
@@ -144,7 +145,7 @@ func startedPlugins(external []zePlugin.PluginConfig, declarations []pluginserve
 // module is. A module text that does not parse alone leaves boot not knowing
 // whether the plugin defines config, so it is SchemaUnread; the join refuses
 // such a text before any caller asks.
-func schemaOutcome(name string, declarations []pluginserver.EarlyDeclaration) zeconfig.SchemaOutcome {
+func schemaOutcome(name string, declarations []stage1.EarlyDeclaration) zeconfig.SchemaOutcome {
 	for i := range declarations {
 		declaration := &declarations[i]
 		if declaration.Plugin != name {
@@ -153,7 +154,7 @@ func schemaOutcome(name string, declarations []pluginserver.EarlyDeclaration) ze
 		if declaration.Err != nil {
 			return zeconfig.SchemaUnread
 		}
-		config, err := pluginserver.DeclaresConfig(declaration.Plugin, declaration.Schemas)
+		config, err := stage1.DeclaresConfig(declaration.Plugin, declaration.Schemas)
 		if err != nil {
 			return zeconfig.SchemaUnread
 		}
@@ -170,7 +171,7 @@ func schemaOutcome(name string, declarations []pluginserver.EarlyDeclaration) ze
 // FirstPassResult.External and declarations what joinDeclaredPlugins answered
 // for it. Such a plugin defines no config section, which is no problem by
 // itself: it matters only beside the refusal of a name no schema defines.
-func schemalessPlugins(external []zePlugin.PluginConfig, declarations []pluginserver.EarlyDeclaration) []zePlugin.PluginConfig {
+func schemalessPlugins(external []zePlugin.PluginConfig, declarations []stage1.EarlyDeclaration) []zePlugin.PluginConfig {
 	var schemaless []zePlugin.PluginConfig
 	for _, declared := range external {
 		if schemaOutcome(declared.Name, declarations) == zeconfig.SchemaNone {
@@ -187,7 +188,7 @@ func schemalessPlugins(external []zePlugin.PluginConfig, declarations []pluginse
 func schemalessPluginLines(schemaless []zePlugin.PluginConfig) string {
 	var tb textbuf.Buffer
 	for _, declared := range schemaless {
-		tb.Str("error: ").Err(pluginserver.SchemalessRefusal(declared)).Byte('\n')
+		tb.Str("error: ").Err(stage1.SchemalessRefusal(declared)).Byte('\n')
 	}
 	return tb.String()
 }
@@ -198,7 +199,7 @@ func schemalessPluginLines(schemaless []zePlugin.PluginConfig) string {
 // the ones of schemaless, whose declaration carries no YANG module. They are
 // the plugins undeclaredPluginLines and schemalessPluginLines name on the
 // terminal.
-func recordUndeclaredSchemaStops(declarations []pluginserver.EarlyDeclaration, schemaless []zePlugin.PluginConfig) {
+func recordUndeclaredSchemaStops(declarations []stage1.EarlyDeclaration, schemaless []zePlugin.PluginConfig) {
 	for i := range declarations {
 		declaration := &declarations[i]
 		if declaration.Err != nil {
@@ -206,7 +207,7 @@ func recordUndeclaredSchemaStops(declarations []pluginserver.EarlyDeclaration, s
 		}
 	}
 	for _, declared := range schemaless {
-		pluginserver.RecordUndeclaredSchemaStop(declared.Name, pluginserver.SchemalessRefusal(declared))
+		pluginserver.RecordUndeclaredSchemaStop(declared.Name, stage1.SchemalessRefusal(declared))
 	}
 }
 
@@ -225,7 +226,7 @@ func declaredPluginNames(plugins []zePlugin.PluginConfig) []string {
 // refused by the load as an unknown keyword, and the load's own message
 // cannot name the plugin: nothing ties an unknown keyword to a schema the
 // daemon never received. It answers "" when every plugin declared.
-func undeclaredPluginLines(declarations []pluginserver.EarlyDeclaration) string {
+func undeclaredPluginLines(declarations []stage1.EarlyDeclaration) string {
 	var tb textbuf.Buffer
 	for i := range declarations {
 		declaration := &declarations[i]

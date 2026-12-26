@@ -1,6 +1,6 @@
 // Design: docs/architecture/plugin/plugin-system.md -- Stage 1 bus declarations, Stage 2 catalog, Stage 5 receives
 // Overview: startup.go -- 5-stage startup handshake driving onRegistration, deliverConfigRPC, onReady
-// Related: stage1_checks.go -- Stage 1 check table validating participant-nodes, bus-sends, bus-receives
+// Related: ../stage1/stage1_checks.go -- Stage 1 check table validating participant-nodes, bus-sends, bus-receives
 package server
 
 import (
@@ -12,6 +12,7 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -64,7 +65,7 @@ func (s *Server) registerDeclaredBusSends(pluginName string, sends []rpc.Message
 		}
 	}
 
-	cloned := cloneMessageSendDecls(sends)
+	cloned := stage1.CloneMessageSendDecls(sends)
 	s.busCatalogMu.Lock()
 	if s.busDeclaredSends == nil {
 		s.busDeclaredSends = make(map[string][]rpc.MessageSendDecl)
@@ -331,21 +332,6 @@ func cloneMessageTagDecls(tags []rpc.MessageTagDecl) []rpc.MessageTagDecl {
 		out[i] = rpc.MessageTagDecl{
 			Name:   tags[i].Name,
 			Values: slices.Clone(tags[i].Values),
-		}
-	}
-	return out
-}
-
-func cloneMessageSendDecls(sends []rpc.MessageSendDecl) []rpc.MessageSendDecl {
-	if len(sends) == 0 {
-		return nil
-	}
-	out := make([]rpc.MessageSendDecl, len(sends))
-	for i := range sends {
-		out[i] = rpc.MessageSendDecl{
-			Message:             sends[i].Message,
-			Tags:                cloneMessageTagDecls(sends[i].Tags),
-			DefaultDestinations: slices.Clone(sends[i].DefaultDestinations),
 		}
 	}
 	return out

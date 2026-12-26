@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -704,7 +705,7 @@ func removalConfigureBudget(proc *process.Process) time.Duration {
 	if timeout := proc.Config().StageTimeout; timeout != 0 {
 		return timeout
 	}
-	return stageTimeoutFromEnv()
+	return stage1.StageTimeoutFromEnv()
 }
 
 // A retry joins the same Configure. Expiring the local wait releases the

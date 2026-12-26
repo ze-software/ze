@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 )
 
 // publishedModuleText is the module the published-set tests declare for the
@@ -107,7 +107,7 @@ func TestExternalNotShownNamesThePluginAndTheFix(t *testing.T) {
 // while the config it runs holds a section the plugin's module defines.
 func TestSchemaRegistryHoldsPublishedExternalModule(t *testing.T) {
 	t.Cleanup(yang.ResetPublishedModulesForTest())
-	t.Cleanup(pluginserver.SetExternalConfigRootsForTest(map[string][]string{"acme-monitor": {"acme-monitor"}}))
+	t.Cleanup(stage1.SetExternalConfigRootsForTest(map[string][]string{"acme-monitor": {"acme-monitor"}}))
 
 	before, err := buildSchemaRegistry(nil)
 	require.NoError(t, err)

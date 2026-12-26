@@ -29,6 +29,7 @@ import (
 	pluginmanager "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -1437,7 +1438,7 @@ func publishISISOrderRIBDistanceSchema(t *testing.T) {
         }
     }
 }`
-	modules := pluginserver.DeclaredModules("test-isis-rib-distance", []rpc.SchemaDecl{{
+	modules := stage1.DeclaredModules("test-isis-rib-distance", []rpc.SchemaDecl{{
 		Module:    "test-isis-order-rib-distance-conf",
 		Namespace: "urn:ze:test:isis-order-rib-distance:conf",
 		YANGText:  yangText,

@@ -3,7 +3,7 @@
 // Related: helper_aigp_source_cost.go -- aigpSourceCostRegistration and the module of its two commands
 // Related: helper_srv6_identity.go -- srv6IdentityRegistration and the module of its two commands
 // Related: helper_atomic_policy.go -- atomicPolicyRegistration and the module of request interop atomic-release
-// Related: ../../../component/plugin/server/stage1_commands.go -- refuseNodelessCommands and refuseUnservedCommandNodes, the Stage 1 checks these modules satisfy
+// Related: ../../../component/plugin/stage1/stage1_commands.go -- RefuseNodelessCommands and RefuseUnservedCommandNodes, the Stage 1 checks these modules satisfy
 
 package bgp
 

@@ -1,9 +1,9 @@
-// Design: docs/architecture/config/yang-config-design.md -- config claim model
-// Related: startup.go -- onRegistration records the roots of an accepted external declaration
-// Related: register.go -- the process cleanup hook that forgets them
-// Related: ../../doctor/checks_config_claims.go -- the doctor check that counts them as claims
+// Design: docs/architecture/config/yang-config-design.md -- config claim model.
+// Related: ../server/startup.go -- onRegistration records the roots of an accepted external declaration.
+// Related: ../server/register.go -- the process cleanup hook that forgets them.
+// Related: ../../doctor/checks_config_claims.go -- the doctor check that counts them as claims.
 
-package server
+package stage1
 
 import (
 	"slices"
@@ -26,11 +26,11 @@ var externalConfigRoots struct {
 	byPlugin map[string][]string
 }
 
-// recordExternalConfigRoots keeps roots as the config roots the external
+// RecordExternalConfigRoots keeps roots as the config roots the external
 // plugin cfg wants, replacing what an earlier start of it declared. A plugin
 // compiled into ze is not recorded: the registry holds its roots.
-// forgetExternalConfigRoots MUST run when the plugin's process ends.
-func recordExternalConfigRoots(cfg plugin.PluginConfig, roots []string) {
+// ForgetExternalConfigRoots MUST run when the plugin's process ends.
+func RecordExternalConfigRoots(cfg plugin.PluginConfig, roots []string) {
 	if !cfg.RunsExternalProgram() {
 		return
 	}
@@ -46,11 +46,11 @@ func recordExternalConfigRoots(cfg plugin.PluginConfig, roots []string) {
 	externalConfigRoots.byPlugin[cfg.Name] = slices.Clone(roots)
 }
 
-// forgetExternalConfigRoots drops the roots recorded for the plugin named
-// name. It is the process cleanup hook paired with recordExternalConfigRoots:
+// ForgetExternalConfigRoots drops the roots recorded for the plugin named
+// name. It is the process cleanup hook paired with RecordExternalConfigRoots:
 // a plugin that no longer runs receives no config, so its roots stop counting
 // as delivered. Safe for concurrent use.
-func forgetExternalConfigRoots(name string) {
+func ForgetExternalConfigRoots(name string) {
 	externalConfigRoots.mu.Lock()
 	defer externalConfigRoots.mu.Unlock()
 	delete(externalConfigRoots.byPlugin, name)

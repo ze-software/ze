@@ -8,7 +8,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	_ "github.com/ze-software/ze/internal/component/config/yang/coreyang" // ze-extensions, which the module imports and the ze binary links
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -58,7 +58,7 @@ func TestFixtureCommandsMakesEveryDeclaredCommandANode(t *testing.T) {
 		Schemas:         []rpc.SchemaDecl{{Module: module.Name, Namespace: module.Namespace, YANGText: module.Text}},
 	}
 	judged := 0
-	for _, verdict := range pluginserver.JudgeDeclaration("fixture-probe", declaration).Verdicts {
+	for _, verdict := range stage1.JudgeDeclaration("fixture-probe", declaration).Verdicts {
 		if verdict.Check != checkCommandsAreNodes && verdict.Check != checkNodesServed {
 			continue
 		}
@@ -72,7 +72,7 @@ func TestFixtureCommandsMakesEveryDeclaredCommandANode(t *testing.T) {
 	}
 
 	declaration.Schemas = nil
-	for _, verdict := range pluginserver.JudgeDeclaration("fixture-probe", declaration).Verdicts {
+	for _, verdict := range stage1.JudgeDeclaration("fixture-probe", declaration).Verdicts {
 		if verdict.Check != checkCommandsAreNodes {
 			continue
 		}
@@ -116,7 +116,7 @@ func TestFixtureCommandsWritesTheDeclaredTexts(t *testing.T) {
 		commandExplained: {Summary: summary, Explanation: explanation},
 		commandHidden:    {Hidden: true},
 	})
-	declared := pluginserver.DeclaredModules("fixture-texts",
+	declared := stage1.DeclaredModules("fixture-texts",
 		[]rpc.SchemaDecl{{Module: module.Name, Namespace: module.Namespace, YANGText: module.Text}})
 	schema, err := config.JoinExternalModules(declared)
 	if err != nil {

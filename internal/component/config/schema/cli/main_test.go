@@ -11,7 +11,7 @@ import (
 	bgpyang "github.com/ze-software/ze/internal/component/bgp/yang"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	_ "github.com/ze-software/ze/internal/component/hub/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -332,7 +332,7 @@ func TestSchemaImportsPopulated(t *testing.T) {
 // VALIDATES: Registering the same module twice returns nil (no error) and module appears once.
 // PREVENTS: Duplicate registration causing errors or duplicate entries.
 func TestRegisterYANGDeduplication(t *testing.T) {
-	registry := pluginserver.NewSchemaRegistry()
+	registry := stage1.NewSchemaRegistry()
 	loaded := make(map[string]bool)
 	schema, err := yang.DefaultLoader()
 	if err != nil {

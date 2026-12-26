@@ -13,7 +13,7 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -232,7 +232,7 @@ func TestPrepareFailureRefusesTheBoot(t *testing.T) {
 // TestDeclaredModulesTakesOnlyDeclaredModuleTexts proves the join is fed by
 // the declarations that carry a module text and by nothing else.
 func TestDeclaredModulesTakesOnlyDeclaredModuleTexts(t *testing.T) {
-	declarations := []pluginserver.EarlyDeclaration{
+	declarations := []stage1.EarlyDeclaration{
 		{Plugin: "acme-monitor", Schemas: []rpc.SchemaDecl{{Module: "acme-monitor-conf", Namespace: "urn:acme:monitor", YANGText: "module acme-monitor-conf {}"}}},
 		{Plugin: "no-schema"},
 		{Plugin: "handlers-only", Schemas: []rpc.SchemaDecl{{Module: "handlers-only-conf"}}},
@@ -288,7 +288,7 @@ func TestStartedPluginsRecordsWhatEachDeclared(t *testing.T) {
 		{Name: "silent", Run: "./silent"},
 		{Name: "unanswered", Run: "./unanswered"},
 	}
-	declarations := []pluginserver.EarlyDeclaration{
+	declarations := []stage1.EarlyDeclaration{
 		{Plugin: "with-module", Schemas: []rpc.SchemaDecl{{Module: "m-conf", YANGText: "module m-conf {}"}}},
 		{Plugin: "no-schema"},
 		{Plugin: "no-text", Schemas: []rpc.SchemaDecl{{Module: "n-conf"}}},

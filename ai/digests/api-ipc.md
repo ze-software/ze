@@ -189,7 +189,7 @@ runtime request, see the gotcha below.
 
 19. `ParseMethod`/`FormatMethod` (`method.go`) convert between the wire form
     `module:rpc-name` and its parts; the only production caller is
-    `internal/component/plugin/server/schema.go`, which labels RPCs in the
+    `internal/component/plugin/stage1/schema.go`, which labels RPCs in the
     plugin schema registry for introspection/YANG display, not for dispatch.
 20. `RPCDispatcher.Register` (`dispatch.go`) is called once per builtin RPC at startup
     (`internal/component/plugin/server/server.go`) with a `wrapHandler`-adapted

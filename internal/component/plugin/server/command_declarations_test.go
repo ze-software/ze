@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -41,12 +42,12 @@ func choicesDeclaration(ownKind string) ([]rpc.CommandDecl, []rpc.PipeDecl) {
 // word meant for it is refused with no reason the plugin's author can find.
 func TestValidateCommandDeclarationsChoiceKinds(t *testing.T) {
 	commands, pipes := choicesDeclaration(command.ValueKindIPAddressNoZone)
-	if err := validateCommandDeclarations(commands, pipes); err != nil {
+	if err := stage1.ValidateCommandDeclarations(commands, pipes); err != nil {
 		t.Fatalf("refused choices whose kinds are registered: %v", err)
 	}
 
 	commands, pipes = choicesDeclaration("no-such-kind")
-	err := validateCommandDeclarations(commands, pipes)
+	err := stage1.ValidateCommandDeclarations(commands, pipes)
 	if err == nil {
 		t.Fatal("accepted a choice whose kind no package registers")
 	}

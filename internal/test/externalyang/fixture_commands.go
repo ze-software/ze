@@ -1,6 +1,6 @@
 // Design: docs/plugin-development/commands.md -- every declared command is the path of a ze:command node
 // Related: ../fixture/fixture_commands.go -- the Stage 1 schema declaration the fixtures send
-// Related: ../../component/plugin/server/stage1_commands.go -- refuseNodelessCommands, the check this module satisfies
+// Related: ../../component/plugin/stage1/stage1_commands.go -- RefuseNodelessCommands, the check this module satisfies
 
 package externalyang
 

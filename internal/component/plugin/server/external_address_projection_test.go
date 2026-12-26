@@ -11,6 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	_ "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/test/externalyang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -20,7 +21,7 @@ import (
 // PREVENTS: reporting the projection's read of policy as a request or an ownership claim.
 func TestExternalModuleLeafNeedsNoRegistration(t *testing.T) {
 	t.Cleanup(config.ResetDeclaredSchemasForTest())
-	t.Cleanup(SetExternalConfigRootsForTest(nil))
+	t.Cleanup(stage1.SetExternalConfigRootsForTest(nil))
 	owner := externalyang.AddressConfig()
 	input := &rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,
@@ -32,7 +33,7 @@ func TestExternalModuleLeafNeedsNoRegistration(t *testing.T) {
 			Module: module.Name, Namespace: module.Namespace, YANGText: module.Text,
 		})
 	}
-	modules := DeclaredModules(owner.Plugin, input.Schemas)
+	modules := stage1.DeclaredModules(owner.Plugin, input.Schemas)
 	wants := map[string][]string{owner.Plugin: input.WantsConfig}
 	require.NoError(t, config.PublishExternalDeclarations(modules, wants))
 	joined, err := yang.DefaultLoader()
@@ -49,7 +50,7 @@ func TestExternalModuleLeafNeedsNoRegistration(t *testing.T) {
 	require.Equal(t, []string{"acme-access"}, proc.Registration().WantsConfigRoots)
 	require.Empty(t, proc.Registration().ConfigReads)
 	require.Empty(t, registryConfigRoots(proc.Config()))
-	require.Equal(t, map[string][]string{owner.Plugin: {"acme-access"}}, ExternalConfigRoots())
+	require.Equal(t, map[string][]string{owner.Plugin: {"acme-access"}}, stage1.ExternalConfigRoots())
 
 	schema, err := config.SchemaOf(joined)
 	require.NoError(t, err)

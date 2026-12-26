@@ -13,8 +13,6 @@ const (
 	CodeDoctorPluginAnswerUndelivered = "doctor-plugin-answer-undelivered"
 	// CodeDoctorPluginDrainIncomplete is the doctor diagnostic code "doctor-plugin-drain-incomplete".
 	CodeDoctorPluginDrainIncomplete = "doctor-plugin-drain-incomplete"
-	// CodeDoctorPluginSchemaChanged is the doctor diagnostic code "doctor-plugin-schema-changed".
-	CodeDoctorPluginSchemaChanged = "doctor-plugin-schema-changed"
 	// CodeDoctorCommandEnsureRollbackFailed is the doctor diagnostic code "doctor-command-ensure-rollback-failed".
 	CodeDoctorCommandEnsureRollbackFailed = "doctor-command-ensure-rollback-failed"
 	// CodeDoctorCommandHandlerHung is the doctor diagnostic code "doctor-command-handler-hung".
@@ -35,10 +33,6 @@ const (
 	CodeDoctorPluginClaimUnbacked = "doctor-plugin-claim-unbacked"
 	// CodeDoctorPluginPostStartupUndelivered is the doctor diagnostic code "doctor-plugin-poststartup-undelivered".
 	CodeDoctorPluginPostStartupUndelivered = "doctor-plugin-poststartup-undelivered"
-	// CodeDoctorPluginSchemaUndeclared is the doctor diagnostic code "doctor-plugin-schema-undeclared".
-	CodeDoctorPluginSchemaUndeclared = "doctor-plugin-schema-undeclared"
-	// CodeDoctorPluginSchemaRefused is the doctor diagnostic code "doctor-plugin-schema-refused".
-	CodeDoctorPluginSchemaRefused = "doctor-plugin-schema-refused"
 	// CodeDoctorPluginEnricherUnavailable is the doctor diagnostic code "doctor-plugin-enricher-unavailable".
 	CodeDoctorPluginEnricherUnavailable = "doctor-plugin-enricher-unavailable"
 	// CodeDoctorPluginRemovalUnrecovered is the doctor diagnostic code "doctor-plugin-removal-unrecovered".
@@ -75,15 +69,6 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "At a stop or a reload the daemon did not finish draining the work queued for a plugin before it went on, so what was still queued was dropped. " +
 			"The event names the plugin and what was left.",
 		Examples: []string{exampleShowDoctor, exampleShowErrors, "ze show diagnostic doctor-plugin-drain-incomplete"},
-	},
-	{
-		Code:  CodeDoctorPluginSchemaChanged,
-		Title: "Restarted plugin declared other YANG modules",
-		Description: "ze reads the YANG modules of an external plugin (its config, command and rpc modules) once, when ze starts, joins them to the schema of the whole configuration and to the command tree, and every reader of the configuration and of the commands keeps them. " +
-			"This plugin was started again while ze ran, after it ended or by `request plugin restart`, and its new declaration carries other modules: another module text, name or namespace, a module where it declared none, or none where it declared one. " +
-			"ze refused the plugin at its first startup stage and does not run it. The running configuration, the modules ze holds and every other plugin are unchanged. " +
-			"The warning says what differs. Restart ze to load the new modules, or put back the program that declares the modules ze started with and restart the plugin.",
-		Examples: []string{exampleShowDoctor, fixShowWarnings, "ze show diagnostic doctor-plugin-schema-changed"},
 	},
 	{
 		Code:  CodeDoctorCommandEnsureRollbackFailed,
@@ -160,30 +145,6 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "A running plugin finished its startup, and the callback that tells it every plugin is running never reached it, " +
 			"so the work a plugin starts at that point, such as a command to another plugin, never ran. The row names the plugin.",
 		Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-plugin-poststartup-undelivered"},
-	},
-	{
-		Code:  CodeDoctorPluginSchemaUndeclared,
-		Title: "External plugin gave ze no config schema",
-		Description: "At start ze runs each external plugin the configuration declares before it parses the whole configuration, and reads the plugin's config schema (its YANG module) from the plugin's declaration. " +
-			"ze holds no schema of this plugin: its program could not be started, it sent no declaration within its bound, its connection ended first, or its declaration carries no YANG module. " +
-			"A configuration section that only this plugin's schema defines is then an unknown keyword, and ze refuses to start with it; the refusal names this code beside the unknown keyword, and `ze doctor` reports the plugin from the record that refusal leaves, until ze next starts cleanly. " +
-			"A configuration with no such section starts, the plugin that sent no declaration does not run, and the warning stays until ze restarts. " +
-			"The fix is the conformance check of the plugin's run line, which starts the program the way ze does and shows what its declaration lacks. Correct the program or the run line, then restart ze.",
-		Examples:     []string{exampleShowDoctor, fixShowWarnings, "ze show diagnostic doctor-plugin-schema-undeclared"},
-		RelatedCodes: []string{diagnostic.CodeDoctorPluginStopped, CodeDoctorPluginSchemaRefused},
-	},
-	{
-		Code:  CodeDoctorPluginSchemaRefused,
-		Title: "External plugin's YANG module refused at start",
-		Description: "At start ze joins the YANG modules each external plugin declares (its config, command and rpc modules) to the modules compiled into ze, before it parses the configuration. " +
-			"ze refused a module: it does not compile, its name or namespace is held by another module, it defines a top-level node another module already defines, " +
-			"it names a validator or a reference source ze does not hold, the name or namespace the plugin declared is not the one in the text, " +
-			"it declares a command path or a wire method another module declares, a ze:rpc names an rpc no module defines, " +
-			"or it declares definitions ze reads nowhere (config outside a -conf module, commands outside a -cmd module, a typedef no module imports). " +
-			"ze does not start with a module it refused: the refusal ends the start, on the terminal and in the log, and names the plugin, the module, the cause and the command that shows it. " +
-			"No daemon runs afterwards. ze records the refusal before it exits, and `ze doctor` reports it from that record, with the time, until ze next starts cleanly. Correct the plugin's module, then start ze again.",
-		Examples:     []string{"ze doctor", "ze show diagnostic doctor-plugin-schema-refused", "ze show plugin conformance run './my-plugin'"},
-		RelatedCodes: []string{CodeDoctorPluginSchemaUndeclared, CodeDoctorPluginSchemaChanged, diagnostic.CodeDoctorBuildRegistrationUnheld},
 	},
 	{
 		Code:  CodeDoctorPluginEnricherUnavailable,

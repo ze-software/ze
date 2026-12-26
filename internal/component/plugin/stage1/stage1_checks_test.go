@@ -1,4 +1,4 @@
-package server
+package stage1
 
 import (
 	"testing"
@@ -8,7 +8,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -63,7 +62,7 @@ func stage1Cases() map[string]stage1Case {
 		"replay-fence": {
 			failing: &rpc.DeclareRegistrationInput{ProtocolVersion: rpc.ProtocolVersion, FencesLiveForwards: true},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return mustFail(t, validateReplayFenceDeclaration(stage1Subject, in))
+				return mustFail(t, ValidateReplayFenceDeclaration(stage1Subject, in))
 			},
 		},
 		"dissemination": {
@@ -104,7 +103,7 @@ func stage1Cases() map[string]stage1Case {
 		"drain": {
 			failing: &rpc.DeclareRegistrationInput{ProtocolVersion: rpc.ProtocolVersion, DrainBudget: -1},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return mustFail(t, validateDrainDecl(stage1Subject, in.DrainBudget, in.DrainHandler))
+				return mustFail(t, ValidateDrainDecl(stage1Subject, in.DrainBudget, in.DrainHandler))
 			},
 		},
 		"routing-distance": {
@@ -113,7 +112,7 @@ func stage1Cases() map[string]stage1Case {
 				RoutingDistanceKey: "INVALID_KEY",
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return mustFail(t, validateRoutingDistanceDecl(stage1Subject, in, programAlone()))
+				return mustFail(t, ValidateRoutingDistanceDecl(stage1Subject, in, ProgramAlone()))
 			},
 		},
 		"resolver-caches": {
@@ -122,7 +121,7 @@ func stage1Cases() map[string]stage1Case {
 				ResolverCaches:  []string{"no-such-resolver-cache"},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return mustFail(t, validateResolverCacheDecls(stage1Subject, in.ResolverCaches))
+				return mustFail(t, ValidateResolverCacheDecls(stage1Subject, in.ResolverCaches))
 			},
 		},
 		"doctor-checks": {
@@ -131,7 +130,7 @@ func stage1Cases() map[string]stage1Case {
 				DoctorChecks:    []rpc.DoctorCheckDecl{{Name: ""}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return "invalid doctor check: " + mustFail(t, validateDoctorCheckDecls(in.DoctorChecks))
+				return "invalid doctor check: " + mustFail(t, ValidateDoctorCheckDecls(in.DoctorChecks))
 			},
 		},
 		"interactive-commands": {
@@ -140,7 +139,7 @@ func stage1Cases() map[string]stage1Case {
 				Commands:        []rpc.CommandDecl{{Name: "request container shell", Interactive: true}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return "invalid interactive command: " + stage1Subject + ": " + mustFail(t, validateInteractiveDecls(in.Commands))
+				return "invalid interactive command: " + stage1Subject + ": " + mustFail(t, ValidateInteractiveDecls(in.Commands))
 			},
 		},
 		"drift-subsystems": {
@@ -149,7 +148,7 @@ func stage1Cases() map[string]stage1Case {
 				DriftSubsystems: []string{"Bad Subsystem"},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return "invalid drift subsystem: " + mustFail(t, validateDriftSubsystemDecls(in.DriftSubsystems))
+				return "invalid drift subsystem: " + mustFail(t, ValidateDriftSubsystemDecls(in.DriftSubsystems))
 			},
 		},
 		"enrichers": {
@@ -158,7 +157,7 @@ func stage1Cases() map[string]stage1Case {
 				Enrichers:       []rpc.EnricherDecl{{Command: ""}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return "invalid enricher: " + mustFail(t, validateEnricherDecls(in.Enrichers))
+				return "invalid enricher: " + mustFail(t, ValidateEnricherDecls(in.Enrichers))
 			},
 		},
 		"pipe-aliases": {
@@ -167,7 +166,7 @@ func stage1Cases() map[string]stage1Case {
 				Pipes:           []rpc.PipeDecl{{Command: "show never declared", Name: ""}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return "invalid pipe alias: " + mustFail(t, validatePipeDecls(in.Pipes, in.Commands))
+				return "invalid pipe alias: " + mustFail(t, ValidatePipeDecls(in.Pipes, in.Commands))
 			},
 		},
 		"answer-shapes": {
@@ -176,7 +175,7 @@ func stage1Cases() map[string]stage1Case {
 				Commands:        []rpc.CommandDecl{{Name: "show query answer", Shape: "no-such-shape"}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return "invalid answer shape: " + stage1Subject + ": " + mustFail(t, validateShapeDecls(in.Commands))
+				return "invalid answer shape: " + stage1Subject + ": " + mustFail(t, ValidateShapeDecls(in.Commands))
 			},
 		},
 		"command-declarations": {
@@ -186,7 +185,7 @@ func stage1Cases() map[string]stage1Case {
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
 				return "invalid command declaration: " + stage1Subject + ": " +
-					mustFail(t, validateCommandDeclarations(in.Commands, in.Pipes))
+					mustFail(t, ValidateCommandDeclarations(in.Commands, in.Pipes))
 			},
 		},
 		"protocol-providers": {
@@ -199,7 +198,7 @@ func stage1Cases() map[string]stage1Case {
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
 				return "invalid protocol provider: " + stage1Subject + ": " +
-					mustFail(t, validateProtocolProviderDecls(stage1Subject, in, programAlone()))
+					mustFail(t, ValidateProtocolProviderDecls(stage1Subject, in, ProgramAlone()))
 			},
 		},
 		"help-texts": {
@@ -209,7 +208,7 @@ func stage1Cases() map[string]stage1Case {
 				Commands:        declared(helpStatus),
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return mustFail(t, refuseUnsummarizedCommandNodes(stage1Subject, in, programAlone()))
+				return mustFail(t, RefuseUnsummarizedCommandNodes(stage1Subject, in, ProgramAlone()))
 			},
 		},
 		"command-failures": {
@@ -224,7 +223,7 @@ func stage1Cases() map[string]stage1Case {
 				}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return "invalid command failures: " + stage1Subject + ": " + mustFail(t, validateFailureDecls(in.Commands))
+				return "invalid command failures: " + stage1Subject + ": " + mustFail(t, ValidateFailureDecls(in.Commands))
 			},
 		},
 		"command-examples": {
@@ -239,7 +238,7 @@ func stage1Cases() map[string]stage1Case {
 				}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return "invalid command examples: " + stage1Subject + ": " + mustFail(t, validateExampleDecls(in.Commands))
+				return "invalid command examples: " + stage1Subject + ": " + mustFail(t, ValidateExampleDecls(in.Commands))
 			},
 		},
 		"command-timeouts": {
@@ -248,7 +247,7 @@ func stage1Cases() map[string]stage1Case {
 				Commands:        []rpc.CommandDecl{{Name: "show query answer", Timeout: rpc.CommandTimeoutCeilingSeconds + 1}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return "invalid command timeout: " + stage1Subject + ": " + mustFail(t, validateTimeoutDecls(in.Commands))
+				return "invalid command timeout: " + stage1Subject + ": " + mustFail(t, ValidateTimeoutDecls(in.Commands))
 			},
 		},
 		"participant-nodes": {
@@ -287,7 +286,7 @@ func stage1Cases() map[string]stage1Case {
 				Commands:        []rpc.CommandDecl{{Name: probeStatus}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return mustFail(t, refuseUnservedCommandNodes(stage1Subject, in, programAlone()))
+				return mustFail(t, RefuseUnservedCommandNodes(stage1Subject, in, ProgramAlone()))
 			},
 		},
 		"commands-are-nodes": {
@@ -298,7 +297,7 @@ func stage1Cases() map[string]stage1Case {
 				Commands:        []rpc.CommandDecl{{Name: "show query answer"}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return mustFail(t, refuseNodelessCommands(stage1Subject, in, programAlone()))
+				return mustFail(t, RefuseNodelessCommands(stage1Subject, in, ProgramAlone()))
 			},
 		},
 		"command-names": {
@@ -307,7 +306,7 @@ func stage1Cases() map[string]stage1Case {
 				Commands:        []rpc.CommandDecl{{Name: "Show Upper Case"}},
 			},
 			want: func(t *testing.T, in *rpc.DeclareRegistrationInput) string {
-				return mustFail(t, validateCommandName(in.Commands[0].Name)) +
+				return mustFail(t, ValidateCommandName(in.Commands[0].Name)) +
 					": the daemon keeps the plugin, logs a warning and refuses this command at Stage 5"
 			},
 		},
@@ -325,6 +324,27 @@ func verdictNamed(t *testing.T, judgement plugin.DeclarationJudgement, check str
 	return plugin.DeclarationVerdict{}
 }
 
+// TestJudgeDeclaration is the Phase 3 wiring test verifying that
+// JudgeDeclaration and plugin.JudgeDeclaration (wired in stage1 init()) evaluate
+// a valid external declaration offline with zero plugin/server import.
+//
+// VALIDATES: spec-plugin-server-split Phase 3 wiring test (AC-3).
+// PREVENTS: offline conformance or declaration inspection losing the Stage 1
+// judge seam after extraction from plugin/server.
+func TestJudgeDeclaration(t *testing.T) {
+	t.Cleanup(config.ResetDeclaredSchemasForTest())
+
+	valid := validStage1Declaration()
+	direct := JudgeDeclaration(stage1Subject, valid)
+	require.NoError(t, direct.Refusal())
+	require.NotEmpty(t, direct.Verdicts)
+	require.NotEmpty(t, direct.Unjudged)
+
+	viaSeam, err := plugin.JudgeDeclaration(stage1Subject, valid)
+	require.NoError(t, err)
+	assert.Equal(t, direct, viaSeam)
+}
+
 // VALIDATES: every table entry is complete: a unique kebab-case name, a
 // section, a phase, and exactly one way of being judged.
 // PREVENTS: an entry the daemon skips in silence because it names no phase,
@@ -334,7 +354,7 @@ func TestStage1TableIsWellFormed(t *testing.T) {
 	for i := range stage1Checks {
 		check := &stage1Checks[i]
 		require.NotEmpty(t, check.name, "entry %d has no name", i)
-		assert.True(t, isLowerKebab(check.name), "%s: the name is not kebab-case", check.name)
+		assert.True(t, IsLowerKebab(check.name), "%s: the name is not kebab-case", check.name)
 		assert.False(t, seen[check.name], "%s: the name is declared twice", check.name)
 		seen[check.name] = true
 		assert.NotEmpty(t, check.section, "%s: no protocol.md section", check.name)
@@ -435,49 +455,14 @@ func TestJudgeDeclarationNamesTheChecksItCannotJudge(t *testing.T) {
 	assert.Len(t, judgement.Verdicts, len(stage1Checks)-len(unjudged))
 }
 
-// VALIDATES: the server fills the seam of package plugin from init(), with
+// VALIDATES: stage1 fills the seam of package plugin from init(), with
 // this package's judge.
 // PREVENTS: `show plugin declarations` reporting "not-judged" in the ze binary.
-func TestTheServerFillsTheDeclarationJudgeSeam(t *testing.T) {
+func TestStage1FillsTheDeclarationJudgeSeam(t *testing.T) {
 	judgement, err := plugin.JudgeDeclaration(stage1Subject, &rpc.DeclareRegistrationInput{})
 	require.NoError(t, err)
 	require.Error(t, judgement.Refusal())
 	assert.Len(t, judgement.Verdicts, len(JudgeDeclaration(stage1Subject, &rpc.DeclareRegistrationInput{}).Verdicts))
-}
-
-// VALIDATES: onRegistration refuses each sink-phase declaration with the text
-// it answered before the table existed, and answers the first failed check
-// when two fail.
-// PREVENTS: the table changing what a plugin reads when the daemon refuses it.
-func TestOnRegistrationRefusesWithTheSameText(t *testing.T) {
-	t.Cleanup(config.ResetDeclaredSchemasForTest())
-	cases := stage1Cases()
-	sinkChecks := []string{"drain", "routing-distance", "resolver-caches", "doctor-checks", "drift-subsystems", "enrichers", "pipe-aliases", "answer-shapes", "command-declarations", "protocol-providers", "help-texts", "command-failures", "command-examples", "command-timeouts", "participant-nodes", "bus-sends", "bus-receives"}
-
-	s, _ := newLifecycleStartupServer(t)
-	newSink := func() *engineStartupSink {
-		proc := process.NewProcess(plugin.PluginConfig{Name: stage1Subject, Run: "stage1-fixture"})
-		return &engineStartupSink{s: s, proc: proc}
-	}
-
-	for _, name := range sinkChecks {
-		t.Run(name, func(t *testing.T) {
-			tc, covered := cases[name]
-			require.True(t, covered)
-
-			err := newSink().onRegistration(tc.failing)
-			require.Error(t, err)
-			assert.Equal(t, tc.want(t, tc.failing), err.Error())
-		})
-	}
-
-	t.Run("the first failed check answers", func(t *testing.T) {
-		both := cases["help-texts"].failing
-		both.DrainBudget = -1
-		err := newSink().onRegistration(both)
-		require.Error(t, err)
-		assert.Equal(t, mustFail(t, validateDrainDecl(stage1Subject, both.DrainBudget, both.DrainHandler)), err.Error())
-	})
 }
 
 // VALIDATES: the driver-phase checks name the plugin the way the handshake
@@ -488,14 +473,14 @@ func TestOnRegistrationRefusesWithTheSameText(t *testing.T) {
 func TestRefuseDriverChecksNamesEachCheckAsTheHandshakeDid(t *testing.T) {
 	const block, registration = "operator-block", "running-registration"
 
-	versionErr := refuseDriverChecks(block, registration, &rpc.DeclareRegistrationInput{})
+	versionErr := RefuseDriverChecks(block, registration, &rpc.DeclareRegistrationInput{})
 	_, want := rpc.NegotiateProtocolVersion(block, 0)
 	require.Error(t, want)
 	require.Error(t, versionErr)
 	assert.Equal(t, want.Error(), versionErr.Error())
 
 	insertions := []rpc.FilterInsertion{{Filter: "running-registration:not-declared"}}
-	insertionErr := refuseDriverChecks(block, registration, &rpc.DeclareRegistrationInput{
+	insertionErr := RefuseDriverChecks(block, registration, &rpc.DeclareRegistrationInput{
 		ProtocolVersion:  rpc.ProtocolVersion,
 		FilterInsertions: insertions,
 	})
@@ -505,5 +490,5 @@ func TestRefuseDriverChecksNamesEachCheckAsTheHandshakeDid(t *testing.T) {
 	require.Error(t, insertionErr)
 	assert.Equal(t, wantInsertion.Error(), insertionErr.Error())
 
-	require.NoError(t, refuseDriverChecks(block, registration, validStage1Declaration()))
+	require.NoError(t, RefuseDriverChecks(block, registration, validStage1Declaration()))
 }

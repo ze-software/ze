@@ -219,8 +219,8 @@ Stage 1 validation (`validateRoutingDistanceDecl`) refuses malformed or unknown
 `routing-distance-key` values against the linked `rib distance` schema, and
 refuses `defer-routing-activate: true` when no routing distance key is declared.
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- rpc declare-registration -->
-<!-- source: internal/component/plugin/server/routing_activate.go -- validateRoutingDistanceDecl -->
-<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, protocolProviderFromDecl -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateRoutingDistanceDecl -->
+<!-- source: internal/component/plugin/stage1/stage1_providers.go -- ValidateProtocolProviderDecls, ProtocolProviderFromDecl -->
 
 **Ze reads every key of a declaration, and refuses one it does not know.** A
 key ze skipped would start your plugin without what the key declares, so a key
@@ -247,7 +247,7 @@ hosts.
 <!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration, ReplayResultVersionV1, DeclareRegistrationOutput -->
 <!-- source: pkg/plugin/sdk/sdk_identity.go -- ReplayResultVersion, SupportsReplayResult -->
 <!-- source: internal/component/plugin/server/startup_driver.go -- runStartupHandshake -->
-<!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- readEarlyDeclaration -->
 
 **The failure policy is what your plugin asks ze to do when your plugin fails.**
 It is voluntary, and a plugin that omits it is carried on without. A value that
@@ -305,7 +305,8 @@ replay is out; it releases the hold for that session. End-of-RIB still waits
 for no report. Without the fence opt-in, your existing non-fencing behavior
 remains. Neither flag grants an attachment, a receive subscription or send
 permission. Removal or replacement ends the old process's declaration.
-<!-- source: internal/component/plugin/server/replay_fence.go -- validateReplayFenceDeclaration, declaresReplayFence -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateReplayFenceDeclaration -->
+<!-- source: internal/component/plugin/server/replay_fence.go -- declaresReplayFence -->
 Ze uses your current authenticated Stage-1 flags even when your process name
 also names a compiled plugin. Forked in-tree programs declare the flags too.
 Only an Internal runner can use its compiled defaults.
@@ -320,7 +321,8 @@ Only an Internal runner can use its compiled defaults.
 
 Each `CommandDecl` has these fields:
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl, CommandFailureDecl, CommandTimeoutCeilingSeconds -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateFailureDecls, validateTimeoutDecls, registerPluginShapes, registerPluginFailures -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateShapeDecls, ValidateFailureDecls, ValidateTimeoutDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginShapes, registerPluginFailures -->
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -356,16 +358,17 @@ The `help-texts` check requires a nonblank summary on each external command
 and each parent container that no compiled-in module defines. Use at most
 256 bytes and no control characters. The explanation can include newlines
 but no other control characters. Its limit is 4096 bytes.
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseNodeHelp -->
 
 The pipe alias description also fits on one line. The `command-failures`
 check enforces the one-line rule and byte limits for each failure field
 and refuses duplicate entries or more than 64 entries.
-<!-- source: internal/component/plugin/server/startup.go -- validateFailureDecls, validatePipeDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateFailureDecls, ValidatePipeDecls -->
 
 Each `PipeDecl` has these fields:
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls, registerPluginPipes -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginPipes -->
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -1689,7 +1692,7 @@ See [process-protocol.md](../architecture/api/process-protocol.md#interactive-co
 for session ownership, `DirectBridge` lifetime, and plugin-stop teardown.
 <!-- source: pkg/plugin/rpc/interactive.go -- InteractiveOpenInput, InteractiveOpenOutput, InteractiveInputInput, InteractiveResizeInput, InteractiveSignalInput, InteractiveCloseInput, InteractiveOutputInput, InteractiveExitInput, ValidateInteractiveStream, ValidateInteractiveSignal, ValidateInteractiveEndReason, ValidateInteractiveOneShot, ValidateInteractiveDimensions, EncodeInteractiveChunk, DecodeInteractiveChunk, DecodeInteractiveMessage -->
 <!-- source: pkg/plugin/rpc/types.go -- MethodInteractiveOpen, MethodInteractiveInput, MethodInteractiveResize, MethodInteractiveSignal, MethodInteractiveClose, MethodInteractiveOutput, MethodInteractiveExit -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- validateInteractiveDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateInteractiveDecls -->
 
 ## Message Flow Example
 

@@ -171,7 +171,7 @@ and a leaf for each word your handler reads. A node another external plugin
 brings is that plugin's, so it does not count for yours.
 `ze show plugin conformance run "<run string>"` reports such a command in its
 `commands-are-nodes` row ([testing.md](testing.md)).
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseUnservedCommandNodes, commandServed, unservedCommandRefusal, refuseNodelessCommands, commandNodePaths, nodelessCommandRefusal -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseUnservedCommandNodes, commandServed, unservedCommandRefusal, RefuseNodelessCommands, commandNodePaths, nodelessCommandRefusal -->
 <!-- source: internal/component/plugin/server/command.go -- Dispatcher.dispatchPlugin, Dispatcher.resolveLine, longestReach, ErrUnknownCommand -->
 <!-- source: internal/component/plugin/server/command_registry.go -- commandNameRefusal -->
 
@@ -327,7 +327,7 @@ the plugin MUST declare the same modules, each with the same name, namespace
 and text. A changed command module is refused like a changed config module:
 Ze does not run the plugin, and raises `doctor-plugin-schema-changed`, whose
 fix is the restart of `ze` ([schema.md](schema.md), "What works today").
-<!-- source: internal/component/plugin/server/stage1_schema.go -- refuseChangedSchema, schemaDifference -->
+<!-- source: internal/component/plugin/stage1/stage1_schema.go -- RefuseChangedSchema, SchemaDifference -->
 
 ## Wire Format
 
@@ -624,7 +624,7 @@ branch truthfully. Make both branches answer rows.
 every key of the answer and decorate each string that parses as an address.
 
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateShapeDecls -->
 <!-- source: internal/component/command/pipe_resolve.go -- resolveJSON -->
 <!-- source: internal/component/command/pipe_origin.go -- originJSON -->
 
@@ -652,7 +652,8 @@ err := p.Run(ctx, &sdk.Registration{
 })
 ```
 <!-- source: pkg/plugin/sdk/sdk_types.go -- CommandExampleDecl, CommandDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validateExampleDecls, registerPluginExamples -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateExampleDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginExamples -->
 <!-- source: internal/component/command/example.go -- ValidateCommandExamples, MaxExamplesPerCommand, MaxExampleFieldBytes -->
 
 The engine validates every declared example at Stage 1 before storage:
@@ -851,7 +852,7 @@ build registers fails your Stage 1 registration, and that refusal lists the
 kinds the build holds. A kind accepts a value of the right form; whether you
 hold it (a peer that exists) is still your handler's answer.
 <!-- source: pkg/plugin/rpc/command_declarations.go -- KeyValueDecl, validateKeyValues -->
-<!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateCommandDeclarations -->
 <!-- source: internal/component/command/value_kind.go -- ValueKind, JudgeKeyValue -->
 
 ### The one-word spelling
@@ -908,7 +909,7 @@ key would take every word and leave the choices after it unjudged); and a
 choice `Kind` that is not a lowercase token or that no package in the build
 registers.
 <!-- source: pkg/plugin/rpc/command_declarations.go -- DefaultSelectorFirst, validateDefaultSelector, validateSelectorChoices, SelectorChoiceDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateCommandDeclarations -->
 <!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, declaredSelector, SelectByFirstAccepting -->
 
 ### The leftover-word redirect
@@ -961,7 +962,7 @@ are judged once every registration has run.
 <!-- source: internal/component/command/leftover_redirect.go -- RedirectEntry, RegisterLeftoverRedirect, ValidateLeftoverRedirect, readRedirect -->
 <!-- source: internal/component/command/command_scope.go -- RedirectEntriesFromDecls, PluginCommandDeclarationsFromDecls -->
 <!-- source: pkg/plugin/rpc/command_declarations.go -- validateLeftoverRedirect -->
-<!-- source: internal/component/plugin/server/startup.go -- validateLeftoverRedirectKinds -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- validateLeftoverRedirectKinds -->
 <!-- source: internal/component/bgp/plugin/register_rib_value_kinds.go -- init -->
 
 ## Answering for Your Protocol on a Shared Command
@@ -1107,7 +1108,7 @@ name the command already holds. `docs/architecture/api/process-protocol.md`,
 "Protocol Provider Declaration (Stage 1)", gives the wire form.
 <!-- source: pkg/plugin/rpc/protocol_providers.go -- ProtocolProviderDecl, ProviderViewDecl, RedirectEntryDecl -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- ProtocolProviderDecl, ProviderViewDecl, RedirectEntryDecl -->
-<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, protocolProviderFromDecl, providerBoundsRefusal, providerArrivalRefusal, providerHiddenCommandRefusal, registerPluginProtocolProviders -->
+<!-- source: internal/component/plugin/stage1/stage1_providers.go -- ValidateProtocolProviderDecls, ProtocolProviderFromDecl, providerBoundsRefusal, providerArrivalRefusal, providerHiddenCommandRefusal, RegisterPluginProtocolProviders -->
 <!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
 
@@ -1168,7 +1169,7 @@ plugin must be allowed to send is that of the bare command.
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.Instance, ExecuteCommandInput.Instance, CommandInstance -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnExecuteInstanceCommand, refuseInstance -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- CommandInstance, InteractiveRequest -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- validateInteractiveDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateInteractiveDecls -->
 <!-- source: internal/component/plugin/server/instance_command.go -- instanceRefusal, instanceTableOf, deniesInstance -->
 <!-- source: internal/component/plugin/server/provider_forward.go -- providerAnswer -->
 <!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponse, dispatchCommandArgsResponse -->
@@ -1235,7 +1236,7 @@ the path to it. Keep the summary to one line of at most 256 bytes with no
 control characters. Use `description` for the explanation, up to 4096 bytes.
 A newline is the only control character allowed in the explanation.
 Stage 1 names the module and node if a required summary is missing or blank.
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseNodeHelp -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseNodeHelp -->
 
 Give each argument leaf its own summary and explanation. Ze derives the
 usage line from the leaves and prints it in the `fix:` for an invalid
@@ -1244,5 +1245,5 @@ read the command's help from the same node. To hide a command from discovery,
 set `ze:hidden true` on it or on a parent to hide the whole branch.
 <!-- source: internal/component/command/usage.go -- Usage, UsageLine -->
 <!-- source: internal/component/plugin/server/command_registry.go -- Register -->
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands -->
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseNodelessCommands -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseUnsummarizedCommandNodes -->

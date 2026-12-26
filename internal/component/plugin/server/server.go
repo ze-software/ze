@@ -30,7 +30,6 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/drift"
-	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/ipc"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -61,26 +60,6 @@ const LogSubsystem = "plugin.server"
 // logger is the plugin server subsystem logger (lazy initialization).
 // Controlled by ze.log.plugin.server environment variable.
 var logger = slogutil.LazyLogger(LogSubsystem)
-
-// Default stall timeout for the plugin registration protocol.
-//
-// This is NOT a budget for how long a stage may take. It bounds how long the
-// whole tier may go with NO plugin completing a stage: any completion restarts
-// the window (see StartupCoordinator.WaitForStageProgress). A tier of 20+
-// plugins on a loaded host takes far longer than this in total and must still
-// start; only a genuinely wedged plugin should trip it.
-//
-// Override via ze.plugin.stage.timeout env var or per-plugin config timeout.
-const defaultStageTimeout = 5 * time.Second
-
-// Env var registration for stage stall timeout.
-var _ = env.MustRegister(env.EnvEntry{Key: "ze.plugin.stage.timeout", Type: "duration", Default: "5s", Description: "Plugin registration protocol: how long a startup stage may stall with no plugin making progress"})
-
-// stageTimeoutFromEnv reads ze.plugin.stage.timeout and returns the parsed duration.
-// Falls back to defaultStageTimeout on missing or invalid values.
-func stageTimeoutFromEnv() time.Duration {
-	return env.GetDuration("ze.plugin.stage.timeout", defaultStageTimeout)
-}
 
 // rpcParams is the standard params format for JSON RPC requests from socket clients.
 // Handlers receive Args as positional arguments and Selector as the peer filter.

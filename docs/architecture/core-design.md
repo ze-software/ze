@@ -5087,7 +5087,8 @@ Cross-component coupling follows a strict hierarchy:
 | mcp | audit, config/loginservice |
 | mtu | command, config/yang (the two YANG modules register), iface (dispatch calls only), plugin, plugin/server (CLI RPC), sysctl (`Read`), ike/crypto and ike/ipsec (untagged leaves, for the transform ids); reads live tunnels through the `internal/core/ipsecinventory` leaf, probes through `internal/core/probe`, asks a live SA to confirm a figure through the `internal/core/ikeprobe` leaf, and never imports `ike/engine` |
 | plugin/busgraph | plugin, plugin/process, plugin/registry |
-| plugin/server | aaa, audit, plugin/busgraph |
+| plugin/server | aaa, audit, plugin/busgraph, plugin/stage1 |
+| plugin/stage1 | command, config, config/yang, plugin, plugin/process, plugin/registry |
 | ppp | none (leaf: PPP/LCP/NCP state machines; only `internal/core/textbuf` outside stdlib) |
 | pppoe | config/yang, plugin/server (CLI RPCs), ppp (Driver, DevPPPSetup), iface |
 | radius | aaa (backend registration), config, config/yang, plugin/registry (the metrics hook in `radius/metrics.go`) |

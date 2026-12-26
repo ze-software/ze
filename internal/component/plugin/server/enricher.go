@@ -4,55 +4,17 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"sync"
 	"time"
 
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
-	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/show"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-const (
-	enrichShowTimeout = 2 * time.Second
-	maxEnrichers      = 16
-	maxKeyLen         = 128
-)
-
-func validateEnricherDecls(enrichers []rpc.EnricherDecl) error {
-	if len(enrichers) > maxEnrichers {
-		return fmt.Errorf("too many enrichers: %d (max %d)", len(enrichers), maxEnrichers)
-	}
-	type cmdKey struct{ command, key string }
-	seen := make(map[cmdKey]struct{}, len(enrichers))
-	for _, e := range enrichers {
-		if e.Command == "" {
-			return fmt.Errorf("enricher command must not be empty")
-		}
-		// The doctor record keeps a failing enricher's command bounded
-		// (recordEnricherFailure); a command past that bound would be cut, and
-		// two commands with one prefix would share one record, so a success of
-		// one clears the other's failure.
-		if len(e.Command) > process.DoctorNameMax {
-			return fmt.Errorf("enricher command of %d octets is too long (max %d)", len(e.Command), process.DoctorNameMax)
-		}
-		if e.Key == "" || len(e.Key) > maxKeyLen {
-			return fmt.Errorf("invalid enricher key %q (must be 1-%d chars)", e.Key, maxKeyLen)
-		}
-		if !isLowerKebab(e.Key) {
-			return fmt.Errorf("invalid enricher key %q (must be kebab-case)", e.Key)
-		}
-		ck := cmdKey{e.Command, e.Key}
-		if _, exists := seen[ck]; exists {
-			return fmt.Errorf("duplicate enricher: command=%q key=%q", e.Command, e.Key)
-		}
-		seen[ck] = struct{}{}
-	}
-	return nil
-}
+const enrichShowTimeout = 2 * time.Second
 
 // proxyRegistry holds the enrichers each plugin registered through this
 // proxy. unregisterProxyEnrichers, a process cleanup hook registered from

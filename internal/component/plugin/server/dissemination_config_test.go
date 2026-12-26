@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -68,7 +69,7 @@ func TestStage1HeldSenderTagSchema(t *testing.T) {
 			require.NoError(t, err)
 			_, err = side.Write(append(rpc.AppendRequest(nil, 1, rpc.MethodDeclareRegistration, wire), '\n'))
 			require.NoError(t, err)
-			early := HoldDeclaredPlugins(t.Context(), &fakeDeclaredSpawner{manager: manager}, []plugin.PluginConfig{senderCfg}, nil)
+			early := stage1.HoldDeclaredPlugins(t.Context(), &fakeDeclaredSpawner{manager: manager}, []plugin.PluginConfig{senderCfg}, nil)
 			require.Len(t, early, 1)
 			require.NoError(t, early[0].Err)
 

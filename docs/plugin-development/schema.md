@@ -34,7 +34,7 @@ Ze enforces that rule while it runs:
   raises the warning `doctor-plugin-schema-changed`, which `ze show doctor`
   reports with the first module that differs. To ship a new schema, install
   the new program and restart `ze`.
-<!-- source: internal/component/plugin/server/stage1_schema.go -- refuseChangedSchema, schemaDifference -->
+<!-- source: internal/component/plugin/stage1/stage1_schema.go -- RefuseChangedSchema, SchemaDifference -->
 
 Ze compiles the declared modules and their import and include dependencies at
 startup. A full-featured `576551c809` build on an Apple M4 Max reached ready in
@@ -124,7 +124,7 @@ without starting its run loop (`sdk.RunOrDeclare` handles this automatically).
 <!-- source: internal/component/plugin/declarations.go -- QueryDeclaration -->
 <!-- source: internal/component/config/cli/cmd_validate.go -- runValidation -->
 <!-- source: cmd/ze/hub/declared_plugins.go -- joinDeclaredPlugins, undeclaredPluginLines -->
-<!-- source: internal/component/plugin/server/early_stage1.go -- HoldDeclaredPlugins -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- HoldDeclaredPlugins -->
 <!-- source: internal/component/config/first_pass.go -- FirstPass -->
 <!-- source: internal/component/config/plugin_verify.go -- BuildPluginConfigSections -->
 

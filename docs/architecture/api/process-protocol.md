@@ -56,11 +56,11 @@ GR addresses each of them with its own purge and release.
 | Stage 2 projects a participant filter from the current delivery graph. After the startup phases settle, the server refreshes the graph, signals reactor startup completion, runs staggered `routing-activate` callbacks in ascending `rib distance` order (including BGP peer rebuild and `StartPeers`), then reaches the per-process post-startup fan-out. It starts the fan-out there unless the daemon holds it for the engine's subsystems. Then it leaves it owed, and the release starts it after the last subsystem started. | internal/component/plugin/server/startup.go deliverConfigRPCWithCoordinator signalStartupComplete, internal/component/plugin/server/routing_activate.go activateBootRoutingPlugins, internal/component/plugin/server/poststartup.go HoldPostStartup owePostStartup releasePostStartup, internal/component/bgp/plugin/register.go runBGPEngine | verified: traced Stage-2 projection, reactor startup completion, staggered routing activation through BGP peer rebuild and StartPeers, and the hold through signalStartupComplete and Engine.Start | 2026-12-16 |
 | A graph swap is serialized, but its participant notifications are enqueued after the swap lock is released. The worker considers running processes with a connection. The SDK stores each filter it receives and then invokes the registered handler after releasing its state lock. | internal/component/plugin/server/delivery_graph.go publishDeliveryGraphPostSwap, internal/component/plugin/server/participant_filter_delivery.go enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced graph publication, recipient selection and the SDK handler | 2026-11-30 |
 | Each running connection receives its current participant projection. Startup and live changes share its delivery slot, and both recheck the installed graph after an acknowledgement. | internal/component/plugin/server/participant_filter_delivery.go settleParticipantFilter and enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced the graph publication, delivery and SDK callback paths | 2026-11-30 |
-| The early startup reader and the query reader both return a typed operator error from `rpc.DecodeDeclaration` unchanged. For other decoding errors the early reader reports unreadable JSON and the query reader returns no declaration. | internal/component/plugin/server/early_stage1.go readEarlyDeclaration, internal/component/plugin/declarations.go declarationFromStdout | verified: compared the operator error branches and fallbacks in both readers | 2026-12-13 |
+| The early startup reader and the query reader both return a typed operator error from `rpc.DecodeDeclaration` unchanged. For other decoding errors the early reader reports unreadable JSON and the query reader returns no declaration. | internal/component/plugin/stage1/early_stage1.go readEarlyDeclaration, internal/component/plugin/declarations.go declarationFromStdout | verified: compared the operator error branches and fallbacks in both readers | 2026-12-13 |
 | During initial boot `optionalOnlyStartups` skips external programs. A service path can identify a failed block without identifying the endpoint that declared a leaf under that block. | internal/component/plugin/server/startup_optional.go optionalOnlyStartups, internal/component/config/validate_sections.go referenceFailures, internal/component/config/service_blocks.go groupScopedFailures | verified: read the compiled identity guard and the section and service grouping keys | 2026-12-13 |
 | On an ordinary failed recovery startup, `stopDaemonOnStartupFailure` returns before evaluating the fatal policy. A respawn disagreement is handled first. | internal/component/plugin/server/failure_policy.go stopDaemonOnStartupFailure | verified: checked branch order against the recovering flag | 2026-12-13 |
 
-<!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- readEarlyDeclaration -->
 <!-- source: internal/component/plugin/declarations.go -- declarationFromStdout -->
 <!-- source: internal/component/plugin/server/startup_optional.go -- optionalOnlyStartups -->
 <!-- source: internal/component/config/validate_sections.go -- referenceFailures -->
@@ -237,7 +237,7 @@ The query-mode declaration carries these values and Claims too.
 <!-- source: pkg/plugin/rpc/dissemination.go -- DisseminationDecl -->
 <!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput -->
 <!-- source: internal/component/plugin/server/startup.go -- registrationFromRPC -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
 <!-- source: internal/component/plugin/cli/main.go -- answerQuery -->
 
 Each Configure attempt captures the candidate’s resolved peer populations and
@@ -251,7 +251,7 @@ replacement process must supply its own declaration. This check publishes no
 delivery. A declared namespace without a configuration resolver refuses the attempt. A restart outside a Configure attempt is checked on the running graph.
 <!-- source: internal/component/plugin/busgraph/dissemination_config.go -- RegisterDisseminationConfigResolver, CaptureCandidateDissemination -->
 <!-- source: internal/component/plugin/server/dissemination_config.go -- validateDisseminationForProcess -->
-<!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- readEarlyDeclaration -->
 <!-- source: internal/component/plugin/process/process.go -- BootBusRegistration -->
 <!-- source: internal/component/plugin/busgraph/bus_filter.go -- buildMessageTagCatalog -->
 <!-- source: internal/component/bgp/config/dissemination_config.go -- peerSettingsFromTree, disseminationPeersFromTree -->
@@ -628,8 +628,9 @@ config transaction that activates a protocol its reload started
 (`routingActivateHook`) each take it before they send.
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- rpc declare-registration -->
 <!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- rpc routing-activate -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
-<!-- source: internal/component/plugin/server/routing_activate.go -- validateRoutingDistanceDecl, activateBootRoutingPlugins, activateRoutingProcesses, recordBootRouting, judgeEndedAtBoot, endedWithoutAnswer, routingActivateHook -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateRoutingDistanceDecl -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- activateBootRoutingPlugins, activateRoutingProcesses, recordBootRouting, judgeEndedAtBoot, endedWithoutAnswer, routingActivateHook -->
 <!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.SendRoutingActivate -->
 <!-- source: internal/component/plugin/server/restart.go -- admitPeerDeclarationReplacement, activateReplacementRouting -->
 <!-- source: internal/component/plugin/process/peer_declarations.go -- RoutingActivationHeld, AdmitRoutingActivation, BeginRoutingActivation -->
@@ -1499,7 +1500,7 @@ identically over `DirectBridge` and TLS `MuxConn`).
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnDriftCheck -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- callbackDriftCheck -->
 <!-- source: internal/component/plugin/server/drift.go -- validateDriftSubsystemDecls, registerPluginDriftSubsystems, collectPluginDrift, queryPluginDrift -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
 
 **Enricher Declaration (Stage 1):**
 
@@ -2069,7 +2070,7 @@ it), a command not open to providers, and a protocol, view or key named like a
 child, a view or a key of the command. Each later refusal of `onRegistration`
 takes the providers back, as do `releasePluginRegistrations` on all its paths
 and the stop hook (`command.UnregisterPluginProtocolProviders`).
-<!-- source: internal/component/plugin/server/stage1_providers.go -- validateProtocolProviderDecls, protocolProviderFromDecl, registerPluginProtocolProviders -->
+<!-- source: internal/component/plugin/stage1/stage1_providers.go -- ValidateProtocolProviderDecls, ProtocolProviderFromDecl, RegisterPluginProtocolProviders -->
 <!-- source: internal/component/plugin/server/restart.go -- releasePluginRegistrations -->
 <!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices, validateLeftoverRedirect -->
 <!-- source: pkg/plugin/rpc/protocol_providers.go -- RedirectEntryDecl, ValidateRedirectBounds, RedirectEntriesMax, RedirectWhyLenMax -->
@@ -2096,7 +2097,7 @@ declarations: what a command says about itself").
 <!-- source: internal/component/plugin/server/provider_forward.go -- forwardToProvider, withoutProviderSelection, hiddenProviderRefusal -->
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- list protocol-provider, list leftover-redirect, list default-selector-choices -->
 <!-- source: internal/component/command/command_scope.go -- RegisterPluginCommandDeclarations, UnregisterPluginCommandDeclarations, declaredSelector -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
 
 A plugin's alias resolves wherever the daemon expands the chain. This includes
 SSH exec and the interactive session that `ze cli` opens over an SSH PTY when
@@ -2129,14 +2130,14 @@ descendants from discovery, and the leaves define the arguments and their
 types. A command entry carries no other key for these: Stage 1 refuses a key
 it does not know as it refuses any unknown key of a declaration.
 <!-- source: pkg/plugin/rpc/declaration.go -- DecodeDeclaration -->
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseNodelessCommands -->
 
 The `help-texts` check requires a nonblank summary on every external command
 node and each container on its path that no compiled-in module defines.
 The summary fits on one line of at most 256 bytes with no control characters.
 The explanation can include newlines but no other control characters. Its
 limit is 4096 bytes. Ze checks the compiled-in modules at build time.
-<!-- source: internal/component/plugin/server/stage1_help.go -- refuseUnsummarizedCommandNodes, refuseNodeHelp -->
+<!-- source: internal/component/plugin/stage1/stage1_help.go -- RefuseUnsummarizedCommandNodes, RefuseNodeHelp -->
 
 `CommandRegistry.Register` reads the command node in the bound tree and
 stores its texts in `RegisteredCommand.ShortHelp` and
@@ -2249,7 +2250,7 @@ them on Stage 1 rollback, plugin stop, or plugin restart.
 <!-- source: pkg/plugin/rpc/types.go -- CommandFailureDecl, CommandDecl -->
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- declare-registration, list failures -->
 <!-- source: internal/component/plugin/server/startup.go -- validateFailureDecls, registerPluginFailures -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, command-failures -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, command-failures -->
 <!-- source: internal/component/command/failure.go -- ValidateCommandFailures, PluginFailuresFromDecls, RegisterPluginFailures, UnregisterPluginFailures -->
 
 **Command Example Declaration (Stage 1):**
@@ -2290,7 +2291,7 @@ them on Stage 1 rollback, plugin stop, or plugin restart.
 <!-- source: pkg/plugin/rpc/types.go -- CommandExampleDecl, CommandDecl -->
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- declare-registration, list examples -->
 <!-- source: internal/component/plugin/server/startup.go -- validateExampleDecls, registerPluginExamples -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, command-examples -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, command-examples -->
 <!-- source: internal/component/command/example.go -- ValidateCommandExamples, PluginExamplesFromDecls, RegisterPluginExamples, UnregisterPluginExamples -->
 
 **Command Timeout Declaration (Stage 1):**
@@ -2336,7 +2337,7 @@ names the listing that shows its end.
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.Timeout, CommandTimeoutCeilingSeconds -->
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- declare-registration, leaf timeout -->
 <!-- source: internal/component/plugin/server/startup.go -- validateTimeoutDecls, registrationFromRPC -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, command-timeouts -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, command-timeouts -->
 <!-- source: internal/component/plugin/server/doctor_delivery.go -- registerProcessCommands -->
 <!-- source: internal/component/plugin/server/command_timeout.go -- proxyHandlerTimeout, proxyDeadlineMargin, operatorHandlerTimeout -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- answerExecuteCommand -->
@@ -6793,7 +6794,7 @@ that plugin with `InteractiveEndPluginStopped` so waiters unblock immediately.
 
 <!-- source: pkg/plugin/rpc/interactive.go -- InteractiveChunkMinBytes, InteractiveChunkMaxBytes, InteractiveOpenInput, InteractiveOpenOutput, InteractiveInputInput, InteractiveResizeInput, InteractiveSignalInput, InteractiveCloseInput, InteractiveOutputInput, InteractiveExitInput, EncodeInteractiveChunk, DecodeInteractiveChunk, DecodeInteractiveMessage -->
 <!-- source: pkg/plugin/rpc/types.go -- MethodInteractiveOpen, MethodInteractiveInput, MethodInteractiveResize, MethodInteractiveSignal, MethodInteractiveClose, MethodInteractiveOutput, MethodInteractiveExit, CommandDecl -->
-<!-- source: internal/component/plugin/server/stage1_checks.go -- validateInteractiveDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateInteractiveDecls -->
 <!-- source: internal/component/plugin/server/startup.go -- registerPluginInteractiveCommands -->
 <!-- source: internal/component/plugin/server/interactive_plugin.go -- openPluginInteractiveSession, pluginInteractiveHandle.WriteInput, lookupActivePluginSession, SessionManager.EndPluginSessions, opInteractiveOutput, opInteractiveExit -->
 <!-- source: internal/component/plugin/server/dispatch.go -- cleanupProcess -->
@@ -7260,7 +7261,7 @@ Each command it declares is the path of a `ze:command` node of the
 that is the path of no node (`commands-are-nodes`), and a node of the module
 that no declared command reaches (`command-nodes-served`). A plugin compiled
 into ze declares the node paths of ze's own modules and sends none.
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseNodelessCommands, refuseUnservedCommandNodes -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseNodelessCommands, RefuseUnservedCommandNodes -->
 
 ```
 Ze Engine                              RIB Plugin

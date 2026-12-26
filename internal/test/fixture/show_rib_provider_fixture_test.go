@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -18,7 +18,7 @@ import (
 // none, so a renamed check cannot read as an accepted one.
 func showRIBProviderVerdict(t *testing.T, declaration *rpc.DeclareRegistrationInput, check string) error {
 	t.Helper()
-	for _, verdict := range pluginserver.JudgeDeclaration(showRIBProviderPlugin, declaration).Verdicts {
+	for _, verdict := range stage1.JudgeDeclaration(showRIBProviderPlugin, declaration).Verdicts {
 		if verdict.Check == check {
 			return verdict.Err
 		}

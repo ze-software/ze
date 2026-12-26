@@ -1010,23 +1010,24 @@ and a root whose plugin ended, or that no running plugin wants, still is. The
 schema command the daemon serves, `show schema list`, lists each published
 module with those roots, from the published set and with no second read of
 the plugin; `show yang tree config` shows the module's nodes.
-<!-- source: internal/component/plugin/server/external_schema_report.go -- ReportUndeclaredSchema, ReportRefusedSchema, SchemalessRefusal, RecordRefusedSchemaStop, RecordUndeclaredSchemaStop -->
-<!-- source: internal/component/plugin/server/external_roots.go -- ExternalConfigRoots -->
+<!-- source: internal/component/plugin/stage1/external_schema_report.go -- ReportUndeclaredSchema, ReportRefusedSchema, SchemalessRefusal -->
+<!-- source: internal/component/plugin/server/last_stop.go -- RecordRefusedSchemaStop, RecordUndeclaredSchemaStop -->
+<!-- source: internal/component/plugin/stage1/external_roots.go -- ExternalConfigRoots -->
 <!-- source: internal/component/doctor/checks_config_claims.go -- checkConfigClaims -->
 <!-- source: internal/component/config/schema/cli/main.go -- buildSchemaRegistry, registerPublishedYANG -->
 <!-- source: cmd/ze/hub/declared_plugins.go -- schemalessPlugins, schemalessPluginLines, recordUndeclaredSchemaStops -->
 <!-- source: cmd/ze/hub/main_reload.go -- diskConfigLoaders, unreadDeclarationsRefusal -->
 <!-- source: internal/component/plugin/server/reload_declarations.go -- RefuseChangedDeclarations, RefuseChangedEndpointRIBTo, declarationChanges, externalDeclarationsEqual, changedLeaves -->
-<!-- source: internal/component/plugin/server/stage1_schema.go -- refuseChangedSchema -->
+<!-- source: internal/component/plugin/stage1/stage1_schema.go -- RefuseChangedSchema -->
 <!-- source: cmd/ze/hub/declared_plugins.go -- startedPlugins -->
 <!-- source: internal/component/plugin/server/reload_declarations_test.go -- TestDeclarationChangesNamesEachDifference, TestRefuseChangedDeclarationsRefusesTheReload -->
 <!-- source: cmd/ze/hub/reload_declarations_test.go -- TestReloadLoaderRefusesChangedPluginDeclarations -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: cmd/ze/hub/declared_plugins.go -- joinDeclaredPlugins, undeclaredPluginLines, ConfigRefused -->
-<!-- source: internal/component/plugin/server/early_stage1.go -- HoldDeclaredPlugins -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- HoldDeclaredPlugins -->
 <!-- source: internal/component/plugin/manager/manager.go -- StartDeclared, SpawnMore -->
 <!-- source: cmd/ze/pushed_config.go -- judgeConfigBeforeBoot -->
-<!-- source: internal/component/plugin/server/stage1_commands.go -- refuseUnservedCommandNodes -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseUnservedCommandNodes -->
 <!-- source: internal/component/command/tail_judgment.go -- judgeCommandTail, judgeTailWords, leftoverRefusal -->
 <!-- source: internal/component/plugin/server/grammar_audit_test.go -- TestEveryPluginCommandIsItsNodePath -->
 
@@ -1595,7 +1596,7 @@ FindHandler("unknown.path"):
 
 ### Freeze-After-Init (Lock-Free Dispatch)
 
-<!-- source: internal/component/plugin/server/schema.go -- frozenSchema -->
+<!-- source: internal/component/plugin/stage1/schema.go -- frozenSchema -->
 <!-- source: internal/component/plugin/server/subsystem.go -- frozenSubsystems -->
 <!-- source: internal/component/plugin/server/command_registry.go -- frozenCommands -->
 

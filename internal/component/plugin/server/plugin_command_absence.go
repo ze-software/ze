@@ -1,7 +1,7 @@
 // Design: docs/architecture/api/commands.md -- a plugin command whose plugin does not run
 // Related: command.go -- ForwardToPlugin and dispatchPlugin, the two routes that answer these refusals
 // Related: server.go -- wrapHandler, the plugin-to-engine route that answers them under command-not-available
-// Related: stage1_commands.go -- refuseNodelessCommands, why every plugin command has a node
+// Related: ../stage1/stage1_commands.go -- RefuseNodelessCommands, why every plugin command has a node
 // Related: register_plugin_restart.go -- request plugin restart, the fix the refusals name
 
 package server
@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -108,7 +109,7 @@ func externalCommandRefusal(lowerInput string) (refusal error, reached bool) {
 		owners[module.Module] = module.Plugin
 	}
 	nodes := yang.ModuleCommands(schema, modules)
-	i := longestReach(lowerInput, len(nodes), func(i int) string { return strings.ToLower(nodes[i].Path) })
+	i := stage1.LongestReach(lowerInput, len(nodes), func(i int) string { return strings.ToLower(nodes[i].Path) })
 	if i < 0 {
 		return nil, false
 	}

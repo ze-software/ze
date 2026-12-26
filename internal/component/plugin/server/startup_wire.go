@@ -11,6 +11,7 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -101,7 +102,7 @@ func runStartupWire(ctx context.Context, sink startupSink, stage plugin.PluginSt
 	if owner, ok := sink.(startupWireOwner); ok {
 		return owner.runStartupWire(ctx, stage, allowance, operation)
 	}
-	stageCtx, cancel := startupWireContext(ctx, stageTimeoutFromEnv(), false, stage, allowance)
+	stageCtx, cancel := startupWireContext(ctx, stage1.StageTimeoutFromEnv(), false, stage, allowance)
 	defer cancel()
 	return operation(stageCtx)
 }
@@ -137,7 +138,7 @@ func (e *engineStartupSink) runStartupWire(ctx context.Context, stage plugin.Plu
 	timeout := e.proc.Config().StageTimeout
 	explicit := timeout != 0
 	if !explicit {
-		timeout = stageTimeoutFromEnv()
+		timeout = stage1.StageTimeoutFromEnv()
 	}
 	// Initialization is this plugin's declared work, after the last tier
 	// barrier. It takes its accepted allowance, not a new tier-stage number.
@@ -176,7 +177,7 @@ func (hs *hubStartupSink) runStartupWire(ctx context.Context, stage plugin.Plugi
 	timeout := hs.h.proc.Config().StageTimeout
 	explicit := timeout != 0
 	if !explicit {
-		timeout = stageTimeoutFromEnv()
+		timeout = stage1.StageTimeoutFromEnv()
 	}
 	stageCtx, cancel := startupWireContext(ctx, timeout, explicit, stage, allowance)
 	defer cancel()

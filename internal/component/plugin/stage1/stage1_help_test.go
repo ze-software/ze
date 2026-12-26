@@ -1,7 +1,7 @@
-// Design: docs/architecture/api/commands.md -- a command's two help texts
-// Related: stage1_help.go -- refuseUnsummarizedCommandNodes, the help-texts check
+// Design: docs/architecture/api/commands.md -- a command's two help texts.
+// Related: stage1_help.go -- RefuseUnsummarizedCommandNodes, the help-texts check.
 
-package server
+package stage1
 
 import (
 	"errors"
@@ -148,7 +148,7 @@ func TestStage1SummaryRefusalIsNotPrefixed(t *testing.T) {
 //
 // VALIDATES: a compiled-in plugin's modules are judged when ze is built, by
 // `./le doc yang-contract help-shape` (ruleMissingSummary), as
-// refuseUnservedCommandNodes leaves them to `command-contract`.
+// RefuseUnservedCommandNodes leaves them to `command-contract`.
 // PREVENTS: a compiled-in plugin refused at start for a module ze shipped.
 func TestStage1SummaryOfACompiledInPluginIsJudgedWhenZeIsBuilt(t *testing.T) {
 	t.Cleanup(config.ResetDeclaredSchemasForTest())
@@ -158,7 +158,7 @@ func TestStage1SummaryOfACompiledInPluginIsJudgedWhenZeIsBuilt(t *testing.T) {
 		Schemas:         []rpc.SchemaDecl{helpModule("", "")},
 		Commands:        []rpc.CommandDecl{{Name: helpStatus}},
 	}
-	require.Error(t, refuseUnsummarizedCommandNodes(helpSubject, declaration, programAlone()),
+	require.Error(t, RefuseUnsummarizedCommandNodes(helpSubject, declaration, ProgramAlone()),
 		"the module is refused for an external plugin, so the compiled-in case below proves the skip")
-	require.NoError(t, refuseUnsummarizedCommandNodes(helpSubject, declaration, stage1Site{compiledIn: true}))
+	require.NoError(t, RefuseUnsummarizedCommandNodes(helpSubject, declaration, Site{CompiledIn: true}))
 }

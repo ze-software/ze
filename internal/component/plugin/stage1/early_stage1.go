@@ -1,22 +1,75 @@
 // Design: docs/architecture/hub-architecture.md -- the load order: declared plugins run and declare before the full parse.
 // Design: docs/architecture/api/process-protocol.md -- Stage 1 read early, answered in the plugin's startup tier.
-// Related: startup_driver.go -- runStartupHandshake answers the request kept here.
+// Related: ../server/startup_driver.go -- runStartupHandshake answers the request kept here.
 // Related: ../manager/manager.go -- StartDeclared, FailDeclared and the SpawnMore that takes a held plugin.
 // Related: ../ipc/rpc.go -- PluginConn.HoldStartupRequest keeps the request unanswered.
 
-package server
+package stage1
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// DefaultStageTimeout is the default stall timeout for the plugin registration
+// protocol. This is NOT a budget for how long a stage may take; it bounds how
+// long a tier may go with no plugin completing a stage.
+//
+// Override via ze.plugin.stage.timeout env var or per-plugin config timeout.
+const DefaultStageTimeout = 5 * time.Second
+
+// Env var registration for stage stall timeout.
+var _ = env.MustRegister(env.EnvEntry{
+	Key:         "ze.plugin.stage.timeout",
+	Type:        "duration",
+	Default:     "5s",
+	Description: "Plugin registration protocol: how long a startup stage may stall with no plugin making progress",
+})
+
+// StageTimeoutFromEnv reads ze.plugin.stage.timeout and returns the parsed
+// duration, falling back to DefaultStageTimeout on missing or invalid values.
+func StageTimeoutFromEnv() time.Duration {
+	return env.GetDuration("ze.plugin.stage.timeout", DefaultStageTimeout)
+}
+
+// CloneMessageSendDecls returns a deep clone of sends.
+func CloneMessageSendDecls(sends []rpc.MessageSendDecl) []rpc.MessageSendDecl {
+	if len(sends) == 0 {
+		return nil
+	}
+	out := make([]rpc.MessageSendDecl, len(sends))
+	for i := range sends {
+		out[i] = rpc.MessageSendDecl{
+			Message:             sends[i].Message,
+			Tags:                cloneMessageTagDecls(sends[i].Tags),
+			DefaultDestinations: slices.Clone(sends[i].DefaultDestinations),
+		}
+	}
+	return out
+}
+
+func cloneMessageTagDecls(tags []rpc.MessageTagDecl) []rpc.MessageTagDecl {
+	if len(tags) == 0 {
+		return nil
+	}
+	out := make([]rpc.MessageTagDecl, len(tags))
+	for i := range tags {
+		out[i] = rpc.MessageTagDecl{
+			Name:   tags[i].Name,
+			Values: slices.Clone(tags[i].Values),
+		}
+	}
+	return out
+}
 
 // EarlyDeclaration is what one declared external plugin told the daemon
 // before the full config was parsed. HoldDeclaredPlugins builds it.
@@ -153,7 +206,7 @@ func earlyDeclarationBound(cfg plugin.PluginConfig) time.Duration {
 	if cfg.StageTimeout != 0 {
 		return cfg.StageTimeout
 	}
-	return stageTimeoutFromEnv()
+	return StageTimeoutFromEnv()
 }
 
 // earlyDeclarationFloor is the least time one read waits, whatever is left of
@@ -210,7 +263,7 @@ func readEarlyDeclaration(ctx context.Context, proc *process.Process, deadline t
 		}
 		return rpc.DeclareRegistrationInput{}, true, unreadableDeclarationRefusal(cfg, "its declaration is not valid JSON", decodeErr)
 	}
-	proc.HoldConfigDeclarations(conn, cloneMessageSendDecls(decoded.Sends), decoded.Families)
+	proc.HoldConfigDeclarations(conn, CloneMessageSendDecls(decoded.Sends), decoded.Families)
 	return decoded, true, nil
 }
 

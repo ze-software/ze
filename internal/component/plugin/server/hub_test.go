@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 )
 
 // TestParseCommand verifies command parsing.
@@ -95,17 +97,17 @@ func TestParseCommand(t *testing.T) {
 // VALIDATES: Commands are routed to correct handler.
 // PREVENTS: Misrouting config to wrong plugin.
 func TestHub_RouteToHandler(t *testing.T) {
-	registry := NewSchemaRegistry()
+	registry := stage1.NewSchemaRegistry()
 
 	// Register schemas.
-	err := registry.Register(&Schema{
+	err := registry.Register(&stage1.Schema{
 		Module:   "ze-bgp",
 		Handlers: []string{"bgp", "bgp/peer"},
 		Plugin:   "bgp",
 	})
 	require.NoError(t, err)
 
-	err = registry.Register(&Schema{
+	err = registry.Register(&stage1.Schema{
 		Module:   "ze-rib",
 		Handlers: []string{"rib"},
 		Plugin:   "rib",
@@ -133,7 +135,7 @@ func TestHub_RouteToHandler(t *testing.T) {
 // VALIDATES: Unknown handlers return error.
 // PREVENTS: Silent failure on misconfigured handlers.
 func TestHub_UnknownHandler(t *testing.T) {
-	registry := NewSchemaRegistry()
+	registry := stage1.NewSchemaRegistry()
 	subsystems := NewSubsystemManager()
 
 	hub := NewHub(registry, subsystems)
@@ -155,7 +157,7 @@ func TestHub_UnknownHandler(t *testing.T) {
 // VALIDATES: All commands sent before commit.
 // PREVENTS: Partial configuration application.
 func TestHub_ProcessConfig(t *testing.T) {
-	registry := NewSchemaRegistry()
+	registry := stage1.NewSchemaRegistry()
 	subsystems := NewSubsystemManager()
 
 	hub := NewHub(registry, subsystems)

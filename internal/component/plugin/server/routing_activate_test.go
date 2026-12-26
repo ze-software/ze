@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/syncutil"
@@ -142,7 +143,7 @@ func publishTestRIBDistanceSchema(t *testing.T, includeCustom bool) {
         }
     }
 }`
-		modules := DeclaredModules("test-rib-distance", []rpc.SchemaDecl{{
+		modules := stage1.DeclaredModules("test-rib-distance", []rpc.SchemaDecl{{
 			Module:    "test-rib-distance-conf",
 			Namespace: "urn:ze:test:rib-distance:conf",
 			YANGText:  yangText,
@@ -164,7 +165,7 @@ func publishTestRIBDistanceSchema(t *testing.T, includeCustom bool) {
         }
     }
 }`
-		modules := DeclaredModules("test-custom-distance", []rpc.SchemaDecl{{
+		modules := stage1.DeclaredModules("test-custom-distance", []rpc.SchemaDecl{{
 			Module:    "test-custom-distance-conf",
 			Namespace: "urn:ze:test:custom-distance:conf",
 			YANGText:  augmentText,
@@ -245,28 +246,28 @@ func TestStage1RoutingDistanceValidation(t *testing.T) {
 	}))
 
 	t.Run("valid static routing-distance-key accepted", func(t *testing.T) {
-		err := validateRoutingDistanceDecl("ospf", &rpc.DeclareRegistrationInput{
+		err := stage1.ValidateRoutingDistanceDecl("ospf", &rpc.DeclareRegistrationInput{
 			ProtocolVersion:      rpc.ProtocolVersion,
 			RoutingDistanceKey:   "ospf",
 			DeferRoutingActivate: true,
-		}, programAlone())
+		}, stage1.ProgramAlone())
 		require.NoError(t, err)
 	})
 
 	t.Run("non-routing plugin with empty declaration accepted", func(t *testing.T) {
-		err := validateRoutingDistanceDecl("firewall", &rpc.DeclareRegistrationInput{
+		err := stage1.ValidateRoutingDistanceDecl("firewall", &rpc.DeclareRegistrationInput{
 			ProtocolVersion: rpc.ProtocolVersion,
-		}, programAlone())
+		}, stage1.ProgramAlone())
 		require.NoError(t, err)
 	})
 
 	t.Run("invalid routing-distance-key syntax refused fail-closed with opererr", func(t *testing.T) {
 		for _, badKey := range []string{"OSPF", "1bad", "bad_key", "-leading", strings.Repeat("a", 65)} {
-			err := validateRoutingDistanceDecl("my-proto", &rpc.DeclareRegistrationInput{
+			err := stage1.ValidateRoutingDistanceDecl("my-proto", &rpc.DeclareRegistrationInput{
 				ProtocolVersion:      rpc.ProtocolVersion,
 				RoutingDistanceKey:   badKey,
 				DeferRoutingActivate: true,
-			}, programAlone())
+			}, stage1.ProgramAlone())
 			require.Error(t, err, "bad key %q must fail", badKey)
 			oe, ok := errors.AsType[*opererr.Error](err)
 			require.True(t, ok, "error for %q must be *opererr.Error, got %T", badKey, err)
@@ -277,11 +278,11 @@ func TestStage1RoutingDistanceValidation(t *testing.T) {
 	})
 
 	t.Run("unknown rib/distance leaf refused fail-closed with opererr", func(t *testing.T) {
-		err := validateRoutingDistanceDecl("acme-proto", &rpc.DeclareRegistrationInput{
+		err := stage1.ValidateRoutingDistanceDecl("acme-proto", &rpc.DeclareRegistrationInput{
 			ProtocolVersion:      rpc.ProtocolVersion,
 			RoutingDistanceKey:   "no-such-proto",
 			DeferRoutingActivate: true,
-		}, programAlone())
+		}, stage1.ProgramAlone())
 		require.Error(t, err)
 		oe, ok := errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "expected *opererr.Error, got %T", err)
@@ -291,10 +292,10 @@ func TestStage1RoutingDistanceValidation(t *testing.T) {
 	})
 
 	t.Run("defer-routing-activate without key refused for external plugin", func(t *testing.T) {
-		err := validateRoutingDistanceDecl("ext-proto", &rpc.DeclareRegistrationInput{
+		err := stage1.ValidateRoutingDistanceDecl("ext-proto", &rpc.DeclareRegistrationInput{
 			ProtocolVersion:      rpc.ProtocolVersion,
 			DeferRoutingActivate: true,
-		}, programAlone())
+		}, stage1.ProgramAlone())
 		require.Error(t, err)
 		oe, ok := errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "expected *opererr.Error, got %T", err)
@@ -303,20 +304,20 @@ func TestStage1RoutingDistanceValidation(t *testing.T) {
 	})
 
 	t.Run("defer-routing-activate without key refused for compiled plugin lacking ResolveKey", func(t *testing.T) {
-		err := validateRoutingDistanceDecl("test-static-only", &rpc.DeclareRegistrationInput{
+		err := stage1.ValidateRoutingDistanceDecl("test-static-only", &rpc.DeclareRegistrationInput{
 			ProtocolVersion:      rpc.ProtocolVersion,
 			DeferRoutingActivate: true,
-		}, stage1Site{compiledIn: true, compiledIdentity: "test-static-only"})
+		}, stage1.Site{CompiledIn: true, CompiledIdentity: "test-static-only"})
 		require.Error(t, err)
 		_, ok := errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "expected *opererr.Error, got %T", err)
 	})
 
 	t.Run("defer-routing-activate without key allowed for compiled plugin with ResolveKey", func(t *testing.T) {
-		err := validateRoutingDistanceDecl("bgp-alias", &rpc.DeclareRegistrationInput{
+		err := stage1.ValidateRoutingDistanceDecl("bgp-alias", &rpc.DeclareRegistrationInput{
 			ProtocolVersion:      rpc.ProtocolVersion,
 			DeferRoutingActivate: true,
-		}, stage1Site{compiledIn: true, compiledIdentity: "test-dynamic-bgp"})
+		}, stage1.Site{CompiledIn: true, CompiledIdentity: "test-dynamic-bgp"})
 		require.NoError(t, err)
 	})
 }

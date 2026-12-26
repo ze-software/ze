@@ -1,6 +1,6 @@
-// Design: docs/architecture/api/process-protocol.md — plugin process management
+// Design: docs/architecture/api/process-protocol.md — plugin schema registry.
 
-package server
+package stage1
 
 import (
 	"errors"
@@ -36,12 +36,10 @@ type Schema struct {
 
 // RegisteredRPC represents an RPC indexed in the schema registry.
 //
-// ShortHelp and Description are the two texts the RPC declares. The description
+// ShortHelp and Description are the two texts the RPC declares. ShortHelp
 // is the one-line SUMMARY a table cell renders. Description is the explanation a
 // reference carries whole. Neither is derived from the other, and an empty
-// Description means nobody has written the explanation yet. The pair is spelled
-// ShortHelp + Description everywhere in this package, because Help already means
-// the summary on Command and on Completion.
+// Description means nobody has written the explanation yet.
 type RegisteredRPC struct {
 	Module      string          // YANG module name (e.g., "ze-bgp-api")
 	Name        string          // RPC name in kebab-case (e.g., "peer-list")
@@ -51,7 +49,6 @@ type RegisteredRPC struct {
 	Description string          // Long explanation, from the YANG description
 	Input       []yang.LeafMeta // Input parameter leaves
 	Output      []yang.LeafMeta // Output parameter leaves
-	Handler     Handler         // Handler function (set during registration)
 }
 
 // RegisteredNotification represents a notification indexed in the schema registry.
@@ -199,36 +196,36 @@ func (r *SchemaRegistry) RegisterNotifications(notifs []yang.NotificationMeta) e
 	return nil
 }
 
-// registerCLICommand associates a CLI text command with a wire method.
+// RegisterCLICommand associates a CLI text command with a wire method.
 // The wire method must already be registered via RegisterRPCs.
-func (r *SchemaRegistry) registerCLICommand(cliCommand, wireMethod string) error {
+func (r *SchemaRegistry) RegisterCLICommand(cliCommand, wireMethod string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	rpc, exists := r.rpcs[wireMethod]
+	rpcEntry, exists := r.rpcs[wireMethod]
 	if !exists {
 		return fmt.Errorf("%w: %s", ErrRPCNotFound, wireMethod)
 	}
 
 	r.commands[cliCommand] = wireMethod
-	rpc.CLICommand = cliCommand
+	rpcEntry.CLICommand = cliCommand
 	return nil
 }
 
-// findRPC returns the registered RPC for an exact wire method match.
-func (r *SchemaRegistry) findRPC(wireMethod string) (*RegisteredRPC, error) {
+// FindRPC returns the registered RPC for an exact wire method match.
+func (r *SchemaRegistry) FindRPC(wireMethod string) (*RegisteredRPC, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	rpc, exists := r.rpcs[wireMethod]
+	rpcEntry, exists := r.rpcs[wireMethod]
 	if !exists {
 		return nil, fmt.Errorf("%w: %s", ErrRPCNotFound, wireMethod)
 	}
-	return rpc, nil
+	return rpcEntry, nil
 }
 
-// findRPCByCommand returns the registered RPC for a CLI text command.
-func (r *SchemaRegistry) findRPCByCommand(cliCommand string) (*RegisteredRPC, error) {
+// FindRPCByCommand returns the registered RPC for a CLI text command.
+func (r *SchemaRegistry) FindRPCByCommand(cliCommand string) (*RegisteredRPC, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -246,9 +243,9 @@ func (r *SchemaRegistry) ListRPCs(module string) []*RegisteredRPC {
 	defer r.mu.RUnlock()
 
 	result := make([]*RegisteredRPC, 0, len(r.rpcs))
-	for _, rpc := range r.rpcs {
-		if module == "" || rpc.Module == module {
-			result = append(result, rpc)
+	for _, rpcEntry := range r.rpcs {
+		if module == "" || rpcEntry.Module == module {
+			result = append(result, rpcEntry)
 		}
 	}
 	return result
@@ -281,8 +278,8 @@ func (r *SchemaRegistry) GetByModule(name string) (*Schema, error) {
 	return schema, nil
 }
 
-// getByHandler returns a schema by exact handler path.
-func (r *SchemaRegistry) getByHandler(path string) (*Schema, error) {
+// GetByHandler returns a schema by exact handler path.
+func (r *SchemaRegistry) GetByHandler(path string) (*Schema, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 

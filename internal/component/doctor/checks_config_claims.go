@@ -22,7 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/claims"
 	schemacli "github.com/ze-software/ze/internal/component/config/schema/cli"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -44,7 +44,7 @@ func checkConfigClaims(tree *config.Tree) []diagnostic.Diagnostic {
 	// external plugin's own root is not reported, and a root whose plugin
 	// ended, or that no running plugin wants, still is. With no daemon in
 	// this process the list is empty.
-	cs = append(cs, claims.FromConfigRoots(pluginserver.ExternalConfigRoots())...)
+	cs = append(cs, claims.FromConfigRoots(stage1.ExternalConfigRoots())...)
 
 	// The hub delivers a config path to a subsystem through
 	// SchemaRegistry.FindHandler, so a handler path claims as much as a plugin
