@@ -512,11 +512,11 @@ func (v *VPP) checkFWWaitBGPDualStack(container, work string, topo *fwWaitTopolo
 	deadline := time.Now().Add(45 * time.Second)
 	var lastRaw string
 	for time.Now().Before(deadline) {
-		raw, qErr := v.fwWaitQueryCLI(container, "show bgp neighbor | json")
+		raw, qErr := v.fwWaitQueryCLI(container, "show bgp peer | json")
 		if qErr == nil {
 			lastRaw = raw
 			states, pErr := parseBGPNeighborStates(raw)
-			if pErr == nil && states["bgp4"] == fwWaitBGPEstablished && states["bgp6"] == fwWaitBGPEstablished {
+			if pErr == nil && strings.EqualFold(states["bgp4"], fwWaitBGPEstablished) && strings.EqualFold(states["bgp6"], fwWaitBGPEstablished) {
 				return passVPPCheck(fwWaitCheckBGP,
 					"A-5 passed: commit succeeded while in3 was down, and both bgp4 (IPv4) and bgp6 (IPv6) reached Established"), nil
 			}

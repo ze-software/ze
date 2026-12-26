@@ -223,6 +223,10 @@ func TestFWWaitCLIParsersAndPPPoELatency(t *testing.T) {
 	if err != nil || !ok || state != "Down" {
 		t.Fatalf("parseOSPFInterfaceState = (%q, %v, %v)", state, ok, err)
 	}
+	envState, envOK, envErr := parseOSPFInterfaceState(`{"interfaces":[{"name":"in0","state":"Point-to-Point"}]}`)
+	if envErr != nil || !envOK || envState != "Point-to-Point" {
+		t.Fatalf("parseOSPFInterfaceState(envelope) = (%q, %v, %v)", envState, envOK, envErr)
+	}
 	bgpStates, err := parseBGPNeighborStates(`[{"name":"bgp4","state":"Established"},{"name":"bgp6","state":"Established"}]`)
 	if err != nil || bgpStates["bgp4"] != "Established" || bgpStates["bgp6"] != "Established" {
 		t.Fatalf("parseBGPNeighborStates = (%v, %v)", bgpStates, err)

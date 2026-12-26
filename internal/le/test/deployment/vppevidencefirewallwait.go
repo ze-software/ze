@@ -632,15 +632,28 @@ func denyACLTagPresent(aclDump string) bool {
 	return strings.Contains(aclDump, fwWaitDenyACLTag)
 }
 
-// parseOSPFInterfaceState decodes `show ospf interface | json` and returns the
-// reported state for in0.
+// parseOSPFInterfaceState decodes `show ospf interface | json` (either the
+// `{"interfaces":[...]}` envelope or a bare array) and returns the reported
+// state for in0.
 func parseOSPFInterfaceState(raw string) (string, bool, error) {
-	var rows []struct {
+	type ospfRow struct {
 		Name  string `json:"name"`
 		State string `json:"state"`
 	}
-	if err := json.Unmarshal([]byte(raw), &rows); err != nil {
-		return "", false, fmt.Errorf("decode show ospf interface JSON: %w", err)
+	var rows []ospfRow
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "{") {
+		var env struct {
+			Interfaces []ospfRow `json:"interfaces"`
+		}
+		if err := json.Unmarshal([]byte(trimmed), &env); err != nil {
+			return "", false, fmt.Errorf("decode show ospf interface JSON: %w", err)
+		}
+		rows = env.Interfaces
+	} else {
+		if err := json.Unmarshal([]byte(trimmed), &rows); err != nil {
+			return "", false, fmt.Errorf("decode show ospf interface JSON: %w", err)
+		}
 	}
 	for _, row := range rows {
 		if row.Name == fwWaitIn0Name {
@@ -650,7 +663,7 @@ func parseOSPFInterfaceState(raw string) (string, bool, error) {
 	return "", false, nil
 }
 
-// parseBGPNeighborStates decodes `show bgp neighbor | json` and maps each peer
+// parseBGPNeighborStates decodes `show bgp peer | json` and maps each peer
 // name to its reported FSM state.
 func parseBGPNeighborStates(raw string) (map[string]string, error) {
 	var rows []struct {
@@ -658,7 +671,7 @@ func parseBGPNeighborStates(raw string) (map[string]string, error) {
 		State string `json:"state"`
 	}
 	if err := json.Unmarshal([]byte(raw), &rows); err != nil {
-		return nil, fmt.Errorf("decode show bgp neighbor JSON: %w", err)
+		return nil, fmt.Errorf("decode show bgp peer JSON: %w", err)
 	}
 	out := make(map[string]string, len(rows))
 	for _, row := range rows {
