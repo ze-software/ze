@@ -110,10 +110,12 @@ type Change struct {
 	// question is not asked.
 	Candidates func() ([]string, error)
 	// Inspect, when set, is called once with the exported tree holding what
-	// the commit produces, after a verdict of ChangeCompiles and before the
-	// export is removed. Its ctx is the caller's, free of the compile's
-	// bound. `./le commit create` lints the tree there, so a commit pays for
-	// one export. It is not called for any other verdict.
+	// the commit produces, after a verdict of ChangeCompiles or ChangeNotJudged
+	// (including a compile deadline timeout, once the export and YANG glue
+	// succeeded) and before the export is removed. Its ctx is the caller's,
+	// free of the compile's bound. `./le commit create` lints the tree there,
+	// so a commit pays for one export even when the compile times out. It is
+	// not called for ChangeBreaks or ChangeNotApplicable.
 	Inspect func(ctx context.Context, tree string)
 }
 
@@ -212,11 +214,16 @@ func JudgeChange(ctx context.Context, change Change) ChangeVerdict {
 		return verdict
 	}
 	// A compile the deadline killed fails exactly as a broken package does, so
-	// no other verdict reached under an expired deadline is kept.
+	// no other verdict reached under an expired deadline is kept. When the
+	// export and generated YANG glue already succeeded, hand that tree to
+	// Inspect under caller's ctx so lint does not unpack the repository twice.
 	if ctx.Err() != nil {
+		if run.ready && change.Inspect != nil {
+			run.inspect(caller, change.Inspect)
+		}
 		return deadlineExpired()
 	}
-	if verdict.State == ChangeCompiles && change.Inspect != nil {
+	if (verdict.State == ChangeCompiles || verdict.State == ChangeNotJudged) && run.ready && change.Inspect != nil {
 		run.inspect(caller, change.Inspect)
 	}
 	return verdict
@@ -242,7 +249,7 @@ func InspectTree(ctx context.Context, repo, treeish string, inspect func(context
 			tb.Str("compiles: could not remove ").Str(tree).Str(": ").Err(rmErr).Byte('\n').StdErr() //nolint:errcheck // CLI output
 		}
 	}()
-	if err := export.Commit(ctx, repo, treeish, tree); err != nil {
+	if err := export.CommitBuildInputs(ctx, repo, treeish, tree); err != nil {
 		return err
 	}
 	if err := export.PrepareCompiledYANG(ctx, tree, changeEnviron(repo)); err != nil {
@@ -339,6 +346,10 @@ type changeRun struct {
 	// holds is the tree the export holds now: after once exported, before
 	// while a failing package is compiled as the commit finds it.
 	holds string
+	// ready is true once both export and PrepareCompiledYANG succeeded, so
+	// Inspect can safely reuse the export even if a later compile step times
+	// out or is not judged.
+	ready bool
 	// module is the import path of the module root, read from the listing.
 	module string
 }
@@ -470,7 +481,7 @@ func (p *listedPackage) said() string {
 // inspect is not called, and the caller sees that no inspection ran.
 func (r *changeRun) inspect(caller context.Context, inspect func(context.Context, string)) {
 	if r.holds != r.after {
-		if err := r.restore(r.after); err != nil {
+		if err := r.restore(caller, r.after); err != nil {
 			return
 		}
 	}
@@ -480,7 +491,7 @@ func (r *changeRun) inspect(caller context.Context, inspect func(context.Context
 // judge runs the steps in order. Each step that cannot answer ends the run as
 // not judged, never as a clean compile.
 func (r *changeRun) judge(dirs []string, candidates func() ([]string, error)) ChangeVerdict {
-	if err := export.Commit(r.ctx, r.repo, r.after, r.tree); err != nil {
+	if err := export.CommitBuildInputs(r.ctx, r.repo, r.after, r.tree); err != nil {
 		return changeNotJudged(err.Error())
 	}
 	r.holds = r.after
@@ -495,6 +506,7 @@ func (r *changeRun) judge(dirs []string, candidates func() ([]string, error)) Ch
 	if err := export.PrepareCompiledYANG(r.ctx, r.tree, r.environ); err != nil {
 		return changeNotJudged(err.Error())
 	}
+	r.ready = true
 
 	graph, complaint := r.list(graphFields, buildPackages)
 	if len(graph) == 0 {
@@ -532,7 +544,7 @@ func (r *changeRun) judge(dirs []string, candidates func() ([]string, error)) Ch
 	// Something fails after the change. Whether the change broke it is asked
 	// of the tree the commit starts from, in the same export, cache and
 	// environment, so whatever else is wrong on this host fails both sides.
-	if err := r.restore(r.before); err != nil {
+	if err := r.restore(r.ctx, r.before); err != nil {
 		return changeNotJudged(err.Error())
 	}
 	held, fresh, err := r.heldBefore(failing)
@@ -563,7 +575,7 @@ func (r *changeRun) judge(dirs []string, candidates func() ([]string, error)) Ch
 	if candidates == nil {
 		return verdict
 	}
-	if err := r.restore(r.after); err != nil {
+	if err := r.restore(r.ctx, r.after); err != nil {
 		return verdict
 	}
 	verdict.Missing, verdict.MissingExact = r.missing(graph, verdict.Broken, candidates)
@@ -931,10 +943,10 @@ func breakages(broken []*listedPackage, fresh map[string]bool, complaint string)
 // adds and puts back what it removes, so the export becomes that tree. A
 // changed YANG source changes the generated glue, which is then written
 // again.
-func (r *changeRun) restore(tree string) error {
+func (r *changeRun) restore(ctx context.Context, tree string) error {
 	regenerate := false
 	for _, changed := range r.paths {
-		if err := r.place(tree, changed); err != nil {
+		if err := r.place(ctx, tree, changed); err != nil {
 			return err
 		}
 		if strings.HasSuffix(changed, yangSuffix) {
@@ -942,7 +954,7 @@ func (r *changeRun) restore(tree string) error {
 		}
 	}
 	if regenerate {
-		if err := export.PrepareCompiledYANG(r.ctx, r.tree, r.environ); err != nil {
+		if err := export.PrepareCompiledYANG(ctx, r.tree, r.environ); err != nil {
 			return err
 		}
 	}
@@ -951,8 +963,8 @@ func (r *changeRun) restore(tree string) error {
 }
 
 // place writes one path of the export as tree holds it.
-func (r *changeRun) place(tree, changed string) error {
-	content, present, err := objects.ReadRegularPath(r.ctx, r.repo, tree, changed)
+func (r *changeRun) place(ctx context.Context, tree, changed string) error {
+	content, present, err := objects.ReadRegularPath(ctx, r.repo, tree, changed)
 	if err != nil {
 		return err
 	}
@@ -1051,7 +1063,7 @@ func (r *changeRun) missing(graph []listedPackage, broken []Breakage, unselected
 	}
 	var needed []string
 	for _, candidate := range candidates {
-		if err := r.place(r.after, candidate); err != nil {
+		if err := r.place(r.ctx, r.after, candidate); err != nil {
 			return candidates, false
 		}
 		if r.compiles(packages) {

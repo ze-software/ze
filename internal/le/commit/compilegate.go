@@ -106,8 +106,12 @@ func compileRefusal(root string, options *Options, paths, removed, carriedWhole,
 		return CompileState{State: compileNotApplicable, Detail: verdict.Detail + skippedDetail(verdict.Skipped)},
 			LintState{State: lintNotApplicable, Detail: verdict.Detail}, nil
 	case repocompiles.ChangeNotJudged:
-		return CompileState{State: compileNotJudged, Detail: verdict.Detail + ciCompiles},
-			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound, "commit-lint"), nil
+		if lint.State == "" {
+			// The compile did not reach a ready export (or could not restore
+			// it to after), so the lint exports its own.
+			lint = lintChange(context.Background(), root, content.before, content.tree, "", createLintBound, "commit-lint")
+		}
+		return CompileState{State: compileNotJudged, Detail: verdict.Detail + ciCompiles}, lint, nil
 	case repocompiles.ChangeUnspecified:
 		return CompileState{State: compileNotJudged, Detail: "the compile answered no state" + ciCompiles},
 			lintChange(context.Background(), root, content.before, content.tree, "", createLintBound, "commit-lint"), nil

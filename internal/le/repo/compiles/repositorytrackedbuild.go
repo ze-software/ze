@@ -211,7 +211,7 @@ func Run(ctx context.Context, repo string, options Options) (Report, int, error)
 		}
 	}()
 
-	if err := export.Commit(ctx, absRepo, commit, dir); err != nil {
+	if err := export.CommitBuildInputs(ctx, absRepo, commit, dir); err != nil {
 		return Report{}, 2, err
 	}
 	if err := sanityCheck(ctx, absRepo, commit, dir); err != nil {

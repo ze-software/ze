@@ -275,7 +275,7 @@ func exportTree(root, treeish string, read func(tree string) error) (err error) 
 	defer func() { err = errors.Join(err, os.RemoveAll(directory)) }()
 	ctx, cancel := context.WithTimeout(context.Background(), gapExportMax)
 	defer cancel()
-	if err := export.Commit(ctx, root, treeish, directory); err != nil {
+	if err := export.CommitExcluding(ctx, root, treeish, directory, "vendor", "third_party", "website", "demos", "deploy", "features"); err != nil {
 		return err
 	}
 	return read(directory)

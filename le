@@ -325,23 +325,49 @@ export_commit() {
 	mkdir -p "$2" || return 1
 	export_paths=$(git -C "$root" ls-tree --name-only "$1" -- $all_zone_inputs) || return 1
 	# When the commit's vendor tree matches a clean HEAD working-tree vendor/,
-	# symlink it instead of archiving and extracting ~132 MB on every HEAD build.
-	link_vendor=
-	if [ -d "$root/vendor" ] && [ ! -L "$root/vendor" ]; then
-		commit_vendor=$(git -C "$root" rev-parse --verify "$1:vendor" 2>/dev/null || :)
+	# symlink $root/vendor directly. Otherwise, when $root/cache exists, cache
+	# the immutable vendor tree under $root/cache/export-vendor/<tree-sha> and
+	# symlink it so dirty working-tree vendor edits never force repeated ~132 MB
+	# extractions.
+	vendor_link=
+	commit_vendor=$(git -C "$root" rev-parse --verify "$1:vendor" 2>/dev/null || :)
+	if [ -n "$commit_vendor" ] &&
+		[ "$(git -C "$root" cat-file -t "$commit_vendor" 2>/dev/null || :)" = tree ]; then
 		head_vendor=$(git -C "$root" rev-parse --verify "HEAD:vendor" 2>/dev/null || :)
-		if [ -n "$commit_vendor" ] && [ "$commit_vendor" = "$head_vendor" ] &&
-			[ "$(git -C "$root" cat-file -t "$commit_vendor" 2>/dev/null || :)" = tree ] &&
+		if [ -d "$root/vendor" ] && [ ! -L "$root/vendor" ] &&
+			[ "$commit_vendor" = "$head_vendor" ] &&
 			[ -z "$(git --no-optional-locks -C "$root" status --porcelain --untracked-files=normal -- vendor 2>/dev/null || echo dirty)" ]; then
-			link_vendor=yes
+			vendor_link="$root/vendor"
+		elif [ -d "$root/cache" ]; then
+			vendor_cache_root="$root/cache/export-vendor"
+			vendor_cache="$vendor_cache_root/$commit_vendor"
+			if [ ! -d "$vendor_cache" ]; then
+				mkdir -p "$vendor_cache_root" 2>/dev/null || :
+				vendor_tmp="$vendor_cache_root/.tmp-$commit_vendor-$$"
+				rm -rf "$vendor_tmp"
+				if mkdir "$vendor_tmp" 2>/dev/null; then
+					if git -C "$root" archive --format=tar "$commit_vendor" | tar -x -f - -C "$vendor_tmp"; then
+						mv "$vendor_tmp" "$vendor_cache" 2>/dev/null || rm -rf "$vendor_tmp"
+					else
+						rm -rf "$vendor_tmp"
+					fi
+				fi
+			fi
+			if [ -d "$vendor_cache" ]; then
+				vendor_link="$vendor_cache"
+			fi
+		fi
+		if [ -n "$vendor_link" ]; then
 			export_paths=$(printf '%s\n' "$export_paths" | awk '$0 != "vendor"')
 		fi
 	fi
 	# Word splitting of the path list is intended: each input is one git path
 	# with no space in it.
-	git -C "$root" archive --format=tar "$1" -- $export_paths | tar -x -f - -C "$2" || return 1
-	if [ "$link_vendor" = yes ]; then
-		ln -s "$root/vendor" "$2/vendor" || return 1
+	if [ -n "$export_paths" ]; then
+		git -C "$root" archive --format=tar "$1" -- $export_paths | tar -x -f - -C "$2" || return 1
+	fi
+	if [ -n "$vendor_link" ]; then
+		ln -s "$vendor_link" "$2/vendor" || return 1
 	fi
 }
 

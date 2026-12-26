@@ -143,16 +143,24 @@ The tree is extracted with `git archive`, not `git worktree add --detach`.
 `git archive` writes nothing into `.git/`, so a killed run leaves no worktree
 registration to prune in a checkout that several sessions share.
 
-One helper does it for every le tool: `export.Commit` in
+One helper package does it for every le tool: `export.Commit` in
 `internal/le/repo/export` streams `git archive` into `tar -x` inside a
-directory the caller created. This gate, `./le repo bootstraps` and
-`./le weekly report` call it, after `objects.Resolve` has turned the revision
-into a full commit id.
+directory the caller created, serialized across concurrent commits by
+`cache/export.lock` so overlapping sessions do not contend on filesystem
+metadata locks at the same time. `export.CommitBuildInputs` exports only the
+build and lint inputs (omitting non-Go trees such as `standards/`, `plan/`,
+`docs/`, `website/`, `third_party/`, and non-Go fixtures under `test/`,
+`demos/`, `deploy/`) for this gate and the scoped commit compile/lint.
+`export.CommitExcluding` omits named top-level entries for callers such as the
+RFC gaps gate that do not read `vendor/`. `./le repo bootstraps` and
+`./le weekly report` call `export.Commit`, after `objects.Resolve` has turned
+the revision into a full commit id.
 The helper refuses a directory that is not empty, because `tar -x` never
 removes a file the commit deleted. It also refuses a revision that starts
 with `-`, which git would read as an option. After a failed export the
 directory may hold a partial tree, and the caller that made it removes it.
-<!-- source: internal/le/repo/export/export.go -- Commit, emptyDirectory -->
+<!-- source: internal/le/repo/export/export.go -- Commit, CommitBuildInputs, CommitExcluding, emptyDirectory -->
+<!-- source: internal/le/repo/export/vendor_cache.go -- resolveVendorSymlink, ensureCachedVendor, acquireExportLock -->
 <!-- source: internal/le/repo/objects/objects.go -- Resolve -->
 <!-- source: internal/le/repo/bootstraps/tracked.go -- Run -->
 <!-- source: internal/le/repo/compiles/repositorytrackedbuild.go -- Run -->
@@ -192,16 +200,22 @@ for the generated packages.
 
 `vendor/` must be present in the extracted tree. When the commit's `vendor`
 tree matches a clean `HEAD` working-tree `vendor/` directory, `export.Commit`
-symlinks `dest/vendor` to `repo/vendor` instead of archiving and extracting
-vendored sources (`os.RemoveAll` unlinks the symlink without touching
-`repo/vendor`). Whenever `vendor/` differs from `HEAD` or has uncommitted
-or untracked changes (checked with `--no-optional-locks` and
-`--untracked-files=normal` after verifying `cat-file -t` is `tree`), it is extracted from the commit's
-archive. If another session atomically replaces `repo/vendor` mid-build via
-`./le setup install`, a symlinked `dest/vendor` follows the new directory.
-The commit package's index
-extraction intentionally omits `vendor/`, so that helper cannot serve this gate:
-a tree without `vendor/` does not build.
+(and the launcher's `export_commit`) symlinks `dest/vendor` to `repo/vendor`
+instead of archiving and extracting vendored sources (`os.RemoveAll` unlinks
+the symlink without touching `repo/vendor`). Whenever `vendor/` differs from
+`HEAD` or has uncommitted or untracked changes (checked with
+`--no-optional-locks` and `--untracked-files=normal` after verifying
+`cat-file -t` is `tree`), and `repo/cache` exists, `export` materializes
+`commit:vendor` once under `cache/export-vendor/<vendor-tree-sha>` (keyed by
+git's immutable tree object ID, published atomically by rename, bounded to the
+four most recently used trees) and symlinks `dest/vendor` there so dirty
+working-tree vendor edits never force repeated ~132 MB extractions or leak into
+an export. When `repo/cache` does not exist or caching fails, `vendor/` is
+extracted from the commit's archive directly. If another session atomically
+replaces `repo/vendor` mid-build via `./le setup install`, a symlinked
+`dest/vendor` follows the new directory. The commit package's index extraction
+intentionally omits `vendor/`, so that helper cannot serve this gate: a tree
+without `vendor/` does not build.
 
 The parent must drain `git archive`'s stdout pipe. If `tar` dies early, the
 still-open read end gives the writer no EPIPE and `git archive` blocks forever
@@ -290,12 +304,14 @@ reports and what it misses is in `docs/contributing/committing.md`, "What the
 command refuses".
 
 The export serves the commit's lint too. A caller that sets `Change.Inspect`
-is handed the export, put back to the tree the commit produces, after a
-verdict that the change compiles and before the export is removed, so `create`
-lints the lines the commit adds without a second export. A caller with no
-compile to share, the lint of a `no-compile` commit or of the range a push
-publishes, gets the same export, generated YANG glue included, from
-`InspectTree` (`docs/contributing/committing.md`, "The lint report").
+is handed the export, put back to the tree the commit produces under the
+caller's context, after a verdict of `ChangeCompiles` or `ChangeNotJudged`
+(including a compile deadline timeout, once export and YANG glue succeeded) and
+before the export is removed, so `create` lints the lines the commit adds
+without a second export. A caller with no compile to share, the lint of a
+`no-compile` commit or of the range a push publishes, gets the same
+build-inputs export, generated YANG glue included, from `InspectTree`
+(`docs/contributing/committing.md`, "The lint report").
 <!-- source: internal/le/repo/compiles/change.go -- JudgeChange, splitFailing -->
 <!-- source: internal/le/repo/compiles/change.go -- Change, InspectTree -->
 <!-- source: internal/le/commit/compilegate.go -- compileRefusal -->

@@ -7,6 +7,7 @@
 package repocompiles
 
 import (
+	"context"
 	"maps"
 	"os"
 	"os/exec"
@@ -15,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/le/repo/export"
+	"github.com/ze-software/ze/internal/le/repo/objects"
 )
 
 // The fixture module: a producer, its test, and a package that calls it.
@@ -538,5 +542,95 @@ func TestJudgeChangeDoesNotMutateProcessGOCACHE(t *testing.T) {
 	}
 	if got := os.Getenv("GOCACHE"); got != "" {
 		t.Fatalf("process GOCACHE was mutated to %q, want empty", got)
+	}
+}
+
+// VALIDATES: JudgeChange exports only build inputs (skipping standards/ and
+// non-Go test/ fixtures) and hands that export to Inspect.
+// PREVENTS: unpacking ~18,600 non-Go files on every commit compile/lint.
+func TestJudgeChangeUsesBuildInputsExportAndCallsInspect(t *testing.T) {
+	base := changeBase()
+	base["standards/rfc/full/rfc7606.txt"] = "rfc text\n"
+	base["test/plugin/case.ci"] = "ci fixture\n"
+	work := map[string]string{prodPath: prodPlain + "\n// Extra answers three.\nfunc Extra() int { return 3 }\n"}
+
+	change := changeFixture(t, base, work, []string{prodPath}, nil)
+	inspected := false
+	change.Inspect = func(_ context.Context, tree string) {
+		inspected = true
+		if _, err := os.Stat(filepath.Join(tree, filepath.FromSlash(prodPath))); err != nil {
+			t.Errorf("Inspect tree missing %s: %v", prodPath, err)
+		}
+		if _, err := os.Stat(filepath.Join(tree, "standards", "rfc", "full", "rfc7606.txt")); err == nil {
+			t.Errorf("Inspect tree unexpectedly includes standards/")
+		}
+		if _, err := os.Stat(filepath.Join(tree, "test", "plugin", "case.ci")); err == nil {
+			t.Errorf("Inspect tree unexpectedly includes non-Go test/ fixture")
+		}
+	}
+
+	verdict := JudgeChange(t.Context(), change)
+	if verdict.State != ChangeCompiles {
+		t.Fatalf("state = %d (%s), want clean compile", verdict.State, verdict.Detail)
+	}
+	if !inspected {
+		t.Fatal("Inspect was not called after ChangeCompiles")
+	}
+}
+
+// VALIDATES: changeRun.inspect restores the exported tree back to after using
+// the caller's live context even when the compile context has already expired.
+// PREVENTS: a compile timeout while holds==before failing restore and forcing
+// lint to unpack the whole repository a second time.
+func TestChangeRunInspectRestoresAfterWhenCompileCtxExpired(t *testing.T) {
+	work := map[string]string{prodPath: prodPlain + "\n// Restored answers four.\nfunc Restored() int { return 4 }\n"}
+	change := changeFixture(t, changeBase(), work, []string{prodPath}, nil)
+	repo, err := filepath.Abs(change.Repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := objects.ResolveTree(t.Context(), repo, change.Before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := objects.ResolveTree(t.Context(), repo, change.After)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := t.TempDir()
+	if err := export.CommitBuildInputs(t.Context(), repo, before, tree); err != nil {
+		t.Fatal(err)
+	}
+
+	expiredCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	run := &changeRun{
+		ctx:    expiredCtx,
+		repo:   repo,
+		tree:   tree,
+		before: before,
+		after:  after,
+		paths:  change.Paths,
+		holds:  before,
+		ready:  true,
+	}
+
+	inspected := false
+	run.inspect(t.Context(), func(ctx context.Context, exported string) {
+		inspected = true
+		if ctx.Err() != nil {
+			t.Errorf("Inspect received expired ctx: %v", ctx.Err())
+		}
+		body, readErr := os.ReadFile(filepath.Join(exported, filepath.FromSlash(prodPath)))
+		if readErr != nil {
+			t.Fatalf("read restored prod.go: %v", readErr)
+		}
+		if !strings.Contains(string(body), "func Restored()") {
+			t.Errorf("Inspect saw un-restored content:\n%s", body)
+		}
+	})
+	if !inspected {
+		t.Fatal("run.inspect did not invoke callback after restoring under caller ctx")
 	}
 }
