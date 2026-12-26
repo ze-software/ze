@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -265,25 +264,54 @@ func (v *VPP) setupFWWaitIPIPFarOnly(container string) error {
 }
 
 func (v *VPP) startExternalVPP(container, work string) (string, error) {
-	return v.startExternalVPPWithStartupCLI(container, work, "")
+	return v.startExternalVPPMode(container, work, false)
 }
 
-func (v *VPP) startExternalVPPWithStartupCLI(container, work, startupCLI string) (string, error) {
+func (v *VPP) startExternalVPPWithLoopback(container, work string) (string, error) {
+	return v.startExternalVPPMode(container, work, true)
+}
+
+func (v *VPP) startExternalVPPMode(container, work string, withLoopback bool) (string, error) {
 	v.stopAnyVPP(container, work)
-	if err := v.writeVPPStartupConf(work, vppFWWaitExtStartupConf(startupCLI)); err != nil {
+	startup := vppFWWaitExtStartupConf("")
+	if withLoopback {
+		// Hold /run/vpp/api.sock back behind api.early until both host-veth
+		// interfaces and loop0 exist, so Ze cannot reconnect and reapply
+		// before loop0 is visible to VPP's limit-rate check.
+		startup = strings.Replace(startup, "socket-name "+bgpSocket+"\n", "socket-name "+bgpSocketEarly+"\n", 1)
+	}
+	if err := v.writeVPPStartupConf(work, startup); err != nil {
 		return "", err
 	}
-	if err := v.startVPP(container, work); err != nil {
-		return "", err
-	}
-	if startupCLI == "" {
-		if err := v.createVPPHostInterfaces(container, [][2]string{
-			{fwWaitVethIn, fwWaitMACIn},
-			{fwWaitVethOut, fwWaitMACOut},
-			{fwWaitVethIn3, fwWaitMACIn3},
-			{fwWaitVethPPPoE, fwWaitMACPPPoE},
-		}); err != nil {
+	if withLoopback {
+		if err := v.Docker.ExecDetached(v.ctx, container, vppDaemonCommand, nil); err != nil {
+			return "", errors.New("failed to start external VPP: " + err.Error())
+		}
+		if !waitForPath(filepath.Join(work, "api.early"), v.SocketWait) {
+			return "", errors.New("external VPP early API socket did not appear")
+		}
+		if !waitForPath(filepath.Join(work, "cli.sock"), v.SocketWait) {
+			return "", errors.New("external VPP CLI socket did not appear")
+		}
+	} else {
+		if err := v.startVPP(container, work); err != nil {
 			return "", err
+		}
+	}
+	if err := v.createVPPHostInterfaces(container, [][2]string{
+		{fwWaitVethIn, fwWaitMACIn},
+		{fwWaitVethOut, fwWaitMACOut},
+		{fwWaitVethIn3, fwWaitMACIn3},
+		{fwWaitVethPPPoE, fwWaitMACPPPoE},
+	}); err != nil {
+		return "", err
+	}
+	if withLoopback {
+		if out, ok := v.vppctl(container, "create loopback interface"); !ok {
+			return "", errors.New(tbDetail("create loopback for OSPF refusal check: ", out))
+		}
+		if out, ok := v.containerText(container, "ln", "-sf", "api.early", bgpSocket); !ok {
+			return "", errors.New(tbDetail("expose external VPP API socket: ", out))
 		}
 	}
 	pid, ok := v.vppPID(container)
@@ -630,14 +658,11 @@ func (v *VPP) checkFWWaitOSPFRefusal(container, work string, topo *fwWaitTopolog
 			tbDetail("AC-20 violation: OSPF reported in0 state=", lossState, " BEFORE firewall refusal"), rawDuringLoss, seen), nil
 	}
 
-	// Restart external VPP WITH a loopback interface created at startup before
-	// Ze reconnects, so VPP refuses limit-rate on the very first reapply (both
-	// new and previous tables carry limit-rate -> terminal refusal).
-	refuseCLI := filepath.Join(work, "fwwait-ospf-refuse.cli")
-	if err := os.WriteFile(refuseCLI, []byte("create loopback interface\n"+vppFWWaitPortsCLI()), 0o644); err != nil { //nolint:gosec // scratch VPP startup CLI
-		return VPPCheck{}, err
-	}
-	if _, err := v.startExternalVPPWithStartupCLI(container, work, "/run/vpp/fwwait-ospf-refuse.cli"); err != nil {
+	// Restart external VPP WITH a loopback interface created before
+	// /run/vpp/api.sock is exposed to Ze, so VPP refuses limit-rate on the
+	// very first reapply (both new and previous tables carry limit-rate ->
+	// terminal refusal).
+	if _, err := v.startExternalVPPWithLoopback(container, work); err != nil {
 		return VPPCheck{}, err
 	}
 

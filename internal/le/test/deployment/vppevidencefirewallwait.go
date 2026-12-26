@@ -980,7 +980,7 @@ func (v *VPP) stopAnyVPP(container, work string) {
 		}
 		time.Sleep(socketPoll)
 	}
-	for _, sock := range []string{"api.sock", "cli.sock", "stats.sock"} {
+	for _, sock := range []string{"api.sock", "api.early", "cli.sock", "stats.sock"} {
 		_ = os.Remove(filepath.Join(work, sock))
 	}
 }
