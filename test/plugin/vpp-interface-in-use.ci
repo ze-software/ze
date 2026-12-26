@@ -600,27 +600,40 @@ expect=stdout:contains=eth0
 expect=stdout:contains=bond bond0 member eth0
 expect=stdout:contains=bond bond1 member eth0
 
-cmd=foreground:seq=11:exec=ze show diagnostic doctor-vpp-interface-in-use:exit=0:timeout=20s
+cmd=foreground:seq=11:exec=ze config validate conflict-bond-nat.conf:exit=1:timeout=20s
+expect=stdout:contains=has conflicting roles
+expect=stdout:contains=eth0
+expect=stdout:contains=bond bond0 member eth0
+expect=stdout:contains=wan-nat
+expect=stdout:contains=fix:
+
+cmd=foreground:seq=12:exec=ze doctor config conflict-bond-nat.conf | json:exit=1:timeout=20s
+expect=stdout:contains=doctor-vpp-interface-in-use
+expect=stdout:contains=eth0
+expect=stdout:contains=bond bond0 member eth0
+expect=stdout:contains=wan-nat
+
+cmd=foreground:seq=13:exec=ze show diagnostic doctor-vpp-interface-in-use:exit=0:timeout=20s
 expect=stdout:contains=doctor-vpp-interface-in-use
 
 # --- Execute valid controls ---
 
-cmd=foreground:seq=12:exec=ze config validate valid-single-feature.conf:exit=0:timeout=20s
+cmd=foreground:seq=14:exec=ze config validate valid-single-feature.conf:exit=0:timeout=20s
 expect=stdout:contains=configuration valid
 
-cmd=foreground:seq=13:exec=ze config validate valid-lcp-traffic.conf:exit=0:timeout=20s
+cmd=foreground:seq=15:exec=ze config validate valid-lcp-traffic.conf:exit=0:timeout=20s
 expect=stdout:contains=configuration valid
 
-cmd=foreground:seq=14:exec=ze config validate valid-mirror-only.conf:exit=0:timeout=20s
+cmd=foreground:seq=16:exec=ze config validate valid-mirror-only.conf:exit=0:timeout=20s
 expect=stdout:contains=configuration valid
 
-cmd=foreground:seq=15:exec=ze config validate valid-static-unmanaged.conf:exit=0:timeout=20s
+cmd=foreground:seq=17:exec=ze config validate valid-static-unmanaged.conf:exit=0:timeout=20s
 expect=stdout:contains=configuration valid
 
 # --- Execute transition deletions over SSH editor against live daemon ---
 
-cmd=foreground:seq=16:exec=ze start base.conf:timeout=60s
-cmd=foreground:seq=17:exec=le test fixture plugin/session-editor $PORT2 base.conf transitions.script:timeout=90s
+cmd=foreground:seq=18:exec=ze start base.conf:timeout=60s
+cmd=foreground:seq=19:exec=le test fixture plugin/session-editor $PORT2 base.conf transitions.script:timeout=90s
 expect=exit:code=0
 expect=stderr:contains=OK: session editor script completed
 reject=stderr:contains=commit failed: reload:
@@ -635,18 +648,3 @@ expect=file:path=base.conf:contains=tunnel tun-gretap
 expect=file:path=base.conf:contains=tunnel tun-ipip
 expect=file:path=base.conf:contains=tunnel tun-vxlan
 expect=file:path=base.conf:contains=ethernet eth1
-
-# --- Static role conflict check for VPP firewall NAT (AC-18) ---
-
-cmd=foreground:seq=18:exec=ze config validate conflict-bond-nat.conf:exit=1:timeout=20s
-expect=stdout:contains=has conflicting roles
-expect=stdout:contains=eth0
-expect=stdout:contains=bond bond0 member eth0
-expect=stdout:contains=wan-nat
-expect=stdout:contains=fix:
-
-cmd=foreground:seq=19:exec=ze doctor config conflict-bond-nat.conf | json:exit=1:timeout=20s
-expect=stdout:contains=doctor-vpp-interface-in-use
-expect=stdout:contains=eth0
-expect=stdout:contains=bond bond0 member eth0
-expect=stdout:contains=wan-nat

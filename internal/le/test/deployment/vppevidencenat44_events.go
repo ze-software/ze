@@ -18,7 +18,7 @@ const (
 	nat44TunnelHostIf      = "gre-nat0"
 	nat44TunnelLocalIP     = nat44OutRtrIP
 	nat44TunnelRemote1IP   = nat44OutHostIP
-	nat44TunnelRemote2IP   = "203.0.113.20"
+	nat44TunnelRemote2IP   = "203.0.113.30"
 	nat44TunnelOverlayRtr  = "198.51.100.1"
 	nat44TunnelOverlayHost = "198.51.100.2"
 	nat44TunnelListenAddr  = ":9004"
@@ -186,7 +186,7 @@ func (v *VPP) checkNAT44InterfaceRemade(container string, daemon *running, seen 
 
 	chk, err := v.awaitNAT44State(container, nat44CheckIfaceRemade, nat44ShowGRECmd,
 		"VPP did not replace gretun0 with new remote endpoint", seen, func(text string) bool {
-			return strings.Contains(text, nat44TunnelRemote2IP) && !strings.Contains(text, nat44TunnelRemote1IP)
+			return strings.Contains(text, "dst "+nat44TunnelRemote2IP+" ") && !strings.Contains(text, "dst "+nat44TunnelRemote1IP+" ")
 		})
 	if err != nil {
 		return VPPCheck{}, err

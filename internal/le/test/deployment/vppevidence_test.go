@@ -341,7 +341,7 @@ func TestVPPNAT44ConfigAndParsers(t *testing.T) {
 		"address [ 203.0.113.3/24 ];",
 		"tunnel gretun0 {",
 		"local { ip 203.0.113.1; }",
-		"remote { ip 203.0.113.20; }",
+		"remote { ip 203.0.113.30; }",
 		"address [ 198.51.100.1/24 ];",
 		"output-interface gretun0;",
 	} {
