@@ -216,6 +216,34 @@ table.
 <!-- source: internal/plugins/fib/vpp/doctor_table.go -- tableIDCheckDecl, tableIDDoctorFindings -->
 <!-- test: internal/plugins/fib/vpp/table_pending_test.go TestFibVPPDoctorReportsAPendingTable -->
 
+## Route batching and lock-free reload
+
+`fib vpp batch-size` (`1..65535`, default `256`) and `fib vpp batch-interval-ms`
+(`1..60000` ms, default `10`) are stored atomically outside the lifecycle lock
+(`atomicBatchConfig`), following the same non-blocking pattern as `table-id`,
+so live commits and rollbacks never wait on VPP reconnects or restart the
+writer. Each change wakes the running writer's single `fibVPP.run` goroutine
+over a buffered-1 wakeup channel.
+
+Incoming `(system-rib, best-change)` entries are coalesced in place by
+`(routeTable, prefix)` in `routeBatcher` while preserving first-seen slot order
+(keeping covering routes ahead of dependent routes) and preserving withdrawals
+(`Install + Remove -> Remove`) so an earlier flushed chunk or former-main SRv6
+steering is never stranded. A single reusable timer armed on the empty-to-non-empty
+transition flushes partial batches after `batch-interval-ms` without resetting
+on trickle arrivals; chunks of at most `batch-size` entries release `f.mu`
+between chunks so `show fib vpp`, runtime doctor checks, and synchronous
+`(mpls-fib, entry)` handling never starve. Setting `batch-size 1` dispatches
+immediately when nothing is queued or in flight. When `labelSweepDelay` expires,
+`fibVPP.run` drains all queued coalesced entries before calling
+`sweepStaleRoutes()` so replayed routes are claimed before stale removal runs;
+on writer retirement or context cancellation, pending entries are discarded
+immediately.
+<!-- source: internal/plugins/fib/vpp/batcher.go -- atomicBatchConfig, routeBatcher, coalesceChange -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- enqueueEvent, runBatchLoop, drainAllQueued -->
+<!-- test: internal/plugins/fib/vpp/batcher_test.go TestFibVPPBatcherCoalescesPreservingOrder, TestFibVPPBatcherBoundedChunkAndLockRelease, TestFibVPPBatcherTimerDoesNotResetOnTrickle, TestFibVPPBatcherDrainsBeforeStaleSweep, TestFibVPPBatcherDiscardsOnRetireOrCancel -->
+<!-- test: internal/plugins/fib/vpp/config_tx_test.go TestFibVPPBatchConfigLiveReload -->
+
 ## The bound on each VPP reply
 
 The writer sets a reply timeout on its GoVPP channel before the first request.

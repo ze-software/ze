@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | vpp |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-25 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -135,7 +135,7 @@ On 2026-11-28 the owner ruled VPP post-release (`ai/META-DECISIONS.md`, Goal and
 | `docs/architecture/fib/fib-vpp-route-ownership.md` | A committed table-id waits for the next writer | `internal/plugins/fib/vpp/doctor_table.go` | "The value is an atomic, outside the lifecycle lock. A restart holds that lock while it waits for VPP, and the event path holds it for a whole route batch, while an apply has one second." | agrees | `batch-size` and `batch-interval-ms` follow the exact same lock-free atomic pattern outside `fibMu`, and chunking each `processEvent` hold to at most `batch-size` entries further reduces lock contention. |
 | `docs/architecture/fib/fib-vpp-route-ownership.md` | The sweep | `internal/plugins/fib/vpp/routesource.go` | "After 30 seconds (`labelSweepDelay`, fib-kernel's `sweepDelay`) the writer removes each listed route nobody re-announced." | agrees | `fibVPP.run` drains all queued coalesced entries before calling `sweepStaleRoutes()` at `labelSweepDelay`, so every replayed route is claimed before stale removal runs. |
 | `docs/architecture/mpls/mpls-kernel.md` | Constraint: the push shares the FIB with other writers | `internal/plugins/fib/vpp/mplsentry.go` | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` (owner decision of 2026-11-28), so `sysrib` is the single IP-table arbiter for both `fib-kernel` and `fib-vpp`" | agrees | AC-1 reads `PathMTU` from `(system-rib, best-change)` and AC-2 proves that BGP-LU in VPP stays untouched under LDP bindings and table-0 `OpPush`, preserving `sysrib` as the sole table-0 arbiter. |
-| `docs/architecture/mpls/mpls-kernel.md` | Label entries on VPP | a page this spec modifies | "VPP has no per-route MTU, so an entry's path MTU is not installed: the writer logs once, as a warning, that labeled frames are bounded by the interface MTU alone." | agrees | Extends this behavior (and updates this paragraph in the same diff) so `(system-rib, best-change)` RSVP-TE ingress routes carrying `PathMTU` share the exact same once-per-writer warning and `doctor-fib-vpp-mpls-path-mtu` finding. |
+| `docs/architecture/mpls/mpls-kernel.md` | Label entries on VPP | a page this spec modifies | "VPP has no per-route MTU, so neither a label entry's `PathMTU` on `(mpls-fib, entry)` nor a labeled ingress route's `BestChangeEntry.PathMTU` on `(system-rib, best-change)` (for example an RSVP-TE ingress LSP) is installed: both share one once-per-writer warning and one `doctor-fib-vpp-mpls-path-mtu` finding in `fib-vpp-label-entries` stating that labeled frames are bounded by the interface MTU alone." | agrees | Extends this behavior (and updates this paragraph in the same diff) so `(system-rib, best-change)` RSVP-TE ingress routes carrying `PathMTU` share the exact same once-per-writer warning and `doctor-fib-vpp-mpls-path-mtu` finding. |
 | `docs/architecture/config/transaction-protocol.md` | Phase 3: Rollback (conditional) | `internal/plugins/fib/vpp/config_tx_test.go` | "A plugin whose whole config is one parsed value takes the transaction from `sdk.ConfigTx` rather than writing the four handlers." | agrees | `fib-vpp` continues to use `newFibVPPConfigTx` built on `sdk.ConfigTx`, extending `fibVPPConfig` with `batchSize` and `batchIntervalMs` so verify, apply, rollback, and block-deletion `{}` semantics all flow through the single transaction helper. |
 | `standards/rfc/short/rfc3032.md` | Compliance Checklist | `internal/plugins/fib/vpp/rfc3032_mplsentry_test.go` | "[RFC3032-3.6-2] [MUST] - Any time the transmitting endpoint of the tunnel needs to send a packet into the tunnel, and that packet has the DF bit set, and it exceeds the tunnel MTU, the transmitting endpoint of the tunnel MUST send the ICMP Destination Unreachable message to the source" | agrees | VPP has no per-route MTU (already recorded as an explicit VPP gap on `RFC3032-3.6-2` in `rfc3032.md`); AC-1 ensures `fib-vpp` does not silently drop `BestChangeEntry.PathMTU` on ingress LSPs and instead surfaces the once-per-writer warning and `doctor-fib-vpp-mpls-path-mtu` finding naming the interface-MTU remedy. |
 | `docs/architecture/address-group-owner.md` | Design decisions | anchored to `test/parse` | "Replace `firewall domain-group` with an address group" | agrees | Unchanged; this spec does not touch firewall domain-groups or address groups. |
@@ -304,11 +304,11 @@ No network protocol wire format, GoVPP binary API message, or EventBus event wir
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | `fib { vpp { enabled } }` is already deleted in `main` and no caller depends on it | `internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang` (rev `2026-12-21`), `TestFibVPPConfigHoldsNoEnabledSwitch`, `test/parse/fib-vpp-config-valid.ci` | Re-introducing or leaving references to `enabled` would break config validation | `TestFibVPPConfigHoldsNoEnabledSwitch` and `test/parse/fib-vpp-config-valid.ci` | validated |
-| A-2 | `BestChangeEntry.PathMTU` is already populated by `sysrib` for RSVP-TE ingress LSPs and `mplsfib.ValidateEntry` already refuses table-0 `OpPush` | `internal/component/sysrib/events/events.go`, `internal/plugins/fib/vpp/mplsentry_table0_test.go`, `docs/architecture/mpls/mpls-kernel.md` | AC-1 would never fire on live RSVP-TE ingress routes or AC-2 could be clobbered by table-0 `OpPush` | `TestFibVPPRefusesTableZeroPush`, `TestFibVPPBestChangePathMTUWarnsOnce`, `TestFibVPPKeepsSelectedRouteUnderLabelSources`, `test/vpp/vpp-mpls-push-keeps-selected-route.ci` | validated |
-| A-3 | `sysrib` emits covering routes ahead of dependent routes within a batch, and in-place slot update in the batcher preserves that relative order | `docs/architecture/rib/unified-locrib.md` ("The system RIB resolves, orders and publishes per table") | Re-ordering a dependent route ahead of its cover could fail or mis-resolve in VPP | Unit test `TestFibVPPBatcherCoalescesPreservingOrder` | unvalidated |
-| A-4 | An external bus endpoint in a `.ci` fixture declaring `Sends: ["mpls-fib:label-binding"]` can deliver `LabelBindingAdd` through the daemon bus to `sysrib` on both Linux and macOS | `internal/core/mplsfib/register.go` (`mpls-fib:label-binding` registered in `ValidEvents`) and `internal/component/sysrib/ldp_binding.go` (`handleMPLSFIBEvent`) | `vpp-mpls-push-keeps-selected-route.ci` would fail to reach `sysrib` and the positive-control static prefix `10.31.0.0/24` would never get label `201` | Running `./le test functional vpp` on `test/vpp/vpp-mpls-push-keeps-selected-route.ci` | unvalidated |
-| A-5 | Storing `(batchSize, batchIntervalMs)` atomically outside `fibMu` and waking the batcher through an atomic pointer to a buffered-1 channel never races writer retirement or blocks `OnConfigApply` | `internal/plugins/fib/vpp/register.go` `runFibVPPWithOpener`, `table_pending_test.go` `TestFibVPPCommitDoesNotWaitForVPP` | Data race under `-race` or commit timeout during VPP reconnect | `TestFibVPPBatchConfigLiveReload` and `TestFibVPPCommitDoesNotWaitForVPP` under `-race` | unvalidated |
+| A-1 | `fib { vpp { enabled } }` is already deleted in `main` and no caller depends on it | `internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang` (rev `2026-12-21`), `TestFibVPPConfigHoldsNoEnabledSwitch`, `test/parse/fib-vpp-config-valid.ci` | Re-introducing or leaving references to `enabled` would break config validation | `TestFibVPPConfigHoldsNoEnabledSwitch` and `test/parse/fib-vpp-config-valid.ci` (`stdin=switch`) pass | confirmed |
+| A-2 | `BestChangeEntry.PathMTU` is already populated by `sysrib` for RSVP-TE ingress LSPs and `mplsfib.ValidateEntry` already refuses table-0 `OpPush` | `internal/component/sysrib/events/events.go`, `internal/plugins/fib/vpp/mplsentry_table0_test.go`, `docs/architecture/mpls/mpls-kernel.md` | AC-1 would never fire on live RSVP-TE ingress routes or AC-2 could be clobbered by table-0 `OpPush` | `TestFibVPPRefusesTableZeroPush`, `TestFibVPPBestChangePathMTUWarnsOnce`, `TestFibVPPKeepsSelectedRouteUnderLabelSources`, `test/vpp/vpp-mpls-push-keeps-selected-route.ci` pass | confirmed |
+| A-3 | `sysrib` emits covering routes ahead of dependent routes within a batch, and in-place slot update in the batcher preserves that relative order | `docs/architecture/rib/unified-locrib.md` ("The system RIB resolves, orders and publishes per table") | Re-ordering a dependent route ahead of its cover could fail or mis-resolve in VPP | `TestFibVPPBatcherCoalescesPreservingOrder` passes under `-race` on macOS and Linux | confirmed |
+| A-4 | An external bus endpoint in a `.ci` fixture declaring `Sends: ["mpls-fib:label-binding"]` can deliver `LabelBindingAdd` through the daemon bus to `sysrib` on both Linux and macOS | `internal/core/mplsfib/register.go` (`mpls-fib:label-binding` registered in `ValidEvents`) and `internal/component/sysrib/ldp_binding.go` (`handleMPLSFIBEvent`) | `vpp-mpls-push-keeps-selected-route.ci` would fail to reach `sysrib` and the positive-control static prefix `10.31.0.0/24` would never get label `201` | Bus delivery works on Linux (`vpp-mpls-push-keeps-selected-route.ci` 15/15 PASS under load on `claude`), but VPP socket peer ownership requires Linux `SO_PEERPIDFD`/`pidfs` so both new `test/vpp/*.ci` files require `option=needs-linux` (not portable to macOS) | broken |
+| A-5 | Storing `(batchSize, batchIntervalMs)` atomically outside `fibMu` and waking the batcher through an atomic pointer to a buffered-1 channel never races writer retirement or blocks `OnConfigApply` | `internal/plugins/fib/vpp/register.go` `runFibVPPWithOpener`, `table_pending_test.go` `TestFibVPPCommitDoesNotWaitForVPP` | Data race under `-race` or commit timeout during VPP reconnect | `TestFibVPPBatchConfigLiveReload` and `TestFibVPPCommitDoesNotWaitForVPP` pass under `-race` on macOS and Linux | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -623,3 +623,199 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-fib-vpp-enabled-and-batching-leaves.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **YANG schema & config validation (`6d9300be64`):** Tightened `internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang` (rev `2026-12-26`) with `batch-size` (`uint16`, `range "1..65535"`, default `256`) and `batch-interval-ms` (`uint16`, `range "1..60000"`, `units milliseconds`, default `10`) and replaced the "not implemented / refused" descriptions and `ze:help` text. Implemented `defaultFibVPPConfig`, `parseBoundedLeaf`, and `batchLeafRangeError` in `internal/plugins/fib/vpp/fibvpp.go`, sharing one `parseFibVPPSections` verdict across `ze config validate` (`verifyFibVPPConfig`), `sdk.ConfigTx`, and plugin startup while preserving `enabled` rejection (`TestFibVPPConfigHoldsNoEnabledSwitch`).
+- **Lock-free live reload (`6d9300be64`):** Stored `(batchSize, batchIntervalMs)` atomically in `atomicBatchConfig` outside `fibMu` (`internal/plugins/fib/vpp/batcher.go`, `internal/plugins/fib/vpp/register.go`), waking the running writer's batcher non-blockingly via `activeBatcher.Load().notifyConfig()` on `OnConfigApply` and `OnConfigRollback` without restarting VPP or raising `doctor-fib-vpp-table-id-pending`. Deleting `fib { vpp }` (`{}`) restores defaults `(256, 10)` live.
+- **Coalescing & bounded-chunk route batcher (`6d9300be64`):** Added `routeBatcher` (`internal/plugins/fib/vpp/batcher.go`) driven by `fibVPP.run` / `runBatchLoop` (`internal/plugins/fib/vpp/fibvpp.go`) with zero new goroutines: in-place `(routeTable, prefix)` coalescing preserving first-seen cover-before-dependent order and keeping `Install+Remove -> Remove`, non-resetting `batch-interval-ms` timer, bounded `batch-size` chunk dispatch per `f.mu` lock hold, synchronous fast path when `f.batcher == nil` or (`batchSize == 1` and nothing queued or in flight), `drainAllQueued` barrier ahead of `sweepStaleRoutes()`, and `discard()` barrier on cancellation or writer retirement. `(mpls-fib, entry)` handling (`handleMPLSEntry`) stayed synchronous outside the batcher.
+- **AC-1 `BestChangeEntry.PathMTU` warning (`6d9300be64`):** Generalized `warnPathMTULocked(pathMTU, inLabel uint32, fec netip.Prefix)` (`internal/plugins/fib/vpp/mplsentry.go`), invoked it on successful `VerbInstall`/`VerbReplace` in `applyChange` and `processMPLSChange` (`internal/plugins/fib/vpp/fibvpp.go`), cleared `c.PathMTU = 0` on discard routes in `vppChangeOf` (`internal/plugins/fib/vpp/tables.go`), and updated `pathMTUCodeMeta` and `labelDoctorFindings` (`internal/plugins/fib/vpp/doctor_label.go`) to cover both label entries and labeled ingress routes under `doctor-fib-vpp-mpls-path-mtu`.
+- **AC-2 & AC-7 VPP stub functional tests (`7f64229ef9`, `b8b0abc21c`, `c8750c9427`):** Added compiled fixture drivers (`internal/test/fixture/register_vpp_fib_batching.go`, `internal/test/fixture/vpp_fib_batching_fixture.go`) and `.ci` tests `test/vpp/vpp-mpls-push-keeps-selected-route.ci` (AC-2, with positive control `10.31.0.0/24 -> 201` beside BGP-LU `10.30.0.0/24 -> 100`) and `test/vpp/vpp-fib-batching.ci` (AC-7, verifying `ze config validate`, VPP stub programming of 4 BGP prefixes, `show fib vpp | json`, and zero error log lines). Updated `test/parse/fib-vpp-config-valid.ci` and `TestFibVPPValidationAcceptsBatchingAndRefusesOutOfRange` under independent `ze-test-judge` approvals.
+- **Owned journal row (`plan/journal/unwired-feature.md`, 2026-09-04):** The `fib/vpp/*` half (`enabled` deleted 2026-12-21; `batch-size` and `batch-interval-ms` implemented in `6d9300be64`) is now resolved; the `fib/p4/*` half remains open under `plan/release/fixes/spec-yang-single-source-of-truth.md`.
+
+### Bugs Found/Fixed
+- **`test/vpp/vpp-fib-route.ci` peer close race inside 10ms batching window (`c8750c9427`):** With `fib-vpp`'s default 10ms `batch-interval-ms`, `ModeCheck` in `vpp-fib-route.ci` closed the BGP TCP session ~6ms after EOR, causing `sysrib` to emit a withdrawal for `10.20.0.0/24` that coalesced `Install+Remove -> Remove` inside the 10ms window before the VPP stub saw `is_add=true`. Fixed by adding `option=linger:value=true` in `test/vpp/vpp-fib-route.ci` (matching `fib-dummy-vpp-backend.ci`); full VPP stub suite (`./le test vpp -a`) passed 13/13 on Linux (`claude`).
+- **Closure documentation drift (repaired in Commit A):** `docs/architecture/doctor-and-health-checks.md` (`fib-vpp-label-entries` row) and `docs/guide/vpp.md` (`vpp-3` status row) still described `doctor-fib-vpp-mpls-path-mtu` as covering label entries alone without mentioning labeled ingress routes, and `docs/architecture/fib/fib-vpp-route-ownership.md` lacked a `## Route batching and lock-free reload` section matching `batcher.go`'s `// Design:` header. Repaired all three in Commit A.
+
+### Documentation Updates
+- `docs/guide/vpp.md` (`6d9300be64` + Commit A): updated `fib.vpp.batch-size` and `fib.vpp.batch-interval-ms` rows under `### Enabling FIB programming` with `<!-- source: internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang -- augments /fib:fib -->` and `<!-- source: internal/plugins/fib/vpp/batcher.go -- routeBatcher, coalesceChange -->`, updated live-reload prose under `### Enabling FIB programming`, and updated the `vpp-3` row under `## Implementation status` to cover both label entries and labeled ingress routes.
+- `docs/architecture/mpls/mpls-kernel.md` (`6d9300be64`): updated the `VPP has no per-route MTU` paragraph under `## Label entries on VPP` with `<!-- source: internal/plugins/fib/vpp/mplsentry.go -- warnPathMTULocked -->`, `<!-- source: internal/plugins/fib/vpp/fibvpp.go -- applyChange, processMPLSChange -->`, `<!-- source: internal/plugins/fib/vpp/tables.go -- vppChangeOf -->`, and updated the `fib-vpp-label-entries` doctor table row.
+- `docs/architecture/doctor-and-health-checks.md` (Commit A): updated the `fib-vpp-label-entries` row to state `label entries or labeled ingress routes installed without their path MTU`.
+- `docs/architecture/fib/fib-vpp-route-ownership.md` (Commit A): added `## Route batching and lock-free reload` with `<!-- source: internal/plugins/fib/vpp/batcher.go -- atomicBatchConfig, routeBatcher, coalesceChange -->` and `<!-- source: internal/plugins/fib/vpp/fibvpp.go -- enqueueEvent, runBatchLoop, drainAllQueued -->`.
+- `./le doc check all`: zero issues in any file touched by this spec (`ze-fib-vpp-conf.yang`, `docs/guide/vpp.md`, `docs/architecture/mpls/mpls-kernel.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/fib/fib-vpp-route-ownership.md`; only unrelated dirty-tree issues in `internal/plugins/ldp/local.go` and `internal/plugins/iface/vpp/*`).
+- Public pages:
+  - `features/`: `none` (`features/route-installation.md` keeps VPP marked post-release / unsupported in first release; no scope or level change).
+  - `docs/guide/vpp.md`: updated in `6d9300be64` and Commit A (listed under `pages:` in `website/changes/fragments/fib-vpp-enabled-and-batching-leaves.md`).
+  - `docs/guide/configuration.md`: read against the change (`features/route-installation.md` `Docs` page) and confirmed still accurate (listed under `checked:` in `website/changes/fragments/fib-vpp-enabled-and-batching-leaves.md`).
+  - `website/` (use-cases, faq, labs, guides): `none` (`grep -rnE 'batch-size|batch-interval-ms|fib-vpp|fib vpp' website/ --exclude-dir=blog --exclude-dir=changes` returned only `website/use-cases/bgp-performance/index.md` `--batch-size` flag and `website/labs/vpp-dataplane/index.html` linking untouched `backend.go`).
+  - `compare`: `none` (`docs/comparison.md` and `website/compare/` make no claims about `fib vpp batch-size`, `batch-interval-ms`, or VPP MPLS path-MTU warnings).
+  - Wiki pages left behind until the next wiki sync: `vpp.md` (follows `docs/guide/vpp.md`; `../wiki` is outside the sandbox and confirmed via the main thread's `./le doc pages list` owed command).
+
+### Deviations from Plan
+- **VPP stub `.ci` tests require Linux (`option=needs-linux`) (A-4 broken for macOS):** The spec initially expected `test/vpp/vpp-mpls-push-keeps-selected-route.ci` and `test/vpp/vpp-fib-batching.ci` to run portably on both Linux and macOS. Because VPP API socket peer ownership verification requires Linux `SO_PEERPIDFD`/`pidfs`, both `.ci` files carry `option=needs-linux` (matching the other VPP stub tests) and were verified green on Linux (`claude`): `./le test vpp -a` 13/13 PASS plus stress runs under load (`burners=64 parallel=16`: 15/15 PASS for `vpp-mpls-push-keeps-selected-route` and 10/10 PASS for `vpp-fib-batching`).
+- **Separate fixture files instead of appending to `misc_fixture_vpp.go`:** Placed the 3 new compiled fixture drivers (`vpp/vpp-mpls-push-keeps-selected-route`, `vpp/vpp-mpls-label-binding-sender`, `vpp/vpp-fib-batching`) in dedicated sibling files `internal/test/fixture/register_vpp_fib_batching.go` and `internal/test/fixture/vpp_fib_batching_fixture.go` to keep `misc_fixture_vpp.go` focused and under file-length thresholds.
+- **Kept `vpp-fib-route.ci` session open with `option=linger:value=true` (`c8750c9427`):** Required so `ModeCheck` peer does not withdraw `10.20.0.0/24` inside `fib-vpp`'s new 10ms batching window before VPP stub observes the add.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-4 assumed `vpp-mpls-push-keeps-selected-route.ci` and `vpp-fib-batching.ci` could run on macOS against `le test vpp stub` | VPP API socket peer ownership requires Linux `SO_PEERPIDFD`/`pidfs`, so VPP stub `.ci` tests must run on Linux with `option=needs-linux` | Running the new `.ci` tests on macOS vs Linux (`claude`) | Added `option=needs-linux` to both `.ci` files, proved both on Linux (`13/13` suite + `15/15` and `10/10` load stress), and recorded A-4 as `broken` with deviation note |
+| approach | `test/vpp/vpp-fib-route.ci` had no `option=linger:value=true`, so `ModeCheck` closed TCP ~6ms after EOR and withdrew `10.20.0.0/24` inside the new 10ms batching window | Coalescing `Install+Remove -> Remove` within 10ms meant VPP stub never saw `is_add=true` for a route withdrawn 6ms after announcement | Running full `./le test vpp -a` on Linux (`claude`) after landing batching | Added `option=linger:value=true` in `c8750c9427` (matching `fib-dummy-vpp-backend.ci`); full suite passed 13/13 |
+| approach | `6d9300be64` updated `docs/architecture/mpls/mpls-kernel.md` and `docs/guide/vpp.md` table rows, but left `docs/architecture/doctor-and-health-checks.md` (`fib-vpp-label-entries`), `docs/guide/vpp.md` (`vpp-3` status row), and `docs/architecture/fib/fib-vpp-route-ownership.md` (missing batching section) slightly behind | Every doc mentioning `doctor-fib-vpp-mpls-path-mtu` and the page named in `batcher.go`'s `// Design:` header should stay in sync in the same change set | Closure Step 4 documentation audit grepping for `doctor-fib-vpp-mpls-path-mtu` and checking `batcher.go`'s `// Design:` header | Repaired all three doc pages in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Preserve `fib { vpp { enabled } }` deletion and refusal | Done | `internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang`, `internal/plugins/fib/vpp/fibvpp.go` (`parseFibVPPConfig`), `internal/plugins/fib/vpp/register_test.go` (`TestFibVPPConfigHoldsNoEnabledSwitch`), `test/parse/fib-vpp-config-valid.ci` (`stdin=switch`) | Untouched and verified green |
+| Tighten YANG ranges (`batch-size` `1..65535` default `256`, `batch-interval-ms` `1..60000` default `10` `units milliseconds`) and update descriptions/`ze:help` | Done | `internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang` (`batch-size`, `batch-interval-ms`) | `./le doc yang-contract help-shape` PASS |
+| Accept and live-reload `batch-size` and `batch-interval-ms` without restarting VPP or raising doctor warning; restore defaults on `{}` | Done | `internal/plugins/fib/vpp/fibvpp.go` (`defaultFibVPPConfig`, `parseFibVPPSections`, `parseFibVPPConfig`, `parseBoundedLeaf`, `batchLeafRangeError`), `internal/plugins/fib/vpp/register.go` (`runFibVPPWithOpener`), `internal/plugins/fib/vpp/batcher.go` (`atomicBatchConfig`) | Atomic `atomicBatchConfig` outside `fibMu` + non-blocking `notifyConfig()` |
+| Implement coalescing and bounded-chunk route batcher in `fibVPP.run` (zero extra goroutines), keeping `handleMPLSEntry` synchronous | Done | `internal/plugins/fib/vpp/batcher.go` (`routeBatcher`, `enqueueOrDirect`, `coalesceChange`, `drainChunk`, `finishChunk`, `discard`), `internal/plugins/fib/vpp/fibvpp.go` (`enqueueEvent`, `run`, `runBatchLoop`, `drainAllQueued`), `internal/plugins/fib/vpp/register.go` (`subscribeFibVPP`, `subscribeFibVPPLabels`) | Drain-before-sweep and discard-on-retire barriers verified under `synctest` + `-race` |
+| AC-1: `BestChangeEntry.PathMTU` shared once-per-writer warning & `doctor-fib-vpp-mpls-path-mtu`, discard clearing, docs | Done | `internal/plugins/fib/vpp/mplsentry.go` (`warnPathMTULocked`), `internal/plugins/fib/vpp/fibvpp.go` (`applyChange`, `processMPLSChange`), `internal/plugins/fib/vpp/tables.go` (`vppChangeOf`), `internal/plugins/fib/vpp/doctor_label.go` (`pathMTUCodeMeta`, `labelDoctorFindings`), `docs/architecture/mpls/mpls-kernel.md` | Plus `docs/architecture/doctor-and-health-checks.md` and `docs/guide/vpp.md` |
+| AC-2: Prove selected BGP-LU route preserved in VPP under LDP label bindings & table-0 `OpPush` while static positive control is decorated | Done | `internal/plugins/fib/vpp/apply_test.go` (`TestFibVPPKeepsSelectedRouteUnderLabelSources`), `internal/test/fixture/vpp_fib_batching_fixture.go` (`vppMPLSPushKeepsSelectedRouteDriver`, `vppMPLSLabelBindingSenderDriver`), `test/vpp/vpp-mpls-push-keeps-selected-route.ci` | Linux `option=needs-linux`; 15/15 PASS under load on `claude` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestFibVPPBestChangePathMTUWarnsOnce` (`apply_test.go`), `TestFibVPPLabelDoctorReportsPathMTU` (`doctor_label_test.go`), `TestFibVPPDoctorCallbackAnswers` (`register_doctor_test.go`) | Verified once-per-writer sharing with `(mpls-fib, entry)`, discard `PathMTU = 0` clearing, zero findings on `PathMTU = 0`/failed/withdraw |
+| AC-2 | Done | `TestFibVPPKeepsSelectedRouteUnderLabelSources` (`apply_test.go`), `test/vpp/vpp-mpls-push-keeps-selected-route.ci` (`vpp_fib_batching_fixture.go`, `vppMPLSPushKeepsSelectedRouteDriver`) | Linux `./le test vpp -a` PASS (`5.2s`) and 15/15 PASS under load (`burners=64 parallel=16`) |
+| AC-3 | Done | `TestFibVPPConfigHoldsNoEnabledSwitch` (`register_test.go`), `TestFibVPPValidationAcceptsBatchingAndRefusesOutOfRange` (`register_test.go`), `test/parse/fib-vpp-config-valid.ci` | Parse suite `1/1` PASS (`2.9s`); unit suite PASS on macOS and Linux under `-race` |
+| AC-4 | Done | `TestFibVPPBatcherCoalescesPreservingOrder`, `TestFibVPPBatcherBoundedChunkAndLockRelease`, `TestFibVPPBatcherTimerDoesNotResetOnTrickle` (`batcher_test.go`) | Covers cover-before-dependent coalescing, all verb transitions, chunked lock release with concurrent `show fib vpp` & `handleMPLSEntry`, `batch-size 1`, and trickle non-reset |
+| AC-5 | Done | `TestFibVPPBatchConfigLiveReload` (`config_tx_test.go`), `TestFibVPPCommitDoesNotWaitForVPP` (`table_pending_test.go`) | Live apply, immediate wakeup on shrink, rollback, block deletion `{}` restoring `(256, 10)`, zero VPP restarts, zero `doctor-fib-vpp-table-id-pending` |
+| AC-6 | Done | `TestFibVPPBatcherDrainsBeforeStaleSweep`, `TestFibVPPBatcherDiscardsOnRetireOrCancel` (`batcher_test.go`) | Verified drain barrier before `sweepStaleRoutes()` and immediate discard on cancel/retire |
+| AC-7 | Done | `test/vpp/vpp-fib-batching.ci` (`vpp_fib_batching_fixture.go`, `vppFIBBatchingDriver`) | Linux `./le test vpp -a` PASS (`5.2s`) and 10/10 PASS under load (`burners=64 parallel=16`) |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestFibVPPConfigHoldsNoEnabledSwitch` | Done | `internal/plugins/fib/vpp/register_test.go` | Preserved unchanged |
+| `TestFibVPPValidationAcceptsBatchingAndRefusesOutOfRange` | Done | `internal/plugins/fib/vpp/register_test.go` | Replaced `TestFibVPPValidationRefusesWhatStartRefuses` with `ze-test-judge` approval (`Weakening-approved:` in `6d9300be64`) |
+| `TestFibVPPBatcherCoalescesPreservingOrder` | Done | `internal/plugins/fib/vpp/batcher_test.go` | Exact name |
+| `TestFibVPPBatcherBoundedChunkAndLockRelease` | Done | `internal/plugins/fib/vpp/batcher_test.go` | Exact name |
+| `TestFibVPPBatcherTimerDoesNotResetOnTrickle` | Done | `internal/plugins/fib/vpp/batcher_test.go` | Exact name |
+| `TestFibVPPBatcherDrainsBeforeStaleSweep` | Done | `internal/plugins/fib/vpp/batcher_test.go` | Exact name |
+| `TestFibVPPBatcherDiscardsOnRetireOrCancel` | Done | `internal/plugins/fib/vpp/batcher_test.go` | Exact name |
+| `TestFibVPPBatchConfigLiveReload` | Done | `internal/plugins/fib/vpp/config_tx_test.go` | Exact name |
+| `TestFibVPPBestChangePathMTUWarnsOnce` | Done | `internal/plugins/fib/vpp/apply_test.go` | Exact name |
+| `TestFibVPPKeepsSelectedRouteUnderLabelSources` | Done | `internal/plugins/fib/vpp/apply_test.go` | Exact name |
+| `test/parse/fib-vpp-config-valid.ci` | Done | `test/parse/fib-vpp-config-valid.ci` | Updated with `ze-test-judge` approval (`Weakening-approved:` in `6d9300be64`) |
+| `test/vpp/vpp-mpls-push-keeps-selected-route.ci` | Done | `test/vpp/vpp-mpls-push-keeps-selected-route.ci` | Linux `option=needs-linux` (Deviation recorded) |
+| `test/vpp/vpp-fib-batching.ci` | Done | `test/vpp/vpp-fib-batching.ci` | Linux `option=needs-linux` (Deviation recorded) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang` | Done | `6d9300be64` (`compiled.go` is gitignored and regenerated on build) |
+| `internal/plugins/fib/vpp/batcher.go` | Done | `6d9300be64` |
+| `internal/plugins/fib/vpp/batcher_test.go` | Done | `6d9300be64` |
+| `internal/plugins/fib/vpp/fibvpp.go` | Done | `6d9300be64` |
+| `internal/plugins/fib/vpp/register.go` | Done | `6d9300be64` |
+| `internal/plugins/fib/vpp/mplsentry.go` | Done | `6d9300be64` |
+| `internal/plugins/fib/vpp/tables.go` | Done | `6d9300be64` |
+| `internal/plugins/fib/vpp/doctor_label.go` | Done | `6d9300be64` |
+| `internal/plugins/fib/vpp/apply_test.go`, `config_tx_test.go`, `doctor_label_test.go`, `register_doctor_test.go`, `register_test.go` | Done | `6d9300be64` |
+| `internal/test/fixture/register_vpp_fib_batching.go`, `internal/test/fixture/vpp_fib_batching_fixture.go` | Done | `7f64229ef9` (split cleanly from `misc_fixture_vpp.go`) |
+| `test/parse/fib-vpp-config-valid.ci` | Done | `6d9300be64` |
+| `test/vpp/vpp-fib-batching.ci`, `test/vpp/vpp-mpls-push-keeps-selected-route.ci` | Done | `b8b0abc21c` |
+| `test/vpp/vpp-fib-route.ci` | Done | `c8750c9427` (added `option=linger:value=true` for 10ms batch window) |
+| `docs/guide/vpp.md`, `docs/architecture/mpls/mpls-kernel.md` | Done | `6d9300be64` (+ `vpp.md` `vpp-3` row in Commit A) |
+| `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/fib/fib-vpp-route-ownership.md` | Done | Commit A closure doc-sync repairs |
+| `website/changes/fragments/fib-vpp-enabled-and-batching-leaves.md` | Done | Commit A operator news fragment |
+
+### Audit Summary
+- **Total items:** 26 (6 Task requirements, 7 ACs, 13 TDD tests)
+- **Done:** 26
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (recorded in Deviations: `option=needs-linux` on new `test/vpp/*.ci` tests; dedicated fixture files instead of appending to `misc_fixture_vpp.go`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Preserve `fib { vpp { enabled } }` deletion while accepting & enforcing `batch-size` (`1..65535`, default `256`) and `batch-interval-ms` (`1..60000` ms, default `10`) identically across validate, commit, reload, and start | Unit test + Parse `.ci` + YANG contract check | `./le test bgp parse --pattern fib-vpp-config-valid -v`: `1/1 PASS (2.9s)`; `./le doc yang-contract help-shape`: PASS; `TestFibVPPConfigHoldsNoEnabledSwitch` & `TestFibVPPValidationAcceptsBatchingAndRefusesOutOfRange` PASS under `-race` on macOS (`9.669s`) and Linux (`47.695s`) |
+| Coalesce repeated `(routeTable, prefix)` updates in first-seen order within `batch-interval-ms` and dispatch bounded chunks of at most `batch-size` entries per `f.mu` lock hold in `fibVPP.run` with drain-before-sweep and discard-on-retire barriers | Race unit tests (`synctest`) + VPP stub `.ci` + Load stress | `TestFibVPPBatcherCoalescesPreservingOrder`, `TestFibVPPBatcherBoundedChunkAndLockRelease`, `TestFibVPPBatcherTimerDoesNotResetOnTrickle`, `TestFibVPPBatcherDrainsBeforeStaleSweep`, `TestFibVPPBatcherDiscardsOnRetireOrCancel` PASS under `-race`; Linux `./le test vpp -a` `vpp-fib-batching` PASS (`5.2s`) and 10/10 PASS under load (`burners=64 parallel=16`); full VPP suite 13/13 PASS (`60.9s`) |
+| Apply `batch-size` and `batch-interval-ms` live on commit/rollback without restarting VPP or raising `doctor-fib-vpp-table-id-pending` | Race unit test over real plugin RPC pipe | `TestFibVPPBatchConfigLiveReload` and `TestFibVPPCommitDoesNotWaitForVPP` PASS under `-race` on macOS and Linux |
+| Warn once per writer under `doctor-fib-vpp-mpls-path-mtu` on RSVP-TE ingress `(system-rib, best-change)` routes carrying `PathMTU > 0` (shared with `(mpls-fib, entry)`, clearing `PathMTU` on discards) | Race unit tests | `TestFibVPPBestChangePathMTUWarnsOnce`, `TestFibVPPLabelDoctorReportsPathMTU`, `TestFibVPPDoctorCallbackAnswers` PASS under `-race` on macOS and Linux |
+| Prove BGP-LU selected route in VPP stays untouched under LDP label bindings and table-0 `OpPush` while eligible static control prefix gets decorated | Race unit test + VPP stub `.ci` + Load stress | `TestFibVPPKeepsSelectedRouteUnderLabelSources` PASS under `-race`; Linux `./le test vpp -a` `vpp-mpls-push-keeps-selected-route` PASS (`5.2s`) and 15/15 PASS under load (`burners=64 parallel=16`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — all in-scope items (AC-1..AC-7) are complete; real-VPP deployment verification (explicitly outside this spec under Known Limitations) remains post-release | Out of scope for this spec per 2026-11-28 owner ruling | `plan/post-release/features/spec-rsvpte-vpp-dataplane.md` and `plan/post-release/features/spec-fib-nexthop-objects-vpp-metric.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/fib-vpp-enabled-and-batching-leaves-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `review_gate: OK (19 code files, clean, hashes match tmp/review/fib-vpp-enabled-and-batching-leaves-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE in Go/YANG/test code; 3 closure doc-drift findings repaired in Commit A) |
+| Reviewer lenses used | logic+concurrency+wiring, security+allocation+style-pass (`docs/contributing/ze-go-style.md` 7-question pass + `./le go style check`), spec-completeness+docs+design-documents |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `fib-vpp-label-entries` row still said "label entries installed without their path MTU" without mentioning labeled ingress routes | `docs/architecture/doctor-and-health-checks.md` (`fib-vpp-label-entries` row) | Updated row in Commit A to "label entries or labeled ingress routes installed without their path MTU" |
+| doc-2 | ISSUE | `vpp-3` status row still said "an entry's path MTU" without mentioning labeled ingress routes | `docs/guide/vpp.md` (`Implementation status`, `vpp-3` row) | Updated row in Commit A to "neither a label entry's nor a labeled ingress route's path MTU" |
+| doc-3 | ISSUE | `batcher.go`'s `// Design:` header pointed at `docs/architecture/fib/fib-vpp-route-ownership.md` for VPP FIB route batching and lock-free reload, which lacked a batching section | `docs/architecture/fib/fib-vpp-route-ownership.md` | Added `## Route batching and lock-free reload` with `batcher.go` and `fibvpp.go` source anchors in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/fib/vpp/batcher.go` | Yes | `-rw-r--r--@ 1 thomas staff 7328 26 Dec 01:48 internal/plugins/fib/vpp/batcher.go` |
+| `internal/plugins/fib/vpp/batcher_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 17456 26 Dec 01:54 internal/plugins/fib/vpp/batcher_test.go` |
+| `internal/test/fixture/register_vpp_fib_batching.go` | Yes | `-rw-r--r--@ 1 thomas staff 455 26 Dec 02:05 internal/test/fixture/register_vpp_fib_batching.go` |
+| `internal/test/fixture/vpp_fib_batching_fixture.go` | Yes | `-rw-r--r--@ 1 thomas staff 21056 26 Dec 03:42 internal/test/fixture/vpp_fib_batching_fixture.go` |
+| `test/parse/fib-vpp-config-valid.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2081 26 Dec 01:55 test/parse/fib-vpp-config-valid.ci` |
+| `test/vpp/vpp-fib-batching.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2038 26 Dec 02:18 test/vpp/vpp-fib-batching.ci` |
+| `test/vpp/vpp-mpls-push-keeps-selected-route.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1835 26 Dec 02:18 test/vpp/vpp-mpls-push-keeps-selected-route.ci` |
+| `test/vpp/vpp-fib-route.ci` | Yes | `-rw-r--r--@ 1 thomas staff 1478 26 Dec 09:46 test/vpp/vpp-fib-route.ci` |
+| `website/changes/fragments/fib-vpp-enabled-and-batching-leaves.md` | Yes | `-rw-r--r--@ 1 thomas staff 1946 26 Dec 10:10 website/changes/fragments/fib-vpp-enabled-and-batching-leaves.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `BestChangeEntry.PathMTU > 0` warns once per writer under `doctor-fib-vpp-mpls-path-mtu` (shared with `(mpls-fib, entry)`), discards clear `PathMTU = 0` | Read `fibvpp.go` (`applyChange`, `processMPLSChange` calling `f.warnPathMTULocked(c.PathMTU, 0, c.Prefix)`), `tables.go` (`vppChangeOf` clearing `c.PathMTU = 0` on discards), `mplsentry.go` (`warnPathMTULocked`), `doctor_label.go` (`pathMTUCodeMeta`, `labelDoctorFindings`); `TestFibVPPBestChangePathMTUWarnsOnce` PASS (`-race` macOS & Linux) |
+| AC-2 | BGP-LU `10.30.0.0/24 [100]` stays untouched in VPP under LDP bindings & table-0 `OpPush` while static `10.31.0.0/24` gets `[201]` | Read `apply_test.go` (`TestFibVPPKeepsSelectedRouteUnderLabelSources`) and `vpp_fib_batching_fixture.go` (`vppMPLSPushKeepsSelectedRouteDriver`); Linux `./le test vpp -a` PASS (`5.2s`) and 15/15 PASS under load |
+| AC-3 | Valid `batch-size` (`1..65535`, default `256`) and `batch-interval-ms` (`1..60000`, default `10`) accepted, out-of-range refused with `opererr`, `enabled` still rejected | Read `ze-fib-vpp-conf.yang` (`batch-size`, `batch-interval-ms`), `fibvpp.go` (`parseFibVPPConfig`, `parseBoundedLeaf`, `batchLeafRangeError`), `test/parse/fib-vpp-config-valid.ci`; parse test `1/1 PASS (2.9s)`, `./le doc yang-contract help-shape` PASS, `TestFibVPPConfigHoldsNoEnabledSwitch` & `TestFibVPPValidationAcceptsBatchingAndRefusesOutOfRange` PASS |
+| AC-4 | In-place `(routeTable, prefix)` coalescing preserving cover-before-dependent order, bounded `batch-size` chunking releasing `f.mu`, non-resetting `batch-interval-ms` timer, `batch-size 1` immediate dispatch | Read `batcher.go` (`enqueueOrDirect`, `enqueueOneLocked`, `coalesceChange`, `drainChunk`, `finishChunk`), `fibvpp.go` (`enqueueEvent`, `runBatchLoop`); `TestFibVPPBatcherCoalescesPreservingOrder`, `TestFibVPPBatcherBoundedChunkAndLockRelease`, `TestFibVPPBatcherTimerDoesNotResetOnTrickle` PASS under `-race` |
+| AC-5 | Live config apply/rollback updates `atomicBatchConfig` outside `fibMu` and wakes active batcher without VPP restart or `doctor-fib-vpp-table-id-pending` | Read `register.go` (`runFibVPPWithOpener`), `batcher.go` (`atomicBatchConfig`, `notifyConfig`); `TestFibVPPBatchConfigLiveReload` and `TestFibVPPCommitDoesNotWaitForVPP` PASS under `-race` |
+| AC-6 | Drain-before-`sweepStaleRoutes()` barrier and discard-on-retire/cancel barrier | Read `fibvpp.go` (`runBatchLoop`, `drainAllQueued`), `batcher.go` (`discard`); `TestFibVPPBatcherDrainsBeforeStaleSweep` and `TestFibVPPBatcherDiscardsOnRetireOrCancel` PASS under `-race` |
+| AC-7 | `ze start` with `fib { vpp { batch-size 2; batch-interval-ms 20; } }` validates, programs 4 BGP routes into VPP stub, and answers `show fib vpp | json` cleanly | Read `test/vpp/vpp-fib-batching.ci` and `vpp_fib_batching_fixture.go` (`vppFIBBatchingDriver`); Linux `./le test vpp -a` PASS (`5.2s`) and 10/10 PASS under load (`burners=64 parallel=16`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate -` with `fib { vpp { batch-size; batch-interval-ms; } }` and `enabled` refusal | `test/parse/fib-vpp-config-valid.ci` | Yes — read `test/parse/fib-vpp-config-valid.ci`; exercises valid (`256`, `10`), `enabled false` refusal, and out-of-range (`0`, `0`, `60001`) refusals (`1/1 PASS`) |
+| `ze start` with `fib { vpp { batch-size 2; batch-interval-ms 20; } }` + BGP routes -> VPP stub + `show fib vpp | json` | `test/vpp/vpp-fib-batching.ci` | Yes — read `test/vpp/vpp-fib-batching.ci` and `vpp_fib_batching_fixture.go` (`vppFIBBatchingDriver`); runs `ze config validate`, `ze init`, `le test vpp stub`, `le test peer`, `ze start`, polls stub JSONL and `show fib vpp | json`, checks zero error lines (Linux `PASS`, 10/10 under load) |
+| BGP-LU (`10.30.0.0/24 [100]`) + static (`10.31.0.0/24`) + `ldp` + external `mpls-fib:label-binding` endpoint -> `sysrib` -> `fib-vpp` -> VPP stub | `test/vpp/vpp-mpls-push-keeps-selected-route.ci` | Yes — read `test/vpp/vpp-mpls-push-keeps-selected-route.ci` and `vpp_fib_batching_fixture.go` (`vppMPLSPushKeepsSelectedRouteDriver`); asserts positive control `10.31.0.0/24 [201]` programmed while BGP-LU `10.30.0.0/24 [100]` has zero label-200 writes or deletes (Linux `PASS`, 15/15 under load) |
+| Existing `fib-vpp` BGP route programming under new 10ms batching default | `test/vpp/vpp-fib-route.ci` | Yes — read `test/vpp/vpp-fib-route.ci`; `option=linger:value=true` keeps BGP session open past 10ms batch window; full `./le test vpp -a` 13/13 PASS on Linux |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestFibVPPConfigHoldsNoEnabledSwitch` (`register_test.go`) and `test/parse/fib-vpp-config-valid.ci` (`stdin=switch`) pass unchanged |
+| A-2 | confirmed | `TestFibVPPRefusesTableZeroPush`, `TestFibVPPBestChangePathMTUWarnsOnce`, `TestFibVPPKeepsSelectedRouteUnderLabelSources`, and `test/vpp/vpp-mpls-push-keeps-selected-route.ci` pass |
+| A-3 | confirmed | `TestFibVPPBatcherCoalescesPreservingOrder` (`batcher_test.go`) proves slot-0 cover stays ahead of slot-1 dependent across in-place coalescing |
+| A-4 | broken | External `mpls-fib:label-binding` bus endpoint works on Linux (`vpp-mpls-push-keeps-selected-route.ci` 15/15 PASS under load), but VPP socket peer ownership requires Linux `SO_PEERPIDFD`/`pidfs`, so both new `test/vpp/*.ci` files require `option=needs-linux` (recorded in Mistake Log and Deviations) |
+| A-5 | confirmed | `TestFibVPPBatchConfigLiveReload` (`config_tx_test.go`) and `TestFibVPPCommitDoesNotWaitForVPP` (`table_pending_test.go`) pass under `-race` on macOS and Linux |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| User guide (`docs/guide/vpp.md`): `fib.vpp.batch-size`, `fib.vpp.batch-interval-ms`, live reload, and `vpp-3` path-MTU wording | Verified against `ze-fib-vpp-conf.yang`, `batcher.go`, `fibvpp.go`, `register.go`, `mplsentry.go` (`warnPathMTULocked`) | Yes |
+| Architecture (`docs/architecture/mpls/mpls-kernel.md`): `Label entries on VPP` and `fib-vpp-label-entries` doctor table | Verified against `mplsentry.go` (`warnPathMTULocked`), `fibvpp.go` (`applyChange`, `processMPLSChange`), `tables.go` (`vppChangeOf`), `doctor_label.go` (`pathMTUCodeMeta`, `labelDoctorFindings`) | Yes |
+| Architecture (`docs/architecture/doctor-and-health-checks.md`): `fib-vpp-label-entries` row | Verified against `doctor_label.go` (`labelDoctorFindings`) (repaired in Commit A) | Yes |
+| Architecture (`docs/architecture/fib/fib-vpp-route-ownership.md`): `Route batching and lock-free reload` section | Verified against `batcher.go` (`atomicBatchConfig`, `routeBatcher`, `coalesceChange`) and `fibvpp.go` (`enqueueEvent`, `runBatchLoop`, `drainAllQueued`) (added in Commit A) | Yes |
+| Feature declaration (`features/route-installation.md`) & `docs/guide/configuration.md` | Read both files; VPP stays post-release / unsupported in first release and `configuration.md` FIB section remains accurate (`checked:` in news fragment) | Yes |
+| Comparisons & website (`docs/comparison.md`, `website/compare/`, `website/` excl. blog/changes) | `grep -rnE 'batch-size\|batch-interval-ms\|fib-vpp\|fib vpp' docs/ website/ --exclude-dir=blog --exclude-dir=changes` found no stale claims | Yes |
+| Citers across whole tracked tree | `git grep -n 'fib-vpp-enabled-and-batching-leaves'` found only the spec itself plus bare-stem `VALIDATES:` comments in `test/vpp/vpp-fib-batching.ci` and `test/vpp/vpp-mpls-push-keeps-selected-route.ci` (zero dangling `plan/` paths) | Yes |
