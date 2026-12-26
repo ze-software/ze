@@ -18,22 +18,37 @@ See also: `/ze-test` (writing a `.ci`), `/ze-rfc-audit` (whether RFC tests still
 enforce their requirement), `docs/contributing/testing.md` ("When a test must
 be weakened").
 
-## Input
+## Staged Disclosure (Input)
 
-| Item | Form |
-|------|------|
-| The unit | `<package>.<TestName>`, or the `.ci`, golden or fixture path |
-| The diff | the author's change to the test, and to the code if any |
-| The reason | the author's one-paragraph claim of why the change is right |
+To preserve **independence of reasoning** (not just independence of authorship),
+do not hand the author's diff and justification to the judge before the judge
+derives expected behavior. Deliver the inputs in stages:
 
-A missing item is a REFUSE: you cannot judge what you were not shown.
+| Stage | Information supplied to the judge | Judge action |
+|-------|-----------------------------------|--------------|
+| **Stage 1 (Blinded brief)** | The unit (`<package>.<TestName>`, or `.ci`, golden or fixture path), the authoritative source (RFC + section, spec AC id, or documented contract page), and the existing test at HEAD (`git show HEAD:<path>`) | Derive expected behavior from the authoritative source and HEAD test inputs; return the Phase 1 derivation before receiving Stage 2 |
+| **Stage 2 (Comparison)** | The existing assertions and the proposed diff / new test | Compare old and new assertions against the Phase 1 derivation |
+| **Stage 3 (Code & rationale)** | The producing code and the author's one-paragraph explanation | Inspect the producing code (not its doc comment), test the author's claim against Phase 1 and Phase 2, and issue the verdict |
+
+In practice, Stage 2 and Stage 3 may arrive together in the caller's follow-up
+message once the judge has returned its Stage 1 derivation, so the judge never
+sees the proposed diff or the author's explanation before committing to its
+independent expectations.
+
+A missing required item at Stage 2/3 (no diff, or no author reason) is a
+**REFUSE**: you cannot judge what you were not shown. If a caller bypasses
+staged disclosure and supplies the diff or author's explanation in the initial
+brief, note `disclosure: unblinded (supplied upfront)` in the Report so the
+compromised blinding is visible rather than silent, and for RFC-tagged or
+security-critical changes hand the unit back for a genuinely blinded run.
 
 ## Several units in one run
 
-A phase that owes several judgments sends them to ONE judge agent in ONE brief,
-with the three Input items for each unit. One agent judges them all and gives
-one verdict per unit. Batching shares the agent's start and changes nothing
-else:
+A phase that owes several judgments sends them to ONE judge agent in ONE
+staged exchange: the Stage 1 brief names every unit and its authoritative
+source (without diffs or reasons), the judge returns its Phase 1 derivation
+for each unit, and the caller then sends the Stage 2/3 diffs and author reasons
+for those units. Batching shares the agent's start and changes nothing else:
 
 - **Each unit is judged on its own.** Run the Procedure for each unit. Its
   verdict rests only on its own old test, new test, producer and source.
@@ -61,13 +76,13 @@ the unit to another judge.
 
 ## Procedure
 
-Separate **independence of reasoning** from the author's framing by working in
-two phases:
+Separate **independence of reasoning** from the author's framing by enforcing
+both an order of disclosure and an order of reasoning:
 
-### Phase 1 — Blind derivation from the authoritative source
+### Phase 1 — Blind derivation from the authoritative source (Stage 1)
 
-1. Read the authoritative requirement BEFORE inspecting the author's new test
-   or rationalizing the diff:
+1. Read the authoritative requirement BEFORE receiving the proposed diff, new
+   test expectations, or author's explanation:
    - For a unit carrying `RFC requirement: <id> <polarity>`, read the cited
      section in `standards/rfc/full/<stem>.txt` (fetch it if absent, per
      `ai/rules/rfc-conformance.md`). The `standards/rfc/short/` summary is never
@@ -75,19 +90,22 @@ two phases:
    - For a non-RFC unit, read the governing spec acceptance criterion or
      documented contract (`// Design:` page).
 2. Read the old test from HEAD (`git show HEAD:<path>`) and list what it
-   asserts: each value, each error, each input it drives the producer with.
-3. State what the authoritative source requires for those inputs, independent
-   of the author's one-paragraph reason and before reading the new test's
-   expectations.
+   drives the producer with and what it asserts: each input, each value, each
+   error.
+3. Independently derive and return to the caller what the authoritative source
+   requires, permits, or leaves unspecified for those inputs (including the
+   nearest boundary case — do not infer an opposite obligation simply because a
+   condition no longer applies). Wait for Stage 2/3 before judging.
 
-### Phase 2 — Comparison against the diff and producing code
+### Phase 2 — Comparison against the diff, producing code, and reason (Stages 2–3)
 
-4. Read the producing code the test exercises: the function the assertion
+4. Once Stage 2/3 arrives, read the new test from the working tree or the diff
+   and compare its assertions against both the old test and your Phase 1
+   derivation.
+5. Read the producing code the test exercises: the function the assertion
    reaches, not its doc comment (`ai/rules/evidence.md`).
-5. Read the new test from the working tree or the diff and compare it against
-   both the old test's assertions and your Phase 1 derivation.
-6. Decide. Verify that the author's reason did not substitute for an independent
-   reading of the source.
+6. Read the author's explanation last and check whether it contradicts,
+   narrows, or rationalizes away your Phase 1 derivation. Decide.
 
 ## Verdict
 

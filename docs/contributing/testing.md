@@ -472,8 +472,11 @@ verdict.
 
 The route, in order:
 
-1. Hand the test, the diff and your reason to a fresh agent running
-   `ze-test-judge`.
+1. Hand ONLY the unit, its authoritative source (RFC + section, spec AC, or
+   contract doc), and the HEAD test to a fresh agent running `ze-test-judge`
+   (without your diff or explanation). Once the judge returns its independently
+   derived expectations, send the proposed diff and your one-paragraph reason
+   for its verdict.
 2. On APPROVE the judge records its verdict, for one test at a time:
    `./le test weakened approve unit <package>.<TestName> reason "<the judge's verdict>"`.
    The row goes to `tmp/commit-weakening-approved-<session>.md`, keyed on the

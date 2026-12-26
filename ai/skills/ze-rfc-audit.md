@@ -24,19 +24,29 @@ what it proves and the result it expects.
 ## Instructions
 
 1. Use ULTRATHINK. This is judgement, not pattern-matching.
-2. **Phase 1 — Blind derivation from the RFC (before opening tests or code):**
-   - READ `standards/rfc/short/$ARGUMENTS.md` — the requirement list with its ids.
-   - READ `standards/rfc/full/$ARGUMENTS.txt` — **the RFC itself**. Never audit against the summary
-     alone: the summary is the thing under audit. RFC 7606's own list once said an UPDATE
+2. **Phase 1 — Blind derivation from the RFC itself (before opening Ze's summary, tests, or code):**
+   - READ `standards/rfc/full/$ARGUMENTS.txt` FIRST — **the RFC itself**. Do NOT read
+     `standards/rfc/short/$ARGUMENTS.md` before deriving your own reading of the relevant RFC
+     sections: Ze's short summary already encodes implementation choices (for example, which
+     notifications Ze sends or which permitted alternative Ze chose), and reading it first
+     anchors the audit on Ze's interpretation. RFC 7606's own summary once said an UPDATE
      with no reachable NLRI must session-reset, dropping the RFC's "other than
      MP_UNREACH_NLRI" clause — which made it demand a reset on every End-of-RIB.
-   - Before reading any tagged test, implementation, or author comment, write down for each
-     gated requirement in your working notes (a) the exact normative rule from the RFC text,
-     (b) the positive input and observable outcome that MUST hold, (c) the negative boundary
-     input just outside the rule and the exact opposite outcome, and (d) any edge clause or
-     interaction that a naive test could miss. This preserves independence of reasoning so
-     an author's misreading cannot anchor your audit.
-3. **Phase 2 — Comparison against the tests and implementation:**
+   - Before reading `standards/rfc/short/$ARGUMENTS.md`, any tagged test, implementation, or
+     author comment, write down in your working notes for each normative obligation in scope:
+     (a) the exact normative rule from the RFC text,
+     (b) the positive input and observable outcome that MUST hold,
+     (c) the nearest boundary case and what the governing specification requires, permits, or
+         leaves unspecified for that case (do not infer an opposite obligation simply because
+         the original condition no longer applies), and
+     (d) any edge clause or interaction that a naive test could miss.
+     This preserves independence of reasoning so neither Ze's summary nor an author's
+     misreading can anchor your audit, and also surfaces normative requirements missing
+     entirely from the summary.
+3. **Phase 2 — Comparison against Ze's summary, tests, and implementation:**
+   - Now READ `standards/rfc/short/$ARGUMENTS.md` — compare the extracted requirement rows
+     against your Phase 1 obligations, noting any missing requirement, dropped clause, or
+     distorted summary text.
    - READ `standards/rfc/requirements/$ARGUMENTS.md` with a SHELL command, `cat` or `grep`. That file is
      derived and untracked, and naming its path in a shell command is what rebuilds it from the
      tree first (`preMaterializeDerived`, `internal/le/hookruntime/bash.go`). No regeneration
