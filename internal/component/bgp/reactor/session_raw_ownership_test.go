@@ -17,7 +17,6 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -121,7 +120,7 @@ func TestRawOpaqueInjectionFlushesBeforeRetirement(t *testing.T) {
 				return false
 			}
 			api := newSendPermissionReactor(t, peer)
-			if err := api.SendRawMessage(peer.settings.Address, tc.kind, tc.payload, plugin.SenderOf(keytest.Default(railGranted))); err != nil {
+			if err := api.SendRawMessage(peer.settings.Address, tc.kind, tc.payload, plugin.SenderOf(railGranted)); err != nil {
 				t.Fatalf("accepted opaque injection returned a transport failure: %v", err)
 			}
 			if !bytes.Equal(conn.written(), tc.want) || !bytes.Equal(conn.closeBytes, tc.want) {
@@ -192,7 +191,7 @@ func TestRawValidDuplicatesOwnTheLocalPath(t *testing.T) {
 			}
 			api := newSendPermissionReactor(t, peer)
 			for range 2 {
-				if err := api.SendRawMessage(peer.settings.Address, kind, payload, plugin.SenderOf(keytest.Default(railGranted))); err != nil {
+				if err := api.SendRawMessage(peer.settings.Address, kind, payload, plugin.SenderOf(railGranted)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -344,7 +343,7 @@ func TestRawInjectionKeepsAIGPPolicy(t *testing.T) {
 					}
 					api := newSendPermissionReactor(t, peer)
 					for range 2 {
-						if err := api.SendRawMessage(peer.settings.Address, kind, payload, plugin.SenderOf(keytest.Default(railGranted))); err != nil {
+						if err := api.SendRawMessage(peer.settings.Address, kind, payload, plugin.SenderOf(railGranted)); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -387,7 +386,7 @@ func TestRawControlInjectionKeepsOwnership(t *testing.T) {
 				t.Fatal(err)
 			}
 			api := newSendPermissionReactor(t, peer)
-			if err := api.SendRawMessage(peer.settings.Address, tc.kind, tc.payload, plugin.SenderOf(keytest.Default(railGranted))); err != nil {
+			if err := api.SendRawMessage(peer.settings.Address, tc.kind, tc.payload, plugin.SenderOf(railGranted)); err != nil {
 				t.Fatal(err)
 			}
 			if conn.closed {

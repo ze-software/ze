@@ -18,7 +18,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -92,7 +91,7 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 				t.Fatal("original generation did not receive post-startup")
 			}
 			pm := server.ProcessManager()
-			original := pm.Get(keytest.Default(name))
+			original := pm.Get(name)
 			require.NotNil(t, original)
 			input := rpc.CurrentSelectionInput{Destination: "192.0.2.80", DestinationSession: 71,
 				Keys: []rpc.CurrentSelectionKey{{Family: "ipv4/unicast", KeyNLRI: []byte{24, 198, 18, 7}, Revision: 1}}}
@@ -101,12 +100,12 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 			require.Equal(t, uint64(1), calls.Load())
 			server.rollbackReplacement(original)
 			require.NoError(t, original.WaitRuntimeCleanupContext(ctx))
-			require.Nil(t, pm.Get(keytest.Default(name)))
+			require.Nil(t, pm.Get(name))
 			require.False(t, original.Running())
-			if err := pm.RecordStop(keytest.Default(name), process.PluginStop{Cause: process.StopRestartFailed, Detail: "the previous generation stopped"}); err != nil {
+			if err := pm.RecordStop(name, process.PluginStop{Cause: process.StopRestartFailed, Detail: "the previous generation stopped"}); err != nil {
 				t.Error(err)
 			}
-			previousStop, recorded := pm.StopOf(keytest.Default(name))
+			previousStop, recorded := pm.StopOf(name)
 			require.True(t, recorded)
 
 			// This hook joins the restart between the handshake and
@@ -118,10 +117,10 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 				if s != server || proc.Name() != name {
 					return nil
 				}
-				if _, stopped := pm.StopOf(keytest.Default(name)); stopped {
+				if _, stopped := pm.StopOf(name); stopped {
 					return errors.New("restart handshake left the previous stop record in place")
 				}
-				if err := pm.RecordStop(keytest.Default(name), previousStop); err != nil {
+				if err := pm.RecordStop(name, previousStop); err != nil {
 					t.Error(err)
 				}
 				return nil
@@ -147,12 +146,12 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 			response, err := server.Dispatcher().Dispatch(&CommandContext{Server: server}, "request plugin restart "+name)
 			require.NoError(t, err)
 			require.NotNil(t, response)
-			replacement := pm.Get(keytest.Default(name))
+			replacement := pm.Get(name)
 			require.NotNil(t, replacement)
 			require.NotSame(t, original, replacement)
 			require.True(t, replacement.Running())
 			require.NoError(t, replacement.RequirePeerDeclarations())
-			currentStop, recorded := pm.StopOf(keytest.Default(name))
+			currentStop, recorded := pm.StopOf(name)
 			require.True(t, recorded, "the earlier name-level record must remain present at the command's decision")
 			require.Equal(t, previousStop, currentStop)
 			select {

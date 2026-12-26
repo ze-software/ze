@@ -16,7 +16,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -76,21 +75,21 @@ func TestRestartPluginSaysWhenTheRespawnWasRefused(t *testing.T) {
 	// checks the process that ran before the call still runs.
 	refusedLeavesItRunning := func(want error) {
 		t.Helper()
-		before := pm.Get(keytest.Default(name))
+		before := pm.Get(name)
 		require.NotNil(t, before)
-		err := s.restartPlugin(keytest.Default(name))
+		err := s.restartPlugin(name)
 		require.ErrorIs(t, err, want)
 		require.ErrorIs(t, err, transaction.ErrRestartRefused)
-		assert.Same(t, before, pm.Get(keytest.Default(name)), "a refused restart must leave the old process in place")
+		assert.Same(t, before, pm.Get(name), "a refused restart must leave the old process in place")
 		assert.True(t, before.Running(), "a refused restart must leave the old process running")
 	}
 
-	err := s.restartPlugin(keytest.Default("restart-no-such-plugin"))
+	err := s.restartPlugin("restart-no-such-plugin")
 	require.ErrorIs(t, err, process.ErrProcessNotFound)
 	require.ErrorIs(t, err, transaction.ErrRestartRefused)
 
 	for range process.RespawnLimit {
-		require.NoError(t, s.restartPlugin(keytest.Default(name)))
+		require.NoError(t, s.restartPlugin(name))
 	}
 	refusedLeavesItRunning(process.ErrRespawnLimitExceeded)
 	refusedLeavesItRunning(process.ErrProcessDisabled)
@@ -120,7 +119,7 @@ func TestRestartPluginFailedHandshakeIsNotARefusal(t *testing.T) {
 		{Name: name, Internal: true, Encoder: plugin.EncodingJSON},
 	}))
 
-	err := s.restartPlugin(keytest.Default(name))
+	err := s.restartPlugin(name)
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, transaction.ErrRestartRefused)
 }
@@ -170,7 +169,7 @@ func TestBrokenRestartRefusedKeepsRegistrations(t *testing.T) {
 
 	checkRefusalKeepsAll := func(want error) {
 		t.Helper()
-		before := pm.Get(keytest.Default(spec.name))
+		before := pm.Get(spec.name)
 		require.NotNil(t, before)
 		require.True(t, before.Running())
 
@@ -178,7 +177,7 @@ func TestBrokenRestartRefusedKeepsRegistrations(t *testing.T) {
 		require.ErrorIs(t, err, want)
 		require.ErrorIs(t, err, transaction.ErrRestartRefused)
 
-		assert.Same(t, before, pm.Get(keytest.Default(spec.name)), "refused CodeBroken restart must keep the running process in its slot")
+		assert.Same(t, before, pm.Get(spec.name), "refused CodeBroken restart must keep the running process in its slot")
 		assert.True(t, before.Running(), "refused CodeBroken restart must keep the process running")
 		assert.NotNil(t, s.registry.LookupRegistration(spec.name), "registry row must stay")
 		assert.NotNil(t, s.dispatcher.Registry().Lookup(spec.commandName), "command must stay resolvable")
@@ -266,7 +265,7 @@ func TestRestartRefusedOnceStopBegan(t *testing.T) {
 	// signal shutdown (without calling BeginDrain) and let generation 2 finish.
 	restartErrCh := make(chan error, 1)
 	go func() {
-		restartErrCh <- s.restartPlugin(keytest.Default(name))
+		restartErrCh <- s.restartPlugin(name)
 	}()
 
 	select {
@@ -289,11 +288,11 @@ func TestRestartRefusedOnceStopBegan(t *testing.T) {
 		t.Fatal("in-flight restart did not complete after releasing Stage 2 Configure")
 	}
 
-	gen2 := pm.Get(keytest.Default(name))
+	gen2 := pm.Get(name)
 	require.NotNil(t, gen2)
 	assert.Equal(t, plugin.StageRunning, gen2.Stage())
 	assert.Equal(t, int64(2), starts.Load())
-	_, down := pm.StopOf(keytest.Default(name))
+	_, down := pm.StopOf(name)
 	assert.False(t, down, "completed survivor restart must leave no stop record")
 
 	// AC-8 refusal: both normal and reenabled restarts are refused at
@@ -305,11 +304,11 @@ func TestRestartRefusedOnceStopBegan(t *testing.T) {
 	}{
 		{
 			label: "restartPluginReplacement",
-			call:  func() (*process.Process, error) { return s.restartPluginReplacement(keytest.Default(name)) },
+			call:  func() (*process.Process, error) { return s.restartPluginReplacement(name) },
 		},
 		{
 			label: "restartPluginReplacementReenabled",
-			call:  func() (*process.Process, error) { return s.restartPluginReplacementReenabled(keytest.Default(name)) },
+			call:  func() (*process.Process, error) { return s.restartPluginReplacementReenabled(name) },
 		},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
@@ -319,9 +318,9 @@ func TestRestartRefusedOnceStopBegan(t *testing.T) {
 			assert.ErrorIs(t, err, transaction.ErrRestartRefused)
 			assert.ErrorIs(t, err, process.ErrDaemonStopping)
 			assert.Contains(t, err.Error(), process.ErrDaemonStopping.Error())
-			assert.Same(t, gen2, pm.Get(keytest.Default(name)), "refused restart must leave current process in slot")
+			assert.Same(t, gen2, pm.Get(name), "refused restart must leave current process in slot")
 			assert.Equal(t, int64(2), starts.Load(), "refused restart must spawn no replacement")
-			_, stopped := pm.StopOf(keytest.Default(name))
+			_, stopped := pm.StopOf(name)
 			assert.False(t, stopped, "refused restart during stop must write no stop record")
 		})
 	}
@@ -334,10 +333,10 @@ func TestRestartRefusedOnceStopBegan(t *testing.T) {
 	require.Eventually(t, func() bool { return crashReported(name) }, failureWait, 10*time.Millisecond,
 		"crash report must still be raised when a restart plugin exits after stop began")
 	assert.Never(t, func() bool {
-		return starts.Load() != 2 || pm.Get(keytest.Default(name)) != gen2
+		return starts.Load() != 2 || pm.Get(name) != gen2
 	}, failureSettle, 50*time.Millisecond, "AC-8: no replacement may spawn and slot must stay intact after stop began")
 
-	_, stopped := pm.StopOf(keytest.Default(name))
+	_, stopped := pm.StopOf(name)
 	assert.False(t, stopped, "AC-8: crash-triggered respawn refusal during stop must write no stop record")
 	assert.Nil(t, s.StopFailure(), "AC-8: clean stop must retain no stop failure")
 }

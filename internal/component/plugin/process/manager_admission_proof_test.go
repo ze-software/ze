@@ -13,7 +13,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // Refused terminal respawns cannot spend restart allowance or disable the
@@ -29,7 +28,7 @@ func TestTerminalRespawnDoesNotConsumeRestartBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pm.Stop)
-	first := pm.Get(keytest.Default(name))
+	first := pm.Get(name)
 	if first == nil {
 		t.Fatal("control: real initial engine was not published")
 	}
@@ -40,7 +39,7 @@ func TestTerminalRespawnDoesNotConsumeRestartBudget(t *testing.T) {
 		t.Fatal("ordered stop did not join the initial engine")
 	}
 	for attempt := range RespawnLimit + 1 {
-		proc, err := pm.Restart(keytest.Default(name))
+		proc, err := pm.Restart(name)
 		if !errors.Is(err, ErrDaemonStopping) {
 			t.Errorf("terminal Respawn %d = %v, want stopping refusal", attempt+1, err)
 		}
@@ -48,11 +47,11 @@ func TestTerminalRespawnDoesNotConsumeRestartBudget(t *testing.T) {
 			t.Error("terminal Respawn returned a replacement")
 		}
 	}
-	if pm.IsDisabled(keytest.Default(name)) {
+	if pm.IsDisabled(name) {
 		t.Error("terminal refusals disabled the plugin through its restart limit")
 	}
 	pm.mu.RLock()
-	total, window := pm.totalRespawns[testKey(name)], len(pm.respawnTimes[testKey(name)])
+	total, window := pm.totalRespawns[name], len(pm.respawnTimes[name])
 	pm.mu.RUnlock()
 	if total != 0 {
 		t.Errorf("terminal refusals spent %d cumulative restarts", total)
@@ -109,7 +108,7 @@ func TestReusableStopRefusesRespawnWhileItsEngineIsJoining(t *testing.T) {
 	if pm.respawnRefused.Load() {
 		t.Fatal("control: ordinary stop unexpectedly refused all later respawns")
 	}
-	proc, err := pm.Restart(keytest.Default(name))
+	proc, err := pm.Restart(name)
 	// Keep a wrongly returned generation physically owned even if ordinary
 	// Stop's original snapshot cannot contain that replacement.
 	if proc != nil {
@@ -283,7 +282,7 @@ func TestOrderedStopJoinsStartFrameAfterItsCurrentWorkersFinish(t *testing.T) {
 	case <-time.After(pluginStopGrace + time.Second):
 		t.Fatal("ordered stop did not join the released Start frame")
 	}
-	if pm.Get(keytest.Default(starting)) != nil {
+	if pm.Get(starting) != nil {
 		t.Error("canceled held Start published a process")
 	}
 }

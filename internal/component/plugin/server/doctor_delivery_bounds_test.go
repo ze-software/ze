@@ -13,7 +13,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -51,7 +50,7 @@ func TestEnricherFailuresPastTheBoundAreCounted(t *testing.T) {
 
 	s := &Server{}
 	s.procManager.Store(process.NewProcessManager(nil))
-	if got := s.pluginStateOf(keytest.Default(name), true).EnrichersDropped; got != 2 {
+	if got := s.pluginStateOf(name, true).EnrichersDropped; got != 2 {
 		t.Fatalf("the snapshot carries %d dropped enricher failures, want 2", got)
 	}
 }
@@ -191,11 +190,11 @@ func TestProxyEnricherFailureOfEndedProcessNotRecorded(t *testing.T) {
 func TestConfigCommittedWithNoConnectionRecorded(t *testing.T) {
 	pm := process.NewProcessManager(nil)
 	connless := process.NewProcess(plugin.PluginConfig{Name: "connless"})
-	if err := pm.Add(keytest.Default("connless"), connless); err != nil {
+	if err := pm.Add("connless", connless); err != nil {
 		t.Fatal(err)
 	}
 	replaced := process.NewProcess(plugin.PluginConfig{Name: "replaced"})
-	if err := pm.Add(keytest.Default("replaced"), process.NewProcess(plugin.PluginConfig{Name: "replaced"})); err != nil {
+	if err := pm.Add("replaced", process.NewProcess(plugin.PluginConfig{Name: "replaced"})); err != nil {
 		t.Fatal(err)
 	}
 	s := &Server{}
@@ -239,7 +238,7 @@ func TestConfigUnappliedClearsOnLaterCommitNotOnUnchangedReload(t *testing.T) {
 	if err := s.ReloadConfig(context.Background(), newTree); err != nil {
 		t.Fatalf("first reload: %v", err)
 	}
-	proc := s.procManager.Load().Get(keytest.Default("rib"))
+	proc := s.procManager.Load().Get("rib")
 	if proc == nil {
 		t.Fatal("no rib process")
 	}
@@ -323,22 +322,22 @@ func TestRestartClearsConfigUnappliedRecord(t *testing.T) {
 	}
 	s.dispatcher.Registry().Freeze()
 
-	before := s.procManager.Load().Get(keytest.Default(name))
+	before := s.procManager.Load().Get(name)
 	if before == nil {
 		t.Fatal("no process after startup")
 	}
 	before.RecordConfigCommit("tx-missed", errors.New("config-committed timed out"))
-	if got := s.pluginStateOf(keytest.Default(name), true).Records.ConfigCommit; got.Error == "" {
+	if got := s.pluginStateOf(name, true).Records.ConfigCommit; got.Error == "" {
 		t.Fatalf("the missed commit is not in the doctor state: %+v", got)
 	}
 
-	if err := s.restartPlugin(keytest.Default(name)); err != nil {
+	if err := s.restartPlugin(name); err != nil {
 		t.Fatalf("restart: %v", err)
 	}
-	if after := s.procManager.Load().Get(keytest.Default(name)); after == nil || after == before {
+	if after := s.procManager.Load().Get(name); after == nil || after == before {
 		t.Fatalf("the restart did not replace the process: %p, was %p", after, before)
 	}
-	state := s.pluginStateOf(keytest.Default(name), true)
+	state := s.pluginStateOf(name, true)
 	if !state.HasProcess {
 		t.Fatalf("no process after the restart: %+v", state)
 	}

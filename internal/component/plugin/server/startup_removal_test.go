@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -86,7 +85,7 @@ func TestPluginRemovalCallbackKeepsEngineConnection(t *testing.T) {
 				s.cancel()
 				spawner.pm.Stop()
 			} else {
-				require.NoError(t, s.rollbackStartupProcess(spawner.pm.Get(keytest.Default(pluginName))))
+				require.NoError(t, s.rollbackStartupProcess(spawner.pm.Get(pluginName)))
 			}
 			s.wg.Wait()
 			require.NoError(t, <-runResult)
@@ -244,9 +243,9 @@ func TestConfigRemovalReleasesStateBeforeDependenciesStop(t *testing.T) {
 		}
 	}
 	require.Empty(t, <-residue, "the backend must stay live until both consumers release their resources")
-	require.Nil(t, spawner.pm.Get(keytest.Default(producer)))
-	require.Nil(t, spawner.pm.Get(keytest.Default(middle)))
-	require.Nil(t, spawner.pm.Get(keytest.Default(backend)))
+	require.Nil(t, spawner.pm.Get(producer))
+	require.Nil(t, spawner.pm.Get(middle))
+	require.Nil(t, spawner.pm.Get(backend))
 }
 
 type removalRecoveryReactor struct{ mockReloadReactor }
@@ -474,8 +473,8 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 				if scenario.participant {
 					require.Equal(t, int64(42), appliedCounter.Load())
 				}
-				old := spawner.pm.Get(keytest.Default(producer))
-				dependency := spawner.pm.Get(keytest.Default(backend))
+				old := spawner.pm.Get(producer)
+				dependency := spawner.pm.Get(backend)
 				reloadCtx, finish := s.DeferReloadAcceptance(t.Context())
 				defer finish(false) //nolint:errcheck // Cleanup; the completion outcome is asserted below.
 				err := s.ReloadConfig(reloadCtx, candidate)
@@ -495,7 +494,7 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 					if scenario.participant {
 						require.Equal(t, int64(42), appliedCounter.Load(), "other committed participants must be restored before reload returns")
 					}
-					require.Same(t, dependency, spawner.pm.Get(keytest.Default(backend)))
+					require.Same(t, dependency, spawner.pm.Get(backend))
 					require.True(t, dependency.Running(), "cleanup must retain its dependency")
 				}
 				if delayed {
@@ -522,7 +521,7 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 						_, transactionDone := s.txLock.inFlight()
 						return failed && transactionDone == nil
 					}, 5*time.Second, time.Millisecond, "failed restoration must retain recovery ownership")
-					require.Nil(t, spawner.pm.Get(keytest.Default(producer)), "a failed replacement must not leave a dead process slot")
+					require.Nil(t, spawner.pm.Get(producer), "a failed replacement must not leave a dead process slot")
 					require.NoError(t, s.ReloadConfig(t.Context(), committed), "an explicit retry must restore the committed service")
 				}
 				wantGeneration := int32(1)
@@ -533,7 +532,7 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 					wantGeneration = 3
 				}
 				require.Eventually(t, func() bool {
-					current := spawner.pm.Get(keytest.Default(producer))
+					current := spawner.pm.Get(producer)
 					stateMu.Lock()
 					restored := resourceOwner == wantGeneration && !backendClosed
 					stateMu.Unlock()
@@ -543,12 +542,12 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 						transactionDone == nil
 				}, 5*time.Second, time.Millisecond, "committed selected resource was not restored automatically")
 				if !delayed && !scenario.crash && !scenario.outerRejected {
-					require.Same(t, old, spawner.pm.Get(keytest.Default(producer)), "a refused cleanup must retain its live process for retry")
+					require.Same(t, old, spawner.pm.Get(producer), "a refused cleanup must retain its live process for retry")
 				}
 				require.NoError(t, s.ReloadConfig(t.Context(), candidate))
 				if scenario.participant {
 					require.Equal(t, int64(99), appliedCounter.Load())
-					require.NoError(t, s.rollbackStartupProcess(spawner.pm.Get(keytest.Default(counter))))
+					require.NoError(t, s.rollbackStartupProcess(spawner.pm.Get(counter)))
 				}
 				s.wg.Wait()
 				stateMu.Lock()
@@ -556,8 +555,8 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 				stateMu.Unlock()
 				require.Zero(t, left)
 				require.True(t, closed)
-				require.Nil(t, spawner.pm.Get(keytest.Default(producer)))
-				require.Nil(t, spawner.pm.Get(keytest.Default(backend)))
+				require.Nil(t, spawner.pm.Get(producer))
+				require.Nil(t, spawner.pm.Get(backend))
 				var failures int
 				completed := starts.Load() + backendStarts.Load()
 				if scenario.participant {
@@ -587,13 +586,13 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 }
 
 // TestFinalRemovalLeavesConfiguredSet verifies that a reload removal drops the
-// plugin's name from ProcessManager.ConfiguredKeys only when the reload scope
+// plugin's name from ProcessManager.ConfiguredNames only when the reload scope
 // is accepted, and keeps it when the scope is rejected.
 //
 // VALIDATES: spec-fib-dummy AC-17, A-8 -- finishRemovalScope(scope, true)
 // unconfigures each finalized removal; finishRemovalScope(scope, false) keeps
 // the name configured so recovery restores it.
-// PREVENTS: a committed reload leaving a removed plugin in ConfiguredKeys, or
+// PREVENTS: a committed reload leaving a removed plugin in ConfiguredNames, or
 // an uncommitted/rejected reload dropping a plugin before recovery runs.
 func TestFinalRemovalLeavesConfiguredSet(t *testing.T) {
 	for _, accepted := range []bool{true, false} {
@@ -644,38 +643,38 @@ func TestFinalRemovalLeavesConfiguredSet(t *testing.T) {
 				{Name: keptName, Internal: true, Encoder: plugin.EncodingJSON},
 				{Name: removedName, Internal: true, Encoder: plugin.EncodingJSON},
 			}))
-			require.Equal(t, keytest.Defaults(keptName, removedName), spawner.pm.ConfiguredKeys())
+			require.Equal(t, []string{keptName, removedName}, spawner.pm.ConfiguredNames())
 
 			reloadCtx, finish := s.DeferReloadAcceptance(t.Context())
 			defer finish(false) //nolint:errcheck // Cleanup; outcome is asserted below.
 			require.NoError(t, s.ReloadConfig(reloadCtx, map[string]any{}))
 
-			require.Nil(t, spawner.pm.Get(keytest.Default(removedName)))
-			require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(removedName),
+			require.Nil(t, spawner.pm.Get(removedName))
+			require.Contains(t, spawner.pm.ConfiguredNames(), removedName,
 				"a pending reload removal must keep the plugin configured until the scope settles")
 
 			require.NoError(t, finish(accepted))
 			if accepted {
-				require.Equal(t, keytest.Defaults(keptName), spawner.pm.ConfiguredKeys(),
-					"an accepted reload removal must drop the removed plugin from ConfiguredKeys")
-				require.Nil(t, spawner.pm.Get(keytest.Default(removedName)))
+				require.Equal(t, []string{keptName}, spawner.pm.ConfiguredNames(),
+					"an accepted reload removal must drop the removed plugin from ConfiguredNames")
+				require.Nil(t, spawner.pm.Get(removedName))
 				return
 			}
 
 			require.Eventually(t, func() bool {
-				proc := spawner.pm.Get(keytest.Default(removedName))
+				proc := spawner.pm.Get(removedName)
 				_, txDone := s.txLock.inFlight()
-				return proc != nil && proc.Running() && !s.removalPendingOf(keytest.Default(removedName)) && txDone == nil
+				return proc != nil && proc.Running() && !s.removalPendingOf(removedName) && txDone == nil
 			}, 5*time.Second, time.Millisecond, "rejected reload did not restore the removed plugin")
-			require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(removedName),
-				"a rejected reload must keep the recovered plugin in ConfiguredKeys")
-			require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(keptName))
+			require.Contains(t, spawner.pm.ConfiguredNames(), removedName,
+				"a rejected reload must keep the recovered plugin in ConfiguredNames")
+			require.Contains(t, spawner.pm.ConfiguredNames(), keptName)
 		})
 	}
 }
 
 // TestRolledBackStartLeavesConfiguredSet verifies that a plugin started by a
-// rejected reload leaves ConfiguredKeys whether it stopped below StageRunning
+// rejected reload leaves ConfiguredNames whether it stopped below StageRunning
 // (no removal scope) or at StageRunning (settled by rejection recovery), while
 // a boot startup failure keeps its configured name for doctor and restart.
 //
@@ -741,7 +740,7 @@ func TestRolledBackStartLeavesConfiguredSet(t *testing.T) {
 		}))
 		t.Cleanup(func() {
 			if spawner.pm != nil {
-				if err := spawner.pm.ClearStop(keytest.Default(addedName)); err != nil {
+				if err := spawner.pm.ClearStop(addedName); err != nil {
 					t.Error(err)
 				}
 			}
@@ -749,10 +748,10 @@ func TestRolledBackStartLeavesConfiguredSet(t *testing.T) {
 
 		err := s.ReloadConfig(t.Context(), map[string]any{addedRoot: map[string]any{"enabled": true}})
 		require.Error(t, err)
-		require.Nil(t, spawner.pm.Get(keytest.Default(addedName)))
-		require.NotContains(t, spawner.pm.ConfiguredKeys(), keytest.Default(addedName),
-			"a rolled-back reload start below StageRunning must leave ConfiguredKeys")
-		require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(baselineName))
+		require.Nil(t, spawner.pm.Get(addedName))
+		require.NotContains(t, spawner.pm.ConfiguredNames(), addedName,
+			"a rolled-back reload start below StageRunning must leave ConfiguredNames")
+		require.Contains(t, spawner.pm.ConfiguredNames(), baselineName)
 	})
 
 	t.Run("reload-at-running", func(t *testing.T) {
@@ -819,13 +818,13 @@ func TestRolledBackStartLeavesConfiguredSet(t *testing.T) {
 
 		require.Eventually(t, func() bool {
 			_, txDone := s.txLock.inFlight()
-			return !s.removalPendingOf(keytest.Default(addedName)) && txDone == nil
+			return !s.removalPendingOf(addedName) && txDone == nil
 		}, 5*time.Second, time.Millisecond, "rolled-back candidate start did not settle")
 
-		require.Nil(t, spawner.pm.Get(keytest.Default(addedName)))
-		require.NotContains(t, spawner.pm.ConfiguredKeys(), keytest.Default(addedName),
-			"a rolled-back reload start stopped at StageRunning must leave ConfiguredKeys once the scope settles")
-		require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(counterName))
+		require.Nil(t, spawner.pm.Get(addedName))
+		require.NotContains(t, spawner.pm.ConfiguredNames(), addedName,
+			"a rolled-back reload start stopped at StageRunning must leave ConfiguredNames once the scope settles")
+		require.Contains(t, spawner.pm.ConfiguredNames(), counterName)
 	})
 
 	t.Run("boot-failed-start-stays-configured", func(t *testing.T) {
@@ -860,7 +859,7 @@ func TestRolledBackStartLeavesConfiguredSet(t *testing.T) {
 		s.SetShutdownFunc(func() {})
 		t.Cleanup(func() {
 			if spawner.pm != nil {
-				if err := spawner.pm.ClearStop(keytest.Default(failedBootName)); err != nil {
+				if err := spawner.pm.ClearStop(failedBootName); err != nil {
 					t.Error(err)
 				}
 			}
@@ -870,7 +869,7 @@ func TestRolledBackStartLeavesConfiguredSet(t *testing.T) {
 			{Name: failedBootName, Internal: true, Encoder: plugin.EncodingJSON},
 		})
 		require.Error(t, err)
-		require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(failedBootName),
+		require.Contains(t, spawner.pm.ConfiguredNames(), failedBootName,
 			"a boot-configured plugin whose start failed must keep its configured name for doctor and restart")
 	})
 }
@@ -888,31 +887,31 @@ func hasStoppedBusWarning(name string) bool {
 
 func takePluginDownForTest(t *testing.T, s *Server, pm *process.ProcessManager, name string, cause process.StopCause) {
 	t.Helper()
-	proc := pm.Get(keytest.Default(name))
+	proc := pm.Get(name)
 	require.NotNil(t, proc)
-	if err := pm.Remove(keytest.Default(name)); err != nil {
+	if err := pm.Remove(name); err != nil {
 		t.Error(err)
 	}
 	proc.Stop()
 	require.NoError(t, proc.Wait(s.Context()))
 	proc.WaitRuntimeCleanup()
-	if err := pm.RecordStop(keytest.Default(name), process.PluginStop{Cause: cause, Detail: "simulated down state"}); err != nil {
+	if err := pm.RecordStop(name, process.PluginStop{Cause: cause, Detail: "simulated down state"}); err != nil {
 		t.Error(err)
 	}
 	t.Cleanup(func() {
-		if err := pm.ClearStop(keytest.Default(name)); err != nil {
+		if err := pm.ClearStop(name); err != nil {
 			t.Error(err)
 		}
 	})
-	require.Nil(t, pm.Get(keytest.Default(name)))
-	_, down := pm.StopOf(keytest.Default(name))
+	require.Nil(t, pm.Get(name))
+	_, down := pm.StopOf(name)
 	require.True(t, down)
 	require.True(t, hasStoppedBusWarning(name))
 }
 
 // TestReloadRemovingDownNonFIBPluginUnconfiguresOnAccept verifies that an
 // accepted reload removing the config root of an already-down non-FIB plugin
-// (and its down dependency) drops them from ConfiguredKeys, pm.stopped, and
+// (and its down dependency) drops them from ConfiguredNames, pm.stopped, and
 // the report bus only once the reload scope is accepted.
 //
 // VALIDATES: spec-plugin-restart-bounded-and-configuration-true AC-1 --
@@ -982,17 +981,17 @@ func TestReloadRemovingDownNonFIBPluginUnconfiguresOnAccept(t *testing.T) {
 	require.NoError(t, s.ReloadConfig(reloadCtx, map[string]any{}))
 
 	// Pending scope keeps the down plugins configured and reported down until accepted.
-	require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(downName))
-	require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(depName))
-	_, stillDown := spawner.pm.StopOf(keytest.Default(downName))
+	require.Contains(t, spawner.pm.ConfiguredNames(), downName)
+	require.Contains(t, spawner.pm.ConfiguredNames(), depName)
+	_, stillDown := spawner.pm.StopOf(downName)
 	require.True(t, stillDown)
 
 	require.NoError(t, finish(true))
 
-	require.Equal(t, keytest.Defaults(keptName), spawner.pm.ConfiguredKeys())
-	_, downAfter := spawner.pm.StopOf(keytest.Default(downName))
+	require.Equal(t, []string{keptName}, spawner.pm.ConfiguredNames())
+	_, downAfter := spawner.pm.StopOf(downName)
 	require.False(t, downAfter)
-	_, depDownAfter := spawner.pm.StopOf(keytest.Default(depName))
+	_, depDownAfter := spawner.pm.StopOf(depName)
 	require.False(t, depDownAfter)
 	require.False(t, hasStoppedBusWarning(downName))
 	require.False(t, hasStoppedBusWarning(depName))
@@ -1006,12 +1005,12 @@ func TestReloadRemovingDownNonFIBPluginUnconfiguresOnAccept(t *testing.T) {
 
 // TestReloadRemovingDownFIBPluginUnconfiguresOnAccept verifies that an
 // accepted reload removing or displacing an already-down ProgramsFIB plugin
-// drops it from ConfiguredKeys, pm.stopped, and the report bus.
+// drops it from ConfiguredNames, pm.stopped, and the report bus.
 //
 // VALIDATES: spec-plugin-restart-bounded-and-configuration-true AC-1 --
 // judgeReloadWriters collects down ProgramsFIB configs from ConfiguredConfigs
 // and finishRemovalScope(scope, true) calls Unconfigure.
-// PREVENTS: a removed down FIB plugin lingering in ConfiguredKeys and keeping
+// PREVENTS: a removed down FIB plugin lingering in ConfiguredNames and keeping
 // doctor-plugin-stopped raised after its config block leaves.
 func TestReloadRemovingDownFIBPluginUnconfiguresOnAccept(t *testing.T) {
 	snapshot := registry.Snapshot()
@@ -1071,14 +1070,14 @@ func TestReloadRemovingDownFIBPluginUnconfiguresOnAccept(t *testing.T) {
 	defer finish(false) //nolint:errcheck // Cleanup; outcome is asserted below.
 	require.NoError(t, s.ReloadConfig(reloadCtx, map[string]any{}))
 
-	require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(fibName))
-	_, stillDown := spawner.pm.StopOf(keytest.Default(fibName))
+	require.Contains(t, spawner.pm.ConfiguredNames(), fibName)
+	_, stillDown := spawner.pm.StopOf(fibName)
 	require.True(t, stillDown)
 
 	require.NoError(t, finish(true))
 
-	require.Equal(t, keytest.Defaults(keptName), spawner.pm.ConfiguredKeys())
-	_, downAfter := spawner.pm.StopOf(keytest.Default(fibName))
+	require.Equal(t, []string{keptName}, spawner.pm.ConfiguredNames())
+	_, downAfter := spawner.pm.StopOf(fibName)
 	require.False(t, downAfter)
 	require.False(t, hasStoppedBusWarning(fibName))
 
@@ -1089,7 +1088,7 @@ func TestReloadRemovingDownFIBPluginUnconfiguresOnAccept(t *testing.T) {
 
 // TestRejectedReloadKeepsDownPluginConfiguredAndStopped verifies the AC-1
 // survivor: when a deferred reload removing down plugins (non-FIB and FIB) is
-// rejected, both remain in ConfiguredKeys with their stop records and bus
+// rejected, both remain in ConfiguredNames with their stop records and bus
 // warnings intact.
 //
 // VALIDATES: spec-plugin-restart-bounded-and-configuration-true AC-1 survivor
@@ -1152,11 +1151,11 @@ func TestRejectedReloadKeepsDownPluginConfiguredAndStopped(t *testing.T) {
 
 	require.NoError(t, finish(false))
 
-	require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(nonFIBName))
-	require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(fibName))
-	_, nonFIBDown := spawner.pm.StopOf(keytest.Default(nonFIBName))
+	require.Contains(t, spawner.pm.ConfiguredNames(), nonFIBName)
+	require.Contains(t, spawner.pm.ConfiguredNames(), fibName)
+	_, nonFIBDown := spawner.pm.StopOf(nonFIBName)
 	require.True(t, nonFIBDown)
-	_, fibDown := spawner.pm.StopOf(keytest.Default(fibName))
+	_, fibDown := spawner.pm.StopOf(fibName)
 	require.True(t, fibDown)
 	require.True(t, hasStoppedBusWarning(nonFIBName))
 	require.True(t, hasStoppedBusWarning(fibName))
@@ -1248,14 +1247,14 @@ func TestFailedReloadAutoLoadLeavesNoStoppedRecordOrConfig(t *testing.T) {
 		require.Error(t, err)
 
 		for _, name := range []string{depName, ownerName} {
-			require.Nil(t, spawner.pm.Get(keytest.Default(name)))
-			require.NotContains(t, spawner.pm.ConfiguredKeys(), keytest.Default(name))
-			_, down := spawner.pm.StopOf(keytest.Default(name))
+			require.Nil(t, spawner.pm.Get(name))
+			require.NotContains(t, spawner.pm.ConfiguredNames(), name)
+			_, down := spawner.pm.StopOf(name)
 			require.False(t, down, "failed candidate reload auto-load %s must not leak pm.stopped", name)
 			require.False(t, hasStoppedBusWarning(name), "failed candidate reload auto-load %s must not raise doctor-plugin-stopped", name)
 		}
-		require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(baselineName))
-		require.NotNil(t, spawner.pm.Get(keytest.Default(baselineName)))
+		require.Contains(t, spawner.pm.ConfiguredNames(), baselineName)
+		require.NotNil(t, spawner.pm.Get(baselineName))
 	})
 
 	t.Run("generation-ready", func(t *testing.T) {
@@ -1327,14 +1326,14 @@ func TestFailedReloadAutoLoadLeavesNoStoppedRecordOrConfig(t *testing.T) {
 		require.Error(t, err)
 		require.ErrorContains(t, err, "generation ready hook refused candidate")
 
-		require.Nil(t, spawner.pm.Get(keytest.Default(readyFailName)))
-		require.NotContains(t, spawner.pm.ConfiguredKeys(), keytest.Default(readyFailName))
-		_, down := spawner.pm.StopOf(keytest.Default(readyFailName))
+		require.Nil(t, spawner.pm.Get(readyFailName))
+		require.NotContains(t, spawner.pm.ConfiguredNames(), readyFailName)
+		_, down := spawner.pm.StopOf(readyFailName)
 		require.False(t, down, "failed generation-ready candidate must not leak pm.stopped")
 		require.False(t, hasStoppedBusWarning(readyFailName), "failed generation-ready candidate must not raise doctor-plugin-stopped")
 		require.False(t, s.isPluginLoaded(readyFailName))
-		require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(baselineName))
-		require.NotNil(t, spawner.pm.Get(keytest.Default(baselineName)))
+		require.Contains(t, spawner.pm.ConfiguredNames(), baselineName)
+		require.NotNil(t, spawner.pm.Get(baselineName))
 	})
 
 	t.Run("boot-failure-survivor", func(t *testing.T) {
@@ -1369,7 +1368,7 @@ func TestFailedReloadAutoLoadLeavesNoStoppedRecordOrConfig(t *testing.T) {
 		s.SetShutdownFunc(func() {})
 		t.Cleanup(func() {
 			if spawner.pm != nil {
-				if err := spawner.pm.ClearStop(keytest.Default(bootFailName)); err != nil {
+				if err := spawner.pm.ClearStop(bootFailName); err != nil {
 					t.Error(err)
 				}
 			}
@@ -1379,8 +1378,8 @@ func TestFailedReloadAutoLoadLeavesNoStoppedRecordOrConfig(t *testing.T) {
 			{Name: bootFailName, Internal: true, Encoder: plugin.EncodingJSON},
 		})
 		require.Error(t, err)
-		require.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(bootFailName))
-		stop, down := spawner.pm.StopOf(keytest.Default(bootFailName))
+		require.Contains(t, spawner.pm.ConfiguredNames(), bootFailName)
+		stop, down := spawner.pm.StopOf(bootFailName)
 		require.True(t, down, "boot failure must still record pm.stopped")
 		require.Equal(t, process.StopHandshakeFailed, stop.Cause)
 		require.True(t, hasStoppedBusWarning(bootFailName), "boot failure must still raise doctor-plugin-stopped")

@@ -10,7 +10,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestRemovedRootStopsOwnerOnlyWhenNoRootRemains verifies a reload stops a
@@ -42,7 +41,7 @@ func TestRemovedRootStopsOwnerOnlyWhenNoRootRemains(t *testing.T) {
 
 	s := &Server{config: &ServerConfig{}}
 	pm := process.NewProcessManager(nil)
-	require.NoError(t, pm.Add(keytest.Default(pluginName), process.NewProcess(plugin.PluginConfig{Name: pluginName})))
+	require.NoError(t, pm.Add(pluginName, process.NewProcess(plugin.PluginConfig{Name: pluginName})))
 	s.procManager.Store(pm)
 
 	tests := []struct {

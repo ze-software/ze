@@ -34,7 +34,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -87,7 +86,7 @@ func TestDirectRecordReplayedAtSessionUpAndRefresh(t *testing.T) {
 
 	lifetime, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("script-a")), lifetime.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf("script-a"), lifetime.Done(), nil)
 	require.NoError(t, err)
 
 	keepPfx := netip.MustParsePrefix("198.51.100.0/24")
@@ -316,7 +315,7 @@ func TestDirectWithdrawalHandsPrefixBackToRIB(t *testing.T) {
 			})
 			ownerLife, stopOwner := context.WithCancel(t.Context())
 			t.Cleanup(stopOwner)
-			ribOwner, ownerErr := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(ribProcName)), ownerLife.Done(), nil)
+			ribOwner, ownerErr := plugin.NewSelectedOwner(plugin.SenderOf(ribProcName), ownerLife.Done(), nil)
 			require.NoError(t, ownerErr)
 			ribOwner, ownerErr = ribOwner.WithConnection(f.owner.CurrentSelection, ownerLife)
 			require.NoError(t, ownerErr)
@@ -491,7 +490,7 @@ func TestRefreshSendsTheConfiguredRouteBehindARefusedOne(t *testing.T) {
 
 	lifetime, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("script-x")), lifetime.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf("script-x"), lifetime.Done(), nil)
 	require.NoError(t, err)
 	batch := bgptypes.NLRIBatch{
 		Family:  family.IPv4Unicast,
@@ -629,7 +628,7 @@ func TestReactorAnswersRefreshForPeerRIBDoesNotFeed(t *testing.T) {
 	// directOnlyPfx, and withdrawnPfx which is then removed).
 	lifetime, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	scriptOwner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("script-x")), lifetime.Done(), nil)
+	scriptOwner, err := plugin.NewSelectedOwner(plugin.SenderOf("script-x"), lifetime.Done(), nil)
 	require.NoError(t, err)
 
 	sharedNLRI := nlri.NewINET(family.IPv4Unicast, sharedPfx, 0, false)
@@ -786,12 +785,12 @@ func TestReactorAnswersRefreshForPeerRIBDoesNotFeed(t *testing.T) {
 	assert.True(t, ribBlockedOp)
 
 	// Non-explicit process blocked on rib-from-disable peer even with bus send grant.
-	okOther, ribBlockedOther := peerErr.mayForwardOrRelay(announceOrigin(plugin.SenderOf(keytest.Default("other-fwd"))))
+	okOther, ribBlockedOther := peerErr.mayForwardOrRelay(announceOrigin(plugin.SenderOf("other-fwd")))
 	assert.False(t, okOther)
 	assert.True(t, ribBlockedOther)
 
 	// Explicit owner permitted on rib-from-disable peer.
-	okRS, ribBlockedRS := peerErr.mayForwardOrRelay(announceOrigin(plugin.SenderOf(keytest.Default("bgp-rs"))))
+	okRS, ribBlockedRS := peerErr.mayForwardOrRelay(announceOrigin(plugin.SenderOf("bgp-rs")))
 	assert.True(t, okRS)
 	assert.False(t, ribBlockedRS)
 
@@ -820,10 +819,10 @@ func TestReactorAnswersRefreshForPeerRIBDoesNotFeed(t *testing.T) {
 		ReceivedAt:         time.Now(),
 	})
 	selErr := selector.ParseDefault(peerErr.addrString)
-	err = adapter.ForwardUpdate(selErr, updateID, "", plugin.SenderOf(keytest.Default("other-fwd")))
+	err = adapter.ForwardUpdate(selErr, updateID, "", plugin.SenderOf("other-fwd"))
 	require.ErrorIs(t, err, errSendNotPermitted)
 
-	err = adapter.ForwardUpdatesDirect([]uint64{updateID}, []netip.AddrPort{peerErr.Settings().PeerKey()}, "", plugin.SenderOf(keytest.Default("other-fwd")))
+	err = adapter.ForwardUpdatesDirect([]uint64{updateID}, []netip.AddrPort{peerErr.Settings().PeerKey()}, "", plugin.SenderOf("other-fwd"))
 	require.ErrorIs(t, err, errSendNotPermitted)
 
 	stored := []rpc.StoredRoute{{
@@ -836,7 +835,7 @@ func TestReactorAnswersRefreshForPeerRIBDoesNotFeed(t *testing.T) {
 		NextHopHex:    hex.EncodeToString([]byte{192, 0, 2, 50}),
 		NLRIFraming:   rpc.NLRIFramingPrefixOnly,
 	}}
-	err = adapter.RelayStoredRoute(peerErr.Settings().Address, stored, plugin.SenderOf(keytest.Default("other-fwd")))
+	err = adapter.RelayStoredRoute(peerErr.Settings().Address, stored, plugin.SenderOf("other-fwd"))
 	require.ErrorIs(t, err, errSendNotPermitted)
 }
 
@@ -894,7 +893,7 @@ func TestReadvertisePassRebuildsDirectRowsForRIBFromDisabledPeer(t *testing.T) {
 
 	lifetime, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("script-v6")), lifetime.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf("script-v6"), lifetime.Done(), nil)
 	require.NoError(t, err)
 
 	v6Pfx := netip.MustParsePrefix("2001:db8:100::/48")

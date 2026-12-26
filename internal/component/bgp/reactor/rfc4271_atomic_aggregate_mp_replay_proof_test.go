@@ -18,7 +18,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -334,7 +333,7 @@ func TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws(t *t
 					NLRIFraming:        rpc.NLRIFramingPrefixOnly,
 				}
 				require.NoError(t, (&reactorAPIAdapter{r: f.r}).RelayStoredRoute(
-					f.destination.Settings().Address, []rpc.StoredRoute{stored}, plugin.SenderOf(keytest.Default("aigp-forwarder"))))
+					f.destination.Settings().Address, []rpc.StoredRoute{stored}, plugin.SenderOf("aigp-forwarder")))
 				f.drain(t)
 
 				events := ownershipRailRead(t, f.conn.written()[before:], f.destination.sendCtx.Load())

@@ -29,8 +29,7 @@ func (s *Server) EncodeNLRI(family string, args []string) ([]byte, error) {
 		return nil, fmt.Errorf("no plugin registered for family %s", family)
 	}
 
-	// The default instance, until a family has an owner per instance (spec-vrf-4e-1, Phase 6).
-	proc := pm.GetRunning(plugin.DefaultKey(pluginName))
+	proc := pm.GetRunning(pluginName)
 	if proc == nil {
 		return nil, fmt.Errorf("plugin %s not running", pluginName)
 	}
@@ -73,8 +72,7 @@ func (s *Server) DecodeNLRI(family, hexData string, addPath, withdraw bool) (str
 		return "", fmt.Errorf("no plugin registered for family %s", family)
 	}
 
-	// The default instance, until a family has an owner per instance (spec-vrf-4e-1, Phase 6).
-	proc := pm.GetRunning(plugin.DefaultKey(pluginName))
+	proc := pm.GetRunning(pluginName)
 	if proc == nil {
 		return "", fmt.Errorf("plugin %s not running", pluginName)
 	}
@@ -112,8 +110,7 @@ func (s *Server) processRegistryNames(process string) []string {
 	if pm == nil {
 		return nil
 	}
-	// The default instance, until the registry asks by pair (spec-vrf-4e-1, Phase 4).
-	proc := pm.Get(plugin.DefaultKey(process))
+	proc := pm.Get(process)
 	if proc == nil {
 		return nil
 	}

@@ -20,7 +20,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -289,7 +288,7 @@ func TestStage1ValidateExampleDecls(t *testing.T) {
 
 		// Stopping / rolling back withdraws examples via releasePluginRegistrations.
 		require.NotNil(t, spawner.pm)
-		proc := spawner.pm.Get(keytest.Default(pluginName))
+		proc := spawner.pm.Get(pluginName)
 		require.NotNil(t, proc)
 		require.NoError(t, s.rollbackStartupProcess(proc))
 

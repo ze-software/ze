@@ -102,12 +102,10 @@ func (s *Server) hasManagedProfileOwner(name string) bool {
 	if pm == nil {
 		return false
 	}
-	// The default instance, until a session has a pair (spec-vrf-4e-1, Phase 6).
-	key := plugin.DefaultKey(name)
-	if pm.Get(key) != nil {
+	if pm.Get(name) != nil {
 		return true
 	}
-	return slices.Contains(pm.ConfiguredKeys(), key)
+	return slices.Contains(pm.ConfiguredNames(), name)
 }
 
 // releaseAdHocRegistrations takes back everything an ad-hoc session registered:

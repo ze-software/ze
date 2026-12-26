@@ -19,7 +19,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -109,7 +108,7 @@ func TestLiveForwardWaitsForPeerUpReplay(t *testing.T) {
 				return len(parseWireUpdates(t, conn.written())) > 1
 			}, 200*time.Millisecond, 5*time.Millisecond, "no live change may pass the fence")
 
-			require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(keytest.Default(replayFenceOwner)), dst.session.initialReplay.Load()))
+			require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(replayFenceOwner), dst.session.initialReplay.Load()))
 
 			var seen []wireUpdate
 			require.Eventually(t, func() bool {
@@ -186,7 +185,7 @@ func TestAnnounceRailWithdrawJoinsTheFence(t *testing.T) {
 				return len(parseWireUpdates(t, conn.written())) > tt.passes
 			}, 200*time.Millisecond, 5*time.Millisecond, "no live change may pass the fence, the withdrawal included")
 
-			require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(keytest.Default(replayFenceOwner)), dst.session.initialReplay.Load()))
+			require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(replayFenceOwner), dst.session.initialReplay.Load()))
 
 			var seen []wireUpdate
 			require.Eventually(t, func() bool {
@@ -260,7 +259,7 @@ func TestReplayEndOfRIBFollowsTheReplay(t *testing.T) {
 		return len(parseWireUpdates(t, conn.written())) > 2
 	}, 200*time.Millisecond, 5*time.Millisecond, "no live change may pass the fence")
 
-	require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(keytest.Default(replayFenceOwner)), dst.session.initialReplay.Load()))
+	require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(replayFenceOwner), dst.session.initialReplay.Load()))
 
 	var seen []wireUpdate
 	require.Eventually(t, func() bool {
@@ -334,10 +333,10 @@ func TestReplayFenceHoldsOnlyItsOwnPeer(t *testing.T) {
 	require.False(t, fenced.forwardOrderHold(true), "the replay itself must pass its own fence")
 	require.False(t, other.forwardOrderHold(false), "another peer must not be held by this peer's replay")
 
-	require.NoError(t, fenced.SignalAPIReady(plugin.SenderOf(keytest.Default(replayFenceOwner)), fenced.session.initialReplay.Load()))
+	require.NoError(t, fenced.SignalAPIReady(plugin.SenderOf(replayFenceOwner), fenced.session.initialReplay.Load()))
 	require.True(t, fenced.forwardOrderHold(false), "the fence stays up while another process still owes the update")
 
-	require.NoError(t, fenced.SignalAPIReady(plugin.SenderOf(keytest.Default("receive-store")), fenced.session.initialReplay.Load()))
+	require.NoError(t, fenced.SignalAPIReady(plugin.SenderOf("receive-store"), fenced.session.initialReplay.Load()))
 	require.False(t, fenced.forwardOrderHold(false),
 		"the last fence owner's report must lower the fence, whatever a reporter outside it does")
 }
@@ -398,7 +397,7 @@ func TestRSFastPathHandsAFencedDestinationBack(t *testing.T) {
 	require.Equal(t, []rpc.ForwardTarget{wantTarget}, skipped, "the fenced destination must be handed back")
 	require.False(t, dst.forwardOverflowPending(), "nothing may be parked for the route server's replay to duplicate")
 
-	require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(keytest.Default(replayFenceOwner)), dst.session.initialReplay.Load()))
+	require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(replayFenceOwner), dst.session.initialReplay.Load()))
 	require.Empty(t, parseWireUpdates(t, conn.written()), "lowering the fence must release nothing the fast path held")
 
 	update = syncOrderPublish(t, r, ctxID, 7701, syncOrderAnnounceBody)
@@ -617,7 +616,7 @@ func TestEstablishedIsPublishedBehindTheReplayFence(t *testing.T) {
 	require.False(t, dst.forwardOverflowPending(), "nothing may be parked for the route server's replay to duplicate")
 	require.True(t, dst.initialUpdateOwed.Load(), "the fence must be up once Established is published")
 
-	require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(keytest.Default(rsFenceFixture)), dst.session.initialReplay.Load()))
+	require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(rsFenceFixture), dst.session.initialReplay.Load()))
 	require.Empty(t, parseWireUpdates(t, conn.written()), "lowering the fence must release nothing the fast path held")
 }
 
@@ -664,7 +663,7 @@ func TestRSFastPathHandsBackAnUpdateOlderThanTheSession(t *testing.T) {
 	dst.enterEstablished(dst.testInitialSync())
 	receipt := dst.session.initialReplay.Load()
 	require.Greater(t, receipt, before, "the receipt must be taken at establishment, above every earlier MessageID")
-	require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(keytest.Default(rsFenceFixture)), receipt))
+	require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(rsFenceFixture), receipt))
 	require.False(t, dst.initialUpdateOwed.Load(), "the fence must be down for this test to judge the receipt alone")
 
 	older := syncOrderPublish(t, r, ctxID, before, syncOrderAnnounceBody)
@@ -725,7 +724,7 @@ func TestRSFastPathHandsBackADestinationNotYetEstablished(t *testing.T) {
 
 	dst.enterEstablished(dst.testInitialSync())
 	receipt := dst.session.initialReplay.Load()
-	require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(keytest.Default(rsFenceFixture)), receipt))
+	require.NoError(t, dst.SignalAPIReady(plugin.SenderOf(rsFenceFixture), receipt))
 	require.False(t, dst.initialUpdateOwed.Load(), "the fence must be down once the route server reported")
 
 	newer := nextMsgID()

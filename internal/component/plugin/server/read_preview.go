@@ -137,9 +137,9 @@ func (s *Server) CaptureAppliedBusSnapshot(ctx *CommandContext, namespace string
 	var senderProc *process.Process
 	if ctx != nil {
 		sender = ctx.Sender
-		if key, isProcess := sender.Issuer(); isProcess {
+		if name, isProcess := sender.Issuer(); isProcess {
 			if pm := s.procManager.Load(); pm != nil {
-				senderProc = pm.Get(key)
+				senderProc = pm.Get(name)
 			}
 			if senderProc == nil {
 				senderProc = ctx.Process
@@ -219,9 +219,9 @@ func VerifyAppliedBusSnapshot(snap *AppliedBusSnapshot) error {
 	if snap.server.DeliveryGraph() != snap.activeGraph {
 		return ErrAppliedConfigChanged
 	}
-	if key, isProcess := snap.sender.Issuer(); isProcess {
+	if name, isProcess := snap.sender.Issuer(); isProcess {
 		if pm := snap.server.procManager.Load(); pm != nil {
-			if pm.Get(key) != snap.senderProc {
+			if pm.Get(name) != snap.senderProc {
 				return ErrAppliedConfigChanged
 			}
 		}

@@ -14,7 +14,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -39,7 +38,7 @@ func TestCreatedPeerIsInCreatorSendScope(t *testing.T) {
 				"script-b": {},
 			},
 		})
-		ctx.Sender = plugin.SenderOf(keytest.Default("script-a"))
+		ctx.Sender = plugin.SenderOf("script-a")
 		ctx.Peer = "192.0.2.9"
 
 		resp, err := handleBgpPeerCreate(ctx, commandtest.Args(
@@ -66,7 +65,7 @@ func TestCreatedPeerIsInCreatorSendScope(t *testing.T) {
 				"ep-two": {},
 			},
 		})
-		ctx.Sender = plugin.SenderOf(keytest.Default("ep-one"))
+		ctx.Sender = plugin.SenderOf("ep-one")
 		ctx.Peer = "192.0.2.10"
 
 		resp, err := handleBgpPeerCreate(ctx, commandtest.Args(
@@ -118,7 +117,7 @@ func TestPeerCreateEndpointGrantAndValidation(t *testing.T) {
 		ctx.Server.SetBusConfig(plugin.BusConfig{
 			Endpoints: map[string]plugin.BusBlock{"script-a": {}},
 		})
-		ctx.Sender = plugin.SenderOf(keytest.Default("script-a"))
+		ctx.Sender = plugin.SenderOf("script-a")
 		ctx.Peer = "192.0.2.12"
 
 		resp, err := handleBgpPeerCreate(ctx, commandtest.Args(

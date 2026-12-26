@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -80,7 +79,7 @@ func TestRestartControllerRetainsAutomaticReplacement(t *testing.T) {
 	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{{Name: name, Internal: true, Encoder: plugin.EncodingJSON}}))
 	s.signalStartupComplete()
 	pm := s.procManager.Load()
-	initial := pm.Get(keytest.Default(name))
+	initial := pm.Get(name)
 	require.NotNil(t, initial)
 	crashInitial()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -90,11 +89,11 @@ func TestRestartControllerRetainsAutomaticReplacement(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("automatic replacement did not reach its real Configure callback")
 	}
-	replacement := pm.Get(keytest.Default(name))
+	replacement := pm.Get(name)
 	require.NotNil(t, replacement)
 	require.NotSame(t, initial, replacement)
 	s.restartControllers.mu.Lock()
-	controller := s.restartControllers.holder(keytest.Default(name))
+	controller := s.restartControllers.holder(name)
 	s.restartControllers.mu.Unlock()
 	require.NotNil(t, controller, "automatic replacement has no active controller")
 	response, err := handlePluginRestart(&CommandContext{Server: s}, commandtest.Args("name", name))
@@ -102,7 +101,7 @@ func TestRestartControllerRetainsAutomaticReplacement(t *testing.T) {
 	if response.Status == plugin.StatusDone {
 		t.Error("operator restarted the automatic controller's pending replacement")
 	}
-	if current := pm.Get(keytest.Default(name)); current != replacement {
+	if current := pm.Get(name); current != replacement {
 		t.Errorf("overlapping restart changed the active replacement: got %p, want %p", current, replacement)
 	}
 	if starts.Load() != 2 {
@@ -119,7 +118,7 @@ func TestRestartControllerRetainsAutomaticReplacement(t *testing.T) {
 	command := s.dispatcher.Registry().Lookup(commandName)
 	require.NotNil(t, command, "a stale controller removed the admitted replacement's command")
 	require.Same(t, replacement, command.Process)
-	require.Same(t, replacement, pm.Get(keytest.Default(name)))
+	require.Same(t, replacement, pm.Get(name))
 	// A completed controller releases its reservation and then txLock: a later
 	// healthy operator restart still reaches runtime and owns the same command.
 	select {
@@ -138,7 +137,7 @@ func TestRestartControllerRetainsAutomaticReplacement(t *testing.T) {
 	response, err = handlePluginRestart(&CommandContext{Server: s}, commandtest.Args("name", name))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status, response.Error)
-	later := pm.Get(keytest.Default(name))
+	later := pm.Get(name)
 	require.NotNil(t, later)
 	require.NotSame(t, replacement, later)
 	require.Equal(t, plugin.StageRunning, later.Stage())
@@ -176,16 +175,16 @@ func TestRestartControllerIgnoresSupersededFailure(t *testing.T) {
 	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{{Name: name, Internal: true, Encoder: plugin.EncodingJSON}}))
 	s.dispatcher.Registry().Freeze()
 	pm := s.procManager.Load()
-	outgoing := pm.Get(keytest.Default(name))
+	outgoing := pm.Get(name)
 	require.NotNil(t, outgoing)
-	require.NoError(t, s.restartPlugin(keytest.Default(name)))
-	replacement := pm.Get(keytest.Default(name))
+	require.NoError(t, s.restartPlugin(name))
+	replacement := pm.Get(name)
 	require.NotNil(t, replacement)
 	require.NotSame(t, outgoing, replacement)
 	require.Equal(t, plugin.StageRunning, replacement.Stage())
 	// Resume a controller that captured outgoing before the completed restart.
 	require.NoError(t, s.restartPluginAfterExit(outgoing))
-	if current := pm.Get(keytest.Default(name)); current != replacement {
+	if current := pm.Get(name); current != replacement {
 		t.Fatalf("stale failure controller replaced the admitted current generation: got %p, want %p", current, replacement)
 	}
 	require.Equal(t, int64(2), starts.Load(), "stale failure controller spawned another generation")

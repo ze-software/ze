@@ -23,7 +23,6 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -43,7 +42,7 @@ func testRIBSelectedOwner(t *testing.T, name string) plugin.SelectedOwner {
 	t.Helper()
 	ownerCtx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(name)), ownerCtx.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(name), ownerCtx.Done(), nil)
 	require.NoError(t, err)
 	owner, err = owner.WithConnection(nilOriginCurrentReader, ownerCtx)
 	require.NoError(t, err)
@@ -182,8 +181,8 @@ func TestOfferOriginBatchKeepsRIBToDisabledSenderDirect(t *testing.T) {
 	f.peer.settings.DisseminationOwner = configured
 	f.peer.refreshForwardFacts()
 
-	directSender := plugin.SenderOf(keytest.Default(scriptDirect))
-	normalSender := plugin.SenderOf(keytest.Default(scriptNormal))
+	directSender := plugin.SenderOf(scriptDirect)
+	normalSender := plugin.SenderOf(scriptNormal)
 	directOwner := testRIBSelectedOwner(t, scriptDirect)
 	normalOwner := testRIBSelectedOwner(t, scriptNormal)
 
@@ -462,7 +461,7 @@ func TestOfferOriginWaitsForOwnerPeerUpDelivery(t *testing.T) {
 	f.peer.session.pluginReadiness.BeginPeerUpDelivery(watchdogName)
 	wdOwner := testRIBSelectedOwner(t, watchdogName)
 	wdBatch := participantBatch("10.30.1.0/24", "192.0.2.9", wdOwner)
-	outWD, err := f.api.AnnounceNLRIBatchResult(ctx, selector.ParseDefault(f.peer.addrString), wdBatch, plugin.SenderOf(keytest.Default(watchdogName)))
+	outWD, err := f.api.AnnounceNLRIBatchResult(ctx, selector.ParseDefault(f.peer.addrString), wdBatch, plugin.SenderOf(watchdogName))
 	require.NoError(t, err)
 	assert.Equal(t, uint32(1), outWD.Announced)
 	<-intakeEntered
@@ -951,7 +950,7 @@ func TestExitDispositionReadByBothCleanups(t *testing.T) {
 		}
 		require.NoError(t, host.WaitForStartupComplete(ctx))
 
-		proc := host.ProcessManager().Get(keytest.Default(pluginName))
+		proc := host.ProcessManager().Get(pluginName)
 		require.NotNil(t, proc)
 		// Capture SelectedOwner on proc so SelectedOwnerForCleanup returns true.
 		_, err = proc.SelectedOwner()

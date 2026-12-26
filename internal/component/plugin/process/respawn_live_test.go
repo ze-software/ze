@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/metrics"
 )
 
@@ -47,7 +46,7 @@ func TestRespawnOfALiveProcessRacesNoMetricCallback(t *testing.T) {
 	require.NoError(t, pm.Start())
 	t.Cleanup(pm.Stop)
 
-	previous := pm.Get(keytest.Default(name))
+	previous := pm.Get(name)
 	require.NotNil(t, previous)
 	require.NotNil(t, previous.metricHooks.Load(), "the manager wired no metrics callbacks")
 
@@ -83,7 +82,7 @@ func TestRespawnOfALiveProcessRacesNoMetricCallback(t *testing.T) {
 	<-started
 	<-started
 
-	replacement, err := pm.Restart(keytest.Default(name))
+	replacement, err := pm.Restart(name)
 	require.NoError(t, err)
 	require.NotSame(t, previous, replacement)
 	require.Nil(t, previous.metricHooks.Load(), "the replaced process kept its metrics callbacks")
@@ -95,7 +94,7 @@ func TestRespawnOfALiveProcessRacesNoMetricCallback(t *testing.T) {
 // with a different config, and restarts it, twice.
 //
 // VALIDATES: StartMore replaces a config whose name the manager holds, so
-// ConfiguredKeys lists the name once and Respawn starts the config it was
+// ConfiguredNames lists the name once and Respawn starts the config it was
 // added back with, each time it is added back. A reload's removal takes the
 // process out of its slot and leaves the name configured, so every re-add
 // meets a held config.
@@ -111,9 +110,9 @@ func TestReaddedPluginRespawnsWithItsNewConfig(t *testing.T) {
 	require.NoError(t, pm.Start())
 	t.Cleanup(pm.Stop)
 
-	removed := pm.Get(keytest.Default(name))
+	removed := pm.Get(name)
 	require.NotNil(t, removed)
-	if err := pm.Remove(keytest.Default(name)); err != nil {
+	if err := pm.Remove(name); err != nil {
 		t.Error(err)
 	}
 	removed.Stop()
@@ -122,22 +121,22 @@ func TestReaddedPluginRespawnsWithItsNewConfig(t *testing.T) {
 	require.NoError(t, removed.Wait(joinCtx))
 
 	require.NoError(t, pm.StartMore([]plugin.PluginConfig{{Name: name, Internal: true, Encoder: "text"}}))
-	require.Equal(t, keytest.Defaults(name), pm.ConfiguredKeys(), "a re-added name is listed twice")
-	respawned, err := pm.Restart(keytest.Default(name))
+	require.Equal(t, []string{name}, pm.ConfiguredNames(), "a re-added name is listed twice")
+	respawned, err := pm.Restart(name)
 	require.NoError(t, err)
 	require.Equal(t, "text", respawned.Config().Encoder, "Restart started a stale config")
 
 	// Added back a second time, after the same removal. The running process
 	// leaves its slot first, as a reload's removal takes it: StartMore over a
 	// live slot would orphan it.
-	if err := pm.Remove(keytest.Default(name)); err != nil {
+	if err := pm.Remove(name); err != nil {
 		t.Error(err)
 	}
 	respawned.Stop()
 	require.NoError(t, respawned.Wait(joinCtx))
 	require.NoError(t, pm.StartMore([]plugin.PluginConfig{{Name: name, Internal: true, Encoder: "json"}}))
-	require.Equal(t, keytest.Defaults(name), pm.ConfiguredKeys(), "a re-added name is listed twice")
-	respawned, err = pm.Restart(keytest.Default(name))
+	require.Equal(t, []string{name}, pm.ConfiguredNames(), "a re-added name is listed twice")
+	respawned, err = pm.Restart(name)
 	require.NoError(t, err)
 	require.Equal(t, "json", respawned.Config().Encoder, "Restart started a stale config")
 }

@@ -21,7 +21,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -115,39 +114,40 @@ func StoppedFix(name string, _ *PluginStop) string {
 	return RestartCommand(name)
 }
 
-// Enable lifts a respawn-limit disable and forgets the respawn history of the
-// plugin of key, so the next Restart runs. Only an operator's order calls it
+// Enable lifts a respawn-limit disable and forgets the respawn history of
+// plugin name, so the next Restart runs. Only an operator's order calls it
 // (request plugin restart): the limit guards against a crash loop nobody asked
-// for. It refuses a key that states no instance. Safe for concurrent use.
-func (pm *ProcessManager) Enable(key instancekey.Key) error {
-	if err := key.Validate(); err != nil {
-		return err
+// for. It refuses an empty name with ErrEmptyPluginName. Safe for concurrent
+// use.
+func (pm *ProcessManager) Enable(name string) error {
+	if name == "" {
+		return ErrEmptyPluginName
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	pm.enableLocked(key)
+	pm.enableLocked(name)
 	return nil
 }
 
 // enableLocked is Enable for a caller that holds pm.mu.
-func (pm *ProcessManager) enableLocked(key instancekey.Key) {
-	delete(pm.disabled, key)
-	delete(pm.respawnTimes, key)
-	delete(pm.totalRespawns, key)
+func (pm *ProcessManager) enableLocked(name string) {
+	delete(pm.disabled, name)
+	delete(pm.respawnTimes, name)
+	delete(pm.totalRespawns, name)
 }
 
-// RecordStop records that the configured plugin of key is down and raises
+// RecordStop records that configured plugin name is down and raises
 // doctor-plugin-stopped for it on the report bus, naming the cause and the
 // command that starts it again. A later record replaces an earlier one: the
-// latest cause is the one an operator acts on. It refuses a key that states no
-// instance. Safe for concurrent use.
-func (pm *ProcessManager) RecordStop(key instancekey.Key, stop PluginStop) error {
-	if err := key.Validate(); err != nil {
-		return err
+// latest cause is the one an operator acts on. It refuses an empty name with
+// ErrEmptyPluginName. Safe for concurrent use.
+func (pm *ProcessManager) RecordStop(name string, stop PluginStop) error {
+	if name == "" {
+		return ErrEmptyPluginName
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	pm.recordStoppedLocked(key, stop)
+	pm.recordStoppedLocked(name, stop)
 	return nil
 }
 
@@ -168,47 +168,47 @@ type HeldDown struct {
 	series        gaugeSeries
 }
 
-// HeldDownOf answers the state of the plugin of key when the manager holds it
+// HeldDownOf answers the state of plugin name when the manager holds it
 // configured and down: no process runs it, its config is held, and it carries a
-// stop record. false means it is running, not configured, or carries no stop
-// record, or that the key states no instance. Safe for concurrent use.
-func (pm *ProcessManager) HeldDownOf(key instancekey.Key) (HeldDown, bool) {
-	if key.Validate() != nil {
+// stop record. false means it is running, not configured, carries no stop
+// record, or name is empty. Safe for concurrent use.
+func (pm *ProcessManager) HeldDownOf(name string) (HeldDown, bool) {
+	if name == "" {
 		return HeldDown{}, false
 	}
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	if pm.processes[key] != nil {
+	if pm.processes[name] != nil {
 		return HeldDown{}, false
 	}
-	stop, down := pm.stopped[key]
+	stop, down := pm.stopped[name]
 	if !down {
 		return HeldDown{}, false
 	}
-	index := pm.configIndexLocked(key)
+	index := pm.configIndexLocked(name)
 	if index < 0 {
 		return HeldDown{}, false
 	}
 	held := HeldDown{
 		config:        pm.configs[index],
 		stop:          stop,
-		disabled:      pm.disabled[key],
-		respawnTimes:  slices.Clone(pm.respawnTimes[key]),
-		totalRespawns: pm.totalRespawns[key],
+		disabled:      pm.disabled[name],
+		respawnTimes:  slices.Clone(pm.respawnTimes[name]),
+		totalRespawns: pm.totalRespawns[name],
 	}
 	if pm.pmetrics != nil {
 		pm.statusMu.Lock()
-		held.series = pm.pmetrics.series[key]
+		held.series = pm.pmetrics.series[name]
 		pm.statusMu.Unlock()
 	}
 	return held, true
 }
 
-// configIndexLocked answers where pm.configs holds the plugin of key, or -1.
+// configIndexLocked answers where pm.configs holds plugin name, or -1.
 // The caller MUST hold pm.mu.
-func (pm *ProcessManager) configIndexLocked(key instancekey.Key) int {
+func (pm *ProcessManager) configIndexLocked(name string) int {
 	return slices.IndexFunc(pm.configs, func(held plugin.PluginConfig) bool {
-		return configKey(&held) == key
+		return held.Name == name
 	})
 }
 
@@ -219,59 +219,57 @@ func (pm *ProcessManager) configIndexLocked(key instancekey.Key) int {
 // doctor-plugin-stopped again, and the held config is what `ze request plugin
 // restart` starts. It is a no-op when a live process holds the slot of that
 // plugin. held MUST be non-nil and MUST come from ProcessManager.HeldDownOf,
-// which answers no state for a key with no instance: anything else is a Ze
-// defect. Safe for concurrent use.
+// which answers no state for an empty name: anything else is a Ze defect. Safe
+// for concurrent use.
 func (pm *ProcessManager) RestoreStopped(held *HeldDown) {
 	if held == nil {
 		panic("BUG: ProcessManager.RestoreStopped: nil held-down state")
 	}
-	key := configKey(&held.config)
-	if err := key.Validate(); err != nil {
-		panic("BUG: ProcessManager.RestoreStopped: " + err.Error())
+	name := held.config.Name
+	if name == "" {
+		panic("BUG: ProcessManager.RestoreStopped: " + ErrEmptyPluginName.Error())
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	if pm.processes[key] != nil {
+	if pm.processes[name] != nil {
 		return
 	}
-	index := pm.configIndexLocked(key)
+	index := pm.configIndexLocked(name)
 	if index < 0 {
 		pm.configs = append(pm.configs, held.config)
 	} else {
 		pm.configs[index] = held.config
 	}
-	pm.enableLocked(key)
+	pm.enableLocked(name)
 	if held.disabled {
-		pm.disabled[key] = true
+		pm.disabled[name] = true
 	}
 	if len(held.respawnTimes) > 0 {
-		pm.respawnTimes[key] = slices.Clone(held.respawnTimes)
+		pm.respawnTimes[name] = slices.Clone(held.respawnTimes)
 	}
 	if held.totalRespawns > 0 {
-		pm.totalRespawns[key] = held.totalRespawns
+		pm.totalRespawns[name] = held.totalRespawns
 	}
 	if pm.pmetrics != nil {
 		pm.statusMu.Lock()
-		pm.pmetrics.restoreSeries(key, held.series)
+		pm.pmetrics.restoreSeries(name, held.series)
 		pm.statusMu.Unlock()
 	}
-	pm.recordStoppedLocked(key, held.stop)
+	pm.recordStoppedLocked(name, held.stop)
 }
 
-// recordStoppedLocked is RecordStop for a caller that holds pm.mu. The log line
-// and the bus warning name the plugin alone: every process serves the default
-// network instance until the first copy starts in a named one.
-func (pm *ProcessManager) recordStoppedLocked(key instancekey.Key, stop PluginStop) {
+// recordStoppedLocked is RecordStop for a caller that holds pm.mu.
+func (pm *ProcessManager) recordStoppedLocked(name string, stop PluginStop) {
 	if stop.Cause == StopUnspecified {
-		panic("BUG: ProcessManager.RecordStop: no stop cause for plugin " + key.Name())
+		panic("BUG: ProcessManager.RecordStop: no stop cause for plugin " + name)
 	}
 	if stop.Time.IsZero() {
 		stop.Time = time.Now()
 	}
-	pm.stopped[key] = stop
-	msg, fix := pm.raiseStoppedWarningLocked(key.Name(), &stop)
+	pm.stopped[name] = stop
+	msg, fix := pm.raiseStoppedWarningLocked(name, &stop)
 	logger().Warn("configured plugin is not running; start it again with the fix command",
-		"plugin", key.Name(), "cause", stop.Cause.String(), "detail", stop.Detail,
+		"plugin", name, "cause", stop.Cause.String(), "detail", stop.Detail,
 		"message", msg, "cleanup-owed", stop.CleanupOwed,
 		"code", diagnostic.CodeDoctorPluginStopped, "fix", fix)
 }
@@ -292,31 +290,31 @@ func (pm *ProcessManager) raiseStoppedWarningLocked(name string, stop *PluginSto
 	return msg, fix
 }
 
-// SetCleanupOwed marks an existing stop record of the plugin of key as owing
-// runtime cleanup and refreshes its doctor-plugin-stopped report-bus warning
-// so ze show warnings and ze show doctor say the same thing. No-op when the
-// plugin has no stop record or already carries CleanupOwed. It refuses a key
-// that states no instance. Safe for concurrent use.
-func (pm *ProcessManager) SetCleanupOwed(key instancekey.Key) error {
-	return pm.changeCleanupOwed(key, true)
+// SetCleanupOwed marks an existing stop record of plugin name as owing runtime
+// cleanup and refreshes its doctor-plugin-stopped report-bus warning so ze
+// show warnings and ze show doctor say the same thing. No-op when the plugin
+// has no stop record or already carries CleanupOwed. It refuses an empty name
+// with ErrEmptyPluginName. Safe for concurrent use.
+func (pm *ProcessManager) SetCleanupOwed(name string) error {
+	return pm.changeCleanupOwed(name, true)
 }
 
-// ClearCleanupOwed clears CleanupOwed on an existing stop record of the plugin
-// of key and refreshes its doctor-plugin-stopped report-bus warning, keeping
-// the warning active while the plugin remains down. No-op when the plugin has
-// no stop record or CleanupOwed is already false. It refuses a key that states
-// no instance. Safe for concurrent use.
-func (pm *ProcessManager) ClearCleanupOwed(key instancekey.Key) error {
-	return pm.changeCleanupOwed(key, false)
+// ClearCleanupOwed clears CleanupOwed on an existing stop record of plugin
+// name and refreshes its doctor-plugin-stopped report-bus warning, keeping the
+// warning active while the plugin remains down. No-op when the plugin has no
+// stop record or CleanupOwed is already false. It refuses an empty name with
+// ErrEmptyPluginName. Safe for concurrent use.
+func (pm *ProcessManager) ClearCleanupOwed(name string) error {
+	return pm.changeCleanupOwed(name, false)
 }
 
-func (pm *ProcessManager) changeCleanupOwed(key instancekey.Key, owed bool) error {
-	if err := key.Validate(); err != nil {
-		return err
+func (pm *ProcessManager) changeCleanupOwed(name string, owed bool) error {
+	if name == "" {
+		return ErrEmptyPluginName
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	stop, ok := pm.stopped[key]
+	stop, ok := pm.stopped[name]
 	// refuse-by-default: guards SetCleanupOwed and ClearCleanupOwed -- a plugin that is not recorded down has no record to mark, which is no failure
 	if !ok {
 		return nil
@@ -325,8 +323,8 @@ func (pm *ProcessManager) changeCleanupOwed(key instancekey.Key, owed bool) erro
 		return nil
 	}
 	stop.CleanupOwed = owed
-	pm.stopped[key] = stop
-	pm.raiseStoppedWarningLocked(key.Name(), &stop)
+	pm.stopped[name] = stop
+	pm.raiseStoppedWarningLocked(name, &stop)
 	return nil
 }
 
@@ -366,49 +364,48 @@ func StoppedMessage(name string, stop *PluginStop) string {
 	return tb.String()
 }
 
-// StopOf answers the stop record of the plugin of key, false when the plugin is
-// not recorded down or the key states no instance. Safe for concurrent use.
-func (pm *ProcessManager) StopOf(key instancekey.Key) (PluginStop, bool) {
-	if key.Validate() != nil {
+// StopOf answers the stop record of plugin name, false when the plugin is not
+// recorded down or name is empty. Safe for concurrent use.
+func (pm *ProcessManager) StopOf(name string) (PluginStop, bool) {
+	if name == "" {
 		return PluginStop{}, false
 	}
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	stop, down := pm.stopped[key]
+	stop, down := pm.stopped[name]
 	return stop, down
 }
 
-// StoppedKeys answers the key of every configured plugin currently holding a
-// stop record, in the order of instancekey.Key.Compare. Safe for concurrent
-// use.
-func (pm *ProcessManager) StoppedKeys() []instancekey.Key {
+// StoppedNames answers the name of every configured plugin currently holding a
+// stop record, sorted. Safe for concurrent use.
+func (pm *ProcessManager) StoppedNames() []string {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	keys := make([]instancekey.Key, 0, len(pm.stopped))
-	for key := range pm.stopped {
-		keys = append(keys, key)
+	names := make([]string, 0, len(pm.stopped))
+	for name := range pm.stopped {
+		names = append(names, name)
 	}
-	slices.SortFunc(keys, instancekey.Key.Compare)
-	return keys
+	slices.Sort(names)
+	return names
 }
 
-// ClearStop removes the stop record of the plugin of key and its bus warning,
+// ClearStop removes the stop record of plugin name and its bus warning,
 // whatever process holds its slot. A generation that reaches running clears
 // through ClearStoppedForRunning instead, which judges that generation. It
-// refuses a key that states no instance. Safe for concurrent use.
-func (pm *ProcessManager) ClearStop(key instancekey.Key) error {
-	if err := key.Validate(); err != nil {
-		return err
+// refuses an empty name with ErrEmptyPluginName. Safe for concurrent use.
+func (pm *ProcessManager) ClearStop(name string) error {
+	if name == "" {
+		return ErrEmptyPluginName
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	pm.clearStoppedLocked(key)
+	pm.clearStoppedLocked(name)
 	return nil
 }
 
 // ClearStoppedForRunning removes the stop record and the bus warning of
 // proc's plugin because proc, a generation of it, reached running. It keeps
-// the record when proc no longer holds the manager's slot for its key, or
+// the record when proc no longer holds the manager's slot for its name, or
 // when the respawn limit disabled the plugin: the record is then a newer
 // one, which this generation's start did not answer.
 //
@@ -418,22 +415,22 @@ func (pm *ProcessManager) ClearStop(key instancekey.Key) error {
 // under an earlier hold can pass just before the refusal and erase the
 // record the refusal wrote. Safe for concurrent use.
 func (pm *ProcessManager) ClearStoppedForRunning(proc *Process) {
-	key := proc.Key()
+	name := proc.Name()
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	if pm.processes[key] != proc {
+	if pm.processes[name] != proc {
 		return
 	}
-	if pm.disabled[key] {
+	if pm.disabled[name] {
 		return
 	}
-	pm.clearStoppedLocked(key)
+	pm.clearStoppedLocked(name)
 }
 
 // clearStoppedLocked is ClearStop for a caller that holds pm.mu.
-func (pm *ProcessManager) clearStoppedLocked(key instancekey.Key) {
-	delete(pm.stopped, key)
-	report.ClearWarning(reportSourcePlugin, diagnostic.CodeDoctorPluginStopped, key.Name())
+func (pm *ProcessManager) clearStoppedLocked(name string) {
+	delete(pm.stopped, name)
+	report.ClearWarning(reportSourcePlugin, diagnostic.CodeDoctorPluginStopped, name)
 }
 
 // exitRecord holds how a process ended. The zero value is ready to use. The

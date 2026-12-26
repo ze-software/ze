@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/process-protocol.md -- config reload restarts configured down plugins (AC-3, AC-12, D-B)
 // Related: reload.go -- reloadConfig, reloadRestartDownNames, restartDownPluginsForReload
-// Related: ../process/stopped.go -- ProcessManager.StoppedKeys
+// Related: ../process/stopped.go -- ProcessManager.StoppedNames
 // Related: restart.go -- lateCleanupRecord, openPolicyOwedRecord
 // Related: startup_optional.go -- optionalLeftOut, holdDownOnReject, restoreHeldDown
 
@@ -24,7 +24,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -161,10 +160,10 @@ func waitPluginRetired(t *testing.T, pm *process.ProcessManager, name string, wa
 	t.Helper()
 
 	require.Eventually(t, func() bool {
-		if pm.Get(keytest.Default(name)) != nil {
+		if pm.Get(name) != nil {
 			return false
 		}
-		stop, down := pm.StopOf(keytest.Default(name))
+		stop, down := pm.StopOf(name)
 		if !down {
 			return false
 		}
@@ -236,20 +235,20 @@ func TestReloadRestartsDownPlugin(t *testing.T) {
 
 	close(crash)
 	waitPluginRetired(t, spawner.pm, name, process.StopPolicyExit)
-	require.Equal(t, keytest.Defaults(name), spawner.pm.StoppedKeys())
+	require.Equal(t, []string{name}, spawner.pm.StoppedNames())
 	require.Nil(t, s.dispatcher.Registry().Lookup(commandName), "retired plugin command must be unregistered")
 	require.True(t, hasStoppedWarning(name), "retired plugin must carry doctor-plugin-stopped warning")
 
 	require.NoError(t, s.ReloadConfig(t.Context(), runningTree))
 
 	assert.Equal(t, int64(2), starts.Load(), "empty-diff reload must spawn generation 2")
-	proc := spawner.pm.Get(keytest.Default(name))
+	proc := spawner.pm.Get(name)
 	require.NotNil(t, proc, "restarted plugin must hold its manager slot")
 	assert.Equal(t, plugin.StageRunning, proc.Stage())
 
-	_, stillDown := spawner.pm.StopOf(keytest.Default(name))
+	_, stillDown := spawner.pm.StopOf(name)
 	assert.False(t, stillDown, "restarted plugin stop record must clear")
-	assert.Empty(t, spawner.pm.StoppedKeys(), "StoppedKeys must be empty once down plugin restarted")
+	assert.Empty(t, spawner.pm.StoppedNames(), "StoppedNames must be empty once down plugin restarted")
 	assert.False(t, hasStoppedWarning(name), "doctor-plugin-stopped warning must clear once running")
 
 	cmd := s.dispatcher.Registry().Lookup(commandName)
@@ -344,11 +343,11 @@ func TestReloadWithDiffRestartsDownPluginBeforeVerify(t *testing.T) {
 	require.NoError(t, s.ReloadConfig(t.Context(), candidateTree))
 
 	assert.Equal(t, int64(2), starts.Load())
-	proc := spawner.pm.Get(keytest.Default(name))
+	proc := spawner.pm.Get(name)
 	require.NotNil(t, proc)
 	assert.Equal(t, plugin.StageRunning, proc.Stage())
 
-	_, stillDown := spawner.pm.StopOf(keytest.Default(name))
+	_, stillDown := spawner.pm.StopOf(name)
 	assert.False(t, stillDown)
 
 	mu.Lock()
@@ -437,12 +436,12 @@ func TestReloadRefusedWhenDownPluginDoesNotStart(t *testing.T) {
 	assert.Contains(t, err.Error(), process.RestartCommand(downName), "refusal must name the restart command")
 
 	assert.Equal(t, int64(2), downStarts.Load(), "reload must have attempted generation 2")
-	assert.Nil(t, spawner.pm.Get(keytest.Default(downName)), "failed replacement must not remain in slot")
+	assert.Nil(t, spawner.pm.Get(downName), "failed replacement must not remain in slot")
 	assert.Equal(t, int64(0), liveVerifyCalls.Load(), "nothing of candidate may reach verify when down restart fails")
 	assert.Equal(t, int64(0), liveApplyCalls.Load(), "nothing of candidate may be applied when down restart fails")
 	assert.Equal(t, runningTree, reactor.GetConfigTree(), "running config tree must remain unchanged")
 
-	stop, down := spawner.pm.StopOf(keytest.Default(downName))
+	stop, down := spawner.pm.StopOf(downName)
 	require.True(t, down, "failed restart must keep plugin recorded stopped")
 	assert.Equal(t, process.StopRestartFailed, stop.Cause, "stop record must reflect the new restart failure cause")
 	assert.Contains(t, stop.Detail, "simulated configure refusal on restart")
@@ -523,7 +522,7 @@ func TestReloadKeepsRespawnLimitDisable(t *testing.T) {
 		assert.Equal(t, int64(0), liveApplyCalls.Load(), "%s reload must not apply candidate", tc.label)
 		assert.Equal(t, runningTree, reactor.GetConfigTree())
 
-		stop, down := spawner.pm.StopOf(keytest.Default(name))
+		stop, down := spawner.pm.StopOf(name)
 		require.True(t, down, "%s reload must keep plugin stopped", tc.label)
 		assert.Equal(t, process.StopRespawnLimit, stop.Cause, "%s reload must preserve StopRespawnLimit", tc.label)
 
@@ -534,7 +533,7 @@ func TestReloadKeepsRespawnLimitDisable(t *testing.T) {
 
 	// Explicit operator restart (reenable = true) lifts the disable and recovers generation 7.
 	require.NoError(t, s.txLock.acquire(t.Context()))
-	replacement, err := s.restartPluginReplacementReenabled(keytest.Default(name))
+	replacement, err := s.restartPluginReplacementReenabled(name)
 	s.txLock.release()
 	require.NoError(t, err)
 	require.NotNil(t, replacement)
@@ -614,8 +613,8 @@ func TestReloadRemovingDownPluginClearsItsRecordsOnAcceptOnly(t *testing.T) {
 	})
 	require.Error(t, err, "reload must fail when sibling refuses verify")
 	assert.Equal(t, int64(1), downStarts.Load(), "removed down plugin must never be restarted (R-5)")
-	assert.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(downName))
-	_, stillDown := spawner.pm.StopOf(keytest.Default(downName))
+	assert.Contains(t, spawner.pm.ConfiguredNames(), downName)
+	_, stillDown := spawner.pm.StopOf(downName)
 	assert.True(t, stillDown, "verify-rejected reload must preserve stop record")
 	assert.True(t, s.openPolicyOwed.owed(downName), "verify-rejected reload must preserve owed OPEN policy")
 	assert.True(t, hasInjectedRoleCap(s.GetPluginCapabilitiesForSelectors(openPolicyPeerA), downName, 0x00))
@@ -629,8 +628,8 @@ func TestReloadRemovingDownPluginClearsItsRecordsOnAcceptOnly(t *testing.T) {
 	assert.Equal(t, int64(1), downStarts.Load(), "removed down plugin must never be restarted (R-5)")
 	require.NoError(t, finishReject(false))
 
-	assert.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(downName), "scope-rejected reload must keep configured entry")
-	_, stillDown = spawner.pm.StopOf(keytest.Default(downName))
+	assert.Contains(t, spawner.pm.ConfiguredNames(), downName, "scope-rejected reload must keep configured entry")
+	_, stillDown = spawner.pm.StopOf(downName)
 	assert.True(t, stillDown, "scope-rejected reload must preserve stop record")
 	assert.True(t, s.openPolicyOwed.owed(downName), "scope-rejected reload must preserve owed OPEN policy")
 	assert.True(t, hasInjectedRoleCap(s.GetPluginCapabilitiesForSelectors(openPolicyPeerA), downName, 0x00))
@@ -644,8 +643,8 @@ func TestReloadRemovingDownPluginClearsItsRecordsOnAcceptOnly(t *testing.T) {
 	require.NoError(t, finishAccept(true))
 
 	assert.Equal(t, int64(1), downStarts.Load(), "removed down plugin must never be restarted (R-5)")
-	assert.NotContains(t, spawner.pm.ConfiguredKeys(), keytest.Default(downName), "accepted reload must clear configured entry")
-	_, stillDown = spawner.pm.StopOf(keytest.Default(downName))
+	assert.NotContains(t, spawner.pm.ConfiguredNames(), downName, "accepted reload must clear configured entry")
+	_, stillDown = spawner.pm.StopOf(downName)
 	assert.False(t, stillDown, "accepted reload must clear stop record")
 	assert.False(t, s.openPolicyOwed.owed(downName), "accepted reload must clear owed OPEN policy")
 	assert.Empty(t, s.GetPluginCapabilitiesForSelectors(openPolicyPeerA), "accepted reload must clear kept capabilities")
@@ -682,14 +681,14 @@ func TestReloadAllRunningEmptyDiffStartsNothing(t *testing.T) {
 		{Name: name, Internal: true, Encoder: plugin.EncodingJSON},
 	}))
 
-	first := spawner.pm.Get(keytest.Default(name))
+	first := spawner.pm.Get(name)
 	require.NotNil(t, first)
-	require.Empty(t, spawner.pm.StoppedKeys())
+	require.Empty(t, spawner.pm.StoppedNames())
 
 	require.NoError(t, s.ReloadConfig(t.Context(), runningTree))
 
 	assert.Equal(t, int64(1), starts.Load(), "no-change reload with all plugins running must start nothing")
-	assert.Same(t, first, spawner.pm.Get(keytest.Default(name)), "running process pointer must remain unchanged")
+	assert.Same(t, first, spawner.pm.Get(name), "running process pointer must remain unchanged")
 	assert.Equal(t, int64(0), verifyCalls.Load())
 	assert.Equal(t, int64(0), applyCalls.Load())
 }
@@ -735,7 +734,7 @@ func TestReloadDoesNotStartWhileCleanupOwed(t *testing.T) {
 	// Record a stopped predecessor whose runtime cleanup has not finished yet.
 	stuckPredecessor := process.NewProcess(plugin.PluginConfig{Name: name, Internal: true})
 	s.lateCleanups.owe(stuckPredecessor)
-	require.True(t, s.cleanupOwed(keytest.Default(name)))
+	require.True(t, s.cleanupOwed(name))
 
 	err := s.ReloadConfig(t.Context(), runningTree)
 	require.Error(t, err, "reload must be refused while stopped predecessor owes cleanup")
@@ -745,9 +744,9 @@ func TestReloadDoesNotStartWhileCleanupOwed(t *testing.T) {
 	assert.Contains(t, err.Error(), "cleanup")
 	assert.Contains(t, err.Error(), process.RestartCommand(name))
 	assert.Equal(t, int64(1), starts.Load(), "reload must not start plugin while cleanup is owed")
-	assert.Nil(t, spawner.pm.Get(keytest.Default(name)))
+	assert.Nil(t, spawner.pm.Get(name))
 
-	stop, down := spawner.pm.StopOf(keytest.Default(name))
+	stop, down := spawner.pm.StopOf(name)
 	require.True(t, down)
 	assert.True(t, stop.CleanupOwed, "stop record must show CleanupOwed after late-cleanup refusal")
 
@@ -766,10 +765,10 @@ func TestReloadDoesNotStartWhileCleanupOwed(t *testing.T) {
 	require.NoError(t, s.ReloadConfig(t.Context(), runningTree))
 
 	assert.Equal(t, int64(2), starts.Load(), "next reload after cleanup finishes must start generation 2")
-	proc := spawner.pm.Get(keytest.Default(name))
+	proc := spawner.pm.Get(name)
 	require.NotNil(t, proc)
 	assert.Equal(t, plugin.StageRunning, proc.Stage())
-	_, stillDown := spawner.pm.StopOf(keytest.Default(name))
+	_, stillDown := spawner.pm.StopOf(name)
 	assert.False(t, stillDown)
 }
 
@@ -942,7 +941,7 @@ func TestReloadAfterDrainBeganRefused(t *testing.T) {
 			err := s.ReloadConfig(t.Context(), tc.tree)
 			require.ErrorIs(t, err, transaction.ErrShutdown)
 			assert.Equal(t, int64(1), downStarts.Load(), "refused reload must not restart down plugin")
-			assert.Nil(t, spawner.pm.Get(keytest.Default(downName)), "down plugin must stay out of slot")
+			assert.Nil(t, spawner.pm.Get(downName), "down plugin must stay out of slot")
 			assert.Equal(t, int64(0), liveVerifyCalls.Load(), "refused reload must not run verify")
 			assert.Equal(t, int64(0), liveApplyCalls.Load(), "refused reload must not run apply")
 			assert.Equal(t, runningTree, reactor.GetConfigTree(), "running config tree must stay unchanged")

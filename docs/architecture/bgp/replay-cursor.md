@@ -27,17 +27,16 @@ cursor from coupling to plugin infrastructure.
 **`del <attr>` came back in cursor mode only.** `update text` removed `set` and
 `del` on purpose, and it keeps that simplicity.
 
-**A cursor belongs to one process and one peer selector.** The process is the
-pair of its network instance and its name, kept as a value beside the peer and
-never joined with it into one text. The end of a process named `name` therefore
-leaves the cursors of a process named `name:x`, and those of its own copy in
-another network instance.
+**A cursor belongs to one process and one peer selector.** The process name is
+kept as a separate field beside the peer selector and never joined with it into
+one text. The end of a process named `name` therefore leaves the cursors of a
+process named `name:x`, and those of the operator, untouched.
 <!-- source: internal/component/bgp/plugins/cmd/update/cursor.go -- cursorID, clearCursorsOf -->
 <!-- test: internal/component/bgp/plugins/cmd/update/cursor_instance_test.go TestCursorCleanupStopsAtItsOwnProcess -->
 
 **Cleanup registers through `RegisterPluginCleanup`, not through a direct
 import.** The server cannot import the update command package without a cycle.
-The hook receives the key of the process that ended, and is available to any
+The hook receives the name of the process that ended, and is available to any
 command package that needs cleanup for one process.
 <!-- source: internal/component/plugin/server/rpc_register.go -- RegisterPluginCleanup -->
 

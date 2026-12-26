@@ -643,7 +643,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	// recovery is the phase that names a plugin already started once, so a
 	// reload is what starts it again.
 	for i := range plugins {
-		if s.cleanupOwed(plugin.ConfigKey(&plugins[i])) {
+		if s.cleanupOwed(plugins[i].Name) {
 			return fmt.Errorf("plugin %s not started: %w; once that cleanup has finished, retry with: ze request reload",
 				plugins[i].Name, errReplacedCleanupLate)
 		}
@@ -680,7 +680,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	s.procManager.Store(pm)
 	allProcesses := make([]*process.Process, 0, len(plugins))
 	for _, cfg := range plugins {
-		if proc := pm.Get(plugin.ConfigKey(&cfg)); proc != nil {
+		if proc := pm.Get(cfg.Name); proc != nil {
 			allProcesses = append(allProcesses, proc)
 		}
 	}
@@ -726,8 +726,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	for tierIdx, tierNames := range tiers {
 		tierProcs := make([]*process.Process, 0, len(tierNames))
 		for _, name := range tierNames {
-			// A tier names the default instance until Phase 4 orders pairs.
-			proc := pm.Get(plugin.DefaultKey(name))
+			proc := pm.Get(name)
 			if proc == nil {
 				logger().Error("tier process not found in PM", "plugin", name, "tier", tierIdx,
 					"code", diagnostic.CodeDoctorInternalDefect)
@@ -763,7 +762,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			// auto-load was never committed, so it leaves neither pm.configs nor
 			// a stop record behind.
 			if !candidateReload {
-				recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: err.Error()})
+				recordStop(pm, proc.Name(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: err.Error()})
 			}
 			// A phase that fails leaves the daemon running without those
 			// plugins, which is right for a plugin that said nothing about its
@@ -813,7 +812,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		if proc.Stage() < plugin.StageRunning {
 			continue
 		}
-		if pm.Get(proc.Key()) != proc {
+		if pm.Get(proc.Name()) != proc {
 			continue
 		}
 		pm.ClearStoppedForRunning(proc)
@@ -834,7 +833,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		if proc.Stage() < plugin.StageRunning {
 			continue
 		}
-		if pm.Get(proc.Key()) != proc {
+		if pm.Get(proc.Name()) != proc {
 			continue
 		}
 		if err := s.runProcessGenerationReady(ctx, proc); err != nil {
@@ -851,11 +850,11 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			s.rollbackReplacement(proc)
 			phaseErr = errors.Join(phaseErr, err)
 			if candidateReload {
-				unconfigurePlugin(pm, proc.Key())
+				unconfigurePlugin(pm, proc.Name())
 				s.clearOpenPolicyOwed(proc.Name())
 				s.unmarkPluginLoaded(proc.Name())
 			} else {
-				recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: err.Error()})
+				recordStop(pm, proc.Name(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: err.Error()})
 			}
 			s.stopDaemonOnStartupFailure(ctx, proc, err)
 			s.refuseStartupOnLoadedChain(err)
@@ -930,7 +929,7 @@ func (s *Server) removePluginFamilies(name string) {
 
 func (s *Server) rollbackNonRunningStartupProcesses(pm *process.ProcessManager, plugins []plugin.PluginConfig) {
 	for _, cfg := range plugins {
-		proc := pm.Get(plugin.ConfigKey(&cfg))
+		proc := pm.Get(cfg.Name)
 		if proc == nil {
 			s.unmarkPluginConfigLoaded(cfg)
 			continue
@@ -945,7 +944,7 @@ func (s *Server) rollbackNonRunningStartupProcesses(pm *process.ProcessManager, 
 			logger().Error("plugin startup rollback failed", "plugin", proc.Name(), "error", err)
 		}
 		if !candidateReload {
-			recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopHandshakeFailed,
+			recordStop(pm, proc.Name(), process.PluginStop{Cause: process.StopHandshakeFailed,
 				Detail: "the startup phase failed before its tier handshake completed; the log names the plugin that failed it"})
 		}
 	}

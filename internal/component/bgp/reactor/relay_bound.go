@@ -112,9 +112,7 @@ func (a *reactorAPIAdapter) ForwardUpdatesBound(ctx context.Context, ids []uint6
 		if !named {
 			return errAdjOutProvenance
 		}
-		// The consumer of the UPDATE cache is a name alone, until spec-vrf-4e-1,
-		// Phase 8: a copy of another instance MUST NOT acknowledge for it.
-		if actual != processKey(name) {
+		if actual != name {
 			return errAdjOutProvenance
 		}
 	}

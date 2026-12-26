@@ -19,7 +19,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -373,7 +372,7 @@ func forwardabilitySettle(t *testing.T, source, target *lowLivePeer) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"bgp-rib", "bgp-adj-rib-in"} {
-		process := source.peer.reactor.api.ProcessManager().Get(keytest.Default(name))
+		process := source.peer.reactor.api.ProcessManager().Get(name)
 		if process == nil {
 			t.Fatalf("forwardability process %s is missing", name)
 		}

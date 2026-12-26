@@ -137,9 +137,7 @@ existing leaf mutex `reloadGen.mu` (never `Server.txLock`). During
 `changed-roots` (capped at 32), `tx-state` (`committed`, `aborted`,
 `rolled-back`, or `no-op`), and per-plugin `verify-ms`, `apply-ms`,
 `rollback-ms`, `status`, and bounded `error` steps from
-`transaction.TxResult.PluginSteps`. Two copies of one plugin have two steps, and
-`network-instance` names the instance of a copy that serves a named one. Every
-plugin serves the default instance today, so no step has that field yet. When
+`transaction.TxResult.PluginSteps`. When
 `runReloadContext` finishes (for every
 processed reload, excluding `ErrReloadInProgress`),
 `Server.MarkReloadProcessedWithRecord` advances `generation`, updates the fence,
@@ -327,6 +325,12 @@ finds them from the VRF devices that Ze made. If it cannot read them,
 `instances-error` says why, beside the default routes. One budget of 50000 routes covers all
 blocks, the default one first, and each block that was cut has `truncated`.
 <!-- source: internal/component/support/support.go -- collectRoutes, routeBlock -->
+
+The `dns` module (`collectDNS` / `collectDNSFromResolvers` in
+`internal/component/support/support.go`) records Ze's own selected DNS servers
+and origins from `system.ProcessResolvers()` (matching `show system dns`) and
+never reads or copies the host's `/etc/resolv.conf`.
+<!-- source: internal/component/support/support.go -- collectDNS, collectDNSFromResolvers -->
 
 <!-- source: internal/core/supportreg/registry.go -- Register, Names, Snapshot, Collector, CollectOptions -->
 <!-- source: internal/component/support/modules.go -- ModuleNames, ModuleList, filterModules -->

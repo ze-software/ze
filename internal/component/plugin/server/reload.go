@@ -954,7 +954,7 @@ func (s *Server) appendDeferredRoutingNames(names []string, seen map[string]bool
 		if seen[name] {
 			continue
 		}
-		if proc := pm.Get(reloadKey(name)); proc != nil {
+		if proc := pm.Get(name); proc != nil {
 			if reg := proc.Registration(); reg != nil && reg.DeferRoutingActivate {
 				seen[name] = true
 				names = append(names, name)
@@ -979,7 +979,7 @@ func (s *Server) reloadRestartDownNames(pm *process.ProcessManager, removed map[
 	if pm == nil {
 		return nil, nil
 	}
-	stopped := pm.StoppedKeys()
+	stopped := pm.StoppedNames()
 	// refuse-by-default: guards reloadConfig -- with no stop records every configured plugin is already running
 	if len(stopped) == 0 {
 		return nil, nil
@@ -990,12 +990,11 @@ func (s *Server) reloadRestartDownNames(pm *process.ProcessManager, removed map[
 		configByName[cfg.Name] = cfg
 	}
 	selected := make([]plugin.PluginConfig, 0, len(stopped))
-	for _, key := range stopped {
-		name := key.Name()
+	for _, name := range stopped {
 		if removed[name] {
 			continue
 		}
-		if pm.Get(key) != nil {
+		if pm.Get(name) != nil {
 			continue
 		}
 		if s.isNeverStartedBootOptionalDrop(pm, name) {
@@ -1030,7 +1029,7 @@ func (s *Server) isNeverStartedBootOptionalDrop(pm *process.ProcessManager, name
 	if !s.inOptionalLeftOut(name) {
 		return false
 	}
-	stop, down := pm.StopOf(reloadKey(name))
+	stop, down := pm.StopOf(name)
 	if !down {
 		return false
 	}
@@ -1059,7 +1058,7 @@ func (s *Server) restartDownPluginsForReload(ctx context.Context, names []string
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
-		replacement, err := s.restartPluginReplacementMode(reloadKey(name), false)
+		replacement, err := s.restartPluginReplacementMode(name, false)
 		if err != nil {
 			if errors.Is(err, process.ErrDaemonStopping) {
 				logger().InfoContext(ctx, "config reload: down plugin restart canceled by shutdown",

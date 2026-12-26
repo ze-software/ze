@@ -846,7 +846,7 @@ func TestCommandContextOriginIdentityWithdrawnOnProcessExit(t *testing.T) {
 			Server:         srv,
 			Process:        proc,
 			RequestContext: f.ctx,
-			Sender:         plugin.SenderOf(proc.Key()),
+			Sender:         plugin.SenderOf(proc.Name()),
 		}
 		originCtx := cmdCtx.OriginContext()
 		p := netip.MustParsePrefix(prefixStr)

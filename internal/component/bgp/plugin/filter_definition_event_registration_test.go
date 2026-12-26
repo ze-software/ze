@@ -41,7 +41,6 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/events"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -437,7 +436,7 @@ func TestFilterDefinitionEventRegistration(t *testing.T) {
 		require.NoError(t, srv.StartWithContext(ctx))
 		require.NoError(t, srv.WaitForStartupComplete(ctx))
 
-		irrProc := srv.ProcessManager().Get(keytest.Default(filterDefIRRPlugin))
+		irrProc := srv.ProcessManager().Get(filterDefIRRPlugin)
 		require.NotNil(t, irrProc)
 
 		verifyAndApplyIRR := func(asSet string) {
@@ -685,7 +684,7 @@ func startFilterDefHarness(
 	require.NoError(t, srv.StartWithContext(ctx))
 	require.NoError(t, srv.WaitForStartupComplete(ctx))
 
-	emitterProc := srv.ProcessManager().Get(keytest.Default(emitterName))
+	emitterProc := srv.ProcessManager().Get(emitterName)
 	require.NotNil(t, emitterProc)
 	if forked {
 		require.True(t, emitterProc.Config().RunsExternalProgram(), "forked case must run an external process")

@@ -11,7 +11,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -101,12 +100,12 @@ func TestRestartWithAChangedDeclarationRebuildsThePeers(t *testing.T) {
 
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	pm.Get(keytest.Default(standDown)).Registration().FilterInsertions = []rpc.FilterInsertion{thirdPartyInsertion}
+	pm.Get(standDown).Registration().FilterInsertions = []rpc.FilterInsertion{thirdPartyInsertion}
 
-	require.NoError(t, s.restartPlugin(keytest.Default(standDown)))
+	require.NoError(t, s.restartPlugin(standDown))
 	assert.Equal(t, int64(1), calls.Load(), "the replacement declares no insertion, so its member leaves the peers")
 
-	require.NoError(t, s.restartPlugin(keytest.Default(standDown)))
+	require.NoError(t, s.restartPlugin(standDown))
 	assert.Equal(t, int64(1), calls.Load(), "an unchanged declaration rebuilds nothing")
 }
 
@@ -148,7 +147,7 @@ func TestReloadStoppingAnInsertingPluginRebuildsThePeers(t *testing.T) {
 	calls, unlocked := insertionListener(t, s)
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	pm.Get(keytest.Default("insertion-stop-inserter")).Registration().FilterInsertions = []rpc.FilterInsertion{thirdPartyInsertion}
+	pm.Get("insertion-stop-inserter").Registration().FilterInsertions = []rpc.FilterInsertion{thirdPartyInsertion}
 
 	require.NoError(t, s.stopCollectedProcesses(s.collectProcessesForRemovedConfigPaths([]string{"insertionstopb"}, nil)))
 	assert.Equal(t, int64(0), calls.Load(), "a plugin that declared nothing changes no filter list")

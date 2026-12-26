@@ -27,7 +27,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // owedFenceRecord is a copy of one owed record's fence fields.
@@ -75,7 +74,7 @@ func (rail *owedRail) departure(t *testing.T, source netip.Addr, owner uint64, p
 	go func() {
 		defer cancel()
 		done <- (&reactorAPIAdapter{r: rail.r}).recoverNLRIBatch(ctx, &batch,
-			[]*Peer{rail.destination}, plugin.SenderOf(keytest.Default("bgp-rs")))
+			[]*Peer{rail.destination}, plugin.SenderOf("bgp-rs"))
 	}()
 	return done
 }

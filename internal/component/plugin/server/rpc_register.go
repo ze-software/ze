@@ -12,7 +12,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/callsite"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 // registeredRPCs holds RPCs added via RegisterRPCs from init() in register_*.go files.
@@ -93,10 +92,9 @@ func testPluginSubsystem(parts []string) string {
 	return "test-" + parts[3]
 }
 
-// PluginCleanupFunc is called when a plugin process exits. It receives the key
-// of the process, so that it releases what this copy of the plugin holds and
-// nothing of a copy in another network instance.
-type PluginCleanupFunc func(key instancekey.Key)
+// PluginCleanupFunc is called when a plugin process exits. It receives the
+// name of the process so it can release state owned by that plugin.
+type PluginCleanupFunc func(name string)
 
 // processCleanupHooks is guarded by processCleanupMu: cleanupProcess runs on
 // each exiting plugin's goroutine, so the list is read concurrently with
@@ -116,20 +114,21 @@ func RegisterPluginCleanup(fn PluginCleanupFunc) {
 	processCleanupHooks = append(processCleanupHooks, fn)
 }
 
-// runPluginCleanupHooks calls all registered cleanup hooks for the process of
-// key. It calls them on a copy taken under the lock, so a hook never runs with
-// the lock held. For a key that states no instance it calls none, and the log
-// says so.
-func runPluginCleanupHooks(key instancekey.Key) {
-	if err := key.Validate(); err != nil {
-		logger().Warn("the cleanup hooks of a plugin process did not run", "code", diagnostic.CodeDoctorPluginStopped, "error", err)
+// runPluginCleanupHooks calls all registered cleanup hooks for the process
+// named name. It calls them on a copy taken under the lock, so a hook never
+// runs with the lock held. For an empty name it calls none, and the log says
+// so.
+func runPluginCleanupHooks(name string) {
+	if name == "" {
+		logger().Warn("the cleanup hooks of a plugin process did not run",
+			"code", diagnostic.CodeDoctorPluginStopped, "error", "plugin process has no name")
 		return
 	}
 	processCleanupMu.Lock()
 	hooks := slices.Clone(processCleanupHooks)
 	processCleanupMu.Unlock()
 	for _, fn := range hooks {
-		fn(key)
+		fn(name)
 	}
 }
 

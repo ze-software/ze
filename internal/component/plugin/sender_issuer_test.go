@@ -5,9 +5,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/ze-software/ze/internal/core/instancekey"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // VALIDATES: the engine is an issuer of its own. A plugin that the operator
@@ -16,11 +13,11 @@ import (
 // PREVENTS: a configured plugin acting as the engine, or owning what the engine
 // sent, because it has its name.
 //
-// MUTATION: have EngineSender answer SenderOf(DefaultKey("engine")), or compare only
+// MUTATION: have EngineSender answer SenderOf("engine"), or compare only
 // String in SameIssuer.
 func TestEngineIsNotAPluginNamedEngine(t *testing.T) {
 	engine := EngineSender()
-	named := SenderOf(keytest.Default("engine"))
+	named := SenderOf("engine")
 
 	require.True(t, engine.IsSet())
 	assert.False(t, engine.IsOperator(), "the engine holds no operator authority")
@@ -34,24 +31,26 @@ func TestEngineIsNotAPluginNamedEngine(t *testing.T) {
 	assert.True(t, engine.SameIssuer(EngineSender()))
 }
 
-// VALIDATES: two copies of one plugin are two issuers, and a key that states no
-// instance names nobody.
-// PREVENTS: one copy replacing or withdrawing what the other sent.
+// VALIDATES: SenderOf names one process issuer, narrowing with a destination
+// does not change the issuer, two distinct plugin names are two issuers, and an
+// empty name yields the zero Sender.
+// PREVENTS: a destination narrowing changing issuer identity, or an empty
+// process name acquiring a valid Sender.
 //
-// MUTATION: compare only the name of the two keys in SameIssuer; drop the
-// Validate check of SenderOf.
-func TestTwoInstancesAreTwoIssuers(t *testing.T) {
-	inDefault := SenderOf(keytest.Default("role"))
-	inRed := SenderOf(keytest.Named("red", "role"))
+// MUTATION: compare destinationOwner or destinationSession in SameIssuer; drop
+// the empty-name check of SenderOf.
+func TestSenderDestinationPreservesIssuer(t *testing.T) {
+	role := SenderOf("role")
+	other := SenderOf("other")
 
-	assert.False(t, inDefault.SameIssuer(inRed))
-	key, ok := inRed.Issuer()
+	assert.False(t, role.SameIssuer(other))
+	name, ok := role.Issuer()
 	require.True(t, ok)
-	assert.Equal(t, keytest.Named("red", "role"), key)
+	assert.Equal(t, "role", name)
 
-	narrowed, err := inRed.WithDestination(1, 2)
+	narrowed, err := role.WithDestination(1, 2)
 	require.NoError(t, err)
-	assert.True(t, narrowed.SameIssuer(inRed), "a destination does not change the issuer")
+	assert.True(t, narrowed.SameIssuer(role), "a destination does not change the issuer")
 
-	assert.False(t, SenderOf(instancekey.Key{}).IsSet())
+	assert.False(t, SenderOf("").IsSet())
 }

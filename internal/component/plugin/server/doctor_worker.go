@@ -304,7 +304,7 @@ func (s *Server) RunDoctorChecks(requests []DoctorCheckPluginRequest, perCheckTi
 		if len(req.Checks) == 0 {
 			continue
 		}
-		proc := pm.Get(commandKey(req.Plugin))
+		proc := pm.Get(req.Plugin)
 		if proc == nil {
 			fillBatchError(results[i].Outcomes, req.Checks,
 				fmt.Errorf("plugin %q is not running", req.Plugin))

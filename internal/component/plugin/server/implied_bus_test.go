@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -362,7 +361,7 @@ func TestLifecycleDeliveriesAreRegisteredReceptions(t *testing.T) {
 		Receives:          []rpc.MessageReceiveDecl{{Message: msgUpdate}},
 		Done:              true,
 	})
-	require.NoError(t, pm.Add(keytest.Default("open-validator"), validatorProc))
+	require.NoError(t, pm.Add("open-validator", validatorProc))
 	s.procManager.Store(pm)
 
 	peers := []DeliveryPeer{{
@@ -600,7 +599,7 @@ func TestLiveSingletonOwnBusAttributionAndTwoPlaces(t *testing.T) {
 			Receives: []rpc.MessageReceiveDecl{{Message: msgUpdate}},
 			Done:     true,
 		})
-		require.NoError(t, pm.Add(keytest.Default("test-rs"), proc))
+		require.NoError(t, pm.Add("test-rs", proc))
 		s := &Server{reactor: &mockReloadReactor{tree: tree}}
 		s.procManager.Store(pm)
 		s.SetBusConfig(busCfg)

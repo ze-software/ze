@@ -12,7 +12,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -159,7 +158,7 @@ func TestStartupBridgePublicationBoundary(t *testing.T) {
 			s.reactor = &startupPublicationReactor{
 				mockReactor: &mockReactor{},
 				onReady: func() {
-					observed = spawner.pm.Get(keytest.Default(pluginName))
+					observed = spawner.pm.Get(pluginName)
 					if !observed.Conn().HasBridge() {
 						publicationErr = errors.New("runtime signaled before bridge publication")
 					} else if err := observed.Conn().Err(); err != nil {
@@ -191,7 +190,7 @@ func TestStartupBridgePublicationBoundary(t *testing.T) {
 				if observed.Stage() >= plugin.StageRunning {
 					t.Errorf("failed final OK left stage %v", observed.Stage())
 				}
-				if spawner.pm.Get(keytest.Default(pluginName)) != nil {
+				if spawner.pm.Get(pluginName) != nil {
 					t.Error("failed final OK left process registered")
 				}
 				if owner := s.registry.LookupCommand(commandName); owner != "" {
@@ -271,7 +270,7 @@ func TestStartupStopBeforeBridgePublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.procManager.Store(spawner.pm)
-	proc := spawner.pm.Get(keytest.Default(pluginName))
+	proc := spawner.pm.Get(pluginName)
 	if err := proc.InitConns(); err != nil {
 		t.Fatal(err)
 	}

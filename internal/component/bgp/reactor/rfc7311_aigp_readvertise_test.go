@@ -20,7 +20,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -136,7 +135,7 @@ func (f *aigpReplayFixture) forward(t *testing.T, id uint64) {
 	t.Helper()
 	sel, err := selector.Parse(f.destination.Settings().Address.String())
 	require.NoError(t, err)
-	require.NoError(t, (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder"))))
+	require.NoError(t, (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.SenderOf("aigp-forwarder")))
 }
 
 func (f *aigpReplayFixture) drain(t *testing.T) {

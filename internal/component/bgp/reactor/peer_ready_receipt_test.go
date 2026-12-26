@@ -12,7 +12,6 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/peer"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // TestPeerReadyReceiptReleasesOnlyCapturedSession sends the real registered
@@ -60,7 +59,7 @@ func TestPeerReadyReceiptReleasesOnlyCapturedSession(t *testing.T) {
 
 			srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, api)
 			require.NoError(t, err)
-			ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.SenderOf(keytest.Default(replayFenceOwner))}
+			ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.SenderOf(replayFenceOwner)}
 			command := "request peer " + destination.Settings().Address.String() + " plugin session ready"
 			for _, suffix := range []string{"", " session 0", fmt.Sprintf(" session %d", oldToken), " session invalid", " session 18446744073709551616"} {
 				_, err := srv.Dispatcher().Dispatch(ctx, command+suffix)
@@ -77,7 +76,7 @@ func TestPeerReadyReceiptReleasesOnlyCapturedSession(t *testing.T) {
 			require.False(t, apiSyncReleased(destination))
 			require.True(t, destination.forwardOrderHold(false))
 
-			ctx.Sender = plugin.SenderOf(keytest.Default(replayFenceOwner))
+			ctx.Sender = plugin.SenderOf(replayFenceOwner)
 			_, err = srv.Dispatcher().Dispatch(ctx, fmt.Sprintf("%s session %d", command, captured))
 			require.NoError(t, err)
 			require.True(t, apiSyncReleased(destination))
@@ -111,7 +110,7 @@ func TestPeerReadyReceiptRefusesRetiredSession(t *testing.T) {
 	require.NoError(t, api.forwardUpdateCore(live, 8800, []*Peer{destination}, replayFenceSource(source, false)))
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, api)
 	require.NoError(t, err)
-	ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.SenderOf(keytest.Default(replayFenceOwner))}
+	ctx := &pluginserver.CommandContext{Server: srv, Sender: plugin.SenderOf(replayFenceOwner)}
 	_, err = srv.Dispatcher().Dispatch(ctx, fmt.Sprintf("request peer %s plugin session ready session %d", destination.Settings().Address, captured))
 	require.Error(t, err)
 	require.False(t, apiSyncReleased(destination))

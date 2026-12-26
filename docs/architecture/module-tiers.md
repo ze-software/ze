@@ -19,10 +19,11 @@ placement rule that a gate can audit.
 
 Two discipline rules follow directly from core sitting at the bottom of the import graph:
 
-- **Invert upward dependencies through core-leaf registries:** When a core package or another component needs state a higher component owns, define a stdlib-only leaf registry in `internal/core/` (such as `internal/core/ipsecinventory` or `internal/core/ikeprobe`) that answers `ErrNotRegistered` when no provider is linked, and have the owning component register into it from `init()`.
+- **Invert upward dependencies through core-leaf registries:** When a core package or another component needs state a higher component owns, define a stdlib-only leaf registry in `internal/core/` (such as `internal/core/ipsecinventory`, `internal/core/ikeprobe`, or `internal/core/network/source`, which keeps DNS lookup registration and source-bound UDP helpers `vrfnet`-free so `slogutil`, `crashlog`, and `network` share them without an import cycle) that answers `ErrNotRegistered` (or refuses closed) when no provider is linked, and have the owning component register into it from `init()` or startup.
 - **Tests that mutate a package registry must restore it:** Core and shared packages hold global registries; a test that registers into one without restoring it on cleanup poisons later tests in the same binary.
 - **Register env keys beside their readers:** Core packages are linked into minimal and helper binaries that may not link every component. Any `env.Get` on an unregistered key exits the process with code 2 (`internal/core/env/env.go`, `mustBeRegistered`), so a core package must register every env key it reads rather than relying on a component's `init()` to register it (see [config/environment.md](config/environment.md)).
 <!-- source: internal/core/ipsecinventory/registry.go -- Register, Tunnels, ErrNotRegistered -->
+<!-- source: internal/core/network/source/lookup.go -- RegisterDNSClient, LookupHost -->
 <!-- source: internal/core/env/env.go -- mustBeRegistered -->
 
 ## The two axes
@@ -132,8 +133,6 @@ and checks command payloads and declared answer shapes.
 surface, for the tests of the refused-login limit.
 `internal/core/certpath/certpathtest` serves certificate chains that `crypto/x509`
 accepts and Ze refuses, for the tests of a TLS client.
-`internal/core/instancekey/keytest` makes the keys of running plugins that a test
-names, and panics on a name that makes none.
 `internal/le/interoplab/labtest` runs container labs;
 `internal/test/ext4fixture` prepares filesystem images on the host and attaches
 them in guest tests;
@@ -194,6 +193,11 @@ multi-value call is not judged. The route is
 every command; a package test starts its server with `labtest.Start`. The
 check has no exemption list and no baseline.
 <!-- source: internal/le/arch/tier/dockerexec.go -- DockerRoute, dockerExecScan, dockerExecGate -->
+
+### Name resolution route (`./le arch name-resolution`)
+
+Companion architecture gate `./le arch name-resolution` (`internal/le/arch/nameresolution`) scans every shipped Go file and every linked vendored package (`LinkedVendorPackages`) to enforce that no shipped program calls Go's default resolver or lookup functions, constructs a `net.Dialer` or `http.Transport` without Ze's shared dial function, opens a listener outside Ze's shared listener, dials syslog via stdlib `log/syslog`, or reads `/etc/resolv.conf` (except the explicit one-shot `ze config import-host-dns` allowlist entry). Every allowlist entry carries a file, symbol, and reason, and `VerifyAllowlistLive` fails when a stale entry no longer matches or when the scan reads fewer files than its floor.
+<!-- source: internal/le/arch/nameresolution/nameresolution.go -- Check, ScanShipped, ScanVendor, LinkedVendorPackages, VerifyAllowlistLive, Answer -->
 
 ### Plugin import ownership
 

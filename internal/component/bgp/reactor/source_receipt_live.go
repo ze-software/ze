@@ -75,11 +75,10 @@ func (store *sourceReceiptStore) beginLive(id uint64, owner plugin.SelectedOwner
 // liveSourceReceiveGranted reads the same compiled delivery graph UPDATE
 // receive edge as event delivery. The caller MUST hold peer.mu; the
 // authenticated Sender was captured from the actual Process before this call.
-// No alias grants authority, and no copy of the plugin in another network
-// instance uses the grant of the one served here.
+// No alias grants authority.
 func liveSourceReceiveGranted(peer *Peer, sender plugin.Sender) bool {
-	name, here := nameHere(sender)
-	if !here {
+	name, named := sender.Issuer()
+	if !named {
 		return false
 	}
 	g := peer.reactor.DeliveryGraph()

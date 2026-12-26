@@ -13,7 +13,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -116,8 +115,8 @@ func TestFatalPluginDeclaringAfterASiblingFailedKeepsTheDaemon(t *testing.T) {
 	assert.Contains(t, err.Error(), "declared no protocol version", "the reload names the sibling's refusal")
 	assert.NotErrorIs(t, err, errStartupPluginEnded, "the fatal plugin was connected when it met the failed tier")
 	assert.False(t, stopped(), "a sibling's failure met at the allowance declaration must not stop the daemon")
-	assert.Nil(t, spawner.pm.Get(keytest.Default(fatalName)), "the failed tier is rolled back")
-	assert.Nil(t, spawner.pm.Get(keytest.Default(siblingName)), "the failed tier is rolled back")
+	assert.Nil(t, spawner.pm.Get(fatalName), "the failed tier is rolled back")
+	assert.Nil(t, spawner.pm.Get(siblingName), "the failed tier is rolled back")
 }
 
 // TestFatalPluginEndedBeforeItsDeclarationMetTheFailedTierStopsTheDaemon is the
@@ -172,7 +171,7 @@ func TestFatalPluginEndedBeforeItsDeclarationMetTheFailedTierStopsTheDaemon(t *t
 
 	go func() {
 		<-answered
-		if proc := spawner.pm.Get(keytest.Default(fatalName)); proc != nil {
+		if proc := spawner.pm.Get(fatalName); proc != nil {
 			<-proc.EngineDone()
 		}
 		close(gate)

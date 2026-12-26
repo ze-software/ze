@@ -31,7 +31,6 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -175,7 +174,7 @@ func newEORRetainedOriginFixture(t *testing.T, manualEOR bool) *eorRetainedOrigi
 		current: make(map[string]uint64),
 	}
 
-	ribOwner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default(eorRIBFenceOwner)), lifetime.Done(), nil)
+	ribOwner, err := plugin.NewSelectedOwner(plugin.SenderOf(eorRIBFenceOwner), lifetime.Done(), nil)
 	require.NoError(t, err)
 	ribOwner, err = ribOwner.WithConnection(func(_ context.Context, input rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
 		f.mu.Lock()
@@ -327,7 +326,7 @@ func TestRequestedEORFollowsRetainedOriginRoute(t *testing.T) {
 
 	route, _ := f.issueOrigin(t)
 	sel := selector.Addr(f.peer.Settings().Address)
-	require.NoError(t, f.api.AnnounceEOR(sel, 1, 1, plugin.SenderOf(keytest.Default(eorOriginProducer))))
+	require.NoError(t, f.api.AnnounceEOR(sel, 1, 1, plugin.SenderOf(eorOriginProducer)))
 
 	// Initial sync finishes and wakes the forward worker while bgp-rib still
 	// holds the replay fence and has not yet written the retained route.
@@ -346,7 +345,7 @@ func TestRequestedEORFollowsRetainedOriginRoute(t *testing.T) {
 	}, 200*time.Millisecond, 5*time.Millisecond,
 		"requested End-of-RIB must wait until SignalAPIReady lowers the replay fence")
 
-	require.NoError(t, f.peer.SignalAPIReady(plugin.SenderOf(keytest.Default(eorRIBFenceOwner)), f.peer.session.initialReplay.Load()))
+	require.NoError(t, f.peer.SignalAPIReady(plugin.SenderOf(eorRIBFenceOwner), f.peer.session.initialReplay.Load()))
 
 	var frames []eorWireFrame
 	require.Eventually(t, func() bool {
@@ -384,7 +383,7 @@ func TestReplayEORPassesFenceWithRetainedOrigin(t *testing.T) {
 
 	f.issueOrigin(t)
 	sel := selector.Addr(f.peer.Settings().Address)
-	require.NoError(t, f.api.AnnounceReplayEOR(sel, 1, 1, plugin.SenderOf(keytest.Default(eorOriginProducer))))
+	require.NoError(t, f.api.AnnounceReplayEOR(sel, 1, 1, plugin.SenderOf(eorOriginProducer)))
 
 	var frames []eorWireFrame
 	require.Eventually(t, func() bool {
@@ -422,20 +421,20 @@ func TestRequestedEORNotHeldWithoutMatchingOrigin(t *testing.T) {
 	}{
 		{
 			name:   "different-producer",
-			sender: plugin.SenderOf(keytest.Default(eorOtherProducer)),
+			sender: plugin.SenderOf(eorOtherProducer),
 			afi:    1,
 			safi:   1,
 		},
 		{
 			name:   "different-family",
-			sender: plugin.SenderOf(keytest.Default(eorOriginProducer)),
+			sender: plugin.SenderOf(eorOriginProducer),
 			afi:    2,
 			safi:   1,
 		},
 		{
 			name:     "withdrawn-origin",
 			withdraw: true,
-			sender:   plugin.SenderOf(keytest.Default(eorOriginProducer)),
+			sender:   plugin.SenderOf(eorOriginProducer),
 			afi:      1,
 			safi:     1,
 		},
@@ -489,7 +488,7 @@ func TestRequestedEORLeavesWhenNoReplayFenceHeld(t *testing.T) {
 
 	f.issueOrigin(t)
 	sel := selector.Addr(f.peer.Settings().Address)
-	require.NoError(t, f.api.AnnounceEOR(sel, 1, 1, plugin.SenderOf(keytest.Default(eorOriginProducer))))
+	require.NoError(t, f.api.AnnounceEOR(sel, 1, 1, plugin.SenderOf(eorOriginProducer)))
 
 	require.Never(t, func() bool {
 		return len(parseEORWireFrames(t, f.conn.written())) > 0

@@ -5,40 +5,32 @@
 package server
 
 import (
-	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
-// commandKey is the key of the plugin that a command or a report names by its
-// name alone. It names the default network instance until the commands take the
-// instance (spec-vrf-4e-1, Phase 9).
-func commandKey(name string) instancekey.Key { return plugin.DefaultKey(name) }
-
-// recordStop records in pm that the plugin of key is down, and why. A key that
-// states no instance is refused, and the log says so.
-func recordStop(pm *process.ProcessManager, key instancekey.Key, stop process.PluginStop) {
-	logRefusedChange("record why the plugin is down", key, pm.RecordStop(key, stop))
+// recordStop records in pm that the plugin named name is down, and why. An
+// empty name is refused, and the log says so.
+func recordStop(pm *process.ProcessManager, name string, stop process.PluginStop) {
+	logRefusedChange("record why the plugin is down", name, pm.RecordStop(name, stop))
 }
 
-// unconfigurePlugin drops the plugin of key from the configured set of pm. A key
-// that states no instance is refused, and the log says so.
-func unconfigurePlugin(pm *process.ProcessManager, key instancekey.Key) {
-	logRefusedChange("drop the plugin from the configured set", key, pm.Unconfigure(key))
+// unconfigurePlugin drops the plugin named name from the configured set of pm.
+// An empty name is refused, and the log says so.
+func unconfigurePlugin(pm *process.ProcessManager, name string) {
+	logRefusedChange("drop the plugin from the configured set", name, pm.Unconfigure(name))
 }
 
-// removalPendingOf reports whether a removal attempt still owns a process of
-// key: a reload removed the plugin and the removal has not settled. The removal
-// of another copy of the plugin does not count. The caller holds the
-// transaction lock, so no removal attempt is being created (notifyPluginRemoval
-// runs inside a reload); one that outlived its reload stays in s.removals until
-// its recovery or a retry ends it.
-func (s *Server) removalPendingOf(key instancekey.Key) bool {
+// removalPendingOf reports whether a removal attempt still owns a process
+// named name: a reload removed the plugin and the removal has not settled. The
+// caller holds the transaction lock, so no removal attempt is being created
+// (notifyPluginRemoval runs inside a reload); one that outlived its reload
+// stays in s.removals until its recovery or a retry ends it.
+func (s *Server) removalPendingOf(name string) bool {
 	s.removalMu.Lock()
 	defer s.removalMu.Unlock()
 	for proc := range s.removals {
-		if proc.Key() == key {
+		if proc.Name() == name {
 			return true
 		}
 	}
@@ -46,12 +38,12 @@ func (s *Server) removalPendingOf(key instancekey.Key) bool {
 }
 
 // logRefusedChange reports a change of a plugin record that the process manager
-// refused. The manager refuses only a key that states no instance, which a Ze
-// defect alone can make, so the caller goes on and the log is the record.
-func logRefusedChange(operation string, key instancekey.Key, err error) {
+// refused. The manager refuses only an empty name, which a Ze defect alone can
+// make, so the caller goes on and the log is the record.
+func logRefusedChange(operation, name string, err error) {
 	if err == nil {
 		return
 	}
 	logger().Warn("ze did not change the record of a plugin", "operation", operation,
-		"plugin", key.Name(), "error", err, "code", diagnostic.CodeDoctorInternalDefect)
+		"plugin", name, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
 }

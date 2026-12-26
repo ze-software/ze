@@ -20,7 +20,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -432,7 +431,7 @@ func newTestReloadServer(t *testing.T, reactor *mockReloadReactor, plugins []plu
 		proc.SetConn(engineConn)
 		proc.SetRunning(true)
 
-		require.NoError(t, pm.Add(keytest.Default(pd.name), proc))
+		require.NoError(t, pm.Add(pd.name, proc))
 
 		// Start mock plugin responder
 		resp := &mockPluginResponder{
@@ -566,7 +565,7 @@ func TestReloadFailureStopsAutoLoadedPluginByName(t *testing.T) {
 	rejector.SetRegistration(&plugin.PluginRegistration{WantsConfigRoots: []string{"other"}})
 	rejector.SetConn(ipc.NewPluginConn(engineEnd, engineEnd))
 	rejector.SetRunning(true)
-	require.NoError(t, pm.Add(keytest.Default("reload-rejector"), rejector))
+	require.NoError(t, pm.Add("reload-rejector", rejector))
 	(&mockPluginResponder{
 		pluginConn: ipc.NewPluginConn(pluginEnd, pluginEnd),
 		pluginName: "reload-rejector",
@@ -585,7 +584,7 @@ func TestReloadFailureStopsAutoLoadedPluginByName(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "reject other")
 	require.NotNil(t, spawner.pm)
-	assert.Nil(t, spawner.pm.Get(keytest.Default(pluginName)), "failed reload must stop auto-loaded plugin by plugin name")
+	assert.Nil(t, spawner.pm.Get(pluginName), "failed reload must stop auto-loaded plugin by plugin name")
 	assert.Nil(t, reactor.setTree, "failed reload must not update running config")
 }
 
@@ -647,7 +646,7 @@ func TestReloadFailureKeepsPreExistingDependency(t *testing.T) {
 	require.NoError(t, pm.StartWithContext(s.ctx))
 	depProc := process.NewProcess(plugin.PluginConfig{Name: depName})
 	depProc.SetRunning(true)
-	require.NoError(t, pm.Add(keytest.Default(depName), depProc))
+	require.NoError(t, pm.Add(depName, depProc))
 
 	engineEnd, pluginEnd := net.Pipe()
 	t.Cleanup(func() {
@@ -658,7 +657,7 @@ func TestReloadFailureKeepsPreExistingDependency(t *testing.T) {
 	rejector.SetRegistration(&plugin.PluginRegistration{WantsConfigRoots: []string{"other"}})
 	rejector.SetConn(ipc.NewPluginConn(engineEnd, engineEnd))
 	rejector.SetRunning(true)
-	require.NoError(t, pm.Add(keytest.Default("reload-rejector"), rejector))
+	require.NoError(t, pm.Add("reload-rejector", rejector))
 	(&mockPluginResponder{
 		pluginConn: ipc.NewPluginConn(pluginEnd, pluginEnd),
 		pluginName: "reload-rejector",
@@ -676,8 +675,8 @@ func TestReloadFailureKeepsPreExistingDependency(t *testing.T) {
 	err = s.ReloadConfig(context.Background(), newTree)
 	require.Error(t, err)
 	s.wg.Wait()
-	assert.Nil(t, spawner.pm.Get(keytest.Default(pluginName)), "failed reload must stop newly auto-loaded plugin")
-	assert.NotNil(t, spawner.pm.Get(keytest.Default(depName)), "failed reload must keep pre-existing dependency")
+	assert.Nil(t, spawner.pm.Get(pluginName), "failed reload must stop newly auto-loaded plugin")
+	assert.NotNil(t, spawner.pm.Get(depName), "failed reload must keep pre-existing dependency")
 }
 
 // TestReloadFailureStopsReloadAutoLoadedDependencyOnly verifies that when a
@@ -745,7 +744,7 @@ func TestReloadFailureStopsReloadAutoLoadedDependencyOnly(t *testing.T) {
 	require.NoError(t, pm.StartWithContext(s.ctx))
 	preDepProc := process.NewProcess(plugin.PluginConfig{Name: preDepName})
 	preDepProc.SetRunning(true)
-	require.NoError(t, pm.Add(keytest.Default(preDepName), preDepProc))
+	require.NoError(t, pm.Add(preDepName, preDepProc))
 
 	engineEnd, pluginEnd := net.Pipe()
 	t.Cleanup(func() {
@@ -756,7 +755,7 @@ func TestReloadFailureStopsReloadAutoLoadedDependencyOnly(t *testing.T) {
 	rejector.SetRegistration(&plugin.PluginRegistration{WantsConfigRoots: []string{"other"}})
 	rejector.SetConn(ipc.NewPluginConn(engineEnd, engineEnd))
 	rejector.SetRunning(true)
-	require.NoError(t, pm.Add(keytest.Default("reload-rejector"), rejector))
+	require.NoError(t, pm.Add("reload-rejector", rejector))
 	(&mockPluginResponder{
 		pluginConn: ipc.NewPluginConn(pluginEnd, pluginEnd),
 		pluginName: "reload-rejector",
@@ -775,21 +774,21 @@ func TestReloadFailureStopsReloadAutoLoadedDependencyOnly(t *testing.T) {
 	require.Error(t, err)
 	s.wg.Wait()
 
-	assert.Nil(t, spawner.pm.Get(keytest.Default(ownerName)), "rejected reload must stop reload-started owner")
-	assert.Nil(t, spawner.pm.Get(keytest.Default(newDepName)), "rejected reload must stop dependency auto-loaded by that reload")
-	assert.NotContains(t, spawner.pm.ConfiguredKeys(), keytest.Default(ownerName))
-	assert.NotContains(t, spawner.pm.ConfiguredKeys(), keytest.Default(newDepName))
-	_, ownerDown := spawner.pm.StopOf(keytest.Default(ownerName))
+	assert.Nil(t, spawner.pm.Get(ownerName), "rejected reload must stop reload-started owner")
+	assert.Nil(t, spawner.pm.Get(newDepName), "rejected reload must stop dependency auto-loaded by that reload")
+	assert.NotContains(t, spawner.pm.ConfiguredNames(), ownerName)
+	assert.NotContains(t, spawner.pm.ConfiguredNames(), newDepName)
+	_, ownerDown := spawner.pm.StopOf(ownerName)
 	assert.False(t, ownerDown)
-	_, newDepDown := spawner.pm.StopOf(keytest.Default(newDepName))
+	_, newDepDown := spawner.pm.StopOf(newDepName)
 	assert.False(t, newDepDown)
-	assert.NotNil(t, spawner.pm.Get(keytest.Default(preDepName)), "rejected reload must keep pre-existing dependency running")
+	assert.NotNil(t, spawner.pm.Get(preDepName), "rejected reload must keep pre-existing dependency running")
 
 	// Defense in depth: collectOrphanedDependencies spares a candidate whose
 	// AutoLoadReason is not AutoLoadReasonDependency.
 	depOnlyProc := process.NewProcess(plugin.PluginConfig{Name: newDepName})
 	depOnlyProc.SetRunning(true)
-	require.NoError(t, pm.Add(keytest.Default(newDepName), depOnlyProc))
+	require.NoError(t, pm.Add(newDepName, depOnlyProc))
 	s.recordAutoLoadReasons([]AutoLoadedEndpoint{
 		{
 			Config: plugin.PluginConfig{Name: preDepName, Internal: true, Encoder: encoderJSON},
@@ -1505,7 +1504,7 @@ func TestReloadVerifyCrashedPlugin(t *testing.T) {
 	s := newTestReloadServer(t, reactor, plugins)
 
 	// Simulate crash: close conn so Conn() returns nil.
-	proc := s.procManager.Load().Get(keytest.Default("crashed-plugin"))
+	proc := s.procManager.Load().Get("crashed-plugin")
 	proc.CloseConnForTest()
 
 	err := s.ReloadConfig(context.Background(), newTree)
@@ -1575,7 +1574,7 @@ func TestReloadVerifyCrashedPluginMultiple(t *testing.T) {
 	s := newTestReloadServer(t, reactor, plugins)
 
 	// Nil conn for "crashed" before reload — verify phase catches this.
-	proc := s.procManager.Load().Get(keytest.Default("crashed"))
+	proc := s.procManager.Load().Get("crashed")
 	proc.CloseConnForTest()
 
 	err := s.ReloadConfig(context.Background(), newTree)
@@ -1602,7 +1601,7 @@ func TestReloadProcessDiedBetweenVerifyAndApply(t *testing.T) {
 	}
 	s := newTestReloadServer(t, reactor, plugins)
 
-	proc := s.procManager.Load().Get(keytest.Default("dies-after-verify"))
+	proc := s.procManager.Load().Get("dies-after-verify")
 
 	// Use beforeVerifyRsp to deterministically nil engineConn BEFORE the verify
 	// response is sent. Only nil the pointer — do NOT close the underlying connection,

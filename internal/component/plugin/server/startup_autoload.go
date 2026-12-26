@@ -185,8 +185,7 @@ func (s *Server) getConfigPathAutoLoaded() ([]AutoLoadedEndpoint, error) {
 		if s.hasConfiguredPlugin(pluginName) {
 			continue
 		}
-		// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
-		if pm != nil && pm.Get(plugin.DefaultKey(pluginName)) != nil {
+		if pm != nil && pm.Get(pluginName) != nil {
 			continue
 		}
 		matchedRoot := firstMatchingConfigRoot(pluginName, pathSet)
@@ -467,7 +466,7 @@ func (s *Server) startAutoLoadedWithMode(ctx context.Context, plugins []plugin.P
 	pm := s.procManager.Load()
 	for _, name := range started {
 		if pm != nil {
-			if proc := pm.Get(reloadKey(name)); proc != nil {
+			if proc := pm.Get(name); proc != nil {
 				if reg := proc.Registration(); reg != nil && reg.DeferRoutingActivate {
 					continue
 				}
@@ -589,14 +588,13 @@ func (s *Server) stopCollectedProcessesMode(stopped map[string]bool, provisional
 	if provisional {
 		scope = s.currentRemovalScope()
 	}
-	configured := pm.ConfiguredKeys()
+	configured := pm.ConfiguredNames()
 	selected := make([]plugin.PluginConfig, 0, len(stopped))
 	var processless []string
 	for name := range stopped {
-		key := reloadKey(name)
-		proc := pm.Get(key)
+		proc := pm.Get(name)
 		if proc == nil {
-			if handleProcessless && slices.Contains(configured, key) {
+			if handleProcessless && slices.Contains(configured, name) {
 				processless = append(processless, name)
 			}
 			continue
@@ -615,7 +613,7 @@ func (s *Server) stopCollectedProcessesMode(stopped map[string]bool, provisional
 	stoppedFIB := false
 	for _, tier := range slices.Backward(tiers) {
 		for _, name := range tier {
-			proc := pm.Get(reloadKey(name))
+			proc := pm.Get(name)
 			if proc == nil {
 				continue
 			}
@@ -719,10 +717,10 @@ func (s *Server) collectOrphanedDependencies(pm *process.ProcessManager, stopped
 	}
 
 	lookupStopped := func(name string) *registry.Registration {
-		if proc := pm.Get(reloadKey(name)); proc != nil {
+		if proc := pm.Get(name); proc != nil {
 			return registryRow(proc.Config())
 		}
-		if regName := pm.RegistrationOf(reloadKey(name)); regName != "" {
+		if regName := pm.RegistrationOf(name); regName != "" {
 			return registry.LookupWithoutYANG(regName)
 		}
 		if s.config != nil {
@@ -744,12 +742,12 @@ func (s *Server) collectOrphanedDependencies(pm *process.ProcessManager, stopped
 			if s.hasConfiguredPlugin(candidate) {
 				continue
 			}
-			candProc := pm.Get(reloadKey(candidate))
+			candProc := pm.Get(candidate)
 			if candProc != nil {
 				if candProc.RegistrationName() != candidate {
 					continue
 				}
-			} else if pm.RegistrationOf(reloadKey(candidate)) != candidate {
+			} else if pm.RegistrationOf(candidate) != candidate {
 				continue
 			}
 			reason, recorded := s.AutoLoadReasonFor(candidate)
@@ -778,7 +776,7 @@ func (s *Server) collectOrphanedDependencies(pm *process.ProcessManager, stopped
 					if result[cfg.Name] {
 						continue
 					}
-					if pm.Get(plugin.ConfigKey(&cfg)) != nil {
+					if pm.Get(cfg.Name) != nil {
 						continue
 					}
 					if cfg.CompiledIdentity() == candidate {
@@ -866,8 +864,7 @@ func (s *Server) resolveAutoLoadWithReasons(
 		if s.hasConfiguredPlugin(name) {
 			continue
 		}
-		// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
-		if pm2 != nil && pm2.Get(plugin.DefaultKey(name)) != nil {
+		if pm2 != nil && pm2.Get(name) != nil {
 			continue
 		}
 
@@ -931,9 +928,7 @@ func (s *Server) isRegistrationRunning(pm *process.ProcessManager, registration 
 	if registration == "" {
 		return false
 	}
-	// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
-	scope := plugin.DefaultKey(registration).Scope()
-	return len(pm.BlocksIn(scope, registration)) > 0
+	return len(pm.Blocks(registration)) > 0
 }
 
 // appendHeldNeedProviders answers each registered provider of a

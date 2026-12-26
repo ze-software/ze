@@ -36,7 +36,7 @@
     "rid": "RFC4271-9.2-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute",
-    "unit-sha": "6d278ff07f29cd8e",
+    "unit-sha": "a42e74ba12a829a8",
     "claim-sha": "66125f5a06d9c3ee",
     "route": "revert",
     "producer": "pkg/plugin/sdk/sdk_selected.go::Plugin.SelectRoutes",

@@ -13,7 +13,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 func responderConfig() plugin.PluginConfig {
@@ -41,11 +40,11 @@ func TestDisconnectLeavesReplacementConnected(t *testing.T) {
 	manager := process.NewProcessManager(nil)
 	config := responderConfig()
 	old, _, oldChild := liveResponder(t, config)
-	require.NoError(t, manager.Add(keytest.Default(config.Name), old))
-	captured, err := originalTransport(manager.Get(keytest.Default(config.Name)))
+	require.NoError(t, manager.Add(config.Name, old))
+	captured, err := originalTransport(manager.Get(config.Name))
 	require.NoError(t, err)
 	next, nextEngine, nextChild := liveResponder(t, config)
-	require.NoError(t, manager.Add(keytest.Default(config.Name), next))
+	require.NoError(t, manager.Add(config.Name, next))
 	require.NoError(t, os.Mkdir("flowspec-disconnect.request", 0o700))
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()

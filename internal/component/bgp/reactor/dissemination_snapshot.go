@@ -63,16 +63,15 @@ func (snapshot *disseminationSnapshot) ExportKind(owner plugin.SelectedOwner, re
 	if err := owner.Current(); err != nil {
 		return filterapi.ExportUnknown, err
 	}
-	key, named := owner.Sender().Issuer()
+	name, named := owner.Sender().Issuer()
 	if !named {
 		return filterapi.ExportUnknown, errors.New("select-routes: caller is not a configured process")
 	}
 	if !snapshot.owner.IsSet() {
 		return filterapi.ExportUnknown, errors.New("select-routes: destination has no eligible configured dissemination owner; complete its bus filter grants")
 	}
-	// The configured owner is a name alone, until spec-vrf-4e-1, Phase 13.
-	if key != processKey(snapshot.owner.Name()) {
-		return filterapi.ExportUnknown, fmt.Errorf("select-routes: destination belongs to process %q, not %q; reconcile through its configured owner", snapshot.owner.Name(), key.Name())
+	if name != snapshot.owner.Name() {
+		return filterapi.ExportUnknown, fmt.Errorf("select-routes: destination belongs to process %q, not %q; reconcile through its configured owner", snapshot.owner.Name(), name)
 	}
 	if snapshot.owner.Explicit() || !received {
 		return filterapi.ExportExplicit, nil

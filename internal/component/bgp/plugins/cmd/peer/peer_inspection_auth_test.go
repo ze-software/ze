@@ -26,7 +26,6 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -88,7 +87,7 @@ func setupShowPeerServer(
 			Done:  true,
 			Sends: []rpc.MessageSendDecl{{Message: "cli:show bgp peer"}},
 		})
-		require.NoError(t, pm.Add(keytest.Default(name), proc))
+		require.NoError(t, pm.Add(name, proc))
 		procs[name] = proc
 	}
 	srv.SetProcessManagerForTest(pm)
@@ -185,7 +184,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	scriptCtx := &pluginserver.CommandContext{
 		Server:              srv,
 		Process:             procs["script-a"],
-		Sender:              plugin.SenderOf(keytest.Default("script-a")),
+		Sender:              plugin.SenderOf("script-a"),
 		BusCLIMessage:       "cli:show bgp peer",
 		BusCLIReportMessage: "cli:show bgp peer",
 	}
@@ -234,7 +233,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	aliasCtx := &pluginserver.CommandContext{
 		Server:              srv,
 		Process:             procs["script-ip-alias"],
-		Sender:              plugin.SenderOf(keytest.Default("script-ip-alias")),
+		Sender:              plugin.SenderOf("script-ip-alias"),
 		BusCLIMessage:       "cli:show bgp peer",
 		BusCLIReportMessage: "cli:show bgp peer",
 	}
@@ -250,12 +249,12 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	require.Error(t, err)
 
 	// Plugin sender without BusCLIMessage or with a non-`cli:show bgp peer` message is refused fail-closed.
-	noMsgCtx := &pluginserver.CommandContext{Server: srv, Sender: plugin.SenderOf(keytest.Default("script-a"))}
+	noMsgCtx := &pluginserver.CommandContext{Server: srv, Sender: plugin.SenderOf("script-a")}
 	_, err = srv.Dispatcher().Dispatch(noMsgCtx, "show bgp peer | session-facts")
 	require.Error(t, err)
 	wrongMsgCtx := &pluginserver.CommandContext{
 		Server:        srv,
-		Sender:        plugin.SenderOf(keytest.Default("script-a")),
+		Sender:        plugin.SenderOf("script-a"),
 		BusCLIMessage: "cli:send bgp * update text",
 	}
 	_, err = srv.Dispatcher().Dispatch(wrongMsgCtx, "show bgp peer")
@@ -264,7 +263,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	// branch, and only `cli:show bgp peer` admits the peers.
 	siblingMsgCtx := &pluginserver.CommandContext{
 		Server:        srv,
-		Sender:        plugin.SenderOf(keytest.Default("script-a")),
+		Sender:        plugin.SenderOf("script-a"),
 		BusCLIMessage: "cli:show bgp rpki",
 	}
 	_, err = srv.Dispatcher().Dispatch(siblingMsgCtx, "show bgp peer")
@@ -381,7 +380,7 @@ func TestPeerInspectionPreservesConfiguredOnlyRows(t *testing.T) {
 	scriptCtx := &pluginserver.CommandContext{
 		Server:              srv,
 		Process:             procs["script-a"],
-		Sender:              plugin.SenderOf(keytest.Default("script-a")),
+		Sender:              plugin.SenderOf("script-a"),
 		BusCLIMessage:       "cli:show bgp peer",
 		BusCLIReportMessage: "cli:show bgp peer",
 	}
@@ -512,14 +511,14 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	scriptCtx := &pluginserver.CommandContext{
 		Server:              srv,
 		Process:             procs["script-a"],
-		Sender:              plugin.SenderOf(keytest.Default("script-a")),
+		Sender:              plugin.SenderOf("script-a"),
 		BusCLIMessage:       "cli:show bgp peer",
 		BusCLIReportMessage: "cli:show bgp peer",
 	}
 	aliasCtx := &pluginserver.CommandContext{
 		Server:              srv,
 		Process:             procs["script-alias"],
-		Sender:              plugin.SenderOf(keytest.Default("script-alias")),
+		Sender:              plugin.SenderOf("script-alias"),
 		BusCLIMessage:       "cli:show bgp peer",
 		BusCLIReportMessage: "cli:show bgp peer",
 	}

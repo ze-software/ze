@@ -1377,8 +1377,7 @@ func (p *Peer) signalAPIReadyContext(ctx context.Context, sender plugin.Sender, 
 // resetAPISync, so old work cannot credit a replacement session's expectation
 // set or lower its replay fence.
 func (p *Peer) creditAPIReadyContext(ctx context.Context, sender plugin.Sender, initialReplay, owner, session uint64) (bool, error) {
-	// The barrier holds names alone, until spec-vrf-4e-1, Phase 8.
-	process, here := nameHere(sender)
+	process, named := sender.Issuer()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -1409,7 +1408,7 @@ func (p *Peer) creditAPIReadyContext(ctx context.Context, sender plugin.Sender, 
 		return false, errors.New("plugin session ready names a retired session; wait for the next peer UP event")
 	}
 
-	expected := here && slices.Contains(p.apiSyncExpected, process)
+	expected := named && slices.Contains(p.apiSyncExpected, process)
 	if !expected {
 		routesLogger().Debug("plugin session ready from a process this peer's barrier does not name, so the report is not credited",
 			"peer", p.settings.Address.String(), "process", sender.String(), "barrier", p.apiSyncExpected)

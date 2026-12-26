@@ -9,7 +9,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -50,7 +49,7 @@ func TestRestartCommandRunsFromTheOperatorLine(t *testing.T) {
 		"request plugin restart " + name,
 		"request plugin restart name " + name,
 	} {
-		before := s.procManager.Load().Get(keytest.Default(name))
+		before := s.procManager.Load().Get(name)
 		resp, err := d.Dispatch(ctx, line)
 		require.NoError(t, err, "line %q", line)
 		require.Equal(t, plugin.StatusDone, resp.Status, "line %q answered: %s", line, resp.Error)
@@ -58,7 +57,7 @@ func TestRestartCommandRunsFromTheOperatorLine(t *testing.T) {
 		require.True(t, ok, "line %q: data %#v", line, resp.Data)
 		assert.Equal(t, name, data[fieldRestartedPlugin], "line %q restarts the plugin it names", line)
 		assert.Equal(t, true, data[fieldRestartWasRunning], "line %q: the plugin was running", line)
-		after := s.procManager.Load().Get(keytest.Default(name))
+		after := s.procManager.Load().Get(name)
 		require.NotNil(t, after, "line %q left no process", line)
 		assert.NotSame(t, before, after, "line %q did not replace the process", line)
 	}

@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -61,14 +60,14 @@ func TestFatalRemovalFailurePrecedesGenerationRetirement(t *testing.T) {
 				var original *process.Process
 				shutdown := make(chan bool, 2)
 				s.SetShutdownFunc(func() {
-					shutdown <- spawner.pm.Get(keytest.Default(name)) == original
+					shutdown <- spawner.pm.Get(name) == original
 				})
 				if err := s.runPluginPhase([]plugin.PluginConfig{{
 					Name: name, Internal: true, Encoder: plugin.EncodingJSON, Respawn: plugin.RespawnDeclined,
 				}}); err != nil {
 					t.Fatal(err)
 				}
-				original = spawner.pm.Get(keytest.Default(name))
+				original = spawner.pm.Get(name)
 				if original == nil {
 					t.Fatal("startup did not publish the fatal owner")
 				}
@@ -80,7 +79,7 @@ func TestFatalRemovalFailurePrecedesGenerationRetirement(t *testing.T) {
 				if got := callbacks.Load(); got != 1 {
 					t.Fatalf("Bye callback ran %d times, want one", got)
 				}
-				if spawner.pm.Get(keytest.Default(name)) != nil {
+				if spawner.pm.Get(name) != nil {
 					t.Fatal("removal did not retire its settled generation")
 				}
 				select {
@@ -135,13 +134,13 @@ func TestFatalRemovalRefusalThenDisconnect(t *testing.T) {
 	t.Cleanup(releaseEngine) // before the server's own cleanup joins the engine
 	var original *process.Process
 	shutdown := make(chan bool, 2)
-	s.SetShutdownFunc(func() { shutdown <- spawner.pm.Get(keytest.Default(name)) == original })
+	s.SetShutdownFunc(func() { shutdown <- spawner.pm.Get(name) == original })
 	if err := s.runPluginPhase([]plugin.PluginConfig{{
 		Name: name, Internal: true, Encoder: plugin.EncodingJSON, Respawn: plugin.RespawnDeclined,
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	original = spawner.pm.Get(keytest.Default(name))
+	original = spawner.pm.Get(name)
 	if original == nil {
 		t.Fatal("startup did not publish the fatal owner")
 	}
@@ -173,7 +172,7 @@ func TestFatalRemovalRefusalThenDisconnect(t *testing.T) {
 	}
 	releaseEngine()
 	s.wg.Wait()
-	if spawner.pm.Get(keytest.Default(name)) != nil {
+	if spawner.pm.Get(name) != nil {
 		t.Error("removal did not retire its disconnected generation")
 	}
 	select {
@@ -230,11 +229,11 @@ func TestFatalRemovalRefusalThenConfigureDisconnect(t *testing.T) {
 			s.config.Plugins = []plugin.PluginConfig{{Name: name, Internal: true, Encoder: plugin.EncodingJSON}}
 			var original *process.Process
 			shutdown := make(chan bool, 2)
-			s.SetShutdownFunc(func() { shutdown <- spawner.pm.Get(keytest.Default(name)) == original })
+			s.SetShutdownFunc(func() { shutdown <- spawner.pm.Get(name) == original })
 			if err := s.runPluginPhase(s.config.Plugins); err != nil {
 				t.Fatal(err)
 			}
-			original = spawner.pm.Get(keytest.Default(name))
+			original = spawner.pm.Get(name)
 			if original == nil {
 				t.Fatal("startup did not publish the fatal owner")
 			}

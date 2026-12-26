@@ -79,7 +79,6 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `iface/ifacekind` — What each interface kind says about the device names of its entries, for readers that cannot import the interface component.
 - `ikeprobe` — Core-leaf IKE path-MTU probe registry (`Register`, `Probe`, `ErrNotRegistered`).
 - `installlayout` — Single declaration of Ze's versioned CalVer installation directory layout.
-- `instancekey` — The pair that finds a running plugin, its network instance and its name, and the one place that reads and writes the default instance on a wire. It refuses an instance that nobody stated, orders the keys of a list, and imports nothing of Ze but `opererr`. `instancekey/keytest` makes the keys that a test names.
 - `ipc` — Routes and serializes plugin RPC method calls on the IPC wire protocol.
 - `ipc/yang` — Embeds and registers the core plugin and system YANG modules.
 - `ipregistry` — Classifies IP addresses against the canonical IANA special-purpose XML registries.
@@ -93,9 +92,9 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `mplsfib` — Event channel carrying MPLS forwarding entries from label sources to the active data plane.
 - `naming` — Validates configuration node names against the shared node-name pattern.
 - `ndp` — IPv6 Neighbor Discovery (RFC 4861) and RDNSS option (RFC 8106) encoders.
-- `network` — Injectable dialer/listener abstractions, TCP-MD5, TTL/GTSM and network-instance socket options, the addresses of the default network instance, and exposure checks.
-- `network/source` — `vrfnet`-free leaf package holding `SourceAddress`, `ParseSourceAddress`, `CheckSourceFamily`, `ListenUDP`, and `DialUDP` shared by `slogutil`, `crashlog`, and `network` without creating an import cycle.
-- `networkinstance` — Names, kernel table IDs and interfaces of the configured network instances (VRFs), the checks that refuse a bad one, and the registry of features that cannot use an interface of a named instance.
+- `network` — Injectable dialer/listener abstractions (resolving names through Ze's lookup and refusing listener hostnames), TCP-MD5, TTL/GTSM and network-instance socket options, the addresses of the default network instance, exposure checks, the shared name lookup and DNS client registration, and the shared HTTP transport and `/etc/resolv.conf` guard.
+- `network/source` — `vrfnet`-free leaf package holding `SourceAddress`, `ParseSourceAddress`, `CheckSourceFamily`, `ListenUDP`, `DialUDP`, `DialUDPContext`, `FilterAddrsForSource`, and the shared name lookup, `/etc/hosts` reader, DNS client registration, and no-server refusal errors shared by `slogutil`, `crashlog`, and `network` without creating an import cycle.
+- `networkinstance` — Names, kernel table IDs, listener/endpoint `Scope` (default vs named VRF), and interfaces of the configured network instances (VRFs), the checks that refuse a bad one, and the registry of features that cannot use an interface of a named instance.
 - `nldump` — Repeats a netlink dump that changed while it was read.
 - `observation` — In-process multi-subscriber feed for traffic observations.
 - `opererr` — Structured operator-facing errors carrying what failed, why, and the exact fix.

@@ -33,7 +33,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -543,7 +542,7 @@ func TestRFC8212RawAPIAdmission(t *testing.T) {
 						kind, payload = 0, rawOwnershipPacket(tc.body, msgtype.TypeUPDATE)
 					}
 					api := newSendPermissionReactor(t, peer)
-					if err := api.SendRawMessage(peer.settings.Address, kind, payload, plugin.SenderOf(keytest.Default(railGranted))); err != nil {
+					if err := api.SendRawMessage(peer.settings.Address, kind, payload, plugin.SenderOf(railGranted)); err != nil {
 						t.Fatal(err)
 					}
 					want := tc.denied
@@ -602,7 +601,7 @@ func TestRFC8212RawControlUnaffected(t *testing.T) {
 					return facts.exportPolicy.AcceptsAtEnd(facts.isEBGP)
 				}
 				api := newSendPermissionReactor(t, peer)
-				if err := api.SendRawMessage(peer.settings.Address, tc.kind, tc.payload, plugin.SenderOf(keytest.Default(railGranted))); err != nil {
+				if err := api.SendRawMessage(peer.settings.Address, tc.kind, tc.payload, plugin.SenderOf(railGranted)); err != nil {
 					t.Fatal(err)
 				}
 				want := tc.want

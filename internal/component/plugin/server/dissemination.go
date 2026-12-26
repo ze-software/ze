@@ -592,8 +592,7 @@ func (s *Server) disseminationForPlugin(prospective prospectivePlugin) Dissemina
 		}
 	}
 	if manager := s.procManager.Load(); manager != nil {
-		// The default instance, until the claims are by pair (spec-vrf-4e-1, Phase 4).
-		if proc := manager.Get(plugin.DefaultKey(prospective.process)); proc != nil {
+		if proc := manager.Get(prospective.process); proc != nil {
 			if declaration := proc.Registration(); declaration != nil {
 				return DisseminationProcess{
 					Name:              prospective.process,

@@ -285,7 +285,7 @@ func TestServerStopSealsAlternateSpawnerInsideFirstPhase(t *testing.T) {
 		_ = s.WaitForStartupComplete(ctx) //nolint:errcheck // the main assertion checks the startup outcome
 		if pm, ok := spawner.GetProcessManager().(*process.ProcessManager); ok {
 			if pm != nil {
-				pm.StopByTier(shutdownTiersByKey(pm))
+				pm.StopByTier(shutdownPluginTiers(pm))
 			}
 		}
 	})

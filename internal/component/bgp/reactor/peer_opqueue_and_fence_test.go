@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/events"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/test/sim"
 )
@@ -184,7 +183,7 @@ func TestReplayFenceLowersOnTimeout(t *testing.T) {
 	dst.armReplayFenceTimerLocked()
 	dst.mu.Unlock()
 	token := dst.initialReplayToken()
-	require.NoError(t, dst.signalAPIReadyContext(context.Background(), plugin.SenderOf(keytest.Default(replayFenceOwner)), token))
+	require.NoError(t, dst.signalAPIReadyContext(context.Background(), plugin.SenderOf(replayFenceOwner), token))
 	require.False(t, dst.initialUpdateOwed.Load())
 	dst.mu.Lock()
 	assert.Nil(t, dst.replayFenceTimer, "normal completion must cancel and clear the replay fence timer")

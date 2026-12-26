@@ -10,7 +10,6 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // registerSessionReadyPlugin registers a throwaway in-tree plugin that declares
@@ -34,7 +33,7 @@ func runningProcess(t *testing.T, s *Server, name, run string) *process.Process 
 	t.Helper()
 	pm := s.procManager.Load()
 	proc := process.NewProcess(plugin.PluginConfig{Name: name, Internal: true, Run: run})
-	require.NoError(t, pm.Add(keytest.Default(name), proc))
+	require.NoError(t, pm.Add(name, proc))
 	return proc
 }
 
@@ -123,12 +122,12 @@ func TestDeclaresSessionReadyResolvesEveryInternalSpelling(t *testing.T) {
 		CompiledPlugin:  declaring,
 		SeparateProcess: true,
 	})
-	require.NoError(t, pm.Add(keytest.Default("separate-alias"), separate))
+	require.NoError(t, pm.Add("separate-alias", separate))
 	foreign := process.NewProcess(plugin.PluginConfig{
 		Name: declaring,
 		Run:  "/usr/local/bin/foreign-reporter",
 	})
-	require.NoError(t, pm.Add(keytest.Default(declaring), foreign))
+	require.NoError(t, pm.Add(declaring, foreign))
 
 	assert.True(t, s.declaresSessionReady("dotted"),
 		"the ze. prefix names an in-tree implementation and must resolve to its registration")

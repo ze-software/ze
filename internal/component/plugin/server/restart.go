@@ -19,12 +19,11 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
-// lateCleanupProcs holds, by the key of the plugin, the stopped processes that
+// lateCleanupProcs holds, by the plugin name, the stopped processes that
 // still owe their runtime cleanup.
-type lateCleanupProcs map[instancekey.Key][]*process.Process
+type lateCleanupProcs map[string][]*process.Process
 
 // restartCleanupGrace bounds how long a restart waits for the runtime cleanup
 // of the process it stopped. That cleanup runs once the process's in-flight
@@ -157,7 +156,7 @@ func (s *Server) rollbackReplacement(proc *process.Process) {
 	s.releaseStoppedProcess(proc)
 }
 
-// lateCleanupRecord holds, by the key of the plugin, every stopped process whose
+// lateCleanupRecord holds, by the plugin name, every stopped process whose
 // runtime cleanup outlived the restart that stopped it. Its zero value is
 // empty and ready. Safe for concurrent use.
 type lateCleanupRecord struct {
@@ -166,16 +165,17 @@ type lateCleanupRecord struct {
 }
 
 // owe records proc as a process whose runtime cleanup has not run yet.
-// Multiple stopped processes for one key are kept so a later process
+// Multiple stopped processes for one name are kept so a later process
 // finishing early cannot clear an earlier predecessor that still owes cleanup.
-// A process whose key states no instance is not recorded, and the log says so.
+// A process with an empty name is not recorded, and the log says so.
 func (r *lateCleanupRecord) owe(proc *process.Process) {
 	if proc == nil {
 		return
 	}
-	key := proc.Key()
-	if err := key.Validate(); err != nil {
-		logger().Warn("the late cleanup of a stopped plugin process is not recorded", "code", diagnostic.CodeDoctorPluginStopped, "error", err)
+	name := proc.Name()
+	if name == "" {
+		logger().Warn("the late cleanup of a stopped plugin process is not recorded",
+			"code", diagnostic.CodeDoctorPluginStopped, "error", "plugin process has no name")
 		return
 	}
 	r.mu.Lock()
@@ -183,21 +183,21 @@ func (r *lateCleanupRecord) owe(proc *process.Process) {
 	if r.procs == nil {
 		r.procs = make(lateCleanupProcs)
 	}
-	if slices.Contains(r.procs[key], proc) {
+	if slices.Contains(r.procs[name], proc) {
 		return
 	}
-	r.procs[key] = append(r.procs[key], proc)
+	r.procs[name] = append(r.procs[name], proc)
 }
 
-// owedWithTransition reports whether any stopped process of key still owes
+// owedWithTransition reports whether any stopped process named name still owes
 // its runtime cleanup and whether this call observed the owed set transition
 // from non-empty to empty. Processes whose cleanup has run since are dropped;
-// the key clears only once every recorded process has finished.
-func (r *lateCleanupRecord) owedWithTransition(key instancekey.Key) (stillOwed, cleared bool) {
+// the name clears only once every recorded process has finished.
+func (r *lateCleanupRecord) owedWithTransition(name string) (stillOwed, cleared bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	list := r.procs[key]
-	// refuse-by-default: guards restartPluginProcess -- a key with no late cleanup recorded owes none, and the restart refuses a key with no instance itself
+	list := r.procs[name]
+	// refuse-by-default: guards restartPluginProcess -- a name with no late cleanup recorded owes none, and the restart refuses an empty name itself
 	if len(list) == 0 {
 		return false, false
 	}
@@ -213,20 +213,20 @@ func (r *lateCleanupRecord) owedWithTransition(key instancekey.Key) (stillOwed, 
 	}
 	if len(kept) > 0 {
 		clear(list[len(kept):])
-		r.procs[key] = kept
+		r.procs[name] = kept
 		return true, false
 	}
-	delete(r.procs, key)
+	delete(r.procs, name)
 	return false, true
 }
 
-// cleanupOwed reports whether any stopped process of key still owes its
+// cleanupOwed reports whether any stopped process named name still owes its
 // runtime cleanup. When the owed set transitions from non-empty to empty, it
 // clears CleanupOwed on the process manager's stop record so the
 // doctor-plugin-stopped report-bus warning refreshes immediately without
 // waiting for a restart or doctor read.
-func (s *Server) cleanupOwed(key instancekey.Key) bool {
-	stillOwed, cleared := s.lateCleanups.owedWithTransition(key)
+func (s *Server) cleanupOwed(name string) bool {
+	stillOwed, cleared := s.lateCleanups.owedWithTransition(name)
 	if !cleared {
 		return stillOwed
 	}
@@ -234,8 +234,8 @@ func (s *Server) cleanupOwed(key instancekey.Key) bool {
 	if pm == nil {
 		return stillOwed
 	}
-	if err := pm.ClearCleanupOwed(key); err != nil {
-		logger().Warn("the stop record of a plugin still says that it owes a cleanup", "code", diagnostic.CodeDoctorPluginStopped, "plugin", key.Name(), "error", err)
+	if err := pm.ClearCleanupOwed(name); err != nil {
+		logger().Warn("the stop record of a plugin still says that it owes a cleanup", "code", diagnostic.CodeDoctorPluginStopped, "plugin", name, "error", err)
 	}
 	return stillOwed
 }
@@ -372,7 +372,7 @@ func (s *Server) clearOpenPolicyOwedForRunning(proc *process.Process) {
 	if pm == nil {
 		return
 	}
-	if pm.Get(proc.Key()) != proc {
+	if pm.Get(proc.Name()) != proc {
 		return
 	}
 	if proc.Stage() < plugin.StageRunning {
@@ -640,7 +640,7 @@ func (s *Server) admitPeerDeclarationReplacement(ctx context.Context, proc *proc
 	if pm == nil {
 		return nil
 	}
-	if pm.Get(proc.Key()) != proc {
+	if pm.Get(proc.Name()) != proc {
 		return nil
 	}
 	if !proc.AdmitPeerDeclarations() {

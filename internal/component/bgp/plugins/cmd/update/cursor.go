@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 var (
@@ -28,17 +27,17 @@ var (
 var cursors sync.Map
 
 // cursorID finds one cursor: the process that sends the commands, and the peer
-// selector they name. process is the zero Key for the commands of the operator,
-// which no process sends. The two parts stay two values, because the name of a
+// selector they name. process is empty for the commands of the operator, which
+// no process sends. The two parts stay two values, because the name of a
 // process may hold any separator.
 type cursorID struct {
-	process instancekey.Key
+	process string
 	peer    string
 }
 
 // clearCursorsOf removes all cursor entries of one process.
 // Called from cleanupProcess when a plugin exits without sending "done".
-func clearCursorsOf(process instancekey.Key) {
+func clearCursorsOf(process string) {
 	cursors.Range(func(key, _ any) bool {
 		if id, ok := key.(cursorID); ok && id.process == process {
 			cursors.Delete(key)
@@ -62,7 +61,7 @@ func handleUpdateCursor(ctx *pluginserver.CommandContext, args []string) (*plugi
 
 	key := cursorID{peer: ctx.PeerSelector()}
 	if ctx.Process != nil {
-		key.process = ctx.Process.Key()
+		key.process = ctx.Process.Name()
 	}
 
 	args = resolveAliases(args)

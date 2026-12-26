@@ -177,7 +177,7 @@ func (s *Server) applyFailurePolicy(proc *process.Process) {
 		return
 	}
 	name := proc.Name()
-	if pm.Get(proc.Key()) != proc {
+	if pm.Get(name) != proc {
 		return
 	}
 
@@ -186,7 +186,7 @@ func (s *Server) applyFailurePolicy(proc *process.Process) {
 	// row whatever ze does next.
 	policy := pluginFailurePolicy(proc)
 	exitStatus := proc.ExitStatus()
-	logRefusedChange("report the crash", proc.Key(), pm.RecordCrash(proc.Key(), exitStatus, policy.String()))
+	logRefusedChange("report the crash", name, pm.RecordCrash(name, exitStatus, policy.String()))
 
 	switch policy {
 	case rpc.FailureRestart:
@@ -240,7 +240,7 @@ func (s *Server) retirePolicyExit(proc *process.Process, policy rpc.FailurePolic
 		return
 	}
 	defer s.txLock.release()
-	controller, err := s.restartControllers.waitFor(s.ctx, proc.Key())
+	controller, err := s.restartControllers.waitFor(s.ctx, name)
 	if err != nil {
 		logger().Warn("plugin exited while ze was stopping, so teardown releases its registrations instead",
 			"plugin", name, "policy", policy.String(), "error", err, "code", diagnostic.CodeDoctorPluginCrashed)
@@ -248,7 +248,7 @@ func (s *Server) retirePolicyExit(proc *process.Process, policy rpc.FailurePolic
 	}
 	defer controller.release()
 	// refuse-by-default: guards applyFailurePolicy -- a pending reload removal owns this plugin until its recovery or acceptance settles
-	if s.removalPendingOf(proc.Key()) {
+	if s.removalPendingOf(name) {
 		return
 	}
 	s.retireEndedGeneration(proc, process.PluginStop{
@@ -276,22 +276,22 @@ func (s *Server) retireRefusedExit(outgoing *process.Process, pm *process.Proces
 	if s.stopUnderWay() {
 		return
 	}
-	key := outgoing.Key()
-	if pm.Get(key) != outgoing {
+	name := outgoing.Name()
+	if pm.Get(name) != outgoing {
 		return
 	}
 	// Snapshot any stop record Restart or an earlier refusal already wrote
-	// (such as StopRespawnLimit) before Remove clears the record of key.
-	stop, hadStop := pm.StopOf(key)
+	// (such as StopRespawnLimit) before Remove clears the record of name.
+	stop, hadStop := pm.StopOf(name)
 	if !hadStop {
-		stop = refusedExitStop(err, exitStatus, s.cleanupOwed(key))
+		stop = refusedExitStop(err, exitStatus, s.cleanupOwed(name))
 	} else if stop.ExitStatus == (process.ProcessExit{}) {
 		stop.ExitStatus = exitStatus
 	}
 	s.retireEndedGeneration(outgoing, stop)
 	if stop.CleanupOwed {
-		if !s.cleanupOwed(key) {
-			logRefusedChange("clear the cleanup that the plugin owes", key, pm.ClearCleanupOwed(key))
+		if !s.cleanupOwed(name) {
+			logRefusedChange("clear the cleanup that the plugin owes", name, pm.ClearCleanupOwed(name))
 		}
 	}
 }
@@ -342,11 +342,11 @@ func (s *Server) retireEndedGeneration(proc *process.Process, stop process.Plugi
 	if pm == nil {
 		return
 	}
-	if pm.Get(proc.Key()) != proc {
+	if pm.Get(proc.Name()) != proc {
 		return
 	}
 	s.rollbackReplacement(proc)
-	recordStop(pm, proc.Key(), stop)
+	recordStop(pm, proc.Name(), stop)
 }
 
 // applyRemovalFailurePolicy settles a pending removal against its actual Bye
@@ -388,11 +388,11 @@ func (s *Server) stopDaemonOnRemovalFailure(proc *process.Process, attempt *plug
 		if pm == nil {
 			return
 		}
-		if pm.Get(proc.Key()) != proc {
+		if pm.Get(proc.Name()) != proc {
 			return
 		}
-		logRefusedChange("report the crash", proc.Key(),
-			pm.RecordCrash(proc.Key(), proc.ExitStatus(), pluginFailurePolicy(proc).String()))
+		logRefusedChange("report the crash", proc.Name(),
+			pm.RecordCrash(proc.Name(), proc.ExitStatus(), pluginFailurePolicy(proc).String()))
 		s.stopDaemonForPlugin(proc.Name(), pluginStopFatalPolicy, "the fatal plugin failed before acknowledging removal")
 	})
 	return true

@@ -13,16 +13,14 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
-	"github.com/ze-software/ze/internal/core/instancekey"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
-func shutdownTestTiers(configs []plugin.PluginConfig) [][]instancekey.Key {
-	keys := make([]instancekey.Key, 0, len(configs))
+func shutdownTestTiers(configs []plugin.PluginConfig) [][]string {
+	names := make([]string, 0, len(configs))
 	for i := range configs {
-		keys = append(keys, configKey(&configs[i]))
+		names = append(names, configs[i].Name)
 	}
-	return [][]instancekey.Key{keys}
+	return [][]string{names}
 }
 
 // Every real process-start API refuses after terminal stop. A refused injected
@@ -44,10 +42,10 @@ func TestOrderedStopRefusesLaterProcessStarts(t *testing.T) {
 	if err := pm.StartWithContext(t.Context()); !errors.Is(err, ErrDaemonStopping) {
 		t.Fatalf("StartWithContext = %v", err)
 	}
-	if err := pm.StartAll(t.Context(), []plugin.PluginConfig{cfg}, nil)[keytest.Default(name)]; !errors.Is(err, ErrDaemonStopping) {
+	if err := pm.StartAll(t.Context(), []plugin.PluginConfig{cfg}, nil)[name]; !errors.Is(err, ErrDaemonStopping) {
 		t.Fatalf("StartAll = %v", err)
 	}
-	if _, err := pm.Restart(keytest.Default(name)); !errors.Is(err, ErrDaemonStopping) {
+	if _, err := pm.Restart(name); !errors.Is(err, ErrDaemonStopping) {
 		t.Fatalf("Respawn = %v", err)
 	}
 	injected := NewProcess(cfg)
@@ -62,7 +60,7 @@ func TestOrderedStopRefusesLaterProcessStarts(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := pm.Add(keytest.Default(name), injected); !errors.Is(err, ErrDaemonStopping) {
+	if err := pm.Add(name, injected); !errors.Is(err, ErrDaemonStopping) {
 		t.Fatalf("AddProcess = %v", err)
 	}
 	select {
@@ -102,7 +100,7 @@ func TestStandaloneStopStillJoinsAReusedManager(t *testing.T) {
 	if err := pm.StartMore([]plugin.PluginConfig{cfg}); err != nil {
 		t.Fatal(err)
 	}
-	proc := pm.Get(keytest.Default(name))
+	proc := pm.Get(name)
 	if proc == nil {
 		t.Fatal("reused manager published no process")
 	}
@@ -125,7 +123,7 @@ func TestLegacyStopCannotCancelAnOrderedOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pm.Stop)
-	provider := pm.Get(keytest.Default(name))
+	provider := pm.Get(name)
 	entered, release, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() {
 		select {
@@ -140,7 +138,7 @@ func TestLegacyStopCannotCancelAnOrderedOwner(t *testing.T) {
 		}
 	})
 	go func() {
-		pm.StopByTier(func(configs []plugin.PluginConfig) [][]instancekey.Key {
+		pm.StopByTier(func(configs []plugin.PluginConfig) [][]string {
 			close(entered)
 			<-release
 			return shutdownTestTiers(configs)
@@ -153,7 +151,7 @@ func TestLegacyStopCannotCancelAnOrderedOwner(t *testing.T) {
 		t.Fatal("ordered owner never reached resolver")
 	}
 	pm.Stop()
-	if _, err := pm.Restart(keytest.Default(name)); !errors.Is(err, ErrDaemonStopping) {
+	if _, err := pm.Restart(name); !errors.Is(err, ErrDaemonStopping) {
 		t.Errorf("Respawn during ordered cleanup = %v", err)
 	}
 	select {
@@ -218,7 +216,7 @@ func TestOrderedStopJoinsUnpublishedExternalStartBeforeProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pm.Stop)
-	providerProc := pm.Get(keytest.Default(provider))
+	providerProc := pm.Get(provider)
 	if providerProc == nil {
 		t.Fatal("provider did not start")
 	}
@@ -241,7 +239,7 @@ func TestOrderedStopJoinsUnpublishedExternalStartBeforeProviders(t *testing.T) {
 		t.Fatal("forked child has no admitted owner")
 	}
 	resolved := false
-	pm.StopByTier(func(configs []plugin.PluginConfig) [][]instancekey.Key {
+	pm.StopByTier(func(configs []plugin.PluginConfig) [][]string {
 		resolved = true
 		if len(configs) != 1 {
 			t.Errorf("sealed snapshot contains %d configs, want provider only", len(configs))
@@ -273,7 +271,7 @@ func TestOrderedStopJoinsUnpublishedExternalStartBeforeProviders(t *testing.T) {
 	case <-time.After(pluginStartBudget):
 		t.Fatal("external owner did not return")
 	}
-	if proc := pm.Get(keytest.Default(starting)); proc != nil {
+	if proc := pm.Get(starting); proc != nil {
 		t.Fatal("rejected external start became a manager slot")
 	}
 	if !shutdownExitRecorded(unpublished) {
@@ -327,7 +325,7 @@ func TestOrderedStopOwnsFailureBeforeAcceptorWake(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Error("failed StartMore did not return through the owner fence")
 		}
-		if proc := pm.Get(keytest.Default(provider)); proc != nil {
+		if proc := pm.Get(provider); proc != nil {
 			select {
 			case <-proc.Done():
 				t.Error("failed StartMore's ordinary Stop canceled the ordered owner's provider")
@@ -451,7 +449,7 @@ func TestOrderedStopJoinsSameTierBeforeSharedDeadline(t *testing.T) {
 	if err := pm.Start(); err != nil {
 		t.Fatal(err)
 	}
-	healthyProc := pm.Get(keytest.Default(healthy))
+	healthyProc := pm.Get(healthy)
 	if healthyProc == nil {
 		t.Fatal("healthy engine was not published")
 	}
@@ -468,8 +466,8 @@ func TestOrderedStopJoinsSameTierBeforeSharedDeadline(t *testing.T) {
 			t.Error("healthy completion waiter did not return")
 		}
 	})
-	late := pm.stopTiers(joins, pm.AllProcesses(), func([]plugin.PluginConfig) [][]instancekey.Key {
-		return [][]instancekey.Key{keytest.Defaults(stuck, healthy)}
+	late := pm.stopTiers(joins, pm.AllProcesses(), func([]plugin.PluginConfig) [][]string {
+		return [][]string{{stuck, healthy}}
 	}, true)
 	select {
 	case beforeExpiry := <-live:
@@ -482,7 +480,7 @@ func TestOrderedStopJoinsSameTierBeforeSharedDeadline(t *testing.T) {
 	if len(late) != 1 {
 		t.Fatalf("late engines = %v, want only %s", late, stuck)
 	}
-	if late[0] != keytest.Default(stuck) {
+	if late[0] != stuck {
 		t.Fatalf("late engine = %v, want %s", late[0], stuck)
 	}
 }

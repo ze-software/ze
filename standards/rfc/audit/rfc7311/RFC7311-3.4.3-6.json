@@ -1,25 +1,25 @@
 {
-  "note": "Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 7311 Section 3.4.3 ('Then, when R1 changes the next hop of a route from R2 to R1, the AIGP TLV value MUST be increased by a non-zero amount.'), forward_aigp.go (aigpIncrement, sourceAIGPLinkMetric, applyFactsAIGP), peer_forward_facts.go (precomputeNextHop), and all four tagged tests. Following the migration from PeerSettings.NextHopMode to ExportPolicyWithNextHop (setExportNextHopSelf / setExportNextHopUnchanged) in TestRFC7311SourceLinkCostReachesRecipient and newAIGPReplayFixture, static next-hop:self and next-hop:unchanged resolve identically through precomputeNextHop and applyEgressNextHopIntent. Q1: TestRFC7311DirectLinkCostNeverWrapsOrDisappears and TestAIGPForwardedMetricsReachFinalWire require direct-link cost 7 to emit exact wire metric 107 with no IGP route and withdraw on absent/zero cost; TestRFC7311SourceLinkCostReachesRecipient verifies source costs 7 and 19 (vs destination cost 43) across general and RS-cached rails plus unchanged-next-hop 100 controls and saturation; TestRFC7311UnknownCostWithdrawsUntilMetricRecovers verifies withdrawal/withholding on unknown/zero cost and exact recovery to 111 when distance 11 becomes known. Q2: omitting the increment, reading destination cost instead of source cost, announcing without a non-zero cost, or modifying AIGP on unchanged next hop all fail exact wire metric, NEXT_HOP, frame count, and withdrawal checks. Q3: unresolved igpcost.Lookup, differing source/destination costs, explicit accepting policies, and source-buffer immutability isolate the rule. Q4: covers direct-link non-zero accumulation, source-link provenance on both rails, zero/missing refusal, and recovery.",
+  "note": "Independent re-audit against RFC 7311 Section 3.4.3 ('Then, when R1 changes the next hop of a route from R2 to R1, the AIGP TLV value MUST be increased by a non-zero amount.'), standards/rfc/short/rfc7311.md, all four tagged test functions across rfc7311_direct_link_test.go, rfc7311_processing_test.go, and rfc7311_source_cost_test.go, and producing code (aigpIncrement, sourceAIGPLinkMetric, applyFactsAIGP). TestRFC7311SourceLinkCostReachesRecipient and TestRFC7311UnknownCostWithdrawsUntilMetricRecovers switched their ForwardUpdatesDirect sender argument from keytest.Default(\"aigp-forwarder\") to single-name \"aigp-forwarder\" with all protocol inputs, NEXT_HOP, AIGP TLV, frame-count, and withdrawal/recovery assertions unchanged. TestRFC7311DirectLinkCostNeverWrapsOrDisappears and TestAIGPForwardedMetricsReachFinalWire require unresolved direct-link cost 7 to emit exact wire metric 107 on next-hop-self and withdraw on absent/zero cost; TestRFC7311SourceLinkCostReachesRecipient verifies source costs 7 and 19 (distinct from destination cost 43) across general and RS-cached rails alongside unchanged-next-hop 100 controls and uint64 saturation; TestRFC7311UnknownCostWithdrawsUntilMetricRecovers proves withdrawal/withholding on unknown or zero cost across both rails and exact recovery to 111 when distance 11 becomes known.",
   "requirement_sha": "34dc4991d650d0ca",
   "tests": {
     "internal/component/bgp/reactor/rfc7311_direct_link_test.go::TestRFC7311DirectLinkCostNeverWrapsOrDisappears": "0e8a71379f820aef",
     "internal/component/bgp/reactor/rfc7311_direct_link_test.go::TestRFC7311DirectLinkCostNeverWrapsOrDisappears#2": "0e8a71379f820aef",
-    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire": "db733f79b286423e",
-    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire#2": "db733f79b286423e",
-    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311SourceLinkCostReachesRecipient": "64dff963889b83dc",
-    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311SourceLinkCostReachesRecipient#2": "64dff963889b83dc",
-    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311UnknownCostWithdrawsUntilMetricRecovers": "64dff963889b83dc",
-    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311UnknownCostWithdrawsUntilMetricRecovers#2": "64dff963889b83dc"
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire": "aed648c13dc9ea04",
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire#2": "aed648c13dc9ea04",
+    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311SourceLinkCostReachesRecipient": "3ba5842adbc13b83",
+    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311SourceLinkCostReachesRecipient#2": "3ba5842adbc13b83",
+    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311UnknownCostWithdrawsUntilMetricRecovers": "3ba5842adbc13b83",
+    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311UnknownCostWithdrawsUntilMetricRecovers#2": "3ba5842adbc13b83"
   },
   "units": {
     "internal/component/bgp/reactor/rfc7311_direct_link_test.go::TestRFC7311DirectLinkCostNeverWrapsOrDisappears": "87a721af24ced4ff",
     "internal/component/bgp/reactor/rfc7311_direct_link_test.go::TestRFC7311DirectLinkCostNeverWrapsOrDisappears#2": "87a721af24ced4ff",
-    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire": "a3e2836b783dfd51",
-    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire#2": "a3e2836b783dfd51",
-    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311SourceLinkCostReachesRecipient": "6a0f8e09de32290d",
-    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311SourceLinkCostReachesRecipient#2": "6a0f8e09de32290d",
-    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311UnknownCostWithdrawsUntilMetricRecovers": "0849f772a28bb914",
-    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311UnknownCostWithdrawsUntilMetricRecovers#2": "0849f772a28bb914"
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire": "6b41f11f5fb8a478",
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire#2": "6b41f11f5fb8a478",
+    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311SourceLinkCostReachesRecipient": "9622b9d139413da6",
+    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311SourceLinkCostReachesRecipient#2": "9622b9d139413da6",
+    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311UnknownCostWithdrawsUntilMetricRecovers": "64d9ef1183a362ef",
+    "internal/component/bgp/reactor/rfc7311_source_cost_test.go::TestRFC7311UnknownCostWithdrawsUntilMetricRecovers#2": "64d9ef1183a362ef"
   },
   "verdict": "enforced"
 }

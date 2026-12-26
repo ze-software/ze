@@ -234,7 +234,7 @@ func (s *Server) judgeReloadWriters(
 			}
 		}
 		for _, cfg := range pm.ConfiguredConfigs() {
-			if pm.Get(plugin.ConfigKey(&cfg)) != nil {
+			if pm.Get(cfg.Name) != nil {
 				continue
 			}
 			reg := registryRow(cfg)
@@ -245,7 +245,7 @@ func (s *Server) judgeReloadWriters(
 				continue
 			}
 			downFIB = append(downFIB, cfg)
-			if _, stopped := pm.StopOf(plugin.ConfigKey(&cfg)); stopped {
+			if _, stopped := pm.StopOf(cfg.Name); stopped {
 				stoppedFIBByKey[fibKeyOfConfig(cfg)] = true
 			}
 		}
@@ -436,12 +436,12 @@ func (s *Server) collectNonFIBRemovedProcesses(pm *process.ProcessManager, remov
 		if s.hasConfiguredPlugin(pluginName) {
 			continue
 		}
-		proc := pm.Get(reloadKey(pluginName))
+		proc := pm.Get(pluginName)
 		if proc != nil {
 			if proc.RegistrationName() != pluginName {
 				continue
 			}
-		} else if pm.RegistrationOf(reloadKey(pluginName)) != pluginName {
+		} else if pm.RegistrationOf(pluginName) != pluginName {
 			continue
 		}
 		if rootRemovalStopsOwner(roots, removedSet, tree) {
@@ -489,7 +489,7 @@ func (s *Server) collectNonFIBAddedPlugins(
 				continue
 			}
 		}
-		if pm != nil && pm.Get(reloadKey(pluginName)) != nil {
+		if pm != nil && pm.Get(pluginName) != nil {
 			continue
 		}
 		seen[pluginName] = true
@@ -662,7 +662,7 @@ func (s *Server) selectReloadAutoLoadWithReasons(
 			}
 			continue
 		}
-		if pm != nil && pm.Get(reloadKey(name)) != nil {
+		if pm != nil && pm.Get(name) != nil {
 			continue
 		}
 		entries = append(entries, AutoLoadedEndpoint{
@@ -765,7 +765,7 @@ func (s *Server) autoLoadForReload(
 	pm := s.procManager.Load()
 	var immediate []AutoLoadedEndpoint
 	for i := range entries {
-		if pm != nil && preflightStopped[entries[i].Config.Name] && pm.Get(plugin.ConfigKey(&entries[i].Config)) != nil {
+		if pm != nil && preflightStopped[entries[i].Config.Name] && pm.Get(entries[i].Config.Name) != nil {
 			deferred = append(deferred, entries[i])
 			continue
 		}

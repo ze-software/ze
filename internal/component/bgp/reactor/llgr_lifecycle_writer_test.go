@@ -22,7 +22,6 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -66,7 +65,7 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 			require.NotNil(t, snapshot)
 			require.NoError(t, snapshot.err)
 			require.Equal(t, owner, snapshot.owner.Name())
-			gr := api.server.ProcessManager().Get(keytest.Default("bgp-gr"))
+			gr := api.server.ProcessManager().Get("bgp-gr")
 			require.NotNil(t, gr)
 			grCommand := func(command string, args ...string) json.RawMessage {
 				t.Helper()

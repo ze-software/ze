@@ -10,7 +10,6 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -18,7 +17,7 @@ import (
 func TestTaggedAnnouncementKeepsOriginalProducerIncarnation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	sender := plugin.SenderOf(keytest.Default("tagged-producer"))
+	sender := plugin.SenderOf("tagged-producer")
 	owner, err := plugin.NewSelectedOwner(sender, ctx.Done(), nil)
 	require.NoError(t, err)
 	owner, err = owner.WithConnection(func(context.Context, rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {

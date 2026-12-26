@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -116,7 +115,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 		if proc == original {
 			return errors.New("restoration used the old process")
 		}
-		if server.ProcessManager().Get(keytest.Default(name)) != proc {
+		if server.ProcessManager().Get(name) != proc {
 			return errors.New("restoration used a superseded process")
 		}
 		if _, err := proc.SelectedOwner(); err != nil {
@@ -151,7 +150,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 		engineOperationMu.Unlock()
 	})
 	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{{Name: name, Run: name, Internal: true}}))
-	original = s.ProcessManager().Get(keytest.Default(name))
+	original = s.ProcessManager().Get(name)
 	require.NotNil(t, original)
 	s.Dispatcher().Registry().Freeze()
 	s.signalStartupComplete()
@@ -192,9 +191,9 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 		locked = true
 		original.Stop()
 		require.NoError(t, original.WaitRuntimeCleanupContext(ctx))
-		require.NoError(t, s.restartPlugin(keytest.Default(name)))
+		require.NoError(t, s.restartPlugin(name))
 		require.Equal(t, int64(0), reconciled.Load(), "the held transaction owns the later rebuild")
-		pending := s.ProcessManager().Get(keytest.Default(name))
+		pending := s.ProcessManager().Get(name)
 		require.NotNil(t, pending)
 		require.Error(t, pending.RequirePeerDeclarations())
 		require.False(t, pending.BeginPostStartupForTest(), "held restoration cannot spend post-startup")
@@ -249,8 +248,8 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 		} else {
 			require.ErrorContains(t, result, rejected.Error())
 		}
-		require.Nil(t, s.ProcessManager().Get(keytest.Default(name)), "failed restoration stops and releases its exact replacement")
-		stopped, recorded := s.ProcessManager().StopOf(keytest.Default(name))
+		require.Nil(t, s.ProcessManager().Get(name), "failed restoration stops and releases its exact replacement")
+		stopped, recorded := s.ProcessManager().StopOf(name)
 		require.True(t, recorded, "doctor must retain the exact restoration failure")
 		require.Equal(t, process.StopRestartFailed, stopped.Cause)
 		require.Contains(t, stopped.Detail, rejected.Error())
@@ -266,7 +265,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 		return
 	}
 	require.NoError(t, result)
-	require.Same(t, replacement, s.ProcessManager().Get(keytest.Default(name)))
+	require.Same(t, replacement, s.ProcessManager().Get(name))
 	select {
 	case generation := <-posts:
 		require.Equal(t, uint64(2), generation)

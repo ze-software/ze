@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -284,7 +283,7 @@ func TestEmitAppliedRejectsChangedCapturedConnectionBothPlacements(t *testing.T)
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			proc := host.ProcessManager().Get(keytest.Default("applied-consumer"))
+			proc := host.ProcessManager().Get("applied-consumer")
 			require.NotNil(t, proc)
 			original := proc.Conn()
 			proc.SetConn(nil)
@@ -343,7 +342,7 @@ func TestEmitAppliedRechecksWholeCapturedPopulationBothPlacements(t *testing.T) 
 					case <-ctx.Done():
 						t.Fatal(ctx.Err())
 					}
-					proc := host.ProcessManager().Get(keytest.Default(retired))
+					proc := host.ProcessManager().Get(retired)
 					require.NotNil(t, proc)
 					expected := "original process stopped"
 					if failure == "process" {
@@ -402,7 +401,7 @@ func TestEmitAppliedBoundsDirectDeadline(t *testing.T) {
 		observed <- time.Until(deadline)
 		return nil
 	})
-	proc := host.ProcessManager().Get(keytest.Default("applied-emitter"))
+	proc := host.ProcessManager().Get("applied-emitter")
 	require.NotNil(t, proc)
 	raw, err := json.Marshal(rpc.EmitEventInput{AwaitApplied: true, DeadlineMS: time.Now().Add(2 * rpc.CancellableRequestTimeout).UnixMilli(), Namespace: appliedEventNamespace, EventType: appliedEventType, Event: "null"})
 	require.NoError(t, err)
@@ -428,7 +427,7 @@ func TestEmitAppliedPreservesMatchingBothPlacements(t *testing.T) {
 		t.Run(map[bool]string{true: "typed", false: "framed"}[typed], func(t *testing.T) {
 			var received atomic.Int32
 			host, owner := newAppliedEmitter(t, typed, false, func(string) error { received.Add(1); return nil }, nil)
-			consumer := host.ProcessManager().Get(keytest.Default("applied-consumer"))
+			consumer := host.ProcessManager().Get("applied-consumer")
 			require.NotNil(t, consumer)
 			host.subscriptions.clearProcess(consumer)
 			host.subscriptions.Add(consumer, &Subscription{Namespace: events.LookupNamespaceID(appliedEventNamespace), EventType: events.LookupEventTypeID(appliedEventType), Direction: events.DirSent})

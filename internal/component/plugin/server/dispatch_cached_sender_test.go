@@ -13,7 +13,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -43,9 +42,9 @@ func TestCachedRailsNameTheProcessAsTheSender(t *testing.T) {
 	require.Len(t, reactor.forwardCalls, 1)
 	forwardSender := reactor.forwardCalls[0].sender
 	assert.False(t, forwardSender.IsOperator(), "a plugin RPC must not carry operator authority")
-	key, ok := forwardSender.Issuer()
+	name, ok := forwardSender.Issuer()
 	require.True(t, ok, "forward-cached must name the calling process")
-	assert.Equal(t, keytest.Default("adj-rib-in"), key)
+	assert.Equal(t, "adj-rib-in", name)
 
 	params, err := json.Marshal(rpc.RelayStoredRouteInput{
 		Destination: "192.0.2.7",
@@ -58,9 +57,9 @@ func TestCachedRailsNameTheProcessAsTheSender(t *testing.T) {
 	require.Len(t, reactor.relayCalls, 1)
 	relaySender := reactor.relayCalls[0].sender
 	assert.False(t, relaySender.IsOperator(), "a plugin RPC must not carry operator authority")
-	key, ok = relaySender.Issuer()
+	name, ok = relaySender.Issuer()
 	require.True(t, ok, "relay-stored-route must name the calling process")
-	assert.Equal(t, keytest.Default("adj-rib-in"), key)
+	assert.Equal(t, "adj-rib-in", name)
 }
 
 // TestRelayStoredRouteFromAnUnnamedCallerStaysUnnamed is the fail-closed half of

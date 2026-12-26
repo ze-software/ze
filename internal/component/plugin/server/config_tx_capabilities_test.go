@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -29,7 +28,7 @@ func seedCapabilities(t *testing.T, s *Server, name string, declared *rpc.Declar
 	caps := capabilitiesFromRPC(declared)
 	caps.PluginName = name
 	require.NoError(t, s.capInjector.AddPluginCapabilities(caps))
-	proc := s.procManager.Load().Get(keytest.Default(name))
+	proc := s.procManager.Load().Get(name)
 	require.NotNil(t, proc)
 	proc.SetCapabilities(caps)
 }
@@ -49,7 +48,7 @@ func peerRoleValues(s *Server) []string {
 // recordedPayloads lists the payloads the "caps" plugin's process record holds.
 func recordedPayloads(t *testing.T, s *Server) []string {
 	t.Helper()
-	proc := s.procManager.Load().Get(keytest.Default("caps"))
+	proc := s.procManager.Load().Get("caps")
 	require.NotNil(t, proc)
 	var payloads []string
 	if caps := proc.Capabilities(); caps != nil {

@@ -20,8 +20,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/core/instancekey"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // VALIDATES: spec-fixit-shutdown-waits-out-a-deadlock AC-1 -- "A daemon with the bgp
@@ -366,10 +364,10 @@ func TestARespawnedPluginStillGetsItsEngineWait(t *testing.T) {
 
 	// The reload-rollback path, run against a manager Stop has already flagged.
 	released.Store(false)
-	_, respawnErr := pm.Restart(keytest.Default("test-stop-respawn-waits"))
+	_, respawnErr := pm.Restart("test-stop-respawn-waits")
 	require.NoError(t, respawnErr)
 	require.Eventually(t, func() bool {
-		proc := pm.Get(keytest.Default("test-stop-respawn-waits"))
+		proc := pm.Get("test-stop-respawn-waits")
 		return proc != nil && proc.Running()
 	}, 5*time.Second, 10*time.Millisecond, "the respawn never produced a running process, so this stop proves nothing")
 
@@ -403,12 +401,12 @@ func TestRespawnJoinsTheProcessItReplaces(t *testing.T) {
 	require.NoError(t, pm.Start())
 	t.Cleanup(pm.Stop)
 
-	first := pm.Get(keytest.Default("test-respawn-join"))
+	first := pm.Get("test-respawn-join")
 	require.NotNil(t, first)
 	require.Eventually(t, func() bool { return !first.Running() }, 5*time.Second, time.Millisecond,
 		"the engine must have returned before the respawn, because that is what a crash looks like")
 
-	_, err := pm.Restart(keytest.Default("test-respawn-join"))
+	_, err := pm.Restart("test-respawn-join")
 	require.NoError(t, err)
 
 	// The respawn has already dropped this process from pm.processes, so this is the
@@ -435,19 +433,19 @@ func TestRespawnRefusedWhileDraining(t *testing.T) {
 	require.NoError(t, pm.Start())
 	t.Cleanup(pm.Stop)
 
-	first := pm.Get(keytest.Default("test-respawn-draining"))
+	first := pm.Get("test-respawn-draining")
 	require.NotNil(t, first)
 	require.Eventually(t, func() bool { return !first.Running() }, 5*time.Second, time.Millisecond)
 
-	second, err := pm.Restart(keytest.Default("test-respawn-draining"))
+	second, err := pm.Restart("test-respawn-draining")
 	require.NoError(t, err, "control: before the drain a crashed plugin is started again")
 	require.Eventually(t, func() bool { return !second.Running() }, 5*time.Second, time.Millisecond)
 
 	pm.RefuseRespawns()
-	third, err := pm.Restart(keytest.Default("test-respawn-draining"))
+	third, err := pm.Restart("test-respawn-draining")
 	require.ErrorIs(t, err, ErrDaemonStopping)
 	assert.Nil(t, third)
-	assert.Same(t, second, pm.Get(keytest.Default("test-respawn-draining")),
+	assert.Same(t, second, pm.Get("test-respawn-draining"),
 		"a refused respawn must leave the exited process in place, so the plugin stays down")
 }
 
@@ -455,7 +453,7 @@ func TestRespawnRefusedWhileDraining(t *testing.T) {
 // leaving live processes and the order of remaining plugins intact.
 //
 // VALIDATES: spec-fib-dummy AC-17 -- Unconfigure drops a removed plugin
-// from ConfiguredKeys, clears its respawn/disable/stopped state, preserves the
+// from ConfiguredNames, clears its respawn/disable/stopped state, preserves the
 // order of remaining configured plugins, and is a no-op when a live process
 // still occupies the name.
 // PREVENTS: a final reload removal leaving a plugin restartable via Respawn, or
@@ -482,18 +480,18 @@ func TestUnconfigureProcess(t *testing.T) {
 	require.NoError(t, pm.Start())
 	t.Cleanup(pm.Stop)
 
-	require.Equal(t, keytest.Defaults(alphaName, betaName, gammaName), pm.ConfiguredKeys())
+	require.Equal(t, []string{alphaName, betaName, gammaName}, pm.ConfiguredNames())
 
 	// A live process registered under the name protects its configured entry.
-	if err := pm.Unconfigure(keytest.Default(betaName)); err != nil {
+	if err := pm.Unconfigure(betaName); err != nil {
 		t.Error(err)
 	}
-	require.Equal(t, keytest.Defaults(alphaName, betaName, gammaName), pm.ConfiguredKeys(),
+	require.Equal(t, []string{alphaName, betaName, gammaName}, pm.ConfiguredNames(),
 		"Unconfigure dropped a name that still has a live process")
-	require.NotNil(t, pm.Get(keytest.Default(betaName)))
+	require.NotNil(t, pm.Get(betaName))
 
-	beta := pm.Get(keytest.Default(betaName))
-	if err := pm.Remove(keytest.Default(betaName)); err != nil {
+	beta := pm.Get(betaName)
+	if err := pm.Remove(betaName); err != nil {
 		t.Error(err)
 	}
 	beta.Stop()
@@ -502,42 +500,42 @@ func TestUnconfigureProcess(t *testing.T) {
 	require.NoError(t, beta.Wait(joinCtx))
 
 	// RemoveProcess alone keeps the name configured until removal is final.
-	require.Equal(t, keytest.Defaults(alphaName, betaName, gammaName), pm.ConfiguredKeys())
+	require.Equal(t, []string{alphaName, betaName, gammaName}, pm.ConfiguredNames())
 
 	pm.mu.Lock()
-	pm.disabled[testKey(betaName)] = true
-	pm.respawnTimes[testKey(betaName)] = []time.Time{time.Now()}
-	pm.totalRespawns[testKey(betaName)] = 3
+	pm.disabled[betaName] = true
+	pm.respawnTimes[betaName] = []time.Time{time.Now()}
+	pm.totalRespawns[betaName] = 3
 	pm.mu.Unlock()
-	if err := pm.RecordStop(keytest.Default(betaName), PluginStop{Cause: StopPolicyExit, Detail: "exited"}); err != nil {
+	if err := pm.RecordStop(betaName, PluginStop{Cause: StopPolicyExit, Detail: "exited"}); err != nil {
 		t.Error(err)
 	}
 
-	if err := pm.Unconfigure(keytest.Default(betaName)); err != nil {
+	if err := pm.Unconfigure(betaName); err != nil {
 		t.Error(err)
 	}
 
-	require.Equal(t, keytest.Defaults(alphaName, gammaName), pm.ConfiguredKeys(),
+	require.Equal(t, []string{alphaName, gammaName}, pm.ConfiguredNames(),
 		"Unconfigure must drop the name and preserve the order of remaining plugins")
-	assert.False(t, pm.IsDisabled(keytest.Default(betaName)))
-	_, down := pm.StopOf(keytest.Default(betaName))
+	assert.False(t, pm.IsDisabled(betaName))
+	_, down := pm.StopOf(betaName)
 	assert.False(t, down)
 	pm.mu.RLock()
-	assert.Empty(t, pm.respawnTimes[testKey(betaName)])
-	assert.Zero(t, pm.totalRespawns[testKey(betaName)])
+	assert.Empty(t, pm.respawnTimes[betaName])
+	assert.Zero(t, pm.totalRespawns[betaName])
 	pm.mu.RUnlock()
 
-	_, respawnErr := pm.Restart(keytest.Default(betaName))
+	_, respawnErr := pm.Restart(betaName)
 	require.ErrorIs(t, respawnErr, ErrProcessNotFound)
 
 	// Calling again on the same name or an unknown name is a safe no-op.
-	if err := pm.Unconfigure(keytest.Default(betaName)); err != nil {
+	if err := pm.Unconfigure(betaName); err != nil {
 		t.Error(err)
 	}
-	if err := pm.Unconfigure(keytest.Default("test-unconfigure-absent")); err != nil {
+	if err := pm.Unconfigure("test-unconfigure-absent"); err != nil {
 		t.Error(err)
 	}
-	require.Equal(t, keytest.Defaults(alphaName, gammaName), pm.ConfiguredKeys())
+	require.Equal(t, []string{alphaName, gammaName}, pm.ConfiguredNames())
 }
 
 // TestRunningProcessesOmitsHandshakingReplacement verifies that the running-only
@@ -557,10 +555,10 @@ func TestRunningProcessesOmitsHandshakingReplacement(t *testing.T) {
 
 	steady := NewProcess(plugin.PluginConfig{Name: "steady", Internal: true, CompiledPlugin: "reg-steady"})
 	steady.SetStage(plugin.StageRunning)
-	require.NoError(t, pm.Add(keytest.Default("steady"), steady))
+	require.NoError(t, pm.Add("steady", steady))
 
 	replacing := NewProcess(plugin.PluginConfig{Name: "replacing", Internal: true, CompiledPlugin: "reg-replacing"})
-	require.NoError(t, pm.Add(keytest.Default("replacing"), replacing))
+	require.NoError(t, pm.Add("replacing", replacing))
 
 	nonRunningStages := []plugin.PluginStage{
 		plugin.StageInit,
@@ -575,18 +573,18 @@ func TestRunningProcessesOmitsHandshakingReplacement(t *testing.T) {
 		replacing.SetStage(stage)
 
 		assert.Len(t, pm.AllProcesses(), 2, "AllProcesses must include process at stage %s", stage)
-		assert.Same(t, replacing, pm.Get(keytest.Default("replacing")), "Get must return process at stage %s", stage)
-		servingAll, err := pm.Serving(instancekey.Default(), "reg-replacing")
+		assert.Same(t, replacing, pm.Get("replacing"), "Get must return process at stage %s", stage)
+		servingAll, err := pm.Serving("reg-replacing")
 		require.NoError(t, err)
 		assert.Same(t, replacing, servingAll, "Serving must return process at stage %s", stage)
 
 		running := pm.RunningProcesses()
 		require.Len(t, running, 1, "RunningProcesses must omit process at stage %s", stage)
 		assert.Same(t, steady, running[0])
-		assert.Nil(t, pm.GetRunning(keytest.Default("replacing")), "GetRunning must return nil at stage %s", stage)
-		assert.Same(t, steady, pm.GetRunning(keytest.Default("steady")))
+		assert.Nil(t, pm.GetRunning("replacing"), "GetRunning must return nil at stage %s", stage)
+		assert.Same(t, steady, pm.GetRunning("steady"))
 
-		servingRunning, err := pm.RunningServing(instancekey.Default(), "reg-replacing")
+		servingRunning, err := pm.RunningServing("reg-replacing")
 		require.ErrorIs(t, err, ErrNoProcessServing,
 			"RunningProcessServing must answer ErrNoProcessServing at stage %s", stage)
 		assert.Nil(t, servingRunning, "RunningProcessServing must return nil at stage %s", stage)
@@ -596,17 +594,17 @@ func TestRunningProcessesOmitsHandshakingReplacement(t *testing.T) {
 
 	running := pm.RunningProcesses()
 	assert.Len(t, running, 2)
-	assert.Same(t, replacing, pm.GetRunning(keytest.Default("replacing")))
-	servingRunning, err := pm.RunningServing(instancekey.Default(), "reg-replacing")
+	assert.Same(t, replacing, pm.GetRunning("replacing"))
+	servingRunning, err := pm.RunningServing("reg-replacing")
 	require.NoError(t, err)
 	assert.Same(t, replacing, servingRunning)
 
-	assert.Nil(t, pm.GetRunning(keytest.Default("missing")))
-	emptyServing, err := pm.RunningServing(instancekey.Default(), "")
+	assert.Nil(t, pm.GetRunning("missing"))
+	emptyServing, err := pm.RunningServing("")
 	require.ErrorIs(t, err, ErrNoProcessServing, "an empty registration name must answer ErrNoProcessServing")
 	assert.Nil(t, emptyServing)
 
-	absentServing, err := pm.RunningServing(instancekey.Default(), "reg-absent")
+	absentServing, err := pm.RunningServing("reg-absent")
 	require.ErrorIs(t, err, ErrNoProcessServing, "a registration no process runs must answer ErrNoProcessServing")
 	assert.Nil(t, absentServing)
 }

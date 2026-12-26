@@ -10,7 +10,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/health"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -86,11 +85,11 @@ func TestStopWithLongDetailStillRaises(t *testing.T) {
 
 	detail := strings.Repeat("handshake refused é ", 200)
 	pm := NewProcessManager([]plugin.PluginConfig{{Name: "long", Internal: true}})
-	if err := pm.RecordStop(keytest.Default("long"), PluginStop{Cause: StopHandshakeFailed, Detail: detail}); err != nil {
+	if err := pm.RecordStop("long", PluginStop{Cause: StopHandshakeFailed, Detail: detail}); err != nil {
 		t.Error(err)
 	}
 
-	stop, down := pm.StopOf(keytest.Default("long"))
+	stop, down := pm.StopOf("long")
 	if !down {
 		t.Fatal("StopOf(long) = not down after RecordStop")
 	}
@@ -132,7 +131,7 @@ func TestCrashAndRelayEventsWithLongTextStillRaise(t *testing.T) {
 
 	long := strings.Repeat("wait: no child processes é ", 100)
 	pm := NewProcessManager([]plugin.PluginConfig{{Name: "p1", Internal: true}})
-	if err := pm.RecordCrash(keytest.Default("p1"), ExitedWith("an unreaped exit: "+long), "ignore"); err != nil {
+	if err := pm.RecordCrash("p1", ExitedWith("an unreaped exit: "+long), "ignore"); err != nil {
 		t.Error(err)
 	}
 	raiseRelayStopped("p1", errors.New(long))
@@ -181,7 +180,7 @@ func TestExitNotRecordedIsNotAnExit(t *testing.T) {
 	}
 
 	pm := NewProcessManager([]plugin.PluginConfig{{Name: "p1", Internal: true}})
-	if err := pm.RecordCrash(keytest.Default("p1"), exit, "ignore"); err != nil {
+	if err := pm.RecordCrash("p1", exit, "ignore"); err != nil {
 		t.Error(err)
 	}
 	crash, ok := raisedError(diagnostic.CodeDoctorPluginCrashed, "p1")

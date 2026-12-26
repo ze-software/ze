@@ -18,7 +18,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -89,7 +88,7 @@ func TestPolicyWithdrawalFollowUsesOriginalDecision(t *testing.T) {
 			peer.state.Store(int32(PeerStateEstablished))
 			r.peers[settings.PeerKey()] = peer
 			server := policyFinalPluginServer(t, r, "bgp-rib", "bgp-adj-rib-in")
-			store := server.ProcessManager().Get(keytest.Default("bgp-adj-rib-in"))
+			store := server.ProcessManager().Get("bgp-adj-rib-in")
 			if store == nil || store.Bridge() == nil || store.Conn() == nil {
 				t.Fatal("real Adj-RIB-In process is not connected")
 			}

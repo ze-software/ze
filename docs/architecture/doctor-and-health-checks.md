@@ -553,7 +553,7 @@ answered in the plugin's process:
 | `container-address-overlap-learned` | 802 | `doctor-container-address-overlap-learned` | warning | a non-`zcn-`, non-`zc-` host interface holding an address inside a configured container network prefix |
 | `container-translation-not-applied` | 803 | `doctor-container-translation-not-applied` | error | a failure building or applying the plugin's `ze_container` or `ze_container6` translation tables |
 | `container-forwarding-disabled` | 804 | `doctor-container-forwarding-disabled` | warning | `net.ipv4.conf.all.forwarding` or `net.ipv6.conf.all.forwarding` set to `0` on Linux while a configured container network uses that family |
-| `container-resolver-empty` | 805 | `doctor-container-resolver-empty` | warning | a started container with neither `name-server` entries nor any non-loopback host resolver address |
+| `container-resolver-empty` | 805 | `doctor-container-resolver-empty` | warning | a started container with neither `name-server` entries nor any non-loopback router DNS server (inherited via `dnssource.Follower`; never reads host `/etc/resolv.conf`) |
 
 `container-port-blocked` judges the committed firewall config (plus the
 firewall component's applied destinations view when a forward-hook term names a
@@ -584,6 +584,12 @@ transient report-bus event code) because the check is read-only on demand.
 <!-- source: internal/core/drift/register.go -- CodeDoctorDataplaneDrift, checkDataplaneDrift -->
 <!-- source: internal/core/drift/drift.go -- CheckAll, Register, RegisterRemoteCollector -->
 <!-- source: internal/component/plugin/server/drift.go -- collectPluginDrift, queryPluginDrift -->
+
+`internal/component/config/system` registers the runtime `dns-no-server` check (`doctor-dns-no-server`), which lists up to 16 waiting names (and counts the rest) when features need DNS resolution with no usable configured or learned server, emitting the `system name-server` / `system dns-source` fix or the 5-line fleet-frozen fix on a managed client and clearing once a usable server is selected. `cmd/ze/hub` registers two logging runtime checks: `log-syslog-pending` (`doctor-log-syslog-pending`) while any remote `system log syslog host` awaits DNS resolution or connection with entries buffered in `system log buffer`, and `log-syslog-restart` (`doctor-log-syslog-restart`) when a live reload changes `system log syslog` targets so running handlers and forked plugins still send to boot-time destinations until `run request restart`. In offline `ze doctor` (no running daemon), reachability probes see only configured `system name-server` entries (plus `--system-name-server` / `ze.system.name-server` overrides) and report hostname targets as `"not checked, no DNS server in the configuration"` (or `"not checked, system name-server <ip> states no source-address"`) rather than unreachable when no usable DNS server is configured.
+<!-- source: internal/component/config/system/dns_no_server.go -- checkDNSNoServer, DNSNoServerDiagnostic -->
+<!-- source: cmd/ze/hub/log_syslog_pending.go -- checkLogSyslogPending, syncSyslogPendingReports -->
+<!-- source: cmd/ze/hub/log_restart_report.go -- checkLogSyslogRestart, reconcileLogSyslogRestartReport -->
+<!-- source: internal/core/diagnostic/doctor_probe.go -- DoctorNoDNSServerReason -->
 
 The system RIB declares `rib-routing-view` through its SDK registration. It
 reports initialization, reconstruction and retained failure with
@@ -2574,11 +2580,9 @@ state behind.
 
 ### Plugin lifecycle checks
 
-The process manager finds a plugin and its records by the network instance and
-the name together. The reports, the log and the fix commands give the name
-alone, because Ze runs every plugin process in the default instance today.
+The process manager finds each plugin and its records by its single plugin
+name.
 <!-- source: internal/component/plugin/process/stopped.go -- recordStoppedLocked, raiseStoppedWarningLocked -->
-<!-- source: internal/component/plugin/instance_key.go -- DefaultKey, ConfigKey -->
 
 Every path that leaves a configured plugin not running records it with the
 process manager (`ProcessManager.RecordStop`): its failure policy
@@ -2602,7 +2606,7 @@ its slot the same way, so a plugin a reload removed while it ran is not
 reported down. Once a reload is accepted, `finishRemovalScope` calls
 `ProcessManager.Unconfigure` for each final removal (and
 `rollbackStartupProcess` drops any process stopped below `StageRunning` during
-a rolled-back reload start), so the removed plugin leaves `ConfiguredKeys`:
+a rolled-back reload start), so the removed plugin leaves `ConfiguredNames`:
 neither `plugin-stopped`, `request plugin restart`, nor its completion offers
 or accepts a plugin the configuration no longer runs. While a reload is still
 in flight (or after a rejected reload recovers its removals), the plugin remains
@@ -2619,7 +2623,7 @@ plugin's OPEN policy are refused until it runs again, while keeping
 `ze request plugin restart <name>` alone as `Fix`. A candidate
 plugin that a refused reload auto-loaded and whose startup failed at any stage
 (below `StageRunning` or during generation readiness) is unconfigured
-immediately without recording a stop, so neither `ConfiguredKeys` nor
+immediately without recording a stop, so neither `ConfiguredNames` nor
 `doctor-plugin-stopped` retains it. `StartMore` replaces
 the config of a plugin added back, so the configured set holds each plugin once.
 External `bus > endpoint` declarations (and their schemas) are read at boot and
@@ -2653,7 +2657,7 @@ raised through `report-issue` (`report.ClearSource` of its name), because only
 the plugin could clear them. A warning reserved by a retained daemon resource
 remains owned by that original resource until its recovery is confirmed.
 <!-- source: internal/component/plugin/process/stopped.go -- RecordStop, ClearStop, ClearStoppedForRunning, SetCleanupOwed, ClearCleanupOwed, StoppedMessage, StoppedFix, DaemonRestartLastResort, RestartCommand, ExitStatus -->
-<!-- source: internal/component/plugin/process/manager.go -- Remove, StartMore, ConfiguredKeys, Unconfigure -->
+<!-- source: internal/component/plugin/process/manager.go -- Remove, StartMore, ConfiguredNames, Unconfigure -->
 <!-- source: internal/component/plugin/server/failure_policy.go -- superviseProcess, applyFailurePolicy -->
 <!-- source: internal/component/plugin/server/startup_autoload.go -- collectProcessesForRemovedConfigPaths, stopCollectedProcesses -->
 <!-- source: internal/component/plugin/server/startup_removal.go -- finishRemovalScope, rollbackStartupProcess -->

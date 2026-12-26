@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -139,7 +138,7 @@ func newInstanceBlockFixture(t *testing.T) *instanceBlockFixture {
 func (f *instanceBlockFixture) running() []string {
 	var names []string
 	for _, name := range []string{instanceListOwner, instanceBlockOwner, instanceFIBWriter} {
-		if proc := f.procManager.Load().Get(keytest.Default(name)); proc != nil && proc.Running() {
+		if proc := f.procManager.Load().Get(name); proc != nil && proc.Running() {
 			names = append(names, name)
 		}
 	}
@@ -218,7 +217,7 @@ func TestFirstInstanceBlockLoadsFIBWriter(t *testing.T) {
 func TestRemovedInstanceBlockOwnerIsRestored(t *testing.T) {
 	f := newInstanceBlockFixture(t)
 	require.NoError(t, f.ReloadConfig(t.Context(), instanceBlockTree(false, "red")))
-	owner := f.procManager.Load().Get(keytest.Default(instanceBlockOwner))
+	owner := f.procManager.Load().Get(instanceBlockOwner)
 	require.NotNil(t, owner)
 
 	attempt := &pluginRemoval{conn: owner.Conn(), done: make(chan struct{})}

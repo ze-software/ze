@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -15,7 +14,7 @@ import (
 // comparable owner identity without a process-name lookup or mutable rebinding.
 func TestSelectedOwnerCapturedReader(t *testing.T) {
 	done := make(chan struct{})
-	owner, err := NewSelectedOwner(SenderOf(keytest.Default("reader-owner")), done, nil)
+	owner, err := NewSelectedOwner(SenderOf("reader-owner"), done, nil)
 	require.NoError(t, err)
 	input := rpc.CurrentSelectionInput{Destination: "192.0.2.7", DestinationSession: 11,
 		Keys: []rpc.CurrentSelectionKey{{Family: "ipv4/unicast", KeyNLRI: []byte{0}, Revision: 13}}}
@@ -48,7 +47,7 @@ func TestSelectedOwnerCapturedReader(t *testing.T) {
 // inside a valid callback; a complete late answer cannot restore authority.
 func TestSelectedOwnerCapturedReaderRejectsLateReply(t *testing.T) {
 	done := make(chan struct{})
-	owner, err := NewSelectedOwner(SenderOf(keytest.Default("late-reader")), done, nil)
+	owner, err := NewSelectedOwner(SenderOf("late-reader"), done, nil)
 	require.NoError(t, err)
 	owner, err = owner.WithCurrentSelection(func(_ context.Context, input rpc.CurrentSelectionInput) (*rpc.CurrentSelectionOutput, error) {
 		close(done)

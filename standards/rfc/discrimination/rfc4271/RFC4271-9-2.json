@@ -25,7 +25,7 @@
     "rid": "RFC4271-9-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_denied_replacement_test.go::TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath",
-    "unit-sha": "e562775c5ad1e45e",
+    "unit-sha": "8007c414f12874bd",
     "claim-sha": "35e021f1e0d5228a",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/reactor_notify.go::enqueueFilteredIngress",

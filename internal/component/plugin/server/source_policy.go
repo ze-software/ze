@@ -12,7 +12,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -32,20 +31,19 @@ type SourcePolicyOwner struct {
 // Observers are excluded. A declared owner without a handler refuses the whole
 // capture before any callback runs, with an operator remedy that needs no
 // lifecycle support: take the peer down around the change. Callers MUST capture before policy publication.
-func (s *Server) CaptureSourcePolicyOwnersOf(keys []instancekey.Key) ([]*SourcePolicyOwner, error) {
+func (s *Server) CaptureSourcePolicyOwnersOf(names []string) ([]*SourcePolicyOwner, error) {
 	pm := s.procManager.Load()
 	if pm == nil {
 		return nil, fmt.Errorf("source-policy: plugin process manager is unavailable")
 	}
-	owners := make([]*SourcePolicyOwner, 0, len(keys))
-	seen := make(map[instancekey.Key]bool, len(keys))
-	for _, key := range keys {
-		if seen[key] {
+	owners := make([]*SourcePolicyOwner, 0, len(names))
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if seen[name] {
 			continue
 		}
-		seen[key] = true
-		name := key.Name()
-		proc := pm.GetRunning(key)
+		seen[name] = true
+		proc := pm.GetRunning(name)
 		if proc == nil {
 			return nil, fmt.Errorf("source-policy owner %s: selected process is unavailable", name)
 		}
@@ -188,7 +186,7 @@ func (owner *SourcePolicyOwner) current() error {
 	if owner.proc == nil {
 		return fmt.Errorf("source-policy owner %s: captured process is missing", owner.name)
 	}
-	if pm.Get(owner.proc.Key()) != owner.proc {
+	if pm.Get(owner.proc.Name()) != owner.proc {
 		return fmt.Errorf("source-policy owner %s: captured process lifetime ended", owner.name)
 	}
 	if owner.conn == nil {

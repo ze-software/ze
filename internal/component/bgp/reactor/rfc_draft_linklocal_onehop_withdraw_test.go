@@ -11,7 +11,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
@@ -94,7 +93,7 @@ func TestDraftLinkLocalOneHopLostNextHopWithdraws(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A suppression return cannot stand in for the required wire withdrawal.
-	_ = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.SenderOf(keytest.Default("aigp-forwarder")))
+	_ = (&reactorAPIAdapter{r: f.r}).ForwardUpdate(sel, id, "aigp-forwarder", plugin.SenderOf("aigp-forwarder"))
 	f.drain(t)
 	frames := aigpSocketBodies(t, f.conn)
 	if len(frames) != 2 {

@@ -13,7 +13,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -42,10 +41,10 @@ func TestRestartWithChangedClaimsRebuildsPeers(t *testing.T) {
 	s.signalStartupComplete()
 	calls, unlocked := insertionListener(t, s)
 	claim.Store(true)
-	require.NoError(t, s.restartPlugin(keytest.Default(name)))
+	require.NoError(t, s.restartPlugin(name))
 	require.Equal(t, int64(1), calls.Load(), "Claims change is peer configuration, even without an insertion")
 	require.Zero(t, unlocked.Load(), "the callback must run under transaction exclusion")
-	require.NoError(t, s.restartPlugin(keytest.Default(name)))
+	require.NoError(t, s.restartPlugin(name))
 	require.Equal(t, int64(1), calls.Load(), "equal runtime metadata rebuilds nothing")
 }
 
@@ -103,10 +102,10 @@ func TestRestartWithChangedDisseminationRebuildsPeers(t *testing.T) {
 	s.signalStartupComplete()
 	calls, unlocked := insertionListener(t, s)
 	declares.Store(true)
-	require.NoError(t, s.restartPlugin(keytest.Default(name)))
+	require.NoError(t, s.restartPlugin(name))
 	require.Equal(t, int64(1), calls.Load(), "the runtime role declaration must rebuild peers")
 	require.Zero(t, unlocked.Load())
-	require.NoError(t, s.restartPlugin(keytest.Default(name)))
+	require.NoError(t, s.restartPlugin(name))
 	require.Equal(t, int64(1), calls.Load(), "unchanged role requirements rebuild nothing")
 }
 
@@ -153,15 +152,15 @@ func TestChangedPeerDeclarationRefusesUnreconciledReplacement(t *testing.T) {
 			}))
 			s.signalStartupComplete()
 			pm := s.procManager.Load()
-			useful := pm.Get(keytest.Default(sibling))
+			useful := pm.Get(sibling)
 			var calls atomic.Int64
 			registry.SetPeerDeclarationsChanged(func() error {
 				calls.Add(1)
 				require.False(t, s.txLock.tryAcquire(), "reconciliation holds config exclusion")
 				if test.duringRebuild {
-					before := pm.Get(keytest.Default(name))
-					require.NoError(t, s.restartPlugin(keytest.Default(name)))
-					require.NotSame(t, before, pm.Get(keytest.Default(name)), "the callback must refuse the latest exact runtime")
+					before := pm.Get(name)
+					require.NoError(t, s.restartPlugin(name))
+					require.NotSame(t, before, pm.Get(name), "the callback must refuse the latest exact runtime")
 				}
 				return errors.New("runtime candidate refused")
 			})
@@ -170,24 +169,24 @@ func TestChangedPeerDeclarationRefusesUnreconciledReplacement(t *testing.T) {
 			if deferred {
 				require.True(t, s.txLock.tryAcquire())
 			}
-			err := s.restartPlugin(keytest.Default(name))
+			err := s.restartPlugin(name)
 			if deferred {
 				require.NoError(t, err)
-				first := pm.Get(keytest.Default(name))
+				first := pm.Get(name)
 				require.NotNil(t, first)
-				require.NoError(t, s.restartPlugin(keytest.Default(name)))
-				require.NotSame(t, first, pm.Get(keytest.Default(name)), "the pending failure must follow its exact successor")
+				require.NoError(t, s.restartPlugin(name))
+				require.NotSame(t, first, pm.Get(name), "the pending failure must follow its exact successor")
 				require.Zero(t, calls.Load())
 				s.txLock.release()
 			} else {
 				require.ErrorContains(t, err, "runtime candidate refused")
 			}
 			require.Equal(t, int64(1), calls.Load())
-			require.Nil(t, pm.Get(keytest.Default(name)), "unreconciled runtime authority must be stopped")
-			stopped, down := pm.StopOf(keytest.Default(name))
+			require.Nil(t, pm.Get(name), "unreconciled runtime authority must be stopped")
+			stopped, down := pm.StopOf(name)
 			require.True(t, down)
 			require.Contains(t, stopped.Detail, "runtime candidate refused")
-			require.Same(t, useful, pm.Get(keytest.Default(sibling)), "the independent process remains useful")
+			require.Same(t, useful, pm.Get(sibling), "the independent process remains useful")
 			require.True(t, s.txLock.tryAcquire(), "refusal releases the transaction")
 			s.txLock.release()
 		})

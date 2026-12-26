@@ -24,7 +24,6 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -233,7 +232,7 @@ func selectedRefreshCleanupSDK(t *testing.T, fixture *selectedWriterFixture, soc
 	case <-work.Done():
 		t.Fatal("refresh cleanup SDK never became ready")
 	}
-	proc := host.ProcessManager().Get(keytest.Default(selectedWriterProcess))
+	proc := host.ProcessManager().Get(selectedWriterProcess)
 	require.NotNil(t, proc)
 	require.Equal(t, !socket, proc.Conn().HasBridge(), "exercise both public transports")
 	fixture.peer.refreshForwardFacts()

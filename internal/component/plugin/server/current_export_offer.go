@@ -9,20 +9,19 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // CurrentExportOfferOwnerOf resolves the exact live authenticated SelectedOwner
-// for the exporting process of key and reports whether it declared
+// for the exporting process named name and reports whether it declared
 // current-export-offer at Stage 1. Call only outside reactor, peer, and socket
 // locks.
-func (s *Server) CurrentExportOfferOwnerOf(key instancekey.Key) (plugin.SelectedOwner, bool, error) {
+func (s *Server) CurrentExportOfferOwnerOf(name string) (plugin.SelectedOwner, bool, error) {
 	manager := s.procManager.Load()
 	if manager == nil {
 		return plugin.SelectedOwner{}, false, errors.New("current-export-offer: process manager is unavailable")
 	}
-	proc := manager.Get(key)
+	proc := manager.Get(name)
 	if proc == nil {
 		return plugin.SelectedOwner{}, false, errors.New("current-export-offer: exporting process is absent or restarting")
 	}
@@ -80,7 +79,7 @@ func (s *Server) exportOfferConnection(owner plugin.SelectedOwner) (*ipc.PluginC
 	if err := owner.Current(); err != nil {
 		return nil, err
 	}
-	key, named := owner.Sender().Issuer()
+	name, named := owner.Sender().Issuer()
 	if !named {
 		return nil, errors.New("current-export-offer: caller is not an exporting process; use the authenticated owner")
 	}
@@ -88,7 +87,7 @@ func (s *Server) exportOfferConnection(owner plugin.SelectedOwner) (*ipc.PluginC
 	if manager == nil {
 		return nil, errors.New("current-export-offer: process manager is unavailable; restart ze before renewing export authority")
 	}
-	proc := manager.Get(key)
+	proc := manager.Get(name)
 	if proc == nil {
 		return nil, errors.New("current-export-offer: exporting process is absent; reconcile from the current process incarnation")
 	}

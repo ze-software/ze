@@ -21,7 +21,6 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -126,7 +125,7 @@ func newOriginCompensationFixture(t *testing.T, typed bool) *originCompensationF
 		testDeliveryPeer(writer.peer.addrString, "", destBus),
 	})
 	startOriginIntakeTestHost(t, ctx, host)
-	f.original = host.ProcessManager().Get(keytest.Default(name))
+	f.original = host.ProcessManager().Get(name)
 	require.NotNil(t, f.original)
 	f.owner, err = f.original.SelectedOwner()
 	require.NoError(t, err)
@@ -209,15 +208,15 @@ func TestOriginIntakeFailureJoinsExactRetainedCandidateCleanup(t *testing.T) {
 						cancel()
 					case "replaced":
 						manager := f.host.ProcessManager()
-						if err := manager.Remove(f.original.Key()); err != nil {
+						if err := manager.Remove(f.original.Name()); err != nil {
 							t.Error(err)
 						}
 						replacement := process.NewProcess(f.original.Config())
-						if err := manager.Add(f.original.Key(), replacement); err != nil {
+						if err := manager.Add(f.original.Name(), replacement); err != nil {
 							t.Errorf("publish actual replacement: %v", err)
 						}
 						t.Cleanup(func() {
-							if err := manager.Remove(f.original.Key()); err != nil {
+							if err := manager.Remove(f.original.Name()); err != nil {
 								t.Error(err)
 							}
 							replacement.Stop()
@@ -330,15 +329,15 @@ func TestOriginIntakeStoppedProviderDoesNotClaimCleanupAcknowledgment(t *testing
 			f := newOriginCompensationFixture(t, typed)
 			f.afterRetain = func(in rpc.OriginIntakeInput) *rpc.UpdateRouteOutput {
 				manager := f.host.ProcessManager()
-				if err := manager.Remove(f.original.Key()); err != nil {
+				if err := manager.Remove(f.original.Name()); err != nil {
 					t.Error(err)
 				}
 				replacement := process.NewProcess(f.original.Config())
-				if err := manager.Add(f.original.Key(), replacement); err != nil {
+				if err := manager.Add(f.original.Name(), replacement); err != nil {
 					t.Errorf("publish replacement: %v", err)
 				}
 				t.Cleanup(func() {
-					if err := manager.Remove(f.original.Key()); err != nil {
+					if err := manager.Remove(f.original.Name()); err != nil {
 						t.Error(err)
 					}
 					replacement.Stop()

@@ -9,7 +9,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -87,6 +86,6 @@ func TestStopKeepsTheEnginesThatMissedTheirGrace(t *testing.T) {
 
 	pm.Stop()
 
-	require.Equal(t, keytest.Defaults("test-cleanup-late-stuck"), pm.LateCleanups(),
+	require.Equal(t, []string{"test-cleanup-late-stuck"}, pm.LateCleanups(),
 		"Stop did not keep exactly the engine that missed its grace")
 }

@@ -85,12 +85,11 @@ func (d *EventDispatcher) policyEventProcess(peer *plugin.PeerInfo, owner plugin
 	if err := owner.Current(); err != nil {
 		return nil, err
 	}
-	key, named := owner.Sender().Issuer()
+	name, named := owner.Sender().Issuer()
 	if !named {
 		return nil, opererr.New("selecting policy event owner is not an authenticated process", "Policy reconciliation requires the current ready process and its explicit peer attachment", "ze request reload")
 	}
-	// The configured owner is a name alone, until spec-vrf-4e-1, Phase 13.
-	if key != plugin.DefaultKey(peer.SelectedOwner) {
+	if name != peer.SelectedOwner {
 		return nil, opererr.New("selecting policy event belongs to another configured owner", "Policy reconciliation requires the current ready process and its explicit peer attachment", "ze request reload")
 	}
 	if peer.DestinationSession == 0 {
@@ -100,7 +99,7 @@ func (d *EventDispatcher) policyEventProcess(peer *plugin.PeerInfo, owner plugin
 	if manager == nil {
 		return nil, opererr.New("selecting policy event process manager is unavailable", "Policy reconciliation requires the current ready process and its explicit peer attachment", "ze request reload")
 	}
-	proc := manager.Get(key)
+	proc := manager.Get(name)
 	if proc == nil {
 		return nil, opererr.New("selecting policy event process has ended", "Policy reconciliation requires the current ready process and its explicit peer attachment", "ze request reload")
 	}

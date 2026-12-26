@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -95,7 +94,7 @@ func TestRestartDuringRetirementNamesTheRetirement(t *testing.T) {
 	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{{Name: name, Internal: true, Encoder: plugin.EncodingJSON}}))
 	s.signalStartupComplete()
 
-	controller, err := s.restartControllers.acquire(keytest.Default(name))
+	controller, err := s.restartControllers.acquire(name)
 	require.NoError(t, err)
 	release := sync.OnceFunc(controller.release)
 	defer release()
@@ -119,7 +118,7 @@ func TestRestartDuringRetirementNamesTheRetirement(t *testing.T) {
 	case <-time.After(failureWait):
 		t.Fatal("the retirement never released the transaction lock")
 	}
-	stop, down := s.ProcessManager().StopOf(keytest.Default(name))
+	stop, down := s.ProcessManager().StopOf(name)
 	require.True(t, down)
 	require.Equal(t, process.StopPolicyExit, stop.Cause)
 	started := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))

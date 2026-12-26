@@ -1103,11 +1103,9 @@ the loaded config's references under that name, and at run time a member
 reaches the process running the plugin whatever its endpoint is called. A
 second endpoint running the same plugin, when the plugin declares filters or
 insertions, is refused at its Stage 1 naming both endpoints: a reference could
-not say which one judges the route. Both the refusal and the lookup stay inside
-one network instance. A reference means the default instance, where Ze runs
-every plugin process today.
+not say which one judges the route.
 <!-- source: internal/component/plugin/process/process.go -- Process.RegistrationName -->
-<!-- source: internal/component/plugin/process/manager.go -- ProcessManager.Serving, ProcessManager.BlocksIn, AmbiguousRegistration -->
+<!-- source: internal/component/plugin/process/manager.go -- ProcessManager.Serving, ProcessManager.Blocks, AmbiguousRegistration -->
 <!-- source: internal/component/plugin/server/startup_driver.go -- runStartupHandshake -->
 <!-- source: internal/component/plugin/server/server.go -- refuseAmbiguousRegistration, CallFilterUpdate -->
 
@@ -1707,7 +1705,7 @@ again.
 
 Every configuration reload (`reloadConfig`), with or without a configuration
 difference, also checks the process manager's stop records
-(`ProcessManager.StoppedKeys`) before taking the no-change fast path or
+(`ProcessManager.StoppedNames`) before taking the no-change fast path or
 building the affected transaction set. Excluding plugins the candidate removes
 (`collectReloadStopProcesses`), plugins already holding a live slot, and
 never-started boot-dropped optional-only plugins (`optionalLeftOut`, which stay
@@ -1723,7 +1721,7 @@ cannot start, the reload is refused as a whole before anything of the candidate
 is applied, raising `doctor-config-reload-refused` with
 `ze request plugin restart <name>` as its fix while leaving the plugin's stop
 record reflecting the current cause.
-<!-- source: internal/component/plugin/process/stopped.go -- (*ProcessManager).StoppedKeys -->
+<!-- source: internal/component/plugin/process/stopped.go -- (*ProcessManager).StoppedNames -->
 <!-- source: internal/component/plugin/server/reload.go -- (*Server).reloadConfig, (*Server).reloadRestartDownNames, (*Server).restartDownPluginsForReload, reloadDownPluginFailure -->
 
 When a configured plugin that validates OPEN messages (`WantsValidateOpen`) and
@@ -1754,12 +1752,9 @@ rejected), or when an ad-hoc session ends (`releaseAdHocRegistrations`).
 <!-- source: internal/component/plugin/doctor/checks_runtime.go -- pluginStoppedRow -->
 
 The process slot, the stop record, the respawn count, the late-cleanup record
-and the restart controller of a plugin are each found by its network instance
-and its name together. Ze runs every plugin process in the default instance
-today, so the name an operator types finds one plugin.
+and the restart controller of a plugin are each found by its single plugin name.
 <!-- source: internal/component/plugin/process/manager.go -- ProcessManager -->
 <!-- source: internal/component/plugin/server/restart.go -- lateCleanupRecord -->
-<!-- source: internal/component/plugin/instance_key.go -- DefaultKey, ConfigKey -->
 
 Each configured plugin has one restart controller through process replacement,
 outgoing cleanup, startup, and result recording. An operator or rollback restart

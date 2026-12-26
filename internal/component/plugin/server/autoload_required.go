@@ -169,8 +169,8 @@ func (s *Server) keepRequiredProcesses(
 
 	stop := make(map[string]bool, len(stopping))
 	for name := range stopping {
-		regName := pm.RegistrationOf(reloadKey(name))
-		if proc := pm.Get(reloadKey(name)); proc != nil {
+		regName := pm.RegistrationOf(name)
+		if proc := pm.Get(name); proc != nil {
 			regName = proc.RegistrationName()
 		}
 		// The writer judgement alone decides a FIB plugin's stop: a displaced

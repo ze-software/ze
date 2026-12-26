@@ -71,14 +71,14 @@ func completePluginRestart(s *Server, completed []string) []Completion {
 	if pm == nil {
 		return nil
 	}
-	keys := pm.ConfiguredKeys()
-	candidates := make([]Completion, 0, len(keys))
-	for _, key := range keys {
+	names := pm.ConfiguredNames()
+	candidates := make([]Completion, 0, len(names))
+	for _, name := range names {
 		help := completionNotRunning
-		if proc := pm.Get(key); proc != nil && proc.Running() {
+		if proc := pm.Get(name); proc != nil && proc.Running() {
 			help = completionRunning
 		}
-		candidates = append(candidates, Completion{Value: key.Name(), ShortHelp: help})
+		candidates = append(candidates, Completion{Value: name, ShortHelp: help})
 	}
 	return candidates
 }
@@ -149,7 +149,7 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 			"plugin startup has not finished wiring runtime supervision yet",
 			"wait for startup to finish, run ze show doctor, then run "+process.RestartCommand(name))), nil
 	}
-	if ctx.Process != nil && ctx.Process.Key() == commandKey(name) {
+	if ctx.Process != nil && ctx.Process.Name() == name {
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" cannot restart itself",
 			"the restart waits until the plugin's calls into ze have ended, and this request is one of them, "+
 				"so it would never end; type the command at the CLI instead",
@@ -173,19 +173,18 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 	if refusal := pluginRestartRefusal(pm, name); refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
-	if ctx.Server.removalPendingOf(commandKey(name)) {
+	if ctx.Server.removalPendingOf(name) {
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" was not restarted: its removal is still pending",
 			"a reload removed it and the removal has not settled (the plugin has not acknowledged it, or putting it back failed), "+
 				"and a restart would replace the process that removal is acting on; a reload retries the removal's recovery",
 			"ze request reload")), nil
 	}
 
-	key := commandKey(name)
 	wasRunning := false
-	if proc := pm.Get(key); proc != nil {
+	if proc := pm.Get(name); proc != nil {
 		wasRunning = proc.Running()
 	}
-	replacement, err := ctx.Server.restartPluginReplacementMode(key, true)
+	replacement, err := ctx.Server.restartPluginReplacementMode(name, true)
 	// Reconciliation may have deferred this exact replacement to release.
 	// The caller MUST join release before reading its restoration outcome.
 	unlock()
@@ -215,7 +214,7 @@ func pluginRestartCompletion(pm *process.ProcessManager, replacement *process.Pr
 	if err := replacement.StartupError(); err != nil {
 		return err
 	}
-	if pm.Get(replacement.Key()) != replacement {
+	if pm.Get(replacement.Name()) != replacement {
 		return errors.New("the replacement process is no longer current")
 	}
 	if !replacement.Running() {
@@ -253,7 +252,7 @@ func pluginRestartFailure(name string, err error) *opererr.Error {
 // pluginRestartRefusal answers why name cannot be restarted, or nil. Only a
 // configured plugin can be: an unknown name is refused rather than guessed.
 func pluginRestartRefusal(pm *process.ProcessManager, name string) *opererr.Error {
-	if !slices.Contains(pm.ConfiguredKeys(), commandKey(name)) {
+	if !slices.Contains(pm.ConfiguredNames(), name) {
 		return opererr.New("plugin "+name+" is not a configured plugin",
 			"only a plugin the configuration or its auto-load started can be restarted",
 			"ze show doctor, which names every configured plugin")

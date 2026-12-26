@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -240,8 +239,8 @@ func failReadyWork(t *testing.T, name string) {
 func assertLeftOut(t *testing.T, pm *process.ProcessManager, names ...string) {
 	t.Helper()
 	for _, name := range names {
-		assert.Nil(t, pm.Get(keytest.Default(name)), "%s must not run", name)
-		stop, recorded := pm.StopOf(keytest.Default(name))
+		assert.Nil(t, pm.Get(name), "%s must not run", name)
+		stop, recorded := pm.StopOf(name)
 		require.True(t, recorded, "%s must carry a stop record for ze doctor", name)
 		assert.Equal(t, process.StopHandshakeFailed, stop.Cause, "%s stop cause", name)
 	}
@@ -250,7 +249,7 @@ func assertLeftOut(t *testing.T, pm *process.ProcessManager, names ...string) {
 func assertRunning(t *testing.T, pm *process.ProcessManager, names ...string) {
 	t.Helper()
 	for _, name := range names {
-		proc := pm.Get(keytest.Default(name))
+		proc := pm.Get(name)
 		require.NotNil(t, proc, "%s must run", name)
 		assert.Equal(t, plugin.StageRunning, proc.Stage(), "%s must complete its handshake", name)
 	}
@@ -280,7 +279,7 @@ func TestBootStartsWithoutAFailedOptionalOnlyPlugin(t *testing.T) {
 
 	assertRunning(t, pm, optOwner, optSibling)
 	assertLeftOut(t, pm, optProvider, optProviderUser)
-	stop, _ := pm.StopOf(keytest.Default(optProviderUser))
+	stop, _ := pm.StopOf(optProviderUser)
 	assert.Contains(t, stop.Detail, optProvider, "the dependent's record names the provider that did not start")
 
 	count, lowest, signals := reactor.totals()
@@ -378,7 +377,7 @@ func TestBootFailsWhenARequiredPluginFails(t *testing.T) {
 			require.Error(t, err, "a required plugin's failure must fail the start")
 			assert.Contains(t, err.Error(), optProvider, "the startup error names the failed plugin")
 			if pm != nil {
-				assert.Nil(t, pm.Get(keytest.Default(optOwner)), "the owner must not run without its required provider")
+				assert.Nil(t, pm.Get(optOwner), "the owner must not run without its required provider")
 			}
 		})
 	}
@@ -582,7 +581,7 @@ func TestReloadNeedingABootDropStartsIt(t *testing.T) {
 			// The supervisor of the generation that reached running clears the
 			// record (superviseProcess), on its own goroutine.
 			assert.Eventually(t, func() bool {
-				_, down := pm.StopOf(keytest.Default(optProvider))
+				_, down := pm.StopOf(optProvider)
 				return !down
 			}, 5*time.Second, 10*time.Millisecond, "a provider that runs carries no stop record")
 			assert.Equal(t, candidate, reactor.GetConfigTree(), "the reload's config runs")
@@ -609,16 +608,16 @@ func TestRefusedReloadKeepsABootDropDown(t *testing.T) {
 			root := tc.root
 			s, pm, reactor, refuse := bootDroppedProvider(t, tc.impliedEndpoint)
 			running := reactor.GetConfigTree()
-			owner := pm.Get(keytest.Default(optOwner))
-			sibling := pm.Get(keytest.Default(optSibling))
+			owner := pm.Get(optOwner)
+			sibling := pm.Get(optSibling)
 
 			require.Error(t, s.ReloadConfig(t.Context(), withRoot(running, root)), "a plugin the reload needs failed, so it is refused")
 			assert.Equal(t, running, reactor.GetConfigTree(), "the running config keeps serving")
-			assert.Same(t, owner, pm.Get(keytest.Default(optOwner)), "the owner is not restarted")
-			assert.Same(t, sibling, pm.Get(keytest.Default(optSibling)), "the sibling is not restarted")
+			assert.Same(t, owner, pm.Get(optOwner), "the owner is not restarted")
+			assert.Same(t, sibling, pm.Get(optSibling), "the sibling is not restarted")
 			assertRunning(t, pm, optOwner, optSibling)
 			assertLeftOut(t, pm, optProvider)
-			assert.Contains(t, pm.ConfiguredKeys(), keytest.Default(optProvider), "the provider stays configured")
+			assert.Contains(t, pm.ConfiguredNames(), optProvider, "the provider stays configured")
 
 			refuse.Store(false)
 			resp := restartByCommand(t, &CommandContext{Server: s}, commandtest.Args("name", optProvider))

@@ -19,7 +19,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -135,9 +134,9 @@ func TestOriginRuntimeDirectRegistryCannotWithdrawSelectedLocal(t *testing.T) {
 					queued := rail == "queued-before-selection"
 					var intake atomic.Bool
 					f := newOriginRuntimeSDKFixtureWithIntake(t, typed, intake.Load)
-					oldProvider := f.host.ProcessManager().Get(keytest.Default(f.name))
+					oldProvider := f.host.ProcessManager().Get(f.name)
 					require.NotNil(t, oldProvider)
-					oldOwner, supported, err := f.host.OriginIntakeOwnerOf(keytest.Default(f.name))
+					oldOwner, supported, err := f.host.OriginIntakeOwnerOf(f.name)
 					require.NoError(t, err)
 					require.False(t, supported)
 					require.NoError(t, oldOwner.Current(), "the original provider must be live, not an unavailable fallback")
@@ -167,9 +166,9 @@ func TestOriginRuntimeDirectRegistryCannotWithdrawSelectedLocal(t *testing.T) {
 					originRuntimeExpectCounts(t, f.writer.api.r.originReceipts, 0, 0, 0, 0)
 					intake.Store(true)
 					f.restartProvider(t)
-					require.NotSame(t, oldProvider, f.host.ProcessManager().Get(keytest.Default(f.name)))
+					require.NotSame(t, oldProvider, f.host.ProcessManager().Get(f.name))
 					require.Error(t, oldOwner.Current())
-					provider, supported, err := f.host.OriginIntakeOwnerOf(keytest.Default(f.name))
+					provider, supported, err := f.host.OriginIntakeOwnerOf(f.name)
 					require.NoError(t, err)
 					require.True(t, supported, "the replacement must complete the real optional SDK handshake")
 					require.NoError(t, provider.Current())

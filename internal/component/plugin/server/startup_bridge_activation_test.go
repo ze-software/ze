@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -144,7 +143,7 @@ func TestStartupBridgeWithoutInitializerJoinsSDKActivation(t *testing.T) {
 	case <-work.Done():
 		t.Fatal("SDK did not consume the actual final ready ACK")
 	}
-	proc := s.ProcessManager().Get(keytest.Default(name))
+	proc := s.ProcessManager().Get(name)
 	require.NotNil(t, proc)
 	require.False(t, proc.Registration().StartedHandler, "the regression must not gain an initializer declaration")
 	bridge := proc.Bridge()
@@ -181,6 +180,6 @@ func TestStartupBridgeWithoutInitializerJoinsSDKActivation(t *testing.T) {
 	require.NoError(t, phaseErr)
 	require.True(t, bridge.Ready())
 	require.Equal(t, int32(1), lookups.Load(), "the activated SDK must answer the useful typed snapshot")
-	require.Same(t, proc, s.ProcessManager().Get(keytest.Default(name)))
+	require.Same(t, proc, s.ProcessManager().Get(name))
 	require.True(t, proc.Running())
 }

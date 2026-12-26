@@ -13,7 +13,6 @@ import (
 	parent "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -131,10 +130,10 @@ func TestSpawnMoreRecordsTheRefusedPluginsDown(t *testing.T) {
 	// A stop record raises a warning on the process-wide report bus, and a
 	// removal clears both.
 	t.Cleanup(func() {
-		if err := pm.Remove(keytest.Default("silent")); err != nil {
+		if err := pm.Remove("silent"); err != nil {
 			t.Error(err)
 		}
-		if err := pm.Remove(keytest.Default("acme-monitor")); err != nil {
+		if err := pm.Remove("acme-monitor"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -145,12 +144,12 @@ func TestSpawnMoreRecordsTheRefusedPluginsDown(t *testing.T) {
 	})
 
 	require.ErrorIs(t, err, cause)
-	stop, down := pm.StopOf(keytest.Default("silent"))
+	stop, down := pm.StopOf("silent")
 	require.True(t, down, "the plugin that did not declare is recorded down")
 	assert.Equal(t, process.StopHandshakeFailed, stop.Cause)
 	assert.Equal(t, cause.Error(), stop.Detail, "the record carries the reason kept from the attempt")
 
-	stop, down = pm.StopOf(keytest.Default("acme-monitor"))
+	stop, down = pm.StopOf("acme-monitor")
 	require.True(t, down, "the held plugin stopped with the refused phase is recorded down")
 	assert.Equal(t, process.StopHandshakeFailed, stop.Cause)
 	assert.Equal(t, declaredPhaseRefusedDetail, stop.Detail)
@@ -181,7 +180,7 @@ func TestFailDeclaredRaisesAStopThatOutlivedItsBound(t *testing.T) {
 	pm := process.NewProcessManager(nil)
 	failures := pm.StartAll(t.Context(), []parent.PluginConfig{{Name: name, Internal: true, Encoder: parent.EncodingJSON}}, nil)
 	require.Empty(t, failures)
-	proc := pm.Get(keytest.Default(name))
+	proc := pm.Get(name)
 	require.NotNil(t, proc)
 	// The engine is released and joined before the registry is restored.
 	t.Cleanup(func() {
@@ -205,5 +204,5 @@ func TestFailDeclaredRaisesAStopThatOutlivedItsBound(t *testing.T) {
 	require.Len(t, events, 1, "the expired stop bound is raised once")
 	assert.Equal(t, name, events[0].Subject)
 	assert.Contains(t, events[0].Message, "had not returned 1s after ze stopped it")
-	assert.Nil(t, pm.Get(keytest.Default(name)), "the manager removed the process after the raise")
+	assert.Nil(t, pm.Get(name), "the manager removed the process after the raise")
 }

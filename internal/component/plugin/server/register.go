@@ -12,7 +12,6 @@ package server
 import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 // serverEventCodes are the report-bus codes the plugin server raises as
@@ -55,13 +54,9 @@ func init() {
 			panic("BUG: plugin server event code registration refused: " + err.Error())
 		}
 	}
-	// The two hooks below give only the name of the process to maps that hold
-	// their entries by it. The maps take the key when a plugin declares its
-	// enrichers and roots per instance (spec-vrf-4e-1, Phase 6).
-	//
 	// A plugin's proxy enrichers and their doctor failures go with its process.
-	RegisterPluginCleanup(func(key instancekey.Key) { unregisterProxyEnrichers(key.Name()) })
+	RegisterPluginCleanup(func(name string) { unregisterProxyEnrichers(name) })
 	// The config roots an external plugin declared stop counting as delivered
 	// when its process ends (external_roots.go).
-	RegisterPluginCleanup(func(key instancekey.Key) { forgetExternalConfigRoots(key.Name()) })
+	RegisterPluginCleanup(func(name string) { forgetExternalConfigRoots(name) })
 }

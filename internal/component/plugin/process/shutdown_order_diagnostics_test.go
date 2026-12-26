@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/report"
 )
 
@@ -86,7 +85,7 @@ func TestResolvedShutdownHasNoOrderFailure(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 	pm := NewProcessManager(nil)
-	pm.StopByTier(func([]plugin.PluginConfig) [][]instancekey.Key { return nil })
+	pm.StopByTier(func([]plugin.PluginConfig) [][]string { return nil })
 	if failure := pm.ShutdownOrderFailure(); failure != nil {
 		t.Fatal(failure)
 	}

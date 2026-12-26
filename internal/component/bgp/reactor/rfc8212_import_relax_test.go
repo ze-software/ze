@@ -19,7 +19,6 @@ import (
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -451,7 +450,7 @@ func TestRFC8212RelaxRefreshFailureOnDownSessionPurges(t *testing.T) {
 	rib.mu.Lock()
 	rib.peer = fx.peer
 	rib.mu.Unlock()
-	process := fx.r.api.ProcessManager().Get(keytest.Default(name))
+	process := fx.r.api.ProcessManager().Get(name)
 	require.NotNil(t, process)
 	lowEventually(t, process.Bridge().HasExecuteCommand, "purge-stale callback published")
 

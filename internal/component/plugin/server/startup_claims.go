@@ -162,8 +162,7 @@ func (s *Server) prospectivePlugins() []prospectivePlugin {
 // which is what makes the answer available before the claimant has started.
 func (s *Server) claimsForPlugin(pp prospectivePlugin) []string {
 	if pm := s.procManager.Load(); pm != nil {
-		// The default instance, until the claims are by pair (spec-vrf-4e-1, Phase 4).
-		if proc := pm.Get(plugin.DefaultKey(pp.process)); proc != nil {
+		if proc := pm.Get(pp.process); proc != nil {
 			if reg := proc.Registration(); reg != nil && len(reg.Claims) > 0 {
 				return reg.Claims
 			}
@@ -287,8 +286,7 @@ func (s *Server) unbackedClaims() []string {
 			if pm == nil {
 				break
 			}
-			// The default instance, until the claims are by pair (spec-vrf-4e-1, Phase 4).
-			proc := pm.Get(plugin.DefaultKey(claimant))
+			proc := pm.Get(claimant)
 			if proc != nil && proc.Running() && proc.Stage() >= plugin.StageRunning {
 				backed = true
 				break

@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/syncutil"
@@ -60,10 +59,10 @@ func (pm *ProcessManager) ShutdownOrderFailure() *opererr.Error {
 
 // startProcess admits a generation before Start. Failure cleanup is mandatory
 // even when no terminal owner exists yet: Start may have forked a real child.
-// It refuses a config whose key states no instance, before anything starts.
+// It refuses a config with an empty name before anything starts.
 func (pm *ProcessManager) startProcess(cfg plugin.PluginConfig, environment []string) error {
-	if err := configKey(&cfg).Validate(); err != nil {
-		return err
+	if cfg.Name == "" {
+		return ErrEmptyPluginName
 	}
 	pm.mu.Lock()
 	if pm.shutdown.Load() != nil {
@@ -101,21 +100,21 @@ func (pm *ProcessManager) admitSpawnLocked(cfg plugin.PluginConfig) *Process {
 	return proc
 }
 
-// startAdmitted starts proc and publishes it under its key. The key states an
-// instance: startProcess and Restart refused any other before the admission.
+// startAdmitted starts proc and publishes it under its name. The name is
+// non-empty: startProcess and Restart refused an empty name before admission.
 func (pm *ProcessManager) startAdmitted(proc *Process, ctx context.Context) error {
 	if err := proc.StartWithContext(ctx); err != nil {
 		pm.retireRejectedStart(proc)
 		return err
 	}
-	key := proc.Key()
+	name := proc.Name()
 	pm.mu.Lock()
 	if pm.shutdown.Load() != nil {
 		pm.mu.Unlock()
 		pm.retireRejectedStart(proc)
 		return ErrDaemonStopping
 	}
-	pm.processes[key] = proc
+	pm.processes[name] = proc
 	delete(pm.starting, proc)
 	pm.mu.Unlock()
 	return nil
@@ -146,8 +145,8 @@ func (pm *ProcessManager) retireRejectedStart(proc *Process) {
 // joinUnpublished runs after stop ownership has fenced admission and stopped the
 // acceptor. No Add can now race this wait. Never cancel a Process under mu:
 // Start holds its own lock while connecting back; let that call finish first.
-// It answers the key of each process that did not end in time.
-func (pm *ProcessManager) joinUnpublished(ctx context.Context) []instancekey.Key {
+// It answers the name of each process that did not end in time.
+func (pm *ProcessManager) joinUnpublished(ctx context.Context) []string {
 	spawnErr := syncutil.WaitGroupWait(ctx, &pm.spawns)
 	pm.mu.RLock()
 	owners := make([]*Process, 0, len(pm.starting))
@@ -155,16 +154,16 @@ func (pm *ProcessManager) joinUnpublished(ctx context.Context) []instancekey.Key
 		owners = append(owners, proc)
 	}
 	pm.mu.RUnlock()
-	var late []instancekey.Key
+	var late []string
 	for _, proc := range owners {
 		if spawnErr != nil {
-			late = append(late, proc.Key())
+			late = append(late, proc.Name())
 			continue
 		}
 		// These are failed owners retained after a prior join timeout; all Start
 		// calls have returned, so Process.Wait cannot race goroutine admission.
 		if err := proc.Wait(ctx); err != nil {
-			late = append(late, proc.Key())
+			late = append(late, proc.Name())
 			continue
 		}
 		pm.mu.Lock()
@@ -177,39 +176,39 @@ func (pm *ProcessManager) joinUnpublished(ctx context.Context) []instancekey.Key
 // stopTiers signals a whole tier before joining its engines. Every tier
 // shares one deadline, and every remaining tier is signaled after expiry.
 // Ordered stop waits for real external process exit, not its no-op WaitEngine.
-// It answers the key of each process that did not end in time.
-func (pm *ProcessManager) stopTiers(ctx context.Context, processes []*Process, order func([]plugin.PluginConfig) [][]instancekey.Key, terminal bool) []instancekey.Key {
+// It answers the name of each process that did not end in time.
+func (pm *ProcessManager) stopTiers(ctx context.Context, processes []*Process, order func([]plugin.PluginConfig) [][]string, terminal bool) []string {
 	configs := make([]plugin.PluginConfig, 0, len(processes))
-	byKey := make(map[instancekey.Key]*Process, len(processes))
-	keys := make([]instancekey.Key, 0, len(processes))
+	byName := make(map[string]*Process, len(processes))
+	names := make([]string, 0, len(processes))
 	for _, proc := range processes {
 		configs = append(configs, proc.Config())
-		byKey[proc.Key()] = proc
-		keys = append(keys, proc.Key())
+		byName[proc.Name()] = proc
+		names = append(names, proc.Name())
 	}
-	var tiers [][]instancekey.Key
+	var tiers [][]string
 	if order != nil {
 		tiers = order(configs)
 	}
 	if len(tiers) == 0 {
-		tiers = [][]instancekey.Key{keys}
+		tiers = [][]string{names}
 	}
-	var late []instancekey.Key
+	var late []string
 	for _, tier := range slices.Backward(tiers) {
-		for _, key := range tier {
-			byKey[key].Stop()
+		for _, name := range tier {
+			byName[name].Stop()
 		}
 		// One join per process lifetime, concurrent within this tier. A stuck
 		// peer must not spend every other peer's opportunity to join before
 		// the shared deadline. Providers still wait for this complete tier.
 		var joined sync.WaitGroup
 		var lateMu sync.Mutex
-		for _, key := range tier {
-			proc := byKey[key]
+		for _, name := range tier {
+			proc := byName[name]
 			joined.Go(func() {
 				if err := waitShutdownProcess(ctx, proc, terminal); err != nil {
 					lateMu.Lock()
-					late = append(late, proc.Key())
+					late = append(late, proc.Name())
 					lateMu.Unlock()
 				}
 			})
@@ -247,16 +246,4 @@ func waitShutdownProcess(ctx context.Context, proc *Process, terminal bool) erro
 		}
 	}
 	return nil
-}
-
-// keyNames answers the names of keys, and nil for none.
-func keyNames(keys []instancekey.Key) []string {
-	if keys == nil {
-		return nil
-	}
-	names := make([]string, 0, len(keys))
-	for _, key := range keys {
-		names = append(names, key.Name())
-	}
-	return names
 }

@@ -1,12 +1,10 @@
 // Design: docs/architecture/api/architecture.md -- who issued a command
 // Related: server/command.go -- CommandContext.Sender, set by every dispatch path
 // Related: ../bgp/reactor/send_permission.go -- the guard that reads it
-// Related: instance_key.go -- DefaultKey, for a process named by its name alone
 
 package plugin
 
 import (
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -30,15 +28,14 @@ const (
 // authority to any dispatch path that forgot to say who it was, so a guard MUST
 // refuse a Sender whose IsSet reports false (ai/rules/evidence.md).
 //
-// The private kind says which issuer it is, and key names the process of a
-// process sender: two copies of one plugin in two network instances are two
-// issuers. The two private destination fields only narrow a request; they never
-// change its issuer. Constructors establish both-or-none destination validity.
-// The zero value still names nobody and cannot acquire operator authority by
-// omission. A Sender is comparable.
+// The private kind says which issuer it is, and name holds the process name of
+// a process sender. The two private destination fields only narrow a request;
+// they never change its issuer. Constructors establish both-or-none destination
+// validity. The zero value still names nobody and cannot acquire operator
+// authority by omission. A Sender is comparable.
 type Sender struct {
 	kind               issuerKind
-	key                instancekey.Key
+	name               string
 	destinationOwner   uint64
 	destinationSession uint64
 }
@@ -63,20 +60,19 @@ func EngineSender() Sender {
 	return Sender{kind: issuerEngine}
 }
 
-// SenderOf is the sender of a command the attached process of key issued.
+// SenderOf is the sender of a command the attached process name issued.
 //
-// A key that states no instance, or that holds the reserved operator name,
-// yields the zero Sender. A process the caller cannot name is the omission this
-// type exists to catch, and a guard refuses the result rather than reading it
-// as the operator.
-func SenderOf(key instancekey.Key) Sender {
-	if key.Validate() != nil {
+// An empty name, or the reserved operator name, yields the zero Sender. A
+// process the caller cannot name is the omission this type exists to catch, and
+// a guard refuses the result rather than reading it as the operator.
+func SenderOf(name string) Sender {
+	if name == "" {
 		return Sender{}
 	}
-	if key.Name() == operatorName {
+	if name == operatorName {
 		return Sender{}
 	}
-	return Sender{kind: issuerProcess, key: key}
+	return Sender{kind: issuerProcess, name: name}
 }
 
 // IsSet reports whether anything said who issued the command.
@@ -89,12 +85,12 @@ func (s Sender) IsOperator() bool {
 	return s.kind == issuerOperator
 }
 
-// Issuer returns the key of the attached process that issued the command. The
+// Issuer returns the name of the attached process that issued the command. The
 // second result is false when the operator or the engine issued it, and when
 // nothing said who did, so a caller that needs a process handles every miss in
 // one branch.
-func (s Sender) Issuer() (instancekey.Key, bool) {
-	return s.key, s.kind == issuerProcess
+func (s Sender) Issuer() (string, bool) {
+	return s.name, s.kind == issuerProcess
 }
 
 // String names the sender for a log line, an error, or a metric label. The
@@ -109,7 +105,7 @@ func (s Sender) String() string {
 	case issuerEngine:
 		return "engine"
 	case issuerProcess:
-		return s.key.Name()
+		return s.name
 	}
 	return "unset"
 }
@@ -150,9 +146,9 @@ func (s Sender) Destination() (owner, session uint64) {
 }
 
 // SameIssuer compares authenticated identity only: the kind of the issuer, and
-// for a process its key. A destination restriction cannot create another
+// for a process its name. A destination restriction cannot create another
 // producer or change an accepted entry's original owner. It does not compare
 // Process incarnations; SelectedOwner owns that contract.
 func (s Sender) SameIssuer(other Sender) bool {
-	return s.kind == other.kind && s.key == other.key
+	return s.kind == other.kind && s.name == other.name
 }

@@ -11,7 +11,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -35,9 +34,9 @@ func TestExternalReplayFenceCurrentProcessLifetime(t *testing.T) {
 	original := process.NewProcess(plugin.PluginConfig{Name: name, Run: "/third-party/fence-advertiser"})
 	original.SetRunning(true)
 	original.SetRegistration(registrationFromRPC(&declaration))
-	require.NoError(t, manager.Add(keytest.Default(name), original))
+	require.NoError(t, manager.Add(name, original))
 	require.True(t, registry.FencesLiveForwards(name), "the current external declaration must raise the fence")
-	if err := manager.Remove(keytest.Default(name)); err != nil {
+	if err := manager.Remove(name); err != nil {
 		t.Error(err)
 	}
 	original.Stop()
@@ -46,7 +45,7 @@ func TestExternalReplayFenceCurrentProcessLifetime(t *testing.T) {
 	replacement := process.NewProcess(plugin.PluginConfig{Name: name, Run: "/third-party/without-fence"})
 	replacement.SetRunning(true)
 	replacement.SetRegistration(&plugin.PluginRegistration{Done: true, SignalsSessionReady: true})
-	require.NoError(t, manager.Add(keytest.Default(name), replacement))
+	require.NoError(t, manager.Add(name, replacement))
 	require.False(t, registry.FencesLiveForwards(name), "an external binary must not borrow a same-named compiled default")
 	host.Stop()
 	require.False(t, host.declaresReplayFence(name), "the stopped server must expose no remaining fence declaration")
@@ -69,7 +68,7 @@ func TestRuntimeReplayFencePreservesCompiledAliasDefault(t *testing.T) {
 	proc := process.NewProcess(plugin.PluginConfig{Name: "compiled-alias", Run: "ze." + implementation, Internal: true})
 	proc.SetRunning(true)
 	proc.SetRegistration(&plugin.PluginRegistration{Done: true})
-	require.NoError(t, manager.Add(proc.Key(), proc))
+	require.NoError(t, manager.Add(proc.Name(), proc))
 	require.True(t, registry.FencesLiveForwards(proc.Name()))
 	proc.SetRunning(false)
 	require.False(t, registry.FencesLiveForwards(proc.Name()), "a dead runner's metadata cannot hold a new session")

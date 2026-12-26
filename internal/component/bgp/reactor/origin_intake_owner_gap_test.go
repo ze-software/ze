@@ -18,7 +18,6 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -60,7 +59,7 @@ func newOriginOwnerGapFixture(t *testing.T, intake bool) (*selectedWriterFixture
 	})
 	startOriginIntakeTestHost(t, ctx, host)
 	require.NoError(t, host.WaitForStartupComplete(ctx))
-	original := host.ProcessManager().Get(keytest.Default(name))
+	original := host.ProcessManager().Get(name)
 	require.NotNil(t, original)
 	t.Cleanup(func() {
 		cancel()
@@ -107,16 +106,16 @@ func TestOriginIntakeConfiguredOwnerGapRefusesDirectOutput(t *testing.T) {
 			require.Equal(t, int32(1), callbacks.Load())
 			require.Empty(t, f.conn.written())
 			manager := f.api.r.api.ProcessManager()
-			original := manager.Get(keytest.Default(name))
+			original := manager.Get(name)
 			require.NotNil(t, original)
-			if err := manager.Remove(keytest.Default(name)); err != nil {
+			if err := manager.Remove(name); err != nil {
 				t.Error(err)
 			}
 			if gap == "pre-stage1" {
 				replacement := process.NewProcess(original.Config())
-				require.NoError(t, manager.Add(keytest.Default(name), replacement))
+				require.NoError(t, manager.Add(name, replacement))
 				t.Cleanup(func() {
-					if err := manager.Remove(keytest.Default(name)); err != nil {
+					if err := manager.Remove(name); err != nil {
 						t.Error(err)
 					}
 					replacement.Stop()

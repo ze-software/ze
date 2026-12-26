@@ -875,7 +875,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		item.exportGeneration = facts.exportGeneration
 		item.scopeGeneration = scopeGen
 		if facts.rsRelaySend {
-			item.aigpOrigin = announceOrigin(plugin.SenderOf(facts.rsRelaySendKey))
+			item.aigpOrigin = announceOrigin(plugin.SenderOf(facts.rsRelaySendName))
 		}
 		item.aigpRevision = metricRevision
 		item.aigpCostWithheld = aigpCostWithheld

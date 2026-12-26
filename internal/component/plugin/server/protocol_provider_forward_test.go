@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -418,7 +417,7 @@ func TestProviderHiddenRPCRefusedWhenTyped(t *testing.T) {
 		assert.Empty(t, target.received(), "the plugin is never asked for a typed hidden command")
 
 		caller := &CommandContext{
-			Username: internalPluginIdentity("caller-plugin"), Sender: plugin.SenderOf(keytest.Default("caller-plugin")),
+			Username: internalPluginIdentity("caller-plugin"), Sender: plugin.SenderOf("caller-plugin"),
 			RendersResidualChain: true,
 		}
 		resp, err = d.Dispatch(caller, forwardPluginRPC)
@@ -540,7 +539,7 @@ func TestInternalOnlyCommandRefusedForOperatorAndAllowedForPlugins(t *testing.T)
 		// Plugin process dispatch (Sender: SenderOf) succeeds.
 		pluginCtx := &CommandContext{
 			Username: internalPluginIdentity("bgp-bmp"),
-			Sender:   plugin.SenderOf(keytest.Default("bgp-bmp")),
+			Sender:   plugin.SenderOf("bgp-bmp"),
 		}
 		resp, err = d.Dispatch(pluginCtx, builtinPlumbing)
 		require.NoError(t, err)
@@ -575,7 +574,7 @@ func TestInternalOnlyCommandRefusedForOperatorAndAllowedForPlugins(t *testing.T)
 		// Plugin process dispatch succeeds.
 		pluginCtx := &CommandContext{
 			Username: internalPluginIdentity("bgp-bmp"),
-			Sender:   plugin.SenderOf(keytest.Default("bgp-bmp")),
+			Sender:   plugin.SenderOf("bgp-bmp"),
 		}
 		resp, err = d.Dispatch(pluginCtx, pluginPlumbing)
 		require.NoError(t, err)

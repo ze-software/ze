@@ -39,7 +39,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
@@ -417,7 +416,7 @@ func legacyV4NextHopsSince(t *testing.T, peer *lowLivePeer, from int, wantNLRI [
 
 func waitAdjRIBInApplied(t *testing.T, source *Peer) {
 	t.Helper()
-	proc := source.reactor.api.ProcessManager().Get(keytest.Default(selectedFlipAdjRIBIn))
+	proc := source.reactor.api.ProcessManager().Get(selectedFlipAdjRIBIn)
 	require.NotNil(t, proc)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

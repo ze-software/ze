@@ -26,7 +26,6 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -333,7 +332,7 @@ func departedRIBLab(t *testing.T, name string, rib *departedRIB) (*asChangeLab, 
 		CLIHandler: func([]string) int { return 0 },
 	}))
 	lab := dynamicASChangeLab(t, name)
-	process := lab.r.api.ProcessManager().Get(keytest.Default(name))
+	process := lab.r.api.ProcessManager().Get(name)
 	require.NotNil(t, process)
 	require.NotNil(t, process.Bridge())
 	lowEventually(t, process.Bridge().HasExecuteCommand, "purge-stale callback published")

@@ -19,7 +19,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -138,14 +137,14 @@ func TestOpenPolicyOwedAfterValidatorRetired(t *testing.T) {
 	}))
 
 	// Path 1: full retire through rollbackReplacement (removes slot + releases registrations).
-	retiredProc := spawner.pm.Get(keytest.Default(retiredName))
+	retiredProc := spawner.pm.Get(retiredName)
 	require.NotNil(t, retiredProc)
 	s.rollbackReplacement(retiredProc)
-	if err := spawner.pm.RecordStop(keytest.Default(retiredName), process.PluginStop{Cause: process.StopRestartFailed, Detail: "simulated retire"}); err != nil {
+	if err := spawner.pm.RecordStop(retiredName, process.PluginStop{Cause: process.StopRestartFailed, Detail: "simulated retire"}); err != nil {
 		t.Error(err)
 	}
 
-	assert.Nil(t, spawner.pm.Get(keytest.Default(retiredName)), "retired validator slot must be empty")
+	assert.Nil(t, spawner.pm.Get(retiredName), "retired validator slot must be empty")
 	assert.True(t, s.openPolicyOwed.owed(retiredName), "retired validator must be recorded in openPolicyOwed")
 	assert.True(t, hasInjectedRoleCap(s.GetPluginCapabilitiesForSelectors(openPolicyPeerA), retiredName, 0x00),
 		"per-peer Role capability must remain injected after retire (RFC 9234 S4.1)")
@@ -157,7 +156,7 @@ func TestOpenPolicyOwedAfterValidatorRetired(t *testing.T) {
 	// Path 2: ignore exit through applyFailurePolicy.
 	close(crashIgnored)
 	require.Eventually(t, func() bool {
-		_, down := spawner.pm.StopOf(keytest.Default(ignoredName))
+		_, down := spawner.pm.StopOf(ignoredName)
 		return down
 	}, openPolicyTestWait, openPolicyTestPoll, "ignored validator exit must record stopped")
 
@@ -207,7 +206,7 @@ func TestOpenPolicyOwedDuringRestartWindow(t *testing.T) {
 		{Name: name, Internal: true, Encoder: plugin.EncodingJSON},
 	}))
 
-	oldProc := spawner.pm.Get(keytest.Default(name))
+	oldProc := spawner.pm.Get(name)
 	require.NotNil(t, oldProc)
 
 	// Simulate the restart window: stop old generation and release its
@@ -266,14 +265,14 @@ func TestOpenPolicyClearedWhenValidatorRuns(t *testing.T) {
 	// Generation 1 exits under failure-policy ignore.
 	close(crash)
 	require.Eventually(t, func() bool {
-		_, down := spawner.pm.StopOf(keytest.Default(name))
+		_, down := spawner.pm.StopOf(name)
 		return down
 	}, openPolicyTestWait, openPolicyTestPoll, "validator must record stopped on ignore exit")
 	require.True(t, s.openPolicyOwed.owed(name), "openPolicyOwed must be set while validator is down")
 
 	// Restart generation 2 through the real restart path.
 	require.NoError(t, s.txLock.acquire(t.Context()))
-	replacement, err := s.restartPluginReplacement(keytest.Default(name))
+	replacement, err := s.restartPluginReplacement(name)
 	s.txLock.release()
 	require.NoError(t, err)
 	require.NotNil(t, replacement)
@@ -338,10 +337,10 @@ func TestOpenPolicyClearedWhenReloadRemovesPlugin(t *testing.T) {
 	}))
 
 	// Retire the validator so it is processless, configured, down, and owes OPEN policy.
-	proc := spawner.pm.Get(keytest.Default(valName))
+	proc := spawner.pm.Get(valName)
 	require.NotNil(t, proc)
 	s.rollbackReplacement(proc)
-	if err := spawner.pm.RecordStop(keytest.Default(valName), process.PluginStop{Cause: process.StopPolicyExit, Policy: "ignore"}); err != nil {
+	if err := spawner.pm.RecordStop(valName, process.PluginStop{Cause: process.StopPolicyExit, Policy: "ignore"}); err != nil {
 		t.Error(err)
 	}
 	require.True(t, s.openPolicyOwed.owed(valName))
@@ -359,9 +358,9 @@ func TestOpenPolicyClearedWhenReloadRemovesPlugin(t *testing.T) {
 
 	// After rejection, owed record, kept capabilities, and stop record MUST survive
 	// and the already-down plugin must not be silently resurrected by rollback.
-	assert.Contains(t, spawner.pm.ConfiguredKeys(), keytest.Default(valName), "rejected reload must keep removed down plugin configured")
-	assert.Nil(t, spawner.pm.Get(keytest.Default(valName)), "rejected reload must not silently resurrect an already-down plugin")
-	_, stillDownAfterReject := spawner.pm.StopOf(keytest.Default(valName))
+	assert.Contains(t, spawner.pm.ConfiguredNames(), valName, "rejected reload must keep removed down plugin configured")
+	assert.Nil(t, spawner.pm.Get(valName), "rejected reload must not silently resurrect an already-down plugin")
+	_, stillDownAfterReject := spawner.pm.StopOf(valName)
 	assert.True(t, stillDownAfterReject, "rejected reload must preserve stop record of already-down plugin")
 	assert.True(t, s.openPolicyOwed.owed(valName), "rejected reload must preserve openPolicyOwed")
 	assert.True(t, hasInjectedRoleCap(s.GetPluginCapabilitiesForSelectors(openPolicyPeerA), valName, 0x00),
@@ -375,7 +374,7 @@ func TestOpenPolicyClearedWhenReloadRemovesPlugin(t *testing.T) {
 	require.NoError(t, s.ReloadConfig(acceptCtx, map[string]any{}))
 	require.NoError(t, finishAccept(true))
 
-	assert.NotContains(t, spawner.pm.ConfiguredKeys(), keytest.Default(valName), "accepted reload must unconfigure removed down plugin")
+	assert.NotContains(t, spawner.pm.ConfiguredNames(), valName, "accepted reload must unconfigure removed down plugin")
 	assert.False(t, s.openPolicyOwed.owed(valName), "accepted reload must clear openPolicyOwed")
 	assert.Empty(t, s.GetPluginCapabilitiesForSelectors(openPolicyPeerA),
 		"accepted reload must release kept per-peer capabilities")
@@ -416,7 +415,7 @@ func TestNonValidatorCapabilitiesReleasedAtRetire(t *testing.T) {
 	require.Empty(t, s.PluginsWithPerPeerOpenPolicy(openPolicyPeerA),
 		"non-validator must never appear in PluginsWithPerPeerOpenPolicy")
 
-	proc := spawner.pm.Get(keytest.Default(name))
+	proc := spawner.pm.Get(name)
 	require.NotNil(t, proc)
 	s.rollbackReplacement(proc)
 
@@ -487,7 +486,7 @@ func TestReplacementReplacesKeptOpenPolicyDeclarations(t *testing.T) {
 	// Generation 1 exits -> declarations for peer A (00) and peer B (03) are kept.
 	close(crash)
 	require.Eventually(t, func() bool {
-		_, down := spawner.pm.StopOf(keytest.Default(name))
+		_, down := spawner.pm.StopOf(name)
 		return down
 	}, openPolicyTestWait, openPolicyTestPoll)
 	require.True(t, s.openPolicyOwed.owed(name))
@@ -496,7 +495,7 @@ func TestReplacementReplacesKeptOpenPolicyDeclarations(t *testing.T) {
 
 	// Restart generation 2: Stage 3 must replace predecessor's declarations cleanly.
 	require.NoError(t, s.txLock.acquire(t.Context()))
-	replacement, err := s.restartPluginReplacement(keytest.Default(name))
+	replacement, err := s.restartPluginReplacement(name)
 	s.txLock.release()
 	require.NoError(t, err, "Stage 3 must replace kept declarations without self-conflict")
 	require.Equal(t, plugin.StageRunning, replacement.Stage())

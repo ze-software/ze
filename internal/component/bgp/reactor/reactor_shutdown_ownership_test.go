@@ -21,7 +21,6 @@ import (
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // newBorrowedPluginServer builds and starts a plugin server before the reactor
@@ -56,7 +55,7 @@ func newBorrowedPluginServer(t *testing.T, r *Reactor, names ...string) *plugins
 	for _, name := range names {
 		require.Eventually(t, func() bool {
 			pm := srv.ProcessManager()
-			return pm != nil && pm.Get(keytest.Default(name)) != nil
+			return pm != nil && pm.Get(name) != nil
 		}, 5*time.Second, 10*time.Millisecond, "plugin %s never spawned in the hub's server", name)
 	}
 	return srv
@@ -87,7 +86,7 @@ func newBorrowedPluginServerOver(t *testing.T, api plugin.ReactorLifecycle, name
 	for _, name := range names {
 		require.Eventually(t, func() bool {
 			pm := srv.ProcessManager()
-			return pm != nil && pm.Get(keytest.Default(name)) != nil
+			return pm != nil && pm.Get(name) != nil
 		}, 5*time.Second, 10*time.Millisecond, "plugin %s never spawned in the hub's server", name)
 	}
 	return srv
@@ -194,7 +193,7 @@ func TestBGPRemovedAtReloadLeavesTheHubPluginServerRunning(t *testing.T) {
 		"removing bgp at reload stopped the hub's plugin server, so the daemon lost its whole plugin surface")
 	pm := srv.ProcessManager()
 	require.NotNil(t, pm, "the hub's server lost its process manager")
-	assert.NotNil(t, pm.Get(keytest.Default(survivor)),
+	assert.NotNil(t, pm.Get(survivor),
 		"removing bgp at reload also killed %s, a plugin the reload never touched", survivor)
 }
 

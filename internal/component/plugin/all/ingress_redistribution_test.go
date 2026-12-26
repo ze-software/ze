@@ -48,7 +48,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -129,7 +128,7 @@ func TestNoIngressFilterGatesAPeerRouteOnRedistributionConfig(t *testing.T) {
 		t.Run(member.plugin+":"+member.filter, func(t *testing.T) {
 			pm := srv.ProcessManager()
 			require.NotNil(t, pm, "server has no process manager")
-			proc := pm.Get(keytest.Default(member.plugin))
+			proc := pm.Get(member.plugin)
 			require.NotNil(t, proc)
 			registration := proc.Registration()
 			require.NotNil(t, registration)

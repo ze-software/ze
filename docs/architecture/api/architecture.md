@@ -1702,18 +1702,17 @@ permission against it.
 <!-- source: internal/component/bgp/types/reactor.go -- BGPReactor -->
 <!-- source: internal/component/plugin/types_bgp.go -- ReactorCacheCoordinator, ReactorRelayCoordinator -->
 
-The issuer is a `plugin.Sender`. A process is known by the pair of its network
-instance and its name, so two copies of one plugin are two issuers. A command
-that Ze's engine issues itself, for no process, has the engine as its issuer:
-no configured plugin is that issuer, not even one named `engine`, and the engine
-has no authority of the operator.
+The issuer is a `plugin.Sender`. A process is known by its single plugin name.
+A command that Ze's engine issues itself, for no process, has the engine as its
+issuer: no configured plugin is that issuer, not even one named `engine`, and
+the engine has no authority of the operator.
 
 The zero value means no dispatch path said who issued the command, and the
 reactor refuses such a command instead of reading it as the operator. A new
 dispatch path therefore sets `CommandContext.Sender`, or every send it makes is
 denied and logged.
 <!-- source: internal/component/plugin/sender.go -- Sender, SenderOf, EngineSender, SameIssuer -->
-<!-- test: internal/component/plugin/sender_issuer_test.go TestEngineIsNotAPluginNamedEngine, TestTwoInstancesAreTwoIssuers -->
+<!-- test: internal/component/plugin/sender_issuer_test.go TestEngineIsNotAPluginNamedEngine, TestSenderDestinationPreservesIssuer -->
 
 ## Output Format: UPDATE Events
 

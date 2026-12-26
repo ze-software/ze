@@ -18,7 +18,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -184,7 +183,7 @@ func ordinaryBoundaryDrain(t *testing.T, source *lowLivePeer) {
 	defer cancel()
 	require.NoError(t, source.peer.receiveCut().wait(ctx))
 	for _, name := range []string{"bgp-rib", "bgp-adj-rib-in"} {
-		process := source.peer.reactor.api.ProcessManager().Get(keytest.Default(name))
+		process := source.peer.reactor.api.ProcessManager().Get(name)
 		require.NotNil(t, process)
 		require.NoError(t, process.DrainEventsApplied(ctx))
 	}

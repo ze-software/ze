@@ -122,7 +122,7 @@ func TestDriftCheckOverMuxConn(t *testing.T) {
 	proc.SetConn(conn)
 
 	pm := process.NewProcessManager(nil)
-	require.NoError(t, pm.Add(proc.Key(), proc))
+	require.NoError(t, pm.Add(proc.Name(), proc))
 	s.procManager.Store(pm)
 
 	p := sdk.NewWithConn("ext-dp-plugin", pluginSide)
@@ -274,8 +274,8 @@ func TestDriftCheckOverDirectBridgeAndClosedConn(t *testing.T) {
 	deadProc.SetStage(plugin.StageRunning)
 
 	pm := process.NewProcessManager(nil)
-	require.NoError(t, pm.Add(intProc.Key(), intProc))
-	require.NoError(t, pm.Add(deadProc.Key(), deadProc))
+	require.NoError(t, pm.Add(intProc.Name(), intProc))
+	require.NoError(t, pm.Add(deadProc.Name(), deadProc))
 	s.procManager.Store(pm)
 
 	require.NoError(t, s.registerPluginDriftSubsystems(intProc, []string{"bridge-fw"}))
@@ -308,8 +308,8 @@ func TestDriftSubsystemsCrossPluginConflictAndRestart(t *testing.T) {
 	procB.SetStage(plugin.StageRunning)
 
 	pm := process.NewProcessManager(nil)
-	require.NoError(t, pm.Add(procA.Key(), procA))
-	require.NoError(t, pm.Add(procB.Key(), procB))
+	require.NoError(t, pm.Add(procA.Name(), procA))
+	require.NoError(t, pm.Add(procB.Name(), procB))
 	s.procManager.Store(pm)
 
 	sinkA := &engineStartupSink{s: s, proc: procA, startup: t.Context()}
@@ -337,7 +337,7 @@ func TestDriftSubsystemsCrossPluginConflictAndRestart(t *testing.T) {
 	// must never leave drift subsystems behind.
 	procFail := process.NewProcess(plugin.PluginConfig{Name: "dp-fail-family", Internal: true})
 	markProcessRunning(t, procFail)
-	require.NoError(t, pm.Add(procFail.Key(), procFail))
+	require.NoError(t, pm.Add(procFail.Name(), procFail))
 	sinkFail := &engineStartupSink{s: s, proc: procFail, startup: t.Context()}
 	err = sinkFail.onRegistration(&rpc.DeclareRegistrationInput{
 		ProtocolVersion: rpc.ProtocolVersion,

@@ -1,6 +1,6 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- the runtime phase
 // Related: server.go -- StartWithContext publishes the snapshot, Stop withdraws it
-// Related: ../process/manager.go -- ConfiguredKeys, Get, IsDisabled, the state it reads
+// Related: ../process/manager.go -- ConfiguredNames, Get, IsDisabled, the state it reads
 // Related: doctor_delivery.go -- the server-side registration and delivery records
 // Related: ../process/doctor_records.go -- the per-process records in PluginDoctorState.Records
 //
@@ -191,16 +191,16 @@ func (s *Server) doctorSnapshot() (DoctorSnapshot, error) {
 	if pm == nil {
 		return DoctorSnapshot{}, ErrDoctorSnapshotNotStarted
 	}
-	configured := pm.ConfiguredKeys()
+	configured := pm.ConfiguredNames()
 	snapshot := DoctorSnapshot{Plugins: make([]PluginDoctorState, 0, len(configured))}
-	for _, key := range configured {
-		snapshot.Plugins = append(snapshot.Plugins, s.pluginStateOf(key, true))
+	for _, name := range configured {
+		snapshot.Plugins = append(snapshot.Plugins, s.pluginStateOf(name, true))
 	}
 	for _, proc := range pm.AllProcesses() {
-		if slices.Contains(configured, proc.Key()) {
+		if slices.Contains(configured, proc.Name()) {
 			continue
 		}
-		snapshot.Plugins = append(snapshot.Plugins, s.pluginStateOf(proc.Key(), false))
+		snapshot.Plugins = append(snapshot.Plugins, s.pluginStateOf(proc.Name(), false))
 	}
 	for _, d := range s.deliveryDisagreements(nil) {
 		snapshot.DeliveryDisagreements = append(snapshot.DeliveryDisagreements, DeliveryDisagreement{

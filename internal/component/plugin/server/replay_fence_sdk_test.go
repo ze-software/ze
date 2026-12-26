@@ -12,7 +12,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -47,7 +46,7 @@ func TestReplayFenceDeclarationSDKTransports(t *testing.T) {
 			t.Cleanup(host.Stop)
 			require.NoError(t, host.StartWithContext(ctx))
 			require.NoError(t, host.WaitForStartupComplete(ctx))
-			proc := host.ProcessManager().Get(keytest.Default("runtime-fence-alias"))
+			proc := host.ProcessManager().Get("runtime-fence-alias")
 			require.NotNil(t, proc)
 			require.Equal(t, typed, proc.Conn().HasBridge(), "the intended post-startup transport must actually be active")
 			require.True(t, registry.FencesLiveForwards(proc.Name()), "Stage 1, rather than compiled fallback, owns this fence")

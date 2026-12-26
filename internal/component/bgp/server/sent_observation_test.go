@@ -25,7 +25,6 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/events"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -59,7 +58,7 @@ func TestSentObservationOrdersCapturedDeliveryBeforeRemoval(t *testing.T) {
 				}
 			}
 			srv := sentObservationServer(t, ctx, native, consume)
-			proc := srv.ProcessManager().Get(keytest.Default("sent-retirement-rib"))
+			proc := srv.ProcessManager().Get("sent-retirement-rib")
 			require.NotNil(t, proc)
 			require.Equal(t, native, proc.HasStructuredHandler())
 			peer := testPeerInfo()

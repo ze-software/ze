@@ -42,7 +42,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -238,7 +237,7 @@ func teForwardedAttrs(t *testing.T, body []byte, rebuild bool, expectedTunnel ..
 	}
 	sel, err := selector.Parse(destination.Settings().Address.String())
 	require.NoError(t, err)
-	require.NoError(t, (&reactorAPIAdapter{r: r}).ForwardUpdate(sel, id, "tunnel-forwarder", plugin.SenderOf(keytest.Default("tunnel-forwarder"))))
+	require.NoError(t, (&reactorAPIAdapter{r: r}).ForwardUpdate(sel, id, "tunnel-forwarder", plugin.SenderOf("tunnel-forwarder")))
 	forwardSocketBarrier(t, r)
 	bodies := aigpSocketBodies(t, conn)
 	require.Len(t, bodies, 1, "exactly one announcement must reach the downstream peer")

@@ -8,8 +8,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 type restartControllerWaitContext struct {
@@ -32,7 +30,7 @@ type restartControllerWaitResult struct {
 // test's cleanup returns. The caller MUST cancel and join it, even on failure.
 func runRestartControllerWait(ctx context.Context, set *restartControllerSet, name string, result chan<- restartControllerWaitResult, done chan<- struct{}) {
 	defer close(done)
-	controller, err := set.waitFor(ctx, keytest.Default(name))
+	controller, err := set.waitFor(ctx, name)
 	result <- restartControllerWaitResult{controller: controller, err: err}
 }
 
@@ -47,7 +45,7 @@ func TestRestartControllerWaitsForPredecessor(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			var set restartControllerSet
-			first, err := set.acquire(keytest.Default("owner"))
+			first, err := set.acquire("owner")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -82,7 +80,7 @@ func TestRestartControllerWaitsForPredecessor(t *testing.T) {
 			case <-lifetime.Done():
 				t.Fatal("failure controller never reached its ownership wait")
 			}
-			other, err := set.acquire(keytest.Default("independent"))
+			other, err := set.acquire("independent")
 			if err != nil {
 				t.Fatalf("one name blocked an independent restart: %v", err)
 			}
@@ -104,7 +102,7 @@ func TestRestartControllerWaitsForPredecessor(t *testing.T) {
 				t.Fatal(value.err)
 			}
 			defer value.controller.release()
-			if overlapping, err := set.acquire(keytest.Default("owner")); err == nil {
+			if overlapping, err := set.acquire("owner"); err == nil {
 				overlapping.release()
 				t.Fatal("resumed failure controller did not reserve its name")
 			}

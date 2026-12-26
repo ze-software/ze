@@ -10,7 +10,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -54,8 +53,8 @@ func TestTwoBlocksRunningOneFilterPluginAreRefused(t *testing.T) {
 	s.procManager.Store(pm)
 	var calls atomic.Int32
 	first := aliasedSlotProcess(t, "gr", aliasTestRegistration, rpc.FilterAccept, &calls)
-	require.NoError(t, pm.Add(keytest.Default("gr"), first))
-	require.NoError(t, pm.Add(keytest.Default("gr-two"), aliasedSlotProcess(t, "gr-two", aliasTestRegistration, rpc.FilterAccept, &calls)))
+	require.NoError(t, pm.Add("gr", first))
+	require.NoError(t, pm.Add("gr-two", aliasedSlotProcess(t, "gr-two", aliasTestRegistration, rpc.FilterAccept, &calls)))
 
 	declaring := &rpc.DeclareRegistrationInput{Filters: []rpc.FilterDecl{{Name: "ingress", Direction: rpc.FilterImport}}}
 	err = s.refuseAmbiguousRegistration(first, declaring)

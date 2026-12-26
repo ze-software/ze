@@ -20,7 +20,6 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -470,7 +469,7 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 		Done:  true,
 		Sends: []rpc.MessageSendDecl{{Message: "cli:show bgp peer"}, {Message: "cli:show bgp"}},
 	})
-	require.NoError(t, pm.Add(keytest.Default("scoped-plugin"), proc))
+	require.NoError(t, pm.Add("scoped-plugin", proc))
 	srv.SetProcessManagerForTest(pm)
 
 	busCfg := plugin.BusConfig{
@@ -497,7 +496,7 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 		return &pluginserver.CommandContext{
 			Server:              srv,
 			Process:             proc,
-			Sender:              plugin.SenderOf(keytest.Default("scoped-plugin")),
+			Sender:              plugin.SenderOf("scoped-plugin"),
 			BusCLIMessage:       busMessage,
 			BusCLIReportMessage: busMessage,
 		}
@@ -563,7 +562,7 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 	// Missing bus message refuses fail-closed, on both answers.
 	missingBusCtx := &pluginserver.CommandContext{
 		Server: srv,
-		Sender: plugin.SenderOf(keytest.Default("scoped-plugin")),
+		Sender: plugin.SenderOf("scoped-plugin"),
 	}
 	var opErr *opererr.Error
 	for _, line := range []string{"show bgp peer | json", "show bgp | json"} {

@@ -15,7 +15,6 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -257,7 +256,7 @@ func TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers(t *testing.T) {
 	scriptCtx := &pluginserver.CommandContext{
 		Server:              srv,
 		Process:             procs["script-a"],
-		Sender:              plugin.SenderOf(keytest.Default("script-a")),
+		Sender:              plugin.SenderOf("script-a"),
 		BusCLIMessage:       "cli:show bgp peer",
 		BusCLIReportMessage: "cli:show bgp peer",
 	}

@@ -71,7 +71,7 @@ func TestEngineCallBeforeReadyAnsweredAndStartupCompletes(t *testing.T) {
 	markProcessRunning(t, proc)
 	proc.SetConn(engineConn)
 	pm := process.NewProcessManager(nil)
-	require.NoError(t, pm.Add(proc.Key(), proc))
+	require.NoError(t, pm.Add(proc.Name(), proc))
 	s.procManager.Store(pm)
 	const safeMethod = "ze-plugin:early-safe-test"
 	registerTestEngineOperation(t, EngineOperation{

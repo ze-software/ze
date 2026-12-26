@@ -49,7 +49,7 @@ func processReplaced(ctx context.Context, server *pluginserver.Server, proc *pro
 	if manager == nil {
 		return nil
 	}
-	if manager.Get(proc.Key()) != proc {
+	if manager.Get(proc.Name()) != proc {
 		return nil // Superseded: the sessions are its successor's to hear of.
 	}
 	// The OPENs come first and the filters answer before the attach: the attach

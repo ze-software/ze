@@ -48,7 +48,7 @@ func (replacement peerDeclarationReplacement) refuse(err error) {
 	s, proc := replacement.server, replacement.proc
 	// A deferred transaction no longer owns the restart controller that created
 	// this process. Reserve the name before checking or releasing registrations.
-	controller, acquireErr := s.restartControllers.waitFor(s.Context(), proc.Key())
+	controller, acquireErr := s.restartControllers.waitFor(s.Context(), proc.Name())
 	if acquireErr != nil {
 		return
 	}
@@ -66,13 +66,13 @@ func (replacement peerDeclarationReplacement) refuse(err error) {
 	if pm == nil {
 		return
 	}
-	if pm.Get(proc.Key()) != proc {
+	if pm.Get(proc.Name()) != proc {
 		return
 	}
 	// The exact lifetime retains the refusal after rollback removes its slot.
 	proc.SetStartupError(err)
 	s.rollbackReplacement(proc)
-	recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopRestartFailed, Detail: err.Error()})
+	recordStop(pm, proc.Name(), process.PluginStop{Cause: process.StopRestartFailed, Detail: err.Error()})
 	s.txLock.mu.Lock()
 	if s.txLock.peerDeclarationReplacements[proc.Name()].proc == proc {
 		delete(s.txLock.peerDeclarationReplacements, proc.Name())
@@ -84,7 +84,7 @@ func (replacement peerDeclarationReplacement) refuse(err error) {
 // its captured exact process. No transaction mutex is held while waiting.
 func (replacement peerDeclarationReplacement) admit() {
 	s, proc := replacement.server, replacement.proc
-	controller, err := s.restartControllers.waitFor(s.Context(), proc.Key())
+	controller, err := s.restartControllers.waitFor(s.Context(), proc.Name())
 	if err != nil {
 		return
 	}
@@ -95,7 +95,7 @@ func (replacement peerDeclarationReplacement) admit() {
 	defer cancel()
 	if err := s.admitPeerDeclarationReplacement(ctx, proc); err != nil {
 		if pm := s.procManager.Load(); pm != nil {
-			recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopRestartFailed, Detail: err.Error()})
+			recordStop(pm, proc.Name(), process.PluginStop{Cause: process.StopRestartFailed, Detail: err.Error()})
 		}
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -137,7 +136,7 @@ func TestCoordinatorWithoutReactor(t *testing.T) {
 	if err := c.SignalPluginStartupComplete(); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SignalPeerAPIReady(context.Background(), "10.0.0.1", SenderOf(keytest.Default("p")), 1); err != nil {
+	if err := c.SignalPeerAPIReady(context.Background(), "10.0.0.1", SenderOf("p"), 1); err != nil {
 		t.Fatal(err)
 	}
 	c.SetPeerUpBarrier("10.0.0.1", 1)

@@ -5,7 +5,6 @@ import (
 	"math"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -86,11 +85,11 @@ func TestSelectedOriginAndAbsenceAdmission(t *testing.T) {
 // Reusing a configured name cannot revive an old selecting lifetime.
 func TestSelectedOwnerIncarnationAndRevocation(t *testing.T) {
 	oldDone, newDone := make(chan struct{}), make(chan struct{})
-	old, err := NewSelectedOwner(SenderOf(keytest.Default("rib")), oldDone, nil)
+	old, err := NewSelectedOwner(SenderOf("rib"), oldDone, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	current, err := NewSelectedOwner(SenderOf(keytest.Default("rib")), newDone, nil)
+	current, err := NewSelectedOwner(SenderOf("rib"), newDone, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +107,7 @@ func TestSelectedOwnerIncarnationAndRevocation(t *testing.T) {
 		t.Fatal("operator was admitted as a selecting process")
 	}
 	ended := make(chan struct{})
-	finished, err := NewSelectedOwner(SenderOf(keytest.Default("rib")), newDone, ended)
+	finished, err := NewSelectedOwner(SenderOf("rib"), newDone, ended)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -201,18 +201,17 @@ func (s *Server) unconfigureProcessless(name string) {
 		s.unmarkPluginLoaded(name)
 		return
 	}
-	key := reloadKey(name)
-	if pm.Get(key) != nil {
+	if pm.Get(name) != nil {
 		return
 	}
-	regName := pm.RegistrationOf(key)
-	unconfigurePlugin(pm, key)
-	if pm.Get(key) != nil {
+	regName := pm.RegistrationOf(name)
+	unconfigurePlugin(pm, name)
+	if pm.Get(name) != nil {
 		return
 	}
 	s.clearOpenPolicyOwed(name)
 	s.unmarkPluginLoaded(name)
-	if regName != "" && regName != name && len(pm.BlocksIn(key.Scope(), regName)) == 0 {
+	if regName != "" && regName != name && len(pm.Blocks(regName)) == 0 {
 		s.unmarkPluginLoaded(regName)
 	}
 }
@@ -237,7 +236,7 @@ func (s *Server) stopProcessRemoval(proc *process.Process, provisional bool) err
 		s.stopRemovedProcess(proc)
 		if !provisional || s.unconfigureFailedReloadStart(proc) {
 			if pm := s.procManager.Load(); pm != nil {
-				unconfigurePlugin(pm, proc.Key())
+				unconfigurePlugin(pm, proc.Name())
 			}
 			s.clearOpenPolicyOwed(proc.Name())
 		}
@@ -278,8 +277,8 @@ func (s *Server) stopRemovedProcess(proc *process.Process) {
 // releaseStoppedProcess: stopRemovedProcess waits as long as the daemon runs,
 // rollbackReplacement as long as proc's own stop bound.
 func (s *Server) takeAndStopProcess(proc *process.Process) {
-	if pm := s.procManager.Load(); pm != nil && pm.Get(proc.Key()) == proc {
-		logRefusedChange("remove the process", proc.Key(), pm.Remove(proc.Key()))
+	if pm := s.procManager.Load(); pm != nil && pm.Get(proc.Name()) == proc {
+		logRefusedChange("remove the process", proc.Name(), pm.Remove(proc.Name()))
 	}
 	proc.Stop()
 }
@@ -319,7 +318,7 @@ func (s *Server) notifyPluginRemoval(proc *process.Process, provisional bool) er
 			if !provisional {
 				s.stopRemovedProcess(proc)
 				if pm := s.procManager.Load(); pm != nil {
-					unconfigurePlugin(pm, proc.Key())
+					unconfigurePlugin(pm, proc.Name())
 				}
 				s.clearOpenPolicyOwed(proc.Name())
 				return nil
@@ -355,7 +354,7 @@ func (s *Server) notifyPluginRemoval(proc *process.Process, provisional bool) er
 			delete(s.removals, proc)
 			s.removalMu.Unlock()
 			if pm := s.procManager.Load(); pm != nil {
-				unconfigurePlugin(pm, proc.Key())
+				unconfigurePlugin(pm, proc.Name())
 			}
 			s.clearOpenPolicyOwed(proc.Name())
 		}
@@ -418,7 +417,7 @@ func (s *Server) finishRemovalScope(scope *reloadAcceptance, accepted bool) {
 	if len(finalized) > 0 {
 		if pm := s.procManager.Load(); pm != nil {
 			for _, name := range finalized {
-				unconfigurePlugin(pm, reloadKey(name))
+				unconfigurePlugin(pm, name)
 			}
 		}
 		for _, name := range finalized {
@@ -535,7 +534,7 @@ func (s *Server) removalSuperseded(proc *process.Process, attempt *pluginRemoval
 		return true
 	}
 	if pm := s.procManager.Load(); pm != nil {
-		if next := pm.Get(proc.Key()); next != nil && next != proc {
+		if next := pm.Get(proc.Name()); next != nil && next != proc {
 			return true
 		}
 	}
@@ -567,7 +566,7 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 			s.finishPluginRemoval(proc, attempt)
 		}
 		if pm := s.procManager.Load(); pm != nil {
-			unconfigurePlugin(pm, proc.Key())
+			unconfigurePlugin(pm, proc.Name())
 		}
 		s.clearOpenPolicyOwed(proc.Name())
 		return nil
@@ -625,7 +624,7 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 			if err := s.stopOrphanedDependencies(pm, map[string]bool{proc.Name(): true}); err != nil {
 				return err
 			}
-			unconfigurePlugin(pm, proc.Key())
+			unconfigurePlugin(pm, proc.Name())
 			s.clearOpenPolicyOwed(proc.Name())
 		}
 		return nil

@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -188,11 +187,11 @@ func TestRestoreViewCapturesProcessAndConnection(t *testing.T) {
 	require.Error(t, err, "the original socket cannot read after its connection is replaced")
 	proc.SetConn(conn)
 	pm := s.procManager.Load()
-	if err := pm.Remove(keytest.Default(owner)); err != nil {
+	if err := pm.Remove(owner); err != nil {
 		t.Error(err)
 	}
 	replacementProc, replacementConn, replacement := newRestoreViewSocket(t, s, owner, owner)
-	require.Same(t, replacementProc, pm.Get(keytest.Default(owner)))
+	require.Same(t, replacementProc, pm.Get(owner))
 	_, _, err = replacement.StateGet(ctx, key)
 	require.Error(t, err, "a new process cannot inherit an old transaction's view")
 	_, _, err = old.StateGet(ctx, key)
@@ -221,7 +220,7 @@ func newRestoreViewSocket(t *testing.T, s *Server, registration, name string) (*
 	proc := process.NewProcess(plugin.PluginConfig{Name: name, CompiledPlugin: registration, Internal: true})
 	proc.SetConn(conn)
 	proc.SetRunning(true)
-	require.NoError(t, s.procManager.Load().Add(keytest.Default(name), proc))
+	require.NoError(t, s.procManager.Load().Add(name, proc))
 	p := sdk.NewWithConn(name, client)
 	done := make(chan struct{})
 	go func() {
@@ -283,17 +282,17 @@ func TestFilterRestoreRespawnAfterTransactionEndConfiguresNormally(t *testing.T)
 		proc.SetConn(engineConn)
 		proc.SetRegistration(&plugin.PluginRegistration{Name: owner, WantsConfigRoots: []string{root}})
 		pm := s.procManager.Load()
-		orig := pm.Get(keytest.Default(owner))
-		if err := pm.Remove(keytest.Default(owner)); err != nil {
+		orig := pm.Get(owner)
+		if err := pm.Remove(owner); err != nil {
 			t.Error(err)
 		}
-		require.NoError(t, pm.Add(keytest.Default(owner), proc))
+		require.NoError(t, pm.Add(owner, proc))
 		defer func() {
-			if err := pm.Remove(keytest.Default(owner)); err != nil {
+			if err := pm.Remove(owner); err != nil {
 				t.Error(err)
 			}
 			if orig != nil {
-				require.NoError(t, pm.Add(keytest.Default(owner), orig))
+				require.NoError(t, pm.Add(owner, orig))
 			}
 		}()
 

@@ -21,7 +21,6 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // reclaimWriteFixture drives source-bound forwarded writes directly into one
@@ -136,7 +135,7 @@ func TestAdjRIBOutRouteSizeAndSelectionPointer(t *testing.T) {
 
 	lifetime, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	owner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("bgp-rib")), lifetime.Done(), nil)
+	owner, err := plugin.NewSelectedOwner(plugin.SenderOf("bgp-rib"), lifetime.Done(), nil)
 	require.NoError(t, err)
 	key := reclaimPrefixKey(t, 42)
 	want := selectedOutput{
@@ -236,7 +235,7 @@ func TestAdjRIBOutCompactOnPartialWithdrawal(t *testing.T) {
 
 		lifetime, cancel := context.WithCancel(t.Context())
 		t.Cleanup(cancel)
-		selOwner, err := plugin.NewSelectedOwner(plugin.SenderOf(keytest.Default("bgp-rib")), lifetime.Done(), nil)
+		selOwner, err := plugin.NewSelectedOwner(plugin.SenderOf("bgp-rib"), lifetime.Done(), nil)
 		require.NoError(t, err)
 
 		table := &f.target.adjOut

@@ -823,7 +823,7 @@ func (s *Server) handleUpdateRouteSelResultDirect(ctx context.Context, proc *pro
 		// Sender still names proc so BGP's target filter enforces send > to and
 		// receive > from.
 		Username: aaa.ReservedInternalRPCIdentity,
-		Sender:   plugin.SenderOf(proc.Key()),
+		Sender:   plugin.SenderOf(proc.Name()),
 	}
 
 	var tb textbuf.Buffer
@@ -939,7 +939,7 @@ func (s *Server) dispatchCommandArgsResponse(ctx context.Context, proc *process.
 		RequestContext:      ctx,
 		Peer:                peer,
 		Username:            internalPluginIdentity(proc.Name()),
-		Sender:              plugin.SenderOf(proc.Key()),
+		Sender:              plugin.SenderOf(proc.Name()),
 		BusCLIMessage:       matchMsg,
 		BusCLIReportMessage: reportMsg,
 		Instance:            instance,
@@ -1032,7 +1032,7 @@ func (s *Server) dispatchCommandPeerResponse(ctx context.Context, proc *process.
 	if err := checkEngineOpBusSend(s, proc, cliMsg); err != nil {
 		return nil, err
 	}
-	sender := plugin.SenderOf(proc.Key())
+	sender := plugin.SenderOf(proc.Name())
 	if destinationOwner != 0 {
 		var err error
 		sender, err = sender.WithDestination(destinationOwner, destinationSession)
@@ -1171,13 +1171,13 @@ func (s *Server) cleanupProcess(proc *process.Process) {
 		s.emitParticipantExit(proc)
 
 		s.runProcessGenerationCleanups(proc)
-		runPluginCleanupHooks(proc.Key())
+		runPluginCleanupHooks(proc.Name())
 	})
 	// RunRuntimeCleanupOnce closes proc's cleanup-done channel before returning.
 	// Probing lateCleanups here clears CleanupOwed on any stop record for this
-	// key and refreshes doctor-plugin-stopped on the bus immediately, with no
+	// plugin and refreshes doctor-plugin-stopped on the bus immediately, with no
 	// extra goroutine.
-	s.cleanupOwed(proc.Key())
+	s.cleanupOwed(proc.Name())
 }
 
 // emitParticipantExit tells bus subscribers that proc's endpoint exited, so

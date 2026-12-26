@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -162,7 +161,7 @@ func TestOriginalRelayManualVariantDoesNotAbsorbOwnedInput(t *testing.T) {
 	body, decodeErr := hex.DecodeString(manual.NLRIHex)
 	require.NoError(t, decodeErr)
 	require.NotEmpty(t, body)
-	_, err = f.api.originalRelaySource(f.source.settings.Address, &manual, plugin.SenderOf(keytest.Default("unattached")))
+	_, err = f.api.originalRelaySource(f.source.settings.Address, &manual, plugin.SenderOf("unattached"))
 	require.Error(t, err)
 	manual.SourceOwner = f.source.sourceOwner
 	_, err = f.api.originalRelaySource(f.source.settings.Address, &manual, plugin.OperatorSender())

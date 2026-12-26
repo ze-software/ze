@@ -1,6 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md — multi-process coordination and respawn
 // Overview: process.go — Process struct and lifecycle
-// Related: instance_key.go — the key of a process, by which the manager holds every record
 // Related: delivery.go — event delivery pipeline
 // Related: exit_grace_norace.go — production exit and stop grace bounds (!race)
 // Related: exit_grace_race.go — widened exit and stop grace bounds (race)
@@ -8,6 +7,7 @@
 package process
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
@@ -64,21 +63,18 @@ var (
 	ErrDaemonStopping = errors.New("respawn refused: ze is stopping")
 	// ErrManagerNotStarted refuses a respawn before StartWithContext has run.
 	ErrManagerNotStarted = errors.New("process manager not started")
+	// ErrEmptyPluginName refuses a mutating operation given an empty plugin name.
+	ErrEmptyPluginName = errors.New("plugin name is required")
 )
 
 // ErrNoProcessServing is the answer of Serving and RunningServing when no
-// process of the network instance runs the registration (RunningServing: none
-// at plugin.StageRunning), when the registration name is empty, or when the
-// scope states no instance. Callers branch on it with errors.Is; it is returned
-// bare so a per-route lookup allocates nothing.
+// process runs the registration (RunningServing: none at plugin.StageRunning),
+// or when the registration name is empty. Callers branch on it with errors.Is;
+// it is returned bare so a per-route lookup allocates nothing.
 var ErrNoProcessServing = errors.New("no process runs the registration")
 
 // pluginMetrics holds Prometheus metrics for plugin health.
 // Created by SetMetricsRegistry; nil when metrics are disabled.
-//
-// The label of every series is the name of the plugin alone: every process
-// serves the default network instance until the first copy starts in a named
-// one, and the phase that starts it adds the instance (configKey).
 type pluginMetrics struct {
 	status            metrics.GaugeVec   // ze_plugin_status: current stage per plugin
 	restarts          metrics.CounterVec // ze_plugin_restarts_total: cumulative restart count
@@ -94,7 +90,7 @@ type pluginMetrics struct {
 	// HeldDownOf reads it and RestoreStopped puts a held-down plugin's series
 	// back after a refused reload's rollback deleted them. Protected by
 	// ProcessManager.statusMu.
-	series map[instancekey.Key]gaugeSeries
+	series map[string]gaugeSeries
 }
 
 // gaugeSeries is the value last set on one plugin's per-plugin gauges. A
@@ -106,61 +102,60 @@ type gaugeSeries struct {
 	hasQueueDepth bool
 }
 
-// setStatus sets the status gauge of the plugin of key and keeps the value. The
+// setStatus sets the status gauge of plugin name and keeps the value. The
 // caller MUST hold ProcessManager.statusMu.
-func (m *pluginMetrics) setStatus(key instancekey.Key, value float64) {
-	m.status.With(key.Name()).Set(value)
-	held := m.series[key]
+func (m *pluginMetrics) setStatus(name string, value float64) {
+	m.status.With(name).Set(value)
+	held := m.series[name]
 	held.status, held.hasStatus = value, true
-	m.series[key] = held
+	m.series[name] = held
 }
 
-// setQueueDepth sets the queue-depth gauge of the plugin of key and keeps the
-// value. The caller MUST hold ProcessManager.statusMu.
-func (m *pluginMetrics) setQueueDepth(key instancekey.Key, value float64) {
-	m.queueDepth.With(key.Name()).Set(value)
-	held := m.series[key]
+// setQueueDepth sets the queue-depth gauge of plugin name and keeps the value.
+// The caller MUST hold ProcessManager.statusMu.
+func (m *pluginMetrics) setQueueDepth(name string, value float64) {
+	m.queueDepth.With(name).Set(value)
+	held := m.series[name]
 	held.queueDepth, held.hasQueueDepth = value, true
-	m.series[key] = held
+	m.series[name] = held
 }
 
-// restoreSeries sets again each gauge series of the plugin of key that held
-// records as existing. The caller MUST hold ProcessManager.statusMu.
-func (m *pluginMetrics) restoreSeries(key instancekey.Key, held gaugeSeries) {
+// restoreSeries sets again each gauge series of plugin name that held records
+// as existing. The caller MUST hold ProcessManager.statusMu.
+func (m *pluginMetrics) restoreSeries(name string, held gaugeSeries) {
 	if held.hasStatus {
-		m.setStatus(key, held.status)
+		m.setStatus(name, held.status)
 	}
 	if held.hasQueueDepth {
-		m.setQueueDepth(key, held.queueDepth)
+		m.setQueueDepth(name, held.queueDepth)
 	}
 }
 
 // ProcessManager manages multiple external processes.
 //
-// It holds each record of a plugin under the key of that plugin, the pair of
-// its network instance and its name, because two copies of one plugin have one
-// name. A key that states no instance finds no process and no record, and every
-// operation that changes a record refuses it with instancekey.ErrUnstated.
+// It holds each record of a plugin under its configured name. An empty name
+// finds no process and no record, and every operation that changes a record
+// refuses it with ErrEmptyPluginName.
 type ProcessManager struct {
 	// configs holds exactly the plugins this manager is asked to run, one
-	// entry per key (configKey): StartMore replaces a key it already holds, and
-	// Unconfigure drops a key once its removal is final. Protected by mu.
+	// entry per plugin name: StartMore replaces a name it already holds, and
+	// Unconfigure drops a name once its removal is final. Protected by mu.
 	configs   []plugin.PluginConfig
-	processes map[instancekey.Key]*Process
+	processes map[string]*Process
 
 	// Respawn tracking: the times of the respawns of each plugin.
-	respawnTimes map[instancekey.Key][]time.Time
+	respawnTimes map[string][]time.Time
 
 	// Cumulative respawn counts, reset only by an operator's restart
 	// (Enable, RestartReenabled).
-	totalRespawns map[instancekey.Key]int
+	totalRespawns map[string]int
 
 	// Disabled processes (respawn limit exceeded)
-	disabled map[instancekey.Key]bool
+	disabled map[string]bool
 
 	// stopped holds the record of every configured plugin that is down, and
 	// why (stopped.go). A start that reaches running and a removal clear it.
-	stopped map[instancekey.Key]PluginStop
+	stopped map[string]PluginStop
 
 	// TLS acceptor for external plugin connect-back (nil = use socketpairs).
 	acceptor *ipc.PluginAcceptor
@@ -180,9 +175,9 @@ type ProcessManager struct {
 	cancel context.CancelFunc
 	mu     sync.RWMutex
 	// respawning serializes concurrent Restart calls for the same plugin
-	// without blocking readers or respawns of unrelated plugins, another copy
-	// of the same plugin included. Protected by mu.
-	respawning map[instancekey.Key]chan struct{}
+	// without blocking readers or respawns of unrelated plugins. Protected by
+	// mu.
+	respawning map[string]chan struct{}
 
 	// stopping is true from the moment Stop signals until the next spawn clears it
 	// (startConfigs). A second entry to Stop returns at once instead of waiting for
@@ -197,7 +192,7 @@ type ProcessManager struct {
 
 	// cleanupLate holds the plugins whose engine did not return within
 	// pluginStopGrace at the last Stop, sorted. Protected by mu.
-	cleanupLate []instancekey.Key
+	cleanupLate []string
 
 	// shutdownOrderFailure retains only the first ordering refusal of this
 	// terminal stop. Its bounded operator message is protected by mu.
@@ -241,7 +236,7 @@ func (pm *ProcessManager) SetMetricsRegistry(reg metrics.Registry) {
 		slow:              reg.CounterVec("ze_plugin_delivery_slow_batches_total", "Event batches that took over 500ms to deliver to the plugin", []string{reportSourcePlugin}),
 		queueDepth:        reg.GaugeVec("ze_plugin_delivery_queue_depth", "Current number of events queued for delivery to the plugin", []string{reportSourcePlugin}),
 		backpressureWaits: reg.CounterVec("ze_plugin_delivery_backpressure_waits_total", "Producer waits when the plugin event delivery queue reached its ceiling", []string{reportSourcePlugin}),
-		series:            make(map[instancekey.Key]gaugeSeries),
+		series:            make(map[string]gaugeSeries),
 	}
 }
 
@@ -253,11 +248,10 @@ func (pm *ProcessManager) wireMetrics(proc *Process) {
 	if pm.pmetrics == nil {
 		return
 	}
-	key := proc.Key()
-	if key.Validate() != nil {
+	name := proc.Name()
+	if name == "" {
 		return
 	}
-	name := key.Name()
 	m := pm.pmetrics
 	var hooks *processMetricHooks
 	hooks = &processMetricHooks{
@@ -267,7 +261,7 @@ func (pm *ProcessManager) wireMetrics(proc *Process) {
 			if proc.metricHooks.Load() != hooks {
 				return
 			}
-			m.setStatus(key, float64(stage))
+			m.setStatus(name, float64(stage))
 		},
 		delivered: func() {
 			m.delivered.With(name).Inc()
@@ -284,7 +278,7 @@ func (pm *ProcessManager) wireMetrics(proc *Process) {
 			if proc.metricHooks.Load() != hooks {
 				return
 			}
-			m.setQueueDepth(key, float64(depth))
+			m.setQueueDepth(name, float64(depth))
 		},
 		deliveryBackpressure: func() {
 			m.backpressureWaits.With(name).Inc()
@@ -299,12 +293,12 @@ func (pm *ProcessManager) wireMetrics(proc *Process) {
 func NewProcessManager(configs []plugin.PluginConfig) *ProcessManager {
 	return &ProcessManager{
 		configs:       slices.Clone(configs),
-		processes:     make(map[instancekey.Key]*Process),
-		respawnTimes:  make(map[instancekey.Key][]time.Time),
-		totalRespawns: make(map[instancekey.Key]int),
-		disabled:      make(map[instancekey.Key]bool),
-		stopped:       make(map[instancekey.Key]PluginStop),
-		respawning:    make(map[instancekey.Key]chan struct{}),
+		processes:     make(map[string]*Process),
+		respawnTimes:  make(map[string][]time.Time),
+		totalRespawns: make(map[string]int),
+		disabled:      make(map[string]bool),
+		stopped:       make(map[string]PluginStop),
+		respawning:    make(map[string]chan struct{}),
 	}
 }
 
@@ -336,9 +330,9 @@ func (pm *ProcessManager) StartWithContext(ctx context.Context) error {
 // StartMore starts the additional configs under the existing context.
 // Must be called after StartWithContext (the context is captured then).
 // Returns an error if the manager has not been started yet, and
-// instancekey.ErrUnstated, with nothing changed, for a config with no name.
+// ErrEmptyPluginName, with nothing changed, for a config with no name.
 //
-// A config whose key the manager already holds REPLACES the held one, in its
+// A config whose name the manager already holds REPLACES the held one, in its
 // place: a plugin a reload removed and added back runs, and is restarted
 // (Restart), with the config it was added back with, never the stale one.
 func (pm *ProcessManager) StartMore(configs []plugin.PluginConfig) error {
@@ -360,13 +354,13 @@ func (pm *ProcessManager) StartMore(configs []plugin.PluginConfig) error {
 		return nil
 	}
 	for i := range configs {
-		if err := configKey(&configs[i]).Validate(); err != nil {
+		if configs[i].Name == "" {
 			pm.mu.Unlock()
-			return err
+			return ErrEmptyPluginName
 		}
 	}
 	for i := range configs {
-		index := pm.configIndexLocked(configKey(&configs[i]))
+		index := pm.configIndexLocked(configs[i].Name)
 		if index < 0 {
 			pm.configs = append(pm.configs, configs[i])
 			continue
@@ -377,12 +371,12 @@ func (pm *ProcessManager) StartMore(configs []plugin.PluginConfig) error {
 	return pm.startConfigs(configs)
 }
 
-// StartAll starts every config and answers, by the key of the plugin, the error
-// of each one that did not start. Unlike StartWithContext and StartMore, one
-// plugin that fails to start stops nothing: the others stay running and held,
-// and the caller decides what a failure means. A config that started is
+// StartAll starts every config and answers, by the name of the plugin, the
+// error of each one that did not start. Unlike StartWithContext and StartMore,
+// one plugin that fails to start stops nothing: the others stay running and
+// held, and the caller decides what a failure means. A config that started is
 // registered like any other process; a config that failed is not. A config with
-// no name is not held, and its failure is under the zero key.
+// no name is not held, and its failure is under the empty name.
 //
 // The daemon calls it at boot for the external plugins the config declares,
 // before the full config can be parsed, so a plugin that cannot be run is an
@@ -398,8 +392,8 @@ func (pm *ProcessManager) StartMore(configs []plugin.PluginConfig) error {
 // environment (Process.SetConfigEnvironment). They are kept nowhere else, so
 // a Restart of the same plugin forks from the daemon's environment alone,
 // which by then holds the block.
-func (pm *ProcessManager) StartAll(ctx context.Context, configs []plugin.PluginConfig, environment []string) map[instancekey.Key]error {
-	failures := make(map[instancekey.Key]error)
+func (pm *ProcessManager) StartAll(ctx context.Context, configs []plugin.PluginConfig, environment []string) map[string]error {
+	failures := make(map[string]error)
 	pm.mu.Lock()
 	stopping := pm.stopActive
 	if pm.shutdown.Load() != nil {
@@ -408,7 +402,7 @@ func (pm *ProcessManager) StartAll(ctx context.Context, configs []plugin.PluginC
 	if stopping {
 		pm.mu.Unlock()
 		for i := range configs {
-			failures[configKey(&configs[i])] = ErrDaemonStopping
+			failures[configs[i].Name] = ErrDaemonStopping
 		}
 		return failures
 	}
@@ -416,11 +410,11 @@ func (pm *ProcessManager) StartAll(ctx context.Context, configs []plugin.PluginC
 		pm.ctx, pm.cancel = context.WithCancel(ctx)
 	}
 	for i := range configs {
-		key := configKey(&configs[i])
-		if key.Validate() != nil {
+		name := configs[i].Name
+		if name == "" {
 			continue // startProcess below refuses it and answers why.
 		}
-		if pm.configIndexLocked(key) < 0 {
+		if pm.configIndexLocked(name) < 0 {
 			pm.configs = append(pm.configs, configs[i])
 		}
 	}
@@ -428,7 +422,7 @@ func (pm *ProcessManager) StartAll(ctx context.Context, configs []plugin.PluginC
 
 	for i := range configs {
 		if err := pm.startProcess(configs[i], environment); err != nil {
-			failures[configKey(&configs[i])] = err
+			failures[configs[i].Name] = err
 		}
 	}
 	return failures
@@ -465,18 +459,18 @@ func (pm *ProcessManager) Stop() {
 }
 
 // StopByTier seals process admission and reverses the tiers resolved from the
-// sealed process snapshot. order MUST return the key of every process once in
+// sealed process snapshot. order MUST return the name of every process once in
 // startup order; nil tiers request simultaneous forced stop after its
 // diagnostic. No Bye is sent. One pluginStopGrace bounds all cleanup tiers.
 // Unlike reusable Stop, this operation is terminal. Reentrant calls do not wait
 // for themselves. The daemon owner MUST inspect ShutdownOrderFailure after this
 // returns and persist any failure before its store closes. Safe for concurrent
 // use.
-func (pm *ProcessManager) StopByTier(order func([]plugin.PluginConfig) [][]instancekey.Key) {
+func (pm *ProcessManager) StopByTier(order func([]plugin.PluginConfig) [][]string) {
 	pm.stop(order, true)
 }
 
-func (pm *ProcessManager) stop(order func([]plugin.PluginConfig) [][]instancekey.Key, terminal bool) {
+func (pm *ProcessManager) stop(order func([]plugin.PluginConfig) [][]string, terminal bool) {
 	engineCtx, engineCancel := context.WithTimeout(context.Background(), pluginStopGrace)
 	defer engineCancel()
 	// One entry owns cleanup. Reentrant calls cannot wait for their own engine;
@@ -575,10 +569,10 @@ func (pm *ProcessManager) stop(order func([]plugin.PluginConfig) [][]instancekey
 	// pluginStopGrace in exit_grace_race.go. An engine that returns promptly
 	// costs nothing here.
 	if len(late) > 0 {
-		slices.SortFunc(late, instancekey.Key.Compare)
+		slices.Sort(late)
 		late = slices.Compact(late)
 		logger().Warn("plugin engine did not finish its shutdown cleanup in time, resources it installed may be left behind",
-			"code", CodeDoctorPluginStopCleanupLate, "plugins", strings.Join(keyNames(late), ","), "grace", pluginStopGrace)
+			"code", CodeDoctorPluginStopCleanupLate, "plugins", strings.Join(late, ","), "grace", pluginStopGrace)
 	}
 	pm.mu.Lock()
 	pm.cleanupLate = late
@@ -603,16 +597,16 @@ func (pm *ProcessManager) stop(order func([]plugin.PluginConfig) [][]instancekey
 	groupWg.Wait()
 
 	pm.mu.Lock()
-	pm.processes = make(map[instancekey.Key]*Process)
+	pm.processes = make(map[string]*Process)
 	pm.mu.Unlock()
 }
 
-// LateCleanups answers the key of each plugin whose engine did not finish its
-// shutdown cleanup within the grace at the last Stop, in the order of
-// instancekey.Key.Compare; none before a Stop. The plugin server writes them to
-// the last-stop record, so the next local `ze doctor` reports
-// doctor-plugin-stop-cleanup-late. Safe for concurrent use.
-func (pm *ProcessManager) LateCleanups() []instancekey.Key {
+// LateCleanups answers the name of each plugin whose engine did not finish its
+// shutdown cleanup within the grace at the last Stop, sorted; none before a
+// Stop. The plugin server writes them to the last-stop record, so the next
+// local `ze doctor` reports doctor-plugin-stop-cleanup-late. Safe for
+// concurrent use.
+func (pm *ProcessManager) LateCleanups() []string {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
 	return slices.Clone(pm.cleanupLate)
@@ -638,26 +632,26 @@ func (pm *ProcessManager) Wait(ctx context.Context) error {
 	}
 }
 
-// Get returns the process of key at any stage (including a handshaking
-// replacement), or nil if there is none or the key states no instance. Runtime
-// senders MUST use GetRunning so a replacement is not sent runtime RPCs before
-// StageRunning. It allocates nothing. Safe for concurrent use.
-func (pm *ProcessManager) Get(key instancekey.Key) *Process {
-	if key.Validate() != nil {
+// Get returns the process of name at any stage (including a handshaking
+// replacement), or nil if there is none or name is empty. Runtime senders MUST
+// use GetRunning so a replacement is not sent runtime RPCs before StageRunning.
+// It allocates nothing. Safe for concurrent use.
+func (pm *ProcessManager) Get(name string) *Process {
+	if name == "" {
 		return nil
 	}
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	return pm.processes[key]
+	return pm.processes[name]
 }
 
-// GetRunning returns the process of key only when it has reached
-// plugin.StageRunning, or nil if absent, still in its handshake, or if the key
-// states no instance. Runtime senders use this instead of Get so a handshaking
-// replacement is never sent runtime calls before Stage 5 completes. It
-// allocates nothing. Safe for concurrent use.
-func (pm *ProcessManager) GetRunning(key instancekey.Key) *Process {
-	proc := pm.Get(key)
+// GetRunning returns the process of name only when it has reached
+// plugin.StageRunning, or nil if absent, still in its handshake, or if name is
+// empty. Runtime senders use this instead of Get so a handshaking replacement
+// is never sent runtime calls before Stage 5 completes. It allocates nothing.
+// Safe for concurrent use.
+func (pm *ProcessManager) GetRunning(name string) *Process {
+	proc := pm.Get(name)
 	if proc == nil {
 		return nil
 	}
@@ -667,11 +661,10 @@ func (pm *ProcessManager) GetRunning(key instancekey.Key) *Process {
 	return proc
 }
 
-// Serving answers the process of the network instance scope that runs the
-// registration a `<plugin>:<filter>` chain reference or a filter insertion names
-// (Process.RegistrationName), at any stage. It answers ErrNoProcessServing when
-// no process of that instance runs it, when registration is empty, or when the
-// scope states no instance. Runtime senders MUST use RunningServing instead.
+// Serving answers the process that runs the registration a `<plugin>:<filter>`
+// chain reference or a filter insertion names (Process.RegistrationName), at
+// any stage. It answers ErrNoProcessServing when no process runs it or when
+// registration is empty. Runtime senders MUST use RunningServing instead.
 //
 // The process filed under the registration's own name answers in one map
 // lookup, which is the common `bus { endpoint bgp-gr { internal bgp-gr; } }` and every
@@ -679,24 +672,20 @@ func (pm *ProcessManager) GetRunning(key instancekey.Key) *Process {
 // walks the processes. When two blocks run the registration the walk answers
 // an error naming both, because the reference cannot say which one judges the
 // route. Stage 1 refuses the second such block of a plugin that declares
-// filters or insertions (BlocksIn), so the error is a guard, not a path
+// filters or insertions (Blocks), so the error is a guard, not a path
 // a running daemon takes. Safe for concurrent use.
-func (pm *ProcessManager) Serving(scope instancekey.Scope, registration string) (*Process, error) {
-	own, err := instancekey.New(scope, registration)
-	if err != nil {
+func (pm *ProcessManager) Serving(registration string) (*Process, error) {
+	if registration == "" {
 		return nil, ErrNoProcessServing
 	}
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	if proc := pm.processes[own]; proc != nil && proc.registryName == registration {
+	if proc := pm.processes[registration]; proc != nil && proc.registryName == registration {
 		return proc, nil
 	}
 	var serving *Process
-	for key, proc := range pm.processes {
+	for _, proc := range pm.processes {
 		if proc.registryName != registration {
-			continue
-		}
-		if key.Scope() != scope {
 			continue
 		}
 		if serving != nil {
@@ -710,13 +699,13 @@ func (pm *ProcessManager) Serving(scope instancekey.Scope, registration string) 
 	return serving, nil
 }
 
-// RunningServing answers the process of the network instance scope running
-// registration only when it has reached plugin.StageRunning. It answers
-// ErrNoProcessServing when no process runs it or the one that does is still in
-// its handshake. Ambiguity across multiple blocks serving registration still
-// returns AmbiguousRegistration. Safe for concurrent use.
-func (pm *ProcessManager) RunningServing(scope instancekey.Scope, registration string) (*Process, error) {
-	proc, err := pm.Serving(scope, registration)
+// RunningServing answers the process running registration only when it has
+// reached plugin.StageRunning. It answers ErrNoProcessServing when no process
+// runs it or the one that does is still in its handshake. Ambiguity across
+// multiple blocks serving registration still returns AmbiguousRegistration.
+// Safe for concurrent use.
+func (pm *ProcessManager) RunningServing(registration string) (*Process, error) {
+	proc, err := pm.Serving(registration)
 	if err != nil {
 		return nil, err
 	}
@@ -726,47 +715,41 @@ func (pm *ProcessManager) RunningServing(scope instancekey.Scope, registration s
 	return proc, nil
 }
 
-// BlocksIn answers the names of every process of the network instance scope
-// that runs registration, sorted, and none for a scope that states no instance.
-// Stage 1 asks it before a plugin's filters and insertions are accepted: more
-// than one name means a chain reference to the plugin would be ambiguous. Safe
-// for concurrent use.
-func (pm *ProcessManager) BlocksIn(scope instancekey.Scope, registration string) []string {
-	if scope.Validate() != nil {
-		return nil
-	}
+// Blocks answers the names of every process that runs registration, sorted,
+// and nil when registration is empty. Stage 1 asks it before a plugin's filters
+// and insertions are accepted: more than one name means a chain reference to
+// the plugin would be ambiguous. Safe for concurrent use.
+func (pm *ProcessManager) Blocks(registration string) []string {
 	if registration == "" {
 		return nil
 	}
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
 	var names []string
-	for key, proc := range pm.processes {
+	for _, proc := range pm.processes {
 		if proc.registryName != registration {
 			continue
 		}
-		if key.Scope() == scope {
-			names = append(names, proc.Name())
-		}
+		names = append(names, proc.Name())
 	}
 	slices.Sort(names)
 	return names
 }
 
 // RegistrationOf returns the compiled registration identity of the configured
-// endpoint of key, or empty string for a foreign external program, an unknown
-// endpoint, or a key that states no instance. Works even when the endpoint is
-// stopped or disabled. Safe for concurrent use.
-func (pm *ProcessManager) RegistrationOf(key instancekey.Key) string {
-	if key.Validate() != nil {
+// endpoint name, or empty string for a foreign external program, an unknown
+// endpoint, or an empty name. Works even when the endpoint is stopped or
+// disabled. Safe for concurrent use.
+func (pm *ProcessManager) RegistrationOf(name string) string {
+	if name == "" {
 		return ""
 	}
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	if index := pm.configIndexLocked(key); index >= 0 {
+	if index := pm.configIndexLocked(name); index >= 0 {
 		return pm.configs[index].CompiledIdentity()
 	}
-	if proc := pm.processes[key]; proc != nil {
+	if proc := pm.processes[name]; proc != nil {
 		return proc.RegistrationName()
 	}
 	return ""
@@ -791,8 +774,8 @@ func AmbiguousRegistration(registration string, blocks []string) error {
 	return errors.New(tb.String())
 }
 
-// Remove unregisters the stopped process of key. The plugin stays configured
-// (ConfiguredKeys, Restart): a failed startup or restart handshake removes its
+// Remove unregisters the stopped process of name. The plugin stays configured
+// (ConfiguredNames, Restart): a failed startup or restart handshake removes its
 // process this way and records it down, and a reload's removal keeps it
 // configured until the reload is accepted and Unconfigure drops it.
 //
@@ -800,51 +783,51 @@ func AmbiguousRegistration(registration string, blocks []string) error {
 // with it, and so do the warnings it raised itself (report-issue) and its
 // crash: its own source is cleared, because only the plugin could clear it.
 //
-// It refuses a key that states no instance.
-func (pm *ProcessManager) Remove(key instancekey.Key) error {
-	if err := key.Validate(); err != nil {
-		return err
+// It refuses an empty name with ErrEmptyPluginName.
+func (pm *ProcessManager) Remove(name string) error {
+	if name == "" {
+		return ErrEmptyPluginName
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	delete(pm.processes, key)
-	pm.clearStoppedLocked(key)
-	report.ClearSource(key.Name())
+	delete(pm.processes, name)
+	pm.clearStoppedLocked(name)
+	report.ClearSource(name)
 	return nil
 }
 
-// Unconfigure drops the plugin of key from the manager's configured set once a
+// Unconfigure drops plugin name from the manager's configured set once a
 // reload removal is final or a rolled-back reload start ends, along with its
 // respawn history, disable state, stop record, and status gauge label. It is a
-// no-op when a live process is currently registered under key (for example, a
-// replacement started under the same key). It refuses a key that states no
-// instance. Safe for concurrent use.
-func (pm *ProcessManager) Unconfigure(key instancekey.Key) error {
-	if err := key.Validate(); err != nil {
-		return err
+// no-op when a live process is currently registered under name (for example, a
+// replacement started under the same name). It refuses an empty name with
+// ErrEmptyPluginName. Safe for concurrent use.
+func (pm *ProcessManager) Unconfigure(name string) error {
+	if name == "" {
+		return ErrEmptyPluginName
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-	if pm.processes[key] != nil {
+	if pm.processes[name] != nil {
 		return nil
 	}
 	pm.configs = slices.DeleteFunc(pm.configs, func(cfg plugin.PluginConfig) bool {
-		return configKey(&cfg) == key
+		return cfg.Name == name
 	})
-	pm.enableLocked(key)
-	pm.clearStoppedLocked(key)
-	pm.deletePluginStatusLabel(key)
+	pm.enableLocked(name)
+	pm.clearStoppedLocked(name)
+	pm.deletePluginStatusLabel(name)
 	return nil
 }
 
-// Add registers a process under key. Used by tests to inject mock processes.
-// Wires metrics callbacks if a metrics registry is configured. It refuses a key
-// that states no instance.
+// Add registers a process under name. Used by tests to inject mock processes.
+// Wires metrics callbacks if a metrics registry is configured. It refuses an
+// empty name with ErrEmptyPluginName.
 // A successful call transfers cleanup ownership to the manager. On refusal the
 // caller retains ownership and MUST call Stop and Wait. Safe for concurrent use.
-func (pm *ProcessManager) Add(key instancekey.Key, proc *Process) error {
-	if err := key.Validate(); err != nil {
-		return err
+func (pm *ProcessManager) Add(name string, proc *Process) error {
+	if name == "" {
+		return ErrEmptyPluginName
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
@@ -858,7 +841,7 @@ func (pm *ProcessManager) Add(key instancekey.Key, proc *Process) error {
 	// The third spawn site, and it clears the re-entry guard for the same reason as
 	// the other two: the manager now holds a process whose engine a Stop must wait for.
 	pm.stopping.Store(false)
-	pm.processes[key] = proc
+	pm.processes[name] = proc
 	return nil
 }
 
@@ -908,45 +891,43 @@ func (pm *ProcessManager) processCount() int {
 	return count
 }
 
-// ConfiguredKeys returns the key of every plugin this manager is asked to run,
-// once each, in the order it was first given them (NewProcessManager, then each
-// StartMore). A plugin stays configured after its process ends or is disabled,
-// which is what lets a reader tell a stopped plugin from an absent one.
-// Unconfigure drops a plugin once a reload's removal is final or a rolled-back
-// reload start ends. Safe for concurrent use.
-func (pm *ProcessManager) ConfiguredKeys() []instancekey.Key {
+// ConfiguredNames returns the name of every plugin this manager is asked to
+// run, once each, in the order it was first given them (NewProcessManager, then
+// each StartMore). A plugin stays configured after its process ends or is
+// disabled, which is what lets a reader tell a stopped plugin from an absent
+// one. Unconfigure drops a plugin once a reload's removal is final or a
+// rolled-back reload start ends. Safe for concurrent use.
+func (pm *ProcessManager) ConfiguredNames() []string {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	keys := make([]instancekey.Key, 0, len(pm.configs))
+	names := make([]string, 0, len(pm.configs))
 	for i := range pm.configs {
-		keys = append(keys, configKey(&pm.configs[i]))
+		names = append(names, pm.configs[i].Name)
 	}
-	return keys
+	return names
 }
 
 // ConfiguredConfigs returns a copy of every plugin configuration this manager
-// currently holds, in the order of the keys of their plugins. Safe for
-// concurrent use.
+// currently holds, sorted by plugin name. Safe for concurrent use.
 func (pm *ProcessManager) ConfiguredConfigs() []plugin.PluginConfig {
 	pm.mu.RLock()
 	configs := slices.Clone(pm.configs)
 	pm.mu.RUnlock()
 	slices.SortFunc(configs, func(a, b plugin.PluginConfig) int {
-		return configKey(&a).Compare(configKey(&b))
+		return cmp.Compare(a.Name, b.Name)
 	})
 	return configs
 }
 
-// IsDisabled reports whether the respawn limit disabled the plugin of key
-// (Restart). It is false for a key that states no instance. Safe for concurrent
-// use.
-func (pm *ProcessManager) IsDisabled(key instancekey.Key) bool {
-	if key.Validate() != nil {
+// IsDisabled reports whether the respawn limit disabled plugin name (Restart).
+// It is false for an empty name. Safe for concurrent use.
+func (pm *ProcessManager) IsDisabled(name string) bool {
+	if name == "" {
 		return false
 	}
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	return pm.disabled[key]
+	return pm.disabled[name]
 }
 
 // reportSourcePlugin is the report-bus source of every raise this manager
@@ -955,12 +936,12 @@ func (pm *ProcessManager) IsDisabled(key instancekey.Key) bool {
 // fault the same way.
 const reportSourcePlugin = "plugin"
 
-// RecordCrash records that the process of key ended when nothing asked it
-// to, with how it ended (exitStatus) and the failure policy ze applies to it
-// (policy). The engine calls it for EVERY unexpected exit, before it acts on
-// the policy (Server.applyFailurePolicy,
-// internal/component/plugin/server/failure_policy.go). It refuses a key that
-// states no instance.
+// RecordCrash records that plugin name ended when nothing asked it to, with
+// how it ended (exit) and the failure policy ze applies to it (policy). The
+// engine calls it for EVERY unexpected exit, before it acts on the policy
+// (Server.applyFailurePolicy,
+// internal/component/plugin/server/failure_policy.go). It refuses an empty name
+// with ErrEmptyPluginName.
 //
 // It is separate from Restart because a crash and a restart are different
 // events. A plugin that asked not to be started again still crashed, and an
@@ -974,11 +955,10 @@ const reportSourcePlugin = "plugin"
 // A process with no exit recorded within the wait is not said to have ended:
 // the event says its connection closed and its process had not ended, and
 // carries no exit-status detail.
-func (pm *ProcessManager) RecordCrash(key instancekey.Key, exit ProcessExit, policy string) error {
-	if err := key.Validate(); err != nil {
-		return err
+func (pm *ProcessManager) RecordCrash(name string, exit ProcessExit, policy string) error {
+	if name == "" {
+		return ErrEmptyPluginName
 	}
-	name := key.Name()
 	report.ClearSource(name)
 	var message textbuf.Buffer
 	detail := map[string]any{"policy": policy}
@@ -1003,18 +983,18 @@ func (pm *ProcessManager) RecordCrash(key instancekey.Key, exit ProcessExit, pol
 	return nil
 }
 
-// Restart restarts the process of key, enforcing respawn limits. It returns the
-// NEW process on success, and a nil process with a non-nil error on every other
-// path.
+// Restart restarts the process of name, enforcing respawn limits. It returns
+// the NEW process on success, and a nil process with a non-nil error on every
+// other path.
 //
 // Respawns are serialized per plugin (respawning) rather than across the
 // whole manager, and pm.mu is released before stopping/joining the outgoing
 // generation or starting the replacement (including TLS connect-back). Readers
-// (Get, GetRunning, AllProcesses, RunningProcesses, ConfiguredKeys,
+// (Get, GetRunning, AllProcesses, RunningProcesses, ConfiguredNames,
 // ConfiguredConfigs) and respawns of unrelated plugins never wait on another
 // plugin's join or connect-back. The outgoing generation is withdrawn from
 // pm.processes under pm.mu before Stop wakes its supervisor, so
-// applyFailurePolicy sees Get(key) != old without blocking.
+// applyFailurePolicy sees Get(name) != old without blocking.
 //
 // The new process is published in pm.processes by startAdmitted and RETURNED
 // before its startup handshake has run, so it starts at StageInit with no
@@ -1030,14 +1010,14 @@ func (pm *ProcessManager) RecordCrash(key instancekey.Key, exit ProcessExit, pol
 // rollback restarts a CodeBroken plugin, config reloads restart configured down
 // plugins, and operator restarts use RestartReenabled.
 //
-// Returns instancekey.ErrUnstated if the key states no instance.
+// Returns ErrEmptyPluginName if name is empty.
 // Returns ErrRespawnLimitExceeded if limit exceeded within window.
 // Returns ErrProcessDisabled if process was previously disabled.
 // Returns ErrProcessNotFound if the plugin is not in the configuration.
 // Returns ErrDaemonStopping once RefuseRespawns or terminal stop has begun.
 // Returns ErrManagerNotStarted if ProcessManager was not started (ctx is nil).
-func (pm *ProcessManager) Restart(key instancekey.Key) (*Process, error) {
-	return pm.restart(key, false)
+func (pm *ProcessManager) Restart(name string) (*Process, error) {
+	return pm.restart(name, false)
 }
 
 // RestartReenabled is Restart for an operator's explicit restart command
@@ -1046,17 +1026,17 @@ func (pm *ProcessManager) Restart(key instancekey.Key) (*Process, error) {
 // pass atomically clears any respawn-limit disable and respawn counters under
 // pm.mu before admitting the replacement. A refused call leaves disable state
 // and respawn history untouched. Safe for concurrent use.
-func (pm *ProcessManager) RestartReenabled(key instancekey.Key) (*Process, error) {
-	return pm.restart(key, true)
+func (pm *ProcessManager) RestartReenabled(name string) (*Process, error) {
+	return pm.restart(name, true)
 }
 
 // acquireRespawnSlot serializes concurrent respawns of the same plugin
 // without blocking readers or respawns of unrelated plugins. The caller MUST
 // call the returned release function once the respawn finishes.
-func (pm *ProcessManager) acquireRespawnSlot(key instancekey.Key) func() {
+func (pm *ProcessManager) acquireRespawnSlot(name string) func() {
 	pm.mu.Lock()
 	for {
-		ch, busy := pm.respawning[key]
+		ch, busy := pm.respawning[name]
 		if !busy {
 			break
 		}
@@ -1065,24 +1045,24 @@ func (pm *ProcessManager) acquireRespawnSlot(key instancekey.Key) func() {
 		pm.mu.Lock()
 	}
 	if pm.respawning == nil {
-		pm.respawning = make(map[instancekey.Key]chan struct{})
+		pm.respawning = make(map[string]chan struct{})
 	}
 	done := make(chan struct{})
-	pm.respawning[key] = done
+	pm.respawning[name] = done
 	pm.mu.Unlock()
 	return func() {
 		pm.mu.Lock()
-		delete(pm.respawning, key)
+		delete(pm.respawning, name)
 		close(done)
 		pm.mu.Unlock()
 	}
 }
 
-func (pm *ProcessManager) restart(key instancekey.Key, reenable bool) (*Process, error) {
-	if err := key.Validate(); err != nil {
-		return nil, err
+func (pm *ProcessManager) restart(name string, reenable bool) (*Process, error) {
+	if name == "" {
+		return nil, ErrEmptyPluginName
 	}
-	releaseSlot := pm.acquireRespawnSlot(key)
+	releaseSlot := pm.acquireRespawnSlot(name)
 	defer releaseSlot()
 
 	pm.mu.Lock()
@@ -1112,7 +1092,7 @@ func (pm *ProcessManager) restart(key instancekey.Key, reenable bool) (*Process,
 
 	// Find config before mutating any disable or respawn state so an unknown
 	// plugin is always refused without side effects.
-	index := pm.configIndexLocked(key)
+	index := pm.configIndexLocked(name)
 	if index < 0 {
 		return nil, ErrProcessNotFound
 	}
@@ -1120,11 +1100,11 @@ func (pm *ProcessManager) restart(key instancekey.Key, reenable bool) (*Process,
 	// Lift disable state and respawn counters only after all pre-spawn
 	// admission checks have passed, atomically under pm.mu.
 	if reenable {
-		pm.enableLocked(key)
+		pm.enableLocked(name)
 	}
 
 	// Check if already disabled.
-	if pm.disabled[key] {
+	if pm.disabled[name] {
 		return nil, ErrProcessDisabled
 	}
 
@@ -1132,7 +1112,7 @@ func (pm *ProcessManager) restart(key instancekey.Key, reenable bool) (*Process,
 
 	// Clean up old respawn times (outside window).
 	var validTimes []time.Time
-	for _, t := range pm.respawnTimes[key] {
+	for _, t := range pm.respawnTimes[name] {
 		if now.Sub(t) < RespawnWindow {
 			validTimes = append(validTimes, t)
 		}
@@ -1140,43 +1120,43 @@ func (pm *ProcessManager) restart(key instancekey.Key, reenable bool) (*Process,
 
 	// Check per-window limit.
 	if len(validTimes) >= RespawnLimit {
-		pm.disabled[key] = true
-		pm.clearProcessCallbacks(key)
-		pm.deletePluginStatusLabel(key)
+		pm.disabled[name] = true
+		pm.clearProcessCallbacks(name)
+		pm.deletePluginStatusLabel(name)
 		var detail textbuf.Buffer
 		detail.Str("it was started ").Int(RespawnLimit).Str(" times within ").
 			Str(RespawnWindow.String()).Str(", the per-window limit")
-		pm.recordStoppedLocked(key, PluginStop{Cause: StopRespawnLimit, Detail: detail.String()})
+		pm.recordStoppedLocked(name, PluginStop{Cause: StopRespawnLimit, Detail: detail.String()})
 		return nil, ErrRespawnLimitExceeded
 	}
 
 	// Check cumulative limit (prevents cycling indefinitely across windows).
-	pm.totalRespawns[key]++
-	if pm.totalRespawns[key] > MaxTotalRespawns {
-		pm.disabled[key] = true
-		pm.clearProcessCallbacks(key)
-		pm.deletePluginStatusLabel(key)
+	pm.totalRespawns[name]++
+	if pm.totalRespawns[name] > MaxTotalRespawns {
+		pm.disabled[name] = true
+		pm.clearProcessCallbacks(name)
+		pm.deletePluginStatusLabel(name)
 		var detail textbuf.Buffer
-		detail.Str("it was started ").Int(int64(pm.totalRespawns[key])).Str(" times, above the cumulative limit of ").
+		detail.Str("it was started ").Int(int64(pm.totalRespawns[name])).Str(" times, above the cumulative limit of ").
 			Int(MaxTotalRespawns)
-		pm.recordStoppedLocked(key, PluginStop{Cause: StopRespawnLimit, Detail: detail.String()})
+		pm.recordStoppedLocked(name, PluginStop{Cause: StopRespawnLimit, Detail: detail.String()})
 		return nil, ErrRespawnLimitExceeded
 	}
 
 	// Record this respawn.
 	validTimes = append(validTimes, now)
-	pm.respawnTimes[key] = validTimes
+	pm.respawnTimes[name] = validTimes
 
 	// Own the replacement before releasing mu. Ordered stop can now publish its
 	// fence and wake connect-back without waiting for this caller's process join.
 	newProc := pm.admitSpawnLocked(pm.configs[index])
 	ctx := pm.ctx
-	old := pm.processes[key]
+	old := pm.processes[name]
 	if old != nil {
 		// Intentional retirement MUST withdraw the exact outgoing generation
 		// before Stop wakes its failure-policy supervisor. It stays physically
 		// owned by this admitted spawn until its real join below succeeds.
-		delete(pm.processes, key)
+		delete(pm.processes, name)
 		pm.starting[old] = struct{}{}
 	}
 	pmLocked = false
@@ -1213,18 +1193,18 @@ func (pm *ProcessManager) restart(key instancekey.Key, reenable bool) (*Process,
 
 	// Increment restart counter after successful start.
 	if pm.pmetrics != nil {
-		pm.pmetrics.restarts.With(key.Name()).Inc()
+		pm.pmetrics.restarts.With(name).Inc()
 	}
 
 	return newProc, nil
 }
 
 // clearProcessCallbacks takes the metrics callbacks back from the process of
-// key (clearMetricHooks), so a dying or disabled process cannot re-create
+// name (clearMetricHooks), so a dying or disabled process cannot re-create
 // deleted metric labels via SetStage. MUST be called before
 // deletePluginStatusLabel; caller holds pm.mu.
-func (pm *ProcessManager) clearProcessCallbacks(key instancekey.Key) {
-	if proc, ok := pm.processes[key]; ok {
+func (pm *ProcessManager) clearProcessCallbacks(name string) {
+	if proc, ok := pm.processes[name]; ok {
 		proc.clearMetricHooks()
 	}
 }
@@ -1237,15 +1217,15 @@ func (pm *ProcessManager) clearProcessCallbacks(key instancekey.Key) {
 // slow, and backpressure-wait counters are preserved for post-mortem
 // monitoring (counters must not be deleted mid-lifetime as it breaks rate()
 // and increase() queries).
-func (pm *ProcessManager) deletePluginStatusLabel(key instancekey.Key) {
+func (pm *ProcessManager) deletePluginStatusLabel(name string) {
 	if pm.pmetrics == nil {
 		return
 	}
 	pm.statusMu.Lock()
 	defer pm.statusMu.Unlock()
-	pm.pmetrics.status.Delete(key.Name())
-	pm.pmetrics.queueDepth.Delete(key.Name())
-	delete(pm.pmetrics.series, key)
+	pm.pmetrics.status.Delete(name)
+	pm.pmetrics.queueDepth.Delete(name)
+	delete(pm.pmetrics.series, name)
 }
 
 // DrainEventDelivery joins application of prior events and each live process's

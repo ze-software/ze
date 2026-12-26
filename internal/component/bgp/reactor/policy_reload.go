@@ -394,14 +394,14 @@ func (p *Peer) policyReplayOwners() []plugin.Sender {
 		if !g.ProcessReceivesState(p.addrString, procName) {
 			continue
 		}
-		process := manager.Get(processKey(procName))
+		process := manager.Get(procName)
 		if process == nil {
 			continue
 		}
 		// The store self-replays when no claimant receives this peer's state.
 		// Its command registration identifies the real process, including aliases.
 		if replayCommand != nil && replayCommand.Process == process {
-			selfReplay = plugin.SenderOf(process.Key())
+			selfReplay = plugin.SenderOf(process.Name())
 		}
 		regName := resolveRegistrationName(p.reactor, procName)
 		claimScope := registry.ClaimSessionScopeFor(regName)
@@ -445,7 +445,7 @@ func (p *Peer) policyReplayOwners() []plugin.Sender {
 	if len(claimants) > 0 {
 		out := make([]plugin.Sender, len(claimants))
 		for i, name := range claimants {
-			out[i] = plugin.SenderOf(processKey(name))
+			out[i] = plugin.SenderOf(name)
 		}
 		return out
 	}

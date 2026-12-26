@@ -547,7 +547,7 @@ func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, i
 	if err := proc.RequirePeerDeclarations(); err != nil {
 		return nil, err
 	}
-	sender, err := plugin.SenderOf(proc.Key()).WithDestination(input.DestinationOwner, input.DestinationSession)
+	sender, err := plugin.SenderOf(proc.Name()).WithDestination(input.DestinationOwner, input.DestinationSession)
 	if err != nil {
 		return nil, err
 	}

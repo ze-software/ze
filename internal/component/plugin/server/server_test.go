@@ -18,7 +18,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	coremetrics "github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -732,7 +731,7 @@ func TestByNameSendersRefuseHandshakingProcess(t *testing.T) {
 	}
 	handshaking.SetRegistration(handshakingRegData)
 	require.NoError(t, s.registry.Register(handshakingRegData))
-	require.NoError(t, pm.Add(keytest.Default(handshakingName), handshaking))
+	require.NoError(t, pm.Add(handshakingName, handshaking))
 	require.NoError(t, s.registerPluginDriftSubsystems(handshaking, []string{"drift-handshaking"}))
 
 	// Foreign external filter endpoint (RegistrationName == "") also mid-handshake.
@@ -752,7 +751,7 @@ func TestByNameSendersRefuseHandshakingProcess(t *testing.T) {
 	foreignProc := process.NewProcess(plugin.PluginConfig{Name: foreignName, Run: "/usr/bin/false"})
 	foreignProc.SetStage(plugin.StageReady)
 	foreignProc.SetConn(foreignConn)
-	require.NoError(t, pm.Add(keytest.Default(foreignName), foreignProc))
+	require.NoError(t, pm.Add(foreignName, foreignProc))
 
 	// Second truly running process to prove all-slot walks keep StageRunning plugins.
 	readyProc := process.NewProcess(plugin.PluginConfig{Name: readyName, Internal: true})
@@ -764,7 +763,7 @@ func TestByNameSendersRefuseHandshakingProcess(t *testing.T) {
 		ResolverCaches: []string{rpc.ResolverCacheIRR},
 		DoctorChecks:   []plugin.DoctorCheckRegistration{{Name: "check-ready"}},
 	})
-	require.NoError(t, pm.Add(keytest.Default(readyName), readyProc))
+	require.NoError(t, pm.Add(readyName, readyProc))
 	require.NoError(t, s.registerPluginDriftSubsystems(readyProc, []string{"drift-ready"}))
 
 	filterInput := rpc.FilterUpdateInput{Filter: "ingress"}
@@ -802,7 +801,7 @@ func TestByNameSendersRefuseHandshakingProcess(t *testing.T) {
 		{
 			name: "CaptureSourcePolicyOwners",
 			call: func() error {
-				_, callErr := s.CaptureSourcePolicyOwnersOf(keytest.Defaults(handshakingName))
+				_, callErr := s.CaptureSourcePolicyOwnersOf([]string{handshakingName})
 				return callErr
 			},
 			wantSub: "unavailable",

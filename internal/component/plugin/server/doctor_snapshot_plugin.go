@@ -5,28 +5,23 @@ package server
 
 import (
 	"time"
-
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
-// pluginStateOf reads the state of the plugin of key. The OPEN-policy record
-// and the enricher failures are by name until Phase 6 of spec-vrf-4e-1, and the
-// state names no instance until Phase 9.
-func (s *Server) pluginStateOf(key instancekey.Key, configured bool) PluginDoctorState {
+// pluginStateOf reads the state of the plugin named name.
+func (s *Server) pluginStateOf(name string, configured bool) PluginDoctorState {
 	pm := s.procManager.Load()
-	name := key.Name()
 	state := PluginDoctorState{
 		Name:             name,
-		RegistrationName: pm.RegistrationOf(key),
+		RegistrationName: pm.RegistrationOf(name),
 		Configured:       configured,
-		Disabled:         pm.IsDisabled(key),
+		Disabled:         pm.IsDisabled(name),
 	}
-	state.CleanupOwed = s.cleanupOwed(key)
+	state.CleanupOwed = s.cleanupOwed(name)
 	state.OpenPolicyOwed = s.openPolicyOwed.owed(name)
-	state.Stop, state.Down = pm.StopOf(key)
+	state.Stop, state.Down = pm.StopOf(name)
 	state.Enrichers = enricherFailures(name)
 	state.EnrichersDropped = enricherFailuresDropped(name)
-	proc := pm.Get(key)
+	proc := pm.Get(name)
 	state.HasProcess = proc != nil
 	if !state.HasProcess {
 		return state

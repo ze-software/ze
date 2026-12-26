@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -26,7 +25,7 @@ func aggregateSpecificsConfigure(t *testing.T, peer *lowLivePeer, data string) {
 	// A cleanup calls this too, and t.Context() is canceled by then.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	process := peer.peer.reactor.api.ProcessManager().Get(keytest.Default("bgp-rib"))
+	process := peer.peer.reactor.api.ProcessManager().Get("bgp-rib")
 	require.NotNil(t, process)
 	connection := process.Conn()
 	verified, err := connection.SendConfigVerify(ctx, []rpc.ConfigSection{{Root: "bgp", Data: data}})

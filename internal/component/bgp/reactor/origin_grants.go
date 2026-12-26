@@ -22,22 +22,21 @@ func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, before
 	}
 	// Resolve destination ownership from this exact published settings snapshot.
 	// A stopped producer needs no manager lookup to lose its original send grant.
-	nextOwner := processKey("") // No owner: the zero key is the key of no process.
+	nextOwner := ""
 	explicit := false
 	if r.api != nil {
 		next := deliveryPeerFromSettings(after)
 		owner, err := r.api.ResolveDisseminationOwnerForPeer(next, SelectedDisseminationRole)
 		if err == nil {
-			// The owner is a name alone, until spec-vrf-4e-1, Phase 13.
-			nextOwner, explicit = processKey(owner.Name()), owner.Explicit()
+			nextOwner, explicit = owner.Name(), owner.Explicit()
 		}
 	}
 	replaced := func(provider plugin.SelectedOwner) bool {
-		key, named := provider.Sender().Issuer()
+		name, named := provider.Sender().Issuer()
 		if !named {
 			return true
 		}
-		return key != nextOwner
+		return name != nextOwner
 	}
 	match := func(scope originScope) bool {
 		if scope.peer != p {
@@ -57,7 +56,7 @@ func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, before
 		if !ok {
 			return false
 		}
-		return beforeGraph.MayProcessSend(p.addrString, producer, bgpevents.SendUpdate) && !afterGraph.MayProcessSend(p.addrString, producer, bgpevents.SendUpdate)
+		return beforeGraph.MaySend(p.addrString, producer, bgpevents.SendUpdate) && !afterGraph.MaySend(p.addrString, producer, bgpevents.SendUpdate)
 	}
 	store := r.originReceipts
 	store.mu.Lock()
@@ -88,7 +87,7 @@ func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, before
 						failures = append(failures, err)
 					}
 				}
-				if name, here := nameHere(record.provider.Sender()); here {
+				if name, named := record.provider.Sender().Issuer(); named {
 					p.unbindProcesses(r, []string{name})
 				}
 			}
@@ -129,18 +128,17 @@ func (p *Peer) parkReboundOrigins(r *Reactor, names []string) error {
 	if store == nil {
 		return nil
 	}
-	rebound := processKeys(names)
 	store.mu.Lock()
 	var owners []plugin.SelectedOwner
 	for _, record := range store.current {
 		if record.peer != p {
 			continue
 		}
-		key, named := record.provider.Sender().Issuer()
+		name, named := record.provider.Sender().Issuer()
 		if !named {
 			continue
 		}
-		if !slices.Contains(rebound, key) {
+		if !slices.Contains(names, name) {
 			continue
 		}
 		if !slices.Contains(owners, record.provider) {

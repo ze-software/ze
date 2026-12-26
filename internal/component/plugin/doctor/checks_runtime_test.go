@@ -9,7 +9,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -46,10 +45,10 @@ func TestPluginStoppedEveryDownPath(t *testing.T) {
 	snapshot := server.DoctorSnapshot{}
 	for _, p := range paths {
 		p.stop.Time = at
-		if err := pm.RecordStop(keytest.Default(p.name), p.stop); err != nil {
+		if err := pm.RecordStop(p.name, p.stop); err != nil {
 			t.Error(err)
 		}
-		stop, down := pm.StopOf(keytest.Default(p.name))
+		stop, down := pm.StopOf(p.name)
 		snapshot.Plugins = append(snapshot.Plugins, server.PluginDoctorState{Name: p.name, Configured: true, Down: down, Stop: stop})
 	}
 	// Removed by config: its record was cleared, so it is not down.
@@ -179,7 +178,7 @@ func TestStoppedBusWarningMatchesDoctorRowWhileCleanupOwed(t *testing.T) {
 
 			const name = "stuck-shared"
 			pm := process.NewProcessManager([]plugin.PluginConfig{{Name: name, Internal: true}})
-			if err := pm.RecordStop(keytest.Default(name), process.PluginStop{
+			if err := pm.RecordStop(name, process.PluginStop{
 				Cause:       process.StopRestartFailed,
 				Detail:      "a stopped process of the plugin has not finished its cleanup",
 				Time:        at,
@@ -188,7 +187,7 @@ func TestStoppedBusWarningMatchesDoctorRowWhileCleanupOwed(t *testing.T) {
 				t.Error(err)
 			}
 
-			stop, down := pm.StopOf(keytest.Default(name))
+			stop, down := pm.StopOf(name)
 			if !down || !stop.CleanupOwed {
 				t.Fatalf("StopOf(%s) = down:%v CleanupOwed:%v, want true/true", name, down, stop.CleanupOwed)
 			}
@@ -219,10 +218,10 @@ func TestStoppedBusWarningMatchesDoctorRowWhileCleanupOwed(t *testing.T) {
 
 			// Clearing CleanupOwed refreshes the bus warning without clearing
 			// it (the plugin is still down) and keeps bus and doctor identical.
-			if err := pm.ClearCleanupOwed(keytest.Default(name)); err != nil {
+			if err := pm.ClearCleanupOwed(name); err != nil {
 				t.Error(err)
 			}
-			settledStop, stillDown := pm.StopOf(keytest.Default(name))
+			settledStop, stillDown := pm.StopOf(name)
 			if !stillDown || settledStop.CleanupOwed {
 				t.Fatalf("after ClearCleanupOwed: down=%v CleanupOwed=%v, want true/false", stillDown, settledStop.CleanupOwed)
 			}
@@ -248,10 +247,10 @@ func TestStoppedBusWarningMatchesDoctorRowWhileCleanupOwed(t *testing.T) {
 
 			// SetCleanupOwed upgrades an existing stop record in place
 			// (e.g. a preserved StopRespawnLimit hit by a cleanup-owed refusal).
-			if err := pm.SetCleanupOwed(keytest.Default(name)); err != nil {
+			if err := pm.SetCleanupOwed(name); err != nil {
 				t.Error(err)
 			}
-			upgradedStop, upgradedDown := pm.StopOf(keytest.Default(name))
+			upgradedStop, upgradedDown := pm.StopOf(name)
 			if !upgradedDown || !upgradedStop.CleanupOwed {
 				t.Fatalf("after SetCleanupOwed: down=%v CleanupOwed=%v, want true/true", upgradedDown, upgradedStop.CleanupOwed)
 			}

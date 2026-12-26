@@ -649,12 +649,12 @@ func (s *Server) markPluginConfigLoaded(cfg plugin.PluginConfig) {
 func (s *Server) unmarkPluginConfigLoaded(cfg plugin.PluginConfig) {
 	pm := s.procManager.Load()
 	if id := cfg.CompiledIdentity(); id != "" {
-		if pm == nil || len(pm.BlocksIn(plugin.ConfigKey(&cfg).Scope(), id)) == 0 {
+		if pm == nil || len(pm.Blocks(id)) == 0 {
 			s.unmarkPluginLoaded(id)
 		}
 	}
 	if cfg.Name != "" && cfg.Name != cfg.CompiledIdentity() {
-		if pm == nil || pm.Get(plugin.ConfigKey(&cfg)) == nil {
+		if pm == nil || pm.Get(cfg.Name) == nil {
 			s.unmarkPluginLoaded(cfg.Name)
 		}
 	}
@@ -670,8 +670,7 @@ func (s *Server) isPluginLoaded(name string) bool {
 		return false
 	}
 	if pm := s.procManager.Load(); pm != nil {
-		// The loaded set names the default instance until Phase 4 holds pairs.
-		if len(pm.BlocksIn(plugin.DefaultKey(name).Scope(), name)) > 0 {
+		if len(pm.Blocks(name)) > 0 {
 			return true
 		}
 	}
@@ -814,16 +813,14 @@ func (s *Server) SetMetricsRegistry(reg metrics.Registry) {
 // endpoint alias. It answers errNoFilterProcess when neither exists. Used for
 // Stage 1 declaration reads; runtime senders use runningFilterProcessIn instead.
 func filterProcessIn(pm *process.ProcessManager, pluginName string) (*process.Process, error) {
-	// A chain reference names the default instance until Phase 6 gives filters the pair.
-	key := plugin.DefaultKey(pluginName)
-	proc, err := pm.Serving(key.Scope(), pluginName)
+	proc, err := pm.Serving(pluginName)
 	if err == nil {
 		return proc, nil
 	}
 	if !errors.Is(err, process.ErrNoProcessServing) {
 		return nil, err
 	}
-	if proc = pm.Get(key); proc != nil && proc.RegistrationName() == "" {
+	if proc = pm.Get(pluginName); proc != nil && proc.RegistrationName() == "" {
 		return proc, nil
 	}
 	return nil, errNoFilterProcess
@@ -834,16 +831,14 @@ func filterProcessIn(pm *process.ProcessManager, pluginName string) (*process.Pr
 // replacement still in its handshake. It answers errNoFilterProcess when no
 // running process serves pluginName.
 func runningFilterProcessIn(pm *process.ProcessManager, pluginName string) (*process.Process, error) {
-	// A chain reference names the default instance until Phase 6 gives filters the pair.
-	key := plugin.DefaultKey(pluginName)
-	proc, err := pm.RunningServing(key.Scope(), pluginName)
+	proc, err := pm.RunningServing(pluginName)
 	if err == nil {
 		return proc, nil
 	}
 	if !errors.Is(err, process.ErrNoProcessServing) {
 		return nil, err
 	}
-	if proc = pm.GetRunning(key); proc != nil && proc.RegistrationName() == "" {
+	if proc = pm.GetRunning(pluginName); proc != nil && proc.RegistrationName() == "" {
 		return proc, nil
 	}
 	return nil, errNoFilterProcess
@@ -1077,7 +1072,7 @@ func (s *Server) refuseAmbiguousRegistration(proc *process.Process, input *rpc.D
 	if regName == "" {
 		return nil
 	}
-	blocks := pm.BlocksIn(proc.Key().Scope(), regName)
+	blocks := pm.Blocks(regName)
 	if len(blocks) > 1 {
 		return process.AmbiguousRegistration(regName, blocks)
 	}
@@ -1430,20 +1425,15 @@ func (s *Server) Wait(ctx context.Context) error {
 func (s *Server) cleanup() {
 	// Stop processes
 	if pm := s.procManager.Load(); pm != nil {
-		pm.StopByTier(shutdownTiersByKey(pm))
+		pm.StopByTier(shutdownPluginTiers(pm))
 		if failure := pm.ShutdownOrderFailure(); failure != nil {
 			s.recordStop(LastStopEntry{
 				Reason: LastStopShutdownOrder, Detail: failure.Error(), Fix: failure.Fix(),
 			})
 		}
 		// An engine that missed its shutdown grace may leave what it
-		// installed behind; the next local `ze doctor` names it. That record
-		// holds names until the reports name the instance (spec-vrf-4e-1, Phase 9).
-		var late []string
-		for _, key := range pm.LateCleanups() {
-			late = append(late, key.Name())
-		}
-		recordLateEngines(late)
+		// installed behind; the next local `ze doctor` names it.
+		recordLateEngines(pm.LateCleanups())
 	}
 }
 

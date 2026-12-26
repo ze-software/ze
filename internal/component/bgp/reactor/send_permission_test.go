@@ -19,7 +19,6 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/selector"
 )
@@ -201,7 +200,7 @@ func TestSendPermissionRefusesUnattachedPeer(t *testing.T) {
 	adapter := newSendPermissionReactor(t, attached, unattached)
 
 	// AC-9. One command, every peer named, two different answers.
-	err := adapter.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("injector")))
+	err := adapter.AnnounceEOR(selector.All(), uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf("injector"))
 	require.NoError(t, err, "a selector that reaches one permitted peer is not an error")
 	settleForwardPool(t, adapter)
 
@@ -232,7 +231,7 @@ func TestSendPermissionRefusesUnattachedPeer(t *testing.T) {
 	// AC-10. Aimed at the unattached peer alone, the whole command is refused,
 	// and the message names both halves so the process can act on it.
 	err = adapter.AnnounceEOR(selector.Addr(netip.MustParseAddr("10.0.0.3")),
-		uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("injector")))
+		uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf("injector"))
 	require.ErrorIs(t, err, errSendNotPermitted)
 	assert.Contains(t, err.Error(), "injector", "the refusal must name the process")
 	assert.Contains(t, err.Error(), "10.0.0.3", "the refusal must name the peer")
@@ -247,7 +246,7 @@ func TestSendPermissionRefusesUnattachedPeer(t *testing.T) {
 
 	// The announce rail refuses before it builds anything, so the same guard
 	// covers the command an operator's program actually issues.
-	err = adapter.AnnounceNLRIBatch(t.Context(), selector.Addr(netip.MustParseAddr("10.0.0.3")), testBatchOnePrefix(t), plugin.SenderOf(keytest.Default("injector")))
+	err = adapter.AnnounceNLRIBatch(t.Context(), selector.Addr(netip.MustParseAddr("10.0.0.3")), testBatchOnePrefix(t), plugin.SenderOf("injector"))
 	require.ErrorIs(t, err, errSendNotPermitted)
 	assert.Equal(t, before+3, pluginserver.BusSendRefusedCount(injectorParticipant, testBusMsgUpdate),
 		"refusing AnnounceNLRIBatch must increment ze_bus_send_refused_total")
@@ -284,20 +283,20 @@ func TestSendPermissionSeparatesUpdateFromRefresh(t *testing.T) {
 	adapter := newSendPermissionReactor(t, refreshOnly)
 	all := selector.All()
 
-	require.NoError(t, adapter.SendRefresh(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("poller"))),
+	require.NoError(t, adapter.SendRefresh(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf("poller")),
 		"send [ refresh ] must permit a ROUTE-REFRESH")
 	require.NotEmpty(t, conn.written(), "the ROUTE-REFRESH must reach the wire")
 
-	families, err := adapter.SoftClearPeer(all, plugin.SenderOf(keytest.Default("poller")))
+	families, err := adapter.SoftClearPeer(all, plugin.SenderOf("poller"))
 	require.NoError(t, err, "a soft clear is ROUTE-REFRESH, so send [ refresh ] permits it")
 	require.NotEmpty(t, families)
 
 	require.ErrorIs(t,
-		adapter.AnnounceEOR(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("poller"))),
+		adapter.AnnounceEOR(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf("poller")),
 		errSendNotPermitted,
 		"send [ refresh ] must NOT permit an UPDATE")
 	require.ErrorIs(t,
-		adapter.AnnounceNLRIBatch(t.Context(), all, testBatchOnePrefix(t), plugin.SenderOf(keytest.Default("poller"))),
+		adapter.AnnounceNLRIBatch(t.Context(), all, testBatchOnePrefix(t), plugin.SenderOf("poller")),
 		errSendNotPermitted,
 		"send [ refresh ] must NOT permit an announce")
 	assert.Equal(t, beforePollerUpdate+2, pluginserver.BusSendRefusedCount(pollerParticipant, testBusMsgUpdate),
@@ -309,7 +308,7 @@ func TestSendPermissionSeparatesUpdateFromRefresh(t *testing.T) {
 	updateOnly, _ := newAttachedPeer(t, "10.0.0.4", sendUpdateOnly("injector"))
 	updateAdapter := newSendPermissionReactor(t, updateOnly)
 	require.ErrorIs(t,
-		updateAdapter.SendRefresh(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("injector"))),
+		updateAdapter.SendRefresh(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf("injector")),
 		errSendNotPermitted,
 		"send [ update ] must NOT permit a ROUTE-REFRESH")
 	assert.Equal(t, beforeInjectorRefresh+1, pluginserver.BusSendRefusedCount(injectorParticipant, testBusMsgRefresh),
@@ -343,11 +342,11 @@ func TestSendPermissionGrantsTheWildcardAndNamesTheRightProcess(t *testing.T) {
 	adapter := newSendPermissionReactor(t, peer)
 	all := selector.All()
 
-	require.NoError(t, adapter.AnnounceEOR(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("bridge"))),
+	require.NoError(t, adapter.AnnounceEOR(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf("bridge")),
 		"send [ * ] must grant update")
 	settleForwardPool(t, adapter)
 	require.NotEmpty(t, conn.written())
-	require.NoError(t, adapter.SendRefresh(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf(keytest.Default("bridge"))),
+	require.NoError(t, adapter.SendRefresh(all, uint16(family.AFIIPv4), uint8(family.SAFIUnicast), plugin.SenderOf("bridge")),
 		"send [ * ] must grant refresh too")
 	assert.Equal(t, beforeBridgeUpdate, pluginserver.BusSendRefusedCount(bridgeParticipant, testBusMsgUpdate),
 		"permitted wildcard sends must record no update refusal")
@@ -357,11 +356,11 @@ func TestSendPermissionGrantsTheWildcardAndNamesTheRightProcess(t *testing.T) {
 		"permitted wildcard sends must raise no refusal event")
 
 	require.ErrorIs(t,
-		adapter.AnnounceNLRIBatch(t.Context(), all, testBatchOnePrefix(t), plugin.SenderOf(keytest.Default("observer"))),
+		adapter.AnnounceNLRIBatch(t.Context(), all, testBatchOnePrefix(t), plugin.SenderOf("observer")),
 		errSendNotPermitted,
 		"a process attached with no send list must be refused, even beside a wildcard sibling")
 	require.ErrorIs(t,
-		adapter.AnnounceNLRIBatch(t.Context(), all, testBatchOnePrefix(t), plugin.SenderOf(keytest.Default("stranger"))),
+		adapter.AnnounceNLRIBatch(t.Context(), all, testBatchOnePrefix(t), plugin.SenderOf("stranger")),
 		errSendNotPermitted,
 		"a process the peer does not name at all must be refused")
 	assert.Equal(t, beforeObserverUpdate+1, pluginserver.BusSendRefusedCount(observerParticipant, testBusMsgUpdate),
@@ -525,7 +524,7 @@ func TestRecordSendRefusedIsSilentWithoutARegistry(t *testing.T) {
 
 	peer, _ := newAttachedPeer(t, "10.0.0.9")
 	assert.NotPanics(t, func() {
-		sendPermissionDenied(peer, refreshOrigin(plugin.SenderOf(keytest.Default("injector"))))
+		sendPermissionDenied(peer, refreshOrigin(plugin.SenderOf("injector")))
 	}, "peer send refusal must not panic after clearing the metrics registry")
 	require.NotNil(t, reg.vec)
 	assert.Empty(t, reg.vec.counters, "cleared Prometheus registry must receive no increments")

@@ -16,7 +16,6 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -307,7 +306,7 @@ func TestAdHocProfileReservationKeepsOwner(t *testing.T) {
 	_, found = s.lookupPluginCommandProfile(cfg.Name)
 	assert.False(t, found, "a configured owner already holds this name")
 	other.SetRegistration(&plugin.PluginRegistration{Name: cfg.Name, Done: true, Sends: []sdk.MessageSendDecl{{Message: "cli:show totals"}}})
-	require.NoError(t, pm.Add(keytest.Default(cfg.Name), other))
+	require.NoError(t, pm.Add(cfg.Name, other))
 	_, found = s.lookupPluginCommandProfile(cfg.Name)
 	assert.False(t, found, "a managed process cannot lend its profile to the session")
 	s.endAdHocSession(owner)

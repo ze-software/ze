@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -129,7 +128,7 @@ func TestForkedRIBReceivesTheDeclaredList(t *testing.T) {
 		return nil, errors.New("no route selection is expected from an empty RIB")
 	}
 	manager, _ := startQuiesceRIB(t, ctx, false, peers, refuseSelection)
-	connection := manager.Get(keytest.Default("bgp-rib")).Conn()
+	connection := manager.Get("bgp-rib").Conn()
 
 	counted, err := connection.SendExecuteCommand(ctx, &rpc.ExecuteCommandInput{
 		Serial: "declared-count", Command: "request bgp rib query-routes", Pipe: []rpc.PipeOperation{{Name: terminalCount}},

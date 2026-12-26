@@ -301,11 +301,7 @@ func (m *Manager) StartDeclared(ctx context.Context, configs []parent.PluginConf
 		return nil, err
 	}
 
-	started := pm.StartAll(ctx, configs, environment)
-	failures := make(map[string]error, len(started))
-	for key, failure := range started {
-		failures[key.Name()] = failure
-	}
+	failures := pm.StartAll(ctx, configs, environment)
 	m.declared = make(map[string]error, len(configs))
 	for _, cfg := range configs {
 		failure := failures[cfg.Name]
@@ -432,9 +428,8 @@ func (m *Manager) recordDeclaredDownLocked(name, detail string) {
 			"plugin", name, "detail", detail, "code", diagnostic.CodeDoctorInternalDefect)
 		return
 	}
-	key := parent.DefaultKey(name)
 	stop := process.PluginStop{Cause: process.StopHandshakeFailed, Detail: detail}
-	if err := m.procManager.RecordStop(key, stop); err != nil {
+	if err := m.procManager.RecordStop(name, stop); err != nil {
 		logger().Error("ze did not record that a declared external plugin is not running, "+
 			"so ze doctor does not name it. This is a Ze defect: report it",
 			"plugin", name, "detail", detail, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
@@ -453,7 +448,7 @@ func (m *Manager) stopHeldLocked(ctx context.Context, name string) {
 	if m.procManager == nil {
 		return
 	}
-	proc := m.procManager.Get(parent.DefaultKey(name))
+	proc := m.procManager.Get(name)
 	if proc == nil {
 		return
 	}
@@ -464,7 +459,7 @@ func (m *Manager) stopHeldLocked(ctx context.Context, name string) {
 	if err := proc.Wait(waitCtx); err != nil {
 		process.RecordStopUnfinished(proc, bound, err)
 	}
-	if err := m.procManager.Remove(proc.Key()); err != nil {
+	if err := m.procManager.Remove(proc.Name()); err != nil {
 		logger().Error("ze did not remove a stopped external plugin from its records. This is a Ze defect: report it",
 			"plugin", name, "error", err, "code", diagnostic.CodeDoctorInternalDefect)
 	}

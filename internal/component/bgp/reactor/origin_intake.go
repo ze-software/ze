@@ -288,7 +288,7 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 		}
 		return originRails{direct: peers}, nil
 	}
-	if senderName, here := nameHere(sender); here {
+	if senderName, named := sender.Issuer(); named {
 		if a.r.DeliveryGraph().SenderRIBToDisabled(senderName) {
 			return originRails{direct: peers}, nil
 		}
@@ -348,7 +348,7 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 		if a.r.api == nil {
 			return originRails{}, opererr.New("BGP route origination has no deciding-process connection", "A concrete destination has a configured ordinary owner; its unavailable capability cannot authorize direct output", "ze show doctor")
 		}
-		owner, supported, err := a.r.api.OriginIntakeOwnerOf(processKey(configured.Name()))
+		owner, supported, err := a.r.api.OriginIntakeOwnerOf(configured.Name())
 		if err != nil {
 			return originRails{}, err
 		}
@@ -377,9 +377,7 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 			}
 		}
 		if sess := peer.currentSession(); sess != nil && peer.State() == PeerStateEstablished {
-			// The delivery in progress holds names of this instance only. The
-			// empty name of any other sender is in none, so that sender waits.
-			senderName, _ := nameHere(sender)
+			senderName, _ := sender.Issuer()
 			if err := sess.waitOwnerPeerUp(ctx, configured.Name(), senderName); err != nil {
 				return originRails{}, err
 			}
@@ -472,10 +470,8 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 
 func originIntakeValue(producer originProducer, source *originSource, build *originBuildValue, peer *Peer, receipt uint64, operation rpc.OriginIntakeOperation) rpc.OriginIntakeInput {
 	origin := rpc.OriginProducer{Kind: rpc.OriginProducerOperator}
-	if key, named := producer.sender().Issuer(); named {
-		// The message has no instance: a reactor takes the origins of its own
-		// instance only, from spec-vrf-4e-1, Phase 8 on.
-		origin = rpc.OriginProducer{Kind: rpc.OriginProducerProcess, Name: key.Name()}
+	if name, named := producer.sender().Issuer(); named {
+		origin = rpc.OriginProducer{Kind: rpc.OriginProducerProcess, Name: name}
 	}
 	value := rpc.OriginIntakeInput{Operation: operation, Destination: peer.addrString, PeerOwner: peer.sourceOwner, OriginReceipt: receipt,
 		Producer: origin, Source: rpc.OriginSource{Kind: rpc.OriginSourceKind(source.identity.kind), Instance: source.identity.instance,

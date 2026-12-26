@@ -9,7 +9,6 @@ import (
 
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // cursorTestCtx creates a CommandContext with a mock reactor for peer 192.0.2.1.
@@ -270,9 +269,9 @@ func TestCursorDoneClearsStaleAttr(t *testing.T) {
 func TestCursorClearProcess(t *testing.T) {
 	// Manually set up cursor state for a specific process
 	processName := "test-plugin-clear"
-	key1 := cursorID{process: keytest.Default(processName), peer: "192.0.2.1"}
-	key2 := cursorID{process: keytest.Default(processName), peer: "192.0.2.2"}
-	otherKey := cursorID{process: keytest.Default("other-plugin"), peer: "192.0.2.1"}
+	key1 := cursorID{process: processName, peer: "192.0.2.1"}
+	key2 := cursorID{process: processName, peer: "192.0.2.2"}
+	otherKey := cursorID{process: "other-plugin", peer: "192.0.2.1"}
 
 	med100 := uint32(100)
 	cursors.Store(key1, &parsedAttrs{MED: &med100})
@@ -285,7 +284,7 @@ func TestCursorClearProcess(t *testing.T) {
 		cursors.Delete(otherKey)
 	})
 
-	clearCursorsOf(keytest.Default(processName))
+	clearCursorsOf(processName)
 
 	_, ok1 := cursors.Load(key1)
 	_, ok2 := cursors.Load(key2)

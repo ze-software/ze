@@ -40,7 +40,6 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -127,7 +126,7 @@ func recoveryDeliveryScenario(t *testing.T, mode string, target, delayed bool) {
 	if owner == nil {
 		t.Fatal("registered RIB did not publish its recovery producer")
 	}
-	ribProcess := srv.ProcessManager().Get(keytest.Default("bgp-rib"))
+	ribProcess := srv.ProcessManager().Get("bgp-rib")
 	if ribProcess == nil {
 		t.Fatal("recovery fixture did not start bgp-rib")
 	}
@@ -182,7 +181,7 @@ func recoveryDeliveryScenario(t *testing.T, mode string, target, delayed bool) {
 	// barrier is the only departure barrier eligible for this interleaving.
 	// Both transport variants keep RS's real structured handler; only the
 	// RIB transport differs.
-	rsProcess := srv.ProcessManager().Get(keytest.Default("bgp-rs"))
+	rsProcess := srv.ProcessManager().Get("bgp-rs")
 	if rsProcess == nil {
 		t.Fatal("recovery fixture did not start bgp-rs")
 	}

@@ -262,7 +262,7 @@ func (s *Server) dropOptionalStartup(ctx context.Context, pm *process.ProcessMan
 		logger().Warn(tb.String(), "plugin", proc.Name(), "error", err, "code", diagnostic.CodeDoctorPluginStopped)
 	}
 	if !candidateReload {
-		recordStop(pm, proc.Key(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: cause.Error()})
+		recordStop(pm, proc.Name(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: cause.Error()})
 	}
 	if recorded {
 		s.recordAutoLoadReasons([]AutoLoadedEndpoint{{Config: proc.Config(), Reason: reason}})
@@ -300,7 +300,7 @@ func (s *Server) dropOrphanedOptionalStartups(
 			if !optionalOnly[proc.Name()] {
 				continue
 			}
-			if pm.Get(proc.Key()) != proc {
+			if pm.Get(proc.Name()) != proc {
 				continue
 			}
 			dep := droppedHardDependency(proc, dropped)
@@ -358,8 +358,7 @@ func (s *Server) reportOptionalStartupsLeftOut() {
 	}
 	pm := s.procManager.Load()
 	for _, left := range s.optionalLeftOut {
-		// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
-		if pm != nil && pm.Get(plugin.DefaultKey(left.name)) != nil {
+		if pm != nil && pm.Get(left.name) != nil {
 			continue
 		}
 		loader := s.rootLoader(left)
@@ -413,10 +412,10 @@ func (s *Server) configuredDownEndpoint(pm *process.ProcessManager, name string)
 		if p.CompiledIdentity() != name && p.Name != name {
 			continue
 		}
-		if pm.Get(plugin.ConfigKey(&p)) != nil {
+		if pm.Get(p.Name) != nil {
 			return plugin.PluginConfig{}, false
 		}
-		if _, down := pm.StopOf(plugin.ConfigKey(&p)); !down {
+		if _, down := pm.StopOf(p.Name); !down {
 			return plugin.PluginConfig{}, false
 		}
 		return p, true
@@ -461,7 +460,7 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 	}
 	held := make(map[string]*heldDownPlugin)
 	for _, cfg := range plugins {
-		snapshot, down := pm.HeldDownOf(plugin.ConfigKey(&cfg))
+		snapshot, down := pm.HeldDownOf(cfg.Name)
 		if !down {
 			continue
 		}
@@ -521,7 +520,7 @@ func (s *Server) restoreHeldDown(scope *reloadAcceptance, accepted bool) {
 		if !entry.started {
 			continue
 		}
-		if proc := pm.Get(reloadKey(name)); proc != nil {
+		if proc := pm.Get(name); proc != nil {
 			s.rollbackReplacement(proc)
 		}
 		pm.RestoreStopped(&entry.held)

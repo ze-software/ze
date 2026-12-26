@@ -28,7 +28,6 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -135,13 +134,13 @@ func readyProducerServer(t *testing.T, r *Reactor, name string, extra ...string)
 	// to consume it and publish its direct handlers before this fixture can
 	// inject events, including events into the selected producer's dependencies.
 	for _, selected := range names {
-		proc := srv.ProcessManager().Get(keytest.Default(selected))
+		proc := srv.ProcessManager().Get(selected)
 		require.NotNil(t, proc)
 		require.NotNil(t, proc.Bridge())
 		require.Eventually(t, proc.Bridge().Ready, 5*time.Second, time.Millisecond,
 			"SDK must publish its handlers before direct delivery: %s", selected)
 	}
-	proc := srv.ProcessManager().Get(keytest.Default(name))
+	proc := srv.ProcessManager().Get(name)
 	require.NotNil(t, proc)
 	require.NotNil(t, proc.Bridge())
 	require.True(t, proc.Bridge().Ready())
@@ -243,7 +242,7 @@ func readyProducerSent(proc *process.Process, peer *plugin.PeerInfo, msg *bgptyp
 
 func readyProducerAwait(t *testing.T, api *readyProducerAPI, token uint64, rejected bool) {
 	t.Helper()
-	readyProducerAwaitSender(t, api, plugin.SenderOf(keytest.Default("bgp-rib")), token, rejected)
+	readyProducerAwaitSender(t, api, plugin.SenderOf("bgp-rib"), token, rejected)
 }
 
 func readyProducerAwaitSender(t *testing.T, api *readyProducerAPI, sender plugin.Sender, token uint64, rejected bool) {
@@ -292,7 +291,7 @@ func TestPeerReadySDKProducers(t *testing.T) {
 			raiseTestReplayFence(destination, owner)
 			current := destination.initialReplayToken()
 			senderFor := func(token uint64) plugin.Sender {
-				sender := plugin.SenderOf(keytest.Default(owner))
+				sender := plugin.SenderOf(owner)
 				if owner == "bgp-rs" || owner == "bgp-rr" {
 					bound, err := sender.WithDestination(destination.sourceOwner, token)
 					require.NoError(t, err)
@@ -661,7 +660,7 @@ func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 				testPeerEndpointGrant{Name: rsFixtureRelay, Send: []string{"update"}},
 			)
 			api, proc := readyProducerServer(t, f.r, owner)
-			adj := api.server.ProcessManager().Get(keytest.Default("bgp-adj-rib-in"))
+			adj := api.server.ProcessManager().Get("bgp-adj-rib-in")
 			require.NotNil(t, adj)
 			sourceSession := readyProducerAttachSource(t, f.source, adj, proc)
 			update := f.publish(t, f.source, f.ctxID, syncOrderAnnounceBody)
@@ -764,7 +763,7 @@ func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("replacement replay never reached the actual relay consumer")
 			}
-			sender, err := plugin.SenderOf(keytest.Default(owner)).WithDestination(f.destination.sourceOwner, successorToken)
+			sender, err := plugin.SenderOf(owner).WithDestination(f.destination.sourceOwner, successorToken)
 			require.NoError(t, err)
 			select {
 			case receipt := <-api.ready:

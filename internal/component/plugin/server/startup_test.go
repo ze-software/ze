@@ -24,7 +24,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/syncutil"
@@ -253,7 +252,7 @@ func TestRunPluginPhaseReturnsStageFailure(t *testing.T) {
 	assert.Contains(t, err.Error(), pluginName)
 	assert.Empty(t, s.registry.LookupCommand(commandName))
 	if spawner.pm != nil {
-		assert.Nil(t, spawner.pm.Get(keytest.Default(pluginName)), "failed process must be removed instead of entering runtime handling")
+		assert.Nil(t, spawner.pm.Get(pluginName), "failed process must be removed instead of entering runtime handling")
 	}
 }
 
@@ -297,8 +296,8 @@ func TestRunPluginPhaseRollsBackUnprocessedDependencyTier(t *testing.T) {
 	})
 	require.Error(t, err)
 	require.NotNil(t, spawner.pm)
-	assert.Nil(t, spawner.pm.Get(keytest.Default(failingPlugin)), "failed tier process must be removed")
-	assert.Nil(t, spawner.pm.Get(keytest.Default(dependentPlugin)), "unprocessed later-tier process must be removed")
+	assert.Nil(t, spawner.pm.Get(failingPlugin), "failed tier process must be removed")
+	assert.Nil(t, spawner.pm.Get(dependentPlugin), "unprocessed later-tier process must be removed")
 	assert.False(t, s.isPluginLoaded(dependentPlugin), "unprocessed later-tier plugin must not remain marked loaded")
 }
 
@@ -326,7 +325,7 @@ func TestRunPluginPhaseAllowsMissingOptionalDependency(t *testing.T) {
 	err := s.runPluginPhase([]plugin.PluginConfig{{Name: pluginName, Internal: true, Encoder: plugin.EncodingJSON}})
 	require.NoError(t, err)
 	require.NotNil(t, spawner.pm)
-	proc := spawner.pm.Get(keytest.Default(pluginName))
+	proc := spawner.pm.Get(pluginName)
 	require.NotNil(t, proc)
 	assert.Equal(t, plugin.StageRunning, proc.Stage())
 
@@ -576,7 +575,7 @@ func TestPluginPipesRemovedOnPluginStop(t *testing.T) {
 	require.True(t, carriesAlias(t), "the first start did not register the declared alias")
 
 	require.NotNil(t, spawner.pm)
-	proc := spawner.pm.Get(keytest.Default(pluginName))
+	proc := spawner.pm.Get(pluginName)
 	require.NotNil(t, proc)
 	require.NoError(t, s.rollbackStartupProcess(proc))
 
@@ -937,7 +936,7 @@ func TestUnregisterPluginShapes(t *testing.T) {
 	require.Equal(t, command.ShapeTab, shape)
 
 	require.NotNil(t, spawner.pm)
-	proc := spawner.pm.Get(keytest.Default(pluginName))
+	proc := spawner.pm.Get(pluginName)
 	require.NotNil(t, proc)
 	require.NoError(t, s.rollbackStartupProcess(proc))
 
@@ -1416,7 +1415,7 @@ func TestPluginPhaseRefusedOnceDrainBegan(t *testing.T) {
 	}, s.currentConfigureConfig()), "phase during config fence before BeginDrain must still be admitted")
 	assert.Equal(t, int64(1), beforeStarts.Load())
 	require.NotNil(t, spawner.pm)
-	require.NotNil(t, spawner.pm.Get(keytest.Default(beforeDrainPlugin)))
+	require.NotNil(t, spawner.pm.Get(beforeDrainPlugin))
 
 	// Post-fence drain seal: BeginDrain seals startup-phase admission while
 	// s.ctx is still live and Server.Stop has not entered.
@@ -1431,7 +1430,7 @@ func TestPluginPhaseRefusedOnceDrainBegan(t *testing.T) {
 	}, s.currentConfigureConfig())
 	require.ErrorIs(t, err, transaction.ErrShutdown)
 	assert.Equal(t, int64(0), afterStarts.Load(), "refused phase after BeginDrain must start no plugin")
-	assert.Nil(t, spawner.pm.Get(keytest.Default(afterDrainPlugin)), "refused phase must not register a process")
+	assert.Nil(t, spawner.pm.Get(afterDrainPlugin), "refused phase must not register a process")
 }
 
 // TestValidateFailureDeclsBoundsAndControlChars verifies the Stage 1
@@ -1806,7 +1805,7 @@ func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
 	// Stopping / rolling back the plugin removes its declared failures via
 	// releasePluginRegistrations.
 	require.NotNil(t, spawner.pm)
-	proc := spawner.pm.Get(keytest.Default(pluginName))
+	proc := spawner.pm.Get(pluginName)
 	require.NotNil(t, proc)
 	require.NoError(t, s.rollbackStartupProcess(proc))
 

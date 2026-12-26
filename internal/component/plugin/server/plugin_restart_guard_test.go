@@ -16,8 +16,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -60,8 +58,8 @@ func holdFirstCleanup(t *testing.T, name string) (entered <-chan struct{}, relea
 	t.Cleanup(release)
 	var armed atomic.Bool
 	armed.Store(true)
-	RegisterPluginCleanup(func(key instancekey.Key) {
-		if key != keytest.Default(name) {
+	RegisterPluginCleanup(func(got string) {
+		if got != name {
 			return
 		}
 		if !armed.CompareAndSwap(true, false) {
@@ -98,8 +96,8 @@ func TestRestartCommandRefusesItsCaller(t *testing.T) {
 	d := restartLineDispatcher(t)
 	const name = "restart-self"
 	s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
-	proc := s.procManager.Load().Get(keytest.Default(name))
-	ctx := &CommandContext{Server: s, Process: proc, Sender: plugin.SenderOf(keytest.Default(name))}
+	proc := s.procManager.Load().Get(name)
+	ctx := &CommandContext{Server: s, Process: proc, Sender: plugin.SenderOf(name)}
 
 	t.Cleanup(privilege.SetServiceMembershipForTest(privilege.MembershipZeService, nil))
 	var wg sync.WaitGroup
@@ -120,7 +118,7 @@ func TestRestartCommandRefusesItsCaller(t *testing.T) {
 	if !strings.Contains(outcome.resp.Error, "cannot restart itself") {
 		t.Fatalf("the refusal does not say the plugin asked for its own restart: %s", outcome.resp.Error)
 	}
-	if after := s.procManager.Load().Get(keytest.Default(name)); after != proc {
+	if after := s.procManager.Load().Get(name); after != proc {
 		t.Fatal("the refused self-restart replaced the process")
 	}
 	requireTxLockFree(t, s)
@@ -139,7 +137,7 @@ func TestRestartCommandRefusesItsCaller(t *testing.T) {
 func TestRestartCommandRefusesPendingRemoval(t *testing.T) {
 	const name = "restart-removing"
 	s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
-	proc := s.procManager.Load().Get(keytest.Default(name))
+	proc := s.procManager.Load().Get(name)
 	s.removalMu.Lock()
 	if s.removals == nil {
 		s.removals = make(map[*process.Process]*pluginRemoval)
@@ -160,7 +158,7 @@ func TestRestartCommandRefusesPendingRemoval(t *testing.T) {
 	if !strings.Contains(resp.Error, "removal") {
 		t.Fatalf("the refusal does not name the pending removal: %s", resp.Error)
 	}
-	if after := s.procManager.Load().Get(keytest.Default(name)); after != proc {
+	if after := s.procManager.Load().Get(name); after != proc {
 		t.Fatal("the refused restart replaced the process")
 	}
 	requireTxLockFree(t, s)
@@ -209,7 +207,7 @@ func TestRestartCommandFailsWhenReplacementNeverHandshakes(t *testing.T) {
 	// Registered after the server's cleanups, so it runs before them.
 	t.Cleanup(releaseReplacement)
 	pm := s.procManager.Load()
-	if bound := restartHandshakeBound(pm.Get(keytest.Default(name))); bound != restartHandshakeStages*stage {
+	if bound := restartHandshakeBound(pm.Get(name)); bound != restartHandshakeStages*stage {
 		t.Fatalf("handshake bound %s, want %d stages of the plugin's %s stage timeout", bound, restartHandshakeStages, stage)
 	}
 
@@ -230,11 +228,11 @@ func TestRestartCommandFailsWhenReplacementNeverHandshakes(t *testing.T) {
 		t.Fatalf("the failure does not say the handshake did not finish in time: %s", outcome.resp.Error)
 	}
 	requireTxLockFree(t, s)
-	stop, down := pm.StopOf(keytest.Default(name))
+	stop, down := pm.StopOf(name)
 	if !down || stop.Cause != process.StopRestartFailed {
 		t.Fatalf("the plugin is not recorded stopped by a failed restart: %+v, down %v", stop, down)
 	}
-	if proc := pm.Get(keytest.Default(name)); proc != nil {
+	if proc := pm.Get(name); proc != nil {
 		t.Fatalf("the replacement is left in the plugin's slot: %p, running %v", proc, proc.Running())
 	}
 }
@@ -259,7 +257,7 @@ func TestRestartCommandFailsWhenOldCleanupNeverEnds(t *testing.T) {
 	keepCleanupHooks(t)
 	s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
 	pm := s.procManager.Load()
-	old := pm.Get(keytest.Default(name))
+	old := pm.Get(name)
 
 	t.Cleanup(privilege.SetServiceMembershipForTest(privilege.MembershipZeService, nil))
 	var wg sync.WaitGroup
@@ -293,19 +291,19 @@ func TestRestartCommandFailsWhenOldCleanupNeverEnds(t *testing.T) {
 		t.Fatalf("the fix line is not the restart command alone: %s", outcome.resp.Error)
 	}
 	requireTxLockFree(t, s)
-	stop, down := pm.StopOf(keytest.Default(name))
+	stop, down := pm.StopOf(name)
 	if !down || stop.Cause != process.StopRestartFailed {
 		t.Fatalf("the plugin is not recorded stopped by a failed restart: %+v, down %v", stop, down)
 	}
-	if proc := pm.Get(keytest.Default(name)); proc != nil {
+	if proc := pm.Get(name); proc != nil {
 		t.Fatalf("a replacement process is left serving: %p (old %p), running %v", proc, old, proc.Running())
 	}
 
-	err := s.restartPlugin(keytest.Default(name))
+	err := s.restartPlugin(name)
 	if !errors.Is(err, transaction.ErrRestartRefused) || !errors.Is(err, errReplacedCleanupLate) {
 		t.Fatalf("a restart while the old cleanup is owed was not refused for it: %v", err)
 	}
-	if proc := pm.Get(keytest.Default(name)); proc != nil {
+	if proc := pm.Get(name); proc != nil {
 		t.Fatal("the refused restart started a process")
 	}
 	// The other door a generation enters by: a reload's auto-load, or a
@@ -314,10 +312,10 @@ func TestRestartCommandFailsWhenOldCleanupNeverEnds(t *testing.T) {
 	if !errors.Is(phaseErr, errReplacedCleanupLate) {
 		t.Fatalf("a startup phase while the old cleanup is owed was not refused for it: %v", phaseErr)
 	}
-	if proc := pm.Get(keytest.Default(name)); proc != nil {
+	if proc := pm.Get(name); proc != nil {
 		t.Fatal("the refused startup phase started a process")
 	}
-	if state := s.pluginStateOf(keytest.Default(name), true); !state.CleanupOwed {
+	if state := s.pluginStateOf(name, true); !state.CleanupOwed {
 		t.Fatalf("the doctor state does not say the cleanup is owed, so its row names a refused restart: %+v", state)
 	}
 
@@ -327,13 +325,13 @@ func TestRestartCommandFailsWhenOldCleanupNeverEnds(t *testing.T) {
 	if err := old.WaitRuntimeCleanupContext(cleanupCtx); err != nil {
 		t.Fatalf("the released cleanup never finished: %v", err)
 	}
-	if state := s.pluginStateOf(keytest.Default(name), true); state.CleanupOwed {
+	if state := s.pluginStateOf(name, true); state.CleanupOwed {
 		t.Fatal("the doctor state still says the cleanup is owed after it ran")
 	}
-	if err := s.restartPlugin(keytest.Default(name)); err != nil {
+	if err := s.restartPlugin(name); err != nil {
 		t.Fatalf("the restart after the old cleanup ran: %v", err)
 	}
-	if proc := pm.Get(keytest.Default(name)); proc == nil || !proc.Running() {
+	if proc := pm.Get(name); proc == nil || !proc.Running() {
 		t.Fatal("the plugin does not run after the old cleanup ran and it was restarted")
 	}
 }
@@ -357,21 +355,21 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 	exhaustRespawnLimit := func(t *testing.T, s *Server, pm *process.ProcessManager, name string) process.PluginStop {
 		t.Helper()
 		for range process.RespawnLimit {
-			if err := s.restartPlugin(keytest.Default(name)); err != nil {
+			if err := s.restartPlugin(name); err != nil {
 				t.Fatalf("setup restart %s: %v", name, err)
 			}
 		}
-		err := s.restartPlugin(keytest.Default(name))
+		err := s.restartPlugin(name)
 		if !errors.Is(err, process.ErrRespawnLimitExceeded) {
 			t.Fatalf("expected ErrRespawnLimitExceeded after %d restarts, got %v", process.RespawnLimit, err)
 		}
 		if !errors.Is(err, transaction.ErrRestartRefused) {
 			t.Fatalf("expected ErrRestartRefused on respawn limit, got %v", err)
 		}
-		if !pm.IsDisabled(keytest.Default(name)) {
+		if !pm.IsDisabled(name) {
 			t.Fatalf("plugin %s was not disabled at respawn limit", name)
 		}
-		stop, down := pm.StopOf(keytest.Default(name))
+		stop, down := pm.StopOf(name)
 		if !down || stop.Cause != process.StopRespawnLimit {
 			t.Fatalf("expected StopRespawnLimit preserved after hitting limit, got down=%v stop=%+v", down, stop)
 		}
@@ -380,10 +378,10 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 
 	assertStillDisabled := func(t *testing.T, pm *process.ProcessManager, name, wantDetail string) {
 		t.Helper()
-		if !pm.IsDisabled(keytest.Default(name)) {
+		if !pm.IsDisabled(name) {
 			t.Fatalf("refused restart cleared disabled state for %s", name)
 		}
-		stop, down := pm.StopOf(keytest.Default(name))
+		stop, down := pm.StopOf(name)
 		if !down || stop.Cause != process.StopRespawnLimit {
 			t.Fatalf("refused restart overwrote StopRespawnLimit: down=%v stop=%+v", down, stop)
 		}
@@ -409,12 +407,12 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 			t.Fatalf("unexpected refusal for unknown plugin: %s", unknownResp.Error)
 		}
 		requireTxLockFree(t, s)
-		if _, down := pm.StopOf(keytest.Default(unknownName)); down {
+		if _, down := pm.StopOf(unknownName); down {
 			t.Fatal("refused restart of unconfigured plugin wrote a stop record")
 		}
 
 		// Refusal 1: restart controller busy.
-		ctrl, err := s.restartControllers.acquire(keytest.Default(name))
+		ctrl, err := s.restartControllers.acquire(name)
 		if err != nil {
 			t.Fatalf("tryAcquire controller: %v", err)
 		}
@@ -442,7 +440,7 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 		owedProc.RunRuntimeCleanupOnce(func() {})
 
 		// Refusal 3: pending removal.
-		live := pm.Get(keytest.Default(name))
+		live := pm.Get(name)
 		s.removalMu.Lock()
 		if s.removals == nil {
 			s.removals = make(map[*process.Process]*pluginRemoval)
@@ -477,7 +475,7 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 		assertStillDisabled(t, pm, name, initialStop.Detail)
 
 		// Non-operator Restart still observes disabled state and counters intact.
-		if _, err := pm.Restart(keytest.Default(name)); !errors.Is(err, process.ErrProcessDisabled) {
+		if _, err := pm.Restart(name); !errors.Is(err, process.ErrProcessDisabled) {
 			t.Fatalf("non-operator Restart after refusals = %v, want ErrProcessDisabled", err)
 		}
 
@@ -488,13 +486,13 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 			t.Fatalf("admitted restart after clearing refusals failed: %+v", resp)
 		}
 		requireTxLockFree(t, s)
-		if pm.IsDisabled(keytest.Default(name)) {
+		if pm.IsDisabled(name) {
 			t.Fatal("admitted restart did not clear disabled state")
 		}
-		if stop, down := pm.StopOf(keytest.Default(name)); down {
+		if stop, down := pm.StopOf(name); down {
 			t.Fatalf("admitted restart left stop record behind: %+v", stop)
 		}
-		if proc := pm.Get(keytest.Default(name)); proc == nil || !proc.Running() {
+		if proc := pm.Get(name); proc == nil || !proc.Running() {
 			t.Fatal("plugin is not running after admitted restart")
 		}
 	})
@@ -559,7 +557,7 @@ func TestRestartRefusedDuringBootWindow(t *testing.T) {
 		t.Fatalf("runPluginPhase: %v", err)
 	}
 	pm := s.procManager.Load()
-	initial := pm.Get(keytest.Default(name))
+	initial := pm.Get(name)
 	if initial == nil || !initial.Running() {
 		t.Fatalf("plugin %s is not running after Phase 1", name)
 	}
@@ -578,10 +576,10 @@ func TestRestartRefusedDuringBootWindow(t *testing.T) {
 	if !strings.Contains(resp.Error, process.RestartCommand(name)) {
 		t.Fatalf("boot-window refusal does not name the restart command: %s", resp.Error)
 	}
-	if after := pm.Get(keytest.Default(name)); after != initial {
+	if after := pm.Get(name); after != initial {
 		t.Fatalf("refused boot-window restart replaced the process: got %p, want %p", after, initial)
 	}
-	if s.lateCleanups.owed(keytest.Default(name)) {
+	if s.lateCleanups.owed(name) {
 		t.Fatal("refused boot-window restart left a cleanup-owed record")
 	}
 	requireTxLockFree(t, s)
@@ -592,11 +590,11 @@ func TestRestartRefusedDuringBootWindow(t *testing.T) {
 	if resp.Status != plugin.StatusDone {
 		t.Fatalf("restart after startup completed failed: %+v", resp)
 	}
-	after := pm.Get(keytest.Default(name))
+	after := pm.Get(name)
 	if after == nil || after == initial || !after.Running() {
 		t.Fatalf("plugin did not restart cleanly after startup completed: %p (was %p)", after, initial)
 	}
-	if s.lateCleanups.owed(keytest.Default(name)) {
+	if s.lateCleanups.owed(name) {
 		t.Fatal("completed post-boot restart left a cleanup-owed record")
 	}
 	requireTxLockFree(t, s)

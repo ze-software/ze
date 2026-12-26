@@ -16,8 +16,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	"github.com/ze-software/ze/internal/core/instancekey"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
 // shutdownRelayGate holds a real relay Handle call, after the child's line has
@@ -78,7 +76,7 @@ func TestOrderedStopKeepsProviderUntilExternalConsumerExits(t *testing.T) {
 	if err := pm.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if err := pm.Add(consumer.Key(), consumer); err != nil {
+	if err := pm.Add(consumer.Name(), consumer); err != nil {
 		t.Fatal(err)
 	}
 	stopped := make(chan struct{})
@@ -94,8 +92,8 @@ func TestOrderedStopKeepsProviderUntilExternalConsumerExits(t *testing.T) {
 		}
 	})
 	go func() {
-		pm.StopByTier(func([]plugin.PluginConfig) [][]instancekey.Key {
-			return [][]instancekey.Key{{keytest.Default(provider)}, {consumer.Key()}}
+		pm.StopByTier(func([]plugin.PluginConfig) [][]string {
+			return [][]string{{provider}, {consumer.Name()}}
 		})
 		close(stopped)
 	}()
@@ -203,7 +201,7 @@ func TestOrderedStopJoinsFailedExternalSpawnOwners(t *testing.T) {
 			go func() {
 				defer close(spawnReturned)
 				if respawn {
-					_, err := pm.Restart(keytest.Default(cfg.Name))
+					_, err := pm.Restart(cfg.Name)
 					started <- err
 					return
 				}
@@ -240,7 +238,7 @@ func TestOrderedStopJoinsFailedExternalSpawnOwners(t *testing.T) {
 			}
 			stopped = make(chan struct{})
 			go func() {
-				pm.StopByTier(func(configs []plugin.PluginConfig) [][]instancekey.Key {
+				pm.StopByTier(func(configs []plugin.PluginConfig) [][]string {
 					if !gate.finished.Load() {
 						t.Error("tier resolver ran before the unpublished relay joined")
 					}
@@ -390,7 +388,7 @@ func TestOrderedStopReportsExternalStderrHeldAtExpiredDeadline(t *testing.T) {
 	if len(late) != 1 {
 		t.Fatalf("late owners = %v, want only held child %s", late, consumer.Name())
 	}
-	if late[0] != consumer.Key() {
+	if late[0] != consumer.Name() {
 		t.Fatalf("late owner = %v, want held child %s", late[0], consumer.Name())
 	}
 	if gate.finished.Load() {
