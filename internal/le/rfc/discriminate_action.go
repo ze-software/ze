@@ -386,6 +386,9 @@ func recordDiscrimination(tree string, request recordRequest) (discriminationRec
 	if err := scopeOverlay.validateUnitAndProducer(tag.File, record.Producer); err != nil {
 		return discriminationRecordReport{}, err
 	}
+	if err := refuseMutatableUnitRevert(reader, index, carrier, &record); err != nil {
+		return discriminationRecordReport{}, err
+	}
 	request.scopeOverlay = scopeOverlay
 	observed, err := observeFor(tree, reader, index, carrier, tag, &record, request,
 		setup.FunctionalHostPreflight)
@@ -396,14 +399,38 @@ func recordDiscrimination(tree string, request recordRequest) (discriminationRec
 	if err != nil {
 		return discriminationRecordReport{}, err
 	}
-	if record.Route == RouteRevert && carrier.Kind == kindUnit && !gomuIgnores(reader, keyFile(record.Producer)) {
-		var tb textbuf.Buffer
-		report.Notice = tb.Str("recorded revert proof (whole-function panic reachability) for a mutatable unit producer ").
-			Str(keyFile(record.Producer)).Str("; prefer route ").Str(RouteMutant).
-			Str(" via `./le rfc discriminate id ").Str(record.RID).
-			Str(" report <gomu.json>` for clause-level discrimination").String()
-	}
 	return report, nil
+}
+
+// refuseMutatableUnitRevert refuses recording a new route: revert proof on a Go
+// unit carrier whose producer gomu can mutate (or cannot be read to judge).
+// Uses the shared judgeProducerMutability predicate so the recorder and the
+// check gate enforce the same boundary.
+func refuseMutatableUnitRevert(reader *sourceReader, index *scopeIndex,
+	carrier Carrier, record *DiscriminationRecord) error {
+	if record.Route != RouteRevert {
+		return nil
+	}
+	if carrier.Kind != kindUnit {
+		return nil
+	}
+	if record.Producer == "" {
+		return nil
+	}
+	state, detail := judgeProducerMutability(reader, index, carrier, record.Producer)
+	var tb textbuf.Buffer
+	switch state {
+	case producerMutatable:
+		return parseErr(tb.Str(discriminationMutatableRevertError(record)))
+	case producerUnreadable:
+		return parseErr(tb.Str(discriminationUnreadableProducerError(record, detail)))
+	case producerNotMutatable:
+		return nil
+	case producerMutabilityUnspecified:
+		panic("BUG: refuseMutatableUnitRevert: judgeProducerMutability answered unspecified")
+	default:
+		panic("BUG: refuseMutatableUnitRevert: unexpected producerMutability")
+	}
 }
 
 // sealAndStore mints the fingerprints, re-checks the record the way the gate

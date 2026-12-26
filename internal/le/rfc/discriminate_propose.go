@@ -379,7 +379,30 @@ func keySymbolOf(index *scopeIndex, content, text string) string {
 	return tb.Str(receiver).Byte('.').Str(name).String()
 }
 
-// proposeBreaks answers the candidate breaks for every unproven unit tag.
+// proposeCoverageFunc measures the lines one tagged Go unit executes across
+// the comma-separated -coverpkg patterns.
+type proposeCoverageFunc func(tag Tag, symbol, packages string) (coverageSet, error)
+
+// newProposeCoverage builds the per-unit coverage measurer backed by go test.
+// Package tests replace it to exercise proposeBreaks and upgrade mode over
+// fixture trees without spawning a Go toolchain subprocess.
+var newProposeCoverage = func(tree string) (proposeCoverageFunc, error) {
+	toolchain, err := gotoolchain.New(tree)
+	if err != nil {
+		return nil, err
+	}
+	module, err := modulePath(tree)
+	if err != nil {
+		return nil, err
+	}
+	return func(tag Tag, symbol, packages string) (coverageSet, error) {
+		return unitCoverage(tree, toolchain, module, tag, symbol, packages)
+	}, nil
+}
+
+// proposeBreaks answers the candidate breaks for every unit tag in tags,
+// whether unproven unit tags in default mode or mutatable-unit revert covers
+// in upgrade mode.
 //
 // Only the unit kind, and that is a fact about gomu rather than a choice:
 // it runs unit tests only, so no mutant it generates can ever redden a `.ci` or
@@ -390,16 +413,15 @@ func keySymbolOf(index *scopeIndex, content, text string) string {
 // covers" has no cheaper answer: a package-wide profile would credit a unit
 // with every line its siblings reach, which is the attribution error A-2's
 // broken field would have caused.
-func proposeBreaks(tree, report string, unproven []Tag) ([]DiscriminationCandidate, error) {
+func proposeBreaks(tree, report string, tags []Tag) ([]DiscriminationCandidate, error) {
 	mutants, err := loadGomuReport(tree, report)
 	if err != nil {
 		return nil, err
 	}
-	toolchain, err := gotoolchain.New(tree)
-	if err != nil {
-		return nil, err
+	if len(tags) == 0 {
+		return []DiscriminationCandidate{}, nil
 	}
-	module, err := modulePath(tree)
+	measure, err := newProposeCoverage(tree)
 	if err != nil {
 		return nil, err
 	}
@@ -414,7 +436,7 @@ func proposeBreaks(tree, report string, unproven []Tag) ([]DiscriminationCandida
 	packages := mutantPackages(mutants)
 
 	out := []DiscriminationCandidate{}
-	for _, tag := range unproven {
+	for _, tag := range tags {
 		carrier, carried := CarrierFor(tag.File, table)
 		if !carried || carrier.Kind != kindUnit {
 			continue
@@ -430,7 +452,7 @@ func proposeBreaks(tree, report string, unproven []Tag) ([]DiscriminationCandida
 		if symbol == "" {
 			continue
 		}
-		covered, err := unitCoverage(tree, toolchain, module, tag, symbol, packages)
+		covered, err := measure(tag, symbol, packages)
 		if err != nil {
 			return nil, err
 		}
@@ -515,6 +537,9 @@ func textuallyApplicable(reader *sourceReader, mutants []reportMutant) []reportM
 	out := make([]reportMutant, 0, len(mutants))
 	for position := range mutants {
 		mutant := mutants[position]
+		if !mutant.Killed {
+			continue
+		}
 		content := reader.read(mutant.FilePath)
 		if content == nil {
 			continue

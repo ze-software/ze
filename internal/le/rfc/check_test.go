@@ -1,6 +1,7 @@
 package rfc
 
 import (
+	"encoding/json"
 	"maps"
 	"os"
 	"os/exec"
@@ -10,7 +11,6 @@ import (
 	"testing"
 
 	lepath "github.com/ze-software/ze/internal/le/le/path"
-
 	"github.com/ze-software/ze/internal/le/rfc/graph"
 )
 
@@ -2434,5 +2434,490 @@ func TestCheckReportsTestFileNameFindings(t *testing.T) {
 	report, _ = Check(marked, nil)
 	if strings.Contains(strings.Join(report.Violations, "\n"), "test file name") {
 		t.Fatalf("a file carrying the marker with a reason was reported:\n%s", report.Text())
+	}
+}
+
+const (
+	routeRatchetUnitPath   = "internal/sample/rfc9999_widget_test.go"
+	routeRatchetUnitKey    = routeRatchetUnitPath + "::TestWidget"
+	routeRatchetUnitSource = "package sample\n\nimport \"testing\"\n\n" +
+		"// RFC requirement: " + selftestRIDSend + " positive -- SendWidget answers the count it\n" +
+		"// was given, so a speaker that sends one widget sends exactly one.\n" +
+		"func TestWidget(t *testing.T) {\n\tif SendWidget(1) != 1 {\n\t\tt.Fatal(\"the widget was not sent\")\n\t}\n}\n"
+	routeRatchetInteropPath   = "internal/le/interoplab/bgp/check_widget.go"
+	routeRatchetInteropKey    = routeRatchetInteropPath + "::CheckWidget"
+	routeRatchetInteropSource = "package bgp\n\nfunc fail(int, error) error { return nil }\n\n" +
+		"// RFC requirement: " + selftestRIDSend + " positive -- interop peer receives the widget.\n" +
+		"func CheckWidget() error {\n\treturn fail(1, nil)\n}\n"
+)
+
+// VALIDATES: AC-1 (gate refusal) -- a tip commit adding a route: revert record
+// on a unit carrier whose producer gomu mutates is refused by Check naming rid,
+// polarity, unit, mutant, and the discriminate command; an unreadable producer
+// file also fails closed instead of being admitted.
+// PREVENTS: new whole-function panic-halt proofs accumulating on mutatable unit
+// tests or a missing producer file bypassing the route ratchet.
+func TestCheckRefusesNewRevertOnMutatableUnit(t *testing.T) {
+	base := goRenameCorpus()
+	tipFiles := maps.Clone(base)
+	tipFiles[routeRatchetUnitPath] = routeRatchetUnitSource
+	record := sealFixture(t, tipFiles, &DiscriminationRecord{
+		RID: selftestRIDSend, Polarity: PolarityPositive,
+		Unit: routeRatchetUnitKey, Route: RouteRevert,
+		Producer: selftestProducerUnit, Break: "body of SendWidget replaced by " + revertBody,
+	})
+	tip := map[string]string{routeRatchetUnitPath: routeRatchetUnitSource}
+	putDiscrimination(t, tip, record)
+
+	root := commitFixtureTip(t, base, tip, nil)
+	report, code := Check(root, nil)
+	if report.CannotRun != "" {
+		t.Fatalf("fixture could not run: %s", report.CannotRun)
+	}
+	if code != 1 || len(report.Violations) != 1 {
+		t.Fatalf("new revert on mutatable unit answered %d with %d violation(s):\n%s",
+			code, len(report.Violations), report.Text())
+	}
+	for _, want := range []string{
+		selftestRIDSend, PolarityPositive, routeRatchetUnitKey, RouteMutant,
+		"./le rfc discriminate id " + selftestRIDSend + " report <gomu.json>",
+	} {
+		if !strings.Contains(report.Violations[0], want) {
+			t.Errorf("violation omits %q: %s", want, report.Violations[0])
+		}
+	}
+
+	// Security checklist: an unreadable producer file fails closed rather than
+	// reading as unmutatable.
+	missingVerdict := DiscriminationVerdict{
+		State: ProofVerified,
+		Record: DiscriminationRecord{
+			RID: selftestRIDSend, Polarity: PolarityPositive,
+			Unit: routeRatchetUnitKey, Route: RouteRevert,
+			Producer: "internal/sample/missing_producer.go::SendMissing",
+			Break:    revertBody, Source: selftestDiscriminationRel,
+		},
+	}
+	errs := checkDiscriminationRatchet(discriminationInput{
+		Verdicts:          []DiscriminationVerdict{missingVerdict},
+		Requirements:      []Requirement{{RFC: selftestStem, RID: selftestRIDSend, Level: levelMust}},
+		Carriers:          selftestCarriers(),
+		Sources:           newTextReader(map[string]string{}),
+		Index:             newScopeIndex(),
+		PriorRecords:      map[Cover]DiscriminationRecord{},
+		PriorRecordsKnown: true,
+	})
+	if len(errs) != 1 || !strings.Contains(errs[0], "internal/sample/missing_producer.go") {
+		t.Errorf("unreadable producer did not fail closed naming the file: %v", errs)
+	}
+}
+
+// VALIDATES: AC-2 -- downgrading a verified cover from route: mutant at HEAD^
+// or HEAD to route: revert is refused naming the cover, mutant, and revert,
+// even when the replacement producer is unmutatable.
+// PREVENTS: proof strength regressing from targeted mutant to whole-function
+// revert on an already-proven cover.
+func TestCheckRefusesMutantDowngradedToRevert(t *testing.T) {
+	const linuxProducerPath = "internal/sample/widget_linux.go"
+	const linuxProducerSource = "package sample\n\nfunc SendLinux() int { return 1 }\n"
+	const linuxProducerUnit = linuxProducerPath + "::SendLinux"
+
+	base := goRenameCorpus()
+	base[routeRatchetUnitPath] = routeRatchetUnitSource
+	base[linuxProducerPath] = linuxProducerSource
+	mutantRecord := sealFixture(t, base, &DiscriminationRecord{
+		RID: selftestRIDSend, Polarity: PolarityPositive,
+		Unit: routeRatchetUnitKey, Route: RouteMutant,
+		Producer: selftestProducerUnit, Break: selftestBreak,
+	})
+	revertRecord := sealFixture(t, base, &DiscriminationRecord{
+		RID: selftestRIDSend, Polarity: PolarityPositive,
+		Unit: routeRatchetUnitKey, Route: RouteRevert,
+		Producer: linuxProducerUnit, Break: "body of SendLinux replaced by " + revertBody,
+	})
+
+	t.Run("committed downgrade since HEAD^", func(t *testing.T) {
+		committedBase := maps.Clone(base)
+		putDiscrimination(t, committedBase, mutantRecord)
+		tip := map[string]string{}
+		putDiscrimination(t, tip, revertRecord)
+
+		root := commitFixtureTip(t, committedBase, tip, nil)
+		report, code := Check(root, nil)
+		if report.CannotRun != "" {
+			t.Fatalf("fixture could not run: %s", report.CannotRun)
+		}
+		if code != 1 || len(report.Violations) != 1 {
+			t.Fatalf("mutant->revert downgrade answered %d with %d violation(s):\n%s",
+				code, len(report.Violations), report.Text())
+		}
+		for _, want := range []string{selftestRIDSend, PolarityPositive, routeRatchetUnitKey, RouteMutant, RouteRevert, priorRevision} {
+			if !strings.Contains(report.Violations[0], want) {
+				t.Errorf("downgrade violation omits %q: %s", want, report.Violations[0])
+			}
+		}
+	})
+
+	t.Run("uncommitted downgrade against HEAD", func(t *testing.T) {
+		tip := map[string]string{}
+		putDiscrimination(t, tip, mutantRecord)
+		working := map[string]string{}
+		putDiscrimination(t, working, revertRecord)
+
+		root := commitFixtureTip(t, base, tip, working)
+		report, code := Check(root, nil)
+		if report.CannotRun != "" {
+			t.Fatalf("fixture could not run: %s", report.CannotRun)
+		}
+		if code != 1 || len(report.Violations) != 1 {
+			t.Fatalf("uncommitted mutant->revert downgrade answered %d with %d violation(s):\n%s",
+				code, len(report.Violations), report.Text())
+		}
+		for _, want := range []string{selftestRIDSend, PolarityPositive, routeRatchetUnitKey, RouteMutant, RouteRevert, headRevision} {
+			if !strings.Contains(report.Violations[0], want) {
+				t.Errorf("downgrade violation omits %q: %s", want, report.Violations[0])
+			}
+		}
+	})
+}
+
+// VALIDATES: AC-3 -- new route: revert records on functional (.ci) and interop
+// carriers with valid citations remain admitted by Check and count under their
+// respective route-mix buckets.
+// PREVENTS: the unit-carrier mutant ratchet breaking .ci and interop carriers
+// that gomu cannot mutate.
+func TestCheckAdmitsRevertOnFunctionalAndInteropCarriers(t *testing.T) {
+	base := goRenameCorpus()
+	base[selftestWorkflowRel] = selftestWorkflow
+	tipFiles := maps.Clone(base)
+	tipFiles[fixtureGadgetCIPath] = fixtureGadgetCI
+	tipFiles[routeRatchetInteropPath] = routeRatchetInteropSource
+
+	ciRecord := sealFixture(t, tipFiles, &DiscriminationRecord{
+		RID: selftestRIDSend, Polarity: PolarityPositive,
+		Unit: fixtureGadgetCIPath, Route: RouteRevert, Citation: selftestCIDirective,
+		Producer: selftestProducerUnit, Break: "body of SendWidget replaced by " + revertBody,
+	})
+	interopRecord := sealFixture(t, tipFiles, &DiscriminationRecord{
+		RID: selftestRIDSend, Polarity: PolarityPositive,
+		Unit: routeRatchetInteropKey, Route: RouteRevert, Citation: "1",
+		Producer: selftestProducerUnit, Break: "body of SendWidget replaced by " + revertBody,
+	})
+	tip := map[string]string{
+		fixtureGadgetCIPath:     fixtureGadgetCI,
+		routeRatchetInteropPath: routeRatchetInteropSource,
+	}
+	putDiscrimination(t, tip, ciRecord, interopRecord)
+
+	root := commitFixtureTip(t, base, tip, nil)
+	report, code := Check(root, nil)
+	if report.CannotRun != "" {
+		t.Fatalf("fixture could not run: %s", report.CannotRun)
+	}
+	if code != 0 || len(report.Violations) != 0 {
+		t.Fatalf("functional and interop reverts answered %d with %d violation(s):\n%s",
+			code, len(report.Violations), report.Text())
+	}
+	if report.DiscriminationRevertFunctional != 1 || report.DiscriminationRevertInterop != 1 {
+		t.Errorf("route mix = functional:%d interop:%d, want 1 and 1",
+			report.DiscriminationRevertFunctional, report.DiscriminationRevertInterop)
+	}
+	if report.DiscriminationUpgradeBacklog != 0 {
+		t.Errorf("upgrade backlog = %d, want 0", report.DiscriminationUpgradeBacklog)
+	}
+}
+
+// VALIDATES: AC-4 -- new route: revert records on unit carriers whose producer
+// carries a Go build constraint (//go:build, // +build), a GOOS/GOARCH filename
+// suffix (_linux.go), or a .gomuignore exclusion are admitted and counted under
+// revert unit not mutatable rather than upgrade backlog.
+// PREVENTS: refusing revert proofs where gomu cannot generate mutations.
+func TestCheckAdmitsRevertOnUnmutatableProducer(t *testing.T) {
+	cases := []struct {
+		name         string
+		producerPath string
+		producerSrc  string
+		producerKey  string
+		gomuignore   string
+	}{
+		{
+			name:         "go:build constraint",
+			producerPath: "internal/sample/widget_tagged.go",
+			producerSrc:  "//go:build ze_custom\n\npackage sample\n\nfunc SendTagged() int { return 1 }\n",
+			producerKey:  "internal/sample/widget_tagged.go::SendTagged",
+		},
+		{
+			name:         "plus-build constraint",
+			producerPath: "internal/sample/widget_oldtag.go",
+			producerSrc:  "// +build ze_custom\n\npackage sample\n\nfunc SendOldTag() int { return 1 }\n",
+			producerKey:  "internal/sample/widget_oldtag.go::SendOldTag",
+		},
+		{
+			name:         "GOOS filename suffix",
+			producerPath: "internal/sample/widget_linux.go",
+			producerSrc:  "package sample\n\nfunc SendLinux() int { return 1 }\n",
+			producerKey:  "internal/sample/widget_linux.go::SendLinux",
+		},
+		{
+			name:         "gomuignore directory",
+			producerPath: "internal/ignored/widget.go",
+			producerSrc:  "package ignored\n\nfunc SendIgnored() int { return 1 }\n",
+			producerKey:  "internal/ignored/widget.go::SendIgnored",
+			gomuignore:   "internal/ignored/\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			base := goRenameCorpus()
+			tipFiles := maps.Clone(base)
+			tipFiles[routeRatchetUnitPath] = routeRatchetUnitSource
+			tipFiles[tc.producerPath] = tc.producerSrc
+			if tc.gomuignore != "" {
+				tipFiles[".gomuignore"] = tc.gomuignore
+			}
+			record := sealFixture(t, tipFiles, &DiscriminationRecord{
+				RID: selftestRIDSend, Polarity: PolarityPositive,
+				Unit: routeRatchetUnitKey, Route: RouteRevert,
+				Producer: tc.producerKey, Break: "body replaced by " + revertBody,
+			})
+			tip := map[string]string{
+				routeRatchetUnitPath: routeRatchetUnitSource,
+				tc.producerPath:      tc.producerSrc,
+			}
+			if tc.gomuignore != "" {
+				tip[".gomuignore"] = tc.gomuignore
+			}
+			putDiscrimination(t, tip, record)
+
+			root := commitFixtureTip(t, base, tip, nil)
+			report, code := Check(root, nil)
+			if report.CannotRun != "" {
+				t.Fatalf("fixture could not run: %s", report.CannotRun)
+			}
+			if code != 0 || len(report.Violations) != 0 {
+				t.Fatalf("unmutatable producer (%s) answered %d with %d violation(s):\n%s",
+					tc.name, code, len(report.Violations), report.Text())
+			}
+			if report.DiscriminationRevertUnitNotMutatable != 1 {
+				t.Errorf("revert-unit-not-mutatable = %d, want 1", report.DiscriminationRevertUnitNotMutatable)
+			}
+			if report.DiscriminationRevertUnitMutatable != 0 || report.DiscriminationUpgradeBacklog != 0 {
+				t.Errorf("revert-unit-mutatable=%d backlog=%d, want 0 and 0",
+					report.DiscriminationRevertUnitMutatable, report.DiscriminationUpgradeBacklog)
+			}
+		})
+	}
+}
+
+// VALIDATES: AC-5 -- an untouched grandfathered route: revert record matching
+// HEAD^ stays verified with zero violations and counts in upgrade backlog;
+// when HEAD^ cannot be read, Check prints a dedicated baseline notice line
+// rather than staying green by silence.
+// PREVENTS: standing revert debt breaking unrelated commits, and an unreadable
+// baseline silently hiding that the change-scoped route ratchet did not judge.
+func TestCheckGrandfathersUntouchedRevertRecords(t *testing.T) {
+	base := goRenameCorpus()
+	base[routeRatchetUnitPath] = routeRatchetUnitSource
+	record := sealFixture(t, base, &DiscriminationRecord{
+		RID: selftestRIDSend, Polarity: PolarityPositive,
+		Unit: routeRatchetUnitKey, Route: RouteRevert,
+		Producer: selftestProducerUnit, Break: "body of SendWidget replaced by " + revertBody,
+	})
+	putDiscrimination(t, base, record)
+
+	root := commitFixtureTip(t, base, fixtureCorpusNudge(), nil)
+	report, code := Check(root, nil)
+	if report.CannotRun != "" {
+		t.Fatalf("fixture could not run: %s", report.CannotRun)
+	}
+	if code != 0 || len(report.Violations) != 0 {
+		t.Fatalf("grandfathered revert answered %d with %d violation(s):\n%s",
+			code, len(report.Violations), report.Text())
+	}
+	if report.DiscriminationProvenRevert != 1 || report.DiscriminationRevertUnitMutatable != 1 || report.DiscriminationUpgradeBacklog != 1 {
+		t.Errorf("counts = revert:%d unit-mutatable:%d backlog:%d, want 1, 1, 1",
+			report.DiscriminationProvenRevert, report.DiscriminationRevertUnitMutatable, report.DiscriminationUpgradeBacklog)
+	}
+	if report.DiscriminationRouteBaseline != "" {
+		t.Errorf("expected empty route baseline notice when HEAD^ is readable, got %q", report.DiscriminationRouteBaseline)
+	}
+
+	// Unreadable baseline (no git / no HEAD^): prints its own notice line.
+	noGitRoot := checkFixtureTree(t, base)
+	noGitReport, noGitCode := Check(noGitRoot, nil)
+	if noGitReport.CannotRun != "" || noGitCode != 0 {
+		t.Fatalf("non-git fixture answered %d (cannot-run=%q):\n%s", noGitCode, noGitReport.CannotRun, noGitReport.Text())
+	}
+	if noGitReport.DiscriminationRouteBaseline == "" {
+		t.Fatal("missing route baseline notice when HEAD^ could not be read")
+	}
+	if !strings.Contains(noGitReport.Text(), noGitReport.DiscriminationRouteBaseline+".\n") {
+		t.Errorf("route baseline notice not printed on its own line:\n%s", noGitReport.Text())
+	}
+}
+
+// VALIDATES: AC-6 -- an owed violation for a newly added Go unit tag names only
+// the mutant route and `./le rfc discriminate id <ID> report <gomu.json>`,
+// while functional and interop carriers still name revert with a citation.
+// PREVENTS: owed diagnostics steering authors of new unit tests toward the
+// disallowed route: revert path.
+func TestOwedMessageNamesOnlyMutantForUnitCarrier(t *testing.T) {
+	base := goRenameCorpus()
+	tip := map[string]string{routeRatchetUnitPath: routeRatchetUnitSource}
+	root := commitFixtureTip(t, base, tip, nil)
+
+	report, code := Check(root, nil)
+	if report.CannotRun != "" {
+		t.Fatalf("fixture could not run: %s", report.CannotRun)
+	}
+	if code != 1 || len(report.Violations) != 1 {
+		t.Fatalf("unproven unit tag answered %d with %d violation(s):\n%s",
+			code, len(report.Violations), report.Text())
+	}
+	violation := report.Violations[0]
+	for _, want := range []string{
+		RouteMutant,
+		"./le rfc discriminate id " + selftestRIDSend + " report <gomu.json>",
+	} {
+		if !strings.Contains(violation, want) {
+			t.Errorf("unit owed violation omits %q: %s", want, violation)
+		}
+	}
+	if strings.Contains(violation, RouteRevert) {
+		t.Errorf("unit owed violation must not offer %q: %s", RouteRevert, violation)
+	}
+	for _, kind := range []string{kindFunctional, kindInterop} {
+		advice := proofRouteFor(Carrier{Kind: kind}, true, selftestRIDSend)
+		if !strings.Contains(advice, RouteRevert) || !strings.Contains(advice, "citation") {
+			t.Errorf("proofRouteFor(%s) = %q, want revert with citation", kind, advice)
+		}
+	}
+}
+
+// VALIDATES: AC-7 -- CheckReport computes and prints the full discrimination
+// route mix and upgrade backlog in both text and JSON (including at zero) while
+// preserving the existing discrimination summary line.
+// PREVENTS: hiding mutatable unit revert debt inside an undifferentiated revert
+// total or omitting zero counts from JSON output.
+func TestCheckPrintsDiscriminationRouteMix(t *testing.T) {
+	const (
+		linuxProducerPath = "internal/sample/widget_linux.go"
+		linuxProducerSrc  = "package sample\n\nfunc SendLinux() int { return 1 }\n"
+		linuxProducerUnit = linuxProducerPath + "::SendLinux"
+		multiUnitSource   = "package sample\n\nimport \"testing\"\n\n" +
+			"// RFC requirement: " + selftestRIDSend + " positive -- SendWidget returns count (mutant).\n" +
+			"func TestWidgetMutant(t *testing.T) {\n\tif SendWidget(1) != 1 { t.Fatal(\"fail\") }\n}\n\n" +
+			"// RFC requirement: " + selftestRIDSend + " positive -- SendWidget returns count (mutatable revert).\n" +
+			"func TestWidgetRevertMutatable(t *testing.T) {\n\tif SendWidget(1) != 1 { t.Fatal(\"fail\") }\n}\n\n" +
+			"// RFC requirement: " + selftestRIDSend + " positive -- SendWidget returns count (unmutatable revert).\n" +
+			"func TestWidgetRevertLinux(t *testing.T) {\n\tif SendWidget(1) != 1 { t.Fatal(\"fail\") }\n}\n"
+	)
+	base := goRenameCorpus()
+	base[selftestWorkflowRel] = selftestWorkflow
+	base[selftestCIPath] = "# RFC requirement: " + selftestRIDSend + " positive\n" +
+		"# RFC requirement: " + selftestRIDSend + " negative -- a widget outside the Widgets table is dropped\n" +
+		selftestCIDirective + "\n"
+	base[selftestCITablePath] = selftestCITableSource
+	base[routeRatchetUnitPath] = multiUnitSource
+	base[linuxProducerPath] = linuxProducerSrc
+	base[fixtureGadgetCIPath] = fixtureGadgetCI
+	base[routeRatchetInteropPath] = routeRatchetInteropSource
+
+	records := []DiscriminationRecord{
+		sealFixture(t, base, &DiscriminationRecord{
+			RID: selftestRIDSend, Polarity: PolarityPositive,
+			Unit: routeRatchetUnitPath + "::TestWidgetMutant", Route: RouteMutant,
+			Producer: selftestProducerUnit, Break: selftestBreak,
+		}),
+		sealFixture(t, base, &DiscriminationRecord{
+			RID: selftestRIDSend, Polarity: PolarityPositive,
+			Unit: routeRatchetUnitPath + "::TestWidgetRevertMutatable", Route: RouteRevert,
+			Producer: selftestProducerUnit, Break: "body of SendWidget replaced by " + revertBody,
+		}),
+		sealFixture(t, base, &DiscriminationRecord{
+			RID: selftestRIDSend, Polarity: PolarityPositive,
+			Unit: routeRatchetUnitPath + "::TestWidgetRevertLinux", Route: RouteRevert,
+			Producer: linuxProducerUnit, Break: "body of SendLinux replaced by " + revertBody,
+		}),
+		sealFixture(t, base, &DiscriminationRecord{
+			RID: selftestRIDSend, Polarity: PolarityPositive,
+			Unit: fixtureGadgetCIPath, Route: RouteRevert, Citation: selftestCIDirective,
+			Producer: selftestProducerUnit, Break: "body of SendWidget replaced by " + revertBody,
+		}),
+		sealFixture(t, base, &DiscriminationRecord{
+			RID: selftestRIDSend, Polarity: PolarityPositive,
+			Unit: routeRatchetInteropKey, Route: RouteRevert, Citation: "1",
+			Producer: selftestProducerUnit, Break: "body of SendWidget replaced by " + revertBody,
+		}),
+		sealFixture(t, base, &DiscriminationRecord{
+			RID: selftestRIDSend, Polarity: PolarityNegative,
+			Unit: selftestCIPath, Route: RouteNoBreak,
+			Reason: escapeDeclaration, Producer: selftestCITablePath,
+		}),
+	}
+	putDiscrimination(t, base, records...)
+
+	root := commitFixtureTip(t, base, fixtureCorpusNudge(), nil)
+	report, code := Check(root, nil)
+	if report.CannotRun != "" {
+		t.Fatalf("fixture could not run: %s", report.CannotRun)
+	}
+	if code != 0 || len(report.Violations) != 0 {
+		t.Fatalf("route-mix fixture answered %d with %d violation(s):\n%s",
+			code, len(report.Violations), report.Text())
+	}
+	if report.DiscriminationProven != 5 || report.DiscriminationProvenMutant != 1 || report.DiscriminationProvenRevert != 4 || report.DiscriminationEscaped != 1 {
+		t.Fatalf("totals = proven:%d (mutant:%d revert:%d) escaped:%d, want 5 (1, 4) and 1",
+			report.DiscriminationProven, report.DiscriminationProvenMutant,
+			report.DiscriminationProvenRevert, report.DiscriminationEscaped)
+	}
+	if report.DiscriminationRevertUnitMutatable != 1 || report.DiscriminationRevertUnitNotMutatable != 1 ||
+		report.DiscriminationRevertFunctional != 1 || report.DiscriminationRevertInterop != 1 ||
+		report.DiscriminationUpgradeBacklog != 1 {
+		t.Fatalf("route mix = mutatable:%d not-mutatable:%d functional:%d interop:%d backlog:%d, want all 1",
+			report.DiscriminationRevertUnitMutatable, report.DiscriminationRevertUnitNotMutatable,
+			report.DiscriminationRevertFunctional, report.DiscriminationRevertInterop,
+			report.DiscriminationUpgradeBacklog)
+	}
+	wantSummary := "discrimination: 5 proven (1 mutant, 4 revert), 0 owed, 1 escaped"
+	wantMix := "discrimination route mix: 1 mutant, 1 revert unit mutatable, 1 revert unit not mutatable, 1 revert functional, 1 revert interop, 1 escaped; upgrade backlog: 1."
+	text := report.Text()
+	if !strings.Contains(text, wantSummary) {
+		t.Errorf("summary omits %q:\n%s", wantSummary, text)
+	}
+	if !strings.Contains(text, wantMix) {
+		t.Errorf("route-mix line omits %q:\n%s", wantMix, text)
+	}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{
+		`"discrimination-revert-unit-mutatable":1`,
+		`"discrimination-revert-unit-not-mutatable":1`,
+		`"discrimination-revert-functional":1`,
+		`"discrimination-revert-interop":1`,
+		`"discrimination-upgrade-backlog":1`,
+	} {
+		if !strings.Contains(string(raw), key) {
+			t.Errorf("JSON envelope missing %s:\n%s", key, raw)
+		}
+	}
+
+	// Zero counts still render in JSON so consumers distinguish zero from absent.
+	zeroRaw, err := json.Marshal(CheckReport{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{
+		`"discrimination-revert-unit-mutatable":0`,
+		`"discrimination-revert-unit-not-mutatable":0`,
+		`"discrimination-revert-functional":0`,
+		`"discrimination-revert-interop":0`,
+		`"discrimination-upgrade-backlog":0`,
+	} {
+		if !strings.Contains(string(zeroRaw), key) {
+			t.Errorf("zero CheckReport JSON omits %s:\n%s", key, zeroRaw)
+		}
 	}
 }

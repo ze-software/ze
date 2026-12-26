@@ -16,6 +16,7 @@
 package rfc
 
 import (
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"path"
@@ -26,6 +27,27 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+// producerMutability answers whether gomu can generate a mutation inside a
+// record's producer file. Zero is unspecified so an uninitialized verdict
+// cannot silently read as mutatable or unmutatable.
+type producerMutability uint8
+
+const (
+	producerMutabilityUnspecified producerMutability = iota
+	// producerMutatable: unit carrier naming a readable Go file that declares
+	// at least one function, carries no Go build constraint or GOOS/GOARCH
+	// filename suffix, and is not excluded by .gomuignore.
+	producerMutatable
+	// producerNotMutatable: non-unit carrier, no producer named, non-Go path,
+	// declaration-only file, build-constrained or platform-suffixed file, or a
+	// file excluded by .gomuignore.
+	producerNotMutatable
+	// producerUnreadable: unit carrier naming a Go producer whose file cannot
+	// be read from the tree or whose header cannot be parsed for build
+	// constraints. Callers on the route ratchet fail closed on this state.
+	producerUnreadable
 )
 
 // escapeNamesShown bounds the declared names a refusal lists. A generated file
@@ -97,23 +119,95 @@ func (e *escapeCheck) unfounded(detail string) DiscriminationVerdict {
 	return DiscriminationVerdict{Record: e.record, State: ProofEscapeUnfounded, Detail: detail}
 }
 
+// judgeProducerMutability is the ONE predicate answering whether gomu can
+// generate a break for a record's producer. Both the escape refusal
+// (escapeCheck.gomuCanBreak), the change-scoped route ratchet
+// (checkDiscriminationRatchet), the recorder (refuseMutatableUnitRevert), and
+// the route-mix breakdown (discriminationRouteMix) read this answer so
+// .gomuignore and build constraints are checked once in one way.
+func judgeProducerMutability(reader *sourceReader, index *scopeIndex,
+	carrier Carrier, producer string) (producerMutability, string) {
+	if carrier.Kind != kindUnit {
+		return producerNotMutatable, ""
+	}
+	if producer == "" {
+		return producerNotMutatable, ""
+	}
+	rel := keyFile(producer)
+	if !strings.HasSuffix(rel, ".go") {
+		return producerNotMutatable, ""
+	}
+	if reader == nil {
+		var tb textbuf.Buffer
+		return producerUnreadable, tb.Str("cannot read producer file ").Str(rel).
+			Str(": no source reader is available").String()
+	}
+	content := reader.read(rel)
+	if content == nil {
+		var tb textbuf.Buffer
+		return producerUnreadable, tb.Str("cannot read producer file ").Str(rel).String()
+	}
+	if len(index.of(*content)) == 0 {
+		return producerNotMutatable, ""
+	}
+	if gomuIgnores(reader, rel) {
+		return producerNotMutatable, ""
+	}
+	constrained, err := fileHasBuildConstraint(rel, *content)
+	if err != nil {
+		var tb textbuf.Buffer
+		return producerUnreadable, tb.Str("cannot read build constraints of ").Str(rel).
+			Str(": ").Err(err).String()
+	}
+	if constrained {
+		return producerNotMutatable, ""
+	}
+	return producerMutatable, ""
+}
+
+// fileHasBuildConstraint reports whether a Go source file carries a
+// `//go:build` or `// +build` directive before its package clause, or a
+// GOOS/GOARCH filename suffix (such as `_linux.go` or `_amd64.go`).
+//
+// gomu runs without `--tags` and does not mutate build-constrained or
+// platform-suffixed files, so those files cannot take a generated break.
+func fileHasBuildConstraint(rel, content string) (bool, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), rel, content,
+		parser.PackageClauseOnly|parser.ParseComments)
+	if err != nil {
+		return false, err
+	}
+	for _, group := range file.Comments {
+		if group.Pos() >= file.Package {
+			continue
+		}
+		for _, comment := range group.List {
+			if constraint.IsGoBuild(comment.Text) {
+				return true, nil
+			}
+			if constraint.IsPlusBuild(comment.Text) {
+				return true, nil
+			}
+		}
+	}
+	built, err := platformsBuilding(filepath.Base(rel), constraintFreePlatform)
+	if err != nil {
+		return false, err
+	}
+	return !built[0], nil
+}
+
 // gomuCanBreak is the refusal that does not depend on the reason.
 //
 // A unit-tier tag whose producer resolves and sits in a file gomu mutates has a
 // break available for the asking. Where a break can be generated, the escape's
 // whole premise is false.
 func (e *escapeCheck) gomuCanBreak() (string, bool) {
-	if e.carrier.Kind != kindUnit || e.record.Producer == "" {
+	state, _ := judgeProducerMutability(e.reader, e.index, e.carrier, e.record.Producer)
+	if state != producerMutatable {
 		return "", false
 	}
 	rel := keyFile(e.record.Producer)
-	content := e.reader.read(rel)
-	if content == nil || len(e.index.of(*content)) == 0 {
-		return "", false
-	}
-	if gomuIgnores(e.reader, rel) {
-		return "", false
-	}
 	var tb textbuf.Buffer
 	return tb.Str("the escape is refused whatever its reason: ").Str(keyFile(e.record.Unit)).
 		Str(" is a ").Str(kindUnit).Str(" carrier and its producer ").Str(rel).
@@ -212,7 +306,12 @@ func (e *escapeCheck) producerOutOfReach(producerFile string) (string, bool) {
 	if path.Dir(producerFile) == path.Dir(unitFile) {
 		return "", false
 	}
-	if e.unitImports(unitFile, producerFile) {
+	imports, err := e.unitImports(unitFile, producerFile)
+	if err != nil {
+		return head.Str(unitFile).Str(" cannot be parsed to check its imports (").
+			Err(err).Str("), so this escape cannot prove the unit reaches the producer").String(), true
+	}
+	if imports {
 		return "", false
 	}
 	// A non-unit carrier used to be exempt here, on the reasoning that a .ci or
@@ -241,22 +340,25 @@ func (e *escapeCheck) producerOutOfReach(producerFile string) (string, bool) {
 // checkout answers. A third-party module path ending in the same directory
 // would match too, and it buys an author nothing: the producer must also be a
 // file this tree holds, whose declaration this claim names.
-func (e *escapeCheck) unitImports(unitFile, producerFile string) bool {
+func (e *escapeCheck) unitImports(unitFile, producerFile string) (bool, error) {
+	if !strings.HasSuffix(unitFile, ".go") {
+		return false, nil
+	}
 	content := e.reader.read(unitFile)
 	if content == nil {
-		return false
+		return false, nil
 	}
 	dir := path.Dir(producerFile)
 	imported, err := goImportPaths(*content, unitFile)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, importPath := range imported {
 		if importPath == dir || strings.HasSuffix(importPath, "/"+dir) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // goImportPaths answers the import paths one Go file names.

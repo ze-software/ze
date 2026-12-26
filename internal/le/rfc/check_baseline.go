@@ -751,27 +751,27 @@ func followRename(unit string, renames map[string]string) string {
 	return tb.Str(target).Str("::").Str(function).String()
 }
 
-// baselineDiscrimination answers the covers the recorded proofs carried at
-// HEAD, and false when git could not answer.
-//
-// Every recorded cover is a key. Its value says whether a record proves it: an
-// escape (RouteNoBreak) claims that no break exists, so it answers false.
-// discriminationWithdrawnErrors asks for the keys, and heldOwed for the value.
+// baselineDiscriminationRecords answers every discrimination record committed
+// at revision, keyed by Cover, and false when revision does not exist or git
+// could not read it.
 //
 // A blob that does not decode is skipped rather than refused, which is what
 // every baseline reader here does: the baseline says what WAS committed, and a
 // malformed committed record is a violation the working-tree loader raises
 // against the file itself.
-func baselineDiscrimination(tree string) (map[Cover]bool, bool) {
-	paths, ok := gitTreePaths(tree, headRevision, discriminationRel, jsonSuffix)
+func baselineDiscriminationRecords(tree, revision string) (map[Cover]DiscriminationRecord, bool) {
+	if !revisionExists(tree, revision) {
+		return nil, false
+	}
+	paths, ok := gitTreePaths(tree, revision, discriminationRel, jsonSuffix)
 	if !ok {
 		return nil, false
 	}
-	blobs, known := gitCatBlobs(tree, headRevision, paths)
+	blobs, known := gitCatBlobs(tree, revision, paths)
 	if !known {
 		return nil, false
 	}
-	out := map[Cover]bool{}
+	out := map[Cover]DiscriminationRecord{}
 	for rel, blob := range blobs {
 		if _, held := evidenceAt(discriminationRel, rel); !held {
 			continue
@@ -781,11 +781,32 @@ func baselineDiscrimination(tree string) (map[Cover]bool, bool) {
 			continue
 		}
 		for position := range records {
-			cover := records[position].Cover()
-			out[cover] = out[cover] || records[position].Proves()
+			record := records[position]
+			cover := record.Cover()
+			if existing, held := out[cover]; held {
+				if existing.Route == RouteMutant {
+					continue
+				}
+				if existing.Proves() && !record.Proves() {
+					continue
+				}
+			}
+			out[cover] = record
 		}
 	}
 	return out, true
+}
+
+// provingCoverSet reduces committed discrimination records to the boolean map
+// baselineDiscrimination returns: one key per recorded cover, true when a
+// record proves it rather than escaping.
+func provingCoverSet(records map[Cover]DiscriminationRecord) map[Cover]bool {
+	out := make(map[Cover]bool, len(records))
+	for cover := range records {
+		record := records[cover]
+		out[cover] = record.Proves()
+	}
+	return out
 }
 
 // baselineTaggedAt answers every tag one revision holds and that revision's

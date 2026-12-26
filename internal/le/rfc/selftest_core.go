@@ -779,7 +779,13 @@ func runDiscriminationSelftest() ([]leroot.SelftestResult, error) {
 		Gated: gated, Covers: treeCovers, HeadCovers: treeCovers,
 		PriorCovers: sendAtPrior, PriorKnown: true, HeadRecords: sendAtPrior})
 
-	return []leroot.SelftestResult{
+	routeRatchetRows, err := discriminationRouteRatchetSelftestRows()
+	if err != nil {
+		return nil, err
+	}
+
+	rows := make([]leroot.SelftestResult, 0, 17+len(routeRatchetRows))
+	rows = append(rows,
 		selftestResult("discrimination/record-load", loadOK,
 			"a well-formed record did not load with its requirement, route, unit and source"),
 		selftestResult("discrimination/escape-counted-apart", proven == 1 && escaped == 1,
@@ -835,7 +841,8 @@ func runDiscriminationSelftest() ([]leroot.SelftestResult, error) {
 			"a comment above the producer voided a proof; the key hashes BEHAVIOR, not text"),
 		selftestResult("discrimination/half-written-refusal", discriminationHalfWrittenRefused(&records[0], &records[1]),
 			"a record missing half of what its route needs, or an escape wearing a proof's fields, was accepted"),
-	}, nil
+	)
+	return append(rows, routeRatchetRows...), nil
 }
 
 // discriminationHalfWrittenRefused reports whether every half-written record is

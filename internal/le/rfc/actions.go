@@ -8,6 +8,7 @@ package rfc
 import (
 	"errors"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/le/derived"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
@@ -41,10 +42,13 @@ var actions = leaction.New(area,
 		Verb:    "discriminate",
 		Heavy:   true,
 		Summary: "report what an RFC stem has proven and still owes",
-		Why: "report what one RFC stem or one requirement id has PROVEN and what it still owes: " +
-			"the recorded breaks under which a tagged unit goes red, and the tags carrying no such " +
-			"record. A tag's prose says what a test demonstrates and no gate can read a sentence, " +
-			"so a record is what replaces reading it",
+		Why: "report what one RFC stem or one requirement id has PROVEN, its route mix, what it " +
+			"still owes, and which mutatable-unit revert records owe an upgrade: the recorded " +
+			"breaks under which a tagged unit goes red, and the tags carrying no such record. " +
+			"With report <path>, proposes KILLED covered mutant candidates for unproven unit tags " +
+			"(or, with upgrade, for verified revert records on mutatable unit carriers, listing " +
+			"any with zero candidates under no targeted mutant). A tag's prose says what a test " +
+			"demonstrates and no gate can read a sentence, so a record is what replaces reading it",
 		Parameters: []leaction.Parameter{
 			// Exactly one of stem and id selects the report, which a flat
 			// keyword table cannot say: naming both, or neither, is refused
@@ -52,6 +56,7 @@ var actions = leaction.New(area,
 			{Keyword: keyStem, Kind: leaction.KindLabel, Help: "the RFC or draft stem to report on", Value: keyStem, Requirement: leaction.Optional},
 			{Keyword: keyID, Kind: leaction.KindLabel, Help: "one requirement id to report on", Value: keyID, Requirement: leaction.Optional},
 			{Keyword: keyReport, Kind: leaction.KindPath, Help: "the existing gomu report to read for candidate breaks", Value: keyPath, Requirement: leaction.Optional},
+			{Keyword: keyUpgrade, Kind: leaction.KindSwitch, Help: "propose mutant breaks for mutatable unit revert records"},
 		},
 		AnswerArgs: discriminateAnswer},
 	leaction.Action{
@@ -420,14 +425,37 @@ func discriminateAnswer(args leaction.Arguments) (any, int) {
 		leaction.ReportError(errors.New("rfc discriminate was given an empty selector"))
 		return nil, 2
 	}
+	report := args.One(keyReport)
+	upgrade := args.Has(keyUpgrade)
+	if upgrade {
+		if !args.Has(keyReport) {
+			leaction.ReportError(opererr.New(
+				"rfc discriminate upgrade requires report <path>",
+				"upgrade mode proposes mutant breaks from an existing gomu report",
+				"run `./le rfc discriminate stem <stem> report <gomu.json> upgrade` or `./le rfc discriminate id <ID> report <gomu.json> upgrade`",
+			))
+			return nil, 2
+		}
+		if report == "" {
+			leaction.ReportError(opererr.New(
+				"rfc discriminate upgrade was given an empty report path",
+				"upgrade mode needs a gomu report file to propose mutant breaks from",
+				"pass `report <gomu.json>` naming an existing gomu report",
+			))
+			return nil, 2
+		}
+	}
 	tree, err := lepath.Root()
 	if err != nil {
 		leaction.ReportError(err)
 		return nil, 2
 	}
-	status, err := owedDiscriminationStatus(tree, selector, args.One(keyReport), selected)
+	status, err := owedDiscriminationStatus(tree, selector, report, upgrade, selected)
 	if err != nil {
-		leaction.ReportError(err)
+		leaction.ReportError(opererr.Wrap(err,
+			"rfc discriminate could not compute the status for "+selector,
+			"the discrimination records, source tree, or gomu report could not be read cleanly",
+			"fix the reported file or report path and re-run `./le rfc discriminate`"))
 		return nil, 2
 	}
 	return status, 0

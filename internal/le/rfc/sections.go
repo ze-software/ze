@@ -334,6 +334,17 @@ func verdictMeaning(reason string) string {
 	return "no published meaning for this verdict -- add one to unprovenMeaning"
 }
 
+// discriminationRFCRow is one RFC's verified discrimination counts by proof
+// route and mutatable-unit upgrade eligibility, rendered as a five-column
+// table under `## Claim discrimination` in ai/RFC-REQUIREMENTS.md.
+type discriminationRFCRow struct {
+	RFC              string
+	Mutant           int
+	RevertUpgradable int
+	RevertOther      int
+	Escaped          int
+}
+
 // renderDiscrimination is the published state of the claim half of a tag.
 //
 // Every other table on this page judges the STRUCTURED half of a tag: the id
@@ -342,9 +353,8 @@ func verdictMeaning(reason string) string {
 // counts here as evidence. A discrimination record is what replaces reading
 // that sentence, and this section publishes how much of the corpus carries one.
 //
-// Prose, no table: internal/le/test/health/collect_rfc.go matches a nine-cell
-// regex against every line of this file, so a table of the same width would be
-// folded into the proof-density figure it reports.
+// The per-RFC route table uses strictly five columns (never nine) so it stays
+// distinct from the coverage rollup table above.
 func renderDiscrimination(in RenderInput) []string {
 	proven, escaped := discriminationRouteCounts(in.Discrimination)
 	byRoute := map[string]int{}
@@ -421,6 +431,20 @@ func renderDiscrimination(in RenderInput) []string {
 			Str("break is debt, not evidence.").String(),
 		"",
 	}
+	if rows := discriminationRFCRows(in); len(rows) > 0 {
+		out = append(out,
+			"| RFC | Mutant | Revert upgradable | Revert other | Escaped |",
+			"|---|---|---|---|---|")
+		for _, r := range rows {
+			var row textbuf.Buffer
+			out = append(out, row.Str("| `").Str(r.RFC).Str("` | ").
+				Int(int64(r.Mutant)).Str(" | ").
+				Int(int64(r.RevertUpgradable)).Str(" | ").
+				Int(int64(r.RevertOther)).Str(" | ").
+				Int(int64(r.Escaped)).Str(" |").String())
+		}
+		out = append(out, "")
+	}
 	if removable > 0 {
 		var tb textbuf.Buffer
 		out = append(out, tb.Int(int64(removable)).
@@ -429,6 +453,91 @@ func renderDiscrimination(in RenderInput) []string {
 			String(), "")
 	}
 	return append(out, renderUnscanned(in.Unscanned)...)
+}
+
+// discriminationRFCRows aggregates verified discrimination verdicts per RFC
+// stem using the shared isUpgradeOwedRevert / judgeProducerMutability
+// predicate, omitting RFCs with zero verified records and sorting by
+// RevertUpgradable descending then RFC stem ascending.
+func discriminationRFCRows(in RenderInput) []discriminationRFCRow {
+	stemByRID := make(map[string]string, len(in.Requirements))
+	for index := range in.Requirements {
+		stemByRID[in.Requirements[index].RID] = in.Requirements[index].RFC
+	}
+	var reader *sourceReader
+	if in.Tree != "" {
+		reader = newSourceReader(in.Tree)
+	}
+	scopes := newScopeIndex()
+	table := in.Carriers
+	if len(table) == 0 {
+		table = carriersFor(FunctionalSuites(), nil)
+	}
+
+	byStem := map[string]*discriminationRFCRow{}
+	for index := range in.Discrimination {
+		verdict := &in.Discrimination[index]
+		if !verdict.Verified() {
+			continue
+		}
+		stem, ok := discriminationVerdictStem(&verdict.Record, stemByRID, in.Stems)
+		if !ok {
+			continue
+		}
+		row, held := byStem[stem]
+		if !held {
+			row = &discriminationRFCRow{RFC: stem}
+			byStem[stem] = row
+		}
+		switch verdict.Record.Route {
+		case RouteMutant:
+			row.Mutant++
+		case RouteNoBreak:
+			row.Escaped++
+		case RouteRevert:
+			if isUpgradeOwedRevert(reader, scopes, table, &verdict.Record) {
+				row.RevertUpgradable++
+			} else {
+				row.RevertOther++
+			}
+		}
+	}
+	rows := make([]discriminationRFCRow, 0, len(byStem))
+	for _, row := range byStem {
+		rows = append(rows, *row)
+	}
+	sort.Slice(rows, func(left, right int) bool {
+		if rows[left].RevertUpgradable != rows[right].RevertUpgradable {
+			return rows[left].RevertUpgradable > rows[right].RevertUpgradable
+		}
+		return rows[left].RFC < rows[right].RFC
+	})
+	return rows
+}
+
+// discriminationVerdictStem resolves the RFC stem of one discrimination record
+// from the loaded requirements, the summary stem set, the RID prefix, or the
+// record's storage path.
+func discriminationVerdictStem(record *DiscriminationRecord,
+	stemByRID map[string]string, stems map[string]bool) (string, bool) {
+	if stem := tagStem(record.RID, stemByRID, stems); stem != "" {
+		return stem, true
+	}
+	if stem, ok := ridStem(record.RID); ok {
+		return stem, true
+	}
+	rest, under := strings.CutPrefix(record.Source, discriminationRel+"/")
+	if !under {
+		return "", false
+	}
+	stem, _, nested := strings.Cut(rest, "/")
+	if !nested {
+		return "", false
+	}
+	if stem == "" {
+		return "", false
+	}
+	return stem, true
 }
 
 // outsidePhrase says how many records sit outside the obliged population.

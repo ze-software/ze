@@ -398,11 +398,15 @@ is a signal that a test could be stronger, not a blocking failure.
 One consumer reads a gomu report for a narrower question. `./le rfc discriminate
 <selector> report <path>` scopes the report to ONE RFC-tagged test: it keeps the
 KILLED mutants that lie in code that test's own coverage profile executes, and
-offers them as candidate breaks. `./le rfc record` then applies one,
-runs that test alone, and records the red it observed. gomu's status stays
-unchanged, because nothing in `./le rfc check` starts a mutation run: the gate
-reads a stored record. See `docs/contributing/rfc-conformance-gates.md`, "The
-discrimination record".
+offers them as candidate breaks. Adding `upgrade`
+(`./le rfc discriminate stem <stem> report <path> upgrade`) proposes KILLED
+covered mutants for existing verified `revert` records on mutatable Go unit
+carriers instead of unproven tags. `./le rfc record` then applies one mutant,
+runs that test alone twice under the same overlay to confirm reproducibility,
+and records the red it observed. gomu's status stays unchanged, because nothing
+in `./le rfc check` starts a mutation run: the gate reads a stored record. See
+`docs/contributing/rfc-conformance-gates.md`, "The discrimination record".
+<!-- source: internal/le/rfc/discriminate_propose.go -- loadGomuReport, proposeBreaks -->
 
 Files with custom build tags and `cmd/ze/` are excluded via `.gomuignore` because
 gomu has no `--tags` support. Reports land in `tmp/` (gitignored). Mutation score
@@ -412,6 +416,7 @@ gomu is vendored and runs through `go run`, so it needs no install.
 
 | Command | Purpose |
 |---------|---------|
+| `go run github.com/sivchari/gomu/cmd/gomu run --output json --incremental=false --fail-on-gate=false ./<pkg>` | Per-package mutation run for targeted RFC discrimination proofs and upgrades |
 | `go run github.com/sivchari/gomu/cmd/gomu run --output json --incremental=false --fail-on-gate=false` | Full advisory mutation run |
 | `go run github.com/sivchari/gomu/cmd/gomu run --output json --incremental --base-branch=main --fail-on-gate=false` | Changed-file advisory mutation run |
 | `./le test mutation combine` | Combine the per-package JSON reports |

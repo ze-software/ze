@@ -647,7 +647,16 @@ type discriminationInput struct {
 	// Only the keys are read here. HeadKnown is false when git could not answer,
 	// where the monotonic branch judges nothing.
 	HeadRecords map[Cover]bool
-	HeadKnown   bool
+	// HeadRecordDetails holds the full discrimination records at HEAD, keyed by
+	// Cover, when HeadKnown is true. Used alongside PriorRecords to refuse any
+	// downgrade from RouteMutant to RouteRevert.
+	HeadRecordDetails map[Cover]DiscriminationRecord
+	HeadKnown         bool
+	// PriorRecords holds the full discrimination records at HEAD^, keyed by
+	// Cover, and PriorRecordsKnown is false when HEAD^ does not exist or could
+	// not be read. Used by the change-scoped route ratchet and downgrade check.
+	PriorRecords      map[Cover]DiscriminationRecord
+	PriorRecordsKnown bool
 	// Carriers decides which proof route a new tag's violation names.
 	Carriers []Carrier
 	// Sources reads the working tree and Index resolves a unit key inside one
@@ -739,11 +748,131 @@ func checkDiscriminationRatchet(in discriminationInput) []string {
 		}
 		if !verdict.Verified() && driftIsCommitted(in, verdict) {
 			errs = append(errs, discriminationStaleError(verdict))
+			continue
+		}
+		if verdict.Verified() {
+			if refusal, refused := discriminationRouteRefusal(&in, record); refused {
+				errs = append(errs, refusal)
+			}
 		}
 	}
 
 	errs = append(errs, discriminationOwedErrors(in)...)
 	return append(errs, discriminationWithdrawnErrors(in, recorded)...)
+}
+
+// discriminationRouteRefusal enforces the route ratchet and route-monotonicity
+// rule on one verified record:
+//   - A cover holding RouteMutant at HEAD^ or HEAD MUST NOT downgrade to
+//     RouteRevert (AC-2).
+//   - A RouteRevert record added or changed since HEAD^ on a unit carrier whose
+//     producer gomu can mutate (or cannot be read to judge) is refused (AC-1).
+//   - Untouched grandfathered revert records (AC-5), non-unit carriers (AC-3),
+//     and unmutatable unit producers (AC-4) remain admitted.
+func discriminationRouteRefusal(in *discriminationInput, record *DiscriminationRecord) (string, bool) {
+	if record.Route != RouteRevert {
+		return "", false
+	}
+	cover := record.Cover()
+	if in.PriorRecordsKnown {
+		if prior, held := in.PriorRecords[cover]; held && prior.Route == RouteMutant {
+			return discriminationDowngradeError(record, priorRevision), true
+		}
+	}
+	if in.HeadKnown {
+		if head, held := in.HeadRecordDetails[cover]; held && head.Route == RouteMutant {
+			return discriminationDowngradeError(record, headRevision), true
+		}
+	}
+	if !in.PriorRecordsKnown {
+		return "", false
+	}
+	table := in.Carriers
+	if len(table) == 0 {
+		table = carriersFor(FunctionalSuites(), nil)
+	}
+	carrier, carried := CarrierFor(keyFile(record.Unit), table)
+	if !carried {
+		return "", false
+	}
+	if carrier.Kind != kindUnit {
+		return "", false
+	}
+	if prior, existed := in.PriorRecords[cover]; existed && !discriminationRecordChanged(&prior, record) {
+		return "", false
+	}
+	state, detail := judgeProducerMutability(in.Sources, in.Index, carrier, record.Producer)
+	switch state {
+	case producerMutatable:
+		return discriminationMutatableRevertError(record), true
+	case producerUnreadable:
+		return discriminationUnreadableProducerError(record, detail), true
+	case producerNotMutatable:
+		return "", false
+	case producerMutabilityUnspecified:
+		panic("BUG: discriminationRouteRefusal: judgeProducerMutability answered unspecified")
+	default:
+		panic("BUG: discriminationRouteRefusal: unexpected producerMutability")
+	}
+}
+
+// discriminationRecordChanged reports whether any identity or proof field of
+// current differs from its HEAD^ copy. An untouched grandfathered record
+// matches on every field and stays admitted.
+func discriminationRecordChanged(prior, current *DiscriminationRecord) bool {
+	if prior.Route != current.Route {
+		return true
+	}
+	if prior.Producer != current.Producer {
+		return true
+	}
+	if prior.Break != current.Break {
+		return true
+	}
+	if prior.UnitSHA != current.UnitSHA {
+		return true
+	}
+	return prior.ClaimSHA != current.ClaimSHA
+}
+
+func discriminateCandidateCmd(rid string) string {
+	var tb textbuf.Buffer
+	return tb.Str("`./le rfc discriminate id ").Str(rid).Str(" report <gomu.json>`").String()
+}
+
+func discriminationDowngradeError(record *DiscriminationRecord, revision string) string {
+	var tb textbuf.Buffer
+	return tb.Str(record.Source).Str(": the ").Str(RouteRevert).Str(" record for ").
+		Str(record.RID).Byte(' ').Str(record.Polarity).Str(" at ").Str(record.Unit).
+		Str(" downgrades a ").Str(RouteMutant).Str(" proof held at ").Str(revision).
+		Str(" to ").Str(RouteRevert).
+		Str(". Proof strength is monotonic: a cover proven by a targeted ").Str(RouteMutant).
+		Str(" break cannot be replaced by a whole-function ").Str(RouteRevert).
+		Str(" halt. Restore the ").Str(RouteMutant).
+		Str(" record or record a fresh one via ").Str(discriminateCandidateCmd(record.RID)).
+		Str(" and `./le rfc record`").String()
+}
+
+func discriminationMutatableRevertError(record *DiscriminationRecord) string {
+	var tb textbuf.Buffer
+	return tb.Str(record.Source).Str(": the ").Str(RouteRevert).Str(" record for ").
+		Str(record.RID).Byte(' ').Str(record.Polarity).Str(" at ").Str(record.Unit).
+		Str(" names mutatable unit producer ").Str(keyFile(record.Producer)).
+		Str(". A new or changed proof on a Go unit carrier whose producer gomu mutates must take the ").
+		Str(RouteMutant).Str(" route rather than a whole-function panic halt. Run ").
+		Str(discriminateCandidateCmd(record.RID)).
+		Str(" to list candidates, then record one with `./le rfc record id ").
+		Str(record.RID).Str(" polarity ").Str(record.Polarity).Str(" unit ").Str(record.Unit).
+		Str(" route ").Str(RouteMutant).Str(" report <gomu.json> mutant <selector>`").String()
+}
+
+func discriminationUnreadableProducerError(record *DiscriminationRecord, detail string) string {
+	var tb textbuf.Buffer
+	return tb.Str(record.Source).Str(": the ").Str(RouteRevert).Str(" record for ").
+		Str(record.RID).Byte(' ').Str(record.Polarity).Str(" at ").Str(record.Unit).
+		Str(" cannot be admitted because ").Str(detail).
+		Str(". Restore the producer file so the gate can determine whether gomu mutates it, or record a ").
+		Str(RouteMutant).Str(" proof via ").Str(discriminateCandidateCmd(record.RID)).String()
 }
 
 // proofGated answers the requirement ids whose tags owe a discrimination
@@ -826,21 +955,21 @@ func discriminationOwedErrors(in discriminationInput) []string {
 			Str("A tag states what its test demonstrates and nothing reads that sentence, so ").
 			Str("the proof is a recorded break ").
 			Str("under which this tagged unit itself goes red. Record one with `./le rfc record` ").
-			Str("by the ").Str(proofRouteFor(carrier, carried)).String())
+			Str("by the ").Str(proofRouteFor(carrier, carried, tag.RID)).String())
 	}
 	return errs
 }
 
 // proofRouteFor names the route one carrier kind admits, and says why.
-func proofRouteFor(carrier Carrier, carried bool) string {
+func proofRouteFor(carrier Carrier, carried bool, rid string) string {
 	if carried && carrier.Kind != kindUnit {
 		var tb textbuf.Buffer
 		return tb.Str(RouteRevert).Str(" route with a citation, because gomu mutates unit tests only and no generated break reaches a ").
 			Str(carrier.Kind).Str(" carrier").String()
 	}
 	var tb textbuf.Buffer
-	return tb.Str(RouteMutant).Str(" route from a gomu report, or by the ").Str(RouteRevert).
-		Str(" route naming a producer to disable").String()
+	return tb.Str(RouteMutant).Str(" route from a gomu report: ").
+		Str(discriminateCandidateCmd(rid)).Str(" proposes the candidates").String()
 }
 
 // discriminationWithdrawnErrors refuses the deletion of a committed proof whose

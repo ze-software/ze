@@ -281,10 +281,12 @@ the evidence split and the audit figures stay reachable while the gate is red.
 `violations` carries one string for each bullet the page lists, in the same
 order.
 
-The eight `discrimination-*` keys (including `discrimination-proven-mutant` and
-`discrimination-proven-revert`, which partition `discrimination-proven` by proof
-route) render even at zero. They are published debt, and an absent key would
-read as "this gate has no such stage".
+The thirteen `discrimination-*` count keys (including
+`discrimination-proven-mutant`, `discrimination-proven-revert`, the four
+`discrimination-revert-*` carrier buckets, and `discrimination-upgrade-backlog`)
+render even at zero. They are published debt, and an absent key would read as
+"this gate has no such stage".
+<!-- source: internal/le/rfc/check.go -- CheckReport, CheckReport.Text -->
 
 `CheckReport.Text` takes a POINTER receiver, so `checkAnswer`
 (`internal/le/rfc/actions.go`) returns a pointer. `leroot.Prose` is matched by a
@@ -316,7 +318,7 @@ means the evidence held rather than that nobody looked.
 | Non-unit evidence is monotonic, per tier | `checkEvidenceRatchet` | a requirement loses an evidence KIND it had at HEAD: its `.ci` becomes a unit test, or a verify-tier binding is swapped for a nightly-tier interop one. Keyed by `kind/tier`, so a substitution leaving the tag COUNT unchanged still fires. A unit test proves the algorithm; only a running functional or interop test proves the daemon or a peer. No annotation satisfies it |
 | Extraction is monotonic | `checkExtractionRatchet` | a stem that carried a sign-off at `HEAD^` carries none now, or a signed stem's exclusion count RISES over its `HEAD^` count without a `resign-reason` and a bumped `signed-off` date. The baseline is `HEAD^` (`baselineExtractions`), so the ratchet sees what the commit under test did in the detached verify worktree. The first stops the bound being un-bound by deleting a file; the second stops the exclusion list becoming a hatch where every unmapped site is excluded with a shrug |
 | An exclusion carries its evidence | `checkExclusionEvidence` | a `{not-applicable}`, `{feature-declined}` or `{lower-layer}` row the commit added or changed against `HEAD^` lacks the evidence its kind owes, the count of untouched rows lacking it differs from `standards/rfc/exclusion-evidence-backlog.txt`, a line of that file rose against `HEAD^` or the pushed `origin/main`, the working-tree copy of that file is malformed, or `HEAD^` cannot be read; `checkZeRolesInText` refuses a declared Ze role its RFC never names. Below "The exclusion evidence ratchet" |
-| A claim keeps its proof, and a new claim owes one | `checkDiscriminationRatchet` | a tagged unit the tip commit added against `HEAD^` carries no discrimination record, a record committed at HEAD is deleted while its tag stands, or a recorded proof no longer verifies against the tree. This is the only ratchet that reads the PROSE half of a tag: `claim-sha` fires when the sentence is reworded, because a proof of the old claim is not a proof of the new one |
+| A claim keeps its proof, and a new claim owes one | `checkDiscriminationRatchet` | a tagged unit the tip commit added against `HEAD^` carries no discrimination record, a record committed at HEAD is deleted while its tag stands, a recorded proof no longer verifies against the tree, a new or changed `revert` record since `HEAD^` names a mutatable Go unit producer, or a `mutant` record held at `HEAD^` or `HEAD` is downgraded to `revert`. This is the only ratchet that reads the PROSE half of a tag: `claim-sha` fires when the sentence is reworded, because a proof of the old claim is not a proof of the new one |
 
 `checkIDAllocation` (`internal/le/rfc/check_ratchets.go`) compares against
 `HEAD^`, for requirement id allocation. `checkAuditVerdictRatchet` and
@@ -2392,10 +2394,11 @@ The full artifact contract is `standards/rfc/discrimination/README.md`.
 
 `loadDiscrimination` (`internal/le/rfc/discriminate.go`) reads the tree,
 `verifyDiscrimination` re-checks each record's fingerprints against the working
-tree, `baselineRecordBlobs` (`internal/le/rfc/check_baseline.go`) reads what HEAD
-holds for the same files, and `checkDiscriminationRatchet`
-(`internal/le/rfc/check_ratchets.go`) judges what all three answered. Ten
-refusals exist today.
+tree, `baselineRecordBlobs` and `baselineDiscriminationRecords`
+(`internal/le/rfc/check_baseline.go`) read committed files and records at `HEAD`
+and `HEAD^`, and `checkDiscriminationRatchet`
+(`internal/le/rfc/check_ratchets.go`) judges what they answered. Eleven
+refusals and one orphan-reporting case govern stored records.
 
 A proof belongs to its test. It goes stale only when the tagged unit or its
 claim changes: a change to the code the test checks, the producer the record
@@ -2415,7 +2418,11 @@ was broken, and so a re-take names the code to break again.
 | A record committed at HEAD, deleted from the tree, while the tag it proved is still there | The proven set only goes up. Deleting a record beside a standing tag takes a proof off the published ledger and leaves the claim behind it |
 | Nothing, when a record's TAG is gone | A record dies with the tag it proves, so an orphan has nothing left to be wrong about. It is REPORTED as removable, on a `discrimination:` line of its own, and counted as proven by nothing |
 | A functional or interop record citing an assertion its carrier does not contain, or citing none | No generated break reaches either carrier, so the citation is what ties the recorded red to one assertion rather than to the whole suite. An interop citation is checked against the numbers the checker WRITES OUT, so an assertion numbered by expression -- `fail(index+2, err)` inside a loop -- cannot be cited until its checker writes the number |
+| A new or changed `revert` record since `HEAD^` on a mutatable Go unit carrier, or an unreadable unit producer | A Go unit producer that `gomu` can mutate (declares a function, carries no Go build constraint or GOOS/GOARCH filename suffix, and is not under `.gomuignore`) MUST take the `mutant` route rather than a whole-function panic halt. Untouched grandfathered `revert` records present at `HEAD^`, unmutatable unit producers, and `.ci` or interop carriers with a `citation` remain admitted. If `HEAD^` cannot be read, `./le rfc check` prints a baseline notice (`DiscriminationRouteBaseline`) instead of passing in silence |
+| A `HEAD^` or `HEAD` `mutant` record replaced by a `revert` record on the same cover | Proof strength is monotonic. A cover proven by a targeted `mutant` break cannot downgrade to a whole-function `revert` halt |
 | An escape whose reason is outside the closed vocabulary, whose precondition no longer holds, or that names code the tagged unit does not reach | An unconditioned reason is the blanket opt-out the escape exists to refuse, and a reason checked over any file an author picks is unconditioned in practice |
+<!-- source: internal/le/rfc/check_ratchets.go -- checkDiscriminationRatchet, discriminationRouteRefusal, discriminationRecordChanged, proofRouteFor -->
+<!-- source: internal/le/rfc/check_baseline.go -- baselineDiscriminationRecords, baselineRecordBlobs -->
 
 The fingerprints are minted by `sealDiscrimination`, the one place a hash is
 computed. `unit-sha` and `producer-sha` hash `behaviorBytes` rather than the
@@ -2487,21 +2494,42 @@ function each fingerprints.
 <!-- source: internal/le/commit/changechecks.go -- committedUnder -->
 
 An ABSENT record is not refused. Most tags have never been proven, and that is
-a backlog the summary line publishes:
+a backlog the summary lines publish:
 
     discrimination: 0 proven (0 mutant, 0 revert), 0 owed, 0 escaped
+    discrimination route mix: 0 mutant, 0 revert unit mutatable, 0 revert unit not mutatable, 0 revert functional, 0 revert interop, 0 escaped; upgrade backlog: 0.
 
 `proven` counts the records taking a proof route — split beside it into
 `mutant` (clause-level mutation) and `revert` (whole-function panic halt) so
 proof strength stays visible — and `escaped` counts the `no-break` records,
-which are debt rather than evidence. `owed` is change-scoped and keyed on the
-tagged UNIT: a unit the TIP COMMIT added against `HEAD^` owes its record in that
-commit, and a unit the tip commit did not add is
-grandfathered, exactly as the extraction backlog is. Only a MUST-level
-requirement of an enrolled RFC obliges, because that is the population this gate
-exists for. Where git cannot answer, `owed` is 0, because a baseline that cannot
-be read accuses nobody, and every owed unit is also a violation, so a report
-that renders at all renders `0 owed`.
+which are debt rather than evidence. The `discrimination route mix:` line splits
+verified `revert` records across four buckets (`revert unit mutatable`,
+`revert unit not mutatable`, `revert functional`, `revert interop`) beside
+`mutant`, `escaped`, and `upgrade backlog` (the count of verified `revert`
+records on mutatable Go unit carriers). Every bucket and the backlog render at
+zero too, in both text and JSON. When `HEAD^` cannot be read,
+`CheckReport.DiscriminationRouteBaseline` prints a line noting that no new or
+changed `revert` records were judged against `HEAD^`. `owed` is change-scoped
+and keyed on the tagged UNIT: a unit the TIP COMMIT added against `HEAD^` owes
+its record in that commit, and a unit the tip commit did not add is
+grandfathered, exactly as the extraction backlog is. For an owed Go unit tag,
+`proofRouteFor` names only the `mutant` route and
+`./le rfc discriminate id <ID> report <gomu.json>`, while functional and interop
+tags keep `revert` with a `citation`. Only a MUST-level requirement of an
+enrolled RFC obliges, because that is the population this gate exists for. Where
+git cannot answer, `owed` is 0, because a baseline that cannot be read accuses
+nobody, and every owed unit is also a violation, so a report that renders at all
+renders `0 owed`.
+
+`./le rfc update` also publishes a 5-column per-RFC route table under "Claim
+discrimination" in `ai/RFC-REQUIREMENTS.md` (`RFC`, `Mutant`,
+`Revert upgradable`, `Revert other`, `Escaped`), sorted by `Revert upgradable`
+descending and stem ascending, omitting RFCs with zero records. The 5-column
+width keeps the table outside the 9-column rollup regex in
+`internal/le/test/health/collect_rfc.go`.
+<!-- source: internal/le/rfc/check.go -- CheckReport, CheckReport.Text, check -->
+<!-- source: internal/le/rfc/discriminate.go -- DiscriminationRouteMix, discriminationRouteMix -->
+<!-- source: internal/le/rfc/sections.go -- renderDiscrimination -->
 
 Both sides of that comparison are COMMITTED (owner decision, 2026-09-01). A tag
 that sits only in the working tree bills nobody: several sessions share this
@@ -2556,12 +2584,15 @@ published rather than refused because they predate the check, and a rule that
 reds the tree over standing debt gets removed rather than obeyed.
 
 `./le rfc discriminate stem <stem>` and `./le rfc discriminate id <ID>` answer
-what one RFC or one requirement has proven, which of its records no longer
-verify, and which of its tags carry no record. Source and fingerprint
-verification reads only the selected records. Artifact shape validation and
-tag scans still cover the corpus. The report runs no test, mutant or scenario:
-it compares recorded fingerprints with the working tree.
-<!-- source: internal/le/rfc/discriminate.go -- discriminationStatusOf, loadDiscrimination, tagCoversIn, verifyDiscrimination -->
+what one RFC or one requirement has proven, its `route-mix` breakdown, which of
+its records no longer verify, which verified `revert` records on mutatable Go
+unit carriers sit in `upgrade owed`, and which of its tags carry no record.
+Non-mutatable unit, `.ci`, and interop `revert` records stay in `route-mix` and
+do not appear in `upgrade owed`. Source and fingerprint verification reads only
+the selected records. Artifact shape validation and tag scans still cover the
+corpus. The report runs no test, mutant or scenario: it compares recorded
+fingerprints with the working tree.
+<!-- source: internal/le/rfc/discriminate.go -- discriminationStatusOf, discriminationRouteMix, loadDiscrimination, tagCoversIn, verifyDiscrimination -->
 
 `./le weekly report from <rev> to <rev>` answers how a range moved: the MUST
 figure at each endpoint, the requirements proven at `to` and not at `from` and
@@ -2596,11 +2627,20 @@ run red, and none of them says the claim's own test discriminated the break.
 For a Go unit, the name is the unit's own `--- FAIL: <Func>` line, or a
 subtest's `--- FAIL: <Func>/...` line. The match is on the whole name, so
 `--- FAIL: TestWidgetSibling` does not name `TestWidget`. The unit runs under
-`go test -v`. On `route revert`, `./le rfc record` refuses a Go unit test whose
-body never references its testing handle (`*testing.T`, `*testing.B`,
-`*testing.F`, or `testing.TB`), because an assertionless test only fails under
-revert through panic reachability; and when the producer is mutatable by `gomu`,
-the record report notes that `route mutant` gives stronger clause-level proof.
+`go test -v`. On `route revert`, `./le rfc record` first calls
+`refuseMutatableUnitRevert` and refuses any Go unit carrier whose producer
+`gomu` can mutate (or whose producer file cannot be read), naming the `mutant`
+route and `./le rfc discriminate id <ID> report <gomu.json>`. Only unmutatable
+Go unit producers (declaration-only files, files under `.gomuignore`, or files
+carrying a Go build constraint or GOOS/GOARCH filename suffix) remain admitted
+on `route revert` for a unit carrier. For those admitted unit reverts,
+`revertUnitRequiresTestingUse` still refuses a test whose body never references
+its testing handle (`*testing.T`, `*testing.B`, `*testing.F`, or `testing.TB`),
+because an assertionless test only fails under revert through panic
+reachability. Functional (`.ci`) and interop carriers continue to use
+`route revert` with a `citation`.
+<!-- source: internal/le/rfc/discriminate_action.go -- recordDiscrimination, refuseMutatableUnitRevert, revertUnitRequiresTestingUse -->
+
 A revert halt can kill the binary from a goroutine the test does
 not own, and then no FAIL line prints. That crash counts only when the output
 carries the halt's own text and when `=== RUN   <Func>` comes before it. A halt
@@ -2622,9 +2662,18 @@ The `mutant` route reads the report and does not check how it was made.
 to mark a KILLED entry, and only the proposer below uses that mark.
 `selectMutant` picks the one entry whose `<file>:<line>:<column>#<n>` selector
 matches, whatever its status. `replaceOnLine` then requires the line to exist and
-to carry `original` exactly once, and replaces that one occurrence. It
-then requires the red to name the unit, as it does for every route. So the
-evidence is the red the recorder observed, never the tool that wrote the entry.
+to carry `original` exactly once, and replaces that one occurrence.
+`functionAtLine` resolves the mutated line to its enclosing producer function.
+For `route mutant`, `observeBreaks` runs TWO consecutive broken passes under the
+same overlay and requires both runs to fail naming the tagged unit. If the first
+run fails and the second passes, `./le rfc record` refuses the flaky red naming
+the unit and both run outcomes, and writes nothing. Recording a `mutant` proof
+over a cover that already holds a verified `revert` record replaces the prior
+`revert` record in place (`mergeDiscrimination`). So the evidence is a
+reproducible red the recorder observed, never the tool that wrote the entry.
+<!-- source: internal/le/rfc/discriminate_action.go -- mutantBreak, selectMutant, replaceOnLine, mergeDiscrimination -->
+<!-- source: internal/le/rfc/discriminate_observe.go -- observeBreaks -->
+<!-- source: internal/le/rfc/discriminate_propose.go -- functionAtLine -->
 
 A hand-written entry is how one statement is broken when a function holds more
 than one check. `revert` replaces the whole function, so it proves that the unit
@@ -2845,13 +2894,28 @@ proven at all (journal row 155 of `gate-excludes-part-of-its-population.md`).
 
 Adding `report <path>` to `./le rfc discriminate` turns it into a PROPOSER: it
 prints the candidate breaks for each unproven unit tag, best first. Two filters
-and one ranking. A candidate must be a mutant gomu recorded as KILLED, because
-NOT_VIABLE does not compile and SURVIVED is noticed by no test in the package.
-It must lie in code the tagged unit's own coverage profile executes, because a
-mutant the unit never reaches cannot redden it. The rank is the count of symbols
-the tag's own prose names that the break's text touches, which decides what is
-offered first and nothing else: the gate never judges whether a break is a GOOD
-break.
+and one ranking apply. A candidate must be a mutant `gomu` recorded as KILLED,
+because NOT_VIABLE does not compile and SURVIVED is noticed by no test in the
+package. It must lie in code the tagged unit's own coverage profile executes,
+because a mutant the unit never reaches cannot redden it. The rank is the count
+of symbols the tag's own prose names that the break's text touches, which
+decides what is offered first and nothing else: the gate never judges whether a
+break is a GOOD break.
+
+Adding `upgrade` (`./le rfc discriminate stem <stem> report <path> upgrade` or
+`./le rfc discriminate id <ID> report <path> upgrade`) switches the proposer's
+population from unproven tags to existing verified `revert` records on mutatable
+Go unit carriers. It proposes KILLED covered mutants ranked the same way,
+excludes non-unit and unmutatable `revert` records, and lists any mutatable
+`revert`-proven unit with zero covered KILLED candidates under
+`no targeted mutant`. Generate a per-package `gomu` report for an upgrade
+without running whole-repo mutation testing:
+
+```sh
+go run github.com/sivchari/gomu/cmd/gomu run --output json --incremental=false --fail-on-gate=false ./<pkg>
+```
+<!-- source: internal/le/rfc/discriminate_propose.go -- loadGomuReport, proposeBreaks, candidatesFor -->
+<!-- source: internal/le/rfc/discriminate.go -- discriminationStatusOf -->
 
 Every carrier applies the break through a Go overlay. `overlay.Write` stages the
 replacement and overlay in a private directory for that observation, and
@@ -2973,13 +3037,24 @@ tagged unit reaching it. The claim is what is left, and `claim-sha` has already
 pinned its wording.
 
 One refusal comes before the reason is read: a `unit`-carrier tag whose producer
-resolves and sits in a file gomu mutates is REFUSED the escape whatever reason it
-offers, because a break can be generated for it and `mutant` is its route. The
-`.gomuignore` patterns are read from that file rather than restated. It runs
-inside `escapeCheck.verdict` (`internal/le/rfc/discriminate_escape.go`), which is
+resolves and sits in a file `gomu` mutates is REFUSED the escape whatever reason
+it offers, because a break can be generated for it and `mutant` is its route.
+The escape refusal (`escapeCheck.gomuCanBreak`), the change-scoped route ratchet
+(`checkDiscriminationRatchet` and `discriminationRouteRefusal`), the recorder
+(`refuseMutatableUnitRevert`), and the route-mix breakdown
+(`discriminationRouteMix`) all read one shared predicate:
+`judgeProducerMutability` (`internal/le/rfc/discriminate_escape.go`). A producer
+is mutatable when the carrier is `unit`, the producer names a readable `.go`
+file declaring at least one function, the file is not excluded by `.gomuignore`,
+and `fileHasBuildConstraint` finds no `//go:build` or `// +build` directive and
+no GOOS/GOARCH filename suffix (such as `_linux.go` or `_amd64.go`). When the
+producer file cannot be read or parsed, `judgeProducerMutability` answers
+unreadable so the route ratchet and recorder fail closed rather than admitting a
+`revert` record. The escape refusal runs inside `escapeCheck.verdict`, which is
 the GATE's own path: a guard that ran only where records are written would be
 invisible to a record authored by hand, and to one whose producer became
 mutatable after it was sealed.
+<!-- source: internal/le/rfc/discriminate_escape.go -- judgeProducerMutability, fileHasBuildConstraint, escapeCheck.gomuCanBreak, escapeCheck.verdict -->
 
 So a verified record says the red WAS observed, and that the code it was
 observed over has not moved since. It does not say the red would happen again on

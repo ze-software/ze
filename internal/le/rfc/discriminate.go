@@ -30,6 +30,10 @@ import (
 // keyID is the keyword the discriminate action takes a requirement id under.
 const keyID = "id"
 
+// keyUpgrade is the switch selecting verified revert records on mutatable Go
+// unit carriers as the candidate proposal population.
+const keyUpgrade = "upgrade"
+
 // jsonSuffix selects the artifact files in the discrimination tree, so a
 // README beside them is walked past rather than parsed as a record.
 const jsonSuffix = ".json"
@@ -745,6 +749,75 @@ func resolveKeyText(lookup func(string) *string, index *scopeIndex,
 	return found[0], true, nil
 }
 
+// DiscriminationRouteMix partitions verified discrimination records by proof
+// route, carrier kind, and whether gomu can mutate the unit producer.
+// UpgradeBacklog equals RevertUnitMutatable: the standing revert records on
+// mutatable Go unit carriers that can be upgraded to targeted mutant proofs.
+type DiscriminationRouteMix struct {
+	Mutant                 int `json:"mutant"`
+	RevertUnitMutatable    int `json:"revert-unit-mutatable"`
+	RevertUnitNotMutatable int `json:"revert-unit-not-mutatable"`
+	RevertFunctional       int `json:"revert-functional"`
+	RevertInterop          int `json:"revert-interop"`
+	Escaped                int `json:"escaped"`
+	UpgradeBacklog         int `json:"upgrade-backlog"`
+}
+
+// Revert answers the total number of verified revert records across every
+// carrier kind.
+func (m DiscriminationRouteMix) Revert() int {
+	return m.RevertUnitMutatable + m.RevertUnitNotMutatable + m.RevertFunctional + m.RevertInterop
+}
+
+// Proven answers the total number of verified proof records (mutant plus
+// revert), excluding escapes.
+func (m DiscriminationRouteMix) Proven() int { return m.Mutant + m.Revert() }
+
+// discriminationRouteMix partitions verified records by route, carrier kind,
+// and unit producer mutability through the shared judgeProducerMutability
+// predicate. Unverified records are excluded so no stale or invalid claim
+// enters any published figure.
+func discriminationRouteMix(reader *sourceReader, index *scopeIndex, table []Carrier,
+	verdicts []DiscriminationVerdict) DiscriminationRouteMix {
+	var mix DiscriminationRouteMix
+	for position := range verdicts {
+		verdict := &verdicts[position]
+		if !verdict.Verified() {
+			continue
+		}
+		record := &verdict.Record
+		switch record.Route {
+		case RouteMutant:
+			mix.Mutant++
+		case RouteNoBreak:
+			mix.Escaped++
+		case RouteRevert:
+			carrier, carried := CarrierFor(keyFile(record.Unit), table)
+			if !carried {
+				mix.RevertUnitNotMutatable++
+				continue
+			}
+			switch carrier.Kind {
+			case kindUnit:
+				state, _ := judgeProducerMutability(reader, index, carrier, record.Producer)
+				if state == producerMutatable {
+					mix.RevertUnitMutatable++
+				} else {
+					mix.RevertUnitNotMutatable++
+				}
+			case kindFunctional, kindEditor:
+				mix.RevertFunctional++
+			case kindInterop:
+				mix.RevertInterop++
+			default:
+				mix.RevertUnitNotMutatable++
+			}
+		}
+	}
+	mix.UpgradeBacklog = mix.RevertUnitMutatable
+	return mix
+}
+
 // discriminationRouteBreakdown counts verified records by route: mutant proofs,
 // revert proofs, and no-break escapes. Unverified records are excluded so no
 // stale or invalid claim enters any published figure.
@@ -847,20 +920,107 @@ func discriminationOwedTags(head map[Cover][]Tag, baseline map[Cover]bool, known
 	return owed
 }
 
-// discriminationStatus is what one selector has proven and what it still owes.
+// isUpgradeOwedRevert reports whether record is a revert proof on a Go unit
+// carrier whose producer gomu can mutate, using the shared
+// judgeProducerMutability predicate.
+func isUpgradeOwedRevert(reader *sourceReader, index *scopeIndex, table []Carrier,
+	record *DiscriminationRecord) bool {
+	if record.Route != RouteRevert {
+		return false
+	}
+	carrier, carried := CarrierFor(keyFile(record.Unit), table)
+	if !carried {
+		return false
+	}
+	if carrier.Kind != kindUnit {
+		return false
+	}
+	state, _ := judgeProducerMutability(reader, index, carrier, record.Producer)
+	return state == producerMutatable
+}
+
+// discriminationStatus is what one selector has proven, its route mix, what it
+// still owes, and which mutatable-unit revert records owe an upgrade.
 //
 // Stale is kept apart from Records because a record that no longer verifies has
 // proven nothing: its tag is back in Unproven, and reading it as a proof is the
 // answer this artifact exists to remove. `./le rfc check` says what moved.
 type discriminationStatus struct {
-	Selector string                 `json:"selector"`
-	Records  []DiscriminationRecord `json:"records"`
-	Stale    []DiscriminationRecord `json:"stale"`
-	Unproven []Tag                  `json:"unproven"`
-	// Candidates are the breaks that could prove the unproven unit tags, filled
+	Selector         string                 `json:"selector"`
+	RouteMix         DiscriminationRouteMix `json:"route-mix"`
+	Records          []DiscriminationRecord `json:"records"`
+	Stale            []DiscriminationRecord `json:"stale"`
+	Unproven         []Tag                  `json:"unproven"`
+	UpgradeOwed      []DiscriminationRecord `json:"upgrade-owed"`
+	NoTargetedMutant []DiscriminationRecord `json:"no-targeted-mutant,omitempty"`
+	// Candidates are the breaks that could prove the unproven unit tags (or
+	// upgrade verified mutatable-unit revert records in upgrade mode), filled
 	// only when a gomu report was named. Proposing is reading: this answer
 	// writes nothing, and `./le rfc record` is what records one.
 	Candidates []DiscriminationCandidate `json:"candidates"`
+}
+
+// Text renders one selector's discrimination status for a human reader,
+// including its route mix, upgrade-owed mutatable unit revert records,
+// proposed mutant candidates, and any upgrade-owed units with no targeted
+// mutant candidate.
+func (s discriminationStatus) Text() string {
+	var tb textbuf.Buffer
+	tb.Str("selector: ").Str(s.Selector).Byte('\n')
+	tb.Str("route mix: ").
+		Int(int64(s.RouteMix.Mutant)).Byte(' ').Str(RouteMutant).Str(", ").
+		Int(int64(s.RouteMix.RevertUnitMutatable)).Byte(' ').Str(RouteRevert).Str(" unit mutatable, ").
+		Int(int64(s.RouteMix.RevertUnitNotMutatable)).Byte(' ').Str(RouteRevert).Str(" unit not mutatable, ").
+		Int(int64(s.RouteMix.RevertFunctional)).Byte(' ').Str(RouteRevert).Str(" functional, ").
+		Int(int64(s.RouteMix.RevertInterop)).Byte(' ').Str(RouteRevert).Str(" interop, ").
+		Int(int64(s.RouteMix.Escaped)).Str(" escaped; upgrade backlog: ").
+		Int(int64(s.RouteMix.UpgradeBacklog)).Str(".\n")
+	tb.Str("records: ").Int(int64(len(s.Records))).Str(" verified, ").
+		Int(int64(len(s.Stale))).Str(" stale, ").
+		Int(int64(len(s.Unproven))).Str(" unproven.\n")
+	if len(s.Stale) > 0 {
+		tb.Str("\nstale:\n")
+		for index := range s.Stale {
+			rec := &s.Stale[index]
+			tb.Str("  - ").Str(rec.RID).Byte(' ').Str(rec.Polarity).Byte(' ').Str(rec.Unit).Byte('\n')
+		}
+	}
+	if len(s.Unproven) > 0 {
+		tb.Str("\nunproven:\n")
+		for index := range s.Unproven {
+			tag := &s.Unproven[index]
+			tb.Str("  - ").Str(tag.RID).Byte(' ').Str(tag.Polarity).Byte(' ').
+				Str(tag.File).Byte(':').Int(int64(tag.Line)).Byte('\n')
+		}
+	}
+	tb.Str("\nupgrade owed:\n")
+	if len(s.UpgradeOwed) > 0 {
+		for index := range s.UpgradeOwed {
+			rec := &s.UpgradeOwed[index]
+			tb.Str("  - ").Str(rec.RID).Byte(' ').Str(rec.Polarity).Byte(' ').
+				Str(rec.Unit).Str(" (").Str(rec.Producer).Str(")\n")
+		}
+	} else {
+		tb.Str("  none\n")
+	}
+	if len(s.Candidates) > 0 {
+		tb.Str("\ncandidates:\n")
+		for index := range s.Candidates {
+			cand := &s.Candidates[index]
+			tb.Str("  - ").Str(cand.RID).Byte(' ').Str(cand.Polarity).Byte(' ').
+				Str(cand.Unit).Str(" -> ").Str(cand.Mutant).Str(" (").
+				Str(cand.Producer).Str(": ").Str(cand.Break).Str(")\n")
+		}
+	}
+	if len(s.NoTargetedMutant) > 0 {
+		tb.Str("\nno targeted mutant:\n")
+		for index := range s.NoTargetedMutant {
+			rec := &s.NoTargetedMutant[index]
+			tb.Str("  - ").Str(rec.RID).Byte(' ').Str(rec.Polarity).Byte(' ').
+				Str(rec.Unit).Str(" (").Str(rec.Producer).Str(")\n")
+		}
+	}
+	return tb.String()
 }
 
 // discriminationStatusOf answers the state of one RFC stem or one requirement id.
@@ -869,6 +1029,19 @@ type discriminationStatus struct {
 // keywords and neither can drift from the other.
 func discriminationStatusOf(tree, selector, report string,
 	selected func(rid string) bool) (discriminationStatus, error) {
+	return discriminationStatusFor(tree, selector, report, false, selected)
+}
+
+// discriminationStatusFor answers the state of one RFC stem or one requirement
+// id, proposing mutant candidates either for unproven unit tags (upgrade=false)
+// or for verified revert records on mutatable unit carriers (upgrade=true).
+func discriminationStatusFor(tree, selector, report string, upgrade bool,
+	selected func(rid string) bool) (discriminationStatus, error) {
+	if upgrade && report == "" {
+		var tb textbuf.Buffer
+		return discriminationStatus{}, parseErr(tb.Str("rfc discriminate: upgrade requires report <path> naming a gomu report; ").
+			Str("run `./le rfc discriminate stem <stem> report <gomu.json> upgrade` or `./le rfc discriminate id <ID> report <gomu.json> upgrade`"))
+	}
 	records, err := loadDiscrimination(tree)
 	if err != nil {
 		return discriminationStatus{}, err
@@ -890,9 +1063,18 @@ func discriminationStatusOf(tree, selector, report string,
 		return discriminationStatus{}, err
 	}
 
-	status := discriminationStatus{Selector: selector, Records: []DiscriminationRecord{},
-		Stale: []DiscriminationRecord{}, Unproven: []Tag{},
-		Candidates: []DiscriminationCandidate{}}
+	reader := newSourceReader(tree)
+	scopes := newScopeIndex()
+	table := coverCarriers(tree)
+	status := discriminationStatus{
+		Selector:    selector,
+		RouteMix:    discriminationRouteMix(reader, scopes, table, verdicts),
+		Records:     []DiscriminationRecord{},
+		Stale:       []DiscriminationRecord{},
+		Unproven:    []Tag{},
+		UpgradeOwed: []DiscriminationRecord{},
+		Candidates:  []DiscriminationCandidate{},
+	}
 	covered := map[Cover]bool{}
 	for index := range verdicts {
 		verdict := &verdicts[index]
@@ -902,7 +1084,19 @@ func discriminationStatusOf(tree, selector, report string,
 		}
 		status.Records = append(status.Records, verdict.Record)
 		covered[verdict.Record.Cover()] = true
+		if isUpgradeOwedRevert(reader, scopes, table, &verdict.Record) {
+			status.UpgradeOwed = append(status.UpgradeOwed, verdict.Record)
+		}
 	}
+	sort.Slice(status.UpgradeOwed, func(left, right int) bool {
+		if status.UpgradeOwed[left].RID != status.UpgradeOwed[right].RID {
+			return status.UpgradeOwed[left].RID < status.UpgradeOwed[right].RID
+		}
+		if status.UpgradeOwed[left].Polarity != status.UpgradeOwed[right].Polarity {
+			return status.UpgradeOwed[left].Polarity < status.UpgradeOwed[right].Polarity
+		}
+		return status.UpgradeOwed[left].Unit < status.UpgradeOwed[right].Unit
+	})
 	for key, tagged := range covers {
 		if !selected(key.RID) || covered[key] {
 			continue
@@ -918,18 +1112,80 @@ func discriminationStatusOf(tree, selector, report string,
 	if report == "" {
 		return status, nil
 	}
-	status.Candidates, err = proposeBreaks(tree, report, status.Unproven)
+	if !upgrade {
+		status.Candidates, err = proposeBreaks(tree, report, status.Unproven)
+		if err != nil {
+			return discriminationStatus{}, err
+		}
+		return status, nil
+	}
+	upgradeTags := upgradeTagsFor(status.UpgradeOwed, covers)
+	status.Candidates, err = proposeBreaks(tree, report, upgradeTags)
 	if err != nil {
 		return discriminationStatus{}, err
 	}
+	status.NoTargetedMutant = noTargetedMutantRecords(status.UpgradeOwed, status.Candidates)
 	return status, nil
 }
 
-// owedDiscriminationStatus answers discriminationStatusOf less the tags that
-// owe no record, which needs the requirement rows of the whole corpus.
-func owedDiscriminationStatus(tree, selector, report string,
+// upgradeTagsFor builds one Tag per verified mutatable-unit revert cover so
+// proposeBreaks measures each revert record's unit coverage once while keeping
+// every claim on that cover available to claimSymbols.
+func upgradeTagsFor(upgradeOwed []DiscriminationRecord, covers map[Cover][]Tag) []Tag {
+	tags := make([]Tag, 0, len(upgradeOwed))
+	for index := range upgradeOwed {
+		tagged := covers[upgradeOwed[index].Cover()]
+		if len(tagged) == 0 {
+			continue
+		}
+		tag := tagged[0]
+		if len(tagged) > 1 {
+			var tb textbuf.Buffer
+			for pos := range tagged {
+				if pos > 0 {
+					tb.Byte('\n')
+				}
+				tb.Str(tagged[pos].Claim)
+			}
+			tag.Claim = tb.String()
+		}
+		tags = append(tags, tag)
+	}
+	return tags
+}
+
+// noTargetedMutantRecords returns each upgrade-owed revert record whose cover
+// yielded zero candidate mutants in upgrade mode, preserving UpgradeOwed order.
+func noTargetedMutantRecords(upgradeOwed []DiscriminationRecord,
+	candidates []DiscriminationCandidate) []DiscriminationRecord {
+	proposed := make(map[Cover]bool, len(candidates))
+	for index := range candidates {
+		cand := &candidates[index]
+		proposed[Cover{RID: cand.RID, Polarity: cand.Polarity, Unit: cand.Unit}] = true
+	}
+	var none []DiscriminationRecord
+	for index := range upgradeOwed {
+		if !proposed[upgradeOwed[index].Cover()] {
+			none = append(none, upgradeOwed[index])
+		}
+	}
+	return none
+}
+
+// owedDiscriminationStatus answers discriminationStatusFor less the tags and
+// upgrade entries that owe no record, which needs the requirement rows of the
+// whole corpus.
+func owedDiscriminationStatus(tree, selector, report string, upgrade bool,
 	selected func(rid string) bool) (discriminationStatus, error) {
-	status, err := discriminationStatusOf(tree, selector, report, selected)
+	var (
+		status discriminationStatus
+		err    error
+	)
+	if upgrade {
+		status, err = discriminationStatusFor(tree, selector, report, true, selected)
+	} else {
+		status, err = discriminationStatusOf(tree, selector, report, selected)
+	}
 	if err != nil {
 		return discriminationStatus{}, err
 	}
@@ -940,9 +1196,9 @@ func owedDiscriminationStatus(tree, selector, report string,
 	return withoutOSMet(status, collected.Requirements), nil
 }
 
-// withoutOSMet drops from the unproven tags, and from the breaks proposed for
-// them, every row a layer under Ze performs: such a tag owes no record
-// (proofGated), so listing it would send the author to take one.
+// withoutOSMet drops from the unproven tags, upgrade backlog entries, and
+// proposed breaks every row a layer under Ze performs: such a tag owes no
+// record (proofGated), so listing it would send the author to take one.
 func withoutOSMet(status discriminationStatus, requirements []Requirement) discriminationStatus {
 	met := map[string]bool{}
 	for index := range requirements {
@@ -953,5 +1209,22 @@ func withoutOSMet(status discriminationStatus, requirements []Requirement) discr
 	status.Unproven = slices.DeleteFunc(status.Unproven, func(tag Tag) bool { return met[tag.RID] })
 	status.Candidates = slices.DeleteFunc(status.Candidates,
 		func(candidate DiscriminationCandidate) bool { return met[candidate.RID] })
+	status.UpgradeOwed = filterRecordsWithoutOSMet(status.UpgradeOwed, met)
+	status.NoTargetedMutant = filterRecordsWithoutOSMet(status.NoTargetedMutant, met)
 	return status
+}
+
+// filterRecordsWithoutOSMet drops records belonging to requirements in met
+// while preserving slice non-nilness for empty inputs.
+func filterRecordsWithoutOSMet(records []DiscriminationRecord, met map[string]bool) []DiscriminationRecord {
+	if len(records) == 0 {
+		return records
+	}
+	out := make([]DiscriminationRecord, 0, len(records))
+	for index := range records {
+		if !met[records[index].RID] {
+			out = append(out, records[index])
+		}
+	}
+	return out
 }

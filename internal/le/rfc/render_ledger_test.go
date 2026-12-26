@@ -624,3 +624,182 @@ func statusPageRowLines(page string) map[string]int {
 	}
 	return rows
 }
+
+// VALIDATES: AC-9 -- `./le rfc update` renders a five-column per-RFC route
+// breakdown table under `## Claim discrimination` in ai/RFC-REQUIREMENTS.md,
+// sorted by `Revert upgradable` descending then RFC stem ascending, omitting
+// RFCs with zero verified records.
+// METHOD: four fixture RFCs spanning mutants, mutatable unit reverts,
+// unmutatable (_linux.go) and .ci reverts, a verified declaration-only escape,
+// and an RFC with zero verified records, rendered through NewRenderInput and
+// RenderIndex.
+// PREVENTS: a nine-column table that collides with rollup parsers, unsorted
+// per-RFC backlog rows, or mutability counts diverging from
+// judgeProducerMutability.
+func TestRenderLedgerPerRFCRouteTable(t *testing.T) {
+	const (
+		producerPath      = "internal/sample/widget.go"
+		producerUnit      = producerPath + "::SendWidget"
+		linuxProducerPath = "internal/sample/widget_linux.go"
+		linuxProducerUnit = linuxProducerPath + "::SendLinux"
+		tablePath         = "internal/sample/table.go"
+		test9001Path      = "internal/sample/rfc9001_test.go"
+		test9002Path      = "internal/sample/rfc9002_test.go"
+		test9003Path      = "internal/sample/rfc9003_test.go"
+		ci9002Path        = "test/plugin/rfc9002.ci"
+		ciDirective       = "expect=widget checked"
+		haltBreak         = "body replaced by halt"
+	)
+	summary := func(num, rows string) string {
+		return "# RFC " + num + "\n\n" +
+			fixtureMeta(enrolmentEnrolled, "fixture RFC for route table test", FixtureAggregate) +
+			"\n## Compliance Checklist\n\n" + rows
+	}
+
+	files := map[string]string{
+		FixtureAggregateRel: FixtureAggregateProfile,
+		selftestWorkflowRel: selftestWorkflow,
+		"standards/rfc/short/rfc9001.md": summary("9001",
+			"- [ ] [RFC9001-2-1] [MUST] A speaker MUST send widgets (§2)\n"+
+				"- [ ] [RFC9001-2-2] [MUST] A speaker MUST count widgets (§2)\n"+
+				"- [ ] [RFC9001-2-3] [MUST] A speaker MUST validate widgets (§2)\n"),
+		"standards/rfc/short/rfc9002.md": summary("9002",
+			"- [ ] [RFC9002-2-1] [MUST] A receiver MUST accept widgets (§2)\n"+
+				"- [ ] [RFC9002-2-2] [MUST] A receiver MUST filter widgets (§2)\n"+
+				"- [ ] [RFC9002-2-3] [MUST] A receiver MUST track widgets (§2)\n"+
+				"- [ ] [RFC9002-2-4] [MUST] A receiver MUST consult the Widgets table (§2)\n"),
+		"standards/rfc/short/rfc9003.md": summary("9003",
+			"- [ ] [RFC9003-2-1] [MUST] A peer MUST announce widgets (§2)\n"+
+				"- [ ] [RFC9003-2-2] [MUST] A peer MUST withdraw widgets (§2)\n"),
+		"standards/rfc/short/rfc9004.md": summary("9004",
+			"- [ ] [RFC9004-2-1] [MUST] A peer MUST log widgets (§2)\n"),
+		producerPath:      selftestProducerSource,
+		linuxProducerPath: "package sample\n\nfunc SendLinux() int { return 1 }\n",
+		tablePath:         "package sample\n\nvar Widgets = []int{1, 2, 3}\n",
+		test9001Path: "package sample\n\n" +
+			"// RFC requirement: RFC9001-2-1 positive -- sends widgets.\n" +
+			"func TestRFC9001Mutant() { _ = SendWidget(1) }\n\n" +
+			"// RFC requirement: RFC9001-2-2 positive -- counts widgets.\n" +
+			"func TestRFC9001RevertA() { _ = SendWidget(2) }\n\n" +
+			"// RFC requirement: RFC9001-2-3 positive -- validates widgets.\n" +
+			"func TestRFC9001RevertB() { _ = SendWidget(3) }\n",
+		test9002Path: "package sample\n\n" +
+			"// RFC requirement: RFC9002-2-1 positive -- accepts widgets.\n" +
+			"func TestRFC9002RevertUpgradable() { _ = SendWidget(1) }\n\n" +
+			"// RFC requirement: RFC9002-2-2 positive -- filters on Linux.\n" +
+			"func TestRFC9002RevertLinux() { _ = SendLinux() }\n\n" +
+			"// RFC requirement: RFC9002-2-4 positive -- consults Widgets table.\n" +
+			"func TestRFC9002Escape() { _ = Widgets }\n",
+		ci9002Path: "# RFC requirement: RFC9002-2-3 positive -- tracks widgets.\n" + ciDirective + "\n",
+		test9003Path: "package sample\n\n" +
+			"// RFC requirement: RFC9003-2-1 positive -- announces widgets.\n" +
+			"func TestRFC9003RevertA() { _ = SendWidget(1) }\n\n" +
+			"// RFC requirement: RFC9003-2-2 positive -- withdraws widgets.\n" +
+			"func TestRFC9003RevertB() { _ = SendWidget(2) }\n",
+	}
+
+	records := []DiscriminationRecord{
+		// rfc9001: 1 mutant, 2 revert upgradable, 0 revert other, 0 escaped.
+		sealFixture(t, files, &DiscriminationRecord{
+			RID: "RFC9001-2-1", Polarity: PolarityPositive,
+			Unit: test9001Path + "::TestRFC9001Mutant", Route: RouteMutant,
+			Producer: producerUnit, Break: selftestBreak,
+		}),
+		sealFixture(t, files, &DiscriminationRecord{
+			RID: "RFC9001-2-2", Polarity: PolarityPositive,
+			Unit: test9001Path + "::TestRFC9001RevertA", Route: RouteRevert,
+			Producer: producerUnit, Break: haltBreak,
+		}),
+		sealFixture(t, files, &DiscriminationRecord{
+			RID: "RFC9001-2-3", Polarity: PolarityPositive,
+			Unit: test9001Path + "::TestRFC9001RevertB", Route: RouteRevert,
+			Producer: producerUnit, Break: haltBreak,
+		}),
+		// rfc9002: 0 mutant, 1 revert upgradable, 2 revert other (linux + .ci), 1 escaped.
+		sealFixture(t, files, &DiscriminationRecord{
+			RID: "RFC9002-2-1", Polarity: PolarityPositive,
+			Unit: test9002Path + "::TestRFC9002RevertUpgradable", Route: RouteRevert,
+			Producer: producerUnit, Break: haltBreak,
+		}),
+		sealFixture(t, files, &DiscriminationRecord{
+			RID: "RFC9002-2-2", Polarity: PolarityPositive,
+			Unit: test9002Path + "::TestRFC9002RevertLinux", Route: RouteRevert,
+			Producer: linuxProducerUnit, Break: haltBreak,
+		}),
+		sealFixture(t, files, &DiscriminationRecord{
+			RID: "RFC9002-2-3", Polarity: PolarityPositive,
+			Unit: ci9002Path, Route: RouteRevert,
+			Producer: producerUnit, Break: haltBreak,
+			Citation: ciDirective,
+		}),
+		sealFixture(t, files, &DiscriminationRecord{
+			RID: "RFC9002-2-4", Polarity: PolarityPositive,
+			Unit: test9002Path + "::TestRFC9002Escape", Route: RouteNoBreak,
+			Reason: escapeDeclaration, Producer: tablePath,
+		}),
+		// rfc9003: 0 mutant, 2 revert upgradable (ties rfc9001, sorts after by stem).
+		sealFixture(t, files, &DiscriminationRecord{
+			RID: "RFC9003-2-1", Polarity: PolarityPositive,
+			Unit: test9003Path + "::TestRFC9003RevertA", Route: RouteRevert,
+			Producer: producerUnit, Break: haltBreak,
+		}),
+		sealFixture(t, files, &DiscriminationRecord{
+			RID: "RFC9003-2-2", Polarity: PolarityPositive,
+			Unit: test9003Path + "::TestRFC9003RevertB", Route: RouteRevert,
+			Producer: producerUnit, Break: haltBreak,
+		}),
+	}
+	putDiscrimination(t, files, records...)
+
+	tree := fixtureTree(t, files)
+	collected, err := Collect(tree)
+	if err != nil {
+		t.Fatalf("collect fixture: %v", err)
+	}
+	if len(collected.ParseErrors) > 0 {
+		t.Fatalf("fixture parse errors: %v", collected.ParseErrors)
+	}
+	in, err := NewRenderInput(tree, collected, nil, nil)
+	if err != nil {
+		t.Fatalf("NewRenderInput: %v", err)
+	}
+	body, err := RenderIndex(in)
+	if err != nil {
+		t.Fatalf("RenderIndex: %v", err)
+	}
+
+	_, section, found := strings.Cut(body, "## Claim discrimination\n")
+	if !found {
+		t.Fatalf("rendered index lacks Claim discrimination section:\n%s", body)
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+
+	var tableLines []string
+	for line := range strings.SplitSeq(section, "\n") {
+		if strings.HasPrefix(line, "|") {
+			tableLines = append(tableLines, line)
+		}
+	}
+	wantLines := []string{
+		"| RFC | Mutant | Revert upgradable | Revert other | Escaped |",
+		"|---|---|---|---|---|",
+		"| `rfc9001` | 1 | 2 | 0 | 0 |",
+		"| `rfc9003` | 0 | 2 | 0 | 0 |",
+		"| `rfc9002` | 0 | 1 | 2 | 1 |",
+	}
+	if len(tableLines) != len(wantLines) {
+		t.Fatalf("per-RFC route table has %d line(s), want %d:\ngot:\n%s",
+			len(tableLines), len(wantLines), strings.Join(tableLines, "\n"))
+	}
+	for index, want := range wantLines {
+		if tableLines[index] != want {
+			t.Errorf("row %d = %q, want %q", index, tableLines[index], want)
+		}
+		if cells := splitMetaCells(tableLines[index]); len(cells) != 5 {
+			t.Errorf("row %d has %d column(s), want strictly 5: %q", index, len(cells), tableLines[index])
+		}
+	}
+	if strings.Contains(strings.Join(tableLines, "\n"), "rfc9004") {
+		t.Errorf("RFC with zero verified records appeared in route table:\n%s", strings.Join(tableLines, "\n"))
+	}
+}

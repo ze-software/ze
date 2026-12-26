@@ -313,3 +313,97 @@ func marshalSelftestJSON(document any) (string, error) {
 	var out textbuf.Buffer
 	return out.Str(string(body)).Byte('\n').String(), nil
 }
+
+// discriminationRouteRatchetSelftestRows proves the change-scoped route ratchet
+// and mutant-downgrade guard inside `./le rfc selftest` without invoking git or
+// external binaries:
+//   - a new revert on a mutatable Go unit carrier is refused naming mutant;
+//   - a new revert on a .ci carrier or an unmutatable Go unit producer
+//     (//go:build, _linux.go, .gomuignore) is admitted;
+//   - downgrading a HEAD^ mutant record to revert is refused;
+//   - an untouched grandfathered revert matching HEAD^ stays admitted.
+func discriminationRouteRatchetSelftestRows() ([]leroot.SelftestResult, error) {
+	requirements, err := ParseSummaryText(selftestSummary, selftestStem, selftestSummaryRel, registerByNumber(selftestStem))
+	if err != nil {
+		return nil, err
+	}
+	const (
+		linuxPath   = "internal/sample/widget_linux.go"
+		taggedPath  = "internal/sample/widget_tagged.go"
+		ignoredPath = "internal/ignored/widget.go"
+	)
+	files := selftestDiscriminationSources()
+	files[linuxPath] = "package sample\n\nfunc SendLinux() int { return 1 }\n"
+	files[taggedPath] = "//go:build ze_custom\n\npackage sample\n\nfunc SendTagged() int { return 1 }\n"
+	files[ignoredPath] = "package ignored\n\nfunc SendIgnored() int { return 1 }\n"
+	files[".gomuignore"] = "internal/ignored/\n"
+	reader := newTextReader(files)
+	index := newScopeIndex()
+	table := selftestCarriers()
+
+	makeRevertVerdict := func(unit, producer, citation string) *DiscriminationVerdict {
+		return &DiscriminationVerdict{
+			State: ProofVerified,
+			Record: DiscriminationRecord{
+				RID: selftestRIDSend, Polarity: PolarityPositive,
+				Unit: unit, UnitSHA: "0123456789abcdef", ClaimSHA: "fedcba9876543210",
+				Route: RouteRevert, Producer: producer, Break: selftestBreak,
+				Citation: citation, Source: selftestDiscriminationRel,
+			},
+		}
+	}
+	run := func(verdict *DiscriminationVerdict, prior map[Cover]DiscriminationRecord) []string {
+		return checkDiscriminationRatchet(discriminationInput{
+			Verdicts:          []DiscriminationVerdict{*verdict},
+			Requirements:      requirements,
+			Carriers:          table,
+			Sources:           reader,
+			Index:             index,
+			PriorRecords:      prior,
+			PriorRecordsKnown: true,
+		})
+	}
+
+	emptyPrior := map[Cover]DiscriminationRecord{}
+	unitRevert := makeRevertVerdict(selftestDiscriminationUnit, selftestProducerUnit, "")
+	refusedMutatable := run(unitRevert, emptyPrior)
+
+	ciRevert := makeRevertVerdict(selftestCIPath, selftestProducerUnit, selftestCIDirective)
+	admittedCI := run(ciRevert, emptyPrior)
+	admittedLinux := run(makeRevertVerdict(selftestDiscriminationUnit, linuxPath+"::SendLinux", ""), emptyPrior)
+	admittedTagged := run(makeRevertVerdict(selftestDiscriminationUnit, taggedPath+"::SendTagged", ""), emptyPrior)
+	admittedIgnored := run(makeRevertVerdict(selftestDiscriminationUnit, ignoredPath+"::SendIgnored", ""), emptyPrior)
+
+	priorMutant := map[Cover]DiscriminationRecord{
+		unitRevert.Record.Cover(): {
+			RID: selftestRIDSend, Polarity: PolarityPositive,
+			Unit: selftestDiscriminationUnit, Route: RouteMutant,
+			Producer: selftestProducerUnit, Break: selftestBreak,
+		},
+	}
+	downgraded := run(unitRevert, priorMutant)
+
+	priorRevert := map[Cover]DiscriminationRecord{
+		unitRevert.Record.Cover(): unitRevert.Record,
+	}
+	grandfathered := run(unitRevert, priorRevert)
+
+	return []leroot.SelftestResult{
+		selftestResult("discrimination/route-ratchet-refuses-mutatable-unit-revert",
+			len(refusedMutatable) == 1 &&
+				strings.Contains(refusedMutatable[0], RouteMutant) &&
+				strings.Contains(refusedMutatable[0], "./le rfc discriminate id "+selftestRIDSend+" report <gomu.json>"),
+			"a new revert proof on a mutatable Go unit carrier was not refused naming the mutant route"),
+		selftestResult("discrimination/route-ratchet-admits-non-unit-and-unmutatable-revert",
+			len(admittedCI) == 0 && len(admittedLinux) == 0 && len(admittedTagged) == 0 && len(admittedIgnored) == 0,
+			"a .ci revert proof or an unmutatable-producer unit revert was refused by the route ratchet"),
+		selftestResult("discrimination/route-ratchet-refuses-mutant-downgrade",
+			len(downgraded) == 1 &&
+				strings.Contains(downgraded[0], RouteMutant) &&
+				strings.Contains(downgraded[0], RouteRevert),
+			"downgrading a HEAD^ mutant record to revert was allowed"),
+		selftestResult("discrimination/route-ratchet-grandfathers-untouched-revert",
+			len(grandfathered) == 0,
+			"an untouched grandfathered revert record matching HEAD^ was refused"),
+	}, nil
+}

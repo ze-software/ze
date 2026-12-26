@@ -135,8 +135,20 @@ type CheckReport struct {
 	DiscriminationProven       int `json:"discrimination-proven"`
 	DiscriminationProvenMutant int `json:"discrimination-proven-mutant"`
 	DiscriminationProvenRevert int `json:"discrimination-proven-revert"`
-	DiscriminationOwed         int `json:"discrimination-owed"`
-	DiscriminationEscaped      int `json:"discrimination-escaped"`
+	// Route-mix breakdown of verified revert records and upgrade backlog,
+	// rendering even at zero so consumers distinguish a zero backlog from an
+	// absent stage (ai/rules/principles.md).
+	DiscriminationRevertUnitMutatable    int `json:"discrimination-revert-unit-mutatable"`
+	DiscriminationRevertUnitNotMutatable int `json:"discrimination-revert-unit-not-mutatable"`
+	DiscriminationRevertFunctional       int `json:"discrimination-revert-functional"`
+	DiscriminationRevertInterop          int `json:"discrimination-revert-interop"`
+	DiscriminationUpgradeBacklog         int `json:"discrimination-upgrade-backlog"`
+	DiscriminationOwed                   int `json:"discrimination-owed"`
+	DiscriminationEscaped                int `json:"discrimination-escaped"`
+	// DiscriminationRouteBaseline says when HEAD^ could not be read so the
+	// change-scoped route ratchet judged no new or changed revert records.
+	// Empty when HEAD^ was read.
+	DiscriminationRouteBaseline string `json:"discrimination-route-baseline,omitempty"`
 	// DiscriminationRemovable names the records whose TAG is gone. They are
 	// reported rather than refused: a record dies with the tag it proves, so an
 	// orphan has nothing left to be wrong about and the next action is to delete
@@ -226,6 +238,7 @@ func (r *CheckReport) Text() string {
 		r.writePublisherTags(&tb)
 		r.writeLinuxLimitCandidates(&tb)
 		r.writeEvidenceBaseline(&tb)
+		r.writeDiscriminationRouteBaseline(&tb)
 		return tb.String()
 	}
 	percentage := 0.0
@@ -261,11 +274,19 @@ func (r *CheckReport) Text() string {
 		Int(int64(r.AuditDone)).Str(" of ").Int(int64(r.AuditTotal)).Str(" auditable requirement(s) audited (").
 		Str(strconv.FormatFloat(percentage, 'f', 2, 64)).Str("%); a missing verdict is legal (the audit is sampled, the gate is total).\n")
 	tb.Str("discrimination: ").Int(int64(r.DiscriminationProven)).Str(" proven (").
-		Int(int64(r.DiscriminationProvenMutant)).Str(" mutant, ").
-		Int(int64(r.DiscriminationProvenRevert)).Str(" revert), ").
+		Int(int64(r.DiscriminationProvenMutant)).Byte(' ').Str(RouteMutant).Str(", ").
+		Int(int64(r.DiscriminationProvenRevert)).Byte(' ').Str(RouteRevert).Str("), ").
 		Int(int64(r.DiscriminationOwed)).Str(" owed, ").Int(int64(r.DiscriminationEscaped)).
 		Str(" escaped; a proof is a recorded break under which the tagged unit itself goes red, ").
 		Str("and a tag the commit under test did not add is grandfathered. These are tag-claim records, not whole-requirement proofs; partial scope remains binding.\n")
+	tb.Str("discrimination route mix: ").
+		Int(int64(r.DiscriminationProvenMutant)).Byte(' ').Str(RouteMutant).Str(", ").
+		Int(int64(r.DiscriminationRevertUnitMutatable)).Byte(' ').Str(RouteRevert).Str(" unit mutatable, ").
+		Int(int64(r.DiscriminationRevertUnitNotMutatable)).Byte(' ').Str(RouteRevert).Str(" unit not mutatable, ").
+		Int(int64(r.DiscriminationRevertFunctional)).Byte(' ').Str(RouteRevert).Str(" functional, ").
+		Int(int64(r.DiscriminationRevertInterop)).Byte(' ').Str(RouteRevert).Str(" interop, ").
+		Int(int64(r.DiscriminationEscaped)).Str(" escaped; upgrade backlog: ").
+		Int(int64(r.DiscriminationUpgradeBacklog)).Str(".\n")
 	if r.DiscriminationBacklog != nil {
 		tb.Str("discrimination: ").Int(int64(*r.DiscriminationBacklog)).
 			Str(" tagged unit(s) carry a tag added since ").Str(backlogRevision).
@@ -306,12 +327,19 @@ func (r *CheckReport) Text() string {
 	}
 	r.writeLinuxLimitCandidates(&tb)
 	r.writeEvidenceBaseline(&tb)
+	r.writeDiscriminationRouteBaseline(&tb)
 	return tb.String()
 }
 
 func (r *CheckReport) writeEvidenceBaseline(tb *textbuf.Buffer) {
 	if r.EvidenceBaseline != "" {
 		tb.Str(r.EvidenceBaseline).Str(".\n")
+	}
+}
+
+func (r *CheckReport) writeDiscriminationRouteBaseline(tb *textbuf.Buffer) {
+	if r.DiscriminationRouteBaseline != "" {
+		tb.Str(r.DiscriminationRouteBaseline).Str(".\n")
 	}
 }
 
@@ -473,7 +501,9 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 		return CheckReport{}, err
 	}
 
-	headRecords, headRecordsKnown := baselineDiscrimination(tree)
+	headRecordDetails, headRecordsKnown := baselineDiscriminationRecords(tree, headRevision)
+	headRecords := provingCoverSet(headRecordDetails)
+	priorRecords, priorRecordsKnown := baselineDiscriminationRecords(tree, priorRevision)
 	// Without HEAD's records nobody can say whether a lost negative test was
 	// proven, so no row is excused one.
 	heldAtHead := committed.Head
@@ -616,7 +646,8 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 		Requirements: collected.Requirements, Gated: proofGated(collected.Requirements, collected.Enrolled), Covers: discriminationCovers,
 		HeadCovers: committed.Head, PriorCovers: committed.Prior, PriorKnown: committed.PriorKnown,
 		BacklogCovers: committed.Backlog, BacklogRef: committed.BacklogRef,
-		HeadRecords: headRecords, HeadKnown: headRecordsKnown, Carriers: carriers,
+		HeadRecords: headRecords, HeadRecordDetails: headRecordDetails, HeadKnown: headRecordsKnown,
+		PriorRecords: priorRecords, PriorRecordsKnown: priorRecordsKnown, Carriers: carriers,
 		Sources: discriminationSources, Index: discriminationIndex,
 		HeadSources: newTextReader(headRecordBlobs), HeadBlobsKnown: headRecordBlobsKnown,
 		HeadTagBlobs: committed.Blobs}
@@ -673,8 +704,19 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 		report.AuditTotal += row.Auditable
 	}
 	report.AuditFindings = len(worklist)
-	report.DiscriminationProvenMutant, report.DiscriminationProvenRevert, report.DiscriminationEscaped = discriminationRouteBreakdown(discrimination)
-	report.DiscriminationProven = report.DiscriminationProvenMutant + report.DiscriminationProvenRevert
+	routeMix := discriminationRouteMix(discriminationSources, discriminationIndex, carriers, discrimination)
+	report.DiscriminationProvenMutant = routeMix.Mutant
+	report.DiscriminationProvenRevert = routeMix.Revert()
+	report.DiscriminationProven = routeMix.Proven()
+	report.DiscriminationEscaped = routeMix.Escaped
+	report.DiscriminationRevertUnitMutatable = routeMix.RevertUnitMutatable
+	report.DiscriminationRevertUnitNotMutatable = routeMix.RevertUnitNotMutatable
+	report.DiscriminationRevertFunctional = routeMix.RevertFunctional
+	report.DiscriminationRevertInterop = routeMix.RevertInterop
+	report.DiscriminationUpgradeBacklog = routeMix.UpgradeBacklog
+	if !priorRecordsKnown {
+		report.DiscriminationRouteBaseline = "discrimination route ratchet: HEAD^ could not be read, so no new or changed revert records were judged against it"
+	}
 	report.DiscriminationOwed = len(discriminationOwed(obligations))
 	report.DiscriminationBacklog = discriminationBacklog(obligations)
 	report.DiscriminationRemovable = discriminationRemovable(discrimination)

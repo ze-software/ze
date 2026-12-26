@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/env"
 )
 
 // sealFixture answers record with its fingerprints minted against files.
@@ -1189,5 +1191,289 @@ func TestTheCoverKeyIsReadableFromAnotherPackage(t *testing.T) {
 	if key != (Cover{RID: "RFC9999-2-1", Polarity: PolarityNegative,
 		Unit: "internal/a_test.go::TestWidget"}) {
 		t.Error("a cover built from its fields does not equal the record's own")
+	}
+}
+
+// VALIDATES: AC-8 -- `./le rfc discriminate stem <stem>` reports the selector's
+// full route mix and lists only verified revert records on mutatable Go unit
+// carriers under `upgrade owed` (both in Text() and JSON).
+// METHOD: one stem fixture holding a mutant record, a mutatable unit revert,
+// two unmutatable unit reverts (.gomuignore and _linux.go), and a .ci revert
+// with a valid citation.
+// PREVENTS: non-mutatable unit reverts or .ci reverts entering `upgrade owed`,
+// or a second copy of mutability drifting from judgeProducerMutability.
+func TestDiscriminateStemListsUpgradeOwed(t *testing.T) {
+	const (
+		mutatableRevertPath = "internal/sample/revert_test.go"
+		mutatableRevertUnit = mutatableRevertPath + "::TestRevertMutatable"
+		linuxProducerPath   = "internal/sample/widget_linux.go"
+		linuxProducerUnit   = linuxProducerPath + "::SendLinux"
+		linuxTestPath       = "internal/sample/linux_test.go"
+		linuxTestUnit       = linuxTestPath + "::TestRevertLinux"
+		ignoredProducerPath = "internal/ignored/widget.go"
+		ignoredProducerUnit = ignoredProducerPath + "::SendIgnored"
+		ignoredTestPath     = "internal/sample/ignored_test.go"
+		ignoredTestUnit     = ignoredTestPath + "::TestRevertIgnored"
+		haltBreak           = "body replaced by halt"
+	)
+	files := selftestDiscriminationSources()
+	files[selftestWorkflowRel] = selftestWorkflow
+	files[".gomuignore"] = "internal/ignored/\n"
+	files[selftestCIPath] = selftestCISource + selftestCIDirective + "\n"
+	files[mutatableRevertPath] = "package sample\n\n" +
+		"// RFC requirement: " + selftestRIDDrop + " positive -- SendWidget sends one widget.\n" +
+		"func TestRevertMutatable() {\n\tif SendWidget(1) != 1 {\n\t\tpanic(\"BUG: wrong count\")\n\t}\n}\n"
+	files[linuxProducerPath] = "package sample\n\nfunc SendLinux() int { return 1 }\n"
+	files[linuxTestPath] = "package sample\n\n" +
+		"// RFC requirement: " + selftestRIDSend + " negative -- SendLinux handles Linux path.\n" +
+		"func TestRevertLinux() {\n\tif SendLinux() != 1 {\n\t\tpanic(\"BUG: wrong linux count\")\n\t}\n}\n"
+	files[ignoredProducerPath] = "package ignored\n\nfunc SendIgnored() int { return 1 }\n"
+	files[ignoredTestPath] = "package sample\n\n" +
+		"// RFC requirement: RFC9999-2-3 positive -- SendIgnored handles ignored path.\n" +
+		"func TestRevertIgnored() {\n\t_ = 1\n}\n"
+
+	mutantRec := sealFixture(t, files, &DiscriminationRecord{
+		RID: selftestRIDSend, Polarity: PolarityPositive,
+		Unit: selftestDiscriminationUnit, Route: RouteMutant,
+		Producer: selftestProducerUnit, Break: selftestBreak,
+	})
+	mutatableRevert := sealFixture(t, files, &DiscriminationRecord{
+		RID: selftestRIDDrop, Polarity: PolarityPositive,
+		Unit: mutatableRevertUnit, Route: RouteRevert,
+		Producer: selftestProducerUnit, Break: haltBreak,
+	})
+	linuxRevert := sealFixture(t, files, &DiscriminationRecord{
+		RID: selftestRIDSend, Polarity: PolarityNegative,
+		Unit: linuxTestUnit, Route: RouteRevert,
+		Producer: linuxProducerUnit, Break: haltBreak,
+	})
+	ignoredRevert := sealFixture(t, files, &DiscriminationRecord{
+		RID: "RFC9999-2-3", Polarity: PolarityPositive,
+		Unit: ignoredTestUnit, Route: RouteRevert,
+		Producer: ignoredProducerUnit, Break: haltBreak,
+	})
+	ciRevert := sealFixture(t, files, &DiscriminationRecord{
+		RID: selftestRIDDrop, Polarity: PolarityNegative,
+		Unit: selftestCIPath, Route: RouteRevert,
+		Producer: selftestProducerUnit, Break: haltBreak,
+		Citation: selftestCIDirective,
+	})
+	putDiscrimination(t, files, mutantRec, mutatableRevert, linuxRevert, ignoredRevert, ciRevert)
+	root := discriminationTree(t, files)
+
+	status, err := discriminationStatusOf(root, selftestStem, "", func(rid string) bool {
+		return hasRIDStem(rid, selftestStem)
+	})
+	if err != nil {
+		t.Fatalf("discriminationStatusOf failed: %v", err)
+	}
+
+	wantMix := DiscriminationRouteMix{
+		Mutant:                 1,
+		RevertUnitMutatable:    1,
+		RevertUnitNotMutatable: 2,
+		RevertFunctional:       1,
+		RevertInterop:          0,
+		Escaped:                0,
+		UpgradeBacklog:         1,
+	}
+	if status.RouteMix != wantMix {
+		t.Errorf("RouteMix = %+v, want %+v", status.RouteMix, wantMix)
+	}
+	if len(status.UpgradeOwed) != 1 {
+		t.Fatalf("UpgradeOwed has %d record(s), want only the mutatable unit revert: %+v",
+			len(status.UpgradeOwed), status.UpgradeOwed)
+	}
+	if status.UpgradeOwed[0].Cover() != mutatableRevert.Cover() {
+		t.Errorf("UpgradeOwed[0] = %+v, want %+v", status.UpgradeOwed[0].Cover(), mutatableRevert.Cover())
+	}
+
+	rendered := status.Text()
+	for _, want := range []string{
+		"route mix: 1 mutant, 1 revert unit mutatable, 2 revert unit not mutatable, 1 revert functional, 0 revert interop, 0 escaped; upgrade backlog: 1.",
+		"upgrade owed:\n",
+		mutatableRevertUnit,
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("Text() omits %q:\n%s", want, rendered)
+		}
+	}
+	_, upgradeSection, found := strings.Cut(rendered, "upgrade owed:\n")
+	if !found {
+		t.Fatalf("Text() lacks upgrade owed section:\n%s", rendered)
+	}
+	for _, excluded := range []string{linuxTestUnit, ignoredTestUnit, selftestCIPath, selftestDiscriminationUnit} {
+		if strings.Contains(upgradeSection, excluded) {
+			t.Errorf("upgrade owed section must exclude %q:\n%s", excluded, upgradeSection)
+		}
+	}
+
+	raw, err := json.Marshal(status)
+	if err != nil {
+		t.Fatalf("marshal discriminationStatus: %v", err)
+	}
+	jsonText := string(raw)
+	for _, want := range []string{`"route-mix":`, `"upgrade-owed":[`, `"upgrade-backlog":1`} {
+		if !strings.Contains(jsonText, want) {
+			t.Errorf("JSON omits %q: %s", want, jsonText)
+		}
+	}
+	if strings.Contains(jsonText, `"no-targeted-mutant"`) {
+		t.Errorf("JSON must omit empty no-targeted-mutant outside upgrade mode: %s", jsonText)
+	}
+}
+
+// VALIDATES: AC-12 -- `./le rfc discriminate ... report <path> upgrade`
+// proposes KILLED covered mutants for verified mutatable-unit revert records,
+// lists any mutatable-unit revert with zero candidates under
+// `no targeted mutant`, leaves default mode scoped to unproven tags, and
+// refuses `upgrade` without `report <path>`.
+// METHOD: one fixture tree routed through Answer() with two mutatable-unit
+// revert records (one covered by a KILLED mutant and one with no candidate),
+// one unmutatable _linux.go revert, and one unproven unit tag.
+// PREVENTS: a parallel proposer that ignores coverage or KILLED status, silent
+// drops of unupgradable revert records, or `upgrade` running without a report.
+func TestDiscriminateUpgradeProposesForRevertRecords(t *testing.T) {
+	const (
+		dropProducerPath = "internal/sample/drop.go"
+		dropProducerUnit = dropProducerPath + "::DropWidget"
+		dropTestPath     = "internal/sample/drop_test.go"
+		dropTestUnit     = dropTestPath + "::TestDropWidget"
+		linuxPath        = "internal/sample/widget_linux.go"
+		linuxUnit        = linuxPath + "::SendLinux"
+		linuxTestPath    = "internal/sample/linux_test.go"
+		linuxTestUnit    = linuxTestPath + "::TestLinuxRevert"
+		unprovenTestPath = "internal/sample/unproven_test.go"
+		haltBreak        = "body replaced by halt"
+	)
+	files := selftestDiscriminationSources()
+	files[FixtureAggregateRel] = FixtureAggregateProfile
+	files[selftestSummaryRel] = selftestSummary
+	files[selftestWorkflowRel] = selftestWorkflow
+	files[dropProducerPath] = "package sample\n\n// DropWidget drops widgets.\nfunc DropWidget(count int) int {\n\treturn count\n}\n"
+	files[dropTestPath] = "package sample\n\n" +
+		"// RFC requirement: " + selftestRIDDrop + " positive -- DropWidget handles count.\n" +
+		"func TestDropWidget() {\n\tif DropWidget(1) != 1 {\n\t\tpanic(\"BUG: wrong drop\")\n\t}\n}\n"
+	files[linuxPath] = "package sample\n\nfunc SendLinux() int { return 1 }\n"
+	files[linuxTestPath] = "package sample\n\n" +
+		"// RFC requirement: " + selftestRIDDrop + " negative -- SendLinux handles Linux path.\n" +
+		"func TestLinuxRevert() {\n\tif SendLinux() != 1 {\n\t\tpanic(\"BUG: wrong linux\")\n\t}\n}\n"
+	files[unprovenTestPath] = "package sample\n\n" +
+		"// RFC requirement: " + selftestRIDSend + " negative -- SendWidget rejects zero.\n" +
+		"func TestUnprovenSend() {\n\tif SendWidget(1) != 1 {\n\t\tpanic(\"BUG: wrong send\")\n\t}\n}\n"
+
+	revertWithCandidate := sealFixture(t, files, &DiscriminationRecord{
+		RID: selftestRIDSend, Polarity: PolarityPositive,
+		Unit: selftestDiscriminationUnit, Route: RouteRevert,
+		Producer: selftestProducerUnit, Break: haltBreak,
+	})
+	revertNoCandidate := sealFixture(t, files, &DiscriminationRecord{
+		RID: selftestRIDDrop, Polarity: PolarityPositive,
+		Unit: dropTestUnit, Route: RouteRevert,
+		Producer: dropProducerUnit, Break: haltBreak,
+	})
+	revertLinux := sealFixture(t, files, &DiscriminationRecord{
+		RID: selftestRIDDrop, Polarity: PolarityNegative,
+		Unit: linuxTestUnit, Route: RouteRevert,
+		Producer: linuxUnit, Break: haltBreak,
+	})
+	putDiscrimination(t, files, revertWithCandidate, revertNoCandidate, revertLinux)
+	root := discriminationTree(t, files)
+
+	reportBody := `{"results":[` +
+		`{"status":"KILLED","mutant":{"filePath":"` + selftestProducerPath + `","line":5,"column":2,"original":"return count","mutated":"return 0"}},` +
+		`{"status":"SURVIVED","mutant":{"filePath":"` + selftestProducerPath + `","line":5,"column":9,"original":"count","mutated":"count + 1"}}` +
+		`]}`
+	reportPath := filepath.Join(t.TempDir(), "gomu-report.json")
+	if err := os.WriteFile(reportPath, []byte(reportBody), 0o600); err != nil {
+		t.Fatalf("write gomu report: %v", err)
+	}
+
+	prevCoverage := newProposeCoverage
+	t.Cleanup(func() { newProposeCoverage = prevCoverage })
+	newProposeCoverage = func(_ string) (proposeCoverageFunc, error) {
+		return func(_ Tag, symbol, _ string) (coverageSet, error) {
+			switch symbol {
+			case "TestWidget", "TestUnprovenSend":
+				return coverageSet{selftestProducerPath: {{first: 4, last: 6}}}, nil
+			case "TestDropWidget":
+				return coverageSet{dropProducerPath: {{first: 4, last: 6}}}, nil
+			default:
+				return coverageSet{}, nil
+			}
+		}, nil
+	}
+
+	t.Setenv("ZE_REPO_ROOT", root)
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+
+	// Refusal: `upgrade` without `report <path>` must fail with exit 2.
+	if _, code := Answer([]string{"discriminate", keyStem, selftestStem, keyUpgrade}); code != 2 {
+		t.Fatalf("discriminate upgrade without report exited %d, want 2", code)
+	}
+	if _, err := discriminationStatusFor(root, selftestStem, "", true, func(rid string) bool {
+		return hasRIDStem(rid, selftestStem)
+	}); err == nil || !strings.Contains(err.Error(), "report") {
+		t.Errorf("discriminationStatusFor(upgrade=true, report=\"\") = %v, want error naming report", err)
+	}
+
+	// Upgrade mode: proposes KILLED covered mutant for revertWithCandidate,
+	// ignores SURVIVED mutant, ignores unproven tag, ignores unmutatable Linux
+	// revert, and reports revertNoCandidate under NoTargetedMutant.
+	answer, code := Answer([]string{"discriminate", keyStem, selftestStem, keyReport, reportPath, keyUpgrade})
+	if code != 0 {
+		t.Fatalf("discriminate upgrade exited %d, want 0", code)
+	}
+	status, isStatus := answer.(discriminationStatus)
+	if !isStatus {
+		t.Fatalf("answer is %T, want discriminationStatus", answer)
+	}
+	if len(status.Candidates) != 1 {
+		t.Fatalf("upgrade Candidates = %+v, want exactly 1 KILLED candidate for %s",
+			status.Candidates, selftestDiscriminationUnit)
+	}
+	cand := status.Candidates[0]
+	if cand.RID != selftestRIDSend || cand.Polarity != PolarityPositive ||
+		cand.Unit != selftestDiscriminationUnit || cand.Producer != selftestProducerUnit {
+		t.Errorf("unexpected upgrade candidate: %+v", cand)
+	}
+	if cand.Mutant != selftestProducerPath+":5:2#1" {
+		t.Errorf("candidate mutant = %q, want %q", cand.Mutant, selftestProducerPath+":5:2#1")
+	}
+	if len(status.NoTargetedMutant) != 1 {
+		t.Fatalf("NoTargetedMutant = %+v, want only %s", status.NoTargetedMutant, dropTestUnit)
+	}
+	if status.NoTargetedMutant[0].Cover() != revertNoCandidate.Cover() {
+		t.Errorf("NoTargetedMutant[0] = %+v, want %+v",
+			status.NoTargetedMutant[0].Cover(), revertNoCandidate.Cover())
+	}
+	rendered := status.Text()
+	if !strings.Contains(rendered, "no targeted mutant:\n") || !strings.Contains(rendered, dropTestUnit) {
+		t.Errorf("Text() does not list no targeted mutant:\n%s", rendered)
+	}
+	raw, err := json.Marshal(status)
+	if err != nil {
+		t.Fatalf("marshal upgrade status: %v", err)
+	}
+	if !strings.Contains(string(raw), `"no-targeted-mutant":[`) {
+		t.Errorf("upgrade JSON omits no-targeted-mutant: %s", string(raw))
+	}
+
+	// Default mode (without `upgrade`) stays scoped to unproven tags only and
+	// leaves NoTargetedMutant empty.
+	defaultAnswer, defaultCode := Answer([]string{"discriminate", keyStem, selftestStem, keyReport, reportPath})
+	if defaultCode != 0 {
+		t.Fatalf("default discriminate report exited %d, want 0", defaultCode)
+	}
+	defaultStatus, ok := defaultAnswer.(discriminationStatus)
+	if !ok {
+		t.Fatalf("default answer is %T, want discriminationStatus", defaultAnswer)
+	}
+	if len(defaultStatus.Candidates) != 1 || defaultStatus.Candidates[0].Unit != unprovenTestPath+"::TestUnprovenSend" {
+		t.Errorf("default mode Candidates = %+v, want only the unproven unit tag", defaultStatus.Candidates)
+	}
+	if len(defaultStatus.NoTargetedMutant) != 0 {
+		t.Errorf("default mode populated NoTargetedMutant: %+v", defaultStatus.NoTargetedMutant)
 	}
 }

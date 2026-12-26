@@ -138,20 +138,38 @@ is nothing to observe. It still names what ties it to THIS claim, and which fiel
 carries that tie depends on the reason.
 
 A `mutant` record is recorded from a gomu-format report. The recorder applies
-the entry the selector names, whatever its status. A hand-written entry breaks
-one statement (`docs/contributing/rfc-conformance-gates.md`, "Producing a
-record: the two proof routes"). The proposer is narrower. Only a KILLED mutant inside
-code the tagged unit's own coverage profile executes is ever proposed: a
-NOT_VIABLE mutant does not compile, a SURVIVED one is noticed by no test in the
-package, and a mutant the unit never reaches cannot redden it. `./le rfc
-discriminate <selector> report <path>` prints the candidates, best first, where
-best is the count of symbols the tag's own prose names that the break's text
-touches.
+the entry the selector names, whatever its status, resolves the mutated line to
+its enclosing producer function (`functionAtLine`), and runs two consecutive
+broken observations under the same overlay. Both runs MUST fail naming the
+tagged unit. If the second pass stays green, `./le rfc record` refuses the flaky
+red and writes nothing. Recording a `mutant` record over an existing `revert`
+record on the same cover replaces the `revert` record in place. A hand-written
+entry breaks one statement (`docs/contributing/rfc-conformance-gates.md`,
+"Producing a record: the two proof routes"). The proposer is narrower. Only a
+KILLED mutant inside code the tagged unit's own coverage profile executes is
+ever proposed: a NOT_VIABLE mutant does not compile, a SURVIVED one is noticed
+by no test in the package, and a mutant the unit never reaches cannot redden it.
+`./le rfc discriminate <selector> report <path>` prints the candidates for
+unproven unit tags, best first, where best is the count of symbols the tag's own
+prose names that the break's text touches. Adding `upgrade`
+(`./le rfc discriminate stem <stem> report <path> upgrade`) runs the same
+proposer over existing verified `revert` records on mutatable Go unit carriers.
 
 A `revert` record disables one producing FUNCTION, which is the method
 `docs/contributing/testing.md` prescribes. The body is replaced by a halt, and
-`break` records that. `./le rfc record` applies it, runs the tagged
-unit, and requires a failure that NAMES that unit.
+`break` records that. `./le rfc record` applies it, runs the tagged unit, and
+requires a failure that NAMES that unit.
+
+**Route ratchet for unit carriers:** a new or changed proof on a Go unit carrier
+whose producer `gomu` can mutate (a readable `.go` file declaring at least one
+function, carrying no Go build constraint or GOOS/GOARCH filename suffix, and
+not under `.gomuignore`) MUST take the `mutant` route. Both `./le rfc record`
+and `./le rfc check` refuse a new or changed `revert` record on a mutatable Go
+unit carrier, and fail closed when the producer file cannot be read. Proof
+strength is also monotonic: replacing a `HEAD^` or `HEAD` `mutant` record with a
+`revert` record on the same cover is refused. Untouched grandfathered `revert`
+records present at `HEAD^`, unmutatable Go unit producers, and `.ci` or interop
+carriers with a valid `citation` remain admitted on `revert`.
 
 ## The escape's reasons (closed set, each precondition checked)
 
@@ -190,9 +208,13 @@ refused for the same reason: each fact reads the whole file, so an unresolved
 symbol would sit in the record read by nothing.
 
 One refusal comes before the reason is read: a `unit`-carrier tag whose producer
-resolves and sits in a file gomu mutates is REFUSED the escape whatever reason it
-offers. A break can be generated for it, so "no break exists" is false about it.
-It runs on the GATE's own path, so a hand-written record meets it too.
+resolves and sits in a file `gomu` mutates is REFUSED the escape whatever reason
+it offers. A break can be generated for it, so "no break exists" is false about
+it. Both this escape refusal (`escapeCheck.gomuCanBreak`) and the route ratchet
+(`checkDiscriminationRatchet`) share one mutatable-producer predicate
+(`judgeProducerMutability` and `fileHasBuildConstraint` in
+`internal/le/rfc/discriminate_escape.go`). It runs on the GATE's own path, so a
+hand-written record meets it too.
 
 ## Refusals
 
@@ -211,6 +233,8 @@ read must never present as a corpus with nothing proven
 | A tagged unit the TIP COMMIT added against `HEAD^`, on a gated requirement of an enrolled RFC, with no verified record | The obligation is what a CHANGE adds, and a floor that only forbids going below zero proves nothing. A tag nobody has committed is not that change |
 | A record committed at HEAD, deleted from the tree, while its tag is still there | The proven set only goes up |
 | A functional or interop record citing an assertion its carrier does not contain, or citing none at all | No generated break reaches either carrier, so the citation is what ties the recorded red to one assertion rather than to the whole suite |
+| A new or changed `revert` record since `HEAD^` on a mutatable Go unit carrier, or an unreadable unit producer | A unit producer `gomu` can mutate MUST take `route mutant` rather than a whole-function panic halt. Untouched grandfathered `revert` records, unmutatable unit producers, and `.ci` or interop carriers with a `citation` remain admitted |
+| A `HEAD^` or `HEAD` `mutant` record replaced by a `revert` record on the same cover | Proof strength is monotonic. A cover proven by a targeted `mutant` break cannot downgrade to a whole-function `revert` halt |
 | An escape whose reason is outside the closed set, whose precondition no longer holds, that names code the tagged unit does not reach, or that is not tied to the claim it discharges | A reason checked on its own discharges every tag equally, which is a blanket opt-out with a green bar on top |
 
 One state is NOT refused. A record whose TAG is gone -- the test deleted, or its

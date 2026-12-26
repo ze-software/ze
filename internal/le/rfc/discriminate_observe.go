@@ -75,6 +75,9 @@ type observationRunner struct {
 	absent []testoverlay.File
 	// reader provides source contents consistent with absent/commit overlays.
 	reader *sourceReader
+	// runBroken executes one broken observation under the prepared overlay;
+	// nil uses o.run. Tests override it to simulate flaky reds deterministically.
+	runBroken func(overlay, profile string) (bool, string, error)
 }
 
 // newObservationRunner resolves everything one observation needs before any of
@@ -476,22 +479,76 @@ func (o *observationRunner) requireKeyReached(covered coverageSet, key string) e
 //
 // Naming is what makes the red this unit's. A build error, a sibling test and a
 // flake each turn a run red, and none of them says the break was discriminated
-// by the claim's own test.
+// by the claim's own test. On the mutant route, the broken observation runs a
+// second time under the same overlay so a flaky red is refused before anything
+// is written.
 func (o *observationRunner) requireRed(broken ...testoverlay.File) (ObservedRed, error) {
 	overlay, err := testoverlay.Write(o.tree, discriminationArea, o.withAbsent(broken)...)
 	if err != nil {
 		return ObservedRed{}, err
 	}
 	started := time.Now()
-	passed, output, err := o.run(overlay, "")
+	passed, output, err := o.executeBroken(overlay)
 	if err != nil {
 		return ObservedRed{}, err
 	}
 	if err := o.judgeRed(passed, output); err != nil {
 		return ObservedRed{}, err
 	}
+	if o.record.Route == RouteMutant {
+		if err := o.confirmMutantRed(overlay); err != nil {
+			return ObservedRed{}, err
+		}
+	}
 	return ObservedRed{Command: o.command,
 		Seconds: int(time.Since(started).Seconds()), Red: testoverlay.Excerpt(output)}, nil
+}
+
+// executeBroken runs one broken observation under overlay, using the injected
+// test seam when set.
+func (o *observationRunner) executeBroken(overlay string) (bool, string, error) {
+	if o.runBroken != nil {
+		return o.runBroken(overlay, "")
+	}
+	return o.run(overlay, "")
+}
+
+// confirmMutantRed runs a mutant-route broken observation a second time under
+// the same overlay and refuses when the two runs disagree.
+func (o *observationRunner) confirmMutantRed(overlay string) error {
+	passed, output, err := o.executeBroken(overlay)
+	if err != nil {
+		return err
+	}
+	if err := o.judgeRed(passed, output); err == nil {
+		return nil
+	}
+	outcome := o.disagreementOutcome(passed, output)
+	var tb textbuf.Buffer
+	return parseErr(tb.Str(o.record.Unit).
+		Str(" is not reproducible under the mutant break ").Quoted(o.record.Break).
+		Str(" applied to ").Str(o.record.Producer).
+		Str(": the first broken run failed naming the unit, while the second run under the same overlay ").
+		Str(outcome).
+		Str(". A flaky red cannot prove discrimination, so no record is written. ").
+		Str("Fix: make the test deterministic or select a mutant it kills on every run:\n").
+		Str(testoverlay.Excerpt(output)))
+}
+
+// disagreementOutcome describes why a mutant-route confirmation run disagreed
+// with the first attributed red.
+func (o *observationRunner) disagreementOutcome(passed bool, output string) string {
+	var tb textbuf.Buffer
+	if why := o.brokenRunUnobserved(output); why != "" {
+		return tb.Str("observed nothing (").Str(why).Byte(')').String()
+	}
+	if passed {
+		return "passed"
+	}
+	if why := o.attribution(output); why != "" {
+		return tb.Str("failed without naming the unit (").Str(why).Byte(')').String()
+	}
+	return "failed without naming the unit"
 }
 
 // judgeRed answers whether one run's result is a red this unit produced.
