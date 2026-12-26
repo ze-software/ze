@@ -22,7 +22,9 @@ type outsideIfaceBackend struct {
 	linux int
 }
 
-func (b *outsideIfaceBackend) LinuxIndex(int) (int, error) { return b.linux, nil }
+func (b *outsideIfaceBackend) LinuxControlDevice(int) (iface.LinuxControlDevice, error) {
+	return iface.LinuxControlDevice{Name: "ze-fib-outside-linux", Index: b.linux}, nil
+}
 
 // VALIDATES: each next hop of a kernel route names the Linux device of its interface when the
 // interface backend is not Linux.

@@ -32,6 +32,13 @@ func (b *zoneIfaceBackend) GetLink(name string) (*iface.InterfaceInfo, error) {
 	return &iface.InterfaceInfo{Name: name, OsName: "ze-zone-os0", Index: b.index}, nil
 }
 
+func (b *zoneIfaceBackend) LinuxControlDevice(index int) (iface.LinuxControlDevice, error) {
+	if index != b.index {
+		return iface.LinuxControlDevice{}, errors.New("no such interface")
+	}
+	return iface.LinuxControlDevice{Name: "ze-zone-os0", Index: b.index}, nil
+}
+
 func (b *zoneIfaceBackend) Close() error { return nil }
 
 // zoneNetlinkHandle answers a device lookup for one kernel name, and answers a route
