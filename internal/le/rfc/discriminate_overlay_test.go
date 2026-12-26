@@ -240,4 +240,22 @@ func TestCommitScopeOverlayBreakOverridesBaseAndReader(t *testing.T) {
 	if merged[1].Rel != "internal/pkg/prod.go" || !strings.Contains(merged[1].Content, "panic") {
 		t.Fatalf("merged[1] = %+v, want broken prod.go overriding base", merged[1])
 	}
+
+	// Single-break revert skips -coverpkg only when a base overlay entry sits
+	// inside the unit or producer package (working around go tool cover ignoring
+	// -overlay). Unrelated package overlays still collect coverage profiles.
+	unrelated := observationRunner{
+		carrier: Carrier{Kind: kindUnit},
+		tag:     Tag{File: "internal/unit/u_test.go"},
+		record:  DiscriminationRecord{Route: RouteRevert, Producer: "internal/prod/p.go::Run"},
+		absent:  []testoverlay.File{{Rel: "internal/other/x.go", Content: "package other\n"}},
+	}
+	if !unrelated.wantsProfile() {
+		t.Fatal("wantsProfile() = false for unrelated package overlay, want true")
+	}
+	overlapping := unrelated
+	overlapping.absent = []testoverlay.File{{Rel: "internal/prod/dirty.go", Content: "package prod\n"}}
+	if overlapping.wantsProfile() {
+		t.Fatal("wantsProfile() = true when overlay masks a file in the producer package, want false")
+	}
 }

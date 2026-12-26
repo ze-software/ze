@@ -310,10 +310,36 @@ func (o *observationRunner) wantsProfile() bool {
 	if o.carrier.Kind != kindUnit {
 		return false
 	}
-	if o.record.Route == RouteRevert {
+	if len(o.record.Paired) > 0 {
 		return true
 	}
-	return len(o.record.Paired) > 0
+	if o.record.Route != RouteRevert {
+		return false
+	}
+	// Go's `go tool cover` opens -coverpkg files from disk rather than through
+	// -overlay (cmd/go/internal/work/exec.go b.cover), so a commit-isolated
+	// overlay masking dirty files in the unit or producer package cannot
+	// combine with -coverpkg. On a single-break revert, requireRed's
+	// revertMarker panic inside the unit proves the producer was executed.
+	return !o.overlayTouchesCoverPkg()
+}
+
+// overlayTouchesCoverPkg reports whether any base overlay entry sits in a
+// package that -coverpkg would instrument with `go tool cover`.
+func (o *observationRunner) overlayTouchesCoverPkg() bool {
+	if len(o.absent) == 0 {
+		return false
+	}
+	coverDirs := map[string]bool{filepath.ToSlash(filepath.Dir(o.tag.File)): true}
+	for _, key := range o.producerKeys() {
+		coverDirs[filepath.ToSlash(filepath.Dir(keyFile(key)))] = true
+	}
+	for _, f := range o.absent {
+		if coverDirs[filepath.ToSlash(filepath.Dir(f.Rel))] {
+			return true
+		}
+	}
+	return false
 }
 
 // requireCleanGreen refuses to break a unit that is already failing.
