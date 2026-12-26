@@ -94,8 +94,8 @@ var actions = leaction.New(area,
 			// Pending commit deletions left on disk per git-safety rules: hidden
 			// from the observation's Go build via -overlay so recording works
 			// before the commit script deletes the working-tree copies.
-			{Keyword: keyRemove, Kind: leaction.KindPath, Help: "tracked path hidden from Go builds via overlay while pending commit removal", Value: keyPath, Requirement: leaction.Optional, Repeat: true},
-			{Keyword: keyRemoveList, Kind: leaction.KindPath, Help: "file listing tracked paths hidden from Go builds via overlay while pending commit removal", Value: keyPath, Requirement: leaction.Optional, Repeat: true},
+			{Keyword: keyRemove, Kind: leaction.KindPath, Help: "tracked path masked via overlay while pending removal", Value: keyPath, Requirement: leaction.Optional, Repeat: true},
+			{Keyword: keyRemoveList, Kind: leaction.KindPath, Help: "file of tracked paths masked via overlay while pending", Value: keyPath, Requirement: leaction.Optional, Repeat: true},
 		},
 		AnswerArgs: discriminateRecordAnswer},
 	leaction.Action{
