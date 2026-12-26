@@ -36,6 +36,7 @@ string literals and untouched legacy lines never false-positive.
 | Registration only in `register*.go` | `gostyle` | An `init()` outside `register*.go`, `init.go` or `all*.go` |
 | No switch dispatch | `gostyle` | `switch args[0]` |
 | No fake `BufHandle` | ruleguard `noFakeBufHandle`, `gostyle` | `BufHandle{..., Buf: make(...)}` |
+| No encoder that allocates its buffer | `gostyle` | In the BGP packages that encode messages and routes (`wireAllocRoots`): a newly added `make([]byte)` that a function returning `[]byte` then fills with wire data. See "The wire allocation check" |
 | One responsibility per function | `writeGoPatterns` (warning) | An exported function named `...And...` |
 | Pass a large struct by pointer | gocritic `hugeParam` (288 bytes), `rangeValCopy` (160 bytes) | A value parameter or range copy above the size |
 | `slices.Sort` | ruleguard `modernSort` | `sort.Strings`, `sort.Ints`, `sort.Float64s`, which compare through `sort.Interface` |
@@ -45,11 +46,37 @@ string literals and untouched legacy lines never false-positive.
 | US spelling | `misspell` | UK spellings (except the owner-approved `licence` spelling) |
 | Modern Go | `modernize`, `intrange` | A pre-generics or pre-range-over-int idiom |
 <!-- source: .golangci/ruleguard/modern.go -- negatedElse, zeEnvAccess -->
+<!-- source: internal/le/go/style/wirealloc.go -- checkWireAllocAST, wireAllocRoots -->
 
 The other enabled linters (`govet`, `staticcheck`, `unused`, `gosec`,
 `unconvert`, `unparam`, `nakedret`, `prealloc`, `noctx`, `bodyclose`, `dupl`,
 `goconst`, `tparallel`, `wastedassign`, `ineffassign`, gocritic's diagnostic,
 style and performance tags) teach through their own messages.
+
+## The wire allocation check
+
+An encoder that makes its own buffer allocates once for each route or UPDATE.
+The check refuses the buffer when three facts hold together:
+
+1. The line that adds `make([]byte, ...)` is new.
+2. The function returns `[]byte`.
+3. A later statement writes wire data into that buffer: an octet by index, an
+   appended `byte(...)`, a `PutUint` or `AppendUint` call, a write function such as
+   `WriteTo`, or a `copy` to an offset.
+
+Write into the caller's buffer instead: `WriteTo(buf []byte, off int) int`. When
+the buffer has to be allocated, give the reason on that line, or in the comment
+directly above it:
+
+`out := make([]byte, n) // pool-fallback: above the largest pool class`
+
+A marker with no reason excuses nothing. A clone (`make`, then a `copy` to the
+whole buffer) passes, because an owned copy is often deliberate.
+
+The check does not see every allocation. It misses a buffer that the function
+sends or stores rather than returns, and one filled only by appending other
+slices. `/ze-find-alloc` looks for those.
+<!-- source: internal/le/go/style/wirealloc.go -- filledWithWire, callWritesWire, wireAllocExcusedLines -->
 
 ## By the numbers
 

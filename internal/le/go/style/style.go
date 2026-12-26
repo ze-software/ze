@@ -1,5 +1,6 @@
 // Design: docs/contributing/ze-go-style.md -- unified diff-scoped Go style checker
 // Detail: actions.go -- the fast `./le go style check` command surface
+// Detail: wirealloc.go -- the wire allocation check
 // Related: register.go -- le area registration
 //
 // Package gostyle owns the single diff-scoped Go style and formatting engine
@@ -29,6 +30,7 @@ const (
 	localImportPrefix = "github.com/ze-software/ze"
 	pkgLog            = "log"
 	funcPrintf        = "Printf"
+	builtinMake       = "make"
 )
 
 // Severity classifies a style finding. Zero is invalid so every finding names
@@ -210,6 +212,7 @@ func CheckAdded(rel, before, after string, opts Options) []Finding {
 
 	hits = append(hits, checkCommentsAST(fset, rel, file, added)...)
 	hits = append(hits, checkNodesAST(fset, rel, file, added, opts)...)
+	hits = append(hits, checkWireAllocAST(fset, rel, after, file, added)...)
 	return hits
 }
 
@@ -603,7 +606,7 @@ func checkFragmentTokens(rel, source string, added map[int]bool, opts Options) [
 					}
 				}
 				if j+3 < len(tokens) && tokens[j].kind == token.IDENT && tokens[j].lit == "Buf" &&
-					tokens[j+1].kind == token.COLON && tokens[j+2].kind == token.IDENT && tokens[j+2].lit == "make" && tokens[j+3].kind == token.LPAREN {
+					tokens[j+1].kind == token.COLON && tokens[j+2].kind == token.IDENT && tokens[j+2].lit == builtinMake && tokens[j+3].kind == token.LPAREN {
 					hits = append(hits, newFinding(norm, t.line, SeverityBlock,
 						"newly added BufHandle backed by make()",
 						"wire buffers must come from a bounded pool, not a fresh make() allocation (ai/rules/performance.md)",
@@ -786,7 +789,7 @@ func isFakeBufHandle(lit *ast.CompositeLit) bool {
 			continue
 		}
 		fn, isFn := call.Fun.(*ast.Ident)
-		if isFn && fn.Name == "make" {
+		if isFn && fn.Name == builtinMake {
 			return true
 		}
 	}

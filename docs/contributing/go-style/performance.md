@@ -31,7 +31,7 @@ which states the rule.
 
 | Rule | Detail |
 |------|--------|
-| The caller owns the buffer | A callee writes into `buf[off:]` and returns the byte count. It allocates nothing |
+| The caller owns the buffer | A callee writes into `buf[off:]` and returns the byte count. It allocates nothing. For BGP, a tool refuses the common violation: [tool-rules.md](tool-rules.md), "The wire allocation check" |
 | A pool replaces `make` | A wire path takes its buffer from a bounded pool. `make` stays for a fixed-size header and a one-shot allocation at startup |
 | The pool shape follows the goroutine shape | One sequential goroutine takes a ring. Concurrent goroutines take a `sync.Pool` seeded for the peak |
 | One maximum size for every buffer in a pool | A variable size defeats the pool |

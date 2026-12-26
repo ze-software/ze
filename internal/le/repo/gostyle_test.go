@@ -70,6 +70,13 @@ func TestCheckAddedGoStyleReproducesHistoricalViolations(t *testing.T) {
 			wantHit: "newly added switch args[0]",
 		},
 		{
+			name:    "newly added encoder that allocates its buffer is refused",
+			path:    "internal/component/bgp/message/example.go",
+			before:  "package message\n",
+			after:   "package message\n\nfunc encode(v []byte) []byte {\n\tout := make([]byte, 1+len(v))\n\tout[0] = 1\n\tcopy(out[1:], v)\n\treturn out\n}\n",
+			wantHit: "newly added make([]byte) in encode",
+		},
+		{
 			name:    "newly added init() outside register.go is refused",
 			path:    "internal/component/bgp/example.go",
 			before:  "package bgp\n",
