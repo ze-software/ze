@@ -8,7 +8,7 @@
 | Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported. It stays owed before VPP is announced as supported: at each boot, and after each VPP restart, Ze sets the VPP links up before VPP holds one firewall rule. |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-vpp-nat44-pool-ownership.md` (lands first, R-6) |
+| Depends | `spec-vpp-nat44-pool-ownership` (closed, R-6) |
 | Phase | - |
 | Handoff | - |
 | Design tier | strongest tier |
@@ -88,7 +88,7 @@ Each row was checked in the committed tree on 2026-12-24.
 - [ ] `docs/architecture/firewall/fw-6-firewall-vpp.md`, "Startup ordering", "The order of an apply", "After a VPP restart", "NAT does not translate yet"
   → Constraint: an ACL binds to an interface that VPP holds, so the interface must exist before its ACL. Existing and up are two states: the design uses the gap between them.
   → Constraint: an apply that fails before its last step puts the previous ACLs back. A link that was up keeps them.
-  → Constraint: an unchanged `snat` or `dnat` term fails at the second apply. `spec-vpp-nat44-pool-ownership.md` repairs it.
+  → Constraint: an unchanged `snat` or `dnat` term fails at the second apply. `spec-vpp-nat44-pool-ownership` repairs it.
 - [ ] `docs/architecture/config/apply-ordering.md`, "Management and routing"
   → Decision: interfaces apply first, on boot, on recovery and on a commit. This order stays.
 - [ ] `docs/architecture/plugin/plugin-system.md`, "Startup phases and callbacks"
@@ -405,7 +405,7 @@ each of them:
 
 Two NAT failures end no apply today, so no retry sees them: `undoNAT` discards the errors of
 its steps, and `cleanupNATOrphans` only logs a mapping that it could not delete. They belong
-to the NAT code that `spec-vpp-nat44-pool-ownership.md` replaces, and that spec lands first
+to the NAT code that `spec-vpp-nat44-pool-ownership` replaces, and that spec lands first
 (R-6). This one does not change them.
 
 When VPP refused a request and left the undo unanswered, Ze tries again once more, because
@@ -758,7 +758,7 @@ that waited before, and publishes `interface/up` for one that went up in between
 | R-3 | A lock cycle: the firewall pass sets links up, and an interface pass signals the firewall | A test that hangs | The signal only wakes a worker. The step that sets links up takes locks of the interface VPP backend and never `operationMu` or `reconcileMu`. The bind of a deny ACL runs inside an interface pass, so it takes only the ACL lock of the firewall backend, and the holder of that lock calls neither the hold nor the interface backend |
 | R-4 | A link, or the deny ACL of a tunnel, stays after the operator deletes the firewall or the limit that made it fail. The risk is an external VPP: the manager is new and the process is not, so the interface component asks for no link again | A link down with no finding | The waiting links outlive the manager. With the hold off they are released, the deny ACL first. With the hold on the firewall apply of the commit raises them (AC-9). A VPP that Ze started is a new process, and its links are asked for again |
 | R-5 | A deep MTU change takes a link down and up (`mtu.go`) in a Ze that just restarted beside a running VPP, before the first firewall apply | A link down for the time until that apply | Accepted: closed, and short |
-| R-6 | A firewall with `snat` or `dnat` fails at its second apply today, because VPP answers that the address or the mapping exists, and the undo can remove what the first apply added. The signal after the first connection makes a second apply at every boot | `doctor-firewall-reapply` after a boot | This spec lands after `spec-vpp-nat44-pool-ownership.md`, whose AC-5 makes a second apply with the same NAT succeed. No code of this spec starts before that |
+| R-6 | A firewall with `snat` or `dnat` fails at its second apply today, because VPP answers that the address or the mapping exists, and the undo can remove what the first apply added. The signal after the first connection makes a second apply at every boot | `doctor-firewall-reapply` after a boot | This spec lands after `spec-vpp-nat44-pool-ownership`, whose AC-5 makes a second apply with the same NAT succeed. No code of this spec starts before that |
 | R-7 | Each PPPoE session that comes up asks for a firewall apply, and many sessions make many applies | Subscriber traffic starts late while many sessions connect | One worker, and one apply for all sessions that wait when it starts. Phase 5 measures 100 sessions that connect together and records the wait |
 | R-8 | An apply that fails keeps new PPPoE sessions closed. A `limit-rate` anywhere in the firewall is enough today: the backend refuses every limit when VPP has an interface of a kind it does not know, and a session is one | `doctor-firewall-reapply` names the sessions that wait | Closed, and reported. The guide says that `limit-rate` and a PPPoE server on VPP do not work together. Verify cannot refuse it, because it does not see the interfaces of VPP |
 
@@ -768,7 +768,7 @@ that waited before, and publishes `interface/up` for one that went up in between
 |----------|--------|
 | What breaks if this is wrong? | Links of a VPP router stay down, or are up without rules |
 | How is it reverted? | One revert for each phase. No configuration changes |
-| Who else touches this path? | `spec-vpp-failure-lifecycle.md` (restart of VPP); `spec-vpp-reply-deadline-iface-fib-static.md` (interface commits, in progress in the same files of `internal/component/iface`); `spec-finish-vpp-stub.md` (ACL messages of the stub, its AC-12); `spec-vpp-nat44-pool-ownership.md` (the same backend. Its late outside interface, AC-17, asks for a reapply when an interface appears: the signal of this spec already comes for each new link that waits, so this spec, which lands second, uses the one that spec added or moves its caller to this one, and leaves one); `spec-nat44-customer-napt.md` (subscriber NAT, on the same sessions) |
+| Who else touches this path? | `spec-vpp-failure-lifecycle.md` (restart of VPP); `spec-vpp-reply-deadline-iface-fib-static.md` (interface commits, in progress in the same files of `internal/component/iface`); `spec-finish-vpp-stub.md` (ACL messages of the stub, its AC-12); `spec-vpp-nat44-pool-ownership` (the same backend. Its late outside interface, AC-17, asks for a reapply when an interface appears: the signal of this spec already comes for each new link that waits, so this spec, which lands second, uses the one that spec added or moves its caller to this one, and leaves one); `spec-nat44-customer-napt.md` (subscriber NAT, on the same sessions) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -1087,7 +1087,7 @@ Two cases are outside the guarantee, before and after this design:
 
 ## Implementation Steps
 
-`spec-vpp-nat44-pool-ownership.md` lands before phase 1 (R-6). The facts about VPP that the
+`spec-vpp-nat44-pool-ownership` lands before phase 1 (R-6). The facts about VPP that the
 design rests on were measured on 2026-12-24, before any code: A-2, A-3, A-4, A-7 and A-8.
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- the declaration on the startup feature, the published hold (which lets every link through), the ACL messages of the stub, and the `.ci` tests of the Wiring Test table
@@ -1199,7 +1199,7 @@ a design before VPP is announced as supported:
 - A fragment that is not the first one matches a rule on protocol and addresses alone, whatever port, ICMP type or TCP flags the rule names.
 - A packet with fewer than 8 octets after its IP header skips every rule that names a protocol.
 - VPP reads the ACLs of arriving packets before NAT. The kernel translates a destination before its input and forward chains, so the same rule can see another address.
-- No NAT form of this backend translates yet (`spec-vpp-nat44-pool-ownership.md`, found on 2026-12-24).
+- No NAT form of this backend translates yet (`spec-vpp-nat44-pool-ownership`, found on 2026-12-24).
 - One tunnel or loopback interface in VPP makes Ze refuse every limit of the configuration, and only at apply: verify does not see the interfaces. With this design, a commit that adds such an interface beside a limit succeeds, and the new link stays down with `doctor-firewall-reapply`.
 - A bridge or a NAT that is turned on after an apply is found only at the next apply. Until then packets can pass without their limit.
 - An undo that fails in part can leave limits bound that no rule needs, with their root classify table. The next apply looks for them in VPP. An empty root table also stays in VPP after the last limit, by design.

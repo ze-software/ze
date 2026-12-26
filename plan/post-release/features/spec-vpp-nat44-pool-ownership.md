@@ -9,11 +9,11 @@
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Under `firewall backend vpp`, an snat pool config is accepted that VPP cannot apply, a failed apply leaves addresses pooled with no owner, a second apply of an unchanged snat term fails, and a removed term's addresses are never released: configuration and lifecycle correctness of a shipped backend. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 2/6 |
+| Phase | 6/6 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-25 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1302,3 +1302,210 @@ N-A: Scope is plugin.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Shared NAT44-ED planner, commit verifier, tree check, and interface role provider** (`5167448bf4`):
+  - Added `planNAT` (`internal/plugins/firewall/vpp/nat_plan.go`) consumed identically by `Verify` (`verify.go`), `verifyVPPNATTree` (`tree_check.go`), `interfaceRoleUsages` (`interface_roles.go`), and `reconcileWithOps` (`backend_linux.go`).
+  - Enforced single-outside-interface IPv4 NAT44-ED (`family ip`, `policy accept`, `postrouting` with one `masquerade`/`snat` action and exact `output-interface`, `prerouting` with non-duplicate `dnat` terms matching the same `input-interface`, `/32` `destination-address`, `protocol tcp|udp`, single `destination-port`, and IPv4 host:port target), exhaustive refusal of unsupported matches/actions, 63-byte NAT tag limit, and AC-16 filter-chain placement beside NAT with `kernelFix` (`set firewall backend kernel and set interface backend kernel`).
+  - Registered `verifyVPPNATTree` (`register.go`) via `config.RegisterTreeValidator` to refuse multi-address `masquerade` outside interfaces, and updated `interfaceRoleUsages` (`interface_roles.go`) to emit `RoleFeature` for the outside interface (AC-18).
+- **NAT44-ED readback, ownership records, diff-based write, rollback, and removal** (`5a0052e6d8`, `ac44a20cdf`, `f7b785b141`):
+  - Extracted shared `InterfaceTagPrefix`/`InterfaceTag`/`InterfaceTagName` into `internal/component/vpp/interface_tag.go` and updated `internal/plugins/iface/vpp/kept.go`.
+  - Declared all new `nat44_ed` GoVPP binary API messages in `internal/plugins/firewall/vpp/register_startup.go` and blank-imported `binapi/ip` in `binapi_imports.go`.
+  - Implemented `readNATState` (`nat_read_linux.go`) reading running config (`nat44ConfigFromReply` checking `Sessions > 0`), pool, interface bindings, static mappings, interface features, and output interfaces before any write, classifying `ze-nat/outside` (proto 255 port 65535, ignoring A-7 resolved duplicate), `ze-nat/pool` (proto 255 ports `1..65534`), and `ze/<table>/<chain>/<term>` DNAT mappings, refusing incompatible modes/VRFs/multi-IP live interfaces and foreign NAT44 state with bounded labels and exact `vppctl` removal commands (AC-13), and skipping cleanly when `nat_plugin.so` is absent with no NAT wanted (AC-19).
+  - Implemented `writeNAT` and `removeDepartedNAT` (`nat_linux.go`) with per-write undo closures, `undoAddedPoolRun` pool re-dump rollback (AC-9), `deleteInterfaceAddr` `-6` re-dump check (AC-21), `snat`<->`masquerade` interface-address swap ordering (AC-22), offline `masquerade` address repair (AC-20), leftover record unification (AC-23), and stale outside-record retention after interface deletion (AC-24).
+- **Interface-event reapply, 30-second retry, and runtime doctor findings** (`5fc9b2ac14`, `a50c735c6a`):
+  - Registered `doctor-firewall-vpp-nat-pending` and `doctor-firewall-vpp-nat-reapply` via `diagnostic.Register` and `diagnostic.RegisterEventCode` (`internal/plugins/firewall/vpp/register_doctor_codes.go`).
+  - Added `ReapplyBackendWithCause`, `ReapplyCause`, and `ReapplyFinding` in `internal/component/firewall/reapply.go` so interface-event reapply failures raise `doctor-firewall-vpp-nat-reapply` while VPP restarts keep `doctor-firewall-reapply`, and `clearReapplyFailure` clears all tracked findings on any successful apply.
+  - Added single-goroutine `natEventFollower` (`internal/plugins/firewall/vpp/nat_events_linux.go`) subscribed to `interface/created` and `interface/up`, triggering reapply for late/recreated outside interfaces (AC-17, AC-25) and stale outside records (AC-24) with bounded coalescing and 30-second retry (AC-26).
+- **Real-VPP scenario and `.ci` suites** (`33d2ffc9fc`, `2b4301f53b`, `97871df573`, `810e7ef760`, `889b16a53c`, `9f15a10675`, `102f9c8abc`, `7d32347c14`, `66e6c4bb70`):
+  - Added `firewall-nat44` (13th scenario of `./le test deployment vpp`) with 14 real-VPP checks and `TestVPPNAT44SocketProbe` (`vppevidencenat44*.go`), `test/parse/firewall-vpp-nat-exact.ci`, and AC-18 coverage in `test/plugin/vpp-interface-in-use.ci`.
+
+### Bugs Found/Fixed
+- **VPP v26.06 `Nat44ShowRunningConfigReply.Flags` always sets `NAT44_IS_ENDPOINT_DEPENDENT` even when disabled** (`ac44a20cdf`): checking `flags != 0` skipped `nat44Enable`, causing `-126` (`UNSUPPORTED`) on static mapping add. Fixed in `nat44ConfigFromReply` (`internal/plugins/firewall/vpp/backend_linux.go`) to check `reply.Sessions > 0`, recorded in `fw-6-firewall-vpp.md` `## Facts`, and covered by `TestNAT44ConfigFromReplyEnabledState`.
+- **NAT pending warning cleared on unchanged re-apply / event test race** (`a50c735c6a`): preserved `doctor-firewall-vpp-nat-pending` warning text across applies and synchronized `nat_events_linux_test.go`.
+- **Real-VPP deployment harness fixes** (`97871df573`, `810e7ef760`, `f7b785b141`, `889b16a53c`, `9f15a10675`, `102f9c8abc`, `7d32347c14`, `66e6c4bb70`): scoped `SYS_ADMIN` to `firewall-nat44` netns container (`TestVPPEvidenceContainerSpecScopesSysAdmin`), fixed GRE remote IP match (`dst 203.0.113.30 `) and `.ci` timeout ordering, enabled `promote_secondaries` on `rtr-out0` for offline `address-follow`, removed lingering host TAPs before VPP restart, delivered container signals to probe servers, and matched VPP command line in `stopVPPDaemon`.
+
+### Documentation Updates
+- `features/vpp-firewall-backend.md`: updated `Description`, `Real-path tests`, and `Doc review` (2026-12-26) with source anchors (`planNAT`, `verifyVPPNATTree`, `interfaceRoleUsages`, `readNATState`, `writeNAT`, `removeDepartedNAT`, `deleteInterfaceAddr`, `natEventFollower`, `setNATState`, `natDoctorDiagnosticCodes`, `runFirewallNAT44`).
+- `docs/guide/firewall.md`: updated backend table, VPP compatibility matrix (`snat`, `masquerade`, `dnat`, `input-interface`/`output-interface`), and added `### NAT on VPP` (worked example, TTL 1 FRR/BIRD warning, router-originated BGP/IPsec/GRE beside `snat` warnings, accepted/refused forms, shutdown/crash/swap behavior, runtime findings, Linux differences) with source anchors (`99ab601e11`).
+- `docs/guide/vpp.md`: updated NAT44-ED plugin summary and outside-interface tunnel reapply exception with source anchor `nat_events_linux.go -- natEventFollower, followNATInterfaceEvents` (`99ab601e11`).
+- `docs/guide/dataplane-features.md` (via `internal/le/doc/yangcontract/dataplane_page.go`): updated Firewall VPP verifier limits bullet (`99ab601e11`).
+- `docs/architecture/firewall/README.md`, `docs/architecture/firewall/fw-6-firewall-vpp.md`, `docs/research/vpp-deployment-reference.md`, `docs/architecture/testing/interop.md`, `docs/architecture/doctor-and-health-checks.md`: updated architecture, facts (`nat44_show_running_config` 2026-12-26 row), role matrix, 13th VPP scenario (`firewall-nat44`), and runtime doctor codes with source anchors (`99ab601e11`, `ac44a20cdf`).
+- `./le doc check all`: 0 errors on any file in this spec's change set (all reported failures in the shared checkout belong to unrelated dirty sessions and commit `55a37dc792`'s rename of `finishCreate`/`keepTunnel` in `iface/vpp/kept.go`).
+- Public pages:
+  - `features/vpp-firewall-backend.md`: updated in `99ab601e11`.
+  - `docs/guide/firewall.md`, `docs/guide/vpp.md`, `docs/guide/dataplane-features.md`, `docs/architecture/testing/interop.md`: updated in `99ab601e11`.
+  - `website/labs/index.html`, `website/labs/vpp-dataplane/index.html`: read in full and verified still accurate; listed under `checked` in `website/changes/fragments/vpp-nat44-pool-ownership.md`.
+  - Comparison pages (`docs/comparison.md`, `website/compare/bgp.md`, `website/compare/nos.md`): `grep -ril "masquerade\|nat44"` found no VPP NAT claim (first release excludes VPP).
+- Wiki pages left behind until next wiki sync (from `./le doc pages list spec vpp-nat44-pool-ownership` and `### Public Pages`): `firewall.md`, `vpp.md`, `dataplane-features.md`, `address-groups.md`, `feature-inventory.md`.
+
+### Deviations from Plan
+- Added `TestNAT44ConfigFromReplyEnabledState` (`nat_reconcile_linux_test.go`), `TestApplyNATStaleRecordEventTrigger` (`nat_events_linux_test.go`), `TestReapplyBackendWithCauseReportsAndClearsDistinctFinding` (`reapply_test.go`), `TestInterfaceTagRoundTrip` (`interface_tag_test.go`), and `TestVPPNAT44ConfigAndParsers`/`TestVPPNAT44LifecycleHelpers`/`TestVPPEvidenceContainerSpecScopesSysAdmin` (`vppevidence_test.go`) beyond the TDD Plan minimum to cover newly extracted helpers and the live VPP v26.06 `Sessions > 0` finding.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | `nat44ConfigFromReply` initially treated `reply.Flags != 0` as NAT44-ED enabled | VPP v26.06 sets `NAT44_IS_ENDPOINT_DEPENDENT` in `nat44_show_running_config` even when disabled and zeroes `sessions` on disable; `reply.Sessions > 0` indicates enabled | Real-VPP `firewall-nat44` run returned `-126` (`UNSUPPORTED`) on static mapping add | Fixed in `ac44a20cdf`, recorded verified Fact row in `docs/architecture/firewall/fw-6-firewall-vpp.md`, added `TestNAT44ConfigFromReplyEnabledState` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Linux `output-interface` (`masquerade`/`snat`) and `input-interface` (`dnat`) translate on VPP in both directions | Done | `internal/plugins/firewall/vpp/nat_plan.go`, `planNAT`; `nat_linux.go`, `writeNAT` | Proved on real VPP v26.06 (`firewall-nat44`: `masquerade-reply`, `snat-reply`, `dnat-reply`, `router-reachable`) |
+| 2. Every other NAT form refused at commit with reason and fix | Done | `internal/plugins/firewall/vpp/nat_plan.go`, `planNAT`; `tree_check.go`, `verifyVPPNATTree`; `interface_roles.go`, `interfaceRoleUsages` | Proved by `TestNATPlanRefused`, `TestNATPlanRefusesEveryOtherMatch`, `test/parse/firewall-vpp-nat-exact.ci`, `test/plugin/vpp-interface-in-use.ci` |
+| 3. Ze marks NAT state inside VPP and deletes only what it marked | Done | `internal/plugins/firewall/vpp/nat_read_linux.go`, `readNATState`; `nat_linux.go`, `writeNATOwnershipRecords`, `removeDepartedNAT` | Proved by `TestApplyNATForeignState`, `TestApplyNATLeftoverRecords`, `TestApplyNATFlush`, `firewall-nat44` (`failed-apply`, `ze-restart`, `removed`) |
+| 4. Unchanged writes nothing, removed leaves nothing, failed restores prior VPP state, orderly stop flushes unless `flush-on-shutdown false` | Done | `internal/plugins/firewall/vpp/nat_linux.go`, `writeNAT`, `removeDepartedNAT`; `reconcile_linux.go`, `undoApply` | Proved by `TestApplyNATUnchangedWritesNothing`, `TestApplyNATFailureAtEachWrite`, `TestApplyNATFlush`, `firewall-nat44` (`recommit-keeps-session`, `ze-restart`, `removed`) |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestNATPlanAccepted`, `firewall-nat44` (`masquerade-reply`) | TCP/UDP/ICMP -> `203.0.113.1` after no-NAT control saw `10.44.1.2` |
+| AC-2 | Done | `TestNATPlanAccepted`, `firewall-nat44` (`snat-reply`) | TCP/UDP/ICMP -> `203.0.113.12`; router TCP -> `203.0.113.11` |
+| AC-3 | Done | `TestNATPlanAccepted`, `firewall-nat44` (`dnat-reply`) | `203.0.113.1:8443` -> `10.44.1.2:8080` after failing in control |
+| AC-4 | Done | `firewall-nat44` (`router-reachable`, `snat-reply`) | Default TTL & TTL 2 passed; TTL 1 dropped under NAT after passing in control |
+| AC-5 | Done | `TestApplyNATUnchangedWritesNothing`, `firewall-nat44` (`recommit-keeps-session`) | Open TCP session survived unchanged-NAT ACL recommit; zero NAT writes in unit test |
+| AC-6 | Done | `TestApplyNATReconcile`, `firewall-nat44` (`range-shrunk`) | `show nat44 addresses` exact `203.0.113.10-203.0.113.11`; new TCP -> `203.0.113.11` |
+| AC-7 | Done | `TestApplyNATReconcile` (`nat_reconcile_linux_test.go`) | Changed DNAT target deletes conflicting mapping in step 3a and adds updated mapping in step 6 |
+| AC-8 | Done | `TestApplyNATFlush`, `firewall-nat44` (`removed`) | Inside traffic arrived untranslated `10.44.1.2`; zero Ze NAT objects remain; NAT44 stays enabled |
+| AC-9 | Done | `TestApplyNATFailureAtEachWrite`, `TestApplyNATLostAnswer`, `firewall-nat44` (`failed-apply`) | Complete undo keeps prior state without `ErrRunningConfigLost`; failed undo joins both errors with `ErrRunningConfigLost` |
+| AC-10 | Done | `TestApplyNATUnchangedWritesNothing`, `TestApplyNATFlush`, `firewall-nat44` (`ze-restart`) | SIGTERM default flushed & restored; SIGTERM `flush-on-shutdown false` and SIGKILL preserved sessions with single listings |
+| AC-11 | Done | `TestApplyNATFlush`, `TestApplyNATReconcile` | Partial/empty restart config deletes only departed Ze objects and keeps foreign mappings |
+| AC-12 | Done | `firewall-nat44` (`vpp-restart`) | After VPP restart with no Ze commit, NAT44 reapplied and translated both in2out and DNAT |
+| AC-13 | Done | `TestApplyNATForeignState`, `firewall-nat44` (`failed-apply`) | Foreign pool/binding/feature/colliding mapping refused before any write with exact `vppctl` del command |
+| AC-14 | Done | `TestNATPlanRefused`, `test/parse/firewall-vpp-nat-exact.ci` | Refuses missing/wildcard/group OIF, second source NAT, mismatched/standalone DNAT |
+| AC-15 | Done | `TestNATPlanRefused`, `TestNATPlanRefusesEveryOtherMatch`, `test/parse/firewall-vpp-nat-exact.ci`, `test/parse/firewall-vpp-snat-source-match-refused.ci` | AST-exhaustive over all 29 `firewall.Match` types; all fixes use two-backend `kernelFix` |
+| AC-16 | Done | `TestNATPlanFilterChains`, `test/parse/firewall-vpp-nat-exact.ci` | Refuses arriving dst-match outside `prerouting` < `-100` and leaving src-match outside `postrouting` > `100` |
+| AC-17 | Done | `TestApplyNATPendingInterface`, `firewall-nat44` (`late-interface`) | Raises `doctor-firewall-vpp-nat-pending`; activates on late `gretun0` without second firewall commit |
+| AC-18 | Done | `TestInterfaceRoleUsagesNAT`, `test/plugin/vpp-interface-in-use.ci` | Refuses bond member conflict and interface deletion while referenced; accepts deleting both |
+| AC-19 | Done | `TestApplyWithoutNATPlugin` | Non-NAT firewall succeeds when `nat_plugin.so` is absent (`UnknownMsgError`) |
+| AC-20 | Done | `TestApplyNATAddressMoved`, `firewall-nat44` (`address-follow`) | Live move (`203.0.113.3`) and offline move (`203.0.113.4`) both translated with pool matching new IP |
+| AC-21 | Done | `TestApplyNATEntryDeleteAnswer`, `firewall-nat44` (`address-follow`) | `-6` re-dumps `nat44InterfaceAddrDump`; succeeds cleanly when entry gone, fails when still listed or unreadable |
+| AC-22 | Done | `TestApplyNATSwapSourceKind`, `firewall-nat44` (`snat-masquerade-swap`) | Swaps `203.0.113.4-203.0.113.5` <-> `masquerade` preserving open DNAT session |
+| AC-23 | Done | `TestApplyNATLeftoverRecords` | Unifies leftover pool records `A-B` and `A-C` and picks lowest free port in `1..65534` |
+| AC-24 | Done | `TestApplyNATStaleInterfaceRecord`, `TestApplyNATStaleRecordEventTrigger` | Retains outside record when interface deleted; deletes binding and record on next interface event |
+| AC-25 | Done | `TestApplyNATInterfaceRemade`, `firewall-nat44` (`interface-remade`) | Tunnel endpoint change without firewall edit reapplies NAT; TCP -> `198.51.100.1` |
+| AC-26 | Done | `TestApplyNATReapplyFails`, `TestReapplyBackendWithCauseReportsAndClearsDistinctFinding` | Raises `doctor-firewall-vpp-nat-reapply` (never plugin restart), retries every 30s, clears on next successful apply; VPP restart keeps `doctor-firewall-reapply` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestNATPlanAccepted` | Done | `internal/plugins/firewall/vpp/nat_plan_test.go`, `TestNATPlanAccepted` | PASS (Linux `-race`) |
+| `TestNATPlanRefused` | Done | `internal/plugins/firewall/vpp/nat_plan_test.go`, `TestNATPlanRefused` | PASS (Linux `-race`) |
+| `TestNATPlanRefusesEveryOtherMatch` | Done | `internal/plugins/firewall/vpp/nat_plan_test.go`, `TestNATPlanRefusesEveryOtherMatch` | PASS (Linux `-race`) |
+| `TestNATPlanFilterChains` | Done | `internal/plugins/firewall/vpp/nat_plan_test.go`, `TestNATPlanFilterChains` | PASS (Linux `-race`) |
+| `TestNATTreeCheckMasqueradeAddresses` | Done | `internal/plugins/firewall/vpp/nat_plan_test.go`, `TestNATTreeCheckMasqueradeAddresses` | PASS (Linux `-race`) |
+| `TestApplyNATUnchangedWritesNothing` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyNATUnchangedWritesNothing` | PASS (Linux `-race`) |
+| `TestApplyNATFlush` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyNATFlush` | PASS (Linux `-race`) |
+| `TestApplyNATReconcile` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyNATReconcile` | PASS (Linux `-race`) |
+| `TestApplyNATSwapSourceKind` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyNATSwapSourceKind` | PASS (Linux `-race`) |
+| `TestApplyNATLeftoverRecords` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyNATLeftoverRecords` | PASS (Linux `-race`) |
+| `TestApplyNATFailureAtEachWrite` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyNATFailureAtEachWrite` | PASS (Linux `-race`) |
+| `TestApplyNATLostAnswer` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyNATLostAnswer` | PASS (Linux `-race`) |
+| `TestApplyNATForeignState` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyNATForeignState` | PASS (Linux `-race`) |
+| `TestApplyNATStaleInterfaceRecord` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyNATStaleInterfaceRecord` | PASS (Linux `-race`) |
+| `TestApplyNATPendingInterface` | Done | `internal/plugins/firewall/vpp/nat_events_linux_test.go`, `TestApplyNATPendingInterface` | PASS (Linux `-race`) |
+| `TestApplyNATInterfaceRemade` | Done | `internal/plugins/firewall/vpp/nat_events_linux_test.go`, `TestApplyNATInterfaceRemade` | PASS (Linux `-race`) |
+| `TestApplyNATReapplyFails` | Done | `internal/plugins/firewall/vpp/nat_events_linux_test.go`, `TestApplyNATReapplyFails` | PASS (Linux `-race`) |
+| `TestApplyNATAddressMoved` | Done | `internal/plugins/firewall/vpp/nat_events_linux_test.go`, `TestApplyNATAddressMoved` | PASS (Linux `-race`) |
+| `TestApplyNATEntryDeleteAnswer` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyNATEntryDeleteAnswer` | PASS (Linux `-race`) |
+| `TestApplyWithoutNATPlugin` | Done | `internal/plugins/firewall/vpp/nat_reconcile_linux_test.go`, `TestApplyWithoutNATPlugin` | PASS (Linux `-race`) |
+| `TestInterfaceRoleUsagesNAT` | Done | `internal/plugins/firewall/vpp/nat_plan_test.go`, `TestInterfaceRoleUsagesNAT` | PASS (Linux `-race`) |
+| `TestBackendPluginAPIsAreDeclared` | Done | `internal/le/build/vpp/`, `TestBackendPluginAPIsAreDeclared` (existing) | Verifies all `firewall-nat` messages declared in `register_startup.go` |
+| `firewall-vpp-nat-exact` | Done | `test/parse/firewall-vpp-nat-exact.ci` | PASS (6.6s) |
+| `vpp-interface-in-use` | Done | `test/plugin/vpp-interface-in-use.ci` | PASS (21.5s, 19/19 steps) |
+| `firewall-nat44` | Done | `internal/le/test/deployment/vppevidencenat44.go`, `runFirewallNAT44` | PASS (14/14 checks on real VPP v26.06) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/firewall/vpp/{nat_plan,tree_check,interface_roles,register,register_doctor_codes,register_startup,verify,ops,reconcile_linux,backend_linux,nat_read_linux,nat_linux,nat_events_linux,binapi_imports}.go` + tests | Done | Under declared subsystem `internal/plugins/firewall/vpp` |
+| `internal/component/firewall/{reapply,reapply_test}.go` | Done | Under declared subsystem `internal/component/firewall` |
+| `internal/component/vpp/{interface_tag,interface_tag_test}.go` | Done | Under declared subsystem `internal/component/vpp` |
+| `internal/plugins/iface/vpp/kept.go` | Done | Under declared subsystem `internal/plugins/iface/vpp` |
+| `internal/le/test/deployment/{actions,vppevidence,vppevidence_test,vppevidencescenarios,vppevidencenat44,vppevidencenat44_events,vppevidencenat44_lifecycle,vppevidencenat44_probe_integration_linux_test}.go` | Done | Under declared subsystem `internal/le/test/deployment` |
+| `test/parse/firewall-vpp-nat-exact.ci`, `test/parse/firewall-vpp-snat-source-match-refused.ci`, `test/plugin/vpp-interface-in-use.ci` | Done | Functional and wiring tests |
+| `docs/{guide/firewall,guide/vpp,guide/dataplane-features,architecture/firewall/README,architecture/firewall/fw-6-firewall-vpp,architecture/testing/interop,architecture/doctor-and-health-checks,research/vpp-deployment-reference}.md`, `features/vpp-firewall-backend.md`, `internal/le/doc/yangcontract/dataplane_page.go` | Done | Planned docs & generated `dataplane-features.md` producer |
+
+### Audit Summary
+- **Total items:** 4 Task requirements, 26 Acceptance Criteria, 25 TDD Plan tests, 55 files across 16 `Spec-work:` commits
+- **Done:** All 4 Task requirements, all 26 ACs, all 25 TDD Plan tests, all 55 files
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (additional regression tests added as noted in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Linux `output-interface` (`masquerade`/`snat`) and `input-interface` (`dnat`) translate on VPP and replies translate back | Real-VPP deployment proof (`./le test deployment vpp scenario firewall-nat44` at `66e6c4bb70`) | PASS (14/14 checks, exit 0): `masquerade-reply` (TCP/UDP/ping -> `203.0.113.1` after untranslated `10.44.1.2` control), `snat-reply` (TCP/UDP/ping -> `203.0.113.12`, router TCP -> `203.0.113.11`), `dnat-reply` (`203.0.113.1:8443` -> `10.44.1.2:8080` after failing control), `router-reachable` (default TTL & TTL 2 pass; TTL 1 dropped under NAT after passing control) |
+| 2. Every other NAT form is refused at commit with its fix | Functional `.ci` + unit tests | `./le test bgp parse --pattern firewall-vpp-nat-exact` PASS (6.6s); `./le test bgp plugin --pattern vpp-interface-in-use` PASS (21.5s, 19/19 steps); `./le test unit pkg path ./internal/plugins/firewall/vpp/` PASS (8.076s, Linux `-race`, including AST-exhaustive `TestNATPlanRefusesEveryOtherMatch`) |
+| 3. Ze marks NAT state inside VPP, recognizes it after restart, and deletes only what it marked | Real-VPP deployment proof + realistic-fake unit tests | `firewall-nat44` checks `failed-apply` (foreign `203.0.113.12` refused reload keeping prior session & pool), `ze-restart` (`flush-on-shutdown false` and SIGKILL kept open sessions translating with single-listed VPP state), `removed` (zero Ze NAT objects left); unit tests `TestApplyNATForeignState`, `TestApplyNATLeftoverRecords`, `TestApplyNATStaleInterfaceRecord`, `TestApplyNATFlush` PASS |
+| 4. Unchanged config writes nothing, removed leaves nothing, failed restores VPP, orderly stop flushes unless `flush-on-shutdown false` | Real-VPP deployment proof + realistic-fake unit tests | `firewall-nat44` checks `recommit-keeps-session`, `range-shrunk`, `snat-masquerade-swap`, `ze-restart` (SIGTERM default flushed & restored; `flush-on-shutdown false` & SIGKILL preserved), `vpp-restart`, `late-interface`, `interface-remade`, `address-follow`, `removed`; unit tests `TestApplyNATUnchangedWritesNothing`, `TestApplyNATFailureAtEachWrite`, `TestApplyNATLostAnswer`, `TestApplyNATEntryDeleteAnswer` PASS |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | All 26 ACs and all 4 Task goals are implemented and verified | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vpp-nat44-pool-ownership-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md` |
+| `./le spec review check` | `review_gate: OK (45 code files, clean, hashes match tmp/review/vpp-nat44-pool-ownership-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, style+rules+spec-completeness (all 3 lenses inline in independent closure agent; `./le go style check` OK on all 16 product Go files, `./le repo check` 0 issues in spec files, `./le test weakened check base 33d2ffc9fc~1` 0 unexplained findings in spec files, `./le doc check all` 0 issues in spec files) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| - | none | Run 1 independent review found 0 BLOCKER and 0 ISSUE across all 55 files (45 code/test files + 10 doc/spec files); closure bookkeeping items (owned journal rows, sibling spec citers, news fragment, closure sections) completed in Commit A | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/firewall/vpp/{nat_plan,tree_check,interface_roles,register_doctor_codes,nat_read_linux,nat_linux,nat_events_linux,nat_plan_test,nat_fake_linux_test,nat_reconcile_linux_test,nat_events_linux_test}.go` | Yes | All 11 files verified on HEAD via `git log --grep="Spec-work: vpp-nat44-pool-ownership" --name-only` and `read_file` |
+| `internal/component/vpp/{interface_tag,interface_tag_test}.go`, `internal/component/firewall/{reapply,reapply_test}.go`, `internal/plugins/iface/vpp/kept.go` | Yes | Verified on HEAD via `read_file` and `./le go style check` (`16 Go file(s): OK`) |
+| `internal/le/test/deployment/{vppevidencenat44,vppevidencenat44_events,vppevidencenat44_lifecycle,vppevidencenat44_probe_integration_linux_test}.go` | Yes | Verified on HEAD via `read_file` and `TestVPP` PASS |
+| `test/parse/firewall-vpp-nat-exact.ci`, `test/parse/firewall-vpp-snat-source-match-refused.ci`, `test/plugin/vpp-interface-in-use.ci` | Yes | Verified via `read_file` and green `.ci` runs |
+| `website/changes/fragments/vpp-nat44-pool-ownership.md` | Yes | Created in Commit A with required front matter (`spec`, `topic`, `feature`, `pages`, `compare`, `checked`) and 6 headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-8, AC-10, AC-12, AC-17, AC-20..AC-22, AC-25 | Real-VPP translation, router reachability, recommit, shrink, failed apply, swap, restarts, late/remade interface, address-follow, removal | `./le test deployment vpp scenario firewall-nat44` at `66e6c4bb70`: PASS (14/14 checks, exit 0) |
+| AC-9, AC-11, AC-13, AC-19, AC-23, AC-24, AC-26 | Partial-write undo, lost answers, foreign-state refusal, absent plugin skip, leftover record unification, stale outside record cleanup, 30s retry & distinct doctor finding | `./le test unit pkg path ./internal/plugins/firewall/vpp/` (Linux `-race`, PASS 8.076s) and `./internal/component/firewall/` (`-race`, PASS) |
+| AC-14..AC-16 | Exact commit refusals for all unsupported NAT forms, all 29 `firewall.Match` types, masquerade multi-IP tree check, and filter chains beside NAT | `./le test bgp parse --pattern firewall-vpp-nat-exact` PASS (6.6s) + `TestNATPlanRefused` / `TestNATPlanRefusesEveryOtherMatch` / `TestNATPlanFilterChains` / `TestNATTreeCheckMasqueradeAddresses` |
+| AC-18 | Outside interface registered as `RoleFeature`; bond conflict & referenced deletion refused | `./le test bgp plugin --pattern vpp-interface-in-use` PASS (21.5s, 19/19 steps) + `TestInterfaceRoleUsagesNAT` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Daemon start with `masquerade` and outside interface | `./le test deployment vpp scenario firewall-nat44` (`masquerade-reply`) | Yes -- verified real VPP v26.06 PASS |
+| `ze config validate` with each refused NAT form & multi-IP `masquerade` | `test/parse/firewall-vpp-nat-exact.ci` | Yes -- read file (`ze config validate`), PASS (6.6s) |
+| `ze config validate` bond conflict & SSH editor delete of NAT outside interface | `test/plugin/vpp-interface-in-use.ci` | Yes -- read AC-18 cases and seq 11-12, PASS (21.5s) |
+| SIGTERM / SIGKILL / restart flush and adoption | `./le test deployment vpp scenario firewall-nat44` (`ze-restart`) | Yes -- read `checkNAT44ZeRestart`, PASS |
+| Tunnel endpoint change without firewall edit | `./le test deployment vpp scenario firewall-nat44` (`interface-remade`) | Yes -- read `checkNAT44InterfaceRemade`, PASS |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1..A-8, A-10..A-24 | confirmed | Verified against VPP v26.06 source & four real-VPP probes (2026-12-24, recorded in `fw-6-firewall-vpp.md` `## Facts`) and re-confirmed end-to-end by `firewall-nat44` (14/14 checks PASS at `66e6c4bb70`) |
+| A-9 | confirmed | Source audit (2026-12-25): `internal/plugins/networkinstance/dataplane.go` restricts `network/instance` to `kernel`; `internal/plugins/iface/vpp/fib_instance.go` `refuseNamedInstance` refuses named instances on VPP |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `features/vpp-firewall-backend.md`, `docs/guide/firewall.md`, `docs/guide/vpp.md`, `docs/guide/dataplane-features.md` | Read against `nat_plan.go`, `tree_check.go`, `interface_roles.go`, `nat_read_linux.go`, `nat_linux.go`, `nat_events_linux.go`, `register_doctor_codes.go`, `reapply.go`; all source anchors resolve in `./le doc check all` | Yes |
+| `docs/architecture/firewall/{README,fw-6-firewall-vpp}.md`, `docs/architecture/{testing/interop,doctor-and-health-checks}.md`, `docs/research/vpp-deployment-reference.md` | Read in full / diff (`99ab601e11`, `ac44a20cdf`); `fw-6-firewall-vpp.md` Facts include 2026-12-26 `nat44_show_running_config` row | Yes |
+| `website/labs/index.html`, `website/labs/vpp-dataplane/index.html`, comparison pages (`docs/comparison.md`, `website/compare/{bgp,nos}.md`) | Read both lab pages (still accurate, listed in fragment `checked`); `grep -ril "masquerade\|nat44"` confirmed no VPP NAT comparison claims | Yes |
+| Owned journal rows & sibling spec citers | Closed 2026-11-08 rows in `rollback-forgets-partial-apply.md` and `apply-re-adds-what-the-data-plane-already-holds.md` (`./le spec journal check` valid); cleared citers in `spec-firewall-vpp-apply-before-connect.md` and `spec-ipsec-vpp-policy-interface.md` | Yes |
