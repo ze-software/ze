@@ -4,13 +4,14 @@
 // Related: vppevidencefirewallwait_probe_integration_linux_test.go -- Linux continuous sender/receiver/BGP/WG probe
 // Related: vppevidencefirewallwait_pppoe_rate_probe_integration_linux_test.go -- Linux PPPoE and rate-limit probe
 //
-// firewall-links-wait proves all eleven rows of "Proof on a real VPP" from
-// spec-firewall-vpp-apply-before-connect.md against a real VPP v26.06 daemon:
+// firewall-links-wait proves the non-PPPoE rows of "Proof on a real VPP" from
+// spec-firewall-vpp-apply-before-connect against a real VPP v26.06 daemon:
 // control, boot (+ SNAT), AC-2 enable/add firewall, AC-3 third link (+ SNAT),
 // AC-4 concurrent FlowSpec churn, AC-5 VPP SIGKILL, AC-18 tunnels (IPIP, GRE,
 // WireGuard), AC-9 external VPP (same PID, remove limit-rate and remove
-// firewall), A-5 IPv4+IPv6 BGP on a newly added link, and AC-15/R-7 PPPoE
-// (1 subscriber and 100 concurrent subscribers).
+// firewall), A-5 IPv4+IPv6 BGP on a newly added link, and AC-20 OSPF refusal.
+// Row 10 (AC-15/R-7 PPPoE, 1 and 100 concurrent subscribers) runs in the
+// opt-in firewall-links-wait-pppoe scenario.
 package testdeployment
 
 import (

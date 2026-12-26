@@ -435,7 +435,7 @@ pass succeeds with no link-raise error.
 <!-- source: internal/plugins/firewall/vpp/restored_linux.go -- restoredFollower, followRestoredInterfaces, newRestoredFollower, reapplyRetryInterval, forgetRestartedProcess -->
 <!-- source: internal/plugins/firewall/vpp/link_hold_linux.go -- OnLinkHoldApplyOutcome, WaitingLinkNames, IsLinkHoldDisconnected -->
 <!-- source: internal/component/firewall/reapply.go -- IsMissingAnswer, ReapplyBackend, raiseReapplyFailure -->
-<!-- source: internal/component/firewall/reconcile_pass.go -- reportLinkHoldOutcome, recordReapplyReport, reportLateRefusal -->
+<!-- source: internal/component/firewall/reconcile_pass.go -- reportLinkHoldOutcome, recordPassReports, reportLateRefusal -->
 <!-- test: internal/plugins/firewall/vpp/restored_linux_test.go TestApplyAfterAVPPRestartCreatesAndBindsAgain, TestReapplyTriesAgainAfterNoAnswer -->
 <!-- test: internal/component/firewall/not_ready_test.go TestMissingAnswerIsNotTheFallbackTest, TestReapplyFindingFromAnyPassWhileLinksWait -->
 

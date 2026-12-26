@@ -100,7 +100,7 @@ start, the [plugin startup policy](../../internal/component/plugin/server/startu
 handles the failure. SSH adds no separate check.
 
 See [hub startup](../../docs/architecture/hub-architecture.md#management-before-routing)
-and [VPP firewall readiness](../post-release/features/spec-firewall-vpp-apply-before-connect.md#owner-decisions-2026-11-24).
+and [VPP firewall readiness](../../docs/architecture/firewall/fw-6-firewall-vpp.md#links-wait-for-their-acls).
 
 ## Stagger routing starts, 2026-12-13
 

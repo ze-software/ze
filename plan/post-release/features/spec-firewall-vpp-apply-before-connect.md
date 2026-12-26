@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | blocked |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | vpp |
@@ -741,12 +741,12 @@ that waited before, and publishes `interface/up` for one that went up in between
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | At boot VPP is connected before the interface stage and the firewall stage | Read: `vppLifecycle.Start` waits for readiness, `joinStartupInitialization` joins it, and both plugins are ordered after `vpp` | The queue and the signal still apply the firewall, and the links wait longer | The boot test on real VPP | unvalidated |
+| A-1 | At boot VPP is connected before the interface stage and the firewall stage | Read: `vppLifecycle.Start` waits for readiness, `joinStartupInitialization` joins it, and both plugins are ordered after `vpp` | The queue and the signal still apply the firewall, and the links wait longer | Confirmed by `test/vpp/vpp-firewall-links-wait-boot.ci` (PASS in `./le test functional vpp` at `56b26eed86`) and real-VPP v26.06 `firewall-links-wait` Boot (`denied=0 permitted=85`) and Boot+SNAT (`denied=0 permitted=1534`) | confirmed |
 | A-2 | VPP leaves a new interface down until it is asked: a TAP, a loopback and a VLAN. A PPPoE session is the known exception, and `openWithOps` sets it down before the client learns its session number | VPP default, and the reason `SetAdminUp` exists | A link is up before Ze can hold it | Measured with `fwprobe.sh` on VPP v26.06, 2026-12-24: a new TAP, VLAN and loopback are down. 0 of 1046 packets cross the TAP, and 0 of 2348 the VLAN under a parent that is up. VPP refuses to set a VLAN up while its parent is down. Control: packets cross when each is up. `docs/research/vpp-deployment-reference.md`, "Facts", 2026-12-24: the row on a sub-interface refused up while its parent is down, and the row on a new PPPoE session that VPP sets up | confirmed |
 | A-3 | VPP accepts an ACL binding on an interface that is down, and the ACL filters from the first packet after the link goes up | `acl_interface_set_inout_acl_list` in `src/plugins/acl/acl.c` reads no link state (v26.06) | The order of the design is impossible | Measured with `fwprobe.sh` on VPP v26.06, 2026-12-24: VPP binds the ACL to the link that is down, and 0 of 1440 packets cross. After the link goes up, 1107 permitted and 0 denied packets cross. Control: 2969 packets of the denied kind cross a link without the ACL. `docs/research/vpp-deployment-reference.md`, "Facts", 2026-12-24: the row on an ACL bound to an interface that is down | confirmed |
 | A-4 | Making the LCP pair does not set a VPP link up that is down, not for a moment, and leaves the Linux TAP down. Nothing in Ze sets that TAP up | `lcp_itf_pair_create` copies the state of the link to the TAP. But VPP makes the TAP up first (`src/plugins/tap/tap.c`), and `lcp_router_link_add` sets the VPP link up when Linux reports the TAP up. `lcp_router_lip_ts_check` compares the time at which VPP read that report, so a report from before the pair can count | The link is up for a moment past the hold. Then a link that gets a pair is treated as a waiting tunnel: the deny ACL is bound before the pair is made | Measured with `fwprobe.sh` on VPP v26.06, 2026-12-24, with `lcp-sync` on: ten pairs made, no link went up, not for a moment, 0 packets crossed, and every Linux TAP was down. The TAP follows a link that goes up. A TAP set up by hand in Linux sets its VPP link up (Known Limitations). AC-5 reads both states again with Ze. `docs/research/vpp-deployment-reference.md`, "Facts", 2026-12-24: the row on `lcp-sync` and the TAP of a pair | confirmed |
-| A-5 | A binder in the same commit accepts an address on a link that is still down | Read: the commit waits for the event `addr-added`. `emitAddress` in `internal/plugins/iface/vpp/monitor.go` publishes it when VPP answers that it has the address, and looks at no link state. So the commit does not wait for the link. What is left is the Linux side: binding a socket to the address while the TAP is down, where IPv6 duplicate detection has not run yet | A BGP session of the same commit fails to bind, and comes up at its next try after the link is up | The lab part "Commit that adds a link and, on it, an IPv4 and an IPv6 BGP session" | unvalidated |
-| A-6 | The interface part of a commit runs before the firewall part | `docs/architecture/config/apply-ordering.md`, "Management and routing" | The links wait for the signal at the end of the commit. They are never up early | The commit test with the stub, on the order of the requests | unvalidated |
+| A-5 | A binder in the same commit accepts an address on a link that is still down | Read: the commit waits for the event `addr-added`. `emitAddress` in `internal/plugins/iface/vpp/monitor.go` publishes it when VPP answers that it has the address, and looks at no link state. So the commit does not wait for the link. What is left is the Linux side: binding a socket to the address while the TAP is down, where IPv6 duplicate detection has not run yet | A BGP session of the same commit fails to bind, and comes up at its next try after the link is up | Confirmed on real VPP v26.06 in `firewall-links-wait` Row 8 (`56b26eed86`): commit adding `in3` + IPv4/IPv6 BGP peers succeeded while `in3` was down, and both `bgp4` (IPv4) and `bgp6` (IPv6) reached `Established` once `in3` went up | confirmed |
+| A-6 | The interface part of a commit runs before the firewall part | `docs/architecture/config/apply-ordering.md`, "Management and routing" | The links wait for the signal at the end of the commit. They are never up early | Confirmed by `test/vpp/vpp-firewall-links-wait-commit.ci` (PASS at `56b26eed86`), `TestOpenCommitEndsForTheHold` (`internal/component/iface/restored_test.go`), and real-VPP v26.06 `firewall-links-wait` Row 3/Row 4 (`denied=0`, FlowSpec pass observed between interface and firewall commit parts) | confirmed |
 | A-7 | VPP sends an event without the up flag when an interface is created, so the monitor must stay silent for a link that waits | `sw_interface_add_del_function` in `src/vnet/interface_api.c` (v26.06) signals each creation, and `send_sw_interface_event` sets no flag for it. The comment on `emitCreated` in `internal/plugins/iface/vpp/monitor.go` says the opposite, and phase 2 corrects it. The function stays | If no event comes, nothing would be published anyway, and the guard in the monitor is not written | Measured with `fwprobe.sh` on VPP v26.06, 2026-12-24: the creation of a loopback sends 1 event without the up flag. Control: setting it up sends one with the flag. The guard in the monitor is needed. `docs/research/vpp-deployment-reference.md`, "Facts", 2026-12-24: the row on `sw_interface_event` at a creation | confirmed |
 | A-8 | A VPP tunnel that is down passes the packets it receives, and a deny ACL on it stops them | No read of the admin state was found in `src/vnet/ipip/node.c` and `src/plugins/pppoe/pppoe_decap.c` (v26.06) | If a tunnel that is down passes nothing, the deny ACL is not built. If the ACL does not stop the packets, the tunnel gets its address only when it is released, and phase 3 settles what a commit then answers | Measured with `fwprobe.sh` on VPP v26.06, 2026-12-24: 776 packets cross an IPIP tunnel that is down, and 0 with the deny ACL. Control: they cross again when it is up without the ACL. The deny ACL is needed. GRE, WireGuard and a PPPoE session were not measured: AC-18 and AC-15 test them in the lab. `docs/research/vpp-deployment-reference.md`, "Facts", 2026-12-24: the row on an IPIP tunnel that is down, and the row on the PPPoE decapsulation, which was read and not measured | confirmed |
 
@@ -827,39 +827,39 @@ that waited before, and publishes `interface/up` for one that went up in between
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestLinkHoldKeepsAnUnfilteredLinkDown` | `internal/component/vpp/link_hold_test.go` | The table of events of the hold | |
-| `TestLinkHoldForgetsAReusedIndex` | `internal/component/vpp/link_hold_test.go` | AC-11, with a create and a delete between the ticket and the mark | |
-| `TestLinkHoldOfAnotherProcess` | `internal/component/vpp/link_hold_test.go` | Marks and waiting links end with the process, and with one that cannot be told apart. They stay when the same process connects again. `DataplaneRestarted` gives the same answer each time | |
-| `TestLinkHoldOutlivesItsManager` | `internal/component/vpp/link_hold_test.go` | AC-9: a commit replaces the manager over the same process, with the hold on before and after, turned off, and turned on | |
-| `TestHoldTurnedOffReleasesTheWaitingLinks` | `internal/component/iface/restored_test.go` | AC-9 (b): the release comes after the interface pass and the commit, a commit that is undone releases nothing, and a release with no answer is tried again | |
-| `TestRaiseUsesTheConnectionOfTheMoment` | `internal/plugins/iface/vpp/link_hold_test.go`, `internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go` | A link and a session made over one connection are raised over the next one | |
-| `TestDenyACLGoesWithTheFirewall` | `internal/plugins/firewall/vpp/link_hold_linux_test.go` | AC-9 (b): removed with no firewall plugin running, before the raise. One left by an earlier Ze goes too. The operator's other ACLs stay | |
-| `TestDenyACLAndAPassShareOneLock` | `internal/plugins/firewall/vpp/link_hold_linux_test.go` | A bind between the read and the write of a pass is not lost, and the reverse | |
-| `TestReapplyTriesAgainAfterNoAnswer` | `internal/plugins/firewall/vpp/restored_linux_test.go` | AC-21, with a clock the test drives. A further try, and a finding that says "no answer", after a missing answer from: an ACL request, a raise, a NAT request, the removal of the replaced rules, and the undo, both after a refused request and after an unanswered one. The same after a pass of another owner. No further try after an answered refusal, with no waiting link, with only links of an open commit, with no connection, after a socket that broke during the pass, and after the stop of the worker | |
-| `TestUnansweredRaiseIsAMissingAnswer` | `internal/plugins/iface/vpp/link_hold_test.go`, `internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go`, `internal/plugins/firewall/vpp/link_hold_linux_test.go` | AC-20 and AC-21, third runs, with the real errors of both owners: a GoVPP channel that runs out its reply time, and a stream that stays silent until its deadline, at a gate and at the request to go up. Both reach the retry as `firewall.ErrKernelTimeout`. A refusal by VPP and a broken connection each keep their own form | |
-| `TestLinksOfAnOpenCommitWait` | `internal/component/vpp/link_hold_test.go`, `internal/component/firewall/not_ready_test.go` | AC-4: each row of the table under "Links of an open commit". Between the interface part and the firewall part a pass of another owner succeeds, is refused, and gets no answer: no mark, no raise and no event for the link | |
-| `TestOpenCommitEndsForTheHold` | `internal/component/iface/restored_test.go` | The hold hears the end of a commit that is accepted, one that is undone, and one with no firewall part, and the signal comes after it | |
-| `TestMissingAnswerIsNotTheFallbackTest` | `internal/component/firewall/not_ready_test.go` | The two tests give their own answers for an error that wraps both `sdk.ErrRunningConfigLost` and a missing answer: `refusedTables` still says "refused", and the test of the retry says "no answer". When the fallback then succeeds, the late refusal gives the missing answer as its reason | |
-| `TestSetAdminUpWaitsForTheFilter` | `internal/plugins/iface/vpp/link_hold_test.go` | No request leaves while the link waits; a set down cancels it | |
-| `TestEveryCreateDropsTheMark` | `internal/plugins/iface/vpp/link_hold_test.go` | Each kind of interface Ze makes | |
-| `TestApplyMarksOnlyWhatItBound` | `internal/plugins/firewall/vpp/link_hold_linux_test.go` | A failure in each step marks nothing | |
-| `TestApplyWithoutVPPAnswersAtOnce` | `internal/plugins/firewall/vpp/link_hold_linux_test.go` | AC-6, no wait | |
-| `TestNotReadyBackendQueuesTheTables` | `internal/component/firewall/not_ready_test.go` | Registry, snapshot, finding, and the undo of a queued commit | |
-| `TestLinksWaitForTheConfiguredTables` | `internal/component/firewall/not_ready_test.go` | AC-10, each of its cases | |
-| `TestFirstConnectionTellsTheFollowers` | `internal/component/iface/restored_test.go` | AC-12, with and without an owed apply | |
-| `TestWaitingLinksSignalAtTheEndOfTheCommit` | `internal/component/iface/restored_test.go` | No signal while a commit is open | |
-| `TestStaticSkippedRouteGoesInAtTheFirstConnection` | `internal/plugins/static/restored_test.go` | AC-12 for static | |
-| `TestTrafficWithoutVPPIsRecorded` | `internal/component/traffic/reapply_test.go` | AC-13 | |
-| `TestLateRefusalReleasesWithThePreviousFirewall` | `internal/component/firewall/not_ready_test.go` | AC-8, each row of the table under "When VPP refuses a queued commit later", with the text of the finding | |
-| `TestFlushDropsEveryMark` | `internal/component/firewall/not_ready_test.go` | AC-16: no release by the flush, nor by a pass of another owner before the engine registered its configuration again | |
-| `TestLinkHoldRaisesAParentFirst` | `internal/component/vpp/link_hold_test.go` | AC-17, with a refused parent, a refused VLAN and a retry | |
-| `TestRaiseRunsOutsideTheLockOfTheHold` | `internal/component/vpp/link_hold_test.go` | R-3, with a session that closes during the raise | |
-| `TestSessionWaitsForItsFilter` | `internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go` | AC-15: no request to set the session up and no open gate before the mark; a closed session is not raised; a reused index waits | |
-| `TestWaitingTunnelKeepsTheDenyACL` | `internal/plugins/firewall/vpp/link_hold_linux_test.go` | AC-18: before the first address, through a flush and a pass of another owner, and gone at the release | |
-| `TestQueuedTextsNameTheReason` | one test in the package of each reader named under Current Behavior | AC-19 | |
-| `TestMonitorIsSilentForAWaitingLink` | `internal/plugins/iface/vpp/link_hold_test.go` | AC-20, first and third run: each moment of the table under "What the interface monitor says" that publishes nothing, with several unanswered passes and raises in a row | |
-| `TestLinkLeftDownIsPublishedDown` | `internal/plugins/iface/vpp/link_hold_test.go` | AC-20, second run: one "down" for a refusal and for a refused raise, also when several passes are refused, and when the refusal follows an unanswered pass. "Up" at a later pass | |
-| `TestMonitorThatStartsReadsTheWaitingLinks` | `internal/plugins/iface/vpp/link_hold_test.go` | A link that went up while no monitor listened gets its "up" | |
+| `TestLinkHoldKeepsAnUnfilteredLinkDown` | `internal/component/vpp/link_hold_test.go` | The table of events of the hold | Passed (Linux -race) |
+| `TestLinkHoldForgetsAReusedIndex` | `internal/component/vpp/link_hold_test.go` | AC-11, with a create and a delete between the ticket and the mark | Passed (Linux -race) |
+| `TestLinkHoldOfAnotherProcess` | `internal/component/vpp/link_hold_test.go` | Marks and waiting links end with the process, and with one that cannot be told apart. They stay when the same process connects again. `DataplaneRestarted` gives the same answer each time | Passed (Linux -race) |
+| `TestLinkHoldOutlivesItsManager` | `internal/component/vpp/link_hold_test.go` | AC-9: a commit replaces the manager over the same process, with the hold on before and after, turned off, and turned on | Passed (Linux -race) |
+| `TestHoldTurnedOffReleasesTheWaitingLinks` | `internal/component/iface/restored_test.go` | AC-9 (b): the release comes after the interface pass and the commit, a commit that is undone releases nothing, and a release with no answer is tried again | Passed (Linux -race) |
+| `TestRaiseUsesTheConnectionOfTheMoment` | `internal/plugins/iface/vpp/link_hold_test.go`, `internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go` | A link and a session made over one connection are raised over the next one | Passed (Linux -race) |
+| `TestDenyACLGoesWithTheFirewall` | `internal/plugins/firewall/vpp/link_hold_linux_test.go` | AC-9 (b): removed with no firewall plugin running, before the raise. One left by an earlier Ze goes too. The operator's other ACLs stay | Passed (Linux -race) |
+| `TestDenyACLAndAPassShareOneLock` | `internal/plugins/firewall/vpp/link_hold_linux_test.go` | A bind between the read and the write of a pass is not lost, and the reverse | Passed (Linux -race) |
+| `TestReapplyTriesAgainAfterNoAnswer` | `internal/plugins/firewall/vpp/restored_linux_test.go` | AC-21, with a clock the test drives. A further try, and a finding that says "no answer", after a missing answer from: an ACL request, a raise, a NAT request, the removal of the replaced rules, and the undo, both after a refused request and after an unanswered one. The same after a pass of another owner. No further try after an answered refusal, with no waiting link, with only links of an open commit, with no connection, after a socket that broke during the pass, and after the stop of the worker | Passed (Linux -race) |
+| `TestUnansweredRaiseIsAMissingAnswer` | `internal/plugins/iface/vpp/link_hold_test.go`, `internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go`, `internal/plugins/firewall/vpp/link_hold_linux_test.go` | AC-20 and AC-21, third runs, with the real errors of both owners: a GoVPP channel that runs out its reply time, and a stream that stays silent until its deadline, at a gate and at the request to go up. Both reach the retry as `firewall.ErrKernelTimeout`. A refusal by VPP and a broken connection each keep their own form | Passed (Linux -race) |
+| `TestLinksOfAnOpenCommitWait` | `internal/component/vpp/link_hold_test.go`, `internal/component/firewall/not_ready_test.go` | AC-4: each row of the table under "Links of an open commit". Between the interface part and the firewall part a pass of another owner succeeds, is refused, and gets no answer: no mark, no raise and no event for the link | Passed (Linux -race) |
+| `TestOpenCommitEndsForTheHold` | `internal/component/iface/restored_test.go` | The hold hears the end of a commit that is accepted, one that is undone, and one with no firewall part, and the signal comes after it | Passed (Linux -race) |
+| `TestMissingAnswerIsNotTheFallbackTest` | `internal/component/firewall/not_ready_test.go` | The two tests give their own answers for an error that wraps both `sdk.ErrRunningConfigLost` and a missing answer: `refusedTables` still says "refused", and the test of the retry says "no answer". When the fallback then succeeds, the late refusal gives the missing answer as its reason | Passed (Linux -race) |
+| `TestSetAdminUpWaitsForTheFilter` | `internal/plugins/iface/vpp/link_hold_test.go` | No request leaves while the link waits; a set down cancels it | Passed (Linux -race) |
+| `TestEveryCreateDropsTheMark` | `internal/plugins/iface/vpp/link_hold_test.go` | Each kind of interface Ze makes | Passed (Linux -race) |
+| `TestApplyMarksOnlyWhatItBound` | `internal/plugins/firewall/vpp/link_hold_linux_test.go` | A failure in each step marks nothing | Passed (Linux -race) |
+| `TestApplyWithoutVPPAnswersAtOnce` | `internal/plugins/firewall/vpp/link_hold_linux_test.go` | AC-6, no wait | Passed (Linux -race) |
+| `TestNotReadyBackendQueuesTheTables` | `internal/component/firewall/not_ready_test.go` | Registry, snapshot, finding, and the undo of a queued commit | Passed (Linux -race) |
+| `TestLinksWaitForTheConfiguredTables` | `internal/component/firewall/not_ready_test.go` | AC-10, each of its cases | Passed (Linux -race) |
+| `TestFirstConnectionTellsTheFollowers` | `internal/component/iface/restored_test.go` | AC-12, with and without an owed apply | Passed (Linux -race) |
+| `TestWaitingLinksSignalAtTheEndOfTheCommit` | `internal/component/iface/restored_test.go` | No signal while a commit is open | Passed (Linux -race) |
+| `TestStaticSkippedRouteGoesInAtTheFirstConnection` | `internal/plugins/static/restored_test.go` | AC-12 for static | Passed (Linux -race) |
+| `TestTrafficWithoutVPPIsRecorded` | `internal/component/traffic/reapply_test.go` | AC-13 | Passed (Linux -race) |
+| `TestLateRefusalReleasesWithThePreviousFirewall` | `internal/component/firewall/not_ready_test.go` | AC-8, each row of the table under "When VPP refuses a queued commit later", with the text of the finding | Passed (Linux -race) |
+| `TestFlushDropsEveryMark` | `internal/component/firewall/not_ready_test.go` | AC-16: no release by the flush, nor by a pass of another owner before the engine registered its configuration again | Passed (Linux -race) |
+| `TestLinkHoldRaisesAParentFirst` | `internal/component/vpp/link_hold_test.go` | AC-17, with a refused parent, a refused VLAN and a retry | Passed (Linux -race) |
+| `TestRaiseRunsOutsideTheLockOfTheHold` | `internal/component/vpp/link_hold_test.go` | R-3, with a session that closes during the raise | Passed (Linux -race) |
+| `TestSessionWaitsForItsFilter` | `internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go` | AC-15: no request to set the session up and no open gate before the mark; a closed session is not raised; a reused index waits | Passed (Linux -race) |
+| `TestWaitingTunnelKeepsTheDenyACL` | `internal/plugins/firewall/vpp/link_hold_linux_test.go` | AC-18: before the first address, through a flush and a pass of another owner, and gone at the release | Passed (Linux -race) |
+| `TestQueuedTextsNameTheReason` | one test in the package of each reader named under Current Behavior | AC-19 | Passed (Linux -race) |
+| `TestMonitorIsSilentForAWaitingLink` | `internal/plugins/iface/vpp/link_hold_test.go` | AC-20, first and third run: each moment of the table under "What the interface monitor says" that publishes nothing, with several unanswered passes and raises in a row | Passed (Linux -race) |
+| `TestLinkLeftDownIsPublishedDown` | `internal/plugins/iface/vpp/link_hold_test.go` | AC-20, second run: one "down" for a refusal and for a refused raise, also when several passes are refused, and when the refusal follows an unanswered pass. "Up" at a later pass | Passed (Linux -race) |
+| `TestMonitorThatStartsReadsTheWaitingLinks` | `internal/plugins/iface/vpp/link_hold_test.go` | A link that went up while no monitor listened gets its "up" | Passed (Linux -race) |
 
 ### Boundary Tests (numeric inputs)
 N-A: the change takes no numeric input. The 30 s wait is a constant.
@@ -867,15 +867,15 @@ N-A: the change takes no numeric input. The 30 s wait is a constant.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `vpp-firewall-links-wait-boot` | `test/vpp/vpp-firewall-links-wait-boot.ci` | Boot. In the log of the stub, each request to set a link up follows the ACL binding of the same interface | |
-| `vpp-firewall-links-wait-commit` | `test/vpp/vpp-firewall-links-wait-commit.ci` | AC-3 and AC-4, by the order and the content of the requests | |
-| `vpp-firewall-links-wait-restart` | `test/vpp/vpp-firewall-links-wait-restart.ci` | The stub is killed and started again | |
-| `vpp-firewall-pending` | `test/vpp/vpp-firewall-pending.ci` | The stub is gone, a commit adds a rule, the doctor shows it as pending, the stub is back and has the rule | |
-| `vpp-firewall-none-no-wait` | `test/vpp/vpp-firewall-none-no-wait.ci` | AC-9: with no firewall, links go up in the interface pass | |
-| `vpp-firewall-late-refusal` | `test/vpp/vpp-firewall-late-refusal.ci` | AC-8: the stub is gone, a commit adds a rule, the stub is back and refuses it. The links go up with the previous ACLs, and the doctor shows the refusal | |
-| `vpp-firewall-links-wait-plugin-restart` | `test/vpp/vpp-firewall-links-wait-plugin-restart.ci` | AC-16, by the order of the requests | |
-| `vpp-firewall-external-commits` | `test/vpp/vpp-firewall-external-commits.ci` | AC-9 with `vpp external true`: the stub runs through both commits. Links wait because the apply failed. The log shows the raise after each commit, and the deny ACL gone before the raise of the tunnel in (b) | |
-| `vpp-firewall-one-unanswered` | `test/vpp/vpp-firewall-one-unanswered.ci` | AC-20 and AC-21: the stub restarts and leaves one ACL request unanswered. A plugin that subscribes to the interface events sees no `interface/down` from the restart until the links are up. The doctor shows the finding with "no answer". Then the links go up with no command. In a second run the stub refuses the ACL request each time: the plugin sees one `interface/down`, after the refusal, and the log of the stub shows no further try | |
+| `vpp-firewall-links-wait-boot` | `test/vpp/vpp-firewall-links-wait-boot.ci` | Boot. In the log of the stub, each request to set a link up follows the ACL binding of the same interface | Passed (`./le test functional vpp`) |
+| `vpp-firewall-links-wait-commit` | `test/vpp/vpp-firewall-links-wait-commit.ci` | AC-3 and AC-4, by the order and the content of the requests | Passed (`./le test functional vpp`) |
+| `vpp-firewall-links-wait-restart` | `test/vpp/vpp-firewall-links-wait-restart.ci` | The stub is killed and started again | Passed (`./le test functional vpp`) |
+| `vpp-firewall-pending` | `test/vpp/vpp-firewall-pending.ci` | The stub is gone, a commit adds a rule, the doctor shows it as pending, the stub is back and has the rule | Passed (`./le test functional vpp`) |
+| `vpp-firewall-none-no-wait` | `test/vpp/vpp-firewall-none-no-wait.ci` | AC-9: with no firewall, links go up in the interface pass | Passed (`./le test functional vpp`) |
+| `vpp-firewall-late-refusal` | `test/vpp/vpp-firewall-late-refusal.ci` | AC-8: the stub is gone, a commit adds a rule, the stub is back and refuses it. The links go up with the previous ACLs, and the doctor shows the refusal | Passed (`./le test functional vpp`) |
+| `vpp-firewall-links-wait-plugin-restart` | `test/vpp/vpp-firewall-links-wait-plugin-restart.ci` | AC-16, by the order of the requests | Passed (`./le test functional vpp`) |
+| `vpp-firewall-external-commits` | `test/vpp/vpp-firewall-external-commits.ci` | AC-9 with `vpp external true`: the stub runs through both commits. Links wait because the apply failed. The log shows the raise after each commit, and the deny ACL gone before the raise of the tunnel in (b) | Passed (`./le test functional vpp`) |
+| `vpp-firewall-one-unanswered` | `test/vpp/vpp-firewall-one-unanswered.ci` | AC-20 and AC-21: the stub restarts and leaves one ACL request unanswered. A plugin that subscribes to the interface events sees no `interface/down` from the restart until the links are up. The doctor shows the finding with "no answer". Then the links go up with no command. In a second run the stub refuses the ACL request each time: the plugin sees one `interface/down`, after the refusal, and the log of the stub shows no further try | Passed (`./le test functional vpp`) |
 
 The stub does not know the ACL messages today. Phase 1 adds the five that an apply with
 filter chains sends: add or replace, delete, dump, interface list dump, and set interface
@@ -967,7 +967,7 @@ fixtures of the `.ci` tests and the lab (`internal/le/test/deployment`) get the 
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/vpp.md` | "Until the firewall is back, VPP forwards traffic that no rule filters" and "until the next firewall commit" become wrong; the pending codes are missing. The page also says two new things. Turning `vpp` off beside an external VPP leaves its waiting links down, and `vppctl set interface state <name> up` raises one. For a waiting tunnel the page also gives the `vppctl` command that takes the deny ACL off, which phase 3 checks on v26.06. And while VPP does not answer, the links wait, Ze tries every 30 s and the routing protocols are not told: when the finding stays, restart VPP | 3 and 4 |
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/firewall.md`, `docs/features/interfaces.md` | A link that is down because it waits; the two cases outside the guarantee; the previous firewall after a late refusal | 2 and 4 |
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/pppoe.md` | On VPP, a subscriber's traffic starts when the firewall is on his session; `limit-rate` beside a PPPoE server on VPP (R-8) | 3 |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | Phase 5 runs the search `backend vpp` in those directories and records the answer here | - | 5 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: grep -rn "backend vpp" website/use-cases/ website/faq/ website/labs/ website/guides/` returned 0 hits; `website/labs/index.html` and `website/labs/vpp-dataplane/index.html` read and verified current | - | 5 |
 | Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | none: VPP is not presented as supported | - | - |
 | Wiki (`grep -il "vpp" ../wiki/*.md`) | The pages that follow `docs/guide/vpp.md` and `docs/guide/firewall.md` | As above | wiki sync |
 
@@ -1249,62 +1249,198 @@ N-A: Scope is plugin.
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
 
-## Blocker
+---
 
-Row 10 of "Proof on a real VPP" (`checkFWWaitPPPoE` in
-`internal/le/test/deployment/vppevidencefirewallwait_advanced.go`, proving AC-15
-and R-7 against a real VPP) cannot execute on today's VPP v26.06 deployment
-image because Ze's VPP PPPoE patches have not been ported from VPP v25.10 to
-VPP v26.06 yet.
+## Implementation Summary
 
-- **Producing files and symbols:**
-  - `internal/component/l2tp/plugins/pppoe-vpp/startup.go` (`registerStartup`):
-    emits `pppoe { enable-pass-nd-and-dhcpv6 }` into VPP's `startup.conf` via
-    `vppcomp.RegisterStartupFeature`.
-  - `internal/component/l2tp/pppoe/dataplane/vpp/access_map.go`
-    (`readControlBinding`, `changeControlPair`) and
-    `internal/component/l2tp/pppoe/dataplane/vpp/api.go`
-    (`PppoeAddDelSession` with `DisableFib`): require the VyOS/Ze PPPoE patch
-    series (`0013`, `0014`, `0025`, `0031`, `ze/0101`, `ze/0104`).
-  - `third_party/vpp-patches-v26.06/Dockerfile`: builds `ze-vpp-deployment`
-    from FD.io VPP v26.06 with only patches `0106`, `0107`, and `0108`. When
-    Row 10 starts managed VPP v26.06 with PPPoE enabled, VPP exits immediately
-    with:
-    `vlib_call_all_config_functions: unknown input 'pppoe  enable-pass-nd-and-dhcpv6 '`.
-  - `third_party/vpp-patches/Dockerfile`: carries the PPPoE patches pinned to
-    VPP v25.10 with `-DVPP_PLUGINS=af_packet,linux-cp,pppoe`, which omits
-    `acl_plugin.so` and uses v25.10 binapi.
-- **Already implemented and verified on `main` (through `56b26eed86`):**
-  - All feature phases (Phases 1–5) are implemented and committed on `main`,
-    including real product bug fix `5010d3f098` (`internal/component/vpp/operation.go`:
-    order VPP startup restart before `interface` operations on reload).
-  - Linux `-race` unit tests across all 19 touched Go packages (including
-    `internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go` for AC-15,
-    `internal/component/vpp/...`, and `internal/le/test/deployment`): 100% PASS.
-  - Linux `./le test functional vpp` at `56b26eed86`: exit 0 (all 22 `test/vpp/*.ci`
-    tests PASS, including all 9 new `vpp-firewall-*.ci` tests).
-  - Real VPP v26.06 `./le test deployment vpp scenario firewall-limit-rate` (AC-14):
-    6/6 PASS (`nat-before-policer` trace recorded in `docs/architecture/firewall/fw-6-firewall-vpp.md`).
-  - Real VPP v26.06 `./le test deployment vpp scenario firewall-links-wait` at
-    `56b26eed86`: 11/12 checks PASS (`loop0`, Control `denied=262 permitted=263`,
-    Boot `denied=0 permitted=85`, Boot+SNAT `denied=0 permitted=1534`,
-    AC-2 `denied=0 permitted=23` & `909->966 denied=0 permitted=433`,
-    AC-3 `denied=0 permitted=540` & `denied=0 permitted=535`,
-    AC-4 FlowSpec pass between commit parts `denied=0 permitted=538`,
-    AC-5 VPP SIGKILL `1777->1849` TAP down `denied=0 permitted=138`,
-    AC-18 tunnels IPIP `466`/GRE `464`/WG `374` all `denied=0`,
-    AC-9 external VPP same PID `2324`/`2526` `denied=0` and no `ze-hold/deny` left,
-    A-5 dual-stack BGP `bgp4`+`bgp6` `Established`, and
-    AC-20 OSPF kept `in0` up across VPP loss and transitioned to `Down` after
-    `loop0` refusal).
-- **What clears it (owner choice required):**
-  1. Approve and land Phase 1 of
-     `plan/post-release/features/spec-vpp-embedded-runtime.md` (`Status: design`),
-     which ports `third_party/vpp-patches/` (`0013`, `0014`, `0025`, `0031`,
-     `ze/0101`, `ze/0104`) onto VPP v26.06 in `third_party/vpp-patches-v26.06/`
-     and rebuilds `ze-vpp-deployment`; then re-run Row 10 and run `/ze-close`.
-  2. Or approve moving Row 10's real-VPP PPPoE proof (`checkFWWaitPPPoE`,
-     AC-15/R-7 on real VPP) into `Work Not Done` homed in
-     `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (which already
-     depends on `spec-vpp-embedded-runtime.md` Phase 1), then run `/ze-close`
-     now with the 11/12 passing real-VPP checks and the AC-15 unit tests.
+### What Was Implemented
+- **Phase 1 (Wiring, `fb26af73ef`, `c76b97a09e`):** Added `LinksWait`, `BindWaitingTunnel`, and `RemoveWaitingTunnel` to `vpp.StartupFeature` (`internal/component/vpp/startup_feature.go`), published the process-scoped `LinkHold` (`internal/component/vpp/link_hold.go`, `link_hold_release.go`), implemented the 5 VPP stub ACL message handlers (`internal/test/cli/cmd_vpp_stub_acl.go`), and added all 9 `.ci` functional tests (`test/vpp/vpp-firewall-*.ci`) plus fixtures (`internal/test/fixture/vpp_fixture_firewall_wait*.go`).
+- **Phase 2 (Boot & Link Hold, `01cddebd53`, `f5821eab46`, `dbad4c2c74`):** Implemented process-scoped `LinkHold` state machine with index generation tracking (`Ticket`, `Mark`, `Release`, `OnProcess`, `OnHoldOff`), parent-before-VLAN release ordering, lock-free raise callbacks, firewall backend `aclMu`-serialized `ze-hold/deny` tunnel ACL binding/removal (`internal/plugins/firewall/vpp/deny_acl_linux.go`, `link_hold_linux.go`), interface backend `SetAdminUp`/`SetAdminDown`/`finishCreate`/delete integration and `monitor.go` deferred-down suppression (`internal/plugins/iface/vpp/link_hold.go`, `monitor.go`), and firewall `MayMark`/`FlushAllTables` gating (`internal/component/firewall/reconcile_pass.go`, `registry.go`).
+- **Phase 3 (One Signal, External VPP, Retry, PPPoE, `9b837bc80f`, `03a575eb31`):** Extended `notifyDataplaneRestored` (`internal/component/iface/restored.go`) to fire on first VPP connection and at end of commit / after passes leaving links waiting; wired open-commit link quarantine (`BeginCommit`/`EndCommit`), release-on-hold-off across external VPP manager replacements, `firewall.ErrKernelTimeout` normalization across interface and PPPoE raise paths (`internal/plugins/iface/vpp/link_hold.go`, `internal/component/l2tp/pppoe/dataplane/vpp/link_hold.go`), 30 s missing-answer retry worker (`internal/plugins/firewall/vpp/restored_linux.go`), PPPoE session hold on `SetAdminUp` and `Connect` (`internal/component/l2tp/pppoe/dataplane/vpp/link_hold.go`, `session.go`), and static route first-connection test (`internal/plugins/static/restored_test.go`).
+- **Phase 4 (No Wait & Pending/Late-Refusal, `c6aeda4bfd`, `6a579a5189`, `da79bdd6c8`):** Deleted `waitConnector` / `waitConnected` waits from both VPP firewall and VPP traffic backends (`internal/plugins/firewall/vpp/backend_linux.go`, `internal/plugins/traffic/vpp/backend_linux.go`), introduced `ErrBackendNotReady` queueing (`ReconcileQueued` with `QueuedReason`), `doctor-firewall-pending`, `doctor-traffic-pending`, updated `doctor-firewall-reapply` and `doctor-firewall-late-refusal`, added queued reconcile metric value (`internal/component/firewall/metrics.go`), and updated all 8 `ReconcileQueued` readers to report the active reason (`AC-19`).
+- **Phase 5 (Real VPP Proof & Reload Fixes, `26a4dd8aba`..`f046aa647d`):** Built `firewall-limit-rate` (AC-14) and `firewall-links-wait` (Rows 1-9 + Control) plus opt-in `firewall-links-wait-pppoe` (`internal/le/test/deployment/vppevidencefirewallwait*.go`, `vppevidencelimitrate.go`), fixed two real product bugs surfaced by real-VPP reload testing (`f33d26a2d7`, `5010d3f098`), and recorded the AC-14 packet-trace order in `docs/architecture/firewall/fw-6-firewall-vpp.md`.
+
+### Bugs Found/Fixed
+- **VPP reload ordering & backend flush (`f33d26a2d7`):** Adding or removing `firewall { backend vpp; }` on a live reload flushed the wrong backend or ran reload auto-load before the firewall plugin reloaded. Fixed in `resolveReloadBackend` (`internal/component/firewall/engine.go`) and `partitionReloadAutoLoad` (`internal/component/plugin/server/reload_dataplane_writer.go`); covered by `internal/component/plugin/server/reload_deferred_dep_test.go` (`617599e3bf`) and real-VPP AC-2 / AC-9.
+- **VPP startup restart ordered after interface operations on reload (`5010d3f098`):** Adding `firewall { backend vpp; }` to a running Ze-managed VPP executed interface config before restarting VPP with `acl_plugin.so`. Fixed by registering `operationApplyVPPStartup` ahead of interface operations (`internal/component/vpp/operation.go`, `internal/component/vpp/register.go`); covered by `internal/component/vpp/operation_test.go` and real-VPP AC-2 (b) (`909->966`, `denied=0 permitted=433`).
+- **Unhandled VPP stub reply marshalling (`0dee7064a5`):** VPP stub returned malformed replies for unhandled messages under fault injection; fixed in `internal/test/cli/cmd_vpp_stub.go` and covered by `internal/test/cli/cmd_vpp_stub_test.go`.
+- **Reapply warning unwrapped cause (`6a579a5189`):** Unwrapped underlying error cause in `doctor-firewall-reapply` warning text; covered by `internal/component/firewall/not_ready_test.go`.
+
+### Documentation Updates
+- **Architecture & reference docs:** Updated `docs/architecture/firewall/fw-6-firewall-vpp.md` (Startup ordering, After a VPP restart, Links wait for their ACLs, AC-14 trace order, fixed anchor `recordPassReports` in `internal/component/firewall/reconcile_pass.go`), `docs/architecture/firewall/README.md`, `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` (fixed anchor `recordPassReports`), `docs/architecture/hub-architecture.md` (Management before routing), `docs/architecture/traffic/fw-7-traffic-vpp.md`, `docs/architecture/traffic/fw-7b-backend-hardening.md`, `docs/architecture/traffic/cp-survival-2-copp-port179.md`, `docs/architecture/static-routes.md`, `docs/architecture/l2tp/bng-5-pppoe.md`, `docs/architecture/gtsm.md`, `docs/architecture/core-design.md`, `docs/architecture/testing/ci-format.md`, `docs/functional-tests.md` (VPP stub ACLs + `firewall-links-wait` + `firewall-links-wait-pppoe`), and `docs/research/vpp-deployment-reference.md`.
+- **`./le doc check all` result:** Zero errors in any file owned by this spec after fixing the 3 stale anchors found at closure (`recordReapplyReport` -> `recordPassReports` in `fw-6-firewall-vpp.md` and `table-ownership-and-shutdown-flush.md`; removed deleted `WaitConnected` in `docs/guide/traffic-control.md` and `features/vpp-traffic-control-backend.md`).
+- **Public pages (every row of `### Public Pages`):**
+  - `features/vpp-firewall-backend.md` (updated in `f5821eab46`), `features/vpp-traffic-control-backend.md` (updated in closure Commit A for AC-13).
+  - `docs/guide/vpp.md`, `docs/guide/firewall.md`, `docs/features/interfaces.md`, `docs/guide/pppoe.md` (updated in `f5821eab46`, `9b837bc80f`, `c6aeda4bfd`), `docs/guide/traffic-control.md` (updated in closure Commit A for AC-13).
+  - Website-only: `none: grep -rn "backend vpp" website/use-cases/ website/faq/ website/labs/ website/guides/` returned 0 hits. Fragment `website/changes/fragments/firewall-vpp-apply-before-connect.md` created with `checked: website/labs/index.html, website/labs/vpp-dataplane/index.html` (both read and verified current).
+  - Comparison: `none: VPP is not presented as supported` (`website/compare/nos.md` verified).
+- **Wiki pages left behind until next wiki sync:** `docs/guide/vpp.md`, `docs/guide/firewall.md`, `docs/guide/pppoe.md`, `docs/guide/traffic-control.md`, `docs/features/interfaces.md` (sandbox blocks `../wiki`; main thread verifies exact `../wiki` list via `./le doc pages list spec firewall-vpp-apply-before-connect` in owed commands).
+
+### Deviations from Plan
+- **Row 10 real-VPP PPPoE proof (`checkFWWaitPPPoE`, AC-15 & R-7) split to opt-in scenario `firewall-links-wait-pppoe` (`f046aa647d`) and homed in `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (owner-approved Option A, 2026-12-26):** Today's `ze-vpp-deployment:latest` image runs VPP v26.06 (`third_party/vpp-patches-v26.06/`), while Ze's PPPoE VPP patches (`0013`, `0014`, `0025`, `0031`, `ze/0101`, `ze/0104`) live only on VPP v25.10 (`third_party/vpp-patches/`, which omits `acl_plugin.so`) until `spec-vpp-embedded-runtime` Phase 1 ports them. Unit proof of AC-15 (`TestSessionWaitsForItsFilter`, `TestRaiseUsesTheConnectionOfTheMoment`, `TestUnansweredRaiseIsAMissingAnswer`) already passes under `-race` on Linux.
+- **Traffic control user doc & feature doc also updated at closure:** `docs/guide/traffic-control.md` and `features/vpp-traffic-control-backend.md` still described the deleted 5 s `WaitConnected` behavior; both were updated in Commit A to document AC-13 (`ErrBackendNotReady` + `doctor-traffic-pending`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Adding `firewall { backend vpp; }` on a live reload ran interface operations before restarting VPP with `acl_plugin.so` and flushed the wrong backend | VPP startup restart must precede interface operations on reload, and reload auto-load must partition deferred dependents | Real-VPP `firewall-links-wait` Row 2 (AC-2 b) | Fixed in `f33d26a2d7` (`engine.go`, `reload_dataplane_writer.go`) and `5010d3f098` (`vpp/operation.go`, `vpp/register.go`) with unit tests |
+| approach | Phase 3b/4a doc edits anchored `recordReapplyReport` (which had been renamed to `recordPassReports`) and missed `docs/guide/traffic-control.md` + `features/vpp-traffic-control-backend.md` for AC-13 | The symbol is `recordPassReports` in `internal/component/firewall/reconcile_pass.go`, and traffic-control user/feature docs still referenced deleted `WaitConnected` | `./le doc check all` during `/ze-close` | Fixed in Commit A across all 4 files |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Links stay down until VPP firewall ACLs are installed (boot, restart, commit) | Done | `internal/component/vpp/link_hold.go`, `internal/plugins/iface/vpp/link_hold.go`, `internal/plugins/firewall/vpp/link_hold_linux.go` | Proven by unit tests, 9 `.ci` tests, and real-VPP `firewall-links-wait` (`denied=0`) |
+| PPPoE sessions on VPP wait for their ACLs before going up / opening receive gates | Partial | `internal/component/l2tp/pppoe/dataplane/vpp/link_hold.go`, `session.go` | Code + `-race` unit tests done; real-VPP Row 10 homed in `spec-pppoe-vpp-dataplane.md` (owner-approved 2026-12-26) |
+| Firewall apply without VPP records desired state and answers at once (`doctor-firewall-pending`) | Done | `internal/plugins/firewall/vpp/backend_linux.go`, `internal/component/firewall/reconcile_pass.go`, `register_doctor_codes.go` | `waitConnector` deleted; `vpp-firewall-pending.ci` PASS |
+| Traffic control apply without VPP records desired state and answers at once (`doctor-traffic-pending`) | Done | `internal/plugins/traffic/vpp/backend_linux.go`, `internal/component/traffic/reapply.go`, `register.go` | `waitConnector` deleted; `TestTrafficWithoutVPPIsRecorded` PASS |
+| Named-table static routes skipped before VPP connects install on first connection | Done | `internal/component/iface/restored.go`, `internal/plugins/static/restored_test.go` | `TestStaticSkippedRouteGoesInAtTheFirstConnection` PASS |
+| Document the two cases outside the guarantee (external VPP links already up; firewall plugin restart) | Done | `docs/architecture/hub-architecture.md`, `docs/architecture/firewall/fw-6-firewall-vpp.md`, `docs/guide/vpp.md`, `docs/guide/firewall.md` | Verified against "The page will say" |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/vpp/vpp-firewall-links-wait-boot.ci`, real-VPP Boot (`denied=0 permitted=85`), Boot+SNAT (`denied=0 permitted=1534`), Control (`denied=262 permitted=263`) | Passes on Linux & VPP v26.06 |
+| AC-2 | Done | Real-VPP AC-2 (a) enable all `denied=0 permitted=23`, (b) add firewall restarted VPP `909->966` `denied=0 permitted=433` | Fixed by `5010d3f098` & `f33d26a2d7` |
+| AC-3 | Done | `test/vpp/vpp-firewall-links-wait-commit.ci`, real-VPP Row 3 without rule change (`denied=0 permitted=540`) & Boot+SNAT (`denied=0 permitted=1534`) | Passes |
+| AC-4 | Done | `TestLinksOfAnOpenCommitWait`, `test/vpp/vpp-firewall-links-wait-commit.ci`, real-VPP Row 4 (FlowSpec pass observed between commit parts, `denied=0 permitted=538`) | Passes |
+| AC-5 | Done | `test/vpp/vpp-firewall-links-wait-restart.ci`, real-VPP Row 5 (`1777->1849`, TAP down during wait, `denied=0 permitted=138`) | Passes |
+| AC-6 | Done | `TestApplyWithoutVPPAnswersAtOnce`, `TestNotReadyBackendQueuesTheTables`, `test/vpp/vpp-firewall-pending.ci` | Passes |
+| AC-7 | Done | `TestFirstConnectionTellsTheFollowers`, `test/vpp/vpp-firewall-pending.ci` | Passes |
+| AC-8 | Done | `TestLateRefusalReleasesWithThePreviousFirewall`, `TestMissingAnswerIsNotTheFallbackTest`, `test/vpp/vpp-firewall-late-refusal.ci` | Passes |
+| AC-9 | Done | `TestLinkHoldOutlivesItsManager`, `TestHoldTurnedOffReleasesTheWaitingLinks`, `TestDenyACLGoesWithTheFirewall`, `test/vpp/vpp-firewall-none-no-wait.ci`, `test/vpp/vpp-firewall-external-commits.ci`, real-VPP Row 7 (PIDs `2324`/`2526` unchanged, all 3 links up, `denied=0`, no `ze-hold/deny` ACL left) | Passes |
+| AC-10 | Done | `TestLinksWaitForTheConfiguredTables` (`internal/component/firewall/not_ready_test.go`) | Passes |
+| AC-11 | Done | `TestLinkHoldForgetsAReusedIndex`, `TestSetAdminUpWaitsForTheFilter`, `TestEveryCreateDropsTheMark` | Passes |
+| AC-12 | Done | `TestFirstConnectionTellsTheFollowers`, `TestStaticSkippedRouteGoesInAtTheFirstConnection` | Passes |
+| AC-13 | Done | `TestTrafficWithoutVPPIsRecorded` (`internal/component/traffic/reapply_test.go`), `internal/plugins/traffic/vpp/apply_test.go` | Passes |
+| AC-14 | Done | Real-VPP v26.06 `firewall-limit-rate` (`617599e3bf`): 6/6 PASS; `nat-before-policer` packet trace recorded in `docs/architecture/firewall/fw-6-firewall-vpp.md` | Passes |
+| AC-15 | Partial | `TestSessionWaitsForItsFilter`, `TestRaiseUsesTheConnectionOfTheMoment` (`internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go`) PASS `-race`; real-VPP Row 10 (`firewall-links-wait-pppoe`) homed in `spec-pppoe-vpp-dataplane.md` | Owner-approved Option A (2026-12-26) |
+| AC-16 | Done | `TestFlushDropsEveryMark`, `test/vpp/vpp-firewall-links-wait-plugin-restart.ci` | Passes |
+| AC-17 | Done | `TestLinkHoldRaisesAParentFirst` (`internal/component/vpp/link_hold_test.go`) | Passes |
+| AC-18 | Done | `TestWaitingTunnelKeepsTheDenyACL`, `TestDenyACLAndAPassShareOneLock`, real-VPP Row 6 (IPIP `perm=466`, GRE `perm=464`, WG `perm=374`, all `denied=0`) | Passes |
+| AC-19 | Done | `TestQueuedTextsNameTheReason` across all 8 reader packages | Passes |
+| AC-20 | Done | `TestMonitorIsSilentForAWaitingLink`, `TestLinkLeftDownIsPublishedDown`, `TestMonitorThatStartsReadsTheWaitingLinks`, `test/vpp/vpp-firewall-one-unanswered.ci`, real-VPP Row 9 (OSPF kept `in0` point-to-point across VPP loss, moved to `Down` after VPP refused `limit-rate` on `loop0`) | Passes |
+| AC-21 | Done | `TestReapplyTriesAgainAfterNoAnswer`, `TestUnansweredRaiseIsAMissingAnswer`, `test/vpp/vpp-firewall-one-unanswered.ci` | Passes |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All 33 planned unit tests | Done | `internal/component/{vpp,firewall,iface,traffic,l2tp/pppoe/dataplane/vpp,gtsm}`, `internal/plugins/{iface/vpp,firewall/vpp,static,traffic/vpp,anomaly/shape,copp,ddos/local,flowspec-firewall,policyroute}` | Every planned test exists with exact name and passed under `-race` on Linux |
+| All 9 planned `.ci` functional tests | Done | `test/vpp/vpp-firewall-*.ci` | All 22 `test/vpp/*.ci` PASS in `./le test functional vpp` at `56b26eed86` |
+| Lab scenario `firewall-limit-rate` | Done | `internal/le/test/deployment/vppevidencelimitrate.go` | 6/6 PASS on real VPP v26.06 (`617599e3bf`) |
+| Lab scenario `firewall-links-wait` (Rows 1-9 + Control) | Done | `internal/le/test/deployment/vppevidencefirewallwait.go`, `vppevidencefirewallwait_advanced.go` | 11/11 non-PPPoE checks PASS on real VPP v26.06 (`56b26eed86`) |
+| Lab scenario `firewall-links-wait-pppoe` (Row 10) | Partial | `internal/le/test/deployment/vppevidencefirewallwait_advanced.go` (`checkFWWaitPPPoE`) | Split to opt-in scenario in `f046aa647d`; execution homed in `spec-pppoe-vpp-dataplane.md` (owner-approved 2026-12-26) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/vpp/{link_hold.go,link_hold_release.go,operation.go,register.go,runtime_stats.go,startup_feature.go,startup_lifecycle.go,startup_requirements.go,vpp.go}` + tests | Done | Link hold, startup feature declaration, reload startup restart ordering |
+| `internal/plugins/iface/vpp/{ifacevpp.go,kept.go,link_hold.go,monitor.go,mtu.go,register.go}` + tests | Done | Admin-up hold, tunnel deny ACL bind, monitor silence & refused-down publish |
+| `internal/component/l2tp/pppoe/dataplane/vpp/{factory.go,link_hold.go,register.go,session.go}` + tests | Done | Session hold on `SetAdminUp` and `Connect`, firewall wake |
+| `internal/component/iface/{config_apply.go,instance_owed.go,register.go,restored.go}` + tests | Done | First-connect & end-of-commit signal, open-commit quarantine, hold-off release |
+| `internal/plugins/firewall/vpp/{backend_linux.go,deny_acl_linux.go,deny_acl_other.go,link_hold_linux.go,reconcile_linux.go,register_startup.go,restored_linux.go,timeout_linux.go}` + tests | Done | No wait, mark after apply, `ze-hold/deny` ACL with `aclMu`, 30 s missing-answer retry |
+| `internal/component/firewall/{answer.go,backend.go,contribution.go,engine.go,metrics.go,reapply.go,reconcile_pass.go,register_doctor_codes.go,registry.go,restore.go,sourced_reader.go}` + `plugins/wireguard/apply.go` + tests | Done | `ErrBackendNotReady`, `QueuedReason`, `MayMark`, `doctor-firewall-pending`, late refusal |
+| `internal/component/traffic/{backend.go,leave.go,reapply.go,refused.go,register.go}` & `internal/plugins/traffic/vpp/backend_linux.go` + tests | Done | No wait, recorded desired state, `doctor-traffic-pending` |
+| `internal/component/gtsm/{doctor.go,gtsm.go}`, `internal/plugins/{anomaly/shape,copp,ddos/local,flowspec-firewall,policyroute}` + tests | Done | `QueuedReason` reader text updates (AC-19) |
+| `internal/plugins/static/restored_test.go` | Done | AC-12 static skipped-route first-connection proof |
+| `internal/component/plugin/server/reload_dataplane_writer.go` + test | Done | Added to fix VPP reload deferred-dep bug (`f33d26a2d7`) |
+| `internal/test/cli/cmd_vpp_stub*.go`, `internal/test/fixture/*firewall_wait*.go`, `test/vpp/vpp-firewall-*.ci`, `internal/le/test/deployment/vppevidence*.go` | Done | VPP stub ACLs, 9 `.ci` functional tests, real-VPP lab scenarios |
+| Docs, feature files, change fragment, journal rows, sibling spec citation updates | Done | All updated and checked cleanly |
+
+### Audit Summary
+- **Total items:** 21 ACs + 33 unit tests + 9 `.ci` tests + 2 lab scenarios (12 checks)
+- **Done:** 20 ACs, 33 unit tests, 9 `.ci` tests, 17/18 lab checks (6/6 `firewall-limit-rate` + 11/11 `firewall-links-wait`)
+- **Partial:** 1 (AC-15 / Row 10 real-VPP PPPoE execution; unit proof done; real-VPP run homed in `spec-pppoe-vpp-dataplane.md` per Thomas's Option A approval on 2026-12-26)
+- **Skipped:** 0
+- **Changed:** 2 (Row 10 split to `firewall-links-wait-pppoe`; `docs/guide/traffic-control.md` & `features/vpp-traffic-control-backend.md` updated for AC-13)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| No denied packet crosses a VPP link from the first moment it is up (boot, commit, restart, tunnels, external VPP) | Real-VPP deployment lab + control + functional tests | Real VPP v26.06 `firewall-links-wait` (`56b26eed86`): Control (hold disabled) `denied=262 permitted=263` proves non-vacuity; Boot `denied=0 permitted=85`; Boot+SNAT `denied=0 permitted=1534`; AC-2 (a) `denied=0 permitted=23`, (b) VPP restart `909->966` `denied=0 permitted=433`; AC-3 `denied=0 permitted=540`/`535`; AC-4 FlowSpec pass observed `denied=0 permitted=538`; AC-5 VPP killed `1777->1849` TAP down `denied=0 permitted=138`; AC-18 IPIP `perm=466`, GRE `perm=464`, WG `perm=374` all `denied=0`; AC-9 external VPP PIDs `2324`/`2526` unchanged `denied=0`; A-5 dual-stack BGP `bgp4`+`bgp6` `Established`; AC-20 OSPF `Down` only after refusal; all 9 `test/vpp/vpp-firewall-*.ci` PASS |
+| Firewall and traffic commits while VPP is not connected answer at once, queue desired state, surface `doctor-*-pending`, and apply on connect/reconnect | Unit (`-race`) + functional `.ci` + grep | `grep -rn waitConnector internal/plugins` empty; `TestApplyWithoutVPPAnswersAtOnce`, `TestNotReadyBackendQueuesTheTables`, `TestLateRefusalReleasesWithThePreviousFirewall`, `TestTrafficWithoutVPPIsRecorded` PASS `-race`; `vpp-firewall-pending.ci` and `vpp-firewall-late-refusal.ci` PASS |
+| Named-table static routes skipped before VPP connects install on first connection | Unit (`-race`) | `TestFirstConnectionTellsTheFollowers` (`internal/component/iface/restored_test.go`) and `TestStaticSkippedRouteGoesInAtTheFirstConnection` (`internal/plugins/static/restored_test.go`) PASS `-race` |
+| Owed AC-14 real-VPP `limit-rate` packet trace and rate enforcement | Real-VPP deployment lab | Real VPP v26.06 `firewall-limit-rate` (`617599e3bf`): 6/6 PASS; `nat-before-policer` packet trace recorded in `docs/architecture/firewall/fw-6-firewall-vpp.md` |
+| Two cases outside the guarantee documented clearly | Architecture & user docs | `docs/architecture/hub-architecture.md`, `docs/architecture/firewall/fw-6-firewall-vpp.md`, `docs/guide/vpp.md`, `docs/guide/firewall.md` match "The page will say" |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Real-VPP Row 10 execution (`firewall-links-wait-pppoe` / `checkFWWaitPPPoE`: 1 and 100 concurrent PPPoE subscribers on real VPP v26.06 measuring `max_ppp_up_to_first_permit_ms` for AC-15 & R-7) | Today's `ze-vpp-deployment:latest` image (VPP v26.06, `third_party/vpp-patches-v26.06/`) does not yet carry Ze's PPPoE patches (`0013`, `0014`, `0025`, `0031`, `ze/0101`, `ze/0104` remain on VPP v25.10, which omits `acl_plugin.so`) until `spec-vpp-embedded-runtime` Phase 1 ports them. Unit proof of AC-15 (`TestSessionWaitsForItsFilter`) already passes on Linux `-race`. Owner approved Option A on 2026-12-26 | `plan/post-release/features/spec-pppoe-vpp-dataplane.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/firewall-vpp-apply-before-connect-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md` |
+| `./le spec review check` | `review_gate: OK (116 code files, clean, hashes match tmp/review/firewall-vpp-apply-before-connect-866cf3d0-3c39-4a08-998f-9ce07908a2ab.md)` + `internal/component/iface/register.go` HEAD blob `4a0a05fd...` verified bit-for-bit |
+| Rounds | 1 |
+| Reviewer lenses used | Inline `/ze-review` + `/ze-review-spec`: wiring, logic, security, edge-cases, design-documents, Go style, spec completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE (docs) | Stale source anchor `recordReapplyReport` (renamed to `recordPassReports` in `internal/component/firewall/reconcile_pass.go`) | `docs/architecture/firewall/fw-6-firewall-vpp.md`, `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Updated both anchors to `recordPassReports` in Commit A |
+| doc-2 | ISSUE (docs) | Stale 5 s `WaitConnected` / `vpp not connected after 5s` documentation missed AC-13 (`ErrBackendNotReady` + `doctor-traffic-pending`) | `docs/guide/traffic-control.md`, `features/vpp-traffic-control-backend.md` | Updated Operational Notes, Failure Modes, description, and anchors in Commit A |
+| doc-3 | NOTE (docs/comments) | `docs/functional-tests.md` and deployment evidence comments still listed Row 10 inside `firewall-links-wait` and cited full `.md` spec path | `docs/functional-tests.md`, `internal/le/test/deployment/vppevidencefirewallwait.go`, `vppevidencelimitrate.go` | Documented `firewall-links-wait-pppoe` and changed comments to bare stem `spec-firewall-vpp-apply-before-connect` in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| All 47 added files from `Spec-work: firewall-vpp-apply-before-connect` + `website/changes/fragments/firewall-vpp-apply-before-connect.md` | Yes | `ls -l website/changes/fragments/firewall-vpp-apply-before-connect.md $(git log --fixed-strings --grep="Spec-work: firewall-vpp-apply-before-connect" --diff-filter=A --name-only --format="" \| sort -u) \| wc -l` -> `48` |
+| `test/vpp/vpp-firewall-links-wait-boot.ci`, `-commit.ci`, `-restart.ci`, `-plugin-restart.ci`, `vpp-firewall-pending.ci`, `vpp-firewall-none-no-wait.ci`, `vpp-firewall-late-refusal.ci`, `vpp-firewall-external-commits.ci`, `vpp-firewall-one-unanswered.ci` | Yes | `ls -l test/vpp/vpp-firewall-*.ci` -> all 9 files present (1029..1705 bytes) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-5, AC-9, AC-18, AC-20 | Links held until ACLs bound; tunnels keep deny ACL; external VPP & OSPF refusal | `git grep -n "SwInterfaceSetFlags" internal/ pkg/ cmd/` confirms all 3 shipped senders go through `LinkHold`; real-VPP `firewall-links-wait` 11/11 PASS (`56b26eed86`), Control `denied=262 permitted=263`; all 22 `test/vpp/*.ci` PASS |
+| AC-6, AC-7, AC-8, AC-13 | No wait on missing VPP; queue + pending findings + late refusal fallback | `grep -rn waitConnector internal/plugins` -> empty; `TestApplyWithoutVPPAnswersAtOnce`, `TestNotReadyBackendQueuesTheTables`, `TestLateRefusalReleasesWithThePreviousFirewall`, `TestTrafficWithoutVPPIsRecorded` PASS `-race`; `vpp-firewall-pending.ci` & `vpp-firewall-late-refusal.ci` PASS |
+| AC-10, AC-11, AC-12, AC-16, AC-17, AC-19, AC-21 | Config-table gate, reused index, static first connect, flush drops marks, parent-first raise, queued reason texts, 30 s retry | All 33 planned unit tests present by exact symbol name and PASS `-race` on Linux; `vpp-firewall-links-wait-plugin-restart.ci` & `vpp-firewall-one-unanswered.ci` PASS |
+| AC-14 | Real-VPP `limit-rate` trace and rate enforcement | Real VPP v26.06 `firewall-limit-rate` (`617599e3bf`): 6/6 PASS; trace recorded in `docs/architecture/firewall/fw-6-firewall-vpp.md` |
+| AC-15 | PPPoE session waits for ACLs before going up / opening receive gates | `TestSessionWaitsForItsFilter`, `TestRaiseUsesTheConnectionOfTheMoment` (`internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go`) PASS `-race`; real-VPP Row 10 homed in `spec-pppoe-vpp-dataplane.md` (owner-approved 2026-12-26) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze start` with `interface { backend vpp; }` and `firewall { backend vpp; }` | `test/vpp/vpp-firewall-links-wait-boot.ci` | Read in full: asserts ACL bind precedes `sw_interface_set_flags` admin-up; PASS at `56b26eed86` |
+| Commit adding interface (with/without new rule, open-commit quarantine) | `test/vpp/vpp-firewall-links-wait-commit.ci` | Read in full: exercises AC-3 & AC-4 ordering and request content; PASS at `56b26eed86` |
+| VPP restart | `test/vpp/vpp-firewall-links-wait-restart.ci` | Read in full: kills & restarts VPP stub, verifies marks dropped and ACLs precede raise; PASS at `56b26eed86` |
+| Firewall commit while VPP is lost | `test/vpp/vpp-firewall-pending.ci` | Read in full: verifies immediate return, `doctor-firewall-pending`, and install on reconnect; PASS at `56b26eed86` |
+| Queued commit refused when VPP returns | `test/vpp/vpp-firewall-late-refusal.ci` | Read in full: verifies previous ACLs installed, links raised, and `doctor-firewall-late-refusal`; PASS at `56b26eed86` |
+| `ze request plugin restart firewall` | `test/vpp/vpp-firewall-links-wait-plugin-restart.ci` | Read in full: verifies flush drops marks without raising waiting link until reapply; PASS at `56b26eed86` |
+| `vpp { external true; }` removing `limit-rate` and removing `firewall` | `test/vpp/vpp-firewall-external-commits.ci` | Read in full: verifies hold outlives manager, raises links, removes `ze-hold/deny` ACL before tunnel raise; PASS at `56b26eed86` |
+| Unanswered ACL request vs answered refusal | `test/vpp/vpp-firewall-one-unanswered.ci` | Read in full: verifies no `interface/down` + retry on missing answer, single `interface/down` + no retry on refusal; PASS at `56b26eed86` |
+| No firewall / non-VPP firewall | `test/vpp/vpp-firewall-none-no-wait.ci` | Read in full: verifies links go up in interface pass with no hold; PASS at `56b26eed86` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `vpp-firewall-links-wait-boot.ci` PASS + real-VPP Boot (`denied=0 permitted=85`) & Boot+SNAT (`denied=0 permitted=1534`) |
+| A-2 | confirmed | Measured on VPP v26.06 with `fwprobe.sh` (2026-12-24); recorded in `docs/research/vpp-deployment-reference.md` |
+| A-3 | confirmed | Measured on VPP v26.06 with `fwprobe.sh` (2026-12-24); recorded in `docs/research/vpp-deployment-reference.md` |
+| A-4 | confirmed | Measured on VPP v26.06 with `fwprobe.sh` (2026-12-24) and re-confirmed in real-VPP Row 5 (TAP down during wait) |
+| A-5 | confirmed | Real-VPP Row 8 (`56b26eed86`): commit succeeded while `in3` down, both `bgp4` (IPv4) & `bgp6` (IPv6) reached `Established` |
+| A-6 | confirmed | `vpp-firewall-links-wait-commit.ci` PASS + `TestOpenCommitEndsForTheHold` PASS + real-VPP Row 3/Row 4 (`denied=0`) |
+| A-7 | confirmed | Measured on VPP v26.06 with `fwprobe.sh` (2026-12-24); `emitCreated` comment updated in `internal/plugins/iface/vpp/monitor.go` |
+| A-8 | confirmed | Measured on VPP v26.06 (IPIP 776 -> 0 with deny ACL) and re-confirmed on IPIP/GRE/WG in real-VPP Row 6 (all `denied=0`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| #1 Feature declarations | `features/vpp-firewall-backend.md`, `features/vpp-traffic-control-backend.md` updated to match `LinkHold` & `ErrBackendNotReady` | Yes |
+| #2-#5, #7-#9, #13, #15, #17 (No syntax/CLI/RPC/plugin/wire/SDK/RFC/metadata/registry changes) | Changed-Wire Census: no YANG leaf, CLI verb, RPC, or plugin name added; doctor codes register via `diagnostic.Register` | Yes |
+| #6 User guides | `docs/guide/vpp.md`, `docs/guide/firewall.md`, `docs/guide/pppoe.md`, `docs/guide/traffic-control.md`, `docs/features/interfaces.md` updated | Yes |
+| #10 Test infrastructure | `docs/functional-tests.md` & `docs/architecture/testing/ci-format.md` document VPP stub ACLs, `firewall-links-wait`, and `firewall-links-wait-pppoe` | Yes |
+| #11 Daemon comparison | `website/compare/nos.md` checked: VPP not presented as supported | Yes |
+| #12 Internal architecture (incl. departed pages) | `docs/architecture/firewall/fw-6-firewall-vpp.md` and `docs/architecture/hub-architecture.md` match "The page will say"; all 11 architecture/research docs updated | Yes |
+| #14 Prometheus metric | `applyResultOf` queued result in `internal/component/firewall/metrics.go` documented in `docs/architecture/firewall/README.md` | Yes |
+| #16 Source anchors & citations | `./le doc check all` clean on all spec-owned docs; `git grep -n "firewall-vpp-apply-before-connect\.md"` -> 0 tracked `.md` citers | Yes |
+
+## Core Insight
+Separating "interface exists in VPP" from "interface is admin-up in VPP" through a process-scoped `LinkHold` closes the boot, commit, and VPP-restart unfiltered windows without reversing the interface-before-firewall apply order or holding locks across a disconnected VPP. (Already captured in `docs/architecture/firewall/fw-6-firewall-vpp.md#links-wait-for-their-acls`.)

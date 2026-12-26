@@ -3,7 +3,7 @@
 // Related: vppevidencefirewallwait_pppoe_rate_probe_integration_linux_test.go -- Linux rate-sender and rate-receiver probes
 //
 // firewall-limit-rate proves every AC-14 requirement of
-// spec-firewall-vpp-apply-before-connect.md on a real VPP v26.06 daemon:
+// spec-firewall-vpp-apply-before-connect on a real VPP v26.06 daemon:
 //  1. Packet trace proves ACL runs before policer.
 //  2. Packet trace proves NAT runs after ACL and records the observed NAT vs
 //     policer node order for docs/architecture/firewall/fw-6-firewall-vpp.md.

@@ -20,7 +20,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 Split out of `plan/release/fixes/spec-network-services-one-off-defects.md` on 2026-11-26 so the firewall, VPP firewall backend, policy-route, and `test/firewall/*.ci` defects live in one focused release-fix spec with zero duplicate AC or journal ownership.
 
 This spec owns seven open defects. The one in item 1, VPP-only, is post-release, and item 8 was fixed outside this spec:
-1. Moved 2026-11-28 (VPP is post-release, `ai/META-DECISIONS.md` Goal and scope): VPP firewall `bindAllACLs` 255-count wrap, now AC-1 of `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`.
+1. Moved 2026-11-28 (VPP is post-release, `ai/META-DECISIONS.md` Goal and scope): VPP firewall `bindAllACLs` 255-count wrap, now AC-1 of `spec-firewall-vpp-apply-before-connect`.
 2. Policy-route `from/protocol` YANG leaf (`internal/plugins/policyroute/yang/ze-policyroute-conf.yang`) is not gated by `TestParsedNamesMatchTheModel` (`internal/component/firewall/protocol_test.go`), unlike the firewall `protocol` leaf that shares `firewall.ianaProtocolNumbers`.
 3. Policy-route bare `interface "*"` (`internal/plugins/policyroute/config.go` `parseIfaceSpec`) strips `*` to leave an empty `Name`, passing config verify and then failing `firewall.ApplyAll` (`lowerIfaceMatch` returns `errInterfaceNameMustNotBeEmpty`) for every firewall table owner (`copp`, `ddos-local`, `flowspec-firewall`, operator `firewall {}`).
 4. Firewall `validateAction` (`internal/component/firewall/validate.go`) checks only that `Jump` and `Goto` targets exist in the table, accepting self-jumps, jump cycles (kernel `EMLINK`/`ELOOP`), and jumps/gotos to a base chain (kernel `EINVAL`) at `ze config validate` only to fail at kernel apply.
@@ -124,7 +124,7 @@ All producers read at HEAD on 2026-11-26:
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Moved 2026-11-28: the VPP `bindAllACLs` 255-ACL wrap is post-release (`ai/META-DECISIONS.md`, Goal and scope) | The criterion, its two tests, its file, its doc line and its journal row are AC-1 of `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`, which proves it there | Nothing of AC-1 remains here: it touches only the VPP backend |
+| AC-1 | Moved 2026-11-28: the VPP `bindAllACLs` 255-ACL wrap is post-release (`ai/META-DECISIONS.md`, Goal and scope) | The criterion, its two tests, its file, its doc line and its journal row are AC-1 of `spec-firewall-vpp-apply-before-connect`, which proves it there | Nothing of AC-1 remains here: it touches only the VPP backend |
 | AC-2 | policy-route `from/protocol` enum (old AC-8): `TestPolicyRouteProtocolLeafMatchesFirewallVocabulary` runs in `internal/plugins/policyroute` | The unit test compares every enum word on `policy/route/rule/from/protocol` in `ze-policyroute-conf.yang` against `firewall.ProtocolNames()`, passes when both vocabularies match identically, and fails on any missing, extra, or misspelled protocol while keeping `internal/component/firewall` free of any import of `internal/plugins/policyroute` | None; every protocol enum entry in `ze-policyroute-conf.yang` must match `firewall.ProtocolNames()` 1-to-1 |
 | AC-3 | policy-route `interface "*"` (old AC-14): a `policy route` configures bare `interface "*"` or an empty interface name, tested via `ze config validate`, reload, and `ze start` | `parseIfaceSpec` returns an error naming the policy route, offending value, why it matches no kernel interface, and the fix; `ze config validate` and reload return that refusal, while `ze start` isolates only the offending `policy/route[*]` entry via `config.RegisterServiceBlock`, brings up all other policy routes and firewall owners, logs an ERROR under `doctor-policyroute-invalid-interface`, and reports the same code in `ze doctor` | Prefix wildcards with a non-empty prefix up to 15 bytes (such as `eth*`) and rules omitting `interface` to match all interfaces remain permitted |
 | AC-4 | firewall `validateAction` jumps (journal 2026-10-27): a firewall table configures a self-jump, a multi-chain `Jump`/`Goto` cycle, or a `Jump`/`Goto` targeting a base chain, tested via `ze config validate`, reload, and `ze start` | `validateAction` / `validateTableJumps` refuses each invalid target with an error naming the table, chain or cycle path (`a -> b -> a`), why the kernel rejects it, and the fix; `ze config validate` and reload return that refusal, while `ze start` isolates the invalid `firewall` block via `config.RegisterServiceBlock`, logs an ERROR under `doctor-firewall-invalid-jump`, and reports the same code in `ze doctor` | Acyclic `Jump` and `Goto` edges targeting non-base regular chains in the same table remain accepted |
@@ -148,7 +148,7 @@ All producers read at HEAD on 2026-11-26:
 | `test/firewall/` `.ci` verifying `ze config validate -` refuses self-jump, cycle, and jump to base chain | AC-4 |
 
 ## Files to Modify
-- The VPP file of AC-1 (`internal/plugins/firewall/vpp/backend_linux.go`, which also holds the `aclInterfaceSetACLList` adapter) moved with AC-1 to `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`.
+- The VPP file of AC-1 (`internal/plugins/firewall/vpp/backend_linux.go`, which also holds the `aclInterfaceSetACLList` adapter) moved with AC-1 to `spec-firewall-vpp-apply-before-connect`.
 - `internal/plugins/policyroute/config.go`
 - `internal/plugins/policyroute/register.go`
 - `internal/plugins/policyroute/config_test.go`
@@ -182,7 +182,7 @@ All producers read at HEAD on 2026-11-26:
 - [ ] `docs/architecture/policyroute/policy-routing.md` (document non-empty interface validation and per-route start isolation)
 
 ## Implementation Steps
-1. **AC-1 (VPP ACL 255 bound):** post-release, in `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`.
+1. **AC-1 (VPP ACL 255 bound):** post-release, in `spec-firewall-vpp-apply-before-connect`.
 2. **AC-2 (policy-route protocol model test):** Add `TestPolicyRouteProtocolLeafMatchesFirewallVocabulary` in `internal/plugins/policyroute/config_test.go` comparing `ze-policyroute-conf.yang` `policy/route/rule/from/protocol` against `firewall.ProtocolNames()`.
 3. **AC-3 (policy-route `interface "*"`):** Make `parseIfaceSpec` return an error on empty interface name (`"*"` or `""`) and >15 bytes; register `config.RegisterServiceBlock("policy/route[*]", "policy route")` and `doctor-policyroute-invalid-interface` check; prove validate refusal and start isolation.
 4. **AC-4 (firewall jump validation):** Add self-jump, base-chain target, and cycle detection in `internal/component/firewall/validate.go`; register `config.RegisterServiceBlock("firewall", "firewall")` and `doctor-firewall-invalid-jump` check; prove validate refusal and start isolation.

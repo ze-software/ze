@@ -356,7 +356,7 @@ withdraws when it passes.
 | VPP answers, and the process is proven (D-3) | The VPP manager |
 | The interface apply is done, and none is owed | `iface` (`applyOwedConfig`) |
 | Each configured port is present and bound, and each interface with a linux-cp pair has it | `iface` (D-12) |
-| No firewall apply is unanswered, and no link still waits for its firewall rules | `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`, which leaves the end of its retries to this spec |
+| No firewall apply is unanswered, and no link still waits for its firewall rules | `spec-firewall-vpp-apply-before-connect`, which leaves the end of its retries to this spec |
 | The FIB replay is requested. Its end has no marker today, so the end is not counted (C-6) | `fib-vpp` |
 
 A refusal by VPP is an answer. A rule or a port setting that VPP refuses is
@@ -589,7 +589,7 @@ port that shows up later.
 | Trigger | Although VPP v26.06 sends `sw_interface_event` on interface creation (`docs/research/vpp-deployment-reference.md`), that event carries only `sw_if_index` (no name or MAC selector), arrives without `ADMIN_UP`, and may precede `WantInterfaceEvents`. While at least one configured port is absent after a connect, the VPP interface backend therefore polls `sw_interface_dump`, which is thread safe in VPP (V-5), once a second for the first minute and then every 10 s (agent's values). The reads stop when no port is absent, when the config names none, or when the connection ends |
 | What a look does | It resolves the selectors of the absent ports again. When one resolves, the backend publishes `interface/created` for it, as the kernel backend's monitor does for a new link |
 | Who applies | `iface`, on that event: `plan/release/fixes/spec-iface-apply-on-device-appear.md` owns "a device that the config binds to appears, and Ze applies that entry". It is written for the kernel's link event. This spec adds the VPP trigger alone and depends on its worker, so there is one apply path. When this spec is built first, it builds that worker as that spec describes it |
-| Before the entry is applied | The port stays down in VPP, so no traffic passes a port that has no firewall rules yet (`spec-firewall-vpp-apply-before-connect.md`) |
+| Before the entry is applied | The port stays down in VPP, so no traffic passes a port that has no firewall rules yet (`spec-firewall-vpp-apply-before-connect`) |
 | Recovery | A port that was bound before the loss and is absent now keeps recovery open (D-4). Past the deadline Ze withdraws, and the port's return is then a recovery |
 | Report | `doctor-vpp-port-absent` (D-10). The log has one line when a port is found absent and one when it is bound |
 
@@ -680,7 +680,7 @@ needs a scenario of its own in which the socket opens before the ports exist:
 | OSPFv3 Interface ID preservation | `internal/plugins/ospf/gr_preserve.go`, `restoreInterfaceIDs`, `grInterfaceID` | Keeps the protocol Interface ID of an interface across a graceful restart, apart from the kernel index | Extends: the rebind records the ID in use in the same map, so a new TAP changes no Hello and no LSA |
 | BGP interface reaction | `docs/architecture/bgp/interface-event-reactions.md`, `Reactor.handleAddressRemoved` | Stops listeners, closes no session | Does not change: B-5 asks for exactly this. A failed recovery reaches BGP through the kernel's address table and through the connected and static routes that leave the system RIB |
 | Lease holder of the backends | `internal/component/vpp/incarnation` (`e2204e092f`) | Holds one process lease each for the interface, firewall and traffic backends, and answers whether the connected VPP is another process | Does not change. The manager takes a lease of its own at readiness, because it must outlive a backend reload and is the kill handle (D-3) |
-| Reapply after a restart | `iface.FollowDataplaneRestored` (`e2204e092f`, `99b7e21f43`) | Calls the firewall (exact-or-refuse VPP ACL/classify rules), traffic control and named-table static owners after the interface pass of a reconnect | Extends: the IPsec data plane follows it too, all four react to `vpp/adopted`, and recovery-end counts an unanswered firewall apply or links waiting for firewall rules (`plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`) |
+| Reapply after a restart | `iface.FollowDataplaneRestored` (`e2204e092f`, `99b7e21f43`) | Calls the firewall (exact-or-refuse VPP ACL/classify rules), traffic control and named-table static owners after the interface pass of a reconnect | Extends: the IPsec data plane follows it too, all four react to `vpp/adopted`, and recovery-end counts an unanswered firewall apply or links waiting for firewall rules (`spec-firewall-vpp-apply-before-connect`) |
 | Apply when a device appears | `plan/release/fixes/spec-iface-apply-on-device-appear.md` (a spec, not built) | Designs the worker that applies the entry of a device that appears | Extends: the VPP backend becomes a second trigger of that worker (D-12) |
 | Dormant peer waiting for local address | `PeerStateIdleHold` with `address-wait` (`internal/component/bgp/reactor/peer_local_address.go`, landed in `spec-bgp-local-address-lifecycle`) | Parks a BGP peer whose local address is absent and wakes it when the address returns | Does not change here: already landed (`f2345f8fe3`, `30054e07d9`, `c5184ae13e`, `350d5f85e5`); AC-21 exercises it over VPP |
 | Commit check for removed BGP local address | `verifyLocalAddressKept` (`internal/component/bgp/config/local_address_removed.go`, landed in `spec-bgp-local-address-lifecycle`) | Refuses a commit that removes a local address BGP uses | Does not change here: already landed |
@@ -1742,7 +1742,7 @@ point below was read in the code. Nothing was run on a real VPP.
   the interfaces are put back first, because an ACL binds to an interface that
   exists, and nothing holds the links down until then. How to close this
   window is owned by
-  `plan/post-release/features/spec-firewall-vpp-apply-before-connect.md`, and
+  `spec-firewall-vpp-apply-before-connect`, and
   this spec counts an unanswered firewall apply or waiting links as keeping
   recovery open (D-4, AC-43).
 - No lab scenario kills VPP while Ze runs and then reads back the interfaces,

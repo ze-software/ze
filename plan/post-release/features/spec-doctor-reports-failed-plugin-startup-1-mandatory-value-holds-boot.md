@@ -139,7 +139,7 @@ networking and its own admission checks are ready. SSH has no firewall
 prerequisite. This applies both when the build omits the firewall and
 the configuration uses none, and while VPP is connecting. The [service access spec](spec-service-source-access-lists.md)
 owns source checks and blocking an invalid SSH service, including suppression
-of the ephemeral listener. The [VPP spec](spec-firewall-vpp-apply-before-connect.md#owner-decisions-2026-11-24)
+of the ephemeral listener. The [VPP firewall architecture](../../../docs/architecture/firewall/fw-6-firewall-vpp.md#links-wait-for-their-acls)
 owns keeping VPP links down until their ACLs are programmed. A pending
 backend does not trigger AC-3. An actual mandatory firewall startup failure
 still does.

@@ -213,17 +213,20 @@ enforcement (`firewall-links-wait`), and firewall `limit-rate` behavior
   far ends already send, external VPP commits keeping the same PID while
   removing `limit-rate` or removing `firewall` (and leaving no `ze-hold/deny`
   ACL), committing a link with IPv4 and IPv6 BGP sessions while the link is
-  down, OSPF reporting its interface down only after a firewall refusal, and
-  1 and 100 concurrent PPPoE subscribers (recording the maximum PPP-up to
-  first-permitted latency), plus an unprotected control confirming the same
-  sender delivers denied packets when no ACL is bound.
+  down, and OSPF reporting its interface down only after a firewall refusal,
+  plus an unprotected control confirming the same sender delivers denied packets
+  when no ACL is bound.
+- `firewall-links-wait-pppoe` (opt-in; omitted from the default `all` suite
+  until Ze's PPPoE patches are ported onto VPP v26.06) exercises 1 and 100
+  concurrent PPPoE subscribers sending from PPP-up and records the maximum
+  PPP-up to first-permitted latency.
 - `firewall-limit-rate` verifies real-VPP `limit-rate` packet traces (ACL
   before policer, NAT after ACL, and records the observed NAT vs policer order
   and `ip4-unicast` feature arc), proves denied floods consume no permitted
   rate, holds later IPv4 fragments and 802.1Q VLAN ID 0 frames on a main
   interface within 10 % of the configured byte rate when offered twice the
   rate, and confirms packets missing every classify table pass unthrottled.
-<!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioFirewallLinksWait, VPPScenarioFirewallLimitRate -->
+<!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioFirewallLinksWait, VPPScenarioFirewallLinksWaitPPPoE, VPPScenarioFirewallLimitRate -->
 <!-- source: internal/le/test/deployment/vppevidencefirewallwait.go -- VPP.runFirewallLinksWait, vppFWWaitConfig, hasFlowSpecPassBetweenCommitParts -->
 <!-- source: internal/le/test/deployment/vppevidencefirewallwait_advanced.go -- VPP.checkFWWaitTunnels, VPP.checkFWWaitExternalVPP, VPP.checkFWWaitBGPDualStack, VPP.checkFWWaitOSPFRefusal, VPP.checkFWWaitPPPoE -->
 <!-- source: internal/le/test/deployment/vppevidencelimitrate.go -- VPP.runFirewallLimitRate, parseVPPTraceNodes, traceOrderFault, withinRateTolerance -->

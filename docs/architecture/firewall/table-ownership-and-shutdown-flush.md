@@ -288,7 +288,7 @@ succeeds with no link-raise error.
 <!-- source: internal/plugins/flowspec-firewall/apply.go -- settle, retryRules -->
 <!-- source: internal/component/firewall/registry.go -- ApplyTables, ReplaceTables, applyOwnerTables, applyPass -->
 <!-- source: internal/component/firewall/reapply.go -- IsMissingAnswer, ReapplyBackend, raiseReapplyFailure -->
-<!-- source: internal/component/firewall/reconcile_pass.go -- candidateRule, reconcilePass.keeps, queueCandidate, reportLinkHoldOutcome, recordReapplyReport -->
+<!-- source: internal/component/firewall/reconcile_pass.go -- candidateRule, reconcilePass.keeps, queueCandidate, reportLinkHoldOutcome, recordPassReports -->
 <!-- source: internal/plugins/firewall/vpp/restored_linux.go -- restoredFollower, followRestoredInterfaces -->
 <!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, withdrawContributedTables -->
 <!-- test: internal/component/firewall/late_refusal_test.go TestReplaceTablesChangesNothingAfterAnError, TestReplaceTablesRegistersWhatIsAccepted -->
