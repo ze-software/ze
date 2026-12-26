@@ -63,7 +63,8 @@ func TestSchemaDelayOpenRange(t *testing.T) {
 }
 
 // TestSchemaAcceptOwnDefaultsDisabled proves RFC 7611 Section 2.3 at the YANG
-// schema boundary: bgp/accept-own is a boolean leaf with default "false".
+// schema boundary: accept-own is a boolean leaf with default "false" shared by
+// top-level bgp and network/instance/*/bgp via grouping bgp-instance-config.
 func TestSchemaAcceptOwnDefaultsDisabled(t *testing.T) {
 	schema, err := yang.DefaultLoader()
 	require.NoError(t, err)
@@ -71,11 +72,11 @@ func TestSchemaAcceptOwnDefaultsDisabled(t *testing.T) {
 	mod := yangsource.Module(t, schema, "ze-bgp-conf")
 	require.NotNil(t, mod)
 	var found bool
-	for _, c := range mod.Container {
-		if c.Name != "bgp" {
+	for _, g := range mod.Grouping {
+		if g.Name != "bgp-instance-config" {
 			continue
 		}
-		for _, leaf := range c.Leaf {
+		for _, leaf := range g.Leaf {
 			if leaf.Name != "accept-own" {
 				continue
 			}
@@ -86,12 +87,14 @@ func TestSchemaAcceptOwnDefaultsDisabled(t *testing.T) {
 			assert.Equal(t, "false", leaf.Default.Name)
 		}
 	}
-	require.True(t, found, "ze-bgp-conf must declare bgp/accept-own leaf")
+	require.True(t, found, "ze-bgp-conf bgp-instance-config grouping must declare accept-own leaf")
 
 	validator := yang.NewValidator(schema)
-	require.NoError(t, validator.Validate("bgp/accept-own", false))
-	require.NoError(t, validator.Validate("bgp/accept-own", true))
-	require.Error(t, validator.Validate("bgp/accept-own", "not-a-bool"))
+	for _, path := range []string{"bgp/accept-own", "network/instance/bgp/accept-own"} {
+		require.NoError(t, validator.Validate(path, false), path)
+		require.NoError(t, validator.Validate(path, true), path)
+		require.Error(t, validator.Validate(path, "not-a-bool"), path)
+	}
 }
 
 // TestSchemaAcceptOriginValidationStateDefaultsFalse proves RFC 8097 Section 2

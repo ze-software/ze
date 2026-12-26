@@ -175,11 +175,13 @@ EOF_NAMED
 
 # --- AC-3: blocks this version does not define ---
 
+# An instance does have a bgp block. It omits as-notation (top-level only).
 stdin=block-bgp:refused=config-parse:terminator=EOF_BLOCK_BGP
 network {
 	instance red {
 		table 1001;
 		bgp {
+			as-notation asdot;
 		}
 	}
 }
@@ -365,8 +367,8 @@ reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=14:exec=ze config validate -:stdin=block-bgp
 expect=exit:code=1
-expect=stdout:pattern=(?s)line 4: unknown field in instance: bgp\b.*\btable\b
-expect=stdout:pattern=(?s)line 4: unknown field in instance: bgp\b.*\binterface\b
+expect=stdout:pattern=(?s)line 5: unknown field in bgp: as-notation\b.*\brouter-id\b
+expect=stdout:pattern=(?s)line 5: unknown field in bgp: as-notation\b.*\bpeer\b
 
 cmd=foreground:seq=15:exec=ze config validate -:stdin=block-ospf
 expect=exit:code=1

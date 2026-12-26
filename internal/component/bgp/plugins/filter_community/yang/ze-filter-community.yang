@@ -4,8 +4,13 @@ module ze-filter-community {
 
     import ze-bgp-conf { prefix bgp; }
     import ze-extensions { prefix ze; }
+    import ze-network-instance-conf { prefix network-instance; }
 
     description "Community filter plugin for ZeBGP — tag/strip communities on ingress/egress";
+
+    revision 2026-12-26 {
+        description "Factor grouping community-sets and augment /network-instance:network/network-instance:instance/bgp:bgp and its peer/group filter containers.";
+    }
 
     revision 2026-08-12 {
         description
@@ -28,8 +33,10 @@ module ze-filter-community {
         }
     }
 
-    // Named community definitions under bgp { community { } }
-    augment "/bgp:bgp" {
+    // Named community definitions under bgp { community { } } and network instance <vrf> bgp { community { } }
+    grouping community-sets {
+        description "Named standard, large, and extended community sets shared between top-level bgp and network-instance bgp.";
+
         container community {
             description "A filter rule names a set from this container rather than
                          repeating the community values. The three lists hold standard,
@@ -96,6 +103,14 @@ module ze-filter-community {
                 }
             }
         }
+    }
+
+    augment "/bgp:bgp" {
+        uses community-sets;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp" {
+        uses community-sets;
     }
 
     // Community filter config grouping — ingress/egress community tag/strip.
@@ -256,6 +271,23 @@ module ze-filter-community {
 
     // BGP-level (global defaults) — augment existing filter container
     augment "/bgp:bgp/bgp:filter" {
+        uses community-filter-fields;
+    }
+
+    // Network-instance BGP augments
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:peer/bgp:filter" {
+        uses community-filter-fields;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:peer/bgp:filter" {
+        uses community-filter-fields;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:filter" {
+        uses community-filter-fields;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:filter" {
         uses community-filter-fields;
     }
 }

@@ -8,6 +8,10 @@ module ze-plugin-conf {
 
     description "Message bus, endpoint, participant filter, and hub transport configuration for Ze.";
 
+    revision 2026-12-26 {
+        description "Add network-instance leaf to bus > endpoint for pinning external endpoints to a VRF.";
+    }
+
     revision 2026-12-14 {
         description "Add shared source access lists under bus hub.";
     }
@@ -298,6 +302,19 @@ module ze-plugin-conf {
                         keep overrides any runtime statement.";
                     ze:help "Override exit route disposition for this endpoint (withdraw or keep).";
                 }
+            }
+
+            leaf network-instance {
+                type zt:network-instance-name;
+                ze:reference "network-instance";
+                description "Pins an external endpoint to a single named network instance (VRF)
+                    or default. The daemon delivers only events of that network instance with
+                    the network-instance field omitted so unmodified external plugins and ExaBGP
+                    scripts operate unchanged, stamps absent network-instance on inbound requests
+                    with this VRF, and refuses cross-VRF requests fail-closed. Refused on internal
+                    endpoints because built-in plugins serve all configured network instances in
+                    one process.";
+                ze:help "Pin this external endpoint to one network instance (refused on internal endpoints).";
             }
 
             leaf encoding {

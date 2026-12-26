@@ -35,16 +35,18 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	networkinstanceyang "github.com/ze-software/ze/internal/plugins/networkinstance/yang"
 )
 
 // testModules names the modules this file's model is built from: the closure of
 // what the leaves under test need.
 func testModules() map[string]string {
 	return map[string]string{
-		// ze-bgp-conf imports ze-hub-conf and ze-policy-conf, so the closure carries them.
-		"ze-hub-conf.yang":    hubyang.ZeHubConf.SourceText(),
-		"ze-policy-conf.yang": policyyang.ZePolicyConf.SourceText(),
-		"ze-bgp-conf.yang":    bgpyang.ZeBGPConf.SourceText(),
+		// ze-bgp-conf imports ze-hub-conf, ze-network-instance-conf, and ze-policy-conf, so the closure carries them.
+		"ze-hub-conf.yang":              hubyang.ZeHubConf.SourceText(),
+		"ze-network-instance-conf.yang": networkinstanceyang.ZeNetworkInstanceConf.SourceText(),
+		"ze-policy-conf.yang":           policyyang.ZePolicyConf.SourceText(),
+		"ze-bgp-conf.yang":              bgpyang.ZeBGPConf.SourceText(),
 		// The role plugin augments the `role` container in.
 		"ze-role.yang": roleyang.ZeRole.SourceText(),
 	}

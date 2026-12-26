@@ -5,9 +5,14 @@ module ze-bgp-conf {
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
     import ze-hub-conf { prefix hub; }
+    import ze-network-instance-conf { prefix network-instance; }
     import ze-policy-conf { prefix policy; }
 
     description "BGP configuration for ZeBGP";
+
+    revision 2026-12-26 {
+        description "Extract grouping bgp-instance-config and augment /network-instance:network/network-instance:instance with per-VRF container bgp while keeping as-notation, drain-on-shutdown, and top-level ze:related on top-level bgp only.";
+    }
 
     revision 2026-12-24 {
         description "Use the shared zt:source-address-value type for connection local ip so the address-or-auto union lives in one place.";
@@ -95,6 +100,48 @@ module ze-bgp-conf {
         ze:related 'id=bgp-warnings; label="BGP Warnings"; command="show warnings"; placement=global; presentation=modal; class=diagnose';
         ze:related 'id=bgp-errors; label="BGP Errors"; command="show errors"; placement=global; presentation=modal; class=diagnose';
 
+        leaf as-notation {
+            type enumeration {
+                enum asplain { ze:help "Every AS number is a decimal integer"; }
+                enum asdot { ze:help "An AS number of 65536 or more is X.Y, and a lower one is a decimal integer"; }
+                enum "asdot+" { ze:help "Every AS number is X.Y"; }
+            }
+            default asplain;
+            description "RFC 5396 Section 2 names the three notations. Take AS 65546 and AS 100. asplain
+                writes them 65546 and 100. asdot writes 1.10 and 100, leaving an AS number less than 65536
+                alone, and asdot+ writes 1.10 and 0.100. The leaf changes the text Ze WRITES, and the
+                wire value stays the same 4-octet number (RFC 6793). Ze READS all three notations wherever
+                an AS number is configured, and asplain is the default RFC 5396 Section 3 recommends.";
+            ze:help "How Ze writes an AS number in the output an operator reads.";
+        }
+
+        leaf drain-on-shutdown {
+            type uint32;
+            units "seconds";
+            default 0;
+            description "RFC 8326 Section 4.3: \"BGP Implementers SHOULD provide configuration knobs that utilize the GRACEFUL_SHUTDOWN community to inform BGP neighbors in preparation for an impending neighbor shutdown.\"
+                Seconds to advertise GRACEFUL_SHUTDOWN (65535:0) and LOCAL_PREF 0 before tearing down BGP sessions on daemon stop. Zero disables the stop drain. Commit verification refuses values above the daemon drain budget.";
+            ze:help "Seconds to drain BGP sessions with GRACEFUL_SHUTDOWN before daemon stop (0 = disabled).";
+        }
+
+        uses bgp-instance-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance" {
+        container bgp {
+            presence "Enable BGP routing in this network instance.";
+            description "BGP routing configuration scoped to this network instance. A peer inherits
+                from its group defaults and a group inherits from this network-instance BGP block,
+                isolated from the default instance and from other network instances.";
+            ze:help "BGP routing configuration for this network instance.";
+
+            uses bgp-instance-config;
+        }
+    }
+
+    grouping bgp-instance-config {
+        description "Per-instance BGP configuration shared between the default-instance bgp container and each network instance's bgp container.";
+
         leaf router-id {
             type zt:ipv4-address;
             ze:validate "nonzero-ipv4";
@@ -112,21 +159,6 @@ module ze-bgp-conf {
             uses delay-open-timer;
         }
 
-        leaf as-notation {
-            type enumeration {
-                enum asplain { ze:help "Every AS number is a decimal integer"; }
-                enum asdot { ze:help "An AS number of 65536 or more is X.Y, and a lower one is a decimal integer"; }
-                enum "asdot+" { ze:help "Every AS number is X.Y"; }
-            }
-            default asplain;
-            description "RFC 5396 Section 2 names the three notations. Take AS 65546 and AS 100. asplain
-                writes them 65546 and 100. asdot writes 1.10 and 100, leaving an AS number less than 65536
-                alone, and asdot+ writes 1.10 and 0.100. The leaf changes the text Ze WRITES, and the
-                wire value stays the same 4-octet number (RFC 6793). Ze READS all three notations wherever
-                an AS number is configured, and asplain is the default RFC 5396 Section 3 recommends.";
-            ze:help "How Ze writes an AS number in the output an operator reads.";
-        }
-
         leaf accept-own {
             type boolean;
             default false;
@@ -135,15 +167,6 @@ module ze-bgp-conf {
                 RFC 7611 Section 2.3. When disabled, no special acceptance or decision-process step
                 is applied; Section 2.2 non-RD receive discard still applies.";
             ze:help "Enable RFC 7611 ACCEPT_OWN community handling (disabled by default).";
-        }
-
-        leaf drain-on-shutdown {
-            type uint32;
-            units "seconds";
-            default 0;
-            description "RFC 8326 Section 4.3: \"BGP Implementers SHOULD provide configuration knobs that utilize the GRACEFUL_SHUTDOWN community to inform BGP neighbors in preparation for an impending neighbor shutdown.\"
-                Seconds to advertise GRACEFUL_SHUTDOWN (65535:0) and LOCAL_PREF 0 before tearing down BGP sessions on daemon stop. Zero disables the stop drain. Commit verification refuses values above the daemon drain budget.";
-            ze:help "Seconds to drain BGP sessions with GRACEFUL_SHUTDOWN before daemon stop (0 = disabled).";
         }
 
         container multipath {

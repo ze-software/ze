@@ -10,8 +10,93 @@ module ze-plugin-engine {
          Plugins use these RPCs during startup and runtime to register,
          declare capabilities, signal readiness, and inject routes.";
 
+    revision 2026-12-26 {
+        description "Add optional network-instance scope to BGP plugin RPCs and declare release-cached, inject-wire-route, batch-validate, and dispatch-command-args.";
+    }
+
     revision 2026-02-01 {
         description "Initial revision";
+    }
+
+    grouping network-instance-scope {
+        description "Optional network instance (VRF) scope for a BGP plugin RPC or callback. Absent means the default network instance; explicit empty string or null is refused on the wire.";
+        leaf network-instance {
+            type zt:network-instance-label;
+            description "Optional network instance name (1 to 15 bytes). Omit this leaf for the default network instance; explicit empty string or null is refused on the wire.";
+            ze:help "Optional network instance name (absent means default).";
+        }
+    }
+
+    grouping stored-source-network-instance {
+        description "Optional originating network instance of a stored BGP route. Absent means the default network instance.";
+        leaf source-network-instance {
+            type zt:network-instance-label;
+            description "Network instance that originated this stored route (1 to 15 bytes). Omit for the default network instance.";
+            ze:help "Originating network instance of this stored route (absent means default).";
+        }
+    }
+
+    grouping cached-update-ids {
+        description "Retained engine UPDATE cache identifiers shared by forward-cached and release-cached.";
+        leaf-list ids {
+            type uint64;
+            description "Engine-assigned identifiers of cached UPDATE payloads held for the calling plugin.";
+            ze:help "Retained engine UPDATE identifiers.";
+        }
+    }
+
+    grouping dispatch-command-output {
+        description "Structured command dispatch response shared by dispatch-command and dispatch-command-args.";
+        leaf destination-owner {
+            type uint64;
+            description "Configured Peer identity echoed after a bound destination command settles.";
+            ze:help "Settled original destination owner.";
+        }
+        leaf destination-session {
+            type uint64;
+            description "Destination peer UP session token echoed after a bound destination command settles.";
+            ze:help "Settled original destination UP token.";
+        }
+        leaf peer-owner {
+            type uint64;
+            description "Configured Peer identity echoed after a bound physical peer command settles.";
+            ze:help "Settled original peer owner.";
+        }
+        leaf connection-id {
+            type uint64;
+            description "Immutable physical connection identifier echoed after a bound physical peer command settles.";
+            ze:help "Settled original physical connection.";
+        }
+        leaf deadline-ms {
+            type int64;
+            description "Absolute Unix millisecond deadline echoed from the settled request.";
+            ze:help "Exact settled request deadline.";
+        }
+        leaf status {
+            type string;
+            description
+                "The value is done when the target handler answered, warning when it
+                 answered and stated a warning, and error when it failed. On error, the
+                 error field carries the message.";
+            ze:help "Response status (done, warning or error).";
+        }
+        leaf data {
+            type string;
+            description
+                "The bytes are the handler's response as it produced them, decoded once by
+                 the caller. A handler that answered with records is collapsed into one
+                 document here.";
+            ze:help "JSON-encoded response data from target handler.";
+        }
+        leaf-list warnings {
+            type string;
+            description
+                "Each entry is one line the command stated about the answer it still gave,
+                 without the newline, set only when status is warning. They are the text
+                 the operator's own surface prints beside the same answer. On the socket
+                 they ride in the warning terminator's message field as a JSON array.";
+            ze:help "Warning lines the command stated about its answer.";
+        }
     }
 
     grouping registered-kind {
@@ -88,6 +173,7 @@ module ze-plugin-engine {
 
     grouping refresh-marker {
         description "The destination session, the family and the action of one refresh marker.";
+        uses network-instance-scope;
         uses route-destination;
         uses peer-owner;
         uses destination-session;
@@ -724,6 +810,7 @@ module ze-plugin-engine {
         ze:help "Raise or clear one problem on the daemon's report bus, under the plugin's own name.";
         description "Sent after the startup handshake. The engine names the source from the plugin's authenticated name. It refuses a code that is not a registered event code, a field past its bound, a clear of an error, and more than 60 raises from one plugin in one minute, each with an error naming the cause. A raise lands on the bus show warnings, show errors and show doctor read; a clear removes the active warning of its code and subject.";
         input {
+            uses network-instance-scope;
             leaf action { type enumeration { enum raise; enum clear; } mandatory true; ze:help "Raise the problem, or clear its active warning"; }
             leaf severity { type enumeration { enum warning; enum error; } ze:help "Raise: a warning stays active until cleared, an error is an event"; }
             leaf code { type string { length "1..64"; } mandatory true; ze:help "A registered event code (ze show diagnostic describes it)"; }
@@ -1686,6 +1773,7 @@ module ze-plugin-engine {
                     "The engine decodes every payload and checks every code for a conflict
                      before it stores any of them, so a refused batch injects nothing.";
                 ze:help "Capabilities the engine adds to the OPEN it sends.";
+                uses network-instance-scope;
                 leaf code {
                     type uint8;
                     description
@@ -1885,6 +1973,7 @@ origin admission receipts where an admission owner produced them. A receipt
 is not forwarding authority. The peer selector defaults to every peer.";
         ze:help "Plugin injects a route update to matching peers.";
         input {
+            uses network-instance-scope;
             leaf destination-owner {
                 type uint64 { range "1..max"; }
                 must "../destination-session";
@@ -1969,6 +2058,7 @@ is not forwarding authority. The peer selector defaults to every peer.";
              Optional prospective contributions are independently previewed,
              never installed or combined into one hypothetical batch.";
         input {
+            uses network-instance-scope;
             leaf-list addresses {
                 type zt:ip-address;
                 max-elements 4096;
@@ -2065,40 +2155,158 @@ is not forwarding authority. The peer selector defaults to every peer.";
         description "Forward retained engine UPDATE identifiers through the shared forwarding writer.";
         ze:help "Forward cached UPDATEs to explicitly selected peers.";
         input {
-            leaf deadline-ms { type zt:positive-deadline; must "../targets"; ze:help "Absolute bound-write deadline"; }
+            uses network-instance-scope;
+            leaf deadline-ms { type zt:positive-deadline; must "../targets"; ze:help "Absolute bound-write deadline."; }
             list targets {
                 key "destination-owner";
                 max-elements 4096;
                 must "not(../destinations) and ../deadline-ms > 0";
-                leaf destination-owner { type uint64 { range "1..max"; } ze:help "Original configured Peer owner"; }
+                leaf destination-owner { type uint64 { range "1..max"; } ze:help "Original configured Peer owner."; }
                 uses destination-session;
-                leaf destination { type string { length "1..128"; } mandatory true; ze:help "Original destination address or address:port"; }
+                leaf destination { type string { length "1..128"; } mandatory true; ze:help "Original destination address or address:port."; }
             }
-            leaf-list ids { type uint64; ze:help "Retained engine UPDATE identifiers"; }
-            leaf-list destinations { type string; ze:help "Destination peer address or address and port"; }
+            uses cached-update-ids;
+            leaf-list destinations { type string; ze:help "Destination peer address or address and port."; }
         }
         output { uses cached-write-completion; }
+    }
+    rpc release-cached {
+        ze:method "ze-plugin-engine:release-cached";
+        description "Acknowledge retained engine UPDATE cache identifiers for the calling plugin without forwarding them to destination peers.";
+        ze:help "Release cached UPDATE identifiers without forwarding.";
+        input {
+            uses network-instance-scope;
+            uses cached-update-ids;
+        }
     }
     rpc relay-stored-route {
         ze:method "ze-plugin-engine:relay-stored-route";
         description "Reconstruct source-owned stored wire routes through the existing forwarding writer.";
         ze:help "Relay stored wire routes to one explicit destination.";
         input {
+            uses network-instance-scope;
             uses cached-write-destination;
             uses route-destination;
             list routes {
                 description "Original stored route facts; copied scalars grant no authority.";
-                leaf source-peer { type zt:ip-address; mandatory true; ze:help "Original source display address"; }
+                uses stored-source-network-instance;
+                leaf source-peer { type zt:ip-address; mandatory true; ze:help "Original source display address."; }
                 uses stored-route-source;
                 uses stored-route-attributes;
-                leaf withdraw { type boolean; default false; ze:help "Retire this source-owned path"; }
+                leaf withdraw { type boolean; default false; ze:help "Retire this source-owned path."; }
                 uses stored-initial-update;
-                leaf validation-change { type boolean; default false; ze:help "Relay made because the import validation of the path changed"; }
+                leaf validation-change { type boolean; default false; ze:help "Relay made because the import validation of the path changed."; }
                 uses stored-path-id;
                 uses stored-nlri-framing;
             }
         }
         output { uses cached-write-completion; }
+    }
+    rpc inject-wire-route {
+        ze:method "ze-plugin-engine:inject-wire-route";
+        description "Deliver a raw wire UPDATE payload from a forked or external plugin to the registered route injector for the named protocol and peer.";
+        ze:help "Inject a raw wire UPDATE payload into the engine route injector.";
+        input {
+            uses network-instance-scope;
+            leaf protocol {
+                type string { length "1..64"; }
+                mandatory true;
+                description "Name of the routing protocol owning the wire payload (for example bgp).";
+                ze:help "Routing protocol name owning the payload.";
+            }
+            leaf peer-key {
+                type string { length "1..256"; }
+                mandatory true;
+                description "Identifier of the peer whose wire UPDATE payload is injected.";
+                ze:help "Target peer key for wire route injection.";
+            }
+            leaf update-body {
+                type binary;
+                mandatory true;
+                description "Raw BGP UPDATE payload after the 19-byte message header, encoded as base64 in JSON.";
+                ze:help "Base64-encoded BGP UPDATE payload bytes.";
+            }
+        }
+    }
+    rpc batch-validate {
+        ze:method "ze-plugin-engine:batch-validate";
+        description "Forward a batch of route validation decisions from a validation plugin to the registered receive-store owner.";
+        ze:help "Submit a batch of route validation decisions to the receive store.";
+        input {
+            list decisions {
+                description "Validation decisions applied in order to pending or stored routes of the matching source.";
+                ze:help "Ordered route validation decisions.";
+                uses network-instance-scope;
+                leaf accept {
+                    type boolean;
+                    description "True admits the route for selection; false rejects it.";
+                    ze:help "Whether validation accepted the route.";
+                }
+                leaf ineligible {
+                    type boolean;
+                    description "True retains a rejected route in Adj-RIB-In as ineligible for re-evaluation; must not accompany accept.";
+                    ze:help "Retain a rejected route as ineligible for re-evaluation.";
+                }
+                leaf peer-addr {
+                    type string { length "1..128"; }
+                    description "Transport IP address of the peer that advertised the route.";
+                    ze:help "Source peer IP address.";
+                }
+                leaf peer-owner {
+                    type uint64;
+                    description "Captured original configured Peer identity; zero names observation-only decisions.";
+                    ze:help "Original configured Peer identity (zero for observation).";
+                }
+                leaf connection-id {
+                    type uint64;
+                    description "Captured original physical connection identifier; zero names observation-only decisions.";
+                    ze:help "Original physical connection identifier.";
+                }
+                leaf family {
+                    type string { length "1..64"; }
+                    description "Canonical address family of the validated route (for example ipv4/unicast).";
+                    ze:help "Address family of the validated route.";
+                }
+                leaf prefix {
+                    type string { length "1..128"; }
+                    description "Canonical destination prefix or native key text of the validated route.";
+                    ze:help "Destination prefix of the validated route.";
+                }
+                uses stored-path-id;
+                leaf val-state {
+                    type uint8 { range "0..3"; }
+                    description "Validation state attached to accepted or retained routes: 1 Valid, 2 NotFound, 3 Invalid.";
+                    ze:help "Route origin validation state (1 Valid, 2 NotFound, 3 Invalid).";
+                }
+                leaf msg-id {
+                    type uint64;
+                    description "Original received UPDATE generation; zero applies only to currently stored routes without buffering.";
+                    ze:help "Received UPDATE message generation (zero for unversioned).";
+                }
+            }
+        }
+        output {
+            leaf accepted {
+                type uint32;
+                description "Number of decisions that admitted a route.";
+                ze:help "Count of accepted validation decisions.";
+            }
+            leaf rejected {
+                type uint32;
+                description "Number of decisions that rejected or marked a route ineligible.";
+                ze:help "Count of rejected validation decisions.";
+            }
+            leaf early {
+                type uint32;
+                description "Number of versioned decisions buffered ahead of their UPDATE arrival.";
+                ze:help "Count of early buffered validation decisions.";
+            }
+            leaf dropped {
+                type uint32;
+                description "Number of unversioned decisions dropped because no matching stored route existed.";
+                ze:help "Count of dropped validation decisions.";
+            }
+        }
     }
 
     // Runtime: Command dispatch (inter-plugin communication).
@@ -2111,6 +2319,7 @@ the full {status, data} response. Unlike update-route, which
 extracts only route counters, this preserves structured responses.";
         ze:help "Plugin dispatches a command through the engine's command dispatcher.";
         input {
+            uses network-instance-scope;
             leaf destination-owner {
                 type uint64 { range "1..max"; }
                 must "../destination-session and ../deadline-ms > 0 and not(../peer-owner) and not(../connection-id)";
@@ -2140,40 +2349,40 @@ extracts only route counters, this preserves structured responses.";
                     "The engine gives the text to the same dispatcher the CLI uses, under the
                      calling plugin's internal identity. It is not prefixed, so the plugin
                      writes the whole command.";
-                ze:help "Command string to dispatch (e.g., bgp rib list)";
+                ze:help "Command string to dispatch (e.g., bgp rib list).";
             }
         }
         output {
-            leaf destination-owner { type uint64; description "Settled original destination owner."; }
-            leaf destination-session { type uint64; description "Settled original destination UP token."; }
-            leaf peer-owner { type uint64; description "Settled original peer owner."; }
-            leaf connection-id { type uint64; description "Settled original physical connection."; }
-            leaf deadline-ms { type int64; description "Exact settled request deadline."; }
-            leaf status {
+            uses dispatch-command-output;
+        }
+    }
+
+    rpc dispatch-command-args {
+        ze:method "ze-plugin-engine:dispatch-command-args";
+        description "Invokes an exact registered command with pre-tokenized arguments, bypassing text command tokenization for structured inter-plugin requests.";
+        ze:help "Plugin dispatches an exact registered command with pre-tokenized arguments.";
+        input {
+            uses network-instance-scope;
+            leaf command {
                 type string;
-                description
-                    "The value is done when the target handler answered, warning when it
-                     answered and stated a warning, and error when it failed. On error, the
-                     error field carries the message.";
-                ze:help "Response status (done, warning or error)";
+                mandatory true;
+                description "Exact registered command path to invoke without text tokenization.";
+                ze:help "Exact registered command path to invoke.";
             }
-            leaf data {
+            leaf-list args {
                 type string;
-                description
-                    "The bytes are the handler's response as it produced them, decoded once by
-                     the caller. A handler that answered with records is collapsed into one
-                     document here.";
-                ze:help "JSON-encoded response data from target handler";
+                ordered-by user;
+                description "Pre-tokenized arguments passed in order to the target command handler.";
+                ze:help "Ordered pre-tokenized command arguments.";
             }
-            leaf-list warnings {
+            leaf peer {
                 type string;
-                description
-                    "Each entry is one line the command stated about the answer it still gave,
-                     without the newline, set only when status is warning. They are the text
-                     the operator's own surface prints beside the same answer. On the socket
-                     they ride in the warning terminator's message field as a JSON array.";
-                ze:help "Warning lines the command stated about its answer";
+                description "Optional peer selector context forwarded with the dispatched command.";
+                ze:help "Optional peer selector context for the command.";
             }
+        }
+        output {
+            uses dispatch-command-output;
         }
     }
 
@@ -2317,6 +2526,7 @@ is read where the message carries one.";
 matching namespace and event-type.";
         ze:help "Plugin emits a custom event to subscribers.";
         input {
+            uses network-instance-scope;
             leaf await-applied {
                 type boolean;
                 default false;
@@ -2473,6 +2683,7 @@ matching namespace and event-type.";
              budget. A failure-cause of 1 leaves results empty.";
         ze:help "Settle selected routes at one destination writer.";
         input {
+            uses network-instance-scope;
             uses route-destination;
             uses destination-session;
             uses zt:operation-deadline;
@@ -2520,6 +2731,7 @@ matching namespace and event-type.";
                 container route {
                     presence "Stored announcement wire value";
                     description "The existing StoredRoute wire carrier, without selected authority.";
+                    uses stored-source-network-instance;
                     uses stored-source-peer;
                     uses stored-route-attributes;
                     uses stored-initial-update;

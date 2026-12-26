@@ -11,6 +11,10 @@ module ze-plugin-callback {
          The engine uses these RPCs during startup to deliver config and
          registry, and at runtime to deliver events and request encoding.";
 
+    revision 2026-12-26 {
+        description "Add optional network-instance scope to BGP callback RPCs and declare validate-open.";
+    }
+
     revision 2026-12-22 {
         description "Add peer-ready, which asks a filter plugin whether a peer may start";
     }
@@ -143,6 +147,7 @@ module ze-plugin-callback {
         container source {
             description "Captured original source identity, never a successor.";
             ze:help "Captured source identity";
+            uses engine:network-instance-scope;
             leaf peer {
                 type string { length "1..256"; }
                 mandatory true;
@@ -185,6 +190,7 @@ module ze-plugin-callback {
 
     grouping current-selection-scope {
         description "Exact destination incarnation shared by current selection queries and replies.";
+        uses engine:network-instance-scope;
         leaf destination {
             type string;
             mandatory true;
@@ -202,6 +208,7 @@ module ze-plugin-callback {
 
     grouping origin-admission-identity {
         description "Exact original accepted-record query identity. The engine derives the peer owner, so the producer asserts no authority with it. An exact retiring record can answer a withdrawal only.";
+        uses engine:network-instance-scope;
         leaf admission-id {
             type uint64 { range "1..max"; }
             mandatory true;
@@ -360,6 +367,7 @@ module ze-plugin-callback {
         ze:help "Admit or remove one exact engine-authorized local contribution.";
         description "The exact registered deciding connection owns candidate mutation. One bounded independent worker may call the engine; CurrentSelection remains read-only. Cancellation joins mutation and reply completion. The engine validates original sender, native syntax and concrete scope before offering, and checks issued receipt freshness before and after the callback. The plugin serializes source/key/scope and refuses older generations. No received-source reference or forwarding authority is manufactured. The deadline is at most thirty seconds after admission.";
         input {
+            uses engine:network-instance-scope;
             uses origin-operation;
             leaf destination {
                 type string { length "1..max"; }
@@ -481,6 +489,7 @@ module ze-plugin-callback {
 
     grouping current-export-offer-scope {
         description "Exact destination, transaction, cut and native key echoed between current-export-offer input and output.";
+        uses engine:network-instance-scope;
         uses engine:route-destination;
         leaf destination-owner {
             type uint64 { range "1..max"; }
@@ -543,6 +552,7 @@ module ze-plugin-callback {
                 }
                 container route {
                     ze:help "Stored announcement wire value";
+                    uses engine:stored-source-network-instance;
                     uses engine:stored-source-peer;
                     uses engine:stored-route-source;
                     uses engine:stored-route-attributes;
@@ -992,6 +1002,7 @@ to the single document the record path would have carried.";
                     "One entry per route of the exchange, in the order the engine queued them:
                      routes from one source keep the order that source produced them.";
                 ze:help "The routes of one exchange";
+                uses engine:network-instance-scope;
                 leaf filter {
                     type string;
                     mandatory true;
@@ -1260,6 +1271,7 @@ to the single document the record path would have carried.";
         ze:help "Ask whether a peer may start, as far as this plugin's filters are concerned.";
         description "Called for a peer whose import chain runs a filter of this plugin that declared peers-wait. No answer within 5 seconds, an error or a malformed answer makes the peer wait.";
         input {
+            uses engine:network-instance-scope;
             leaf peer {
                 type string;
                 mandatory true;
@@ -1309,6 +1321,112 @@ to the single document the record path would have carried.";
                 type string { length "1..512"; }
                 ze:help "Command that lets the peer start";
                 description "One line without control characters. Required with wait.";
+            }
+        }
+    }
+
+    grouping validate-open-message {
+        description "One side (local or remote) of a BGP OPEN message delivered to validate-open.";
+        leaf asn {
+            type uint32;
+            mandatory true;
+            description "Autonomous System Number carried in the OPEN message (RFC 4271 or RFC 6793).";
+            ze:help "Autonomous System Number in the OPEN message.";
+        }
+        leaf router-id {
+            type zt:ipv4-address;
+            mandatory true;
+            description "BGP Identifier carried in the OPEN message.";
+            ze:help "BGP Identifier in the OPEN message.";
+        }
+        leaf hold-time {
+            type uint16;
+            mandatory true;
+            description "Proposed Hold Time in seconds carried in the OPEN message.";
+            ze:help "Proposed Hold Time in seconds.";
+        }
+        list capabilities {
+            description "Raw capabilities advertised in this OPEN message, without TLV envelopes.";
+            ze:help "Capabilities advertised in this OPEN message.";
+            leaf code {
+                type uint8;
+                mandatory true;
+                description "BGP capability code (RFC 5492).";
+                ze:help "BGP capability code.";
+            }
+            leaf hex {
+                type string;
+                description "Raw capability value bytes encoded as hexadecimal text.";
+                ze:help "Hex-encoded capability value bytes.";
+            }
+        }
+    }
+
+    rpc validate-open {
+        ze:method "ze-plugin-callback:validate-open";
+        ze:help "Validate local and remote BGP OPEN messages before session establishment.";
+        description "Called by the engine for plugins that declared wants-validate-open at Stage 1. Returning accept false rejects the BGP session with the returned NOTIFICATION code and subcode.";
+        input {
+            uses engine:network-instance-scope;
+            leaf provisional {
+                type boolean;
+                mandatory true;
+                description "True validates an incoming connection before selection without publishing learned state; false validates the selected session.";
+                ze:help "Whether this OPEN check is provisional before session selection.";
+            }
+            leaf repeated {
+                type boolean;
+                description "True when replaying an already-established session's OPEN pair to a newly started plugin.";
+                ze:help "Whether this OPEN pair replays an already-established session.";
+            }
+            leaf peer {
+                type string;
+                mandatory true;
+                description "Configured peer name (or dynamic peer name) whose OPEN exchange is being validated.";
+                ze:help "Peer name whose OPEN is being validated.";
+            }
+            leaf group {
+                type string;
+                description "Enclosing peer group name when the peer belongs to a group or dynamic group template.";
+                ze:help "Enclosing peer group name.";
+            }
+            leaf generation {
+                type uint64;
+                description "Engine forward generation ordering this OPEN against peer state transitions.";
+                ze:help "Engine generation ordering this OPEN against state events.";
+            }
+            container local {
+                description "Local BGP OPEN message sent by Ze on this session.";
+                ze:help "Local BGP OPEN message.";
+                uses validate-open-message;
+            }
+            container remote {
+                description "Remote BGP OPEN message received from the peer on this session.";
+                ze:help "Remote BGP OPEN message.";
+                uses validate-open-message;
+            }
+        }
+        output {
+            leaf accept {
+                type boolean;
+                mandatory true;
+                description "True accepts the OPEN pair; false rejects the session with the returned NOTIFICATION code and subcode.";
+                ze:help "Whether to accept the BGP OPEN exchange.";
+            }
+            leaf notify-code {
+                type uint8;
+                description "BGP NOTIFICATION error code sent to the peer when accept is false.";
+                ze:help "BGP NOTIFICATION error code on rejection.";
+            }
+            leaf notify-subcode {
+                type uint8;
+                description "BGP NOTIFICATION error subcode sent to the peer when accept is false.";
+                ze:help "BGP NOTIFICATION error subcode on rejection.";
+            }
+            leaf reason {
+                type string;
+                description "Human-readable explanation logged and recorded when accept is false.";
+                ze:help "Reason the OPEN exchange was rejected.";
             }
         }
     }

@@ -3,6 +3,7 @@ module ze-rib {
     prefix rib;
 
     import ze-bgp-conf { prefix bgp; }
+    import ze-network-instance-conf { prefix network-instance; }
     import ze-policy-conf { prefix policy; }
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
@@ -11,6 +12,11 @@ module ze-rib {
         "RIB (Routing Information Base) plugin for Ze.
          Tracks Adj-RIB-In (routes from peers) and Adj-RIB-Out (routes to peers).
          Supports ADD-PATH (RFC 7911) with per-path-id storage.";
+
+    revision 2026-12-26 {
+        description
+          "Augment /network-instance:network/network-instance:instance/bgp:bgp and its group and peer scopes with grouping rib-settings while keeping read-only container rib top-level only.";
+    }
 
     revision 2026-12-14 {
         description
@@ -312,6 +318,22 @@ module ze-rib {
     }
 
     augment "/bgp:bgp" {
+        uses rib-settings;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:peer" {
+        uses rib-settings;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:peer" {
+        uses rib-settings;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group" {
+        uses rib-settings;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp" {
         uses rib-settings;
     }
 

@@ -4,8 +4,13 @@ module ze-rs-conf {
 
     import ze-bgp-conf { prefix bgp; }
     import ze-extensions { prefix ze; }
+    import ze-network-instance-conf { prefix network-instance; }
 
     description "BGP route server plugin configuration for Ze";
+
+    revision 2026-12-26 {
+        description "Augment /network-instance:network/network-instance:instance/bgp:bgp peer and group session/behavior containers while keeping route-server worker-queue-size top-level only.";
+    }
 
     revision 2026-07-04 {
         description "Adopt the rs-client (session) and rs-fast-path (behavior)
@@ -76,4 +81,12 @@ module ze-rs-conf {
     augment "/bgp:bgp/bgp:peer/bgp:behavior"           { uses rs-behavior-config; }
     augment "/bgp:bgp/bgp:group/bgp:peer/bgp:behavior" { uses rs-behavior-config; }
     augment "/bgp:bgp/bgp:group/bgp:behavior"          { uses rs-behavior-config; }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:peer/bgp:session"           { uses rs-session-config; }
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:peer/bgp:session" { uses rs-session-config; }
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:session"          { uses rs-session-config; }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:peer/bgp:behavior"           { uses rs-behavior-config; }
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:peer/bgp:behavior" { uses rs-behavior-config; }
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:behavior"          { uses rs-behavior-config; }
 }

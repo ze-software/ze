@@ -4,10 +4,15 @@ module ze-hostname {
 
     import ze-bgp-conf { prefix bgp; }
     import ze-extensions { prefix ze; }
+    import ze-network-instance-conf { prefix network-instance; }
 
     description
         "FQDN capability plugin for ZeBGP (draft-walton-bgp-hostname, code 73).
          Advertises hostname and domain name of the BGP speaker.";
+
+    revision 2026-12-26 {
+        description "Augment /network-instance:network/network-instance:instance/bgp:bgp peer and group capability containers.";
+    }
 
     revision 2026-11-24 {
         description "Remove the six inert legacy session/host-name and session/domain-name leaves; capability > hostname > {host, domain} is the sole spelling.";
@@ -55,6 +60,18 @@ module ze-hostname {
     }
 
     augment "/bgp:bgp/bgp:group/bgp:peer/bgp:session/bgp:capability" {
+        uses hostname-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:peer/bgp:session/bgp:capability" {
+        uses hostname-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:session/bgp:capability" {
+        uses hostname-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:peer/bgp:session/bgp:capability" {
         uses hostname-config;
     }
 }

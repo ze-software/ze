@@ -4,11 +4,16 @@ module ze-link-local-nexthop {
 
     import ze-bgp-conf { prefix bgp; }
     import ze-extensions { prefix ze; }
+    import ze-network-instance-conf { prefix network-instance; }
 
     description
         "Link-local next-hop capability plugin for Ze
          (draft-ietf-idr-linklocal-capability, code 77).
          Signals peer support for IPv6 link-local addresses as BGP next-hops.";
+
+    revision 2026-12-26 {
+        description "Augment /network-instance:network/network-instance:instance/bgp:bgp peer and group capability containers.";
+    }
 
     revision 2025-02-08 {
         description "Initial revision.";
@@ -48,6 +53,19 @@ module ze-link-local-nexthop {
 
     // Group-level capability
     augment "/bgp:bgp/bgp:group/bgp:session/bgp:capability" {
+        uses link-local-nexthop-config;
+    }
+
+    // Network-instance BGP capability augments
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:peer/bgp:session/bgp:capability" {
+        uses link-local-nexthop-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:peer/bgp:session/bgp:capability" {
+        uses link-local-nexthop-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:session/bgp:capability" {
         uses link-local-nexthop-config;
     }
 }
