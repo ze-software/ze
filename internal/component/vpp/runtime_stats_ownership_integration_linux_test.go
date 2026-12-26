@@ -25,6 +25,7 @@ type runtimeStatsTestClient struct {
 	reads       int
 	disconnects int
 	read        func(*api.InterfaceStats) error
+	segmentErr  error
 }
 
 func (c *runtimeStatsTestClient) processPeer() *processWitness { return c.peer }
@@ -33,16 +34,23 @@ func (c *runtimeStatsTestClient) GetInterfaceStats(out *api.InterfaceStats) erro
 	c.mu.Lock()
 	c.reads++
 	read := c.read
+	segErr := c.segmentErr
 	c.mu.Unlock()
 	if read != nil {
 		return read(out)
 	}
+	if segErr != nil {
+		return segErr
+	}
 	out.Interfaces = []api.InterfaceCounters{{InterfaceIndex: 17, Rx: api.InterfaceCounterCombined{Bytes: 2048}}}
 	return nil
 }
-func (*runtimeStatsTestClient) GetNodeStats(*api.NodeStats) error     { return nil }
-func (*runtimeStatsTestClient) GetSystemStats(*api.SystemStats) error { return nil }
-func (c *runtimeStatsTestClient) Disconnect()                         { c.mu.Lock(); defer c.mu.Unlock(); c.disconnects++ }
+func (c *runtimeStatsTestClient) GetNodeStats(*api.NodeStats) error     { return c.segmentErr }
+func (c *runtimeStatsTestClient) GetSystemStats(*api.SystemStats) error { return c.segmentErr }
+func (c *runtimeStatsTestClient) GetErrorStats(*api.ErrorStats) error   { return c.segmentErr }
+func (c *runtimeStatsTestClient) GetBufferStats(*api.BufferStats) error { return c.segmentErr }
+func (c *runtimeStatsTestClient) GetMemoryStats(*api.MemoryStats) error { return c.segmentErr }
+func (c *runtimeStatsTestClient) Disconnect()                           { c.mu.Lock(); defer c.mu.Unlock(); c.disconnects++ }
 
 // publishedCounterDumpRows answers how many rows the published lease's last
 // interface dump carried. A row read answers one interface, so a test that
@@ -121,7 +129,7 @@ func TestVPPRuntimeStatsReadyWithoutMetrics(t *testing.T) {
 func TestVPPRuntimeStatsFailureIsVisibleBeforeReadiness(t *testing.T) {
 	m := runtimeStatsTestManager(t)
 	cause := errors.New("stats segment unreadable")
-	client := &runtimeStatsTestClient{peer: newRuntimeStatsTestPeer(t), read: func(*api.InterfaceStats) error { return cause }}
+	client := &runtimeStatsTestClient{peer: newRuntimeStatsTestPeer(t), segmentErr: cause}
 	defer report.ClearSource(runtimeStatsReportSource)
 	events := 0
 	setVPPEventBus(runtimeStatsTestBus{emit: func(_, event string, _ any) {

@@ -7,9 +7,9 @@ package vpp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
-	"time"
 
 	"go.fd.io/govpp/api"
 
@@ -26,8 +26,9 @@ type runtimeStatsClient interface {
 // runtimeStats owns one stats connection and its optional telemetry worker.
 // The manager MUST Close it before closing its binary API connection. Close
 // cancels and joins the poller, withdraws this publication, then disconnects.
-// Reads and Close are safe for concurrent use; reads serialize access to the
-// GoVPP client's cached directories and refuse a retired API generation.
+// Reads, UpdateStatsSettings, and Close are safe for concurrent use; reads
+// serialize access to the GoVPP client's cached directories and refuse a
+// retired API generation.
 // The lease is bound to one owner and generation, so the counter snapshot it
 // holds can never answer for another generation: a replacement is a new lease.
 type runtimeStats struct {
@@ -37,6 +38,7 @@ type runtimeStats struct {
 	client     runtimeStatsClient
 	clock      clock.Clock
 	counters   interfaceCounterSnapshot // guarded by mu
+	poller     *statsPoller             // guarded by mu
 	closed     bool
 	stopOnce   sync.Once
 	cancel     context.CancelFunc
@@ -60,6 +62,33 @@ func statsForGeneration(owner *Connector, generation uint64) (*runtimeStats, err
 		return nil, errVppGenerationChanged
 	}
 	return reader, nil
+}
+
+// updateActiveStatsSettings hot-reloads the running telemetry poller on the
+// currently published runtimeStats lease, if one is active. Safe for
+// concurrent use.
+func updateActiveStatsSettings(stats StatsSettings) {
+	reader, ok := GetActiveStatsProvider().(*runtimeStats)
+	if !ok {
+		return
+	}
+	reader.UpdateStatsSettings(stats)
+}
+
+// currentStatsSettings returns the latest adopted StatsSettings for this
+// manager, preferring requirements.settings so hot-reloaded telemetry settings
+// survive a VPP crash/reconnect.
+func (m *VPPManager) currentStatsSettings() StatsSettings {
+	if m.requirements != nil {
+		m.requirements.mu.Lock()
+		if m.requirements.settings != nil {
+			stats := cloneStatsSettings(m.requirements.settings.Stats)
+			m.requirements.mu.Unlock()
+			return stats
+		}
+		m.requirements.mu.Unlock()
+	}
+	return cloneStatsSettings(m.settings.Stats)
 }
 
 // activateRuntimeStats is the manager's post-API activation step. Statistics
@@ -157,7 +186,8 @@ func (m *VPPManager) connectRuntimeStatsGeneration(ctx context.Context, generati
 	if current != generation {
 		return nil, errVppGenerationChanged
 	}
-	client, err := connect(m.settings.Stats.SocketPath)
+	statsSettings := m.currentStatsSettings()
+	client, err := connect(statsSettings.SocketPath)
 	if err != nil {
 		return nil, err
 	}
@@ -169,8 +199,7 @@ func (m *VPPManager) connectRuntimeStatsGeneration(ctx context.Context, generati
 		return nil, err
 	}
 	lease := &runtimeStats{owner: m.connector, generation: generation, client: client, clock: clock.RealClock{}}
-	var initial api.InterfaceStats
-	if err := lease.GetInterfaceStats(&initial); err != nil {
+	if err := lease.probeInitialGroups(statsSettings); err != nil {
 		lease.Close()
 		return nil, err
 	}
@@ -178,21 +207,90 @@ func (m *VPPManager) connectRuntimeStatsGeneration(ctx context.Context, generati
 		lease.Close()
 		return nil, err
 	}
+	interval := statsPollIntervalDuration(statsSettings)
+	if reg := getMetricsRegistry(); reg != nil {
+		lease.poller = newStatsPollerWithSettings(lease, newVPPMetrics(reg), statsSettings, interval)
+	}
 	if err := lease.publish(ctx); err != nil {
 		lease.Close()
 		return nil, err
 	}
 	report.ClearWarning(runtimeStatsReportSource, codeDoctorVPPStats, "connection")
-	if reg := getMetricsRegistry(); reg != nil {
+	if lease.poller != nil {
 		pollerCtx, cancel := context.WithCancel(ctx)
 		lease.cancel = cancel
 		lease.done = make(chan struct{})
-		interval := time.Duration(m.settings.Stats.PollInterval) * time.Second
-		poller := newStatsPoller(lease, newVPPMetrics(reg), interval)
+		poller := lease.poller
 		go func() { defer close(lease.done); poller.run(pollerCtx) }()
 		logger().Info("vpp: stats telemetry started", "interval", interval)
 	}
 	return lease, nil
+}
+
+// probeInitialGroups verifies that at least one active enabled stat group can
+// read from the pinned stats segment. An unselected or singly failing group
+// does not block publication when another enabled group succeeds; generation,
+// disconnect, and peer-identity errors abort immediately.
+func (s *runtimeStats) probeInitialGroups(stats StatsSettings) error {
+	groups := stats.EffectiveGroups()
+	if len(groups) == 0 {
+		return nil
+	}
+	var firstErr error
+	for _, group := range groups {
+		err := s.probeGroup(group)
+		if err == nil {
+			return nil
+		}
+		if isFatalStatsSessionError(err) {
+			return err
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func isFatalStatsSessionError(err error) bool {
+	if errors.Is(err, errVppNotConnected) {
+		return true
+	}
+	if errors.Is(err, errVppGenerationChanged) {
+		return true
+	}
+	if errors.Is(err, errVppStatsPeerMismatch) {
+		return true
+	}
+	return errors.Is(err, io.ErrClosedPipe)
+}
+
+func (s *runtimeStats) probeGroup(group string) error {
+	switch group {
+	case StatGroupInterfaces:
+		var out api.InterfaceStats
+		return s.GetInterfaceStats(&out)
+	case StatGroupNodes:
+		var out api.NodeStats
+		return s.GetNodeStats(&out)
+	case StatGroupSystem:
+		var out api.SystemStats
+		return s.GetSystemStats(&out)
+	case StatGroupErrors:
+		var out api.ErrorStats
+		return s.GetErrorStats(&out)
+	case StatGroupBufferPools:
+		var out api.BufferStats
+		return s.GetBufferStats(&out)
+	case StatGroupMemory:
+		var out api.MemoryStats
+		return s.GetMemoryStats(&out)
+	case StatGroupWorkers:
+		var out api.SystemStats
+		return s.getSystemStatsForSubject(StatGroupWorkers, &out)
+	default:
+		return fmt.Errorf("vpp: unknown stat group %q", group)
+	}
 }
 
 // publish admits a fresh unpublished lease only while its original API epoch
@@ -200,7 +298,8 @@ func (m *VPPManager) connectRuntimeStatsGeneration(ctx context.Context, generati
 // connector lock covers the final check and provider installation together;
 // only bounded nonblocking pidfd observations run under it; no API or socket
 // I/O runs under it. Readers release statsProviderMu before entering a lease,
-// so the lock order is connector.mu then statsProviderMu, never the reverse.
+// so the lock order is connector.mu then statsProviderMu then statusStateMu,
+// never the reverse.
 func (s *runtimeStats) publish(ctx context.Context) error {
 	s.owner.mu.Lock()
 	defer s.owner.mu.Unlock()
@@ -221,18 +320,81 @@ func (s *runtimeStats) publish(ctx context.Context) error {
 	}
 	statsProviderMu.Lock()
 	statsProviderRef = s
+	if s.poller != nil {
+		setOwnedTelemetrySnapshot(s, s.telemetrySnapshot)
+	}
 	statsProviderMu.Unlock()
 	return nil
 }
 
+// UpdateStatsSettings hot-reloads the running statsPoller without closing the
+// stats lease. Safe for concurrent use.
+func (s *runtimeStats) UpdateStatsSettings(stats StatsSettings) {
+	s.mu.Lock()
+	poller := s.poller
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return
+	}
+	if poller == nil {
+		return
+	}
+	poller.UpdateSettings(stats)
+}
+
+func (s *runtimeStats) telemetrySnapshot() (VPPTelemetryStatus, bool) {
+	s.mu.Lock()
+	poller := s.poller
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return VPPTelemetryStatus{}, false
+	}
+	if poller == nil {
+		return VPPTelemetryStatus{}, false
+	}
+	return poller.Snapshot(), true
+}
+
 func (s *runtimeStats) GetInterfaceStats(out *api.InterfaceStats) error {
-	return s.read("interfaces", func() error { return s.client.GetInterfaceStats(out) })
+	return s.read(StatGroupInterfaces, func() error { return s.client.GetInterfaceStats(out) })
 }
+
 func (s *runtimeStats) GetNodeStats(out *api.NodeStats) error {
-	return s.read("nodes", func() error { return s.client.GetNodeStats(out) })
+	return s.read(StatGroupNodes, func() error { return s.client.GetNodeStats(out) })
 }
+
 func (s *runtimeStats) GetSystemStats(out *api.SystemStats) error {
-	return s.read("system", func() error { return s.client.GetSystemStats(out) })
+	return s.read(StatGroupSystem, func() error { return s.client.GetSystemStats(out) })
+}
+
+func (s *runtimeStats) GetErrorStats(out *api.ErrorStats) error {
+	return s.read(StatGroupErrors, func() error { return s.client.GetErrorStats(out) })
+}
+
+func (s *runtimeStats) GetBufferStats(out *api.BufferStats) error {
+	return s.read(StatGroupBufferPools, func() error { return s.client.GetBufferStats(out) })
+}
+
+func (s *runtimeStats) GetMemoryStats(out *api.MemoryStats) error {
+	return s.read(StatGroupMemory, func() error { return s.client.GetMemoryStats(out) })
+}
+
+func (s *runtimeStats) getSystemStatsForSubject(subject string, out *api.SystemStats) error {
+	return s.read(subject, func() error { return s.client.GetSystemStats(out) })
+}
+
+func (*runtimeStats) reportSubjectOutcome(subject string, err error) {
+	if err != nil {
+		reportRuntimeStatsFailure(subject, err)
+		return
+	}
+	report.ClearWarning(runtimeStatsReportSource, codeDoctorVPPStats, subject)
+}
+
+func (*runtimeStats) clearSubjectWarning(subject string) {
+	report.ClearWarning(runtimeStatsReportSource, codeDoctorVPPStats, subject)
 }
 
 func (s *runtimeStats) read(subject string, read func() error) error {
@@ -289,6 +451,7 @@ func (s *runtimeStats) Close() {
 		if statsProviderRef == s {
 			statsProviderRef = nil
 		}
+		clearOwnedTelemetrySnapshot(s)
 		statsProviderMu.Unlock()
 		s.client.Disconnect()
 	})

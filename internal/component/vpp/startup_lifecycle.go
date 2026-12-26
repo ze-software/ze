@@ -90,6 +90,7 @@ func (r *vppLifecycle) Start() error {
 		return errors.New("VPP lifecycle already started")
 	}
 	r.started = true
+	setActiveVPPSettings(r.settings)
 	r.setDesiredHold(r.settings.HoldsLinks())
 	return r.replace(r.settings)
 }
@@ -100,13 +101,14 @@ func (r *vppLifecycle) Start() error {
 // settings as its target when the running configuration could not be restored.
 //
 // Settings that start the VPP that already runs keep that process: only its
-// messages are checked for them. A refusal leaves the process and the previous
-// settings in force.
+// messages are checked for them and telemetry settings hot-reload in place. A
+// refusal leaves the process and the previous settings in force.
 func (r *vppLifecycle) Install(settings *VPPSettings) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.started {
 		r.settings = settings
+		setActiveVPPSettings(settings)
 		r.setDesiredHold(settings.HoldsLinks())
 		return nil
 	}
@@ -114,7 +116,9 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 		err := r.active.requirements.adopt(r.ctx, settings)
 		if err == nil {
 			r.settings = settings
+			setActiveVPPSettings(settings)
 			r.setDesiredHold(settings.HoldsLinks())
+			updateActiveStatsSettings(settings.Stats)
 			return nil
 		}
 		if _, incompatible := errors.AsType[*api.CompatibilityError](err); incompatible {
@@ -134,10 +138,12 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 			return sdk.RunningConfigLost(errors.Join(err, restoreErr),
 				"VPP could not apply the candidate configuration or restore its running configuration", "ze doctor")
 		}
+		setActiveVPPSettings(previous)
 		return opererr.Wrap(err, "VPP could not apply the candidate configuration",
 			"The previous VPP configuration has been installed again.", "ze doctor")
 	}
 	r.settings = settings
+	setActiveVPPSettings(settings)
 	return nil
 }
 
@@ -207,7 +213,11 @@ func (r *vppLifecycle) replace(settings *VPPSettings) error {
 func (r *vppLifecycle) Stop() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.stop()
+	err := r.stop()
+	if err == nil {
+		setActiveVPPSettings(nil)
+	}
+	return err
 }
 
 func (r *vppLifecycle) stop() error {

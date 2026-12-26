@@ -65,9 +65,10 @@ type VPPStatGroupStatus struct {
 type telemetrySnapshotFn func() (VPPTelemetryStatus, bool)
 
 var (
-	statusStateMu       sync.RWMutex
-	activeVPPSettings   *VPPSettings
-	activeTelemetrySnap telemetrySnapshotFn
+	statusStateMu        sync.RWMutex
+	activeVPPSettings    *VPPSettings
+	activeTelemetrySnap  telemetrySnapshotFn
+	activeTelemetryOwner any
 )
 
 // setActiveVPPSettings publishes an immutable copy of the active VPPSettings
@@ -104,6 +105,28 @@ func getActiveVPPSettings() (*VPPSettings, bool) {
 func setActiveTelemetrySnapshotFn(fn telemetrySnapshotFn) {
 	statusStateMu.Lock()
 	activeTelemetrySnap = fn
+	activeTelemetryOwner = nil
+	statusStateMu.Unlock()
+}
+
+// setOwnedTelemetrySnapshot installs the live telemetry snapshot callback
+// bound to owner so a retiring lease cannot clear a replacement's publication.
+// Safe for concurrent use.
+func setOwnedTelemetrySnapshot(owner any, fn telemetrySnapshotFn) {
+	statusStateMu.Lock()
+	activeTelemetrySnap = fn
+	activeTelemetryOwner = owner
+	statusStateMu.Unlock()
+}
+
+// clearOwnedTelemetrySnapshot clears the live telemetry snapshot callback only
+// if it still belongs to owner. Safe for concurrent use.
+func clearOwnedTelemetrySnapshot(owner any) {
+	statusStateMu.Lock()
+	if activeTelemetryOwner == owner {
+		activeTelemetrySnap = nil
+		activeTelemetryOwner = nil
+	}
 	statusStateMu.Unlock()
 }
 

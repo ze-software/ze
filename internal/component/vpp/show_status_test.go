@@ -4,8 +4,12 @@ package vpp
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
+	"time"
+
+	"go.fd.io/govpp/api"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
@@ -215,5 +219,95 @@ func TestShowVPPPayloadContract(t *testing.T) {
 				t.Errorf("narrowed telemetry mismatch: got %+v, want %+v", tel, decoded.Telemetry)
 			}
 		})
+	}
+}
+
+// VALIDATES: AC-8 -- live statsPoller snapshot wired through
+// setOwnedTelemetrySnapshot feeds `show vpp` with connected, ok, empty, error,
+// and disabled states, and a retiring lease cannot clear a newer owner's
+// snapshot callback.
+// PREVENTS: disconnected/stale `show vpp` telemetry status or owner races on
+// stats lease replacement.
+func TestShowVPPLivePollerSnapshotWiring(t *testing.T) {
+	t.Cleanup(func() {
+		setActiveVPPSettings(nil)
+		setActiveTelemetrySnapshotFn(nil)
+		setActiveConnector(nil)
+		setActiveStatsProvider(nil)
+	})
+
+	provider := fullMockStatsProvider()
+	provider.node = api.NodeStats{Nodes: nil}
+	provider.errErr = errors.New("error directory unavailable")
+
+	settings := &VPPSettings{
+		Enabled:   true,
+		APISocket: "/run/vpp/live-api.sock",
+		Stats: StatsSettings{
+			SocketPath:      "/run/vpp/live-stats.sock",
+			PollInterval:    20,
+			PerNodeCounters: false,
+		},
+	}
+	reg := newTestRegistry()
+	poller := newStatsPollerWithSettings(provider, newVPPMetrics(reg), settings.Stats, time.Second)
+	poller.poll()
+
+	ownerA := new(int)
+	ownerB := new(int)
+	setActiveVPPSettings(settings)
+	setOwnedTelemetrySnapshot(ownerA, func() (VPPTelemetryStatus, bool) {
+		return poller.Snapshot(), true
+	})
+
+	resp, err := handleShowVPP(nil, command.ValidatedArgs{})
+	if err != nil {
+		t.Fatalf("handleShowVPP: %v", err)
+	}
+	raw, err := json.Marshal(resp.Data)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	commandtest.AssertCommandPayloadContract(t, cmdShowVPP, raw)
+
+	var decoded VPPStatusPayload
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+	if !decoded.Enabled || !decoded.Telemetry.Connected {
+		t.Fatalf("expected enabled + telemetry connected, got %+v", decoded)
+	}
+	if decoded.Telemetry.SocketPath != "/run/vpp/live-stats.sock" || decoded.Telemetry.PollInterval != 20 {
+		t.Errorf("unexpected telemetry header: %+v", decoded.Telemetry)
+	}
+
+	states := make(map[string]VPPStatGroupStatus, len(decoded.Telemetry.Groups))
+	for _, g := range decoded.Telemetry.Groups {
+		states[g.Name] = g
+	}
+	if states[StatGroupInterfaces].State != statGroupStateOK {
+		t.Errorf("interfaces state = %q, want ok", states[StatGroupInterfaces].State)
+	}
+	if states[StatGroupNodes].State != statGroupStateEmpty {
+		t.Errorf("nodes state = %q, want empty", states[StatGroupNodes].State)
+	}
+	if states[StatGroupErrors].State != statGroupStateError || states[StatGroupErrors].LastError == "" {
+		t.Errorf("errors status = %+v, want error with message", states[StatGroupErrors])
+	}
+	if states[StatGroupWorkers].Enabled || states[StatGroupWorkers].State != statGroupStateDisabled {
+		t.Errorf("workers status = %+v, want disabled", states[StatGroupWorkers])
+	}
+
+	// Replacement owner supersedes ownerA; retiring ownerA must not clear ownerB.
+	setOwnedTelemetrySnapshot(ownerB, func() (VPPTelemetryStatus, bool) {
+		return poller.Snapshot(), true
+	})
+	clearOwnedTelemetrySnapshot(ownerA)
+	if _, ok := getActiveTelemetrySnapshot(); !ok {
+		t.Fatal("retiring ownerA cleared ownerB's live snapshot callback")
+	}
+	clearOwnedTelemetrySnapshot(ownerB)
+	if _, ok := getActiveTelemetrySnapshot(); ok {
+		t.Fatal("ownerB did not clear its own live snapshot callback")
 	}
 }
