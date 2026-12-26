@@ -624,13 +624,22 @@ func (g *govppOps) nat44RunningConfig() (nat44Config, error) {
 	if apiErr := api.RetvalToVPPApiError(reply.Retval); apiErr != nil {
 		return nat44Config{}, fmt.Errorf("Nat44ShowRunningConfig: %w", apiErr)
 	}
+	return nat44ConfigFromReply(reply), nil
+}
+
+// nat44ConfigFromReply converts a VPP Nat44ShowRunningConfigReply into Ze's
+// nat44Config. VPP v26.06 unconditionally sets NAT44_IS_ENDPOINT_DEPENDENT in
+// reply.Flags even when NAT44-ED is disabled and leaves translation_buckets
+// non-zero after disable, while nat44_plugin_enable always sets sessions > 0
+// and nat44_plugin_disable zeroes sessions.
+func nat44ConfigFromReply(reply *nat44_ed.Nat44ShowRunningConfigReply) nat44Config {
 	return nat44Config{
-		enabled:    reply.Sessions > 0 || reply.TranslationBuckets > 0 || reply.Flags != 0 || reply.ForwardingEnabled,
+		enabled:    reply.Sessions > 0,
 		forwarding: reply.ForwardingEnabled,
 		flags:      reply.Flags,
 		insideVrf:  reply.InsideVrf,
 		outsideVrf: reply.OutsideVrf,
-	}, nil
+	}
 }
 
 func (g *govppOps) nat44Enable() error {

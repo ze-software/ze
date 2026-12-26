@@ -1115,3 +1115,69 @@ func TestApplyWithoutNATPlugin(t *testing.T) {
 		t.Errorf("refused apply made NAT writes: %v", v.natWrites)
 	}
 }
+
+// VALIDATES: nat44ConfigFromReply derives enabled strictly from Sessions > 0.
+// PREVENTS: treating a fresh or disabled VPP v26.06 (where
+// Nat44ShowRunningConfig unconditionally sets NAT44_IS_ENDPOINT_DEPENDENT and
+// may keep non-zero TranslationBuckets) as already enabled and failing the
+// first NAT44 write with VNET_API_ERROR_UNSUPPORTED (-126).
+func TestNAT44ConfigFromReplyEnabledState(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		reply       nat44_ed.Nat44ShowRunningConfigReply
+		wantEnabled bool
+	}{
+		{
+			name: "fresh disabled VPP sets ED flag and buckets with sessions zero",
+			reply: nat44_ed.Nat44ShowRunningConfigReply{
+				Sessions:           0,
+				TranslationBuckets: 1024,
+				Flags:              nat44_ed.NAT44_IS_ENDPOINT_DEPENDENT,
+				ForwardingEnabled:  false,
+			},
+			wantEnabled: false,
+		},
+		{
+			name:        "all zero reply is disabled",
+			reply:       nat44_ed.Nat44ShowRunningConfigReply{},
+			wantEnabled: false,
+		},
+		{
+			name: "enabled default ED reports sessions > 0",
+			reply: nat44_ed.Nat44ShowRunningConfigReply{
+				Sessions:          64512,
+				Flags:             nat44_ed.NAT44_IS_ENDPOINT_DEPENDENT,
+				ForwardingEnabled: true,
+				InsideVrf:         0,
+				OutsideVrf:        0,
+			},
+			wantEnabled: true,
+		},
+		{
+			name: "enabled with non-default flags and VRF preserves fields",
+			reply: nat44_ed.Nat44ShowRunningConfigReply{
+				Sessions:   64512,
+				Flags:      nat44_ed.NAT44_IS_ENDPOINT_DEPENDENT | nat44_ed.NAT44_IS_STATIC_MAPPING_ONLY,
+				InsideVrf:  3,
+				OutsideVrf: 4,
+			},
+			wantEnabled: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := nat44ConfigFromReply(&tc.reply)
+			if got.enabled != tc.wantEnabled {
+				t.Errorf("enabled = %v, want %v", got.enabled, tc.wantEnabled)
+			}
+			if got.forwarding != tc.reply.ForwardingEnabled {
+				t.Errorf("forwarding = %v, want %v", got.forwarding, tc.reply.ForwardingEnabled)
+			}
+			if got.flags != tc.reply.Flags {
+				t.Errorf("flags = %v, want %v", got.flags, tc.reply.Flags)
+			}
+			if got.insideVrf != tc.reply.InsideVrf || got.outsideVrf != tc.reply.OutsideVrf {
+				t.Errorf("vrfs = (%d, %d), want (%d, %d)", got.insideVrf, got.outsideVrf, tc.reply.InsideVrf, tc.reply.OutsideVrf)
+			}
+		})
+	}
+}
