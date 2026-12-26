@@ -6,7 +6,10 @@ to VPP ACL rules.
 
 ## What VPP programs, everything else rejected at commit
 
-<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATChain, verifyNATSourceMatches, verifyTerm, verifyAction -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyTerm, verifyAction -->
+<!-- source: internal/plugins/firewall/vpp/nat_plan.go -- planNAT -->
+<!-- source: internal/plugins/firewall/vpp/tree_check.go -- verifyVPPNATTree -->
+<!-- source: internal/plugins/firewall/vpp/interface_roles.go -- interfaceRoleUsages -->
 <!-- source: internal/component/firewall/backend.go -- Verifier, RegisterVerifier, RunVerifier -->
 
 A filter chain lowers to VPP's ACL plugin, which covers source and destination
@@ -16,17 +19,18 @@ chains that covers.
 
 Two things beyond the ACL plugin are accepted:
 
-- **NAT, in a chain of type `nat`, through VPP's NAT44-ED plugin.** `snat`,
-  `dnat` and `masquerade` are accepted there, IPv4 only, and the backend writes
-  NAT state to VPP. **None of the three translates yet**:
-  [NAT does not translate yet](#nat-does-not-translate-yet) says what each one
-  does. A `snat` or `masquerade` term with a source-address match is refused
-  naming table, chain and term, with the fix to delete the match or use
-  `firewall backend kernel`. `dnat` needs a protocol match and a destination port
-  match. A `masquerade` with a port mapping or flags, an IPv6 NAT address, a NAT
-  chain term with no NAT action, and `destination-local` with `dnat` are refused.
-  A NAT action in a filter chain is refused with a message naming the NAT chain
-  it belongs in.
+- **NAT, in a chain of type `nat`, through VPP's NAT44-ED plugin.** One source
+  NAT action (`snat` or `masquerade`) across all tables names one outside
+  interface in `output-interface`. It sits in `family ip` on `hook postrouting`
+  with `policy accept`. Any number of non-duplicate `dnat` terms sit in
+  `family ip` on `hook prerouting` with `policy accept`. Each `dnat` term names
+  that interface in `input-interface` with one `/32` `destination-address`,
+  `protocol tcp` or `udp`, one `destination-port`, and one IPv4 target.
+  `planNAT` validates all tables for `Verify` and `Apply`. `verifyVPPNATTree`
+  limits a `masquerade` outside interface to one IPv4 address, and
+  `interfaceRoleUsages` registers it as `RoleFeature`. Every other NAT form and
+  conflicting filter chain beside NAT is refused at commit with its fix
+  ([NAT44-ED translation and ownership](#nat44-ed-translation-and-ownership)).
 - **`limit-rate`, in a filter chain, through a VPP policer.** A classify table
   sends the packets of the term to the policer ([Rate limits](#rate-limits)).
 
@@ -37,7 +41,8 @@ them refuses never passes the other.
 A filter term with neither `accept` nor `drop` is refused too, because an ACL rule
 must do one of them.
 
-<!-- source: internal/plugins/firewall/vpp/nat_linux.go -- applyNATChain, applyMasquerade, applySNAT, buildDNATMapping -->
+<!-- source: internal/plugins/firewall/vpp/nat_read_linux.go -- readNATState -->
+<!-- source: internal/plugins/firewall/vpp/nat_linux.go -- writeNAT, removeDepartedNAT -->
 <!-- source: internal/plugins/firewall/vpp/classify.go -- planTerm, soleLimit -->
 <!-- test: internal/plugins/firewall/vpp/verify_test.go TestVerifyRejectsSetMarkInFilterChain -->
 <!-- test: internal/plugins/firewall/vpp/limit_linux_test.go TestApplyRefusesMarkSet -->
@@ -241,22 +246,28 @@ writes the first, so no binding changes.
 An ACL that accepts the packets of a term with `limit-rate` is never live without
 the limit. An apply therefore goes in this order:
 
-1. Plan every limit and every ACL, and read what VPP holds: the interfaces, the
-   ACLs and their rules, the ACL list of each interface, and the limits. Nothing is
-   written, except that the first apply of a Ze deletes the `ze-fw/` policers no
-   table uses.
+1. Plan every limit, every ACL, and NAT (`planLimits`, `planACLs`, `planNAT`),
+   and read what VPP holds: the interfaces, the ACLs and their rules, the ACL
+   list of each interface, the limits, and live NAT44 state (`readNATState`).
+   Incompatible NAT44 modes, multi-address `masquerade` interfaces, and foreign
+   NAT44 state are refused here before any write. Nothing is written, except
+   that the first apply of a Ze deletes the `ze-fw/` policers no table uses.
 2. With a limit in the config, read which interfaces VPP bridges, cross-connects or
    translates. Add the new limits in front of the previous ones, and claim the policer
    slots.
 3. Write the ACLs, then bind them to the interfaces.
-4. Program NAT.
-5. Delete the ACLs that are no longer bound, then the previous limits.
+4. Program NAT (`writeNAT`, steps 1 to 6 of the NAT write phase), registering
+   an undo closure for every mutation.
+5. Delete the ACLs that are no longer bound, the previous limits, and departed
+   NAT objects (`removeDepartedNAT`, step 7 of the NAT write phase).
 
 A failure in steps 2 to 4 is taken back from the last write to the first. So the
-previous ACLs are back before the new limits go. An undo that fails stops there,
-which leaves limits in VPP that nothing needs, and never the opposite.
+NAT writes undo first, and the previous ACLs are back before the new limits go.
+An undo that fails stops there and joins the undo error onto the apply error.
 <!-- source: internal/plugins/firewall/vpp/backend_linux.go -- reconcileWithOps -->
 <!-- source: internal/plugins/firewall/vpp/reconcile_linux.go -- planACLs, programACLs, undoApply, removeReplaced -->
+<!-- source: internal/plugins/firewall/vpp/nat_read_linux.go -- readNATState -->
+<!-- source: internal/plugins/firewall/vpp/nat_linux.go -- writeNAT, removeDepartedNAT -->
 <!-- test: internal/plugins/firewall/vpp/limit_order_linux_test.go TestNoAcceptWithoutItsLimit -->
 <!-- test: internal/plugins/firewall/vpp/limit_linux_test.go TestLimitFailedApplyKeepsThePrevious, TestLimitAfterAFailedRollback -->
 
@@ -266,9 +277,8 @@ The error says which config VPP holds
 | Failure | VPP holds | The error wraps `sdk.ErrRunningConfigLost` |
 |---------|-----------|--------------------------------------------|
 | In step 1 | The previous config | No |
-| In step 2 or 3, and the undo succeeds | The previous config | No |
-| In step 2 or 3, and the undo fails | Parts of both | Yes |
-| In step 4 | The previous ACLs and limits. The NAT step deletes mappings that it does not put back, and its undo can remove what an earlier commit added | Yes |
+| In step 2, 3, or 4, and the undo succeeds | The previous config (for a `snat`/`masquerade` swap on the interface address, addresses and bindings are restored, not ended sessions) | No |
+| In step 2, 3, or 4, and the undo fails | Parts of both | Yes |
 | In step 5 | The new rules, and some of the previous objects | Yes |
 
 One window is left. The slot claim adds a table, deletes it and adds it again. When
@@ -325,30 +335,167 @@ different process makes it forget the policer and table indexes.
 <!-- source: internal/plugins/firewall/vpp/restored_linux.go -- forgetRestartedProcess -->
 <!-- test: internal/plugins/firewall/vpp/limit_linux_test.go TestLimitAppliedTwice, TestLimitAfterVPPRestartedEmpty -->
 
-## NAT does not translate yet
+## NAT44-ED translation and ownership
 
-No NAT form that this backend accepts does its work on VPP. This was found on
-2026-12-24 by reading the backend and the VPP v26.06 source. No packet was sent.
-`plan/post-release/features/spec-vpp-nat44-pool-ownership.md` designs the repair.
+### Shared planner, tree check, and interface role provider
 
-| Form | What VPP holds after the commit | What happens to traffic |
-|------|---------------------------------|-------------------------|
-| `snat` | The range is in the NAT44 pool, every VPP interface is marked inside, and none is marked outside | Packets pass with their own addresses |
-| `masquerade` | Every VPP interface is a NAT44 output interface, and the pool is empty | VPP drops each new connection that leaves, so forwarding stops |
-| `dnat` | A static mapping whose external address is 0.0.0.0. The destination and source address matches of the term are accepted and not applied | No packet matches the mapping, so the connection never reaches the server |
+One pure planner (`planNAT` in `nat_plan.go`) decides every accepted and
+refused NAT form over the merged tables of all owners. `Verify`,
+`interfaceRoleUsages`, `verifyVPPNATTree`, and `reconcileWithOps` all call
+`planNAT` so commit validation and runtime apply cannot disagree.
 
-Three more things are wrong:
+- **Single outside interface and output feature:** At most one source NAT action
+  (`masquerade` or `snat`) is accepted across all tables. It sits in `family ip`,
+  `hook postrouting`, `policy accept`, matching one exact `output-interface`.
+  Each `dnat` term sits in `family ip`, `hook prerouting`, `policy accept`, and
+  references that interface in `input-interface`. It must match one `/32` IPv4
+  `destination-address`, `protocol tcp` or `protocol udp`, and one
+  `destination-port`, with one IPv4 target address and port. Duplicate external
+  `(address, protocol, port)` mappings and tags over 63 bytes are refused.
+- **Filter chains beside NAT:** On VPP, arriving packets hit input ACLs before
+  NAT44 translates them back, and leaving packets hit output ACLs after NAT44
+  translates them. `refuseFilterChainsBesideNAT` refuses arriving filter terms
+  matching `destination-address` or `destination-port` outside `hook prerouting`
+  with priority below `-100`. It also refuses leaving filter terms matching
+  `source-address` or `source-port` outside `hook postrouting` with priority
+  above `100` (including plugin-owned tables such as FlowSpec).
+- **Whole-tree masquerade check:** `verifyVPPNATTree` (`tree_check.go`,
+  registered with `config.RegisterTreeValidator`) walks schema-discovered
+  interface lists and refuses a `masquerade` outside interface with more than
+  one configured IPv4 address.
+- **Interface role registration:** `interfaceRoleUsages` (`interface_roles.go`,
+  registered with `vpp.RegisterInterfaceRoleProvider`) emits one `RoleFeature`
+  usage for the NAT outside interface. Validate and commit therefore refuse
+  bridge or bond conflicts and interface deletion while NAT references that
+  interface.
+<!-- source: internal/plugins/firewall/vpp/nat_plan.go -- planNAT, refuseFilterChainsBesideNAT -->
+<!-- source: internal/plugins/firewall/vpp/tree_check.go -- verifyVPPNATTree -->
+<!-- source: internal/plugins/firewall/vpp/interface_roles.go -- interfaceRoleUsages, planNATFromTree -->
 
-- An unchanged `snat` or `dnat` term fails at the second commit, because VPP
-  answers that the address or the mapping already exists.
-- When the last NAT chain is removed, the NAT step does nothing, so all NAT state
-  stays in VPP.
-- When the NAT step fails, its undo can remove what an earlier commit added.
+### Ownership records inside VPP
 
-Until 2026-12-24 this page described NAT as working. The unit tests assert the
-messages the backend sends, and not that VPP translates a packet.
-<!-- source: internal/plugins/firewall/vpp/nat_linux.go -- applyNATChains, applyNATChain, applyMasquerade, applySNAT, buildDNATMapping, undoNAT -->
-<!-- source: internal/plugins/firewall/vpp/verify.go -- verifyNATTerm, verifyNATDestMatches -->
+VPP pool addresses, interface-bound pool entries, and interface features carry
+no tag, while static mappings carry a 64-byte tag. Ze writes two unmatchable
+static mappings (IP protocol `255`, `NAT_IS_OUT2IN_ONLY`, non-zero port — VPP
+looks up non-TCP/UDP/ICMP packets with port 0) to mark ownership inside VPP:
+
+| Record tag | Key fields | Meaning |
+|------------|------------|---------|
+| `ze-nat/outside` | Interface-bound (`ExternalSwIfIndex`), protocol `255`, port `65535`, local `127.0.0.1` | Marks the VPP interface index as Ze-owned for output features and interface-bound pool entries |
+| `ze-nat/pool` | `ExternalAddr` = range start, `LocalAddr` = range end, protocol `255`, lowest free port in `1..65534` | Marks every IPv4 address in `[start, end]` as Ze-owned in the global NAT44 pool |
+| `ze/<table>/<chain>/<term>` | TCP or UDP, `NAT_IS_OUT2IN_ONLY`, external `/32` + port to local host + port | Marks a Ze-owned `dnat` static mapping |
+
+Records are written before the objects they cover and deleted after them, so an
+interrupted apply always leaves records covering a superset. VPP lists an
+interface-bound `ze-nat/outside` mapping twice when its interface has an
+address (once with `ExternalSwIfIndex` and once resolved with
+`ExternalSwIfIndex == ^0`). `classifyMappings` keeps the interface-bound entry
+and ignores the resolved duplicate. Multiple leftover records after an interrupted replacement are unified on the
+next apply. A new range that shares its first address with a leftover record
+takes the lowest free port in `1..65534`.
+<!-- source: internal/plugins/firewall/vpp/nat_read_linux.go -- readNATState, classifyMappings, makeOutsideRecord, makePoolRecord, pickFreePoolRecordPort -->
+
+### Read phase, foreign-state refusals, and pending interface
+
+`readNATState` runs in step 1 of `reconcileWithOps`, before any ACL, limit, or
+NAT write. It dumps the running NAT44 config, pool addresses, interface-bound
+pool entries, static mappings, interface features, and output interfaces.
+
+- When no NAT is wanted and `nat_plugin.so` is absent or NAT44 is disabled,
+  `readNATState` marks the NAT step skipped so non-NAT firewalls succeed on a
+  VPP without `nat_plugin.so`.
+- When NAT is wanted, `readNATState` refuses non-default NAT44-ED flags or
+  non-zero VRF tables. It finds the outside interface by Ze's `ze:<name>` tag
+  (`vpp.InterfaceTagName`) or VPP's native name. It also refuses a live
+  `masquerade` interface with more than one IPv4 address.
+- If the configured outside interface does not exist in VPP yet, `readNATState`
+  records `pendingOutsideIface`, writes no NAT for it, and `setNATState` raises
+  `doctor-firewall-vpp-nat-pending`.
+- Any pool address, interface-bound pool entry, or NAT interface feature outside
+  Ze's records refuses the apply before any write. Any foreign static mapping
+  colliding on a wanted `(externalAddr, protocol, externalPort)` refuses it too.
+  Each refusal prints a length-bounded label and the exact `vppctl` removal
+  command.
+<!-- source: internal/plugins/firewall/vpp/nat_read_linux.go -- readNATState, resolveOutsideInterface, refuseForeignNATState, boundVPPText -->
+<!-- source: internal/component/vpp/interface_tag.go -- InterfaceTagName -->
+
+### Write, swap, `-6` check, stale records, and undo order
+
+`writeNAT` (steps 1 to 6, during step 4 of `reconcileWithOps`) and
+`removeDepartedNAT` (step 7, during step 5 of `reconcileWithOps`) apply only
+the difference, so an unchanged configuration sends no NAT write and preserves
+open sessions:
+
+1. **Enable NAT44-ED and forwarding:** Enable NAT44 if off, then enable
+   forwarding before any interface carries the output feature so packets to the
+   router itself are never dropped during setup.
+2. **Write missing ownership records:** Reuse matching existing `ze-nat/outside`
+   and `ze-nat/pool` records, or write missing ones first.
+3. **Delete conflicting Ze objects:** Delete modified Ze `dnat` mappings sharing
+   `(externalAddr, protocol, externalPort)`. Delete an owned interface-bound
+   pool entry when a new `snat` range includes that interface's address. Delete
+   the outside interface's address from the pool when `masquerade` replaces an
+   `snat` range containing it. Delete a `masquerade` binding whose pool address
+   disappeared while the interface holds another IPv4 address (offline address
+   change before startup).
+4. **Add pool runs or interface binding:** Add maximal contiguous missing runs
+   (`missingAddressRuns`) for `snat`, or bind the outside interface for
+   `masquerade`.
+5. **Enable output feature:** Add the NAT44 output feature on the outside
+   interface if absent.
+6. **Add missing `dnat` mappings:** Add each wanted `dnat` mapping not already
+   present with identical fields.
+7. **Remove departed objects (`removeDepartedNAT`):** Delete departed Ze `dnat`
+   mappings, interface features, live interface-bound pool entries, departed
+   pool runs (`contiguousRuns`), and finally departed `ze-nat/pool` and
+   `ze-nat/outside` records. NAT44 itself stays enabled after the last chain so
+   foreign NAT state is never wiped.
+
+Three VPP behaviors shape steps 3, 4, and 7:
+
+- **`snat` and `masquerade` swap on the interface address:** VPP refuses an
+  interface-bound entry while the pool holds that interface's address, and
+  deleting the entry removes that address from the pool. Step 3 removes the old
+  object before step 4 adds the new one. Sessions on that address end, while
+  `dnat` sessions continue.
+- **`-6` (`NO_SUCH_ENTRY`) on interface-binding deletion:** When an
+  interface-bound entry's address is not in the pool, VPP removes the binding
+  and still answers `-6`. `deleteInterfaceAddr` re-dumps
+  `nat44InterfaceAddrDump` after `-6` and succeeds when the index is gone.
+- **Stale outside record after interface deletion:** VPP refuses to delete an
+  interface-bound pool entry while no interface holds its index. Step 7 retains
+  the `ze-nat/outside` record and sets `hasStaleInterfaceRecord`, and the next
+  apply after any new interface reuses that index deletes the entry and record.
+
+Every mutation in steps 1 to 6 appends an undo closure. If a pool range add
+fails partway through, `undoAddedPoolRun` re-dumps VPP's pool and deletes only
+the newly added addresses. Lost-answer undo closures tolerate `NO_SUCH_ENTRY`
+or `VALUE_EXIST`. An orderly stop with default `flush-on-shutdown` true applies
+an empty table set through step 7 and removes all Ze NAT. `flush-on-shutdown
+false` and crashes leave NAT in VPP for the next Ze to adopt.
+<!-- source: internal/plugins/firewall/vpp/nat_linux.go -- writeNAT, writeNATDeleteConflicts, removeDepartedNAT, deleteInterfaceAddr, undoAddedPoolRun, missingAddressRuns, contiguousRuns -->
+
+### Interface events, reapply cause, and 30-second retry
+
+`natEventFollower` (`nat_events_linux.go`) runs one long-lived worker goroutine
+subscribed to `interface/created` and `interface/up` on the EventBus. It
+triggers `firewall.ReapplyBackendWithCause` in two cases:
+
+- The event names the configured outside interface (handling late creation, an
+  interface coming up, or a tunnel deleted and recreated when its endpoints
+  change, which strips VPP's output feature).
+- The backend holds a stale outside record (`hasStaleInterfaceRecord`) and any
+  interface appears, so a reused index has its old pool binding cleaned up.
+
+Failures raise `doctor-firewall-vpp-nat-reapply` naming the interface, VPP's
+answer, and the error's operator fix (unwrapping past `sdk.ErrRunningConfigLost`
+and never suggesting a plugin restart). The worker retries every 30 seconds
+until any apply or commit succeeds, which clears the finding and stops the
+timer. A full VPP restart continues to use `firewall.ReapplyBackend` and
+`doctor-firewall-reapply`.
+<!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower, followNATInterfaceEvents, natReapplyFix, setNATState -->
+<!-- source: internal/plugins/firewall/vpp/register_doctor_codes.go -- natDoctorDiagnosticCodes, natDoctorEventCodes -->
+<!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, ReapplyBackendWithCause, ReapplyCause, clearReapplyFailure -->
 
 ## Rate limits
 

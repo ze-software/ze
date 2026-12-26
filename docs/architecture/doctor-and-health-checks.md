@@ -2267,6 +2267,19 @@ bus directly, because the bridge runs inside the daemon only.
 <!-- source: internal/plugins/flowspec-firewall/register_doctor_codes.go -- doctorDiagnosticCodes -->
 <!-- source: internal/plugins/flowspec-firewall/apply.go -- refuseRule, waitForFirewall -->
 
+The VPP firewall backend (`internal/plugins/firewall/vpp`) registers two
+report-bus warning codes for runtime NAT44-ED state beside the component's
+VPP-restart finding (`doctor-firewall-reapply`):
+
+| Code | Raised when | Cleared when | Fix |
+|------|-------------|--------------|-----|
+| `doctor-firewall-vpp-nat-pending` | A VPP NAT term names an outside interface that does not exist in VPP yet, so NAT stays inactive until `interface/created` or `interface/up` arrives | NAT is programmed on the interface, the NAT term is removed, or the backend closes | Create the interface or change `output-interface` in the NAT term, then commit |
+| `doctor-firewall-vpp-nat-reapply` | Reapplying firewall tables via `firewall.ReapplyBackendWithCause` after an `interface/created` or `interface/up` event failed (for the outside interface, or for another interface while a stale NAT pool binding waited for cleanup). Ze retries every 30 seconds | Any subsequent firewall apply or commit succeeds (`clearReapplyFailure`) | The operator fix carried by the failing error (unwrapped past `sdk.ErrRunningConfigLost`), or `correct what the answer names, then commit`. Never suggests restarting the firewall plugin |
+
+<!-- source: internal/plugins/firewall/vpp/register_doctor_codes.go -- natDoctorDiagnosticCodes, natDoctorEventCodes, codeDoctorFirewallVPPNATPending, codeDoctorFirewallVPPNATReapply -->
+<!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower, natReapplyFix, setNATState -->
+<!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, ReapplyBackendWithCause, clearReapplyFailure -->
+
 The check declares `doctor-recent-events` and every event code. An owner that
 raises a transient code on the bus registers it from its `init()` with
 `diagnostic.RegisterEventCode(diagnostic.EventCode{Code: ...})`, the code a

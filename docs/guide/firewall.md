@@ -33,7 +33,7 @@ and repeat both traces.
 | Backend | Platform | Default | Mechanism |
 |---------|----------|---------|-----------|
 | `kernel` | Linux | yes | google/nftables netlink library |
-| `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline. NAT [does not work yet](#vpp-backend-compatibility-and-limits) <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
+| `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline and single-interface NAT44-ED ([compatibility and limits](#vpp-backend-compatibility-and-limits)) <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
 
 ```ze
 firewall {
@@ -2330,21 +2330,26 @@ the `kernel` backend. This section describes the VPP backend for those who try
 it.
 
 With `firewall backend vpp` (paired with `interface backend vpp`), Ze translates
-filter chains to VPP ACL rules. Any filter rule or producer table that VPP cannot
-represent faithfully is refused at commit, `ze config validate`, reload, and
-daemon start, naming the table, chain, and term.
+filter chains to VPP ACL rules. It also lowers `limit-rate` terms to VPP
+policers and single-outside-interface IPv4 NAT chains to VPP NAT44-ED. Any
+rule, NAT form, or producer table that VPP cannot apply faithfully is refused
+at commit, validate, reload, and start. The error names the table, chain, and
+term.
 
-**Do not configure NAT with `backend vpp`: it does not work yet.** Ze accepts
-`snat`, `masquerade` and `dnat` there, and VPP translates no packet for any of
-them. With `masquerade`, VPP also drops every new connection that leaves, so the
-router stops forwarding. A router that needs NAT needs `firewall backend kernel` and
-`interface backend kernel`, both in one commit: a kernel firewall sees no packet that
-VPP forwards.
-<!-- source: internal/plugins/firewall/vpp/nat_linux.go -- applyMasquerade, applySNAT, buildDNATMapping -->
+For NAT on VPP, Ze accepts one `masquerade` or `snat` action in `postrouting`
+naming one outside interface in `output-interface`. It also accepts any number
+of `dnat` terms in `prerouting` naming that same interface in `input-interface`.
+Every other NAT form is refused at commit. The fix sets
+`set firewall backend kernel` and `set interface backend kernel` together, or
+deletes the unsupported match or term. See [NAT on VPP](#nat-on-vpp) for the
+worked example, warnings, and limits.
+<!-- source: internal/plugins/firewall/vpp/nat_plan.go -- planNAT -->
+<!-- source: internal/plugins/firewall/vpp/tree_check.go -- verifyVPPNATTree -->
+<!-- source: internal/plugins/firewall/vpp/nat_linux.go -- writeNAT, removeDepartedNAT -->
 
 | Feature | `kernel` | `vpp` | Limits on VPP |
 |---------|----------|-------|---------------|
-| `source-address`, `destination-address` | Yes | Yes | One prefix per term; a leaf-list of more than one member is refused, so write one term per prefix. |
+| `source-address`, `destination-address` | Yes | Yes | One prefix per term. A leaf-list of more than one member is refused, so write one term per prefix. |
 | `protocol`, `icmp-type`, `icmpv6-type`, `tcp-flags`, `accept`, `drop` | Yes | Yes | The matches of one term name one protocol and one address family. |
 | `source-port`, `destination-port` | Yes | Yes | One port range per term, beside `protocol tcp` or `protocol udp`. |
 | Tables of family `inet`, `ip`, `ip6` | Yes | Yes | A table of family `arp`, `bridge` or `netdev` is refused. |
@@ -2352,13 +2357,16 @@ VPP forwards.
 | `connection-state` | Yes | Refused | A VPP ACL rule cannot test the state of a connection. |
 | `mark-set` | Yes | Refused | VPP has no packet mark. |
 | `limit-rate` | Yes | In bytes, IPv4, arriving packets, `policy drop` | Refused unless VPP does what the term says. See [rate limits on VPP](#rate-limits-on-vpp). |
-| `snat`, `masquerade` | Yes | Accepted, but does not work | `snat` translates nothing, and `masquerade` stops forwarding. A commit refuses an IPv6 address, a source, destination or protocol match, and a port mapping or flags on `masquerade`. Fix: `set firewall backend kernel` and `set interface backend kernel`. |
-| `dnat` | Yes | Accepted, but does not work | No connection reaches the target. A commit requires a `protocol` match and a `destination-port` match, and refuses an IPv6 address. Fix: `set firewall backend kernel` and `set interface backend kernel`. |
+| `snat`, `masquerade` | Yes | Yes (one outside interface) | Accepted once across all tables, in `family ip`, `hook postrouting`, and `policy accept`, matching one exact `output-interface` alone (`masquerade` allows at most one configured IPv4 address). Refused with any other match, port mapping, flags, IPv6 address, wildcard, `@interface-group`, or a second source NAT action. Fix: delete the unsupported match or option, or set `set firewall backend kernel` and `set interface backend kernel` in one commit. See [NAT on VPP](#nat-on-vpp). |
+| `dnat` | Yes | Yes (same outside interface) | Accepted in `family ip`, `hook prerouting`, and `policy accept`. Requires exact `input-interface` matching the source NAT interface, one `/32` `destination-address`, `protocol tcp` or `udp`, one `destination-port`, and one IPv4 target. Refused without source NAT on that interface, on duplicate external `(address, protocol, port)`, or with `source-address` or other matches. Fix: delete the unsupported match or term, or set `set firewall backend kernel` and `set interface backend kernel` in one commit. See [NAT on VPP](#nat-on-vpp). |
+| `input-interface`, `output-interface` | Yes | NAT terms only | Accepted as an exact single interface name in NAT terms (`output-interface` for `snat` or `masquerade`, `input-interface` for `dnat`). Refused in filter chains, with wildcards, or with `@interface-group`. Fix: name one interface in NAT, delete the match, or set `set firewall backend kernel` and `set interface backend kernel` in one commit. |
 | `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `destination-local`, `fib`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
-| `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `input-interface`, `output-interface`, `dscp`, `dscp-set`, `tcp-mss` | Yes | Refused | Refused by the VPP verifier. |
+| `reject`, `redirect`, `exclude`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `dscp`, `dscp-set`, `tcp-mss` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 
-<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyOnePrefix -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyConnState, verifyOnePrefix -->
+<!-- source: internal/plugins/firewall/vpp/nat_plan.go -- planNAT -->
+<!-- source: internal/plugins/firewall/vpp/tree_check.go -- verifyVPPNATTree -->
 <!-- source: internal/plugins/firewall/vpp/classify.go -- planTerm -->
 <!-- source: internal/component/firewall/producer_verify.go -- verifyProducerTables -->
 
@@ -2404,6 +2412,200 @@ Four kinds of packet are not filtered as with the `kernel` backend:
 - VPP does not forward a packet with IPv4 options. It hands it to the router itself,
   and neither the terms nor the rate limits see it.
 - The terms and the rate limits do not see IPv4 packets to a multicast address.
+
+### NAT on VPP
+
+NAT on `backend vpp` uses VPP's NAT44-ED output feature on one outside
+interface. The same `wan-nat` table below translates on both `kernel` and `vpp`
+backends (paired with matching `interface backend`):
+
+```ze
+firewall {
+    backend vpp;
+    table wan-nat {
+        family ip;
+        chain srcnat {
+            type nat;
+            hook postrouting;
+            priority 100;
+            policy accept;
+            term out {
+                when {
+                    output-interface wan0;
+                }
+                then {
+                    masquerade;
+                }
+            }
+        }
+        chain dstnat {
+            type nat;
+            hook prerouting;
+            priority -100;
+            policy accept;
+            term web {
+                when {
+                    input-interface wan0;
+                    destination-address 203.0.113.10/32;
+                    protocol tcp;
+                    destination-port 443;
+                }
+                then {
+                    dnat {
+                        to "10.0.0.5:8443";
+                    }
+                }
+            }
+        }
+    }
+}
+```
+<!-- source: internal/plugins/firewall/vpp/nat_plan.go -- planNAT -->
+
+To translate from an IPv4 address pool instead of the interface address,
+replace `masquerade;` with `snat { to "203.0.113.10-203.0.113.20"; }` (or a
+single IPv4 address).
+
+**WARNING: BGP neighbor sending TTL 1 on the NAT interface.** VPP NAT44-ED
+drops every unicast packet arriving on the outside interface with TTL 1,
+including packets for the router itself. VPP sends no ICMP message back. A
+directly connected eBGP session whose neighbor sends TTL 1 does not open, and
+no message says why.
+
+Configure the neighbor to send TTL 2 or higher: in FRR, set
+`neighbor <address> ebgp-multihop 2`. In BIRD, set `multihop 2`. In BIRD,
+`multihop 2` changes the default `gateway` mode from `direct` to `recursive`,
+so BIRD resolves route next hops through its routing table. BIRD also refuses
+`gateway direct` beside `multihop 2`. Other protocols that send unicast packets
+with TTL 1 to the router, such as OSPF, lose them on that interface too.
+
+**WARNING: BGP session opened by the router beside `snat` to other addresses.**
+When the `snat` pool does not hold the outside interface's own IPv4 address,
+router-initiated BGP sessions leave with a pool address. A neighbor configured
+for the interface's address refuses the session. Use `masquerade`, or set
+`snat` to the interface's own address alone.
+
+**WARNING: IPsec or GRE tunnel of the router beside `snat` to other addresses.**
+When the pool does not hold the router's own address, ESP and GRE packets sent
+by the router leave with a pool address. The remote tunnel endpoint then sees
+an unexpected source address. Use `masquerade`, or set `snat` to the
+interface's own address alone.
+<!-- source: docs/architecture/firewall/fw-6-firewall-vpp.md -- Facts -->
+
+#### Accepted and refused NAT forms
+
+VPP has one global NAT44 address pool. Ze therefore accepts one source NAT
+action (`masquerade` or `snat`) across all tables and refuses every form VPP
+cannot match exactly:
+
+- **Source NAT (`masquerade` or `snat`):** Must sit in a `family ip` table on
+  `hook postrouting` with `policy accept` and match exactly one interface in
+  `output-interface` (no wildcard, no `@interface-group`, and no other match
+  such as `source-address`, `destination-address`, `protocol`, or ports). Port
+  ranges and flags on `snat` or `masquerade` are refused. A `masquerade`
+  outside interface must carry at most one configured IPv4 address (`snat` to
+  the wanted address is the fix when an interface holds several).
+- **Destination NAT (`dnat`):** Must sit in a `family ip` table on
+  `hook prerouting` with `policy accept`, and requires a source NAT term on the
+  same interface. It must match exact `input-interface` (that same outside
+  interface), one `/32` IPv4 `destination-address`, `protocol tcp` or `udp`,
+  and one `destination-port`. It must target one IPv4 address and one port.
+  Duplicate `(destination-address, protocol, destination-port)` mappings,
+  `source-address` matches, and any other matches are refused.
+- **NAT chain actions and policies:** `policy drop`, `drop`, `flow-offload`,
+  `redirect`, `exclude`, and `destination-local` are refused in VPP NAT chains.
+- **Outside interface role:** Ze registers the NAT outside interface as
+  `RoleFeature`, so `ze config validate` refuses bridge or bond membership on
+  it and a commit refuses deleting the interface while NAT names it.
+- **Filter chains beside NAT:** On VPP, arriving packets pass input ACLs before
+  NAT translates them back. Leaving packets pass output ACLs after NAT
+  translates them. Beside NAT, Ze refuses arriving filter terms matching
+  `destination-address` or `destination-port` unless the chain uses
+  `hook prerouting` with priority below `-100`. Ze also refuses leaving filter
+  terms matching `source-address` or `source-port` unless the chain uses
+  `hook postrouting` with priority above `100`. This applies to plugin-written
+  tables too: a FlowSpec rule matching a destination is refused beside NAT, and
+  other tables stay in force.
+
+For forms only Linux supports, the refusal fix sets both
+`set firewall backend kernel` and `set interface backend kernel` in one commit,
+or deletes the unsupported match or term.
+<!-- source: internal/plugins/firewall/vpp/nat_plan.go -- planNAT, refuseFilterChainsBesideNAT -->
+<!-- source: internal/plugins/firewall/vpp/tree_check.go -- verifyVPPNATTree -->
+<!-- source: internal/plugins/firewall/vpp/interface_roles.go -- interfaceRoleUsages -->
+
+#### Shutdown, crashes, and swapping `snat` and `masquerade`
+
+- **Orderly stop (`flush-on-shutdown` true, the default) and
+  `request plugin restart firewall`:** Ze applies an empty table set through
+  VPP and deletes every Ze-owned NAT mapping, interface feature, pool binding,
+  pool address, and ownership record. Translated connections end, and traffic
+  leaves with its own addresses until Ze starts again. Foreign NAT objects stay
+  untouched.
+- **Orderly stop with `flush-on-shutdown false` and crashes (`SIGKILL`,
+  panic):** All Ze-owned NAT stays in VPP and keeps translating while Ze is
+  stopped. On restart, Ze reads its ownership records back from VPP and sends
+  no NAT writes when the configuration is unchanged.
+- **Swapping between `snat` (containing the router's own address) and
+  `masquerade`:** VPP refuses to bind an interface to the pool while the pool
+  holds that interface's address. Deleting the binding also removes that
+  address from the pool. Ze therefore deletes the old object first, then adds
+  the new one. Unlike Linux, open translated connections on that address end,
+  and a new connection opened between the two calls can fail. Open `dnat`
+  sessions continue.
+<!-- source: internal/plugins/firewall/vpp/nat_linux.go -- writeNAT, writeNATDeleteConflicts, removeDepartedNAT -->
+<!-- source: internal/component/firewall/engine.go -- flushOnStop -->
+
+#### Runtime NAT findings
+
+| Code | Cause | Retry | Fix |
+|------|-------|-------|-----|
+| `doctor-firewall-vpp-nat-pending` | The NAT outside interface does not exist in VPP yet. No packet can leave through it, so Ze writes no NAT for it and listens for `interface/created` and `interface/up`. | Automatic when the interface appears or comes up, with no second firewall commit | Create the interface or change `output-interface` in the NAT term, then commit. |
+| `doctor-firewall-vpp-nat-reapply` | Reapplying firewall tables after an `interface/created` or `interface/up` event failed (for the outside interface, or for another interface while a stale NAT pool binding waited for cleanup). | Every 30 seconds until an apply or commit succeeds | Follow the fix named in the finding (or correct what VPP's answer names and commit). Never run `ze request plugin restart firewall` for this finding, because restarting the plugin flushes all Ze NAT first. |
+
+A failed reapply after a full VPP restart keeps `doctor-firewall-reapply`.
+<!-- source: internal/plugins/firewall/vpp/register_doctor_codes.go -- natDoctorDiagnosticCodes -->
+<!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower, natReapplyFix, setNATState -->
+<!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, ReapplyBackendWithCause -->
+
+#### Differences from Linux and known limitations
+
+- **One outside interface per VPP:** VPP shares one NAT44 pool across all
+  interfaces. Translating two internet interfaces requires both
+  `firewall backend kernel` and `interface backend kernel`.
+- **No DHCP client on VPP:** `dhcp` and `dhcpv6` are kernel-only, so the
+  outside interface needs a configured IPv4 address and each `dnat` term needs
+  a numeric `/32` public address.
+- **Proxy ARP for NAT addresses:** VPP answers ARP requests on the outside
+  interface for every `snat` pool address and every `dnat` external address on
+  that interface's subnet.
+- **Shrinking an `snat` pool:** Removing addresses from an `snat` range ends
+  open translated sessions on the removed addresses. Sessions on kept addresses
+  and `dnat` sessions continue.
+- **Non-SYN TCP packets without a session:** VPP drops leaving TCP packets of
+  unknown connections that carry no SYN, so long sessions established before
+  the first NAT commit or before an orderly stop break. VPP also drops arriving
+  non-SYN TCP packets that match a `dnat` term without an existing session.
+- **ICMP types:** VPP NAT44 drops ICMP types other than echo and ICMP errors in
+  both directions, for both the router and hosts behind it. A leaving ICMP
+  error that belongs to no session is dropped too.
+- **Per-worker session limit:** VPP limits NAT44-ED sessions per worker thread
+  (64,512 by default). At the limit (`MAX_SESSIONS_EXCEEDED` in
+  `vppctl show errors`), new leaving connections and new `dnat` connections
+  fail while open connections continue.
+- **Brief untranslated or empty-pool windows:** When a late outside interface
+  appears, packets can leave untranslated until the event-driven reapply
+  finishes. The same brief window happens when an outside tunnel's endpoints
+  change and Ze recreates it. Suppose a `masquerade` interface's address
+  changes offline while Ze is stopped with `flush-on-shutdown false` and VPP
+  runs on. New connections can then fail during startup until Ze's firewall
+  apply rebuilds the interface binding.
+- **Foreign NAT44 state:** If VPP holds a foreign NAT44 pool address,
+  interface pool binding, or NAT interface feature, the commit is refused
+  before any write. A colliding foreign static mapping is refused the same way.
+  The error prints the `vppctl` command that removes the foreign object.
+<!-- source: internal/plugins/firewall/vpp/nat_read_linux.go -- readNATState, refuseForeignNATState -->
+<!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower -->
 
 ### Rate limits on VPP
 

@@ -633,9 +633,11 @@ setting for them:
 | `traffic control backend vpp` | `policer_plugin.so` | `doctor-vpp-traffic-policer-plugin` |
 | PPPoE access under `interface backend vpp` | `policer_plugin.so` | `doctor-vpp-pppoe-policer-plugin` |
 
-Ze loads `nat_plugin.so` for a chain of `type nat`, but [NAT on VPP does not work
-yet](firewall.md#vpp-backend-compatibility-and-limits). A router that needs NAT needs
-`firewall backend kernel` and `interface backend kernel`.
+Ze loads `nat_plugin.so` for a chain of `type nat` and supports single-outside-interface
+IPv4 NAT44-ED (`masquerade`, `snat`, and `dnat` on that interface). See
+[NAT on VPP](firewall.md#nat-on-vpp) for accepted forms, warnings, and limits.
+Multiple NAT interfaces or unsupported NAT forms require `firewall backend kernel`
+and `interface backend kernel` in one commit.
 
 VPP loads plugins only when it starts. A commit that uses one of these for the
 first time, or removes the last use, therefore restarts the VPP that Ze
@@ -651,6 +653,10 @@ a restart ([After VPP restarts](#after-vpp-restarts)).
 
 A later commit that adds a tunnel without a restart does not add the firewall to
 that tunnel until the next firewall commit, so commit a firewall change with it.
+The exception is a tunnel named as the NAT outside interface. Its
+`interface/created` and `interface/up` events reapply all firewall tables, so
+NAT and filter ACLs reach it without a second firewall commit.
+<!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower, followNATInterfaceEvents -->
 
 With `vpp external true`, Ze writes no `startup.conf`: enable the plugin there
 and restart VPP before the commit. Ze does not use a VPP that lacks a plugin

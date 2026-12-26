@@ -97,10 +97,15 @@ The `"kernel"` backend (`package firewallnft`) lowers abstract tables to `google
 
 ### VPP backend (`internal/plugins/firewall/vpp`)
 
-The `"vpp"` backend (`package firewallvpp`, gated by `ze_vpp`; works, post-release and not supported in the first release) translates filter chains to VPP ACLs, NAT chains to NAT44-ED state (which [translates no packet yet](fw-6-firewall-vpp.md#nat-does-not-translate-yet)), and `limit-rate` to VPP policers behind classify tables. It refuses `mark-set`, because VPP has no packet mark, and every `limit-rate` for which VPP would do anything else than the config says. It registers a commit-time `Verifier` (`verify.go`) rejecting every unsupported match or action under exact-or-reject, and bounds GoVPP binary-API calls via `ze.firewall.vpp.reply-timeout` (`timeout_linux.go`, clamped to `[1s, MaxBackendDeadline]`, wrapping `core.ErrReplyTimeout` as `ErrKernelTimeout`). See [fw-6-firewall-vpp.md](fw-6-firewall-vpp.md) for full details.
+The `"vpp"` backend (`package firewallvpp`, compiled behind `ze_vpp`, post-release and not supported in the first release) translates filter chains to VPP ACLs. It also lowers single-outside-interface IPv4 NAT chains to VPP NAT44-ED with ownership records (`ze-nat/outside` and `ze-nat/pool`). It lowers `limit-rate` to VPP policers behind classify tables. It refuses `mark-set` because VPP has no packet mark, and refuses every `limit-rate` that VPP would apply differently.
+
+One shared NAT planner (`planNAT`), a whole-tree masquerade-address check (`verifyVPPNATTree`), and an interface role provider (`interfaceRoleUsages`) enforce exact NAT44-ED forms at commit. The backend registers a commit-time `Verifier` (`verify.go`) that rejects unsupported matches and actions under exact-or-reject. It bounds GoVPP binary-API calls via `ze.firewall.vpp.reply-timeout` (`timeout_linux.go`, clamped to `[1s, MaxBackendDeadline]`, wrapping `core.ErrReplyTimeout` as `ErrKernelTimeout`). See [fw-6-firewall-vpp.md](fw-6-firewall-vpp.md) for full details.
 <!-- source: internal/plugins/firewall/vpp/firewallvpp.go -- package firewallvpp -->
 <!-- source: internal/plugins/firewall/vpp/timeout_linux.go -- vppReplyTimeout, newGovppOps, asDataplaneTimeout -->
 <!-- source: internal/plugins/firewall/vpp/verify.go -- Verify -->
+<!-- source: internal/plugins/firewall/vpp/nat_plan.go -- planNAT -->
+<!-- source: internal/plugins/firewall/vpp/tree_check.go -- verifyVPPNATTree -->
+<!-- source: internal/plugins/firewall/vpp/interface_roles.go -- interfaceRoleUsages -->
 
 ## Multi-owner table registry and ownership rules
 
@@ -116,9 +121,12 @@ Forked plugins compiled into `ze` that have reserved table names contribute tabl
 <!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, refuseOwnerWithoutReservation, refuseUnreservedContribution -->
 <!-- source: internal/component/firewall/accessor.go -- StoreLastApplied, LastApplied, ActiveBackendName -->
 
-A dataplane can restart and lose its tables while Ze keeps running. Its backend then calls `ReapplyBackend` with the name it registered under. That is one more reconcile of every owner's tables behind `reconcileMu`, and it does nothing when another backend is active. A failure is logged and raised as `doctor-firewall-reapply`, and the next reconcile that succeeds clears it. The VPP backend is the one caller.
-<!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, clearReapplyFailure -->
+A dataplane can restart and lose its tables while Ze keeps running. Its backend then calls `ReapplyBackend` with the name it registered under. That is one more reconcile of every owner's tables behind `reconcileMu`, and it does nothing when another backend is active. A failure is logged and raised as `doctor-firewall-reapply`, and the next reconcile that succeeds clears it.
+
+When a caller needs its own failure finding instead of the VPP-restart finding, it calls `ReapplyBackendWithCause` with a `ReapplyCause`. The VPP backend uses `ReapplyBackend` after a VPP restart and `ReapplyBackendWithCause` after `interface/created` and `interface/up` NAT events (raising `doctor-firewall-vpp-nat-reapply`). `clearReapplyFailure` withdraws all tracked findings at the next successful apply.
+<!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, ReapplyBackendWithCause, ReapplyCause, ReapplyFinding, clearReapplyFailure -->
 <!-- source: internal/plugins/firewall/vpp/restored_linux.go -- followRestoredInterfaces -->
+<!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- followNATInterfaceEvents, natEventFollower -->
 
 ## Marks reserved for Ze's routing
 

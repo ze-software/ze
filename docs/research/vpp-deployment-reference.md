@@ -491,13 +491,14 @@ Each provider emits `(Interface, Role, Source)` entries using
 | `RoleMirrorDestination` vs `RoleFeature`, `RoleMember`, `RoleLCPPaired` | Conflict | SPAN mirror destinations are exclusive capture sinks |
 | `RoleLCPPaired` vs `RoleFeature` | Compatible | PPPoE requires LCP and LCP-paired interfaces may carry QoS |
 
-`firewall/vpp`'s provider emits no usages. The backend binds filter ACLs to every
-interface, and `firewallvpp.Verify` refuses a match on one interface. A NAT44
-chain emits none either, because the backend marks every interface for it. That
-marking [translates nothing](../architecture/firewall/fw-6-firewall-vpp.md#nat-does-not-translate-yet).
-`plan/post-release/features/spec-vpp-nat44-pool-ownership.md` replaces it with one
-interface, which the provider then reports.
+`firewall/vpp`'s provider (`interfaceRoleUsages`) binds filter ACLs globally
+across live interfaces and emits no usages for filter chains. When VPP NAT44-ED
+is active, `interfaceRoleUsages` emits one `RoleFeature` usage for the outside
+interface and source NAT term (`firewall NAT <location>`). Role validation
+refuses bridge, bond, and SPAN mirror conflicts on that interface. It also
+prevents deleting that interface while NAT references it.
 `iface/vpp` keeps `refuseIfBondMember` in `bond.go` as runtime defense-in-depth.
+<!-- source: internal/plugins/firewall/vpp/interface_roles.go -- interfaceRoleUsages, planNATFromTree -->
 
 ### Transition Deletion Rules
 

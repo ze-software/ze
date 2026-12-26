@@ -975,7 +975,7 @@ and require the packet proof to pass before claiming closure.
 
 ## Real VPP label pop, ECMP, stale-sweep and route-table proofs (`mpls-label-pop`, `fib-ecmp`, `fib-stale-sweep`, `fib-vrf-table`)
 
-`./le test deployment vpp` runs twelve scenarios in order against one VPP
+`./le test deployment vpp` runs thirteen scenarios in order against one VPP
 container, or a chosen subset in declaration order when repeatable
 `scenario <name>` arguments are passed. VPP userspace proofs (`vpp`,
 `vpp-iface`, `vpp-srv6-service-route`) declare `KernelCapabilitiesNone` and
@@ -1072,6 +1072,51 @@ rerunning `./le test deployment vpp` is enough to show it.
 <!-- source: internal/test/fixture/vpp_fixture_route_table_real.go -- realVPPTableProducer -->
 <!-- source: internal/le/test/deployment/vppevidence.go -- VPP, selectedScenarioRuns -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- vppMPLSLabelPopConfig, vppStaticFIBConfig -->
+
+## Real VPP NAT44-ED proof (`firewall-nat44`)
+
+`firewall-nat44` is the thirteenth scenario of `./le test deployment vpp`
+(run alone with `./le test deployment vpp scenario firewall-nat44`). It places
+two VPP TAP interfaces in separate Linux network namespaces (`nat-in` and
+`nat-out`) and pairs the outside interface with an LCP host device. Linux
+sockets on inside, outside, and router hosts then send and receive real TCP,
+UDP, and ICMP traffic through VPP v26.06 (`TestVPPNAT44SocketProbe`). Every
+traffic check runs first without the NAT term as a control so passing proves
+address translation rather than reachability alone.
+
+Fourteen checks cover translation, interface events, failure rollback, and
+restart lifecycle:
+
+- **Translation and router reachability:** `masquerade-reply` (TCP, UDP, and
+  ICMP echo translated to the outside interface address), `router-reachable`
+  (outside ping, TCP, and UDP to the router and router-initiated TCP with
+  default TTL and TTL 2, plus control showing TTL 1 reaches the router only
+  without NAT), `dnat-reply` (outside TCP to public address and port forwarded
+  to the inside server), `recommit-keeps-session` (open translated session
+  survives an unrelated ACL commit), `snat-reply` (inside and router-initiated
+  TCP translated to the `snat` pool), and `range-shrunk` (shrinking an `snat`
+  pool updates VPP's address list cleanly).
+- **Interface events and offline address move:** `late-interface` (outside GRE
+  tunnel created after the firewall commit triggers reapply),
+  `interface-remade` (changing GRE tunnel endpoints with no firewall edit
+  reapplies NAT to the recreated tunnel), and `address-follow`
+  (changing the outside interface IPv4 address both by live commit and offline
+  while Ze is stopped with `flush-on-shutdown false`, exercising the `-6`
+  interface-binding delete re-dump path).
+- **Lifecycle, rollback, and removal:** `failed-apply` (a foreign VPP pool
+  address refuses the commit before any write and keeps the active connection
+  and prior pool), `snat-masquerade-swap` (swapping between `snat` holding the
+  interface address and `masquerade` preserves an open `dnat` session),
+  `ze-restart` (orderly SIGTERM with default `flush-on-shutdown` removes Ze
+  NAT, while `flush-on-shutdown false` and SIGKILL keep connections alive
+  across restart with single listings), `vpp-restart` (restarting VPP restores
+  NAT with no commit), and `removed` (deleting the last NAT chain leaves zero
+  Ze NAT objects and passes traffic untranslated).
+<!-- source: internal/le/test/deployment/vppevidencenat44.go -- runFirewallNAT44, vppNAT44Config -->
+<!-- source: internal/le/test/deployment/vppevidencenat44_events.go -- runNAT44EventChecks, checkNAT44LateInterface, checkNAT44InterfaceRemade, checkNAT44AddressFollow -->
+<!-- source: internal/le/test/deployment/vppevidencenat44_lifecycle.go -- runNAT44LifecycleChecks, checkNAT44FailedApply, checkNAT44Swap, checkNAT44ZeRestart, checkNAT44VPPRestart -->
+<!-- source: internal/le/test/deployment/vppevidencenat44_probe_integration_linux_test.go -- TestVPPNAT44SocketProbe -->
+<!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioFirewallNAT44 -->
 
 ## Real VPP cleartext proof (part of `ipsec`)
 
