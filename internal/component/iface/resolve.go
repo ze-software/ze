@@ -36,9 +36,17 @@ import (
 // hint -- any create/up/down monitor event for the device drops the entry, so
 // the next Resolve re-reads the kernel and a deleted device never returns a
 // stale ifindex (RTM_DELLINK arrives as a down event, monitor_linux.go).
+// cachedBinding pairs a resolved Binding with the activeBackendGeneration that
+// produced it so a concurrent LoadBackend or CloseBackend can never serve a
+// stale binding from an earlier backend.
+type cachedBinding struct {
+	binding    Binding
+	generation uint64
+}
+
 type resolver struct {
 	mu        sync.Mutex
-	cache     map[string]Binding
+	cache     map[string]cachedBinding
 	subs      map[string]map[int]chan LinkEvent
 	nextSubID int
 	osNames   map[string]string   // logical -> os (only entries that override)
@@ -65,7 +73,7 @@ type resolver struct {
 }
 
 var globalResolver = &resolver{
-	cache: make(map[string]Binding),
+	cache: make(map[string]cachedBinding),
 	subs:  make(map[string]map[int]chan LinkEvent),
 }
 
@@ -75,24 +83,27 @@ var globalResolver = &resolver{
 // is absent. The result is cached until a monitor link event invalidates it.
 func Resolve(name string) (Binding, error) { return globalResolver.resolve(name) }
 
+// CheckResolvable verifies that the logical interface name resolves against
+// the active backend without returning an untyped interface index.
+func CheckResolvable(name string) error {
+	_, _, _, _, err := globalResolver.resolveCaptured(name)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrNoBackendLoaded) {
+		return fmt.Errorf("interface %q: no interface backend loaded; add an `interface { backend ... }` stanza so a route next-hop interface can be resolved: %w", name, err)
+	}
+	return fmt.Errorf("interface %q: %w", name, err)
+}
+
 // ResolveIndex returns the index that the active backend gives the logical
-// interface name. It is Resolve plus the one error message that tells an operator
-// which of the two failures happened. The index is a kernel ifindex only when the
-// interfaces of the backend are Linux devices: a caller that programs the kernel
-// MUST use ResolveLinuxIndex.
-//
-// The two read the same to a caller and mean different things to an operator. No
-// backend loaded means the configuration carries no `interface { backend ... }`
-// stanza, so NO name can resolve and the fix is a config edit. A backend loaded
-// and the device absent means this one name is wrong or its device has not
-// appeared yet. Reporting the bare resolver error for the first case told the
-// operator "iface: no backend loaded" and nothing about what to write.
+// interface name. Temporary bridge until caller migration completes in Phase 4.
 func ResolveIndex(name string) (int, error) {
-	b, err := Resolve(name)
+	_, _, b, _, err := globalResolver.resolveCaptured(name)
 	if err == nil {
 		return b.Ifindex, nil
 	}
-	if GetBackend() == nil {
+	if errors.Is(err, ErrNoBackendLoaded) {
 		return 0, fmt.Errorf("interface %q: no interface backend loaded; add an `interface { backend ... }` stanza so a route next-hop interface can be resolved: %w", name, err)
 	}
 	return 0, fmt.Errorf("interface %q: %w", name, err)
@@ -101,32 +112,23 @@ func ResolveIndex(name string) (int, error) {
 // ResolveVPPIndex returns the VPP sw_if_index of the logical interface name, for
 // a caller programming a path into the VPP FIB.
 //
-// It is gated on the ACTIVE iface backend being vpp, and that gate is the point
-// of the function. Resolve answers from whichever backend is loaded, and a
-// kernel backend answers with a KERNEL ifindex. Programming that number as a
-// sw_if_index installs a path to a different interface, and nothing reports it.
-// The two globals are independent (vpp.GetActiveConnector selects the data
-// plane, LoadBackend selects the resolver), so they CAN disagree.
-//
-// A zero index is never returned without an error: sw_if_index 0 is VPP's local0,
-// so an unresolved name would otherwise install a working path to the wrong
-// place.
+// It resolves atomically through ResolveForBackend("vpp", name) and extracts
+// the index via Binding.VPPIndex so there is no TOCTOU window across backend
+// swaps and invalid indices (including 0 for local0 and ^uint32(0)) are
+// refused.
 func ResolveVPPIndex(name string) (uint32, error) {
-	backend := ActiveBackendName()
-	if backend == "" {
-		return 0, fmt.Errorf("interface %q needs the vpp iface backend, but no iface backend is loaded", name)
-	}
-	if backend != "vpp" {
-		return 0, fmt.Errorf("interface %q needs the vpp iface backend, but the active iface backend is %q (a kernel ifindex must not be programmed as a VPP sw_if_index)", name, backend)
-	}
-	binding, err := Resolve(name)
+	binding, err := ResolveForBackend(vppBackendName, name)
 	if err != nil {
+		if errors.Is(err, errBackendMismatch) {
+			return 0, fmt.Errorf("interface %q needs the vpp iface backend: %w", name, err)
+		}
 		return 0, fmt.Errorf("interface %q: %w", name, err)
 	}
-	if binding.Ifindex <= 0 {
-		return 0, fmt.Errorf("interface %q resolved to invalid sw_if_index %d", name, binding.Ifindex)
+	idx, err := binding.VPPIndex()
+	if err != nil {
+		return 0, err
 	}
-	return uint32(binding.Ifindex), nil
+	return idx, nil
 }
 
 // Addresses returns the IP addresses of the logical interface, each tagged with
@@ -197,26 +199,60 @@ func ReadAddressState(name string) (AddressState, error) {
 func Subscribe(name string) (<-chan LinkEvent, func()) { return globalResolver.subscribe(name) }
 
 func (r *resolver) resolve(name string) (Binding, error) {
+	_, _, b, _, err := r.resolveCaptured(name)
+	return b, err
+}
+
+// resolveCaptured atomically captures the active backend, its registered name,
+// and its generation, resolves name through the generation-stamped cache (or
+// through the captured backend on a miss), and verifies the generation did not
+// change before caching or returning.
+func (r *resolver) resolveCaptured(name string) (Backend, string, Binding, uint64, error) {
+	backend, backendName, generation, err := captureActiveBackend()
+	if err != nil {
+		return nil, "", Binding{}, 0, err
+	}
+
 	r.mu.Lock()
-	if b, ok := r.cache[name]; ok {
-		r.mu.Unlock()
-		return b, nil
+	if entry, ok := r.cache[name]; ok {
+		if entry.generation == generation {
+			if entry.binding.backend == backendName {
+				r.mu.Unlock()
+				return backend, backendName, entry.binding, generation, nil
+			}
+		}
+		delete(r.cache, name)
 	}
 	r.mu.Unlock()
 
 	// A Binding holds no address, so the link read answers it: an address
 	// dump that fails or churns past its retries cannot make a present
 	// device unresolvable (Backend.GetLink).
-	info, err := r.osDeviceFor(name, GetLink)
+	info, err := r.selectedDeviceFor(name, backend.GetLink, backend.ListInterfaces)
 	if err != nil {
-		return Binding{}, err
+		return nil, "", Binding{}, 0, err
 	}
-	b := bindingFromInfo(info.OsName, info)
+	if info == nil {
+		return nil, "", Binding{}, 0, fmt.Errorf("iface: backend %q returned no link readback for %q", backendName, name)
+	}
+	b := bindingFromInfo(name, info.OsName, backendName, info)
 
+	backendsMu.Lock()
+	if activeBackendGeneration != generation {
+		backendsMu.Unlock()
+		return nil, "", Binding{}, 0, fmt.Errorf("iface: backend %q changed while resolving %q; retry after interface reload completes", backendName, name)
+	}
 	r.mu.Lock()
-	r.cache[name] = b
+	if b.OsName != "" {
+		if r.boundOS == nil {
+			r.boundOS = make(map[string]string)
+		}
+		r.boundOS[name] = b.OsName
+	}
+	r.cache[name] = cachedBinding{binding: b, generation: generation}
 	r.mu.Unlock()
-	return b, nil
+	backendsMu.Unlock()
+	return backend, backendName, b, generation, nil
 }
 
 func (r *resolver) addresses(name string) ([]AddrInfo, error) {
@@ -369,10 +405,12 @@ func (r *resolver) recordBinding(name, osDevice string) {
 }
 
 // bindingFromInfo builds a value Binding from an InterfaceInfo resolved for the
-// given OS device name. osName is the kernel device the info was read from.
-func bindingFromInfo(osName string, info *InterfaceInfo) Binding {
+// given logical name, OS device name, and backend name.
+func bindingFromInfo(logical, osName, backend string, info *InterfaceInfo) Binding {
 	return Binding{
 		Ifindex: info.Index,
+		logical: logical,
+		backend: backend,
 		OsName:  osName,
 		Alias:   info.Alias,
 		OperMAC: info.MAC,
@@ -449,17 +487,28 @@ func (r *resolver) subscribe(name string) (<-chan LinkEvent, func()) {
 // under another name is of before the rename, so it goes too. It goes before the names are
 // listed: a mac/match name whose device was renamed then gets the event.
 func (r *resolver) onLinkEvent(kernelName string, kind LinkEventKind, index int) {
+	backendsMu.Lock()
+	backendName, generation := activeBackendName, activeBackendGeneration
+	backendsMu.Unlock()
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	for logical, binding := range r.cache {
-		if binding.Ifindex == index && binding.OsName != kernelName {
+	for logical, entry := range r.cache {
+		if entry.generation != generation {
+			delete(r.cache, logical)
+			continue
+		}
+		if entry.binding.Ifindex != index {
+			continue
+		}
+		if entry.binding.OsName != kernelName {
 			delete(r.cache, logical)
 		}
 	}
 	for _, logical := range r.logicalsForLocked(kernelName, kind != LinkDown) {
 		delete(r.cache, logical)
-		ev := LinkEvent{Name: logical, Kind: kind, Index: index}
+		ev := LinkEvent{Name: logical, Kind: kind, Index: index, backend: backendName}
 		for _, c := range r.subs[logical] {
 			if sendLatest(c, ev) {
 				countResolverEventDropped(logical)
@@ -624,7 +673,7 @@ func (r *resolver) setMapping(logicalToOS, logicalToMAC map[string]string, units
 	r.logicalOf = rev
 	r.permMACs = macs
 	r.units = units
-	r.cache = make(map[string]Binding)
+	r.cache = make(map[string]cachedBinding)
 	r.boundOS = make(map[string]string)
 	r.mu.Unlock()
 }

@@ -16,7 +16,21 @@
 // two-layer model: physical interface + logical units.
 package iface
 
-import "github.com/ze-software/ze/internal/component/plugin"
+import (
+	"errors"
+	"fmt"
+
+	"github.com/ze-software/ze/internal/component/plugin"
+)
+
+// ErrStaleInterfaceIndex signals that a backend's cached interface index no
+// longer refers to the expected interface (for example, VPP reused a
+// sw_if_index after an out-of-band delete and create). Callers MUST NOT mask
+// this error as an already-gone removal.
+var ErrStaleInterfaceIndex = errors.New("interface index no longer matches expected VPP interface")
+
+// vppUnsetIndex is VPP's ~0 (uint32 max) unset sw_if_index sentinel.
+const vppUnsetIndex int64 = int64(^uint32(0))
 
 // Bus topic constants for interface events.
 // Topics are hierarchical strings matching the Bus prefix subscription model.
@@ -320,12 +334,16 @@ type AddrInfo struct {
 // pure value type -- it carries NO netlink.Link or *net.Interface -- so a
 // consumer that holds a logical interface name (IS-IS, PPPoE, ...) gets the
 // ifindex/MAC/MTU it needs without coupling to the kernel backend
-// (rules/plugin-design.md cross-boundary value types). It carries exactly
-// what the old per-consumer ioctl wrappers produced (Ifindex, OperMAC, MTU)
-// plus the os-name / permanent-MAC / state the resolver now owns.
+// (rules/plugin-design.md cross-boundary value types). It carries the
+// backend-typed index (reachable via VPPIndex, KernelIndex, or LinkIdentity)
+// plus the os-name, hardware addresses, MTU, and operational state.
 type Binding struct {
-	// Ifindex is the kernel interface index of the resolved OS device.
+	// Ifindex is the resolved interface index within backend's namespace.
+	// Callers MUST extract typed indices via VPPIndex, KernelIndex, or
+	// LinkIdentity rather than reading this field directly.
 	Ifindex int
+	logical string
+	backend string
 	// OsName is the kernel device name the logical name resolved to via the
 	// os-name selector (defaulting to the logical name itself).
 	OsName string
@@ -341,6 +359,92 @@ type Binding struct {
 	MTU int
 	// State is the operational state ("up", "down", ...).
 	State string
+}
+
+// LinkIdentity is an opaque, comparable value identifying a link within its
+// backend namespace. Callers compare identities with == (or Binding.SameLink)
+// to detect link recreation without reading a raw integer index.
+type LinkIdentity struct {
+	backend string
+	index   int
+}
+
+// NewTestBinding constructs a Binding carrying the given logical name, OS
+// device name, backend name, and index for tests outside package iface.
+func NewTestBinding(logical, osName, backend string, index int) Binding {
+	return Binding{
+		Ifindex: index,
+		logical: logical,
+		backend: backend,
+		OsName:  osName,
+	}
+}
+
+// interfaceLabel formats the interface name for Binding error messages.
+func (b Binding) interfaceLabel() string {
+	if b.logical != "" {
+		if b.OsName == "" {
+			return b.logical
+		}
+		if b.OsName == b.logical {
+			return b.logical
+		}
+		return b.logical + " (" + b.OsName + ")"
+	}
+	if b.OsName != "" {
+		return b.OsName
+	}
+	return "<unknown>"
+}
+
+// VPPIndex returns the VPP sw_if_index carried by b. It rejects bindings from
+// any other or unset backend, index 0 (VPP local0), negative indices, and
+// values at or above VPP's unset sentinel (^uint32(0)).
+func (b Binding) VPPIndex() (uint32, error) {
+	if b.backend != vppBackendName {
+		return 0, fmt.Errorf("iface: interface %q needs backend %q for VPP index, got backend %q",
+			b.interfaceLabel(), vppBackendName, b.backend)
+	}
+	if b.Ifindex <= 0 {
+		return 0, fmt.Errorf("iface: interface %q on backend %q has invalid VPP sw_if_index %d (must be > 0)",
+			b.interfaceLabel(), b.backend, b.Ifindex)
+	}
+	if int64(b.Ifindex) >= vppUnsetIndex {
+		return 0, fmt.Errorf("iface: interface %q on backend %q has out-of-range VPP sw_if_index %d (must be < %d)",
+			b.interfaceLabel(), b.backend, b.Ifindex, vppUnsetIndex)
+	}
+	return uint32(b.Ifindex), nil
+}
+
+// KernelIndex returns the Linux kernel interface index carried by b. It rejects
+// bindings from any other or unset backend and any index <= 0.
+func (b Binding) KernelIndex() (int, error) {
+	if b.backend != kernelBackendName {
+		return 0, fmt.Errorf("iface: interface %q needs backend %q for kernel index, got backend %q",
+			b.interfaceLabel(), kernelBackendName, b.backend)
+	}
+	if b.Ifindex <= 0 {
+		return 0, fmt.Errorf("iface: interface %q on backend %q has invalid kernel ifindex %d (must be > 0)",
+			b.interfaceLabel(), b.backend, b.Ifindex)
+	}
+	return b.Ifindex, nil
+}
+
+// LinkIdentity returns the backend-scoped identity of b.
+func (b Binding) LinkIdentity() LinkIdentity {
+	return LinkIdentity{backend: b.backend, index: b.Ifindex}
+}
+
+// SameLink reports whether ev refers to the same backend link as b. Returns
+// false when either side carries an invalid (<= 0) index or another backend.
+func (b Binding) SameLink(ev LinkEvent) bool {
+	if b.Ifindex <= 0 {
+		return false
+	}
+	if ev.Index <= 0 {
+		return false
+	}
+	return b.LinkIdentity() == ev.LinkIdentity()
 }
 
 // LinkEventKind classifies a resolver LinkEvent.
@@ -362,9 +466,21 @@ const (
 // instead of polling. Name is the logical name the consumer subscribed with,
 // even when an os-name selector maps it to a different kernel device.
 type LinkEvent struct {
-	Name  string
-	Kind  LinkEventKind
-	Index int
+	Name    string
+	Kind    LinkEventKind
+	Index   int
+	backend string
+}
+
+// NewTestLinkEvent constructs a LinkEvent carrying backend provenance for
+// tests outside package iface.
+func NewTestLinkEvent(name string, kind LinkEventKind, backend string, index int) LinkEvent {
+	return LinkEvent{Name: name, Kind: kind, Index: index, backend: backend}
+}
+
+// LinkIdentity returns the backend-scoped identity of the link described by e.
+func (e LinkEvent) LinkIdentity() LinkIdentity {
+	return LinkIdentity{backend: e.backend, index: e.Index}
 }
 
 // RouteInfo describes a routing table entry. Used by ListRoutes for

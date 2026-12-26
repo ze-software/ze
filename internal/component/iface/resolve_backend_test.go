@@ -75,7 +75,7 @@ func TestResolveForBackendBypassesForeignCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	globalResolver.setMapping(map[string]string{"logical": "actual0"}, nil, nil)
-	globalResolver.cache["logical"] = Binding{OsName: "foreign0", Ifindex: 999}
+	globalResolver.cache["logical"] = cachedBinding{binding: Binding{OsName: "foreign0", Ifindex: 999}}
 	got, err := ResolveForBackend(selected, "logical")
 	if err != nil {
 		t.Fatal(err)

@@ -54,7 +54,24 @@ func TestResolveLinuxIndexAsksTheBackend(t *testing.T) {
 		assert.ErrorContains(t, err, "lin-b")
 	})
 	t.Run("in Linux", func(t *testing.T) {
-		load(t, fake)
+		backendsMu.Lock()
+		prevFactory, hadFactory := backends[kernelBackendName]
+		prevBackend, prevName := activeBackend, activeBackendName
+		backends[kernelBackendName] = func() (Backend, error) { return fake, nil }
+		backendsMu.Unlock()
+		t.Cleanup(func() {
+			assert.NoError(t, CloseBackend())
+			backendsMu.Lock()
+			if hadFactory {
+				backends[kernelBackendName] = prevFactory
+			} else {
+				delete(backends, kernelBackendName)
+			}
+			activeBackend, activeBackendName = prevBackend, prevName
+			activeBackendGeneration++
+			backendsMu.Unlock()
+		})
+		require.NoError(t, LoadBackend(kernelBackendName))
 		index, err := ResolveLinuxIndex("lin-a")
 		require.NoError(t, err)
 		assert.Equal(t, 1, index)

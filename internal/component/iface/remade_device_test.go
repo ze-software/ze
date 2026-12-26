@@ -296,3 +296,49 @@ func TestAParentThatWasDownComesBackWithItsVLAN(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: AC-11 -- rolling back a removed VPP dummy interface via
+// removeWhole invokes remakeHostSide unconditionally after makeAgain (even
+// when applyIfaceOperation's CreateDummy undo already made GetLink succeed)
+// and before giveBack restores addresses, followed by FinishHostSides.
+// PREVENTS: a rolled-back VPP dummy coming back without its LCP TAP pair and
+// Linux addresses because makeAgain saw the recreated dummy and skipped
+// recreateManagedInterface.
+//
+// MUTATION: drop remakeHostSide or finishRemadeHostSides from
+// wholeDevices.remake, or move remakeHostSide after giveBack, and this test
+// fails.
+func TestRemoveWholeRollbackRestoresDummyLCPPair(t *testing.T) {
+	const (
+		dummyName = "dum0"
+		cidr      = "10.0.0.1/24"
+	)
+	vpp := newHostSideVPP(t)
+	running := &ifaceConfig{
+		Backend: vppBackendName,
+		Dummy:   []ifaceEntry{fakeVPPDummy(dummyName, 1500, cidr)},
+	}
+	require.Empty(t, applyConfig(running, nil, vpp))
+	require.Equal(t, []string{dummyName}, vpp.pairs())
+	require.Equal(t, []string{cidr}, vpp.linux[dummyName])
+
+	next := &ifaceConfig{Backend: vppBackendName}
+	op := ifaceInterfaceOperation(operationRemoveInterface, dummyName, TypeDummy)
+	journal, err := applyResourceOperation(&op, next, running, vpp)
+	require.NoError(t, err)
+	require.NotContains(t, vpp.ifaces, dummyName)
+	require.Empty(t, vpp.pairs())
+	require.Empty(t, vpp.linux[dummyName])
+
+	vpp.steps = nil
+	require.Empty(t, journal.Rollback())
+
+	assert.Contains(t, vpp.ifaces, dummyName)
+	assert.Equal(t, []string{dummyName}, vpp.pairs())
+	assert.Equal(t, []string{cidr}, vpp.linux[dummyName])
+	pairAt := vpp.at(t, "pair "+dummyName)
+	addAt := vpp.at(t, "add "+cidr+" to "+dummyName)
+	finishAt := vpp.at(t, "finish")
+	assert.Less(t, pairAt, addAt, "LCP pair must be recreated before AddAddress runs: %v", vpp.steps)
+	assert.Less(t, addAt, finishAt, "FinishHostSides must run after address restoration: %v", vpp.steps)
+}

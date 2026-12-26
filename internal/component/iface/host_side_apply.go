@@ -494,6 +494,19 @@ func remakeHostSide(cfg *ifaceConfig, devices map[string]string, name string, b 
 	return nil
 }
 
+// finishRemadeHostSides finalizes host-side LCP pairs after remade devices and
+// their addresses are restored so VPP syncs addresses and link state onto the
+// restored TAP devices. On backends without host-side pairs (such as kernel) it
+// is a no-op.
+func finishRemadeHostSides(cfg *ifaceConfig, b Backend) error {
+	backend, capable := hostSideBackend(cfg, b)
+	// refuse-by-default: guards wholeDevices.remake -- on the kernel backend the device itself is the Linux side
+	if !capable {
+		return nil
+	}
+	return backend.FinishHostSides()
+}
+
 // remakeHostSideOf makes the Linux side of vlan, or of the interface of tree when vlan is nil. The
 // name of a VLAN device follows that of its parent, which only the backend knows.
 func remakeHostSideOf(backend HostSideBackend, tree *hostSideTree, vlan *hostSideVLAN) error {

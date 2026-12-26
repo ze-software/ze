@@ -43,5 +43,5 @@ func ResolveBackend(required, name string) (Backend, Binding, error) {
 		return nil, Binding{}, fmt.Errorf("iface: backend %q changed while resolving %q; retry after interface reload completes", required, name)
 	}
 	globalResolver.recordBinding(name, info.OsName)
-	return backend, bindingFromInfo(info.OsName, info), nil
+	return backend, bindingFromInfo(name, info.OsName, required, info), nil
 }

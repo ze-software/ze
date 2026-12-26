@@ -622,14 +622,32 @@ func RequireActiveBackend(name string) (Backend, error) {
 	return requireActiveBackendLocked(name)
 }
 
+// errBackendMismatch marks a requireActiveBackendLocked refusal when the active
+// backend is absent or has another registered name.
+var errBackendMismatch = errors.New("backend mismatch")
+
+// captureActiveBackend observes the active backend, its registered name, and
+// its generation atomically under backendsMu. Returns ErrNoBackendLoaded when
+// no backend is active. Safe for concurrent use; the returned snapshot does
+// not extend the backend's lifetime.
+func captureActiveBackend() (Backend, string, uint64, error) {
+	backendsMu.Lock()
+	b, name, gen := activeBackend, activeBackendName, activeBackendGeneration
+	backendsMu.Unlock()
+	if b == nil {
+		return nil, "", 0, ErrNoBackendLoaded
+	}
+	return b, name, gen, nil
+}
+
 // requireActiveBackendLocked requires backendsMu held by the caller, so a
 // consumer can capture the corresponding generation in the same observation.
 func requireActiveBackendLocked(name string) (Backend, error) {
 	if activeBackendName != name {
-		return nil, fmt.Errorf("iface: active backend %q does not match required backend %q", activeBackendName, name)
+		return nil, fmt.Errorf("iface: active backend %q does not match required backend %q (%w)", activeBackendName, name, errBackendMismatch)
 	}
 	if activeBackend == nil {
-		return nil, fmt.Errorf("iface: required backend %q is not loaded", name)
+		return nil, fmt.Errorf("iface: required backend %q is not loaded (%w)", name, errBackendMismatch)
 	}
 	return activeBackend, nil
 }

@@ -1,6 +1,7 @@
 package iface
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	tx "github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -324,6 +326,68 @@ func TestVLANOfSomebodyElseIsBackAfterARefusedCommit(t *testing.T) {
 			assert.Equal(t, state, link.state)
 			assert.Equal(t, r.k.ifaces["red"].index, link.masterIndex)
 			assert.False(t, link.loose)
+		})
+	}
+}
+
+// staleIndexBackend simulates a VPP backend whose cached sw_if_index now
+// points at another interface and whose stale mapping has already been
+// evicted, so a follow-up GetLink/ListInterfaces reports the old name absent.
+type staleIndexBackend struct {
+	*strictBackend
+	staleErr error
+}
+
+func (b *staleIndexBackend) DeleteInterface(string) error       { return b.staleErr }
+func (b *staleIndexBackend) RemoveAddress(string, string) error { return b.staleErr }
+
+// VALIDATES: AC-8 -- takenAway propagates ErrStaleInterfaceIndex verbatim even
+// when gone reports true (and preserves *opererr.Error structure across
+// remove-address and remove-interface), while still tolerating genuine
+// ErrInterfaceNotFound absence.
+// PREVENTS: already_gone.go silently swallowing a VPP sw_if_index reuse
+// refusal after resolveVerified evicts the stale name mapping.
+//
+// MUTATION: drop the ErrStaleInterfaceIndex check from takenAway, and every
+// stale-index assertion below turns red.
+func TestTakenAwayPreservesStaleIndexError(t *testing.T) {
+	staleErr := opererr.Wrap(
+		ErrStaleInterfaceIndex,
+		"interface dum0 index 5 now belongs to dum1",
+		"mutating or deleting index 5 would modify another VPP interface",
+		"ze show interface",
+	)
+
+	removed, err := takenAway(staleErr, func() (bool, error) { return true, nil })
+	assert.False(t, removed)
+	require.ErrorIs(t, err, ErrStaleInterfaceIndex)
+	opErr, isOperErr := errors.AsType[*opererr.Error](err)
+	require.True(t, isOperErr)
+	assert.Equal(t, staleErr.Problem(), opErr.Problem())
+	assert.Equal(t, staleErr.Why(), opErr.Why())
+	assert.Equal(t, staleErr.Fix(), opErr.Fix())
+
+	// Genuine absence without stale-index collision remains tolerated.
+	removed, err = takenAway(ErrInterfaceNotFound, func() (bool, error) { return true, nil })
+	assert.False(t, removed)
+	assert.NoError(t, err)
+
+	// End-to-end through applyIfaceOperation for both remove-address and
+	// remove-interface when GetLink/ListInterfaces report dum0 absent.
+	for _, tc := range []struct {
+		name string
+		op   tx.ConfigOperation
+	}{
+		{"remove-interface", ifaceInterfaceOperation(operationRemoveInterface, "dum0", TypeDummy)},
+		{"remove-address", ifaceAddressOperation(operationRemoveAddress, "dum0", "10.0.0.1/24")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &staleIndexBackend{strictBackend: newStrictBackend(), staleErr: staleErr}
+			_, applyErr := applyIfaceOperation(&tc.op, b, b)
+			require.ErrorIs(t, applyErr, ErrStaleInterfaceIndex)
+			gotOp, ok := errors.AsType[*opererr.Error](applyErr)
+			require.True(t, ok)
+			assert.Equal(t, staleErr.Fix(), gotOp.Fix())
 		})
 	}
 }

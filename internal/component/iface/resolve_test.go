@@ -118,7 +118,7 @@ func TestResolveAnswersWhenAddressDumpFails(t *testing.T) {
 
 	b, err := r.resolve("eth0")
 	require.NoError(t, err, "resolve reads the link, not the addresses")
-	require.Equal(t, Binding{Ifindex: 7, OsName: "eth0", OperMAC: "02:00:00:00:00:01", MTU: 1500, State: "up"}, b)
+	require.Equal(t, Binding{Ifindex: 7, logical: "eth0", OsName: "eth0", OperMAC: "02:00:00:00:00:01", MTU: 1500, State: "up"}, b)
 
 	_, err = r.addresses("eth0")
 	require.ErrorIs(t, err, errResolveAddressDump, "addresses still need the address read")
@@ -129,12 +129,14 @@ func TestResolveAnswersWhenAddressDumpFails(t *testing.T) {
 func withResolveBackend(t *testing.T, b Backend) {
 	t.Helper()
 	backendsMu.Lock()
-	prev := activeBackend
-	activeBackend = b
+	prev, prevName := activeBackend, activeBackendName
+	activeBackend, activeBackendName = b, ""
+	activeBackendGeneration++
 	backendsMu.Unlock()
 	t.Cleanup(func() {
 		backendsMu.Lock()
-		activeBackend = prev
+		activeBackend, activeBackendName = prev, prevName
+		activeBackendGeneration++
 		backendsMu.Unlock()
 	})
 }
@@ -143,7 +145,7 @@ func withResolveBackend(t *testing.T, b Backend) {
 // singleton's cached state.
 func freshResolver() *resolver {
 	return &resolver{
-		cache: make(map[string]Binding),
+		cache: make(map[string]cachedBinding),
 		subs:  make(map[string]map[int]chan LinkEvent),
 	}
 }
@@ -330,8 +332,11 @@ func TestBindEventsDeliversRemappedEvent(t *testing.T) {
 	r.bindEvents(bus)
 
 	// Pre-seed a cache entry for the logical name so we can prove invalidation.
+	backendsMu.Lock()
+	gen := activeBackendGeneration
+	backendsMu.Unlock()
 	r.mu.Lock()
-	r.cache["uplink"] = Binding{Ifindex: 99, OsName: "eth0"}
+	r.cache["uplink"] = cachedBinding{binding: Binding{Ifindex: 99, OsName: "eth0"}, generation: gen}
 	r.mu.Unlock()
 
 	ch, cancel := r.subscribe("uplink")
@@ -367,7 +372,7 @@ func TestPublicResolveWiring(t *testing.T) {
 	}})
 	globalResolver.setMapping(nil, nil, nil)
 	globalResolver.mu.Lock()
-	globalResolver.cache = make(map[string]Binding)
+	globalResolver.cache = make(map[string]cachedBinding)
 	globalResolver.mu.Unlock()
 
 	b, err := Resolve("lo")

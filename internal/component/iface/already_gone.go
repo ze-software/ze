@@ -5,6 +5,8 @@
 
 package iface
 
+import "errors"
+
 // UnlistedHolder is a backend with devices that GetLink and ListInterfaces do not report. The
 // VPP backend is one: its bridges are bridge domains, and those are no interfaces.
 type UnlistedHolder interface {
@@ -27,10 +29,14 @@ func deviceGone(b Backend, name string) (bool, error) {
 // takenAway judges err, the outcome of a removal. removed is true when the removal took
 // something away, so its undo gives that back. A removal that failed because gone reports that
 // nothing is there is no failure: somebody else was first, and the undo has nothing to give
-// back. Any other failure is answered as it is.
+// back. ErrStaleInterfaceIndex is never hidden: the cached index pointed at another interface
+// and the refusal must reach the caller intact. Any other failure is answered as it is.
 func takenAway(err error, gone func() (bool, error)) (removed bool, failure error) {
 	if err == nil {
 		return true, nil
+	}
+	if errors.Is(err, ErrStaleInterfaceIndex) {
+		return false, err
 	}
 	return false, unlessUndone(err, gone)
 }

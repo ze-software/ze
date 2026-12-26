@@ -39,14 +39,17 @@ func wholeDevicesOf(cfg *ifaceConfig, devices map[string]string, infos []Interfa
 
 // remake makes the interface name again, with the VLANs over it. made is false when its network
 // instance is not back, so that it could only run in the default one. A device that is there
-// already gets what it lacks.
+// already gets what it lacks, including its host-side LCP pair before addresses are restored.
 func (w *wholeDevices) remake(name string) (made bool, err error) {
 	if made, err = w.makeAgain(name); !made {
 		return false, err
 	}
 	peer := w.was[name].peer
-	errs := []error{w.giveBack(name)}
+	var errs []error
+	errs = append(errs, remakeHostSide(w.cfg, w.devices, name, w.b))
+	errs = append(errs, w.giveBack(name))
 	if peer != "" {
+		errs = append(errs, remakeHostSide(w.cfg, w.devices, peer, w.b))
 		errs = append(errs, w.giveBack(peer))
 	}
 	devices, parents := []string{name, peer}, w.cfg.vlanParents(w.devices)
@@ -62,12 +65,14 @@ func (w *wholeDevices) remake(name string) (made bool, err error) {
 		there, err := w.makeAgain(vlan)
 		errs = append(errs, err)
 		if there {
+			errs = append(errs, remakeHostSide(w.cfg, w.devices, vlan, w.b))
 			errs = append(errs, w.giveBack(vlan))
 		}
 	}
 	for _, device := range devices {
 		errs = append(errs, w.lower(device))
 	}
+	errs = append(errs, finishRemadeHostSides(w.cfg, w.b))
 	return true, errors.Join(errs...)
 }
 
