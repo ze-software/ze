@@ -72,7 +72,7 @@ const (
 
 	nat44ShowAddressesCmd      = "show nat44 addresses"
 	nat44ShowStaticMappingsCmd = "show nat44 static mappings"
-	nat44DNATTag               = "ze/ze_wan-nat/dstnat/web"
+	nat44OutsideRecordLocal    = "127.0.0.1:65535"
 
 	nat44OutTCPAddr  = "203.0.113.2:9000"
 	nat44OutUDPAddr  = "203.0.113.2:9001"
@@ -480,6 +480,12 @@ func (v *VPP) bringUpNAT44Links(container string) error {
 
 		{"ip", ipAddr, ipReplace, nat44OutRtrIP + "/24", ipDev, nat44RtrHostIf},
 		{"ip", ipLink, ipSet, nat44RtrHostIf, "up"},
+		// lcp-sync mirrors tap42's addresses onto rtr-out0, and startup
+		// make-before-break renumbering adds the new address before removing
+		// the old primary. Keep promote_secondaries=1 so Linux promotes the
+		// new same-subnet address instead of flushing it and feeding
+		// RTM_DELADDR back to VPP's linux_nl plugin.
+		{"sh", "-c", "printf 1 > /proc/sys/net/ipv4/conf/" + nat44RtrHostIf + "/promote_secondaries"},
 	} {
 		if out, ok := v.containerText(container, cmd...); !ok {
 			return errors.New(tbDetail("configure NAT44 netns link (", strings.Join(cmd, " "), "): ", out))
@@ -1064,13 +1070,25 @@ func nat44CleanStateFault(addrs, mappings, ifaces string) string {
 			return tbDetail("VPP NAT44 pool still holds ", leftover, " after NAT removal")
 		}
 	}
-	for _, tag := range []string{"ze/", "ze-nat/"} {
-		if strings.Contains(mappings, tag) {
-			return tbDetail("VPP NAT44 static mappings still hold tag prefix ", tag, " after NAT removal")
+	for line := range strings.Lines(mappings) {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
 		}
+		if strings.HasSuffix(trimmed, ":") {
+			continue
+		}
+		return tbDetail("VPP NAT44 static mappings still hold entry ", trimmed, " after NAT removal")
 	}
-	if strings.Contains(ifaces, nat44OutVPPIf) {
-		return tbDetail("VPP NAT44 interfaces still list ", nat44OutVPPIf, " after NAT removal")
+	for line := range strings.Lines(ifaces) {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasSuffix(trimmed, ":") {
+			continue
+		}
+		return tbDetail("VPP NAT44 interfaces still list ", trimmed, " after NAT removal")
 	}
 	return ""
 }

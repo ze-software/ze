@@ -232,6 +232,21 @@ func (v *VPP) checkNAT44AddressFollow(
 ) (VPPCheck, *running, *collector, error) {
 	flushFalse := false
 
+	// Switch NAT back from gretun0 to tap42 while gretun0 still exists so VPP
+	// can remove gretun0's interface-bound entry and ze-nat/outside record
+	// cleanly before baseCfg deletes gretun0.
+	switchBackCfg := vppNAT44Config(vppNAT44ConfigSpec{
+		source:          nat44SourceMasquerade,
+		outIfaceAddr:    nat44OutRtrIP + "/24",
+		greTunnelLocal:  nat44TunnelLocalIP,
+		greTunnelRemote: nat44TunnelRemote2IP,
+		greTunnelAddr:   nat44TunnelOverlayRtr + "/24",
+		flushOnShutdown: &flushFalse,
+	})
+	if err := v.reloadNAT44AndAwait(container, switchBackCfg, daemon, seen); err != nil {
+		return failVPPCheck(nat44CheckAddressFollow, err.Error(), "", seen), daemon, seen, nil
+	}
+
 	// Establish masquerade on tap42 managed by Ze with initial address 203.0.113.1/24
 	// and flush-on-shutdown false so the second move can happen while Ze is stopped.
 	baseCfg := vppNAT44Config(vppNAT44ConfigSpec{

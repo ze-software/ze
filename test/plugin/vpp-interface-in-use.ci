@@ -510,6 +510,14 @@ wait bond bond0 member eth1
 send discard all
 wait Session changes discarded
 
+# AC-4 + AC-7: deleting unreferenced LCP-paired dummy passes verify and
+# reaches iface apply/decompose (which stops only because no live VPP runs).
+send delete interface dummy d-free
+send commit now
+wait ifacevpp: VPP connector not ready
+send discard all
+wait Session changes discarded
+
 # AC-18 (spec-vpp-nat44-pool-ownership): delete interface referenced by a VPP
 # firewall NAT term is refused, and deleting the NAT term together with the
 # interface passes verify and reaches plugin apply (stopping only because no
@@ -532,14 +540,6 @@ send delete firewall table wan-nat chain srcnat term out
 send commit now
 wait commit failed:
 wait firewall-vpp: vpp not
-send discard all
-wait Session changes discarded
-
-# AC-4 + AC-7: deleting unreferenced LCP-paired dummy passes verify and
-# reaches iface apply/decompose (which stops only because no live VPP runs).
-send delete interface dummy d-free
-send commit now
-wait ifacevpp: VPP connector not ready
 kill
 EOF_SCRIPT
 

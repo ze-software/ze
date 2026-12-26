@@ -24,10 +24,6 @@ const (
 	nat44CheckZeRestart   = "ze-restart"
 	nat44CheckVPPRestart  = "vpp-restart"
 
-	nat44OutsideRecordTag = "ze-nat/outside"
-	nat44PoolRecordTag    = "ze-nat/pool"
-	nat44TagPrefix        = "ze/"
-
 	nat44APISocket         = "/run/vpp/api.sock"
 	nat44EarlyAPISocket    = "/run/vpp/api.early"
 	nat44EarlyAPIName      = "api.early"
@@ -607,35 +603,43 @@ func nat44SingleListingFault(addrs, mappings, ifaces string) string {
 		return tbDetail("expected NAT44 pool address ", nat44OutRtrIP, ", found ", poolAddrs[0])
 	}
 
-	if dnatCount := strings.Count(mappings, nat44DNATTag); dnatCount != 1 {
-		return tbDetail("expected exactly 1 static mapping with tag ", nat44DNATTag, ", found ", strconv.Itoa(dnatCount))
-	}
-	if zeTagCount := strings.Count(mappings, nat44TagPrefix); zeTagCount != 1 {
-		return tbDetail("expected exactly 1 ze/ static mapping, found ", strconv.Itoa(zeTagCount))
-	}
-	if poolRecCount := strings.Count(mappings, nat44PoolRecordTag); poolRecCount != 0 {
-		return tbDetail("expected 0 ", nat44PoolRecordTag, " mappings under masquerade, found ", strconv.Itoa(poolRecCount))
-	}
-
+	// VPP v26.06 `show nat44 static mappings` omits mapping tags and prints
+	// each mapping as `<proto> local <ip>:<port> external <ip|if>:<port> vrf 0 ...`
+	// (with protocol 255 formatted as `RESERVED`).
+	dnatCount := 0
 	outsideLines := make([]string, 0, 2)
 	for line := range strings.Lines(mappings) {
 		trimmed := strings.TrimSpace(line)
-		if !strings.Contains(trimmed, nat44OutsideRecordTag) {
+		if trimmed == "" {
 			continue
 		}
-		if slices.Contains(outsideLines, trimmed) {
-			return tbDetail("duplicate ", nat44OutsideRecordTag, " mapping line: ", trimmed)
+		if strings.HasSuffix(trimmed, ":") {
+			continue
 		}
-		outsideLines = append(outsideLines, trimmed)
+		if strings.Contains(trimmed, nat44InSrvAddr) && strings.Contains(trimmed, nat44DNATPubAddr) {
+			dnatCount++
+			continue
+		}
+		if strings.Contains(trimmed, nat44OutsideRecordLocal) {
+			if slices.Contains(outsideLines, trimmed) {
+				return tbDetail("duplicate outside ownership mapping line: ", trimmed)
+			}
+			outsideLines = append(outsideLines, trimmed)
+			continue
+		}
+		return tbDetail("unexpected NAT44 static mapping line after restart: ", trimmed)
+	}
+	if dnatCount != 1 {
+		return tbDetail("expected exactly 1 DNAT mapping (", nat44InSrvAddr, " -> ", nat44DNATPubAddr, "), found ", strconv.Itoa(dnatCount))
 	}
 	if len(outsideLines) == 0 {
-		return tbDetail("missing ", nat44OutsideRecordTag, " ownership mapping after restart")
+		return "missing outside ownership mapping (local 127.0.0.1:65535) after restart"
 	}
 	// VPP lists an interface-bound mapping at most twice (A-7: once resolved
 	// with the interface IP and once with the interface binding). More than two
 	// distinct lines means a second outside record was left behind.
 	if len(outsideLines) > 2 {
-		return tbDetail("expected at most 2 resolved/bound ", nat44OutsideRecordTag, " lines (A-7), found ", strconv.Itoa(len(outsideLines)))
+		return tbDetail("expected at most 2 resolved/bound outside ownership lines (A-7), found ", strconv.Itoa(len(outsideLines)))
 	}
 
 	ifaceLines := make([]string, 0, 2)
@@ -730,8 +734,8 @@ func (v *VPP) checkNAT44VPPRestart(
 	}
 
 	chk, err = v.awaitNAT44State(container, nat44CheckVPPRestart, nat44ShowStaticMappingsCmd,
-		tbDetail("NAT44 DNAT mapping ", nat44DNATTag, " did not reapply after VPP restart"), seen, func(text string) bool {
-			return strings.Contains(text, nat44DNATTag)
+		tbDetail("NAT44 DNAT mapping ", nat44InSrvAddr, " -> ", nat44DNATPubAddr, " did not reapply after VPP restart"), seen, func(text string) bool {
+			return strings.Contains(text, nat44InSrvAddr) && strings.Contains(text, nat44DNATPubAddr)
 		})
 	if err != nil {
 		return VPPCheck{}, err
