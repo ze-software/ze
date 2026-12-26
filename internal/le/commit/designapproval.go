@@ -146,11 +146,10 @@ func closureChangeSet(root, stem string, options *Options, paths, removed []stri
 	if !options.Append {
 		return changed, nil
 	}
-	earlier, err := scriptPaths(content.scriptPath, content.script)
-	if err != nil {
-		return nil, couldNotRun(err)
+	if len(content.earlierPaths) == 0 {
+		return changed, nil
 	}
-	return append(changed, earlier...), nil
+	return append(changed, content.earlierPaths...), nil
 }
 
 // decisionChangeWordsProblem refuses owner words that span lines: a trailer

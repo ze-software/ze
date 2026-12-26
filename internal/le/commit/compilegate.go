@@ -146,13 +146,6 @@ func unselectedPaths(root string, carriedWhole, removed, hunkPaths []string, con
 	if err != nil {
 		return nil, err
 	}
-	var earlier []string
-	if content.script != "" {
-		earlier, err = scriptPaths(content.scriptPath, content.script)
-		if err != nil {
-			return nil, err
-		}
-	}
 	var unselected []string
 	for _, path := range changed {
 		if slices.Contains(carriedWhole, path) {
@@ -161,7 +154,7 @@ func unselectedPaths(root string, carriedWhole, removed, hunkPaths []string, con
 		if slices.Contains(removed, path) {
 			continue
 		}
-		if slices.Contains(earlier, path) {
+		if slices.Contains(content.earlierPaths, path) {
 			if !slices.Contains(hunkPaths, path) {
 				continue
 			}

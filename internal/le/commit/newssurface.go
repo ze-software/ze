@@ -63,14 +63,7 @@ func newsClosureSurface(root, stem string, paths, removed []string, content pros
 		}
 		changes = append(changes, found...)
 	}
-	carried := slices.Concat(paths, removed)
-	if content.script != "" {
-		earlier, err := scriptPaths(content.scriptPath, content.script)
-		if err != nil {
-			return nil, couldNotRun(err)
-		}
-		carried = append(carried, earlier...)
-	}
+	carried := slices.Concat(paths, removed, content.earlierPaths)
 	own, err := newsSurface(root, content.head, content.tree, carried)
 	if err != nil {
 		return nil, err

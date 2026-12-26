@@ -39,14 +39,7 @@ func newsClosureReports(root, stem string, options *Options, paths, removed []st
 	}
 	// The script's own paths have no commit yet, so the wiki reader is told
 	// which they are.
-	changing := slices.Concat(paths, removed)
-	if content.script != "" {
-		earlier, err := scriptPaths(content.scriptPath, content.script)
-		if err != nil {
-			return pages, newsUnknownLine(err)
-		}
-		changing = append(changing, earlier...)
-	}
+	changing := slices.Concat(paths, removed, content.earlierPaths)
 	return pages, sitewiki.Report(root, content.head, filepath.Join(filepath.Dir(root), "wiki"), changed, changing)
 }
 

@@ -125,11 +125,10 @@ func gitIndexInput(root, indexPath, input string, args ...string) (string, error
 // prospectiveContent retains one preparation's immutable inputs. Its zero value
 // names no Git objects and MUST NOT be passed to content gates.
 type prospectiveContent struct {
-	head       string
-	before     string
-	tree       string
-	scriptPath string
-	script     string
+	head         string
+	before       string
+	tree         string
+	earlierPaths []string
 }
 
 // prospectiveTree overlays the immutable selections on the recorded parent.
@@ -145,11 +144,17 @@ func prospectiveTree(root, head, scriptPath, script string, entries, removed []s
 	if _, err := gitIndexOutput(root, index, "read-tree", head); err != nil {
 		return prospectiveContent{}, err
 	}
+	var earlier []string
+	recordingEarlier := true
 	overlay := func(entry string) error {
-		if _, _, err := snapshotEntryFields(entry); err != nil {
+		_, path, err := snapshotEntryFields(entry)
+		if err != nil {
 			return err
 		}
-		_, err := gitIndexInput(root, index, entry+"\x00", "update-index", "-z", "--index-info")
+		if recordingEarlier {
+			earlier = append(earlier, path)
+		}
+		_, err = gitIndexInput(root, index, entry+"\x00", "update-index", "-z", "--index-info")
 		return err
 	}
 	var removalError error
@@ -160,11 +165,15 @@ func prospectiveTree(root, head, scriptPath, script string, entries, removed []s
 		if len(paths) == 0 {
 			return
 		}
+		if recordingEarlier {
+			earlier = append(earlier, paths...)
+		}
 		_, removalError = gitIndexOutput(root, index, append([]string{"update-index", "--force-remove", "--"}, paths...)...)
 	}
 	if err := walkScriptBlocks(scriptPath, script, overlay, remove); err != nil {
 		return prospectiveContent{}, err
 	}
+	recordingEarlier = false
 	if removalError != nil {
 		return prospectiveContent{}, removalError
 	}
@@ -189,7 +198,7 @@ func prospectiveTree(root, head, scriptPath, script string, entries, removed []s
 		return prospectiveContent{}, err
 	}
 	return prospectiveContent{head: head, before: strings.TrimSpace(before), tree: strings.TrimSpace(tree),
-		scriptPath: scriptPath, script: script}, nil
+		earlierPaths: unique(earlier)}, nil
 }
 
 // treeSelection resolves each review path from one immutable prospective tree.

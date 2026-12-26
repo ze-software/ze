@@ -897,3 +897,42 @@ func TestARepairThatCannotTakeTheLockNamesThePathsAndTheRepair(t *testing.T) {
 		t.Fatalf("the printed repair left the private index behind: %v", err)
 	}
 }
+
+// TestProspectiveTreeCapturesEarlierPathsOnce proves prospectiveTree records
+// every added and removed path from earlier appended blocks directly on
+// prospectiveContent.earlierPaths without including paths from the current
+// block alone.
+func TestProspectiveTreeCapturesEarlierPathsOnce(t *testing.T) {
+	root := newCommitRepository(t)
+	configureCommitAuthor(t, root)
+	writeCommitFixture(t, root, "removed-earlier.txt", "drop me\n")
+	writeCommitFixture(t, root, "removed-current.txt", "drop now\n")
+	runCommitGit(t, root, "add", "removed-earlier.txt", "removed-current.txt")
+	runCommitGit(t, root, "commit", "-m", "seed tracked files")
+	head := strings.TrimSpace(runCommitGitOutput(t, root, "rev-parse", "HEAD"))
+
+	writeCommitFixture(t, root, "added-earlier.txt", "from block A\n")
+	writeCommitFixture(t, root, "added-current.txt", "from block B\n")
+	earlierEntries, err := snapshotIndexEntries(root, []string{"added-earlier.txt"})
+	if err != nil {
+		t.Fatalf("snapshot earlier: %v", err)
+	}
+	currentEntries, err := snapshotIndexEntries(root, []string{"added-current.txt"})
+	if err != nil {
+		t.Fatalf("snapshot current: %v", err)
+	}
+	earlierScript := scriptHeader(root, "tmp/commit-test.sh", "sess") + renderBlock(commitBlock{
+		Tag: "a", Subject: "earlier block",
+		Paths: []string{"added-earlier.txt"}, Removed: []string{"removed-earlier.txt"},
+		PreparedHead: head, IndexEntries: earlierEntries, MessagePath: "tmp/msg-a.txt",
+	}, "tmp/commit-test.sh")
+
+	content, err := prospectiveTree(root, head, "tmp/commit-test.sh", earlierScript, currentEntries, []string{"removed-current.txt"})
+	if err != nil {
+		t.Fatalf("prospectiveTree: %v", err)
+	}
+	want := []string{"added-earlier.txt", "removed-earlier.txt"}
+	if !slices.Equal(content.earlierPaths, want) {
+		t.Fatalf("earlierPaths = %q, want %q", content.earlierPaths, want)
+	}
+}

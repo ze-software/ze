@@ -636,12 +636,8 @@ func checkVerificationGates(root string, options *Options, result *Prepared, pat
 	if err != nil {
 		return "", err
 	}
-	if options.Append {
-		earlier, err := scriptPaths(content.scriptPath, content.script)
-		if err != nil {
-			return "", err
-		}
-		population.Paths = unique(slices.Concat(population.Paths, earlier))
+	if options.Append && len(content.earlierPaths) > 0 {
+		population.Paths = unique(slices.Concat(population.Paths, content.earlierPaths))
 	}
 	covered := unique(slices.Concat(paths, removed, population.Paths))
 	reviewSelection, err := treeSelection(root, content.tree, covered)
