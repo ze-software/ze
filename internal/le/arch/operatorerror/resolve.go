@@ -386,6 +386,9 @@ func (file *sourceFile) literalType(typ ast.Expr) literalKind {
 	if star, isStar := typ.(*ast.StarExpr); isStar {
 		typ = star.X
 	}
+	if file.refersTo(typ, dispatchPath, "RPCRegistration") {
+		return literalRPC
+	}
 	if file.refersTo(typ, serverPath, "RPCRegistration") {
 		return literalRPC
 	}
@@ -514,8 +517,14 @@ func (file *sourceFile) callRegistration(call *ast.CallExpr, enclosing string) (
 			handlers:     []handlerExpr{{file: file, expr: call.Args[position], enclosing: enclosing}},
 		}, true
 	}
+	if file.refersTo(call.Fun, dispatchPath, "RegisterStreamingHandler") {
+		return one(KindStreaming, 2)
+	}
 	if file.refersTo(call.Fun, serverPath, "RegisterStreamingHandler") {
 		return one(KindStreaming, 2)
+	}
+	if file.refersTo(call.Fun, dispatchPath, "RegisterPluginStreamingHandler") {
+		return one(KindStreaming, 3)
 	}
 	if file.refersTo(call.Fun, serverPath, "RegisterPluginStreamingHandler") {
 		return one(KindStreaming, 3)

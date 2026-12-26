@@ -18,10 +18,10 @@
 // it registers, wherever it lives. The registration shapes this scanner reads
 // are the ones Ze's registries take an error-returning handler through:
 //
-//	pluginserver.RPCRegistration{Handler: h}           rpc-handler
-//	container.SiblingCommand{Handle: h}                rpc-handler
-//	pluginserver.RegisterStreamingHandler(_, _, h)     streaming-handler
-//	pluginserver.RegisterPluginStreamingHandler(...,h) streaming-handler
+//	plugindispatch.RPCRegistration{Handler: h}           rpc-handler
+//	container.SiblingCommand{Handle: h}                  rpc-handler
+//	plugindispatch.RegisterStreamingHandler(_, _, h)     streaming-handler
+//	plugindispatch.RegisterPluginStreamingHandler(...,h) streaming-handler
 //	registry.Registration{RPCHandlers: {"m": h}}       plugin-rpc-handler
 //	registry.AddRPCHandlers({"m": h})                  plugin-rpc-handler
 //	registry.Registration{InProcessConfigVerifier: h}  config-verifier
@@ -62,6 +62,7 @@ const unspecifiedName = "unspecified"
 const (
 	modulePath   = "github.com/ze-software/ze"
 	serverPath   = modulePath + "/internal/component/plugin/server"
+	dispatchPath = modulePath + "/internal/component/plugin/dispatch"
 	registryPath = modulePath + "/internal/component/plugin/registry"
 	opererrPath  = modulePath + "/internal/core/opererr"
 	pluginPath   = modulePath + "/internal/component/plugin"

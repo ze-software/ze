@@ -473,13 +473,15 @@ func discoverSchemas(root, module string) ([]string, error) {
 }
 
 // discoverRPCs finds the packages registering RPCs through
-// pluginserver.RegisterRPCs, and drops the ones that would cycle: the plugin
+// RegisterRPCs, and drops the ones that would cycle: the plugin
 // infrastructure itself, and any package importing the composition root.
 func discoverRPCs(root, module string) ([]string, error) {
 	var tb textbuf.Buffer
 	allPkg := tb.Str(module).Byte('/').Str(allDir).String()
 	tb.Reset()
 	serverPkg := tb.Str(module).Str("/internal/component/plugin/server").String()
+	tb.Reset()
+	dispatchPkg := tb.Str(module).Str("/internal/component/plugin/dispatch").String()
 
 	var found []string
 
@@ -520,7 +522,13 @@ func discoverRPCs(root, module string) ([]string, error) {
 
 	kept := make([]string, 0, len(found))
 	for _, imp := range found {
-		if imp == allPkg || imp == serverPkg {
+		if imp == allPkg {
+			continue
+		}
+		if imp == serverPkg {
+			continue
+		}
+		if imp == dispatchPkg {
 			continue
 		}
 		cycles, readErr := pkgImportsPath(filepath.Join(root, strings.TrimPrefix(imp, module+"/")), "plugin/all")
