@@ -1,0 +1,36 @@
+# Test: VPP stats-segment selectable telemetry groups, GoVPP v26.06 statseg
+#       reads, live hot-reload without VPP restart, per-group failure
+#       isolation, per-node-counters opt-in, AC-7 disabled-VPP refusal, and
+#       unified `show vpp` / `show vpp | telemetry` operational status.
+#
+# Question: does Ze's live daemon + VPP plugin + Prometheus HTTP exporter +
+# unified command registry (SSH CLI and REST API) satisfy AC-1..AC-8 against
+# a real VPP v26.06 memfd statseg served over SO_PEERPIDFD by
+# `le test vpp stub --stats-socket`?
+# Why a unit test cannot decide it: unit tests exercise `statsPoller`,
+# `VPPSettings.Validate`, and `handleShowVPP` in isolation against mock
+# providers; only a live daemon run against the memfd statseg stub proves
+# SO_PEERPIDFD peer pinning across API + stats sockets, patched GoVPP
+# STAT_DIR_TYPE_GAUGE / symlink UpdateDir / [1][n_threads] worker decoding,
+# real Prometheus `/metrics` exposition and series deletion on hot-reload or
+# isolated group failure, REST config-session VerifyWarning + post-config
+# `ze doctor` reporting, and unified `show vpp` / `| telemetry` / shorthand
+# dispatch across daemon surfaces.
+#
+# VALIDATES: spec-vpp-telemetry-stat-groups AC-1..AC-8 -- default 6 groups
+#            with 13 legacy names preserved, live hot-reload without VPP
+#            restart, non-blocking per-node-counters warning + doctor finding,
+#            isolated single-group failure & recovery, per-node-counters true,
+#            Poll 2+ symlink UpdateDir error counter refresh, disabled-VPP
+#            stats refusal (with `show vpp` still reachable), and multi-surface
+#            `show vpp` / `show vpp | telemetry` / `show vpp telemetry`.
+# PREVENTS:  stale series lingering after group disable or fault, VPP
+#            restarting on stats.groups or poll-interval edits, broken
+#            UpdateDir symlink refresh on Poll 2+, silent acceptance of vpp
+#            stats when vpp enabled is false, or `show vpp` surface drift.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-telemetry-groups $PORT $PORT2 $PORT3:timeout=90s
+expect=exit:code=0
+expect=stderr:pattern=OK: VPP telemetry stat groups verified AC-1\.\.AC-8 end to end

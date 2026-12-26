@@ -97,6 +97,8 @@ func TestVPPTelemetryConfigRendering(t *testing.T) {
 		"external false;",
 		"workers 1;",
 		"poll-sleep 1ms;",
+		"main-core 0;",
+		"workers 1;",
 		"hugepage-size default;",
 		"dpdk false;",
 		"poll-interval 1;",

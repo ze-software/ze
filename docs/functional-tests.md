@@ -3993,8 +3993,18 @@ deletion of configured interfaces.
 <!-- source: internal/test/fixture/misc_fixture_vpp_shutdown.go -- vppShutdownDriver, vppShutdownReady, vppShutdownStopZe, vppShutdownCleanup -->
 <!-- source: cmd/ze/hub/main.go -- writeReadyFile, runYANGConfig -->
 
+The telemetry stat-groups test, at `test/vpp/vpp-telemetry-groups.ci`, starts
+the normal hub against `le test vpp stub --stats-socket` (serving a VPP v26.06
+memfd statseg in the same OS process for `SO_PEERPIDFD` pinning) and proves
+selectable `vpp stats groups`, `per-node-counters`, AC-7 disabled refusal,
+AC-3 commit/`show doctor` warning, Poll 2+ symlink `/err/` updates, per-group
+failure isolation, hot-reload without VPP restart, and `show vpp` / `show vpp |
+telemetry` equivalence across SSH and REST.
+<!-- source: internal/test/fixture/vpp_telemetry_groups.go -- vppTelemetryGroupsDriver -->
+
 Real-daemon evidence uses `./le test deployment vpp`. It starts VPP in Docker
-and checks FIB, traffic, MPLS, and IKE/IPsec dataplane behavior.
+and checks FIB, traffic, MPLS, IKE/IPsec, and VPP telemetry stat-groups
+behavior.
 `./le test deployment vpp-iface` checks the interfaces Ze makes in a real VPP:
 what VPP holds after a commit, after a removal, and after Ze restarts beside a
 VPP that kept running.

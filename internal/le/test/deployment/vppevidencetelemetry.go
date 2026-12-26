@@ -239,7 +239,7 @@ func vppTelemetryConfig(spec telConfigSpec) string {
 	tb.Str("    lcp { enabled false; }\n")
 	tb.Str("    cpu {\n        poll-sleep 1ms;\n")
 	if spec.withWorker {
-		tb.Str("        workers 1;\n")
+		tb.Str("        main-core 0;\n        workers 1;\n")
 	}
 	tb.Str("    }\n")
 	tb.Str("    memory { main-heap 64M; buffers 1024; hugepage-size default; }\n")
