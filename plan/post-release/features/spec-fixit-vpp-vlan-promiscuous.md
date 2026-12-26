@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | vpp |
@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-25 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -591,3 +591,162 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-fixit-vpp-vlan-promiscuous.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Design and AC-1 settlement (`6404709977`):** Recorded the verified VPP v26.06 VLAN-demux and per-driver promiscuous-mode Fact row in `docs/research/vpp-deployment-reference.md` proving `ethernet-input` (`eth_input_tag_lookup`) demultiplexes 802.1Q/802.1ad frames without `ETHERNET_INTERFACE_FLAG_ACCEPT_ALL` and `sw_interface_set_promisc` fails with `-1` on AF_PACKET, loopback, and bond parents; dropped AC-1 cleanly.
+- **Strengthened real-VPP v26.06 deployment proofs (`f5056052e1`):**
+  - Promoted `vlan-qos-reload` (AC-2) to a standalone veth/AF_PACKET proof (`internal/le/test/deployment/vppifacestandalone.go`, `vppifaceqos.go`, `vppiface_wire_probe_integration_linux_test.go`) comparing raw `0x8100` TCI wire capture (`VID=200, PCP=3`) after reload against a directly created control VLAN (`v101`/`v201`), then verifying empty QoS tables and `PCP=0` after removal.
+  - Expanded `interface-delete` (AC-3, AC-4) in `internal/le/test/deployment/vppifacedelete.go` so `gone0` holds `10.97.1.1/24` and two VLANs (`v200`, `v201`), proving Stage 1 deletes `v200` while preserving `gone0` (index + `10.97.1.1/24`) and sibling `v201` (index + LCP pair), Stage 2 deletes `gone0` while `v201` is still configured (`pruneOrder`), and Stage 3 verifies `added0` reuses `gone0`'s index with strict uRPF and MPLS input active.
+  - Added standalone `mpls-tap-reuse` (AC-5) in `internal/le/test/deployment/vppifacempls.go` proving live Linux-originated `0x8847` forwarding from `keep0`'s LCP TAP across commits modifying and deleting `gone0`, and proving incoming `0x8847` forwarding (label 400 -> 401) on `new0` reusing `gone0.tap`'s verified `oldGoneTapIndex` (`verifyReusedTAPIndex`).
+  - Added unit tests `TestVPPIfaceSelectionIncludesStandaloneProofs`, `TestVLANQoSWireFrameDecodeAndBuild`, `TestDeletionStagesCoverTwoVLANsAndParentPrune`, and `TestMPLSTAPReuseFrameAndIndexMatch`, updated `internal/test/fixture/ui_fixture_le_evidence_vpp_answers.go` to use `VPPSharedInterfaceFeatures`, and updated `docs/architecture/testing/interop.md`.
+- **Live VPP v26.06 defect fixes (`7c6f7d73fe`, `17ed74f658`):** Fixed three real VPP v26.06 defects uncovered during live Phase 4 runs (listed under Bugs Found/Fixed below) and verified all 3 scenarios green plus 5/5 stress runs on `interface-delete` and all 5 red-without-repair discrimination runs on Linux `claude` at `17ed74f658`.
+
+### Bugs Found/Fixed
+- **VPP v26.06 4-bit `(PCP << 1) | DEI` VLAN QoS egress map encoding (`7c6f7d73fe`):** `internal/plugins/iface/vpp/qos_vlan.go` (`installVLANQoSMark`) previously wrote 3-bit `row.Outputs[prio] = byte(pcp)`, leaving slot `prio<<1` at `0` so live VPP emitted `PCP=0` (`8100 00c9`) on the wire. Fixed to write both DEI slots (`prio<<1 -> pcp<<1` and `prio<<1|1 -> pcp<<1|1`, preserving DEI), covered by `TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark`, `TestVPPUpdateVLANQoSMapSerialised`, `TestVPPVLANQoSMapsAddedLaterMatchACreate`, and live `vlan-qos-reload`, with verified Fact row in `docs/research/vpp-deployment-reference.md` and updated `docs/architecture/iface/vlan-qos-map.md`.
+- **Late native VPP interface discovery on reload (`7c6f7d73fe`):** `internal/plugins/iface/vpp/query.go` (`ListInterfaces`, `learnLateNative`) previously failed to learn newly appeared non-Ze-tagged VPP interfaces (such as hotplugged or late-created `host-veth-new` in `mpls-tap-reuse`), causing `resolveIndex` to fail on reload. Fixed by calling `learnLateNative` (skipping `local0`, nameless, and Ze-tagged devices), covered by `TestVPPListInterfacesLearnsLateNativeInterface` and live `mpls-tap-reuse`.
+- **Shared-container writable `/proc/sys/net` sysctl grant (`7c6f7d73fe`):** Added typed `WritableNetSysctl` on `interoplab.DetachedContainer` (`internal/le/interoplab/container.go`) and enabled it on `vppIface.containerSpec` (`internal/le/test/deployment/vppiface.go`) so VLAN LCP pairs can write `accept_ra=0` while staying confined under `ze-lab-net-sysctl` when AppArmor applies, covered by `TestRunDetachedWritableNetSysctlAppliesSecurityArguments`, `TestTheVPPContainerMountsTheTreeAndTheScratch`, and `TestVPPDeploymentContainerRunsWithoutPrivilege`.
+- **VPP v26.06 `lcp-auto-subint` VLAN resurrection race on delete (`17ed74f658`):** In VPP v26.06 with `lcp-auto-subint` and `linux_nl_plugin.so`, `lcp_itf_pair_delete_by_index` removes a VLAN pair before `rtnl_link_delete`, emitting `RTM_NEWLINK` (down) before `RTM_DELLINK`; when VPP's batched 50 ms `linux-nl` loop drained `RTM_NEWLINK` after `DeleteSubif`, `lcp_router_link_add` recreated a zombie down VLAN and new LCP pair. Fixed in `internal/plugins/iface/vpp/host_side.go` (`quiesceVLANPairHost`, `waitVLANAdminDown`, `removePair`, `restorePair`), `delete.go`, and `host_netns*.go` (`downHostDevice`, `hostDeviceDown`) by bringing the Linux VLAN device down while its pair still exists and waiting for `ADMIN_UP` to clear before pair delete, covered by `TestVPPDeleteVLANQuiescesHostSideBeforePairDelete`, 6/6 consecutive `interface-delete` runs, and a verified Fact row in `docs/research/vpp-deployment-reference.md`.
+
+### Documentation Updates
+- `docs/research/vpp-deployment-reference.md` (`## Facts`, commits `6404709977`, `7c6f7d73fe`, `17ed74f658`): added three verified VPP v26.06 Fact rows (VLAN demux / promiscuous behavior, 4-bit `(PCP << 1) | DEI` VLAN QoS map encoding, and `lcp-auto-subint` VLAN delete quiescing) citing pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` and Ze producing symbols (`installVLANQoSMark`, `quiesceVLANPairHost`, `proveSession`, `proveVLANQoSReload`).
+- `docs/architecture/testing/interop.md` (commit `f5056052e1`): updated the `vpp-iface` descriptions of `vlan-qos-reload`, `interface-delete`, and `mpls-tap-reuse` with source anchors (`vppifaceqos.go -- standaloneLab.proveVLANQoSReload, buildVLANQoSFrame, decodeVLAN8021Q, qosVLANRow`, `vppifacestandalone.go -- standaloneLab.plan, standaloneLab.captureAndSendWireFrame`, `vppifacedelete.go -- vppIface.proveInterfaceDelete, deleteProof.keptUnchanged, deleteProof.indexReused, vppInterfaceAddrs`, `vppifacempls.go -- standaloneLab.proveMPLSTAPReuse, buildMPLSFrame, decodeMPLSFrame, verifyReusedTAPIndex`).
+- `docs/architecture/iface/vlan-qos-map.md` (commit `7c6f7d73fe`): updated the VPP backend paragraph to document 4-bit `(PCP << 1) | DEI` encoding across both DEI slots (`<!-- source: internal/plugins/iface/vpp/qos_vlan.go -- UpdateVLANQoSMap, installVLANQoS, clearNewVLANQoS -->`).
+- `website/changes/fragments/fixit-vpp-vlan-promiscuous.md` (Commit A): added closure news fragment covering the three VPP v26.06 dataplane fixes (`feature: interfaces`, `pages: docs/research/vpp-deployment-reference.md, docs/architecture/testing/interop.md`, `checked: docs/features/interfaces.md, docs/guide/pppoe.md`, `found-by: interop`).
+- `./le doc check all`: zero issues in any file touched by this spec (source anchors clean on all touched files; pre-existing unrelated drift in `docs/guide/dataplane-features.md`, two pre-existing unrelated source anchors in `docs/functional-tests.md` (`KernelSuite.argv`) and `docs/guide/configuration.md` (`bindListeners`), two pre-existing unrelated journal `CAPTURE UNRESOLVED` lines, and sandbox `operation not permitted` on `../wiki` and `../gh-pages`).
+- Public pages: `docs/research/vpp-deployment-reference.md` and `docs/architecture/testing/interop.md` updated in commits `6404709977`, `f5056052e1`, `7c6f7d73fe`, and `17ed74f658`; `docs/features/interfaces.md` and `docs/guide/pppoe.md` read against the changes and confirmed accurate (`checked:` in fragment); `git grep` across `docs/`, `features/`, and `website/` (excluding `website/blog/` and `website/changes/`) found no other public or comparison page contradicted by these changes.
+- Wiki pages left behind: `../wiki` could not be stat'd inside the subagent sandbox (`operation not permitted`); `./le doc pages list spec fixit-vpp-vlan-promiscuous` is listed in the main thread's `Owed commands` to report any behind wiki pages before Commit A/B land.
+
+### Deviations from Plan
+- **Broken assumption A-3 (product fixes needed under `internal/plugins/iface/vpp` and `internal/le/interoplab`):** The design assumed the already-landed AC-2..AC-5 product fixes would pass on real VPP v26.06 without product edits. Live wire and reload runs uncovered three real VPP v26.06 defects (4-bit `(PCP << 1) | DEI` VLAN QoS map encoding, late native interface learning in `ListInterfaces`, and `lcp-auto-subint` VLAN resurrection race on delete) plus the missing `WritableNetSysctl` grant on `vppIface.containerSpec`. Following Risk R-4 ("fix the producer before closing"), all four were fixed cleanly in `7c6f7d73fe` and `17ed74f658` with regression unit tests and verified Fact rows.
+- **Standalone peer isolation (Risk R-2):** Instead of `ip netns` requiring `SYS_ADMIN`, `standaloneLab.plan` (`vppifacestandalone.go`) uses two peer containers connected by moved veth pairs (matching `bgpLab.moveCable`), requiring `NET_ADMIN` only and zero `SYS_ADMIN` or `--privileged`.
+- **News fragment instead of `no-news`:** Because commits `7c6f7d73fe` and `17ed74f658` fixed three real VPP dataplane bugs in `internal/plugins/iface/vpp/`, closure carries `website/changes/fragments/fixit-vpp-vlan-promiscuous.md` rather than `no-news`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-3 assumed all four landed AC-2..AC-5 product fixes worked on real VPP v26.06 because mock unit tests passed. | Live VPP v26.06 wire and deletion runs exposed three real product bugs: `QosEgressMapRow` keys/emits 4-bit `(PCP << 1) \| DEI` (`src/vnet/ethernet/packet.h`, `ethernet_vlan_header_get_priority_net_order`), `ListInterfaces` did not learn late native VPP interfaces into `nameMap`, and `lcp_itf_pair_delete_by_index` under `lcp-auto-subint` triggered `linux-nl` VLAN resurrection via `RTM_NEWLINK` (down). | Live Phase 4 runs of `ZE_VPP_IFACE_SCENARIO=vlan-qos-reload,interface-delete,mpls-tap-reuse ./le test deployment vpp-iface` on `ze-vpp-deployment:latest`. | Fixed all three producers (`7c6f7d73fe`, `17ed74f658`), added regression unit tests, updated `docs/architecture/iface/vlan-qos-map.md`, and recorded verified Fact rows in `docs/research/vpp-deployment-reference.md`. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Settle AC-1 (VPP VLAN promiscuous premise) and drop if false | Done | `docs/research/vpp-deployment-reference.md` `## Facts` (`6404709977`) | Proven false at pinned VPP v26.06 (`c3200b88dc46bd380f00a49ca3392a102cc1980b`) and live `bgp-session` (`d698e5f00f`); AC-1 dropped. |
+| Strengthen `vlan-qos-reload` to wire-level raw `0x8100` PCP capture against control VLAN (AC-2) | Done | `internal/le/test/deployment/vppifaceqos.go` (`proveVLANQoSReload`, `decodeVLAN8021Q`), `vppifacestandalone.go`, `vppiface_wire_probe_integration_linux_test.go`, `internal/plugins/iface/vpp/qos_vlan.go` (`installVLANQoSMark`) | Also fixed real VPP v26.06 4-bit `(PCP << 1) \| DEI` bug (`7c6f7d73fe`). |
+| Expand `interface-delete` to two VLANs (`v200`, `v201`), `10.97.1.1/24` survival, and parent-with-child `pruneOrder` (AC-3, AC-4) | Done | `internal/le/test/deployment/vppifacedelete.go` (`proveInterfaceDelete`, `vppInterfaceAddrs`), `internal/plugins/iface/vpp/host_side.go` (`quiesceVLANPairHost`) | Also fixed real VPP v26.06 `lcp-auto-subint` VLAN resurrection race (`17ed74f658`) and `WritableNetSysctl` (`7c6f7d73fe`). |
+| Add standalone `mpls-tap-reuse` proving live `0x8847` forwarding across LCP TAP preservation and strict `oldGoneTapIndex` reuse (AC-5) | Done | `internal/le/test/deployment/vppifacempls.go` (`proveMPLSTAPReuse`, `verifyReusedTAPIndex`), `internal/plugins/iface/vpp/query.go` (`learnLateNative`) | Also fixed late native VPP interface discovery (`7c6f7d73fe`). |
+| Execute green and red-without-repair discrimination runs on pinned VPP v26.06 | Done | Linux `claude` runs at `17ed74f658` (`ze-vpp-deployment:latest`) | 3/3 green, 6/6 `interface-delete` stress runs, 5/5 red-without-repair discrimination runs confirmed. |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-2 | Done | `ZE_VPP_IFACE_SCENARIO=vlan-qos-reload ./le test deployment vpp-iface` (PASS at `17ed74f658`) + red-without-repair omitting `QosRecordEnableDisable` on reload (FAIL: `ingress VLAN record missing on host-veth-in.100`) and before 4-bit shift (FAIL: `captured VID=201 PCP=0, want PCP=3`) | Unit tests: `TestVLANQoSWireFrameDecodeAndBuild`, `TestVPPVLANQoSMapsAddedLaterMatchACreate`, `TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark`. |
+| AC-3 | Done | `ZE_VPP_IFACE_SCENARIO=interface-delete ./le test deployment vpp-iface` (6/6 PASS at `17ed74f658`) + red-without-repair reverting `vppInterfaceType` `IF_API_TYPE_SUB` -> `d.Type.String()` (FAIL: `VPP still has the VLAN loop0.200`) | Unit tests: `TestDeletionStagesCoverTwoVLANsAndParentPrune`, `TestVPPListsWhatZeCreatesByItsKind`, `TestPruneOrder`, `TestVPPDeleteVLANQuiescesHostSideBeforePairDelete`. |
+| AC-4 | Done | `ZE_VPP_IFACE_SCENARIO=interface-delete ./le test deployment vpp-iface` Stage 1 (6/6 PASS at `17ed74f658`) + red-without-repair calling `deleteLoopback` before `deleteSubif` (FAIL: `deleting VLAN loop0.200 took its parent loop0 with it`) | Verified `gone0` keeps exact `sw_if_index` and `10.97.1.1/24` and `v201` keeps exact `sw_if_index` and LCP pair. |
+| AC-5 | Done | `ZE_VPP_IFACE_SCENARIO=mpls-tap-reuse ./le test deployment vpp-iface` (PASS at `17ed74f658`) + red-without-repair omitting `lcpHostTAPs` skip (FAIL: `capture ze-mpls-tap-commit1 on peer-keep0: no matching frame arrived`) + red-without-repair omitting `releaseInputFeatures` (FAIL: `capture ze-mpls-reuse-new0 on peer-keep0: no matching frame arrived` on exact reused `sw_if_index=3`) | Unit tests: `TestMPLSTAPReuseFrameAndIndexMatch`, `TestVPPReplaceMPLSInputLeavesLCPTAPs`, `TestVPPListInterfacesLearnsLateNativeInterface`. |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestVPPVLANQoSMapsAddedLaterMatchACreate`, `TestVPPVLANQoSOnAReusedIndex`, `TestVPPVLANQoSFailedReloadKeepsTheRecord` | Done | `internal/plugins/iface/vpp/qos_vlan_state_test.go` | Updated for 4-bit `(PCP << 1) \| DEI` in `7c6f7d73fe`; PASS on Linux `claude`. |
+| `TestVPPDeleteVLANKeepsItsLoopbackParent`, `TestVPPReusedIndexGetsItsInputFeatures`, `TestVPPDeleteReleasesTheTAPOfItsPair`, `TestVPPListsWhatZeCreatesByItsKind`, `TestPruneOrder` | Done | `internal/plugins/iface/vpp/delete_test.go`, `internal/component/iface/config_test.go` | Plus new `TestVPPDeleteVLANQuiescesHostSideBeforePairDelete` (`17ed74f658`); PASS. |
+| `TestVPPReplaceMPLSInputLeavesLCPTAPs`, `TestVPPReplaceMPLSInputRefusesUnreadLCPPairs`, `TestLCPHostTAPsResumesAPausedDump` | Done | `internal/plugins/iface/vpp/lcp_taps_test.go` | PASS. |
+| `TestVPPIfaceSelectionIncludesStandaloneProofs` | Done | `internal/le/test/deployment/vppiface_test.go` | Exact name match; PASS. |
+| `TestVLANQoSWireFrameDecodeAndBuild` | Done | `internal/le/test/deployment/vppifaceqos_test.go` | Exact name match; covers all 8 PCPs, VID boundaries, 17/18-byte frames, auxdata; PASS. |
+| `TestDeletionStagesCoverTwoVLANsAndParentPrune` | Done | `internal/le/test/deployment/vppifacedelete_test.go` | Exact name match; covers 2 VLANs, `10.97.1.1/24`, `pruneOrder`, `vppInterfaceHasAddr`; PASS. |
+| `TestMPLSTAPReuseFrameAndIndexMatch` | Done | `internal/le/test/deployment/vppifacempls_test.go` | Exact name match; covers MPLS bounds and strict `verifyReusedTAPIndex`; PASS. |
+| `TestVPPListInterfacesLearnsLateNativeInterface`, `TestRunDetachedWritableNetSysctlAppliesSecurityArguments`, `TestVPPDeleteVLANQuiescesHostSideBeforePairDelete` | Done | `internal/plugins/iface/vpp/apply_test.go`, `internal/le/interoplab/container_test.go`, `internal/plugins/iface/vpp/delete_test.go` | Regression unit tests added for the 3 bugs uncovered during Phase 4 live VPP runs; PASS. |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/le/test/deployment/{vppiface,vppiface_test,vppiface_wire_probe_integration_linux_test,vppifacebgp,vppifacebgp_test,vppifacebgplab,vppifacebgptunnel,vppifacedelete,vppifacedelete_test,vppifacempls,vppifacempls_test,vppifaceqos,vppifaceqos_test,vppifacescenarios,vppifacestandalone,dockerfixture_test,privilege_test}.go` | Done | Landed in `f5056052e1` and `7c6f7d73fe`. |
+| `docs/research/vpp-deployment-reference.md` | Done | Three verified VPP v26.06 Fact rows landed in `6404709977`, `7c6f7d73fe`, and `17ed74f658`. |
+| `docs/architecture/testing/interop.md` | Done | Updated in `f5056052e1`. |
+| `internal/test/fixture/ui_fixture_le_evidence_vpp_answers.go` | Done | Aligned shared-container stub via `VPPSharedInterfaceFeatures` in `f5056052e1`. |
+| `internal/plugins/iface/vpp/{qos_vlan,qos_vlan_state_test,query,apply_test,delete,delete_test,host_netns,host_netns_linux,host_netns_other,host_side}.go` + `docs/architecture/iface/vlan-qos-map.md` | Changed | Added under Risk R-4 / broken A-3 to fix the three real VPP v26.06 product bugs (`7c6f7d73fe`, `17ed74f658`). |
+| `internal/le/interoplab/{container,container_test}.go` | Changed | Added typed `WritableNetSysctl` grant for `vppIface.containerSpec` (`7c6f7d73fe`). |
+| `plan/journal/{guard-added-to-one-half-of-a-pair,identifier-reused-after-its-owner-is-gone}.md`, `plan/post-release/features/spec-vpp-slaac-tap-premise.md`, `website/changes/fragments/fixit-vpp-vlan-promiscuous.md` | Done | Closure bookkeeping, citer cleanup, and news fragment carried in Commit A. |
+
+### Audit Summary
+- **Total items:** 19 (5 task requirements, 4 active ACs + AC-1 settled false, 8 test groups, 7 file groups)
+- **Done:** 17
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (product fixes under `internal/plugins/iface/vpp` and `WritableNetSysctl` under `internal/le/interoplab` required by broken A-3 / Risk R-4, recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Settle AC-1 promiscuous-mode premise on VPP v26.06 and drop if false | Upstream source verification + live VPP v26.06 proof | Verified Fact row in `docs/research/vpp-deployment-reference.md` citing pinned VPP v26.06 `c3200b88dc46bd380f00a49ca3392a102cc1980b` (`eth_input_tag_lookup`, `ethernet_set_flags`, `af_packet`, `bonding`, `dpdk_subif_add_del_function`) + live `bgp-session` VLAN forwarding without promiscuous mode (`d698e5f00f`). |
+| AC-2: Wire-level 802.1Q PCP rewrite after reload matches directly created control VLAN and returns PCP 0 on removal | Real VPP v26.06 deployment proof + red-without-repair | Green (`17ed74f658`, `ZE_VPP_IFACE_SCENARIO=interface-delete,vlan-qos-reload,mpls-tap-reuse ./le test deployment vpp-iface`): `OK: real VPP rewrote 802.1Q PCP 5 -> 3 on the wire after a reload attached QoS maps (matching a directly created control VLAN), and returned PCP 0 with empty VPP QoS tables after map removal`. Red-without-repair (omit `QosRecordEnableDisable` on reload): FAIL `reload attached QoS maps: ingress VLAN record missing on host-veth-in.100:`; before `7c6f7d73fe` 4-bit shift: FAIL `captured VID=201 PCP=0, want PCP=3`. |
+| AC-3 & AC-4: Two-VLAN deletion preserves parent index + `10.97.1.1/24` + sibling `v201`, parent-with-child deletion succeeds via `pruneOrder`, and `added0` reuses released index | Real VPP v26.06 deployment proof + 6/6 stress + red-without-repair | Green (`17ed74f658`, 6/6 runs including 5 consecutive stress runs): `OK: real VPP deleted v200 keeping gone0 (with 10.97.1.1/24) and v201 intact, then deleted gone0 with v201 and both LCP pairs, and the next interface on the released index checks sources and accepts labeled frames`. AC-3 red (revert `vppInterfaceType`): FAIL `VLAN v200 deleted: VPP still has the VLAN loop0.200`. AC-4 red (`deleteLoopback` before `deleteSubif`): FAIL `VLAN v200 deleted: deleting VLAN loop0.200 took its parent loop0 with it`. |
+| AC-5: Live `0x8847` MPLS forwarding survives on `keep0`'s LCP TAP across commits touching `gone0`, and incoming `0x8847` forwards on `new0` reusing `oldGoneTapIndex` | Real VPP v26.06 deployment proof + dual red-without-repair | Green (`17ed74f658`): `OK: real VPP forwarded Linux-originated 0x8847 frames from keep0's LCP TAP across commits touching gone0, and forwarded incoming 0x8847 frames on a new AF_PACKET interface reusing gone0's freed TAP sw_if_index`. AC-5a red (omit `lcpHostTAPs` skip): FAIL `capture ze-mpls-tap-commit1 on peer-keep0: no matching frame arrived`. AC-5b red (omit `releaseInputFeatures`): FAIL on exact reused `sw_if_index=3` `capture ze-mpls-reuse-new0 on peer-keep0: no matching frame arrived`. |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | AC-1 was proven false at pinned VPP v26.06 and dropped on verified Fact (`docs/research/vpp-deployment-reference.md`); AC-2..AC-5 and all three uncovered VPP v26.06 defects are implemented, unit-tested, and proven green and red-without-repair on real VPP v26.06. | none |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/fixit-vpp-vlan-promiscuous-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `review_gate: OK (30 code files, clean, hashes match tmp/review/fixit-vpp-vlan-promiscuous-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, style+design-docs+removed-behavior, spec-completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE (2 NOTEs: `code-1` `quiesceVLANPairHost` external-only state where Linux is UP while VPP is already DOWN is implausible under `lcp-sync`; `doc-1` `../wiki` unreadable in sandbox, checked by main thread's `./le doc pages list`) | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/le/test/deployment/vppifacestandalone.go` | Yes | `ls -1`: `internal/le/test/deployment/vppifacestandalone.go` |
+| `internal/le/test/deployment/vppifacempls.go` | Yes | `ls -1`: `internal/le/test/deployment/vppifacempls.go` |
+| `internal/le/test/deployment/vppifacempls_test.go` | Yes | `ls -1`: `internal/le/test/deployment/vppifacempls_test.go` |
+| `internal/le/test/deployment/vppiface_wire_probe_integration_linux_test.go` | Yes | `ls -1`: `internal/le/test/deployment/vppiface_wire_probe_integration_linux_test.go` |
+| `website/changes/fragments/fixit-vpp-vlan-promiscuous.md` | Yes | `ls -1`: `website/changes/fragments/fixit-vpp-vlan-promiscuous.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-2 | Reload attaches QoS maps rewriting PCP 5->3 matching control VLAN and removal returns PCP 0 + empty tables | `internal/plugins/iface/vpp/qos_vlan.go` (`installVLANQoS`, `installVLANQoSMark` 4-bit `prio<<1`/`pcp<<1`), `internal/le/test/deployment/vppifaceqos.go` (`proveVLANQoSReload`, `decodeVLAN8021Q`); `./le go style check` OK; Linux `claude` `17ed74f658` green PASS + red-without-repair FAIL. |
+| AC-3 | Deleting `v200` removes it and its pair; deleting `gone0` with `v201` succeeds via `pruneOrder`; `added0` reuses `gone0`'s index | `internal/plugins/iface/vpp/delete.go` (`DeleteInterface`), `host_side.go` (`quiesceVLANPairHost`), `internal/le/test/deployment/vppifacedelete.go` (`proveInterfaceDelete`); Linux `claude` `17ed74f658` 6/6 PASS + red-without-repair FAIL (`VPP still has the VLAN loop0.200`). |
+| AC-4 | Deleting `v200` preserves `gone0` index + `10.97.1.1/24` and sibling `v201` index + LCP pair | `internal/plugins/iface/vpp/delete.go` (`deleteSubif` before `deleteLoopback`), `internal/le/test/deployment/vppifacedelete.go` (`vlanDeleted`, `vppInterfaceAddrs`); Linux `claude` `17ed74f658` 6/6 PASS + red-without-repair FAIL (`deleting VLAN loop0.200 took its parent loop0 with it`). |
+| AC-5 | Live `0x8847` forwarding survives on `keep0` TAP across commits touching `gone0` and works on `new0` reusing `oldGoneTapIndex` | `internal/plugins/iface/vpp/lcp_taps.go` (`lcpHostTAPs`), `delete.go` (`releaseInputFeatures` before `removePairs`), `query.go` (`learnLateNative`), `internal/le/test/deployment/vppifacempls.go` (`proveMPLSTAPReuse`, `verifyReusedTAPIndex`); Linux `claude` `17ed74f658` green PASS + both red-without-repair FAILs (`no matching frame arrived`). |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ZE_VPP_IFACE_SCENARIO=vlan-qos-reload ./le test deployment vpp-iface` | N-A (real-VPP Docker deployment proof; unit wiring in `vppiface_test.go`, `TestVPPIfaceSelectionIncludesStandaloneProofs`) | Verified: `vppIface.Run` (`vppiface.go`) -> `prepareStandaloneProbe` + `proveStandaloneScenarios` (`vppifacestandalone.go`) -> `standaloneLab.proveVLANQoSReload` (`vppifaceqos.go`); PASS at `17ed74f658`. |
+| `ZE_VPP_IFACE_SCENARIO=interface-delete ./le test deployment vpp-iface` | N-A (real-VPP Docker deployment proof; unit wiring in `vppifacedelete_test.go`, `TestDeletionStagesCoverTwoVLANsAndParentPrune`) | Verified: `vppIface.Run` -> `proveShared` -> `vppIface.proveInterfaceDelete` (`vppifacedelete.go`); 6/6 PASS at `17ed74f658`. |
+| `ZE_VPP_IFACE_SCENARIO=mpls-tap-reuse ./le test deployment vpp-iface` | N-A (real-VPP Docker deployment proof; unit wiring in `vppiface_test.go`, `TestVPPIfaceSelectionIncludesStandaloneProofs`) | Verified: `vppIface.Run` -> `proveStandaloneScenarios` -> `standaloneLab.proveMPLSTAPReuse` (`vppifacempls.go`); PASS at `17ed74f658`. |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Live `ZE_VPP_IFACE_SCENARIO=interface-delete,vlan-qos-reload,mpls-tap-reuse ./le test deployment vpp-iface` on `ze-vpp-deployment:latest` (`vpp v26.06-release`) ran `af_packet_plugin.so`, `linux_cp_plugin.so`, `linux_nl_plugin.so`, `urpf_plugin.so`, and `tap_plugin.so` and forwarded 802.1Q and `0x8847` frames with `NET_ADMIN`, `/dev/net/tun`, `/dev/vhost-net`, and `WritableNetSysctl` (zero `--privileged`, zero `SYS_ADMIN`). |
+| A-2 | confirmed | Live `mpls-tap-reuse` created `host-veth-new` via `createHostOnFreedTAPIndex` and passed `verifyReusedTAPIndex` on exact `oldGoneTapIndex` (`sw_if_index=3`). |
+| A-3 | broken | Live VPP v26.06 runs exposed three real product bugs in `internal/plugins/iface/vpp` (4-bit `(PCP << 1) \| DEI` egress map encoding, late native interface learning in `ListInterfaces`, and `lcp-auto-subint` VLAN resurrection race on delete) plus missing `WritableNetSysctl` on `vppIface.containerSpec`. Fixed in `7c6f7d73fe` and `17ed74f658`; logged in Mistake Log and Deviations. |
+| A-4 | confirmed | `prepareStandaloneProbe` cross-compiled `TestVPPIfaceWireProbe` (`vppiface_wire_probe_integration_linux_test.go`) under `tmp/evidence/bin/` and ran raw AF_PACKET `SOCK_RAW` + `PACKET_AUXDATA` capture/send inside the peer and VPP containers with no Python or `tcpdump` text parsing. |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Test infrastructure (`docs/architecture/testing/interop.md`) | Updated in `f5056052e1`; source anchors `vppifaceqos.go`, `vppifacestandalone.go`, `vppifacedelete.go`, `vppifacempls.go` verified by `./le doc check all` (0 errors on touched files). | Yes |
+| Internal architecture (`docs/research/vpp-deployment-reference.md`, `docs/architecture/iface/vlan-qos-map.md`) | Three verified VPP v26.06 Fact rows added (`6404709977`, `7c6f7d73fe`, `17ed74f658`); `vlan-qos-map.md` updated for 4-bit `(PCP << 1) \| DEI` (`7c6f7d73fe`); `./le doc check all` source anchors verified clean. | Yes |
+| Public & comparison pages (`features/interfaces.md`, `docs/features/interfaces.md`, `docs/guide/pppoe.md`, `website/compare/nos.md`) | Read `docs/features/interfaces.md`, `docs/guide/pppoe.md`, and `docs/guide/vpp.md` against the changes; `git grep` across `docs/`, `features/`, `website/` (excluding `blog/` and `changes/`) found zero contradicted pages; `website/changes/fragments/fixit-vpp-vlan-promiscuous.md` records `pages:` and `checked:`. | Yes |
+| Config syntax / CLI / API / RPC / RFC / plugins / metrics (No categories) | `git diff-tree` over `f5056052e1`, `7c6f7d73fe`, `17ed74f658` touches zero YANG files, zero CLI/RPC command registrations, zero RFC summaries/tags, and zero Prometheus metrics; `./le repo check` passed. | Yes |
