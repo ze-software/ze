@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -58,7 +59,7 @@ func TestExportPolicyEventRejectsSameNameReplacement(t *testing.T) {
 				host, err := pluginserver.NewServer(&pluginserver.ServerConfig{Plugins: []plugin.PluginConfig{{Name: name, CompiledPlugin: implementation, Run: implementation, Internal: true, Encoder: plugin.EncodingJSON}}, ConfigNeedHolds: config.ConfigNeedHolds(map[string]any{})}, nil)
 				require.NoError(t, err)
 				host.SetProcessSpawner(&openObserverSpawner{ctx: ctx})
-				host.UpdateDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{{Addr: address, Path: "/bgp/ip/" + address}})
+				host.UpdateDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{{Addr: address, Path: "/bgp/ip/" + address}})
 				t.Cleanup(host.Stop)
 				require.NoError(t, host.StartWithContext(ctx))
 				require.NoError(t, host.WaitForStartupComplete(ctx))
@@ -91,7 +92,7 @@ func TestExportPolicyEventRejectsSameNameReplacement(t *testing.T) {
 			require.Equal(t, int32(1), newCalls.Load(), "the same ready successor must remain useful with its own token")
 			// The exact owner alone is no state grant. Narrowing the peer via
 			// send > to none refuses it, while the separate healthy host remains useful.
-			originalHost.UpdateDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{{
+			originalHost.UpdateDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{{
 				Addr: address,
 				Path: "/bgp/ip/" + address,
 				Bus:  plugin.BusBlock{Send: plugin.BusDirectionBlock{TargetsPresent: true, TargetsNone: true}},

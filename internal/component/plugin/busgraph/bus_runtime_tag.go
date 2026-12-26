@@ -1,10 +1,8 @@
 // Design: docs/architecture/api/architecture.md -- runtime non-direction event tag extraction and matching for compiled bus filters.
 // Related: bus_filter.go -- CompiledBus deliveryIndex and BusTagMatcher compilation.
 // Related: bus_tag_intern.go -- TagInterner read-only LookupValue and zero-alloc BusTagMatcher.
-// Related: bus_op_gate.go -- filterReceiversByCompiledSender runtime enforcement.
-// Related: dispatch.go -- deliverEventCaptured runtime delivery pipeline.
 
-package server
+package busgraph
 
 import (
 	"bytes"
@@ -14,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // busTagStackCap is the stack scratch capacity for extracted per-event tags so
@@ -134,7 +133,7 @@ func (b *CompiledBus) deliveryFilterTags(
 		return nil
 	}
 	senderIdx, ok := b.pathToIdx[senderPath]
-	// refuse-by-default: guards filterReceiversByCompiledSender -- unknown sender has no compiled delivery tag filters.
+	// refuse-by-default: guards FilterReceiversByCompiledSender -- unknown sender has no compiled delivery tag filters.
 	if !ok {
 		return nil
 	}
@@ -144,7 +143,7 @@ func (b *CompiledBus) deliveryFilterTags(
 		et:        et,
 		dir:       dir,
 	}]
-	// refuse-by-default: guards filterReceiversByCompiledSender -- absent delivery entry carries no runtime tag filters.
+	// refuse-by-default: guards FilterReceiversByCompiledSender -- absent delivery entry carries no runtime tag filters.
 	if !ok {
 		return nil
 	}
@@ -181,11 +180,28 @@ func (b *CompiledBus) inboundTagMatcher(endpoint string, ns events.NamespaceID, 
 	}]
 }
 
-// filterReceiversByEngineReceive enforces compiled receive > allow and
+// HasDeliveryFilterTags reports whether any receiver on (senderPath, ns, et,
+// dir) carries a runtime non-direction tag filter. Allocates nothing.
+func (b *CompiledBus) HasDeliveryFilterTags(
+	senderPath string,
+	ns events.NamespaceID,
+	et events.EventTypeID,
+	dir events.Direction,
+) bool {
+	return len(b.deliveryFilterTags(senderPath, ns, et, dir)) > 0
+}
+
+// HasInboundTagFilter reports whether any endpoint filters (ns, et) by runtime
+// non-direction tags. Allocates nothing.
+func (b *CompiledBus) HasInboundTagFilter(ns events.NamespaceID, et events.EventTypeID) bool {
+	return len(b.inboundTagFilterFor(ns, et)) > 0
+}
+
+// FilterReceiversByEngineReceive enforces compiled receive > allow and
 // receive > from none rules on engine-emitted events (emitter == nil and
 // peerAddress == ""). Endpoints not present in compiled pass through unchanged
 // so bare unit tests without a compiled bus keep existing behavior.
-func filterReceiversByEngineReceive(
+func FilterReceiversByEngineReceive(
 	compiled *CompiledBus,
 	busMsg string,
 	procs []*process.Process,
@@ -229,13 +245,13 @@ func filterReceiversByEngineReceive(
 	return kept
 }
 
-// filterReceiversByInboundTags enforces compiled non-direction InboundTags
+// FilterReceiversByInboundTags enforces compiled non-direction InboundTags
 // matchers on candidate subscriber processes when an event is delivered without
 // a compiled sender edge (engine-emitted BroadcastEvent / EmitEngineEvent or
 // peer-scoped delivery). When no candidate process carries a non-direction tag
 // filter, it returns procs immediately with zero allocations and zero tag
 // comparisons.
-func filterReceiversByInboundTags(
+func FilterReceiversByInboundTags(
 	compiled *CompiledBus,
 	nsID events.NamespaceID,
 	etID events.EventTypeID,
@@ -470,4 +486,111 @@ func appendInternedTagValue(
 		return dst
 	}
 	return append(dst, BusTagValue{Tag: tagID, Value: valID})
+}
+
+// FilterReceiversByCompiledSender filters candidate subscriber processes
+// against compiled.Receivers(stampedSender, ...) when both sender and receiver
+// are represented in the compiled bus (enforcing receive > from, send > to,
+// and non-direction per-message tag filters on emitted events, AC-35 / S25 /
+// AC-44 / S41). Tag extraction runs ONLY when at least one receiver on the
+// (sender, message, direction) edge carries a runtime tag filter.
+func FilterReceiversByCompiledSender(
+	compiled *CompiledBus,
+	stampedSender string,
+	nsID events.NamespaceID,
+	etID events.EventTypeID,
+	dirID events.Direction,
+	payload any,
+	procs []*process.Process,
+) []*process.Process {
+	if compiled == nil {
+		return procs
+	}
+	if len(procs) == 0 {
+		return procs
+	}
+	senderFilter := compiled.Filter(stampedSender)
+	if senderFilter == nil {
+		return FilterReceiversByInboundTags(compiled, nsID, etID, payload, procs)
+	}
+	if !senderOutboundTagsMatch(compiled, senderFilter, nsID, etID, payload) {
+		return procs[:0]
+	}
+	filterTags := compiled.deliveryFilterTags(stampedSender, nsID, etID, dirID)
+	var admitted []string
+	if len(filterTags) == 0 {
+		admitted = compiled.Receivers(stampedSender, nsID, etID, dirID, nil, nil)
+	} else {
+		var tagBuf [busTagStackCap]BusTagValue
+		msgTags := extractEventBusTags(compiled.Interner(), filterTags, payload, tagBuf[:0])
+		var recvBuf [busTagStackCap]string
+		admitted = compiled.Receivers(stampedSender, nsID, etID, dirID, msgTags, recvBuf[:0])
+	}
+	kept := procs[:0]
+	for _, p := range procs {
+		if !compiled.hasEndpoint(p.Name()) {
+			if !senderHasRestrictedTarget(senderFilter, nsID, etID) {
+				kept = append(kept, p)
+			}
+			continue
+		}
+		if slices.Contains(admitted, p.Name()) {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
+// senderHasRestrictedTarget reports whether senderFilter restricts send > to
+// for (nsID, etID), ensuring endpoints absent from CompiledBus do not fail open
+// past an explicit send > to list or send > to none.
+func senderHasRestrictedTarget(senderFilter *CompiledParticipantFilter, nsID events.NamespaceID, etID events.EventTypeID) bool {
+	if senderFilter.SendToNone {
+		return true
+	}
+	var tb textbuf.Buffer
+	msg := tb.Str(nsID.String()).Byte(':').Str(etID.String()).String()
+	if rule := senderFilter.SendRules[msg]; rule != nil {
+		return rule.ToNone || !rule.ToAll
+	}
+	return false
+}
+
+// senderOutboundTagsMatch enforces send > message > tag outbound filters on
+// emitted events. Returns true with zero allocations when the sender declares
+// no outbound tag filter on any send rule.
+func senderOutboundTagsMatch(
+	compiled *CompiledBus,
+	senderFilter *CompiledParticipantFilter,
+	nsID events.NamespaceID,
+	etID events.EventTypeID,
+	payload any,
+) bool {
+	hasAnyOutbound := false
+	for _, rule := range senderFilter.SendRules {
+		if rule != nil && rule.OutboundTags != nil {
+			hasAnyOutbound = true
+			break
+		}
+	}
+	if !hasAnyOutbound {
+		return true
+	}
+	var tb textbuf.Buffer
+	msg := tb.Str(nsID.String()).Byte(':').Str(etID.String()).String()
+	rule := senderFilter.SendRules[msg]
+	// refuse-by-default: guards FilterReceiversByCompiledSender -- an absent send rule has no outbound tag filter to match and is gated by compiled.Receivers.
+	if rule == nil {
+		return true
+	}
+	if rule.OutboundTags == nil {
+		return true
+	}
+	filterTags := sortCompactFilterTags(appendMatcherFilterTags(compiled.Interner(), rule.OutboundTags, nil))
+	if len(filterTags) == 0 {
+		return true
+	}
+	var tagBuf [busTagStackCap]BusTagValue
+	msgTags := extractEventBusTags(compiled.Interner(), filterTags, payload, tagBuf[:0])
+	return rule.OutboundTags.Matches(msgTags)
 }

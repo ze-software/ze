@@ -1,7 +1,7 @@
 // Design: docs/architecture/api/architecture.md -- authenticated bus sender stamping and spoof prevention
 // Related: bus_filter.go -- CompiledBus.ResolveAuthenticatedSender
 
-package server
+package busgraph
 
 import (
 	"slices"

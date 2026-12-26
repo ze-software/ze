@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -111,7 +112,7 @@ func addPeersFromTree(t *testing.T, r *Reactor, tree map[string]any) {
 }
 
 // peerView returns one peer's inspection entry, the operator surface's data.
-func peerView(t *testing.T, g *pluginserver.DeliveryGraph, addr string) pluginserver.PeerEdges {
+func peerView(t *testing.T, g *busgraph.DeliveryGraph, addr string) busgraph.PeerEdges {
 	t.Helper()
 	for _, pe := range g.Inspect() {
 		if pe.Peer == addr {
@@ -119,12 +120,12 @@ func peerView(t *testing.T, g *pluginserver.DeliveryGraph, addr string) pluginse
 		}
 	}
 	t.Fatalf("peer %s is not in the delivery graph", addr)
-	return pluginserver.PeerEdges{}
+	return busgraph.PeerEdges{}
 }
 
 // recv is the delivery-side question, asked exactly as the seven peer-scoped
 // entry points in bgp/server/events.go ask it.
-func recv(g *pluginserver.DeliveryGraph, eventType string, dir events.Direction, peerAddr string) []string {
+func recv(g *busgraph.DeliveryGraph, eventType string, dir events.Direction, peerAddr string) []string {
 	return g.Receivers(
 		events.LookupNamespaceID(bgpevents.Namespace),
 		events.LookupEventTypeID(eventType),
@@ -626,20 +627,20 @@ func TestCentralBusEndpointReloadReconcilesPeers(t *testing.T) {
 func TestReloadSendPluginLifecycleDoesNotRestartPeer(t *testing.T) {
 	peerAddr := "127.0.0.1"
 	peer := testDeliveryPeer(peerAddr, "peer1", plugin.BusBlock{})
-	senderInput := pluginserver.BusParticipantInput{
+	senderInput := busgraph.BusParticipantInput{
 		Path:         plugin.EndpointPath("ddos-flowspec"),
 		EndpointName: "ddos-flowspec",
 		Sends:        []rpc.MessageSendDecl{{Message: "bgp:update"}},
 	}
 
-	withSender, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{peer}, plugin.BusConfig{}, []pluginserver.BusParticipantInput{senderInput})
+	withSender, err := busgraph.BuildDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{peer}, plugin.BusConfig{}, []busgraph.BusParticipantInput{senderInput})
 	require.NoError(t, err)
-	withoutSender, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{peer}, plugin.BusConfig{}, nil)
+	withoutSender, err := busgraph.BuildDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{peer}, plugin.BusConfig{}, nil)
 	require.NoError(t, err)
 	restrictedPeer := testDeliveryPeer(peerAddr, "peer1", plugin.BusBlock{
 		Receive: plugin.BusDirectionBlock{TargetsPresent: true, TargetsNone: true},
 	})
-	withSenderRestricted, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{restrictedPeer}, plugin.BusConfig{}, []pluginserver.BusParticipantInput{senderInput})
+	withSenderRestricted, err := busgraph.BuildDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{restrictedPeer}, plugin.BusConfig{}, []busgraph.BusParticipantInput{senderInput})
 	require.NoError(t, err)
 
 	// Stopping a send-only plugin removes it from the graph and must not bounce the peer.

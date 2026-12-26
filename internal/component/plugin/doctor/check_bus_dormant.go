@@ -6,6 +6,7 @@
 package doctor
 
 import (
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -25,7 +26,7 @@ func dormantReceptionRows(snapshot *server.DoctorSnapshot) []diagnostic.Diagnost
 // dormantReceptionRow formats one dormant reception finding with the receiving
 // participant path, the message name, the missing-sender or filter reason, and
 // the operator action to activate or inspect it.
-func dormantReceptionRow(dr *server.BusDormantReception) diagnostic.Diagnostic {
+func dormantReceptionRow(dr *busgraph.BusDormantReception) diagnostic.Diagnostic {
 	var message textbuf.Buffer
 	message.Str("bus reception on ").Str(dr.ParticipantPath).Str(" for message ").Str(dr.Message).
 		Str(" is dormant")

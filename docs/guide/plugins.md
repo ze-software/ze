@@ -23,7 +23,7 @@ Ze uses a plugin architecture for all features beyond core BGP session managemen
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusReceives, ribBusSends -->
 <!-- source: internal/component/bgp/plugins/rib/rib_advertise_capture.go -- commitAdvertise -->
 <!-- source: internal/component/bgp/plugins/rib/rib_ordinary_destination.go -- updateSelectedDestination -->
-<!-- source: internal/component/plugin/server/dissemination.go -- ResolveDisseminationOwner -->
+<!-- source: internal/component/plugin/busgraph/dissemination.go -- ResolveDisseminationOwner -->
 
 NLRI family plugins (bgp-nlri-evpn, bgp-nlri-vpn, etc.) are loaded automatically when you configure the corresponding address family. You don't need to declare them.
 <!-- source: internal/component/bgp/plugins/nlri/ -- NLRI plugin registrations with Families field -->
@@ -839,7 +839,7 @@ every configured endpoint receives and sends what it registered for. When an
 override removes a path or causes a runtime mismatch, the daemon reports it via
 `show doctor` rather than dropping events in silence.
 
-<!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph, Inspect -->
+<!-- source: internal/component/plugin/busgraph/delivery_graph.go -- DeliveryGraph, Inspect -->
 <!-- source: internal/component/cmd/show/show.go -- handleShowEventDelivery -->
 <!-- source: internal/component/bgp/reactor/delivery_graph.go -- deliveryPeersFromSettings -->
 

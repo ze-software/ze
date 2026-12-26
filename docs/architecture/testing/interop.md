@@ -6649,7 +6649,7 @@ must carry positive proof that its query mechanism ran.
 `bus { endpoint rib { internal bgp-rib; } }` loads `bgp-rib`, and by its
 registered participant defaults `bgp-rib` receives `bgp:update`, `bgp:state`,
 and `bgp:refresh` from every peer (`Server.PeerScopedProcs`,
-`internal/component/plugin/server/delivery_graph.go`) with nothing extra written
+`internal/component/plugin/busgraph/delivery_graph.go`) with nothing extra written
 on the peers. If a scenario needs to narrow which peers feed the RIB, it writes
 a `bus` override on the endpoint or peer, for example:
 

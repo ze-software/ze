@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
@@ -39,7 +40,7 @@ func TestImpliedReceptionPrintsAsWrittenBlock(t *testing.T) {
 	senderPath := "/" + graphNS + "/entry/s1"
 	collectorPath := plugin.EndpointPath("collector")
 
-	compiled, err := CompileBus(NewTagInterner(), []BusParticipantInput{
+	compiled, err := busgraph.CompileBus(busgraph.NewTagInterner(), []busgraph.BusParticipantInput{
 		{
 			Path:  senderPath,
 			Sends: []rpc.MessageSendDecl{{Message: msgUpdate}},
@@ -89,7 +90,7 @@ func TestImpliedReceptionPrintsAsWrittenBlock(t *testing.T) {
 	ov, ok := busCfg.Participants[collectorPath]
 	require.True(t, ok, "parsed bus config must carry participant override for collector")
 
-	recompiled, err := CompileBus(NewTagInterner(), []BusParticipantInput{
+	recompiled, err := busgraph.CompileBus(busgraph.NewTagInterner(), []busgraph.BusParticipantInput{
 		{
 			Path:  senderPath,
 			Sends: []rpc.MessageSendDecl{{Message: msgUpdate}},
@@ -133,7 +134,7 @@ func TestImpliedShowsReplacedDefaults(t *testing.T) {
 	c2 := "/" + graphNS + "/entry/c2"
 	svcPath := "/" + graphNS + "/service/dispatcher"
 
-	compiled, err := CompileBus(NewTagInterner(), []BusParticipantInput{
+	compiled, err := busgraph.CompileBus(busgraph.NewTagInterner(), []busgraph.BusParticipantInput{
 		{
 			Path:     c1,
 			Receives: []rpc.MessageReceiveDecl{{Message: msgUpdate}},
@@ -155,7 +156,7 @@ func TestImpliedShowsReplacedDefaults(t *testing.T) {
 					Targets:        []string{c1},
 				},
 			},
-			OwnOrigin: BusOriginWritten,
+			OwnOrigin: busgraph.BusOriginWritten,
 			OwnSource: "bus > endpoint dispatcher",
 		},
 	})
@@ -209,7 +210,7 @@ func TestInspectEdgesDeliveryOriginsAndDynamicGroups(t *testing.T) {
 	inhParent := "/" + graphNS + "/container/transit"
 	inhChild := "/" + graphNS + "/container/transit/entry/m1"
 
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "c1", Path: c1},
 		{Addr: "192.0.2.2", Name: "c2", Path: c2},
 		{Addr: "192.0.2.3", Name: "c3", Path: c3},
@@ -218,7 +219,7 @@ func TestInspectEdgesDeliveryOriginsAndDynamicGroups(t *testing.T) {
 		{Addr: "192.0.2.20", Name: "m1", Path: inhChild, ParentPath: inhParent},
 	}
 
-	extraEndpoints := []BusParticipantInput{
+	extraEndpoints := []busgraph.BusParticipantInput{
 		// S29: registered multi-destination sender covering c1, c2, c3.
 		{
 			Path:         "/" + graphNS + "/hub-distributor",
@@ -239,7 +240,7 @@ func TestInspectEdgesDeliveryOriginsAndDynamicGroups(t *testing.T) {
 					Targets:        []string{dynPath, staticPath},
 				},
 			},
-			OwnOrigin: BusOriginWritten,
+			OwnOrigin: busgraph.BusOriginWritten,
 			OwnSource: "bus > endpoint written-sink",
 		},
 		// Inherited target via transit container override.
@@ -289,15 +290,15 @@ func TestInspectEdgesDeliveryOriginsAndDynamicGroups(t *testing.T) {
 		},
 	}
 
-	g, err := BuildDeliveryGraph(graphNS, peers, busCfg, extraEndpoints)
+	g, err := busgraph.BuildDeliveryGraph(graphNS, peers, busCfg, extraEndpoints)
 	require.NoError(t, err)
 
 	edges := g.InspectEdges()
 	require.NotEmpty(t, edges)
 
 	seenOrigins := make(map[string]bool)
-	var distributorEdges []DeliveryEdge
-	var dynEdge, staticEdge, metricEdge *DeliveryEdge
+	var distributorEdges []busgraph.DeliveryEdge
+	var dynEdge, staticEdge, metricEdge *busgraph.DeliveryEdge
 
 	for i := range edges {
 		e := &edges[i]
@@ -364,7 +365,7 @@ func TestLifecycleDeliveriesAreRegisteredReceptions(t *testing.T) {
 	require.NoError(t, pm.Add("open-validator", validatorProc))
 	s.procManager.Store(pm)
 
-	peers := []DeliveryPeer{{
+	peers := []busgraph.DeliveryPeer{{
 		Addr: "192.0.2.44",
 		Name: "p44",
 		Path: "/" + graphNS + "/entry/p44",
@@ -537,7 +538,7 @@ func TestAutoLoadReasonsTypedAndTokenLoadersDeleted(t *testing.T) {
 
 	// 3. Reception whose sender is absent becomes dormant and names the sender
 	// plugin plus the exact bus { endpoint ... } line to load it (M-4 / Q-11(c)).
-	compiled, err := CompileBus(NewTagInterner(), []BusParticipantInput{
+	compiled, err := busgraph.CompileBus(busgraph.NewTagInterner(), []busgraph.BusParticipantInput{
 		{
 			Path:         plugin.EndpointPath("consumer"),
 			EndpointName: "consumer",
@@ -585,7 +586,7 @@ func TestLiveSingletonOwnBusAttributionAndTwoPlaces(t *testing.T) {
 		CLIHandler:       func([]string) int { return 0 },
 	}))
 
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{Addr: "127.0.0.2", Name: "t1", Path: peerT1, ParentPath: groupTransit},
 		{Addr: "127.0.0.3", Name: "t2", Path: peerT2, ParentPath: groupTransit},
 		{Addr: "127.0.0.4", Name: "edge1", Path: peerEdge},
@@ -607,7 +608,7 @@ func TestLiveSingletonOwnBusAttributionAndTwoPlaces(t *testing.T) {
 		return s
 	}
 
-	findSendRule := func(t *testing.T, compiled *CompiledBus) config.ImpliedDirectionRule {
+	findSendRule := func(t *testing.T, compiled *busgraph.CompiledBus) config.ImpliedDirectionRule {
 		t.Helper()
 		for _, p := range BuildImpliedParticipants(compiled) {
 			if p.Path != rsPath {
@@ -705,7 +706,7 @@ func TestDeliveryGraphGroupInheritanceAttribution(t *testing.T) {
 	epCollector := plugin.EndpointPath("collector")
 	epSender := plugin.EndpointPath("sender")
 
-	endpoints := []BusParticipantInput{
+	endpoints := []busgraph.BusParticipantInput{
 		{
 			Path:         epRIB,
 			EndpointName: "rib",
@@ -743,7 +744,7 @@ func TestDeliveryGraphGroupInheritanceAttribution(t *testing.T) {
 	}
 
 	// Run 1: peer overrides send > to, inherits receive > from from group transit.
-	g1, err := BuildDeliveryGraph(graphNS, []DeliveryPeer{{
+	g1, err := busgraph.BuildDeliveryGraph(graphNS, []busgraph.DeliveryPeer{{
 		Addr:            "127.0.0.2",
 		Name:            "t1",
 		Path:            peerPath,
@@ -784,7 +785,7 @@ func TestDeliveryGraphGroupInheritanceAttribution(t *testing.T) {
 		TargetsPresent: true,
 		Targets:        []string{epSender},
 	}
-	g2, err := BuildDeliveryGraph(graphNS, []DeliveryPeer{{
+	g2, err := busgraph.BuildDeliveryGraph(graphNS, []busgraph.DeliveryPeer{{
 		Addr:            "127.0.0.2",
 		Name:            "t1",
 		Path:            peerPath,

@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -214,7 +215,7 @@ func TestEmitNeedsARegisteredSend(t *testing.T) {
 
 	// With a CompiledBus where gate-collector only allows receive > from
 	// [ /bus/endpoint/trusted-a ], gate-emitter-b spoofing trusted-a delivers 0.
-	err = s.UpdateDeliveryGraphWithEndpoints("", nil, []BusParticipantInput{
+	err = s.UpdateDeliveryGraphWithEndpoints("", nil, []busgraph.BusParticipantInput{
 		{
 			Path:         "/bus/endpoint/trusted-a",
 			EndpointName: "trusted-a",
@@ -294,7 +295,7 @@ func TestUpdateRouteRestrictsToUpdateSubcommands(t *testing.T) {
 			},
 		},
 	})
-	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("", nil, []BusParticipantInput{{
+	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("", nil, []busgraph.BusParticipantInput{{
 		Path:         plugin.EndpointPath("update-only"),
 		EndpointName: "update-only",
 		Sends: []rpc.MessageSendDecl{
@@ -445,7 +446,7 @@ func TestBatchValidateGatedOnBothTransports(t *testing.T) {
 			authProc.SetRegistration(&plugin.PluginRegistration{
 				Sends: []rpc.MessageSendDecl{{Message: busMsgBatchValidate}},
 			})
-			require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("", nil, []BusParticipantInput{{
+			require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("", nil, []busgraph.BusParticipantInput{{
 				Path:         plugin.EndpointPath("bv-auth"),
 				EndpointName: "bv-auth",
 				Sends:        []rpc.MessageSendDecl{{Message: busMsgBatchValidate}},
@@ -473,7 +474,7 @@ func TestBatchValidateGatedOnBothTransports(t *testing.T) {
 					},
 				},
 			})
-			require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("", nil, []BusParticipantInput{{
+			require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("", nil, []busgraph.BusParticipantInput{{
 				Path:         plugin.EndpointPath("bv-auth"),
 				EndpointName: "bv-auth",
 				Sends:        []rpc.MessageSendDecl{{Message: busMsgBatchValidate}},
@@ -532,12 +533,12 @@ func TestBusOpGateWave1Security(t *testing.T) {
 				},
 			},
 		})
-		require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("bgp", []DeliveryPeer{{
+		require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("bgp", []busgraph.DeliveryPeer{{
 			Addr:           "10.0.0.1",
 			Name:           "p1",
 			Path:           "/bgp/peer/p1",
 			SecondaryPaths: []string{"/bgp/ip/10.0.0.1"},
-		}}, []BusParticipantInput{
+		}}, []busgraph.BusParticipantInput{
 			{
 				Path:         plugin.EndpointPath("spoofer"),
 				EndpointName: "spoofer",
@@ -584,10 +585,10 @@ func TestBusOpGateWave1Security(t *testing.T) {
 				},
 			},
 		})
-		require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("bgp", []DeliveryPeer{
+		require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("bgp", []busgraph.DeliveryPeer{
 			{Addr: "10.0.0.1", Name: "p1", Path: "/bgp/peer/p1", SecondaryPaths: []string{"/bgp/ip/10.0.0.1"}},
 			{Addr: "10.0.0.2", Name: "p2", Path: "/bgp/peer/p2", SecondaryPaths: []string{"/bgp/ip/10.0.0.2"}},
-		}, []BusParticipantInput{
+		}, []busgraph.BusParticipantInput{
 			{
 				Path:         plugin.EndpointPath("ops-none"),
 				EndpointName: "ops-none",
@@ -660,7 +661,7 @@ func TestBusOpGateWave1Security(t *testing.T) {
 				},
 			},
 		})
-		require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("bgp", nil, []BusParticipantInput{{
+		require.NoError(t, s.UpdateDeliveryGraphWithEndpoints("bgp", nil, []busgraph.BusParticipantInput{{
 			Path:         plugin.EndpointPath("sub-only-state"),
 			EndpointName: "sub-only-state",
 			Receives: []rpc.MessageReceiveDecl{

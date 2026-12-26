@@ -1,7 +1,7 @@
 // Design: docs/architecture/api/architecture.md -- interned tag identifiers and zero-alloc tag matchers for bus delivery
 // Related: bus_filter.go -- compiled bus filters and zero-alloc delivery index consuming BusTagMatcher
 
-package server
+package busgraph
 
 import (
 	"slices"

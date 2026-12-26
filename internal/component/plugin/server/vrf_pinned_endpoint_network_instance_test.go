@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
@@ -39,7 +40,7 @@ func TestVRFPinnedExternalEndpointWiring(t *testing.T) {
 
 	defPeerPath := "/" + graphNS + "/peer/ce-def"
 	redPeerPath := "/network/instance/red/" + graphNS + "/peer/ce-red"
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{Addr: testOverlapPeerIP, Name: "ce-def", Path: defPeerPath},
 		{Addr: testOverlapPeerIP, Name: "ce-red", Path: redPeerPath},
 	}

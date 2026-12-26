@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -249,7 +249,7 @@ type BFDSettings struct {
 type PeerSettings struct {
 	// DisseminationOwner is the resolved configured output role. It is restart
 	// scoped: equal raw grants cannot preserve a session across an owner change.
-	DisseminationOwner pluginserver.DisseminationOwner
+	DisseminationOwner busgraph.DisseminationOwner
 
 	// Name is an optional human-readable peer name for CLI selector.
 	Name string
@@ -536,7 +536,7 @@ type PeerSettings struct {
 	// Bus holds this peer's resolved bus filter block (after group inheritance).
 	Bus plugin.BusBlock
 	// BusOrigin records whether Bus was written directly or inherited.
-	BusOrigin pluginserver.BusEdgeOrigin
+	BusOrigin busgraph.BusEdgeOrigin
 	// BusSource is the human-readable configuration location of Bus.
 	BusSource string
 	// OwnBus holds the bus block written directly on this peer (excluding group

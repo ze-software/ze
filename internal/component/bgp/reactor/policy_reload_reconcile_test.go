@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
@@ -345,7 +346,7 @@ func TestExportPolicyReloadReconcilesSelectedDestination(t *testing.T) {
 		// Run both the selected owner process and the reconcile-export-local command stub.
 		srv := policyFinalPluginServer(t, r, selectedOwnerProc, localCmdProc)
 		f.peer.settings.Bus = testBusSelectedDest(selectedOwnerProc)
-		srv.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+		srv.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 			testDeliveryPeer("192.0.2.79", "", testBusSourceLease(selectedOwnerProc)),
 			testDeliveryPeer(f.peer.addrString, "", f.peer.settings.Bus),
 		})

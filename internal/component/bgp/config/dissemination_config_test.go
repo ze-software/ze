@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 )
 
 // TestDisseminationCandidateUsesResolvedBindings proves the registered producer
@@ -59,7 +59,7 @@ bgp {
 		require.Equal(t, "source", peer.Name)
 		require.Equal(t, "/bgp/group/sources/peer/source", peer.Path)
 		require.Equal(t, "/bgp/group/sources", peer.ParentPath)
-		require.Equal(t, pluginserver.BusOriginInherited, peer.BusOrigin)
+		require.Equal(t, busgraph.BusOriginInherited, peer.BusOrigin)
 		require.True(t, peer.Bus.Send.TargetsPresent)
 		require.Equal(t, []string{"/bus/endpoint/external-table"}, peer.Bus.Send.Targets)
 	}

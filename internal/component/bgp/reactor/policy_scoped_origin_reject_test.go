@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgpupdate "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/update"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -191,7 +192,7 @@ func prepareScopedOriginOwners(t *testing.T, settings []*PeerSettings) {
 	require.NotNil(t, rib)
 	configured := DisseminationPeersFromSettings(settings)
 	graph := buildTestDisseminationGraph(t, configured)
-	processes := []pluginserver.DisseminationProcess{{Name: ribName, Claims: rib.Claims, Declarations: rib.Dissemination}}
+	processes := []busgraph.DisseminationProcess{{Name: ribName, Claims: rib.Claims, Declarations: rib.Dissemination}}
 	for i, peer := range settings {
 		owner, err := graph.ResolveDisseminationOwner(configured[i].Addr, SelectedDisseminationRole, processes)
 		require.NoError(t, err)

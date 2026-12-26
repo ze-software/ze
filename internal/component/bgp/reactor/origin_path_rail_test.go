@@ -15,7 +15,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -67,12 +67,12 @@ func newPathRailFixture(t *testing.T, ctx context.Context, name string, mode cap
 	destBus := testBusBlockForGrants(
 		testPeerEndpointGrant{Name: name, Receive: []string{"state", "refresh", "update-sent"}, Send: []string{"update"}},
 	)
-	deliveryPeers := []pluginserver.DeliveryPeer{
+	deliveryPeers := []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(name)),
 		testDeliveryPeer(f.peer.addrString, "", destBus),
 	}
 	require.NoError(t, host.UpdateDeliveryGraphWithEndpoints(bgpevents.Namespace, deliveryPeers,
-		buildTestEndpointInputsForPeers(deliveryPeers, host, []pluginserver.BusParticipantInput{testBusEndpointAll(name)})))
+		buildTestEndpointInputsForPeers(deliveryPeers, host, []busgraph.BusParticipantInput{testBusEndpointAll(name)})))
 	f.peer.settings.Bus = destBus
 	configured, err := host.ResolveDisseminationOwnerForPeer(testDeliveryPeer(f.peer.addrString, "", destBus), SelectedDisseminationRole)
 	require.NoError(t, err)

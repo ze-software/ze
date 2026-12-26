@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -94,15 +95,15 @@ func TestLifecycleDeliveriesAreRegisteredReceptions(t *testing.T) {
 		RSClient:             true,
 		RouteReflectorClient: false,
 	}
-	peerEntry := pluginserver.DeliveryPeer{
+	peerEntry := busgraph.DeliveryPeer{
 		Addr:           peer.AddrStr(),
 		Name:           peer.Name,
 		Path:           "/bgp/peer/lab",
 		SecondaryPaths: []string{"/bgp/ip/192.0.2.9"},
 	}
 
-	endpoints := func(valBlock, colBlock plugin.BusBlock) []pluginserver.BusParticipantInput {
-		return []pluginserver.BusParticipantInput{
+	endpoints := func(valBlock, colBlock plugin.BusBlock) []busgraph.BusParticipantInput {
+		return []busgraph.BusParticipantInput{
 			{
 				Path:         plugin.EndpointPath("collector"),
 				EndpointName: "collector",
@@ -120,12 +121,12 @@ func TestLifecycleDeliveriesAreRegisteredReceptions(t *testing.T) {
 
 	// 1. Default registration: both collector and open-validator receive
 	// lifecycle deliveries with origin "registered".
-	require.NoError(t, srv.UpdateDeliveryGraphWithEndpoints(bgpevents.Namespace, []pluginserver.DeliveryPeer{peerEntry}, endpoints(plugin.BusBlock{}, plugin.BusBlock{})))
+	require.NoError(t, srv.UpdateDeliveryGraphWithEndpoints(bgpevents.Namespace, []busgraph.DeliveryPeer{peerEntry}, endpoints(plugin.BusBlock{}, plugin.BusBlock{})))
 
 	inspected := srv.DeliveryGraph().Inspect()
 	require.Len(t, inspected, 1)
 	for _, pe := range inspected[0].Processes {
-		assert.Equal(t, pluginserver.BusOriginRegistered.String(), pe.Origin,
+		assert.Equal(t, busgraph.BusOriginRegistered.String(), pe.Origin,
 			"registered lifecycle reception for %s must show origin registered", pe.Process)
 	}
 
@@ -154,13 +155,13 @@ func TestLifecycleDeliveriesAreRegisteredReceptions(t *testing.T) {
 	narrowCol := plugin.BusBlock{
 		Receive: plugin.BusDirectionBlock{TargetsPresent: true, TargetsNone: true},
 	}
-	eps := append(endpoints(narrowVal, narrowCol), pluginserver.BusParticipantInput{
+	eps := append(endpoints(narrowVal, narrowCol), busgraph.BusParticipantInput{
 		Path:         plugin.EndpointPath("never-admitted"),
 		EndpointName: "never-admitted",
 		Receives:     []rpc.MessageReceiveDecl{{Message: stateMsg}},
 		OwnBlock:     narrowCol,
 	})
-	require.NoError(t, srv.UpdateDeliveryGraphWithEndpoints(bgpevents.Namespace, []pluginserver.DeliveryPeer{peerEntry}, eps))
+	require.NoError(t, srv.UpdateDeliveryGraphWithEndpoints(bgpevents.Namespace, []busgraph.DeliveryPeer{peerEntry}, eps))
 
 	onPeerBound(srv, enc, peer, nil, []string{"collector", "never-admitted"}, nil)
 	onPeerUnbound(srv, peer, rpc.SessionStateDown, "detached", []string{"never-admitted"})

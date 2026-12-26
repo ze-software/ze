@@ -16,6 +16,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -157,7 +158,7 @@ func TestOfferOriginBatchKeepsRIBToDisabledSenderDirect(t *testing.T) {
 	)
 	f.peer.settings.Bus = destBus
 
-	deliveryPeers := []pluginserver.DeliveryPeer{
+	deliveryPeers := []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", sourceBus),
 		testDeliveryPeer(f.peer.addrString, "", destBus),
 	}
@@ -166,7 +167,7 @@ func TestOfferOriginBatchKeepsRIBToDisabledSenderDirect(t *testing.T) {
 	require.NoError(t, host.UpdateDeliveryGraphWithEndpoints(
 		bgpevents.Namespace,
 		deliveryPeers,
-		buildTestEndpointInputsForPeers(deliveryPeers, host, []pluginserver.BusParticipantInput{
+		buildTestEndpointInputsForPeers(deliveryPeers, host, []busgraph.BusParticipantInput{
 			testBusEndpointAll(providerName),
 			scriptDirectInput,
 			testBusEndpointAll(scriptNormal),
@@ -267,7 +268,7 @@ func TestOfferOriginRepeatJoinsInFlightOffer(t *testing.T) {
 	)
 
 	destBus := testBusSelectedDest(providerName)
-	host.UpdateDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{
+	host.UpdateDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(providerName)),
 		testDeliveryPeer(f.peer.addrString, "", destBus),
 	})
@@ -424,14 +425,14 @@ func TestOfferOriginWaitsForOwnerPeerUpDelivery(t *testing.T) {
 		testPeerEndpointGrant{Name: providerName, Receive: []string{"state", "refresh", "update-sent"}, Send: []string{"update"}},
 		testPeerEndpointGrant{Name: watchdogName, Send: []string{"update"}},
 	)
-	deliveryPeers := []pluginserver.DeliveryPeer{
+	deliveryPeers := []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(providerName)),
 		testDeliveryPeer(f.peer.addrString, "", destBus),
 	}
 	require.NoError(t, host.UpdateDeliveryGraphWithEndpoints(
 		bgpevents.Namespace,
 		deliveryPeers,
-		buildTestEndpointInputsForPeers(deliveryPeers, host, []pluginserver.BusParticipantInput{
+		buildTestEndpointInputsForPeers(deliveryPeers, host, []busgraph.BusParticipantInput{
 			testBusEndpointAll(providerName),
 			testBusEndpointAll(watchdogName),
 		}),
@@ -853,9 +854,9 @@ func TestPeerRIBFlipForcesReloadRestart(t *testing.T) {
 	peerAddr := "192.0.2.50"
 	peer := testDeliveryPeer(peerAddr, "p50", plugin.BusBlock{})
 
-	gBefore, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{peer}, plugin.BusConfig{}, nil)
+	gBefore, err := busgraph.BuildDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{peer}, plugin.BusConfig{}, nil)
 	require.NoError(t, err)
-	gAfter, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{peer}, plugin.BusConfig{
+	gAfter, err := busgraph.BuildDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{peer}, plugin.BusConfig{
 		Participants: map[string]plugin.BusParticipantOverride{
 			"/bgp/peer/p50": {
 				Path:  "/bgp/peer/p50",

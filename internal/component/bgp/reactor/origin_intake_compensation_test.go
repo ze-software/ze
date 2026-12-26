@@ -16,6 +16,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -120,7 +121,7 @@ func newOriginCompensationFixture(t *testing.T, typed bool) *originCompensationF
 	require.NoError(t, err)
 	f.host = host
 	destBus := testBusSelectedDest(name)
-	host.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+	host.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(name)),
 		testDeliveryPeer(writer.peer.addrString, "", destBus),
 	})

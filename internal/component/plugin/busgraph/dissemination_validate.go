@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/architecture.md -- complete compiled-bus dissemination validation.
 // Related: dissemination.go -- the same immutable graph resolves effective owners.
-package server
+package busgraph
 
 import (
 	"slices"
@@ -101,7 +101,7 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 			}
 		}
 		if destination {
-			fix := disseminationBusFixLine(process, declaration.Namespace, declaration.DestinationReceive, declaration.DestinationSend)
+			fix := DisseminationBusFixLine(process, declaration.Namespace, declaration.DestinationReceive, declaration.DestinationSend)
 			if !g.disseminationDestinationKey(pk, process, declaration) {
 				if g.peerOptedOutOfProcessKey(pk, process) {
 					continue
@@ -118,7 +118,7 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 				if ordinary && g.PeerRIBToDisabledAddrInInstance(pk.instance, pk.addr) {
 					continue
 				}
-				sourceFix := disseminationBusFixLine(process, declaration.Namespace, declaration.SourceReceive, nil)
+				sourceFix := DisseminationBusFixLine(process, declaration.Namespace, declaration.SourceReceive, nil)
 				var problem textbuf.Buffer
 				problem.Str("participant ").Quoted(name).Str(" destination endpoint ").Quoted(process).
 					Str(" has no complete source on this same instance for dissemination role ").Quoted(declaration.Role)
@@ -136,7 +136,7 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 			if ordinary && g.PeerRIBToDisabledAddrInInstance(pk.instance, pk.addr) {
 				continue
 			}
-			fix := disseminationBusFixLine(process, declaration.Namespace, declaration.SourceReceive, nil)
+			fix := DisseminationBusFixLine(process, declaration.Namespace, declaration.SourceReceive, nil)
 			var problem textbuf.Buffer
 			problem.Str("participant ").Quoted(name).Str(" endpoint ").Quoted(process).
 				Str(" has incomplete source grants for dissemination role ").Quoted(declaration.Role)
@@ -168,7 +168,7 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 			if pd.name != "" {
 				name = pd.name
 			}
-			fix := disseminationBusFixLine(process, declaration.Namespace, declaration.SourceReceive, nil)
+			fix := DisseminationBusFixLine(process, declaration.Namespace, declaration.SourceReceive, nil)
 			var problem textbuf.Buffer
 			problem.Str("participant ").Quoted(name).Str(" endpoint ").Quoted(process).
 				Str(" has incomplete source grants for dissemination role ").Quoted(declaration.Role)
@@ -240,7 +240,9 @@ func disseminationMessages(namespace string, tokens []string) []string {
 	return messages
 }
 
-func disseminationBusFixLine(process, namespace string, receive, send []string) string {
+// DisseminationBusFixLine formats the completing bus > endpoint allow-list
+// configuration fix for a dissemination grant refusal.
+func DisseminationBusFixLine(process, namespace string, receive, send []string) string {
 	recvMsgs := disseminationMessages(namespace, receive)
 	var sendMsgs []string
 	for _, tok := range send {

@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	policy "github.com/ze-software/ze/internal/component/policy"
@@ -134,7 +135,7 @@ func newEORRetainedOriginFixture(t *testing.T, manualEOR bool) *eorRetainedOrigi
 	}
 	peer.setTestInitialSync(1, false)
 
-	host.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+	host.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(eorRIBFenceOwner)),
 		testDeliveryPeer("192.0.2.80", "", peer.settings.Bus),
 	})

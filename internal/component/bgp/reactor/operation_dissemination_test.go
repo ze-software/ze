@@ -13,7 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -39,7 +39,7 @@ func TestOperationCandidateResolvesRuntimeOwner(t *testing.T) {
 			require.NoError(t, live.err)
 			require.True(t, live.owner.IsSet())
 			destination := f.peer.settingsSnapshot()
-			destination.DisseminationOwner = pluginserver.DisseminationOwner{}
+			destination.DisseminationOwner = busgraph.DisseminationOwner{}
 			destination.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalReject)
 			source := &PeerSettings{Name: "source", Address: netip.MustParseAddr("192.0.2.79"),
 				Bus: testBusSourceLease(runtime.name)}
@@ -108,7 +108,7 @@ func TestReconcilePeersVerifyRuntimeOwnerPreflight(t *testing.T) {
 			f.peer.negotiated.Store(relaxNegotiated(tc.refresh))
 			before, session := f.peer.settingsSnapshot(), f.peer.currentSession()
 			destination := *before
-			destination.DisseminationOwner = pluginserver.DisseminationOwner{}
+			destination.DisseminationOwner = busgraph.DisseminationOwner{}
 			if !tc.badDynamicDestination {
 				destination.ImportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)
 			}

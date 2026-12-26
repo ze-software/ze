@@ -9,12 +9,12 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/redistribute"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 )
 
 func init() {
-	if err := pluginserver.RegisterDisseminationConfigResolver(bgpevents.Namespace, disseminationPeersFromTree); err != nil {
+	if err := busgraph.RegisterDisseminationConfigResolver(bgpevents.Namespace, disseminationPeersFromTree); err != nil {
 		panic("BUG: BGP candidate attachment resolver registration failed: " + err.Error())
 	}
 }
@@ -66,7 +66,7 @@ func peerSettingsFromTree(tree *config.Tree) (*parsedPeerSettings, error) {
 // disseminationPeersFromTree owns its rebuilt parsed tree and returns resolved
 // DeliveryPeers carrying canonical bus paths, parent group paths, local bus
 // blocks, and session facts.
-func disseminationPeersFromTree(tree map[string]any) ([]pluginserver.DeliveryPeer, error) {
+func disseminationPeersFromTree(tree map[string]any) ([]busgraph.DeliveryPeer, error) {
 	parsed, err := config.TreeFromPluginMap(tree)
 	if err != nil {
 		return nil, err
@@ -84,7 +84,7 @@ func disseminationPeersFromTree(tree map[string]any) ([]pluginserver.DeliveryPee
 		return nil, err
 	}
 	if len(groupInputs) > 0 {
-		groupBlocks := make(map[string]pluginserver.BusParticipantInput, len(groupInputs))
+		groupBlocks := make(map[string]busgraph.BusParticipantInput, len(groupInputs))
 		for i := range groupInputs {
 			groupBlocks[groupInputs[i].Path] = groupInputs[i]
 		}
@@ -102,7 +102,7 @@ func disseminationPeersFromTree(tree map[string]any) ([]pluginserver.DeliveryPee
 			hadOwn := !delivery[i].Bus.IsEmpty()
 			delivery[i].Bus = mergeInheritedBusBlock(delivery[i].Bus, g.OwnBlock)
 			if !hadOwn {
-				delivery[i].BusOrigin = pluginserver.BusOriginInherited
+				delivery[i].BusOrigin = busgraph.BusOriginInherited
 				delivery[i].BusSource = g.OwnSource
 			}
 		}

@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/architecture.md -- typed auto-load reasons, offline implied-endpoint evaluation, and compiled-bus implied/graph providers.
 // Related: startup_autoload.go -- live auto-load selection feeding recordAutoLoadReasons.
-// Related: bus_filter.go -- CompiledBus and CompiledParticipantFilter read by BuildImpliedParticipants.
+// Related: ../busgraph/bus_filter.go -- CompiledBus and CompiledParticipantFilter read by BuildImpliedParticipants.
 // Related: delivery_graph.go -- runtime DeliveryGraph and InspectEdges.
 
 package server
@@ -15,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -685,7 +686,7 @@ func collectFamilyContainer(famTree *config.Tree, seen map[string]bool, out *[]s
 // config.ImpliedParticipant entries carrying exact origins, producing lines,
 // deduplicated covered targets, replaced registered defaults, effective tags,
 // and dormancy explanations.
-func BuildImpliedParticipants(compiled *CompiledBus) []config.ImpliedParticipant {
+func BuildImpliedParticipants(compiled *busgraph.CompiledBus) []config.ImpliedParticipant {
 	if compiled == nil {
 		return nil
 	}
@@ -697,7 +698,7 @@ func BuildImpliedParticipants(compiled *CompiledBus) []config.ImpliedParticipant
 	requiredSend := make(map[participantMsgKey]bool)
 	requiredRecv := make(map[participantMsgKey]bool)
 	for _, edge := range compiled.Edges() {
-		if edge.Origin != BusOriginRequired {
+		if edge.Origin != busgraph.BusOriginRequired {
 			continue
 		}
 		if edge.SenderPath != "" {
@@ -764,8 +765,8 @@ func BuildImpliedParticipants(compiled *CompiledBus) []config.ImpliedParticipant
 }
 
 func buildImpliedReceiveRule(
-	f *CompiledParticipantFilter,
-	r *BusCompiledReceiveRule,
+	f *busgraph.CompiledParticipantFilter,
+	r *busgraph.BusCompiledReceiveRule,
 	label string,
 	isRequired bool,
 	recordedDormant string,
@@ -806,8 +807,8 @@ func buildImpliedReceiveRule(
 }
 
 func buildImpliedSendRule(
-	f *CompiledParticipantFilter,
-	r *BusCompiledSendRule,
+	f *busgraph.CompiledParticipantFilter,
+	r *busgraph.BusCompiledSendRule,
 	label string,
 	isRequired bool,
 ) config.ImpliedDirectionRule {
@@ -836,7 +837,7 @@ func buildImpliedSendRule(
 }
 
 func resolveReceiveRuleOriginAndSource(
-	r *BusCompiledReceiveRule,
+	r *busgraph.BusCompiledReceiveRule,
 	label, parentPath string,
 	isRequired, dormant bool,
 ) (string, string) {
@@ -846,15 +847,15 @@ func resolveReceiveRuleOriginAndSource(
 	if isRequired {
 		return config.ImpliedOriginRequired, reasonPrefixFeatureReq + label
 	}
-	if r.FromOrigin.Origin != BusOriginRegistered {
+	if r.FromOrigin.Origin != busgraph.BusOriginRegistered {
 		return impliedOriginFromBus(r.FromOrigin.Origin), formatDirectionRuleSource(r.FromOrigin, busDirReceive, busKeyFrom, label, parentPath)
 	}
-	if r.AllowOrigin.Origin != BusOriginRegistered {
+	if r.AllowOrigin.Origin != busgraph.BusOriginRegistered {
 		return impliedOriginFromBus(r.AllowOrigin.Origin), formatAllowSource(r.AllowOrigin, busDirReceive, label, parentPath)
 	}
 	for _, tagName := range slices.Sorted(maps.Keys(r.TagOrigins)) {
 		to := r.TagOrigins[tagName]
-		if to.Origin != BusOriginRegistered {
+		if to.Origin != busgraph.BusOriginRegistered {
 			return impliedOriginFromBus(to.Origin), formatTagRuleSource(to, busDirReceive, r.Message, tagName, label, parentPath)
 		}
 	}
@@ -862,7 +863,7 @@ func resolveReceiveRuleOriginAndSource(
 }
 
 func resolveSendRuleOriginAndSource(
-	r *BusCompiledSendRule,
+	r *busgraph.BusCompiledSendRule,
 	label, parentPath string,
 	isRequired, dormant bool,
 ) (string, string) {
@@ -874,7 +875,7 @@ func resolveSendRuleOriginAndSource(
 	}
 	if len(r.ExtraTargetSources) > 0 {
 		extraSources := sortedExtraTargetSources(r.ExtraTargetSources)
-		if r.ToOrigin.Origin != BusOriginRegistered {
+		if r.ToOrigin.Origin != busgraph.BusOriginRegistered {
 			baseSrc := formatDirectionRuleSource(r.ToOrigin, busDirSend, busKeyTo, label, parentPath)
 			var tb textbuf.Buffer
 			tb.Str(baseSrc).Str("; ").Join(extraSources, "; ")
@@ -882,18 +883,18 @@ func resolveSendRuleOriginAndSource(
 		}
 		return config.ImpliedOriginInherited, textbuf.Join(extraSources, "; ")
 	}
-	if r.ToOrigin.Origin != BusOriginRegistered {
+	if r.ToOrigin.Origin != busgraph.BusOriginRegistered {
 		return impliedOriginFromBus(r.ToOrigin.Origin), formatDirectionRuleSource(r.ToOrigin, busDirSend, busKeyTo, label, parentPath)
 	}
-	if r.RIBCutOrigin.Origin != BusOriginRegistered && len(r.RIBCutOrigin.Sources) > 0 {
+	if r.RIBCutOrigin.Origin != busgraph.BusOriginRegistered && len(r.RIBCutOrigin.Sources) > 0 {
 		return impliedOriginFromBus(r.RIBCutOrigin.Origin), formatDirectionRuleSource(r.RIBCutOrigin, busDirRIB, busKeyTo, label, parentPath)
 	}
-	if r.AllowOrigin.Origin != BusOriginRegistered {
+	if r.AllowOrigin.Origin != busgraph.BusOriginRegistered {
 		return impliedOriginFromBus(r.AllowOrigin.Origin), formatAllowSource(r.AllowOrigin, busDirSend, label, parentPath)
 	}
 	for _, tagName := range slices.Sorted(maps.Keys(r.TagOrigins)) {
 		to := r.TagOrigins[tagName]
-		if to.Origin != BusOriginRegistered {
+		if to.Origin != busgraph.BusOriginRegistered {
 			return impliedOriginFromBus(to.Origin), formatTagRuleSource(to, busDirSend, r.Message, tagName, label, parentPath)
 		}
 	}
@@ -914,35 +915,35 @@ func sortedExtraTargetSources(sources map[string]string) []string {
 	return out
 }
 
-func participantLabel(f *CompiledParticipantFilter) string {
+func participantLabel(f *busgraph.CompiledParticipantFilter) string {
 	if f.EndpointName != "" {
 		return f.EndpointName
 	}
 	return f.Path
 }
 
-func impliedOriginFromBus(origin BusEdgeOrigin) string {
+func impliedOriginFromBus(origin busgraph.BusEdgeOrigin) string {
 	switch origin {
-	case BusOriginRegistered:
+	case busgraph.BusOriginRegistered:
 		return config.ImpliedOriginRegistered
-	case BusOriginWritten:
+	case busgraph.BusOriginWritten:
 		return config.ImpliedOriginWritten
-	case BusOriginInherited:
+	case busgraph.BusOriginInherited:
 		return config.ImpliedOriginInherited
-	case BusOriginRequired:
+	case busgraph.BusOriginRequired:
 		return config.ImpliedOriginRequired
-	case BusOriginDormant:
+	case busgraph.BusOriginDormant:
 		return config.ImpliedOriginDormant
 	default:
 		panic("BUG: server: invalid BusEdgeOrigin value")
 	}
 }
 
-func formatAllowSource(origin BusRuleOrigin, dirName, label, parentPath string) string {
+func formatAllowSource(origin busgraph.BusRuleOrigin, dirName, label, parentPath string) string {
 	switch origin.Origin {
-	case BusOriginRegistered:
+	case busgraph.BusOriginRegistered:
 		return reasonPrefixRegistration + label
-	case BusOriginInherited:
+	case busgraph.BusOriginInherited:
 		if len(origin.Sources) > 0 {
 			return reasonPrefixInheritedFrom + textbuf.Join(origin.Sources, ", ")
 		}
@@ -950,26 +951,26 @@ func formatAllowSource(origin BusRuleOrigin, dirName, label, parentPath string) 
 			return reasonPrefixInheritedFrom + parentPath
 		}
 		return config.ImpliedOriginInherited
-	case BusOriginWritten:
+	case busgraph.BusOriginWritten:
 		if len(origin.Sources) > 0 {
 			var tb textbuf.Buffer
 			return tb.Str(textbuf.Join(origin.Sources, ", ")).Str(busSepArrow).Str(dirName).Str(busSepArrow).Str(busKeyAllow).String()
 		}
 		return label
-	case BusOriginRequired:
+	case busgraph.BusOriginRequired:
 		return reasonPrefixFeatureReq + label
-	case BusOriginDormant:
+	case busgraph.BusOriginDormant:
 		return reasonPrefixRegistration + label
 	default:
 		panic("BUG: server: invalid BusEdgeOrigin value")
 	}
 }
 
-func formatDirectionRuleSource(origin BusRuleOrigin, dirName, targetKey, label, parentPath string) string {
+func formatDirectionRuleSource(origin busgraph.BusRuleOrigin, dirName, targetKey, label, parentPath string) string {
 	switch origin.Origin {
-	case BusOriginRegistered:
+	case busgraph.BusOriginRegistered:
 		return reasonPrefixRegistration + label
-	case BusOriginInherited:
+	case busgraph.BusOriginInherited:
 		if len(origin.Sources) > 0 {
 			return reasonPrefixInheritedFrom + textbuf.Join(origin.Sources, ", ")
 		}
@@ -977,26 +978,26 @@ func formatDirectionRuleSource(origin BusRuleOrigin, dirName, targetKey, label, 
 			return reasonPrefixInheritedFrom + parentPath
 		}
 		return config.ImpliedOriginInherited
-	case BusOriginWritten:
+	case busgraph.BusOriginWritten:
 		if len(origin.Sources) > 0 {
 			var tb textbuf.Buffer
 			return tb.Str(textbuf.Join(origin.Sources, ", ")).Str(busSepArrow).Str(dirName).Str(busSepArrow).Str(targetKey).String()
 		}
 		return label
-	case BusOriginRequired:
+	case busgraph.BusOriginRequired:
 		return reasonPrefixFeatureReq + label
-	case BusOriginDormant:
+	case busgraph.BusOriginDormant:
 		return reasonPrefixRegistration + label
 	default:
 		panic("BUG: server: invalid BusEdgeOrigin value")
 	}
 }
 
-func formatTagRuleSource(origin BusRuleOrigin, dirName, msg, tagName, label, parentPath string) string {
+func formatTagRuleSource(origin busgraph.BusRuleOrigin, dirName, msg, tagName, label, parentPath string) string {
 	switch origin.Origin {
-	case BusOriginRegistered:
+	case busgraph.BusOriginRegistered:
 		return reasonPrefixRegistration + label
-	case BusOriginInherited:
+	case busgraph.BusOriginInherited:
 		if len(origin.Sources) > 0 {
 			return reasonPrefixInheritedFrom + textbuf.Join(origin.Sources, ", ")
 		}
@@ -1004,16 +1005,16 @@ func formatTagRuleSource(origin BusRuleOrigin, dirName, msg, tagName, label, par
 			return reasonPrefixInheritedFrom + parentPath
 		}
 		return config.ImpliedOriginInherited
-	case BusOriginWritten:
+	case busgraph.BusOriginWritten:
 		if len(origin.Sources) > 0 {
 			var tb textbuf.Buffer
 			return tb.Str(textbuf.Join(origin.Sources, ", ")).Str(busSepArrow).Str(dirName).
 				Str(busSepArrow).Str(busLabelMsg).Str(msg).Str(busSepArrow).Str(busLabelTag).Str(tagName).String()
 		}
 		return label
-	case BusOriginRequired:
+	case busgraph.BusOriginRequired:
 		return reasonPrefixFeatureReq + label
-	case BusOriginDormant:
+	case busgraph.BusOriginDormant:
 		return reasonPrefixRegistration + label
 	default:
 		panic("BUG: server: invalid BusEdgeOrigin value")
@@ -1025,7 +1026,7 @@ func formatTagRuleSource(origin BusRuleOrigin, dirName, msg, tagName, label, par
 // when running offline.
 func provideImpliedBus(tree *config.Tree, opts config.ImpliedOptions) ([]config.ImpliedEndpoint, []config.ImpliedParticipant, error) {
 	if !opts.Offline {
-		if compiled, ok := opts.LiveCompiled.(*CompiledBus); ok && compiled != nil {
+		if compiled, ok := opts.LiveCompiled.(*busgraph.CompiledBus); ok && compiled != nil {
 			return slices.Clone(opts.LiveEndpoints), BuildImpliedParticipants(compiled), nil
 		}
 	}
@@ -1192,9 +1193,9 @@ type offlineWalkedNode struct {
 // CompileOfflineBusFromTree builds an offline CompiledBus from tree,
 // compiled-in registrations, recorded external declarations, and the given
 // implied endpoints.
-func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.ImpliedEndpoint) (*CompiledBus, error) {
+func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.ImpliedEndpoint) (*busgraph.CompiledBus, error) {
 	if tree == nil {
-		return CompileBus(NewTagInterner(), nil)
+		return busgraph.CompileBus(busgraph.NewTagInterner(), nil)
 	}
 
 	var busCfg plugin.BusConfig
@@ -1216,7 +1217,7 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 		extDeclByName[ext.Endpoint] = ext
 	}
 
-	byPath := make(map[string]*BusParticipantInput)
+	byPath := make(map[string]*busgraph.BusParticipantInput)
 	singletonByKind := make(map[string]string)
 
 	// 1. Discover participant nodes from compiled-in and external templates.
@@ -1254,14 +1255,14 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 				receives = tmpl.receives
 			}
 
-			input := &BusParticipantInput{
+			input := &busgraph.BusParticipantInput{
 				Path:           m.path,
 				OwnerEndpoint:  tmpl.ownerKind,
 				SecondaryPaths: secondary,
 				Sends:          sends,
 				Receives:       receives,
 				OwnBlock:       ownBlock,
-				OwnOrigin:      BusOriginWritten,
+				OwnOrigin:      busgraph.BusOriginWritten,
 				OwnSource:      source,
 				PureContainer:  tmpl.isContainer,
 			}
@@ -1323,11 +1324,11 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 			if !slices.Contains(p.SecondaryPaths, epPath) {
 				p.SecondaryPaths = append(p.SecondaryPaths, epPath)
 			}
-			applyEndpointBusConfig(p, busCfg)
+			busgraph.ApplyEndpointBusConfig(p, busCfg)
 			continue
 		}
 
-		input := &BusParticipantInput{
+		input := &busgraph.BusParticipantInput{
 			Path:                  epPath,
 			EndpointName:          ep.Name,
 			Sends:                 sends,
@@ -1336,7 +1337,7 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 			Claims:                claims,
 			DisseminationExplicit: true,
 		}
-		applyEndpointBusConfig(input, busCfg)
+		busgraph.ApplyEndpointBusConfig(input, busCfg)
 		byPath[epPath] = input
 	}
 
@@ -1365,7 +1366,7 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 			if !slices.Contains(p.SecondaryPaths, epPath) {
 				p.SecondaryPaths = append(p.SecondaryPaths, epPath)
 			}
-			applyEndpointBusConfig(p, busCfg)
+			busgraph.ApplyEndpointBusConfig(p, busCfg)
 			continue
 		}
 		// Skip multi-instance protocol owners whose nodes were already
@@ -1382,7 +1383,7 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 		if _, exists := byPath[canonicalPath]; exists {
 			continue
 		}
-		input := &BusParticipantInput{
+		input := &busgraph.BusParticipantInput{
 			Path:                  canonicalPath,
 			EndpointName:          imp.Name,
 			SecondaryPaths:        secondary,
@@ -1392,14 +1393,14 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 			Claims:                reg.Claims,
 			DisseminationExplicit: true,
 		}
-		applyEndpointBusConfig(input, busCfg)
+		busgraph.ApplyEndpointBusConfig(input, busCfg)
 		byPath[canonicalPath] = input
 	}
 
 	// 5. Apply central bus > participant overrides and ensure parent containers exist.
 	parentContainers := make(map[string]bool)
 	for _, p := range byPath {
-		applyCentralOverrideToInput(p, busCfg, false)
+		busgraph.ApplyCentralOverrideToInput(p, busCfg, false)
 		if p.ParentPath != "" {
 			parentContainers[p.ParentPath] = true
 		}
@@ -1408,7 +1409,7 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 		if _, exists := byPath[parentPath]; exists {
 			continue
 		}
-		cInput := &BusParticipantInput{Path: parentPath, PureContainer: true}
+		cInput := &busgraph.BusParticipantInput{Path: parentPath, PureContainer: true}
 		if ov, ok := busCfg.Participants[parentPath]; ok {
 			cInput.BusSideBlock = ov.Block.Clone()
 			cInput.BusSideSource = ov.Source
@@ -1416,11 +1417,11 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 		byPath[parentPath] = cInput
 	}
 
-	inputs := make([]BusParticipantInput, 0, len(byPath))
+	inputs := make([]busgraph.BusParticipantInput, 0, len(byPath))
 	for _, path := range slices.Sorted(maps.Keys(byPath)) {
 		inputs = append(inputs, *byPath[path])
 	}
-	return CompileBus(NewTagInterner(), inputs)
+	return busgraph.CompileBus(busgraph.NewTagInterner(), inputs)
 }
 
 func collectOfflineNodeTemplates() []offlineNodeTemplate {
@@ -1552,4 +1553,24 @@ func extractOfflineRemoteIP(nodeTree *config.Tree) (string, bool) {
 		return "", false
 	}
 	return ipVal, true
+}
+
+func uniqueSortedBusStrings(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := slices.Clone(in)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func cloneTagValueMap(in map[string][]string) map[string][]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(in))
+	for k, v := range in {
+		out[k] = slices.Clone(v)
+	}
+	return out
 }

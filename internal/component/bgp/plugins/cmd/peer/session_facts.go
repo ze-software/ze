@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
@@ -259,7 +260,7 @@ func collectAuthorizedSessionFacts(
 		}
 
 		var genBefore uint64
-		var graphBefore *pluginserver.DeliveryGraph
+		var graphBefore *busgraph.DeliveryGraph
 		if !isOperator {
 			genBefore = ctx.Server.AppliedGen()
 			graphBefore = ctx.Server.DeliveryGraph()
@@ -461,8 +462,8 @@ func findMissingStaticPeers(allLive []plugin.PeerInfo, selectedStatic []plugin.A
 	return missing
 }
 
-func deliveryPeersFromApplied(peers []plugin.AppliedPeerInfo) []pluginserver.DeliveryPeer {
-	out := make([]pluginserver.DeliveryPeer, 0, len(peers))
+func deliveryPeersFromApplied(peers []plugin.AppliedPeerInfo) []busgraph.DeliveryPeer {
+	out := make([]busgraph.DeliveryPeer, 0, len(peers))
 	for i := range peers {
 		sp := &peers[i]
 		path := sp.Bus.Path
@@ -480,11 +481,11 @@ func deliveryPeersFromApplied(peers []plugin.AppliedPeerInfo) []pluginserver.Del
 				}
 			}
 		}
-		origin := pluginserver.BusOriginWritten
+		origin := busgraph.BusOriginWritten
 		if sp.Bus.BusInherited {
-			origin = pluginserver.BusOriginInherited
+			origin = busgraph.BusOriginInherited
 		}
-		out = append(out, pluginserver.DeliveryPeer{
+		out = append(out, busgraph.DeliveryPeer{
 			Addr:            addr,
 			Name:            sp.Name,
 			Path:            path,

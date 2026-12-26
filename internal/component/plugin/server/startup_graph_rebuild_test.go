@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -85,11 +86,11 @@ func TestTierStartupDeduplicatesDeliveryGraphRebuilds(t *testing.T) {
 	registry.Reset()
 	t.Cleanup(func() { registry.Restore(snap) })
 
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "p1", Path: "/" + disseminationTestNamespace + "/entry/p1"},
 		{Addr: "192.0.2.2", Name: "p2", Path: "/" + disseminationTestNamespace + "/entry/p2"},
 	}
-	candidateDisseminationResolver(t, func(map[string]any) ([]DeliveryPeer, error) {
+	candidateDisseminationResolver(t, func(map[string]any) ([]busgraph.DeliveryPeer, error) {
 		return peers, nil
 	})
 
@@ -170,11 +171,11 @@ func TestTierStartupPreservesDisseminationRefusalAtBarrier(t *testing.T) {
 	t.Cleanup(func() { registry.Restore(snap) })
 
 	const tableName = "tier-bad-table"
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "p1", Path: "/" + disseminationTestNamespace + "/entry/p1"},
 		{Addr: "192.0.2.2", Name: "p2", Path: "/" + disseminationTestNamespace + "/entry/p2"},
 	}
-	candidateDisseminationResolver(t, func(map[string]any) ([]DeliveryPeer, error) {
+	candidateDisseminationResolver(t, func(map[string]any) ([]busgraph.DeliveryPeer, error) {
 		return peers, nil
 	})
 

@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
@@ -483,7 +484,7 @@ func TestShowBGPOverviewBusAuthorization(t *testing.T) {
 		},
 	}
 	srv.SetBusConfig(busCfg)
-	require.NoError(t, srv.SetDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+	require.NoError(t, srv.SetDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "edge-a", Path: "/bgp/peer/edge-a"},
 		{Addr: "192.0.2.2", Name: "edge-b", Path: "/bgp/peer/edge-b"},
 	}))

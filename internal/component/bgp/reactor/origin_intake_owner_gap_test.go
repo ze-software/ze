@@ -13,6 +13,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -53,7 +54,7 @@ func newOriginOwnerGapFixture(t *testing.T, intake bool) (*selectedWriterFixture
 	require.NoError(t, err)
 	t.Cleanup(cancel)
 	destBus := testBusSelectedDest(name)
-	host.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+	host.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(name)),
 		testDeliveryPeer(f.peer.addrString, "", destBus),
 	})

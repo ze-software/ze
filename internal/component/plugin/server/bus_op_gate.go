@@ -1,28 +1,40 @@
 // Design: docs/architecture/api/process-protocol.md -- bus send gate, refusal counter, and plugin command profile lookup
 // Related: dispatch_registry.go -- built-in engineOp table with BusMessage / BusExemptReason declarations
 // Related: register_engine_op.go -- owner-registered EngineOperation declarations
-// Related: bus_filter.go -- CompiledBus and CompiledParticipantFilter
+// Related: ../busgraph/bus_filter.go -- CompiledBus and CompiledParticipantFilter
 
 package server
 
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+const (
+	busCLIPrefix  = busgraph.CLIPrefix
+	busDirSend    = "send"
+	busDirReceive = "receive"
+	busDirRIB     = "rib"
+	busKeyAllow   = "allow"
+	busKeyTo      = "to"
+	busKeyFrom    = "from"
+	busSepArrow   = " > "
+	busLabelMsg   = "message "
+	busLabelTag   = "tag "
 )
 
 const (
@@ -199,7 +211,7 @@ func formatBusUndeclaredRefusal(participantPath, msg string) *opererr.Error {
 	return opererr.New(problem.String(), why.String(), busInspectDeclarationsFix)
 }
 
-func formatBusAllowListRefusal(participantPath, endpointName, msg string, origin BusRuleOrigin) *opererr.Error {
+func formatBusAllowListRefusal(participantPath, endpointName, msg string, origin busgraph.BusRuleOrigin) *opererr.Error {
 	var problem, why textbuf.Buffer
 	problem.Str("participant ").Str(participantPath).Str(" cannot send ").Str(msg).
 		Str(": removed by send allow-list")
@@ -227,7 +239,7 @@ func formatBusSetAllowFix(endpointName, participantPath, direction, msg string) 
 	return fix.String()
 }
 
-func firstOriginSource(origin BusRuleOrigin) string {
+func firstOriginSource(origin busgraph.BusRuleOrigin) string {
 	if len(origin.Sources) == 0 {
 		return ""
 	}
@@ -271,7 +283,7 @@ func (s *Server) gateEngineOp(proc *process.Process, op *engineOp) error {
 // resolveParticipantFilter returns proc's compiled filter from s's active
 // DeliveryGraph, falling back to compiling proc's live registration + BusConfig
 // when the graph has not yet been published.
-func resolveParticipantFilter(s *Server, proc *process.Process) (*CompiledParticipantFilter, error) {
+func resolveParticipantFilter(s *Server, proc *process.Process) (*busgraph.CompiledParticipantFilter, error) {
 	if proc == nil {
 		return nil, opererr.New(
 			"bus send refused: request carries no authenticated participant",
@@ -290,25 +302,17 @@ func resolveParticipantFilter(s *Server, proc *process.Process) (*CompiledPartic
 	return compileSingleProcessFilter(s, proc)
 }
 
-func findEndpointFilter(compiled *CompiledBus, epName, epPath string) *CompiledParticipantFilter {
+func findEndpointFilter(compiled *busgraph.CompiledBus, epName, epPath string) *busgraph.CompiledParticipantFilter {
 	if compiled == nil {
 		return nil
 	}
 	if f := compiled.Filter(epPath); f != nil {
 		return f
 	}
-	for _, cand := range compiled.filters {
-		if cand == nil {
-			continue
-		}
-		if cand.EndpointName == epName {
-			return cand
-		}
-	}
-	return nil
+	return compiled.EndpointFilter(epName)
 }
 
-func compileSingleProcessFilter(s *Server, proc *process.Process) (*CompiledParticipantFilter, error) {
+func compileSingleProcessFilter(s *Server, proc *process.Process) (*busgraph.CompiledParticipantFilter, error) {
 	epName := proc.Name()
 	epPath := plugin.EndpointPath(epName)
 	var sends []rpc.MessageSendDecl
@@ -331,16 +335,16 @@ func compileSingleProcessFilter(s *Server, proc *process.Process) (*CompiledPart
 		}
 	}
 
-	input := BusParticipantInput{
+	input := busgraph.BusParticipantInput{
 		Path:         epPath,
 		EndpointName: epName,
 		Sends:        sends,
 		Receives:     receives,
 	}
 	if s != nil {
-		applyEndpointBusConfig(&input, s.BusConfig())
+		busgraph.ApplyEndpointBusConfig(&input, s.BusConfig())
 	}
-	compiled, err := CompileBus(NewTagInterner(), []BusParticipantInput{input})
+	compiled, err := busgraph.CompileBus(busgraph.NewTagInterner(), []busgraph.BusParticipantInput{input})
 	if err != nil {
 		return nil, err
 	}
@@ -454,11 +458,11 @@ func checkEngineOpBusSendCLI(s *Server, proc *process.Process, matchMsg, reportM
 // longestMatchingCLISendRule returns the longest declared cli: send rule in f
 // covering matchMsg (case-insensitive at word boundaries), or nil when none
 // covers matchMsg.
-func longestMatchingCLISendRule(f *CompiledParticipantFilter, matchMsg string) *BusCompiledSendRule {
+func longestMatchingCLISendRule(f *busgraph.CompiledParticipantFilter, matchMsg string) *busgraph.BusCompiledSendRule {
 	if f == nil {
 		return nil
 	}
-	var best *BusCompiledSendRule
+	var best *busgraph.BusCompiledSendRule
 	bestLen := -1
 	for declMsg, rule := range f.SendRules {
 		if !strings.HasPrefix(declMsg, busCLIPrefix) {
@@ -484,6 +488,21 @@ func cliPrefixMatchesFold(prefix, full string) bool {
 	lp := strings.ToLower(prefix)
 	lf := strings.ToLower(full)
 	return cliPrefixMatches(lp, lf)
+}
+
+// cliPrefixMatches reports whether prefix ("cli:show route") covers full
+// ("cli:show route" or "cli:show route detail") at a word boundary.
+func cliPrefixMatches(prefix, full string) bool {
+	if prefix == full {
+		return true
+	}
+	if len(full) <= len(prefix) {
+		return false
+	}
+	if !strings.HasPrefix(full, prefix) {
+		return false
+	}
+	return full[len(prefix)] == ' '
 }
 
 // checkEngineOpBusReceive verifies that every requested runtime event
@@ -533,7 +552,7 @@ func checkEngineOpBusReceive(s *Server, proc *process.Process, namespace string,
 	return nil
 }
 
-func refuseUndeclaredReceive(f *CompiledParticipantFilter, msg string) error {
+func refuseUndeclaredReceive(f *busgraph.CompiledParticipantFilter, msg string) error {
 	var problem, why textbuf.Buffer
 	problem.Str("participant ").Str(f.Path).Str(" cannot receive ").Str(msg).
 		Str(": its registration does not declare receiving ").Str(msg)
@@ -544,7 +563,7 @@ func refuseUndeclaredReceive(f *CompiledParticipantFilter, msg string) error {
 	return refusal
 }
 
-func refuseAllowExcludedReceive(f *CompiledParticipantFilter, msg string) error {
+func refuseAllowExcludedReceive(f *busgraph.CompiledParticipantFilter, msg string) error {
 	var problem, why textbuf.Buffer
 	problem.Str("participant ").Str(f.Path).Str(" cannot receive ").Str(msg).
 		Str(": removed by receive allow-list")
@@ -556,7 +575,7 @@ func refuseAllowExcludedReceive(f *CompiledParticipantFilter, msg string) error 
 	return refusal
 }
 
-func checkWildcardReceive(f *CompiledParticipantFilter, namespace string) error {
+func checkWildcardReceive(f *busgraph.CompiledParticipantFilter, namespace string) error {
 	nsPrefix := namespace + ":"
 	hasDeclared := false
 	hasAllowed := false
@@ -587,7 +606,7 @@ func checkWildcardReceive(f *CompiledParticipantFilter, namespace string) error 
 	return nil
 }
 
-func refuseWildcardAllowExcluded(f *CompiledParticipantFilter, namespace, nsPrefix string) error {
+func refuseWildcardAllowExcluded(f *busgraph.CompiledParticipantFilter, namespace, nsPrefix string) error {
 	var problem textbuf.Buffer
 	problem.Str("participant ").Str(f.Path).Str(" cannot subscribe to ").Str(nsPrefix).Str("*: removed by receive allow-list")
 	fix := formatBusSetAllowFix(f.EndpointName, f.Path, busDirReceive, nsPrefix+"*")
@@ -731,113 +750,6 @@ func stampSenderInJSON(eventJSON, stampedSender string) string {
 	return string(out)
 }
 
-// filterReceiversByCompiledSender filters candidate subscriber processes
-// against compiled.Receivers(stampedSender, ...) when both sender and receiver
-// are represented in the compiled bus (enforcing receive > from, send > to,
-// and non-direction per-message tag filters on emitted events, AC-35 / S25 /
-// AC-44 / S41). Tag extraction runs ONLY when at least one receiver on the
-// (sender, message, direction) edge carries a runtime tag filter.
-func filterReceiversByCompiledSender(
-	compiled *CompiledBus,
-	stampedSender string,
-	nsID events.NamespaceID,
-	etID events.EventTypeID,
-	dirID events.Direction,
-	payload any,
-	procs []*process.Process,
-) []*process.Process {
-	if compiled == nil {
-		return procs
-	}
-	if len(procs) == 0 {
-		return procs
-	}
-	senderFilter := compiled.Filter(stampedSender)
-	if senderFilter == nil {
-		return filterReceiversByInboundTags(compiled, nsID, etID, payload, procs)
-	}
-	if !senderOutboundTagsMatch(compiled, senderFilter, nsID, etID, payload) {
-		return procs[:0]
-	}
-	filterTags := compiled.deliveryFilterTags(stampedSender, nsID, etID, dirID)
-	var admitted []string
-	if len(filterTags) == 0 {
-		admitted = compiled.Receivers(stampedSender, nsID, etID, dirID, nil, nil)
-	} else {
-		var tagBuf [busTagStackCap]BusTagValue
-		msgTags := extractEventBusTags(compiled.Interner(), filterTags, payload, tagBuf[:0])
-		var recvBuf [busTagStackCap]string
-		admitted = compiled.Receivers(stampedSender, nsID, etID, dirID, msgTags, recvBuf[:0])
-	}
-	kept := procs[:0]
-	for _, p := range procs {
-		if !compiled.hasEndpoint(p.Name()) {
-			if !senderHasRestrictedTarget(senderFilter, nsID, etID) {
-				kept = append(kept, p)
-			}
-			continue
-		}
-		if slices.Contains(admitted, p.Name()) {
-			kept = append(kept, p)
-		}
-	}
-	return kept
-}
-
-// senderHasRestrictedTarget reports whether senderFilter restricts send > to
-// for (nsID, etID), ensuring endpoints absent from CompiledBus do not fail open
-// past an explicit send > to list or send > to none.
-func senderHasRestrictedTarget(senderFilter *CompiledParticipantFilter, nsID events.NamespaceID, etID events.EventTypeID) bool {
-	if senderFilter.SendToNone {
-		return true
-	}
-	var tb textbuf.Buffer
-	msg := tb.Str(nsID.String()).Byte(':').Str(etID.String()).String()
-	if rule := senderFilter.SendRules[msg]; rule != nil {
-		return rule.ToNone || !rule.ToAll
-	}
-	return false
-}
-
-// senderOutboundTagsMatch enforces send > message > tag outbound filters on
-// emitted events. Returns true with zero allocations when the sender declares
-// no outbound tag filter on any send rule.
-func senderOutboundTagsMatch(
-	compiled *CompiledBus,
-	senderFilter *CompiledParticipantFilter,
-	nsID events.NamespaceID,
-	etID events.EventTypeID,
-	payload any,
-) bool {
-	hasAnyOutbound := false
-	for _, rule := range senderFilter.SendRules {
-		if rule != nil && rule.OutboundTags != nil {
-			hasAnyOutbound = true
-			break
-		}
-	}
-	if !hasAnyOutbound {
-		return true
-	}
-	var tb textbuf.Buffer
-	msg := tb.Str(nsID.String()).Byte(':').Str(etID.String()).String()
-	rule := senderFilter.SendRules[msg]
-	// refuse-by-default: guards filterReceiversByCompiledSender -- an absent send rule has no outbound tag filter to match and is gated by compiled.Receivers.
-	if rule == nil {
-		return true
-	}
-	if rule.OutboundTags == nil {
-		return true
-	}
-	filterTags := sortCompactFilterTags(appendMatcherFilterTags(compiled.Interner(), rule.OutboundTags, nil))
-	if len(filterTags) == 0 {
-		return true
-	}
-	var tagBuf [busTagStackCap]BusTagValue
-	msgTags := extractEventBusTags(compiled.Interner(), filterTags, payload, tagBuf[:0])
-	return rule.OutboundTags.Matches(msgTags)
-}
-
 // publishPluginProfileServer registers s as the active publisher for
 // aaa.LookupPluginCommandProfile. Safe for concurrent use.
 func publishPluginProfileServer(s *Server) {
@@ -925,7 +837,7 @@ func (s *Server) lookupPluginCommandProfile(endpoint string) (aaa.PluginCommandP
 	return aaa.PluginCommandProfile{}, false
 }
 
-func compiledFilterToCommandProfile(endpoint string, f *CompiledParticipantFilter) aaa.PluginCommandProfile {
+func compiledFilterToCommandProfile(endpoint string, f *busgraph.CompiledParticipantFilter) aaa.PluginCommandProfile {
 	if f.SendAllowNone {
 		return aaa.PluginCommandProfile{
 			Endpoint:  endpoint,

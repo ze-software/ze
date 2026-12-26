@@ -30,8 +30,8 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/nlri/ls"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
@@ -1034,7 +1034,7 @@ func TestRFC2545AIGPCoexistenceControl(t *testing.T) {
 				configured := DisseminationPeersFromSettings([]*PeerSettings{sourceSettings, destSettings})
 				graph := buildTestDisseminationGraph(t, configured)
 				owner, err := graph.ResolveDisseminationOwner(configured[1].Addr, SelectedDisseminationRole,
-					[]pluginserver.DisseminationProcess{{
+					[]busgraph.DisseminationProcess{{
 						Name:         selectedFlipRIBProcess,
 						Claims:       ribReg.Claims,
 						Declarations: ribReg.Dissemination,

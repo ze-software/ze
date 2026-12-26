@@ -35,6 +35,7 @@ Owns Ze's plugin host infrastructure: compile-time plugin registration (`registr
 
 - `.` (`internal/component/plugin`) -- Protocol `Coordinator`, external TLS acceptor, and serving leaf certificate lifecycle
 - `all` -- Generated composition root blank-importing internal plugins and schema packages
+- `busgraph` -- Pure bus filter compiler, tag interner, runtime tag matchers, immutable `CompiledBus`/`DeliveryGraph`, and peer dissemination ownership resolver/validator
 - `cli` -- Shared plugin CLI framework (`PluginConfig`, `RunPlugin`) for dispatch and configuration
 - `conformance` -- Stage 1 external-plugin conformance checker and `show plugin conformance run` command
 - `doctor` -- Doctor check verifying configured external plugin binaries are present and runnable

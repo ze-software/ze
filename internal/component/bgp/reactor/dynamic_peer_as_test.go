@@ -22,8 +22,8 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/report"
@@ -445,7 +445,7 @@ func TestRefusedPurgeRaisesOneEvent(t *testing.T) {
 // a member of one AS whose node says iBGP because of the AS before it.
 // MUTATION: republishDepartedNode publishes always, or never.
 func TestDepartedASPublishesTheGraphOnlyWhenItHeldIt(t *testing.T) {
-	nodeOf := func(r *Reactor, peer *Peer) pluginserver.DeliveryPeer {
+	nodeOf := func(r *Reactor, peer *Peer) busgraph.DeliveryPeer {
 		r.mu.RLock()
 		defer r.mu.RUnlock()
 		return r.publishedDeliveryPeerLocked(peer)

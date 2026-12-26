@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 )
 
 // TestProcessBindingExplicitProvenance proves parsed peer bus blocks preserve
@@ -35,7 +35,7 @@ func TestProcessBindingExplicitProvenance(t *testing.T) {
 			},
 		},
 	}, settings))
-	require.Equal(t, pluginserver.BusOriginWritten, settings.BusOrigin)
+	require.Equal(t, busgraph.BusOriginWritten, settings.BusOrigin)
 	require.Equal(t, "/bgp/peer/edge", settings.BusPath)
 	require.Equal(t, "/bgp/peer/edge > bus", settings.BusSource)
 
@@ -43,7 +43,7 @@ func TestProcessBindingExplicitProvenance(t *testing.T) {
 	require.Len(t, graph, 1)
 	require.Equal(t, "/bgp/peer/edge", graph[0].Path)
 	require.Equal(t, []string{"/bgp/ip/192.0.2.41"}, graph[0].SecondaryPaths)
-	require.Equal(t, pluginserver.BusOriginWritten, graph[0].BusOrigin)
+	require.Equal(t, busgraph.BusOriginWritten, graph[0].BusOrigin)
 	require.Equal(t, "/bgp/peer/edge > bus", graph[0].BusSource)
 	require.True(t, plugin.BusBlockEqual(settings.Bus, graph[0].Bus))
 }

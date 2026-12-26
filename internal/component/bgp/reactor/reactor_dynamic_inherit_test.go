@@ -13,7 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/events"
@@ -224,21 +224,21 @@ func fillDistinctValue(field reflect.Value, seed int) error {
 		}
 		field.Set(reflect.ValueOf(policy))
 		return nil
-	case reflect.TypeFor[pluginserver.DisseminationOwner]():
+	case reflect.TypeFor[busgraph.DisseminationOwner]():
 		if err := events.RegisterNamespace("bgp", "update", "state", "refresh"); err != nil {
 			return err
 		}
 		var tb textbuf.Buffer
 		name := tb.Str("sentinel-owner-").Int(int64(seed)).String()
-		peers := []pluginserver.DeliveryPeer{
+		peers := []busgraph.DeliveryPeer{
 			testDeliveryPeer("source", "", testBusSourceLease(name)),
 			testDeliveryPeer("destination", "", testBusSelectedDest(name)),
 		}
-		graph, err := pluginserver.NewDisseminationGraph("bgp", peers, plugin.BusConfig{}, []pluginserver.BusParticipantInput{testBusEndpointAll(name)})
+		graph, err := busgraph.NewDisseminationGraph("bgp", peers, plugin.BusConfig{}, []busgraph.BusParticipantInput{testBusEndpointAll(name)})
 		if err != nil {
 			return err
 		}
-		owner, err := graph.ResolveDisseminationOwner("destination", SelectedDisseminationRole, []pluginserver.DisseminationProcess{{
+		owner, err := graph.ResolveDisseminationOwner("destination", SelectedDisseminationRole, []busgraph.DisseminationProcess{{
 			Name: name,
 			Declarations: []rpc.DisseminationDecl{{
 				Namespace:          "bgp",

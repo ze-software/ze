@@ -20,6 +20,7 @@ internal/component/hub	framework	daemon service hub registration and orchestrati
 internal/component/kernelcap	framework	kernel capability enrolment read by ze doctor, the daemon start, a reload and ze config validate
 internal/component/managed	framework	managed lifecycle helpers for daemon startup
 internal/component/plugin	framework	plugin registry and composition framework
+internal/component/plugin/busgraph	framework	bus filter compiler, tag interner, delivery graph, and dissemination resolver
 internal/component/support	framework	support bundle integration used by support plugin registration
 internal/plugins/connect	framework	setup feature package wired by cmd/ze/setup_features_distro.go
 internal/plugins/local	framework	setup feature package wired by cmd/ze/setup_features_distro.go

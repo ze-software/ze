@@ -23,8 +23,8 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
@@ -559,7 +559,7 @@ func newDisplacedRIBRoute(t *testing.T, replaces bool) displacedRIBRoute {
 	f.peer.settings.Bus = testBusSelectedDest(ribProcess)
 	server := policyFinalPluginServer(t, f.api.r, ribProcess)
 	f.api.r.api = server
-	server.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+	server.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(ribProcess)),
 		testDeliveryPeer(f.peer.addrString, "", f.peer.settings.Bus),
 	})

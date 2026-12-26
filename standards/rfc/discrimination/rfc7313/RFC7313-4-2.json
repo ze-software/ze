@@ -25,7 +25,7 @@
     "rid": "RFC7313-4-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip",
-    "unit-sha": "9705ad7dbd17a636",
+    "unit-sha": "515ba12fbe74185c",
     "claim-sha": "d372ff37132cc5d8",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::RIBManager.replayConfiguredSent",

@@ -3,7 +3,7 @@
 package reactor
 
 import (
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -19,7 +19,7 @@ type PolicyAbsence struct {
 // PolicyAbsences MUST receive the resolved owner for the same destination.
 // A config caller supplies its validated graph result; a live caller supplies
 // its captured dissemination publication. Names and client flags grant nothing.
-func PolicyAbsences(settings *PeerSettings, owner pluginserver.DisseminationOwner) []PolicyAbsence {
+func PolicyAbsences(settings *PeerSettings, owner busgraph.DisseminationOwner) []PolicyAbsence {
 	rfcAbsences := RFC8212Absences(settings)
 	if len(rfcAbsences) == 0 {
 		return learnedExportAbsences(settings, owner)
@@ -37,7 +37,7 @@ func PolicyAbsences(settings *PeerSettings, owner pluginserver.DisseminationOwne
 // learnedExportAbsences is the single condition, explanation and fix for
 // ordinary internal learned export without a policy. An empty list means this
 // absence does not apply; an explicit role or configured rejection stays quiet.
-func learnedExportAbsences(settings *PeerSettings, owner pluginserver.DisseminationOwner) []PolicyAbsence {
+func learnedExportAbsences(settings *PeerSettings, owner busgraph.DisseminationOwner) []PolicyAbsence {
 	if !settings.IsIBGP() {
 		return nil
 	}
@@ -58,7 +58,7 @@ func learnedExportAbsences(settings *PeerSettings, owner pluginserver.Disseminat
 // learnedExportAbsencesForWarning takes no configuration fallback for live
 // ownership: an absent or failed publication must not imply ordinary output.
 func (p *Peer) learnedExportAbsencesForWarning(settings *PeerSettings) []PolicyAbsence {
-	var owner pluginserver.DisseminationOwner
+	var owner busgraph.DisseminationOwner
 	snapshot := p.selectedOwnerSnapshot()
 	if snapshot != nil && snapshot.err == nil && snapshot.peer == p && snapshot.session == p.currentSession() {
 		owner = snapshot.owner

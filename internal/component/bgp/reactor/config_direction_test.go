@@ -19,8 +19,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -99,7 +99,7 @@ bus {
     }
 }
 `, "alias1")
-			_, err := pluginserver.CompileBus(nil, buildPeerAndEndpointParticipants("alias1", reg.Receives, plugin.BusBlock{}, sentOnlyBlock, plugin.BusBlock{}))
+			_, err := busgraph.CompileBus(nil, buildPeerAndEndpointParticipants("alias1", reg.Receives, plugin.BusBlock{}, sentOnlyBlock, plugin.BusBlock{}))
 			require.Error(t, err, "%s: endpoint receive direction=[sent] must be refused", name)
 			require.Contains(t, err.Error(), "shares no value with registered filter")
 
@@ -136,7 +136,7 @@ bus {
     }
 }
 `, "/bus/endpoint/alias1")
-			_, err = pluginserver.CompileBus(nil, buildPeerAndEndpointParticipants("alias1", reg.Receives, plugin.BusBlock{}, plugin.BusBlock{}, centralSentBlock))
+			_, err = busgraph.CompileBus(nil, buildPeerAndEndpointParticipants("alias1", reg.Receives, plugin.BusBlock{}, plugin.BusBlock{}, centralSentBlock))
 			require.Error(t, err, "%s: central participant receive direction=[sent] must be refused", name)
 			require.Contains(t, err.Error(), "shares no value with registered filter")
 
@@ -194,8 +194,8 @@ func buildPeerAndEndpointParticipants(
 	endpointName string,
 	receives []rpc.MessageReceiveDecl,
 	peerBlock, endpointOwnBlock, endpointBusSideBlock plugin.BusBlock,
-) []pluginserver.BusParticipantInput {
-	return []pluginserver.BusParticipantInput{
+) []busgraph.BusParticipantInput {
+	return []busgraph.BusParticipantInput{
 		{
 			Path: testPeerPath,
 			Sends: []rpc.MessageSendDecl{{
@@ -225,9 +225,9 @@ func compilePeerAndEndpointBus(
 	endpointName string,
 	receives []rpc.MessageReceiveDecl,
 	peerBlock, endpointOwnBlock, endpointBusSideBlock plugin.BusBlock,
-) *pluginserver.CompiledBus {
+) *busgraph.CompiledBus {
 	t.Helper()
-	compiled, err := pluginserver.CompileBus(nil, buildPeerAndEndpointParticipants(
+	compiled, err := busgraph.CompileBus(nil, buildPeerAndEndpointParticipants(
 		endpointName, receives, peerBlock, endpointOwnBlock, endpointBusSideBlock,
 	))
 	require.NoError(t, err)

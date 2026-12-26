@@ -17,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	policy "github.com/ze-software/ze/internal/component/policy"
@@ -76,7 +77,7 @@ func newNamedSelectedWriterFixture(t *testing.T, addPath bool, name string) *sel
 	peer.session.egressFinalAccepts = func(kind filterapi.ExportKind) bool {
 		return peer.forwardFacts().exportPolicy.AcceptsExportAtEnd(true, kind)
 	}
-	host.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+	host.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(selectedWriterProcess)),
 		testDeliveryPeer("192.0.2.80", name, peer.settings.Bus),
 	})

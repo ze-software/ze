@@ -20,8 +20,9 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -88,24 +89,24 @@ bgp {
 		peers, err := bgpconfig.PeersFromConfigTree(tree)
 		require.NoError(t, err)
 		require.Len(t, peers, 2)
-		var epInputs []pluginserver.BusParticipantInput
+		var epInputs []busgraph.BusParticipantInput
 		if reg := registry.Lookup("bgp-rib"); reg != nil {
-			epInputs = append(epInputs, pluginserver.BusParticipantInput{
+			epInputs = append(epInputs, busgraph.BusParticipantInput{
 				Path: plugin.EndpointPath("bgp-rib"), EndpointName: "bgp-rib",
 				Sends: reg.Sends, Receives: reg.Receives,
 			})
 		}
 		if reg := registry.Lookup("bgp-adj-rib-in"); reg != nil {
-			epInputs = append(epInputs, pluginserver.BusParticipantInput{
+			epInputs = append(epInputs, busgraph.BusParticipantInput{
 				Path: plugin.EndpointPath("adj-rib-in"), EndpointName: "adj-rib-in",
 				Sends: reg.Sends, Receives: reg.Receives,
 			})
 		}
-		epInputs = append(epInputs, pluginserver.BusParticipantInput{
+		epInputs = append(epInputs, busgraph.BusParticipantInput{
 			Path: plugin.EndpointPath("ac26-api"), EndpointName: "ac26-api",
 			Sends: []rpc.MessageSendDecl{{Message: bgpevents.Namespace + ":" + bgpevents.SendUpdate}},
 		})
-		graph, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, reactor.DisseminationPeersFromSettings(peers), busCfg, epInputs)
+		graph, err := busgraph.BuildDeliveryGraph(bgpevents.Namespace, reactor.DisseminationPeersFromSettings(peers), busCfg, epInputs)
 		require.NoError(t, err)
 		names := make(map[string]bool)
 		for _, peer := range peers {

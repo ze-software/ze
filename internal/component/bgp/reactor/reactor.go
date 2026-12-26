@@ -36,6 +36,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
+
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 
 	"github.com/ze-software/ze/internal/component/bgp/drainverdict"
@@ -597,11 +599,11 @@ type Reactor struct {
 	// deliveryGraph caches the compiled DeliveryGraph when running without a
 	// pluginserver.Server (standalone tests). When r.api != nil,
 	// r.api.DeliveryGraph() is authoritative.
-	deliveryGraph atomic.Pointer[pluginserver.DeliveryGraph]
+	deliveryGraph atomic.Pointer[busgraph.DeliveryGraph]
 	// busConfig and testBusEndpoints supply bus config and endpoint inputs
 	// when publishDeliveryGraphLocked compiles a standalone graph without r.api.
 	busConfig        plugin.BusConfig
-	testBusEndpoints []pluginserver.BusParticipantInput
+	testBusEndpoints []busgraph.BusParticipantInput
 	// stopping is set by stop() and by cleanup() (for a run its caller's context
 	// ended) and cleared by Reactor.StartWithContext, each under r.mu. Each of
 	// the three writes Peer.stopping of every peer under the same hold, and

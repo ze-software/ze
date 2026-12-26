@@ -18,7 +18,7 @@ import (
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
@@ -768,7 +768,7 @@ type effectivePeerBusDiff struct {
 	afterRecv   map[string][]string
 }
 
-func diffEffectivePeerEdges(before, after *pluginserver.DeliveryGraph, peerAddr string) effectivePeerBusDiff {
+func diffEffectivePeerEdges(before, after *busgraph.DeliveryGraph, peerAddr string) effectivePeerBusDiff {
 	var diff effectivePeerBusDiff
 	if before == nil {
 		return diff
@@ -785,8 +785,8 @@ func diffEffectivePeerEdges(before, after *pluginserver.DeliveryGraph, peerAddr 
 	}
 	beforeEdges := before.PeerProcessEdges(peerAddr)
 	afterEdges := after.PeerProcessEdges(peerAddr)
-	beforeMap := make(map[string]pluginserver.ProcessEdges, len(beforeEdges))
-	afterMap := make(map[string]pluginserver.ProcessEdges, len(afterEdges))
+	beforeMap := make(map[string]busgraph.ProcessEdges, len(beforeEdges))
+	afterMap := make(map[string]busgraph.ProcessEdges, len(afterEdges))
 	namesSet := make(map[string]struct{}, len(beforeEdges)+len(afterEdges))
 	for _, e := range beforeEdges {
 		beforeMap[e.Process] = e

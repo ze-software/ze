@@ -1,6 +1,7 @@
 // Design: docs/architecture/api/architecture.md -- compiled bus DeliveryGraph tests and benchmarks
-// Related: delivery_graph.go -- BuildDeliveryGraph, DeliveryGraph, Server.SetDeliveryGraph
-// Related: bus_filter.go -- CompiledBus
+// Related: delivery_graph.go -- Server.SetDeliveryGraph and UpdateDeliveryGraphWithEndpoints
+// Related: ../busgraph/delivery_graph.go -- BuildDeliveryGraph and DeliveryGraph
+// Related: ../busgraph/bus_filter.go -- CompiledBus
 
 package server
 
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -50,8 +52,8 @@ func graphDirTag(dirs ...string) []rpc.MessageTagDecl {
 
 // twoPeerInput returns two address participants used across delivery_graph_test
 // and delivery_filter_test.
-func twoPeerInput() []DeliveryPeer {
-	return []DeliveryPeer{
+func twoPeerInput() []busgraph.DeliveryPeer {
+	return []busgraph.DeliveryPeer{
 		{
 			Addr:           "192.0.2.1",
 			Name:           "first",
@@ -71,8 +73,8 @@ func twoPeerInput() []DeliveryPeer {
 // fixture: looking-glass receives update(received) and state from first;
 // route-injector sends update to first; policy-engine receives update(both)
 // from second.
-func twoPeerEndpoints() []BusParticipantInput {
-	return []BusParticipantInput{
+func twoPeerEndpoints() []busgraph.BusParticipantInput {
+	return []busgraph.BusParticipantInput{
 		{
 			Path:         plugin.EndpointPath("looking-glass"),
 			EndpointName: "looking-glass",
@@ -116,9 +118,9 @@ func twoPeerEndpoints() []BusParticipantInput {
 	}
 }
 
-func twoPeerGraph(t testing.TB) *DeliveryGraph {
+func twoPeerGraph(t testing.TB) *busgraph.DeliveryGraph {
 	t.Helper()
-	g, err := BuildDeliveryGraph(graphNS, twoPeerInput(), plugin.BusConfig{}, twoPeerEndpoints())
+	g, err := busgraph.BuildDeliveryGraph(graphNS, twoPeerInput(), plugin.BusConfig{}, twoPeerEndpoints())
 	require.NoError(t, err)
 	return g
 }
@@ -188,7 +190,7 @@ func TestGraphFeedsOnlyAdmittedEndpoints(t *testing.T) {
 // delivery edges or leaking across sibling containers.
 func TestDeliveryIndexFromFilters(t *testing.T) {
 	ns, update, _ := graphIDs(t)
-	endpoints := []BusParticipantInput{
+	endpoints := []busgraph.BusParticipantInput{
 		{
 			Path:         plugin.EndpointPath("container-watcher"),
 			EndpointName: "container-watcher",
@@ -213,7 +215,7 @@ func TestDeliveryIndexFromFilters(t *testing.T) {
 		},
 	}
 
-	g1, err := BuildDeliveryGraph(graphNS, []DeliveryPeer{
+	g1, err := busgraph.BuildDeliveryGraph(graphNS, []busgraph.DeliveryPeer{
 		{
 			Addr:           "198.51.100.5",
 			Name:           "m1",
@@ -236,7 +238,7 @@ func TestDeliveryIndexFromFilters(t *testing.T) {
 
 	// Once 198.51.100.7 joins c1, both container-watcher and addr-watcher see it;
 	// 198.51.100.8 in c1 is seen by container-watcher alone.
-	g2, err := BuildDeliveryGraph(graphNS, []DeliveryPeer{
+	g2, err := busgraph.BuildDeliveryGraph(graphNS, []busgraph.DeliveryPeer{
 		{
 			Addr:           "198.51.100.7",
 			Name:           "m7",
@@ -324,9 +326,9 @@ func TestGraphSwapIsAtomicAcrossReload(t *testing.T) {
 	s := &Server{}
 	ns, update, _ := graphIDs(t)
 
-	peers := []DeliveryPeer{{Addr: "192.0.2.1", Path: "/" + graphNS + "/entry/first"}}
-	endpointsFor := func(name string) []BusParticipantInput {
-		return []BusParticipantInput{{
+	peers := []busgraph.DeliveryPeer{{Addr: "192.0.2.1", Path: "/" + graphNS + "/entry/first"}}
+	endpointsFor := func(name string) []busgraph.BusParticipantInput {
+		return []busgraph.BusParticipantInput{{
 			Path:         plugin.EndpointPath(name),
 			EndpointName: name,
 			Receives:     []rpc.MessageReceiveDecl{{Message: graphMsg(graphUpdate), Tags: graphDirTag(events.DirectionReceived)}},

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -29,7 +30,7 @@ func TestRuntimeDuplicateLiveIDEndsConnection(t *testing.T) {
 				started, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 				host := &Server{ctx: work, reactor: &mockReactor{}}
 				proc := nativeOwnerProcess(t, host)
-				if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{{Addr: "192.0.2.7", Name: "p7", Path: "/" + graphNS + "/entry/p7"}}, []BusParticipantInput{{
+				if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{{Addr: "192.0.2.7", Name: "p7", Path: "/" + graphNS + "/entry/p7"}}, []busgraph.BusParticipantInput{{
 					Path:         plugin.EndpointPath(proc.Name()),
 					EndpointName: proc.Name(),
 					Sends:        []rpc.MessageSendDecl{{Message: graphMsg(graphUpdate)}, {Message: busMsgBGPUpdate}},
@@ -166,7 +167,7 @@ func TestRuntimeDuplicateCancelIDEndsConnection(t *testing.T) {
 		started: make(chan struct{}), canceled: make(chan struct{}), release: release}
 	host := &Server{ctx: work, reactor: reactor}
 	proc := nativeOwnerProcess(t, host)
-	if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{{Addr: "192.0.2.7", Name: "p7", Path: "/" + graphNS + "/entry/p7"}}, []BusParticipantInput{{
+	if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{{Addr: "192.0.2.7", Name: "p7", Path: "/" + graphNS + "/entry/p7"}}, []busgraph.BusParticipantInput{{
 		Path:         plugin.EndpointPath(proc.Name()),
 		EndpointName: proc.Name(),
 		Sends:        []rpc.MessageSendDecl{{Message: graphMsg(graphUpdate)}, {Message: busMsgBGPUpdate}},

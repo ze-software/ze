@@ -17,8 +17,8 @@ import (
 	bgpredist "github.com/ze-software/ze/internal/component/bgp/redistribute"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
@@ -45,10 +45,10 @@ const (
 // endpoints, and peer path mappings derived from one configuration tree.
 type bgpCompiledBusContext struct {
 	tree        *config.Tree // what the rest is compiled from, read only
-	graph       *pluginserver.DeliveryGraph
-	compiled    *pluginserver.CompiledBus
+	graph       *busgraph.DeliveryGraph
+	compiled    *busgraph.CompiledBus
 	endpoints   []plugin.PluginConfig
-	delivery    []pluginserver.DeliveryPeer
+	delivery    []busgraph.DeliveryPeer
 	peerToAddr  map[*reactor.PeerSettings]string
 	peerToPath  map[*reactor.PeerSettings]string
 	resolvedMap map[string]map[string]any // peer name -> resolved peer map
@@ -156,11 +156,11 @@ func compileBGPBusContext(
 	if err != nil {
 		return nil, err
 	}
-	extraInputs := make([]pluginserver.BusParticipantInput, 0, len(groupInputs)+len(endpointInputs))
+	extraInputs := make([]busgraph.BusParticipantInput, 0, len(groupInputs)+len(endpointInputs))
 	extraInputs = append(extraInputs, groupInputs...)
 	extraInputs = append(extraInputs, endpointInputs...)
 
-	graph, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, delivery, busCfg, extraInputs)
+	graph, err := busgraph.BuildDeliveryGraph(bgpevents.Namespace, delivery, busCfg, extraInputs)
 	if err != nil {
 		return nil, err
 	}
@@ -186,10 +186,10 @@ func buildBGPDeliveryPeersFromTree(
 	peers []*reactor.PeerSettings,
 	groups []*reactor.DynamicGroupConfig,
 ) (
-	delivery []pluginserver.DeliveryPeer,
+	delivery []busgraph.DeliveryPeer,
 	peerToAddr map[*reactor.PeerSettings]string,
 	peerToPath map[*reactor.PeerSettings]string,
-	groupInputs []pluginserver.BusParticipantInput,
+	groupInputs []busgraph.BusParticipantInput,
 	err error,
 ) {
 	peerToAddr = make(map[*reactor.PeerSettings]string, len(peers)+len(groups))
@@ -223,10 +223,10 @@ func buildBGPDeliveryPeersFromTree(
 				continue
 			}
 			gPath := "/bgp/group/" + gEntry.Key
-			groupInputs = append(groupInputs, pluginserver.BusParticipantInput{
+			groupInputs = append(groupInputs, busgraph.BusParticipantInput{
 				Path:          gPath,
 				OwnBlock:      groupBusBlocks[gEntry.Key].Clone(),
-				OwnOrigin:     pluginserver.BusOriginWritten,
+				OwnOrigin:     busgraph.BusOriginWritten,
 				OwnSource:     gPath + " > bus",
 				PureContainer: true,
 			})
@@ -253,14 +253,14 @@ func buildBGPDeliveryPeersFromTree(
 		if parseErr != nil {
 			return nil, nil, nil, nil, parseErr
 		}
-		dp := pluginserver.DeliveryPeer{
+		dp := busgraph.DeliveryPeer{
 			Addr:           addr,
 			Name:           ps.Name,
 			Path:           pPath,
 			ParentPath:     parentPath,
 			SecondaryPaths: secondary,
 			Bus:            ownBlock,
-			BusOrigin:      pluginserver.BusOriginWritten,
+			BusOrigin:      busgraph.BusOriginWritten,
 			BusSource:      pPath + " > bus",
 			SessionFacts:   peerSessionFacts(ps),
 		}
@@ -272,12 +272,12 @@ func buildBGPDeliveryPeersFromTree(
 	for _, dg := range groups {
 		gPath := "/bgp/group/" + dg.GroupName
 		addr := "dynamic-group:" + dg.GroupName
-		dp := pluginserver.DeliveryPeer{
+		dp := busgraph.DeliveryPeer{
 			Addr:         addr,
 			Name:         dg.GroupName,
 			Path:         gPath,
 			Bus:          groupBusBlocks[dg.GroupName].Clone(),
-			BusOrigin:    pluginserver.BusOriginWritten,
+			BusOrigin:    busgraph.BusOriginWritten,
 			BusSource:    gPath + " > bus",
 			SessionFacts: peerSessionFacts(dg.Settings),
 		}
@@ -346,10 +346,10 @@ func buildBGPEndpointInputs(
 	endpoints []plugin.PluginConfig,
 	busCfg plugin.BusConfig,
 	ctx *config.BusValidationContext,
-) ([]pluginserver.BusParticipantInput, error) {
+) ([]busgraph.BusParticipantInput, error) {
 	seenEndpoint := make(map[string]bool)
 	seenCompiled := make(map[string]bool)
-	var out []pluginserver.BusParticipantInput
+	var out []busgraph.BusParticipantInput
 
 	extDecls := make(map[string]config.ExternalBusDecl)
 	for _, d := range config.ExternalBusDeclarations() {
@@ -421,14 +421,14 @@ func buildBGPEndpointInputs(
 			}
 		}
 
-		out = append(out, pluginserver.BusParticipantInput{
+		out = append(out, busgraph.BusParticipantInput{
 			Path:           canonicalPath,
 			EndpointName:   epName,
 			SecondaryPaths: secondary,
 			Sends:          sends,
 			Receives:       receives,
 			OwnBlock:       ownBlock,
-			OwnOrigin:      pluginserver.BusOriginWritten,
+			OwnOrigin:      busgraph.BusOriginWritten,
 			OwnSource:      ownSource,
 		})
 		return nil
@@ -895,7 +895,7 @@ func checkFilterOwnerStateRequirements(settings []*reactor.PeerSettings, busCtx 
 	return errors.Join(refusals...)
 }
 
-func endpointDeclaresStateReceive(compiled *pluginserver.CompiledBus, endpointName string) bool {
+func endpointDeclaresStateReceive(compiled *busgraph.CompiledBus, endpointName string) bool {
 	if compiled == nil {
 		return false
 	}
@@ -986,7 +986,7 @@ func requirePeerFeedsEndpoint(
 }
 
 func ribToDisabledRequirementError(
-	compiled *pluginserver.CompiledBus,
+	compiled *busgraph.CompiledBus,
 	feature, peerName, peerPath, endpointPath string,
 ) *opererr.Error {
 	var sources []string
@@ -1009,7 +1009,7 @@ func ribToDisabledRequirementError(
 }
 
 func missingReceiveRequirementError(
-	compiled *pluginserver.CompiledBus,
+	compiled *busgraph.CompiledBus,
 	feature, peerName, peerPath, endpointName, endpointPath string,
 	missingMsgs []string,
 ) *opererr.Error {
@@ -1026,7 +1026,7 @@ func missingReceiveRequirementError(
 }
 
 func diagnoseMissingReceive(
-	compiled *pluginserver.CompiledBus,
+	compiled *busgraph.CompiledBus,
 	peerPath, endpointName, endpointPath string,
 	missingMsgs []string,
 ) (narrowedBy, fix string) {
@@ -1086,7 +1086,7 @@ func diagnoseMissingReceive(
 }
 
 func missingSendRequirementError(
-	compiled *pluginserver.CompiledBus,
+	compiled *busgraph.CompiledBus,
 	feature, endpointName, endpointPath, peerPath, msg string,
 ) *opererr.Error {
 	narrowedBy, fix := diagnoseMissingSend(compiled, endpointName, endpointPath, peerPath, msg)
@@ -1101,7 +1101,7 @@ func missingSendRequirementError(
 }
 
 func diagnoseMissingSend(
-	compiled *pluginserver.CompiledBus,
+	compiled *busgraph.CompiledBus,
 	endpointName, endpointPath, peerPath, msg string,
 ) (narrowedBy, fix string) {
 	if compiled != nil {
@@ -1155,7 +1155,7 @@ func diagnoseMissingSend(
 	return "", fb.String()
 }
 
-func lookupEndpointFilter(compiled *pluginserver.CompiledBus, endpointName string) *pluginserver.CompiledParticipantFilter {
+func lookupEndpointFilter(compiled *busgraph.CompiledBus, endpointName string) *busgraph.CompiledParticipantFilter {
 	if compiled == nil {
 		return nil
 	}
@@ -1173,7 +1173,7 @@ func lookupEndpointFilter(compiled *pluginserver.CompiledBus, endpointName strin
 	return nil
 }
 
-func endpointCanonicalPath(compiled *pluginserver.CompiledBus, endpointName string) string {
+func endpointCanonicalPath(compiled *busgraph.CompiledBus, endpointName string) string {
 	if f := lookupEndpointFilter(compiled, endpointName); f != nil {
 		return f.Path
 	}

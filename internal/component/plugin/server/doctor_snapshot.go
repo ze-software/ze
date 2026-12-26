@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -51,7 +52,7 @@ type DoctorSnapshot struct {
 	// delivery graph that currently produces no active edge (for example
 	// because no sender of the message is configured or because a runtime
 	// tag filter shares no value with the effective filter).
-	DormantReceptions []BusDormantReception
+	DormantReceptions []busgraph.BusDormantReception
 	// UnbackedClaims is every exclusive role advertised with no claimant
 	// running (unbackedClaims), with the plugins that claimed it.
 	UnbackedClaims []UnbackedClaim

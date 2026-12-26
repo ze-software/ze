@@ -4,13 +4,13 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"maps"
 	"net"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
@@ -24,9 +24,9 @@ func TestStage1HeldSenderTagSchema(t *testing.T) {
 	const event = "held-tag-test"
 	const message = disseminationTestNamespace + ":" + event
 	require.NoError(t, events.RegisterMessage(disseminationTestNamespace, event))
-	candidateDisseminationResolver(t, func(tree map[string]any) ([]DeliveryPeer, error) {
+	candidateDisseminationResolver(t, func(tree map[string]any) ([]busgraph.DeliveryPeer, error) {
 		if tree["check-grants"] == true {
-			return []DeliveryPeer{{Addr: "192.0.2.1", Name: "p1", Path: "/" + disseminationTestNamespace + "/entry/p1"}}, nil
+			return []busgraph.DeliveryPeer{{Addr: "192.0.2.1", Name: "p1", Path: "/" + disseminationTestNamespace + "/entry/p1"}}, nil
 		}
 		return nil, nil
 	})
@@ -141,7 +141,7 @@ func TestStage1HeldSenderTagSchema(t *testing.T) {
 				require.NoError(t, buildErr)
 				allowed, why := graph.compiled.MaySend(plugin.EndpointPath(sender.Name()), message, "")
 				require.False(t, allowed)
-				require.Equal(t, SendRefusedUnknownSender, why)
+				require.Equal(t, busgraph.SendRefusedUnknownSender, why)
 				require.Len(t, graph.compiled.Filter(plugin.EndpointPath(collector.Name())).DormantReceptions, 1)
 				registerSender()
 			}
@@ -150,7 +150,7 @@ func TestStage1HeldSenderTagSchema(t *testing.T) {
 			receivers := func(value string) []string {
 				tag := graph.compiled.Interner().InternTagValue("source", value)
 				return graph.compiled.Receivers(plugin.EndpointPath(sender.Name()), events.LookupNamespaceID(disseminationTestNamespace),
-					events.LookupEventTypeID(event), events.DirUnspecified, []BusTagValue{tag}, nil)
+					events.LookupEventTypeID(event), events.DirUnspecified, []busgraph.BusTagValue{tag}, nil)
 			}
 			require.Equal(t, []string{collector.Name()}, receivers("bgp"))
 			require.Empty(t, receivers("static"))
@@ -158,19 +158,11 @@ func TestStage1HeldSenderTagSchema(t *testing.T) {
 	}
 }
 
-func candidateDisseminationResolver(t *testing.T, resolve DisseminationConfigResolver) {
+func candidateDisseminationResolver(t *testing.T, resolve busgraph.DisseminationConfigResolver) {
 	t.Helper()
-	disseminationConfigResolvers.Lock()
-	before := maps.Clone(disseminationConfigResolvers.byNamespace)
-	disseminationConfigResolvers.byNamespace = make(map[string]DisseminationConfigResolver)
-	disseminationConfigResolvers.Unlock()
-	t.Cleanup(func() {
-		disseminationConfigResolvers.Lock()
-		disseminationConfigResolvers.byNamespace = before
-		disseminationConfigResolvers.Unlock()
-	})
+	t.Cleanup(busgraph.SnapshotDisseminationConfigResolvers())
 	if resolve != nil {
-		require.NoError(t, RegisterDisseminationConfigResolver(disseminationTestNamespace, resolve))
+		require.NoError(t, busgraph.RegisterDisseminationConfigResolver(disseminationTestNamespace, resolve))
 	}
 }
 
@@ -185,7 +177,7 @@ func TestDisseminationStage1UsesCandidateScope(t *testing.T) {
 		t.Run(map[bool]string{true: "new complete grants", false: "new incomplete grants"}[complete], func(t *testing.T) {
 			const name = "external-candidate-table"
 			require.Nil(t, registry.Lookup(name))
-			peers := []DeliveryPeer{
+			peers := []busgraph.DeliveryPeer{
 				{Addr: "192.0.2.1", Name: "p1", Path: "/" + disseminationTestNamespace + "/entry/p1"},
 				{Addr: "192.0.2.2", Name: "p2", Path: "/" + disseminationTestNamespace + "/entry/p2"},
 			}
@@ -204,7 +196,7 @@ func TestDisseminationStage1UsesCandidateScope(t *testing.T) {
 				}
 				return m
 			}
-			candidateDisseminationResolver(t, func(tree map[string]any) ([]DeliveryPeer, error) {
+			candidateDisseminationResolver(t, func(tree map[string]any) ([]busgraph.DeliveryPeer, error) {
 				_, known := tree["complete"].(bool)
 				require.True(t, known, "resolver must read the selected candidate")
 				return peers, nil
@@ -216,7 +208,7 @@ func TestDisseminationStage1UsesCandidateScope(t *testing.T) {
 			manager := process.NewProcessManager(nil)
 			require.NoError(t, manager.Add(name, proc))
 			s.procManager.Store(manager)
-			active, err := BuildDeliveryGraph(disseminationTestNamespace, peers, plugin.BusConfig{}, []BusParticipantInput{
+			active, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, peers, plugin.BusConfig{}, []busgraph.BusParticipantInput{
 				disseminationEndpointInput(name, plugin.BusBlock{}),
 			})
 			require.NoError(t, err)

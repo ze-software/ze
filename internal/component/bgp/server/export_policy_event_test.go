@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -79,7 +80,7 @@ func TestExportPolicyEventJoinsCapturedOwnerDeferredOutput(t *testing.T) {
 				ConfigNeedHolds: config.ConfigNeedHolds(map[string]any{})}, nil)
 			require.NoError(t, err)
 			srv.SetProcessSpawner(&openObserverSpawner{ctx: ctx})
-			srv.UpdateDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{{Addr: "192.0.2.185", Path: "/bgp/ip/192.0.2.185"}})
+			srv.UpdateDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{{Addr: "192.0.2.185", Path: "/bgp/ip/192.0.2.185"}})
 			require.NoError(t, srv.StartWithContext(ctx))
 			t.Cleanup(srv.Stop)
 			require.NoError(t, srv.WaitForStartupComplete(ctx))

@@ -1,7 +1,7 @@
 // Design: docs/architecture/api/architecture.md -- spec-explicit-plugin-and-attach-config invariant unit tests.
 // Related: bus_filter.go -- CompileBus sends-before-receptions ordering and path resolution.
 
-package server
+package busgraph
 
 import (
 	"testing"

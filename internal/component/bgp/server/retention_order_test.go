@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/retention"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -528,7 +529,7 @@ func TestPeerDownDeliveryFailureEndsDependentBeforeDependency(t *testing.T) {
 				Address: netip.MustParseAddr("192.0.2.10"),
 				PeerAS:  pluginrpc.RemoteASOf(65001),
 			}
-			srv.UpdateDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{{
+			srv.UpdateDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{{
 				Addr:           peer.AddrStr(),
 				Name:           peer.Name,
 				Path:           "/bgp/peer/" + peer.Name,

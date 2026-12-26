@@ -93,7 +93,7 @@ refuses to overwrite a later declaration change. This helper is for tests only.
 <!-- source: internal/component/plugin/registry/filter_insertion.go -- OwnedYANGModule -->
 <!-- source: internal/component/bgp/config/filter_insertion.go -- declaredInsertions -->
 <!-- source: internal/component/config/cli/validate_registry_clone_test.go -- TestValidationCopiesNoCompiledYANG -->
-<!-- source: internal/component/plugin/server/delivery_graph.go -- defaultNamespaceDeclarations -->
+<!-- source: internal/component/plugin/busgraph/delivery_graph.go -- defaultNamespaceDeclarations -->
 <!-- source: internal/component/plugin/registry/runner.go -- WrapRunnerForTest -->
 <!-- source: internal/component/plugin/registry/doctor.go -- PluginDoctorChecks -->
 <!-- source: internal/component/plugin/registry/seal_test.go -- TestEveryRegistryWriterIsGuardedOrASeam -->

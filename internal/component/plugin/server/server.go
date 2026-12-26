@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -108,12 +109,12 @@ type Server struct {
 	stateWrites       stateWriteAdmission
 	adHocOwners       sync.Map // private AAA lookup by generated SSH session name; visible only at StageRunning
 	busConfig         atomic.Pointer[plugin.BusConfig]
-	busConfigTree     atomic.Pointer[map[string]any] // in-flight reload tree while ApplyConfigDiff runs (delivery_graph.go)
-	spawner           plugin.ProcessSpawner          // PluginManager for process lifecycle
-	subscriptions     *SubscriptionManager           // API-driven event subscriptions (plugin processes)
-	deliveryGraphMu   sync.Mutex                     // serializes DeliveryGraph read-modify-write refreshes and publishes (delivery_graph.go)
-	deliveryGraph     atomic.Pointer[DeliveryGraph]  // compiled bus delivery index (delivery_graph.go)
-	prevDeliveryGraph atomic.Pointer[DeliveryGraph]  // previous delivery graph retained for post-swap unbind delivery
+	busConfigTree     atomic.Pointer[map[string]any]         // in-flight reload tree while ApplyConfigDiff runs (delivery_graph.go)
+	spawner           plugin.ProcessSpawner                  // PluginManager for process lifecycle
+	subscriptions     *SubscriptionManager                   // API-driven event subscriptions (plugin processes)
+	deliveryGraphMu   sync.Mutex                             // serializes DeliveryGraph read-modify-write refreshes and publishes (delivery_graph.go)
+	deliveryGraph     atomic.Pointer[busgraph.DeliveryGraph] // compiled bus delivery index (delivery_graph.go)
+	prevDeliveryGraph atomic.Pointer[busgraph.DeliveryGraph] // previous delivery graph retained for post-swap unbind delivery
 	// roleGraphMu guards roleGraphs, the dissemination role graphs shared by
 	// per-peer resolutions: [0] the live generation's, [1] the one it
 	// replaced. Never held across a compile (dissemination.go, roleGraph).

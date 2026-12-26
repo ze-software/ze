@@ -270,7 +270,7 @@ func (s *Server) endpointRIBToChangeRefusal(newBusCfg plugin.BusConfig) error {
 
 		var epPath string
 		var curDisabled bool
-		if curFilter := curGraph.endpointFilter(epName); curFilter != nil {
+		if curFilter := curGraph.EndpointFilter(epName); curFilter != nil {
 			epPath = curFilter.Path
 			curDisabled = curFilter.RIBToDisabled()
 		} else {

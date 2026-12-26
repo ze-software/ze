@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/selector"
 )
@@ -74,7 +74,7 @@ func originRevocationPublishGraph(t *testing.T, writer *selectedWriterFixture) {
 		settings = append(settings, p.settingsSnapshot())
 	}
 	writer.api.r.mu.RUnlock()
-	peers := append([]pluginserver.DeliveryPeer{
+	peers := append([]busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(selectedWriterProcess)),
 	}, deliveryPeersFromSettings(settings)...)
 	endpoints := buildTestEndpointInputsForPeers(peers, writer.api.r.api, nil)

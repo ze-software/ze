@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -565,10 +566,10 @@ func (s *Server) deliverEventCapturedInInstance(ctx context.Context, emitter *pr
 		}
 		if stampedSender == "" {
 			compiled := s.DeliveryGraph().Compiled()
-			procs = filterReceiversByEngineReceive(compiled, busMsg, procs)
-			procs = filterReceiversByInboundTags(compiled, nsID, etID, payload, procs)
+			procs = busgraph.FilterReceiversByEngineReceive(compiled, busMsg, procs)
+			procs = busgraph.FilterReceiversByInboundTags(compiled, nsID, etID, payload, procs)
 		} else {
-			procs = filterReceiversByCompiledSender(s.DeliveryGraph().Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
+			procs = busgraph.FilterReceiversByCompiledSender(s.DeliveryGraph().Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
 		}
 	} else if g := s.DeliveryGraph(); stampedSender != "" && g.Compiled() != nil && g.Compiled().Filter(stampedSender) != nil && !g.PeerDeclaresSendInInstance(normInstance, peerAddress, nsID, etID) {
 		// Endpoint-emitted peer-scoped events (such as bgp:rpki from bgp-rpki
@@ -579,13 +580,13 @@ func (s *Server) deliverEventCapturedInInstance(ctx context.Context, emitter *pr
 		if capture != nil && slices.Contains(procs, emitter) {
 			return 0, eventAppliedSelfRefusal()
 		}
-		procs = filterReceiversByCompiledSender(g.Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
+		procs = busgraph.FilterReceiversByCompiledSender(g.Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
 	} else {
 		procs = s.PeerScopedProcsInInstance(normInstance, nsID, etID, dirID, peerAddress, "")
 		if stampedSender == "" {
-			procs = filterReceiversByInboundTags(s.DeliveryGraph().Compiled(), nsID, etID, payload, procs)
+			procs = busgraph.FilterReceiversByInboundTags(s.DeliveryGraph().Compiled(), nsID, etID, payload, procs)
 		} else {
-			procs = filterReceiversByCompiledSender(s.DeliveryGraph().Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
+			procs = busgraph.FilterReceiversByCompiledSender(s.DeliveryGraph().Compiled(), stampedSender, nsID, etID, dirID, payload, procs)
 		}
 	}
 	if capture != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -90,8 +91,8 @@ func testAllBGPReceiveDecls() []rpc.MessageReceiveDecl {
 	return receives
 }
 
-func testBusEndpointAll(name string) pluginserver.BusParticipantInput {
-	return pluginserver.BusParticipantInput{
+func testBusEndpointAll(name string) busgraph.BusParticipantInput {
+	return busgraph.BusParticipantInput{
 		Path:         plugin.EndpointPath(name),
 		EndpointName: name,
 		Sends:        testAllBGPSendDecls(),
@@ -367,7 +368,7 @@ func mergeTestBusBlocks(a, b plugin.BusBlock) plugin.BusBlock {
 
 func addTestPeerBusGrant(settings *PeerSettings, grant testPeerEndpointGrant) {
 	settings.Bus = mergeTestBusBlocks(settings.Bus, testBusBlockForGrants(grant))
-	settings.BusOrigin = pluginserver.BusOriginWritten
+	settings.BusOrigin = busgraph.BusOriginWritten
 }
 
 // collectTestEndpointsFromBus extracts every /bus/endpoint/<name> referenced in
@@ -397,12 +398,12 @@ func collectTestEndpointsFromBus(blk plugin.BusBlock, seen map[string]bool, out 
 }
 
 func buildTestEndpointInputsForPeers(
-	peers []pluginserver.DeliveryPeer,
+	peers []busgraph.DeliveryPeer,
 	srv *pluginserver.Server,
-	extra []pluginserver.BusParticipantInput,
-) []pluginserver.BusParticipantInput {
+	extra []busgraph.BusParticipantInput,
+) []busgraph.BusParticipantInput {
 	seen := make(map[string]bool)
-	out := make([]pluginserver.BusParticipantInput, 0, len(extra)+4)
+	out := make([]busgraph.BusParticipantInput, 0, len(extra)+4)
 
 	for i := range extra {
 		ep := &extra[i]
@@ -446,7 +447,7 @@ func buildTestEndpointInputsForPeers(
 }
 
 func mergeTestEndpointDecls(
-	base *pluginserver.BusParticipantInput,
+	base *busgraph.BusParticipantInput,
 	sends []rpc.MessageSendDecl,
 	receives []rpc.MessageReceiveDecl,
 ) {
@@ -474,7 +475,7 @@ func mergeTestEndpointDecls(
 
 // publishTestBusGraph compiles and publishes a DeliveryGraph for all peers in r
 // (plus any extraEndpoints). Works both with and without r.api.
-func publishTestBusGraph(t testing.TB, r *Reactor, extraEndpoints ...pluginserver.BusParticipantInput) *pluginserver.DeliveryGraph {
+func publishTestBusGraph(t testing.TB, r *Reactor, extraEndpoints ...busgraph.BusParticipantInput) *busgraph.DeliveryGraph {
 	t.Helper()
 	r.mu.RLock()
 	settings := make([]*PeerSettings, 0, len(r.peers))
@@ -491,7 +492,7 @@ func publishTestBusGraph(t testing.TB, r *Reactor, extraEndpoints ...pluginserve
 		r.mu.Unlock()
 		return r.api.DeliveryGraph()
 	}
-	g, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, peers, r.busConfig, endpoints)
+	g, err := busgraph.BuildDeliveryGraph(bgpevents.Namespace, peers, r.busConfig, endpoints)
 	require.NoError(t, err)
 	r.mu.Lock()
 	r.testBusEndpoints = endpoints
@@ -504,12 +505,12 @@ func publishTestBusGraph(t testing.TB, r *Reactor, extraEndpoints ...pluginserve
 // setTestPeerBus sets peer.settings.Bus and publishes the compiled
 // DeliveryGraph on peer.reactor (creating a minimal standalone Reactor if
 // peer.reactor is nil).
-func setTestPeerBus(t testing.TB, peer *Peer, block plugin.BusBlock, extraEndpoints ...pluginserver.BusParticipantInput) {
+func setTestPeerBus(t testing.TB, peer *Peer, block plugin.BusBlock, extraEndpoints ...busgraph.BusParticipantInput) {
 	t.Helper()
 	peer.mu.Lock()
 	peer.settings.Bus = block
 	if !block.IsEmpty() {
-		peer.settings.BusOrigin = pluginserver.BusOriginWritten
+		peer.settings.BusOrigin = busgraph.BusOriginWritten
 	}
 	r := peer.reactor
 	if r == nil {
@@ -532,11 +533,11 @@ func setTestPeerBus(t testing.TB, peer *Peer, block plugin.BusBlock, extraEndpoi
 	publishTestBusGraph(t, r, extraEndpoints...)
 }
 
-func setTestPeerBusPanic(peer *Peer, block plugin.BusBlock) *pluginserver.DeliveryGraph {
+func setTestPeerBusPanic(peer *Peer, block plugin.BusBlock) *busgraph.DeliveryGraph {
 	peer.mu.Lock()
 	peer.settings.Bus = block
 	if !block.IsEmpty() {
-		peer.settings.BusOrigin = pluginserver.BusOriginWritten
+		peer.settings.BusOrigin = busgraph.BusOriginWritten
 	}
 	r := peer.reactor
 	if r == nil {
@@ -545,7 +546,7 @@ func setTestPeerBusPanic(peer *Peer, block plugin.BusBlock) *pluginserver.Delive
 	}
 	peer.mu.Unlock()
 	peers := deliveryPeersFromSettings([]*PeerSettings{peer.settings})
-	g, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, peers, r.busConfig, buildTestEndpointInputsForPeers(peers, nil, nil))
+	g, err := busgraph.BuildDeliveryGraph(bgpevents.Namespace, peers, r.busConfig, buildTestEndpointInputsForPeers(peers, nil, nil))
 	if err != nil {
 		panic("BUG: build delivery graph for test peer: " + err.Error())
 	}
@@ -555,16 +556,16 @@ func setTestPeerBusPanic(peer *Peer, block plugin.BusBlock) *pluginserver.Delive
 
 // buildTestDisseminationGraph compiles a standalone DeliveryGraph for
 // dissemination unit tests from peers and auto-discovered endpoint inputs.
-func buildTestDisseminationGraph(t testing.TB, peers []pluginserver.DeliveryPeer) *pluginserver.DeliveryGraph {
+func buildTestDisseminationGraph(t testing.TB, peers []busgraph.DeliveryPeer) *busgraph.DeliveryGraph {
 	t.Helper()
 	endpoints := buildTestEndpointInputsForPeers(peers, nil, nil)
-	g, err := pluginserver.NewDisseminationGraph(bgpevents.Namespace, peers, plugin.BusConfig{}, endpoints)
+	g, err := busgraph.NewDisseminationGraph(bgpevents.Namespace, peers, plugin.BusConfig{}, endpoints)
 	require.NoError(t, err)
 	return g
 }
 
 // testDeliveryPeer builds a DeliveryPeer for unit tests from addr, name, and BusBlock.
-func testDeliveryPeer(addr, name string, block plugin.BusBlock) pluginserver.DeliveryPeer {
+func testDeliveryPeer(addr, name string, block plugin.BusBlock) busgraph.DeliveryPeer {
 	path := bgpSecondaryIPPrefix + addr
 	var secondary []string
 	if name != "" {
@@ -573,13 +574,13 @@ func testDeliveryPeer(addr, name string, block plugin.BusBlock) pluginserver.Del
 			secondary = []string{bgpSecondaryIPPrefix + addr}
 		}
 	}
-	return pluginserver.DeliveryPeer{
+	return busgraph.DeliveryPeer{
 		Addr:           addr,
 		Name:           name,
 		Path:           path,
 		SecondaryPaths: secondary,
 		Bus:            block,
-		BusOrigin:      pluginserver.BusOriginWritten,
+		BusOrigin:      busgraph.BusOriginWritten,
 		BusSource:      path + " > bus",
 	}
 }

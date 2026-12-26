@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
@@ -470,10 +471,10 @@ func TestUnheldRolesOverTheRealDeliverySet(t *testing.T) {
 
 	bothPath := "/" + graphNS + "/entry/both"
 	alonePath := "/" + graphNS + "/entry/alone"
-	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{
+	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{
 		{Addr: bothPeer, Name: "both", Path: bothPath},
 		{Addr: alonePeer, Name: "alone", Path: alonePath},
-	}, []BusParticipantInput{
+	}, []busgraph.BusParticipantInput{
 		{
 			Path:         plugin.EndpointPath(owner),
 			EndpointName: owner,
@@ -538,7 +539,7 @@ func TestUnheldRolesRespectsDeliveredClaimantAuthority(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			peerPath := "/" + graphNS + "/entry/p1"
-			ownerEP := BusParticipantInput{
+			ownerEP := busgraph.BusParticipantInput{
 				Path:         plugin.EndpointPath(owner),
 				EndpointName: owner,
 			}
@@ -554,16 +555,16 @@ func TestUnheldRolesRespectsDeliveredClaimantAuthority(t *testing.T) {
 					}
 				}
 			}
-			eps := []BusParticipantInput{ownerEP}
+			eps := []busgraph.BusParticipantInput{ownerEP}
 			if tc.secondWriter {
-				eps = append(eps, BusParticipantInput{
+				eps = append(eps, busgraph.BusParticipantInput{
 					Path:         plugin.EndpointPath(second),
 					EndpointName: second,
 					Receives:     []rpc.MessageReceiveDecl{{Message: graphMsg(graphState)}},
 					Sends:        []rpc.MessageSendDecl{{Message: graphMsg(graphUpdate)}},
 				})
 			}
-			require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{{Addr: peerAddr, Name: "p1", Path: peerPath}}, eps))
+			require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{{Addr: peerAddr, Name: "p1", Path: peerPath}}, eps))
 			procs := s.PeerScopedProcs(ns, stateET, events.DirUnspecified, peerAddr, "")
 			graph := s.DeliveryGraph()
 			unheld := s.UnheldRoles(procs, func(role string, proc *process.Process) bool {

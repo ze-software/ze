@@ -7,6 +7,7 @@ package server
 import (
 	"slices"
 
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
 )
@@ -110,8 +111,8 @@ func (s *Server) deliveryDisagreements(only *process.Process) []deliveryDisagree
 	// Reported after the edges, because it is a statement about the whole index
 	// rather than about one peer: the process is absent from every attach block
 	// the config holds.
-	for _, name := range s.subscriptions.declaredUnattached(g.ns, attached, only) {
-		if g.namespace != "" && name == g.namespace {
+	for _, name := range s.subscriptions.declaredUnattached(g.NamespaceID(), attached, only) {
+		if g.Namespace() != "" && name == g.Namespace() {
 			// The protocol host plugin (e.g. bgp) owns this namespace's
 			// participant nodes and is excluded from self-edges in
 			// collectBusEndpointInputs; its Stage 1 Receives apply to its
@@ -126,19 +127,19 @@ func (s *Server) deliveryDisagreements(only *process.Process) []deliveryDisagree
 // edgeDisagreements judges one participant-to-endpoint edge, in both
 // directions: a type the compiled filter grants that the plugin never declared,
 // and a type the plugin declared that the compiled filter does not grant.
-func (s *Server) edgeDisagreements(g *DeliveryGraph, peer PeerEdges, edges ProcessEdges, proc *process.Process) []deliveryDisagreement {
+func (s *Server) edgeDisagreements(g *busgraph.DeliveryGraph, peer busgraph.PeerEdges, edges busgraph.ProcessEdges, proc *process.Process) []deliveryDisagreement {
 	var out []deliveryDisagreement
 	granted := make([]events.EventTypeID, 0, len(edges.Receive))
 
 	for _, token := range edges.Receive {
-		eventType, dir, ok := events.SplitTypeToken(g.namespace, token)
+		eventType, dir, ok := events.SplitTypeToken(g.Namespace(), token)
 		if !ok {
 			continue // the index already names an unresolvable token, in Unresolved
 		}
 		etID := events.LookupEventTypeID(eventType)
 		granted = append(granted, etID)
 
-		declared, declaredDir := s.subscriptions.declaredDirection(proc, g.ns, etID, peer.Peer, peer.Name)
+		declared, declaredDir := s.subscriptions.declaredDirection(proc, g.NamespaceID(), etID, peer.Peer, peer.Name)
 		if !declared {
 			out = append(out, deliveryDisagreement{
 				peer: peer.Peer, process: edges.Process,
@@ -157,11 +158,11 @@ func (s *Server) edgeDisagreements(g *DeliveryGraph, peer PeerEdges, edges Proce
 		}
 	}
 
-	for _, etID := range s.subscriptions.declaredTypes(proc, g.ns, peer.Peer, peer.Name) {
+	for _, etID := range s.subscriptions.declaredTypes(proc, g.NamespaceID(), peer.Peer, peer.Name) {
 		if slices.Contains(granted, etID) {
 			continue
 		}
-		if !g.PeerDeclaresSendInInstance(peer.NetworkInstance, peer.Peer, g.ns, etID) {
+		if !g.PeerDeclaresSendInInstance(peer.NetworkInstance, peer.Peer, g.NamespaceID(), etID) {
 			continue
 		}
 		out = append(out, deliveryDisagreement{

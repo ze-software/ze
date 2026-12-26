@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -138,7 +139,7 @@ func TestOpenObserversReceiveRemovalWithoutFilterBindings(t *testing.T) {
 	}
 	peer := &plugin.PeerInfo{Name: "roleless", Address: netip.MustParseAddr("192.0.2.1"),
 		PeerAS: rpc.RemoteASOf(65001), SessionGeneration: 9}
-	srv.UpdateDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{{
+	srv.UpdateDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{{
 		Addr:           peer.AddrStr(),
 		Name:           peer.Name,
 		Path:           "/bgp/peer/" + peer.Name,
@@ -175,7 +176,7 @@ func TestOpenObserversReceiveRemovalWithoutFilterBindings(t *testing.T) {
 			plugins[2].Name: {Receive: plugin.BusDirectionBlock{AllowPresent: true, AllowNone: true}},
 		},
 	})
-	srv.UpdateDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{{
+	srv.UpdateDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{{
 		Addr:           peer.AddrStr(),
 		Name:           peer.Name,
 		Path:           "/bgp/peer/" + peer.Name,

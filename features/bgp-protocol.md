@@ -25,7 +25,7 @@ For ordinary BGP transit, attach the same `bgp-rib` process to the source and
 destination peers. Ze advertises the selected learned route to each destination
 whose export policy accepts it. On a new session or a route refresh, Ze sends
 the current exportable selection. [Ordinary transit configuration](../docs/guide/route-reflection.md#without-route-reflection)
-<!-- source: internal/component/plugin/server/dissemination_validate.go -- ValidateDisseminationBindings -->
+<!-- source: internal/component/plugin/busgraph/dissemination_validate.go -- ValidateDisseminationBindings -->
 <!-- source: internal/component/bgp/plugins/rib/rib_ordinary_destination.go -- updateSelectedDestination -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- requestRefresh -->
 <!-- source: internal/component/bgp/filterapi/export_kind.go -- UnconfiguredExportAccepts -->

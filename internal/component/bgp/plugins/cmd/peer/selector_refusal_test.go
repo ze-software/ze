@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
@@ -240,7 +241,7 @@ func TestShowBgpUnmatchedSelectorListsOnlyGrantedPeers(t *testing.T) {
 			peer(otherIP, 179, "other", 65010),
 		},
 	}
-	liveDelivery := []pluginserver.DeliveryPeer{
+	liveDelivery := []busgraph.DeliveryPeer{
 		{Addr: sharedIP.String(), Name: "edge-a", Path: "/bgp/peer/edge-a"},
 		{Addr: sharedIP.String(), Name: "edge-b", Path: "/bgp/peer/edge-b"},
 		{Addr: otherIP.String(), Name: "other", Path: "/bgp/peer/other"},

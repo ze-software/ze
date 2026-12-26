@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -134,7 +135,7 @@ func publishFilterPeer(t *testing.T, s *Server, name, addr string, revoke bool) 
 	s.SetBusConfig(plugin.BusConfig{Endpoints: map[string]plugin.BusBlock{
 		name: {Send: to, Receive: plugin.BusDirectionBlock{AllowPresent: true, AllowNone: true}},
 	}})
-	require.NoError(t, s.SetDeliveryGraph(graphNS, []DeliveryPeer{
+	require.NoError(t, s.SetDeliveryGraph(graphNS, []busgraph.DeliveryPeer{
 		{Path: filterPeerPath, Name: "granted", Addr: addr},
 		{Path: "/" + graphNS + "/entry/other", Name: "other", Addr: "192.0.2.2"},
 	}))
@@ -262,7 +263,7 @@ func TestParticipantFilterParticipantHostHasNoProjection(t *testing.T) {
 		require.NoError(t, <-configured)
 
 		// The host's own configure publishes the first graph of its namespace.
-		require.NoError(t, s.SetDeliveryGraph(graphNS, []DeliveryPeer{
+		require.NoError(t, s.SetDeliveryGraph(graphNS, []busgraph.DeliveryPeer{
 			{Path: filterPeerPath, Name: "granted", Addr: "192.0.2.1"},
 		}))
 		require.Nil(t, s.DeliveryGraph().Stage2FilterFor(graphNS))
@@ -317,7 +318,7 @@ func TestParticipantFilterExternalParticipantHostHasNoProjection(t *testing.T) {
 		require.NoError(t, <-configured)
 
 		// The host's own configure publishes the first graph of its namespace.
-		require.NoError(t, s.SetDeliveryGraph(graphNS, []DeliveryPeer{
+		require.NoError(t, s.SetDeliveryGraph(graphNS, []busgraph.DeliveryPeer{
 			{Path: filterPeerPath, Name: "granted", Addr: "192.0.2.1"},
 		}))
 		require.Nil(t, s.DeliveryGraph().Stage2FilterFor(graphNS))
@@ -373,17 +374,17 @@ func TestParticipantHostReceptionWaitsForItsFirstPublication(t *testing.T) {
 	require.Empty(t, s.DeliveryGraph().namespace)
 	before := s.DeliveryGraph().Compiled().Filter(receiverPath)
 	require.NotNil(t, before, "the receiver must be compiled as an endpoint")
-	require.True(t, slices.ContainsFunc(before.DormantReceptions, func(r BusDormantReception) bool {
+	require.True(t, slices.ContainsFunc(before.DormantReceptions, func(r busgraph.BusDormantReception) bool {
 		return r.Message == msg && r.Reason == "no sender registered for message"
 	}), "before the host publishes, its participants are absent: %+v", before.DormantReceptions)
 
-	require.NoError(t, s.SetDeliveryGraph(graphNS, []DeliveryPeer{
+	require.NoError(t, s.SetDeliveryGraph(graphNS, []busgraph.DeliveryPeer{
 		{Path: filterPeerPath, Name: "granted", Addr: "192.0.2.1"},
 	}))
 	after := s.DeliveryGraph().Compiled()
 	require.NotNil(t, after.Filter(receiverPath), "the receiver must stay compiled as an endpoint")
 	require.Empty(t, after.Filter(receiverPath).DormantReceptions)
-	require.True(t, slices.ContainsFunc(after.Edges(), func(e BusCompiledEdge) bool {
+	require.True(t, slices.ContainsFunc(after.Edges(), func(e busgraph.BusCompiledEdge) bool {
 		return e.SenderPath == filterPeerPath && e.ReceiverPath == receiverPath && e.Message == msg
 	}), "the published participant must serve the reception: %+v", after.Edges())
 }

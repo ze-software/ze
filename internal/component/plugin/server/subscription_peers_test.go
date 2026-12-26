@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -240,8 +241,8 @@ func TestSubscriptionPeerSelectorsRejectedNamespace(t *testing.T) {
 
 // subscriptionPeerGrants grants both UPDATE directions and received state to
 // three peers. The fourth excludes delivery via send > to none.
-func subscriptionPeerGrants(name string) ([]DeliveryPeer, []BusParticipantInput) {
-	peers := []DeliveryPeer{
+func subscriptionPeerGrants(name string) ([]busgraph.DeliveryPeer, []busgraph.BusParticipantInput) {
+	peers := []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.2", Name: "first", Path: "/" + graphNS + "/entry/first"},
 		{Addr: "192.0.2.3", Name: "second", Path: "/" + graphNS + "/entry/second"},
 		{Addr: "192.0.2.4", Name: "third", Path: "/" + graphNS + "/entry/third"},
@@ -254,7 +255,7 @@ func subscriptionPeerGrants(name string) ([]DeliveryPeer, []BusParticipantInput)
 			},
 		},
 	}
-	eps := []BusParticipantInput{{
+	eps := []busgraph.BusParticipantInput{{
 		Path:         plugin.EndpointPath(name),
 		EndpointName: name,
 		Receives: []rpc.MessageReceiveDecl{

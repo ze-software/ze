@@ -5073,7 +5073,7 @@ Cross-component coupling follows a strict hierarchy:
 | ai | command, plugin, plugin/server (always-on zero-Fantasy seam; default-on `ze_ai` gate `internal/component/ai/runner` imports `ai` and `charm.land/fantasy`) |
 | api | aaa, audit, command, config, config/confirm, config/loginservice, config/yang, plugin |
 | authz | aaa, config/yang (schema registration) |
-| bgp | config, plugin (no cli, ssh, web, iface) |
+| bgp | config, plugin, plugin/busgraph (no cli, ssh, web, iface) |
 | cli | audit, command, config, plugin/server |
 | cmd (protocol-agnostic) | audit, config/yang, plugin, plugin/server |
 | config | config/loginservice, plugin, plugin/registry, command |
@@ -5086,7 +5086,8 @@ Cross-component coupling follows a strict hierarchy:
 | lg | aaa, aaa/httpsession, audit, config, config/loginservice, config/yang, pki, plugin, plugin/registry |
 | mcp | audit, config/loginservice |
 | mtu | command, config/yang (the two YANG modules register), iface (dispatch calls only), plugin, plugin/server (CLI RPC), sysctl (`Read`), ike/crypto and ike/ipsec (untagged leaves, for the transform ids); reads live tunnels through the `internal/core/ipsecinventory` leaf, probes through `internal/core/probe`, asks a live SA to confirm a figure through the `internal/core/ikeprobe` leaf, and never imports `ike/engine` |
-| plugin/server | aaa, audit |
+| plugin/busgraph | plugin, plugin/process, plugin/registry |
+| plugin/server | aaa, audit, plugin/busgraph |
 | ppp | none (leaf: PPP/LCP/NCP state machines; only `internal/core/textbuf` outside stdlib) |
 | pppoe | config/yang, plugin/server (CLI RPCs), ppp (Driver, DevPPPSetup), iface |
 | radius | aaa (backend registration), config, config/yang, plugin/registry (the metrics hook in `radius/metrics.go`) |

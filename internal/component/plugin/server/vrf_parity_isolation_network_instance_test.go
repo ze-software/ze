@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -376,7 +377,7 @@ func TestOverlappingPeerIsolationAcrossVRFs(t *testing.T) {
 	s.procManager.Store(pm)
 	s.capInjector = plugin.NewCapabilityInjector()
 
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{Addr: testOverlapPeerIP, Name: "ce-def", Path: "/" + graphNS + "/peer/ce-def"},
 		{Addr: testOverlapPeerIP, Name: "ce-red", Path: "/network/instance/red/" + graphNS + "/peer/ce-red"},
 	}

@@ -24,7 +24,7 @@ topic: Plugins
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container bus, grouping participant-bus -->
 <!-- source: internal/component/plugin/types.go -- PluginConfig.CompiledIdentity, PluginConfig.RunsSeparateProcess -->
-<!-- source: internal/component/plugin/server/bus_filter.go -- CompileBus, CompiledBus.ResolveAuthenticatedSender -->
+<!-- source: internal/component/plugin/busgraph/bus_filter.go -- CompileBus, CompiledBus.ResolveAuthenticatedSender -->
 <!-- source: internal/component/plugin/server/bus_op_gate.go -- checkEngineOpBusSend, checkEngineOpBusSendCLI -->
 <!-- source: internal/component/authz/authz.go -- Store.authorize, authorizePluginIdentity -->
 <!-- source: internal/component/plugin/server/dispatch_state.go -- stateInput -->

@@ -11,8 +11,8 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/events"
@@ -204,7 +204,7 @@ func requireReplayStoreFed(
 
 // busListCut is one list that keeps a message of a peer from an endpoint.
 type busListCut struct {
-	origin    pluginserver.BusRuleOrigin
+	origin    busgraph.BusRuleOrigin
 	fallback  string // The block to edit when the rule records no source.
 	direction string
 	list      string
@@ -279,7 +279,7 @@ func (c *busListCut) memberDeactivated(tree *config.Tree, block []string) bool {
 // feedCuts returns the lists that keep msg of peerPath from endpoint. Each list
 // is judged by what it holds: a peer whose own list names the endpoint is not at
 // fault when the endpoint's list omits the peer.
-func feedCuts(compiled *pluginserver.CompiledBus, peerPath, endpoint, endpointPath, msg string) []busListCut {
+func feedCuts(compiled *busgraph.CompiledBus, peerPath, endpoint, endpointPath, msg string) []busListCut {
 	var cuts []busListCut
 	if filter := compiled.Filter(peerPath); filter != nil {
 		if rule := filter.SendRules[msg]; rule != nil {

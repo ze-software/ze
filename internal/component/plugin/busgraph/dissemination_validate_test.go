@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/architecture.md -- complete compiled-bus dissemination validation.
-package server
+package busgraph
 
 import (
 	"testing"
@@ -139,7 +139,7 @@ func TestDisseminationExactDestinationPreservesSources(t *testing.T) {
 	require.NoError(t, err)
 
 	exact := DeliveryPeer{Addr: "destination", Name: "dst", Path: "/" + disseminationTestNamespace + "/entry/dst"}
-	inputs := cloneDeliveryPeers(graph.disseminationPeers)
+	inputs := CloneDeliveryPeers(graph.disseminationPeers)
 	for i := range inputs {
 		inputs[i].Addr = string(rune('a' + i))
 	}

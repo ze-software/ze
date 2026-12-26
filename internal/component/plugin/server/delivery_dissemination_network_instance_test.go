@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/networkinstance"
@@ -45,7 +46,7 @@ func TestDeliveryGraphAndDisseminationOverlappingIP(t *testing.T) {
 		redPeerPath := "/network/instance/red/" + graphNS + "/peer/ce-red"
 		redGroupPeerPath := "/network/instance/red/" + graphNS + "/group/g-red/peer/ce-g"
 
-		peers := []DeliveryPeer{
+		peers := []busgraph.DeliveryPeer{
 			{
 				Addr: testOverlapPeerIP,
 				Name: "ce-def",
@@ -82,7 +83,7 @@ func TestDeliveryGraphAndDisseminationOverlappingIP(t *testing.T) {
 			},
 		}
 
-		endpoints := []BusParticipantInput{
+		endpoints := []busgraph.BusParticipantInput{
 			{
 				Path:         plugin.EndpointPath("def-watcher"),
 				EndpointName: "def-watcher",
@@ -115,7 +116,7 @@ func TestDeliveryGraphAndDisseminationOverlappingIP(t *testing.T) {
 			},
 		}
 
-		g, err := BuildDeliveryGraph(graphNS, peers, plugin.BusConfig{}, endpoints)
+		g, err := busgraph.BuildDeliveryGraph(graphNS, peers, plugin.BusConfig{}, endpoints)
 		require.NoError(t, err)
 		assert.Equal(t, 4, g.Len())
 
@@ -143,7 +144,7 @@ func TestDeliveryGraphAndDisseminationOverlappingIP(t *testing.T) {
 		// Inspect preserves default empty NetworkInstance and reports "red" on VRF peers.
 		inspected := g.Inspect()
 		require.Len(t, inspected, 4)
-		byPath := make(map[string]PeerEdges, len(inspected))
+		byPath := make(map[string]busgraph.PeerEdges, len(inspected))
 		for _, pe := range inspected {
 			byPath[pe.Path] = pe
 		}
@@ -176,7 +177,7 @@ func TestDeliveryGraphAndDisseminationOverlappingIP(t *testing.T) {
 		// Source exists ONLY in red (not in default). Both default and red have
 		// destination peers at overlapping IP 192.0.2.2 receiving destination
 		// grants from the single-name process "bgp-rib".
-		peers := []DeliveryPeer{
+		peers := []busgraph.DeliveryPeer{
 			{
 				Addr: testOverlapPeerIP,
 				Name: "dst-def",
@@ -206,14 +207,14 @@ func TestDeliveryGraphAndDisseminationOverlappingIP(t *testing.T) {
 			},
 		}
 
-		endpoints := []BusParticipantInput{
+		endpoints := []busgraph.BusParticipantInput{
 			disseminationEndpointInput("bgp-rib", plugin.BusBlock{}),
 		}
 
-		g, err := BuildDeliveryGraph(disseminationTestNamespace, peers, plugin.BusConfig{}, endpoints)
+		g, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, peers, plugin.BusConfig{}, endpoints)
 		require.NoError(t, err)
 
-		procs := []DisseminationProcess{disseminationTestProcess("bgp-rib", false)}
+		procs := []busgraph.DisseminationProcess{disseminationTestProcess("bgp-rib", false)}
 
 		// In VRF red, src-red supplies SourceReceive -> bgp-rib owns dst-red.
 		redOwner, err := g.ResolveDisseminationOwnerInInstance(testVRFRed, testOverlapPeerIP, disseminationTestRole, procs)
@@ -234,7 +235,7 @@ func TestDeliveryGraphAndDisseminationOverlappingIP(t *testing.T) {
 		// Add a source in default and verify single-compile-per-generation roleGraph
 		// serves both default and red peers from one cached entry.
 		defSrcPath := "/" + disseminationTestNamespace + "/peer/src-def"
-		peersWithDefSrc := append(cloneDeliveryPeers(peers), DeliveryPeer{
+		peersWithDefSrc := append(busgraph.CloneDeliveryPeers(peers), busgraph.DeliveryPeer{
 			Addr: "192.0.2.11",
 			Name: "src-def",
 			Path: defSrcPath,

@@ -4,7 +4,7 @@
 // Related: ../bus_path.go -- short bus path syntax and segment prefix matching
 // Related: ../bus_config.go -- parsed BusBlock AST and equality helpers
 
-package server
+package busgraph
 
 import (
 	"maps"
@@ -33,7 +33,8 @@ const (
 	busLabelMsg             = "message "
 	busLabelTag             = "tag "
 	busParticipantSrcPrefix = "bus > participant "
-	busCLIPrefix            = events.NamespaceCLI + ":"
+	// CLIPrefix is the canonical bus message prefix for CLI commands.
+	CLIPrefix = events.NamespaceCLI + ":"
 )
 
 // BusEdgeOrigin states why a compiled filter rule or delivery edge exists.
@@ -66,7 +67,7 @@ func (o BusEdgeOrigin) String() string {
 	case BusOriginDormant:
 		return "dormant"
 	default:
-		panic("BUG: server: invalid BusEdgeOrigin value")
+		panic("BUG: busgraph: invalid BusEdgeOrigin value")
 	}
 }
 
@@ -104,7 +105,7 @@ func (r BusSendRefusalReason) String() string {
 	case SendRefusedOutboundTag:
 		return "outbound-tag"
 	default:
-		panic("BUG: server: invalid BusSendRefusalReason value")
+		panic("BUG: busgraph: invalid BusSendRefusalReason value")
 	}
 }
 
@@ -421,11 +422,17 @@ func CompileBus(interner *TagInterner, participants []BusParticipantInput) (*Com
 	return compileBus(interner, participants, nil)
 }
 
-// compileBusCalls counts compileBus runs. Only this package's tests read it,
-// to prove which callers share a compile rather than run their own.
+// compileBusCalls counts compileBus runs. Tests read CompileBusCalls to prove
+// which callers share a compile rather than run their own.
 var compileBusCalls atomic.Uint64
 
-func compileBus(interner *TagInterner, participants []BusParticipantInput, held []busTagSource) (*CompiledBus, error) {
+// CompileBusCalls returns the cumulative number of CompileBus runs in this
+// process. Intended for test assertions verifying shared role-graph caching.
+func CompileBusCalls() uint64 {
+	return compileBusCalls.Load()
+}
+
+func compileBus(interner *TagInterner, participants []BusParticipantInput, held []BusTagSource) (*CompiledBus, error) {
 	compileBusCalls.Add(1)
 	if interner == nil {
 		interner = NewTagInterner()
@@ -800,7 +807,7 @@ func (b *CompiledBus) lookupSendEntry(senderIdx uint32, message string) *compile
 	if entry, ok := b.sendIndex[busSendKey{senderIdx: senderIdx, message: message}]; ok {
 		return entry
 	}
-	if !strings.HasPrefix(message, busCLIPrefix) {
+	if !strings.HasPrefix(message, CLIPrefix) {
 		return nil
 	}
 	cliEntries := b.cliSends[senderIdx]
@@ -879,14 +886,14 @@ type resolvedTagSet struct {
 	origins map[string]BusRuleOrigin
 }
 
-// busTagSource carries a declaration's tag vocabulary only. Its path gives
+// BusTagSource carries a declaration's tag vocabulary only. Its Path gives
 // held and live declarations the same ordering as the final participant list.
-type busTagSource struct {
-	path  string
-	sends []rpc.MessageSendDecl
+type BusTagSource struct {
+	Path  string
+	Sends []rpc.MessageSendDecl
 }
 
-func buildMessageTagCatalog(participants []BusParticipantInput, held []busTagSource) (map[string]map[string][]string, map[string]bool) {
+func buildMessageTagCatalog(participants []BusParticipantInput, held []BusTagSource) (map[string]map[string][]string, map[string]bool) {
 	tagDefs := make(map[string]map[string][]string)
 	hasSender := make(map[string]bool)
 	// Engine-emitted lifecycle signals have no participant SendDecl, yet are
@@ -919,10 +926,10 @@ func buildMessageTagCatalog(participants []BusParticipantInput, held []busTagSou
 	}
 	// Both lists are read in canonical path order. Held schemas can fill
 	// the tag catalog but never enter the sender set or the graph.
-	slices.SortFunc(held, func(a, b busTagSource) int { return strings.Compare(a.path, b.path) })
+	slices.SortFunc(held, func(a, b BusTagSource) int { return strings.Compare(a.Path, b.Path) })
 	for i := range participants {
-		for len(held) > 0 && held[0].path < participants[i].Path {
-			addTags(held[0].sends)
+		for len(held) > 0 && held[0].Path < participants[i].Path {
+			addTags(held[0].Sends)
 			held = held[1:]
 		}
 		sends := participants[i].Sends
@@ -932,7 +939,7 @@ func buildMessageTagCatalog(participants []BusParticipantInput, held []busTagSou
 		addTags(sends)
 	}
 	for _, source := range held {
-		addTags(source.sends)
+		addTags(source.Sends)
 	}
 	return tagDefs, hasSender
 }
@@ -1329,7 +1336,7 @@ func compileParticipantFilter(
 	filter := &CompiledParticipantFilter{
 		Path:             p.Path,
 		EndpointName:     p.EndpointName,
-		NetworkInstance:  normalizePeerInstance(p.NetworkInstance),
+		NetworkInstance:  NormalizePeerInstance(p.NetworkInstance),
 		OwnerEndpoint:    ownerEP,
 		SecondaryPaths:   slices.Clone(p.SecondaryPaths),
 		ParentPath:       p.ParentPath,
@@ -1399,7 +1406,7 @@ func compileParticipantFilter(
 		allowed := sendMessageAdmitted(msg, sendAllow)
 		if allowed {
 			allowedSends = append(allowedSends, msg)
-			if suffix, ok := strings.CutPrefix(msg, busCLIPrefix); ok {
+			if suffix, ok := strings.CutPrefix(msg, CLIPrefix); ok {
 				allowedCLI = append(allowedCLI, suffix)
 			}
 		}
@@ -1438,13 +1445,13 @@ func compileParticipantFilter(
 	// record the allowed sub-prefixes in AllowedSendMessages and AllowedCLIPrefixes.
 	if sendAllow.present && !sendAllow.none {
 		for _, entry := range sendAllow.allowed {
-			if !strings.HasPrefix(entry, busCLIPrefix) {
+			if !strings.HasPrefix(entry, CLIPrefix) {
 				continue
 			}
 			if !slices.Contains(allowedSends, entry) {
 				allowedSends = append(allowedSends, entry)
 			}
-			trimmed := strings.TrimPrefix(entry, busCLIPrefix)
+			trimmed := strings.TrimPrefix(entry, CLIPrefix)
 			if !slices.Contains(allowedCLI, trimmed) {
 				allowedCLI = append(allowedCLI, trimmed)
 			}
@@ -1760,11 +1767,11 @@ func messageDeclaredInDirection(msg string, declared []string, isSend bool) bool
 	if !isSend {
 		return false
 	}
-	if !strings.HasPrefix(msg, busCLIPrefix) {
+	if !strings.HasPrefix(msg, CLIPrefix) {
 		return false
 	}
 	for _, decl := range declared {
-		if strings.HasPrefix(decl, busCLIPrefix) && cliPrefixMatches(decl, msg) {
+		if strings.HasPrefix(decl, CLIPrefix) && cliPrefixMatches(decl, msg) {
 			return true
 		}
 	}
@@ -1781,11 +1788,11 @@ func sendMessageAdmitted(msg string, allow resolvedAllowSet) bool {
 	if slices.Contains(allow.allowed, msg) {
 		return true
 	}
-	if !strings.HasPrefix(msg, busCLIPrefix) {
+	if !strings.HasPrefix(msg, CLIPrefix) {
 		return false
 	}
 	for _, entry := range allow.allowed {
-		if strings.HasPrefix(entry, busCLIPrefix) && cliPrefixMatches(entry, msg) {
+		if strings.HasPrefix(entry, CLIPrefix) && cliPrefixMatches(entry, msg) {
 			return true
 		}
 	}
@@ -2053,7 +2060,7 @@ func compileDeliveryAndSendIndices(
 
 		for _, msg := range slices.Sorted(maps.Keys(s.sendRules)) {
 			sendRule := s.sendRules[msg]
-			isCLI := strings.HasPrefix(msg, busCLIPrefix)
+			isCLI := strings.HasPrefix(msg, CLIPrefix)
 			entry := &compiledSendEntry{
 				status:       SendAllowed,
 				isCLI:        isCLI,
@@ -2208,7 +2215,7 @@ func compileDeliveryAndSendIndices(
 		// cli: prefix (e.g. declared "cli:show route", allow ["cli:show route detail"]).
 		if s.sendAllow.present && !s.sendAllow.none {
 			for _, allowedMsg := range s.sendAllow.allowed {
-				if !strings.HasPrefix(allowedMsg, busCLIPrefix) {
+				if !strings.HasPrefix(allowedMsg, CLIPrefix) {
 					continue
 				}
 				if _, exists := bus.sendIndex[busSendKey{senderIdx: s.idx, message: allowedMsg}]; exists {
@@ -2217,7 +2224,7 @@ func compileDeliveryAndSendIndices(
 				// Find the covering declared cli: prefix to copy its destination set.
 				var baseRule *BusCompiledSendRule
 				for declMsg, r := range s.sendRules {
-					if strings.HasPrefix(declMsg, busCLIPrefix) && cliPrefixMatches(declMsg, allowedMsg) {
+					if strings.HasPrefix(declMsg, CLIPrefix) && cliPrefixMatches(declMsg, allowedMsg) {
 						baseRule = r
 						break
 					}

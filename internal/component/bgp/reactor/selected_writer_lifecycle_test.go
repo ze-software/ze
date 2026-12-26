@@ -13,7 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -36,7 +36,7 @@ func TestSelectedWriterBlockedDestinationDoesNotBlockSibling(t *testing.T) {
 	f.api.r.peers[other.Settings().PeerKey()] = other
 	f.api.r.fwdPool.registerOutgoingPool(fwdKey{peerAddr: other.Settings().PeerKey()}, 4096)
 	destinationBus := testBusSelectedDest(selectedWriterProcess)
-	f.api.r.api.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+	f.api.r.api.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", testBusSourceLease(selectedWriterProcess)),
 		testDeliveryPeer("192.0.2.80", "", destinationBus),
 		testDeliveryPeer("192.0.2.81", "", destinationBus),

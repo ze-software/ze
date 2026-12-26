@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
@@ -57,16 +58,16 @@ func disseminationTestReceives() []rpc.MessageReceiveDecl {
 	}
 }
 
-func disseminationTestProcess(name string, explicit bool) DisseminationProcess {
-	process := DisseminationProcess{Name: name, Declarations: []rpc.DisseminationDecl{disseminationTestDeclaration()}}
+func disseminationTestProcess(name string, explicit bool) busgraph.DisseminationProcess {
+	process := busgraph.DisseminationProcess{Name: name, Declarations: []rpc.DisseminationDecl{disseminationTestDeclaration()}}
 	if explicit {
 		process.Claims = []string{disseminationTestRole}
 	}
 	return process
 }
 
-func disseminationEndpointInput(name string, block plugin.BusBlock) BusParticipantInput {
-	return BusParticipantInput{
+func disseminationEndpointInput(name string, block plugin.BusBlock) busgraph.BusParticipantInput {
+	return busgraph.BusParticipantInput{
 		Path:         plugin.EndpointPath(name),
 		EndpointName: name,
 		Sends:        disseminationTestSends(),
@@ -84,11 +85,11 @@ func disseminationEndpointInput(name string, block plugin.BusBlock) BusParticipa
 func TestDisseminationOwnerUsesSameInstance(t *testing.T) {
 	p1 := "/" + disseminationTestNamespace + "/entry/p1"
 	p2 := "/" + disseminationTestNamespace + "/entry/p2"
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "p1", Path: p1},
 		{Addr: "192.0.2.2", Name: "p2", Path: p2},
 	}
-	processes := []DisseminationProcess{disseminationTestProcess("one", false), disseminationTestProcess("two", false)}
+	processes := []busgraph.DisseminationProcess{disseminationTestProcess("one", false), disseminationTestProcess("two", false)}
 
 	// Endpoint "one" only receives from p1; endpoint "two" only interacts with p2.
 	epOne := disseminationEndpointInput("one", plugin.BusBlock{
@@ -104,7 +105,7 @@ func TestDisseminationOwnerUsesSameInstance(t *testing.T) {
 		disseminationMsg("update"): {Tags: map[string][]string{events.TagDirection: {events.DirectionSent}}},
 	}
 
-	graph, err := BuildDeliveryGraph(disseminationTestNamespace, peers, plugin.BusConfig{}, []BusParticipantInput{epOne, epTwo})
+	graph, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, peers, plugin.BusConfig{}, []busgraph.BusParticipantInput{epOne, epTwo})
 	require.NoError(t, err)
 	owner, err := graph.ResolveDisseminationOwner("192.0.2.2", disseminationTestRole, processes)
 	require.NoError(t, err)
@@ -113,7 +114,7 @@ func TestDisseminationOwnerUsesSameInstance(t *testing.T) {
 	// Now let endpoint "two" receive from both p1 and p2 (complete source on p1, destination on p2).
 	epTwo.OwnBlock.Receive.Targets = []string{p1, p2}
 	epTwo.OwnBlock.Receive.Messages = nil
-	graph, err = BuildDeliveryGraph(disseminationTestNamespace, peers, plugin.BusConfig{}, []BusParticipantInput{epOne, epTwo})
+	graph, err = busgraph.BuildDeliveryGraph(disseminationTestNamespace, peers, plugin.BusConfig{}, []busgraph.BusParticipantInput{epOne, epTwo})
 	require.NoError(t, err)
 	owner, err = graph.ResolveDisseminationOwner("192.0.2.2", disseminationTestRole, processes)
 	require.NoError(t, err)
@@ -150,12 +151,12 @@ func TestDisseminationOwnerRequiresCompleteGrants(t *testing.T) {
 				ep.OwnBlock.Send.AllowPresent = true
 				ep.OwnBlock.Send.Allow = []string{disseminationMsg("raw")}
 			}
-			graph, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+			graph, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 				{Addr: "192.0.2.1", Name: "p1", Path: p1},
 				{Addr: "192.0.2.2", Name: "p2", Path: p2},
-			}, plugin.BusConfig{}, []BusParticipantInput{ep})
+			}, plugin.BusConfig{}, []busgraph.BusParticipantInput{ep})
 			require.NoError(t, err)
-			owner, err := graph.ResolveDisseminationOwner("192.0.2.2", disseminationTestRole, []DisseminationProcess{disseminationTestProcess("ordinary", false)})
+			owner, err := graph.ResolveDisseminationOwner("192.0.2.2", disseminationTestRole, []busgraph.DisseminationProcess{disseminationTestProcess("ordinary", false)})
 			require.NoError(t, err)
 			require.Equal(t, defect == "none", owner.IsSet())
 		})
@@ -171,18 +172,18 @@ func TestDisseminationOwnerScopesExplicitClaim(t *testing.T) {
 	p1 := "/" + disseminationTestNamespace + "/entry/p1"
 	p2 := "/" + disseminationTestNamespace + "/entry/p2"
 	p3 := "/" + disseminationTestNamespace + "/entry/p3"
-	graph, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+	graph, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "p1", Path: p1},
 		{Addr: "192.0.2.2", Name: "p2", Path: p2},
 		{Addr: "192.0.2.3", Name: "p3", Path: p3},
-	}, plugin.BusConfig{}, []BusParticipantInput{
+	}, plugin.BusConfig{}, []busgraph.BusParticipantInput{
 		disseminationEndpointInput("ordinary", plugin.BusBlock{}),
 		disseminationEndpointInput("role-alias", plugin.BusBlock{
 			Send: plugin.BusDirectionBlock{TargetsPresent: true, Targets: []string{p2}},
 		}),
 	})
 	require.NoError(t, err)
-	processes := []DisseminationProcess{disseminationTestProcess("ordinary", false), disseminationTestProcess("role-alias", true)}
+	processes := []busgraph.DisseminationProcess{disseminationTestProcess("ordinary", false), disseminationTestProcess("role-alias", true)}
 	role, err := graph.ResolveDisseminationOwner("192.0.2.2", disseminationTestRole, processes)
 	require.NoError(t, err)
 	require.Equal(t, "role-alias", role.Name())
@@ -199,15 +200,15 @@ func TestDisseminationOwnerScopesExplicitClaim(t *testing.T) {
 // VALIDATES: ambiguous explicit claimants are refused naming peer and both endpoints.
 // PREVENTS: order-dependent silent winner selection.
 func TestDisseminationOwnerRefusesAmbiguousClaim(t *testing.T) {
-	graph, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+	graph, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "source", Path: "/" + disseminationTestNamespace + "/entry/source"},
 		{Addr: "192.0.2.2", Name: "destination", Path: "/" + disseminationTestNamespace + "/entry/destination"},
-	}, plugin.BusConfig{}, []BusParticipantInput{
+	}, plugin.BusConfig{}, []busgraph.BusParticipantInput{
 		disseminationEndpointInput("left", plugin.BusBlock{}),
 		disseminationEndpointInput("right", plugin.BusBlock{}),
 	})
 	require.NoError(t, err)
-	owner, err := graph.ResolveDisseminationOwner("192.0.2.2", disseminationTestRole, []DisseminationProcess{disseminationTestProcess("right", true), disseminationTestProcess("left", true)})
+	owner, err := graph.ResolveDisseminationOwner("192.0.2.2", disseminationTestRole, []busgraph.DisseminationProcess{disseminationTestProcess("right", true), disseminationTestProcess("left", true)})
 	require.Error(t, err)
 	require.False(t, owner.IsSet())
 	require.ErrorContains(t, err, "destination")
@@ -221,15 +222,15 @@ func TestDisseminationOwnerRefusesAmbiguousClaim(t *testing.T) {
 // VALIDATES: ambiguous ordinary owners are refused naming both endpoints.
 // PREVENTS: order-dependent silent winner selection between ordinary owners.
 func TestDisseminationOwnerRefusesAmbiguousOrdinary(t *testing.T) {
-	graph, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+	graph, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "source", Path: "/" + disseminationTestNamespace + "/entry/source"},
 		{Addr: "192.0.2.2", Name: "destination", Path: "/" + disseminationTestNamespace + "/entry/destination"},
-	}, plugin.BusConfig{}, []BusParticipantInput{
+	}, plugin.BusConfig{}, []busgraph.BusParticipantInput{
 		disseminationEndpointInput("left", plugin.BusBlock{}),
 		disseminationEndpointInput("right", plugin.BusBlock{}),
 	})
 	require.NoError(t, err)
-	owner, err := graph.ResolveDisseminationOwner("192.0.2.2", disseminationTestRole, []DisseminationProcess{disseminationTestProcess("left", false), disseminationTestProcess("right", false)})
+	owner, err := graph.ResolveDisseminationOwner("192.0.2.2", disseminationTestRole, []busgraph.DisseminationProcess{disseminationTestProcess("left", false), disseminationTestProcess("right", false)})
 	require.Error(t, err)
 	require.False(t, owner.IsSet())
 	require.ErrorContains(t, err, "left")
@@ -273,7 +274,7 @@ func TestDisseminationOwnerDeclarationTransports(t *testing.T) {
 			require.NoError(t, manager.Add(name, owner))
 			server.procManager.Store(manager)
 		}
-		require.NoError(t, server.SetDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+		require.NoError(t, server.SetDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 			{Addr: "192.0.2.1", Name: "p1", Path: "/" + disseminationTestNamespace + "/entry/p1"},
 			{Addr: "192.0.2.2", Name: "p2", Path: "/" + disseminationTestNamespace + "/entry/p2"},
 		}))

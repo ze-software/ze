@@ -249,10 +249,11 @@ already read from connected external senders waiting for their startup tier.
 Only the live Stage 1 registration of such an external sender supplies its delivery grants. A
 replacement process must supply its own declaration. This check publishes no
 delivery. A declared namespace without a configuration resolver refuses the attempt. A restart outside a Configure attempt is checked on the running graph.
-<!-- source: internal/component/plugin/server/dissemination_config.go -- RegisterDisseminationConfigResolver, captureCandidateDissemination, validateDisseminationForProcess -->
+<!-- source: internal/component/plugin/busgraph/dissemination_config.go -- RegisterDisseminationConfigResolver, CaptureCandidateDissemination -->
+<!-- source: internal/component/plugin/server/dissemination_config.go -- validateDisseminationForProcess -->
 <!-- source: internal/component/plugin/server/early_stage1.go -- readEarlyDeclaration -->
 <!-- source: internal/component/plugin/process/process.go -- BootBusRegistration -->
-<!-- source: internal/component/plugin/server/bus_filter.go -- buildMessageTagCatalog -->
+<!-- source: internal/component/plugin/busgraph/bus_filter.go -- buildMessageTagCatalog -->
 <!-- source: internal/component/bgp/config/dissemination_config.go -- peerSettingsFromTree, disseminationPeersFromTree -->
 
 Before the first peer starts, the BGP reactor rebuilds its configuration once
@@ -5066,7 +5067,8 @@ until the peer's next session.
 <!-- test: internal/component/bgp/reactor/register_process_replacement_test.go TestReplacedProcessIsToldOfEverySessionFirst -->
 <!-- test: internal/component/bgp/reactor/register_process_replacement_test.go TestReloadAndReplacementTellAProcessOnce -->
 <!-- test: internal/component/bgp/reactor/register_process_replacement_test.go TestStuckPeerDoesNotHoldAReplacement -->
-<!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph, PeerScopedProcs -->
+<!-- source: internal/component/plugin/busgraph/delivery_graph.go -- DeliveryGraph -->
+<!-- source: internal/component/plugin/server/delivery_graph.go -- PeerScopedProcs -->
 <!-- source: internal/component/bgp/server/events.go -- onPeerBound, onPeerUnbound -->
 <!-- source: internal/component/plugin/server/delivery_reconcile.go -- deliveryDisagreements -->
 

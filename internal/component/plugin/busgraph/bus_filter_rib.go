@@ -2,7 +2,7 @@
 // Related: bus_filter.go -- CompileBus, CompiledBus, and CompiledParticipantFilter.
 // Related: delivery_graph.go -- DeliveryGraph runtime queries over CompiledBus.
 
-package server
+package busgraph
 
 import (
 	"net/netip"

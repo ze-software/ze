@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -127,7 +128,7 @@ func startRemovalCaptureServer(t *testing.T, gate *sync.RWMutex, inFlight chan<-
 		t.Fatal(err)
 	}
 	peer := removalCapturePeer()
-	srv.UpdateDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{{
+	srv.UpdateDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{{
 		Addr:           peer.AddrStr(),
 		Name:           peer.Name,
 		Path:           "/bgp/peer/" + peer.Name,
@@ -310,7 +311,7 @@ func TestOpenRemovalObserversFollowCompiledBus(t *testing.T) {
 			removalCaptureUnsubscribed: {Receive: plugin.BusDirectionBlock{AllowPresent: true, AllowNone: true}},
 		},
 	})
-	server.srv.UpdateDeliveryGraph(bgpevents.Namespace, []pluginserver.DeliveryPeer{{
+	server.srv.UpdateDeliveryGraph(bgpevents.Namespace, []busgraph.DeliveryPeer{{
 		Addr:           peer.AddrStr(),
 		Name:           peer.Name,
 		Path:           "/bgp/peer/" + peer.Name,

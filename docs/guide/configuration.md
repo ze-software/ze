@@ -2299,8 +2299,8 @@ peer; changing a running endpoint's `rib to` is refused and requires restarting
 `ze`.
 <!-- source: internal/core/bgp/events/events.go -- EventUpdateFiltered -->
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- grouping participant-bus -->
-<!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph -->
-<!-- source: internal/component/plugin/server/bus_filter_rib.go -- SenderRIBToDisabled, PeerRIBToDisabled, PeerRIBFromDisabled -->
+<!-- source: internal/component/plugin/busgraph/delivery_graph.go -- DeliveryGraph -->
+<!-- source: internal/component/plugin/busgraph/bus_filter_rib.go -- SenderRIBToDisabled, PeerRIBToDisabled, PeerRIBFromDisabled -->
 
 ### Opt-in Pre-Policy Adj-RIB-In (`pre-policy-rib`)
 

@@ -12,8 +12,8 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
@@ -43,7 +43,7 @@ func TestPolicySelectedRemovalRollbackPreservesAPIOrigin(t *testing.T) {
 	configured := DisseminationPeersFromSettings([]*PeerSettings{sourceSettings, destinationSettings})
 	graph := buildTestDisseminationGraph(t, configured)
 	owner, err := graph.ResolveDisseminationOwner(configured[1].Addr, SelectedDisseminationRole,
-		[]pluginserver.DisseminationProcess{{Name: ribName, Claims: rib.Claims, Declarations: rib.Dissemination}})
+		[]busgraph.DisseminationProcess{{Name: ribName, Claims: rib.Claims, Declarations: rib.Dissemination}})
 	require.NoError(t, err)
 	require.Equal(t, ribName, owner.Name())
 	destinationSettings.DisseminationOwner = owner

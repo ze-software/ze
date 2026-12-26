@@ -1379,7 +1379,7 @@ func (e *engineStartupSink) onReady(input *rpc.ReadyInput) error {
 		if reg := proc.Registration(); reg != nil {
 			receives = reg.Receives
 			if reg.WantsValidateOpen {
-				ns := s.DeliveryGraph().namespace
+				ns := s.DeliveryGraph().Namespace()
 				if ns == "" && events.IsValidNamespace("bgp") {
 					ns = "bgp"
 				}

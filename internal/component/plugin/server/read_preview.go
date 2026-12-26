@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 )
 
@@ -29,17 +30,17 @@ type AppliedBusSnapshot struct {
 	server      *Server
 	gen         uint64
 	namespace   string
-	activeGraph *DeliveryGraph
+	activeGraph *busgraph.DeliveryGraph
 	busCfg      plugin.BusConfig
-	endpoints   []BusParticipantInput
+	endpoints   []busgraph.BusParticipantInput
 	sender      plugin.Sender
 	senderProc  *process.Process
 }
 
 // ActiveGraph returns the active DeliveryGraph captured in snap.
-func (snap *AppliedBusSnapshot) ActiveGraph() *DeliveryGraph {
+func (snap *AppliedBusSnapshot) ActiveGraph() *busgraph.DeliveryGraph {
 	if snap == nil {
-		return emptyDeliveryGraph
+		return busgraph.EmptyDeliveryGraph()
 	}
 	return snap.activeGraph
 }
@@ -127,7 +128,7 @@ func (s *Server) CaptureAppliedBusSnapshot(ctx *CommandContext, namespace string
 	genBefore := s.appliedGen.Load()
 	activeGraph := s.DeliveryGraph()
 	if namespace == "" {
-		namespace = activeGraph.namespace
+		namespace = activeGraph.Namespace()
 	}
 	busCfg := s.BusConfig()
 	busTree := s.currentBusConfigTree()
@@ -177,8 +178,8 @@ func (s *Server) CaptureAppliedBusSnapshot(ctx *CommandContext, namespace string
 // never mutated.
 func CompileReadOnlyDeliveryPreview(
 	snap *AppliedBusSnapshot,
-	missingParticipants []DeliveryPeer,
-) (*DeliveryGraph, error) {
+	missingParticipants []busgraph.DeliveryPeer,
+) (*busgraph.DeliveryGraph, error) {
 	if snap == nil {
 		return nil, ErrAppliedConfigChanged
 	}
@@ -186,8 +187,8 @@ func CompileReadOnlyDeliveryPreview(
 		return nil, ErrAppliedConfigChanged
 	}
 
-	live := snap.activeGraph.disseminationPeers
-	combined := make([]DeliveryPeer, 0, len(live)+len(missingParticipants))
+	live := snap.activeGraph.DisseminationPeers()
+	combined := make([]busgraph.DeliveryPeer, 0, len(live)+len(missingParticipants))
 	for i := range live {
 		combined = append(combined, cloneDeliveryPeer(&live[i]))
 	}
@@ -197,7 +198,7 @@ func CompileReadOnlyDeliveryPreview(
 	dedupDeliveryPeerSecondaryPaths(combined)
 
 	snap.server.readPreviewCompiles.Add(1)
-	return BuildDeliveryGraph(snap.namespace, combined, snap.busCfg, snap.endpoints)
+	return busgraph.BuildDeliveryGraph(snap.namespace, combined, snap.busCfg, snap.endpoints)
 }
 
 // VerifyAppliedBusSnapshot re-checks that no reload, compensation, deferred
@@ -229,7 +230,7 @@ func VerifyAppliedBusSnapshot(snap *AppliedBusSnapshot) error {
 	return nil
 }
 
-func cloneDeliveryPeer(p *DeliveryPeer) DeliveryPeer {
+func cloneDeliveryPeer(p *busgraph.DeliveryPeer) busgraph.DeliveryPeer {
 	cp := *p
 	cp.SecondaryPaths = slices.Clone(p.SecondaryPaths)
 	cp.Bus = p.Bus.Clone()
@@ -243,7 +244,7 @@ func cloneDeliveryPeer(p *DeliveryPeer) DeliveryPeer {
 // more than one participant across the combined preview set (matching
 // reactor.dedupSecondaryPaths) so an ambiguous IP alias grants no read to
 // either peer while canonical paths remain intact.
-func dedupDeliveryPeerSecondaryPaths(peers []DeliveryPeer) {
+func dedupDeliveryPeerSecondaryPaths(peers []busgraph.DeliveryPeer) {
 	if len(peers) < 2 {
 		return
 	}

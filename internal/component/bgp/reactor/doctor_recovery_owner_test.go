@@ -14,8 +14,8 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/component/plugin/yang"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
@@ -26,8 +26,8 @@ func buildRecoveryGrantTestGraph(
 	t *testing.T,
 	editor *cli.Editor,
 	peer *Peer,
-	endpoint *pluginserver.BusParticipantInput,
-) *pluginserver.DeliveryGraph {
+	endpoint *busgraph.BusParticipantInput,
+) *busgraph.DeliveryGraph {
 	t.Helper()
 	root := editor.Tree().ToMap()
 	var peerBus plugin.BusBlock
@@ -51,17 +51,17 @@ func buildRecoveryGrantTestGraph(
 	settings := *peer.settings
 	settings.Bus = peerBus
 	if !peerBus.IsEmpty() {
-		settings.BusOrigin = pluginserver.BusOriginWritten
+		settings.BusOrigin = busgraph.BusOriginWritten
 		settings.BusSource = "/bgp/peer/" + settings.Name + " > bus"
 	}
 	otherPeer := NewPeerSettings(netip.MustParseAddr("192.0.2.99"), 65000, 65099, 0x01020399)
 	otherPeer.Name = "other"
 	otherEndpoint := testBusEndpointAll("other")
-	graph, err := pluginserver.BuildDeliveryGraph(
+	graph, err := busgraph.BuildDeliveryGraph(
 		bgpevents.Namespace,
 		deliveryPeersFromSettings([]*PeerSettings{&settings, otherPeer}),
 		busCfg,
-		[]pluginserver.BusParticipantInput{*endpoint, otherEndpoint},
+		[]busgraph.BusParticipantInput{*endpoint, otherEndpoint},
 	)
 	require.NoError(t, err)
 	return graph
@@ -110,7 +110,7 @@ bgp {
 		name     string
 		seed     string
 		wantSub  []string
-		wantHold func(t *testing.T, g *pluginserver.DeliveryGraph)
+		wantHold func(t *testing.T, g *busgraph.DeliveryGraph)
 	}{
 		{
 			name: "direction tag edits include value keyword",
@@ -255,7 +255,7 @@ bus {
 				"delete bus endpoint rib receive message bgp:update from none",
 				"set bus endpoint rib receive message bgp:update from /bgp/peer/edge",
 			},
-			wantHold: func(t *testing.T, g *pluginserver.DeliveryGraph) {
+			wantHold: func(t *testing.T, g *busgraph.DeliveryGraph) {
 				t.Helper()
 				assert.True(t, g.Compiled().Filter("/bgp/peer/edge").SendToNone, "block-level send to none must stay in force")
 				assert.True(t, g.Compiled().Filter("/bus/endpoint/rib").ReceiveFromNone, "block-level receive from none must stay in force")
@@ -309,7 +309,7 @@ func TestRecoveryGrantFixSkipsRegisteredSentOnlyDirection(t *testing.T) {
 	settings.Name = "edge"
 	peer := NewPeer(settings)
 
-	endpoint := pluginserver.BusParticipantInput{
+	endpoint := busgraph.BusParticipantInput{
 		Path:         plugin.EndpointPath("rib"),
 		EndpointName: "rib",
 		Receives: []rpc.MessageReceiveDecl{{
@@ -320,18 +320,18 @@ func TestRecoveryGrantFixSkipsRegisteredSentOnlyDirection(t *testing.T) {
 			}},
 		}},
 	}
-	graph, err := pluginserver.BuildDeliveryGraph(
+	graph, err := busgraph.BuildDeliveryGraph(
 		bgpevents.Namespace,
 		deliveryPeersFromSettings([]*PeerSettings{settings}),
 		plugin.BusConfig{},
-		[]pluginserver.BusParticipantInput{endpoint},
+		[]busgraph.BusParticipantInput{endpoint},
 	)
 	require.NoError(t, err)
 
 	recvRule := graph.Compiled().Filter(endpoint.Path).ReceiveRules[bgpUpdateBusMessage]
 	require.NotNil(t, recvRule)
 	require.Equal(t, events.DirSent, recvRule.Direction)
-	require.Equal(t, pluginserver.BusOriginRegistered, recvRule.TagOrigins[events.TagDirection].Origin)
+	require.Equal(t, busgraph.BusOriginRegistered, recvRule.TagOrigins[events.TagDirection].Origin)
 
 	fix := recoveryGrantFix(graph, peer, "rib")
 	assert.Equal(t, "ze show system subsystem list", fix)

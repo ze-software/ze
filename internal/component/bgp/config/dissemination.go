@@ -10,8 +10,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -21,7 +21,7 @@ import (
 // grants on the compiled DeliveryGraph, and records each peer's resolved
 // DisseminationOwner.
 func validateDisseminationOnGraph(settings []*reactor.PeerSettings, busCtx *bgpCompiledBusContext) error {
-	var processes []pluginserver.DisseminationProcess
+	var processes []busgraph.DisseminationProcess
 	seen := make(map[string]bool)
 	seenCompiled := make(map[string]bool)
 
@@ -42,7 +42,7 @@ func validateDisseminationOnGraph(settings []*reactor.PeerSettings, busCtx *bgpC
 			if len(row.Dissemination) == 0 {
 				continue
 			}
-			processes = append(processes, pluginserver.DisseminationProcess{
+			processes = append(processes, busgraph.DisseminationProcess{
 				Name:              name,
 				Claims:            row.Claims,
 				ClaimSessionScope: slices.Clone(row.ClaimSessionScope),
@@ -99,7 +99,7 @@ func validateDisseminationOnGraph(settings []*reactor.PeerSettings, busCtx *bgpC
 // Every other refusal, and one that no to, from or allow list causes, is
 // returned as it is.
 func withListFixes(busCtx *bgpCompiledBusContext, err error) error {
-	refused, ok := errors.AsType[*pluginserver.DisseminationGrantError](err)
+	refused, ok := errors.AsType[*busgraph.DisseminationGrantError](err)
 	if !ok {
 		return err
 	}

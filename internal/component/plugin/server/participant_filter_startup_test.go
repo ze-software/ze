@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -49,7 +50,7 @@ type participantFilterStartup struct {
 	proc     *process.Process
 	api      *sdk.Plugin
 	atStart  chan *rpc.BusParticipantFilter
-	oldGraph *DeliveryGraph
+	oldGraph *busgraph.DeliveryGraph
 	receipts int
 }
 
@@ -90,7 +91,7 @@ func newParticipantFilterStartup(t *testing.T, deny, direct bool) *participantFi
 	s.SetBusConfig(plugin.BusConfig{Endpoints: map[string]plugin.BusBlock{
 		proc.Name(): {Send: to, Receive: plugin.BusDirectionBlock{AllowPresent: true, AllowNone: true}},
 	}})
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{Path: filterPeerPath, Name: "granted"},
 		{Path: "/" + graphNS + "/entry/other", Name: "other", Addr: "192.0.2.2"},
 	}

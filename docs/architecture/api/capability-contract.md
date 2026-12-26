@@ -171,7 +171,7 @@ bus filter predicate (`MayPushRoutes`) that `Peer.initialUpdateReporters` reads,
 so a config that passes this check is a config whose announce will not be
 refused.
 <!-- source: internal/component/bgp/config/bus_requirements.go -- validatePeerProcessCapsOnGraph -->
-<!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph -->
+<!-- source: internal/component/plugin/busgraph/delivery_graph.go -- DeliveryGraph -->
 
 ---
 

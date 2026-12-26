@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // TestSelectedDestinationUsesWholeSessionToken proves output identity survives
@@ -32,7 +32,7 @@ func TestSelectedDestinationYieldsToExplicitRole(t *testing.T) {
 	declaration := registry.Lookup(selectedWriterProcess).Dissemination
 	graph := fixture.peer.reactor.api.DeliveryGraph()
 	owner, err := graph.ResolveDisseminationOwner("192.0.2.80", SelectedDisseminationRole,
-		[]pluginserver.DisseminationProcess{{Name: selectedWriterProcess,
+		[]busgraph.DisseminationProcess{{Name: selectedWriterProcess,
 			Claims: []string{SelectedDisseminationRole}, Declarations: declaration}})
 	require.NoError(t, err)
 	require.True(t, owner.Explicit())

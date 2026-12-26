@@ -14,16 +14,15 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/bgp/policychain"
+	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/component/bgp/reactor/loopdetect"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
-
-	"github.com/ze-software/ze/internal/component/bgp/policychain"
-	"github.com/ze-software/ze/internal/component/bgp/reactor"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -215,7 +214,7 @@ func buildPeerPopulationsCollectedInInstance(tree *config.Tree, networkInstance 
 				ds.GroupBusSource = groupBusSource
 			}
 			if !ds.Bus.IsEmpty() && hasGroupBus {
-				ds.BusOrigin = pluginserver.BusOriginInherited
+				ds.BusOrigin = busgraph.BusOriginInherited
 				ds.BusSource = groupBusSource
 			}
 		}
@@ -244,7 +243,7 @@ func buildPeerPopulationsCollectedInInstance(tree *config.Tree, networkInstance 
 			}
 
 			if !ps.Bus.IsEmpty() && hasGroupBus && peerBusTree == nil {
-				ps.BusOrigin = pluginserver.BusOriginInherited
+				ps.BusOrigin = busgraph.BusOriginInherited
 				ps.BusSource = groupBusSource
 			}
 

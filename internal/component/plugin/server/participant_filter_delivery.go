@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -61,7 +62,7 @@ func (s *Server) currentFilterConnection(ctx context.Context, proc *process.Proc
 
 // Private SSH sessions register their CLI operations outside the managed
 // endpoint graph. Project the same session-owned filter used by dispatch.
-func (s *Server) participantScope(g *DeliveryGraph, proc *process.Process) (*rpc.BusParticipantFilter, error) {
+func (s *Server) participantScope(g *busgraph.DeliveryGraph, proc *process.Process) (*rpc.BusParticipantFilter, error) {
 	if owner, _ := s.adHocOwners.Load(proc.Name()); owner == proc {
 		if s.hasManagedProfileOwner(proc.Name()) {
 			return nil, errFilterProcessChanged
@@ -70,7 +71,7 @@ func (s *Server) participantScope(g *DeliveryGraph, proc *process.Process) (*rpc
 		if err != nil {
 			return nil, err
 		}
-		return g.projectParticipantFilter(f), nil
+		return g.ProjectParticipantFilter(f), nil
 	}
 	return g.Stage2FilterFor(proc.Name()), nil
 }
@@ -78,7 +79,7 @@ func (s *Server) participantScope(g *DeliveryGraph, proc *process.Process) (*rpc
 // A failed graph rebuild leaves the previous graph installed. Use the same
 // registered endpoints, aliases, singleton paths and configured overrides as
 // the graph compiler to distinguish a missing first projection from no scope.
-func (s *Server) missingParticipantScope(g *DeliveryGraph, name string) bool {
+func (s *Server) missingParticipantScope(g *busgraph.DeliveryGraph, name string) bool {
 	cfg := s.BusConfig()
 	if !cfg.Endpoints[name].IsEmpty() {
 		return true
@@ -86,7 +87,7 @@ func (s *Server) missingParticipantScope(g *DeliveryGraph, name string) bool {
 	if !cfg.Participants[plugin.EndpointPath(name)].Block.IsEmpty() {
 		return true
 	}
-	endpoints := s.collectBusEndpointInputs(g.namespace, cfg)
+	endpoints := s.collectBusEndpointInputs(g.Namespace(), cfg)
 	for i := range endpoints {
 		ep := &endpoints[i]
 		if ep.EndpointName == name {
@@ -321,7 +322,7 @@ func (s *Server) enqueueParticipantFilterPush() {
 		if conn == nil {
 			continue
 		}
-		if s.DeliveryGraph().endpointFilter(proc.Name()) == nil {
+		if !s.DeliveryGraph().HasEndpoint(proc.Name()) {
 			continue
 		}
 		if w := s.participantFilterWorker(proc, conn); w != nil {

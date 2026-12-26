@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -49,8 +50,8 @@ func TestRuntimeResourceIsFreeBeforeItsReplyIsRead(t *testing.T) {
 	host := &Server{ctx: work, reactor: reactor}
 	proc := nativeOwnerProcess(t, host)
 	require.NoError(t, host.UpdateDeliveryGraphWithEndpoints(graphNS,
-		[]DeliveryPeer{{Addr: "192.0.2.7", Name: "p7", Path: "/" + graphNS + "/entry/p7"}},
-		[]BusParticipantInput{{
+		[]busgraph.DeliveryPeer{{Addr: "192.0.2.7", Name: "p7", Path: "/" + graphNS + "/entry/p7"}},
+		[]busgraph.BusParticipantInput{{
 			Path:         plugin.EndpointPath(proc.Name()),
 			EndpointName: proc.Name(),
 			Sends:        []rpc.MessageSendDecl{{Message: graphMsg(graphUpdate)}, {Message: busMsgBGPUpdate}},

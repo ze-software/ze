@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -179,7 +180,7 @@ func selectedFlipStart(t *testing.T, opts selectedFlipLiveOpts) *selectedFlipFix
 	configured := DisseminationPeersFromSettings([]*PeerSettings{sourceSettings, destSettings})
 	graph := buildTestDisseminationGraph(t, configured)
 	owner, err := graph.ResolveDisseminationOwner(configured[1].Addr, SelectedDisseminationRole,
-		[]pluginserver.DisseminationProcess{{
+		[]busgraph.DisseminationProcess{{
 			Name:         selectedFlipRIBProcess,
 			Claims:       ribReg.Claims,
 			Declarations: ribReg.Dissemination,
@@ -1138,7 +1139,7 @@ func TestRFC2545SelectedRefreshOnFlip(t *testing.T) {
 				r.mu.Unlock()
 
 				srv := policyFinalPluginServer(t, r, procNames...)
-				srv.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+				srv.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 					testDeliveryPeer(selectedFlipSourceIP, "", testBusSourceLease(ownerProcName)),
 					testDeliveryPeer(peer.addrString, "", peer.settings.Bus),
 				})

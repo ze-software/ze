@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -50,7 +51,7 @@ func TestSelectedSocketCancellationJoinsWriter(t *testing.T) {
 		started: make(chan struct{}), canceled: make(chan struct{}), release: release}
 	host := &Server{ctx: work, reactor: reactor}
 	proc := nativeOwnerProcess(t, host)
-	if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{{Addr: "192.0.2.7", Name: "p7", Path: "/" + graphNS + "/entry/p7"}}, []BusParticipantInput{{
+	if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{{Addr: "192.0.2.7", Name: "p7", Path: "/" + graphNS + "/entry/p7"}}, []busgraph.BusParticipantInput{{
 		Path:         plugin.EndpointPath(proc.Name()),
 		EndpointName: proc.Name(),
 		Sends:        []rpc.MessageSendDecl{{Message: graphMsg(graphUpdate)}, {Message: busMsgBGPUpdate}},
@@ -297,7 +298,7 @@ func TestSelectedSocketDisconnectCancelsBeforeDispatchJoin(t *testing.T) {
 		started: make(chan struct{}), canceled: make(chan struct{})}
 	host := &Server{ctx: work, reactor: reactor}
 	proc := nativeOwnerProcess(t, host)
-	if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{{Addr: "192.0.2.7", Name: "p7", Path: "/" + graphNS + "/entry/p7"}}, []BusParticipantInput{{
+	if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{{Addr: "192.0.2.7", Name: "p7", Path: "/" + graphNS + "/entry/p7"}}, []busgraph.BusParticipantInput{{
 		Path:         plugin.EndpointPath(proc.Name()),
 		EndpointName: proc.Name(),
 		Sends:        []rpc.MessageSendDecl{{Message: graphMsg(graphUpdate)}, {Message: busMsgBGPUpdate}},
@@ -370,7 +371,7 @@ func TestSelectedRuntimeEnrollmentRequiresExistingGrant(t *testing.T) {
 	if rejected != nil {
 		rejected.finish()
 	}
-	if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{{Addr: input.Destination, Name: "dst", Path: "/" + graphNS + "/entry/dst"}}, []BusParticipantInput{{
+	if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{{Addr: input.Destination, Name: "dst", Path: "/" + graphNS + "/entry/dst"}}, []busgraph.BusParticipantInput{{
 		Path:         plugin.EndpointPath(proc.Name()),
 		EndpointName: proc.Name(),
 		Sends:        []rpc.MessageSendDecl{{Message: graphMsg(graphUpdate)}},

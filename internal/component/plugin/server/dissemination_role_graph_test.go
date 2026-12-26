@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -37,7 +38,7 @@ func roleGraphRegistration(claims ...string) *plugin.PluginRegistration {
 
 // roleGraphServer publishes peers through the production SetDeliveryGraph, with
 // one running process per registration and busCfg as the central bus section.
-func roleGraphServer(t *testing.T, busCfg plugin.BusConfig, peers []DeliveryPeer, registrations map[string]*plugin.PluginRegistration) *Server {
+func roleGraphServer(t *testing.T, busCfg plugin.BusConfig, peers []busgraph.DeliveryPeer, registrations map[string]*plugin.PluginRegistration) *Server {
 	t.Helper()
 	srv := &Server{config: &ServerConfig{}}
 	manager := process.NewProcessManager(nil)
@@ -52,13 +53,13 @@ func roleGraphServer(t *testing.T, busCfg plugin.BusConfig, peers []DeliveryPeer
 	return srv
 }
 
-func roleGraphStaticPeers(n int) []DeliveryPeer {
-	peers := make([]DeliveryPeer, 0, n)
+func roleGraphStaticPeers(n int) []busgraph.DeliveryPeer {
+	peers := make([]busgraph.DeliveryPeer, 0, n)
 	var tb textbuf.Buffer
 	for i := range n {
 		name := tb.Reset().Str("p").Int(int64(i)).String()
 		addr := tb.Reset().Str("192.0.2.").Int(int64(i + 1)).String()
-		peers = append(peers, DeliveryPeer{Addr: addr, Name: name, Path: roleGraphPath(name)})
+		peers = append(peers, busgraph.DeliveryPeer{Addr: addr, Name: name, Path: roleGraphPath(name)})
 	}
 	return peers
 }
@@ -66,7 +67,7 @@ func roleGraphStaticPeers(n int) []DeliveryPeer {
 // isolatedRoleAnswer is the per-call rebuild the role graph replaces: peer
 // compiled as "destination" beside every other published node, from the
 // server's current bus configuration and endpoint declarations.
-func isolatedRoleAnswer(srv *Server, peer DeliveryPeer) (DisseminationOwner, PeerRIBState, error) { //nolint:gocritic // hugeParam: test helper takes the destination as the API does
+func isolatedRoleAnswer(srv *Server, peer busgraph.DeliveryPeer) (busgraph.DisseminationOwner, busgraph.PeerRIBState, error) { //nolint:gocritic // hugeParam: test helper takes the destination as the API does
 	published := srv.DeliveryGraph()
 	busCfg := srv.BusConfig()
 	peer.SourceOnly = false
@@ -77,7 +78,7 @@ func isolatedRoleAnswer(srv *Server, peer DeliveryPeer) (DisseminationOwner, Pee
 // requireIsolatedAnswer requires that peer takes the shared role graph exactly
 // when shared says so, then resolves it through the server and through the
 // isolated rebuild and requires both answers to be the same, refusal included.
-func requireIsolatedAnswer(t *testing.T, srv *Server, peer DeliveryPeer, shared bool) (DisseminationOwner, PeerRIBState, error) { //nolint:gocritic // hugeParam: test helper takes the destination as the API does
+func requireIsolatedAnswer(t *testing.T, srv *Server, peer busgraph.DeliveryPeer, shared bool) (busgraph.DisseminationOwner, busgraph.PeerRIBState, error) { //nolint:gocritic // hugeParam: test helper takes the destination as the API does
 	t.Helper()
 	require.Equal(t, shared, srv.DeliveryGraph().HoldsNode(&peer), "%s takes the shared role graph", peer.Path)
 	owner, rib, err := srv.ResolveDisseminationOwnerWithRIB(peer, disseminationTestRole)
@@ -102,7 +103,7 @@ func TestDisseminationRoleGraphCompilesOncePerGeneration(t *testing.T) {
 	peers := roleGraphStaticPeers(16)
 	srv := roleGraphServer(t, plugin.BusConfig{}, peers, map[string]*plugin.PluginRegistration{"ordinary": roleGraphRegistration()})
 
-	before := compileBusCalls.Load()
+	before := busgraph.CompileBusCalls()
 	for round := range 2 {
 		for _, peer := range peers {
 			owner, _, err := srv.ResolveDisseminationOwnerWithRIB(peer, disseminationTestRole)
@@ -110,7 +111,7 @@ func TestDisseminationRoleGraphCompilesOncePerGeneration(t *testing.T) {
 			require.Equal(t, "ordinary", owner.Name(), "round %d peer %s", round, peer.Name)
 		}
 	}
-	require.Equal(t, uint64(1), compileBusCalls.Load()-before, "32 resolutions of one generation compile once")
+	require.Equal(t, uint64(1), busgraph.CompileBusCalls()-before, "32 resolutions of one generation compile once")
 }
 
 // TestDisseminationRoleGraphSharesOneCompileAcrossConcurrentCallers proves that
@@ -124,10 +125,10 @@ func TestDisseminationRoleGraphSharesOneCompileAcrossConcurrentCallers(t *testin
 	srv := roleGraphServer(t, plugin.BusConfig{}, peers, map[string]*plugin.PluginRegistration{"ordinary": roleGraphRegistration()})
 
 	start := make(chan struct{})
-	owners := make([]DisseminationOwner, len(peers))
+	owners := make([]busgraph.DisseminationOwner, len(peers))
 	errs := make([]error, len(peers))
 	var wg sync.WaitGroup
-	before := compileBusCalls.Load()
+	before := busgraph.CompileBusCalls()
 	for i := range peers {
 		wg.Go(func() {
 			<-start
@@ -136,7 +137,7 @@ func TestDisseminationRoleGraphSharesOneCompileAcrossConcurrentCallers(t *testin
 	}
 	close(start)
 	wg.Wait()
-	require.Equal(t, uint64(1), compileBusCalls.Load()-before, "concurrent sessions share one compile")
+	require.Equal(t, uint64(1), busgraph.CompileBusCalls()-before, "concurrent sessions share one compile")
 	for i := range peers {
 		require.NoError(t, errs[i])
 		require.Equal(t, "ordinary", owners[i].Name(), "peer %s", peers[i].Name)
@@ -156,17 +157,17 @@ func TestDisseminationRoleGraphBoundsCompilesAcrossARepublish(t *testing.T) {
 	peers := roleGraphStaticPeers(16)
 	srv := roleGraphServer(t, plugin.BusConfig{}, peers, map[string]*plugin.PluginRegistration{"ordinary": roleGraphRegistration()})
 
-	before := compileBusCalls.Load()
+	before := busgraph.CompileBusCalls()
 	require.NoError(t, srv.SetDeliveryGraph(disseminationTestNamespace, peers))
-	republishCost := compileBusCalls.Load() - before
+	republishCost := busgraph.CompileBusCalls() - before
 	_, _, err := srv.ResolveDisseminationOwnerWithRIB(peers[0], disseminationTestRole)
 	require.NoError(t, err)
 
 	start := make(chan struct{})
-	owners := make([][]DisseminationOwner, len(peers))
+	owners := make([][]busgraph.DisseminationOwner, len(peers))
 	errs := make([]error, len(peers))
 	var wg sync.WaitGroup
-	before = compileBusCalls.Load()
+	before = busgraph.CompileBusCalls()
 	for i := range peers {
 		wg.Go(func() {
 			<-start
@@ -183,7 +184,7 @@ func TestDisseminationRoleGraphBoundsCompilesAcrossARepublish(t *testing.T) {
 	close(start)
 	require.NoError(t, srv.SetDeliveryGraph(disseminationTestNamespace, peers))
 	wg.Wait()
-	require.LessOrEqual(t, compileBusCalls.Load()-before, republishCost+1, "the republish, then one compile of its generation")
+	require.LessOrEqual(t, busgraph.CompileBusCalls()-before, republishCost+1, "the republish, then one compile of its generation")
 	for i := range peers {
 		require.NoError(t, errs[i])
 		for _, owner := range owners[i] {
@@ -194,18 +195,18 @@ func TestDisseminationRoleGraphBoundsCompilesAcrossARepublish(t *testing.T) {
 	// The resolutions above may all finish before the republish lands, so the
 	// live generation's role graph may not be compiled yet: the first pass
 	// compiles it at most once, and the second pass shares it.
-	before = compileBusCalls.Load()
+	before = busgraph.CompileBusCalls()
 	for _, peer := range peers {
 		_, _, err := srv.ResolveDisseminationOwnerWithRIB(peer, disseminationTestRole)
 		require.NoError(t, err)
 	}
-	require.LessOrEqual(t, compileBusCalls.Load()-before, uint64(1), "the live generation compiles its role graph once")
-	before = compileBusCalls.Load()
+	require.LessOrEqual(t, busgraph.CompileBusCalls()-before, uint64(1), "the live generation compiles its role graph once")
+	before = busgraph.CompileBusCalls()
 	for _, peer := range peers {
 		_, _, err := srv.ResolveDisseminationOwnerWithRIB(peer, disseminationTestRole)
 		require.NoError(t, err)
 	}
-	require.Equal(t, uint64(0), compileBusCalls.Load()-before, "the live generation's role graph is the shared one")
+	require.Equal(t, uint64(0), busgraph.CompileBusCalls()-before, "the live generation's role graph is the shared one")
 }
 
 // TestDisseminationRoleGraphMatchesIsolatedBuild proves the shared graph gives
@@ -225,12 +226,12 @@ func TestDisseminationRoleGraphMatchesIsolatedBuild(t *testing.T) {
 	ordinary := map[string]*plugin.PluginRegistration{"ordinary": roleGraphRegistration()}
 
 	t.Run("same address on different ports, one claimed", func(t *testing.T) {
-		a1 := DeliveryPeer{Addr: "192.0.2.9", Name: "a1", Path: roleGraphPath("a1")}
-		a2 := DeliveryPeer{Addr: "192.0.2.9", Name: "a2", Path: roleGraphPath("a2")}
+		a1 := busgraph.DeliveryPeer{Addr: "192.0.2.9", Name: "a1", Path: roleGraphPath("a1")}
+		a2 := busgraph.DeliveryPeer{Addr: "192.0.2.9", Name: "a2", Path: roleGraphPath("a2")}
 		busCfg := plugin.BusConfig{Endpoints: map[string]plugin.BusBlock{
 			"claimant": {Send: plugin.BusDirectionBlock{TargetsPresent: true, Targets: []string{a2.Path}}},
 		}}
-		srv := roleGraphServer(t, busCfg, []DeliveryPeer{a1, a2}, map[string]*plugin.PluginRegistration{
+		srv := roleGraphServer(t, busCfg, []busgraph.DeliveryPeer{a1, a2}, map[string]*plugin.PluginRegistration{
 			"ordinary": roleGraphRegistration(),
 			"claimant": roleGraphRegistration(disseminationTestRole),
 		})
@@ -261,8 +262,8 @@ func TestDisseminationRoleGraphMatchesIsolatedBuild(t *testing.T) {
 	})
 
 	t.Run("source-only template supplies the source, rib to disable", func(t *testing.T) {
-		p1 := DeliveryPeer{Addr: "192.0.2.1", Name: "p1", Path: roleGraphPath("p1")}
-		template := DeliveryPeer{Addr: "dynamic-group:dyn", Name: "dyn", Path: roleGraphPath("dyn"), SourceOnly: true}
+		p1 := busgraph.DeliveryPeer{Addr: "192.0.2.1", Name: "p1", Path: roleGraphPath("p1")}
+		template := busgraph.DeliveryPeer{Addr: "dynamic-group:dyn", Name: "dyn", Path: roleGraphPath("dyn"), SourceOnly: true}
 		busCfg := plugin.BusConfig{Participants: map[string]plugin.BusParticipantOverride{
 			p1.Path: {
 				Path:   p1.Path,
@@ -270,48 +271,48 @@ func TestDisseminationRoleGraphMatchesIsolatedBuild(t *testing.T) {
 				Block:  plugin.BusBlock{RIB: plugin.BusRIBConfig{To: plugin.BusRIBDisable}},
 			},
 		}}
-		srv := roleGraphServer(t, busCfg, []DeliveryPeer{p1, template}, ordinary)
+		srv := roleGraphServer(t, busCfg, []busgraph.DeliveryPeer{p1, template}, ordinary)
 		owner, rib, err := requireIsolatedAnswer(t, srv, p1, true)
 		require.NoError(t, err)
 		require.Equal(t, "ordinary", owner.Name(), "p1 is no ordinary source; the template is")
-		require.Equal(t, PeerRIBState{ToDisabled: true}, rib)
+		require.Equal(t, busgraph.PeerRIBState{ToDisabled: true}, rib)
 
-		alone := roleGraphServer(t, busCfg, []DeliveryPeer{p1}, ordinary)
+		alone := roleGraphServer(t, busCfg, []busgraph.DeliveryPeer{p1}, ordinary)
 		owner, _, err = requireIsolatedAnswer(t, alone, p1, true)
 		require.NoError(t, err)
 		require.False(t, owner.IsSet(), "without the template nothing supplies the source grant")
 	})
 
 	t.Run("rib from disable", func(t *testing.T) {
-		p1 := DeliveryPeer{Addr: "192.0.2.1", Name: "p1", Path: roleGraphPath("p1")}
-		rf := DeliveryPeer{
+		p1 := busgraph.DeliveryPeer{Addr: "192.0.2.1", Name: "p1", Path: roleGraphPath("p1")}
+		rf := busgraph.DeliveryPeer{
 			Addr: "192.0.2.3", Name: "rf", Path: roleGraphPath("rf"),
 			Bus: plugin.BusBlock{RIB: plugin.BusRIBConfig{From: plugin.BusRIBDisable}},
 		}
-		srv := roleGraphServer(t, plugin.BusConfig{}, []DeliveryPeer{p1, rf}, ordinary)
+		srv := roleGraphServer(t, plugin.BusConfig{}, []busgraph.DeliveryPeer{p1, rf}, ordinary)
 		owner, rib, err := requireIsolatedAnswer(t, srv, rf, true)
 		require.NoError(t, err)
 		require.False(t, owner.IsSet(), "rib from disable removes the ordinary owner")
-		require.Equal(t, PeerRIBState{FromDisabled: true}, rib)
+		require.Equal(t, busgraph.PeerRIBState{FromDisabled: true}, rib)
 		owner, rib, err = requireIsolatedAnswer(t, srv, p1, true)
 		require.NoError(t, err)
 		require.Equal(t, "ordinary", owner.Name())
-		require.Equal(t, PeerRIBState{}, rib)
+		require.Equal(t, busgraph.PeerRIBState{}, rib)
 	})
 
 	t.Run("group siblings inherit the group bus block", func(t *testing.T) {
 		group := "/" + disseminationTestNamespace + "/group/g"
 		groupBus := plugin.BusBlock{RIB: plugin.BusRIBConfig{From: plugin.BusRIBDisable}}
-		member := func(name string) DeliveryPeer {
-			return DeliveryPeer{
+		member := func(name string) busgraph.DeliveryPeer {
+			return busgraph.DeliveryPeer{
 				Addr: "192.0.2." + name[1:], Name: name, Path: group + "/peer/" + name, ParentPath: group,
 				ParentBus: groupBus, ParentBusSource: group + " > bus",
 			}
 		}
 		g1, g2 := member("g1"), member("g2")
-		p1 := DeliveryPeer{Addr: "192.0.2.10", Name: "p1", Path: roleGraphPath("p1")}
-		srv := roleGraphServer(t, plugin.BusConfig{}, []DeliveryPeer{g1, g2, p1}, ordinary)
-		for _, sibling := range []DeliveryPeer{g1, g2} {
+		p1 := busgraph.DeliveryPeer{Addr: "192.0.2.10", Name: "p1", Path: roleGraphPath("p1")}
+		srv := roleGraphServer(t, plugin.BusConfig{}, []busgraph.DeliveryPeer{g1, g2, p1}, ordinary)
+		for _, sibling := range []busgraph.DeliveryPeer{g1, g2} {
 			owner, rib, err := requireIsolatedAnswer(t, srv, sibling, true)
 			require.NoError(t, err)
 			require.True(t, rib.FromDisabled, "%s inherits its group's rib from disable", sibling.Name)
@@ -323,15 +324,15 @@ func TestDisseminationRoleGraphMatchesIsolatedBuild(t *testing.T) {
 	})
 
 	t.Run("run-time-created peer", func(t *testing.T) {
-		created := DeliveryPeer{
+		created := busgraph.DeliveryPeer{
 			Addr: "192.0.2.20", Name: "created", Path: roleGraphPath("created"),
 			CreatedBy: "ordinary", GrantedEndpoints: []string{"ordinary"},
 		}
-		plain := DeliveryPeer{Addr: "192.0.2.21", Name: "plain", Path: roleGraphPath("plain")}
+		plain := busgraph.DeliveryPeer{Addr: "192.0.2.21", Name: "plain", Path: roleGraphPath("plain")}
 		busCfg := plugin.BusConfig{Endpoints: map[string]plugin.BusBlock{
 			"ordinary": {Send: plugin.BusDirectionBlock{TargetsPresent: true, TargetsNone: true}},
 		}}
-		srv := roleGraphServer(t, busCfg, []DeliveryPeer{created, plain}, ordinary)
+		srv := roleGraphServer(t, busCfg, []busgraph.DeliveryPeer{created, plain}, ordinary)
 		owner, _, err := requireIsolatedAnswer(t, srv, created, true)
 		require.NoError(t, err)
 		require.Equal(t, "ordinary", owner.Name(), "the creator's grant lets it send to the peer it created")
@@ -349,9 +350,9 @@ func TestDisseminationRoleGraphMatchesIsolatedBuild(t *testing.T) {
 			ClaimSessionScope: []rpc.FilterSessionFact{{Fact: "rs-client", Values: []string{"true"}}},
 			Sends:             disseminationTestSends(), Receives: disseminationTestReceives(),
 		}))
-		rs := DeliveryPeer{Addr: "192.0.2.30", Name: "rs", Path: roleGraphPath("rs"), SessionFacts: map[string]string{"rs-client": "true"}}
-		plain := DeliveryPeer{Addr: "192.0.2.31", Name: "plain", Path: roleGraphPath("plain"), SessionFacts: map[string]string{"rs-client": "false"}}
-		srv := roleGraphServer(t, plugin.BusConfig{}, []DeliveryPeer{rs, plain}, map[string]*plugin.PluginRegistration{
+		rs := busgraph.DeliveryPeer{Addr: "192.0.2.30", Name: "rs", Path: roleGraphPath("rs"), SessionFacts: map[string]string{"rs-client": "true"}}
+		plain := busgraph.DeliveryPeer{Addr: "192.0.2.31", Name: "plain", Path: roleGraphPath("plain"), SessionFacts: map[string]string{"rs-client": "false"}}
+		srv := roleGraphServer(t, plugin.BusConfig{}, []busgraph.DeliveryPeer{rs, plain}, map[string]*plugin.PluginRegistration{
 			"ordinary": roleGraphRegistration(),
 			"scoped":   roleGraphRegistration(disseminationTestRole),
 		})
@@ -365,8 +366,8 @@ func TestDisseminationRoleGraphMatchesIsolatedBuild(t *testing.T) {
 	})
 
 	t.Run("refusal for a nameless destination", func(t *testing.T) {
-		nameless := DeliveryPeer{Addr: "192.0.2.4", Path: roleGraphPath("nameless")}
-		srv := roleGraphServer(t, plugin.BusConfig{}, []DeliveryPeer{nameless}, map[string]*plugin.PluginRegistration{
+		nameless := busgraph.DeliveryPeer{Addr: "192.0.2.4", Path: roleGraphPath("nameless")}
+		srv := roleGraphServer(t, plugin.BusConfig{}, []busgraph.DeliveryPeer{nameless}, map[string]*plugin.PluginRegistration{
 			"left":  roleGraphRegistration(),
 			"right": roleGraphRegistration(),
 		})
@@ -389,9 +390,9 @@ func TestDisseminationRoleGraphMatchesIsolatedBuild(t *testing.T) {
 func TestDisseminationRoleGraphRecompilesOnceOnEachInputChange(t *testing.T) {
 	peers := roleGraphStaticPeers(8)
 	srv := roleGraphServer(t, plugin.BusConfig{}, peers, map[string]*plugin.PluginRegistration{"ordinary": roleGraphRegistration()})
-	resolveAll := func(t *testing.T) []DisseminationOwner {
+	resolveAll := func(t *testing.T) []busgraph.DisseminationOwner {
 		t.Helper()
-		owners := make([]DisseminationOwner, 0, len(peers))
+		owners := make([]busgraph.DisseminationOwner, 0, len(peers))
 		for _, peer := range peers {
 			owner, _, err := requireIsolatedAnswer(t, srv, peer, true)
 			require.NoError(t, err)
@@ -401,12 +402,12 @@ func TestDisseminationRoleGraphRecompilesOnceOnEachInputChange(t *testing.T) {
 	}
 	resolved := func(t *testing.T) uint64 {
 		t.Helper()
-		before := compileBusCalls.Load()
+		before := busgraph.CompileBusCalls()
 		for _, peer := range peers {
 			_, _, err := srv.ResolveDisseminationOwnerWithRIB(peer, disseminationTestRole)
 			require.NoError(t, err)
 		}
-		return compileBusCalls.Load() - before
+		return busgraph.CompileBusCalls() - before
 	}
 	require.Equal(t, uint64(1), resolved(t), "first generation")
 	require.Equal(t, uint64(0), resolved(t), "unchanged generation")
@@ -421,7 +422,7 @@ func TestDisseminationRoleGraphRecompilesOnceOnEachInputChange(t *testing.T) {
 	require.Equal(t, uint64(1), resolved(t), "bus configuration change")
 	_, rib, err := srv.ResolveDisseminationOwnerWithRIB(peers[0], disseminationTestRole)
 	require.NoError(t, err)
-	require.Equal(t, PeerRIBState{ToDisabled: true}, rib, "the new bus configuration is the one answered from")
+	require.Equal(t, busgraph.PeerRIBState{ToDisabled: true}, rib, "the new bus configuration is the one answered from")
 
 	srv.procManager.Load().Get("ordinary").SetRegistration(roleGraphRegistration(disseminationTestRole))
 	require.Equal(t, uint64(1), resolved(t), "declaration change without a republish")
@@ -444,7 +445,7 @@ func TestDisseminationRoleGraphRecompilesOnceOnEachInputChange(t *testing.T) {
 // published node that is not it.
 func TestDisseminationRoleGraphFallsBackForUnpublishedDestination(t *testing.T) {
 	peers := roleGraphStaticPeers(4)
-	template := DeliveryPeer{Addr: "dynamic-group:dyn", Name: "dyn", Path: roleGraphPath("dyn"), SourceOnly: true}
+	template := busgraph.DeliveryPeer{Addr: "dynamic-group:dyn", Name: "dyn", Path: roleGraphPath("dyn"), SourceOnly: true}
 	srv := roleGraphServer(t, plugin.BusConfig{}, append(slices.Clone(peers), template), map[string]*plugin.PluginRegistration{"ordinary": roleGraphRegistration()})
 	_, _, err := srv.ResolveDisseminationOwnerWithRIB(peers[0], disseminationTestRole)
 	require.NoError(t, err)
@@ -453,19 +454,19 @@ func TestDisseminationRoleGraphFallsBackForUnpublishedDestination(t *testing.T) 
 	changed.Bus = plugin.BusBlock{RIB: plugin.BusRIBConfig{To: plugin.BusRIBDisable}}
 	cases := []struct {
 		name string
-		peer DeliveryPeer
+		peer busgraph.DeliveryPeer
 	}{
-		{"absent", DeliveryPeer{Addr: "192.0.2.200", Name: "new", Path: roleGraphPath("new")}},
+		{"absent", busgraph.DeliveryPeer{Addr: "192.0.2.200", Name: "new", Path: roleGraphPath("new")}},
 		{"settings differ", changed},
 		{"source-only template", template},
-		{"no path", DeliveryPeer{Addr: "192.0.2.201", Name: "pathless"}},
+		{"no path", busgraph.DeliveryPeer{Addr: "192.0.2.201", Name: "pathless"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			require.False(t, srv.DeliveryGraph().HoldsNode(&tc.peer), "not exactly one published node")
-			before := compileBusCalls.Load()
+			before := busgraph.CompileBusCalls()
 			owner, rib, err := srv.ResolveDisseminationOwnerWithRIB(tc.peer, disseminationTestRole)
-			require.Equal(t, uint64(1), compileBusCalls.Load()-before, "an isolated build of its own")
+			require.Equal(t, uint64(1), busgraph.CompileBusCalls()-before, "an isolated build of its own")
 			require.NoError(t, err)
 			require.Equal(t, "ordinary", owner.Name())
 			isoOwner, isoRIB, isoErr := isolatedRoleAnswer(srv, tc.peer)
@@ -476,12 +477,12 @@ func TestDisseminationRoleGraphFallsBackForUnpublishedDestination(t *testing.T) 
 	}
 	_, rib, err := srv.ResolveDisseminationOwnerWithRIB(changed, disseminationTestRole)
 	require.NoError(t, err)
-	require.Equal(t, PeerRIBState{ToDisabled: true}, rib, "the changed settings are answered, not the published node's")
+	require.Equal(t, busgraph.PeerRIBState{ToDisabled: true}, rib, "the changed settings are answered, not the published node's")
 
-	before := compileBusCalls.Load()
+	before := busgraph.CompileBusCalls()
 	_, _, err = srv.ResolveDisseminationOwnerWithRIB(peers[2], disseminationTestRole)
 	require.NoError(t, err)
-	require.Equal(t, uint64(0), compileBusCalls.Load()-before, "the shared graph outlives the isolated builds")
+	require.Equal(t, uint64(0), busgraph.CompileBusCalls()-before, "the shared graph outlives the isolated builds")
 }
 
 // TestDeliveryGraphHoldsNodeNilGuards proves HoldsNode returns false for a nil
@@ -495,7 +496,7 @@ func TestDeliveryGraphHoldsNodeNilGuards(t *testing.T) {
 	peers := roleGraphStaticPeers(1)
 	srv := roleGraphServer(t, plugin.BusConfig{}, peers, map[string]*plugin.PluginRegistration{"ordinary": roleGraphRegistration()})
 
-	var nilGraph *DeliveryGraph
+	var nilGraph *busgraph.DeliveryGraph
 	require.False(t, nilGraph.HoldsNode(&peers[0]))
 	require.False(t, nilGraph.HoldsNode(nil))
 	require.False(t, srv.DeliveryGraph().HoldsNode(nil))

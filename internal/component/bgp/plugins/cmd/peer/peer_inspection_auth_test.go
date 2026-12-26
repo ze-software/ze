@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
@@ -73,7 +74,7 @@ func setupShowPeerServer(
 	reactor plugin.ReactorLifecycle,
 	endpointNames []string,
 	busCfg plugin.BusConfig,
-	liveDelivery []pluginserver.DeliveryPeer,
+	liveDelivery []busgraph.DeliveryPeer,
 ) (*pluginserver.Server, map[string]*process.Process) {
 	t.Helper()
 	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
@@ -156,7 +157,7 @@ func TestPeerInspectionRespectsShowGrant(t *testing.T) {
 	}
 
 	// Same-IP peers edge-a and edge-b share no secondary IP path (deduplicated).
-	liveDelivery := []pluginserver.DeliveryPeer{
+	liveDelivery := []busgraph.DeliveryPeer{
 		{Addr: sharedIP.String(), Name: "edge-a", Path: "/bgp/peer/edge-a"},
 		{Addr: sharedIP.String(), Name: "edge-b", Path: "/bgp/peer/edge-b"},
 		{Addr: otherIP.String(), Name: "other", Path: "/bgp/peer/other", SecondaryPaths: []string{"/bgp/ip/" + otherIP.String()}},
@@ -372,7 +373,7 @@ func TestPeerInspectionPreservesConfiguredOnlyRows(t *testing.T) {
 			},
 		},
 	}
-	liveDelivery := []pluginserver.DeliveryPeer{
+	liveDelivery := []busgraph.DeliveryPeer{
 		{Addr: liveIP.String(), Name: "p1", Path: "/bgp/peer/p1", SecondaryPaths: []string{"/bgp/ip/" + liveIP.String()}},
 	}
 	srv, procs := setupShowPeerServer(t, reactor, []string{"script-a"}, busCfg, liveDelivery)
@@ -502,7 +503,7 @@ func TestPeerInspectionRejectsStagedBusGrants(t *testing.T) {
 	require.True(t, ok)
 	initialBusCfg, err := plugin.ParseBusConfigFromMap(initialBusMap)
 	require.NoError(t, err)
-	liveDelivery := []pluginserver.DeliveryPeer{
+	liveDelivery := []busgraph.DeliveryPeer{
 		{Addr: sharedIP.String(), Name: "p1", Path: "/bgp/peer/p1", SecondaryPaths: []string{"/bgp/ip/" + sharedIP.String()}},
 	}
 	srv, procs := setupShowPeerServer(t, reactor, []string{"script-a", "script-alias"}, initialBusCfg, liveDelivery)

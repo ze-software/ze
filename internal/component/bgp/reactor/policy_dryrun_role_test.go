@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -109,14 +109,14 @@ func dryRunAliasPeers(t *testing.T) (*Reactor, *Peer, *Peer) {
 
 // dryRunRoleOwner takes the same declared grants and claim boundary as a
 // configured role; a role name or route fact alone grants no exemption.
-func dryRunRoleOwner(t *testing.T) pluginserver.DisseminationOwner {
+func dryRunRoleOwner(t *testing.T) busgraph.DisseminationOwner {
 	t.Helper()
 	const process = "dry-run-role"
-	graph := buildTestDisseminationGraph(t, []pluginserver.DeliveryPeer{
+	graph := buildTestDisseminationGraph(t, []busgraph.DeliveryPeer{
 		testDeliveryPeer("source", "", testBusSourceLease(process)),
 		testDeliveryPeer("destination", "", testBusSelectedDest(process)),
 	})
-	owner, err := graph.ResolveDisseminationOwner("destination", SelectedDisseminationRole, []pluginserver.DisseminationProcess{{
+	owner, err := graph.ResolveDisseminationOwner("destination", SelectedDisseminationRole, []busgraph.DisseminationProcess{{
 		Name: process, Claims: []string{SelectedDisseminationRole}, Declarations: []rpc.DisseminationDecl{{
 			Namespace: "bgp", Role: SelectedDisseminationRole,
 			SourceReceive:      []string{"update-received", "state"},

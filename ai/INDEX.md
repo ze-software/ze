@@ -618,7 +618,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | RFC 2545 condition flip, `doctor-bgp-next-hop-readvertise`, `refresh-selected`, `refeed-local`, `RelayReplayFamily` | `docs/architecture/bgp/interface-event-reactions.md`, `docs/architecture/bgp/replay-cursor.md`, `internal/component/bgp/reactor/reactor_readvertise.go`, `internal/component/bgp/reactor/readvertise_diagnostic.go` |
 | text format, IPC, formatter, parser | `docs/architecture/api/text-format.md`, `docs/architecture/api/text-parser.md`, `docs/architecture/api/text-coverage.md` |
 | IPC, wire format, muxconn | `docs/architecture/api/ipc_protocol.md`, `docs/architecture/api/wire-format.md`, `docs/architecture/api/process-protocol.md` |
-| dissemination, selected-output owner, explicit attachment provenance | `docs/architecture/api/architecture.md` (Attaching a Process to a Peer), `docs/architecture/plugin/plugin-system.md` (Exclusive role claims), `internal/component/plugin/server/dissemination.go`, `internal/component/plugin/registry/dissemination.go` |
+| dissemination, selected-output owner, explicit attachment provenance | `docs/architecture/api/architecture.md` (Attaching a Process to a Peer), `docs/architecture/plugin/plugin-system.md` (Exclusive role claims), `internal/component/plugin/busgraph/dissemination.go`, `internal/component/plugin/server/dissemination.go`, `internal/component/plugin/registry/dissemination.go` |
 | JSON, event format | `docs/architecture/api/json-format.md` |
 | config, load | `docs/architecture/config/syntax.md`, `docs/architecture/config/tokenizer.md` |
 | environment, env vars | `docs/architecture/config/environment.md`, `docs/architecture/config/environment-block.md` |

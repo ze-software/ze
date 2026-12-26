@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -36,7 +37,7 @@ type configureConfig struct {
 	// starts without a failed optional-only plugin (optionalOnlyStartups).
 	initialBoot   bool
 	recovering    bool
-	dissemination *candidateDisseminationScope
+	dissemination *busgraph.CandidateDisseminationScope
 	restore       *serverFilterRestore
 }
 
@@ -59,7 +60,7 @@ func (s *Server) bindConfigureConfig(procs []*process.Process, selected configur
 		selected.schema = schema
 	}
 	if selected.tree != nil {
-		scope, err := captureCandidateDissemination(selected.tree)
+		scope, err := busgraph.CaptureCandidateDissemination(selected.tree)
 		if err != nil {
 			return err
 		}

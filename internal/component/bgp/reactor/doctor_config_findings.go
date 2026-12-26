@@ -23,8 +23,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
@@ -302,7 +302,7 @@ func bfdProfileAuthFix(profile string) string {
 // (resolveRegistrationName), a config check from the configuration's plugin
 // block. A nil graph answers "". It runs once per snapshot or check, never
 // once per UPDATE.
-func RSRelaySendProcess(g *pluginserver.DeliveryGraph, peerAddr string, s *PeerSettings, peerAS uint32, registrationName func(process string) string) string {
+func RSRelaySendProcess(g *busgraph.DeliveryGraph, peerAddr string, s *PeerSettings, peerAS uint32, registrationName func(process string) string) string {
 	if g == nil {
 		return ""
 	}
@@ -319,7 +319,7 @@ func RSRelaySendProcess(g *pluginserver.DeliveryGraph, peerAddr string, s *PeerS
 // registry.RelaysOnRSFastPath and whose ClaimSessionScope matches s. A nil
 // graph answers false. Like RSRelaySendProcess it runs once per snapshot or
 // check.
-func RSRelayReceiveGranted(g *pluginserver.DeliveryGraph, peerAddr string, s *PeerSettings, peerAS uint32, registrationName func(process string) string) bool {
+func RSRelayReceiveGranted(g *busgraph.DeliveryGraph, peerAddr string, s *PeerSettings, peerAS uint32, registrationName func(process string) string) bool {
 	if g == nil {
 		return false
 	}
@@ -346,7 +346,7 @@ func rsRelayGrantee(regName string, s *PeerSettings, peerAS uint32) bool {
 // process already linked to the peer at peerAddr in graph, else the first
 // configured relay eligible for this peer when the filter cut all its edges.
 // With no such endpoint, name the eligible registration to attach.
-func rsRelayProcessFor(g *pluginserver.DeliveryGraph, peerAddr string, s *PeerSettings, peerAS uint32, registrationName func(process string) string) string {
+func rsRelayProcessFor(g *busgraph.DeliveryGraph, peerAddr string, s *PeerSettings, peerAS uint32, registrationName func(process string) string) string {
 	if g != nil {
 		for _, name := range g.ProcessListForPeer(peerAddr) {
 			if rsRelayGrantee(registrationName(name), s, peerAS) {
@@ -453,7 +453,7 @@ func rsRelayListEdit(path, grant string, existing []string, written, none bool) 
 // rs-fast-path peer withholds in graph, through the same walks the reactor's
 // fast path obeys (RSRelayReceiveGranted, RSRelaySendProcess). A peer that
 // does not run the fast path answers none.
-func RSRelayGrantFindings(g *pluginserver.DeliveryGraph, peerAddr string, s *PeerSettings, registrationName func(process string) string) []ConfigFinding {
+func RSRelayGrantFindings(g *busgraph.DeliveryGraph, peerAddr string, s *PeerSettings, registrationName func(process string) string) []ConfigFinding {
 	if !s.RSFastPath {
 		return nil
 	}

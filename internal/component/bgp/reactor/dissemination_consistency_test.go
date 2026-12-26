@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
 
 // TestDisseminationSnapshotSurvivesFactsRefresh proves an unrelated forwarding
@@ -83,13 +83,13 @@ func TestDisseminationTemplatesRemainSeparate(t *testing.T) {
 func TestDisseminationOwnerClassRestartsSameNamedProcess(t *testing.T) {
 	f := newSelectedWriterFixture(t, false)
 	ordinary := f.peer.selectedOwnerSnapshot().owner
-	graph := buildTestDisseminationGraph(t, []pluginserver.DeliveryPeer{
+	graph := buildTestDisseminationGraph(t, []busgraph.DeliveryPeer{
 		testDeliveryPeer("source", "source", testBusSourceLease(selectedWriterProcess)),
 		testDeliveryPeer("destination", "destination", testBusSelectedDest(selectedWriterProcess)),
 	})
 	declaration := registry.Lookup(selectedWriterProcess)
 	require.NotNil(t, declaration)
-	owner, err := graph.ResolveDisseminationOwner("destination", SelectedDisseminationRole, []pluginserver.DisseminationProcess{{
+	owner, err := graph.ResolveDisseminationOwner("destination", SelectedDisseminationRole, []busgraph.DisseminationProcess{{
 		Name: selectedWriterProcess, Claims: []string{SelectedDisseminationRole}, Declarations: declaration.Dissemination,
 	}})
 	require.NoError(t, err)

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -36,7 +37,7 @@ func TestStage2FilterForPopulatesScopeFlagsAndPeerAddresses(t *testing.T) {
 	dynPath := "/" + graphNS + "/ip/198.51.100.42"
 	groupPath := "/" + graphNS + "/group/ixp"
 
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{
 			Addr:           "192.0.2.10",
 			Name:           "static1",
@@ -51,7 +52,7 @@ func TestStage2FilterForPopulatesScopeFlagsAndPeerAddresses(t *testing.T) {
 		},
 	}
 
-	endpoints := []BusParticipantInput{
+	endpoints := []busgraph.BusParticipantInput{
 		{
 			Path:         plugin.EndpointPath("ep-unscoped"),
 			EndpointName: "ep-unscoped",
@@ -80,7 +81,7 @@ func TestStage2FilterForPopulatesScopeFlagsAndPeerAddresses(t *testing.T) {
 		},
 	}
 
-	g, err := BuildDeliveryGraph(graphNS, peers, plugin.BusConfig{}, endpoints)
+	g, err := busgraph.BuildDeliveryGraph(graphNS, peers, plugin.BusConfig{}, endpoints)
 	require.NoError(t, err)
 
 	// 1. Unscoped endpoint: SendToAll/ReceiveFromAll true, both peers with IPs.
@@ -168,7 +169,7 @@ func TestDeliverConfigRPCRefreshesGraphForExternalStage1Endpoint(t *testing.T) {
 	t.Cleanup(s.Stop)
 
 	peerPath := "/" + graphNS + "/entry/p1"
-	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{
+	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "p1", Path: peerPath},
 	}, nil))
 	require.Nil(t, s.DeliveryGraph().Stage2FilterFor("ext-late"),
@@ -297,7 +298,7 @@ func TestUpdateDeliveryGraphWithEndpointsPushesFilterToRunningPlugins(t *testing
 		}
 	}()
 
-	endpoints := []BusParticipantInput{
+	endpoints := []busgraph.BusParticipantInput{
 		{
 			Path:         plugin.EndpointPath("ep-live"),
 			EndpointName: "ep-live",
@@ -310,7 +311,7 @@ func TestUpdateDeliveryGraphWithEndpointsPushesFilterToRunningPlugins(t *testing
 		},
 	}
 
-	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{
+	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "p1", Path: "/" + graphNS + "/entry/p1"},
 		{Addr: "198.51.100.7", Path: "/" + graphNS + "/ip/198.51.100.7", Dynamic: true},
 	}, endpoints))
@@ -360,10 +361,10 @@ func TestRefreshDeliveryGraphDoesNotClobberConcurrentPeerPublish(t *testing.T) {
 
 	peerPath := "/" + graphNS + "/entry/peer1"
 	const peerAddr = "192.0.2.10"
-	peers := []DeliveryPeer{{Addr: peerAddr, Name: "peer1", Path: peerPath}}
+	peers := []busgraph.DeliveryPeer{{Addr: peerAddr, Name: "peer1", Path: peerPath}}
 
 	for range 64 {
-		s.deliveryGraph.Store(emptyDeliveryGraph)
+		s.deliveryGraph.Store(busgraph.EmptyDeliveryGraph())
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for range 4 {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -49,7 +50,7 @@ func TestSelectedRefreshBoundaryTransports(t *testing.T) {
 	input := rpc.SelectRefreshInput{Destination: "192.0.2.7", PeerOwner: 17,
 		DestinationSession: 71, Family: "ipv4/unicast", Action: rpc.SelectedRefreshBegin,
 		DeadlineMS: time.Now().Add(5 * time.Second).UnixMilli()}
-	if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{{Addr: input.Destination, Name: "dst", Path: "/" + graphNS + "/entry/dst"}}, []BusParticipantInput{{
+	if err := host.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{{Addr: input.Destination, Name: "dst", Path: "/" + graphNS + "/entry/dst"}}, []busgraph.BusParticipantInput{{
 		Path:         plugin.EndpointPath(proc.Name()),
 		EndpointName: proc.Name(),
 		Sends:        []rpc.MessageSendDecl{{Message: graphMsg(graphUpdate)}, {Message: busMsgBGPUpdate}},

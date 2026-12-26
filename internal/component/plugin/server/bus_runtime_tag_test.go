@@ -1,6 +1,6 @@
 // Design: docs/architecture/api/architecture.md -- runtime non-direction event tag filtering on emit-event and BroadcastEvent/EmitEngineEvent paths.
-// Related: bus_runtime_tag.go -- runtime tag extraction and inbound tag filtering.
-// Related: bus_op_gate.go -- filterReceiversByCompiledSender runtime enforcement.
+// Related: ../busgraph/bus_runtime_tag.go -- runtime tag extraction and inbound tag filtering.
+// Related: bus_op_gate.go -- bus send gate enforcement.
 // Related: dispatch.go -- deliverEventCaptured delivery pipeline.
 
 package server
@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/report"
@@ -92,7 +93,7 @@ func TestEmitEventRuntimeTagFilter(t *testing.T) {
 		Sends: []rpc.MessageSendDecl{{Message: testMsgRouteChange}},
 	})
 
-	err := s.UpdateDeliveryGraphWithEndpoints("", nil, []BusParticipantInput{
+	err := s.UpdateDeliveryGraphWithEndpoints("", nil, []busgraph.BusParticipantInput{
 		{
 			Path:         plugin.EndpointPath(rtSenderName),
 			EndpointName: rtSenderName,
@@ -255,7 +256,7 @@ func TestEmitEngineEventRuntimeTagFilter(t *testing.T) {
 		Direction: events.DirBoth,
 	})
 
-	err := s.UpdateDeliveryGraphWithEndpoints("", nil, []BusParticipantInput{
+	err := s.UpdateDeliveryGraphWithEndpoints("", nil, []busgraph.BusParticipantInput{
 		{
 			Path:         plugin.EndpointPath(rtFilteredName),
 			EndpointName: rtFilteredName,
@@ -321,7 +322,7 @@ func TestRuntimeTagFilterZeroOverheadWhenUnfiltered(t *testing.T) {
 	nsID := events.LookupNamespaceID(testNSProto)
 	etID := events.LookupEventTypeID(rtEventRouteChange)
 
-	bus, err := CompileBus(NewTagInterner(), []BusParticipantInput{
+	bus, err := busgraph.CompileBus(busgraph.NewTagInterner(), []busgraph.BusParticipantInput{
 		{
 			Path:         plugin.EndpointPath(rtSenderName),
 			EndpointName: rtSenderName,
@@ -334,8 +335,8 @@ func TestRuntimeTagFilterZeroOverheadWhenUnfiltered(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	require.Empty(t, bus.deliveryFilterTags(plugin.EndpointPath(rtSenderName), nsID, etID, events.DirUnspecified))
-	require.Empty(t, bus.inboundTagFilterFor(nsID, etID))
+	require.False(t, bus.HasDeliveryFilterTags(plugin.EndpointPath(rtSenderName), nsID, etID, events.DirUnspecified))
+	require.False(t, bus.HasInboundTagFilter(nsID, etID))
 
 	proc := process.NewProcess(plugin.PluginConfig{Name: rtUnfilteredName})
 	senderPath := plugin.EndpointPath(rtSenderName)
@@ -344,7 +345,7 @@ func TestRuntimeTagFilterZeroOverheadWhenUnfiltered(t *testing.T) {
 
 	senderAllocs := testing.AllocsPerRun(500, func() {
 		candidates[0] = proc
-		kept := filterReceiversByCompiledSender(bus, senderPath, nsID, etID, events.DirUnspecified, payload, candidates)
+		kept := busgraph.FilterReceiversByCompiledSender(bus, senderPath, nsID, etID, events.DirUnspecified, payload, candidates)
 		if len(kept) != 1 {
 			t.Fatalf("kept = %d, want 1", len(kept))
 		}
@@ -353,7 +354,7 @@ func TestRuntimeTagFilterZeroOverheadWhenUnfiltered(t *testing.T) {
 
 	inboundAllocs := testing.AllocsPerRun(500, func() {
 		candidates[0] = proc
-		kept := filterReceiversByInboundTags(bus, nsID, etID, payload, candidates)
+		kept := busgraph.FilterReceiversByInboundTags(bus, nsID, etID, payload, candidates)
 		if len(kept) != 1 {
 			t.Fatalf("kept = %d, want 1", len(kept))
 		}

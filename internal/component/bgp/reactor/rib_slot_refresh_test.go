@@ -24,8 +24,8 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
@@ -309,7 +309,7 @@ func TestDirectWithdrawalHandsPrefixBackToRIB(t *testing.T) {
 			f.peer.settings.Bus = testBusSelectedDest(ribProcName)
 			srv := policyFinalPluginServer(t, f.api.r, ribProcName)
 			f.api.r.api = srv
-			srv.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+			srv.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 				testDeliveryPeer("192.0.2.79", "", testBusSourceLease(ribProcName)),
 				testDeliveryPeer(f.peer.addrString, "", f.peer.settings.Bus),
 			})
@@ -436,13 +436,13 @@ func TestWithheldAndHeldForRIBAnswersStayDistinct(t *testing.T) {
 
 // buildTestRIBFromDisableGraph compiles a DeliveryGraph where the named peers
 // have `rib from disable` (and optional extra endpoints).
-func buildTestRIBFromDisableGraph(t *testing.T, peers []*Peer, disabledAddrs map[string]bool, extraEndpoints ...pluginserver.BusParticipantInput) *pluginserver.DeliveryGraph {
+func buildTestRIBFromDisableGraph(t *testing.T, peers []*Peer, disabledAddrs map[string]bool, extraEndpoints ...busgraph.BusParticipantInput) *busgraph.DeliveryGraph {
 	t.Helper()
-	dPeers := make([]pluginserver.DeliveryPeer, 0, len(peers))
+	dPeers := make([]busgraph.DeliveryPeer, 0, len(peers))
 	participants := make(map[string]plugin.BusParticipantOverride)
 	for _, p := range peers {
 		path := "/bgp/ip/" + p.addrString
-		dPeers = append(dPeers, pluginserver.DeliveryPeer{
+		dPeers = append(dPeers, busgraph.DeliveryPeer{
 			Addr: p.addrString,
 			Path: path,
 		})
@@ -455,7 +455,7 @@ func buildTestRIBFromDisableGraph(t *testing.T, peers []*Peer, disabledAddrs map
 			}
 		}
 	}
-	g, err := pluginserver.BuildDeliveryGraph("bgp", dPeers, plugin.BusConfig{Participants: participants}, extraEndpoints)
+	g, err := busgraph.BuildDeliveryGraph("bgp", dPeers, plugin.BusConfig{Participants: participants}, extraEndpoints)
 	require.NoError(t, err)
 	return g
 }
@@ -744,13 +744,13 @@ func TestReactorAnswersRefreshForPeerRIBDoesNotFeed(t *testing.T) {
 	t.Cleanup(srcPeer.session.closeSourceReceipt)
 	r.peers[srcPeer.settings.PeerKey()] = srcPeer
 
-	rsEndpoint := pluginserver.BusParticipantInput{
+	rsEndpoint := busgraph.BusParticipantInput{
 		Path:         plugin.EndpointPath("bgp-rs"),
 		EndpointName: "bgp-rs",
 		Sends:        testAllBGPSendDecls(),
 		Receives:     testAllBGPReceiveDecls(),
 	}
-	otherEndpoint := pluginserver.BusParticipantInput{
+	otherEndpoint := busgraph.BusParticipantInput{
 		Path:         plugin.EndpointPath("other-fwd"),
 		EndpointName: "other-fwd",
 		Sends:        testAllBGPSendDecls(),
@@ -762,7 +762,7 @@ func TestReactorAnswersRefreshForPeerRIBDoesNotFeed(t *testing.T) {
 	r.SetDeliveryGraph(g2)
 
 	// Mark bgp-rs as explicit owner of peerErr via DisseminationOwner.
-	rsOwner, err := g2.ResolveDisseminationOwner(peerErr.addrString, SelectedDisseminationRole, []pluginserver.DisseminationProcess{
+	rsOwner, err := g2.ResolveDisseminationOwner(peerErr.addrString, SelectedDisseminationRole, []busgraph.DisseminationProcess{
 		{
 			Name:   "bgp-rs",
 			Claims: []string{SelectedDisseminationRole},

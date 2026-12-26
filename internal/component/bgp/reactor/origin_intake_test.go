@@ -12,6 +12,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -93,7 +94,7 @@ func TestOriginIntakeActualBatchEntryPoints(t *testing.T) {
 			host, err := pluginserver.NewServer(&pluginserver.ServerConfig{Plugins: []plugin.PluginConfig{{Name: name, Run: name, Internal: true}}}, nil)
 			require.NoError(t, err)
 			destBus := testBusSelectedDest(name)
-			host.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+			host.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 				testDeliveryPeer("192.0.2.79", "", testBusSourceLease(name)),
 				testDeliveryPeer(f.peer.addrString, "", destBus),
 			})

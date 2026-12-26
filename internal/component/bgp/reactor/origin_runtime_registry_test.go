@@ -12,6 +12,7 @@ import (
 	bgpannounce "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/announce"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
@@ -181,14 +182,14 @@ func TestOriginRuntimeParticipantExitRetiresBeforeConfiguredRestore(t *testing.T
 				Name: "child",
 				Send: []string{"update"},
 			})
-			deliveryPeers := []pluginserver.DeliveryPeer{
+			deliveryPeers := []busgraph.DeliveryPeer{
 				testDeliveryPeer("192.0.2.79", "", testBusSourceLease(f.name)),
 				testDeliveryPeer(f.writer.peer.addrString, "", f.writer.peer.settings.Bus),
 			}
 			require.NoError(t, f.host.UpdateDeliveryGraphWithEndpoints(
 				bgpevents.Namespace,
 				deliveryPeers,
-				buildTestEndpointInputsForPeers(deliveryPeers, f.host, []pluginserver.BusParticipantInput{
+				buildTestEndpointInputsForPeers(deliveryPeers, f.host, []busgraph.BusParticipantInput{
 					testBusEndpointAll(f.name),
 					testBusEndpointAll("child"),
 				}),

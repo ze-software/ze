@@ -4,6 +4,7 @@ package server
 
 import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -14,7 +15,7 @@ import (
 // address-keyed daemon graph which may contain a sibling at another port. The
 // runtime declaration is authoritative, including an empty declaration. The
 // caller MUST authenticate and recheck the Process lifetime separately.
-func (s *Server) CheckDisseminationSource(proc *process.Process, peer DeliveryPeer, namespace, role string) error { //nolint:gocritic // hugeParam: cold lifecycle check; value parameter matches Server dissemination API
+func (s *Server) CheckDisseminationSource(proc *process.Process, peer busgraph.DeliveryPeer, namespace, role string) error { //nolint:gocritic // hugeParam: cold lifecycle check; value parameter matches Server dissemination API
 	if proc == nil {
 		return opererr.New("Source lease has no selecting process", "The request cannot be authenticated", showSubsystemListFix)
 	}
@@ -28,7 +29,7 @@ func (s *Server) CheckDisseminationSource(proc *process.Process, peer DeliveryPe
 	if err := registry.CheckDisseminationEvents(proc.Name(), declaration.Dissemination); err != nil {
 		return err
 	}
-	graph, err := s.buildDeliveryGraphForPeers(namespace, []DeliveryPeer{peer}, plugin.BusConfig{})
+	graph, err := s.buildDeliveryGraphForPeers(namespace, []busgraph.DeliveryPeer{peer}, plugin.BusConfig{})
 	if err != nil {
 		return err
 	}
@@ -39,7 +40,7 @@ func (s *Server) CheckDisseminationSource(proc *process.Process, peer DeliveryPe
 		if declared.Role != role {
 			continue
 		}
-		if graph.disseminationReceiveKey(peerKey{instance: deliveryPeerInstance(&peer), addr: peer.Addr}, proc.Name(), declared.SourceReceive) {
+		if graph.DisseminationReceive(busgraph.DeliveryPeerInstance(&peer), peer.Addr, proc.Name(), declared.SourceReceive) {
 			return nil
 		}
 		var problem textbuf.Buffer
@@ -48,7 +49,7 @@ func (s *Server) CheckDisseminationSource(proc *process.Process, peer DeliveryPe
 		return opererr.New(
 			problem.String(),
 			"A source receipt cannot widen a narrowed bus filter",
-			disseminationBusFixLine(proc.Name(), namespace, declared.SourceReceive, nil))
+			busgraph.DisseminationBusFixLine(proc.Name(), namespace, declared.SourceReceive, nil))
 	}
 	return opererr.New("Process "+proc.Name()+" declares no source role "+role,
 		"The live process cannot acquire source authority from an undeclared role", "ze request plugin restart "+proc.Name())

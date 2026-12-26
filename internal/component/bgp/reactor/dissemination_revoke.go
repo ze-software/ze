@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -14,7 +14,7 @@ import (
 // revokeRemovedSourceGrants joins only the owners whose complete source grant
 // this exact peer lost. Callers MUST publish the removed grant first and hold
 // no peer or reactor lock. Unrelated owners' retained leases remain usable.
-func (p *Peer) revokeRemovedSourceGrants(r *Reactor, before, after *PeerSettings, beforeGraph, afterGraph *pluginserver.DeliveryGraph) error {
+func (p *Peer) revokeRemovedSourceGrants(r *Reactor, before, after *PeerSettings, beforeGraph, afterGraph *busgraph.DeliveryGraph) error {
 	if r == nil {
 		return nil
 	}

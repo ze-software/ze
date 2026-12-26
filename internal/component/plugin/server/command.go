@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/audit"
@@ -563,7 +564,7 @@ func PermitSenderPeer(ctx *CommandContext, addr netip.Addr) (*plugin.Response, e
 	return nil, nil //nolint:nilnil // permitted peer carries no error response or error; callers branch on err != nil
 }
 
-func findSenderPeerRefusal(ctx *CommandContext, addr netip.Addr) (string, string, *BusCompiledSendRule, bool) {
+func findSenderPeerRefusal(ctx *CommandContext, addr netip.Addr) (string, string, *busgraph.BusCompiledSendRule, bool) {
 	if ctx == nil {
 		return "", "", nil, false
 	}
@@ -592,7 +593,7 @@ func findSenderPeerRefusal(ctx *CommandContext, addr netip.Addr) (string, string
 	if ok {
 		return "", "", nil, false
 	}
-	if reason == SendRefusedDestination {
+	if reason == busgraph.SendRefusedDestination {
 		if canonPath := ctx.Server.DeliveryGraph().ParticipantPathForAddr(addr.String()); canonPath != "" && canonPath != peerPath {
 			if canonOK, _ := compiled.MaySend(senderPath, ctx.BusCLIMessage, canonPath); canonOK {
 				return "", "", nil, false
@@ -600,8 +601,8 @@ func findSenderPeerRefusal(ctx *CommandContext, addr netip.Addr) (string, string
 		}
 	}
 	rule := longestMatchingCLISendRule(f, ctx.BusCLIMessage)
-	if reason == SendRefusedDestination {
-		if _, known := compiled.pathToIdx[peerPath]; !known {
+	if reason == busgraph.SendRefusedDestination {
+		if compiled.Filter(peerPath) == nil {
 			if rule != nil && rule.ToAll && !rule.ToNone {
 				return "", "", nil, false
 			}
@@ -615,7 +616,7 @@ func findSenderPeerRefusal(ctx *CommandContext, addr netip.Addr) (string, string
 func RefuseSenderAllPeers(ctx *CommandContext) (*plugin.Response, error) {
 	issuer, _ := ctx.Sender.Issuer()
 	senderPath := plugin.EndpointPath(issuer)
-	var rule *BusCompiledSendRule
+	var rule *busgraph.BusCompiledSendRule
 	if ctx.Server != nil {
 		if compiled := ctx.Server.DeliveryGraph().Compiled(); compiled != nil {
 			rule = longestMatchingCLISendRule(compiled.Filter(senderPath), ctx.BusCLIMessage)
@@ -627,7 +628,7 @@ func RefuseSenderAllPeers(ctx *CommandContext) (*plugin.Response, error) {
 func refuseSenderPeerTarget(
 	ctx *CommandContext,
 	senderPath, targetPath string,
-	rule *BusCompiledSendRule,
+	rule *busgraph.BusCompiledSendRule,
 ) (*plugin.Response, error) {
 	listSource := ""
 	if rule != nil {

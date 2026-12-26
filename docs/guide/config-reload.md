@@ -4,7 +4,7 @@ Ze supports live configuration reload without restarting the daemon. Changed pee
 <!-- source: cmd/ze/hub/main_reload.go -- handleSIGHUPReload, signalReload, doReloadContext -->
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- applyHotSwappableSettings -->
 <!-- source: internal/component/bgp/reactor/peer_derived_bindings.go -- bindProcesses, unbindProcesses, restartForBinding, diffEffectivePeerEdges -->
-<!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph.HasEndpoint -->
+<!-- source: internal/component/plugin/busgraph/delivery_graph.go -- DeliveryGraph.HasEndpoint -->
 <!-- source: internal/component/bgp/reactor/peer_bfd.go -- Peer.applyBFDOptInChange -->
 <!-- source: internal/component/bgp/reactor/source_policy_relax.go -- swapImportRising, undoImportRelaxation, refuseRelaxationWithoutRefresh -->
 <!-- source: internal/component/bgp/reactor/source_policy_reload.go -- swapImportFalling, prepareImportInvalidation -->

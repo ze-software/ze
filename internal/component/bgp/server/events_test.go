@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/format"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -115,9 +116,9 @@ func attachForDelivery(t *testing.T, srv *pluginserver.Server, peer *plugin.Peer
 			Message: bgpevents.Namespace + ":" + et,
 		})
 	}
-	endpoints := make([]pluginserver.BusParticipantInput, 0, len(names))
+	endpoints := make([]busgraph.BusParticipantInput, 0, len(names))
 	for _, name := range names {
-		endpoints = append(endpoints, pluginserver.BusParticipantInput{
+		endpoints = append(endpoints, busgraph.BusParticipantInput{
 			Path:         plugin.EndpointPath(name),
 			EndpointName: name,
 			Receives:     allReceives,
@@ -127,7 +128,7 @@ func attachForDelivery(t *testing.T, srv *pluginserver.Server, peer *plugin.Peer
 	if peer.Name == "" {
 		peerPath = "/bgp/ip/" + peer.AddrStr()
 	}
-	if err := srv.UpdateDeliveryGraphWithEndpoints(bgpevents.Namespace, []pluginserver.DeliveryPeer{{
+	if err := srv.UpdateDeliveryGraphWithEndpoints(bgpevents.Namespace, []busgraph.DeliveryPeer{{
 		Addr:           peer.AddrStr(),
 		Name:           peer.Name,
 		Path:           peerPath,

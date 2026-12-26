@@ -1,7 +1,7 @@
 // Design: docs/architecture/api/architecture.md -- compiled bus RIB exchange filters, dissemination opt-out, reload refusal, peer-creation grants, and runtime exit disposition.
-// Related: bus_filter_rib.go -- RIB compilation, ordinary-dissemination filtering, and extra send targets.
+// Related: ../busgraph/bus_filter_rib.go -- RIB compilation, ordinary-dissemination filtering, and extra send targets.
 // Related: dissemination.go -- owner resolution with rib from disable and source-only templates.
-// Related: dissemination_validate.go -- validator opt-out for rib to disable.
+// Related: ../busgraph/dissemination_validate.go -- validator opt-out for rib to disable.
 // Related: reload_declarations.go -- RefuseChangedEndpointRIBTo.
 // Related: dispatch_exit_disposition.go -- opSetExitDisposition.
 
@@ -20,6 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -27,14 +28,14 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-func ribOrdinaryEndpointInput(name string, block plugin.BusBlock) BusParticipantInput {
+func ribOrdinaryEndpointInput(name string, block plugin.BusBlock) busgraph.BusParticipantInput {
 	in := disseminationEndpointInput(name, block)
 	in.Dissemination = []rpc.DisseminationDecl{disseminationTestDeclaration()}
 	in.DisseminationExplicit = true
 	return in
 }
 
-func ribExplicitEndpointInput(name string, block plugin.BusBlock) BusParticipantInput {
+func ribExplicitEndpointInput(name string, block plugin.BusBlock) busgraph.BusParticipantInput {
 	in := disseminationEndpointInput(name, block)
 	in.Dissemination = []rpc.DisseminationDecl{disseminationTestDeclaration()}
 	in.Claims = []string{disseminationTestRole}
@@ -80,14 +81,14 @@ func TestRIBBlockCompilesIntoParticipantFilter(t *testing.T) {
 
 	ordinary := ribOrdinaryEndpointInput("ordinary-rib", plugin.BusBlock{})
 	explicit := ribExplicitEndpointInput("explicit-rs", plugin.BusBlock{})
-	scriptDirect := BusParticipantInput{
+	scriptDirect := busgraph.BusParticipantInput{
 		Path:                  plugin.EndpointPath("script-direct"),
 		EndpointName:          "script-direct",
 		Sends:                 disseminationTestSends(),
 		Receives:              disseminationTestReceives(),
 		DisseminationExplicit: true,
 	}
-	scriptNoFrom := BusParticipantInput{
+	scriptNoFrom := busgraph.BusParticipantInput{
 		Path:                  plugin.EndpointPath("script-no-rib-from"),
 		EndpointName:          "script-no-rib-from",
 		Sends:                 disseminationTestSends(),
@@ -95,10 +96,10 @@ func TestRIBBlockCompilesIntoParticipantFilter(t *testing.T) {
 		DisseminationExplicit: true,
 	}
 
-	graph, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+	graph, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 		{Addr: p1Addr.String(), Name: "p1", Path: p1Path, SecondaryPaths: []string{p1Sec}},
 		{Addr: p2Addr.String(), Name: "p2", Path: p2Path, SecondaryPaths: []string{p2Sec}},
-	}, busCfg, []BusParticipantInput{ordinary, explicit, scriptDirect, scriptNoFrom})
+	}, busCfg, []busgraph.BusParticipantInput{ordinary, explicit, scriptDirect, scriptNoFrom})
 	require.NoError(t, err)
 	compiled := graph.Compiled()
 	require.NotNil(t, compiled)
@@ -149,7 +150,7 @@ func TestRIBBlockCompilesIntoParticipantFilter(t *testing.T) {
 	assert.True(t, rsToNoFrom, "rib from disable must not block explicit role claimants")
 
 	// Same-rank RIB conflict is refused with *opererr.Error (Refusal 6).
-	_, conflictErr := CompileBus(NewTagInterner(), []BusParticipantInput{
+	_, conflictErr := busgraph.CompileBus(busgraph.NewTagInterner(), []busgraph.BusParticipantInput{
 		{
 			Path:         plugin.EndpointPath("conflict-ep"),
 			EndpointName: "conflict-ep",
@@ -192,16 +193,16 @@ func TestOwnerResolutionAnswersNoneForRIBFromDisabledPeer(t *testing.T) {
 	explicit := ribExplicitEndpointInput("explicit-rs", plugin.BusBlock{
 		Send: plugin.BusDirectionBlock{TargetsPresent: true, Targets: []string{p2Path}},
 	})
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
 		{Addr: "192.0.2.2", Name: "p2", Path: p2Path},
 	}
 
-	graph, err := BuildDeliveryGraph(disseminationTestNamespace, peers, busCfg, []BusParticipantInput{ordinary, explicit})
+	graph, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, peers, busCfg, []busgraph.BusParticipantInput{ordinary, explicit})
 	require.NoError(t, err)
 
 	// Ordinary only: p1 gets ordinary, p2 (rib from disable) gets none.
-	onlyOrdinary := []DisseminationProcess{disseminationTestProcess("ordinary", false)}
+	onlyOrdinary := []busgraph.DisseminationProcess{disseminationTestProcess("ordinary", false)}
 	ownerP1, err := graph.ResolveDisseminationOwner("192.0.2.1", disseminationTestRole, onlyOrdinary)
 	require.NoError(t, err)
 	assert.Equal(t, "ordinary", ownerP1.Name())
@@ -210,10 +211,10 @@ func TestOwnerResolutionAnswersNoneForRIBFromDisabledPeer(t *testing.T) {
 	ownerP2, err := graph.ResolveDisseminationOwner("192.0.2.2", disseminationTestRole, onlyOrdinary)
 	require.NoError(t, err)
 	assert.False(t, ownerP2.IsSet(), "peer with rib from disable must resolve no ordinary owner")
-	assert.Equal(t, PeerRIBState{FromDisabled: true, ToDisabled: false}, graph.PeerRIBState("192.0.2.2"))
+	assert.Equal(t, busgraph.PeerRIBState{FromDisabled: true, ToDisabled: false}, graph.PeerRIBState("192.0.2.2"))
 
 	// With explicit claimant covering p2: explicit owner is preserved despite rib from disable.
-	both := []DisseminationProcess{
+	both := []busgraph.DisseminationProcess{
 		disseminationTestProcess("ordinary", false),
 		disseminationTestProcess("explicit-rs", true),
 	}
@@ -235,11 +236,11 @@ func TestOwnerResolutionAnswersNoneForRIBFromDisabledPeer(t *testing.T) {
 			},
 		},
 	}
-	peersWithTemplate := []DeliveryPeer{
+	peersWithTemplate := []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
 		{Addr: "dynamic-group:dyn", Name: "dyn", Path: tmplPath, SourceOnly: true},
 	}
-	tmplGraph, err := BuildDeliveryGraph(disseminationTestNamespace, peersWithTemplate, migratedWithTemplateBus, []BusParticipantInput{ordinary})
+	tmplGraph, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, peersWithTemplate, migratedWithTemplateBus, []busgraph.BusParticipantInput{ordinary})
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, tmplGraph.Len(), "SourceOnly template must not count as a live peer")
@@ -268,12 +269,12 @@ func TestOwnerResolutionAnswersNoneForRIBFromDisabledPeer(t *testing.T) {
 	require.NoError(t, srv.SetDeliveryGraph(disseminationTestNamespace, peersWithTemplate))
 
 	liveOwner, ribState, err := srv.ResolveDisseminationOwnerWithRIB(
-		DeliveryPeer{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
+		busgraph.DeliveryPeer{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
 		disseminationTestRole,
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "ordinary", liveOwner.Name(), "live ResolveDisseminationOwnerWithRIB must walk SourceOnly templates")
-	assert.Equal(t, PeerRIBState{FromDisabled: false, ToDisabled: true}, ribState)
+	assert.Equal(t, busgraph.PeerRIBState{FromDisabled: false, ToDisabled: true}, ribState)
 }
 
 // TestDisseminationValidatorTakesRIBToDisableAsOptOut verifies every case of
@@ -288,7 +289,7 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 	p1Path := "/" + disseminationTestNamespace + "/entry/p1"
 	p2Path := "/" + disseminationTestNamespace + "/entry/p2"
 	p3Path := "/" + disseminationTestNamespace + "/entry/p3"
-	ordinaryProc := []DisseminationProcess{disseminationTestProcess("table", false)}
+	ordinaryProc := []busgraph.DisseminationProcess{disseminationTestProcess("table", false)}
 
 	t.Run("all peers rib to disable and from enable accepted and resolve none", func(t *testing.T) {
 		busCfg := plugin.BusConfig{
@@ -297,10 +298,10 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 				p2Path: {Path: p2Path, Block: plugin.BusBlock{RIB: plugin.BusRIBConfig{To: plugin.BusRIBDisable, From: plugin.BusRIBEnable}}},
 			},
 		}
-		g, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+		g, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 			{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
 			{Addr: "192.0.2.2", Name: "p2", Path: p2Path},
-		}, busCfg, []BusParticipantInput{ribOrdinaryEndpointInput("table", plugin.BusBlock{})})
+		}, busCfg, []busgraph.BusParticipantInput{ribOrdinaryEndpointInput("table", plugin.BusBlock{})})
 		require.NoError(t, err)
 		require.NoError(t, g.ValidateDisseminationBindings(ordinaryProc))
 		for _, addr := range []string{"192.0.2.1", "192.0.2.2"} {
@@ -316,10 +317,10 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 				p1Path: {Path: p1Path, Block: plugin.BusBlock{RIB: plugin.BusRIBConfig{To: plugin.BusRIBDisable, From: plugin.BusRIBEnable}}},
 			},
 		}
-		g, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+		g, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 			{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
 			{Addr: "192.0.2.2", Name: "p2", Path: p2Path},
-		}, busCfg, []BusParticipantInput{ribOrdinaryEndpointInput("table", plugin.BusBlock{})})
+		}, busCfg, []busgraph.BusParticipantInput{ribOrdinaryEndpointInput("table", plugin.BusBlock{})})
 		require.NoError(t, err)
 		require.NoError(t, g.ValidateDisseminationBindings(ordinaryProc))
 		owner1, err := g.ResolveDisseminationOwner("192.0.2.1", disseminationTestRole, ordinaryProc)
@@ -333,7 +334,7 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 				p1Path: {Path: p1Path, Block: plugin.BusBlock{RIB: plugin.BusRIBConfig{To: plugin.BusRIBDisable, From: plugin.BusRIBEnable}}},
 			},
 		}
-		narrowedPeer := DeliveryPeer{
+		narrowedPeer := busgraph.DeliveryPeer{
 			Addr: "192.0.2.2",
 			Name: "narrowed-p2",
 			Path: p2Path,
@@ -345,10 +346,10 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 				},
 			},
 		}
-		g, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+		g, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 			{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
 			narrowedPeer,
-		}, busCfg, []BusParticipantInput{ribOrdinaryEndpointInput("table", plugin.BusBlock{})})
+		}, busCfg, []busgraph.BusParticipantInput{ribOrdinaryEndpointInput("table", plugin.BusBlock{})})
 		require.NoError(t, err)
 		err = g.ValidateDisseminationBindings(ordinaryProc)
 		require.Error(t, err)
@@ -365,9 +366,9 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 				},
 			},
 		})
-		g, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+		g, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 			{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
-		}, plugin.BusConfig{}, []BusParticipantInput{table})
+		}, plugin.BusConfig{}, []busgraph.BusParticipantInput{table})
 		require.NoError(t, err)
 		err = g.ValidateDisseminationBindings(ordinaryProc)
 		require.Error(t, err)
@@ -375,7 +376,7 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 	})
 
 	t.Run("migrated peer plus peerOptedOutOfProcess peer accepted", func(t *testing.T) {
-		collector := BusParticipantInput{
+		collector := busgraph.BusParticipantInput{
 			Path:         plugin.EndpointPath("collector"),
 			EndpointName: "collector",
 			Receives:     disseminationTestReceives(),
@@ -385,7 +386,7 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 				p1Path: {Path: p1Path, Block: plugin.BusBlock{RIB: plugin.BusRIBConfig{To: plugin.BusRIBDisable, From: plugin.BusRIBEnable}}},
 			},
 		}
-		g, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+		g, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 			{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
 			{
 				Addr: "192.0.2.3",
@@ -398,7 +399,7 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 					},
 				},
 			},
-		}, busCfg, []BusParticipantInput{ribOrdinaryEndpointInput("table", plugin.BusBlock{}), collector})
+		}, busCfg, []busgraph.BusParticipantInput{ribOrdinaryEndpointInput("table", plugin.BusBlock{}), collector})
 		require.NoError(t, err)
 		require.NoError(t, g.ValidateDisseminationBindings(ordinaryProc))
 	})
@@ -409,9 +410,9 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 				p1Path: {Path: p1Path, Block: plugin.BusBlock{RIB: plugin.BusRIBConfig{To: plugin.BusRIBDisable, From: plugin.BusRIBDisable}}},
 			},
 		}
-		g, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+		g, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 			{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
-		}, busCfg, []BusParticipantInput{ribOrdinaryEndpointInput("table", plugin.BusBlock{})})
+		}, busCfg, []busgraph.BusParticipantInput{ribOrdinaryEndpointInput("table", plugin.BusBlock{})})
 		require.NoError(t, err)
 		require.NoError(t, g.ValidateDisseminationBindings(ordinaryProc))
 		owner, err := g.ResolveDisseminationOwner("192.0.2.1", disseminationTestRole, ordinaryProc)
@@ -428,9 +429,9 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 				p1Path: {Path: p1Path, Block: plugin.BusBlock{RIB: plugin.BusRIBConfig{To: plugin.BusRIBDisable}}},
 			},
 		}
-		g, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+		g, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 			{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
-		}, busCfg, []BusParticipantInput{table})
+		}, busCfg, []busgraph.BusParticipantInput{table})
 		require.NoError(t, err)
 		require.NoError(t, g.ValidateDisseminationBindings(ordinaryProc))
 	})
@@ -448,11 +449,11 @@ func TestDisseminationValidatorTakesRIBToDisableAsOptOut(t *testing.T) {
 				p1Path: {Path: p1Path, Block: plugin.BusBlock{RIB: plugin.BusRIBConfig{To: plugin.BusRIBDisable}}},
 			},
 		}
-		g, err := BuildDeliveryGraph(disseminationTestNamespace, []DeliveryPeer{
+		g, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, []busgraph.DeliveryPeer{
 			{Addr: "192.0.2.1", Name: "p1", Path: p1Path},
-		}, busCfg, []BusParticipantInput{explicit})
+		}, busCfg, []busgraph.BusParticipantInput{explicit})
 		require.NoError(t, err)
-		err = g.ValidateDisseminationBindings([]DisseminationProcess{disseminationTestProcess("rs", true)})
+		err = g.ValidateDisseminationBindings([]busgraph.DisseminationProcess{disseminationTestProcess("rs", true)})
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "has no complete source on this same instance")
 	})
@@ -571,7 +572,7 @@ func TestCreatedPeerGrantAndInheritedRIB(t *testing.T) {
 	createdPath := "/bgp/peer/peer-127.0.0.9"
 	createdSec := "/bgp/ip/" + createdAddr.String()
 
-	makeScript := func(name string, allowCLI bool) BusParticipantInput {
+	makeScript := func(name string, allowCLI bool) busgraph.BusParticipantInput {
 		sends := []rpc.MessageSendDecl{
 			{Message: disseminationMsg("update")},
 			{Message: "cli:delete bgp peer"},
@@ -580,7 +581,7 @@ func TestCreatedPeerGrantAndInheritedRIB(t *testing.T) {
 		if allowCLI {
 			allow = append(allow, "cli:delete bgp peer")
 		}
-		return BusParticipantInput{
+		return busgraph.BusParticipantInput{
 			Path:         plugin.EndpointPath(name),
 			EndpointName: name,
 			Sends:        sends,
@@ -593,7 +594,7 @@ func TestCreatedPeerGrantAndInheritedRIB(t *testing.T) {
 					Targets:        []string{edge1Path},
 				},
 			},
-			OwnOrigin:             BusOriginWritten,
+			OwnOrigin:             busgraph.BusOriginWritten,
 			OwnSource:             "bus > endpoint " + name,
 			DisseminationExplicit: true,
 		}
@@ -604,7 +605,7 @@ func TestCreatedPeerGrantAndInheritedRIB(t *testing.T) {
 	script3 := makeScript("script3", true)  // Unrelated non-granted endpoint.
 	ordinary := ribOrdinaryEndpointInput("ordinary-rib", plugin.BusBlock{})
 
-	peers := []DeliveryPeer{
+	peers := []busgraph.DeliveryPeer{
 		{Addr: edge1Addr.String(), Name: "edge1", Path: edge1Path, SecondaryPaths: []string{"/bgp/ip/" + edge1Addr.String()}},
 		{Addr: otherAddr.String(), Name: "other", Path: otherPath, SecondaryPaths: []string{"/bgp/ip/" + otherAddr.String()}},
 		{
@@ -622,7 +623,7 @@ func TestCreatedPeerGrantAndInheritedRIB(t *testing.T) {
 	require.NoError(t, srv.UpdateDeliveryGraphWithEndpoints(
 		disseminationTestNamespace,
 		peers,
-		[]BusParticipantInput{script1, script2, script3, ordinary},
+		[]busgraph.BusParticipantInput{script1, script2, script3, ordinary},
 	))
 	g := srv.DeliveryGraph()
 
@@ -659,7 +660,7 @@ func TestCreatedPeerGrantAndInheritedRIB(t *testing.T) {
 	assert.False(t, g.PeerRIBFromDisabled(createdAddr))
 	createdFilter := g.Compiled().Filter(createdPath)
 	require.NotNil(t, createdFilter)
-	assert.Equal(t, BusOriginInherited, createdFilter.RIBToOrigin.Origin)
+	assert.Equal(t, busgraph.BusOriginInherited, createdFilter.RIBToOrigin.Origin)
 	assert.Contains(t, createdFilter.RIBToOrigin.Sources, "peer creation by /bus/endpoint/script1")
 
 	// BuildImpliedParticipants displays granted peer with creation origin on creator and granted endpoint.
@@ -704,7 +705,7 @@ func TestCreatedPeerGrantAndInheritedRIB(t *testing.T) {
 			},
 		},
 	}
-	overrideGraph, err := BuildDeliveryGraph(disseminationTestNamespace, peers, overrideCfg, []BusParticipantInput{script1, script2, ordinary})
+	overrideGraph, err := busgraph.BuildDeliveryGraph(disseminationTestNamespace, peers, overrideCfg, []busgraph.BusParticipantInput{script1, script2, ordinary})
 	require.NoError(t, err)
 	assert.False(t, overrideGraph.PeerRIBToDisabled(createdAddr), "explicit bus rule must beat creator's inherited RIB lines")
 }

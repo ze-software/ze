@@ -11,7 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/family"
 )
@@ -326,7 +326,7 @@ func (a *reactorAPIAdapter) AppliedStaticPeers() ([]plugin.AppliedPeerInfo, erro
 				ParentPath:      dp.ParentPath,
 				SecondaryPaths:  slices.Clone(dp.SecondaryPaths),
 				Bus:             dp.Bus.Clone(),
-				BusInherited:    dp.BusOrigin == pluginserver.BusOriginInherited,
+				BusInherited:    dp.BusOrigin == busgraph.BusOriginInherited,
 				BusSource:       dp.BusSource,
 				OwnBus:          dp.OwnBus.Clone(),
 				ParentBus:       dp.ParentBus.Clone(),

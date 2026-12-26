@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -44,7 +45,7 @@ func TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges(t *testing.T)
 			},
 		},
 	})
-	require.NoError(t, s.SetDeliveryGraph("bgp", []DeliveryPeer{
+	require.NoError(t, s.SetDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "p1", Path: "/bgp/peer/p1", SecondaryPaths: []string{"/bgp/ip/192.0.2.1"}},
 	}))
 
@@ -74,7 +75,7 @@ func TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges(t *testing.T)
 	// Compiling a read-only preview with a missing same-IP peer deduplicates
 	// the ambiguous secondary IP alias and never mutates Server.deliveryGraph.
 	activeBefore := s.DeliveryGraph()
-	preview, err := CompileReadOnlyDeliveryPreview(snap, []DeliveryPeer{
+	preview, err := CompileReadOnlyDeliveryPreview(snap, []busgraph.DeliveryPeer{
 		{Addr: "192.0.2.1", Name: "p2", Path: "/bgp/peer/p2", SecondaryPaths: []string{"/bgp/ip/192.0.2.1"}},
 	})
 	require.NoError(t, err)

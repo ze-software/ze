@@ -19,6 +19,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/config/redistribute/yang"
 	_ "github.com/ze-software/ze/internal/component/iface/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/component/plugin/yang"
 	_ "github.com/ze-software/ze/internal/component/ssh/yang"
@@ -68,7 +69,7 @@ func TestReferencePeersAuthorizeRedistributionStateReplay(t *testing.T) {
 			}
 			srv.UpdateDeliveryGraph(bgpevents.Namespace, reactor.DisseminationPeersFromSettings(peers))
 			graph := srv.DeliveryGraph()
-			byPeer := make(map[string][]pluginserver.ProcessEdges, len(peers))
+			byPeer := make(map[string][]busgraph.ProcessEdges, len(peers))
 			for _, pd := range graph.Inspect() {
 				byPeer[pd.Peer] = pd.Processes
 			}
@@ -83,7 +84,7 @@ func TestReferencePeersAuthorizeRedistributionStateReplay(t *testing.T) {
 				if graph.MaySend(addr, redistribute.Name, bgpevents.SendRaw) {
 					t.Errorf("peer %s must not permit bgp:raw from %s", peer.Name, redistribute.Name)
 				}
-				var edge *pluginserver.ProcessEdges
+				var edge *busgraph.ProcessEdges
 				for i := range byPeer[addr] {
 					if byPeer[addr][i].Process == redistribute.Name {
 						edge = &byPeer[addr][i]

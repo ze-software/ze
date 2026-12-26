@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -116,7 +117,7 @@ func TestSelectedRefreshSocketCancellationJoinsRealWriter(t *testing.T) {
 			spawner := &selectedRefreshSpawner{ctx: work}
 			host.SetProcessSpawner(spawner)
 			destBus := testBusSelectedDest(selectedWriterProcess)
-			host.UpdateDeliveryGraph("bgp", []pluginserver.DeliveryPeer{
+			host.UpdateDeliveryGraph("bgp", []busgraph.DeliveryPeer{
 				testDeliveryPeer("192.0.2.79", "", testBusSourceLease(selectedWriterProcess)),
 				testDeliveryPeer(input.Destination, "", destBus),
 				testDeliveryPeer("192.0.2.81", "", destBus),

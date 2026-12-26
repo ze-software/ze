@@ -2322,7 +2322,8 @@ bus {
 <!-- source: internal/component/bgp/config/bus_requirement_replay.go -- checkReplayStoreRequirements -->
 <!-- test: test/parse/bus-requirement-refusals.ci -->
 
-<!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph, PeerScopedProcs -->
+<!-- source: internal/component/plugin/busgraph/delivery_graph.go -- DeliveryGraph -->
+<!-- source: internal/component/plugin/server/delivery_graph.go -- PeerScopedProcs -->
 <!-- source: internal/component/bgp/config/bus_requirements.go -- validateBGPBusRequirements -->
 <!-- source: internal/component/bgp/reactor/send_permission.go -- Peer.maySend, sendOrigin, filterPermittedPeers -->
 <!-- source: internal/component/bgp/config/resolve.go -- ResolveBGPTree -->

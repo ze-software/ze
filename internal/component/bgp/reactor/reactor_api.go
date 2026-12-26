@@ -25,7 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/rib"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -1335,7 +1335,7 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 	for _, p := range newPeers {
 		newPeerSettings[p.PeerKey()] = p
 	}
-	var afterGraph *pluginserver.DeliveryGraph
+	var afterGraph *busgraph.DeliveryGraph
 	if r.api != nil && r.deliveryPublished {
 		if preview, err := r.api.PreviewDeliveryGraph(bgpevents.Namespace, r.previewDeliveryPeers(newPeers, groups)); err == nil {
 			afterGraph = preview
@@ -1358,14 +1358,14 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 	// stays a pure function of two PeerSettings and needs no lock of its own.
 	r.mu.RLock()
 	currentPeers := make(map[netip.AddrPort]*PeerSettings)
-	currentRIB := make(map[netip.AddrPort]pluginserver.PeerRIBState)
+	currentRIB := make(map[netip.AddrPort]busgraph.PeerRIBState)
 	currentSessions := make(map[netip.AddrPort]*Session)
 	openSnapshots := make(map[netip.AddrPort]peerOpenSnapshot)
 	openSizeHeld := make(map[netip.AddrPort]bool)
 	for key, peer := range r.peers {
 		currentPeers[key] = peer.reloadSettingsSnapshot()
 		if snap := peer.selectedOwnerSnapshot(); snap != nil && snap.err == nil {
-			currentRIB[key] = pluginserver.PeerRIBState{
+			currentRIB[key] = busgraph.PeerRIBState{
 				FromDisabled: snap.ribFromDisable,
 				ToDisabled:   snap.ribToDisable,
 			}

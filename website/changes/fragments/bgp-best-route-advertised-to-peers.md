@@ -20,7 +20,7 @@ export policy accepts it. Config validation refuses a `bus` override that
 removes a required relationship and names the peer, endpoint, and completing
 line.
 
-<!-- source: internal/component/plugin/server/dissemination_validate.go -- validateDisseminationProcess -->
+<!-- source: internal/component/plugin/busgraph/dissemination_validate.go -- validateDisseminationProcess -->
 <!-- source: internal/component/bgp/reactor/dissemination_snapshot.go -- ExportKind -->
 <!-- source: internal/component/bgp/filterapi/export_kind.go -- UnconfiguredExportAccepts -->
 

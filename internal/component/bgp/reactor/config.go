@@ -22,7 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/network"
@@ -1205,7 +1205,7 @@ func parsePeerBusFromTree(name string, tree map[string]any, ps *PeerSettings) er
 	}
 	ps.Bus = blk
 	if !blk.IsEmpty() {
-		ps.BusOrigin = pluginserver.BusOriginWritten
+		ps.BusOrigin = busgraph.BusOriginWritten
 		ps.BusSource = source
 	}
 	return nil

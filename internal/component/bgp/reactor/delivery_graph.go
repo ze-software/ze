@@ -15,6 +15,7 @@ import (
 	"strconv"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -36,7 +37,7 @@ func (m createdPeerMeta) isEmpty() bool {
 }
 
 func applyCreatedPeerMetaMap(
-	dp *pluginserver.DeliveryPeer,
+	dp *busgraph.DeliveryPeer,
 	addr netip.Addr,
 	created map[netip.Addr]string,
 	metaMap map[netip.Addr]createdPeerMeta,
@@ -69,7 +70,7 @@ func applyCreatedPeerMetaMap(
 
 // applyCreatedPeerMetaLocked populates runtime-created peer metadata on dp when
 // addr is an active created peer. The caller MUST hold r.mu (read or write).
-func (r *Reactor) applyCreatedPeerMetaLocked(dp *pluginserver.DeliveryPeer, addr netip.Addr) {
+func (r *Reactor) applyCreatedPeerMetaLocked(dp *busgraph.DeliveryPeer, addr netip.Addr) {
 	if r == nil {
 		return
 	}
@@ -78,7 +79,7 @@ func (r *Reactor) applyCreatedPeerMetaLocked(dp *pluginserver.DeliveryPeer, addr
 
 // applyCreatedPeerMeta populates runtime-created peer metadata on dp when addr
 // is an active created peer. Safe for concurrent use; caller MUST NOT hold r.mu.
-func (r *Reactor) applyCreatedPeerMeta(dp *pluginserver.DeliveryPeer, addr netip.Addr) {
+func (r *Reactor) applyCreatedPeerMeta(dp *busgraph.DeliveryPeer, addr netip.Addr) {
 	if r == nil {
 		return
 	}
@@ -106,10 +107,10 @@ func (r *Reactor) computeCreatedPeerMeta(createdBy string, grantedEndpoints []st
 	}
 	if ef := r.DeliveryGraph().Compiled().EndpointFilter(createdBy); ef != nil {
 		var inherited plugin.BusRIBConfig
-		if ef.RIBToOrigin.Origin != pluginserver.BusOriginRegistered {
+		if ef.RIBToOrigin.Origin != busgraph.BusOriginRegistered {
 			inherited.To = ef.RIB.To
 		}
-		if ef.RIBFromOrigin.Origin != pluginserver.BusOriginRegistered {
+		if ef.RIBFromOrigin.Origin != busgraph.BusOriginRegistered {
 			inherited.From = ef.RIB.From
 		}
 		if !inherited.IsEmpty() {
@@ -122,12 +123,12 @@ func (r *Reactor) computeCreatedPeerMeta(createdBy string, grantedEndpoints []st
 
 // dynamicGroupDeliveryPeer projects one dynamic group's template into a
 // DeliveryPeer node for dissemination source evaluation and validation.
-func dynamicGroupDeliveryPeer(group *DynamicGroupConfig, sourceOnly bool) (pluginserver.DeliveryPeer, bool) {
+func dynamicGroupDeliveryPeer(group *DynamicGroupConfig, sourceOnly bool) (busgraph.DeliveryPeer, bool) {
 	if group == nil {
-		return pluginserver.DeliveryPeer{}, false
+		return busgraph.DeliveryPeer{}, false
 	}
 	if group.Settings == nil {
-		return pluginserver.DeliveryPeer{}, false
+		return busgraph.DeliveryPeer{}, false
 	}
 	candidate := *group.Settings
 	node := deliveryPeerFromSettings(&candidate)
@@ -147,7 +148,7 @@ const sessionTypeIBGP = "ibgp"
 // DeliveryGraph returns the reactor's current compiled delivery index, or nil
 // when no graph has been published on a standalone reactor. Safe for concurrent
 // use.
-func (r *Reactor) DeliveryGraph() *pluginserver.DeliveryGraph {
+func (r *Reactor) DeliveryGraph() *busgraph.DeliveryGraph {
 	if r == nil {
 		return nil
 	}
@@ -160,7 +161,7 @@ func (r *Reactor) DeliveryGraph() *pluginserver.DeliveryGraph {
 // SetDeliveryGraph installs a compiled DeliveryGraph directly on a standalone
 // reactor (used by unit tests running without a pluginserver.Server). Safe for
 // concurrent use.
-func (r *Reactor) SetDeliveryGraph(g *pluginserver.DeliveryGraph) {
+func (r *Reactor) SetDeliveryGraph(g *busgraph.DeliveryGraph) {
 	if r == nil {
 		return
 	}
@@ -240,9 +241,9 @@ func deliveryPeerSessionFacts(s *PeerSettings, peerAS uint32) map[string]string 
 
 // deliveryPeerFromSettings converts one resolved PeerSettings into its
 // DeliveryPeer projection.
-func deliveryPeerFromSettings(s *PeerSettings) pluginserver.DeliveryPeer {
+func deliveryPeerFromSettings(s *PeerSettings) busgraph.DeliveryPeer {
 	if s == nil {
-		return pluginserver.DeliveryPeer{}
+		return busgraph.DeliveryPeer{}
 	}
 	return deliveryPeerFromSettingsWithAS(s, s.PeerAS)
 }
@@ -250,9 +251,9 @@ func deliveryPeerFromSettings(s *PeerSettings) pluginserver.DeliveryPeer {
 // deliveryPeerFromSettingsWithAS converts one resolved PeerSettings into its
 // DeliveryPeer projection using an explicit remoteAS snapshot (safe to call
 // without p.mu while resolveDynamicPeerSettings updates p.settings.PeerAS).
-func deliveryPeerFromSettingsWithAS(s *PeerSettings, remoteAS uint32) pluginserver.DeliveryPeer {
+func deliveryPeerFromSettingsWithAS(s *PeerSettings, remoteAS uint32) busgraph.DeliveryPeer {
 	if s == nil {
-		return pluginserver.DeliveryPeer{}
+		return busgraph.DeliveryPeer{}
 	}
 	pPath := deliveryPeerPathForSettings(s)
 	parentPath := deliveryPeerParentPathForSettings(s)
@@ -269,7 +270,7 @@ func deliveryPeerFromSettingsWithAS(s *PeerSettings, remoteAS uint32) pluginserv
 	if source == "" && !s.Bus.IsEmpty() && pPath != "" {
 		source = pPath + " > bus"
 	}
-	return pluginserver.DeliveryPeer{
+	return busgraph.DeliveryPeer{
 		Addr:            addr,
 		Name:            s.Name,
 		Path:            pPath,
@@ -291,8 +292,8 @@ func deliveryPeerFromSettingsWithAS(s *PeerSettings, remoteAS uint32) pluginserv
 //
 // RESOLVED settings, never the config tree: a peer built from a group already
 // carries its group's merged `bus` block from ResolveBGPTree.
-func deliveryPeersFromSettings(peers []*PeerSettings) []pluginserver.DeliveryPeer {
-	out := make([]pluginserver.DeliveryPeer, 0, len(peers))
+func deliveryPeersFromSettings(peers []*PeerSettings) []busgraph.DeliveryPeer {
+	out := make([]busgraph.DeliveryPeer, 0, len(peers))
 	for _, s := range peers {
 		out = append(out, deliveryPeerFromSettings(s))
 	}
@@ -303,7 +304,7 @@ func deliveryPeersFromSettings(peers []*PeerSettings) []pluginserver.DeliveryPee
 // dedupSecondaryPaths strips any secondary lookup path shared by more than one
 // peer in the same snapshot (for example two peers sharing an IP on different
 // ports) so CompileBus never rejects a secondary-path collision.
-func dedupSecondaryPaths(peers []pluginserver.DeliveryPeer) {
+func dedupSecondaryPaths(peers []busgraph.DeliveryPeer) {
 	if len(peers) < 2 {
 		return
 	}
@@ -333,7 +334,7 @@ func dedupSecondaryPaths(peers []pluginserver.DeliveryPeer) {
 
 // DisseminationPeersFromSettings preserves exact configured peer identity for
 // role resolution: peers sharing an IP but using different ports stay distinct.
-func DisseminationPeersFromSettings(peers []*PeerSettings) []pluginserver.DeliveryPeer {
+func DisseminationPeersFromSettings(peers []*PeerSettings) []busgraph.DeliveryPeer {
 	out := deliveryPeersFromSettings(peers)
 	seenPaths := make(map[string]bool, len(out))
 	for i, peer := range peers {
@@ -369,7 +370,7 @@ func DisseminationPeersFromSettings(peers []*PeerSettings) []pluginserver.Delive
 // delivers only a feed-only change while holding r.mu, so reading it here under
 // r.mu without p.mu is safe.
 func (r *Reactor) publishDeliveryGraphLocked() {
-	peers := make([]pluginserver.DeliveryPeer, 0, len(r.peers)+len(r.dynamicGroups))
+	peers := make([]busgraph.DeliveryPeer, 0, len(r.peers)+len(r.dynamicGroups))
 	for _, peer := range r.peers {
 		peers = append(peers, r.publishedDeliveryPeerLocked(peer))
 	}
@@ -386,7 +387,7 @@ func (r *Reactor) publishDeliveryGraphLocked() {
 		r.releaseAbsentReplayFenceOwnersLocked(r.api.DeliveryGraph())
 		return
 	}
-	g, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, peers, r.busConfig, r.testBusEndpoints)
+	g, err := busgraph.BuildDeliveryGraph(bgpevents.Namespace, peers, r.busConfig, r.testBusEndpoints)
 	if err != nil {
 		reactorLogger().Warn("standalone delivery graph compilation failed; retaining previous index", "err", err, "code", pluginserver.CodeDoctorPluginDeliveryDisagreement)
 		return
@@ -401,7 +402,7 @@ func (r *Reactor) publishDeliveryGraphLocked() {
 // session's dissemination destination (Peer.disseminationDestination) equals
 // it, so its resolution reads the role graph compiled over the published set.
 // The caller MUST hold r.mu.
-func (r *Reactor) publishedDeliveryPeerLocked(peer *Peer) pluginserver.DeliveryPeer {
+func (r *Reactor) publishedDeliveryPeerLocked(peer *Peer) busgraph.DeliveryPeer {
 	dp := deliveryPeerFromSettingsWithAS(peer.settings, peer.resolvedPeerAS.Load())
 	r.applyCreatedPeerMetaLocked(&dp, peer.settings.Address)
 	return dp
@@ -410,7 +411,7 @@ func (r *Reactor) publishedDeliveryPeerLocked(peer *Peer) pluginserver.DeliveryP
 // releaseAbsentReplayFenceOwnersLocked releases any replay fence owner that is
 // no longer attached to a peer in the newly published delivery graph. Caller
 // MUST hold r.mu.
-func (r *Reactor) releaseAbsentReplayFenceOwnersLocked(g *pluginserver.DeliveryGraph) {
+func (r *Reactor) releaseAbsentReplayFenceOwnersLocked(g *busgraph.DeliveryGraph) {
 	if g == nil {
 		return
 	}

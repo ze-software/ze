@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 
@@ -1114,7 +1115,7 @@ func onPeerStateChangeTo(s *pluginserver.Server, peer *plugin.PeerInfo, state rp
 
 // peerStateUnheldRoles judges the peer-fed set against the compiled delivery
 // graph and each claimant's registered ClaimSessionScope (S13, AC-19).
-func peerStateUnheldRoles(s *pluginserver.Server, peer *plugin.PeerInfo, fed []*process.Process, graph *pluginserver.DeliveryGraph) []string {
+func peerStateUnheldRoles(s *pluginserver.Server, peer *plugin.PeerInfo, fed []*process.Process, graph *busgraph.DeliveryGraph) []string {
 	return s.UnheldRoles(fed, func(role string, proc *process.Process) bool {
 		// A replay claimant must be permitted to send bgp:update to this peer
 		// AND this peer must satisfy the claimant's registered session scope

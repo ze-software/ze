@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
 )
@@ -24,7 +24,7 @@ func noInsertingPluginLoaded(t *testing.T) {
 
 // graphFromConfig runs the full config load and compiled-bus build path and
 // returns the DeliveryGraph compiled from the configuration tree.
-func graphFromConfig(t *testing.T, input string) *pluginserver.DeliveryGraph {
+func graphFromConfig(t *testing.T, input string) *busgraph.DeliveryGraph {
 	t.Helper()
 	result, err := config.LoadConfig(input, "", nil)
 	require.NoError(t, err)
@@ -39,7 +39,7 @@ func graphFromConfig(t *testing.T, input string) *pluginserver.DeliveryGraph {
 
 // fedBy returns the processes a peer feeds for one event type, asked as the
 // peer-scoped delivery sites ask it (bgp/server/events.go).
-func fedBy(g *pluginserver.DeliveryGraph, eventType string, dir events.Direction, peerAddr string) []string {
+func fedBy(g *busgraph.DeliveryGraph, eventType string, dir events.Direction, peerAddr string) []string {
 	return g.Receivers(
 		events.LookupNamespaceID(bgpevents.Namespace),
 		events.LookupEventTypeID(eventType),
@@ -174,7 +174,7 @@ bgp {
 
 	peers := g.Inspect()
 	require.Len(t, peers, 2)
-	byAddr := map[string][]pluginserver.ProcessEdges{}
+	byAddr := map[string][]busgraph.ProcessEdges{}
 	for _, p := range peers {
 		byAddr[p.Peer] = p.Processes
 	}
@@ -257,9 +257,9 @@ func TestStoryOneProducesItsDeliveryTable(t *testing.T) {
 	noInsertingPluginLoaded(t)
 	g := graphFromConfig(t, storyOneConfig)
 
-	byAddr := map[string]map[string]pluginserver.ProcessEdges{}
+	byAddr := map[string]map[string]busgraph.ProcessEdges{}
 	for _, peer := range g.Inspect() {
-		procs := map[string]pluginserver.ProcessEdges{}
+		procs := map[string]busgraph.ProcessEdges{}
 		for _, p := range peer.Processes {
 			procs[p.Process] = p
 		}
@@ -325,7 +325,7 @@ bgp {
 	peers := g.Inspect()
 	require.Len(t, peers, 1)
 	assert.Equal(t, "198.51.100.3", peers[0].Peer)
-	var policyEdge *pluginserver.ProcessEdges
+	var policyEdge *busgraph.ProcessEdges
 	for i := range peers[0].Processes {
 		if peers[0].Processes[i].Process == "policy-engine" {
 			policyEdge = &peers[0].Processes[i]

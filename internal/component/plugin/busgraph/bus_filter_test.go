@@ -2,7 +2,7 @@
 // Related: bus_filter.go -- CompileBus, CompiledBus, CompiledParticipantFilter
 // Related: bus_tag_intern.go -- TagInterner and BusTagMatcher
 
-package server
+package busgraph
 
 import (
 	"slices"
@@ -1364,7 +1364,7 @@ func TestBusFilterWave3Fixes(t *testing.T) {
 				},
 			},
 		}
-		applyCentralOverrideToInput(&input, busCfg, true)
+		ApplyCentralOverrideToInput(&input, busCfg, true)
 		if input.ParentBusSideSource != "bus > participant /bgp" {
 			t.Fatalf("ParentBusSideSource = %q, want %q", input.ParentBusSideSource, "bus > participant /bgp")
 		}

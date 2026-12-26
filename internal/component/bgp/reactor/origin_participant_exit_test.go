@@ -18,6 +18,7 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -266,7 +267,7 @@ func newMultiProducerRIBFixture(t *testing.T, providerName string) *multiProduce
 		Receive: []string{"state", "refresh", "update-sent"},
 		Send:    []string{"update"},
 	})
-	deliveryPeers := []pluginserver.DeliveryPeer{
+	deliveryPeers := []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", sourceBus),
 		testDeliveryPeer(f.peer.addrString, "", destBus),
 	}
@@ -280,7 +281,7 @@ func newMultiProducerRIBFixture(t *testing.T, providerName string) *multiProduce
 	require.NoError(t, host.UpdateDeliveryGraphWithEndpoints(
 		bgpevents.Namespace,
 		deliveryPeers,
-		buildTestEndpointInputsForPeers(deliveryPeers, host, []pluginserver.BusParticipantInput{testBusEndpointAll(providerName)}),
+		buildTestEndpointInputsForPeers(deliveryPeers, host, []busgraph.BusParticipantInput{testBusEndpointAll(providerName)}),
 	))
 	configured, err := host.ResolveDisseminationOwnerForPeer(
 		testDeliveryPeer(f.peer.addrString, "", destBus),
@@ -303,14 +304,14 @@ func (f *multiProducerRIBFixture) grantProducer(name string) {
 		Name:    f.name,
 		Receive: []string{"state", "update-received"},
 	})
-	deliveryPeers := []pluginserver.DeliveryPeer{
+	deliveryPeers := []busgraph.DeliveryPeer{
 		testDeliveryPeer("192.0.2.79", "", sourceBus),
 		testDeliveryPeer(f.writer.peer.addrString, "", f.writer.peer.settings.Bus),
 	}
 	_ = f.host.UpdateDeliveryGraphWithEndpoints(
 		bgpevents.Namespace,
 		deliveryPeers,
-		buildTestEndpointInputsForPeers(deliveryPeers, f.host, []pluginserver.BusParticipantInput{
+		buildTestEndpointInputsForPeers(deliveryPeers, f.host, []busgraph.BusParticipantInput{
 			testBusEndpointAll(f.name),
 			testBusEndpointAll(name),
 		}),
@@ -439,7 +440,7 @@ func newDirectOriginPeerFixture(t *testing.T, producers ...string) (*reactorAPIA
 	// works without originReceiptStore / bgp-rib.
 	peer.reactor = r
 	grants := make([]testPeerEndpointGrant, 0, len(producers))
-	extra := make([]pluginserver.BusParticipantInput, 0, len(producers))
+	extra := make([]busgraph.BusParticipantInput, 0, len(producers))
 	for _, name := range producers {
 		grants = append(grants, testPeerEndpointGrant{
 			Name: name,

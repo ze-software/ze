@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -223,8 +224,8 @@ func TestReconcileNamesEachDisagreementAndIsSilentOnAgreement(t *testing.T) {
 	ns, update, state := graphIDs(t)
 
 	s := &Server{subscriptions: newSubscriptionManager()}
-	p1 := DeliveryPeer{Addr: "192.0.2.1", Name: "first", Path: "/" + graphNS + "/entry/first"}
-	epRecvOnly := []BusParticipantInput{{
+	p1 := busgraph.DeliveryPeer{Addr: "192.0.2.1", Name: "first", Path: "/" + graphNS + "/entry/first"}
+	epRecvOnly := []busgraph.BusParticipantInput{{
 		Path:         plugin.EndpointPath("policy-engine"),
 		EndpointName: "policy-engine",
 		Receives: []rpc.MessageReceiveDecl{
@@ -235,7 +236,7 @@ func TestReconcileNamesEachDisagreementAndIsSilentOnAgreement(t *testing.T) {
 			Receive: plugin.BusDirectionBlock{TargetsPresent: true, Targets: []string{p1.Path}},
 		},
 	}}
-	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{p1}, epRecvOnly))
+	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{p1}, epRecvOnly))
 
 	assert.Empty(t, s.deliveryDisagreements(nil), "a process that has not declared is not a disagreement")
 
@@ -262,7 +263,7 @@ func TestReconcileNamesEachDisagreementAndIsSilentOnAgreement(t *testing.T) {
 	})
 	assert.Empty(t, s.deliveryDisagreements(nil), "both halves now agree, so the report says nothing")
 
-	epBoth := []BusParticipantInput{{
+	epBoth := []busgraph.BusParticipantInput{{
 		Path:         plugin.EndpointPath("policy-engine"),
 		EndpointName: "policy-engine",
 		Receives: []rpc.MessageReceiveDecl{
@@ -273,7 +274,7 @@ func TestReconcileNamesEachDisagreementAndIsSilentOnAgreement(t *testing.T) {
 			Receive: plugin.BusDirectionBlock{TargetsPresent: true, Targets: []string{p1.Path}},
 		},
 	}}
-	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []DeliveryPeer{
+	require.NoError(t, s.UpdateDeliveryGraphWithEndpoints(graphNS, []busgraph.DeliveryPeer{
 		p1,
 		{Addr: "192.0.2.9", Name: "ninth", Path: "/" + graphNS + "/entry/ninth"},
 	}, epBoth))
@@ -300,8 +301,8 @@ func TestReconcileNamesAProcessNoPeerAttaches(t *testing.T) {
 	assert.Empty(t, s.deliveryDisagreements(glass), "the fed process has nothing to report")
 	assert.Len(t, s.deliveryDisagreements(stranger), 1)
 
-	third := DeliveryPeer{Addr: "192.0.2.3", Name: "third", Path: "/" + graphNS + "/entry/third"}
-	rsEp := BusParticipantInput{
+	third := busgraph.DeliveryPeer{Addr: "192.0.2.3", Name: "third", Path: "/" + graphNS + "/entry/third"}
+	rsEp := busgraph.BusParticipantInput{
 		Path:         plugin.EndpointPath("route-server"),
 		EndpointName: "route-server",
 		Receives:     []rpc.MessageReceiveDecl{{Message: graphMsg(graphUpdate), Tags: graphDirTag(events.DirectionReceived, events.DirectionSent)}},

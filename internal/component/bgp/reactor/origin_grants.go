@@ -8,12 +8,12 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, beforeGraph, afterGraph *pluginserver.DeliveryGraph) error {
+func (p *Peer) revokeRemovedOriginGrants(r *Reactor, after *PeerSettings, beforeGraph, afterGraph *busgraph.DeliveryGraph) error {
 	if r == nil {
 		return nil
 	}

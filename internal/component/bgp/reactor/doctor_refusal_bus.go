@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 )
 
@@ -36,19 +36,19 @@ func (p *Peer) updateGrantFix(settings *PeerSettings, process string) string {
 	endpoint := "bus endpoint " + process
 	peer := peerListenOwner(settings) + " bus"
 	if !send.Allowed {
-		written := send.AllowOrigin.Origin == pluginserver.BusOriginWritten
+		written := send.AllowOrigin.Origin == busgraph.BusOriginWritten
 		edits = append(edits, grantListEdits(send.AllowOrigin, endpoint, " send allow", bgpUpdateBusMessage, sender.AllowedSendMessages, written, written && sender.SendAllowNone)...)
 	}
 	if (sender.SendAllowNone && send.ToAll) || (!send.ToAll && !recoveryTargetCovered(send.ToPaths, recipient)) {
-		written := send.ToOrigin.MessageTargets && send.ToOrigin.Origin == pluginserver.BusOriginWritten
+		written := send.ToOrigin.MessageTargets && send.ToOrigin.Origin == busgraph.BusOriginWritten
 		edits = append(edits, grantListEdits(send.ToOrigin, endpoint, " send message "+bgpUpdateBusMessage+" to", recipient.Path, send.ToPaths, written, written && send.ToNone)...)
 	}
 	if !receive.Allowed {
-		written := receive.AllowOrigin.Origin == pluginserver.BusOriginWritten
+		written := receive.AllowOrigin.Origin == busgraph.BusOriginWritten
 		edits = append(edits, grantListEdits(receive.AllowOrigin, peer, " receive allow", bgpUpdateBusMessage, recipient.AllowedReceiveMessages, written, written && recipient.ReceiveAllowNone)...)
 	}
 	if (recipient.ReceiveAllowNone && receive.FromAll) || (!receive.FromAll && !recoveryTargetCovered(receive.FromPaths, sender)) {
-		written := receive.FromOrigin.MessageTargets && receive.FromOrigin.Origin == pluginserver.BusOriginWritten
+		written := receive.FromOrigin.MessageTargets && receive.FromOrigin.Origin == busgraph.BusOriginWritten
 		edits = append(edits, grantListEdits(receive.FromOrigin, peer, " receive message "+bgpUpdateBusMessage+" from", sender.Path, receive.FromPaths, written, written && receive.FromNone)...)
 	}
 	if len(edits) == 0 {
@@ -59,7 +59,7 @@ func (p *Peer) updateGrantFix(settings *PeerSettings, process string) string {
 
 // A local participant and its central bus override may both write the same
 // list. Widening just one then conflicts with the other at commit.
-func grantListEdits(origin pluginserver.BusRuleOrigin, fallback, suffix, grant string, existing []string, written, none bool) []string {
+func grantListEdits(origin busgraph.BusRuleOrigin, fallback, suffix, grant string, existing []string, written, none bool) []string {
 	hasWrittenSources := written && len(origin.Sources) != 0
 	if !hasWrittenSources {
 		path := recoveryRulePath(origin, fallback)
@@ -67,7 +67,7 @@ func grantListEdits(origin pluginserver.BusRuleOrigin, fallback, suffix, grant s
 	}
 	var edits []string
 	for _, source := range origin.Sources {
-		own := pluginserver.BusRuleOrigin{Origin: origin.Origin, Sources: []string{source}}
+		own := busgraph.BusRuleOrigin{Origin: origin.Origin, Sources: []string{source}}
 		path := recoveryRulePath(own, fallback)
 		edit := rsRelayListEdit(path+suffix, grant, existing, true, none)
 		if !slices.Contains(edits, edit) {

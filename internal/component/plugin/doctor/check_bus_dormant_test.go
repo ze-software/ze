@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	"github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -32,7 +33,7 @@ const (
 // stale diagnostic after a sender is added.
 func TestDormantReceptionCheckReportsMissingSender(t *testing.T) {
 	t.Run("dormant reception present", func(t *testing.T) {
-		compiled, err := server.CompileBus(server.NewTagInterner(), []server.BusParticipantInput{{
+		compiled, err := busgraph.CompileBus(busgraph.NewTagInterner(), []busgraph.BusParticipantInput{{
 			Path:         testDormantCollectorPath,
 			EndpointName: "collector",
 			Receives:     []rpc.MessageReceiveDecl{{Message: testDormantAlertMsg}},
@@ -55,7 +56,7 @@ func TestDormantReceptionCheckReportsMissingSender(t *testing.T) {
 	})
 
 	t.Run("sender present emits zero diagnostics", func(t *testing.T) {
-		compiled, err := server.CompileBus(server.NewTagInterner(), []server.BusParticipantInput{
+		compiled, err := busgraph.CompileBus(busgraph.NewTagInterner(), []busgraph.BusParticipantInput{
 			{
 				Path:         testDormantAlerterPath,
 				EndpointName: "alerter",

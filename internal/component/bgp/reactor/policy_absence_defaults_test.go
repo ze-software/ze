@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 )
 
 // Resolve an eligible claimed role through its actual grant graph. The role
@@ -21,7 +21,7 @@ func TestPolicyAbsencesKeepRoleAndExternalDefaults(t *testing.T) {
 	role := dryRunRoleOwner(t)
 	require.Len(t, PolicyAbsences(settings, ordinary), 1)
 	require.Empty(t, PolicyAbsences(settings, role), "an eligible explicit role keeps its internal default")
-	require.Empty(t, PolicyAbsences(settings, pluginserver.DisseminationOwner{}), "an unattached internal peer has no ordinary learned output")
+	require.Empty(t, PolicyAbsences(settings, busgraph.DisseminationOwner{}), "an unattached internal peer has no ordinary learned output")
 	settings.PeerAS++
 	absences := PolicyAbsences(settings, role)
 	require.NotEmpty(t, absences)

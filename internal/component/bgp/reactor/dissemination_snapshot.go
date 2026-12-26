@@ -11,7 +11,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/component/plugin/busgraph"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 )
 
@@ -26,7 +26,7 @@ const SelectedDisseminationRole = "bgp-selected-output"
 type disseminationSnapshot struct {
 	peer           *Peer
 	session        *Session
-	owner          pluginserver.DisseminationOwner
+	owner          busgraph.DisseminationOwner
 	ribFromDisable bool
 	ribToDisable   bool
 	err            error
@@ -92,7 +92,7 @@ func (p *Peer) buildDisseminationSnapshot(session *Session, settings *PeerSettin
 		snapshot.err = errors.New("select-routes: plugin server is unavailable")
 		return snapshot
 	}
-	var ribState pluginserver.PeerRIBState
+	var ribState busgraph.PeerRIBState
 	snapshot.owner, ribState, snapshot.err = p.reactor.api.ResolveDisseminationOwnerWithRIB(p.disseminationDestination(settings), SelectedDisseminationRole)
 	if snapshot.err != nil {
 		return snapshot
@@ -131,7 +131,7 @@ func (p *Peer) buildDisseminationSnapshot(session *Session, settings *PeerSettin
 // Reactor.publishedDeliveryPeerLocked's node, so every session of one input
 // generation reads the one role graph the plugin server compiled over the
 // published set instead of compiling its own. Caller MUST NOT hold r.mu.
-func (p *Peer) disseminationDestination(settings *PeerSettings) pluginserver.DeliveryPeer {
+func (p *Peer) disseminationDestination(settings *PeerSettings) busgraph.DeliveryPeer {
 	peer := deliveryPeerFromSettings(settings)
 	p.reactor.applyCreatedPeerMeta(&peer, settings.Address)
 	return peer
@@ -147,9 +147,9 @@ func (r *Reactor) resolveDisseminationSettings(peers []*PeerSettings, groups dyn
 // resolveDisseminationSettingsWithRIB resolves DisseminationOwner and compiled
 // PeerRIBState over one complete node set: candidate peers, kept runtime-created
 // peers, and dynamic group templates.
-func (r *Reactor) resolveDisseminationSettingsWithRIB(peers []*PeerSettings, groups dynamicGroupsLoad) (map[netip.AddrPort]pluginserver.PeerRIBState, error) {
+func (r *Reactor) resolveDisseminationSettingsWithRIB(peers []*PeerSettings, groups dynamicGroupsLoad) (map[netip.AddrPort]busgraph.PeerRIBState, error) {
 	if r.api == nil {
-		return map[netip.AddrPort]pluginserver.PeerRIBState{}, nil
+		return map[netip.AddrPort]busgraph.PeerRIBState{}, nil
 	}
 	declaredAddrs := make(map[netip.Addr]struct{}, len(peers))
 	for _, p := range peers {
@@ -201,7 +201,7 @@ func (r *Reactor) resolveDisseminationSettingsWithRIB(peers []*PeerSettings, gro
 	if err != nil {
 		return nil, err
 	}
-	peerRIB := make(map[netip.AddrPort]pluginserver.PeerRIBState, len(peers)+len(keptCreated))
+	peerRIB := make(map[netip.AddrPort]busgraph.PeerRIBState, len(peers)+len(keptCreated))
 	for i, peer := range settings {
 		peer.DisseminationOwner = owners[delivery[i].Addr]
 		if i < groupStart && peer != nil {
@@ -228,7 +228,7 @@ func (r *Reactor) resolveDisseminationSettingsWithRIB(peers []*PeerSettings, gro
 // PreviewDeliveryGraph over the same node set as publishDeliveryGraphLocked:
 // candidate peers, kept runtime-created peers, and source-only dynamic group
 // templates.
-func (r *Reactor) previewDeliveryPeers(newPeers []*PeerSettings, groups dynamicGroupsLoad) []pluginserver.DeliveryPeer {
+func (r *Reactor) previewDeliveryPeers(newPeers []*PeerSettings, groups dynamicGroupsLoad) []busgraph.DeliveryPeer {
 	declaredAddrs := make(map[netip.Addr]struct{}, len(newPeers))
 	for _, p := range newPeers {
 		if p != nil && p.Address.IsValid() {
@@ -242,7 +242,7 @@ func (r *Reactor) previewDeliveryPeers(newPeers []*PeerSettings, groups dynamicG
 	}
 	created := maps.Clone(r.createdPeers)
 	metaMap := maps.Clone(r.createdPeerMeta)
-	var keptCreated []pluginserver.DeliveryPeer
+	var keptCreated []busgraph.DeliveryPeer
 	for addr := range r.createdPeers {
 		if _, declared := declaredAddrs[addr]; declared {
 			continue
@@ -255,7 +255,7 @@ func (r *Reactor) previewDeliveryPeers(newPeers []*PeerSettings, groups dynamicG
 	}
 	r.mu.RUnlock()
 
-	out := make([]pluginserver.DeliveryPeer, 0, len(newPeers)+len(keptCreated)+len(groupSettings))
+	out := make([]busgraph.DeliveryPeer, 0, len(newPeers)+len(keptCreated)+len(groupSettings))
 	for _, p := range newPeers {
 		dp := deliveryPeerFromSettings(p)
 		if p != nil {
@@ -289,9 +289,9 @@ func (r *Reactor) reconcileRunningDisseminationOwners(excludePeer *Peer) {
 	type runningPeerEntry struct {
 		peer     *Peer
 		addrKey  string
-		oldOwner pluginserver.DisseminationOwner
+		oldOwner busgraph.DisseminationOwner
 		oldSnap  *disseminationSnapshot
-		dp       pluginserver.DeliveryPeer
+		dp       busgraph.DeliveryPeer
 	}
 	r.mu.RLock()
 	if !r.deliveryPublished {
@@ -329,7 +329,7 @@ func (r *Reactor) reconcileRunningDisseminationOwners(excludePeer *Peer) {
 	if err != nil {
 		reactorLogger().Warn("dissemination owner re-resolution failed validation; falling back to per-peer resolution",
 			"code", codeDoctorBGPConfigNotInEffect, "error", err)
-		owners = make(map[string]pluginserver.DisseminationOwner, len(entries))
+		owners = make(map[string]busgraph.DisseminationOwner, len(entries))
 		for i := range entries {
 			entry := &entries[i]
 			owner, _, peerErr := r.api.ResolveDisseminationOwnerWithRIB(entry.dp, SelectedDisseminationRole)
