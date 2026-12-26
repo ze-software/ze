@@ -1297,11 +1297,12 @@ func rfcEnrolledSectionsMirror() string {
 // The card says what a recorded break IS, because a reader is right to ask
 // whether a red observed once at authoring time is a current property. It is
 // not re-run. What `verifyOneDiscrimination` (internal/le/rfc/discriminate.go)
-// re-checks on every run is that nothing the red rested on has moved: the
-// tagged unit still exists and still carries the tag, and the unit's behavior,
-// the tag's claim and the producer's behavior still hash to what the record
-// stored. A record whose ground moved is a LAPSED proof, counted apart here and
-// named under its requirement id on its RFC's page.
+// re-checks on every run is that the test side of the proof has not moved: the
+// tagged unit still exists and still carries the tag, and the unit's behavior
+// and the tag's claim still hash to what the record stored (changing the
+// producer alone does not stale the proof). A record whose test or claim moved
+// is a LAPSED proof, counted apart here and named under its requirement id on
+// its RFC's page.
 func rfcProofCard(proven, units, unrecorded, escapes, stale int, where string) rfcCard {
 	count := groupThousands(proven) + " of " + groupThousands(units) + " tests linked to requirements" + where
 	if unrecorded+escapes+stale > 0 {
@@ -1312,10 +1313,12 @@ func rfcProofCard(proven, units, unrecorded, escapes, stale int, where string) r
 	return rfcCard{Label: rfcProofCardLabel, Value: groupThousands(proven),
 		Count: count,
 		Note: "each test was observed to fail when the code it checks was deliberately broken. " +
-			"The test, its stated claim, and the relevant code are checked against the saved record " +
-			"for changes; the deliberate fault is not run again. Having both positive and negative " +
-			"tests verifies a requirement only after both tests have been shown to detect a fault, " +
-			"unless the Linux kernel or a library Ze uses performs the behavior",
+			"The test and its stated claim are checked against the saved record for changes " +
+			"(changing the implementation code alone does not invalidate the record); the " +
+			"deliberate fault is not run again. A requirement Ze's own code performs counts as " +
+			"Ze verified once at least one linked test covering it has a current fault-detection " +
+			"record (while the compliance gate still requires both positive and negative tests " +
+			"unless annotated), unless the Linux kernel or a library Ze uses performs the behavior",
 		Tone: rfcToneOK,
 		Rule: "green at every value: these tests have been shown to detect a deliberate fault. " +
 			"This card counts individual tests separately, so its total cannot " +

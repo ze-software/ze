@@ -660,11 +660,11 @@ func revertUnitRequiresTestingUse(reader *sourceReader, unitKey, where string) e
 	if !hasTestingParam {
 		return nil
 	}
-	if paramName != "" && paramName != "_" && identReferencedInBlock(decl.Body, paramName) {
+	if paramName != "" && paramName != "_" && testingHandleCanFailInBlock(decl.Body, paramName) {
 		return nil
 	}
 	var tb textbuf.Buffer
-	return parseErr(tb.Str(unitKey).Str(" never uses its testing parameter, so route ").
+	return parseErr(tb.Str(unitKey).Str(" never asserts through its testing parameter (or only calls non-failing methods such as t.Log/t.Parallel), so route ").
 		Str(RouteRevert).Str(" would only observe a panic in the disabled producer without any assertion. ").
 		Str("Add real assertions on the testing handle (or take route ").Str(RouteMutant).
 		Str(") before recording a discrimination proof"))
@@ -725,25 +725,51 @@ func isTestingHandleType(expr ast.Expr) bool {
 	}
 }
 
-func identReferencedInBlock(body *ast.BlockStmt, name string) bool {
-	return identReferencedInNode(body, name)
+// nonAssertingTestingMethods lists *testing.T / testing.TB methods that never
+// fail a test on their own. Calling only these on the testing handle (such as
+// t.Parallel() or t.Log(...)) does not satisfy revertUnitRequiresTestingUse;
+// passing t to any helper function or calling any failing/subtest method still
+// counts.
+var nonAssertingTestingMethods = map[string]bool{
+	"ArtifactDir": true,
+	"Chdir":       true,
+	"Cleanup":     true,
+	"Context":     true,
+	"Deadline":    true,
+	"Helper":      true,
+	"Log":         true,
+	"Logf":        true,
+	"Name":        true,
+	"Output":      true,
+	"Parallel":    true,
+	"Setenv":      true,
+	"TempDir":     true,
 }
 
-func identReferencedInNode(root ast.Node, name string) bool {
+func testingHandleCanFailInBlock(body *ast.BlockStmt, name string) bool {
+	return testingHandleCanFailInNode(body, name)
+}
+
+func testingHandleCanFailInNode(root ast.Node, name string) bool {
 	found := false
 	ast.Inspect(root, func(node ast.Node) bool {
 		if found {
 			return false
 		}
 		if sel, ok := node.(*ast.SelectorExpr); ok {
-			if identReferencedInNode(sel.X, name) {
+			if recv, isIdent := sel.X.(*ast.Ident); isIdent && recv.Name == name && nonAssertingTestingMethods[sel.Sel.Name] {
+				// Ignore only the non-asserting receiver.Method selector itself;
+				// sibling call arguments and closures are still visited by ast.Inspect.
+				return false
+			}
+			if testingHandleCanFailInNode(sel.X, name) {
 				found = true
 			}
 			return false
 		}
 		if kv, ok := node.(*ast.KeyValueExpr); ok {
 			if _, keyIsIdent := kv.Key.(*ast.Ident); keyIsIdent {
-				if identReferencedInNode(kv.Value, name) {
+				if testingHandleCanFailInNode(kv.Value, name) {
 					found = true
 				}
 				return false

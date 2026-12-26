@@ -162,8 +162,9 @@ func rfcGlossary() []rfcGlossaryTerm {
 		{"No fault test recorded", "a test record states that no deliberate code change " +
 			"could demonstrate the test failing. The source calls this escaped, and it does not " +
 			"verify that the test can detect a fault."},
-		{"Outdated fault test", "a test, its stated claim, or the code it checks has changed " +
-			"since the fault test was recorded. The source calls this lapsed, and the fault-detection check is no longer current."},
+		{"Outdated fault test", "a test or its stated claim has changed " +
+			"since the fault test was recorded. The source calls this lapsed, and the fault-detection check is no longer current. " +
+			"Changing the implementation code alone does not mark a recorded fault test outdated."},
 		{"Gap", "a requirement the summary openly declares Ze does not meet yet. Every gap " +
 			"is work Ze owes."},
 		{"Annotation", "a note on a requirement, written in braces, that says why it " +

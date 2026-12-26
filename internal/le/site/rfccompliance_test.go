@@ -1433,8 +1433,12 @@ func TestTheProofRatioSitsBesideTheTestPairRatio(t *testing.T) {
 			t.Errorf("the %s proof ratio is at %d and the last coverage share at %d, so a "+
 				"reader can read one without the other", name, proof, lastPart)
 		}
-		if !strings.Contains(cards[proof].Note, "Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault") {
-			t.Errorf("the %s proof card does not say what it corrects: %q", name,
+		if !strings.Contains(cards[proof].Note, "A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record") {
+			t.Errorf("the %s proof card does not state the single-record verification rule: %q", name,
+				cards[proof].Note)
+		}
+		if !strings.Contains(cards[proof].Note, "changing the implementation code alone does not invalidate the record") {
+			t.Errorf("the %s proof card does not state producer-change preservation: %q", name,
 				cards[proof].Note)
 		}
 	}
@@ -1446,8 +1450,11 @@ func TestTheProofRatioSitsBesideTheTestPairRatio(t *testing.T) {
 	if len(index) == 0 || index[0].Label != "Tests shown to detect a fault" {
 		t.Fatalf("the index grid does not open with the proof card: %+v", index)
 	}
-	if !strings.Contains(index[0].Note, "Having both positive and negative tests verifies a requirement only after both tests have been shown to detect a fault") {
-		t.Errorf("the index proof card does not say what it corrects: %q", index[0].Note)
+	if !strings.Contains(index[0].Note, "A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record") {
+		t.Errorf("the index proof card does not state the single-record verification rule: %q", index[0].Note)
+	}
+	if !strings.Contains(index[0].Note, "changing the implementation code alone does not invalidate the record") {
+		t.Errorf("the index proof card does not state producer-change preservation: %q", index[0].Note)
 	}
 	escapedLedger := twoStemLedger()
 	escapedLedger.Stems[0].Coverage.Units, escapedLedger.Stems[0].Coverage.Records,
@@ -1895,6 +1902,43 @@ func TestTheComplianceIndexShowsEachRFCsFigures(t *testing.T) {
 	for _, want := range []string{"| Ze verified 3, Tests awaiting verification 1 | Ze MUST verified 3, SHOULD verified 1, Tests awaiting verification 1, Not assessed 1 |", "**" + rfcIndexGapsTested + "**"} {
 		if !strings.Contains(mirror, want) {
 			t.Errorf("the index mirror carries no %s", want)
+		}
+	}
+}
+
+// VALIDATES: the rendered RFC compliance HTML, Markdown mirror, and glossary
+// accurately state that (1) changing implementation code alone does not
+// invalidate a recorded fault test (verifyOneDiscrimination), and (2) a
+// requirement counts as Ze verified once at least one linked test covering it
+// has a current fault-detection record (provenRequirements).
+// PREVENTS: published site prose contradicting internal/le/rfc verification
+// and aggregation rules.
+func TestRFCGlossaryAndProofCardMatchDiscriminationPolicy(t *testing.T) {
+	paths := rfcCompliancePathsWith(t, publishedRFCComplianceRef(t), twoStemLedger())
+	if _, err := renderRFCCompliance(paths); err != nil {
+		t.Fatal(err)
+	}
+	page := readArtifact(t, paths.Output, rfcComplianceDest)
+	mirror := readArtifact(t, paths.Output, rfcComplianceDirectory+"/"+pageMirrorFile)
+
+	for name, body := range map[string]string{"html": page, "mirror": mirror} {
+		for _, forbidden := range []string{
+			"or the code it checks has changed",
+			"and the relevant code are checked against the saved record",
+			"only after both tests have been shown to detect a fault",
+		} {
+			if strings.Contains(body, forbidden) {
+				t.Errorf("%s still contains inaccurate claim %q", name, forbidden)
+			}
+		}
+		for _, required := range []string{
+			"Changing the implementation code alone does not mark a recorded fault test outdated",
+			"changing the implementation code alone does not invalidate the record",
+			"once at least one linked test covering it has a current fault-detection record",
+		} {
+			if !strings.Contains(body, required) {
+				t.Errorf("%s missing accurate policy statement %q", name, required)
+			}
 		}
 	}
 }

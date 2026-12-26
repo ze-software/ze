@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/derived"
 	leexec "github.com/ze-software/ze/internal/le/exec"
 	"github.com/ze-software/ze/internal/le/gitenv"
@@ -183,18 +184,43 @@ func postFormatGo(ctx context) *verdict {
 	if refusal := postLintRelease(stdcontext.Background(), lintversion.Run, linter, module, pkg); refusal != nil {
 		return refusal
 	}
+	waitStart := time.Now()
 	releaseSlot, slotErr := acquirePostLintSlot(ctx.root, postLintWaitBudget)
+	waitTook := time.Since(waitStart)
 	if slotErr != nil {
+		job.RecordUnadmitted(ctx.root, "post-edit-lint", postLintTelemetryDetail(pkg, "slot-full", waitTook, 0), waitTook)
 		return lintNotRun(pkg, slotErr.Error(), "", "")
 	}
 	defer releaseSlot()
-	started := time.Now()
+	runStart := time.Now()
 	timeout, cancel := stdcontext.WithTimeout(stdcontext.Background(), postLintBudget)
 	output, runErr := postLintCommand(timeout, linter, module, relative).CombinedOutput()
 	expired := timeout.Err() != nil
 	cancel()
-	job.RecordUnadmitted(ctx.root, "post-edit-lint", pkg, time.Since(started))
+	runTook := time.Since(runStart)
+	totalTook := waitTook + runTook
+	job.RecordUnadmitted(ctx.root, "post-edit-lint", postLintTelemetryDetail(pkg, postLintOutcome(runErr, expired), waitTook, runTook), totalTook)
 	return postLintVerdict(pkg, filepath.ToSlash(relative), string(output), runErr, expired)
+}
+
+func postLintTelemetryDetail(pkg, outcome string, waitTook, runTook time.Duration) string {
+	var tb textbuf.Buffer
+	return tb.Str(pkg).Str(" outcome=").Str(outcome).
+		Str(" wait=").Int(int64(waitTook / time.Second)).Str("s run=").Int(int64(runTook / time.Second)).Byte('s').String()
+}
+
+func postLintOutcome(runErr error, expired bool) string {
+	if expired {
+		return "timeout"
+	}
+	if runErr == nil {
+		return "ok"
+	}
+	var exitErr *exec.ExitError
+	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == lintIssuesFound {
+		return "issues"
+	}
+	return "error"
 }
 
 const (

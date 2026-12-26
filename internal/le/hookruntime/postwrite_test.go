@@ -721,3 +721,56 @@ func TestAcquirePostLintSlotCapsConcurrencyThroughSymlinkedTmp(t *testing.T) {
 	}
 	next()
 }
+
+// VALIDATES: postFormatGo records wait time, run time, and outcome (including
+// issues and slot-full) to tmp/.ze-unadmitted-duration.txt, and a genuine
+// defect introduced by the final edit in a multi-edit sequence is still caught.
+// PREVENTS: slot queueing hiding developer wait time in telemetry, or
+// concurrency capping letting a final-edit defect slip through unchecked.
+func TestPostLintTelemetryRecordsWaitRunOutcomeAndCatchesFinalEditDefect(t *testing.T) {
+	root, edited, _ := lintProbeFixture(t)
+	if err := os.MkdirAll(filepath.Join(root, "tmp"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	// Replace the stand-in linter so it passes when the file contains "clean"
+	// and reports an issue when the final edit introduces "defectMarker".
+	// Use POSIX shell read instead of grep because lintProbeFixture narrows PATH
+	// to the stand-in dir and gofmt's directory.
+	binDir, _, _ := strings.Cut(os.Getenv("PATH"), string(os.PathListSeparator))
+	script := "#!/bin/sh\n" +
+		"if [ \"$1\" = version ]; then printf 'dep\\t%s\\t%s\\t\\n' '" + lintversion.Module + "' '" + lintversion.Pinned + "'; exit 0; fi\n" +
+		"while IFS= read -r line; do\n" +
+		"  case \"$line\" in *defectMarker*) echo 'pkg/x.go:3:1: unused defectMarker (unused)'; exit " + strconv.Itoa(lintIssuesFound) + " ;; esac\n" +
+		"done < '" + edited + "'\n" +
+		"exit 0\n"
+	if err := os.WriteFile(filepath.Join(binDir, "golangci-lint"), []byte(script), 0o700); err != nil { //nolint:gosec // test stand-in linter
+		t.Fatal(err)
+	}
+
+	// Edit 1: clean code -> outcome=ok, code=0.
+	if err := os.WriteFile(edited, []byte("package sample\n\nvar clean = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, msg, found := Probe("postFormatGo", Payload{ToolName: toolEdit, ToolInput: map[string]any{"file_path": edited}}, root)
+	if !found || code != 0 {
+		t.Fatalf("clean edit: found=%v code=%d msg=%q, want clean pass", found, code, msg)
+	}
+
+	// Edit 2 (final edit): introduces a genuine defect -> outcome=issues, code=2.
+	if err := os.WriteFile(edited, []byte("package sample\n\nvar defectMarker = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, msg, found = Probe("postFormatGo", Payload{ToolName: toolEdit, ToolInput: map[string]any{"file_path": edited}}, root)
+	if !found || code != 2 || !strings.Contains(msg, "unused defectMarker") {
+		t.Fatalf("final edit defect: found=%v code=%d msg=%q, want blocking issue", found, code, msg)
+	}
+
+	body, err := os.ReadFile(filepath.Join(root, "tmp", ".ze-unadmitted-duration.txt")) //nolint:gosec // test fixture telemetry file
+	if err != nil {
+		t.Fatalf("read telemetry: %v", err)
+	}
+	text := string(body)
+	if !strings.Contains(text, "./pkg outcome=ok wait=") || !strings.Contains(text, "./pkg outcome=issues wait=") {
+		t.Errorf("telemetry missing ok/issues wait+run breakdown:\n%s", text)
+	}
+}

@@ -131,13 +131,120 @@ func TestHelperAssertion(t *testing.T) {
 			t.Errorf("revertUnitRequiresTestingUse(%s) = nil, want refusal", fn)
 			continue
 		}
-		if !strings.Contains(err.Error(), "never uses its testing parameter") {
-			t.Errorf("revertUnitRequiresTestingUse(%s) error = %q, want unused-testing-parameter refusal", fn, err.Error())
+		if !strings.Contains(err.Error(), "never asserts through its testing parameter") {
+			t.Errorf("revertUnitRequiresTestingUse(%s) error = %q, want testing-parameter refusal", fn, err.Error())
 		}
 	}
 	for _, fn := range []string{"TestDirectAssertion", "TestHelperAssertion"} {
 		if err := revertUnitRequiresTestingUse(reader, file+"::"+fn, "test"); err != nil {
 			t.Errorf("revertUnitRequiresTestingUse(%s) = %v, want nil", fn, err)
+		}
+	}
+}
+
+// TestRevertFourShapeWeaknessMatrix evaluates the four controlled test shapes:
+// (1) calls producer and ignores result, (2) calls only t.Parallel / t.Log and
+// ignores result, (3) asserts required behavior directly, and (4) delegates
+// assertions to a helper. It verifies both the static guard and the behavioral
+// difference between a panic break (route: revert) and a plausible wrong return
+// (route: mutant).
+//
+// VALIDATES: revertUnitRequiresTestingUse refuses t.Parallel/t.Log-only tests
+// while admitting direct assertions and helper delegation; behaviorally, a
+// plausible wrong return exposes assertionless tests that a panic break falsely
+// turns red.
+// PREVENTS: t.Parallel() or t.Log() bypassing the revert assertion guard and
+// sealing false-positive route: revert proofs on assertionless tests.
+func TestRevertFourShapeWeaknessMatrix(t *testing.T) {
+	const file = "internal/sample/shapes_test.go"
+	source := `package sample
+
+import "testing"
+
+func assertRequired(tb testing.TB, got int) {
+	if got != 42 {
+		tb.Fatalf("got %d, want 42", got)
+	}
+}
+
+func TestShape1CallsAndIgnores(t *testing.T) {
+	_ = Compute()
+}
+
+func TestShape2ParallelAndLogOnly(t *testing.T) {
+	t.Parallel()
+	got := Compute()
+	t.Log("computed", got)
+}
+
+func TestShape3ChecksRequiredBehavior(t *testing.T) {
+	t.Parallel()
+	if got := Compute(); got != 42 {
+		t.Fatalf("got %d, want 42", got)
+	}
+}
+
+func TestShape4DelegatesToHelper(t *testing.T) {
+	t.Parallel()
+	assertRequired(t, Compute())
+}
+`
+	reader := newTextReader(map[string]string{file: source})
+	for _, weak := range []string{"TestShape1CallsAndIgnores", "TestShape2ParallelAndLogOnly"} {
+		if err := revertUnitRequiresTestingUse(reader, file+"::"+weak, "test"); err == nil {
+			t.Errorf("revertUnitRequiresTestingUse(%s) = nil, want refusal", weak)
+		}
+	}
+	for _, strong := range []string{"TestShape3ChecksRequiredBehavior", "TestShape4DelegatesToHelper"} {
+		if err := revertUnitRequiresTestingUse(reader, file+"::"+strong, "test"); err != nil {
+			t.Errorf("revertUnitRequiresTestingUse(%s) = %v, want nil", strong, err)
+		}
+	}
+
+	// Behavioral contrast: run all four shapes against (a) a panicking producer
+	// (route: revert) and (b) a plausible wrong-return producer (route: mutant).
+	// A panic crashes every shape (including the two weak ones); only the wrong
+	// return separates the two asserting shapes from the two weak ones.
+	runShape := func(fn func(fail func())) (failed bool) {
+		defer func() {
+			if recover() != nil {
+				failed = true
+			}
+		}()
+		fn(func() { failed = true })
+		return failed
+	}
+	panicProducer := func() int { panic("ze rfc revert: disabled") }
+	wrongProducer := func() int { return 99 } // plausible but wrong (want 42)
+
+	shapes := []struct {
+		name           string
+		wantPanicFail  bool
+		wantMutantFail bool
+		run            func(prod func() int, fail func())
+	}{
+		{"calls-and-ignores", true, false, func(prod func() int, _ func()) { _ = prod() }},
+		{"log-only", true, false, func(prod func() int, _ func()) { _ = prod() }},
+		{"direct-assert", true, true, func(prod func() int, fail func()) {
+			if prod() != 42 {
+				fail()
+			}
+		}},
+		{"helper-assert", true, true, func(prod func() int, fail func()) {
+			check := func(got int) {
+				if got != 42 {
+					fail()
+				}
+			}
+			check(prod())
+		}},
+	}
+	for _, shape := range shapes {
+		gotPanic := runShape(func(fail func()) { shape.run(panicProducer, fail) })
+		gotMutant := runShape(func(fail func()) { shape.run(wrongProducer, fail) })
+		if gotPanic != shape.wantPanicFail || gotMutant != shape.wantMutantFail {
+			t.Errorf("shape %s: panicFailed=%v (want %v), mutantFailed=%v (want %v)",
+				shape.name, gotPanic, shape.wantPanicFail, gotMutant, shape.wantMutantFail)
 		}
 	}
 }
