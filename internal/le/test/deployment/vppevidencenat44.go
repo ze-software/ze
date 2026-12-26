@@ -546,14 +546,17 @@ func (v *VPP) teardownNAT44Topology(topo *nat44Topology) {
 }
 
 func (v *VPP) stopVPPDaemon(container, work string) {
-	_, _ = v.containerText(container, pkillProgram, "-TERM", "-x", "vpp")
+	// VPP renames its main thread comm to "vpp_main", so match the full
+	// command line with -f rather than -x vpp.
+	pattern := strings.Join(vppDaemonCommand, " ")
+	_, _ = v.containerText(container, pkillProgram, "-TERM", "-f", pattern)
 	deadline := time.Now().Add(nat44VPPStopWait)
 	for {
-		if _, alive := v.containerText(container, "pgrep", "-x", "vpp"); !alive {
+		if _, alive := v.containerText(container, "pgrep", "-f", pattern); !alive {
 			break
 		}
 		if !time.Now().Before(deadline) {
-			_, _ = v.containerText(container, pkillProgram, "-KILL", "-x", "vpp")
+			_, _ = v.containerText(container, pkillProgram, "-KILL", "-f", pattern)
 			break
 		}
 		time.Sleep(socketPoll)
