@@ -310,6 +310,7 @@ service {
 |----------------|---------|-----------------|-------|
 | `service ssh port <x>`, `listen-address 0.0.0.0` and `listen-address ::` | one `environment ssh server main ip :: port <x>`, `environment ssh enabled true` | `::` alone serves both families; Ze refuses `::` beside `0.0.0.0` on one port | behavior change |
 | `service ssh listen-address <a>` (one address) | `environment ssh server main ip <a> port <x>` | | equivalent |
+| `service ssh vrf <name>` | `environment ssh server <name> network-instance <name>` | Ze binds the `network-instance` per `server` entry rather than for the whole SSH service, so SSH can answer in both a named VRF and the default instance (for example a `local` entry on `127.0.0.1` so local `ze` shell commands still reach the daemon) | behavior change |
 | `system login user <n> authentication encrypted-password` | `system authentication user <n> plaintext-password` (placeholder) | the hash is not carried: the owner types the password again and Ze stores it as bcrypt | behavior change |
 | `system login user <n> authentication public-keys <k> key`, `type` | `system authentication user <n> public-keys <k> key`, `type` | a key name with `@` becomes a plain name such as `admin-laptop` | not read |
 | `system host-name`, `domain-name`, `name-server` | `system host`, `domain`, `name-server <addr> { source-address <ip \| auto>; }` | Ze sets the kernel host name on the appliance build; no DNS server is built in, and tab completion on `system name-server` offers 40 known public DNS servers with comments | not read |
@@ -323,7 +324,7 @@ service {
 | `container name <n> ...` used for monitoring | `telemetry prometheus enabled true`, `server <n>`, `netdata enabled true` | Netdata-named metrics replace the container | behavior change |
 
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment ssh server, public-keys -->
-<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener ip -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener ip, network-instance -->
 <!-- source: internal/component/authz/yang/ze-authz-conf.yang -- user password, plaintext-password -->
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- host, domain, name-server, commit-revisions, archive -->
 <!-- source: internal/plugins/ntp/yang/ze-ntp-conf.yang -- server address -->

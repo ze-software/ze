@@ -23,10 +23,6 @@ import (
 // listenNetwork is what every listener of the server opens.
 const listenNetwork = "tcp"
 
-// codeListenUnavailable is registered by internal/component/doctor, which this package does
-// not import. Its probe reports the same listener under it.
-const codeListenUnavailable = "doctor-listen-unavailable"
-
 // errNoFollower refuses a named instance in a process that has no Follower, where a listener
 // would never learn that its device was made again.
 var errNoFollower = errors.New("this SSH server follows no VRF device, so it can listen in the default network instance only")
@@ -165,7 +161,7 @@ func refuseAbsentDevice(endpoint vrfnet.Endpoint, cause error) error {
 	return opererr.Wrap(cause,
 		problem.Str("SSH cannot listen on ").Str(endpoint.String()).String(),
 		"the network instance has lost its device, so nothing could reach SSH there",
-		"ze request restart")
+		networkinstance.MissingDeviceFix())
 }
 
 // noteWaiting is what a listener of a named instance calls, once for each cause, when it has
@@ -175,12 +171,15 @@ func refuseAbsentDevice(endpoint vrfnet.Endpoint, cause error) error {
 func (s *Server) noteWaiting(endpoint vrfnet.Endpoint, cause error) {
 	if cause == nil {
 		s.waiting.remove(endpoint)
-		s.logger.Info("SSH listener waits no more", "address", endpoint.String())
-		return
+	} else {
+		s.waiting.add(endpoint)
 	}
-	s.waiting.add(endpoint)
-	s.logger.Warn("SSH listener does not answer, and Ze opens it when it can",
-		"code", codeListenUnavailable, "address", endpoint.String(), "error", cause, "fix", "ze show doctor")
+	vrffollow.ReportWaiting(vrffollow.WaitingReport{
+		Logger:   s.logger,
+		Source:   componentSSH,
+		Service:  "SSH",
+		Endpoint: endpoint,
+	}, cause)
 }
 
 // setServed records the serving set: the first listener answers Address, and endpoints
@@ -189,6 +188,7 @@ func (s *Server) setServed(endpoints []vrfnet.Endpoint, listeners []net.Listener
 	s.endpoints = endpoints
 	s.listener = listeners[0]
 	s.extraListeners = slices.Clone(listeners[1:])
+	s.warnIfNoDefaultListener(endpoints)
 }
 
 // ListeningOn answers the address of the first listener that has a socket, with its network

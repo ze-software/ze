@@ -38,12 +38,13 @@ const (
 	codeDoctorInstanceSockets = "doctor-instance-sockets"
 )
 
-const (
-	// fixInstanceRestart brings the kernel to the running config. A reload of a config
-	// that did not change applies nothing, so it is no fix.
-	fixInstanceRestart = "ze request restart"
-	fixListVRF         = "ip -details link show type vrf"
-)
+// fixInstanceRestart brings the kernel to the running config. A reload of a config
+// that did not change applies nothing, so it is no fix. Shared with listener
+// waiting reports via networkinstance.MissingDeviceFix so the two findings never
+// disagree.
+var fixInstanceRestart = networkinstance.MissingDeviceFix()
+
+const fixListVRF = "ip -details link show type vrf"
 
 // instanceDoctorCheck runs in the daemon only, because the backend and the running config
 // live there. Before a start, the kernel capability check answers for a named instance.

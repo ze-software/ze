@@ -34,5 +34,8 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(sshLoginModeDoctorCheck); err != nil {
 		panic("BUG: ssh login mode doctor check registration refused: " + err.Error())
 	}
+	if err := diagnostic.RegisterDoctorCheck(sshDefaultListenerDoctorCheck); err != nil {
+		panic("BUG: ssh default listener doctor check registration refused: " + err.Error())
+	}
 	registerSSHMetrics()
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	corenetwork "github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/internal/core/vrfnet"
 )
@@ -258,4 +259,56 @@ func TestListenerMovesBetweenInstances(t *testing.T) {
 	assert.Equal(t, []string{address}, servedAddresses(srv))
 	requireZeBanner(t, address)
 	requireRefused(t, inInstance)
+}
+
+// VALIDATES: AC-5a -- a waiting SSH listener whose VRF device is absent raises
+// doctor-listener-instance-device on the report bus with the shared
+// networkinstance.MissingDeviceFix(), and clears the finding both when the
+// device returns and when the server stops while still waiting.
+// PREVENTS: a lost VRF device failing to appear in `ze show doctor` / `show
+// warnings`, disagreeing with doctor-instance-device on the fix text, or
+// leaving a stale report-bus warning after recovery or shutdown.
+func TestWaitingListenerRaisesAndClearsReportBus(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	host := newVRFHost(t, 0)
+	oob := mgmtListener(t, inMgmt)
+	_, log := host.startServer(t, oob)
+
+	// Missing device raises doctor-listener-instance-device with MissingDeviceFix.
+	warnings := report.Warnings()
+	require.Len(t, warnings, 1)
+	assert.Equal(t, componentSSH, warnings[0].Source)
+	assert.Equal(t, "mgmt", warnings[0].NetworkInstance)
+	assert.Equal(t, vrffollow.CodeListenerInstanceDevice, warnings[0].Code)
+	assert.Equal(t, networkinstance.MissingDeviceFix(), warnings[0].Fix)
+	assert.Contains(t, warnings[0].Message, "VRF device mgmt does not exist")
+	assert.Contains(t, warnings[0].Message, "never answers in the main router")
+
+	// AC-20: starting SSH in named network instances only logs doctor-ssh-no-default-listener.
+	noDefault := log.linesWith(CodeSSHNoDefaultListener)
+	require.Len(t, noDefault, 1)
+	assert.Contains(t, noDefault[0], fixSSHDefaultListener)
+
+	// Device returns: socket opens and report-bus finding clears.
+	host.makeDevice(7)
+	requireZeBanner(t, host.dialable(t))
+	require.Eventually(t, func() bool {
+		return len(report.Warnings()) == 0
+	}, 5*time.Second, 10*time.Millisecond, "waiting warning should clear once VRF device returns")
+
+	// Closing a server while a listener is still waiting also clears the finding.
+	host2 := newVRFHost(t, 0)
+	srv2, err := NewServer(Config{
+		Listeners:   []vrfnet.Endpoint{oob},
+		Follower:    host2.follower,
+		HostKeyPath: filepath.Join(t.TempDir(), "host-key"),
+	})
+	require.NoError(t, err)
+	srv2.openSocket = host2.open
+	require.NoError(t, srv2.Start(context.Background(), nil, nil))
+	require.Len(t, report.Warnings(), 1)
+	require.NoError(t, srv2.Stop(context.Background()))
+	assert.Empty(t, report.Warnings())
 }
