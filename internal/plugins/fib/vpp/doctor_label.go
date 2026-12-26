@@ -74,12 +74,13 @@ var staleLabelCodeMeta = diagnostic.CodeMeta{
 // codePathMTUUnenforced.
 var pathMTUCodeMeta = diagnostic.CodeMeta{
 	Code:  codePathMTUUnenforced,
-	Title: "Label entries on VPP are installed without their path MTU",
-	Description: "A label source (RSVP-TE) asked for a label entry bounded by a path MTU, and VPP has no per-route MTU, " +
-		"so fib-vpp installed the entry without it. Labeled frames on that LSP are bounded by the MTU of the outgoing " +
-		"interface alone: a frame larger than the path MTU the LSP reserved leaves the interface and is dropped further " +
-		"along the path rather than refused here. This is a WARNING. Remedy: set the MTU of each MPLS interface to the " +
-		"smallest path MTU the LSPs need, with `set interface <type> <name> mtu <bytes>` (for example `set interface ethernet eth0 mtu 1500`).",
+	Title: "Label entries and labeled ingress routes on VPP are installed without their path MTU",
+	Description: "A label source (RSVP-TE) asked for a label entry or labeled ingress route bounded by a path MTU, " +
+		"and VPP has no per-route MTU, so fib-vpp installed it without the path MTU. Labeled frames on that LSP " +
+		"are bounded by the MTU of the outgoing interface alone: a frame larger than the path MTU the LSP reserved " +
+		"leaves the interface and is dropped further along the path rather than refused here. This is a WARNING. " +
+		"Remedy: set the MTU of each MPLS interface to the smallest path MTU the LSPs need, with " +
+		"`set interface <type> <name> mtu <bytes>` (for example `set interface ethernet eth0 mtu 1500`).",
 	Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-fib-vpp-mpls-path-mtu"},
 }
 
@@ -96,8 +97,9 @@ func (f *fibVPP) labelDoctorFindings() []rpc.DoctorCheckDiagnostic {
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codePathMTUUnenforced,
 			Severity: string(diagnostic.SeverityWarning),
-			Message: "fib-vpp: label entries are installed without the path MTU their label source asked for, " +
-				"because VPP has no per-route MTU; labeled frames are bounded by the interface MTU alone",
+			Message: "fib-vpp: label entries or labeled ingress routes are installed without the path MTU " +
+				"their label source asked for, because VPP has no per-route MTU; labeled frames are bounded " +
+				"by the interface MTU alone",
 			Fix: pathMTUFix,
 		})
 	}

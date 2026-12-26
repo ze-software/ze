@@ -2,12 +2,12 @@
 package fibvpp
 
 import (
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -71,7 +71,7 @@ func TestFibVPPDoctorCallbackAnswers(t *testing.T) {
 	assert.Empty(t, findings, "no writer holds no label state")
 
 	f := newFibVPP(&mockBackend{})
-	f.warnPathMTULocked(&mplsfib.Entry{InLabel: 18000, PathMTU: 1400})
+	f.warnPathMTULocked(1400, 18000, netip.Prefix{})
 	findings, err = answerLabelDoctorCheck(labelEntriesCheckName, f)
 	require.NoError(t, err)
 	require.Len(t, findings, 1)

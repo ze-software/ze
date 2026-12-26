@@ -737,8 +737,8 @@ fib {
 | Path | Type | Default | What it controls |
 |------|------|---------|------------------|
 | `fib.vpp.table-id` | uint32 | `0` | The VPP table that holds the routes of the main table. `0` is the default VRF. `1000` to `1999` are refused, because Ze keeps these numbers for [network instances](network-instances.md). Network instances themselves do not work with `backend vpp` yet: Ze refuses a configuration that has one. A new value takes effect when VPP next connects or Ze restarts. |
-| `fib.vpp.batch-size` | uint16 | `256` | Not implemented. Leave it unset: `ze config validate` and commit refuse a configuration that writes it. |
-| `fib.vpp.batch-interval-ms` | uint16 | `10` | Not implemented. Leave it unset, for the same reason. <!-- source: internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang -- augments /fib:fib --> |
+| `fib.vpp.batch-size` | uint16 (`1..65535`) | `256` | Maximum number of coalesced route changes dispatched to VPP per writer lock hold. Rapid updates to the same prefix and table collapse within `batch-interval-ms`, and chunks of up to `batch-size` routes release the lock between chunks so `show fib vpp`, doctor checks, and synchronous MPLS label entries do not starve. Setting `1` dispatches each change immediately with no cross-emission accumulation. Changes apply live on commit without restarting VPP. |
+| `fib.vpp.batch-interval-ms` | uint16 (`1..60000` ms) | `10` | Maximum time in milliseconds to coalesce incoming route changes before dispatching a partial batch. The timer starts when the queue becomes non-empty and never resets on later arrivals. Ignored when `batch-size` is `1` and the queue is empty. Changes apply live on commit without restarting VPP. <!-- source: internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang -- augments /fib:fib --> <!-- source: internal/plugins/fib/vpp/batcher.go -- routeBatcher, coalesceChange --> |
 
 There is no `enabled` setting: the block being present is the switch, as for the
 other route writers. With `interface { backend vpp; }`, Ze also loads `fib-vpp`
@@ -750,7 +750,10 @@ A commit that changes `table-id` stores the new value and moves no route. Ze use
 the new table when VPP next connects or when Ze restarts. Removing the block sets
 the table back to `0` in the same way. Until then `ze show doctor` reports
 `doctor-fib-vpp-table-id-pending`, which names both tables. To use the new table
-now, restart Ze.
+now, restart Ze. Changes to `batch-size` and `batch-interval-ms` take effect
+immediately on commit and rollback without restarting VPP or raising a doctor
+warning; removing the `fib { vpp }` block restores their defaults (`256` and
+`10`).
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- newFibVPPConfigTx, parseFibVPPSections -->
 <!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPWithOpener -->
 <!-- source: internal/plugins/fib/vpp/doctor_table.go -- tableIDDoctorFindings -->

@@ -10,6 +10,12 @@ module ze-fib-vpp-conf {
          Augments the fib container with VPP FIB programming
          via GoVPP binary API (IPRouteAddDel).";
 
+    revision 2026-12-26 {
+        description "Add range bounds (1..65535 and 1..60000 ms) and live coalescing
+                     and bounded-chunk batching behavior for batch-size and
+                     batch-interval-ms.";
+    }
+
     revision 2026-12-21 {
         description "Remove the enabled leaf, which no code read. The presence of
                      the vpp container is the switch, as for every other FIB writer.";
@@ -54,35 +60,39 @@ module ze-fib-vpp-conf {
             }
 
             leaf batch-size {
-                type uint16;
+                type uint16 {
+                    range "1..65535";
+                }
                 default 256;
                 description
-                    "The leaf declares how many routes one batch dispatch would
-                     carry, and the plugin implements no batching. A
-                     configuration that writes this leaf is refused by
-                     `ze config validate`, at commit and at start, with an error
-                     that names batch-size as not implemented, so the default 256
-                     never applies. The system RIB already delivers one batch per
-                     address family, and the VPP call IPRouteAddDel programs one
-                     route per call. The plugin programs each route as it
-                     arrives.";
+                    "Maximum number of coalesced routes dispatched to VPP per
+                     writer lock hold. Rapid updates to the same prefix and
+                     table collapse within batch-interval-ms, and chunks of up
+                     to batch-size routes release the lock between chunks so
+                     show fib vpp, doctor checks, and synchronous MPLS label
+                     entries do not starve. Setting 1 dispatches each change
+                     immediately with no cross-emission accumulation. Changes
+                     apply live on commit without restarting VPP.";
                 ze:help
-                    "Not implemented: a configuration that writes it is refused.";
+                    "Maximum routes dispatched per lock hold (1..65535; 1 disables accumulation).";
             }
 
             leaf batch-interval-ms {
-                type uint16;
+                type uint16 {
+                    range "1..60000";
+                }
+                units milliseconds;
                 default 10;
                 description
-                    "The leaf declares how long a partial batch would wait
-                     before dispatch, in milliseconds, and the plugin implements
-                     no batching. A configuration that writes this leaf is
-                     refused by `ze config validate`, at commit and at start,
-                     with an error that names batch-interval-ms as not
-                     implemented, so the default 10 never applies. The leaf
-                     batch-size is refused for the same reason.";
+                    "Maximum time in milliseconds to coalesce incoming route
+                     changes before dispatching a partial batch to VPP. The
+                     timer starts when the batch queue becomes non-empty and
+                     never resets on later arrivals, preventing starvation
+                     under continuous route updates. Ignored when batch-size is
+                     1 and the queue is empty. Changes apply live on commit
+                     without restarting VPP.";
                 ze:help
-                    "Not implemented: a configuration that writes it is refused.";
+                    "Maximum milliseconds to coalesce partial route batches before dispatch (1..60000).";
             }
         }
     }

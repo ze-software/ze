@@ -1,15 +1,14 @@
 # Test: the fib-vpp augment of /fib:fib validates, has no enabled switch, and
-#       refuses the two leaves the plugin does not implement
-# VALIDATES: ze-fib-vpp-conf.yang adds vpp { table-id } under fib, beside
-#            fib-kernel's block, and `ze config validate` accepts it. The
-#            container is the switch, so `enabled` is refused as an unknown
-#            field. batch-size and batch-interval-ms are in the schema and
-#            nothing implements them, so validation refuses each one, names it
-#            and prints the command that removes it (verifyFibVPPConfig).
+#       enforces the bounds of batch-size and batch-interval-ms
+# VALIDATES: ze-fib-vpp-conf.yang adds vpp { table-id; batch-size;
+#            batch-interval-ms; } under fib, beside fib-kernel's block, and
+#            `ze config validate` accepts valid values. The container is the
+#            switch, so `enabled` is refused as an unknown field. Out-of-range
+#            batch-size (0) and batch-interval-ms (0, 60001) are refused.
 # PREVENTS: augment path regressions where /fib:fib loses the vpp subtree, a
 #           `fib vpp enabled false` that commits while routes are still
-#           programmed into VPP, and a batch-size that commits and then stops
-#           the FIB writer from starting.
+#           programmed into VPP, and out-of-range batching parameters passing
+#           config validation.
 stdin=config:terminator=EOF_CONF
 interface {
 	backend vpp;
@@ -19,6 +18,8 @@ fib {
 	}
 	vpp {
 		table-id 0;
+		batch-size 256;
+		batch-interval-ms 10;
 	}
 }
 EOF_CONF
@@ -34,27 +35,38 @@ fib {
 }
 EOF_SWITCH
 
-stdin=batchsize:refused=config-plugin-verify:terminator=EOF_SIZE
+stdin=batchsize_zero:terminator=EOF_SIZE_ZERO
 interface {
 	backend vpp;
 }
 fib {
 	vpp {
-		batch-size 256;
+		batch-size 0;
 	}
 }
-EOF_SIZE
+EOF_SIZE_ZERO
 
-stdin=batchinterval:refused=config-plugin-verify:terminator=EOF_INTERVAL
+stdin=batchinterval_zero:terminator=EOF_INTERVAL_ZERO
 interface {
 	backend vpp;
 }
 fib {
 	vpp {
-		batch-interval-ms 10;
+		batch-interval-ms 0;
 	}
 }
-EOF_INTERVAL
+EOF_INTERVAL_ZERO
+
+stdin=batchinterval_high:terminator=EOF_INTERVAL_HIGH
+interface {
+	backend vpp;
+}
+fib {
+	vpp {
+		batch-interval-ms 60001;
+	}
+}
+EOF_INTERVAL_HIGH
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=config
 expect=exit:code=0
@@ -64,12 +76,14 @@ cmd=foreground:seq=2:exec=ze config validate -:stdin=switch
 expect=exit:code=1
 expect=stdout:contains=unknown field in vpp: enabled
 
-cmd=foreground:seq=3:exec=ze config validate -:stdin=batchsize
+cmd=foreground:seq=3:exec=ze config validate -:stdin=batchsize_zero
 expect=exit:code=1
-expect=stdout:contains=fib vpp batch-size is not implemented
-expect=stdout:contains=delete fib vpp batch-size
+expect=stdout:contains=batch-size
 
-cmd=foreground:seq=4:exec=ze config validate -:stdin=batchinterval
+cmd=foreground:seq=4:exec=ze config validate -:stdin=batchinterval_zero
 expect=exit:code=1
-expect=stdout:contains=fib vpp batch-interval-ms is not implemented
-expect=stdout:contains=delete fib vpp batch-interval-ms
+expect=stdout:contains=batch-interval-ms
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=batchinterval_high
+expect=exit:code=1
+expect=stdout:contains=batch-interval-ms

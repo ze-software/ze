@@ -290,14 +290,18 @@ func TestFibVPPConfigHoldsNoEnabledSwitch(t *testing.T) {
 	}
 }
 
-// TestFibVPPValidationRefusesWhatStartRefuses drives the verifier that
-// `ze config validate` calls and the parser the plugin starts with.
+// TestFibVPPValidationAcceptsBatchingAndRefusesOutOfRange drives the verifier
+// that `ze config validate` calls and the parser the plugin starts with across
+// valid batch-size and batch-interval-ms boundaries, defaults, and invalid
+// inputs.
 //
-// VALIDATES: a leaf the writer does not implement is refused before commit,
-// with the words start uses: the leaf and the command that removes it.
-// PREVENTS: a commit accepting `fib vpp batch-size`, and the FIB writer then
-// refusing to start, so no route reaches VPP.
-func TestFibVPPValidationRefusesWhatStartRefuses(t *testing.T) {
+// VALIDATES: AC-3 -- valid batch-size (1..65535) and batch-interval-ms
+// (1..60000) values are accepted identically by validate and start, omitted or
+// removed blocks resolve to defaults (256, 10), and out-of-range or non-numeric
+// values are refused with identical opererr messages naming the leaf and fix.
+// PREVENTS: divergence between ze config validate and fib-vpp startup parsing,
+// or silent zero defaults when leaves are omitted.
+func TestFibVPPValidationAcceptsBatchingAndRefusesOutOfRange(t *testing.T) {
 	reg := registry.Lookup("fib-vpp")
 	if reg == nil || reg.InProcessConfigVerifier == nil {
 		t.Fatal("fib-vpp registers no in-process config verifier")
@@ -305,25 +309,63 @@ func TestFibVPPValidationRefusesWhatStartRefuses(t *testing.T) {
 	section := func(data string) []sdk.ConfigSection {
 		return []sdk.ConfigSection{{Root: configRoot, Data: data}}
 	}
-	for _, leaf := range []string{"batch-size", "batch-interval-ms"} {
-		sections := section(`{"fib":{"vpp":{"` + leaf + `":"10"}}}`)
+
+	for _, tc := range []struct {
+		name         string
+		data         string
+		wantSize     uint16
+		wantInterval uint16
+	}{
+		{"empty container defaults", `{"fib":{"vpp":{}}}`, 256, 10},
+		{"removed block defaults", `{}`, 256, 10},
+		{"table-id alone defaults", `{"fib":{"vpp":{"table-id":"7"}}}`, 256, 10},
+		{"min bounds", `{"fib":{"vpp":{"batch-size":"1","batch-interval-ms":"1"}}}`, 1, 1},
+		{"mid values", `{"fib":{"vpp":{"batch-size":"256","batch-interval-ms":"10"}}}`, 256, 10},
+		{"max bounds", `{"fib":{"vpp":{"batch-size":"65535","batch-interval-ms":"60000"}}}`, 65535, 60000},
+		{"unquoted JSON numbers", `{"fib":{"vpp":{"batch-size":64,"batch-interval-ms":25}}}`, 64, 25},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sections := section(tc.data)
+			if err := reg.InProcessConfigVerifier(sections); err != nil {
+				t.Fatalf("validation refused %s: %v", tc.data, err)
+			}
+			cfg, present, err := parseFibVPPSections(sections)
+			if err != nil {
+				t.Fatalf("parseFibVPPSections refused %s: %v", tc.data, err)
+			}
+			if !present {
+				t.Fatalf("present = false for %s", tc.data)
+			}
+			if cfg.batchSize != tc.wantSize || cfg.batchIntervalMs != tc.wantInterval {
+				t.Fatalf("parsed (%d, %d), want (%d, %d)",
+					cfg.batchSize, cfg.batchIntervalMs, tc.wantSize, tc.wantInterval)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		leaf, val, wantRange, wantFix string
+	}{
+		{"batch-size", `"0"`, "1..65535", "set fib vpp batch-size 256"},
+		{"batch-size", `"65536"`, "1..65535", "set fib vpp batch-size 256"},
+		{"batch-size", `"abc"`, "1..65535", "set fib vpp batch-size 256"},
+		{"batch-interval-ms", `"0"`, "1..60000", "set fib vpp batch-interval-ms 10"},
+		{"batch-interval-ms", `"60001"`, "1..60000", "set fib vpp batch-interval-ms 10"},
+		{"batch-interval-ms", `"-5"`, "1..60000", "set fib vpp batch-interval-ms 10"},
+	} {
+		sections := section(`{"fib":{"vpp":{"` + tc.leaf + `":` + tc.val + `}}}`)
 		err := reg.InProcessConfigVerifier(sections)
 		if err == nil {
-			t.Errorf("validation accepted %s", leaf)
+			t.Errorf("validation accepted %s=%s", tc.leaf, tc.val)
 			continue
 		}
-		for _, want := range []string{"fib vpp " + leaf + " is not implemented", "delete fib vpp " + leaf} {
+		for _, want := range []string{tc.leaf, tc.wantRange, tc.wantFix} {
 			if !strings.Contains(err.Error(), want) {
-				t.Errorf("refusal of %s = %q, want it to contain %q", leaf, err, want)
+				t.Errorf("refusal of %s=%s = %q, want it to contain %q", tc.leaf, tc.val, err, want)
 			}
 		}
 		if _, _, startErr := parseFibVPPSections(sections); startErr == nil || startErr.Error() != err.Error() {
-			t.Errorf("start refuses %s with %v, validation with %v", leaf, startErr, err)
-		}
-	}
-	for _, data := range []string{`{"fib":{"vpp":{}}}`, `{"fib":{"vpp":{"table-id":"7"}}}`, `{}`} {
-		if err := reg.InProcessConfigVerifier(section(data)); err != nil {
-			t.Errorf("validation refused %s: %v", data, err)
+			t.Errorf("start refuses %s=%s with %v, validation with %v", tc.leaf, tc.val, startErr, err)
 		}
 	}
 }

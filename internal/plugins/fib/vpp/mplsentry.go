@@ -11,6 +11,7 @@ package fibvpp
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"syscall"
 
 	"github.com/ze-software/ze/internal/core/mplsfib"
@@ -96,7 +97,7 @@ func (f *fibVPP) addLabelEntryLocked(e *mplsfib.Entry) error {
 		if err := f.ensureMPLSTableLocked(); err != nil {
 			return err
 		}
-		f.warnPathMTULocked(e)
+		f.warnPathMTULocked(e.PathMTU, e.InLabel, e.FEC)
 		route := labelRoute{
 			inLabel:   e.InLabel,
 			outLabels: e.OutLabels,
@@ -183,21 +184,23 @@ func (f *fibVPP) ensureMPLSTableLocked() error {
 	return nil
 }
 
-// warnPathMTULocked logs once per writer that VPP has no per-route MTU, so an
-// entry's PathMTU is not installed: labeled frames are bounded by the
-// interface MTU alone, as on a kernel without the MPLS MTU patch.
-func (f *fibVPP) warnPathMTULocked(e *mplsfib.Entry) {
-	if e.PathMTU == 0 {
+// warnPathMTULocked logs once per writer that VPP has no per-route MTU, so a
+// label entry's or labeled ingress route's path MTU is not installed: labeled
+// frames are bounded by the interface MTU alone, as on a kernel without the
+// MPLS MTU patch. Shared across (mpls-fib, entry) and (system-rib,
+// best-change). Caller holds f.mu.
+func (f *fibVPP) warnPathMTULocked(pathMTU, inLabel uint32, fec netip.Prefix) {
+	if pathMTU == 0 {
 		return
 	}
 	if f.pathMTUWarned {
 		return
 	}
 	f.pathMTUWarned = true
-	logger().Warn("fib-vpp: VPP has no per-route MTU, so label entries are installed without their path MTU "+
-		"and labeled frames are bounded by the interface MTU alone; set the MTU of each MPLS interface to "+
-		"the smallest path MTU the LSPs need",
-		"in-label", e.InLabel, "fec", e.FEC, "path-mtu", e.PathMTU, "code", codePathMTUUnenforced)
+	logger().Warn("fib-vpp: VPP has no per-route MTU, so label entries and labeled ingress routes are "+
+		"installed without their path MTU and labeled frames are bounded by the interface MTU alone; set "+
+		"the MTU of each MPLS interface to the smallest path MTU the LSPs need",
+		"in-label", inLabel, "fec", fec, "path-mtu", pathMTU, "code", codePathMTUUnenforced)
 }
 
 func (f *fibVPP) countLabelInstallLocked() {

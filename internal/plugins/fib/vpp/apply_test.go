@@ -8,7 +8,9 @@ package fibvpp
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -252,12 +254,9 @@ func parseBatch(t *testing.T, payload string) *incomingBatch {
 
 // newFibVPPWithMPLS creates a fibVPP with both IP and MPLS backends for testing.
 func newFibVPPWithMPLS(ip vppBackend, mpls mplsBackend) *fibVPP {
-	return &fibVPP{
-		installed:     make(map[srv6RouteKey]installedRoute),
-		mplsInstalled: make(map[srv6RouteKey]bool),
-		backend:       ip,
-		mplsBackend:   mpls,
-	}
+	f := newFibVPP(ip)
+	f.mplsBackend = mpls
+	return f
 }
 
 // --- govppBackend via mock channel tests ---
@@ -1437,4 +1436,258 @@ func TestConnectionLostSince(t *testing.T) {
 	assert.True(t, lost())
 	connector.generation, connector.err = 6, nil
 	assert.True(t, lost(), "another connection is not the writer's")
+}
+
+// warnLogBuffer captures formatted WARN log output safely across goroutines.
+type warnLogBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (w *warnLogBuffer) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
+}
+
+func (w *warnLogBuffer) warnings() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return strings.Count(w.buf.String(), codePathMTUUnenforced)
+}
+
+// TestFibVPPBestChangePathMTUWarnsOnce proves AC-1: a successful best-change
+// install or replace carrying PathMTU > 0 warns once per writer (shared with
+// handleMPLSEntry) and surfaces one doctor-fib-vpp-mpls-path-mtu warning, while
+// discards, removals, failed installs, and PathMTU == 0 raise no warning.
+//
+// VALIDATES: AC-1 -- BestChangeEntry.PathMTU on RSVP-TE ingress LSPs warns once
+// per writer under doctor-fib-vpp-mpls-path-mtu, shared with (mpls-fib, entry),
+// and discard routes clear PathMTU in vppChangeOf.
+// PREVENTS: RSVP-TE ingress PathMTU being silently dropped on VPP with no log
+// or doctor finding, or discard/failed/withdraw entries raising false warnings.
+func TestFibVPPBestChangePathMTUWarnsOnce(t *testing.T) {
+	prevLog := loggerPtr.Load()
+	handler := &warnLogBuffer{}
+	setFibVPPLogger(slog.New(slog.NewTextHandler(handler, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { loggerPtr.Store(prevLog) })
+
+	ipBack := &mockBackend{}
+	mplsBack := &mockMPLSBackend{}
+	f := newFibVPPWithMPLS(ipBack, mplsBack)
+	f.labelTableReady = true
+
+	// First labeled ingress LSP carrying PathMTU=1400 installs and warns once.
+	f.processEvent(makeBatch(
+		incomingChange{
+			Action:  routeaction.Add,
+			TableID: testMainTable,
+			Prefix:  netip.MustParsePrefix("10.30.1.0/24"),
+			NextHop: netip.MustParseAddr("192.0.2.1"),
+			Labels:  []uint32{200},
+			PathMTU: 1400,
+		},
+		// Second ingress LSP with PathMTU=1300 installs without warning again.
+		incomingChange{
+			Action:  routeaction.Add,
+			TableID: testMainTable,
+			Prefix:  netip.MustParsePrefix("10.30.2.0/24"),
+			NextHop: netip.MustParseAddr("192.0.2.1"),
+			Labels:  []uint32{201},
+			PathMTU: 1300,
+		},
+	))
+	require.Len(t, mplsBack.pushes, 2)
+	assert.Equal(t, []uint32{200}, mplsBack.pushes[0].labels)
+	assert.Equal(t, 1, handler.warnings(), "best-change PathMTU must warn once per writer")
+
+	// Sharing pathMTUWarned with (mpls-fib, entry) emits no second warning.
+	var ackErr error
+	f.handleMPLSEntry(&mplsfib.EntryBatch{
+		Entries: []mplsfib.Entry{{
+			Action:    mplsfib.ActionAdd,
+			Op:        mplsfib.OpSwap,
+			InLabel:   18000,
+			OutLabels: []uint32{19000},
+			NextHop:   netip.MustParseAddr("192.0.2.1"),
+			PathMTU:   1350,
+			Source:    1,
+		}},
+		Acknowledge: func(err error) { ackErr = err },
+	})
+	require.NoError(t, ackErr)
+	assert.Equal(t, 1, handler.warnings(), "shared pathMTUWarned must suppress duplicate warning from mpls-fib")
+
+	findings := f.labelDoctorFindings()
+	require.Len(t, findings, 1)
+	assert.Equal(t, codePathMTUUnenforced, findings[0].Code)
+	assert.Equal(t, string(diagnostic.SeverityWarning), findings[0].Severity)
+	assert.Equal(t, pathMTUFix, findings[0].Fix)
+	assert.Contains(t, findings[0].Message, "labeled ingress routes")
+
+	// Fresh writer: failed installs, removals, discards, and PathMTU==0 never warn.
+	t.Run("no warning on failed install, remove, discard, or zero PathMTU", func(t *testing.T) {
+		failIP := &mockBackend{err: fmt.Errorf("vpp refused")}
+		failMPLS := &mockMPLSBackend{err: fmt.Errorf("vpp refused")}
+		wFail := newFibVPPWithMPLS(failIP, failMPLS)
+		wFail.processEvent(makeBatch(
+			incomingChange{
+				Action:  routeaction.Add,
+				TableID: testMainTable,
+				Prefix:  netip.MustParsePrefix("10.31.1.0/24"),
+				NextHop: netip.MustParseAddr("192.0.2.1"),
+				Labels:  []uint32{200},
+				PathMTU: 1400,
+			},
+			incomingChange{
+				Action:  routeaction.Update,
+				TableID: testMainTable,
+				Prefix:  netip.MustParsePrefix("10.31.2.0/24"),
+				NextHop: netip.MustParseAddr("192.0.2.1"),
+				PathMTU: 1400,
+			},
+		))
+		assert.False(t, wFail.pathMTUWarned)
+		assert.Empty(t, wFail.labelDoctorFindings())
+
+		cleanIP := &mockBackend{}
+		cleanMPLS := &mockMPLSBackend{}
+		wClean := newFibVPPWithMPLS(cleanIP, cleanMPLS)
+		wClean.processEvent(makeBatch(
+			// Discard route carrying Labels and PathMTU clears both in vppChangeOf.
+			incomingChange{
+				Action:    routeaction.Add,
+				TableID:   testMainTable,
+				Prefix:    netip.MustParsePrefix("10.32.1.0/24"),
+				RouteType: sysribevents.RouteTypeBlackhole,
+				Labels:    []uint32{200},
+				PathMTU:   1200,
+			},
+			// Ordinary route with PathMTU == 0.
+			incomingChange{
+				Action:  routeaction.Add,
+				TableID: testMainTable,
+				Prefix:  netip.MustParsePrefix("10.32.2.0/24"),
+				NextHop: netip.MustParseAddr("192.0.2.1"),
+				PathMTU: 0,
+			},
+			// Withdrawal carrying PathMTU > 0.
+			incomingChange{
+				Action:  routeaction.Withdraw,
+				TableID: testMainTable,
+				Prefix:  netip.MustParsePrefix("10.32.2.0/24"),
+				PathMTU: 1400,
+			},
+		))
+		assert.Empty(t, cleanMPLS.pushes, "discard route must not install MPLS push")
+		assert.Len(t, cleanIP.richAdds, 1, "discard route installs via rich IP path")
+		assert.False(t, wClean.pathMTUWarned)
+		assert.Empty(t, wClean.labelDoctorFindings())
+	})
+}
+
+// TestFibVPPKeepsSelectedRouteUnderLabelSources proves AC-2 at the fib-vpp unit
+// boundary: a BGP labeled-unicast route installed via (system-rib, best-change)
+// remains intact when table-0 OpPush is refused on (mpls-fib, entry) and when
+// valid transit label entries run, while an eligible labeled route update
+// through (system-rib, best-change) still applies cleanly.
+//
+// VALIDATES: AC-2 -- BGP-LU route in VPP is never clobbered by table-0 OpPush
+// or transit label entries, while sysrib best-change updates apply normally.
+// PREVENTS: a label source bypassing sysrib arbitration and overwriting a
+// winning BGP-LU route in VPP.
+func TestFibVPPKeepsSelectedRouteUnderLabelSources(t *testing.T) {
+	ipBack := &mockBackend{}
+	mplsBack := &mockMPLSBackend{}
+	f := newFibVPPWithMPLS(ipBack, mplsBack)
+	f.labelTableReady = true
+
+	bgpPrefix := netip.MustParsePrefix("10.30.0.0/24")
+	staticPrefix := netip.MustParsePrefix("10.31.0.0/24")
+	nh := netip.MustParseAddr("10.0.0.1")
+
+	// Install winning BGP-LU route (label 100) and plain static route.
+	f.processEvent(makeBatch(
+		incomingChange{
+			Action:   routeaction.Add,
+			TableID:  testMainTable,
+			Prefix:   bgpPrefix,
+			NextHop:  nh,
+			Labels:   []uint32{100},
+			Protocol: "bgp",
+		},
+		incomingChange{
+			Action:   routeaction.Add,
+			TableID:  testMainTable,
+			Prefix:   staticPrefix,
+			NextHop:  nh,
+			Protocol: "static",
+		},
+	))
+	require.Len(t, mplsBack.pushes, 1)
+	assert.Equal(t, bgpPrefix, mplsBack.pushes[0].prefix)
+	assert.Equal(t, []uint32{100}, mplsBack.pushes[0].labels)
+	require.Len(t, ipBack.adds, 1)
+	assert.Equal(t, staticPrefix, ipBack.adds[0].prefix)
+
+	// Table-0 OpPush on (mpls-fib, entry) is refused for both prefixes without
+	// touching either backend.
+	for _, tc := range []struct {
+		prefix netip.Prefix
+		label  uint32
+	}{
+		{bgpPrefix, 200},
+		{staticPrefix, 201},
+	} {
+		var ackErr error
+		f.handleMPLSEntry(&mplsfib.EntryBatch{
+			Entries: []mplsfib.Entry{{
+				Action:    mplsfib.ActionAdd,
+				Op:        mplsfib.OpPush,
+				FEC:       tc.prefix,
+				OutLabels: []uint32{tc.label},
+				NextHop:   nh,
+				Source:    1,
+			}},
+			Acknowledge: func(err error) { ackErr = err },
+		})
+		require.Error(t, ackErr)
+		assert.Contains(t, ackErr.Error(), "sysrib")
+	}
+	assert.Len(t, mplsBack.pushes, 1, "refused table-0 push must not alter VPP pushes")
+	assert.Empty(t, mplsBack.delPushes)
+	assert.Len(t, ipBack.adds, 1)
+
+	// Transit swap from a label source succeeds without touching IP pushes.
+	var swapErr error
+	f.handleMPLSEntry(&mplsfib.EntryBatch{
+		Entries: []mplsfib.Entry{{
+			Action:    mplsfib.ActionAdd,
+			Op:        mplsfib.OpSwap,
+			InLabel:   500,
+			OutLabels: []uint32{600},
+			NextHop:   nh,
+			Source:    1,
+		}},
+		Acknowledge: func(err error) { swapErr = err },
+	})
+	require.NoError(t, swapErr)
+	require.Len(t, mplsBack.labelAdds, 1)
+
+	// Eligible static route decorated by sysrib with LDP label 201 updates
+	// cleanly while BGP-LU 10.30.0.0/24 stays untouched at label 100.
+	f.processEvent(makeBatch(incomingChange{
+		Action:   routeaction.Update,
+		TableID:  testMainTable,
+		Prefix:   staticPrefix,
+		NextHop:  nh,
+		Labels:   []uint32{201},
+		Protocol: "static",
+	}))
+	require.Len(t, mplsBack.pushes, 2)
+	assert.Equal(t, staticPrefix, mplsBack.pushes[1].prefix)
+	assert.Equal(t, []uint32{201}, mplsBack.pushes[1].labels)
+	assert.True(t, f.mplsInstalled[srv6RouteKey{prefix: bgpPrefix}])
+	assert.True(t, f.mplsInstalled[srv6RouteKey{prefix: staticPrefix}])
+	assert.NotContains(t, f.installed, srv6RouteKey{prefix: staticPrefix})
 }

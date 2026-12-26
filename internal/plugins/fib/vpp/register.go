@@ -112,11 +112,14 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 	// and the "show fib vpp" handler answers on another, so the state a
 	// reconnect rewrites is guarded. Safe for concurrent use.
 	var fibMu sync.Mutex
-	// tableID is the committed `fib vpp table-id`, which the next restart opens
-	// its writer with. It is atomic and fibMu does not guard it, because restart
+	// tableID and batchCfg are stored atomically outside fibMu because restart
 	// holds fibMu while VPP answers: a commit that waited for fibMu would pass
-	// the one-second apply budget and be rolled back.
+	// the one-second apply budget and be rolled back. tableID takes effect on
+	// the next writer; batchCfg applies live and wakes activeBatcher without
+	// restarting VPP.
 	var tableID atomic.Uint32
+	batchCfg := newAtomicBatchConfig(defaultBatchConfig())
+	var activeBatcher atomic.Pointer[routeBatcher]
 	var fib *fibVPP
 	var unreachable error // why fib is nil after OnStarted; nil before it
 	var runCancel context.CancelFunc
@@ -128,6 +131,7 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 	defer func() {
 		fibMu.Lock()
 		stopped = true
+		activeBatcher.Store(nil)
 		if fib != nil {
 			fib.mu.Lock()
 			fib.retired = true
@@ -154,9 +158,14 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 		}
 	}()
 
-	newFibVPPConfigTx(func(table uint32) {
-		tableID.Store(table)
-		lg.Info("fib-vpp: table-id stored, in use when VPP next connects", "table-id", table)
+	newFibVPPConfigTx(func(cfg fibVPPConfig) {
+		tableID.Store(cfg.tableID)
+		batchCfg.store(batchConfig{size: cfg.batchSize, intervalMs: cfg.batchIntervalMs})
+		if b := activeBatcher.Load(); b != nil {
+			b.notifyConfig()
+		}
+		lg.Info("fib-vpp: config applied", "table-id", cfg.tableID,
+			"batch-size", cfg.batchSize, "batch-interval-ms", cfg.batchIntervalMs)
 	}).Register(p)
 
 	p.OnStarted(func(ctx context.Context) error {
@@ -180,6 +189,7 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 				}
 			}
 
+			activeBatcher.Store(nil)
 			if fib != nil {
 				fib.mu.Lock()
 				fib.retired = true
@@ -203,6 +213,9 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 				lg.Error("fib-vpp: no route is programmed into VPP", "error", err)
 				return
 			}
+			b := newRouteBatcher(batchCfg)
+			next.batcher = b
+			activeBatcher.Store(b)
 			unreachable = nil
 			var runCtx context.Context
 			runCtx, runCancel = context.WithCancel(ctx)
@@ -399,15 +412,19 @@ func answerShowFibVPP(f *fibVPP, unreachable error) (any, error) {
 	return nil, errFibVPPNotStarted
 }
 
-// subscribeFibVPP routes each change to the current writer under the lifecycle
-// lock. The caller MUST hold mu while subscribing and replacing current, and
-// MUST unsubscribe when the plugin stops.
+// subscribeFibVPP routes each change to the current writer. It acquires mu
+// only long enough to read the published writer pointer, then hands the batch
+// to enqueueEvent outside mu so show fib vpp, doctor checks, and synchronous
+// label entries can interleave between 1-entry chunks when batch-size is 1.
+// The caller MUST hold mu while subscribing and replacing current, and MUST
+// unsubscribe when the plugin stops.
 func subscribeFibVPP(eb ze.EventBus, mu *sync.Mutex, current **fibVPP) func() {
 	return sysribevents.BestChange.Subscribe(eb, func(batch *incomingBatch) {
 		mu.Lock()
-		defer mu.Unlock()
-		if *current != nil {
-			(*current).processEvent(batch)
+		f := *current
+		mu.Unlock()
+		if f != nil {
+			f.enqueueEvent(batch)
 		}
 	})
 }

@@ -9,11 +9,16 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/netip"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -267,4 +272,136 @@ func TestFibVPPTableIDReachesTheNextWriter(t *testing.T) {
 		p.reconnect()
 		p.requireTable("after the block was removed", 0)
 	})
+}
+
+// TestFibVPPBatchConfigLiveReload drives live config apply, rollback, block
+// deletion, and out-of-range refusals for batch-size and batch-interval-ms.
+//
+// VALIDATES: AC-3, AC-5 -- changing batch-size and batch-interval-ms applies
+// live without opening a new writer or raising doctor-fib-vpp-table-id-pending,
+// wakes the active batcher immediately when shrunk, rolls back cleanly, restores
+// defaults (256, 10) when fib { vpp } is deleted ({}), and refuses out-of-range
+// values with opererr messages naming the leaf, bounds, and set fix.
+// PREVENTS: batching reloads requiring a VPP restart, leaving zero defaults on
+// block deletion, or silently accepting out-of-range values.
+func TestFibVPPBatchConfigLiveReload(t *testing.T) {
+	var writerMu sync.Mutex
+	var writer *fibVPP
+	flushed := make(chan netip.Prefix, 8)
+	backend := &chunkGateBackend{
+		onAdd: func(_ int, prefix netip.Prefix) {
+			flushed <- prefix
+		},
+	}
+
+	p := startTableProbeWith(t, func(table uint32) (*fibVPP, error) {
+		f := newFibVPP(backend)
+		f.ipTableID = table
+		writerMu.Lock()
+		writer = f
+		writerMu.Unlock()
+		return f, nil
+	})
+	p.requireTable("start", 0)
+	// Synchronize past restart()'s fibMu unlock so next.batcher is published.
+	if findings := p.tableFindings(); len(findings) != 0 {
+		t.Fatalf("initial table findings = %v, want none", findings)
+	}
+
+	writerMu.Lock()
+	w := writer
+	writerMu.Unlock()
+	if w == nil || w.batcher == nil {
+		t.Fatal("started writer has no batcher attached")
+	}
+	if got := w.batcher.config(); got != defaultBatchConfig() {
+		t.Fatalf("initial batch config = %+v, want %+v", got, defaultBatchConfig())
+	}
+
+	base := fibTree(map[string]any{"table-id": "0"})
+	slow := fibTree(map[string]any{"table-id": "0", "batch-size": "64", "batch-interval-ms": "60000"})
+	shrink := fibTree(map[string]any{"table-id": "0", "batch-size": "1", "batch-interval-ms": "60000"})
+	removed := fibTree(nil)
+
+	// Apply slow batching live: no restart, no pending doctor finding.
+	p.commit(base, slow)
+	if len(p.tables) != 0 {
+		t.Fatal("batch config commit opened a new writer")
+	}
+	if findings := p.tableFindings(); len(findings) != 0 {
+		t.Fatalf("batch config commit raised pending table findings: %v", findings)
+	}
+	if got := w.batcher.config(); got != (batchConfig{size: 64, intervalMs: 60000}) {
+		t.Fatalf("batch config after apply = %+v, want {size:64 intervalMs:60000}", got)
+	}
+
+	// Enqueue one route through the live EventBus: with batch-size 64 and 60s
+	// interval, it sits queued until live reload shrinks batch-size to 1.
+	pfx := netip.MustParsePrefix("10.80.1.0/24")
+	if _, err := sysribevents.BestChange.Emit(p.bus, makeBatch(incomingChange{
+		Action: routeaction.Add, TableID: testMainTable, Prefix: pfx, NextHop: netip.MustParseAddr("192.0.2.1"),
+	})); err != nil {
+		t.Fatalf("emit best-change: %v", err)
+	}
+	select {
+	case got := <-flushed:
+		t.Fatalf("route %s flushed early before shrinking batch-size", got)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	// Shrinking batch-size to 1 wakes the active batcher and flushes immediately.
+	p.commit(slow, shrink)
+	if len(p.tables) != 0 {
+		t.Fatal("shrinking batch-size opened a new writer")
+	}
+	select {
+	case got := <-flushed:
+		if got != pfx {
+			t.Fatalf("flushed prefix = %s, want %s", got, pfx)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("shrinking batch-size did not wake the active batcher")
+	}
+
+	// Rollback restores slow settings without restarting VPP.
+	p.rollback()
+	if len(p.tables) != 0 {
+		t.Fatal("rollback opened a new writer")
+	}
+	if got := w.batcher.config(); got != (batchConfig{size: 64, intervalMs: 60000}) {
+		t.Fatalf("batch config after rollback = %+v, want {size:64 intervalMs:60000}", got)
+	}
+
+	// Deleting fib { vpp } restores defaults (256, 10) live.
+	p.commit(slow, removed)
+	if got := w.batcher.config(); got != defaultBatchConfig() {
+		t.Fatalf("batch config after block removal = %+v, want %+v", got, defaultBatchConfig())
+	}
+
+	// Out-of-range values are refused at both verify and parse with opererr fix.
+	for _, tc := range []struct {
+		leaf, val, wantRange, wantFix string
+	}{
+		{"batch-size", "0", "1..65535", "set fib vpp batch-size 256"},
+		{"batch-size", "65536", "1..65535", "set fib vpp batch-size 256"},
+		{"batch-interval-ms", "0", "1..60000", "set fib vpp batch-interval-ms 10"},
+		{"batch-interval-ms", "60001", "1..60000", "set fib vpp batch-interval-ms 10"},
+	} {
+		sec := []sdk.ConfigSection{{
+			Root: configRoot,
+			Data: `{"fib":{"vpp":{"` + tc.leaf + `":"` + tc.val + `"}}}`,
+		}}
+		err := verifyFibVPPConfig(sec)
+		if err == nil {
+			t.Fatalf("verifyFibVPPConfig accepted %s=%s", tc.leaf, tc.val)
+		}
+		for _, want := range []string{tc.leaf, tc.wantRange, tc.wantFix} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s=%s error %q missing %q", tc.leaf, tc.val, err.Error(), want)
+			}
+		}
+		if _, _, parseErr := parseFibVPPSections(sec); parseErr == nil || parseErr.Error() != err.Error() {
+			t.Errorf("%s=%s parse error = %v, want %v", tc.leaf, tc.val, parseErr, err)
+		}
+	}
 }

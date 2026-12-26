@@ -1,5 +1,6 @@
 // Design: docs/research/vpp-deployment-reference.md -- VPP FIB route programming
 // Detail: backend.go -- GoVPP backend and mock for testing
+// Detail: batcher.go -- coalescing and bounded-chunk IP route batcher
 // Detail: tables.go -- the VPP table of each route table
 // Detail: doctor_refused.go -- reports the routes refused for the table they name
 // Detail: route_failure.go -- the record of the routes VPP does not hold as Ze wants them
@@ -29,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -81,25 +83,30 @@ func getEventBus() ze.EventBus {
 }
 
 // fibVPPConfig holds parsed fib/vpp config values.
-// batch-size and batch-interval-ms have YANG leaves but no implementation, so
-// parseFibVPPConfig refuses a section that writes either, at validation, at
-// commit and at start: sysRIB already delivers per-family batches and VPP's
-// ip_route_add_del_v2 is per-route, so cross-emission accumulation adds
-// complexity for zero benefit today.
 type fibVPPConfig struct {
-	tableID uint32
+	tableID         uint32
+	batchSize       uint16
+	batchIntervalMs uint16
+}
+
+func defaultFibVPPConfig() fibVPPConfig {
+	return fibVPPConfig{
+		tableID:         0,
+		batchSize:       defaultBatchSize,
+		batchIntervalMs: defaultBatchIntervalMs,
+	}
 }
 
 // newFibVPPConfigTx returns fib-vpp's side of the config transaction on the
-// SDK's one helper: start, a reload's apply and its rollback each hand
-// storeTable the table to use. storeTable MUST be safe beside the restart that
-// reads the value, and MUST NOT wait for that restart: it lasts as long as VPP
-// takes to answer, and an apply has one second. It opens no writer: the value
-// reaches VPP when the next writer opens, and until then the fib-vpp-table-id
-// doctor check reports the difference (doctor_table.go).
-func newFibVPPConfigTx(storeTable func(table uint32)) *sdk.ConfigTx[fibVPPConfig] {
-	return sdk.NewConfigTx(fibVPPConfig{}, parseFibVPPSections, func(cfg fibVPPConfig) error {
-		storeTable(cfg.tableID)
+// SDK's one helper: start, a reload's apply and its rollback each hand apply
+// the parsed config. apply MUST be safe beside the restart that reads table-id,
+// and MUST NOT wait for that restart: it lasts as long as VPP takes to answer,
+// and an apply has one second. table-id reaches VPP when the next writer opens
+// (and doctor_table.go reports the difference until then); batch-size and
+// batch-interval-ms apply live without restarting VPP.
+func newFibVPPConfigTx(apply func(cfg fibVPPConfig)) *sdk.ConfigTx[fibVPPConfig] {
+	return sdk.NewConfigTx(defaultFibVPPConfig(), parseFibVPPSections, func(cfg fibVPPConfig) error {
+		apply(cfg)
 		return nil
 	})
 }
@@ -108,11 +115,12 @@ func newFibVPPConfigTx(storeTable func(table uint32)) *sdk.ConfigTx[fibVPPConfig
 // delivers. It reports present false when none has that root: a route producer
 // loads the writer without the block, and a reload of other roots changes
 // nothing here. A removed block is delivered as `{}`, also while `fib kernel`
-// stays (config.BuildReloadSections), and means table 0, the default.
+// stays (config.BuildReloadSections), and restores the defaults (table 0,
+// batch-size 256, batch-interval-ms 10).
 // The config transaction and verifyFibVPPConfig both read through here, so a
 // configuration one refuses the other refuses with the same words.
 func parseFibVPPSections(sections []sdk.ConfigSection) (fibVPPConfig, bool, error) {
-	var cfg fibVPPConfig
+	cfg := defaultFibVPPConfig()
 	present := false
 	for _, s := range sections {
 		if s.Root != configRoot {
@@ -121,7 +129,7 @@ func parseFibVPPSections(sections []sdk.ConfigSection) (fibVPPConfig, bool, erro
 		present = true
 		switch s.Data {
 		case "", "{}":
-			cfg = fibVPPConfig{}
+			cfg = defaultFibVPPConfig()
 			continue
 		}
 		parsed, err := parseFibVPPConfigSection(s.Data)
@@ -167,28 +175,31 @@ func parseFibVPPConfigSection(data string) (*fibVPPConfig, error) {
 	return parseFibVPPConfig(string(vppRaw))
 }
 
+const (
+	leafTableID         = "table-id"
+	leafBatchSize       = "batch-size"
+	leafBatchIntervalMs = "batch-interval-ms"
+)
+
 // parseFibVPPConfig extracts fib-vpp settings from config section JSON.
 func parseFibVPPConfig(data string) (*fibVPPConfig, error) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(data), &raw); err != nil {
 		return nil, fmt.Errorf("fib-vpp config: %w", err)
 	}
-	for _, leaf := range []string{"batch-size", "batch-interval-ms"} {
-		if _, written := raw[leaf]; written {
-			return nil, opererr.New("fib vpp "+leaf+" is not implemented",
-				"Ze programs each route into VPP as it arrives, so the value would change nothing",
-				"delete fib vpp "+leaf)
-		}
+	known := map[string]bool{
+		leafTableID:         true,
+		leafBatchSize:       true,
+		leafBatchIntervalMs: true,
 	}
-	known := map[string]bool{"table-id": true}
 	for k := range raw {
 		if !known[k] {
 			return nil, fmt.Errorf("fib-vpp config: unknown key %q", k)
 		}
 	}
 
-	cfg := &fibVPPConfig{}
-	if v, ok := raw["table-id"]; ok {
+	cfg := defaultFibVPPConfig()
+	if v, ok := raw[leafTableID]; ok {
 		s := strings.Trim(string(v), `"`)
 		n, err := strconv.ParseUint(s, 10, 32)
 		if err != nil {
@@ -199,7 +210,56 @@ func parseFibVPPConfig(data string) (*fibVPPConfig, error) {
 			return nil, err
 		}
 	}
-	return cfg, nil
+	if v, ok := raw[leafBatchSize]; ok {
+		n, err := parseBoundedLeaf(v, leafBatchSize, minBatchSize, maxBatchSize, defaultBatchSize)
+		if err != nil {
+			return nil, err
+		}
+		cfg.batchSize = n
+	}
+	if v, ok := raw[leafBatchIntervalMs]; ok {
+		n, err := parseBoundedLeaf(v, leafBatchIntervalMs, minBatchIntervalMs, maxBatchIntervalMs, defaultBatchIntervalMs)
+		if err != nil {
+			return nil, err
+		}
+		cfg.batchIntervalMs = n
+	}
+	return &cfg, nil
+}
+
+// parseBoundedLeaf parses a JSON string or number into a uint16 within
+// [minVal, maxVal], refusing out-of-range or non-numeric values with an
+// operator error naming the leaf, allowed range, and fix command.
+func parseBoundedLeaf(raw json.RawMessage, leaf string, minVal, maxVal, example uint16) (uint16, error) {
+	s := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(s, `"`) {
+		var unquoted string
+		if err := json.Unmarshal(raw, &unquoted); err != nil {
+			return 0, batchLeafRangeError(leaf, s, minVal, maxVal, example)
+		}
+		s = strings.TrimSpace(unquoted)
+	}
+	n, err := strconv.ParseUint(s, 10, 64)
+	if err != nil {
+		return 0, batchLeafRangeError(leaf, s, minVal, maxVal, example)
+	}
+	if n < uint64(minVal) {
+		return 0, batchLeafRangeError(leaf, s, minVal, maxVal, example)
+	}
+	if n > uint64(maxVal) {
+		return 0, batchLeafRangeError(leaf, s, minVal, maxVal, example)
+	}
+	return uint16(n), nil
+}
+
+func batchLeafRangeError(leaf, got string, minVal, maxVal, example uint16) error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("fib vpp ").Str(leaf).Str(" ").Str(got).Str(" is outside ").
+		Uint32(uint32(minVal)).Str("..").Uint32(uint32(maxVal))
+	why.Str("fib vpp ").Str(leaf).Str(" must be an integer between ").
+		Uint32(uint32(minVal)).Str(" and ").Uint32(uint32(maxVal))
+	fix.Str("set fib vpp ").Str(leaf).Byte(' ').Uint32(uint32(example))
+	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
 // incomingBatch aliases the (system-rib, best-change) payload type.
@@ -270,6 +330,7 @@ type fibVPP struct {
 	// under it (routesource.go). nil for a writer over a mock backend, which
 	// holds no VPP to sweep.
 	routes      *routeSource
+	batcher     *routeBatcher
 	backend     vppBackend
 	mplsBackend mplsBackend
 	srv6Backend srv6Backend
@@ -428,6 +489,39 @@ func (f *fibVPP) delVPPRoute(c *vppChange) error {
 	return nil
 }
 
+// enqueueEvent delivers batch to the writer's batcher when active, or
+// dispatches synchronously when no batcher loop is attached (direct unit
+// tests) or when batch-size is 1 and nothing is queued or in flight.
+func (f *fibVPP) enqueueEvent(batch *incomingBatch) {
+	if batch == nil {
+		return
+	}
+	if len(batch.Changes) == 0 {
+		return
+	}
+	if f.batcher == nil {
+		f.processEvent(batch)
+		return
+	}
+	if !f.batcher.enqueueOrDirect(batch.Changes) {
+		return
+	}
+	for i := range batch.Changes {
+		f.processEvent(&incomingBatch{
+			Family:   batch.Family,
+			ReplayID: batch.ReplayID,
+			Changes:  batch.Changes[i : i+1],
+		})
+	}
+}
+
+func (f *fibVPP) isRetired() bool {
+	f.mu.RLock()
+	retired := f.retired
+	f.mu.RUnlock()
+	return retired
+}
+
 // processEvent handles a single (system-rib, best-change) payload received
 // via the typed BestChange handle.
 func (f *fibVPP) processEvent(batch *incomingBatch) {
@@ -536,6 +630,7 @@ func (f *fibVPP) applyChange(c *vppChange, storeErr error) error {
 		f.installed[key] = installedRoute{nextHop: c.NextHop.String()}
 		delete(f.mplsInstalled, key)
 		delete(f.srv6Refusals, key)
+		f.warnPathMTULocked(c.PathMTU, 0, c.Prefix)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeInstalls.Inc()
 			m.routesInstalled.Set(float64(len(f.installed)))
@@ -550,6 +645,7 @@ func (f *fibVPP) applyChange(c *vppChange, storeErr error) error {
 		f.installed[key] = installedRoute{nextHop: c.NextHop.String()}
 		delete(f.mplsInstalled, key)
 		delete(f.srv6Refusals, key)
+		f.warnPathMTULocked(c.PathMTU, 0, c.Prefix)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeUpdates.Inc()
 			// A route that was labeled until now joins the IP routes.
@@ -592,6 +688,7 @@ func (f *fibVPP) processMPLSChange(c *vppChange) error {
 		f.mplsInstalled[key] = true
 		delete(f.installed, key)
 		delete(f.srv6Refusals, key)
+		f.warnPathMTULocked(c.PathMTU, 0, c.Prefix)
 		if m := fibVPPMetricsPtr.Load(); m != nil {
 			m.routeInstalls.Inc()
 			// A route that was an IP route until now leaves that count.
@@ -784,18 +881,144 @@ func (f *fibVPP) run(ctx context.Context, flushOnStop bool) {
 	// is removed, as fib-kernel's sweepStale removes an IP route sysrib did
 	// not refresh.
 	sweep := time.NewTimer(labelSweepDelay)
-	select {
-	case <-ctx.Done():
-	case <-sweep.C:
-		f.sweepStaleRoutes()
-		f.sweepStaleLabels()
-		f.finishReplayWindow()
-		<-ctx.Done()
+	defer sweep.Stop()
+	if f.batcher == nil {
+		f.runSweepOnly(ctx, sweep.C)
+	} else {
+		f.runBatchLoop(ctx, sweep.C)
 	}
-	sweep.Stop()
 
 	if flushOnStop {
 		f.flushRoutes()
 	}
 	logger().Info("fib-vpp: stopped")
+}
+
+func (f *fibVPP) runSweepOnly(ctx context.Context, sweepC <-chan time.Time) {
+	select {
+	case <-ctx.Done():
+	case <-sweepC:
+		f.sweepStaleRoutes()
+		f.sweepStaleLabels()
+		f.finishReplayWindow()
+		<-ctx.Done()
+	}
+}
+
+// runBatchLoop drives the coalescing IP route batcher and the stale-route
+// sweep barrier from fibVPP.run's single goroutine. It drains all queued
+// entries before sweepStaleRoutes runs, and discards pending entries
+// immediately on cancellation or retirement.
+func (f *fibVPP) runBatchLoop(ctx context.Context, sweepC <-chan time.Time) {
+	batchTimer := time.NewTimer(time.Hour)
+	batchTimer.Stop()
+	defer batchTimer.Stop()
+	defer f.batcher.discard()
+
+	var timerC <-chan time.Time
+	var armedDeadline time.Time
+	disarm := func() {
+		batchTimer.Stop()
+		timerC = nil
+		armedDeadline = time.Time{}
+	}
+
+	flushReady := func(timerFired bool) bool {
+		for {
+			if ctx.Err() != nil {
+				return false
+			}
+			if f.isRetired() {
+				return false
+			}
+			cfg := f.batcher.config()
+			pending, firstAt := f.batcher.state()
+			if pending == 0 {
+				disarm()
+				return true
+			}
+			deadline := firstAt.Add(time.Duration(cfg.intervalMs) * time.Millisecond)
+			due := timerFired
+			if !due {
+				due = pending >= int(cfg.size)
+			}
+			if !due {
+				due = !time.Now().Before(deadline)
+			}
+			if !due {
+				rearm := timerC == nil
+				if !rearm {
+					rearm = !deadline.Equal(armedDeadline)
+				}
+				if rearm {
+					batchTimer.Stop()
+					batchTimer.Reset(time.Until(deadline))
+					timerC = batchTimer.C
+					armedDeadline = deadline
+				}
+				return true
+			}
+			timerFired = false
+			chunk := f.batcher.drainChunk(int(cfg.size))
+			if len(chunk) == 0 {
+				disarm()
+				return true
+			}
+			f.processEvent(&incomingBatch{Changes: chunk})
+			f.batcher.finishChunk()
+		}
+	}
+
+	if !flushReady(false) {
+		return
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-f.batcher.wakeup:
+			if !flushReady(false) {
+				return
+			}
+		case <-timerC:
+			timerC = nil
+			armedDeadline = time.Time{}
+			if !flushReady(true) {
+				return
+			}
+		case <-sweepC:
+			sweepC = nil
+			disarm()
+			if !f.drainAllQueued(ctx) {
+				return
+			}
+			f.sweepStaleRoutes()
+			f.sweepStaleLabels()
+			f.finishReplayWindow()
+			if !flushReady(false) {
+				return
+			}
+		}
+	}
+}
+
+// drainAllQueued flushes every queued coalesced route in bounded batch-size
+// chunks ahead of stale-route sweeping, stopping early on ctx cancel or
+// writer retirement.
+func (f *fibVPP) drainAllQueued(ctx context.Context) bool {
+	for {
+		if ctx.Err() != nil {
+			return false
+		}
+		if f.isRetired() {
+			return false
+		}
+		chunk := f.batcher.drainChunk(int(f.batcher.config().size))
+		if len(chunk) == 0 {
+			return true
+		}
+		f.processEvent(&incomingBatch{Changes: chunk})
+		f.batcher.finishChunk()
+	}
 }

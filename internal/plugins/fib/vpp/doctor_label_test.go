@@ -1,6 +1,7 @@
 package fibvpp
 
 import (
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,10 +22,10 @@ import (
 // labelDoctorFindings; the code's explanation is looked up in the registry.
 func TestFibVPPLabelDoctorReportsPathMTU(t *testing.T) {
 	f := &fibVPP{}
-	f.warnPathMTULocked(&mplsfib.Entry{InLabel: 18000})
+	f.warnPathMTULocked(0, 18000, netip.Prefix{})
 	require.Empty(t, f.labelDoctorFindings(), "an entry with no path MTU loses nothing")
 
-	f.warnPathMTULocked(&mplsfib.Entry{InLabel: 18000, PathMTU: 1400})
+	f.warnPathMTULocked(1400, 18000, netip.Prefix{})
 	findings := f.labelDoctorFindings()
 	require.Len(t, findings, 1)
 	assert.Equal(t, codePathMTUUnenforced, findings[0].Code)

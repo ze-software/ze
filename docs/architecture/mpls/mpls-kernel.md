@@ -475,11 +475,19 @@ the uniform disposition is inserted only for attached-next-hop and lookup
 (DEAG) paths, so an egress pop copies the TTL back into the IP packet, while a
 penultimate pop via a bare next hop (a recursive path) pops without copying it.
 
-VPP has no per-route MTU, so an entry's path MTU is not installed: the writer
-logs once, as a warning, that labeled frames are bounded by the interface MTU
-alone. A push entry with a private table (an RSVP-TE facility-backup control
-context selected by packet mark) has no VPP form and is refused with an error
-naming the table.
+VPP has no per-route MTU, so neither a label entry's `PathMTU` on
+`(mpls-fib, entry)` nor a labeled ingress route's `BestChangeEntry.PathMTU`
+on `(system-rib, best-change)` (for example an RSVP-TE ingress LSP) is
+installed: both share one once-per-writer warning and one
+`doctor-fib-vpp-mpls-path-mtu` finding in `fib-vpp-label-entries` stating
+that labeled frames are bounded by the interface MTU alone. Discard routes
+clear `PathMTU` in `vppChangeOf` alongside labels and SRv6 SIDs so they raise
+no warning. A push entry with a private table (an RSVP-TE facility-backup
+control context selected by packet mark) has no VPP form and is refused with
+an error naming the table.
+<!-- source: internal/plugins/fib/vpp/mplsentry.go -- warnPathMTULocked -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- applyChange, processMPLSChange -->
+<!-- source: internal/plugins/fib/vpp/tables.go -- vppChangeOf -->
 
 ### Label routes a previous run left in VPP
 
@@ -588,7 +596,7 @@ forked:
 | `rsvp-te-label-entries` | RSVP-TE | each `mpls-fib` transit swap, pop, or private-table facility bypass (`TableID != 0`) a writer refused on apply or a replay did not restore, until a later apply of the same slot succeeds (table-0 ingress LSPs flow through `locrib`/`sysrib`, where FIB failures report `fib-sync-failure`) | `doctor-fib-mpls-no-writer` (error) |
 | `ospf-sr-label-entries` | OSPF | each Segment Routing transit swap, pop, or Adj-SID pop of any OSPFv2 instance or OSPFv3 family that no writer carried out: refused on apply, not installed by a replay, or unprogrammable because OSPF runs forked with no event bus (primary SR pushes flow through `locrib` / `routeinstall.Sink` and `sysrib`, including when OSPF runs forked, with FIB failures reported under `fib-sync-failure`) | `doctor-fib-mpls-no-writer` (error) |
 | `bgp-epe-label-entries` | `bgp-epe` | each PeerNode SID label no writer installed, a removal no writer carried out, or a label a replay did not restore, until the data plane holds what EPE wants | `doctor-fib-mpls-no-writer` (error) |
-| `fib-vpp-label-entries` | `fib-vpp` | label entries installed without their path MTU | `doctor-fib-vpp-mpls-path-mtu` (warning) |
+| `fib-vpp-label-entries` | `fib-vpp` | label entries or labeled ingress routes installed without their path MTU | `doctor-fib-vpp-mpls-path-mtu` (warning) |
 | `fib-vpp-label-entries` | `fib-vpp` | a label route a previous run left that `fib-vpp` could not remove, or a table 0 the writer could not read | `doctor-fib-vpp-mpls-stale-label` (error) |
 | `fib-vpp-stale-routes` | `fib-vpp` | an IP route or labeled push a previous run left that `fib-vpp` could not remove, IP tables the writer could not read, or no FIB source to mark routes with (`docs/architecture/fib/fib-vpp-route-ownership.md`) | `doctor-fib-vpp-stale-route` (error) |
 
