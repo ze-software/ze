@@ -157,3 +157,22 @@ func refusalReplyBody(message vppStubMessage) ([]byte, error) {
 	}
 	return marshaler.Marshal(nil)
 }
+
+// defaultReplyBody marshals a zero-valued reply matching message.prototype so
+// unhandled requests whose reply struct is wider than 4 bytes (such as
+// nat44_show_running_config_reply) decode cleanly in GoVPP instead of panicking
+// on a truncated 4-byte body.
+func defaultReplyBody(message vppStubMessage) []byte {
+	if message.prototype != nil {
+		typ := reflect.TypeOf(message.prototype)
+		if typ.Kind() == reflect.Pointer && typ.Elem().Kind() == reflect.Struct {
+			instance := reflect.New(typ.Elem())
+			if marshaler, ok := reflect.TypeAssert[interface{ Marshal([]byte) ([]byte, error) }](instance); ok {
+				if encoded, err := marshaler.Marshal(nil); err == nil {
+					return encoded
+				}
+			}
+		}
+	}
+	return []byte{0, 0, 0, 0}
+}

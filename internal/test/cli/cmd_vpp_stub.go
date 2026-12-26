@@ -35,6 +35,7 @@ import (
 	_ "go.fd.io/govpp/binapi/l2"
 	_ "go.fd.io/govpp/binapi/memclnt"
 	_ "go.fd.io/govpp/binapi/mpls"
+	_ "go.fd.io/govpp/binapi/nat44_ed"
 	_ "go.fd.io/govpp/binapi/policer"
 	_ "go.fd.io/govpp/binapi/qos"
 
@@ -365,8 +366,8 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 				return err
 			}
 			replyName := name + "_reply"
-			if _, ok := state.messages[replyName]; ok {
-				body, err = state.reply(replyName, contextID, []byte{0, 0, 0, 0})
+			if replyMsg, ok := state.messages[replyName]; ok {
+				body, err = state.reply(replyName, contextID, defaultReplyBody(replyMsg))
 			} else {
 				body, err = nil, nil
 			}

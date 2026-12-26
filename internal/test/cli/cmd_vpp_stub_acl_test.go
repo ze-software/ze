@@ -20,6 +20,7 @@ import (
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/ipip"
 	"go.fd.io/govpp/binapi/memclnt"
+	"go.fd.io/govpp/binapi/nat44_ed"
 )
 
 // VALIDATES: all five VPP stub ACL messages (acl_add_replace, acl_del,
@@ -298,5 +299,31 @@ func TestVPPStubVLANSubifIPIPAndClassifyTableIDs(t *testing.T) {
 	}
 	if idsReply.Retval != 0 || idsReply.Count != 0 {
 		t.Fatalf("ClassifyTableIdsReply = %+v, want retval=0 count=0", idsReply)
+	}
+}
+
+// VALIDATES: unhandled requests whose GoVPP reply is wider than 4 bytes (such
+// as nat44_show_running_config_reply) return a full zero-valued reply that
+// GoVPP decodes without panicking.
+// PREVENTS: firewall-vpp startup crashing inside Nat44ShowRunningConfig against
+// the VPP stub.
+func TestVPPStubUnhandledWideReplyDecodesCleanly(t *testing.T) {
+	state := vppStubReadbackState(t)
+	frames, err := vppStubNativeExchange(t, state, vppStubNativeRequest{
+		message: &nat44_ed.Nat44ShowRunningConfig{},
+		context: 21,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frames) != 1 || frames[0].name != "nat44_show_running_config_reply" {
+		t.Fatalf("frames = %+v, want single nat44_show_running_config_reply", frames)
+	}
+	var reply nat44_ed.Nat44ShowRunningConfigReply
+	if err := reply.Unmarshal(frames[0].body); err != nil {
+		t.Fatalf("unmarshal Nat44ShowRunningConfigReply: %v", err)
+	}
+	if reply.Retval != 0 {
+		t.Fatalf("Nat44ShowRunningConfigReply.Retval = %d, want 0", reply.Retval)
 	}
 }
