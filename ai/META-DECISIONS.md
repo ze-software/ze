@@ -173,8 +173,7 @@ to.
   touches only files carrying the old name).
 - Leave other sessions' resources alone: stop, signal, or delete only processes,
   files, and Docker objects your own run created (never host-wide `prune`), and
-  report stuck locks or broken builds instead of touching them. On Thomas's two
-  machines, heavy runs need a token first (`ai/owner/tokens.md`).
+  report stuck locks or broken builds instead of touching them.
 - When a run fails for a reason outside your change, diagnose the cause before
   re-running instead of retrying blindly; compare before and after in the main
   checkout once the cause is gone.
