@@ -1,6 +1,8 @@
 package server
 
 import (
+	"net"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -8,8 +10,9 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+var registerDeferredDepFixtureOnce sync.Once
 
 // VALIDATES: AC-3 -- adding a new config root (`firewall`) while a running
 // dependency (`vpp`) subscribes to that root in WantsConfigRoots defers
@@ -25,27 +28,35 @@ func TestPartitionReloadAutoLoadDefersBehindUpdatingDependency(t *testing.T) {
 		childName    = "test-reload-child-fw-irr"
 		indepName    = "test-reload-indep-irr"
 	)
-	for _, reg := range []registry.Registration{
-		{Name: depName, ConfigRoots: []string{"test-vpp"}},
-		{Name: consumerName, ConfigRoots: []string{"test-fw"}, OptionalDependencies: []string{depName}},
-		{Name: childName, ConfigRoots: []string{"test-fw-irr"}, Dependencies: []string{consumerName, indepName}},
-		{Name: indepName, ConfigRoots: []string{"test-irr"}},
-	} {
-		require.NoError(t, registry.Register(reg))
-		t.Cleanup(func() { registry.UnregisterForTest(reg.Name) })
-	}
+	run := func(_ net.Conn) int { return 0 }
+	cli := func([]string) int { return 0 }
+	var regErr error
+	registerDeferredDepFixtureOnce.Do(func() {
+		for _, reg := range []registry.Registration{
+			{Name: depName, Description: "test dep vpp", RunEngine: run, CLIHandler: cli, ConfigRoots: []string{"test-vpp"}},
+			{Name: consumerName, Description: "test consumer fw", RunEngine: run, CLIHandler: cli, ConfigRoots: []string{"test-fw"}, OptionalDependencies: []string{depName}},
+			{Name: childName, Description: "test child fw-irr", RunEngine: run, CLIHandler: cli, ConfigRoots: []string{"test-fw-irr"}, Dependencies: []string{consumerName, indepName}},
+			{Name: indepName, Description: "test indep irr", RunEngine: run, CLIHandler: cli, ConfigRoots: []string{"test-irr"}},
+		} {
+			if err := registry.Register(reg); err != nil {
+				regErr = err
+				return
+			}
+		}
+	})
+	require.NoError(t, regErr)
 
-	pm := process.NewProcessManager()
+	pm := process.NewProcessManager(nil)
 	depProc := process.NewProcess(plugin.PluginConfig{
 		Name:           depName,
 		CompiledPlugin: depName,
 		Internal:       true,
 	})
-	depProc.SetRegistration(&rpc.RegisterMessage{
+	depProc.SetRegistration(&plugin.PluginRegistration{
 		Name:             depName,
 		WantsConfigRoots: []string{"test-vpp", "test-fw"},
 	})
-	pm.Register(depProc)
+	require.NoError(t, pm.Add(depName, depProc))
 
 	entries := []AutoLoadedEndpoint{
 		{Config: plugin.PluginConfig{Name: indepName, CompiledPlugin: indepName, Internal: true}},

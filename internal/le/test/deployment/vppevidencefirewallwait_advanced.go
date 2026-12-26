@@ -547,7 +547,7 @@ func (v *VPP) startFWWaitBGPDualStackPeer(container string) (*fwWaitProc, error)
 // its interface down before a firewall refusal (including while VPP is lost),
 // and reports the interface Down after VPP refuses both new and previous tables.
 func (v *VPP) checkFWWaitOSPFRefusal(container, work string, topo *fwWaitTopology) (VPPCheck, error) {
-	if _, err := v.startExternalVPP(container, work, vppFWWaitPortsCLI()); err != nil {
+	if _, err := v.startExternalVPP(container, work); err != nil {
 		return VPPCheck{}, err
 	}
 	defer v.stopAnyVPP(container, work)
@@ -608,9 +608,11 @@ func (v *VPP) checkFWWaitOSPFRefusal(container, work string, topo *fwWaitTopolog
 
 	// Restart external VPP WITH a loopback interface so VPP refuses limit-rate
 	// on reapply (both new and previous tables carry limit-rate -> terminal refusal).
-	refuseCLI := vppFWWaitPortsCLI() + "create loopback interface\n"
-	if _, err := v.startExternalVPP(container, work, refuseCLI); err != nil {
+	if _, err := v.startExternalVPP(container, work); err != nil {
 		return VPPCheck{}, err
+	}
+	if out, ok := v.vppctl(container, "create loopback interface"); !ok {
+		return VPPCheck{}, errors.New(tbDetail("create loopback interface for OSPF refusal failed: ", out))
 	}
 
 	downDeadline := time.Now().Add(45 * time.Second)
