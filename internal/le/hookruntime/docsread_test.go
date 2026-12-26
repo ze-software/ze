@@ -1567,3 +1567,82 @@ func TestWriteDocsReadTestFileOwesWhatItsProductionSiblingOwes(t *testing.T) {
 		})
 	}
 }
+
+// TestAgentDocsReadBriefForTestFileOwesOnlyOwnDesignPages proves a subagent
+// brief naming a _test.go file owes only the subsystem README, primary design
+// doc, and the test file's own // Design: pages — matching codeEditOwedPages
+// instead of pulling in every sibling production file's cross-cutting docs.
+func TestAgentDocsReadBriefForTestFileOwesOnlyOwnDesignPages(t *testing.T) {
+	const (
+		subDir      = "internal/component/sample"
+		primaryRel  = "docs/architecture/component/sample.md"
+		advisoryRel = "docs/architecture/component/sample-advisory.md"
+		crossARel   = "docs/architecture/component/cross-a.md"
+		crossBRel   = "docs/architecture/component/cross-b.md"
+		ownRel      = "docs/architecture/component/test-own.md"
+		sampleRel   = subDir + "/sample.go"
+		otherRel    = subDir + "/other.go"
+		noStemRel   = subDir + "/reclaim_case_test.go"
+		stemRel     = subDir + "/sample_test.go"
+	)
+	root := t.TempDir()
+	readmeRel := seedCoveredSubsystemFixture(t, root, subDir, primaryRel, advisoryRel)
+	for _, page := range []string{crossARel, crossBRel, ownRel} {
+		writeFixtureFile(t, root, page, "# "+page+"\n\nCross-cutting page.\n")
+	}
+	writeFixtureFile(t, root, sampleRel,
+		"// Design: "+primaryRel+" -- primary\n// Design: "+crossARel+" -- cross a\n\npackage sample\n\nconst value = 1\n")
+	writeFixtureFile(t, root, otherRel,
+		"// Design: "+crossBRel+" -- cross b\n\npackage sample\n\nconst other = 1\n")
+	testFile := "// Design: " + ownRel + " -- the test's own page\n\npackage sample\n\nconst probe = 1\n"
+	writeFixtureFile(t, root, noStemRel, testFile)
+	writeFixtureFile(t, root, stemRel, testFile)
+
+	spawn := func(sessionID, prompt string) (int, string) {
+		t.Helper()
+		code, _, msg := runHook(t, root, hookPretoolAgent, map[string]any{
+			"session_id": sessionID,
+			"tool_name":  toolAgent,
+			"tool_input": map[string]any{"prompt": prompt},
+		})
+		return code, msg
+	}
+
+	for _, tc := range []struct {
+		name string
+		rel  string
+	}{
+		{"no-stem-file", noStemRel},
+		{"stem-file", stemRel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sessionID := "sess-brief-testfile-" + tc.name
+			code, msg := spawn(sessionID, "Inspect `"+tc.rel+"`.")
+			if code != 2 {
+				t.Fatalf("unread brief for %s: code=%d, want 2 (msg=%q)", tc.rel, code, msg)
+			}
+			for _, want := range []string{readmeRel, primaryRel, ownRel} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("brief refusal for %s missing %q:\n%s", tc.rel, want, msg)
+				}
+			}
+			for _, unwanted := range []string{crossARel, crossBRel} {
+				if strings.Contains(msg, unwanted) {
+					t.Errorf("brief refusal for %s pulled in sibling production doc %q:\n%s", tc.rel, unwanted, msg)
+				}
+			}
+
+			markDocsRead(t, root, sessionID, "", readmeRel, primaryRel, ownRel)
+			prompt := "Read `" + readmeRel + "`, `" + primaryRel + "`, `" + ownRel + "`, then inspect `" + tc.rel + "`."
+			if code, msg := spawn(sessionID, prompt); code != 0 {
+				t.Fatalf("brief after README, primary and own pages: code=%d, want 0:\n%s", code, msg)
+			}
+
+			// Naming the production sibling still owes its own declared page crossARel.
+			prodCode, prodMsg := spawn(sessionID, "Read `"+readmeRel+"`, `"+primaryRel+"`, then inspect `"+sampleRel+"`.")
+			if prodCode != 2 || !strings.Contains(prodMsg, crossARel) {
+				t.Fatalf("production brief without %q: code=%d msg=%q", crossARel, prodCode, prodMsg)
+			}
+		})
+	}
+}

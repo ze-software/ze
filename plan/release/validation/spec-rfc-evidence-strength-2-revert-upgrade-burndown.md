@@ -32,6 +32,11 @@ The original criterion ids are retained below for this file’s slice only. Cros
 
 Reconcile the source programme by permanent requirement id and record which release capability or support claim makes each retained row required. Run the original acceptance/proof method for that release population; shared tooling and truthful aggregate reporting are implemented here once. Retain all original prerequisites and independent-judge requirements.
 
+**2026-12-26 population reconciliation & burndown ordering:**
+- Unit-carrier `revert` records have grown from 1,559 (2026-09-24) to **6,696** (out of 8,983 total records across 3,491 files; 2,294 of 3,490 RIDs are `revert`-only).
+- Prioritize the burndown queue by **producer fan-out × release criticality** rather than arbitrary RFC order: the top 34 producers cited by >10 RIDs (e.g., `applyRFC7606` with 65 records, `xfrmStateFromParams` with 54, `doInstallVIPs` and `Preference` with 41, `ValidateUpdateRFC7606Peer` with 40) carry the highest risk that whole-function panic replacement masks clause-specific assertion gaps.
+- Reconcile the **43** existing records whose recorded producer file path no longer exists in the checkout.
+
 ## Work Not Done
 
 The release-scope and spec-split rules in `ai/META-DECISIONS.md` approve this scope separation, not completion or additional product implementation. Original dependencies, design decisions and evidence requirements remain binding within each slice.

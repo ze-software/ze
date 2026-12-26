@@ -882,7 +882,7 @@ func briefRequiredPages(root, refPath string, cov docindex.PathCoverage) (briefP
 		if refPath == cov.SubsystemReadme {
 			return directoryBriefPages(cov), nil
 		}
-		return fileBriefPages(cov), nil
+		return fileBriefPages(root, refPath, cov)
 	}
 	if errors.Is(statErr, fs.ErrNotExist) {
 		return directoryBriefPages(cov), nil
@@ -891,17 +891,30 @@ func briefRequiredPages(root, refPath string, cov docindex.PathCoverage) (briefP
 }
 
 // fileBriefPages returns what a brief owes for a named existing file other
-// than the subsystem README.md. Both the spawner and the prompt owe the
-// subsystem README.md (when one covers the file), the primary design doc (when
-// known) and the file's cov.RequiredPages. The README.md and primary design
-// doc are added here rather than taken from cov.RequiredPages, which does not
-// carry them for every file, because every brief names and reads them.
-func fileBriefPages(cov docindex.PathCoverage) briefPages {
+// than the subsystem README.md. A _test.go file owes what codeEditOwedPages
+// owes: the subsystem README.md, the primary design doc, and the pages its own
+// // Design: header names, never the package-wide union of sibling production
+// design pages. Every other file owes the subsystem README.md (when one covers
+// the file), the primary design doc (when known) and the file's
+// cov.RequiredPages.
+func fileBriefPages(root, refPath string, cov docindex.PathCoverage) (briefPages, error) {
+	if strings.HasSuffix(refPath, docsTestGoSuffix) {
+		content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(refPath))) //nolint:gosec // refPath is a validated checkout-relative path
+		if err != nil {
+			return briefPages{}, err
+		}
+		own := validatedDesignPages(root, string(content))
+		pages := docindex.BuildRequiredPages(cov.SubsystemReadme, cov.PrimaryDesignDoc, own, nil, false)
+		return briefPages{
+			read:  pages,
+			cited: pages,
+		}, nil
+	}
 	pages := prependUniquePages(cov.RequiredPages, cov.SubsystemReadme, cov.PrimaryDesignDoc)
 	return briefPages{
 		read:  pages,
 		cited: pages,
-	}
+	}, nil
 }
 
 // directoryBriefPages returns what a brief owes for a named directory, a path

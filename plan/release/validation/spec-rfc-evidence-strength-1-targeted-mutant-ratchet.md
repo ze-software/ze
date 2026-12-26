@@ -45,6 +45,13 @@ This child delivers five things:
 The burn-down of the other revert records is child 2
 (`plan/release/validation/spec-rfc-evidence-strength-2-revert-upgrade-burndown.md`).
 
+### 2026-12-26 Reconciliation (Population & Already-Landed Pieces)
+
+Re-measured across `standards/rfc/discrimination/**/*.json` on 2026-12-26:
+- **Corpus population:** 8,983 records across 3,491 files — **6,788 `revert` (75.6%; 6,696 on Go unit carriers)**, **2,176 `mutant` (24.2%)**, **19 `no-break` (0.2%)** (up from 1,576 / 1,651 in Sept 2026). 1,188 of 2,749 unique producers are shared across >1 RID, with 34 producers cited by >10 RIDs (led by `applyRFC7606` at 65 and `xfrmStateFromParams` at 54); 43 records name a deleted producer file.
+- **Already landed (`a38d901006`, `bd675b2ef4`):** `CheckReport` and `./le rfc check` now split `proven-mutant` vs `proven-revert` counts; `revertUnitRequiresTestingUse` refuses assertionless and log/metadata-only (`t.Log`, `t.Parallel`, etc.) unit tests on `route: revert`; and `internal/le/site/rfccompliance.go` (`rfcProofCard`) matches actual verification policy.
+- **Remaining in this spec:** the mutatable-unit `mutant` route ratchet (items 1–2), ensuring targeted mutants exercise the stated requirement clause rather than merely touching a cited symbol, the upgrade-mode proposer (item 4), and the pilot cost/survival measurement (item 5, prioritizing high-fan-out multi-RID producers).
+
 ## Required Reading
 
 ### Architecture Docs

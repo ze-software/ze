@@ -67,6 +67,12 @@ gave it.
 
 ## Current Behavior (MANDATORY)
 
+**2026-12-26 baseline reconciliation (landed since 2026-11-29):**
+- `./le commit create` now runs scoped compilation (`repocompiles.JudgeChange`) and added-line lint (`golint.LintAdded`) against `prospectiveContent`, with vendor tree-hash caching (`cache/export-vendor/`), scoped non-Go export exclusions, and exported-tree reuse on compile timeout (`2cc4d64ea6`).
+- `prospectiveTree` (`internal/le/commit/snapshot.go`) captures `earlierPaths` in one `walkScriptBlocks` pass (`337932c4ef`), removing five downstream script re-parses while keeping the self-contained `.sh` commit script as the single prepared-commit format (no separate sidecar JSON manifest).
+- Commit publication now verifies prepared message blob hashes before `git commit-tree`, syncs shared `.git/index` against live `HEAD` in one atomic `update-index -z --index-info` pass, and prunes aged `tmp/commit-*` artifacts via `storetrim.go` (`2b7bdf4632`).
+- Cross-zone `./le` background builds serialize on one shared `.building` lock (`11b412d400`).
+
 Verified at the producer on 2026-11-29 (design pass). Three rows of the 2026-10-23 reading were stale and are rewritten: `structuralGateReds` and `warn_when_stale` no longer exist, and the commit create gates no longer read the working tree.
 
 - [ ] `internal/le/interoplab/zebuild.go` - `stageBinary` runs `go build` with `Directory: root` and writes its output under that root; `StageBinaries` takes the root from its caller, which is the live checkout for every lab (`internal/le/interoplab/ipsec`, `internal/le/test/deployment`, `internal/le/test/netlab`, `internal/le/perf`) and the verify tree for `dockerKernel` (`internal/le/verify/evidence/evidence.go`).
