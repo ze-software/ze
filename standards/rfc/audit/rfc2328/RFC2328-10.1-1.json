@@ -4,8 +4,8 @@
   "tests": {
     "internal/plugins/ospf/neighbor/rfc2328_dd_outstanding_test.go::TestRFC2328MasterHoldsOneOutstandingDD": "8fc90f75cd1a7078",
     "internal/plugins/ospf/neighbor/rfc2328_dd_outstanding_test.go::TestRFC2328MasterSendsNoSecondDDWithoutAck": "8fc90f75cd1a7078",
-    "internal/plugins/ospf/neighbor/rfc2328_nsm_test.go::TestOSPFDDRetransmit": "e39921501ea6fed3",
-    "internal/plugins/ospf/neighbor/rfc2328_nsm_test.go::TestOSPFDuplicateDD": "e39921501ea6fed3"
+    "internal/plugins/ospf/neighbor/rfc2328_nsm_test.go::TestOSPFDDRetransmit": "a090c07e17e1e2da",
+    "internal/plugins/ospf/neighbor/rfc2328_nsm_test.go::TestOSPFDuplicateDD": "a090c07e17e1e2da"
   },
   "units": {
     "internal/plugins/ospf/neighbor/rfc2328_dd_outstanding_test.go::TestRFC2328MasterHoldsOneOutstandingDD": "cd9993a9dd59ab43",

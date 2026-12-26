@@ -9,7 +9,7 @@
 | Release reason | Network instances are post-release (`spec-vrf-0-umbrella.md`). This is child 4f of Phase 4: it runs OSPFv2 and OSPFv3 inside named network instances under the Option B2 single-process architecture (`plan/records/ruling-vrf-single-process-protocols.md`). |
 | RFC gaps | - |
 | Depends | spec-vrf-4a-instance-base-and-static (closed), spec-vrf-4d-bfd.md |
-| Phase | 1/6 |
+| Phase | 6/6 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
@@ -461,13 +461,13 @@ Derived via `./le spec design documents spec plan/post-release/features/spec-vrf
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Config ↔ `ospf` plugin | `sdk.ConfigSection` carrying `Root`, `NetworkInstance`, `Table`, `Interfaces` | No |
-| `ospf` plugin ↔ Engine (forked routes) | `routeinstall.NewForTable(ctx, p, table)` over `route-install` / `route-remove` RPC with `table-id` | No |
-| `ospf` plugin ↔ Engine (commands) | `OnExecuteInstanceCommand` with `sdk.CommandInstance` | No |
-| `ospf` plugin ↔ Engine (state store) | SDK `StateGet`/`StatePut` for per-VRF `zefs.KeyOSPFGRFact` and global `zefs.KeyOSPFAuthBootCount` | No |
-| `ospf` plugin ↔ `bfd` component | `bfdapi.SessionRequest` with `VRF` set to the engine's `networkInstance` | No |
-| `ospf` plugin ↔ `redistribute` | `configredist.ReregisterConsumer(table, consumer)` and `redistevents.RouteChangeEntry{Table: table}` | No |
-| `ospf` plugin ↔ `iface` / kernel | Raw IPv4/IPv6 sockets bound per member interface; `instance-addr-added`/`removed` events; `vrffollow` device-recreation notifications | No |
+| Config ↔ `ospf` plugin | `sdk.ConfigSection` carrying `Root`, `NetworkInstance`, `Table`, `Interfaces` | Yes |
+| `ospf` plugin ↔ Engine (forked routes) | `routeinstall.NewForTable(ctx, p, table)` over `route-install` / `route-remove` RPC with `table-id` | Yes |
+| `ospf` plugin ↔ Engine (commands) | `OnExecuteInstanceCommand` with `sdk.CommandInstance` | Yes |
+| `ospf` plugin ↔ Engine (state store) | SDK `StateGet`/`StatePut` for per-VRF `zefs.KeyOSPFGRFact` and global `zefs.KeyOSPFAuthBootCount` | Yes |
+| `ospf` plugin ↔ `bfd` component | `bfdapi.SessionRequest` with `VRF` set to the engine's `networkInstance` | Yes |
+| `ospf` plugin ↔ `redistribute` | `configredist.ReregisterConsumer(table, consumer)` and `redistevents.RouteChangeEntry{Table: table}` | Yes |
+| `ospf` plugin ↔ `iface` / kernel | Raw IPv4/IPv6 sockets bound per member interface; `instance-addr-added`/`removed` events; `vrffollow` device-recreation notifications | Yes |
 
 ### Changed-Wire Census
 
@@ -502,23 +502,23 @@ No OSPF protocol wire format (RFC 2328, RFC 5340, RFC 5838, RFC 6549) changes; O
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | To be verified during design/implementation |
-| No unintended coupling (components stay isolated) | No | To be verified: `networkinstance` and `plugin/server` never import `ospf` |
-| No duplicated functionality (extends existing, does not recreate) | No | To be verified: reuses `instanceManager`, `v6EngineSet`, `vrffollow`, `routeinstall.NewForTable` |
-| Zero-copy preserved where applicable (refs, not copies) | No | To be verified on packet RX/TX paths |
-| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | To be verified: YANG augment, `AddConfigNeed`, `InterfaceUse.InInstance`, `CommandDecl.Instance` all self-register |
-| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | No | To be verified during design |
+| No bypassed layers (data flows through the intended path) | Yes | Config enters via `sdk.ConfigSection` (`internal/plugins/ospf/instance_config.go` `parseInstanceSectionConfigs`), SPF installs into `locrib.DefaultTables().Table(table)` or `routeinstall.NewForTable` (`internal/plugins/ospf/spf_wiring.go` `initSPFWithLocRIB`), and commands route through `OnExecuteInstanceCommand` (`internal/plugins/ospf/vrf_runtime.go` `vrfRuntime.executeCommand`) |
+| No unintended coupling (components stay isolated) | Yes | Zero imports of `internal/plugins/ospf` in `internal/plugins/networkinstance`, `internal/component/plugin/server`, `internal/component/bfd`, `internal/component/iface`, or `internal/component/config/redistribute` |
+| No duplicated functionality (extends existing, does not recreate) | Yes | `vrfOSPF` wraps existing `instanceManager` and `v6EngineSet`, reuses `vrffollow.New`, `routeinstall.NewForTable`, `policy:igp-export-filter`, and `configredist.ReregisterConsumer` / `UnregisterConsumer` |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | Packet RX/TX wire paths in `internal/plugins/ospf/transport/` and `internal/plugins/ospf/v3/transport/` are unchanged; VRF scoping adds only address-event table filtering and `network_instance` metric labels |
+| Registration over hardcoding, outbound: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | Yes | YANG augment in `ze-ospf-conf.yang`, `registry.AddConfigNeed("network-instance", ...)` in `internal/plugins/ospf/register.go`, `InterfaceUse.InInstance` in `internal/plugins/ospf/register_interface_use.go`, `CommandDecl.Instance: true` + `command.RegisterDeclaredCommandDeclarations` in `internal/plugins/ospf/register_shapes.go`, `policy.MustRegisterRouteChainPath` in `internal/plugins/ospf/export_chain.go`, and `InstanceRoutes: true` in `internal/plugins/ospf/redistribute/source.go` all self-register |
+| Registration over hardcoding, inbound: no existing switch, seed map, validator, parser, runner, help string, or completion table has to learn this feature's name. Evidence names every list that was searched for the names this feature introduces, and the registry each one now derives from (`ai/rules/principles.md`) | Yes | Searched `internal/plugins/networkinstance/`, `internal/component/config/`, `internal/component/plugin/server/`, and `internal/plugins/redistribute/` via `rg`; core derives OSPF instance support dynamically from YANG augment, `AddConfigNeed`, `InterfaceUse`, `CommandDecl.Instance`, `configredist.Source.InstanceRoutes` (guarded by `TestInstanceRouteSourcesAreThoseThatStateThem`), and `policy.MustRegisterRouteChainPath` |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Raw IPv4 OSPF sockets (`IP_ADD_MEMBERSHIP` / `SO_BINDTODEVICE` on member interface) and raw IPv6 OSPFv3 sockets (`IPV6_JOIN_GROUP` / `IPV6_PKTINFO` on member interface) operate inside a Linux VRF when bound to a VRF member interface without binding directly to the VRF master device | Parent spec A-3; `internal/plugins/ospf/transport/backend_linux.go`, `v3/transport/backend_linux.go` | Must also bind or adjust socket options when a member is enslaved to a VRF master | Interop test `ni-ospf-frr` on Linux kernel | unvalidated |
-| A-2 | `ListInstanceInterfaces(name)` fits cleanly beside `ListDefaultInstanceInterfaces()` in `internal/component/iface/instance_members.go` using `ListInterfaces()` + `vrfnet.LinkKindVRF` / `vrfnet.OwnedAliasPrefix` matching | Verified in `internal/component/iface/instance_members.go` and `internal/core/vrfnet/members.go`; parent K-20 | Derive via `iface.ListInterfaces()` + `vrfnet` helper directly | `TestOSPFRouterIDDerivedFromInstanceOnly` and `TestListInstanceInterfaces` | unvalidated |
-| A-3 | `ospf filter export` scopes cleanly per `vrfOSPF` by using `policy:igp-export-filter` (shared with `4g` IS-IS), `policy.MustRegisterRouteChainPath`, and moving `exportChain` from package-global onto `ospfredistribute.Consumer`, while `filter import` is omitted from `/network/instance/*/ospf` (matching `4a` `static` and `4g` `isis`) because `policy.RIBImport` (`internal/component/policy/rib_compile.go`) compiles one table-agnostic `ribpolicy.Snapshot` | Verified in `internal/plugins/ospf/redistribute/export.go`, `internal/component/policy/yang/ze-policy-conf.yang`, and `internal/component/policy/rib_compile.go` | Extend `ribpolicy.Snapshot` per table if per-VRF import filtering is later requested | `TestOSPFInstanceExportChainIsolated` and `TestOSPFInstanceRefusesSegmentRoutingAndOpaque` | unvalidated |
-| A-4 | Adding the `network_instance` label to all `ze_ospf_*` metrics works across `engine`, `transport`, `v3/transport`, `bfd_client`, `gr`, and `redistribute/consumer` with single-registry dedup between OSPFv2 and OSPFv3 | Audited every `ze_ospf_*` registration site across `internal/plugins/ospf/`; parent P-5 | Update label lists and `metrics_doc_test.go` / `docs/plugin-development/metrics.md` together | `TestOSPFInstanceMetricsLabel` + `docs/plugin-development/metrics.md` parity test | unvalidated |
-| A-5 | `ospf` command proxies in `cmd_show.go` forward `CommandInstance` through `d.ForwardToPlugin` automatically when `CommandDecl.Instance` is true AND `register_shapes.go` calls `command.RegisterDeclaredCommandDeclarations(commandDecls())` (matching `internal/plugins/static/register_shapes.go`) | Verified in `internal/plugins/static/register_shapes.go` and `internal/component/plugin/server/command.go` (`ForwardToPlugin`) | Wire explicit instance forwarding in `cmd_show.go` if any proxy drops it | `TestOSPFInstanceCommandsAndShowRIB` + `test/plugin/ni-ospf.ci` | unvalidated |
+| A-1 | Raw IPv4 OSPF sockets (`IP_ADD_MEMBERSHIP` / `SO_BINDTODEVICE` on member interface) and raw IPv6 OSPFv3 sockets (`IPV6_JOIN_GROUP` / `IPV6_PKTINFO` on member interface) operate inside a Linux VRF when bound to a VRF member interface without binding directly to the VRF master device | Parent spec A-3; `internal/plugins/ospf/transport/backend_linux.go`, `v3/transport/backend_linux.go` | Must also bind or adjust socket options when a member is enslaved to a VRF master | `INTEROP_SCENARIO=ni-ospf-frr ./le test integration interop` at `92a00fabaa` (`1 passed, 0 failed`, `3m19s`) against FRR 10.7.1 + `./le test qemu ci test test/draft/plugin/ni-ospf.ci` on Linux 7.4.0-ze (`ALL PHASES PASSED`) | confirmed |
+| A-2 | `ListInstanceInterfaces(name)` fits cleanly beside `ListDefaultInstanceInterfaces()` in `internal/component/iface/instance_members.go` using `ListInterfaces()` + `vrfnet.LinkKindVRF` / `vrfnet.OwnedAliasPrefix` matching | Verified in `internal/component/iface/instance_members.go` and `internal/core/vrfnet/members.go`; parent K-20 | Derive via `iface.ListInterfaces()` + `vrfnet` helper directly | `TestListInstanceInterfaces` (`internal/component/iface/instance_members_test.go`) and `TestOSPFRouterIDDerivedFromInstanceOnly` (`internal/plugins/ospf/instance_runtime_test.go`), plus offline config fallback (`deriveRouterIDFromConfig` in `internal/plugins/ospf/instance_config.go`, commit `92a00fabaa`) | confirmed |
+| A-3 | `ospf filter export` scopes cleanly per `vrfOSPF` by using `policy:igp-export-filter` (shared with `4g` IS-IS), `policy.MustRegisterRouteChainPath`, and moving `exportChain` from package-global onto `ospfredistribute.Consumer`, while `filter import` is omitted from `/network/instance/*/ospf` (matching `4a` `static` and `4g` `isis`) because `policy.RIBImport` (`internal/component/policy/rib_compile.go`) compiles one table-agnostic `ribpolicy.Snapshot` | Verified in `internal/plugins/ospf/redistribute/export.go`, `internal/component/policy/yang/ze-policy-conf.yang`, and `internal/component/policy/rib_compile.go` | Extend `ribpolicy.Snapshot` per table if per-VRF import filtering is later requested | `TestOSPFInstanceExportChainIsolated` (`internal/plugins/ospf/instance_runtime_test.go`), `TestOSPFInstanceRefusesSegmentRoutingAndOpaque` (`internal/plugins/ospf/instance_config_test.go`), and `test/plugin/ni-ospf.ci` per-VRF export filter phase | confirmed |
+| A-4 | Adding the `network_instance` label to all `ze_ospf_*` metrics works across `engine`, `transport`, `v3/transport`, `bfd_client`, `gr`, and `redistribute/consumer` with single-registry dedup between OSPFv2 and OSPFv3 | Audited every `ze_ospf_*` registration site across `internal/plugins/ospf/`; parent P-5 | Update label lists and `metrics_doc_test.go` / `docs/plugin-development/metrics.md` together | `TestOSPFInstanceMetricsLabel` (`internal/plugins/ospf/instance_phase4_test.go`), `TestOSPFMetricsDocumentedAndInstanceLabeled` (`internal/plugins/ospf/metrics_doc_test.go`), and `test/plugin/ni-ospf.ci` Prometheus scrape phase | confirmed |
+| A-5 | `ospf` command proxies in `cmd_show.go` forward `CommandInstance` through `d.ForwardToPlugin` automatically when `CommandDecl.Instance` is true AND `register_shapes.go` calls `command.RegisterDeclaredCommandDeclarations(commandDecls())` (matching `internal/plugins/static/register_shapes.go`) | Verified in `internal/plugins/static/register_shapes.go` and `internal/component/plugin/server/command.go` (`ForwardToPlugin`) | Wire explicit instance forwarding in `cmd_show.go` if any proxy drops it | `TestOSPFInstanceCommandsAndShowRIB` (`internal/plugins/ospf/instance_phase4_test.go`) and `test/plugin/ni-ospf.ci` CLI views + `show network instance red rib ospf` + bare `show rib ospf` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -573,23 +573,23 @@ Maps parent criteria `AC-1`, `AC-10`, `AC-18`, `AC-21`, `AC-23`, `AC-25`, `AC-28
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestOSPFInstanceConfigNeedAndDelivery` | K-1, K-2, K-3: `network/instance/*/ospf` loads `ospf` via `AddConfigNeed` and delivers isolated per-VRF sections | |
-| `TestOSPFInstanceRefusesSegmentRoutingAndOpaque` | AC-5 (AC-28, P-11): `segment-routing`, `fast-reroute mode ti-lfa`, `opaque`, `extended-prefix`, `extended-link`, `traffic-engineering`, `router-address`, `router-information`, `ldp-sync`, and OSPFv3 `ipsec` refused in named instances with path + fix; accepted at top level; starting a named-instance `v6EngineSet` never invokes `sharedIPsecDataplane.removeLeftovers()` | |
-| `TestOSPFInstanceInterfaceOutsideRefused` | AC-5: `InterfaceUse.InInstance` refuses OSPFv2 and OSPFv3 interfaces outside the instance | |
-| `TestOSPFRouterIDDerivedFromInstanceOnly` | AC-2 (AC-23, K-20): Router ID derives strictly from the VRF's own interfaces | |
-| `TestListInstanceInterfaces` | A-2, K-20: `iface.ListInstanceInterfaces(name)` returns only the Ze-owned VRF device and its enslaved members without leaking default or other VRF interfaces | |
-| `TestOSPFFollowsAddressesOfItsInstance` | AC-2 (AC-23, K-20): `instance-addr-added`/`removed` for table 1001 drives `red`, while default `addr-added` and other tables are ignored | |
-| `TestOSPFInstanceSPFUsesOwnLocRIBAndForkedSink` | AC-1, K-9: in-process uses `locrib.DefaultTables().Table(table)` and forked uses `routeinstall.NewForTable(ctx, p, table)` | |
-| `TestOSPFInstanceDefaultInfoWatchesOwnLocRIB` | AC-4: `hasNonOSPFDefault` and `watchDefaultRoute` inspect/watch only the VRF's table | |
-| `TestOSPFInstanceRedistributionIsolation` | AC-4 (AC-21, K-9): per-table `ReregisterConsumer`/`UnregisterConsumer` and `Source` (`Table: table`) + `InstanceRoutes: true` | |
-| `TestUnregisterConsumerMatchesInstanceOnly` | `internal/component/config/redistribute`: `UnregisterConsumer(table, c)` removes only the matching consumer instance and never drops a newer replacement | |
-| `TestOSPFInstanceExportChainIsolated` | A-3, R-1: per-consumer `exportChain` on `ospfredistribute.Consumer` isolates `ospf filter export` between VRFs | |
-| `TestOSPFClientBFDSessionFollowsInstance` | AC-3 (AC-18): `bfdRequestForNeighbor` and `bfdRequestForNeighborV6` populate `VRF` from engine's `networkInstance` | |
-| `TestOSPFInstanceGRKeysIsolatedAndBootCountGlobal` | AC-8: `grFactKey()` isolates named instances while keeping default keys unchanged and `KeyOSPFAuthBootCount` global | |
-| `TestOSPFInstanceCommandsAndShowRIB` | AC-1: `OnExecuteInstanceCommand` routes `show`/`clear`/`request` and `show rib ospf` to the target `vrfOSPF` | |
-| `TestOSPFInstanceMetricsLabel` | AC-8 (P-5): `ze_ospf_*` metrics carry `network_instance` label (`default` or VRF name) | |
-| `TestOSPFInstanceRollbackAndRemoval` | R-3: `ConfigTx` rollback and removal of a VRF `ospf` block cleanly tears down engines, consumers, watchers, and `vrffollow` registrations | |
-| `TestOSPFInstanceAppliesAfterInterfaces` | AC-6, AC-7 (AC-25, AC-30, K-10): commit adding `ospf` to `red` recreates lost VRF device in Zone 2 before OSPF applies in Zone 3 | |
+| `TestOSPFInstanceConfigNeedAndDelivery` | K-1, K-2, K-3: `network/instance/*/ospf` loads `ospf` via `AddConfigNeed` and delivers isolated per-VRF sections | PASS |
+| `TestOSPFInstanceRefusesSegmentRoutingAndOpaque` | AC-5 (AC-28, P-11): `segment-routing`, `fast-reroute mode ti-lfa`, `opaque`, `extended-prefix`, `extended-link`, `traffic-engineering`, `router-address`, `router-information`, `ldp-sync`, and OSPFv3 `ipsec` refused in named instances with path + fix; accepted at top level; starting a named-instance `v6EngineSet` never invokes `sharedIPsecDataplane.removeLeftovers()` | PASS |
+| `TestOSPFInstanceInterfaceOutsideRefused` | AC-5: `InterfaceUse.InInstance` refuses OSPFv2 and OSPFv3 interfaces outside the instance | PASS |
+| `TestOSPFRouterIDDerivedFromInstanceOnly` | AC-2 (AC-23, K-20): Router ID derives strictly from the VRF's own interfaces | PASS |
+| `TestListInstanceInterfaces` | A-2, K-20: `iface.ListInstanceInterfaces(name)` returns only the Ze-owned VRF device and its enslaved members without leaking default or other VRF interfaces | PASS |
+| `TestOSPFFollowsAddressesOfItsInstance` | AC-2 (AC-23, K-20): `instance-addr-added`/`removed` for table 1001 drives `red`, while default `addr-added` and other tables are ignored | PASS |
+| `TestOSPFInstanceSPFUsesOwnLocRIBAndForkedSink` | AC-1, K-9: in-process uses `locrib.DefaultTables().Table(table)` and forked uses `routeinstall.NewForTable(ctx, p, table)` | PASS |
+| `TestOSPFInstanceDefaultInfoWatchesOwnLocRIB` | AC-4: `hasNonOSPFDefault` and `watchDefaultRoute` inspect/watch only the VRF's table | PASS |
+| `TestOSPFInstanceRedistributionIsolation` | AC-4 (AC-21, K-9): per-table `ReregisterConsumer`/`UnregisterConsumer` and `Source` (`Table: table`) + `InstanceRoutes: true` | PASS |
+| `TestUnregisterConsumerMatchesInstanceOnly` | `internal/component/config/redistribute`: `UnregisterConsumer(table, c)` removes only the matching consumer instance and never drops a newer replacement | PASS |
+| `TestOSPFInstanceExportChainIsolated` | A-3, R-1: per-consumer `exportChain` on `ospfredistribute.Consumer` isolates `ospf filter export` between VRFs | PASS |
+| `TestOSPFClientBFDSessionFollowsInstance` | AC-3 (AC-18): `bfdRequestForNeighbor` and `bfdRequestForNeighborV6` populate `VRF` from engine's `networkInstance` | PASS |
+| `TestOSPFInstanceGRKeysIsolatedAndBootCountGlobal` | AC-8: `grFactKey()` isolates named instances while keeping default keys unchanged and `KeyOSPFAuthBootCount` global | PASS |
+| `TestOSPFInstanceCommandsAndShowRIB` | AC-1: `OnExecuteInstanceCommand` routes `show`/`clear`/`request` and `show rib ospf` to the target `vrfOSPF` | PASS |
+| `TestOSPFInstanceMetricsLabel` | AC-8 (P-5): `ze_ospf_*` metrics carry `network_instance` label (`default` or VRF name) | PASS |
+| `TestOSPFInstanceRollbackAndRemoval` | R-3: `ConfigTx` rollback and removal of a VRF `ospf` block cleanly tears down engines, consumers, watchers, and `vrffollow` registrations | PASS |
+| `TestOSPFInstanceAppliesAfterInterfaces` | AC-6, AC-7 (AC-25, AC-30, K-10): commit adding `ospf` to `red` recreates lost VRF device in Zone 2 before OSPF applies in Zone 3 | PASS |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -600,13 +600,13 @@ Maps parent criteria `AC-1`, `AC-10`, `AC-18`, `AC-21`, `AC-23`, `AC-25`, `AC-28
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `ni-ospf` | `test/plugin/ni-ospf.ci` | AC-1, AC-10, AC-21, AC-23, AC-25, AC-28, AC-30 for OSPFv2 and OSPFv3 in named instances | |
-| `ni-bfd-clients` | `test/plugin/ni-bfd-clients.ci` | AC-18 OSPF interface BFD session in `red` alongside default instance | |
+| `ni-ospf` | `test/plugin/ni-ospf.ci` | AC-1, AC-10, AC-21, AC-23, AC-25, AC-28, AC-30 for OSPFv2 and OSPFv3 in named instances | PASS |
+| `ni-bfd-clients` | `test/plugin/ni-bfd-clients.ci` | AC-18 OSPF interface BFD session in `red` alongside default instance | PASS |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `ni-ospf-frr` | `test/interop/scenarios/` | FRR | OSPFv2 and OSPFv3 Full adjacencies, route exchange, and table 1001 installation inside a Linux VRF against FRR `router ospf vrf red` / `router ospf6 vrf red` (AC-23, A-1/A-3) | |
+| `ni-ospf-frr` | `test/interop/scenarios/` | FRR | OSPFv2 and OSPFv3 Full adjacencies, route exchange, and table 1001 installation inside a Linux VRF against FRR `router ospf vrf red` / `router ospf6 vrf red` (AC-23, A-1/A-3) | PASS |
 
 ## Subsystems changed
 - `internal/plugins/ospf` - Multi-VRF `vrfOSPF` container, `ConfigRoots` + `AddConfigNeed`, per-VRF `ConfigTx`, Loc-RIB/forked route install, default-route watcher, BFD `VRF` propagation, GR key namespacing, `vrffollow` integration, `InterfaceUse.InInstance`, `OnExecuteInstanceCommand`, `network_instance` metric labels, and SR/opaque refusal in named instances
@@ -904,3 +904,209 @@ none — every design question is settled by Thomas's Option B2 ruling (`plan/re
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-vrf-4f-ospf-in-an-instance.md` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`4cdc60b8e6`):** Factored `grouping ospf-config` in `internal/plugins/ospf/yang/ze-ospf-conf.yang` and augmented `/network-instance:network/network-instance:instance` with `container ospf` reusing `policy:igp-export-filter` (factored in `ze-policy-conf.yang`). Registered `network/instance/*/ospf` in `ConfigRoots`, `registry.AddConfigNeed("network-instance", ...)`, `InterfaceUse.InInstance` + `SendsPackets: true` (`internal/plugins/ospf/register_interface_use.go`), `CommandDecl.Instance: true` + `command.RegisterDeclaredCommandDeclarations` (`internal/plugins/ospf/register_shapes.go`), and `policy.MustRegisterRouteChainPath` for `network/instance/*/ospf/filter/export/filters`. Added `internal/plugins/ospf/instance_config.go` (`validateInstanceOSPFConfig`, `parseInstanceSectionConfigs`) refusing default-instance-only extensions (`segment-routing`, `fast-reroute mode ti-lfa`, `opaque`, `extended-prefix`, `extended-link`, `traffic-engineering`, `router-address`, `router-information`, `ldp-sync`, and OSPFv3 `ipsec`) in named instances with `opererr` naming the full config path and `delete` fix.
+- **Phase 2 (`c174609330`, plus shared `365ce0ef78`):** Added `iface.ListInstanceInterfaces(name)` (`internal/component/iface/instance_members.go`) and `configredist.UnregisterConsumer(table, c)` (`internal/component/config/redistribute/consumer.go`). Added `vrfRuntime` and `vrfOSPF` (`internal/plugins/ospf/vrf_runtime.go`) hosting per-VRF `instanceManager` (OSPFv2) and `v6EngineSet` (OSPFv3, leaving `ipsecInstaller` nil so named instances never instantiate `sharedIPsecDataplane` or run `removeLeftovers()`). Extended `ConfigTx` (`internal/plugins/ospf/config_transaction.go`) for multi-instance verify/apply/rollback/self-undo, moved `exportChain` onto `ospfredistribute.Consumer` (`internal/plugins/ospf/redistribute/export.go`), wired per-table `locrib.DefaultTables().Table(table)` and forked `routeinstall.NewForTable(ctx, p, table)` (`internal/plugins/ospf/spf_wiring.go`), and scoped `hasNonOSPFDefault`/`watchDefaultRoute` (`internal/plugins/ospf/default.go`) to each VRF's Loc-RIB table.
+- **Phase 3 (`aaa3eb20cb`):** Added table-filtered `iface:instance-addr-added`/`removed` subscriptions and transport reopen hooks to OSPFv2 (`internal/plugins/ospf/transport/transport.go`) and OSPFv3 (`internal/plugins/ospf/v3/transport/transport.go`), wired `vrffollow.Follower` per named `vrfOSPF` to reopen transports on VRF device index change, populated `bfdapi.SessionRequest.VRF` (`internal/plugins/ospf/bfd_client.go`, `bfd_client_v6.go`), namespaced `grFactKey`/`grStorageKey` per VRF (`internal/plugins/ospf/gr.go`) with consumer-agnostic `*engine` + `opaqueScope` dispatch in `internal/plugins/ospf/opaque_registry.go`, and shared one process-wide `bootCounter` (`internal/plugins/ospf/boot_count.go`) against global `zefs.KeyOSPFAuthBootCount`.
+- **Phase 4 (`e494c93d32`):** Marked OSPF redistribution sources `InstanceRoutes: true` and stamped `Source` entries and replay batches with the owning VRF's table ID (`internal/plugins/ospf/redistribute/source.go`), wired per-table `ReregisterConsumer`/`UnregisterConsumer` (`internal/plugins/ospf/redist_wiring.go`), completed `OnExecuteInstanceCommand` dispatch across all OSPF `show`/`clear`/`request` commands and `show rib ospf` (`internal/plugins/ospf/show_rib_provider.go`, `cmd_show.go`, `vrf_runtime.go`), extended OSPF doctor checks for named instances (`internal/plugins/ospf/doctor.go`), and added the `network_instance` label to all `ze_ospf_*` metrics (`internal/plugins/ospf/metrics_doc_test.go`, `transport/metrics.go`, `v3/transport/metrics.go`). Re-recorded `standards/rfc/discrimination/rfc7684/RFC7684-5-1.json` (with `ze-test-judge` approval for `ospf.TestExtPrefixMalformedCounted`).
+- **Phase 5 (`1819400ba9`, `92a00fabaa`, `6eedb9070b`):** Built and proved FRR VRF interop scenario `ni-ospf-frr` (`test/interop/scenarios/ni-ospf-frr/`, `internal/le/interoplab/bgp/check_ni_ospf_frr.go`, `prepare_ni_ospf_frr.go`, `register_ni_ospf_frr.go`), promoted Linux-proven functional tests `test/plugin/ni-ospf.ci` and `test/plugin/ni-bfd-clients.ci`, and updated all feature declarations, guides, comparison tables, and architecture docs.
+
+### Bugs Found/Fixed
+- **Offline named-instance Router ID derivation (`92a00fabaa`):** In `ze config validate` (offline mode with no live kernel VRF device), `iface.ListInstanceInterfaces(name)` returned empty, causing `deriveRouterIDForInstance` to fail offline validation when no explicit `router-id` was configured. Fixed by falling back to configured addresses on the instance's member interfaces via `deriveRouterIDFromConfig` (`internal/plugins/ospf/instance_config.go`), covered by `TestOSPFRouterIDDerivedFromInstanceOnly` (`internal/plugins/ospf/instance_runtime_test.go`) and `test/plugin/ni-ospf.ci`.
+- **FRR interop JSON array decoding (`92a00fabaa`):** `check_ni_ospf_frr.go` decoded Ze OSPF JSON outputs using an outdated envelope shape; fixed in `internal/le/interoplab/bgp/check_ni_ospf_frr.go`, covered by `internal/le/interoplab/bgp/check_ni_ospf_frr_test.go` and live `ni-ospf-frr` interop run.
+- **Closure architecture doc gaps (Commit A):** During closure Documentation Review, `docs/architecture/forked-route-install.md` (listed in Documentation Checklist row 12), `docs/architecture/ospf/bfd-client.md`, `docs/architecture/ospf/ospf-ext-9-graceful-restart.md`, and the opening paragraph of `docs/architecture/cli/command-namespacing.md` lacked updated OSPF multi-VRF details and source anchors. Updated in Commit A (`internal/plugins/ospf/spf_wiring.go -- engine.initSPFWithLocRIB`, `internal/plugins/ospf/bfd_client.go -- engine.bfdVRF, bfdRequestForNeighborInVRF`, `internal/plugins/ospf/bfd_client_v6.go -- bfdRequestForNeighborV6InVRF`, `internal/plugins/ospf/gr.go -- engine.grStorageKey, engine.grFactKey`).
+
+### Documentation Updates
+- **Architecture docs updated (`e494c93d32`, `1819400ba9`, and Commit A):**
+  - `docs/architecture/ospf/ospf-4-component-config.md` (`internal/plugins/ospf/instance_config.go -- deriveRouterIDForInstance, validateInstanceOSPFConfig`)
+  - `docs/architecture/ospf/ospf-10-as-external-asbr.md` (`internal/plugins/ospf/default.go -- hasNonOSPFDefault, watchDefaultRoute`)
+  - `docs/architecture/ospf/ospf-3-ip-transport.md` (`internal/plugins/ospf/transport/metrics.go -- NewMetrics`)
+  - `docs/architecture/ospf/ospfv3-3-ipv6-transport.md` (`internal/plugins/ospf/v3/transport/metrics.go -- NewMetrics`; `internal/plugins/ospf/v3/transport/transport.go -- SubscribeIfaceEvents`)
+  - `docs/architecture/ospf/ospf-ext-1-opaque-framework.md` (`internal/plugins/ospf/opaque_registry.go -- opaqueScope, registerOpaqueConsumer`)
+  - `docs/architecture/ospf/ospf-13-cli-diag-interop.md` (`internal/plugins/ospf/show_rib_provider.go -- showRIBRoutes`)
+  - `docs/architecture/ospf/ospf-12-auth.md` (`internal/plugins/ospf/boot_count.go -- newBootCounter`)
+  - `docs/architecture/ospf/ospf-ext-16-ipsec-auth.md` (`internal/plugins/ospf/register_multiaf.go -- newV6EngineSetForInstance`)
+  - `docs/architecture/ospf/bfd-client.md` (`internal/plugins/ospf/bfd_client.go -- engine.bfdVRF, bfdRequestForNeighborInVRF`; `internal/plugins/ospf/bfd_client_v6.go -- bfdRequestForNeighborV6InVRF`)
+  - `docs/architecture/ospf/ospf-ext-9-graceful-restart.md` (`internal/plugins/ospf/gr.go -- engine.grStorageKey, engine.grFactKey`)
+  - `docs/architecture/iface/management.md` (`internal/component/iface/instance_members.go -- ListInstanceInterfaces`)
+  - `docs/architecture/rib/unified-locrib.md` (`internal/plugins/ospf/spf_wiring.go -- engine.initSPFWithLocRIB`)
+  - `docs/architecture/config/syntax.md` (`internal/plugins/ospf/yang/ze-ospf-conf.yang -- ospf-config`)
+  - `docs/architecture/cli/command-namespacing.md` (`internal/plugins/ospf/register_shapes.go -- commandDecls`)
+  - `docs/architecture/forked-route-install.md` (`internal/plugins/ospf/spf_wiring.go -- engine.initSPFWithLocRIB`)
+- **`./le doc check all` result:** 0 findings on any `4f` page or source anchor (verified 8,091 code paths, 525 website links, 588 YANG commands, and 3,242 digest anchors; all reported errors belong to unrelated concurrent sessions in `docs/architecture/firewall/fw-6-firewall-vpp.md`, `docs/guide/firewall.md`, `docs/architecture/testing/functional-tests.md`, `docs/guide/configuration.md` `internal/component/ssh/ssh.go` `bindListeners`, `internal/le/cli/catalog/catalog.go` `show log levels`, and two pre-existing journal headers).
+- **Public pages:**
+  - Feature declarations: `features/ospf.md` (`1819400ba9`, `6eedb9070b`), `features/network-instance.md` (`1819400ba9`, `6eedb9070b`).
+  - User documentation: `docs/guide/ospf.md` (`e494c93d32`, `1819400ba9`), `docs/guide/network-instances.md` (`1819400ba9`), `docs/guide/redistribution.md` (`1819400ba9`), `docs/guide/configuration.md` (`1819400ba9`), `docs/guide/operations.md` (`1819400ba9`), `docs/guide/plugins.md` (`1819400ba9`), `docs/guide/command-reference.md` (`1819400ba9`), `docs/features/interfaces.md` (`1819400ba9`), `docs/plugin-development/metrics.md` (`e494c93d32`).
+  - Website-only & comparisons: `website/use-cases/igp-edge/index.md` (`1819400ba9`), `website/compare/igp.md` (`1819400ba9`), `website/compare/nos.md` (`1819400ba9`), `website/data/comparisons/igp.json` (`1819400ba9`), `website/data/comparisons/nos.json` (`1819400ba9`).
+  - Fragment `checked` pages: `website/compare/bgp.md` (read against `4f` diff; BGP-only comparison unaffected).
+- **Wiki pages:** Sandbox restricts `stat ../wiki/.git`; main thread runs `./le doc pages list spec vrf-4f-ospf-in-an-instance` (in `Owed commands`) to emit the exact `wiki=` list for `/ze-doc-update`.
+
+### Deviations from Plan
+- **Offline Router ID derivation fallback (`92a00fabaa`):** Added `deriveRouterIDFromConfig` in `internal/plugins/ospf/instance_config.go` so offline `ze config validate` derives a deterministic Router ID from configured interface addresses when no live kernel VRF device exists yet (still strictly restricted to the instance's own member interfaces).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 4/5 commits updated 11 of 12 departed architecture docs and omitted `docs/architecture/forked-route-install.md`, `docs/architecture/ospf/bfd-client.md`, `docs/architecture/ospf/ospf-ext-9-graceful-restart.md`, and the opening paragraph of `docs/architecture/cli/command-namespacing.md` | All four pages carried OSPF/CLI claims affected by `4f` and needed source anchors naming the new per-VRF symbols | Closure Documentation Review (step 4) | Repaired all four pages with source anchors in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Single VRF-aware `ospf` process serving default and named instances (Option B2) | Done | `internal/plugins/ospf/vrf_runtime.go` (`vrfRuntime`, `vrfOSPF`) | Shared logger, metrics, event bus, and `bootCounter`; no `4e-1` dependency |
+| `network { instance <name> { ospf { ... } } }` YANG schema + `AddConfigNeed` + `InterfaceUse.InInstance` | Done | `internal/plugins/ospf/yang/ze-ospf-conf.yang`, `internal/plugins/ospf/register.go`, `internal/plugins/ospf/register_interface_use.go` | Reuses `grouping ospf-config` + `policy:igp-export-filter` |
+| Isolated OSPFv2 (`instanceManager`) & OSPFv3 (`v6EngineSet`) with overlapping prefixes/areas/RFC 6549 IDs | Done | `internal/plugins/ospf/vrf_runtime.go`, `internal/plugins/ospf/multi_instance.go`, `internal/plugins/ospf/register_multiaf.go` | Proven in `test/plugin/ni-ospf.ci` and `ni-ospf-frr` |
+| Per-VRF Loc-RIB (in-process & forked `routeinstall.NewForTable`), default-route watcher, redistribution, and `filter export` | Done | `internal/plugins/ospf/spf_wiring.go`, `internal/plugins/ospf/default.go`, `internal/plugins/ospf/redist_wiring.go`, `internal/plugins/ospf/redistribute/source.go`, `internal/plugins/ospf/redistribute/export.go` | `UnregisterConsumer` cleans up on VRF removal |
+| Per-VRF Router ID derivation, `instance-addr-added`/`removed` events, and `vrffollow` recovery | Done | `internal/component/iface/instance_members.go`, `internal/plugins/ospf/instance_config.go`, `internal/plugins/ospf/transport/transport.go`, `internal/plugins/ospf/v3/transport/transport.go`, `internal/plugins/ospf/vrf_runtime.go` | Includes offline config fallback (`deriveRouterIDFromConfig`) |
+| Per-VRF BFD (`SessionRequest.VRF`), GR NVS key isolation, consumer-agnostic opaque dispatch, and global boot counter | Done | `internal/plugins/ospf/bfd_client.go`, `internal/plugins/ospf/bfd_client_v6.go`, `internal/plugins/ospf/gr.go`, `internal/plugins/ospf/opaque_registry.go`, `internal/plugins/ospf/boot_count.go` | Named `v6EngineSet` omits IPsec installer so `removeLeftovers()` never runs |
+| Refusal of default-only features (`segment-routing`, `ti-lfa`, `opaque`, `extended-prefix`/`-link`, `traffic-engineering`, `router-address`/`-information`, `ldp-sync`, OSPFv3 `ipsec`) | Done | `internal/plugins/ospf/instance_config.go` (`validateInstanceOSPFConfig`) | `opererr` with full `network instance <name> ospf ...` path and `delete` fix |
+| Instance-scoped CLI commands, `show rib ospf`, doctor checks, and `network_instance`-labeled Prometheus metrics | Done | `internal/plugins/ospf/register_shapes.go`, `internal/plugins/ospf/cmd_show.go`, `internal/plugins/ospf/show_rib_provider.go`, `internal/plugins/ospf/doctor.go`, `internal/plugins/ospf/metrics_doc_test.go` | Verified in unit tests and `test/plugin/ni-ospf.ci` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestOSPFInstanceSPFUsesOwnLocRIBAndForkedSink`, `TestOSPFInstanceCommandsAndShowRIB`, `test/plugin/ni-ospf.ci`, `ni-ospf-frr` | Overlapping prefixes + RFC 6549 IDs `0`/`5`; both in-process and forked `process separate` verified on Linux 7.4.0-ze |
+| AC-2 | Done | `TestListInstanceInterfaces`, `TestOSPFRouterIDDerivedFromInstanceOnly`, `TestOSPFFollowsAddressesOfItsInstance`, `test/plugin/ni-ospf.ci`, `ni-ospf-frr` | Router ID derived strictly from instance interfaces; table-filtered `instance-addr-added`/`removed` |
+| AC-3 | Done | `TestOSPFClientBFDSessionFollowsInstance`, `test/plugin/ni-bfd-clients.ci` | `red` vs `default` peering `192.0.2.2`; blackhole drops only `red` (`ze_ospf_bfd_session_down_total{interface="eth0",network_instance="red"} 1`) |
+| AC-4 | Done | `TestOSPFInstanceRedistributionIsolation`, `TestOSPFInstanceDefaultInfoWatchesOwnLocRIB`, `TestOSPFInstanceExportChainIsolated`, `TestUnregisterConsumerMatchesInstanceOnly`, `test/plugin/ni-ospf.ci` | Per-table redistribution, export filter, and conditional `default-information originate` isolation |
+| AC-5 | Done | `TestOSPFInstanceRefusesSegmentRoutingAndOpaque`, `TestOSPFInstanceInterfaceOutsideRefused`, `test/plugin/ni-ospf.ci` | Default-only extensions and foreign interfaces refused; named `v6EngineSet` leaves default IPsec XFRM untouched |
+| AC-6 | Done | `TestOSPFInstanceAppliesAfterInterfaces`, `test/plugin/ni-ospf.ci` | `ip link del dev red` + `show doctor` + `vrffollow` recovery without commit; Zone 2 creates VRF before Zone 3 OSPF |
+| AC-7 | Done | `TestOSPFInstanceAppliesAfterInterfaces`, `test/plugin/ni-ospf.ci` | Single `ospf` plugin applies at distance 110 after interfaces and SSH with no per-VRF stagger |
+| AC-8 | Done | `TestOSPFInstanceMetricsLabel`, `TestOSPFMetricsDocumentedAndInstanceLabeled`, `TestOSPFInstanceGRKeysIsolatedAndBootCountGlobal`, `test/plugin/ni-ospf.ci` | Every `ze_ospf_*` series carries `network_instance`; GR keys prefixed per VRF; boot counter global |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestOSPFInstanceConfigNeedAndDelivery` | Done | `internal/plugins/ospf/instance_wiring_test.go` | PASS |
+| `TestOSPFInstanceRefusesSegmentRoutingAndOpaque` | Done | `internal/plugins/ospf/instance_config_test.go` | PASS |
+| `TestOSPFInstanceInterfaceOutsideRefused` | Done | `internal/plugins/ospf/register_interface_use_test.go` | PASS |
+| `TestOSPFRouterIDDerivedFromInstanceOnly` | Done | `internal/plugins/ospf/instance_runtime_test.go` | PASS |
+| `TestListInstanceInterfaces` | Done | `internal/component/iface/instance_members_test.go` | PASS |
+| `TestOSPFFollowsAddressesOfItsInstance` | Done | `internal/plugins/ospf/instance_phase3_test.go` | PASS |
+| `TestOSPFInstanceSPFUsesOwnLocRIBAndForkedSink` | Done | `internal/plugins/ospf/instance_runtime_test.go` | PASS |
+| `TestOSPFInstanceDefaultInfoWatchesOwnLocRIB` | Done | `internal/plugins/ospf/instance_runtime_test.go` | PASS |
+| `TestOSPFInstanceRedistributionIsolation` | Done | `internal/plugins/ospf/instance_phase4_test.go` | PASS |
+| `TestUnregisterConsumerMatchesInstanceOnly` | Done | `internal/component/config/redistribute/consumer_test.go` | PASS |
+| `TestOSPFInstanceExportChainIsolated` | Done | `internal/plugins/ospf/instance_runtime_test.go` | PASS |
+| `TestOSPFClientBFDSessionFollowsInstance` | Done | `internal/plugins/ospf/instance_phase3_test.go` | PASS |
+| `TestOSPFInstanceGRKeysIsolatedAndBootCountGlobal` | Done | `internal/plugins/ospf/instance_phase3_test.go` | PASS |
+| `TestOSPFInstanceCommandsAndShowRIB` | Done | `internal/plugins/ospf/instance_phase4_test.go` | PASS |
+| `TestOSPFInstanceMetricsLabel` | Done | `internal/plugins/ospf/instance_phase4_test.go` | PASS |
+| `TestOSPFInstanceRollbackAndRemoval` | Done | `internal/plugins/ospf/instance_runtime_test.go` | PASS |
+| `TestOSPFInstanceAppliesAfterInterfaces` | Done | `internal/plugins/ospf/instance_phase4_test.go` | PASS |
+| `TestOSPFMetricsDocumentedAndInstanceLabeled` | Done | `internal/plugins/ospf/metrics_doc_test.go` | PASS (extra parity test) |
+| `TestInstanceRouteSourcesAreThoseThatStateThem` | Done | `internal/component/plugin/all/redistribute_parity_test.go` | PASS (extra parity test) |
+| `ni-ospf` | Done | `test/plugin/ni-ospf.ci` | PASS on Linux 7.4.0-ze (`61.1s 1/1 PASS 4 ni-ospf (100.0%)`, `ALL PHASES PASSED`) |
+| `ni-bfd-clients` | Done | `test/plugin/ni-bfd-clients.ci` | PASS on Linux 7.4.0-ze (`25.1s 1/1 PASS 4 ni-bfd-clients (100.0%)`, `ALL PHASES PASSED`) |
+| `ni-ospf-frr` | Done | `test/interop/scenarios/ni-ospf-frr/`, `internal/le/interoplab/bgp/check_ni_ospf_frr.go` | PASS against FRR 10.7.1 (`interop: [1/1] ni-ospf-frr: pass (3m19s)`, `1 passed, 0 failed`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/ospf/` (multi-VRF runtime, config, tx, BFD, GR, opaque, doctor, CLI, metrics) | Done | Commits `4cdc60b8e6`, `c174609330`, `aaa3eb20cb`, `e494c93d32`, `1819400ba9`, `92a00fabaa` |
+| `internal/plugins/ospf/redistribute/` (`source.go`, `consumer.go`, `export.go`) | Done | Commits `c174609330`, `e494c93d32` |
+| `internal/plugins/ospf/transport/` & `internal/plugins/ospf/v3/transport/` | Done | Commits `aaa3eb20cb`, `e494c93d32` |
+| `internal/plugins/ospf/yang/ze-ospf-conf.yang` | Done | Commit `4cdc60b8e6` |
+| `internal/component/policy/yang/ze-policy-conf.yang` | Done | Shared `grouping igp-export-filter` landed cleanly on `main` |
+| `internal/component/config/redistribute/consumer.go` | Done | Shared `UnregisterConsumer` (`365ce0ef78`) |
+| `internal/component/iface/instance_members.go` | Done | `ListInstanceInterfaces` (`c174609330`, `1819400ba9`) |
+| `test/plugin/ni-ospf.ci` & `test/plugin/ni-bfd-clients.ci` | Done | Promoted at `6eedb9070b` |
+| `test/interop/scenarios/ni-ospf-frr/` & `internal/le/interoplab/bgp/check_ni_ospf_frr.go` | Done | Commits `1819400ba9`, `92a00fabaa` |
+| Architecture docs, guides, feature declarations, comparisons, news fragment | Done | Commits `e494c93d32`, `1819400ba9`, `6eedb9070b`, and Commit A |
+
+### Audit Summary
+- **Total items:** 48 (8 Task requirements, 8 ACs, 22 tests, 10 file groups)
+- **Done:** 48
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (offline Router ID config fallback in `92a00fabaa`, recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Single VRF-aware `ospf` process runs isolated OSPFv2 and OSPFv3 inside named network instances with overlapping prefixes/areas/RFC 6549 IDs and installs routes only into each instance's routing table (in-process and forked) | Interop + functional test | `INTEROP_SCENARIO=ni-ospf-frr ./le test integration interop` at `92a00fabaa` (`1 passed, 0 failed`, `3m19s`: dual-stack Full adjacencies with FRR 10.7.1 `router ospf vrf red` / `router ospf6 vrf red`, Ze table 1001 `proto 250` IPv4+IPv6 routes, zero `main` leakage); `./le test qemu ci test test/draft/plugin/ni-ospf.ci` (`61.1s 1/1 PASS 4 ni-ospf`, `ALL PHASES PASSED`, including forked `process separate` dual-stack table 1001 routes) |
+| Per-VRF Router ID derivation, table-filtered address events, and `vrffollow` device-recreation recovery work without touching default-instance OSPF | Functional + unit test | `test/plugin/ni-ospf.ci` (`ALL PHASES PASSED`: per-VRF derived Router IDs, `ip link del dev red` + `show doctor` + `vrffollow` automatic recovery without commit); `TestListInstanceInterfaces`, `TestOSPFRouterIDDerivedFromInstanceOnly`, `TestOSPFFollowsAddressesOfItsInstance` all PASS |
+| Per-VRF BFD client isolation drops only the affected VRF's OSPF adjacency on path loss | Functional + unit test | `./le test qemu ci test test/draft/plugin/ni-bfd-clients.ci` at `42d213e8a5` (`25.1s 1/1 PASS 4 ni-bfd-clients`, `ALL PHASES PASSED`: `red` vs `default` both peering `192.0.2.2`, blackhole increments `ze_ospf_bfd_session_down_total{interface="eth0",network_instance="red"} 1` while `default` never flaps); `TestOSPFClientBFDSessionFollowsInstance` PASS |
+| Per-VRF redistribution, export filter, conditional default-information, GR key isolation, CLI views, and `network_instance`-labeled Prometheus metrics are isolated | Functional + unit test | `test/plugin/ni-ospf.ci` (`ALL PHASES PASSED`); `TestOSPFInstanceRedistributionIsolation`, `TestOSPFInstanceDefaultInfoWatchesOwnLocRIB`, `TestOSPFInstanceExportChainIsolated`, `TestOSPFInstanceGRKeysIsolatedAndBootCountGlobal`, `TestOSPFInstanceCommandsAndShowRIB`, `TestOSPFInstanceMetricsLabel`, `TestOSPFMetricsDocumentedAndInstanceLabeled`, `TestInstanceRouteSourcesAreThoseThatStateThem` all PASS |
+| Default-instance-only extensions (`segment-routing`, `opaque`, OSPFv3 `ipsec`, etc.) and foreign interfaces are refused offline and at commit without disturbing default-instance IPsec | Functional + unit test | `test/plugin/ni-ospf.ci` (`ALL PHASES PASSED` offline refusals); `TestOSPFInstanceRefusesSegmentRoutingAndOpaque`, `TestOSPFInstanceInterfaceOutsideRefused` PASS |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Graceful VRF drain on instance deletion and hitless `table` ID change | Explicitly out of Phase 4 scope (Phase 5 dynamic lifecycle) | `plan/post-release/features/spec-vrf-5-dynamic.md` |
+| Cross-VRF route leaking between network instances | Explicitly out of Phase 4 scope (Phase 6 redistribution) | `plan/post-release/features/spec-vrf-6-redistribution.md` |
+| VPP data-plane support for OSPF inside named network instances | Explicitly out of Phase 4 scope (Linux VRF first) | `plan/post-release/features/spec-vrf-vpp-advanced.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vrf-4f-ospf-in-an-instance-f17d96d4-2294-4771-89a6-1ab7dfb881e9.md` |
+| `./le spec review check` | `OK (175 code files, clean, hashes match)` |
+| Rounds | 1 |
+| Reviewer lenses used | `/ze-review` (logic+wiring, security+edge-cases, design-documents lens, 7-question Go style pass, `./le repo check`, `./le test weakened check`) + `/ze-review-spec` (AC, files, tests, subsystems) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | NOTE | Four architecture pages lacked updated OSPF multi-VRF details and source anchors (`forked-route-install.md`, `ospf/bfd-client.md`, `ospf/ospf-ext-9-graceful-restart.md`, opening paragraph of `cli/command-namespacing.md`) | `docs/architecture/` | Added VRF OSPF notes and source anchors in Commit A (0 code changes, 0 BLOCKERs, 0 ISSUEs) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/ospf/vrf_runtime.go` | Yes | `ls -la`: 34,968 bytes |
+| `internal/plugins/ospf/instance_config.go` | Yes | `ls -la`: 11,379 bytes |
+| `internal/plugins/ospf/config_transaction.go` | Yes | `ls -la`: 4,388 bytes |
+| `internal/plugins/ospf/show_rib_provider.go` | Yes | `ls -la`: 14,662 bytes |
+| `internal/le/interoplab/bgp/check_ni_ospf_frr.go` | Yes | `ls -la`: 18,344 bytes |
+| `test/plugin/ni-ospf.ci` | Yes | `ls -la`: 26,104 bytes |
+| `test/plugin/ni-bfd-clients.ci` | Yes | `ls -la`: 8,437 bytes |
+| `website/changes/fragments/vrf-4f-ospf-in-an-instance.md` | Yes | `ls -la`: 2,963 bytes |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Multi-VRF OSPFv2/OSPFv3 in one `ospf` process, in-process + forked Loc-RIB, instance CLI | `vrfRuntime` (`internal/plugins/ospf/vrf_runtime.go`), `initSPFWithLocRIB` (`internal/plugins/ospf/spf_wiring.go`); `TestOSPFInstanceSPFUsesOwnLocRIBAndForkedSink`, `TestOSPFInstanceCommandsAndShowRIB`, `test/plugin/ni-ospf.ci` PASS, `ni-ospf-frr` PASS |
+| AC-2 | Router ID derived strictly from instance interfaces; table-filtered `instance-addr-added`/`removed` | `ListInstanceInterfaces` (`internal/component/iface/instance_members.go`), `deriveRouterIDForInstance` (`internal/plugins/ospf/instance_config.go`), `SubscribeIfaceEvents` (`transport/transport.go`, `v3/transport/transport.go`); `TestListInstanceInterfaces`, `TestOSPFRouterIDDerivedFromInstanceOnly`, `TestOSPFFollowsAddressesOfItsInstance` PASS |
+| AC-3 | BFD client sets `SessionRequest.VRF` and isolates path loss to the VRF | `bfdRequestForNeighborInVRF` (`internal/plugins/ospf/bfd_client.go`), `bfdRequestForNeighborV6InVRF` (`internal/plugins/ospf/bfd_client_v6.go`); `TestOSPFClientBFDSessionFollowsInstance` PASS; `test/plugin/ni-bfd-clients.ci` PASS (`25.1s`) |
+| AC-4 | Per-table redistribution, export filter, and conditional `default-information originate` isolation | `Source` (`internal/plugins/ospf/redistribute/source.go`), `Consumer` (`internal/plugins/ospf/redistribute/export.go`), `hasNonOSPFDefault`/`watchDefaultRoute` (`internal/plugins/ospf/default.go`); `TestOSPFInstanceRedistributionIsolation`, `TestOSPFInstanceExportChainIsolated`, `TestOSPFInstanceDefaultInfoWatchesOwnLocRIB` PASS |
+| AC-5 | Default-only extensions and foreign interfaces refused; named `v6EngineSet` omits IPsec installer | `validateInstanceOSPFConfig` (`internal/plugins/ospf/instance_config.go`), `register_interface_use.go` (`InInstance`), `newV6EngineSetForInstance` (`internal/plugins/ospf/register_multiaf.go`); `TestOSPFInstanceRefusesSegmentRoutingAndOpaque`, `TestOSPFInstanceInterfaceOutsideRefused` PASS |
+| AC-6 | VRF absent at startup, deleted/recreated externally via `vrffollow`, or recreated in Zone 2 before Zone 3 | `vrfRuntime` `vrffollow` wiring (`internal/plugins/ospf/vrf_runtime.go`); `TestOSPFInstanceAppliesAfterInterfaces` PASS; `test/plugin/ni-ospf.ci` `ip link del dev red` + `show doctor` + recovery PASS |
+| AC-7 | Single `ospf` plugin applies at distance 110 after interfaces and SSH without per-VRF stagger | `ConfigRoots` + `AddConfigNeed` (`internal/plugins/ospf/register.go`); `TestOSPFInstanceAppliesAfterInterfaces` PASS; `test/plugin/ni-ospf.ci` PASS |
+| AC-8 | `network_instance` label on all `ze_ospf_*` metrics, per-VRF GR keys, global boot counter | `grStorageKey`/`grFactKey` (`internal/plugins/ospf/gr.go`), `opaqueScope` (`internal/plugins/ospf/opaque_registry.go`), `bootCounter` (`internal/plugins/ospf/boot_count.go`); `TestOSPFInstanceMetricsLabel`, `TestOSPFMetricsDocumentedAndInstanceLabeled`, `TestOSPFInstanceGRKeysIsolatedAndBootCountGlobal` PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `network { instance red { ospf { ... } } }` -> `AddConfigNeed` -> `vrfOSPF["red"]` -> table 1001 | `test/plugin/ni-ospf.ci` | Read file directly: exercises offline refusals, multi-VRF OSPFv2/OSPFv3 with overlapping RFC 6549 IDs `0`/`5`, per-VRF Router IDs, export filters, conditional default-information, `vrffollow` recovery, GR isolation, and forked `process separate` table 1001 routes (`ALL PHASES PASSED`) |
+| `network { instance red { ospf { interfaces { interface eth1 { bfd { enabled true; } } } } } }` -> BFD `VRF: "red"` | `test/plugin/ni-bfd-clients.ci` | Read file directly: exercises `red` vs `default` both peering `192.0.2.2`, `show bfd` separation, blackhole triggering `ze_ospf_bfd_session_down_total{interface="eth0",network_instance="red"} 1` while `default` stays Up, and recovery (`ALL PHASES PASSED`) |
+| `show network instance red ospf neighbor` & `show network instance red rib ospf` -> `OnExecuteInstanceCommand` | `test/plugin/ni-ospf.ci` | Read file directly: verifies `show network instance red ospf ...`, `show network instance red rib ospf`, and bare `show rib ospf` table isolation (`ALL PHASES PASSED`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `ni-ospf-frr` interop PASS against FRR 10.7.1 (`3m19s`) + `test/plugin/ni-ospf.ci` PASS on Linux 7.4.0-ze |
+| A-2 | confirmed | `TestListInstanceInterfaces` + `TestOSPFRouterIDDerivedFromInstanceOnly` PASS (`internal/component/iface/instance_members.go`, `internal/plugins/ospf/instance_config.go`) |
+| A-3 | confirmed | `TestOSPFInstanceExportChainIsolated` + `TestOSPFInstanceRefusesSegmentRoutingAndOpaque` + `test/plugin/ni-ospf.ci` PASS |
+| A-4 | confirmed | `TestOSPFInstanceMetricsLabel` + `TestOSPFMetricsDocumentedAndInstanceLabeled` + `test/plugin/ni-ospf.ci` Prometheus scrape PASS |
+| A-5 | confirmed | `TestOSPFInstanceCommandsAndShowRIB` + `test/plugin/ni-ospf.ci` CLI views & `show rib ospf` PASS |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declarations (`features/ospf.md`, `features/network-instance.md`) | Updated in `1819400ba9` and `6eedb9070b`; verified against `vrfRuntime`, `ni-ospf.ci`, `ni-bfd-clients.ci`, `ni-ospf-frr` | Yes |
+| User guides & plugin/metrics/interface docs (`docs/guide/{ospf,network-instances,redistribution,configuration,operations,plugins,command-reference}.md`, `docs/features/interfaces.md`, `docs/plugin-development/metrics.md`) | Updated in `e494c93d32` and `1819400ba9`; `TestOSPFMetricsDocumentedAndInstanceLabeled` PASS; `./le doc check all` 0 findings on `4f` pages | Yes |
+| Website & comparisons (`website/use-cases/igp-edge/index.md`, `website/compare/{igp,nos}.md`, `website/data/comparisons/{igp,nos}.json`, fragment `website/changes/fragments/vrf-4f-ospf-in-an-instance.md`) | Updated in `1819400ba9` and Commit A; `website/compare/bgp.md` read and listed under `checked` | Yes |
+| Departed & related architecture docs (15 pages under `docs/architecture/`) | Updated in `e494c93d32`, `1819400ba9`, and Commit A with source anchors verified by `./le doc check all` (0 findings on `4f` anchors) | Yes |
+| Unchanged categories (API/RPC, wire format, plugin SDK, RFC summaries, test infra, route metadata keys) | Verified by `git show --name-status` across all `4f` commits: zero changes to OSPF wire encoding, SDK callback types, route metadata keys, or `standards/rfc/short/`; `RFC7684-5-1.json` re-recorded for added `network_instance` metric label | Yes |

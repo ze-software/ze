@@ -1,5 +1,5 @@
 {
-  "note": "Judged 2026-10-21 over current tags, units and records. Row text correction only ('sub- TLV' to 'sub-TLV', rfc/corrections/rfc7684.md), checked against RFC 7684 Section 5. Units unchanged: the malformed-permutation table and the fuzz targets detect without panic, and well-formed bodies decode.",
+  "note": "Re-judged against RFC 7684 Section 5 ('Additionally, implementations must assure that malformed TLV and sub-TLV permutations are detected and do not provide a vulnerability for attackers to crash the OSPFv2 router or routing process.') across all 7 tagged test entries after TestExtPrefixMalformedCounted updated its metric key to include network_instance=default (ze_ospf_ext_malformed_total|7,default). Positive tests (TestExtPrefixTLVRoundTrip, TestExtLinkTLVRoundTrip, and TestRFC7684MalformedPermutationsDetected valid cases) prove well-formed Extended Prefix and Extended Link bodies with sub-TLVs decode and validate cleanly. Negative tests (TestRFC7684MalformedPermutationsDetected 9 isolated malformed TLV/sub-TLV permutations with panic recovery across both Decode* and ValidateExtLSABody, FuzzOSPFExtPrefixBody and FuzzOSPFExtLinkBody fuzz targets, and TestExtPrefixMalformedCounted verifying detection and malformed counter increment in extPrefixOnReceive) prove malformed permutations are detected without crashing; all 7 tags carry current verified discrimination records.",
   "requirement_sha": "d1c59e5e1cf965d3",
   "tests": {
     "internal/plugins/ospf/packet/rfc7684_ext_link_test.go::TestExtLinkTLVRoundTrip": "756688445ad159bf",
@@ -8,7 +8,7 @@
     "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtPrefixBody": "b02a6265fe53ccd9",
     "internal/plugins/ospf/packet/rfc7684_malformed_test.go::TestRFC7684MalformedPermutationsDetected": "d6b47c34d8e9252f",
     "internal/plugins/ospf/packet/rfc7684_malformed_test.go::TestRFC7684MalformedPermutationsDetected#2": "d6b47c34d8e9252f",
-    "internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go::TestExtPrefixMalformedCounted": "ba85a5be9e5d5c57"
+    "internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go::TestExtPrefixMalformedCounted": "3dc861eb2cbbdbd2"
   },
   "units": {
     "internal/plugins/ospf/packet/rfc7684_ext_link_test.go::TestExtLinkTLVRoundTrip": "304b858afdc04282",
@@ -17,7 +17,7 @@
     "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtPrefixBody": "aad0e21f86dcf6a7",
     "internal/plugins/ospf/packet/rfc7684_malformed_test.go::TestRFC7684MalformedPermutationsDetected": "0b94eb0bed2c0602",
     "internal/plugins/ospf/packet/rfc7684_malformed_test.go::TestRFC7684MalformedPermutationsDetected#2": "0b94eb0bed2c0602",
-    "internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go::TestExtPrefixMalformedCounted": "336ab995aae3b4df"
+    "internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go::TestExtPrefixMalformedCounted": "98f07fbeb7d7f80c"
   },
   "verdict": "enforced"
 }

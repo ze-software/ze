@@ -190,7 +190,11 @@ the adjacency at Full for the grace period.
   originating Grace-LSAs. A failed write is reported as a refused preparation.
   The plugin opens no local store. Offline doctor inspects the supplied read-only
   handle; runtime doctor reads through the SDK and reports unavailable or corrupt
-  restart facts with `doctor-ospf-graceful-restart-nvs`.
+  restart facts with `doctor-ospf-graceful-restart-nvs`. Named network instances
+  namespace their keys as `<vrf>-v4-<id>` and `<vrf>-v6-<af>` while default-instance
+  keys stay verbatim (`v4-<id>`, `v6-<af>`), so a restart or cancel in one VRF
+  never overwrites or clears another instance's restart fact.
+  <!-- source: internal/plugins/ospf/gr.go -- engine.grStorageKey, engine.grFactKey -->
   <!-- source: internal/plugins/ospf/gr_nvs.go -- restartFact, writeRestartFact -->
   <!-- source: internal/plugins/ospf/gr_preserve.go -- captureInterfaceIDs, capturePrefixLSIDs -->
   <!-- source: internal/plugins/ospf/gr_show.go -- grSnapshot -->

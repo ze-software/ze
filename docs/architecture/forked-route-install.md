@@ -88,8 +88,10 @@ RPC and one remove RPC, with a bounded retry on a transient error. A sink names
 one table in every entry it sends: `254` for a sink of `routeinstall.New`, and the
 table of a network instance for a sink of `routeinstall.NewForTable`. The connected
 plugin opens one sink for each instance that has a prefix, static one for each
-instance that has a static route, and forked `isis` one sink per named network
-instance (shared between that instance's IPv4 and IPv6 SPF installers).
+instance that has a static route, forked `isis` one sink per named network
+instance (shared between that instance's IPv4 and IPv6 SPF installers), and
+forked `ospf` one sink per engine in each named network instance (`initSPFWithLocRIB`).
+<!-- source: internal/plugins/ospf/spf_wiring.go -- engine.initSPFWithLocRIB -->
 Every caller of `routeinstall.New` (`bgp-rib`, `ospf`, `isis`, `static`,
 `connected`, and `rsvp-te`) passes the plugin's own run context rather than a background
 context, so stopping a forked plugin unblocks any in-flight `route-install` or

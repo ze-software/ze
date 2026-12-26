@@ -150,11 +150,12 @@ root outright.
 
 Most routing protocols and services of Ze still run in the default instance only,
 while SSH can listen in a named one, BFD can run single-hop sessions in a named
-one, and IS-IS now runs inside named network instances (`network { instance
-<name> { isis } }`) within a single VRF-aware `isis` plugin process (Option B2).
+one, and IS-IS and OSPF now run inside named network instances (`network {
+instance <name> { isis | ospf } }`) within single VRF-aware `isis` and `ospf`
+plugin processes (Option B2).
 An instance-rooted namespace (`show router ...`) would still tax the single-
 instance default path with verbosity on every command, so the default instance
-keeps the bare object-rooted form (`show route`, `show isis neighbor`) while
+keeps the bare object-rooted form (`show route`, `show isis neighbor`, `show ospf neighbor`) while
 named instances use the instance-first prefix (`show network instance <name>
 <object>`).
 <!-- source: internal/component/config/listener_instance.go -- RegisterListenerInstances -->

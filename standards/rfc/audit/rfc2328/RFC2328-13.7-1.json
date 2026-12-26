@@ -2,8 +2,8 @@
   "note": "Re-judged 2026-12-21 after the positive test gained eng.spf.Stop(). RFC 2328 Section 13.7: \"If this neighbor is in a lesser state than Exchange, the Link State Acknowledgment packet is discarded.\" Negative: LS Acks from 2.2.2.2 in Init and in ExStart go through the dispatcher, each setup asserts the state gate, exactly two drops carry reason state and nothing is transmitted. Positive: from Exchange the acknowledgment is processed. The LSA is shown on the retransmission list first (a tick resends it), and a later tick resends it zero times; RetransmitTick never drops an entry for its age, so the zero comes from the acknowledgment. Stopping SPF removes only the flush of a summary this non-ABR would not originate, and touches neither handleLSAck nor AcceptsFlooding. Limit: the discard is read from the drop counter, because no neighbor below Exchange has a retransmission list an acknowledgment could clear.",
   "requirement_sha": "681a2b5edc9e57cd",
   "tests": {
-    "internal/plugins/ospf/rfc2328_active_neighbor_test.go::TestRFC2328ActiveNeighborPacketsProcessed": "ce6cbbe02a0a2bbb",
-    "internal/plugins/ospf/rfc2328_active_neighbor_test.go::TestRFC2328LSAckBelowExchangeDiscarded": "ce6cbbe02a0a2bbb"
+    "internal/plugins/ospf/rfc2328_active_neighbor_test.go::TestRFC2328ActiveNeighborPacketsProcessed": "21442f4a8353f465",
+    "internal/plugins/ospf/rfc2328_active_neighbor_test.go::TestRFC2328LSAckBelowExchangeDiscarded": "21442f4a8353f465"
   },
   "units": {
     "internal/plugins/ospf/rfc2328_active_neighbor_test.go::TestRFC2328ActiveNeighborPacketsProcessed": "adf2df0c5bbe8c7a",

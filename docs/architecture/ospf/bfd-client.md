@@ -68,12 +68,19 @@ adjacency down inside the BFD detection window instead of the
 - **The Down handler drives the existing neighbor-down seam**, not a private
   state transition. Reusing it makes a BFD-driven teardown behave exactly like
   an operator-driven one: same logging, same events, same metrics.
-- **The IPv6 divergence is the request builder alone.** The BFD engine already
+- **The IPv6 divergence is the request builder alone, and both builders scope
+  sessions to the engine's network instance.** The BFD engine already
   carries an IPv6 single-hop session end to end, with
   `IPV6_UNICAST_HOPS=255` on transmit and the `IPV6_RECVHOPLIMIT` control
   message for the receive-side GTSM check. OSPF adds NO transport code: only the
-  link-local address pair differs from the IPv4 on-subnet pair.
-  <!-- source: internal/plugins/ospf/bfd_client_v6.go -- bfdRequestForNeighborV6 -->
+  link-local address pair differs from the IPv4 on-subnet pair. Both
+  `bfdRequestForNeighborInVRF` and `bfdRequestForNeighborV6InVRF` populate
+  `api.SessionRequest.VRF` from `engine.bfdVRF()` (empty for the default
+  instance, instance name for a named network instance) so OSPF BFD sessions in
+  a named VRF open on that VRF's BFD loop with no extra leaf on the OSPF
+  interface.
+  <!-- source: internal/plugins/ospf/bfd_client.go -- engine.bfdVRF, bfdRequestForNeighborInVRF -->
+  <!-- source: internal/plugins/ospf/bfd_client_v6.go -- bfdRequestForNeighborV6, bfdRequestForNeighborV6InVRF -->
   <!-- source: internal/component/bfd/transport/dual.go -- Dual -->
 
 ## Traps
