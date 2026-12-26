@@ -159,7 +159,7 @@ func startVPPTelRig(ctx context.Context, spec *vppTelStartSpec) (rig *vppTelDaem
 		envLogVPP:         logLevelInfo,
 		envLogBGP:         logLevelWarn,
 	})
-	ze, err := startFixtureProcess(ctx, daemonEnv, "ze", "start", configPath)
+	ze, err := startFixtureProcess(ctx, daemonEnv, "ze", "start")
 	if err != nil {
 		return nil, nil, err
 	}
