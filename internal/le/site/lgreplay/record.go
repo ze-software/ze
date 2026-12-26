@@ -143,6 +143,11 @@ type recorder struct {
 // Every question is asked a second time at least secondReadGap after the
 // first pass ended, and an answer that differs after normalization is named
 // in Varies.
+// Record records the looking glass at base over steps and fills provenance.
+func Record(ctx context.Context, base string, steps []Step, provenance Provenance) (Recording, error) {
+	return record(ctx, lookingGlass{base: base, wait: waitFor}, steps, provenance)
+}
+
 func record(ctx context.Context, lookingGlass lookingGlass, steps []Step, provenance Provenance) (Recording, error) {
 	listener, err := url.Parse(lookingGlass.base)
 	if err != nil {

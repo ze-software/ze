@@ -1,6 +1,6 @@
 // Design: docs/architecture/core-design.md -- le's composition, one import per tool
 
-package sitelgreplay
+package sitelgreplaycmd
 
 import (
 	"github.com/ze-software/ze/internal/component/command"

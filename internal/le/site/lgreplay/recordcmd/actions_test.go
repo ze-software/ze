@@ -1,4 +1,4 @@
-package sitelgreplay
+package sitelgreplaycmd
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	sitelgreplay "github.com/ze-software/ze/internal/le/site/lgreplay"
 )
 
 // TestEachFailedStageNamesItsOwnFix proves a run that fails names the part
@@ -21,11 +22,11 @@ func TestEachFailedStageNamesItsOwnFix(t *testing.T) {
 		problem string
 		fix     string
 	}{
-		{recordStageWorkDirectory, "cannot create its work directory", "TMPDIR=<writable-directory> " + RecorderCommand},
-		{recordStagePorts, "free ports from port 28470", RecorderCommand + " port <first-free-port>"},
+		{recordStageWorkDirectory, "cannot create its work directory", "TMPDIR=<writable-directory> " + sitelgreplay.RecorderCommand},
+		{recordStagePorts, "free ports from port 28470", sitelgreplay.RecorderCommand + " port <first-free-port>"},
 		{recordStageNetwork, "did not pass its checks against /opt/ze", "./le test fixture plugin/lg-simulated-network 28470 28471"},
-		{recordStageSubjects, "no route the tour can show", RecorderCommand},
-		{recordStageTour, "did not answer the whole tour", RecorderCommand},
+		{recordStageSubjects, "no route the tour can show", sitelgreplay.RecorderCommand},
+		{recordStageTour, "did not answer the whole tour", sitelgreplay.RecorderCommand},
 	}
 	for _, tc := range cases {
 		failure := stageFailure(tc.stage, cause, "/opt/ze", 28470)
@@ -73,13 +74,13 @@ func TestAStoppedRunSaysItWasStopped(t *testing.T) {
 // checkout with uncommitted changes, names the changes and the trial keyword,
 // records a clean checkout, and records a dirty one when the line says trial.
 func TestUncommittedChangesAreRefusedUnlessTrial(t *testing.T) {
-	clean := checkout{provenance: Provenance{Commit: "0123456789abcdef0123"}}
+	clean := checkout{provenance: sitelgreplay.Provenance{Commit: "0123456789abcdef0123"}}
 	if err := refuseUncommitted(clean, false); err != nil {
 		t.Fatalf("a clean checkout was refused: %v", err)
 	}
 
 	dirty := checkout{
-		provenance:  Provenance{Commit: "0123456789abcdef0123", TreeDirty: true},
+		provenance:  sitelgreplay.Provenance{Commit: "0123456789abcdef0123", TreeDirty: true},
 		uncommitted: []string{"M a.go", "M b.go", "M c.go", "M d.go", "M e.go", "?? f.go", "?? g.go"},
 	}
 	if err := refuseUncommitted(dirty, true); err != nil {
@@ -111,7 +112,7 @@ func TestUncommittedChangesAreRefusedUnlessTrial(t *testing.T) {
 			t.Errorf("the refusal does not say %q: %s", want, refusal.Why())
 		}
 	}
-	if refusal.Fix() != RecorderCommand+" trial" {
+	if refusal.Fix() != sitelgreplay.RecorderCommand+" trial" {
 		t.Errorf("fix %q, want the trial command", refusal.Fix())
 	}
 }

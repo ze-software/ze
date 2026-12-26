@@ -856,7 +856,7 @@ How it is recorded, published and played: `docs/contributing/gh-pages.md`,
 "Looking glass replay".
 <!-- source: internal/le/site/lgreplay.go -- lgReplayBlockHTML, renderLGReplay, lgReplayPolicy, ReplayFrameDocument, lgReplayTrialNotice -->
 <!-- source: internal/le/site/lgreplay_check.go -- checkLGReplay -->
-<!-- source: internal/le/site/lgreplay/actions.go -- runRecord -->
+<!-- source: internal/le/site/lgreplay/recordcmd/actions.go -- runRecord -->
 <!-- source: internal/le/site/lgreplay/recording.go -- Player, Chunk, Fallback, SplitChunks, ChunkFiles -->
 <!-- source: website/assets/js/lg-replay.js -- mountPlayer, mountFrame, chunkServer -->
 

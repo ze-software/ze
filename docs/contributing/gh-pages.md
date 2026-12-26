@@ -905,7 +905,7 @@ that part:
 | The network holds no route the tour can show | Change the network's parameters, then record again |
 | The looking glass refused a question, or an answer is not text | Correct the question in `tour.go` or the handler that answers it, then record again |
 | The run passed its ten minutes, or was interrupted | Record again |
-<!-- source: internal/le/site/lgreplay/actions.go -- runRecord, recordNetwork, stageFailure, endedRun, refuseUncommitted -->
+<!-- source: internal/le/site/lgreplay/recordcmd/actions.go -- runRecord, recordNetwork, stageFailure, endedRun, refuseUncommitted -->
 <!-- source: internal/le/site/lgreplay/record.go -- record -->
 <!-- source: internal/le/site/lgreplay/recording.go -- Recording, ExchangeKey, markupRules -->
 <!-- source: internal/le/site/lgreplay/tour.go -- tour -->
