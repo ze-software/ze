@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | blocked |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | vpp |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-24 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1248,3 +1248,63 @@ N-A: Scope is plugin.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+## Blocker
+
+Row 10 of "Proof on a real VPP" (`checkFWWaitPPPoE` in
+`internal/le/test/deployment/vppevidencefirewallwait_advanced.go`, proving AC-15
+and R-7 against a real VPP) cannot execute on today's VPP v26.06 deployment
+image because Ze's VPP PPPoE patches have not been ported from VPP v25.10 to
+VPP v26.06 yet.
+
+- **Producing files and symbols:**
+  - `internal/component/l2tp/plugins/pppoe-vpp/startup.go` (`registerStartup`):
+    emits `pppoe { enable-pass-nd-and-dhcpv6 }` into VPP's `startup.conf` via
+    `vppcomp.RegisterStartupFeature`.
+  - `internal/component/l2tp/pppoe/dataplane/vpp/access_map.go`
+    (`readControlBinding`, `changeControlPair`) and
+    `internal/component/l2tp/pppoe/dataplane/vpp/api.go`
+    (`PppoeAddDelSession` with `DisableFib`): require the VyOS/Ze PPPoE patch
+    series (`0013`, `0014`, `0025`, `0031`, `ze/0101`, `ze/0104`).
+  - `third_party/vpp-patches-v26.06/Dockerfile`: builds `ze-vpp-deployment`
+    from FD.io VPP v26.06 with only patches `0106`, `0107`, and `0108`. When
+    Row 10 starts managed VPP v26.06 with PPPoE enabled, VPP exits immediately
+    with:
+    `vlib_call_all_config_functions: unknown input 'pppoe  enable-pass-nd-and-dhcpv6 '`.
+  - `third_party/vpp-patches/Dockerfile`: carries the PPPoE patches pinned to
+    VPP v25.10 with `-DVPP_PLUGINS=af_packet,linux-cp,pppoe`, which omits
+    `acl_plugin.so` and uses v25.10 binapi.
+- **Already implemented and verified on `main` (through `56b26eed86`):**
+  - All feature phases (Phases 1–5) are implemented and committed on `main`,
+    including real product bug fix `5010d3f098` (`internal/component/vpp/operation.go`:
+    order VPP startup restart before `interface` operations on reload).
+  - Linux `-race` unit tests across all 19 touched Go packages (including
+    `internal/component/l2tp/pppoe/dataplane/vpp/link_hold_test.go` for AC-15,
+    `internal/component/vpp/...`, and `internal/le/test/deployment`): 100% PASS.
+  - Linux `./le test functional vpp` at `56b26eed86`: exit 0 (all 22 `test/vpp/*.ci`
+    tests PASS, including all 9 new `vpp-firewall-*.ci` tests).
+  - Real VPP v26.06 `./le test deployment vpp scenario firewall-limit-rate` (AC-14):
+    6/6 PASS (`nat-before-policer` trace recorded in `docs/architecture/firewall/fw-6-firewall-vpp.md`).
+  - Real VPP v26.06 `./le test deployment vpp scenario firewall-links-wait` at
+    `56b26eed86`: 11/12 checks PASS (`loop0`, Control `denied=262 permitted=263`,
+    Boot `denied=0 permitted=85`, Boot+SNAT `denied=0 permitted=1534`,
+    AC-2 `denied=0 permitted=23` & `909->966 denied=0 permitted=433`,
+    AC-3 `denied=0 permitted=540` & `denied=0 permitted=535`,
+    AC-4 FlowSpec pass between commit parts `denied=0 permitted=538`,
+    AC-5 VPP SIGKILL `1777->1849` TAP down `denied=0 permitted=138`,
+    AC-18 tunnels IPIP `466`/GRE `464`/WG `374` all `denied=0`,
+    AC-9 external VPP same PID `2324`/`2526` `denied=0` and no `ze-hold/deny` left,
+    A-5 dual-stack BGP `bgp4`+`bgp6` `Established`, and
+    AC-20 OSPF kept `in0` up across VPP loss and transitioned to `Down` after
+    `loop0` refusal).
+- **What clears it (owner choice required):**
+  1. Approve and land Phase 1 of
+     `plan/post-release/features/spec-vpp-embedded-runtime.md` (`Status: design`),
+     which ports `third_party/vpp-patches/` (`0013`, `0014`, `0025`, `0031`,
+     `ze/0101`, `ze/0104`) onto VPP v26.06 in `third_party/vpp-patches-v26.06/`
+     and rebuilds `ze-vpp-deployment`; then re-run Row 10 and run `/ze-close`.
+  2. Or approve moving Row 10's real-VPP PPPoE proof (`checkFWWaitPPPoE`,
+     AC-15/R-7 on real VPP) into `Work Not Done` homed in
+     `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (which already
+     depends on `spec-vpp-embedded-runtime.md` Phase 1), then run `/ze-close`
+     now with the 11/12 passing real-VPP checks and the AC-15 unit tests.
