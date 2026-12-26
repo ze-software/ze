@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -126,12 +127,12 @@ func (v *VPP) Run(ctx context.Context) (report VPPReport, err error) {
 	}
 
 	report.Container = vppEvidenceContainerName()
-	remove, err := v.startContainer(report.Container, work)
+	remove, err := startProofContainer(v.ctx, v.Docker, v.evidenceContainerSpec(report.Container, work, needsNAT44Probe(steps)))
 	if remove != nil {
 		defer func() { report.ContainerRemoval = remove() }()
 	}
 	if err != nil {
-		return report, err
+		return report, fmt.Errorf("failed to start the VPP evidence container: %w", err)
 	}
 
 	if err := v.startVPP(report.Container, work); err != nil {
@@ -239,6 +240,19 @@ func needsNAT44Probe(steps []vppEvidenceRunStep) bool {
 		}
 	}
 	return false
+}
+
+// evidenceContainerSpec builds the detached container specification for VPP
+// evidence runs. It adds SYS_ADMIN only when withNetns is true (required by
+// firewall-nat44 to run `ip netns add` inside the container), never
+// --privileged, and leaves vppIface.containerSpec unchanged with NET_ADMIN
+// alone.
+func (v *VPP) evidenceContainerSpec(name, work string, withNetns bool) interoplab.DetachedContainer {
+	spec := v.containerSpec(name, work)
+	if withNetns {
+		spec.Capabilities = append(slices.Clone(spec.Capabilities), bgpCapabilitySysAdmin)
+	}
+	return spec
 }
 
 func appendVPPScenario(report *VPPReport, scenario VPPScenarioReport) bool {

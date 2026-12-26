@@ -1,7 +1,9 @@
 package testdeployment
 
 import (
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -522,5 +524,58 @@ func TestVPPNAT44LifecycleHelpers(t *testing.T) {
 	}
 	if hasTap42OutputFeature("NAT44 interfaces:\n tap42 in\n") {
 		t.Fatal("hasTap42OutputFeature accepted tap42 without output-feature")
+	}
+}
+
+// TestVPPEvidenceContainerSpecScopesSysAdmin validates that SYS_ADMIN is
+// granted to the VPP evidence container only when a selected scenario needs
+// `ip netns add` (firewall-nat44), never --privileged, and without mutating
+// vppIface.containerSpec.
+//
+// VALIDATES: evidenceContainerSpec adds SYS_ADMIN if and only if withNetns is
+// true, never passes --privileged to docker create, and leaves containerSpec
+// with NET_ADMIN alone.
+// PREVENTS: granting SYS_ADMIN or --privileged to unrelated VPP scenarios or
+// failing firewall-nat44 with EPERM on `ip netns add`.
+func TestVPPEvidenceContainerSpecScopesSysAdmin(t *testing.T) {
+	v := newVPP(t.TempDir())
+	work := filepath.Join(v.Tree, "tmp", "evidence", "vpp-real-1")
+
+	withoutNetns := v.evidenceContainerSpec("ze-vpp-evidence-1", work, false)
+	if slices.Contains(withoutNetns.Capabilities, bgpCapabilitySysAdmin) {
+		t.Fatalf("evidenceContainerSpec(withNetns=false) unexpectedly granted %s: %v",
+			bgpCapabilitySysAdmin, withoutNetns.Capabilities)
+	}
+	if !slices.Contains(withoutNetns.Capabilities, capabilityNetAdmin) {
+		t.Fatalf("evidenceContainerSpec(withNetns=false) missing %s: %v",
+			capabilityNetAdmin, withoutNetns.Capabilities)
+	}
+	if line := strings.Join(detachedArgv(t, withoutNetns), " "); strings.Contains(line, "--privileged") {
+		t.Fatalf("evidenceContainerSpec(withNetns=false) passed --privileged: %s", line)
+	}
+
+	withNetns := v.evidenceContainerSpec("ze-vpp-evidence-1", work, true)
+	if !slices.Contains(withNetns.Capabilities, capabilityNetAdmin) {
+		t.Fatalf("evidenceContainerSpec(withNetns=true) missing %s: %v",
+			capabilityNetAdmin, withNetns.Capabilities)
+	}
+	if !slices.Contains(withNetns.Capabilities, bgpCapabilitySysAdmin) {
+		t.Fatalf("evidenceContainerSpec(withNetns=true) missing %s: %v",
+			bgpCapabilitySysAdmin, withNetns.Capabilities)
+	}
+	line := strings.Join(detachedArgv(t, withNetns), " ")
+	if strings.Contains(line, "--privileged") {
+		t.Fatalf("evidenceContainerSpec(withNetns=true) passed --privileged: %s", line)
+	}
+	if !strings.Contains(line, "--cap-add "+bgpCapabilitySysAdmin) {
+		t.Fatalf("evidenceContainerSpec(withNetns=true) missing --cap-add %s in argv: %s",
+			bgpCapabilitySysAdmin, line)
+	}
+
+	// Ensure vppIface.containerSpec remains untouched with NET_ADMIN alone.
+	base := v.containerSpec("ze-vpp-iface-1", work)
+	if slices.Contains(base.Capabilities, bgpCapabilitySysAdmin) {
+		t.Fatalf("vppIface.containerSpec was mutated to include %s: %v",
+			bgpCapabilitySysAdmin, base.Capabilities)
 	}
 }
