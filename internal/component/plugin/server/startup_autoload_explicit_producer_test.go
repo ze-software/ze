@@ -19,7 +19,6 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 // Fixture names, registered under a registry snapshot so the judgement sees
@@ -72,7 +71,7 @@ func explicitProducerServer(configured []plugin.PluginConfig) *Server {
 			Plugins:         configured,
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[instancekey.Key]bool),
+		loadedPlugins: make(map[string]bool),
 	}
 }
 

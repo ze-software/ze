@@ -8,7 +8,6 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 // TestConfigPathAutoLoadRefusesMissingDataPlaneWriter exercises startup
@@ -24,7 +23,7 @@ func TestConfigPathAutoLoadRefusesMissingDataPlaneWriter(t *testing.T) {
 			DataPlane:       "p4-runtime",
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[instancekey.Key]bool),
+		loadedPlugins: make(map[string]bool),
 	}
 	got, err := s.getConfigPathPlugins()
 	if err == nil {
@@ -47,7 +46,7 @@ func TestReloadAutoLoadRefusesMissingDataPlaneWriter(t *testing.T) {
 	s := &Server{
 		config:        &ServerConfig{},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[instancekey.Key]bool),
+		loadedPlugins: make(map[string]bool),
 	}
 	tree := map[string]any{
 		"interface": map[string]any{"backend": "p4-runtime"},

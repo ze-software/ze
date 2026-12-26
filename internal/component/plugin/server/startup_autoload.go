@@ -16,7 +16,6 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -180,15 +179,14 @@ func (s *Server) getConfigPathAutoLoaded() ([]AutoLoadedEndpoint, error) {
 	var needed []string
 	seedReasons := make(map[string]AutoLoadReason)
 	for _, pluginName := range registry.PluginsForConfigPaths(s.config.ConfiguredPaths) {
-		// The default instance, until the selection holds pairs (spec-vrf-4e-1, Phase 9).
-		key := plugin.DefaultKey(pluginName)
-		if s.isPluginLoaded(key) {
+		if s.isPluginLoaded(pluginName) {
 			continue
 		}
-		if s.hasConfiguredPlugin(key) {
+		if s.hasConfiguredPlugin(pluginName) {
 			continue
 		}
-		if pm != nil && pm.Get(key) != nil {
+		// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
+		if pm != nil && pm.Get(plugin.DefaultKey(pluginName)) != nil {
 			continue
 		}
 		matchedRoot := firstMatchingConfigRoot(pluginName, pathSet)
@@ -311,13 +309,11 @@ func (s *Server) bootChosenFIB(needed []string) []string {
 			chosen = append(chosen, name)
 			continue
 		}
-		// The default instance, until the selection holds pairs (spec-vrf-4e-1, Phase 9).
-		key := plugin.DefaultKey(name)
-		if s.isPluginLoaded(key) {
+		if s.isPluginLoaded(name) {
 			chosen = append(chosen, name)
 			continue
 		}
-		if s.hasConfiguredPlugin(key) {
+		if s.hasConfiguredPlugin(name) {
 			chosen = append(chosen, name)
 		}
 	}
@@ -607,7 +603,7 @@ func (s *Server) stopCollectedProcessesMode(stopped map[string]bool, provisional
 		}
 		selected = append(selected, proc.Config())
 	}
-	tiers, err := pluginTiers(stopOrderGraph(selected))
+	tiers, err := registry.TopologicalGraphTiers(stopOrderGraph(selected))
 	if err != nil {
 		return fmt.Errorf("config reload: order plugin removal: %w", err)
 	}
@@ -618,12 +614,11 @@ func (s *Server) stopCollectedProcessesMode(stopped map[string]bool, provisional
 	withdrawn := false
 	stoppedFIB := false
 	for _, tier := range slices.Backward(tiers) {
-		for _, key := range tier {
-			proc := pm.Get(key)
+		for _, name := range tier {
+			proc := pm.Get(reloadKey(name))
 			if proc == nil {
 				continue
 			}
-			name := key.Name()
 			logger().Info("config reload: stopping plugin", "plugin", name)
 			declared := !declaredPeerMetadata(proc).empty()
 			cfg := proc.Config()
@@ -631,7 +626,7 @@ func (s *Server) stopCollectedProcessesMode(stopped map[string]bool, provisional
 			if err := s.stopProcessRemoval(proc, provisional); err != nil {
 				return fmt.Errorf("config reload: remove plugin %q: %w", name, err)
 			}
-			s.clearAutoLoadReason(key)
+			s.clearAutoLoadReason(name)
 			withdrawn = withdrawn || declared
 			stoppedFIB = stoppedFIB || isFIB
 		}
@@ -665,7 +660,7 @@ func (s *Server) autoStopPluginNames(pluginNames []string) error {
 func (s *Server) autoStopStartedPlugins(pluginNames []string, unconfigureProcessless bool) error {
 	stopped := make(map[string]bool, len(pluginNames))
 	for _, name := range pluginNames {
-		if !s.hasConfiguredPlugin(reloadKey(name)) {
+		if !s.hasConfiguredPlugin(name) {
 			stopped[name] = true
 		}
 	}
@@ -746,19 +741,18 @@ func (s *Server) collectOrphanedDependencies(pm *process.ProcessManager, stopped
 			if result[candidate] {
 				continue
 			}
-			key := reloadKey(candidate)
-			if s.hasConfiguredPlugin(key) {
+			if s.hasConfiguredPlugin(candidate) {
 				continue
 			}
-			candProc := pm.Get(key)
+			candProc := pm.Get(reloadKey(candidate))
 			if candProc != nil {
 				if candProc.RegistrationName() != candidate {
 					continue
 				}
-			} else if pm.RegistrationOf(key) != candidate {
+			} else if pm.RegistrationOf(reloadKey(candidate)) != candidate {
 				continue
 			}
-			reason, recorded := s.AutoLoadReasonFor(key)
+			reason, recorded := s.AutoLoadReasonFor(candidate)
 			if recorded && reason.Kind != AutoLoadReasonDependency {
 				continue
 			}
@@ -853,7 +847,7 @@ func (s *Server) resolveAutoLoadWithReasons(
 	// settled, holding the peers for the API timeout. Only an optional edge
 	// reaches it (leftOutRegistrations). After boot the record skips nothing:
 	// a reload starts such a plugin as any other that is not loaded.
-	var leftOut map[instancekey.Key]bool
+	var leftOut map[string]bool
 	if !s.startupComplete() {
 		leftOut = s.leftOutRegistrations()
 	}
@@ -862,19 +856,18 @@ func (s *Server) resolveAutoLoadWithReasons(
 	var entries []AutoLoadedEndpoint
 	pm2 := s.procManager.Load()
 	for _, name := range resolved {
-		// The default instance, until the selection holds pairs (spec-vrf-4e-1, Phase 9).
-		key := plugin.DefaultKey(name)
-		if leftOut[key] {
+		if leftOut[name] {
 			logger().Debug("auto-load skips a plugin an earlier boot phase left out", "plugin", name, "trigger", kind)
 			continue
 		}
-		if s.isPluginLoaded(key) {
+		if s.isPluginLoaded(name) {
 			continue
 		}
-		if s.hasConfiguredPlugin(key) {
+		if s.hasConfiguredPlugin(name) {
 			continue
 		}
-		if pm2 != nil && pm2.Get(key) != nil {
+		// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
+		if pm2 != nil && pm2.Get(plugin.DefaultKey(name)) != nil {
 			continue
 		}
 
@@ -938,7 +931,7 @@ func (s *Server) isRegistrationRunning(pm *process.ProcessManager, registration 
 	if registration == "" {
 		return false
 	}
-	// The default instance, until the selection holds pairs (spec-vrf-4e-1, Phase 9).
+	// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
 	scope := plugin.DefaultKey(registration).Scope()
 	return len(pm.BlocksIn(scope, registration)) > 0
 }

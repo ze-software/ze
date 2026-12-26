@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/crashlog"
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -67,7 +66,7 @@ func TestPluginAcceptorPanicContained(t *testing.T) {
 	require.Error(t, readErr, "the panicking connect-back must be closed, not answered")
 	require.NotContains(t, readErr.Error(), "timeout", "the connection was left open")
 
-	waiter := acceptor.ExpectPlugin(keytest.Default("healthy-plugin"))
+	waiter := acceptor.ExpectPlugin("healthy-plugin")
 	go func() {
 		conn, dialErr := dialer.DialContext(ctx, "tcp", acceptor.Addr().String())
 		if dialErr != nil {

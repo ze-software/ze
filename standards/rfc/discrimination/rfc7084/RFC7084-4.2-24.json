@@ -3,7 +3,7 @@
     "rid": "RFC7084-4.2-24",
     "polarity": "negative",
     "unit": "internal/component/plugin/server/rfc7084_wan_routing_test.go::TestRFC7084InterfaceOnlyConfigStartsNoRoutingProtocol",
-    "unit-sha": "36958930a2d49968",
+    "unit-sha": "5908292fe447722c",
     "claim-sha": "c2507f4ec68f6251",
     "route": "revert",
     "producer": "internal/component/plugin/server/startup_autoload.go::Server.getConfigPathPlugins",

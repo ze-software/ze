@@ -7,19 +7,12 @@ package server
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
-
-// claimIn is an exclusive role in one network instance. A claim holds for the
-// plugins of the claimant's own instance, and for no other one.
-type claimIn struct {
-	scope instancekey.Scope
-	token string
-}
 
 // errUnbackedClaim reports that a plugin stood its own default behavior down for
 // a claimant that never reached Running. It is NOT fatal and is never returned:
@@ -58,24 +51,20 @@ var errUnbackedClaim = errors.New("plugin startup: exclusive role claimed by a p
 // stable at every plugin's Stage 2.
 //
 // forPlugin is excluded from its own answer: a claim expresses "I take this
-// role over from another plugin's default", never "from my own". A plugin of
-// another network instance is excluded too: its claim holds in that instance.
-func (s *Server) advertiseClaims(forPlugin instancekey.Key) []string {
+// role over from another plugin's default", never "from my own".
+func (s *Server) advertiseClaims(forPlugin string) []string {
 	var tokens []string
 	seen := make(map[string]bool)
 
 	for _, pp := range s.prospectivePlugins() {
-		if pp.key == forPlugin {
-			continue
-		}
-		if pp.key.Scope() != forPlugin.Scope() {
+		if pp.process == forPlugin {
 			continue
 		}
 		for _, token := range s.claimsForPlugin(pp) {
 			if token == "" {
 				continue
 			}
-			s.recordAdvertisedClaim(token, pp.key)
+			s.recordAdvertisedClaim(token, pp.process)
 			if seen[token] {
 				continue
 			}
@@ -99,31 +88,27 @@ func (s *Server) advertiseClaims(forPlugin instancekey.Key) []string {
 // claimant is running by its registry name finds no process and would report a
 // live claimant as unbacked.
 type prospectivePlugin struct {
-	key      instancekey.Key // what ProcessManager.Get keys on
-	registry []string        // candidate names registry.ClaimsFor keys on
+	process  string   // the name ProcessManager.Get keys on
+	registry []string // candidate names registry.ClaimsFor keys on
 }
 
 // prospectivePlugins returns every plugin the engine already knows will be part
 // of this daemon: explicitly configured ones (known from the config before any
 // phase runs), ones marked loaded by a startup phase (marked before that phase's
 // handshake begins), and ones with a spawned process. The three sources overlap;
-// the union is deduplicated by process key, merging registry-name candidates.
+// the union is deduplicated by process name, merging registry-name candidates.
 func (s *Server) prospectivePlugins() []prospectivePlugin {
-	index := make(map[instancekey.Key]int)
+	index := make(map[string]int)
 	var out []prospectivePlugin
 
-	// One rule answers "which registry row does this process config name", and
-	// plugin.RegistryNames is it: the process name plus the implementation its
-	// run/use spelling resolves to (`use bgp-rs`, `run ze.bgp-rs`,
-	// `run ze plugin bgp-adj-rib-in`).
-	add := func(key instancekey.Key, registryNames ...string) {
-		if key.Validate() != nil {
+	add := func(process string, registryNames ...string) {
+		if process == "" {
 			return
 		}
-		i, ok := index[key]
+		i, ok := index[process]
 		if !ok {
-			index[key] = len(out)
-			out = append(out, prospectivePlugin{key: key, registry: []string{key.Name()}})
+			index[process] = len(out)
+			out = append(out, prospectivePlugin{process: process, registry: []string{process}})
 			i = len(out) - 1
 		}
 		for _, rn := range registryNames {
@@ -133,9 +118,17 @@ func (s *Server) prospectivePlugins() []prospectivePlugin {
 		}
 	}
 
+	// One rule answers "which registry row does this process config name", and
+	// plugin.RegistryNames is it: the process name plus the implementation its
+	// run/use spelling resolves to (`use bgp-rs`, `run ze.bgp-rs`,
+	// `run ze plugin bgp-adj-rib-in`).
+	addConfig := func(p plugin.PluginConfig) {
+		add(p.Name, plugin.RegistryNames(p)...)
+	}
+
 	if s.config != nil {
 		for _, p := range s.config.Plugins {
-			add(plugin.ConfigKey(&p), plugin.RegistryNames(p)...)
+			addConfig(p)
 		}
 	}
 
@@ -143,21 +136,21 @@ func (s *Server) prospectivePlugins() []prospectivePlugin {
 	// builds PluginConfig{Name: <registry name>} with no Run), so process name and
 	// registry name coincide.
 	s.loadedPluginsMu.Lock()
-	for key := range s.loadedPlugins {
-		add(key)
+	for name := range s.loadedPlugins {
+		add(name)
 	}
 	s.loadedPluginsMu.Unlock()
 
 	if pm := s.procManager.Load(); pm != nil {
 		for _, proc := range pm.AllProcesses() {
 			if proc != nil {
-				add(proc.Key(), plugin.RegistryNames(proc.Config())...)
+				addConfig(proc.Config())
 			}
 		}
 	}
 
 	slices.SortFunc(out, func(a, b prospectivePlugin) int {
-		return a.key.Compare(b.key)
+		return strings.Compare(a.process, b.process)
 	})
 	return out
 }
@@ -169,7 +162,8 @@ func (s *Server) prospectivePlugins() []prospectivePlugin {
 // which is what makes the answer available before the claimant has started.
 func (s *Server) claimsForPlugin(pp prospectivePlugin) []string {
 	if pm := s.procManager.Load(); pm != nil {
-		if proc := pm.Get(pp.key); proc != nil {
+		// The default instance, until the claims are by pair (spec-vrf-4e-1, Phase 4).
+		if proc := pm.Get(plugin.DefaultKey(pp.process)); proc != nil {
 			if reg := proc.Registration(); reg != nil && len(reg.Claims) > 0 {
 				return reg.Claims
 			}
@@ -188,53 +182,45 @@ func (s *Server) claimsForPlugin(pp prospectivePlugin) []string {
 }
 
 // recordAdvertisedClaim remembers that the engine told some plugin that token
-// is claimed in the instance of claimant, and by whom, so verifyAdvertisedClaims
-// can check the claimant actually came up. A claimant whose instance nobody
-// stated records nothing: prospectivePlugins never answers one.
-func (s *Server) recordAdvertisedClaim(token string, claimant instancekey.Key) {
-	if claimant.Validate() != nil {
-		return
-	}
-	claim := claimIn{scope: claimant.Scope(), token: token}
-
+// is claimed, and by whom, so verifyAdvertisedClaims can check the claimant
+// actually came up.
+func (s *Server) recordAdvertisedClaim(token, claimant string) {
 	s.advertisedClaimsMu.Lock()
 	defer s.advertisedClaimsMu.Unlock()
 	if s.advertisedClaims == nil {
-		s.advertisedClaims = make(map[claimIn]map[instancekey.Key]bool)
+		s.advertisedClaims = make(map[string]map[string]bool)
 	}
-	if s.advertisedClaims[claim] == nil {
-		s.advertisedClaims[claim] = make(map[instancekey.Key]bool)
+	if s.advertisedClaims[token] == nil {
+		s.advertisedClaims[token] = make(map[string]bool)
 	}
-	s.advertisedClaims[claim][claimant] = true
+	s.advertisedClaims[token][claimant] = true
 }
 
 // advertisedClaimants copies the advertised-claim index out from under its
-// lock, as claim -> claimant keys. It returns nil when nothing was
+// lock, as token -> claimant process names. It returns nil when nothing was
 // ever advertised. That is the common case, and it keeps the two readers below
 // off the lock on a daemon that runs no claiming plugin.
 //
 // Safe for concurrent use.
-func (s *Server) advertisedClaimants() map[claimIn][]instancekey.Key {
+func (s *Server) advertisedClaimants() map[string][]string {
 	s.advertisedClaimsMu.Lock()
 	defer s.advertisedClaimsMu.Unlock()
 
 	if len(s.advertisedClaims) == 0 {
 		return nil
 	}
-	advertised := make(map[claimIn][]instancekey.Key, len(s.advertisedClaims))
-	for claim, claimants := range s.advertisedClaims {
+	advertised := make(map[string][]string, len(s.advertisedClaims))
+	for token, claimants := range s.advertisedClaims {
 		for claimant := range claimants {
-			advertised[claim] = append(advertised[claim], claimant)
+			advertised[token] = append(advertised[token], claimant)
 		}
 	}
 	return advertised
 }
 
-// UnheldRoles returns the exclusive-role tokens advertised in the network
-// instance scope that NO process in procs holds, sorted. scope is the instance
-// of the event: a role claimed in another instance is never in the answer. It
-// is the engine RETRACTING, for one event, a promise it made before any peer
-// started.
+// UnheldRoles returns the advertised exclusive-role tokens that NO process in
+// procs holds, sorted. It is the engine RETRACTING, for one event, a promise it
+// made before any peer started.
 //
 // advertiseClaims tells a plugin at Stage 2 that a role is claimed, and that
 // plugin stands its own default behavior down for it. The promise is necessarily
@@ -259,20 +245,17 @@ func (s *Server) advertisedClaimants() map[claimIn][]instancekey.Key {
 // remain opaque here; protocol delivery owns their permission semantics.
 //
 // Safe for concurrent use.
-func (s *Server) UnheldRoles(scope instancekey.Scope, procs []*process.Process, eligible func(string, *process.Process) bool) []string {
+func (s *Server) UnheldRoles(procs []*process.Process, eligible func(string, *process.Process) bool) []string {
 	advertised := s.advertisedClaimants()
 	if len(advertised) == 0 {
 		return nil
 	}
 
 	var unheld []string
-	for claim, claimants := range advertised {
-		if claim.scope != scope {
-			continue
-		}
+	for token, claimants := range advertised {
 		held := false
 		for _, proc := range procs {
-			if slices.Contains(claimants, proc.Key()) && (eligible == nil || eligible(claim.token, proc)) {
+			if slices.Contains(claimants, proc.Name()) && (eligible == nil || eligible(token, proc)) {
 				held = true
 				break
 			}
@@ -280,45 +263,43 @@ func (s *Server) UnheldRoles(scope instancekey.Scope, procs []*process.Process, 
 		if held {
 			continue
 		}
-		unheld = append(unheld, claim.token)
+		unheld = append(unheld, token)
 	}
 
 	slices.Sort(unheld)
 	return unheld
 }
 
-// unbackedClaims returns the advertised roles whose every claimant failed to
-// reach Running, sorted by instance and then by token. An empty result means
-// every advertisement is honored (or nothing was ever advertised, the
-// overwhelmingly common case).
-func (s *Server) unbackedClaims() []claimIn {
+// unbackedClaims returns the advertised role tokens whose every claimant failed
+// to reach Running, sorted. An empty result means every advertisement is
+// honored (or nothing was ever advertised, the overwhelmingly common case).
+func (s *Server) unbackedClaims() []string {
 	advertised := s.advertisedClaimants()
 	if len(advertised) == 0 {
 		return nil
 	}
 
 	pm := s.procManager.Load()
-	var unbacked []claimIn
-	for claim, claimants := range advertised {
+	var unbacked []string
+	for token, claimants := range advertised {
 		backed := false
 		for _, claimant := range claimants {
 			if pm == nil {
 				break
 			}
-			proc := pm.Get(claimant)
+			// The default instance, until the claims are by pair (spec-vrf-4e-1, Phase 4).
+			proc := pm.Get(plugin.DefaultKey(claimant))
 			if proc != nil && proc.Running() && proc.Stage() >= plugin.StageRunning {
 				backed = true
 				break
 			}
 		}
 		if !backed {
-			unbacked = append(unbacked, claim)
+			unbacked = append(unbacked, token)
 		}
 	}
 
-	slices.SortFunc(unbacked, func(a, b claimIn) int {
-		return plugin.KeyIn(a.scope, a.token).Compare(plugin.KeyIn(b.scope, b.token))
-	})
+	slices.Sort(unbacked)
 	return unbacked
 }
 
@@ -353,10 +334,10 @@ func (s *Server) unbackedClaims() []claimIn {
 // plugins are already rolled back) and before SignalPluginStartupComplete, so
 // the verdict is reached with complete knowledge of which plugins are running.
 func (s *Server) verifyAdvertisedClaims() {
-	for _, claim := range s.unbackedClaims() {
+	for _, token := range s.unbackedClaims() {
 		logger().Error("exclusive plugin role claimed but no claimant is running; "+
 			"the plugin that stood down for it will not perform the role",
-			"role", claim.token, "claimants", keyNames(s.advertisedClaimants()[claim]),
+			"role", token, "claimants", s.advertisedClaimants()[token],
 			"consequence", errUnbackedClaim.Error(), "code", CodeDoctorPluginClaimUnbacked)
 	}
 }

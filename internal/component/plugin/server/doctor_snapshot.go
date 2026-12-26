@@ -216,11 +216,11 @@ func (s *Server) doctorSnapshot() (DoctorSnapshot, error) {
 			snapshot.DormantReceptions = append(snapshot.DormantReceptions, filter.DormantReceptions...)
 		}
 	}
-	if claims := s.unbackedClaims(); len(claims) != 0 {
+	if roles := s.unbackedClaims(); len(roles) != 0 {
 		claimants := s.advertisedClaimants()
-		for _, claim := range claims {
+		for _, role := range roles {
 			snapshot.UnbackedClaims = append(snapshot.UnbackedClaims, UnbackedClaim{
-				Role: claim.token, Claimants: keyNames(claimants[claim]),
+				Role: role, Claimants: slices.Clone(claimants[role]),
 			})
 		}
 	}

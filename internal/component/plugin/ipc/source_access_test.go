@@ -19,7 +19,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/policygroup"
 )
@@ -147,7 +146,7 @@ func TestPluginAcceptorSourceAccessAllowDenyAndReload(t *testing.T) {
 	assert.Contains(t, promText, `ze_plugin_hub_source_refused_total{reason="not-allowed"} 1`)
 
 	// 127.0.0.1 (Ze's forked plugin source) is always admitted despite allow-from [ 192.0.2.0/24 ].
-	waiter1 := acceptor.ExpectPlugin(keytest.Default("forked-plugin"))
+	waiter1 := acceptor.ExpectPlugin("forked-plugin")
 	client1, err := dialFrom("127.0.0.1")
 	require.NoError(t, err)
 	defer client1.Close() //nolint:errcheck // test cleanup
@@ -197,7 +196,7 @@ func TestPluginAcceptorSourceAccessAllowDenyAndReload(t *testing.T) {
 	require.NoError(t, err)
 	acceptor.SetSourceAccess(allowAllLoopback)
 
-	waiter2 := acceptor.ExpectPlugin(keytest.Default("remote-plugin"))
+	waiter2 := acceptor.ExpectPlugin("remote-plugin")
 	client2, err := dialFrom("127.0.0.2")
 	require.NoError(t, err)
 	defer client2.Close() //nolint:errcheck // test cleanup

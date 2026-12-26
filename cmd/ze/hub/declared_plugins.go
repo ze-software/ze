@@ -12,7 +12,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -211,14 +210,13 @@ func recordUndeclaredSchemaStops(declarations []pluginserver.EarlyDeclaration, s
 	}
 }
 
-// declaredPluginKeys answers the key of each of plugins, its network instance
-// and its name, for DropDeclaredExcept.
-func declaredPluginKeys(plugins []zePlugin.PluginConfig) []instancekey.Key {
-	keys := make([]instancekey.Key, 0, len(plugins))
-	for i := range plugins {
-		keys = append(keys, zePlugin.ConfigKey(&plugins[i]))
+// declaredPluginNames answers the names of plugins, for DropDeclaredExcept.
+func declaredPluginNames(plugins []zePlugin.PluginConfig) []string {
+	names := make([]string, 0, len(plugins))
+	for _, pc := range plugins {
+		names = append(names, pc.Name)
 	}
-	return keys
+	return names
 }
 
 // undeclaredPluginLines answers, for a refused config load, one line for each

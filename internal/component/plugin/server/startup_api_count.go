@@ -10,43 +10,37 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
-// apiShares records, by network instance and process label, the boot plugins
-// whose share of the reactor's API readiness count is settled. The reactor
-// counts one share per boot plugin (the explicit ones when it starts, each
-// auto-loaded phase as it begins) and starts its peers once as many readiness
-// signals arrived. Each share ends exactly one way: the plugin signals, or the
-// server takes the share back because the plugin will never signal. A share
-// settled twice releases the peers too early or never: a take-back after the
-// plugin's signal leaves the signal counted without its share, and a second
-// take-back removes the share of a plugin still owed. The copies of one plugin
-// in two instances have a share each.
+// apiShares records, by process label, the boot plugins whose share of the
+// reactor's API readiness count is settled. The reactor counts one share per
+// boot plugin (the explicit ones when it starts, each auto-loaded phase as it
+// begins) and starts its peers once as many readiness signals arrived. Each
+// share ends exactly one way: the plugin signals, or the server takes the
+// share back because the plugin will never signal. A share settled twice
+// releases the peers too early or never: a take-back after the plugin's
+// signal leaves the signal counted without its share, and a second take-back
+// removes the share of a plugin still owed.
 //
 // Its zero value is empty and ready. Safe for concurrent use: the handshake
 // workers of one tier signal at once.
 type apiShares struct {
 	mu       sync.Mutex
-	settled  map[instancekey.Key]bool
-	expected map[instancekey.Key]bool // selected boot processes, including auto-load
+	settled  map[string]bool
+	expected map[string]bool // selected boot process names, including auto-load
 }
 
-// settle marks the share of key settled, and reports false when it already was.
-// A key that states no instance has no share, so it answers false too.
-func (a *apiShares) settle(key instancekey.Key) bool {
-	if key.Validate() != nil {
-		return false
-	}
+// settle marks name's share settled, and reports false when it already was.
+func (a *apiShares) settle(name string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.settled[key] {
+	if a.settled[name] {
 		return false
 	}
 	if a.settled == nil {
-		a.settled = make(map[instancekey.Key]bool)
+		a.settled = make(map[string]bool)
 	}
-	a.settled[key] = true
+	a.settled[name] = true
 	return true
 }
 
@@ -62,33 +56,33 @@ func (s *Server) signalAPIReady(proc *process.Process) {
 	}
 	if s.startupComplete() {
 		// A selected process can finish its handshake after the startup
-		// timeout. Restrict the record to boot plugins; reloads add no entries.
+		// timeout. Restrict the record to boot names; reloads add no entries.
 		s.apiShares.mu.Lock()
-		if s.apiShares.expected[proc.Key()] {
+		if s.apiShares.expected[proc.Name()] {
 			if s.apiShares.settled == nil {
-				s.apiShares.settled = make(map[instancekey.Key]bool)
+				s.apiShares.settled = make(map[string]bool)
 			}
-			s.apiShares.settled[proc.Key()] = true
+			s.apiShares.settled[proc.Name()] = true
 		}
 		s.apiShares.mu.Unlock()
-	} else if !s.apiShares.settle(proc.Key()) {
+	} else if !s.apiShares.settle(proc.Name()) {
 		return
 	}
 	s.reactor.SignalAPIReady()
 }
 
 // takeBackAPIShares takes back from the reactor's count the share of every
-// boot plugin in keys that has not settled it. A plugin that already
+// boot plugin in names that has not settled it. A plugin that already
 // signaled keeps its share, because its signal is counted, and a share taken
 // back once is never taken back again, so a phase that fails after it left a
 // plugin out takes back only the rest. It MUST be called only during boot.
-func (s *Server) takeBackAPIShares(keys []instancekey.Key) {
+func (s *Server) takeBackAPIShares(names []string) {
 	if s.reactor == nil {
 		return
 	}
 	count := 0
-	for _, key := range keys {
-		if s.apiShares.settle(key) {
+	for _, name := range names {
+		if s.apiShares.settle(name) {
 			count++
 		}
 	}
@@ -98,46 +92,45 @@ func (s *Server) takeBackAPIShares(keys []instancekey.Key) {
 	s.reactor.AddAPIProcessCount(-count)
 }
 
+// pluginConfigNames answers the process label of every config in plugins, in order.
+func pluginConfigNames(plugins []plugin.PluginConfig) []string {
+	names := make([]string, len(plugins))
+	for i, p := range plugins {
+		names[i] = p.Name
+	}
+	return names
+}
+
 // expect records the members of this boot phase before the phase starts.
-// A previously settled share stays settled, and a config whose key states no
-// instance is not recorded.
+// A previously settled share stays settled.
 func (a *apiShares) expect(configs []plugin.PluginConfig) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.expected == nil {
-		a.expected = make(map[instancekey.Key]bool, len(configs))
+		a.expected = make(map[string]bool, len(configs))
 	}
-	for _, key := range keysOfConfigs(configs) {
-		if key.Validate() != nil {
-			continue
-		}
-		a.expected[key] = true
+	for _, cfg := range configs {
+		a.expected[cfg.Name] = true
 	}
 }
 
-// OutstandingBootPlugins returns the names of the selected processes that have
-// neither signaled readiness nor been removed from the start. Explicit names
-// are already known to the reactor before the server's first startup worker is
-// scheduled. They are the plugins of the default network instance.
+// OutstandingBootPlugins returns selected processes that have neither signaled
+// readiness nor been removed from the start. Explicit names are already known
+// to the reactor before the server's first startup worker is scheduled.
 func (s *Server) OutstandingBootPlugins(explicit []string) []string {
 	a := &s.apiShares
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var names []string
-	for key := range a.expected {
-		if !a.settled[key] {
-			names = append(names, key.Name())
+	for name := range a.expected {
+		if !a.settled[name] {
+			names = append(names, name)
 		}
 	}
 	for _, name := range explicit {
-		key := plugin.DefaultKey(name)
-		if a.expected[key] {
-			continue
+		if !a.expected[name] && !a.settled[name] {
+			names = append(names, name)
 		}
-		if a.settled[key] {
-			continue
-		}
-		names = append(names, name)
 	}
 	slices.Sort(names)
 	return names

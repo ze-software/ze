@@ -16,7 +16,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 func TestAutoloadSkippedWhenSeparateEndpointConfigured(t *testing.T) {
@@ -44,7 +43,7 @@ func TestAutoloadSkippedWhenSeparateEndpointConfigured(t *testing.T) {
 				Plugins:         configured,
 			},
 			registry:      plugin.NewPluginRegistry(),
-			loadedPlugins: make(map[instancekey.Key]bool),
+			loadedPlugins: make(map[string]bool),
 		}
 	}
 

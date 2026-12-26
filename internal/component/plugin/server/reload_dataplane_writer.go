@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -434,16 +433,15 @@ func (s *Server) collectNonFIBRemovedProcesses(pm *process.ProcessManager, remov
 		if registry.ProgramsFIB(pluginName) {
 			continue
 		}
-		key := reloadKey(pluginName)
-		if s.hasConfiguredPlugin(key) {
+		if s.hasConfiguredPlugin(pluginName) {
 			continue
 		}
-		proc := pm.Get(key)
+		proc := pm.Get(reloadKey(pluginName))
 		if proc != nil {
 			if proc.RegistrationName() != pluginName {
 				continue
 			}
-		} else if pm.RegistrationOf(key) != pluginName {
+		} else if pm.RegistrationOf(reloadKey(pluginName)) != pluginName {
 			continue
 		}
 		if rootRemovalStopsOwner(roots, removedSet, tree) {
@@ -481,18 +479,17 @@ func (s *Server) collectNonFIBAddedPlugins(
 		if registry.ProgramsFIB(pluginName) {
 			continue
 		}
-		key := reloadKey(pluginName)
-		if s.isPluginLoaded(key) {
+		if s.isPluginLoaded(pluginName) {
 			continue
 		}
-		if s.hasConfiguredPlugin(key) {
+		if s.hasConfiguredPlugin(pluginName) {
 			// A configured endpoint that is down has no instance to
 			// duplicate, so the section it owns starts it.
-			if _, down := s.configuredDownEndpoint(pm, key); !down {
+			if _, down := s.configuredDownEndpoint(pm, pluginName); !down {
 				continue
 			}
 		}
-		if pm != nil && pm.Get(key) != nil {
+		if pm != nil && pm.Get(reloadKey(pluginName)) != nil {
 			continue
 		}
 		seen[pluginName] = true
@@ -654,19 +651,18 @@ func (s *Server) selectReloadAutoLoadWithReasons(
 			}
 			continue
 		}
-		key := reloadKey(name)
-		if s.isPluginLoaded(key) {
+		if s.isPluginLoaded(name) {
 			continue
 		}
-		if s.hasConfiguredPlugin(key) {
+		if s.hasConfiguredPlugin(name) {
 			// A configured endpoint that is down starts from its own entry
 			// (configuredDownEndpoint); a running one is never duplicated.
-			if cfg, down := s.configuredDownEndpoint(pm, key); down {
+			if cfg, down := s.configuredDownEndpoint(pm, name); down {
 				entries = append(entries, AutoLoadedEndpoint{Config: cfg, Reason: reasons[name]})
 			}
 			continue
 		}
-		if pm != nil && pm.Get(key) != nil {
+		if pm != nil && pm.Get(reloadKey(name)) != nil {
 			continue
 		}
 		entries = append(entries, AutoLoadedEndpoint{
@@ -794,20 +790,20 @@ func (s *Server) autoLoadForReload(
 // adding an ordering edge from every NeedsDataPlane producer to every
 // ProgramsFIB writer in selected so that reversing the topological tiers
 // always stops producers before the FIB writer (AC-16).
-func stopOrderGraph(selected []plugin.PluginConfig) map[instancekey.Key][]instancekey.Key {
+func stopOrderGraph(selected []plugin.PluginConfig) map[string][]string {
 	graph := selectedPluginGraph(selected)
-	var producers []instancekey.Key
-	var writers []instancekey.Key
+	var producers []string
+	var writers []string
 	for _, cfg := range selected {
 		reg := registryRow(cfg)
 		if reg == nil {
 			continue
 		}
 		if reg.NeedsDataPlane {
-			producers = append(producers, plugin.ConfigKey(&cfg))
+			producers = append(producers, cfg.Name)
 		}
 		if reg.ProgramsFIB {
-			writers = append(writers, plugin.ConfigKey(&cfg))
+			writers = append(writers, cfg.Name)
 		}
 	}
 	if len(producers) == 0 {

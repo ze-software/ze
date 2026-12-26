@@ -21,7 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -408,15 +407,15 @@ func TestOptionalOnlyStartupsIsBootOnly(t *testing.T) {
 
 	boot := configureConfig{initialBoot: true}
 	got := s.optionalOnlyStartups(phase, boot)
-	assert.Equal(t, map[instancekey.Key]bool{keytest.Default(optProvider): true, keytest.Default(optProviderUser): true}, got)
+	assert.Equal(t, map[string]bool{optProvider: true, optProviderUser: true}, got)
 
 	tree := map[string]any{}
 	assert.Nil(t, s.optionalOnlyStartups(phase, configureConfig{tree: tree}), "a reload keeps every plugin required")
 	assert.Nil(t, s.optionalOnlyStartups(phase, configureConfig{tree: tree, recovering: true}), "a recovery keeps every plugin required")
 
-	s.clearAutoLoadReason(keytest.Default(optProvider))
+	s.clearAutoLoadReason(optProvider)
 	got = s.optionalOnlyStartups(phase, boot)
-	assert.Equal(t, map[instancekey.Key]bool{keytest.Default(optProviderUser): true}, got,
+	assert.Equal(t, map[string]bool{optProviderUser: true}, got,
 		"a plugin whose reason is not recorded is required; its dependent stays optional")
 }
 

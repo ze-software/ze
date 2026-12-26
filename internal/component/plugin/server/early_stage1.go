@@ -14,7 +14,6 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -52,12 +51,11 @@ type EarlyDeclaration struct {
 // server exists. The plugin manager implements it.
 type DeclaredSpawner interface {
 	// StartDeclared forks each config and answers the error of each one that
-	// did not start, by its key (plugin.ConfigKey). environment holds the
-	// settings of the config's `environment` block, for the environment of each
-	// fork alone.
-	StartDeclared(ctx context.Context, configs []plugin.PluginConfig, environment []string) (map[instancekey.Key]error, error)
-	// FailDeclared stops the held plugin of key and keeps cause as the reason.
-	FailDeclared(ctx context.Context, key instancekey.Key, cause error)
+	// did not start, by name. environment holds the settings of the config's
+	// `environment` block, for the environment of each fork alone.
+	StartDeclared(ctx context.Context, configs []plugin.PluginConfig, environment []string) (map[string]error, error)
+	// FailDeclared stops a held plugin and keeps cause as the reason.
+	FailDeclared(ctx context.Context, name string, cause error)
 	// GetProcessManager answers the *process.ProcessManager holding them.
 	GetProcessManager() any
 }
@@ -121,12 +119,11 @@ func HoldDeclaredPlugins(ctx context.Context, spawner DeclaredSpawner, configs [
 	for i := range configs {
 		cfg := configs[i]
 		declarations[i].Plugin = cfg.Name
-		key := plugin.ConfigKey(&cfg)
-		if failure := failures[key]; failure != nil {
+		if failure := failures[cfg.Name]; failure != nil {
 			declarations[i].Err = notStartedRefusal(cfg, failure)
 			continue
 		}
-		proc := pm.Get(key)
+		proc := pm.Get(plugin.ConfigKey(&cfg))
 		if proc == nil {
 			panic("BUG: declared plugin " + cfg.Name + " started and is not in the process manager")
 		}
@@ -134,7 +131,7 @@ func HoldDeclaredPlugins(ctx context.Context, spawner DeclaredSpawner, configs [
 		if readErr != nil {
 			declarations[i].Err = readErr
 			if !held {
-				spawner.FailDeclared(ctx, key, readErr)
+				spawner.FailDeclared(ctx, cfg.Name, readErr)
 			}
 			continue
 		}

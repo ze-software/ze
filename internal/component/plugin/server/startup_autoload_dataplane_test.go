@@ -20,7 +20,6 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -39,7 +38,7 @@ func autoLoadNames(t *testing.T, configuredPaths []string, dataPlane string) []s
 			DataPlane:       dataPlane,
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[instancekey.Key]bool),
+		loadedPlugins: make(map[string]bool),
 	}
 
 	got, err := s.getConfigPathPlugins()
@@ -121,7 +120,7 @@ func TestNoWriterForTheSelectedDataPlaneLoadsNoFIBPlugin(t *testing.T) {
 			DataPlane:       "p4-runtime",
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[instancekey.Key]bool),
+		loadedPlugins: make(map[string]bool),
 	}
 	got, err := s.getConfigPathPlugins()
 	require.Error(t, err)
@@ -239,7 +238,7 @@ func newReloadWriterTestServer(
 			HasCandidateSelection: true,
 		},
 		registry:            plugin.NewPluginRegistry(),
-		loadedPlugins:       make(map[instancekey.Key]bool),
+		loadedPlugins:       make(map[string]bool),
 		runningSelection:    slices.Clone(runningSelection),
 		hasRunningSelection: true,
 	}
@@ -485,11 +484,11 @@ func TestReloadStopsWriterWhenLastProducerRemoved(t *testing.T) {
 	assert.True(t, stops[f.producerA], "removed producer must be stopped")
 	assert.True(t, stops[f.writerA], "engine-added writer must be stopped when no producer remains")
 
-	tiers, err := pluginTiers(stopOrderGraph([]plugin.PluginConfig{producerCfg, writerCfg}))
+	tiers, err := registry.TopologicalGraphTiers(stopOrderGraph([]plugin.PluginConfig{producerCfg, writerCfg}))
 	require.NoError(t, err)
 	var stopOrder []string
 	for _, tier := range slices.Backward(tiers) {
-		stopOrder = append(stopOrder, keyNames(tier)...)
+		stopOrder = append(stopOrder, tier...)
 	}
 	prodIdx := slices.Index(stopOrder, f.producerA)
 	writerIdx := slices.Index(stopOrder, f.writerA)

@@ -14,7 +14,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 )
 
@@ -59,7 +58,7 @@ func TestInstanceRedistributeLoadsOrchestrator(t *testing.T) {
 					ConfigNeedHolds: config.ConfigNeedHolds(treeMap), ConfiguredPaths: config.CollectContainerPaths(tree),
 					DataPlane: ConfigDataPlane(treeMap),
 				},
-				registry: plugin.NewPluginRegistry(), loadedPlugins: make(map[instancekey.Key]bool),
+				registry: plugin.NewPluginRegistry(), loadedPlugins: make(map[string]bool),
 			}
 			started, err := s.getConfigPathPlugins()
 			require.NoError(t, err)

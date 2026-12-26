@@ -17,45 +17,38 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // optionalLeftOut is a boot plugin ze left out of its start (dropOptionalStartup):
-// its instance and process label, the registration it runs, the plugin whose
-// edge loaded it (or words saying the record of it is gone), and why it did not
-// start.
+// its process label, the plugin whose edge loaded it (or words saying the
+// record of it is gone), and why it did not start.
 type optionalLeftOut struct {
-	key          instancekey.Key
+	name         string
 	registration string
 	loadedBy     string
 	cause        error
 }
 
-// registrationKey is the registration left runs, in the instance left was in.
-func (left *optionalLeftOut) registrationKey() instancekey.Key {
-	return plugin.KeyIn(left.key.Scope(), left.registration)
-}
-
-// leftOutRegistrations answers the registrations, each in its instance, of the
-// plugins earlier boot phases left out, so a later boot phase never selects one
-// of them again (resolveAutoLoadWithReasons: its loaded mark is gone, and a
-// second start would add an API share the ledger already settled), and never
-// starts an optional-only plugin whose hard dependency one of them was. A
-// required plugin of a later phase never reaches one: requiredRoots counts
-// every phase's roots, so only an optional edge does.
-func (s *Server) leftOutRegistrations() map[instancekey.Key]bool {
-	dropped := make(map[instancekey.Key]bool, len(s.optionalLeftOut))
-	for i := range s.optionalLeftOut {
-		dropped[s.optionalLeftOut[i].registrationKey()] = true
+// leftOutRegistrations answers the registration names of the plugins earlier
+// boot phases left out, so a later boot phase never selects one of them again
+// (resolveAutoLoadWithReasons: its loaded mark is gone, and a second start
+// would add an API share the ledger already settled), and never starts an
+// optional-only plugin whose hard dependency one of them was. A required
+// plugin of a later phase never reaches one: requiredRoots counts every
+// phase's roots, so only an optional edge does.
+func (s *Server) leftOutRegistrations() map[string]bool {
+	dropped := make(map[string]bool, len(s.optionalLeftOut))
+	for _, left := range s.optionalLeftOut {
+		dropped[left.registration] = true
 	}
 	return dropped
 }
 
-// optionalOnlyStartups answers the keys of the boot phase's plugins that run
-// only because an optional dependency edge pulled them, directly or as a hard
-// dependency of such a plugin. Ze starts without such a plugin when it fails:
-// its owner declared it can run without it
+// optionalOnlyStartups answers the process labels of the boot phase's plugins
+// that run only because an optional dependency edge pulled them, directly or
+// as a hard dependency of such a plugin. Ze starts without such a plugin when
+// it fails: its owner declared it can run without it
 // (registry.Registration.OptionalDependencies), and the operator wrote nothing
 // that names it (plan/records/ruling-optional-plugin-boot-failure.md).
 //
@@ -64,14 +57,12 @@ func (s *Server) leftOutRegistrations() map[instancekey.Key]bool {
 // whole startup tier"): every root requiredRoots answers, and what a required
 // plugin reaches through a hard dependency or through a single provider need
 // the config holds. An external program has no registration and is required.
-// Each instance is judged alone, from the plugins that run in it. A plugin
-// whose key states no instance is required.
 //
 // It answers nil outside the boot phases, which selected.initialBoot alone
 // declares (runPluginPhase sets it; a reload's auto-load and a recovery
 // leave it false): a reload whose config cannot be served stays refused as a
 // whole, and a recovery restores what ran.
-func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected configureConfig) map[instancekey.Key]bool {
+func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected configureConfig) map[string]bool {
 	if !selected.initialBoot {
 		return nil
 	}
@@ -79,8 +70,8 @@ func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected co
 		return nil
 	}
 
-	required := make(map[instancekey.Scope]map[string]bool)
-	optional := make(map[instancekey.Key]bool)
+	required := requiredClosure(s.requiredRoots(plugins), s.config.ConfigNeedHolds)
+	optional := make(map[string]bool)
 	for _, cfg := range plugins {
 		if !cfg.IsCompiled() {
 			continue
@@ -89,26 +80,17 @@ func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected co
 		if !registry.Has(id) {
 			continue
 		}
-		key := plugin.ConfigKey(&cfg)
-		if key.Validate() != nil {
+		if required[id] {
 			continue
 		}
-		inScope, computed := required[key.Scope()]
-		if !computed {
-			inScope = requiredClosure(s.requiredRoots(key.Scope(), plugins), s.config.ConfigNeedHolds)
-			required[key.Scope()] = inScope
-		}
-		if inScope[id] {
-			continue
-		}
-		optional[key] = true
+		optional[cfg.Name] = true
 	}
 	return optional
 }
 
 // requiredRoots answers the registration names the boot config requires by
-// itself in the network instance scope, in this phase or another, read from
-// what boot recorded rather than inferred again from the config:
+// itself, in this phase or another, read from what boot recorded rather than
+// inferred again from the config:
 //
 //   - every endpoint the operator wrote (a `bus` block or `--plugin`), the one
 //     fact plugin.PluginConfig.Implied holds;
@@ -122,19 +104,12 @@ func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected co
 //     required, never fewer;
 //   - every plugin of plugins whose reason boot did not record.
 //
-// A recorded reason counts in the instance of its plugin alone. The families
-// hold no instance, so each instance gets them all. That too keeps more plugins
-// required, never fewer.
-//
 // refuse-by-default: guards optionalOnlyStartups -- a plugin ze cannot say an
 // optional edge alone loads is required, so its failure still fails the start.
-func (s *Server) requiredRoots(scope instancekey.Scope, plugins []plugin.PluginConfig) []string {
+func (s *Server) requiredRoots(plugins []plugin.PluginConfig) []string {
 	var roots []string
 	for _, p := range s.config.Plugins {
 		if p.Implied {
-			continue
-		}
-		if plugin.ConfigKey(&p).Scope() != scope {
 			continue
 		}
 		roots = append(roots, p.Name)
@@ -142,15 +117,11 @@ func (s *Server) requiredRoots(scope instancekey.Scope, plugins []plugin.PluginC
 			roots = append(roots, id)
 		}
 	}
-	roots = append(roots, s.configReasonNames(scope)...)
+	roots = append(roots, s.configReasonNames()...)
 	families, _ := s.unclaimedFamilyPluginsWithReasons()
 	roots = append(roots, families...)
 	for _, cfg := range plugins {
-		key := plugin.ConfigKey(&cfg)
-		if key.Scope() != scope {
-			continue
-		}
-		if _, recorded := s.AutoLoadReasonFor(key); recorded {
+		if _, recorded := s.AutoLoadReasonFor(cfg.Name); recorded {
 			continue
 		}
 		roots = append(roots, startupRegistrationNameFor(cfg))
@@ -197,9 +168,9 @@ func requiredClosure(roots []string, needHolds registry.NeedHolds) map[string]bo
 
 // splitOptionalStartups answers the tier's required processes and its
 // optional-only ones (optionalOnlyStartups), each in tier order.
-func splitOptionalStartups(procs []*process.Process, optionalOnly map[instancekey.Key]bool) (required, optional []*process.Process) {
+func splitOptionalStartups(procs []*process.Process, optionalOnly map[string]bool) (required, optional []*process.Process) {
 	for _, proc := range procs {
-		if optionalOnly[proc.Key()] {
+		if optionalOnly[proc.Name()] {
 			optional = append(optional, proc)
 			continue
 		}
@@ -209,9 +180,8 @@ func splitOptionalStartups(procs []*process.Process, optionalOnly map[instanceke
 }
 
 // droppedHardDependency answers the first hard dependency of proc that the
-// phase left out where it serves the instance of proc (servingKey; dropped holds
-// registration keys), or "" when none.
-func droppedHardDependency(proc *process.Process, dropped map[instancekey.Key]bool) string {
+// phase left out (dropped holds registration names), or "" when none.
+func droppedHardDependency(proc *process.Process, dropped map[string]bool) string {
 	cfg := proc.Config()
 	if !cfg.IsCompiled() {
 		return ""
@@ -222,16 +192,11 @@ func droppedHardDependency(proc *process.Process, dropped map[instancekey.Key]bo
 		return ""
 	}
 	for _, dep := range deps.Dependencies {
-		if dropped[servingKey(proc.Key().Scope(), dep, runsPerInstance)] {
+		if dropped[dep] {
 			return dep
 		}
 	}
 	return ""
-}
-
-// startupRegistrationKey is startupRegistrationName in the instance of proc.
-func startupRegistrationKey(proc *process.Process) instancekey.Key {
-	return plugin.KeyIn(proc.Key().Scope(), startupRegistrationName(proc))
 }
 
 // startupRegistrationName is the compiled registration proc runs, the name a
@@ -276,12 +241,12 @@ func startupRegistrationNameFor(cfg plugin.PluginConfig) string {
 // required plugin, and a rejected reload holds it down again
 // (holdDownOnReject).
 func (s *Server) dropOptionalStartup(ctx context.Context, pm *process.ProcessManager, proc *process.Process, cause error) error {
-	loadedBy, known := s.optionalLoader(proc.Key())
+	loadedBy, known := s.optionalLoader(proc.Name())
 	if !known {
 		loadedBy = "another plugin"
 	}
 	// Read before the rollback, which clears it with the loaded mark.
-	reason, recorded := s.AutoLoadReasonFor(proc.Key())
+	reason, recorded := s.AutoLoadReasonFor(proc.Name())
 	logger().Error("plugin startup failed", "plugin", proc.Name(), "stage", proc.Stage(), "loaded-by", loadedBy,
 		"error", cause, "code", diagnostic.CodeDoctorPluginStopped)
 	candidateReload := s.unconfigureFailedReloadStart(proc)
@@ -302,10 +267,10 @@ func (s *Server) dropOptionalStartup(ctx context.Context, pm *process.ProcessMan
 	if recorded {
 		s.recordAutoLoadReasons([]AutoLoadedEndpoint{{Config: proc.Config(), Reason: reason}})
 	}
-	s.takeBackAPIShares([]instancekey.Key{proc.Key()})
+	s.takeBackAPIShares([]string{proc.Name()})
 	s.stopDaemonOnStartupFailure(ctx, proc, cause)
 	s.optionalLeftOut = append(s.optionalLeftOut, optionalLeftOut{
-		key: proc.Key(), registration: startupRegistrationName(proc), loadedBy: loadedBy, cause: cause,
+		name: proc.Name(), registration: startupRegistrationName(proc), loadedBy: loadedBy, cause: cause,
 	})
 	if errors.Is(cause, registry.ErrLoadedChainRefused) {
 		s.refuseStartupOnLoadedChain(cause)
@@ -325,14 +290,14 @@ func (s *Server) dropOrphanedOptionalStartups(
 	ctx context.Context,
 	pm *process.ProcessManager,
 	procs []*process.Process,
-	optionalOnly map[instancekey.Key]bool,
-	dropped map[instancekey.Key]bool,
+	optionalOnly map[string]bool,
+	dropped map[string]bool,
 ) error {
 	var phaseErr error
 	for range procs {
 		progress := false
 		for _, proc := range procs {
-			if !optionalOnly[proc.Key()] {
+			if !optionalOnly[proc.Name()] {
 				continue
 			}
 			if pm.Get(proc.Key()) != proc {
@@ -344,7 +309,7 @@ func (s *Server) dropOrphanedOptionalStartups(
 			}
 			cause := fmt.Errorf("plugin %s stopped: the plugin it depends on, %s, did not start", proc.Name(), dep)
 			phaseErr = errors.Join(phaseErr, s.dropOptionalStartup(ctx, pm, proc, cause))
-			dropped[startupRegistrationKey(proc)] = true
+			dropped[startupRegistrationName(proc)] = true
 			progress = true
 		}
 		if !progress {
@@ -354,13 +319,13 @@ func (s *Server) dropOrphanedOptionalStartups(
 	return phaseErr
 }
 
-// optionalLoader answers the plugin whose edge loaded the plugin key, as boot
-// recorded it, the name `| implied` shows. An optional-only plugin always has
-// one: a plugin with no recorded dependency reason is a required root
+// optionalLoader answers the plugin whose edge loaded name, as boot recorded
+// it, the name `| implied` shows. An optional-only plugin always has one: a
+// plugin with no recorded dependency reason is a required root
 // (requiredRoots). false means the record is gone, and the log line says so
 // in words instead of naming a plugin.
-func (s *Server) optionalLoader(key instancekey.Key) (string, bool) {
-	reason, recorded := s.AutoLoadReasonFor(key)
+func (s *Server) optionalLoader(name string) (string, bool) {
+	reason, recorded := s.AutoLoadReasonFor(name)
 	if !recorded {
 		return "", false
 	}
@@ -392,46 +357,43 @@ func (s *Server) reportOptionalStartupsLeftOut() {
 		return
 	}
 	pm := s.procManager.Load()
-	for i := range s.optionalLeftOut {
-		left := &s.optionalLeftOut[i]
-		if pm != nil && pm.Get(left.key) != nil {
+	for _, left := range s.optionalLeftOut {
+		// The default instance, until the loaded set is by pair (spec-vrf-4e-1, Phase 4).
+		if pm != nil && pm.Get(plugin.DefaultKey(left.name)) != nil {
 			continue
 		}
-		name := left.key.Name()
 		loader := s.rootLoader(left)
 		var tb textbuf.Buffer
-		tb.Str("ze started without plugin ").Str(name).Str(", which did not start: only ").Str(loader).
+		tb.Str("ze started without plugin ").Str(left.name).Str(", which did not start: only ").Str(loader).
 			Str(" loads it, as an optional dependency, so ").Str(loader).Str(" runs without it. ").
-			Str("Correct the failure the error names, then run: ze request plugin restart ").Str(name)
-		logger().Warn(tb.String(), "plugin", name, "loaded-by", loader, "error", left.cause,
+			Str("Correct the failure the error names, then run: ze request plugin restart ").Str(left.name)
+		logger().Warn(tb.String(), "plugin", left.name, "loaded-by", loader, "error", left.cause,
 			"code", diagnostic.CodeDoctorPluginStopped)
 	}
 }
 
 // rootLoader answers the plugin that runs without left: the plugin whose edge
-// loaded it or, when boot left that plugin out too in the instance of left (a
-// hard dependency of an optional-only plugin, as interface is of connected),
-// the plugin that loaded that one, up to the first loader boot did not leave
-// out. Bounded by the plugins left out: each step moves to another one, and a
-// cycle ends there.
-func (s *Server) rootLoader(left *optionalLeftOut) string {
-	byRegistration := make(map[instancekey.Key]string, len(s.optionalLeftOut))
-	for i := range s.optionalLeftOut {
-		other := &s.optionalLeftOut[i]
-		byRegistration[other.registrationKey()] = other.loadedBy
+// loaded it or, when boot left that plugin out too (a hard dependency of an
+// optional-only plugin, as interface is of connected), the plugin that loaded
+// that one, up to the first loader boot did not leave out. Bounded by the
+// plugins left out: each step moves to another one, and a cycle ends there.
+func (s *Server) rootLoader(left optionalLeftOut) string {
+	byRegistration := make(map[string]optionalLeftOut, len(s.optionalLeftOut))
+	for _, other := range s.optionalLeftOut {
+		byRegistration[other.registration] = other
 	}
 	loader := left.loadedBy
 	for range s.optionalLeftOut {
-		next, leftOut := byRegistration[plugin.KeyIn(left.key.Scope(), loader)]
+		next, leftOut := byRegistration[loader]
 		if !leftOut {
 			return loader
 		}
-		loader = next
+		loader = next.loadedBy
 	}
 	return loader
 }
 
-// configuredDownEndpoint answers the config entry of key when the config
+// configuredDownEndpoint answers the config entry of name when the config
 // holds it (hasConfiguredPlugin) and it is down: no process runs it and the
 // process manager holds a stop record for it. Boot leaves such an endpoint
 // out when only an optional edge of a written one added it
@@ -440,7 +402,7 @@ func (s *Server) rootLoader(left *optionalLeftOut) string {
 // guards against a second instance of a running endpoint; a down one has no
 // instance, so a reload whose config needs it starts it from this entry, as
 // it starts any plugin that is not loaded.
-func (s *Server) configuredDownEndpoint(pm *process.ProcessManager, key instancekey.Key) (plugin.PluginConfig, bool) {
+func (s *Server) configuredDownEndpoint(pm *process.ProcessManager, name string) (plugin.PluginConfig, bool) {
 	if pm == nil {
 		return plugin.PluginConfig{}, false
 	}
@@ -448,17 +410,13 @@ func (s *Server) configuredDownEndpoint(pm *process.ProcessManager, key instance
 		return plugin.PluginConfig{}, false
 	}
 	for _, p := range s.config.Plugins {
-		endpoint := plugin.ConfigKey(&p)
-		if endpoint.Scope() != key.Scope() {
+		if p.CompiledIdentity() != name && p.Name != name {
 			continue
 		}
-		if p.CompiledIdentity() != key.Name() && p.Name != key.Name() {
-			continue
-		}
-		if pm.Get(endpoint) != nil {
+		if pm.Get(plugin.ConfigKey(&p)) != nil {
 			return plugin.PluginConfig{}, false
 		}
-		if _, down := pm.StopOf(endpoint); !down {
+		if _, down := pm.StopOf(plugin.ConfigKey(&p)); !down {
 			return plugin.PluginConfig{}, false
 		}
 		return p, true
@@ -503,12 +461,11 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 	}
 	held := make(map[string]*heldDownPlugin)
 	for _, cfg := range plugins {
-		key := plugin.ConfigKey(&cfg)
-		snapshot, down := pm.HeldDownOf(key)
+		snapshot, down := pm.HeldDownOf(plugin.ConfigKey(&cfg))
 		if !down {
 			continue
 		}
-		reason, recorded := s.AutoLoadReasonFor(key)
+		reason, recorded := s.AutoLoadReasonFor(cfg.Name)
 		held[cfg.Name] = &heldDownPlugin{held: snapshot, reason: reason, reasonRecorded: recorded, started: started}
 	}
 	if len(held) == 0 {
@@ -564,12 +521,11 @@ func (s *Server) restoreHeldDown(scope *reloadAcceptance, accepted bool) {
 		if !entry.started {
 			continue
 		}
-		key := reloadKey(name)
-		if proc := pm.Get(key); proc != nil {
+		if proc := pm.Get(reloadKey(name)); proc != nil {
 			s.rollbackReplacement(proc)
 		}
 		pm.RestoreStopped(&entry.held)
-		s.clearAutoLoadReason(key)
+		s.clearAutoLoadReason(name)
 		if entry.reasonRecorded {
 			s.recordAutoLoadReasons([]AutoLoadedEndpoint{{Config: plugin.PluginConfig{Name: name}, Reason: entry.reason}})
 		}

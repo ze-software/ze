@@ -11,7 +11,6 @@ import (
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 // TestMissingDataPlaneWriterNamesDeclaredBuildGate proves an absent VPP writer
@@ -39,7 +38,7 @@ func TestMissingDataPlaneWriterNamesDeclaredBuildGate(t *testing.T) {
 			DataPlane:       "vpp",
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[instancekey.Key]bool),
+		loadedPlugins: make(map[string]bool),
 	}
 	got, err := s.getConfigPathPlugins()
 	var missing *registry.MissingDependencyError

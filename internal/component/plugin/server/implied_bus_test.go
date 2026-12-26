@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/events"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/instancekey/keytest"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -481,7 +480,7 @@ func TestAutoLoadReasonsTypedAndTokenLoadersDeleted(t *testing.T) {
 			DataPlane:          "test-dp",
 			ConfigNeedHolds:    config.ConfigNeedHolds(treeMap),
 		},
-		loadedPlugins: make(map[instancekey.Key]bool),
+		loadedPlugins: make(map[string]bool),
 	}
 
 	pathPlugins, err := s.getConfigPathPlugins()
@@ -510,8 +509,8 @@ func TestAutoLoadReasonsTypedAndTokenLoadersDeleted(t *testing.T) {
 	assert.NotContains(t, byName, absentSender, "token auto-loading must remain deleted (Q-11(c))")
 
 	// Clearing on removal removes the tracked auto-load reason.
-	s.unmarkPluginLoaded(keytest.Default(familyPlugin))
-	_, stillTracked := s.AutoLoadReasonFor(keytest.Default(familyPlugin))
+	s.unmarkPluginLoaded(familyPlugin)
+	_, stillTracked := s.AutoLoadReasonFor(familyPlugin)
 	assert.False(t, stillTracked)
 
 	// 2. Offline EvaluateImpliedEndpoints mirrors config-path, dependency,

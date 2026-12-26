@@ -16,7 +16,6 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -39,7 +38,7 @@ const (
 
 type serverAutoLoadStore struct {
 	mu      sync.RWMutex
-	reasons map[instancekey.Key]AutoLoadReason
+	reasons map[string]AutoLoadReason
 }
 
 var (
@@ -67,7 +66,7 @@ func (s *Server) autoLoadStore(create bool) *serverAutoLoadStore {
 		return nil
 	}
 	store := &serverAutoLoadStore{
-		reasons: make(map[instancekey.Key]AutoLoadReason),
+		reasons: make(map[string]AutoLoadReason),
 	}
 	autoLoadStores[wp] = store
 	runtime.AddCleanup(s, cleanupServerAutoLoadStore, wp)
@@ -75,7 +74,7 @@ func (s *Server) autoLoadStore(create bool) *serverAutoLoadStore {
 }
 
 // recordAutoLoadReasons stores the typed auto-load reason for each selected
-// internal endpoint on s, in its network instance. Safe for concurrent use.
+// internal endpoint on s. Safe for concurrent use.
 func (s *Server) recordAutoLoadReasons(entries []AutoLoadedEndpoint) {
 	if s == nil {
 		return
@@ -86,22 +85,25 @@ func (s *Server) recordAutoLoadReasons(entries []AutoLoadedEndpoint) {
 	store := s.autoLoadStore(true)
 	store.mu.Lock()
 	for i := range entries {
-		key := plugin.ConfigKey(&entries[i].Config)
-		if key.Validate() != nil {
+		name := entries[i].Config.Name
+		if name == "" {
 			continue
 		}
 		if entries[i].Reason.Kind == "" {
 			continue
 		}
-		store.reasons[key] = entries[i].Reason
+		store.reasons[name] = entries[i].Reason
 	}
 	store.mu.Unlock()
 }
 
-// clearAutoLoadReason removes any recorded auto-load reason of the plugin key
-// when it is unloaded or stopped. Safe for concurrent use.
-func (s *Server) clearAutoLoadReason(key instancekey.Key) {
+// clearAutoLoadReason removes any recorded auto-load reason for name when the
+// endpoint is unloaded or stopped. Safe for concurrent use.
+func (s *Server) clearAutoLoadReason(name string) {
 	if s == nil {
+		return
+	}
+	if name == "" {
 		return
 	}
 	store := s.autoLoadStore(false)
@@ -109,14 +111,17 @@ func (s *Server) clearAutoLoadReason(key instancekey.Key) {
 		return
 	}
 	store.mu.Lock()
-	delete(store.reasons, key)
+	delete(store.reasons, name)
 	store.mu.Unlock()
 }
 
-// AutoLoadReasonFor returns the recorded typed AutoLoadReason of the plugin key
-// on s. A key that states no instance has none. Safe for concurrent use.
-func (s *Server) AutoLoadReasonFor(key instancekey.Key) (AutoLoadReason, bool) {
+// AutoLoadReasonFor returns the recorded typed AutoLoadReason for name on s.
+// Safe for concurrent use.
+func (s *Server) AutoLoadReasonFor(name string) (AutoLoadReason, bool) {
 	if s == nil {
+		return AutoLoadReason{}, false
+	}
+	if name == "" {
 		return AutoLoadReason{}, false
 	}
 	store := s.autoLoadStore(false)
@@ -124,16 +129,16 @@ func (s *Server) AutoLoadReasonFor(key instancekey.Key) (AutoLoadReason, bool) {
 		return AutoLoadReason{}, false
 	}
 	store.mu.RLock()
-	reason, ok := store.reasons[key]
+	reason, ok := store.reasons[name]
 	store.mu.RUnlock()
 	return reason, ok
 }
 
-// configReasonNames answers, sorted, every endpoint recorded on s in the
-// network instance scope for a reason the config states by itself (a config
-// section, a family, a held ConfigNeed, a data-plane writer), leaving out the
-// ones recorded only as a dependency of another plugin. Safe for concurrent use.
-func (s *Server) configReasonNames(scope instancekey.Scope) []string {
+// configReasonNames answers, sorted, every endpoint recorded on s for a
+// reason the config states by itself (a config section, a family, a held
+// ConfigNeed, a data-plane writer), leaving out the ones recorded only as a
+// dependency of another plugin. Safe for concurrent use.
+func (s *Server) configReasonNames() []string {
 	store := s.autoLoadStore(false)
 	if store == nil {
 		return nil
@@ -141,14 +146,11 @@ func (s *Server) configReasonNames(scope instancekey.Scope) []string {
 	store.mu.RLock()
 	defer store.mu.RUnlock()
 	var names []string
-	for key, reason := range store.reasons {
-		if key.Scope() != scope {
-			continue
-		}
+	for name, reason := range store.reasons {
 		if reason.Kind == AutoLoadReasonDependency {
 			continue
 		}
-		names = append(names, key.Name())
+		names = append(names, name)
 	}
 	slices.Sort(names)
 	return names
@@ -169,17 +171,19 @@ func (s *Server) AutoLoadedEndpoints() []config.ImpliedEndpoint {
 		return nil
 	}
 	store.mu.RLock()
-	keys := slices.SortedFunc(maps.Keys(store.reasons), instancekey.Key.Compare)
-	snapshot := maps.Clone(store.reasons)
+	names := slices.Sorted(maps.Keys(store.reasons))
+	snapshot := make(map[string]AutoLoadReason, len(names))
+	for _, name := range names {
+		snapshot[name] = store.reasons[name]
+	}
 	store.mu.RUnlock()
 
-	out := make([]config.ImpliedEndpoint, 0, len(keys))
-	for _, key := range keys {
-		name := key.Name()
+	out := make([]config.ImpliedEndpoint, 0, len(names))
+	for _, name := range names {
 		if s.hasWrittenPlugin(name) {
 			continue
 		}
-		reason := snapshot[key]
+		reason := snapshot[name]
 		out = append(out, config.ImpliedEndpoint{
 			Name:           name,
 			CompiledPlugin: name,

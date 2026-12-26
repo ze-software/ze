@@ -31,7 +31,6 @@ import (
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/ipc"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -153,10 +152,8 @@ type Server struct {
 	releaseRuntimeSeams []func()    // Owned runtime lookups; Stop MUST release them. Guarded by lifecycleMu.
 	stopping            atomic.Bool // Full teardown only; a drain still records real plugin exits.
 
-	// loadedPlugins tracks all plugins loaded across startup phases. The name in
-	// a key is the registration identity (plugin.PluginConfig.CompiledIdentity).
-	loadedPlugins   map[instancekey.Key]bool
-	loadedPluginsMu sync.Mutex // protects loadedPlugins
+	loadedPlugins   map[string]bool // tracks all plugins loaded across startup phases
+	loadedPluginsMu sync.Mutex      // protects loadedPlugins
 
 	// runningSelection holds the candidate plugin selection of the config this
 	// server currently runs, initialized from ServerConfig.CandidateSelection
@@ -166,10 +163,10 @@ type Server struct {
 	hasRunningSelection bool
 
 	// advertisedClaims records every exclusive-role token the engine told a
-	// plugin was claimed (Stage-2 configure), in its network instance, mapped to
-	// the claimants it was derived from. Read back in signalStartupComplete to
-	// prove each claimant actually reached Running -- see startup_claims.go.
-	advertisedClaims   map[claimIn]map[instancekey.Key]bool
+	// plugin was claimed (Stage-2 configure), mapped to the claimants it was
+	// derived from. Read back in signalStartupComplete to prove each claimant
+	// actually reached Running -- see startup_claims.go.
+	advertisedClaims   map[string]map[string]bool
 	advertisedClaimsMu sync.Mutex
 
 	// busDeclaredSends records each live plugin's Stage 1 Sends declarations
@@ -212,10 +209,10 @@ type Server struct {
 	// boot phases read it, and a phase after boot reads it once startupDone
 	// has closed.
 	optionalLeftOut []optionalLeftOut
-	// bootRouting holds, by network instance and plugin name, the boot plugins
-	// that wait for their routing activation (routing_activate.go). Only the boot
-	// startup goroutine uses it, and the boot pass empties it.
-	bootRouting map[instancekey.Key]bootRoutingPlugin
+	// bootRouting holds, by plugin name, the boot plugins that wait for their
+	// routing activation (routing_activate.go). Only the boot startup goroutine
+	// uses it, and the boot pass empties it.
+	bootRouting map[string]bootRoutingPlugin
 
 	configLoader          ConfigLoader                        // Loads new config tree for ReloadFromDisk
 	fullReload            FullReloadFunc                      // Runs hub-level reload for daemon-reload RPC
@@ -466,7 +463,7 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 		eventRing:         NewEventRing(defaultEventRingCapacity),
 		startupDone:       make(chan struct{}),
 		shutdownRequested: make(chan struct{}),
-		loadedPlugins:     make(map[instancekey.Key]bool),
+		loadedPlugins:     make(map[string]bool),
 		runtimeFamilies:   make(map[string][]family.FamilyRegistration),
 		clk:               clock.RealClock{},
 		routingStagger:    transaction.DefaultRoutingStagger,
@@ -600,29 +597,25 @@ func (s *Server) runningSelectionOrBoot() []plugin.PluginConfig {
 	return slices.Clone(s.config.Plugins)
 }
 
-// hasConfiguredPlugin reports whether the config already holds, in the network
-// instance of key, an endpoint whose compiled registration identity or endpoint
-// name matches the name of key: one the operator wrote, or one dependency
-// resolution added for it (plugin.PluginConfig.Implied; hasWrittenPlugin tells
-// the two apart). A key that states no instance has no endpoint.
+// hasConfiguredPlugin reports whether the config already holds an endpoint
+// whose compiled registration identity or endpoint name matches name: one the
+// operator wrote, or one dependency resolution added for it
+// (plugin.PluginConfig.Implied; hasWrittenPlugin tells the two apart).
 // Stage-1 dependency validation and the auto-loader both ask it before they
 // start a plugin, so a false answer for a configured plugin would launch a
-// duplicate process.
-func (s *Server) hasConfiguredPlugin(key instancekey.Key) bool {
-	if key.Validate() != nil {
+// duplicate instance.
+func (s *Server) hasConfiguredPlugin(name string) bool {
+	if name == "" {
 		return false
 	}
 	if s.config == nil {
 		return false
 	}
 	for _, p := range s.config.Plugins {
-		if plugin.ConfigKey(&p).Scope() != key.Scope() {
-			continue
-		}
-		if p.CompiledIdentity() == key.Name() {
+		if p.CompiledIdentity() == name {
 			return true
 		}
-		if p.Name == key.Name() {
+		if p.Name == name {
 			return true
 		}
 	}
@@ -630,62 +623,60 @@ func (s *Server) hasConfiguredPlugin(key instancekey.Key) bool {
 }
 
 // markPluginLoaded records that a plugin was loaded in a startup phase.
-// Used to prevent re-loading across phases. A key that states no instance marks
-// nothing.
-func (s *Server) markPluginLoaded(key instancekey.Key) {
-	if key.Validate() != nil {
+// Used to prevent re-loading across phases.
+func (s *Server) markPluginLoaded(name string) {
+	if name == "" {
 		return
 	}
 	s.loadedPluginsMu.Lock()
-	s.loadedPlugins[key] = true
+	s.loadedPlugins[name] = true
 	s.loadedPluginsMu.Unlock()
 }
 
 // markPluginConfigLoaded records a compiled plugin's registration identity as
-// loaded in the network instance of cfg. A foreign external program carries no
-// compiled identity and is never recorded as a compiled plugin.
+// loaded. A foreign external program carries no compiled identity and is never
+// recorded as a compiled plugin.
 func (s *Server) markPluginConfigLoaded(cfg plugin.PluginConfig) {
 	if id := cfg.CompiledIdentity(); id != "" {
-		s.markPluginLoaded(plugin.KeyIn(plugin.ConfigKey(&cfg).Scope(), id))
+		s.markPluginLoaded(id)
 	}
 }
 
 // unmarkPluginConfigLoaded clears the loaded mark for cfg's compiled
 // registration identity when no remaining running process serves that
 // registration, and clears any explicit endpoint-name mark when the endpoint
-// is no longer running. It looks in the network instance of cfg alone.
+// is no longer running.
 func (s *Server) unmarkPluginConfigLoaded(cfg plugin.PluginConfig) {
 	pm := s.procManager.Load()
-	key := plugin.ConfigKey(&cfg)
 	if id := cfg.CompiledIdentity(); id != "" {
-		if pm == nil || len(pm.BlocksIn(key.Scope(), id)) == 0 {
-			s.unmarkPluginLoaded(plugin.KeyIn(key.Scope(), id))
+		if pm == nil || len(pm.BlocksIn(plugin.ConfigKey(&cfg).Scope(), id)) == 0 {
+			s.unmarkPluginLoaded(id)
 		}
 	}
 	if cfg.Name != "" && cfg.Name != cfg.CompiledIdentity() {
-		if pm == nil || pm.Get(key) == nil {
-			s.unmarkPluginLoaded(key)
+		if pm == nil || pm.Get(plugin.ConfigKey(&cfg)) == nil {
+			s.unmarkPluginLoaded(cfg.Name)
 		}
 	}
 }
 
 // isPluginLoaded reports whether a compiled registration identity (or
 // explicitly marked plugin name) is currently running in the process manager
-// or was loaded in an earlier startup phase, in the network instance of key. An
-// aliased compiled plugin satisfies checks for its compiled registration
-// identity; a foreign external program sharing a compiled plugin's name does
-// not. A key that states no instance is not loaded.
-func (s *Server) isPluginLoaded(key instancekey.Key) bool {
-	if key.Validate() != nil {
+// or was loaded in an earlier startup phase. An aliased compiled plugin
+// satisfies checks for its compiled registration identity; a foreign external
+// program sharing a compiled plugin's name does not.
+func (s *Server) isPluginLoaded(name string) bool {
+	if name == "" {
 		return false
 	}
 	if pm := s.procManager.Load(); pm != nil {
-		if len(pm.BlocksIn(key.Scope(), key.Name())) > 0 {
+		// The loaded set names the default instance until Phase 4 holds pairs.
+		if len(pm.BlocksIn(plugin.DefaultKey(name).Scope(), name)) > 0 {
 			return true
 		}
 	}
 	s.loadedPluginsMu.Lock()
-	loaded := s.loadedPlugins[key]
+	loaded := s.loadedPlugins[name]
 	s.loadedPluginsMu.Unlock()
 	return loaded
 }
@@ -1439,7 +1430,7 @@ func (s *Server) Wait(ctx context.Context) error {
 func (s *Server) cleanup() {
 	// Stop processes
 	if pm := s.procManager.Load(); pm != nil {
-		pm.StopByTier(shutdownPluginTiers(pm))
+		pm.StopByTier(shutdownTiersByKey(pm))
 		if failure := pm.ShutdownOrderFailure(); failure != nil {
 			s.recordStop(LastStopEntry{
 				Reason: LastStopShutdownOrder, Detail: failure.Error(), Fix: failure.Fix(),
@@ -1448,7 +1439,11 @@ func (s *Server) cleanup() {
 		// An engine that missed its shutdown grace may leave what it
 		// installed behind; the next local `ze doctor` names it. That record
 		// holds names until the reports name the instance (spec-vrf-4e-1, Phase 9).
-		recordLateEngines(keyNames(pm.LateCleanups()))
+		var late []string
+		for _, key := range pm.LateCleanups() {
+			late = append(late, key.Name())
+		}
+		recordLateEngines(late)
 	}
 }
 

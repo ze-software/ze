@@ -15,7 +15,6 @@ import (
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 	"github.com/ze-software/ze/internal/core/privilege"
 )
 
@@ -210,17 +209,17 @@ func planRecoverySchedule(chain []inverseAction, recovery []plugin.PluginConfig)
 	if len(recovery) == 0 {
 		return schedule, nil
 	}
-	first := make(map[instancekey.Key]int)
-	last := make(map[instancekey.Key]int)
+	first := make(map[string]int)
+	last := make(map[string]int)
 	var retained []plugin.PluginConfig
 	originals := make([]transaction.ConfigOperation, len(chain))
 	for k, action := range chain {
-		owner := action.participant.proc.Key()
-		if _, seen := first[owner]; !seen {
-			first[owner] = k
+		name := action.participant.proc.Name()
+		if _, seen := first[name]; !seen {
+			first[name] = k
 			retained = append(retained, action.participant.proc.Config())
 		}
-		last[owner] = k
+		last[name] = k
 		originals[k] = *action.operation()
 	}
 	graph := selectedPluginGraph(recovery, retained)
@@ -228,26 +227,25 @@ func planRecoverySchedule(chain []inverseAction, recovery []plugin.PluginConfig)
 		return nil, fmt.Errorf("reload compensation cannot order the removed and retained plugins, so nothing was restored: %w: "+
 			"plugins %s each declare that they start after another of them, so no restart order exists.\n"+
 			"Restart the ze daemon so every plugin starts from the committed configuration:\n"+
-			"  %s", registry.ErrCircularDependency, strings.Join(keyNames(cycle), ", "), privilege.RestartRemedy())
+			"  %s", registry.ErrCircularDependency, strings.Join(cycle, ", "), privilege.RestartRemedy())
 	}
-	removed := make(map[instancekey.Key]bool, len(recovery))
-	for _, key := range keysOfConfigs(recovery) {
-		removed[key] = true
+	removed := make(map[string]bool, len(recovery))
+	for _, cfg := range recovery {
+		removed[cfg.Name] = true
 	}
 	dependents := reversePluginGraph(graph)
 	placement := transaction.InverseSectionPosition(originals)
 	for _, cfg := range recovery {
-		key := plugin.ConfigKey(&cfg)
 		earliest, after := 0, ""
-		for _, owner := range retainedReach(graph, removed, key) {
+		for _, owner := range retainedReach(graph, removed, cfg.Name) {
 			if last[owner]+1 > earliest {
-				earliest, after = last[owner]+1, owner.Name()
+				earliest, after = last[owner]+1, owner
 			}
 		}
 		latest, before := len(chain), ""
-		for _, owner := range retainedReach(dependents, removed, key) {
+		for _, owner := range retainedReach(dependents, removed, cfg.Name) {
 			if first[owner] < latest {
-				latest, before = first[owner], owner.Name()
+				latest, before = first[owner], owner
 			}
 		}
 		if earliest > latest {
@@ -272,21 +270,21 @@ func planRecoverySchedule(chain []inverseAction, recovery []plugin.PluginConfig)
 // is in such a cycle when it reaches itself; the cycle's members are those it
 // reaches that also reach it. Bounded by the graph's size: one forward and one
 // backward walk per removed participant.
-func removedCycle(graph map[instancekey.Key][]instancekey.Key, recovery []plugin.PluginConfig) []instancekey.Key {
+func removedCycle(graph map[string][]string, recovery []plugin.PluginConfig) []string {
 	dependents := reversePluginGraph(graph)
-	for _, start := range keysOfConfigs(recovery) {
-		forward := pluginReach(graph, start)
-		if !forward[start] {
+	for _, cfg := range recovery {
+		forward := pluginReach(graph, cfg.Name)
+		if !forward[cfg.Name] {
 			continue
 		}
-		backward := pluginReach(dependents, start)
-		var cycle []instancekey.Key
-		for key := range forward {
-			if backward[key] {
-				cycle = append(cycle, key)
+		backward := pluginReach(dependents, cfg.Name)
+		var cycle []string
+		for name := range forward {
+			if backward[name] {
+				cycle = append(cycle, name)
 			}
 		}
-		slices.SortFunc(cycle, instancekey.Key.Compare)
+		slices.Sort(cycle)
 		return cycle
 	}
 	return nil
@@ -295,13 +293,13 @@ func removedCycle(graph map[instancekey.Key][]instancekey.Key, recovery []plugin
 // pluginReach answers every participant start reaches along graph, start
 // itself only when a path returns to it. Bounded by the graph's size: each
 // participant is visited once.
-func pluginReach(graph map[instancekey.Key][]instancekey.Key, start instancekey.Key) map[instancekey.Key]bool {
-	reached := make(map[instancekey.Key]bool)
-	queue := []instancekey.Key{start}
+func pluginReach(graph map[string][]string, start string) map[string]bool {
+	reached := make(map[string]bool)
+	queue := []string{start}
 	for len(queue) > 0 {
-		key := queue[0]
+		name := queue[0]
 		queue = queue[1:]
-		for _, next := range graph[key] {
+		for _, next := range graph[name] {
 			if reached[next] {
 				continue
 			}
@@ -315,14 +313,14 @@ func pluginReach(graph map[instancekey.Key][]instancekey.Key, start instancekey.
 // retainedReach answers the retained participants start reaches along graph,
 // going through removed participants only. Bounded by the graph's size:
 // each participant is visited once.
-func retainedReach(graph map[instancekey.Key][]instancekey.Key, removed map[instancekey.Key]bool, start instancekey.Key) []instancekey.Key {
-	var reached []instancekey.Key
-	visited := map[instancekey.Key]bool{start: true}
-	queue := []instancekey.Key{start}
+func retainedReach(graph map[string][]string, removed map[string]bool, start string) []string {
+	var reached []string
+	visited := map[string]bool{start: true}
+	queue := []string{start}
 	for len(queue) > 0 {
-		key := queue[0]
+		name := queue[0]
 		queue = queue[1:]
-		for _, next := range graph[key] {
+		for _, next := range graph[name] {
 			if visited[next] {
 				continue
 			}
@@ -338,11 +336,11 @@ func retainedReach(graph map[instancekey.Key][]instancekey.Key, removed map[inst
 }
 
 // reversePluginGraph turns dependent-to-prerequisite edges around.
-func reversePluginGraph(graph map[instancekey.Key][]instancekey.Key) map[instancekey.Key][]instancekey.Key {
-	reversed := make(map[instancekey.Key][]instancekey.Key, len(graph))
-	for _, key := range slices.SortedFunc(maps.Keys(graph), instancekey.Key.Compare) {
-		for _, dependency := range graph[key] {
-			reversed[dependency] = append(reversed[dependency], key)
+func reversePluginGraph(graph map[string][]string) map[string][]string {
+	reversed := make(map[string][]string, len(graph))
+	for _, name := range slices.Sorted(maps.Keys(graph)) {
+		for _, dependency := range graph[name] {
+			reversed[dependency] = append(reversed[dependency], name)
 		}
 	}
 	return reversed

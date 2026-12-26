@@ -2376,13 +2376,11 @@ resolved implementation, not the operator's process label: a renamed provider
 or consumer retains its ordering. Each edge expands to every selected alias of
 its target implementation; the original process labels and execution configs
 remain unchanged. Cycle preflight, phase promotion, and per-phase handshakes use
-this same graph. Its nodes are the process labels, each with its network
-instance. Every process is in the default instance today, so the order inside a
-tier is the order of the labels.
+this same process-label graph.
 <!-- source: internal/component/plugin/server/startup.go -- selectedPluginGraph, startupSelectedPhases, runPluginStartup, runPluginPhase -->
 <!-- source: internal/component/plugin/registry/plugin_graph.go -- PluginGraph -->
-<!-- source: internal/component/plugin/server/plugin_graph.go -- implementationOf, pluginTiers -->
-<!-- source: internal/component/plugin/registry/registry.go -- GraphTiers -->
+<!-- source: internal/component/plugin/server/plugin_graph.go -- implementationOf -->
+<!-- source: internal/component/plugin/registry/registry.go -- TopologicalGraphTiers -->
 
 ```
 Tier computation (Kahn's algorithm / BFS layering):
@@ -2493,7 +2491,7 @@ for any plugin a rollback left configured and down with a stop record.
 |  ProcessManager starts ALL processes             |
 |         |                                        |
 |         v                                        |
-|  pluginTiers(graph) -> [[rib], [rs]]             |
+|  TopologicalGraphTiers(graph) -> [[rib], [rs]]   |
 |         |                                        |
 |         v                                        |
 |  TIER 0: [bgp-adj-rib-in]                       |
@@ -3172,13 +3170,6 @@ whose payload is the ordering contract. Beside `id`, `root`, `owner`, `type`,
 `ResourceRef` values naming what the operation makes available and what it needs
 another operation to have produced. The engine orders by `verb` plus the target's
 kind, and never compares `type`, which is the plugin's own label for the work.
-
-An operation can also carry `owner-instance`, the network instance of the copy of
-`owner` that applies it. An absent key means the copy of the default instance, and
-a present and empty one is refused at planning. It is not `network-instance`,
-which says whose section the operation applies. Every plugin serves the default
-instance today, so Ze sends no `owner-instance` and a plugin has none to write.
-<!-- source: pkg/plugin/rpc/types.go -- ConfigOperation -->
 
 An operation payload that carries no `verb` is refused at planning and the
 transaction aborts, naming the plugin, the root and the operation id.
@@ -6278,7 +6269,7 @@ address (`0.0.0.0` or `::`) is handed to the child as `127.0.0.1`. The issued
 certificate carries no SAN for an unspecified address, and the plugin runs
 beside the engine, so the loopback is both reachable and verifiable.
 <!-- source: internal/component/plugin/process/process.go -- startExternal env var setup -->
-<!-- source: internal/component/plugin/ipc/tls.go -- TokenForPlugin, TLSConfigWithRoot, StartListeners, PluginAcceptor.RootPEM, connectingCopy -->
+<!-- source: internal/component/plugin/ipc/tls.go -- TokenForPlugin, TLSConfigWithRoot, StartListeners, PluginAcceptor.RootPEM, combinedLookup -->
 <!-- source: internal/component/plugin/cli/cli.go -- connFromEnv -->
 <!-- source: internal/component/plugin/leaf.go -- ServingLeaf -->
 
@@ -7123,14 +7114,13 @@ that stays locked for the life of ze and so is never destroyed.
 
 1. Engine reads `bus { hub { server <name> { ip ...; port ...; secret ...; } } }` from config
 2. Engine starts TLS listener(s) (one per `server` entry), creates `PluginAcceptor` holding the certificate authority root that issued the served certificate
-3. Engine generates per-plugin token, registers the waiter for the plugin's key, its network instance and its name (`ExpectPlugin`), so a child that authenticates before the engine waits is held rather than dropped, then forks child with `ZE_PLUGIN_HUB_HOST`, `ZE_PLUGIN_HUB_PORT`, `ZE_PLUGIN_HUB_TOKEN` (unique per plugin), `ZE_PLUGIN_CA_PEM`, `ZE_PLUGIN_NAME` env vars
+3. Engine generates per-plugin token, registers the waiter for the plugin's name (`ExpectPlugin`) so a child that authenticates before the engine waits is held rather than dropped, then forks child with `ZE_PLUGIN_HUB_HOST`, `ZE_PLUGIN_HUB_PORT`, `ZE_PLUGIN_HUB_TOKEN` (unique per plugin), `ZE_PLUGIN_CA_PEM`, `ZE_PLUGIN_NAME` env vars
 4. Child validates the engine chain against that root, connects via TLS, sends `#0 auth {"token":"...","name":"..."}`
-5. Engine authenticates: it compares the token with each token it issued for the claimed name (constant-time comparison), so name binding is enforced. The token that matches gives the key, and the connection goes to the waiter of that key. When no waiter has that key, because the plugin is connected already, the engine closes the connection. A name with no issued token authenticates with its client secret or the hub secret, and its key is in the default network instance
+5. Engine authenticates: per-plugin token lookup by name (constant-time comparison), name binding enforced
 6. Token cleared from child OS environment after first read
 7. Single `MuxConn` handles bidirectional RPC (responses by `#<id>`, requests via `Requests()` channel)
 8. Standard 5-stage handshake proceeds over the same connection
-<!-- source: internal/component/plugin/ipc/tls.go -- connectingCopy, copyOfToken, judgeSecret, handleConn, ExpectPlugin -->
-<!-- test: internal/component/plugin/ipc/instance_key_test.go TestTokenSaysWhichCopyConnects -->
+<!-- source: internal/component/plugin/ipc/tls.go -- combinedLookup, AuthenticateWithLookup, ExpectPlugin -->
 
 ### Config
 

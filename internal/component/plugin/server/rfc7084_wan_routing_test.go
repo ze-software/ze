@@ -18,7 +18,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/instancekey"
 )
 
 // TestRFC7084InterfaceOnlyConfigStartsNoRoutingProtocol resolves the
@@ -42,7 +41,7 @@ func TestRFC7084InterfaceOnlyConfigStartsNoRoutingProtocol(t *testing.T) {
 			ConfiguredPaths: []string{"interface"},
 		},
 		registry:      plugin.NewPluginRegistry(),
-		loadedPlugins: make(map[instancekey.Key]bool),
+		loadedPlugins: make(map[string]bool),
 	}
 	got, err := s.getConfigPathPlugins()
 	if err != nil {
