@@ -258,6 +258,7 @@ type fwWaitConfigSpec struct {
 	withFlowSpec  bool
 	flowSpecPort  int
 	withDualBGP   bool
+	withBGPEmpty  bool
 	withOSPFOnIn0 bool
 	withPPPoE     bool
 	loginBlock    string
@@ -491,6 +492,17 @@ bgp {
             }
             capability { graceful-restart disable; }
         }
+    }
+}
+
+`)
+	}
+
+	if spec.withBGPEmpty && !spec.withDualBGP && !spec.withFlowSpec {
+		tb.Str(`bgp {
+    filter {
+        import { final accept; }
+        export { final accept; }
     }
 }
 

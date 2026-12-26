@@ -482,6 +482,7 @@ func (v *VPP) checkFWWaitBGPDualStack(container, work string, topo *fwWaitTopolo
 		withInOut:    true,
 		withFirewall: true,
 		permitBGP:    true,
+		withBGPEmpty: true,
 		loginBlock:   topo.login,
 	})
 	daemon, seen, err := v.startFWWaitZe(container, work, baseCfg)
