@@ -1,0 +1,24 @@
+# Test: VPP links stay admin-down at boot until firewall ACLs are bound, and a
+#       parent link goes admin-up before its VLAN sub-interface.
+#
+# Question: when Ze boots with `interface { backend vpp; }` (loopback + VLAN)
+# and `firewall { backend vpp; }` against the Go VPP stub, does every
+# `sw_interface_set_flags` admin-up follow a non-empty
+# `acl_interface_set_acl_list` for that same interface, with the parent raised
+# before its VLAN?
+# Why a unit test cannot decide it: unit tests exercise `LinkHold` and backend
+# fakes in isolation; only a live daemon boot against `le test vpp stub` proves
+# Stage 2/3 startup ordering, `StartupFeature.LinkHold` evaluation, `ifacevpp`,
+# and `firewallvpp` working together over GoVPP.
+#
+# VALIDATES: spec-firewall-vpp-apply-before-connect AC-1, AC-17 -- boot binds
+#            firewall ACLs before raising VPP links, parent before VLAN.
+# PREVENTS:  VPP forwarding unfiltered traffic between the interface startup
+#            stage and the firewall startup stage, or raising a VLAN before its
+#            parent.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-firewall-links-wait-boot:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: boot bound firewall ACLs before setting VPP links up

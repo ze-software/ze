@@ -1,0 +1,27 @@
+# Test: after VPP restarts and leaves `acl_add_replace` unanswered, Ze keeps
+#       links down with zero `interface/down`, reports "no answer", and retries
+#       automatically after 30s; when VPP refuses `acl_add_replace`, Ze
+#       publishes one `interface/down` and does not retry.
+#
+# Question: using `--inject acl_add_replace:no-reply:while=...` and `--inject
+# acl_add_replace:refuse:while=...` with an external EventBus observer on
+# `interface:up`/`interface:down`, does Ze (1) stay silent on `interface/down`,
+# report `doctor-firewall-reapply` with "no answer", and automatically bind ACLs
+# and raise the link 30s later once VPP answers again, and (2) publish exactly
+# one `interface/down` with no timer retry when VPP refuses the ACL request?
+# Why a unit test cannot decide it: only a live daemon with the GoVPP stub fault
+# injector, real 1s reply timeout, real 30s retry timer, SSH `show doctor`, and
+# an external bus observer proves the full AC-20 and AC-21 interaction.
+#
+# VALIDATES: spec-firewall-vpp-apply-before-connect AC-20, AC-21 -- unanswered
+#            ACL retries automatically with zero `interface/down`; refused ACL
+#            publishes one `interface/down` with no retry.
+# PREVENTS:  routing protocols withdrawing routes during transient unanswered
+#            VPP applies, links staying down forever after a single lost reply,
+#            or a refused firewall spinning on a retry timer.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-firewall-one-unanswered:timeout=90s
+expect=exit:code=0
+expect=stderr:pattern=OK: unanswered ACL retried automatically with zero interface/down, and refused ACL published one interface/down with no retry

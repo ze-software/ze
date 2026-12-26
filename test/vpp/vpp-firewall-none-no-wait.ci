@@ -1,0 +1,21 @@
+# Test: without `firewall { backend vpp; }`, VPP links go admin-up immediately
+#       in the interface pass with zero firewall ACL messages.
+#
+# Question: when Ze boots with `interface { backend vpp; }` and no firewall
+# block against the Go VPP stub, does the interface go admin-up without waiting
+# and with zero `acl_add_replace`, `acl_interface_set_acl_list`, or `acl_del`
+# requests?
+# Why a unit test cannot decide it: proves the live `StartupFeature.LinkHold`
+# predicate stays inactive in the running daemon when no VPP firewall is
+# configured.
+#
+# VALIDATES: spec-firewall-vpp-apply-before-connect AC-9 -- no firewall never
+#            holds VPP links down.
+# PREVENTS:  the link hold accidentally activating for non-firewall VPP configs
+#            and leaving router interfaces stuck admin-down.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-firewall-none-no-wait:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: without VPP firewall, links went up immediately with zero ACL calls

@@ -3923,6 +3923,27 @@ reply limit to one second and checks the report, the counter against the number
 of withheld requests, that Ze still answers commands, and the recovery.
 <!-- source: internal/test/fixture/vpp_fixture_wedged_drivers.go -- wedgedFIBReports, wedgedStaticReports, wedgedIfaceCommitReports -->
 
+Nine `test/vpp/vpp-firewall-*.ci` tests exercise the VPP firewall link hold
+against the stub: boot (`vpp-firewall-links-wait-boot`), commit
+(`vpp-firewall-links-wait-commit`), VPP restart
+(`vpp-firewall-links-wait-restart`), disconnected queuing
+(`vpp-firewall-pending`), no-firewall pass-through
+(`vpp-firewall-none-no-wait`), late refusal fallback
+(`vpp-firewall-late-refusal`), firewall plugin restart
+(`vpp-firewall-links-wait-plugin-restart`), external VPP manager replacement
+(`vpp-firewall-external-commits`), and unanswered-vs-refused retries with an
+`interface:up`/`interface:down` EventBus observer
+(`vpp-firewall-one-unanswered`). They parse the stub's JSONL log to prove every
+`sw_interface_set_flags` admin-up follows a non-empty
+`acl_interface_set_acl_list` on the same interface, parent before VLAN, and
+tunnel deny-ACL removal before admin-up when the firewall leaves VPP.
+<!-- source: internal/test/fixture/register_vpp_firewall_wait.go -- init -->
+<!-- source: internal/test/fixture/vpp_fixture_firewall_wait.go -- startVPPFWRig, vppFWIfaceObserver, vppFWReadIfaceEvents -->
+<!-- source: internal/test/fixture/vpp_fixture_firewall_wait_log.go -- vppFWAssertACLBeforeAdminUp, vppFWAssertParentUpBeforeVLAN, vppFWAssertDenyACLRemovedBeforeUp -->
+<!-- source: internal/test/fixture/vpp_fixture_firewall_wait_drivers.go -- vppFWLinksWaitBoot, vppFWLinksWaitCommit, vppFWLinksWaitRestart, vppFWPending, vppFWNoneNoWait, vppFWLinksWaitPluginRestart -->
+<!-- source: internal/test/fixture/vpp_fixture_firewall_wait_fault_drivers.go -- vppFWLateRefusal, vppFWExternalCommits, vppFWOneUnanswered -->
+<!-- test: internal/test/fixture/vpp_fixture_firewall_wait_test.go TestVPPFWAssertACLBeforeAdminUp, TestVPPFWAssertParentUpBeforeVLAN, TestVPPFWAssertNoACLBind, TestVPPFWAssertDenyACLRemovedBeforeUp, TestVPPFWAssertNewACLBoundBeforeUp, TestVPPFWReadAndCountIfaceEvents -->
+
 The shutdown question, at
 `test/vpp/vpp-shutdown.ci`, starts the normal hub with the stub and waits
 for the hub's ready file after interface configuration. It requests SIGTERM,

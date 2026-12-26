@@ -1,0 +1,21 @@
+# Test: after VPP restarts, Ze recreates interfaces down, binds firewall ACLs
+#       before raising each link, and raises parents before VLANs.
+#
+# Question: when the external VPP stub is killed and a fresh stub starts on the
+# same API socket, does Ze drop prior link-hold marks, recreate the loopback
+# and VLAN sub-interface, bind non-empty ACLs before any `sw_interface_set_flags`
+# admin-up, and raise the parent before its VLAN?
+# Why a unit test cannot decide it: only a full daemon run across a real stub
+# process restart proves `ProcessLease` incarnation change, owed interface
+# reapply, dataplane-restored signaling, and firewall reapply ordering.
+#
+# VALIDATES: spec-firewall-vpp-apply-before-connect AC-5 -- VPP restart drops
+#            marks and binds ACLs before raising links.
+# PREVENTS:  an unfiltered traffic window after VPP restarts while interfaces
+#            reappear ahead of the firewall reapply.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-firewall-links-wait-restart:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: VPP restart bound firewall ACLs before setting VPP links up

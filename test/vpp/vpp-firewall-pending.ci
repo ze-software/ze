@@ -1,0 +1,22 @@
+# Test: a firewall commit while VPP is disconnected succeeds immediately,
+#       surfaces `doctor-firewall-pending`, and applies on VPP reconnect.
+#
+# Question: when VPP is stopped and an operator commits a new firewall rule,
+# does Ze accept and queue the rules without waiting, report
+# `doctor-firewall-pending` in `show doctor | json`, and on reconnect program
+# the queued rule before raising links and clear the finding?
+# Why a unit test cannot decide it: only a live daemon across stub stop, reload,
+# SSH `show doctor | json`, and stub restart proves `ErrBackendNotReady`,
+# `ReconcileQueued`, report-bus diagnostics, and reconnect reapply end to end.
+#
+# VALIDATES: spec-firewall-vpp-apply-before-connect AC-6, AC-7 -- queued
+#            firewall commit while VPP is away, pending doctor code, and
+#            programming on reconnect.
+# PREVENTS:  firewall commits stalling for 10s and failing while VPP is down,
+#            or queued rules being lost when VPP reconnects.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-firewall-pending:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: firewall commit queued while VPP disconnected, reported pending, and applied on reconnect

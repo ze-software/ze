@@ -1,0 +1,22 @@
+# Test: `request plugin restart firewall` flushes without downing already-up
+#       links, rebinds the configured rules, and holds newly added links until
+#       their ACLs are bound.
+#
+# Question: when an operator runs `request plugin restart firewall`, does Ze
+# flush ACLs without taking already-up links down, re-apply the configured
+# tables on plugin start, and keep a subsequently added link down until its
+# ACL is bound?
+# Why a unit test cannot decide it: only a live daemon executing `request plugin
+# restart firewall` over SSH against the VPP stub proves flush-to-engine-start
+# mark clearing and link-hold continuity across a real plugin restart.
+#
+# VALIDATES: spec-firewall-vpp-apply-before-connect AC-16 -- firewall plugin
+#            restart drops marks without downing up links and re-filters cleanly.
+# PREVENTS:  taking active VPP links down on firewall restart, or losing the
+#            link-hold behavior after the firewall plugin restarts.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-firewall-links-wait-plugin-restart:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: firewall plugin restart flushed without downing up links, rebound rules, and held new links until filtered

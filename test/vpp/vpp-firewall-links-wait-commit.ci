@@ -1,0 +1,22 @@
+# Test: a commit adding a VPP interface binds firewall ACLs before raising the
+#       new link, both with no firewall change (AC-3) and with a new firewall
+#       rule in the same commit (AC-4).
+#
+# Question: when an operator commits a new VPP interface with no firewall
+# change, and then commits a second new VPP interface alongside a new firewall
+# term, does each new interface receive its ACL (and in AC-4 the new rule set)
+# before `sw_interface_set_flags` admin-up without disturbing existing links?
+# Why a unit test cannot decide it: only a live daemon commit through the
+# config transaction pipeline proves `openReloads`, end-of-commit signal
+# delivery, `OnConfigApply` ordering, and stub wire sequence end to end.
+#
+# VALIDATES: spec-firewall-vpp-apply-before-connect AC-3, AC-4 -- new links
+#            added by a commit wait for their ACLs (and for new commit rules).
+# PREVENTS:  a newly committed VPP interface going admin-up unfiltered until
+#            a later firewall commit, or going up under pre-commit rules.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-firewall-links-wait-commit:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: commit bound firewall ACLs before setting newly added VPP links up

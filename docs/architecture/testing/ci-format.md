@@ -32,6 +32,7 @@ action=type:key=value:key=value:...
 <!-- source: test/flow-export -- flow-export functional .ci test suite -->
 <!-- source: test/managed -- managed hub-client functional .ci test suite -->
 <!-- source: test/ipsec -- IPsec functional .ci test suite -->
+<!-- source: test/vpp -- VPP functional .ci test suite -->
 <!-- source: test/editor/completion -- editor completion functional .et test suite -->
 <!-- source: test/draft/plugin -- draft plugin functional .ci tests -->
 <!-- source: test/draft/README.md -- where the drafts of every suite live -->

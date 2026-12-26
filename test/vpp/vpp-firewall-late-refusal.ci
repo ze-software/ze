@@ -1,0 +1,24 @@
+# Test: a firewall commit queued while VPP is disconnected that VPP refuses on
+#       reconnect falls back to the previous firewall, binds it before raising
+#       links, and reports `doctor-firewall-late-refusal`.
+#
+# Question: when a firewall commit with `limit-rate` is queued while VPP is
+# disconnected and VPP refuses it on reconnect because a loopback exists, does
+# Ze fall back to the previous firewall, bind its ACLs before raising links,
+# report `doctor-firewall-late-refusal` warning to fix before Ze restarts, and
+# clear the finding on the next accepted commit?
+# Why a unit test cannot decide it: only a full daemon run across disconnect,
+# queued commit, reconnect refusal, fallback release, SSH `show doctor | json`,
+# and repair commit proves the whole late-refusal lifecycle end to end.
+#
+# VALIDATES: spec-firewall-vpp-apply-before-connect AC-8 -- late refusal falls
+#            back to previous firewall, raises links filtered, and reports the
+#            finding until repaired.
+# PREVENTS:  operator lockout on late refusal, links going up unfiltered, or a
+#            finding fix advising `request plugin restart firewall`.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-firewall-late-refusal:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: late refusal fell back to previous firewall, raised links after binding ACLs, and reported doctor-firewall-late-refusal

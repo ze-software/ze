@@ -1,0 +1,26 @@
+# Test: with `vpp external true`, waiting links survive manager replacement
+#       across commits removing `limit-rate` (a) and removing `firewall` (b),
+#       clearing the tunnel deny ACL before raising the tunnel in (b).
+#
+# Question: over one continuous external VPP stub process where a loopback, its
+# VLAN, and an IPIP tunnel wait because the firewall apply failed, does (a) a
+# commit removing `limit-rate` bind ACLs and raise all three (parent before
+# VLAN), and does (b) a commit removing `firewall { backend vpp; }` detach and
+# delete the waiting tunnel's deny ACL before raising the tunnel while leaving
+# already-up links undisturbed?
+# Why a unit test cannot decide it: only a live daemon replacing its VPP manager
+# twice over the same external stub process proves process-scoped `LinkHold`
+# persistence, `StartupLinkHold` deny-ACL callbacks without the firewall plugin,
+# and parent-before-VLAN release ordering end to end.
+#
+# VALIDATES: spec-firewall-vpp-apply-before-connect AC-9, AC-17, AC-18 --
+#            external VPP manager replacement keeps waiting links, applies or
+#            releases them cleanly, and clears tunnel deny ACLs before up.
+# PREVENTS:  waiting links or tunnel deny ACLs being orphaned when a commit
+#            replaces the VPP manager over a running external VPP process.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-firewall-external-commits:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: external VPP preserved waiting links across manager replacement, raised them after limit removal and firewall removal, and cleared the tunnel deny ACL first
