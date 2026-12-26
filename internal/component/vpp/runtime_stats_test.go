@@ -390,3 +390,62 @@ func TestRuntimeStatsProbeAndPerGroupReportBus(t *testing.T) {
 		}
 	})
 }
+
+func TestRuntimeStatsCloseClearsLabeledSeriesForNextGeneration(t *testing.T) {
+	runtimeStatsTestState(t)
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	reg := newTestRegistry()
+	var regIface metrics.Registry = reg
+	metricsRegPtr.Store(&regIface)
+
+	gen1Settings := &VPPSettings{
+		Enabled: true,
+		Stats: StatsSettings{
+			SocketPath:     "/run/vpp/stats.sock",
+			PollInterval:   30,
+			Groups:         []string{StatGroupInterfaces, StatGroupWorkers},
+			GroupsExplicit: true,
+		},
+	}
+	manager, peer := newPortableRuntimeStatsManager(t, gen1Settings)
+	provider := &mockStatsProvider{
+		sys: api.SystemStats{VectorRatePerWorker: []uint64{10, 20}},
+	}
+	client := newPortableRuntimeStatsClient(peer, provider)
+
+	lease, err := manager.connectRuntimeStatsGeneration(t.Context(), 7, func(string) (runtimeStatsClient, error) {
+		return client, nil
+	})
+	if err != nil {
+		t.Fatalf("connectRuntimeStatsGeneration: %v", err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if reg.gaugeVecs[testMetricWorkerVectorRate].has("0") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !reg.gaugeVecs[testMetricWorkerVectorRate].has("0") {
+		lease.Close()
+		t.Fatal("expected ze_vpp_worker_vector_rate{worker=0} before Close")
+	}
+
+	lease.Close()
+
+	if reg.gaugeVecs[testMetricWorkerVectorRate].has("0") {
+		t.Fatal("stale ze_vpp_worker_vector_rate{worker=0} remained after active lease Close")
+	}
+	if reg.gaugeVecs[testMetricWorkerVectorRate].has("1") {
+		t.Fatal("stale ze_vpp_worker_vector_rate{worker=1} remained after active lease Close")
+	}
+	if reg.gaugeVecs[testMetricStatsGroupUp].has(StatGroupWorkers) {
+		t.Fatal("stale ze_vpp_stats_group_up{group=workers} remained after active lease Close")
+	}
+	if got := reg.gauges[testMetricStatsUp].get(); got != 0 {
+		t.Errorf("ze_vpp_stats_up after Close = %v, want 0", got)
+	}
+}

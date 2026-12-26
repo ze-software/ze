@@ -448,11 +448,15 @@ func (s *runtimeStats) Close() {
 		defer s.mu.Unlock()
 		s.closed = true
 		statsProviderMu.Lock()
-		if statsProviderRef == s {
+		wasActive := statsProviderRef == s
+		if wasActive {
 			statsProviderRef = nil
 		}
 		clearOwnedTelemetrySnapshot(s)
 		statsProviderMu.Unlock()
+		if wasActive && s.poller != nil {
+			s.poller.clearAll()
+		}
 		s.client.Disconnect()
 	})
 }

@@ -486,6 +486,22 @@ func (p *statsPoller) poll() {
 	p.snapMu.Unlock()
 }
 
+// clearAll deletes every labeled metric series owned by this poller and sets
+// ze_vpp_stats_up to 0. Called by runtimeStats.Close when retiring the active
+// stats lease so a restarted VPP generation with fewer enabled groups never
+// inherits orphaned series on the shared metrics.Registry.
+func (p *statsPoller) clearAll() {
+	p.pollMu.Lock()
+	defer p.pollMu.Unlock()
+
+	for i := range statGroupRegistry {
+		def := &statGroupRegistry[i]
+		def.clear(p)
+		p.metrics.statsGroupUp.Delete(def.name)
+	}
+	p.metrics.statsUp.Set(0)
+}
+
 func (p *statsPoller) pollInterfaces() (string, error) {
 	if err := p.provider.GetInterfaceStats(&p.ifaceStats); err != nil {
 		return "", err
