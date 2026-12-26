@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-20 |
+| Updated | 2026-12-26 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -52,11 +52,13 @@ SPD takes effect only on the interfaces it is bound to (`ipsec_interface_add_del
 refuses `SPParams.IfIndex` 0, which is correct: sw_if_index 0 is a real VPP
 interface, so reading an unset field as "any" would program the wrong one.
 
-`childPolicyParams` (`internal/component/ike/engine/child.go`) leaves the field at
-its zero value, and so does every operator SPD entry `reconcileSPDPolicies`
-(`engine/spd_policy.go`) installs. So every IKE Child SA policy is refused by that
-backend, and every operator entry is refused and silently dropped
-(`docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, "SPD dispositions").
+`childPolicies`, `childPairPolicy`, and `childInstalledPolicies`
+(`internal/component/ike/engine/child.go`) leave the field at its zero value,
+and so does every operator SPD entry `reconcileSPDPolicies`
+(`internal/component/ike/engine/spd_policy.go`) installs. So every IKE Child SA
+policy is refused by that backend, and every operator entry is refused and
+silently dropped (`docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, "SPD
+dispositions").
 
 The refusal is right. The gap is that nothing supplies the interface.
 
@@ -89,44 +91,57 @@ Alternatives Thomas rejected for inbound cleartext on VPP (decision 3):
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - "Decisions" (5a and the WAN-interface ruling), "SPD dispositions" (the VPP column and the silent drop), "Policy ownership"
-  → Decision: an operator SPD entry on VPP binds to every interface Ze's SPD is attached to; on VPP that SPD is bound to the WAN leaf's interface
-  → Constraint: XFRM keeps a node-wide SPD with `SPParams.IfIndex` 0 for IKE policies
-- [ ] `ai/doors/access-security.md` - `ike/dataplane` is an ungated seam OSPF also uses, so a change to `SPParams` reaches OSPF's RFC 4552 installer
-  → Constraint: OSPF hands a KERNEL ifindex to `SPParams.IfIndex`; VPP must keep refusing it
-- [ ] `ai/doors/forwarding.md` - interface names go through the shared resolver; exact or refuse
-  → Constraint: the leaf's name is resolved by `iface`, never read as a device or an index
-- [ ] `ai/doors/system.md` - a backend that cannot apply a config exactly refuses it at verify; a plugin can run in another process
-  → Constraint: an unresolvable interface is refused, never guessed; the IKE engine is a plugin (`runEngine`, `engine/register.go`)
+- [ ] `ai/doors/system.md` - platform door: a backend that cannot apply a config exactly refuses it at verify; registration over hardcoding; `ze_ike` and `ze_vpp` compile-tag boundaries
+  → Constraint: an unresolvable interface is refused, never guessed; no VPP-specific field or branch in shared engine/config types
+- [ ] `internal/component/ike/README.md` - `ike/dataplane` is an ungated seam OSPF also uses, so a change to `SPParams` reaches OSPF's RFC 4552 installer; `engine` runs inside the daemon only (`RunsInProcessOnly`)
+  → Constraint: OSPF hands a kernel ifindex to `SPParams.IfIndex`; VPP must keep refusing non-zero `SPParams.IfIndex`
+- [ ] `internal/component/vpp/README.md` and `docs/architecture/vpp-host-tuning.md` - `ze_vpp` feature gate, VPP supervision, and VPP host-side decisions
+  → Constraint: VPP dataplane code stays behind `ze_vpp`; host-resource warnings stay non-blocking
+- [ ] `internal/le/README.md` and `docs/architecture/le-tooling.md` - `le` and `ze` are separate programs; deployment runners live under `internal/le/test/deployment`
+  → Constraint: deployment evidence runs invoke compiled probes/binaries rather than linking Ze's product composition root into `le`
+- [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md` - `## Design decisions` (2026-12-18 `RunsInProcessOnly` ruling) and "Following a dynamic WAN address"
+  → Decision: the `ike` plugin runs inside the daemon only; the dynamic WAN address worker uses signals as triggers and the interface resolver as the truth
+- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - `## Facts` (four verified VPP v26.06 rows), "Decisions" (5a, the WAN-interface ruling, and C-4 option B patch `0106`), "SPD dispositions" (the VPP column and the silent drop), "Policy ownership"
+  → Decision: an operator SPD entry on VPP binds to every interface Ze's SPD is attached to; on VPP that SPD is bound to the WAN leaf's interface; inbound cleartext on VPP is judged by VPP patch `0106`
+  → Constraint: XFRM keeps a node-wide SPD with `SPParams.IfIndex` 0 for IKE policies; `CatchAllSupported` stays `ErrNoNodeWideSPD` here
+- [ ] `docs/architecture/testing/interop.md` - `## Design decisions` and the real-VPP deployment proof
+  → Constraint: keep the real-VPP IPsec and cleartext probes self-contained and scoped to VPP capabilities
 - [ ] `ai/rules/protocol.md` - exact-or-reject for a backend that applies operator config
 - [ ] `ai/rules/config.md` - the interface comes from an existing YANG leaf; no new leaf
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `standards/rfc/short/rfc4301.md` - Sections 4.4.1 (SPD), 5.1 and 5.2 (outbound and inbound processing)
-  → Constraint: RFC 4301 Section 5.2 inbound processing applies to every packet arriving on a protected interface, cleartext included, which is the first task's risk
+- [ ] `standards/rfc/short/rfc4301.md` - Sections 4.4.1 (SPD), 5.1, and 5.2 (`RFC4301-4.4.1-2`, `RFC4301-5.2-4`, `RFC4301-5.2-7`, `RFC4301-5.2-8`)
+  → Constraint: SPD consultation covers all traffic crossing the IPsec boundary (cleartext and IKE included); IKE requires an explicit BYPASS entry in the SPD; unmatched inbound ESP/AH must be discarded; inbound cleartext matching BYPASS/DISCARD/PROTECT is judged by the SPD
+- [ ] `standards/rfc/short/rfc3948.md` - Sections 2.1 and 2.3 (`RFC3948-2.1-1`, `RFC3948-2.3-2`)
+  → Constraint: ESP SPI is never zero and NAT-T keepalives are a single `0xff` octet, which lets VPP's UDP 4500 classifier distinguish IKE/keepalive from ESP-in-UDP
+- [ ] `standards/rfc/short/rfc7296.md` - Sections 2.8 / 2.8.1 and 2.23 (`RFC7296-2.8.1-1`, `RFC7296-2.23-3`, `RFC7296-2.23-12`)
+  → Constraint: during make-before-break Child SA rekey, both the old and new inbound SAs must remain eligible to receive packets until the old SA is deleted; on UDP 4500, four zero octets mark IKE while a non-zero SPI marks ESP-in-UDP
 
 **Key insights:**
-- The leaf exists, the resolver exists, the bind exists (`ensureSPD`); what is missing is the path from the leaf to the bind, and a VPP reading of index 0 that is not "refuse".
+- The leaf exists, the resolver exists, the bind exists (`ensureSPD`); what is missing is the path from the leaf to the bind, a VPP reading of index 0 that is not "refuse", IKE BYPASS installation at WAN SPD bind before any PROTECT entry exists, AC-5 rekey/upsert handling, and AC-10 inbound L4 matching for BYPASS/DISCARD.
 - `SPParams.IfIndex` is read by XFRM as `sel.ifindex` and copied into the SA state scope (`childStateScope`, `engine/child_scope.go`), so the VPP interface must not travel in it.
 
 ## Current Behavior (MANDATORY)
 
-**Source files read:** (2026-11-20)
-- [ ] `internal/component/ike/dataplane/vpp_policy.go` - `InstallPolicy` calls `vppPolicyInterface(p)`, which refuses `IfIndex` 0 or out of u32 range with `ErrNotSupported`; `ensureSPD` creates one SPD per backend and binds it to each `swIfIndex` once (`b.spdBound`); `undoSPD` and `unbindSPD` undo a bind
-- [ ] `internal/component/ike/dataplane/vpp.go` - `vppBackend` holds `spdID`, `spdBound`, `spdEntries`, `sadIDs`; `RemoveSA` and `removeInstalled` (the AC-5 leak); the `RemoveSA` comment names this spec at a path that no longer exists
+**Source files read:** (2026-12-26)
+- [ ] `internal/component/ike/dataplane/vpp_policy.go` - `InstallPolicy` calls `vppPolicyInterface`, which refuses `IfIndex` 0 or out of u32 range with `ErrNotSupported`; `ensureSPD` creates one SPD per backend and binds it to each `swIfIndex` once (`b.spdBound`); `undoSPD` and `unbindSPD` undo a bind; `vppICMPSelectorError` refuses all non-TCP/UDP/SCTP constrained selectors (ICMP type/code, UDP-Lite ports, MH Type) with `ErrSAOptionRefused`; `ensureIKEBypass` / `vppIKEBypassEntries` install four IKE UDP 500/4500 bypass entries per PROTECT entry's local endpoint and note that this spec owes IKE bypass installation at WAN SPD bind when an operator BYPASS/DISCARD binds the SPD before any PROTECT entry exists; `CatchAllSupported` returns `ErrNoNodeWideSPD` (kept for `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md`)
+- [ ] `internal/component/ike/dataplane/vpp.go` - `vppBackend` holds `spdID`, `spdBound`, `spdEntries`, `sadIDs`, `ikeBypass`, `protectLocal`; `RemoveSA` and `removeInstalled` (the AC-5 leak); the `RemoveSA` comment names this spec at a path that no longer exists
 - [ ] `internal/component/ike/dataplane/dataplane.go` - the `Dataplane` interface; `SPParams.IfIndex` comment: the index of the forwarding plane the backend programs; IKE leaves 0; "Three refusals keep that inert today" (an under-count, see below); `SASelector.IfIndex` is the selector's kernel index
-- [ ] `internal/component/ike/dataplane/xfrm_linux.go` - `InstallPolicy` upserts every policy
+- [ ] `internal/component/ike/dataplane/xfrm_linux.go`, `internal/component/ike/dataplane/noop.go` - `xfrmBackend.InstallPolicy` upserts every policy; `noopDataplane` accepts every call as a test-only no-op
 - [ ] `internal/component/ike/engine/child_scope.go` - `childStateScope` copies each policy's `IfIndex` into the SA's `SASelector`
-- [ ] `internal/component/ike/engine/unmatched_xfrm_interface.go` - `xfrmInterfaceExemptions` sets `IfIndex: facts.ifIndex`, the kernel index `readXFRMInterface` reads with `iface.ResolveIndex`
-- [ ] `internal/component/ike/engine/register.go` - `runEngine` loads the dataplane (`dataplane.Load(ikeDataplaneName())`); `resolveInterfaceAddr` resolves the leaf's first IPv4 address through `iface.Addresses`, after `iface.EnsureBackend`
-- [ ] `internal/component/ike/engine/apply.go` - `applyConfig` resolves `cfg.Interface` first; a reload whose interface holds no IPv4 address is refused
+- [ ] `internal/component/ike/engine/unmatched_xfrm_interface.go` - `xfrmInterfaceExemptions` sets `IfIndex: facts.ifIndex`, the kernel index `readXFRMInterface` reads with `iface.ResolveForBackend("kernel", name)` and `b.KernelIndex()`
+- [ ] `internal/component/ike/engine/register.go` - declares `RunsInProcessOnly: true` (2026-12-18 decision) and `DataPlaneFeatures` with `Planes: []string{"kernel"}` (full `interface backend vpp` admission waits for `plan/post-release/features/spec-ipsec-dataplane-selector.md`, while `ze.test.ike.dataplane=vpp` stays the override here); `runEngine` loads the dataplane (`dataplane.Load(ikeDataplaneName())`) and resolves the leaf's first IPv4 address through `iface.Addresses`, after `iface.EnsureBackend`
+- [ ] `internal/component/ike/engine/config_verify_commit.go` - `verifyIPsecCommit` is the plugin's `OnConfigVerify` callback and owns every commit-time dataplane refusal (`verifyUnmatchedEnforceable`, `verifyPeerSAOptions`, `verifyVolumeLifetimes`, `verifyForwardBypass`)
+- [ ] `internal/component/ike/engine/apply.go` - `applyConfig` resolves `cfg.Interface` first (refusing a reload whose interface holds no IPv4 address when `local-address auto` peers depend on it) and reconciles the catch-all, bound XFRM interface entries, and operator SPD policies
 - [ ] `internal/component/ike/engine/dynamic_wan.go` - the address worker re-reads the interface on address and create events; `readInterfaceAddr` answers an absent interface as "no address, wait"
 - [ ] `internal/component/ike/engine/testport.go` - `ikeDataplaneName`: production loads `xfrm`; VPP is reachable only through `ze.test.ike.dataplane`
-- [ ] `internal/component/iface/resolve.go` - `ResolveVPPIndex(name)` refuses unless the active iface backend is `vpp`, then returns the binding's sw_if_index, refusing 0 or below
+- [ ] `internal/component/iface/resolve.go` - `ResolveVPPIndex(name)` resolves atomically through `ResolveForBackend("vpp", name)` and `binding.VPPIndex()`, refusing unless the active iface backend is `vpp` (naming the active backend) and refusing 0 (`local0`) or invalid indexes
 - [ ] `internal/plugins/fib/vpp/backend.go` (`toFibPath`), `internal/plugins/static/backend_vpp_linux.go` (`resolveVPPSwIfIndex`) - both resolve an interface name with `iface.ResolveVPPIndex`
-- [ ] `internal/component/ike/engine/spd_policy.go`, `internal/component/ike/engine/child.go` - `reconcileSPDPolicies` and `installSPDPoliciesAtStart` return with nothing installed and no error when `isXFRMUnsupported` answers true, which it does for any `ErrNotSupported`
-- [ ] `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` - the `interface` leaf (WAN interface; commit accepts a name the host does not carry yet); the `policy` list description says the VPP dataplane installs no operator SPD entry
-- [ ] `internal/le/test/deployment/vppevidencerun.go` - `runIPsec` passes a hand-set index to the probe as `ZE_VPP_IPSEC_SW_IF_INDEX`
+- [ ] `internal/component/ike/engine/spd_policy.go`, `internal/component/ike/engine/child.go`, `internal/component/ike/engine/inner_selectors.go` - `reconcileSPDPolicies` and `installSPDPoliciesAtStart` return with nothing installed and no error when `isXFRMUnsupported` answers true (which it does for any `ErrNotSupported`, while `ErrSAOptionRefused` is never swallowed); `childPolicies`, `childPairPolicy`, and `childInstalledPolicies` leave `IfIndex` 0; `rollbackChildPolicies` (`child.go`) and `adoptStrandedLocked` (`inner_selectors.go`) also assume upsert
+- [ ] `internal/component/ike/engine/unmatched.go` - `unmatchedPolicies` and `installUnmatchedEntries` skip the BYPASS catch-all when `CatchAllSupported` returns `ErrNoNodeWideSPD` (VPP catch-all remains owned by `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md`)
+- [ ] `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` - the `interface` leaf (WAN interface; commit accepts a name the host does not carry yet); the `icmp-type` leaf under `policy` carries the note that the VPP dataplane installs no operator SPD entry and compares no ICMP type or code
+- [ ] `internal/le/test/deployment/vppevidencerun.go`, `internal/le/test/deployment/vppevidencecleartext.go`, `internal/component/ike/dataplane/vpp_real_integration_test.go`, `internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go` - `runIPsec` (`TestVPPRealDataplaneInstalls`) and `runCleartextProbe` (`TestVPPRealCleartextProbe`) both pass a hand-set index to the probe as `ZE_VPP_IPSEC_SW_IF_INDEX`
+- [ ] `third_party/vpp-patches-v26.06/README.md` - carries `0106` (AC-8), `0107` (DPDK MTU), and `0108` (linux-cp netlink dump), so AC-10 amends `0106` or adds `0109`
 
 **Behavior to preserve:**
 - XFRM: every IKE policy and SA state carries interface index 0 and the policies stay byte-identical; the OSPF RFC 4552 installer keeps its kernel ifindex scoping; `xfrmInterfaceExemptions` keeps its kernel index
@@ -202,9 +217,9 @@ Two findings follow.
    "3a": Ze meets Section 5.2 for inbound cleartext itself, through an inbound ACL it
    derives on the IPsec WAN interface from the inbound PROTECT and DISCARD entries
    (Thomas's rulings). The same day that ACL was found unworkable as stated (it would
-   also drop decrypted tunnel traffic, see the rulings row), and the alternatives are
-   with Thomas (C-4, "Open design item" below). AC-8 is restated as the outcome only;
-   its mechanism is pending.
+   also drop decrypted tunnel traffic, see the rulings row), and Thomas decided C-4
+   option "B": VPP patch `0106-ipsec-judge-unprotected-inbound-traffic.patch`, built
+   and proven live at `584dd88aa0` (see the C-4 table below).
 2. **Defect found in passing: the VPP backend installed every inbound SPD entry
    address-reversed.** Frames 4 and 5 show it: VPP's inbound lookup compares the
    packet's destination with the entry's local range, and `vppSPDSelector`
@@ -243,34 +258,23 @@ constraint in them no longer binds, because no IPsec ACL is written.
 | Still owed | an RFC 4301 Section 5.2 tag on the proof, recorded by `./le rfc record` |
 | Not covered by the patch | fast-path SPDs, IPv6 extension headers, tunnel-protect SAs, a decrypted packet that leaves the unicast arc, RFC 4301 Section 5.2 step 4's inner-selector check (`third_party/vpp-patches-v26.06/README.md`) |
 
-Ruling 3a
-puts an inbound ACL, derived from the inbound PROTECT and DISCARD entries, on the
+Historical context (before C-4 was decided "B" on 2026-11-20): ruling 3a
+put an inbound ACL, derived from the inbound PROTECT and DISCARD entries, on the
 interface `vpn ipsec interface` names. On 2026-11-20 that was found unworkable as
 stated: in VPP's SPD mode the packet ESP decryption yields re-enters `ip4-unicast`
 on the WAN interface with its RX interface unchanged and no decrypted flag
 (`esp_decrypt.c`, v26.06), so an input ACL denying a PROTECT selector drops the
-decrypted tunnel traffic too, which AC-8 forbids. The alternatives are with Thomas,
-and the mechanism stays open until he rules. Whatever mechanism he chooses, one
-constraint found for the ACL form stands if any ACL is part of it. The VPP firewall backend
-(`internal/plugins/firewall/vpp`) already writes ACLs to interfaces, and
-`ACLInterfaceSetACLList` replaces an interface's whole ACL vector, input and output
-in one write (`docs/architecture/firewall/fw-6-firewall-vpp.md`, the merge
-paragraphs). That backend preserves ACLs it does not own and treats every ze-tagged
-index as its own on each reconcile (`discoverACLs`, `reconcileRemovals`, per
-`spec-vpp-nat44-pool-ownership`). Two writers on one vector
-therefore need one owner both share; which one, and how an IPsec ACL and the
-firewall's ACLs are ordered and tagged in that vector, would be part of the design.
+decrypted tunnel traffic too, which AC-8 forbids. Thomas therefore chose option B
+(VPP patch `0106`) instead of any ACL; the VPP firewall backend
+(`internal/plugins/firewall/vpp`) remains the sole owner of VPP interface ACLs
+(`ACLInterfaceSetACLList`, `docs/architecture/firewall/fw-6-firewall-vpp.md`).
 
-Where it lives, and why: this spec, not a new child. `plan/` holds no spec that
-owns VPP ACL composition (searched 2026-11-20 for `ACLInterfaceSetACLList`,
-`firewall` with `vpp` and `acl`: `spec-finish-vpp-stub` only lists the ACL messages
-its stub misses, `spec-vpp-nat44-pool-ownership` uses the ACL reconcile as a pattern,
-`spec-firewall-vpp-apply-before-connect` and `spec-vpp-interface-in-use` touch
-start order and interface references). The ACL exists only to meet AC-8, which
-this spec owns, so splitting the mechanism off would separate an acceptance
-criterion from it; `ai/META-DECISIONS.md` asks for the existing spec to be amended first.
-If the C-4 design grows its own firewall-side scope, the main session may split it
-then.
+Where it lives, and why: this spec, not a new child. VPP patch `0106` (and its
+AC-10 extension) exists to meet AC-8 and AC-10, which this spec owns, so
+splitting the mechanism off would separate acceptance criteria from the spec
+that owns them; `ai/META-DECISIONS.md` asks for the existing spec to be amended
+first. Because Thomas chose option B instead of an ACL, there is no VPP
+firewall-side scope.
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -279,15 +283,19 @@ then.
 | The IPsec WAN interface leaf | `ze-ipsec-conf.yang` `vpn ipsec interface`; `resolveInterfaceAddr` (`engine/register.go`); `dynamic_wan.go` | Names the WAN; its first IPv4 address is the local address of peers that name none; Ze follows the address | Extends: by Thomas's ruling the same leaf names the interface Ze's VPP SPD is bound to. No new leaf |
 | The VPP interface resolver | `iface.ResolveVPPIndex` (`internal/component/iface/resolve.go`) | Turns a logical interface name into a VPP sw_if_index, refusing when the active iface backend is not `vpp` | Extends (reused as is): the VPP IPsec backend resolves the leaf's name with it, as `fib/vpp` and `static` do |
 | The VPP SPD bind | `ensureSPD`, `undoSPD`, `unbindSPD`, `b.spdBound` (`dataplane/vpp_policy.go`) | Creates the backend's one SPD and binds it to each interface a policy names | Extends: the bound interface comes from the leaf, once per backend, instead of from each policy; a leaf change unbinds the old interface and binds the new one |
+| The VPP SPD/SA lifecycle | `vppBackend.InstallPolicy`, `RemoveSA`, `recordedEntry`, `b.spdEntries`, `b.sadIDs` (`internal/component/ike/dataplane/vpp.go`, `vpp_policy.go`) | Appends every installed SPD entry to `b.spdEntries` without upserting by selector; `RemoveSA` calls `deleteSAD` while a retired Child SA's PROTECT entry still references it and drops the identity from `b.sadIDs` on retval 0 | Extends (AC-5 / C-3): upserts outbound and template-free (BYPASS/DISCARD) entries by selector, keeps inbound PROTECT entries coexistent per `(selector, SaID)` during make-before-break rekey (`RFC7296-2.8.1-1`), and ensures retired PROTECT entries referencing a removed SA are deleted before `deleteSAD` (with deletion verified) |
+| The VPP IKE BYPASS installer | `ensureIKEBypass`, `vppIKEBypassEntries`, `releaseIKEBypass` (`dataplane/vpp_policy.go`) | Installs four UDP 500/4500 bypass entries per PROTECT entry's local endpoint; comments note an SPD bound by BYPASS/DISCARD before any PROTECT entry drops peer IKE | Extends: installs the IKE UDP 500/4500 bypass entries for the WAN interface's local endpoint when Ze's SPD is bound to the WAN interface (even before any PROTECT entry exists), updates them on WAN move/rebind, and relies on AC-10 so non-IKE ESP/AH cannot match them |
 | The index-0 refusal | `vppPolicyInterface` (`dataplane/vpp_policy.go`) | Refuses every policy with `IfIndex` 0 | Replaces its reading of 0: on VPP, 0 means "Ze's SPD", installed on the leaf's interface, and is refused only when no interface resolves. A non-zero index (a kernel index today) stays refused |
 | The shared selector interface | `SPParams.IfIndex`, `SASelector.IfIndex` (`dataplane/dataplane.go`); `childStateScope` (`engine/child_scope.go`) | XFRM's `sel.ifindex`, copied into the SA state scope | Does not apply: the VPP interface never travels in it, so XFRM policies and states stay byte-identical (AC-2) |
-| The operator SPD reconcile | `reconcileSPDPolicies`, `installSPDPoliciesAtStart` (`engine/spd_policy.go`), `isXFRMUnsupported` (`engine/child.go`) | Reads any `ErrNotSupported` install answer as "no dataplane" and accepts the commit | Extends: once VPP installs operator entries, a VPP refusal of an entry fails the apply as AC-14 of `spec-rfc4301-architecture-gaps` already does for XFRM, and at start follows that spec's start-up rule |
-| The commit-time refusal for a VPP limitation | the `icmp-error-check` refusal on VPP (`spec-rfc4301-architecture-gaps`, the "VPP and `icmp-error-check`" row) | VPP, reachable through the test override, refuses at commit and names the fix | Extends: a VPP dataplane with no `vpn ipsec interface` is refused at commit the same way (AC-3) |
+| The operator SPD reconcile | `reconcileSPDPolicies`, `installSPDPoliciesAtStart` (`engine/spd_policy.go`), `isXFRMUnsupported` (`engine/child.go`) | Reads any `ErrNotSupported` install answer as "no dataplane" and accepts the commit (`ErrSAOptionRefused` already refuses) | Extends: once VPP installs operator entries, a VPP refusal of an entry fails the apply as AC-14 of `spec-rfc4301-architecture-gaps` already does for XFRM, and at start follows that spec's start-up rule |
+| The commit-time dataplane verifier | `verifyIPsecCommit` (`engine/config_verify_commit.go`), `verifyPeerSAOptions`, `verifyVolumeLifetimes`, `verifyUnmatchedEnforceable` | Refuses VPP-unsupported options (`icmp-error-check`, `df-bit set`, volume lifetimes, `unmatched discard`) at commit naming the fix | Extends: a VPP dataplane with no `vpn ipsec interface` is refused at commit in `verifyIPsecCommit` the same way (AC-3) |
+| The VPP catch-all refusal | `CatchAllSupported` (`dataplane/vpp_policy.go`), `installUnmatchedEntries` (`engine/unmatched.go`) | VPP answers `ErrNoNodeWideSPD`, so `unmatchedPolicies` is not installed on VPP | Does not apply: `CatchAllSupported()` remains owned by `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md`; this spec does not place `unmatchedPolicies` in the bound VPP SPD |
 | The start-up rule for SPD install failures | `installUnmatchedAtStart` (`engine/unmatched.go`), `assertUnmatched` (`engine/apply.go`); doctor `ipsec-spd-install` | At start, install what it can, log at Error, report through doctor; a reload refuses | Extends: an SPD bind that fails at start (interface absent, already holding another SPD) follows the same rule |
 | The dynamic WAN worker | `startAddressWorker`, `readInterfaceAddr` (`engine/dynamic_wan.go`) | Re-reads the leaf's interface on address and create events; an absent interface means "wait" | Extends: the same event retries a bind that failed because the interface was absent |
-| The real-VPP evidence run | `runIPsec` (`internal/le/test/deployment/vppevidencerun.go`) | Programs a real VPP from a hand-set sw_if_index | Extends: the run names the interface by the leaf and lets the backend resolve it (AC-4) |
-| The VPP firewall ACL writer | `internal/plugins/firewall/vpp` (`docs/architecture/firewall/fw-6-firewall-vpp.md`) | Merges ze-owned ACLs into an interface's vector and writes it whole with `ACLInterfaceSetACLList`, preserving foreign ACLs | Open (C-4): ruling 3a put an inbound ACL in the same vector on the WAN interface under one shared owner; that form was found unworkable as stated, and whether any ACL remains part of the mechanism is with Thomas |
-| The cleartext probe | `TestVPPRealCleartextProbe` (`dataplane/vpp_real_cleartext_integration_test.go`), `internal/le/test/deployment/vppevidencecleartext.go` | Measured that VPP's SPD forwards cleartext unjudged | Extends: the same frames become AC-8's real-VPP proof once the mechanism exists |
+| The real-VPP evidence run | `runIPsec` (`internal/le/test/deployment/vppevidencerun.go`), `runCleartextProbe` (`internal/le/test/deployment/vppevidencecleartext.go`) | Programs a real VPP from a hand-set `ZE_VPP_IPSEC_SW_IF_INDEX` in both probes | Extends: both probes name the interface by the leaf and let the backend resolve it (AC-4), and the cleartext/ESP probe verifies AC-10 |
+| The VPP firewall ACL writer | `internal/plugins/firewall/vpp` (`docs/architecture/firewall/fw-6-firewall-vpp.md`) | Merges ze-owned ACLs into an interface's vector and writes it whole with `ACLInterfaceSetACLList`, preserving foreign ACLs | Does not apply (C-4 decided "B", 2026-11-20): VPP patch `0106` judges inbound cleartext inside VPP's IPsec input node, so IPsec writes no interface ACL |
+| VPP patch `0106` | `third_party/vpp-patches-v26.06/0106-ipsec-judge-unprotected-inbound-traffic.patch` | Marks policy-mode decrypted packets with `VNET_BUFFER_F_IPSEC_DECRYPTED` and judges unmarked inbound cleartext against inbound BYPASS, DISCARD, and PROTECT selectors in `ipsec4/6-input-feature` (AC-8, landed `584dd88aa0`) | Extends (AC-10): amends `0106` (or adds `0109`, since `0107`/`0108` are allocated) so inbound BYPASS/DISCARD call `ipsec_input_policy_l4_match` in priority order with RFC 3948 UDP 4500 classification and are excluded from `ipsec4_in_spd_hash_tbl` |
+| The cleartext probe | `TestVPPRealCleartextProbe` (`dataplane/vpp_real_cleartext_integration_test.go`), `internal/le/test/deployment/vppevidencecleartext.go` | Proves AC-8 on `ze-vpp-deployment` (green at `584dd88aa0`; `probe-esp-discard` red on unknown-SPI ESP to `vppcleartext.Host` until AC-10) | Extends: adopts named-interface resolution (AC-4) and proves AC-10 once inbound BYPASS/DISCARD honor protocol and L4 ports |
 
 ## Design
 
@@ -305,21 +313,64 @@ interface".
 | The interface is one fact per backend, not per policy: Ze has one SPD (`b.spdID`) and the ruling binds it to one interface. A per-policy field would copy the same value onto every policy, a second declaration of one fact (`ai/rules/principles.md`) | `ensureSPD` creates one SPD per backend |
 | `SPParams.IfIndex` cannot carry it: XFRM reads it as `sel.ifindex`, and `childStateScope` copies it into the SA state scope | `dataplane.go`, `child_scope.go` |
 | A VPP-only field in `SPParams` would make the engine name the VPP backend to fill it, and the engine cannot resolve a VPP index on XFRM anyway: `ResolveVPPIndex` refuses unless the iface backend is `vpp`. Only the VPP backend knows it programs a VPP index space | `iface/resolve.go`; system door, "The core knows nothing, and everything registers" |
-| The name, not an index, crosses the seam, so the XFRM backend answers "node-wide, nothing to bind" and OSPF, which never makes the call, is unaffected | `ai/doors/access-security.md`, `ike/dataplane` is shared with OSPF |
+| The name, not an index, crosses the seam, so the XFRM backend answers "node-wide, nothing to bind" and OSPF, which never makes the call, is unaffected | `internal/component/ike/README.md`, `ike/dataplane` is shared with OSPF |
 | Resolution at install time follows a WAN that appears after Ze, as the leaf already promises: the bind is attempted when a policy is installed, refused naming the interface while it is absent, and retried on the dynamic WAN worker's events | YANG `interface` description; `dynamic_wan.go` |
-| Operator entries, the unmatched catch-all and Child SA policies all carry `IfIndex` 0, so all land in the one SPD with no per-producer change | `childPolicyParams`, `reconcileSPDPolicies`, `unmatchedPolicies` |
+| Operator entries and Child SA policies both carry `IfIndex` 0, so both land in the one bound WAN SPD with no per-producer change (`CatchAllSupported()` remains `ErrNoNodeWideSPD` here; `unmatchedPolicies` on VPP stays owned by `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md`) | `childPolicies`, `childPairPolicy`, `childInstalledPolicies`, `reconcileSPDPolicies`, `CatchAllSupported` |
 
-The call is a method on the `Dataplane` interface rather than an optional
-interface found by type assertion: a failed assertion would disable the binding
-with no line in the log (`ai/rules/principles.md`), while a method makes every
-backend answer. The XFRM and noop answers are a documented no-op.
+**IKE BYPASS entries at WAN SPD bind (`RFC4301-5.2-4`).** Once VPP binds an SPD
+to the WAN interface—even for an operator `vpn ipsec policy` BYPASS or DISCARD
+entry installed before any PROTECT entry exists—VPP's inbound SPD drops peer
+IKE packets on UDP 500 and 4500 unless explicit BYPASS entries match them
+(`ensureIKEBypass` / `vppIKEBypassEntries`, `vpp_policy.go`). Binding the WAN
+SPD from `vpn ipsec interface` therefore installs the IKE UDP 500/4500 BYPASS
+entries for the WAN interface's local IKE endpoint(s) at SPD bind, refreshes
+them when the WAN address or interface moves, and pairs them with AC-10 so
+non-IKE ESP and AH packets cannot match them.
 
-The `iface` resolver is called in the IKE engine's process, as
-`resolveInterfaceAddr` and `readXFRMInterface` already do for the same kind of
-lookup. The IKE engine is a plugin (`runEngine`), so when it runs forked the
-resolver it reaches is the subprocess's own; `ResolveVPPIndex` then refuses
-loudly unless a `vpp` iface backend is active there (R-5). `./le plugin boundary
-check` judges the call like the existing ones.
+The interface-name call is a mandatory method on `Dataplane` every backend
+answers (XFRM and noop return a documented no-op). Both alternatives—a VPP-only
+`SPParams` field and an optional capability interface found by type
+assertion—are already ruled out by standing architecture rules
+(`ai/rules/principles.md`, `ai/doors/system.md`; see `### Alternatives set
+aside`), so C-1 is settled and not an open choice for Thomas.
+
+The `iface` resolver is called in the daemon process, as `resolveInterfaceAddr`
+and `readXFRMInterface` already do. By Thomas's 2026-12-18 decision,
+`engine/register.go` declares `RunsInProcessOnly: true`, so the IKE engine runs
+inside the daemon only and shares the daemon's `iface` resolver. `register.go`
+also keeps `DataPlaneFeatures` at `Planes: []string{"kernel"}` until
+`plan/post-release/features/spec-ipsec-dataplane-selector.md` admits
+`interface backend vpp`; `ze.test.ike.dataplane=vpp` stays the override here.
+Running with `ze.test.ike.dataplane=vpp` while the active `iface` backend is
+`kernel` causes `ResolveVPPIndex` to refuse loudly naming `"kernel"` (R-5).
+
+### VPP inbound L4 matching for BYPASS and DISCARD (AC-10)
+
+Verified from pinned VPP v26.06 (`c3200b88dc46bd380f00a49ca3392a102cc1980b`,
+`src/vnet/ipsec/ipsec_input.c` and `src/vnet/ipsec/ipsec_spd_fp_lookup.h`,
+recorded in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, `## Facts`):
+
+- Amend `third_party/vpp-patches-v26.06/0106-ipsec-judge-unprotected-inbound-traffic.patch`
+  (or add `0109`, since `0107` and `0108` are already allocated in
+  `third_party/vpp-patches-v26.06/`).
+- In `ipsec_input_policy_match` and `ipsec6_input_policy_match`, evaluate
+  inbound BYPASS and DISCARD entries through `ipsec_input_policy_l4_match` so
+  protocol and L4 port ranges are compared, and decide BYPASS versus DISCARD by
+  priority (higher priority wins, DISCARD wins ties) rather than fixed
+  BYPASS-before-DISCARD order. Transit ESP and AH not addressed to Ze then still
+  match operator BYPASS/DISCARD entries in operator priority order.
+- Classify RFC 3948 UDP port 4500 packets consistently in both IPv4 and IPv6
+  input nodes: UDP length 9 with payload byte `0xff` (NAT-T keepalive) or UDP
+  length at least 12 with a zero 4-byte non-ESP marker classifies as protocol
+  UDP destination port 4500 (`ports_known = 1`); UDP length at least 12 with a
+  non-zero 4-byte SPI classifies as `IP_PROTOCOL_IPSEC_ESP` with
+  `ports_known = 0`; UDP port 500 classifies as protocol UDP destination port
+  500 (`ports_known = 1`).
+- Exclude BYPASS and DISCARD lookups from `ipsec4_in_spd_hash_tbl`, which keys
+  only on `(sa, da, policy_type)` with no protocol, ports, or SPI.
+- Fast-path SPDs (`single_rule_in_match_5tuple` in `ipsec_spd_fp_lookup.h`)
+  remain unsupported and unconfigured by Ze (documented in
+  `third_party/vpp-patches-v26.06/README.md`).
 
 ### VPP SPD facts the design relies on
 
@@ -336,17 +387,123 @@ the first task.
 
 ## Design documents
 
-Rows written on 2026-11-20 for the pages this spec touches. The full derivation,
-`./le spec design documents spec plan/post-release/features/spec-ipsec-vpp-policy-interface.md`,
-is owed before the design is presented, with every row it lists.
+Derived by `./le spec design documents spec plan/post-release/features/spec-ipsec-vpp-policy-interface.md`
+on 2026-12-26 from `## Subsystems changed`, covering every derived decision row,
+the four verified VPP v26.06 `## Facts` rows this design relies on, and the
+governing RFC 3948, RFC 4301, and RFC 7296 checklist requirements.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | One schema, one command registry, every interface | the system door | "A backend that cannot apply a config exactly refuses it at verify." | agrees | An unset leaf on VPP is refused at commit, an unresolvable interface is refused at install, and an entry VPP cannot express is refused rather than dropped |
+| `ai/doors/system.md` | One schema, one command registry, every interface | the system door | "A backend that cannot apply a config exactly refuses it at verify." | agrees | An unset leaf on VPP is refused at commit in `verifyIPsecCommit`, an unresolvable interface is refused at install, and a selector VPP cannot match is refused rather than dropped |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Decisions | `// Design:` header of `engine/child_scope.go`; Thomas's 5a ruling | "An operator SPD entry on VPP binds to every interface Ze's SPD is attached to." | agrees | Operator entries are installed in Ze's one VPP SPD, bound to the WAN leaf's interface |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Decisions | Thomas's interface ruling, 2026-11-20 | "On VPP, Ze's one SPD is bound to the interface `vpn ipsec interface` names." | agrees | This spec builds it |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | SPD dispositions | page this spec modifies | "That is an open defect, not a design." | agrees | This spec fixes that defect; the paragraph is rewritten when it lands |
-| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Following a dynamic WAN address | `// Design:` header of `engine/apply.go`, `engine/dynamic_wan.go`, `engine/register.go` | "A signal is a trigger and `resolveInterfaceAddrFn` is the truth, so a burst costs one read." | agrees | A bind refused while the WAN is absent is retried on the same worker's trigger, and the resolver stays the truth; the worker gains no second source. Its `## Decisions` rows are listed by the derivation owed above |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | verified VPP v26.06 source and live measurement | "In upstream VPP v26.06, `ipsec4-input-feature` and `ipsec6-input-feature` inspect only ESP, AH, and UDP ports 500 and 4500, forwarding every other cleartext packet unjudged; policy-mode `esp_decrypt.c` re-injects decrypted inner packets onto `ip4-unicast` with the WAN RX `sw_if_index` unchanged and no decrypted buffer flag." | agrees | Explains why ruling 3a's ACL was unworkable and why C-4 option B (VPP patch `0106`, marking decrypted packets with `VNET_BUFFER_F_IPSEC_DECRYPTED` and judging unmarked cleartext in IPsec input) is the AC-8 mechanism |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | verified VPP v26.06 source (`ipsec_input.c`, `ipsec_spd_fp_lookup.h`) | "In upstream VPP v26.06, `ipsec_input_policy_match` and `ipsec6_input_policy_match` ignore protocol and L4 ports on inbound BYPASS and DISCARD entries and evaluate BYPASS before DISCARD regardless of priority; `ipsec4_in_spd_hash_tbl` keys only on `(sa, da, policy_type)` without protocol, ports, or SPI; and fast-path `single_rule_in_match_5tuple` omits protocol and ports." | agrees | Drives AC-10: amend `0106` (or add `0109`) so inbound BYPASS/DISCARD call `ipsec_input_policy_l4_match` in priority order with RFC 3948 UDP 4500 classification, exclude BYPASS/DISCARD from `ipsec4_in_spd_hash_tbl`, and document fast-path SPDs as unsupported and unconfigured |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | verified VPP v26.06 source (`ipsec_input.c`) and `vpp.go` measurement | "In VPP v26.06, `ipsec_input_policy_match` matches inbound tunnel-mode PROTECT entries by `(spi, da, sa)` in `ip4_inbound_tun_protect_policies` (each referencing one `sa_id`), `ipsec_spd_entry_add_del_v2` matches an SPD entry by its entire struct content rather than upserting by selector, and `ipsec_sad_entry_del` can return `retval == 0` while an SPD entry still references the SA." | agrees | Drives AC-5 and C-3: outbound and template-free entries upsert by selector, inbound PROTECT entries coexist per `(selector, SaID)` during make-before-break rekey, and `RemoveSA` removes referencing PROTECT entries before `deleteSAD` and verifies deletion |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | verified VPP v26.06 source (`ipsec_spd.c`, `ipsec_output.c`) | "In VPP v26.06, `ipsec_set_interface_spd` stores one `spd_index` per `sw_if_index` in `im->spd_index_by_sw_if_index` (so one SPD may bind to multiple interfaces), refuses an add on an interface that already holds an SPD with `VNET_API_ERROR_SYSCALL_ERROR_2`, and enables `ipsec4/6-output-feature` on `ip4/6-output` (egress interface) and `ipsec4/6-input-feature` on `ip4/6-unicast` (receiving interface)." | agrees | Grounds `### VPP SPD facts the design relies on` and AC-7: outbound policies run on the egress WAN interface, inbound policies run on the receiving WAN interface, one SPD can later span multiple WANs, and binding an interface that already holds an SPD fails with `VNET_API_ERROR_SYSCALL_ERROR_2` and is reported |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Following a dynamic WAN address | `// Design:` header of `engine/apply.go`, `engine/dynamic_wan.go`, `engine/register.go` | "A signal is a trigger and `resolveInterfaceAddrFn` is the truth, so a burst costs one read." | agrees | A bind refused while the WAN is absent is retried on the same worker's trigger, and the resolver stays the truth; the worker gains no second source |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | `// Design:` header of `engine/register.go`, `engine/apply.go`, `engine/dynamic_wan.go` | "The IPsec engine (the `ike` plugin) runs inside the daemon only, for now" | agrees | `register.go` keeps `RunsInProcessOnly: true`, so `ResolveVPPIndex` runs inside the daemon process and no separate-process engine handler is added |
+| `docs/architecture/testing/interop.md` | Design decisions | `// Design:` header of `internal/le/test/deployment/vppevidencerun.go` and `vppevidencecleartext.go` | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | The VPP IPsec and cleartext/AC-10 probes run under `./le test deployment vpp` and add no unrelated kernel-capability check to other suites |
+| `docs/architecture/testing/interop.md` | Design decisions | `// Design:` header of `internal/le/test/deployment/vppevidencerun.go` | "End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal." | agrees | Unchanged: this spec touches only VPP IPsec deployment probes, not ExaBGP 4.2 historical comparators |
+| `docs/architecture/testing/interop.md` | Design decisions | `// Design:` header of `internal/le/test/deployment/vppevidencerun.go` | "Repair the scoped VPN helper startup race in spec #4." | agrees | Unchanged: this spec touches only VPP IPsec deployment probes, not ExaBGP VPN fixtures |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design document of `internal/le/test/deployment` (`internal/le/README.md`) | "Publish development documentation under `release/master/` and reserve `release/YY.WW.XX/` for each release." | agrees | This spec touches no website build or documentation versioning |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design document of `internal/le/test/deployment` (`internal/le/README.md`) | "Use the feature catalogue for discovery, a primary operator guide for instructions and the feature inventory for evidence." | agrees | Operator documentation updates land in `docs/guide/ipsec.md` without duplicating instructions in feature pages |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design document of `internal/le/test/deployment` (`internal/le/README.md`) | "Validate rendered examples using the checkout's daemon and the CLI parser for laptop profiles." | agrees | This spec preserves all site config-example validation checks |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design document of `internal/le/test/deployment` (`internal/le/README.md`) | "For Codex CLI, use the in-process adapter and verified reads." | agrees | This spec touches no Codex CLI hook adapter |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design document of `internal/le/test/deployment` (`internal/le/README.md`) | "`le` and `ze` are separate programs, and `le` contains no tool that loads Ze." | agrees | The VPP deployment runner invokes compiled test probes and `vppctl` in the container without linking Ze's product composition root into `le` |
+| `docs/architecture/le-tooling.md` | Design decisions | primary design document of `internal/le/test/deployment` (`internal/le/README.md`) | "`le` hands the building of an appliance image to `ze-host`." | agrees | This spec touches no appliance image builder; only VPP deployment probes change |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `// Design:` header of `internal/component/ike/engine/source_guard.go` | "Static policy groups hold values without per-entry expiry." | agrees | Operator SPD policies keep consuming static `policy address-group` members without per-entry expiry |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `// Design:` header of `internal/component/ike/engine/source_guard.go` | "All firewall tables referencing a dynamic policy group share its learned addresses." | agrees | This spec touches no firewall table sets or dynamic policy groups |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `// Design:` header of `internal/component/ike/engine/source_guard.go` | "Refresh the shared expiry of a learned address on each successful insertion." | agrees | This spec touches no dynamic policy group expiry paths |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `// Design:` header of `internal/component/ike/engine/source_guard.go` | "restrict each `dynamic` address group to at most one firewall table, keeping Ze's 1:1 kernel table model." | agrees | This spec touches no firewall tables and writes no VPP interface ACL (C-4 option B) |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | `// Design:` header of `internal/component/ike/engine/source_guard.go` | "Preserve learned `dynamic` group entries and remaining timeouts across unrelated firewall reloads" | agrees | This spec touches no firewall reload or dynamic set preservation logic |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `// Design:` header of `internal/component/ike/engine/inertness_test.go` | "Every engine operation names the message it carries or `none` with a reason" | agrees | This spec adds no plugin RPC or bus operation; the WAN interface name crosses the in-process engine-to-dataplane seam |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `// Design:` header of `internal/component/ike/engine/inertness_test.go` | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | This spec does not alter engine-to-plugin event delivery |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `// Design:` header of `internal/component/ike/engine/inertness_test.go` | "At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails" | agrees | This spec changes no plugin boot dependency handling |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `// Design:` header of `internal/component/ike/engine/inertness_test.go` | "mints one internal, non-wire boolean grant (`AllowsASSetOrigination`)" | agrees | This spec touches no ExaBGP process grant or wire protocol |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "use/store the hash of the yang we pre-compiled and check against it" | agrees | Any YANG description edit in `ze-ipsec-conf.yang` stays inside the existing hash-verified schema build |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "A fresh download generates the built-in YANG cache on its first build." | agrees | This spec checks in no generated YANG cache artifacts |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "The interactive CLI and config editor follow shell key conventions: Ctrl+C cancels active overlays" | agrees | This spec changes no interactive CLI or editor keybindings |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP peer uses) are X's configuration." | agrees | This spec adds no cross-feature YANG leaf; it reuses the existing `vpn ipsec interface` leaf |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | This spec touches no BGP or BFD YANG modules |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Standardize all BFD clients on the BGP form" | agrees | This spec touches no BFD client grammar |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "A session editor (SSH, attached console) offers adoption when it opens" | agrees | This spec touches no config-editor session adoption behavior |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "The adoption offer is by identity (account and origin)." | agrees | This spec touches no config-editor session adoption behavior |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Adopting requires the `config set` permission, the one typing the same changes needs" | agrees | This spec touches no session adoption permissions |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Only the sessions of the same user and the same origin are offered for adoption or can be adopted." | agrees | This spec touches no session adoption scoping |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "The config editor's session verbs are verb first: `show sessions` lists the editing sessions" | agrees | This spec adds or changes no config-editor session verbs |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "The allow and deny source lists of a service are checked by the service itself" | agrees | This spec touches no service allow/deny source lists |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "WireGuard, whose socket the kernel holds, offers the same allow and deny source lists" | agrees | This spec touches no WireGuard configuration or firewall rules |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "`policy { address-group <name> }` is Ze's one named list of addresses and prefixes." | agrees | Operator SPD entries on VPP continue reading prefixes from `EffectivePairs` derived through the shared `policy address-group` type |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Refuse the commit: a deny, drop or reject rule that names an empty address group is refused at commit" | agrees | Commit validation of empty address groups in operator SPD entries is preserved unchanged on VPP |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "One keyword, `none`, may stand alone in any address list and means nobody" | agrees | Inert `none` SPD entries continue projecting zero policies on VPP as on XFRM |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "A deny, drop or reject rule whose own address list is the literal `[ none ]` is accepted and blocks nobody" | agrees | Preserved unchanged by `SPDPolicy.EffectivePairs` |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "is superseded where it refuses a blocking rule naming a group that holds `none`: a deny, drop or reject rule that names an address group holding `none` is accepted" | agrees | Preserved unchanged by `SPDPolicy.EffectivePairs` |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Every named definition a config references by `@name` lives under `policy`, and the firewall keeps none of its own" | agrees | This spec introduces no named definition outside `policy` |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "An address group names each source of its members by the form of its entries: `cidr [ ... ]`" | agrees | This spec touches no `policy address-group` member-source schema |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "A list may name a defined empty group alongside other members." | agrees | Preserved unchanged in policy-group resolution |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`" | agrees | This spec touches no `policy` group list names |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "A nonempty group with no address" | agrees | Family-compatibility validation in `parseSPDPolicy` stays unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "The longest matching prefix wins across service `allow-from` and `deny-from`." | agrees | This spec touches no service allow/deny prefix matching |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Equal-length matches on both service lists deny access." | agrees | This spec touches no service allow/deny tie-breaking |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback." | agrees | This spec touches no confirmed-commit lockout guard |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Protect the entire `policy` root against data-plane pruning at startup." | agrees | This spec changes no startup policy-root protection |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec bypass or discard policies." | agrees | VPP operator SPD reconciliation projects the same already-validated `EffectivePairs` without imposing a smaller limit |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`." | agrees | This spec touches no address-group source schema |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "An address group `url` accepts HTTP and HTTPS without a scheme warning." | agrees | This spec touches no address-group URL source |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Use the group-level `invert yes` modifier for the complement of membership." | agrees | This spec touches no address-group inversion syntax |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`." | agrees | This spec touches no address-group inversion rules |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "refuse `invert yes` on `dynamic` address groups at commit, while keeping `invert yes` on `cidr`, `dns`, `url` and `country`." | agrees | This spec preserves dynamic-group inversion validation unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Correlated `(source, destination)` 2-tuples stay separate from unary `address-group`" | agrees | This spec touches no pair-group schema |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Add `external` as a 6th mutually exclusive firewall-augmented membership source" | agrees | This spec touches no `external` address-group source |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "remove `address-pair-group`, `source-destination-address`, PIPAPO concatenated pair lowering/readback" | agrees | This spec touches no address-pair-group or PIPAPO firewall code |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "factor it into a reusable grouping or typedef and reach it through YANG import" | agrees | This spec defines no duplicate YANG statements; it edits only existing leaf descriptions in `ze-ipsec-conf.yang` |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Use `tcp-mss` for the fixed MSS in firewall and policy routing rules, and `key-chain` for IS-IS and OSPF key references." | agrees | This spec touches no firewall MSS or routing key-chain leaves |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Every service that contacts a configured server states the source address of its packets" | agrees | This spec keeps explicit source-address requirements intact |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "The source address of the row above is set on each server, not once for the service" | agrees | This spec changes no per-server source-address rule |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Ze has no built-in server. It contacts no outside service" | agrees | This spec adds no built-in external server or default endpoint |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "An IPsec peer that Ze connects to follows the source address rule of a server: its `local-address` is an IP address or `auto`" | agrees | `vpn ipsec interface` keeps supplying the address only for peers that explicitly set `local-address auto` (and `respond` peers), while also naming VPP's bound WAN interface |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "Completion lists the well-known public DNS servers (Google, Cloudflare and others)" | agrees | This spec touches no DNS or whois completion tables |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "outbound `source-address` also accepts `listener` to send from the listener's binding address without duplicating it" | agrees | This spec keeps IPsec peer `local-address` on `ip` or `auto` without changing listener-backed service rules |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/ike/engine/config.go` and `register.go` | "startup never cuts or prunes `policy`. When data-plane pruning or a post-parse refusal inside a policy route rejects startup configuration text" | agrees | This spec does not alter startup config-rescue or `policy` root handling |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/inventory.go`, `probe.go`, `register.go` | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP." | agrees | `engine/register.go` keeps `DataPlaneFeatures` `Planes: []string{"kernel"}` until `spec-ipsec-dataplane-selector.md` lands; this spec only completes VPP SPD policy wiring reachable via `ze.test.ike.dataplane=vpp` |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload and `ze config validate`, by one verdict that is the same at each." | agrees | Preserved (as superseded for start by the 2026-11-26 row below); this spec changes no data-plane mismatch gate |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP." | agrees | This spec touches no firewall YANG annotations or VPP firewall verifier rules |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Every data-plane selector names the plane it programs, `kernel` or `vpp`" | agrees | `iface.ResolveVPPIndex` checks plane name `"vpp"` and `readXFRMInterface` checks `"kernel"`; this spec adds no implementation-named selector |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "BGP egress next-hop rewriting belongs exclusively in the export filter chain, not under session configuration" | agrees | This spec touches no BGP next-hop configuration |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent" | agrees | This spec touches no BGP policy chains |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into `policychain.Chain`" | agrees | This spec touches no BGP policy chains |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins folding" | agrees | This spec touches no BGP export chain folding |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "support both IPv4 (attr 3) and IPv6/MP_REACH (through `NextHopProfile` and `ValidatePeerGlobalNextHop`) on both export and import chains." | agrees | This spec touches no BGP next-hop profiles |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the originator-chosen next hop on locally originated routes" | agrees | This spec touches no BGP route origination |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "is published through one queryable implied-filter seam carrying direction, position, reference and `implied-by` reason" | agrees | This spec touches no BGP implied-filter seam |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start" | agrees | Matches AC-3 and AC-7: an unresolvable WAN interface or refused VPP SPD bind at startup logs at Error and reports via `ze doctor` rather than refusing startup, while reloads refuse |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "is superseded for the start: ze starts, that feature stays off, and `ze doctor` reports the mismatch with its fix." | agrees | Preserved: `register.go` keeps `DataPlaneFeatures` unchanged until `spec-ipsec-dataplane-selector.md` |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "The two rows of 2026-11-26 above hold for the additional services only. The essential services" | agrees | `ike` remains an additional service block (`vpn/ipsec`), not a boot-holding essential service |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Each plugin registers its own implied entry in `plugin { mandatory { } }`." | agrees | Superseded by the 2026-12-14 row below; this spec adds no mandatory plugin declaration |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running" | agrees | Superseded by the 2026-12-14 row below; this spec adds no management-only recovery mode |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Keep existing plugin failure handling. This supersedes both plugin proposals of 2026-11-30 above." | agrees | This spec keeps existing `ike` plugin failure handling and startup reporting unchanged |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu`." | agrees | This spec touches no BGP reactor code |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "The two reactor commands that write to a peer's session under the reactor lock `r.mu` (`sendRouteRefreshContext`, `SoftClearPeer`) choose their peers under the lock" | agrees | This spec touches no BGP reactor commands |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers." | agrees | This spec touches no BGP peer definitions |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment" | agrees | This spec touches no BGP commit retry logic |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "A firewall term's `source-address` and `destination-address` are leaf-lists" | agrees | This spec touches no firewall term schema |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in the hybrid router model" | agrees | This spec touches no MPLS or RIB paths |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Ze provides the built-in `admin` and `read-only` authorization profiles" | agrees | This spec touches no authorization profiles |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "A BGP prefix-list entry may name an address group (`policy address-group`) in place of its one prefix." | agrees | This spec touches no BGP prefix-lists |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Ze accepts by default a second BGP session whose neighbor presents a router-id that another neighbor of the same AS already uses" | agrees | This spec touches no BGP router-id handling |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "Ze never starts with a policy route (`policy route`) left out because its configuration was refused" | agrees | This spec touches no policy-route startup behavior |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/ike/engine/register.go` | "When startup refuses the configuration text itself (including a refused value inside an additional or essential service, or a missing group in a policy route), Ze executes itself once and runs the last configuration that ran on this router whole" | agrees | This spec preserves config-rescue startup semantics; runtime VPP SPD bind refusals follow the startup log/doctor rule |
+| `standards/rfc/short/rfc3948.md` | Compliance Checklist | derived standard of `internal/component/ike/dataplane` and `engine` | "[RFC3948-2.1-1] [MUST NOT] The SPI field in the ESP header MUST NOT be a zero value. (S2.1)" | agrees | AC-10 uses this invariant in `ipsec4/6-input-feature` to classify UDP 4500 packets with length >= 12 and a non-zero 4-byte SPI as `IP_PROTOCOL_IPSEC_ESP` (`ports_known = 0`), while zero 4-byte non-ESP markers classify as IKE UDP port 4500 |
+| `standards/rfc/short/rfc3948.md` | Compliance Checklist | derived standard of `internal/component/ike/dataplane` and `engine` | "[RFC3948-2.3-2] [MUST] The sender MUST use a one-octet-long payload with the value 0xFF. (S2.3)" | agrees | AC-10 classifies UDP 4500 packets with UDP length 9 and payload byte `0xff` as NAT-T keepalives on UDP port 4500 (`ports_known = 1`) in both IPv4 and IPv6 input nodes so IKE BYPASS matches them |
+| `standards/rfc/short/rfc4301.md` | Compliance Checklist | derived standard of `internal/component/ike/dataplane` and `engine` | "[RFC4301-4.4.1-2] [MUST] The SPD, or relevant caches, must be consulted during the processing of all traffic (inbound and outbound), including traffic not protected by IPsec, that traverses the IPsec boundary. This includes IPsec management traffic such as IKE. (§4.4.1)" | agrees | Binding Ze's VPP SPD to `vpn ipsec interface` with patch `0106` (AC-8) and AC-10 makes VPP consult the SPD for inbound and outbound traffic on the WAN interface, including unprotected cleartext and IKE |
+| `standards/rfc/short/rfc4301.md` | Compliance Checklist | derived standard of `internal/component/ike/dataplane` and `engine` | "[RFC4301-5.2-4] [MUST] IKE traffic MUST have an explicit BYPASS entry in the SPD (§5.2)" | agrees | `ensureIKEBypass` / `vppIKEBypassEntries` install explicit UDP 500 and 4500 BYPASS entries at WAN SPD bind (including before any PROTECT entry exists, AC-6) and AC-10 keeps them scoped to UDP 500/4500 IKE traffic |
+| `standards/rfc/short/rfc4301.md` | Compliance Checklist | derived standard of `internal/component/ike/dataplane` and `engine` | "[RFC4301-5.2-7] [MUST] In either case (unicast or multicast), if there is no match, discard the traffic. (§5.2)" | agrees | AC-10 fixes VPP's inbound BYPASS/DISCARD L4 matching so SA-less ESP and AH addressed to Ze no longer match IKE BYPASS entries and are discarded inside `ipsec4/6-input-feature` |
+| `standards/rfc/short/rfc4301.md` | Compliance Checklist | derived standard of `internal/component/ike/dataplane` and `engine` | "[RFC4301-5.2-8] [MUST] If the packet is not addressed to the device or is addressed to this device and is not AH or ESP, look up the packet header in the (appropriate) SPD-I cache. If there is a match and the packet is to be discarded or bypassed, do so. (§5.2)" | agrees | AC-8 (patch `0106`, proven live at `584dd88aa0`) and AC-10 judge unmarked inbound cleartext and transit packets against inbound BYPASS, DISCARD, and PROTECT entries by priority with L4 matching |
+| `standards/rfc/short/rfc7296.md` | Compliance Checklist | derived standard of `internal/component/ike/dataplane` and `engine` | "[RFC7296-2.8.1-1] [MUST] When there are two SAs eligible to receive packets, a node MUST accept incoming packets through either SA (§2.8.1)" | agrees | AC-5 and C-3 keep inbound tunnel PROTECT entries coexistent per `(selector, SaID)` during make-before-break Child SA rekey so packets arriving on either SPI are decrypted until the retired SA is removed |
+| `standards/rfc/short/rfc7296.md` | Compliance Checklist | derived standard of `internal/component/ike/dataplane` and `engine` | "[RFC7296-2.23-3] [MUST] To tunnel IKE packets over UDP port 4500, the IKE header has four octets of zeros prepended and the result immediately follows the UDP header. (§2.23)" | agrees | AC-10 classifies UDP 4500 packets with UDP length >= 12 and a zero 4-byte non-ESP marker as IKE on UDP port 4500 (`ports_known = 1`) in both IPv4 and IPv6 input nodes so Ze's IKE BYPASS entries pass them to Ze's IKE sockets |
+| `standards/rfc/short/rfc7296.md` | Compliance Checklist | derived standard of `internal/component/ike/dataplane` and `engine` | "[RFC7296-2.23-12] [MUST] To tunnel ESP packets over UDP port 4500, the ESP header immediately follows the UDP header. Since the first four octets of the ESP header contain the SPI, and the SPI cannot validly be zero, it is always possible to distinguish ESP and IKE messages. (§2.23)" | agrees | AC-10 classifies UDP 4500 packets with UDP length >= 12 and a non-zero 4-byte SPI as `IP_PROTOCOL_IPSEC_ESP` (`ports_known = 0`) so SA-less ESP-in-UDP cannot match IKE UDP 4500 BYPASS entries |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -354,10 +511,10 @@ is owed before the design is presented, with every row it lists.
 - Config: `set vpn ipsec interface <name>`, and `vpn ipsec policy` entries, on a daemon whose IKE dataplane is VPP (today only through `ze.test.ike.dataplane=vpp`)
 
 ### Transformation Path
-1. `applyConfig` (`engine/apply.go`) reads `cfg.Interface`, refuses a VPP dataplane without one at commit, and hands the name to the loaded backend
-2. The VPP backend records the name; on the next install it resolves it with `iface.ResolveVPPIndex` and binds its SPD (`ensureSPD`), unbinding a previously bound interface the leaf no longer names
-3. `childPolicyParams`, `reconcileSPDPolicies` and `unmatchedPolicies` produce policies with `IfIndex` 0; `InstallPolicy` places each in the bound SPD
-4. VPP classifies outbound traffic on the egress interface and inbound traffic on the receiving interface
+1. `verifyIPsecCommit` (`engine/config_verify_commit.go`) refuses a VPP dataplane without `vpn ipsec interface` at commit (and continues refusing unsupported options and constrained non-TCP/UDP/SCTP selectors). `applyConfig` (`engine/apply.go`) reads `cfg.Interface` and hands the name to the loaded backend
+2. The VPP backend records the name; on the next install (or WAN bind) it resolves the name with `iface.ResolveVPPIndex`, binds its one SPD (`ensureSPD`), unbinds any previously bound interface the leaf no longer names, and installs the WAN interface's IKE UDP 500/4500 BYPASS entries (`ensureIKEBypass` / `vppIKEBypassEntries`) at SPD bind even before any PROTECT entry exists
+3. `childPolicies` / `childPairPolicy` / `childInstalledPolicies` (`engine/child.go`) and `reconcileSPDPolicies` (`engine/spd_policy.go`) produce policies with `IfIndex` 0; `InstallPolicy` places each in the bound WAN SPD (`unmatchedPolicies` is not placed here; `CatchAllSupported()` remains owned by `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md`)
+4. VPP classifies outbound traffic on the egress WAN interface and inbound traffic (ESP, AH, IKE, and unmarked cleartext under patch `0106` / AC-10) on the receiving WAN interface
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -376,11 +533,12 @@ is owed before the design is presented, with every row it lists.
 | VPP `ipsec_interface_add_del_spd` | reader | VPP's SPD interface bind (VPP source) | the bind refuses an interface already holding an SPD | preserve; the refusal is reported (AC-7) |
 | VPP `ipsec_spd_entry_add_del_v2` | writer | `InstallPolicy`, `spdEntry` (`dataplane/vpp_policy.go`) | now reached by IKE and operator policies | change: entries reach VPP; rekey replacement per AC-5 |
 | VPP `ipsec_spd_entry_add_del_v2` | reader | VPP's SPD (VPP source) | matches an entry by its whole content | preserve |
-| `ZE_VPP_IPSEC_SW_IF_INDEX` | writer | `runIPsec` (`internal/le/test/deployment/vppevidencerun.go`) | the probe's hand-set index | replace: the run names the interface instead (AC-4) |
-| `ZE_VPP_IPSEC_SW_IF_INDEX` | reader | `TestVPPRealDataplaneInstalls` (the probe the run executes) | reads the index | replace with the interface name |
+| `ZE_VPP_IPSEC_SW_IF_INDEX` | writer | `runIPsec` (`internal/le/test/deployment/vppevidencerun.go`) and `runCleartextProbe` (`internal/le/test/deployment/vppevidencecleartext.go`) | both probes pass a hand-set VPP interface index | replace: both runs name the interface instead (AC-4) |
+| `ZE_VPP_IPSEC_SW_IF_INDEX` | reader | `TestVPPRealDataplaneInstalls` (`internal/component/ike/dataplane/vpp_real_integration_test.go`) and `TestVPPRealCleartextProbe` (`internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go`) | both tests read the hand-set index from `ZE_VPP_IPSEC_SW_IF_INDEX` | replace with the interface name |
 
 ### Integration Points
-- `applyConfig` and the dynamic WAN worker - hand the leaf's name to the backend, retry a bind the interface's absence refused
+- `verifyIPsecCommit` (`engine/config_verify_commit.go`) - refuses a VPP dataplane with no `vpn ipsec interface` at commit
+- `applyConfig` and the dynamic WAN worker - hand the leaf's name to the backend, retry a bind the interface's absence refused, and keep WAN IKE BYPASS entries aligned with the bound interface
 - `reconcileSPDPolicies`, `installSPDPoliciesAtStart` - a VPP refusal of an operator entry fails the apply, or at start is logged and reported
 - Doctor `ipsec-spd-install` and `ipsec-interface` - report a bind that failed at start
 
@@ -399,18 +557,18 @@ is owed before the design is presented, with every row it lists.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | VPP's inbound SPD judges cleartext arriving on a bound interface | RFC 4301 Section 5.2; contradicted by a read of `ipsec_input.c` | 5a cannot be met for inbound cleartext; back to Thomas | First task, a real-VPP measurement | broken (measured 2026-11-20; Thomas ruled 3a, found unworkable as stated, C-4 open) |
+| A-1 | VPP's inbound SPD judges cleartext arriving on a bound interface | RFC 4301 Section 5.2; contradicted by a read of `ipsec_input.c` | 5a cannot be met for inbound cleartext; back to Thomas | First task, a real-VPP measurement | broken (measured 2026-11-20; Thomas ruled 3a, found unworkable as stated, then decided C-4 option B: VPP patch `0106`, proven live at `584dd88aa0`; AC-10 extends it to inbound BYPASS/DISCARD L4 matching) |
 | A-2 | Ze is the only writer of an SPD on the WAN interface | the appliance runs Ze's VPP | a bind is refused | AC-7's test against a pre-bound interface | unvalidated |
-| A-3 | `iface.ResolveVPPIndex` answers in the IKE engine's process | `fib/vpp` and `static` call it; `resolveInterfaceAddr` calls `iface.Addresses` there | the backend must get the index another way | a unit test with the vpp iface backend loaded, and the real-VPP run | unvalidated |
+| A-3 | `iface.ResolveVPPIndex` answers in the IKE engine's process | `engine/register.go` declares `RunsInProcessOnly: true`; `fib/vpp` and `static` call `ResolveVPPIndex`; `resolveInterfaceAddr` calls `iface.Addresses` in the daemon | the backend must get the index another way | a unit test with the vpp iface backend loaded, and the real-VPP run | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | Cleartext inbound is never tested against the SPD (first task) | `unprocessed` counter rises, the DISCARD entry's counter does not | Stop; report to Thomas with the measurement |
+| R-1 | Cleartext inbound is never tested against the SPD (first task) | `unprocessed` counter rises, the DISCARD entry's counter does not | Measured 2026-11-20; resolved by C-4 option B (`0106-ipsec-judge-unprotected-inbound-traffic.patch`, proven live at `584dd88aa0`); AC-10 closes the remaining inbound BYPASS/DISCARD L4 matching gap |
 | R-2 | A WAN created after Ze has no sw_if_index at first install | the bind is refused with the interface named | Retry on the dynamic WAN worker's events, as peers already wait |
 | R-3 | A leaf change on reload leaves the SPD bound to the old interface | VPP's interface dump shows both | Unbind the old interface in the same apply (AC-7) |
 | R-4 | Making operator entries effective on VPP exposes the rekey and upsert defects this spec owns | duplicate SPD entries after a rekey | AC-5 and the owned journal rows |
-| R-5 | The IKE engine forked: the subprocess's iface resolver has no `vpp` backend | `ResolveVPPIndex` refuses, naming the active backend | The refusal is loud by construction; the forked case is tested, and if it refuses, the design returns to C-1 before implementation proceeds |
+| R-5 | Running with `ze.test.ike.dataplane=vpp` while the active `iface` backend is `kernel` (`register.go` has `RunsInProcessOnly: true` and `DataPlaneFeatures` `Planes: ["kernel"]`; full `interface backend vpp` admission waits for `spec-ipsec-dataplane-selector.md`) | `ResolveVPPIndex` refuses, naming the active `"kernel"` backend | The refusal is loud by construction (`iface.ResolveForBackend("vpp", name)`), stopping any kernel ifindex from reaching VPP; unit tests and the real-VPP run load the `vpp` iface backend |
 
 ## Blast Radius
 
@@ -426,7 +584,7 @@ is owed before the design is presented, with every row it lists.
 |-------------|---|--------------|------|
 | `vpn ipsec interface` committed on a VPP dataplane | → | the backend-level interface call, `ensureSPD` | `TestVPPSPDBindsToTheIPsecWANInterface` |
 | A `vpn ipsec policy` entry committed on a VPP dataplane | → | `reconcileSPDPolicies`, `InstallPolicy` | `TestVPPOperatorEntryLandsInTheWANSPD` |
-| A Child SA established on a VPP dataplane | → | `childPolicyParams`, `InstallPolicy` | `TestVPPChildSAPolicyLandsInTheWANSPD` |
+| A Child SA established on a VPP dataplane | → | `childPolicies`, `childInstalledPolicies`, `InstallPolicy` | `TestVPPChildSAPolicyLandsInTheWANSPD` |
 
 ## Acceptance Criteria
 
@@ -434,14 +592,14 @@ is owed before the design is presented, with every row it lists.
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | `vpn ipsec interface <wan>` is set, the VPP dataplane is loaded, and an IKE Child SA is established | every policy of the Child SA is installed in Ze's one VPP SPD, and that SPD is bound to the sw_if_index `iface.ResolveVPPIndex` returns for `<wan>`, read back from VPP's SPD interface dump | VPP lets one SPD bind to several interfaces; Ze binds only the leaf's interface, by Thomas's ruling |
 | AC-2 | The same configuration on the XFRM dataplane | the installed XFRM policies and SA states carry interface index 0 and are byte-identical to today's, read back from the kernel | OSPF's RFC 4552 kernel ifindex and `xfrmInterfaceExemptions`' kernel index keep their non-zero values, which they carry today |
-| AC-3 | The VPP dataplane with no `vpn ipsec interface`, or with an interface `iface.ResolveVPPIndex` cannot resolve | with no leaf, the commit is refused, naming the VPP dataplane's need and the fix `set vpn ipsec interface <name>`; with a leaf naming an interface that is absent or not a VPP interface, the install is refused naming the interface and what would have been programmed (the SPD and its entries), and the message names `show interface` to find a VPP interface name. At start both follow the start-up rule: logged at Error and reported by `ze doctor` with the same fix | A leaf naming an interface the host does not carry yet is accepted at commit, as the leaf already promises for a late WAN; its SPD is bound when the interface appears |
-| AC-4 | The real-VPP evidence run (`runIPsec`, `internal/le/test/deployment/vppevidencerun.go`) | the run drives an IKE-shaped policy with `IfIndex` 0 and a named WAN interface, and VPP's dump shows the SPD bound to that interface | The hand-set `ZE_VPP_IPSEC_SW_IF_INDEX` path is removed, not kept beside the new one (`ai/rules/no-layering.md`) |
-| AC-5 | A Child SA rekey over the VPP backend | ONE SPD entry per direction names the live SA, and the retired entry AND the retired SA are gone: from VPP, from `b.spdEntries` and from `b.sadIDs`. A delete VPP reports retval 0 for while keeping the object is not read as success. Proven against a real VPP | None: a retired entry or SA that survives is the leak this criterion exists for |
-| AC-6 | A `vpn ipsec policy` entry (bypass or discard) committed on the VPP dataplane with the leaf set | the entry is installed in the same SPD as the Child SA policies, at its order, and decides matching traffic on the WAN interface; an entry VPP cannot express exactly (an ICMP type or code, which VPP does not compare) is refused at commit with the entry named and its fix; an install VPP refuses fails the apply as AC-14 of `spec-rfc4301-architecture-gaps` requires | Inbound cleartext is not decided by the SPD entry on VPP (measured, first task outcome); Ze owes it as AC-8 states, mechanism pending (C-4) |
+| AC-3 | The VPP dataplane with no `vpn ipsec interface`, or with an interface `iface.ResolveVPPIndex` cannot resolve | with no leaf, `verifyIPsecCommit` (`engine/config_verify_commit.go`) refuses the commit, naming the VPP dataplane's need and the fix `set vpn ipsec interface <name>`; with a leaf naming an interface that is absent or not a VPP interface (including when the active `iface` backend is `kernel`), the install is refused naming the interface, the active backend if mismatched, and what would have been programmed (the SPD and its entries), and the message names `show interface` to find a VPP interface name. At start both follow the start-up rule: logged at Error and reported by `ze doctor` with the same fix | A leaf naming an interface the host does not carry yet is accepted at commit, as the leaf already promises for a late WAN; its SPD is bound when the interface appears |
+| AC-4 | The real-VPP evidence runs (`runIPsec` in `internal/le/test/deployment/vppevidencerun.go` driving `TestVPPRealDataplaneInstalls`, and `runCleartextProbe` in `internal/le/test/deployment/vppevidencecleartext.go` driving `TestVPPRealCleartextProbe`) | both runs drive IKE-shaped policies with `IfIndex` 0 and a named WAN interface, and VPP's dump shows the SPD bound to that interface | The hand-set `ZE_VPP_IPSEC_SW_IF_INDEX` path is removed from both runs and both probes, not kept beside the new one (`ai/rules/no-layering.md`) |
+| AC-5 | A Child SA rekey over the VPP backend | outbound and template-free (BYPASS/DISCARD) policies upsert cleanly on selector match, inbound PROTECT entries coexist per `(selector, SaID)` while both SAs are eligible during make-before-break rekey (`RFC7296-2.8.1-1`), and once the retired Child SA is removed ONE SPD entry per direction names the live SA while the retired entry AND the retired SA are gone: from VPP, from `b.spdEntries`, and from `b.sadIDs`. A delete VPP reports retval 0 for while keeping the object is not read as success. Proven against a real VPP | None: a retired entry or SA that survives teardown is the leak this criterion exists for |
+| AC-6 | A `vpn ipsec policy` entry (bypass or discard) committed on the VPP dataplane with the leaf set, including before any Child SA PROTECT entry exists | the entry is installed in the same WAN SPD as Child SA policies, at its order, and decides matching traffic on the WAN interface; binding the WAN SPD installs the IKE UDP 500/4500 BYPASS entries (`ensureIKEBypass` / `vppIKEBypassEntries`, `RFC4301-5.2-4`) so peer IKE still crosses the bound WAN interface even before any PROTECT entry exists; an entry VPP cannot express exactly (any non-TCP/UDP/SCTP constrained selector, including ICMP type or code, UDP-Lite ports, and Mobility Header type, which `vppICMPSelectorError` refuses with `ErrSAOptionRefused`) is refused with the entry named and its fix; an install VPP refuses fails the apply as AC-14 of `spec-rfc4301-architecture-gaps` requires | Inbound cleartext on VPP is judged by Ze's VPP patch `0106` (C-4 decided "B", proven live at `584dd88aa0`, AC-8), and inbound BYPASS/DISCARD protocol/port matching is enforced by AC-10; VPP catch-all entries (`unmatchedPolicies` / `CatchAllSupported`) remain out of scope here and owned by `plan/post-release/features/spec-ipsec-spd-final-discard-vpp-ospf.md` |
 | AC-7 | The leaf changes on reload from `<a>` to `<b>`, or `<b>` already holds an SPD Ze did not bind | on a change the SPD is unbound from `<a>` and bound to `<b>` in the same apply, read back from VPP; a bind VPP refuses because `<b>` holds another SPD fails the apply naming `<b>` and the cause, and at start is logged and reported by doctor | None |
 | AC-8 | On a real VPP with `vpn ipsec interface <wan>` set, cleartext arrives on `<wan>` matching an inbound PROTECT entry, an inbound DISCARD entry, and an inbound BYPASS entry; ESP and IKE (UDP 500 and 4500) for a live Child SA arrive on the same interface | cleartext matching the inbound PROTECT or DISCARD entry is dropped, read from VPP's counters; cleartext matching the inbound BYPASS is delivered; ESP and IKE keep reaching the SPD and the IKE sockets, unaffected; traffic the Child SA decrypts is delivered, unaffected | None. Mechanism (C-4, decided "B"): Ze's VPP patch `0106-ipsec-judge-unprotected-inbound-traffic.patch` in the image the run boots. Proven by the cleartext proof of `./le test deployment vpp` on `ze-vpp-deployment` (green 2026-11-20, C-4 table); upstream VPP's own verdict (forwarded unjudged, measured 2026-11-20) does not meet it and is the proof's red |
 | AC-9 | An inbound (`SADirIn`) policy installed on the VPP backend (found in passing, 2026-11-20) | the SPD entry's local range and port are the policy's `Dst` and `DstPort`, its remote range and port `Src` and `SrcPort`; an outbound policy keeps `Src` local; removal, the vppctl delete command and `Close` send back that same entry; on a real VPP an inbound DISCARD counts 'discard' for ESP from its remote range (`probe-esp-discard`) and not for the exchanged pair (`probe-esp-discard-reversed`) | None |
-| AC-10 | On a real VPP with `vpn ipsec interface <wan>` set and a PROTECT entry whose local tunnel end is `vppcleartext.Host` (100.64.45.1), so the backend's IKE BYPASS entries (`vppIKEBypassEntries`) are installed for it: ESP and AH arrive addressed to 100.64.45.1 whose SPI no PROTECT entry matches, ESP with a live SPI arrives from a source the PROTECT entry does not name, and IKE arrives on UDP 500 and 4500 to the same address (found 2026-11-20, `escape-hatch-scoped-wider-than-its-justification.md`) | the SA-less ESP and AH are dropped inside VPP's SPD node (`ipsec4-input-feature`, and `ipsec6-input-feature` for IPv6), counted, with 'policy bypass' at 0, as RFC 4301 Section 5.2 step 3a requires: "If there is no match, discard the traffic." (RFC4301-5.2-7); IKE to UDP 500 and 4500 still passes and reaches Ze's IKE socket; traffic a Child SA decrypts is still delivered. Mechanism, owed a design: Ze's VPP patch (`0106-ipsec-judge-unprotected-inbound-traffic.patch` amended, or a new `0107`) makes inbound BYPASS and DISCARD entries compare protocol and ports through `ipsec_input_policy_l4_match`, with stated rules for ESP-in-UDP on 4500 (the non-zero SPI marker), transit ESP not addressed to Ze, and the flow cache and fast-path SPD. Proven by a deployment probe in `./le test deployment vpp` that sends unknown-SPI ESP to 100.64.45.1 and IKE to UDP 500 in the same run; the red run is today's image, where 'policy bypass' passes the ESP out of the SPD to ip-local and the punt path. The comment on `vppIKEBypassEntries` and its paragraph in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` change with the fix | None. Latent today: `vppPolicyInterface` refuses every policy IKE produces, so no PROTECT entry, and no IKE BYPASS entry, reaches a VPP SPD. In `internal/le/test/deployment/vppevidencecleartext.go`, `probe-esp-discard` targets `vppcleartext.Host` (100.64.45.1, the tunnel end) directly and stays red until AC-10 lands; once the fix lands, it passes as AC-10's proof |
+| AC-10 | On a real VPP with `vpn ipsec interface <wan>` set and a PROTECT entry (or WAN SPD bind) whose local tunnel end is `vppcleartext.Host` (100.64.45.1), so the backend's IKE BYPASS entries (`vppIKEBypassEntries`) are installed for it: SA-less ESP and AH arrive addressed to 100.64.45.1, ESP with a live SPI arrives from an unauthorized source, UDP 500 and RFC 3948 UDP 4500 IKE/keepalive/ESP-in-UDP arrive on `<wan>`, and transit ESP/AH not addressed to Ze crosses `<wan>` (found 2026-11-20, `escape-hatch-scoped-wider-than-its-justification.md`) | the SA-less ESP and AH are dropped inside VPP's SPD node (`ipsec4-input-feature`, and `ipsec6-input-feature` for IPv6), counted, with `'IPSec policy bypass'` at 0 (`RFC4301-5.2-7`); IKE on UDP 500 and RFC 3948 UDP 4500 (len 9 `0xff` keepalive, or len >= 12 with zero 4-byte non-ESP marker, classified as UDP port 4500 with `ports_known = 1`; len >= 12 with non-zero 4-byte SPI classified as `IP_PROTOCOL_IPSEC_ESP` with `ports_known = 0`; IPv6 parity) still reaches Ze's IKE sockets; transit ESP/AH not addressed to Ze still matches operator BYPASS/DISCARD by priority (higher priority wins, DISCARD wins ties, instead of fixed BYPASS-before-DISCARD order); and traffic a Child SA decrypts is still delivered. Mechanism: amend `0106-ipsec-judge-unprotected-inbound-traffic.patch` (or add `0109`, since `0107`/`0108` are allocated) so inbound BYPASS/DISCARD in `ipsec_input_policy_match` and `ipsec6_input_policy_match` call `ipsec_input_policy_l4_match`, and exclude BYPASS/DISCARD lookups from `ipsec4_in_spd_hash_tbl` (which keys only on `(sa, da, policy_type)` without protocol, ports, or SPI). Proven by `./le test deployment vpp` (`probe-esp-discard` targeting `vppcleartext.Host` plus IKE UDP 500/4500 checks; red on today's image where `'IPSec policy bypass'` passes SA-less ESP). The comment on `vppIKEBypassEntries` and its paragraph in `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` update with the fix | Fast-path SPDs (`single_rule_in_match_5tuple` in `ipsec_spd_fp_lookup.h`) remain unsupported and unconfigured by Ze (`third_party/vpp-patches-v26.06/README.md`). No other survivor: SA-less ESP/AH addressed to Ze must never pass under IKE BYPASS entries |
 
 ## End-to-End User Stories
 
@@ -470,28 +628,19 @@ is owed before the design is presented, with every row it lists.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `ipsec-vpp-without-interface-refused` | `test/parse/` | commit on a VPP dataplane with no `vpn ipsec interface` is refused with the fix | not written |
+| `ipsec-vpp-without-interface-refused` | `test/parse/ipsec-vpp-without-interface-refused.ci` | commit on a VPP dataplane with no `vpn ipsec interface` is refused with the fix | not written |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| the real-VPP IPsec evidence run | `internal/le/test/deployment/vppevidencerun.go` | real VPP | AC-1, AC-4, AC-5, AC-6, AC-8 on VPP itself | not written |
+| the real-VPP IPsec evidence run | `internal/le/test/deployment/` | real VPP | AC-1, AC-4, AC-5, AC-6, AC-8, AC-10 on VPP itself | not written |
 
-## Files to Modify
-- `internal/component/ike/dataplane/dataplane.go` - the backend-level interface call on `Dataplane`; the `SPParams.IfIndex` comment (count of refusals, the spec path)
-- `internal/component/ike/dataplane/vpp_policy.go` - `vppPolicyInterface` reads 0 as the bound SPD; `ensureSPD` binds from the resolved leaf; rebind; the stale "one producer" comment; `vppSPDSelector` maps an inbound policy's Dst to the local side (AC-9, done 2026-11-20, `50c7c86321`)
-- `internal/component/ike/dataplane/vpp.go` - record the interface name; rekey replacement (AC-5); the `RemoveSA` comment's spec path
-- `internal/component/ike/dataplane/xfrm_linux.go` and the noop backend - the documented no-op answer
-- `internal/component/ike/engine/apply.go`, `internal/component/ike/engine/dynamic_wan.go` - hand the leaf to the backend; refuse a VPP dataplane with no leaf; retry a refused bind
-- `internal/component/ike/engine/spd_policy.go` - a VPP refusal of an operator entry fails the apply
-- `internal/component/ike/engine/child.go` - rekey policy replacement (AC-5)
-- `internal/component/ike/ipsec/yang/ze-ipsec-conf.yang` - the `interface` and `policy` descriptions, once VPP installs operator entries
-- `internal/le/test/deployment/vppevidencerun.go` - AC-4
-- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - "SPD dispositions" once the defect is fixed
-- `docs/guide/ipsec.md` - the VPP paragraph that names this spec
-
-## Files to Create
-- `test/parse/ipsec-vpp-without-interface-refused.ci` - AC-3 at commit
+## Subsystems changed
+- `internal/component/ike/dataplane` - mandatory backend-level interface call on `Dataplane` with XFRM/noop documented no-ops; VPP `vppPolicyInterface` reading index 0 as the bound WAN SPD resolved via `iface.ResolveVPPIndex`; WAN SPD bind/rebind and IKE UDP 500/4500 bypass installation at SPD bind; AC-5 rekey/upsert and `RemoveSA` PROTECT cleanup; stale `SPParams.IfIndex`, `vppPolicyInterface`, and `RemoveSA` comments fixed; AC-9 inbound side mapping (landed in `50c7c86321`)
+- `internal/component/ike/engine` - commit-time refusal in `verifyIPsecCommit` (`config_verify_commit.go`) when VPP has no `vpn ipsec interface`; `applyConfig` and the dynamic WAN worker handing the leaf name to the backend and retrying a refused bind; making VPP operator SPD refusals fail apply (and log/doctor at start); Child SA rekey/rollback coordination for AC-5
+- `internal/component/ike/ipsec/yang` - update `interface` and `icmp-type` descriptions in `ze-ipsec-conf.yang` once VPP installs operator SPD entries on the bound WAN SPD
+- `internal/le/test/deployment` - replace hand-set `ZE_VPP_IPSEC_SW_IF_INDEX` with named WAN interface resolution in both `runIPsec` and `runCleartextProbe` (AC-4), and extend the deployment proof for AC-10
+- `third_party` - amend `0106-ipsec-judge-unprotected-inbound-traffic.patch` (or add `0109`) in `third_party/vpp-patches-v26.06/` and update its `README.md` so inbound BYPASS/DISCARD honor protocol and L4 ports per AC-10
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -554,10 +703,12 @@ separate find.** No IKE policy reaches the VPP backend today, so no IKE rekey do
 either. Supplying the interface removes exactly that block.
 
 `xfrmBackend.InstallPolicy` (`internal/component/ike/dataplane/xfrm_linux.go`) UPSERTS
-with `XfrmPolicyUpdate`, and `removeChildSAExcept`
-(`internal/component/ike/engine/child.go`) is built on that behaviour: a make-before-break
-rekey holds ONE shared policy per direction, so it passes `dropPolicy=false` and never
-sends the retired child's policy back to the dataplane.
+with `XfrmPolicyUpdate`, and `removeChildSAExcept` and `rollbackChildPolicies`
+(`internal/component/ike/engine/child.go`), plus `adoptStrandedLocked`
+(`internal/component/ike/engine/inner_selectors.go`) and `reconcileSPDPolicies`
+(`internal/component/ike/engine/spd_policy.go`), are built on that behaviour: a
+make-before-break rekey holds ONE shared policy per direction on XFRM, so it passes
+`dropPolicy=false` and never sends the retired child's policy back to the dataplane.
 
 The VPP backend does not upsert. `InstallPolicy`
 (`internal/component/ike/dataplane/vpp_policy.go`) sends `ipsec_spd_entry_add_del_v2` with
@@ -566,7 +717,12 @@ whole content, and a replacement child's entry differs in `SaID`: a rekey carrie
 SPI (RFC 7296 Section 2.8), which is a new `saIdentity` and a new SAD id (`allocSadID`,
 `vpp.go`). So one rekey would leave VPP holding two entries per direction, and the retired
 one would stay in `b.spdEntries` and in VPP until `Close`, naming a retired SA whose
-reference VPP is still counting.
+reference VPP is still counting. At the same time, RFC 7296 Section 2.8.1 (`RFC7296-2.8.1-1`)
+requires accepting incoming packets through either SA while both are eligible during
+make-before-break rekey, and VPP matches inbound tunnel PROTECT entries by `(spi, da, sa)`
+in `ip4_inbound_tun_protect_policies` (each referencing one `sa_id`), so deleting the old
+inbound PROTECT entry at new-SA install time would drop in-flight packets on the old SPI
+before the peer switches.
 
 **The retired SA is leaked past `Close`, which is worse than the entry.** Found on
 2026-08-10 by reading the whole chain. `removeChildSAOutgoing` and
@@ -580,9 +736,13 @@ the retired identity is no longer in the population it walks and no delete is ev
 The SA lives until VPP restarts. Recorded in
 `plan/journal/false-synchronization-claim.md`.
 
-Two shapes answer AC-5, and choosing between them is part of this spec's design work
-(C-3): give the VPP backend a replace step keyed on the selector, or give the engine a
-way to say "this policy now names a different SA" that both backends honor.
+Two shapes answer AC-5 while respecting `RFC7296-2.8.1-1`, and choosing between them is
+part of this spec's design work (C-3): upsert outbound and template-free entries inside
+VPP `InstallPolicy` while keeping inbound PROTECT entries coexistent per `(selector, SaID)`
+and having `RemoveSA` delete recorded PROTECT entries referencing that `sadID` before
+`deleteSAD` (and verify deletion), or add an engine-level `ReplacePolicy(old, new)` /
+per-SA teardown call both backends honor while VPP still upserts template-free operator
+entries.
 
 ## Design presentation
 
@@ -619,45 +779,43 @@ none
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | How the interface reaches the VPP backend | (a) recommended: a backend-level call carrying the leaf's name, resolved by the VPP backend; (b) a VPP-only field in `SPParams` filled by the engine | open |
+| C-1 | How the interface reaches the VPP backend | Mandatory method on `Dataplane` every backend answers (XFRM and noop return a documented no-op). Both a VPP-only `SPParams` field and an optional capability interface found by type assertion violate standing architecture rules (`ai/rules/principles.md`, `ai/doors/system.md`; see `### Alternatives set aside`) | settled by standing architecture rules |
 | C-2 | Whether `spec-ipsec-vpp-dual-form-proof` and `spec-ipsec-dataplane-selector` also come into release scope | (a) both stay post-release; (b) one or both come forward | DECIDED 2026-11-20 (his decision 2): both came into the first release. REVERSED the same day by "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be done after the release": this spec and both of them are in `plan/post-release/features/` |
 | C-4 | The mechanism that drops inbound cleartext matching an inbound PROTECT or DISCARD entry on VPP (AC-8) | Ruled 3a (an inbound ACL derived on the WAN interface, one owner shared with the VPP firewall backend); found unworkable as stated on 2026-11-20 (it also drops decrypted tunnel traffic, `esp_decrypt.c` v26.06); B, a VPP patch: decryption marks the packet, IPsec input judges unmarked cleartext | DECIDED 2026-11-20: B (Thomas's rulings) |
-| C-3 | The two AC-5 shapes | (a) a VPP replace step keyed on the selector; (b) an engine "same policy, new SA" call both backends honor | open |
+| C-3 | The two AC-5 shapes (respecting `RFC7296-2.8.1-1`, since VPP matches inbound tunnel PROTECT entries by `(spi, da, sa)`) | (a) recommended: inside VPP `InstallPolicy`, upsert-by-selector for outbound and template-free (BYPASS/DISCARD) entries (add new, delete old — fixing operator edits, `rollbackChildPolicies`, outbound rekey, and `adoptStrandedLocked`), while keeping inbound PROTECT entries coexistent per `(selector, SaID)` during make-before-break rekey and having `RemoveSA` delete recorded PROTECT entries referencing that `sadID` before `deleteSAD` (and verify deletion); (b) an engine-level `ReplacePolicy(old, new)` / per-SA teardown call both backends honor, while VPP still upserts template-free operator entries | open |
 
 ## Implementation Steps
 
-1. **Phase: First task, the cleartext inbound measurement** -- on a real VPP, before any code
-   - Tests: the measurement of AC-8
-   - Verify: the result decides whether the design stands (First task table)
-2. **Phase: Wiring** -- the backend-level interface call, the engine handing it the leaf, the commit refusal
+1. **Phase: First task, the cleartext inbound measurement** -- completed 2026-11-20 on real VPP v26.06 (`aba3cec65b`); Thomas decided C-4 option B (`0106`, proven live at `584dd88aa0`) and AC-9 landed in `50c7c86321`
+2. **Phase: Wiring** -- the backend-level interface call, the engine handing it the leaf, the commit refusal in `verifyIPsecCommit`, and IKE UDP 500/4500 bypass at WAN SPD bind
    - Tests: `TestVPPSPDBindsToTheIPsecWANInterface`, `TestVPPWithoutIPsecInterfaceRefusedAtCommit`
-   - Files: `dataplane.go`, `vpp_policy.go`, `apply.go`
+   - Subsystems: `internal/component/ike/dataplane`, `internal/component/ike/engine`
    - Verify: tests fail, then pass
-3. **Phase: Policies and operator entries** -- index 0 lands in the bound SPD; an operator refusal fails the apply
+3. **Phase: Policies and operator entries** -- index 0 lands in the bound SPD; an operator refusal fails the apply; `ze-ipsec-conf.yang` descriptions updated
    - Tests: `TestVPPChildSAPolicyLandsInTheWANSPD`, `TestVPPOperatorEntryLandsInTheWANSPD`, `TestXFRMPoliciesKeepInterfaceIndexZero`
-   - Files: `vpp_policy.go`, `spd_policy.go`
+   - Subsystems: `internal/component/ike/dataplane`, `internal/component/ike/engine`, `internal/component/ike/ipsec/yang`
    - Verify: tests fail, then pass
-4. **Phase: Rekey and the owned journal rows** -- AC-5
-   - Files: `vpp.go`, `child.go`
+4. **Phase: Rekey and the owned journal rows** -- AC-5 (per C-3 decision)
+   - Subsystems: `internal/component/ike/dataplane`, `internal/component/ike/engine`
    - Verify: the rekey unit tests fail, then pass
-5. **Phase: Real-VPP evidence** -- AC-4, AC-5, AC-6 on VPP
-   - Files: `vppevidencerun.go`
+5. **Phase: Real-VPP evidence (AC-4, AC-5, AC-6)** -- replace `ZE_VPP_IPSEC_SW_IF_INDEX` with named WAN interface resolution in both probes
+   - Subsystems: `internal/le/test/deployment`, `internal/component/ike/dataplane`
    - Verify: the run's SPD and interface dumps
-6. **Phase: AC-8 on the patched VPP** (C-4, decided "B") -- patch, image and proof written 2026-11-20
-   - Files: `third_party/vpp-patches-v26.06/`, `internal/le/build/vpp/deployment.go`, `internal/le/interoplab/docker_image_load.go`, `internal/le/test/deployment/vppiface.go`, `vppevidencecleartext.go`
-   - Verify: `./le build vpp deployment` compiles the patched VPP; `./le test deployment vpp` passes the cleartext proof on it and fails it on `ligato/vpp-base:26.06-release`
+6. **Phase: AC-8 and AC-10 on the patched VPP** -- AC-8 patch, image, and proof landed 2026-11-20 (`584dd88aa0`); AC-10 amends `0106` (or adds `0109`) for inbound BYPASS/DISCARD L4 matching, RFC 3948 UDP 4500 classification, priority order, and `ipsec4_in_spd_hash_tbl` exclusion
+   - Subsystems: `third_party`, `internal/le/test/deployment`, `internal/component/ike/dataplane`
+   - Verify: `./le build vpp deployment` compiles the patched VPP; `./le test deployment vpp` passes the cleartext proof and `probe-esp-discard` / IKE UDP 500/4500 checks on `ze-vpp-deployment` and fails on `ligato/vpp-base:26.06-release`
    - Follow-up: an RFC 4301 Section 5.2 tag on the proof, through `./le rfc record`
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-N has an implementation at file:line |
+| Completeness | Every AC-N has an implementation at file and symbol |
 | Feature completeness | Every user story has a working path, no broken links |
 | Correctness | XFRM policies and states byte-identical; OSPF's kernel index still refused on VPP |
 | Naming | The backend-level call names an interface, not a VPP index |
 | Data flow | The engine never names the VPP backend; only the VPP backend calls `ResolveVPPIndex` |
 | Operator errors and doctor codes | The unset-leaf refusal and the bind refusals name their fix and doctor code |
-| Rule: `ai/rules/no-layering.md` | The hand-set evidence index is removed, not kept beside the leaf path |
+| Rule: `ai/rules/no-layering.md` | The hand-set evidence index is removed from both probes, not kept beside the leaf path |
 
 ### Deliverables Checklist
 | Deliverable | Verification method |
@@ -668,13 +826,13 @@ none
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
-| Fail open | An unresolvable interface or a refused bind must not leave traffic unjudged while the commit reports success |
+| Fail open | An unresolvable interface or a refused bind must not leave traffic unjudged while the commit reports success; SA-less ESP/AH must never match IKE BYPASS entries (AC-10) |
 | Input validation | The leaf's name is resolved, never parsed as an index |
 
 ### Failure Routing
 | Failure | Route To |
 |---------|----------|
-| The first task shows cleartext is not judged | Happened 2026-11-20: Thomas ruled 3a, found unworkable as stated; AC-8 waits on C-4 |
+| The first task shows cleartext is not judged | Happened 2026-11-20: Thomas ruled 3a, found unworkable as stated, then decided C-4 option B (VPP patch `0106`, proven live at `584dd88aa0`); AC-10 extends the patch for inbound BYPASS/DISCARD L4 matching |
 | Compilation error | Fix in the phase that introduced it |
 | Test fails on behavior mismatch | Re-read the source in Current Behavior |
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
@@ -699,7 +857,7 @@ none
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
 | The SPD binds to the `vpn ipsec interface` leaf (Thomas, 2026-11-20) | route lookup per Child SA; interface holding the local address | His ruling; see "Thomas's rulings" |
-| Proposed: the name crosses the seam once per backend, the VPP backend resolves it | VPP-only `SPParams` field; the shared `IfIndex` | Design, "The proposed carrier"; awaiting C-1 |
+| The interface name crosses the seam once per backend via a mandatory method on `Dataplane`, and the VPP backend resolves it | VPP-only `SPParams` field; the shared `IfIndex`; optional capability interface found by type assertion | Design, "The proposed carrier"; settled by standing architecture rules (`ai/rules/principles.md`, `ai/doors/system.md`) |
 
 ## Known Limitations
 
@@ -720,7 +878,7 @@ none
 - [ ] An `standards/rfc/short/` summary exists for every RFC referenced
 - [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
 - [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
+- [ ] Subsystems changed names feature-code directories, not only tests
 - [ ] Current Behavior and Data Flow sections completed
 - [ ] AC-N rows carry testable assertions
 - [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
@@ -728,7 +886,7 @@ none
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-9 all demonstrated
+- [ ] AC-1..AC-10 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/component/ike/dataplane/` (with the `ze_vpp` tag the toolchain supplies), `./le test unit pkg path ./internal/component/ike/engine/`, `./le test functional parse` for the new `.ci`, and the real-VPP IPsec evidence run
