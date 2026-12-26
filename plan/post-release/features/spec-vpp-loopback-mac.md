@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | vpp |
@@ -317,10 +317,10 @@ interfaces`).
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | VPP v26.06 `create_loopback` copies any non-zero `mac_address` verbatim onto the new loopback interface and does not overwrite it with `de:ad:00:00:00:<n>` | `docs/research/vpp-deployment-reference.md` `## Facts` (read from VPP v26.06 `vnet_create_loopback_interface` at pinned commit `c3200b88dc46`) | Loopbacks would ignore `MacAddress` and require a follow-up `SwInterfaceSetMacAddress` call | Real-VPP deployment proof in `internal/le/test/deployment` (`vpp-iface`) | unvalidated |
-| A-2 | VPP v26.06 `lcp_itf_pair_create` copies the loopback's MAC address onto the Linux TAP created by `EnsureHostSide` | `docs/research/vpp-deployment-reference.md` `## Facts` (read from VPP v26.06 `lcp_itf_pair_create`) | Linux TAP would keep a separate random MAC instead of matching the loopback | Real-VPP deployment proof (`lcp-pair` / `loopback-mac` in `internal/le/test/deployment`) comparing VPP loopback MAC and Linux TAP MAC | unvalidated |
-| A-3 | `statestore.SetStore` has already run before the first `vppBackendImpl.CreateDummy` during daemon boot, so lazy `identity.Resolve(statestore.Store())` reads/persists `meta/instance/machine-id` | `internal/core/statestore/statestore.go` (`SetStore`/`Store`) and `cmd/ze/hub/main.go` startup ordering | `identity.Resolve(nil)` would skip zefs persistence and fall back to `/etc/machine-id` or hostname | Functional `.ci` test (`test/vpp/vpp-loopback-mac.ci`) seeding `meta/instance/machine-id` into the DUT store and verifying the exact derived MAC | unvalidated |
-| A-4 | Existing `internal/plugins/iface/vpp` and `internal/test/fixture` tests do not assert an all-zero `MacAddress` in `CreateLoopback` | `rg -n "CreateLoopback\|create_loopback" internal/ test/` checked every occurrence | Existing unit or functional tests would fail when `MacAddress` becomes non-zero | Scoped package tests (`internal/plugins/iface/vpp`, `internal/test/cli`) and `test/plugin/vpp-loopback-reapply.ci`, `test/plugin/vpp-loopback-reload-create.ci` | unvalidated |
+| A-1 | VPP v26.06 `create_loopback` copies any non-zero `mac_address` verbatim onto the new loopback interface and does not overwrite it with `de:ad:00:00:00:<n>` | `docs/research/vpp-deployment-reference.md` `## Facts` (read from VPP v26.06 `vnet_create_loopback_interface` at pinned commit `c3200b88dc46`) | Loopbacks would ignore `MacAddress` and require a follow-up `SwInterfaceSetMacAddress` call | Real-VPP deployment proof in `internal/le/test/deployment` (`vpp-iface`) | confirmed |
+| A-2 | VPP v26.06 `lcp_itf_pair_create` copies the loopback's MAC address onto the Linux TAP created by `EnsureHostSide` | `docs/research/vpp-deployment-reference.md` `## Facts` (read from VPP v26.06 `lcp_itf_pair_create`) | Linux TAP would keep a separate random MAC instead of matching the loopback | Real-VPP deployment proof (`lcp-pair` / `loopback-mac` in `internal/le/test/deployment`) comparing VPP loopback MAC and Linux TAP MAC | confirmed |
+| A-3 | `statestore.SetStore` has already run before the first `vppBackendImpl.CreateDummy` during daemon boot, so lazy `identity.Resolve(statestore.Store())` reads/persists `meta/instance/machine-id` | `internal/core/statestore/statestore.go` (`SetStore`/`Store`) and `cmd/ze/hub/main.go` startup ordering | `identity.Resolve(nil)` would skip zefs persistence and fall back to `/etc/machine-id` or hostname | Functional `.ci` test (`test/vpp/vpp-loopback-mac.ci`) seeding `meta/instance/machine-id` into the DUT store and verifying the exact derived MAC | confirmed |
+| A-4 | Existing `internal/plugins/iface/vpp` and `internal/test/fixture` tests do not assert an all-zero `MacAddress` in `CreateLoopback` | `rg -n "CreateLoopback\|create_loopback" internal/ test/` checked every occurrence | Existing unit or functional tests would fail when `MacAddress` becomes non-zero | Scoped package tests (`internal/plugins/iface/vpp`, `internal/test/cli`) and `test/plugin/vpp-loopback-reapply.ci`, `test/plugin/vpp-loopback-reload-create.ci` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -374,11 +374,11 @@ interfaces`).
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestDeriveLoopbackMACProperties` (`internal/plugins/iface/vpp`) | Determinism, IEEE 802 locally-administered bit set (`& 0x02 != 0`), unicast bit clear (`& 0x01 == 0`), non-zero, distinct across machine IDs, distinct across names, NUL-separator anti-collision (`("ab","c")` vs `("a","bc")`), distinct from `de:ad:00:00:00:00` | |
-| `TestCreateDummySendsDerivedMAC` (`internal/plugins/iface/vpp`) | `CreateDummy("lo0")` sends `CreateLoopback` with exact `deriveLoopbackMAC(machineID, "lo0")` bytes | |
-| `TestCreateDummyResolvesMachineIDLazilyAndCaches` (`internal/plugins/iface/vpp`) | `newVPPBackend()` does not call `machineIDFn`; first non-empty call caches on `backendState` across repeated calls and `OpenCommitView`; empty return is not cached and still emits valid non-zero LAA unicast MAC | |
-| `TestCreateDummyAdoptedKeptLoopbackPreservesMAC` (`internal/plugins/iface/vpp`) | Pre-existing `"ze:lo0"` loopback adopted by `populateNameMap` returns `iface.ErrInterfaceExists` from `CreateDummy` without sending `CreateLoopback` or `SwInterfaceSetMacAddress` | |
-| `TestVPPStubSetMACAddress` (`internal/test/cli`) | `sw_interface_set_mac_address` updates `details.L2Address` verbatim as returned by `sw_interface_dump`, logs `sw_if_index` + `mac_address`, rejects unknown `sw_if_index` with `INVALID_SW_IF_INDEX`, and rejects short body | |
+| `TestDeriveLoopbackMACProperties` (`internal/plugins/iface/vpp`) | Determinism, IEEE 802 locally-administered bit set (`& 0x02 != 0`), unicast bit clear (`& 0x01 == 0`), non-zero, distinct across machine IDs, distinct across names, NUL-separator anti-collision (`("ab","c")` vs `("a","bc")`), distinct from `de:ad:00:00:00:00` | PASS (`51a6454277`) |
+| `TestCreateDummySendsDerivedMAC` (`internal/plugins/iface/vpp`) | `CreateDummy("lo0")` sends `CreateLoopback` with exact `deriveLoopbackMAC(machineID, "lo0")` bytes | PASS (`51a6454277`) |
+| `TestCreateDummyResolvesMachineIDLazilyAndCaches` (`internal/plugins/iface/vpp`) | `newVPPBackend()` does not call `machineIDFn`; first non-empty call caches on `backendState` across repeated calls and `OpenCommitView`; empty return is not cached and still emits valid non-zero LAA unicast MAC | PASS (`51a6454277`) |
+| `TestCreateDummyAdoptedKeptLoopbackPreservesMAC` (`internal/plugins/iface/vpp`) | Pre-existing `"ze:lo0"` loopback adopted by `populateNameMap` returns `iface.ErrInterfaceExists` from `CreateDummy` without sending `CreateLoopback` or `SwInterfaceSetMacAddress` | PASS (`51a6454277`) |
+| `TestVPPStubSetMACAddress` (`internal/test/cli`) | `sw_interface_set_mac_address` updates `details.L2Address` verbatim as returned by `sw_interface_dump`, logs `sw_if_index` + `mac_address`, rejects unknown `sw_if_index` with `INVALID_SW_IF_INDEX`, and rejects short body | PASS (`6657c04612`) |
 
 ### Boundary Tests (numeric inputs)
 N-A: This change introduces no new numeric configuration parameters or range-bounded inputs; MAC derivation always operates on a fixed 6-byte SHA-256 prefix with constant IEEE 802 bit mask `(b0 | 0x02) &^ 0x01`, and `sw_interface_set_mac_address` validates the fixed 10-byte request length (`SwIfIndex` 4 bytes + `MacAddress` 6 bytes).
@@ -386,7 +386,7 @@ N-A: This change introduces no new numeric configuration parameters or range-bou
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `vpp-loopback-mac` | `test/vpp/vpp-loopback-mac.ci` | Seeds `meta/instance/machine-id` in DUT store, starts `le test vpp stub` and `ze` with `dummy lo0` (default MAC) and `dummy lo1` (explicit `mac { address 02:aa:bb:cc:dd:ee; }`), asserts `create_loopback` and `show interface \| json` report exact derived MAC on `lo0` and explicit override on `lo1`, reloads via SIGHUP removing `mac { address }` on `lo1`, and asserts `sw_interface_set_mac_address` and `show interface \| json` restore `lo1` to its exact derived MAC | |
+| `vpp-loopback-mac` | `test/vpp/vpp-loopback-mac.ci` | Seeds `meta/instance/machine-id` in DUT store, starts `le test vpp stub` and `ze` with `dummy lo0` (default MAC) and `dummy lo1` (explicit `mac { address 02:aa:bb:cc:dd:ee; }`), asserts `create_loopback` and `show interface \| json` report exact derived MAC on `lo0` and explicit override on `lo1`, reloads via SIGHUP removing `mac { address }` on `lo1`, and asserts `sw_interface_set_mac_address` and `show interface \| json` restore `lo1` to its exact derived MAC | PASS (`22534579f9`, 80/80 stress-repro + 25/25 `test/vpp`) |
 
 ### Interop Tests (Scope: protocol)
 Scope is `plugin` (not wire protocol), and real-VPP integration proof is covered by extending `vpp-iface` (`internal/le/test/deployment/vppifacescenarios.go`) against `ze-vpp-deployment:latest` (`vpp v26.06-release`), asserting that a Ze-created VPP dummy carries a non-`de:ad:00:00:00:00` locally-administered unicast MAC on both the VPP loopback (`show hardware-interfaces`) and its Linux LCP TAP.
@@ -425,9 +425,9 @@ Scope is `plugin` (not wire protocol), and real-VPP integration proof is covered
 | 7 | Wire format changed? | No | VPP binary-API `create_loopback` field already exists; only its value changes from zero to derived MAC |
 | 8 | Plugin SDK/protocol changed? | No | No `pkg/` or plugin RPC changes |
 | 9 | RFC behavior implemented, changed, or newly proven? | No | IEEE 802 locally-administered unicast bit mask only, no IETF RFC |
-| 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` if VPP stub message coverage list names `sw_interface_set_mac_address` (check during Phase 2) |
-| 11 | Adds, completes or removes something a comparison with other router software lists? | No | Verified `docs/comparison.md` and `website/compare/nos.md` do not mention VPP loopback MACs |
-| 12 | Internal architecture changed? | Yes | `docs/research/vpp-deployment-reference.md`: update the VPP v26.06 loopback MAC `## Facts` row status from "not yet run on a live VPP" to live-measured once Phase 3 `vpp-iface` runs |
+| 10 | Test infrastructure changed? | Yes | `docs/functional-tests.md` updated in `22534579f9` (VPP suite section) to document `sw_interface_set_mac_address` in the VPP stub inventory and `test/vpp/vpp-loopback-mac.ci` with source and test anchors |
+| 11 | Adds, completes or removes something a comparison with other router software lists? | No | Verified `docs/comparison.md` and `website/compare/nos/interfaces.md` do not mention VPP loopback default MACs |
+| 12 | Internal architecture changed? | Yes | `docs/research/vpp-deployment-reference.md` updated in Commit A (`## Facts` VPP v26.06 `create_loopback` row) with live-measured real VPP v26.06 evidence from `ZE_VPP_IFACE_SCENARIO=lcp-pair ./le test deployment vpp-iface` (`22534579f9`) and `internal/le/test/deployment/vppifacelcp.go`, `proveLCPPair` source citation |
 | 13 | Route metadata keys added/changed? | No | No route metadata keys |
 | 14 | Prometheus counters added/changed? | No | No metrics |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No registry additions |
@@ -439,11 +439,11 @@ Operators on post-release VPP see a deterministic, host-unique locally-administe
 
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
-| Feature declaration (`features/`) | `none: rg -n "loopback\|dummy\|CreateDummy\|CreateLoopback\|MAC" features/` | No `features/*.md` page claims VPP loopbacks use `de:ad:00:00:00:<n>` or zero MAC | - |
-| User documentation (`docs/guide/`, `docs/features/`) | `none: rg -n "loopback.*mac\|dummy.*mac\|CreateLoopback\|de:ad\|00:00:00:00:00:00" docs/` | `docs/features/interfaces.md` lists `CreateDummy` as `real (CreateLoopback)` which remains true; `docs/guide/vpp.md` and `docs/guide/configuration.md` make no claim about default VPP loopback MACs | - |
+| Feature declaration (`features/`) | `none: rg -n "loopback\|dummy\|CreateDummy\|CreateLoopback\|MAC" features/` | `features/interfaces.md` owns `internal/plugins/iface` (checked against `docs/features/interfaces.md` and `docs/guide/pppoe.md`); no feature page claims VPP loopbacks use `de:ad:00:00:00:<n>` or zero MAC | - |
+| User documentation (`docs/guide/`, `docs/features/`, `docs/research/`) | `docs/research/vpp-deployment-reference.md` (published at `architecture/vpp-deployment`), `docs/functional-tests.md` | Updated `docs/research/vpp-deployment-reference.md` `## Facts` with live VPP v26.06 measurement (Commit A) and `docs/functional-tests.md` VPP stub & `vpp-loopback-mac.ci` description (`22534579f9`); checked `docs/features/interfaces.md`, `docs/guide/pppoe.md`, and `docs/guide/vpp.md` and confirmed accurate | Phase 2, Phase 3, Commit A |
 | Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: rg -n "loopback\|dummy\|CreateDummy\|CreateLoopback\|MAC" website/ --glob '!website/blog/**' --glob '!website/changes/**' --glob '!website/data/**'` | No website-only page discusses VPP loopback default MACs | - |
-| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: rg -n "loopback.*mac\|dummy.*mac\|CreateLoopback\|de:ad" docs/comparison.md website/compare/` | `website/compare/nos.md` describes Ze's interface backend abstraction without claiming VPP loopback default MAC behavior | - |
-| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `none: ../wiki not accessible in sandbox; no docs/ page changes for wiki sync` | No `docs/` user page changes, so no wiki page falls behind | wiki sync |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos/interfaces.md`) | `none: rg -n "loopback.*mac\|dummy.*mac\|CreateLoopback\|de:ad" docs/comparison.md website/compare/` | `website/compare/nos/interfaces.md` (read in full) describes Ze's interface backend abstraction without claiming VPP loopback default MAC behavior | - |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `mock-servers.md`, `testing.md` (follow `docs/functional-tests.md`, from `./le doc pages list spec vpp-loopback-mac`) | Carry into closure report for next wiki sync | wiki sync |
 
 ## Design presentation
 
@@ -594,3 +594,174 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-vpp-loopback-mac.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`51a6454277`, `internal/plugins/iface/vpp`):**
+  - Added `loopbackMACDomain` (`"ze:vpp:loopback-mac:v1"`), `machineIDFn` / `machineID` on `backendState` (shared across `vppBackendImpl` and `OpenCommitView`, guarded by `opMu`), `defaultMachineID`, `resolveMachineIDLocked` (lazy resolution on first `CreateDummy`, nil-safe default, caches first non-empty ID only), and pure `deriveLoopbackMAC` (`SHA-256` over NUL-separated inputs truncated to 6 bytes with IEEE 802 `(b0 | 0x02) &^ 0x01`) in `internal/plugins/iface/vpp/ifacevpp.go`.
+  - Wired `vppBackendImpl.CreateDummy` to pass `&interfaces.CreateLoopback{MacAddress: mac}` after the existing `b.names.lookupIndex(name)` -> `iface.ErrInterfaceExists` guard, leaving `iface.Backend` and `iface.DeviceCreator` signatures unchanged.
+  - Updated stale `GetMACAddress` and `SetMACAddress` doc comments in `internal/plugins/iface/vpp/query.go`.
+  - Added unit tests `TestDeriveLoopbackMACProperties`, `TestCreateDummySendsDerivedMAC`, `TestCreateDummyResolvesMachineIDLazilyAndCaches`, and `TestCreateDummyAdoptedKeptLoopbackPreservesMAC` in `internal/plugins/iface/vpp/loopback_mac_test.go`.
+- **Phase 2 (`6657c04612`, `22534579f9`, `internal/test/cli`, `internal/test/fixture`, `test/vpp`):**
+  - Added `"sw_interface_set_mac_address"` dispatch in `internal/test/cli/cmd_vpp_stub.go` (`vppStubState.handle`) and mutation handling in `internal/test/cli/cmd_vpp_stub_interfaces.go` (`vppStubInterfaceTable.mutate`) with body-length validation, `INVALID_SW_IF_INDEX` refusal on unknown indices, verbatim `details.L2Address` update, and `sw_if_index` / `mac_address` JSONL logging, plus `TestVPPStubSetMACAddress` in `internal/test/cli/cmd_vpp_stub_test.go`.
+  - Added compiled fixture `vpp/vpp-loopback-mac` (`internal/test/fixture/register_vpp_loopback_mac.go`, `internal/test/fixture/vpp_loopback_mac_fixture.go`) and promoted `test/vpp/vpp-loopback-mac.ci` after 80/80 stress-repro passes under load.
+- **Phase 3 (`6657c04612`, `internal/le/test/deployment`, `internal/test/fixture`):**
+  - Added `(*vppIface).proveLCPPair` (`internal/le/test/deployment/vppifacelcp.go`) wired into `vppScenarios`'s `lcp-pair` entry (`internal/le/test/deployment/vppifacescenarios.go`, `internal/le/test/deployment/vppiface.go`), unit tests in `internal/le/test/deployment/vppifacelcp_test.go`, and Docker stub support in `internal/test/fixture/ui_fixture_le_evidence_vpp_answers.go`.
+  - Verified live on real VPP v26.06 (`ze-vpp-deployment:latest`) via `ZE_VPP_IFACE_SCENARIO=lcp-pair ./le test deployment vpp-iface` at `22534579f9`.
+
+### Bugs Found/Fixed
+- None discovered during implementation or closure review.
+
+### Documentation Updates
+- `docs/functional-tests.md` (`22534579f9`): updated VPP stub inventory (`sw_interface_set_mac_address`) and documented `test/vpp/vpp-loopback-mac.ci` with source anchor `internal/test/fixture/vpp_loopback_mac_fixture.go` (`vppLoopbackMACDriver`) and test anchor `internal/test/cli/cmd_vpp_stub_test.go` (`TestVPPStubSetMACAddress`).
+- `docs/research/vpp-deployment-reference.md` (Commit A): updated the VPP v26.06 `create_loopback` `## Facts` row with live-measured evidence from `ZE_VPP_IFACE_SCENARIO=lcp-pair ./le test deployment vpp-iface` (`22534579f9`) and cited `internal/le/test/deployment/vppifacelcp.go`, `proveLCPPair`.
+- `website/changes/fragments/vpp-loopback-mac.md` (Commit A): added operator news fragment naming `feature: interfaces`, `pages: docs/research/vpp-deployment-reference.md`, `compare: none: ...`, and `checked: docs/features/interfaces.md, docs/guide/pppoe.md, docs/guide/vpp.md`.
+- `./le doc check all`: zero errors on any file, source anchor, or link touched by `vpp-loopback-mac` (remaining failures are unrelated pre-existing tree/sandbox items: sibling `../wiki` and `../gh-pages` sandbox permissions, pre-existing `KernelSuite.argv` claim in `docs/functional-tests.md`, 2 unrelated journal `CAPTURE UNRESOLVED` lines, and 3 `ai/PACKAGE-MAP.md` digest anchors). `./le spec design check spec plan/post-release/features/spec-vpp-loopback-mac.md` returned `ready to present`.
+- Public pages checked: `docs/features/interfaces.md`, `docs/guide/pppoe.md`, `docs/guide/vpp.md`, and `website/compare/nos/interfaces.md` read against the change and confirmed accurate (`checked` in fragment; `docs/research/vpp-deployment-reference.md` updated in Commit A).
+- Wiki pages left behind: `mock-servers.md`, `testing.md` (following `docs/functional-tests.md`, per `./le doc pages list spec vpp-loopback-mac`); deferred to the next wiki sync.
+
+### Deviations from Plan
+- `test/vpp/vpp-loopback-mac.ci` delegates to a compiled Go fixture `le test fixture vpp/vpp-loopback-mac $PORT` (`internal/test/fixture/register_vpp_loopback_mac.go`, `internal/test/fixture/vpp_loopback_mac_fixture.go`), matching all 24 existing `test/vpp/*.ci` files, so it can seed `meta/instance/machine-id` into the DUT disk store via `createDaemonStorePopulated` and validate JSONL stub logs and `show interface | json` across SIGHUP without `time.Sleep`.
+- `internal/test/fixture/ui_fixture_le_evidence_vpp_answers.go` was updated in `6657c04612` so `test/ui/le-evidence-vpp-answers.ci` (which drives all `VPPSharedInterfaceFeatures()` including `lcp-pair`) answers `cat /etc/machine-id`, `show hardware-interfaces loop0`, and `ip -j link show dev loop0`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Derive deterministic host-unique LAA unicast MAC from `identity.Resolve(statestore.Store())` and interface name in `vppBackendImpl.CreateDummy` | Done | `internal/plugins/iface/vpp/ifacevpp.go`, `defaultMachineID`, `resolveMachineIDLocked`, `deriveLoopbackMAC`, `CreateDummy` | Lazy resolution cached on `backendState` under `opMu` |
+| Pass derived MAC in `interfaces.CreateLoopback{MacAddress: mac}` before LCP TAP creation | Done | `internal/plugins/iface/vpp/ifacevpp.go`, `vppBackendImpl.CreateDummy` | Keeps `CreateDummy(name string) error` signature unchanged |
+| Preserve explicit `mac { address }` override and `meta/iface/original-mac` restore | Done | `internal/component/iface/config_apply.go`, `applyConfigPass`; `internal/component/iface/mac_restore.go`, `recordOriginalMACBeforeOverride`, `restoreRemovedMACAddresses`; proven in `test/vpp/vpp-loopback-mac.ci` | Zero changes needed in `internal/component/iface` |
+| Preserve existing MAC on kept `"ze:<name>"` loopbacks adopted at reconnect/upgrade | Done | `internal/plugins/iface/vpp/ifacevpp.go`, `vppBackendImpl.CreateDummy`; `internal/plugins/iface/vpp/loopback_mac_test.go`, `TestCreateDummyAdoptedKeptLoopbackPreservesMAC` | `b.names.lookupIndex(name)` returns `iface.ErrInterfaceExists` before derivation |
+| Fix stale `GetMACAddress` and `SetMACAddress` doc comments | Done | `internal/plugins/iface/vpp/query.go`, `GetMACAddress`, `SetMACAddress` | Matches verified VPP v26.06 behavior |
+| Extend `le test vpp stub` with `sw_interface_set_mac_address` handling | Done | `internal/test/cli/cmd_vpp_stub.go`, `vppStubState.handle`; `internal/test/cli/cmd_vpp_stub_interfaces.go`, `vppStubInterfaceTable.mutate` | Body-length check, `INVALID_SW_IF_INDEX`, verbatim `L2Address`, JSONL log |
+| Prove derived MAC on real VPP v26.06 in `internal/le/test/deployment` | Done | `internal/le/test/deployment/vppifacelcp.go`, `proveLCPPair`; `internal/le/test/deployment/vppifacescenarios.go`, `vppScenarios` | Verified live on `ze-vpp-deployment:latest` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/plugins/iface/vpp/ifacevpp.go`, `deriveLoopbackMAC`, `CreateDummy`; `TestDeriveLoopbackMACProperties`, `TestCreateDummySendsDerivedMAC` | Exact SHA-256 formula + `(b0 \| 0x02) &^ 0x01`, non-zero, distinct from `de:ad:00:00:00:00` |
+| AC-2 | Done | `internal/plugins/iface/vpp/loopback_mac_test.go`, `TestDeriveLoopbackMACProperties`, `TestCreateDummySendsDerivedMAC` | Distinct across machine IDs, names, NUL boundaries `("ab","c")` vs `("a","bc")`; identical after delete+recreate |
+| AC-3 | Done | `internal/plugins/iface/vpp/ifacevpp.go`, `resolveMachineIDLocked`; `TestCreateDummyResolvesMachineIDLazilyAndCaches` | Zero calls in `newVPPBackend()`; empty return uncached & valid; first non-empty cached on `backendState` and shared with `OpenCommitView` both ways |
+| AC-4 | Done | `internal/component/iface/backend.go`, `internal/plugins/iface/vpp/ifacevpp.go`, `CreateDummy`; `internal/le/test/deployment/vppifacelcp.go`, `proveLCPPair` | Signatures unchanged; real VPP `lcp-pair` confirms VPP loopback and Linux TAP both receive derived MAC |
+| AC-5 | Done | `internal/test/fixture/vpp_loopback_mac_fixture.go`, `vppLoopbackMACDriver`; `test/vpp/vpp-loopback-mac.ci` | Override `02:aa:bb:cc:dd:ee` applied, SIGHUP removal restores derived MAC via `meta/iface/original-mac` |
+| AC-6 | Done | `internal/plugins/iface/vpp/ifacevpp.go`, `CreateDummy`; `internal/plugins/iface/vpp/loopback_mac_test.go`, `TestCreateDummyAdoptedKeptLoopbackPreservesMAC` | Adopted `"ze:lo0"` returns `ErrInterfaceExists` with zero VPP mutations and retains `de:ad:00:00:00:00` |
+| AC-7 | Done | `internal/test/cli/cmd_vpp_stub_interfaces.go`, `vppStubInterfaceTable.mutate`; `internal/test/cli/cmd_vpp_stub_test.go`, `TestVPPStubSetMACAddress` | Updates `L2Address` verbatim, logs `sw_if_index`+`mac_address`, rejects unknown index with `INVALID_SW_IF_INDEX`, rejects short body |
+| AC-8 | Done | `test/vpp/vpp-loopback-mac.ci`; `internal/le/test/deployment/vppifacelcp.go`, `proveLCPPair` | `.ci` 80/80 stress-repro + 25/25 `test/vpp`; live `lcp-pair` PASS on `ze-vpp-deployment:latest` |
+| AC-9 | Done | `internal/plugins/iface/vpp/query.go`, `GetMACAddress`, `SetMACAddress` | Accurate VPP v26.06 comments |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestDeriveLoopbackMACProperties` | Done | `internal/plugins/iface/vpp/loopback_mac_test.go`, `TestDeriveLoopbackMACProperties` | PASS (`./le test unit pkg path ./internal/plugins/iface/vpp/`) |
+| `TestCreateDummySendsDerivedMAC` | Done | `internal/plugins/iface/vpp/loopback_mac_test.go`, `TestCreateDummySendsDerivedMAC` | PASS (`./le test unit pkg path ./internal/plugins/iface/vpp/`) |
+| `TestCreateDummyResolvesMachineIDLazilyAndCaches` | Done | `internal/plugins/iface/vpp/loopback_mac_test.go`, `TestCreateDummyResolvesMachineIDLazilyAndCaches` | PASS (`./le test unit pkg path ./internal/plugins/iface/vpp/`) |
+| `TestCreateDummyAdoptedKeptLoopbackPreservesMAC` | Done | `internal/plugins/iface/vpp/loopback_mac_test.go`, `TestCreateDummyAdoptedKeptLoopbackPreservesMAC` | PASS (`./le test unit pkg path ./internal/plugins/iface/vpp/`) |
+| `TestVPPStubSetMACAddress` | Done | `internal/test/cli/cmd_vpp_stub_test.go`, `TestVPPStubSetMACAddress` | PASS (`./le test unit pkg path ./internal/test/cli/ run TestVPPStub`) |
+| `vpp-loopback-mac` | Done | `test/vpp/vpp-loopback-mac.ci` | PASS (draft 5.1s, 80/80 stress-repro, promoted 25/25 `./le test vpp -a`) |
+| `lcp-pair` real-VPP proof + 5 deployment unit tests | Done | `internal/le/test/deployment/vppifacelcp.go`, `proveLCPPair`; `internal/le/test/deployment/vppifacelcp_test.go` | PASS (`./le test unit pkg path ./internal/le/test/deployment/` + live `ZE_VPP_IFACE_SCENARIO=lcp-pair ./le test deployment vpp-iface`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/plugins/iface/vpp/ifacevpp.go`, `query.go`, `loopback_mac_test.go` | Done | Landed in `51a6454277` (under declared `internal/plugins/iface/vpp`) |
+| `internal/test/cli/cmd_vpp_stub.go`, `cmd_vpp_stub_interfaces.go`, `cmd_vpp_stub_test.go` | Done | Landed in `6657c04612` (under declared `internal/test/cli`) |
+| `internal/test/fixture/register_vpp_loopback_mac.go`, `vpp_loopback_mac_fixture.go`, `ui_fixture_le_evidence_vpp_answers.go` | Done | Landed in `6657c04612` (functional fixture for `vpp-loopback-mac.ci` and UI stub sync for `lcp-pair`) |
+| `internal/le/test/deployment/vppiface.go`, `vppifacescenarios.go`, `vppifacelcp.go`, `vppifacelcp_test.go` | Done | Landed in `6657c04612` (under declared `internal/le/test/deployment`) |
+| `test/vpp/vpp-loopback-mac.ci`, `docs/functional-tests.md` | Done | Landed in `22534579f9` |
+| `docs/research/vpp-deployment-reference.md`, `website/changes/fragments/vpp-loopback-mac.md` | Done | Carried in Commit A (alongside citer updates) |
+
+### Audit Summary
+- **Total items:** 29 (7 Task requirements + 9 ACs + 7 TDD test entries + 6 File groups)
+- **Done:** 29
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (recorded in Deviations: compiled fixture in `internal/test/fixture` matching existing `test/vpp/*.ci` suite, plus `ui_fixture_le_evidence_vpp_answers.go` stub sync)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Derive deterministic host-unique LAA unicast MAC from `(machineID, name)` in `vppBackendImpl.CreateDummy` and send in `CreateLoopback` | Unit tests + functional `.ci` | `./le test unit pkg path ./internal/plugins/iface/vpp/` PASS (`1.676s`): `TestDeriveLoopbackMACProperties`, `TestCreateDummySendsDerivedMAC`, `TestCreateDummyResolvesMachineIDLazilyAndCaches`; `test/vpp/vpp-loopback-mac.ci` PASS (80/80 stress-repro under 64 burners + 25/25 `./le test vpp -a` at `22534579f9`) |
+| Preserve explicit `mac { address }` override and `meta/iface/original-mac` restore on SIGHUP removal | Functional `.ci` + stub unit test | `test/vpp/vpp-loopback-mac.ci` PASS (`5.3s` in `./le test vpp -a`, 80/80 stress-repro) verified `lo1=02:aa:bb:cc:dd:ee` before reload and restoration to derived MAC after SIGHUP; `./le test unit pkg path ./internal/test/cli/ run TestVPPStub` PASS (`1.485s`) |
+| Preserve existing MAC on pre-existing kept `"ze:<name>"` loopbacks adopted at reconnect/upgrade | Unit test | `TestCreateDummyAdoptedKeptLoopbackPreservesMAC` (`internal/plugins/iface/vpp/loopback_mac_test.go`) PASS (`1.676s`) |
+| Prove derived MAC on real VPP v26.06 loopback and its paired Linux LCP TAP | Real-VPP deployment proof + unit tests | `ZE_VPP_IFACE_SCENARIO=lcp-pair ./le test deployment vpp-iface` on `ze-vpp-deployment:latest` (`vpp v26.06-release`) at `22534579f9`: `OK: real VPP created an LCP pair shadowing loop0 with its derived locally-administered unicast MAC on both the VPP loopback and Linux TAP`; `./le test unit pkg path ./internal/le/test/deployment/` PASS (`20.731s`) |
+| Fix stale `GetMACAddress` and `SetMACAddress` doc comments | Source inspection | `internal/plugins/iface/vpp/query.go`, `GetMACAddress` and `SetMACAddress` accurately describe loopback L2 MAC reporting and VPP v26.06 `sw_interface_set_mac_address` behavior |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — all in-scope items (AC-1..AC-9, stub extension, promoted `.ci`, live VPP v26.06 proof, and doc updates) are complete | N/A | N/A |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vpp-loopback-mac-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `review_gate: OK (14 code files, clean, hashes match tmp/review/vpp-loopback-mac-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE, 1 NOTE) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents+style+spec-completeness (`/ze-review` + `/ze-review-spec` inline across commits `51a6454277`, `6657c04612`, `22534579f9` and Commit A docs) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | 0 BLOCKER, 0 ISSUE (1 non-blocking NOTE: `internal/le/test/deployment/vppifacelcp.go`, `linuxLinkAddress` uses `json:"link_type"` to decode external `iproute2` `ip -j link show` JSON in test-only deployment code) | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/iface/vpp/loopback_mac_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 13065 26 Dec 22:05 internal/plugins/iface/vpp/loopback_mac_test.go` |
+| `internal/test/fixture/register_vpp_loopback_mac.go` | Yes | `-rw-r--r--@ 1 thomas staff 358 26 Dec 22:06 internal/test/fixture/register_vpp_loopback_mac.go` |
+| `internal/test/fixture/vpp_loopback_mac_fixture.go` | Yes | `-rw-r--r--@ 1 thomas staff 14859 26 Dec 22:11 internal/test/fixture/vpp_loopback_mac_fixture.go` |
+| `internal/le/test/deployment/vppifacelcp.go` | Yes | `-rw-r--r--@ 1 thomas staff 10294 26 Dec 22:11 internal/le/test/deployment/vppifacelcp.go` |
+| `internal/le/test/deployment/vppifacelcp_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 8035 26 Dec 22:05 internal/le/test/deployment/vppifacelcp_test.go` |
+| `test/vpp/vpp-loopback-mac.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2174 26 Dec 22:06 test/vpp/vpp-loopback-mac.ci` |
+| `website/changes/fragments/vpp-loopback-mac.md` | Yes | Created in Commit A (verified via `ls -la`) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `CreateDummy` sends `SHA-256("ze:vpp:loopback-mac:v1\x00" + machineID + "\x00" + name)[:6]` with `(b0 \| 0x02) &^ 0x01` in `CreateLoopback.MacAddress` | Read `internal/plugins/iface/vpp/ifacevpp.go`, `deriveLoopbackMAC` and `CreateDummy`; `./le test unit pkg path ./internal/plugins/iface/vpp/` PASS (`1.676s`) |
+| AC-2 | Distinct `(machineID, name)` and NUL boundaries yield distinct MACs; delete+recreate yields identical MAC | Read `internal/plugins/iface/vpp/loopback_mac_test.go`, `TestDeriveLoopbackMACProperties` and `TestCreateDummySendsDerivedMAC`; `./le test unit pkg path ./internal/plugins/iface/vpp/` PASS (`1.676s`) |
+| AC-3 | Lazy resolution (zero calls in `newVPPBackend`), empty not cached, first non-empty cached on `backendState` shared with `OpenCommitView` | Read `internal/plugins/iface/vpp/ifacevpp.go`, `backendState`, `newVPPBackend`, `resolveMachineIDLocked`, `apply_view.go`, `OpenCommitView`, and `TestCreateDummyResolvesMachineIDLazilyAndCaches`; `./le test unit pkg path ./internal/plugins/iface/vpp/` PASS (`1.676s`) |
+| AC-4 | `Backend`/`DeviceCreator` signatures unchanged; derived MAC set before `EnsureHostSide` creates LCP TAP | Verified `CreateDummy(name string) error` unchanged in `internal/plugins/iface/vpp/ifacevpp.go`, `CreateDummy`; live `ZE_VPP_IFACE_SCENARIO=lcp-pair ./le test deployment vpp-iface` PASS at `22534579f9` |
+| AC-5 | Explicit `mac { address 02:aa:bb:cc:dd:ee; }` overrides derived MAC and SIGHUP removal restores derived MAC | Read `internal/test/fixture/vpp_loopback_mac_fixture.go`, `vppLoopbackMACDriver`, and `test/vpp/vpp-loopback-mac.ci`; `./le test vpp -a` PASS 25/25 (`18 vpp-loopback-mac` `5.3s`) + 80/80 stress-repro |
+| AC-6 | Adopted `"ze:lo0"` returns `iface.ErrInterfaceExists` without VPP mutations and retains `de:ad:00:00:00:00` | Read `internal/plugins/iface/vpp/ifacevpp.go`, `CreateDummy`, and `TestCreateDummyAdoptedKeptLoopbackPreservesMAC`; `./le test unit pkg path ./internal/plugins/iface/vpp/` PASS (`1.676s`) |
+| AC-7 | `le test vpp stub` handles `sw_interface_set_mac_address` (verbatim copy, log, `INVALID_SW_IF_INDEX`, short-body error) | Read `internal/test/cli/cmd_vpp_stub.go`, `vppStubState.handle`, `cmd_vpp_stub_interfaces.go`, `vppStubInterfaceTable.mutate`, and `TestVPPStubSetMACAddress`; `./le test unit pkg path ./internal/test/cli/ run TestVPPStub` PASS (`1.485s`) |
+| AC-8 | End-to-end `test/vpp/vpp-loopback-mac.ci` and real-VPP v26.06 `lcp-pair` proof pass | Draft PASS (`5.1s`), 80/80 stress-repro PASS, `./le test vpp -a` PASS 25/25 (`5.3s`), `ZE_VPP_IFACE_SCENARIO=lcp-pair ./le test deployment vpp-iface` PASS (`22534579f9`), `./le test unit pkg path ./internal/le/test/deployment/` PASS (`20.731s`) |
+| AC-9 | `GetMACAddress` and `SetMACAddress` doc comments in `internal/plugins/iface/vpp/query.go` accurate | Read `internal/plugins/iface/vpp/query.go`, `GetMACAddress` and `SetMACAddress` directly; both comments match verified VPP v26.06 behavior |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `interface { backend vpp; dummy lo0 { } }` daemon startup via `applyConfigPass` | `test/vpp/vpp-loopback-mac.ci` | Yes — read `test/vpp/vpp-loopback-mac.ci` and `internal/test/fixture/vpp_loopback_mac_fixture.go`, `vppLoopbackMACDriver`: seeds `meta/instance/machine-id`, boots `ze start` against `le test vpp stub`, checks `create_loopback` and `show interface \| json` |
+| `dummy lo1 { mac { address 02:aa:bb:cc:dd:ee; } }` override + SIGHUP removal restore | `test/vpp/vpp-loopback-mac.ci` | Yes — read `internal/test/fixture/vpp_loopback_mac_fixture.go`, `vppLoopbackMACDriver`: verifies initial override, atomic config rewrite removing `mac { address }`, SIGHUP completion, `sw_interface_set_mac_address` restore, and `show interface \| json` readback |
+| `ze` against real VPP v26.06 with `dummy loop0` + LCP enabled | `internal/le/test/deployment/vppifacelcp.go`, `proveLCPPair` (`lcp-pair`) | Yes — read `internal/le/test/deployment/vppifacelcp.go`, `proveLCPPair` and `vppifacescenarios.go`, `vppScenarios`; verified live on `ze-vpp-deployment:latest` at `22534579f9` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `ZE_VPP_IFACE_SCENARIO=lcp-pair ./le test deployment vpp-iface` on real VPP v26.06 (`ze-vpp-deployment:latest`, `22534579f9`) confirmed `vppctl show hardware-interfaces loop0` reported the exact SHA-256 derived MAC rather than `de:ad:00:00:00:00` |
+| A-2 | confirmed | Same live `lcp-pair` run confirmed `ip -j link show dev loop0` on the Linux LCP TAP matched VPP `loop0`'s derived MAC verbatim |
+| A-3 | confirmed | `test/vpp/vpp-loopback-mac.ci` (80/80 stress-repro + 25/25 `./le test vpp -a`) seeded `meta/instance/machine-id` into zefs disk store and observed the exact derived MAC from that seeded ID |
+| A-4 | confirmed | `./le test unit pkg path ./internal/plugins/iface/vpp/` (`1.676s`), `./le test unit pkg path ./internal/test/cli/ run TestVPPStub` (`1.485s`), `./le test unit pkg path ./internal/test/fixture/ run TestNoFixtureAppendsAConfigRootOntoTheInheritedEnvironment` (`4.587s`), and `./le test vpp -a` (25/25) all passed |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/functional-tests.md` (VPP stub `sw_interface_set_mac_address` and `vpp-loopback-mac.ci`) | `git show 22534579f9 -- docs/functional-tests.md`; source anchor `internal/test/fixture/vpp_loopback_mac_fixture.go` (`vppLoopbackMACDriver`) and test anchor `TestVPPStubSetMACAddress` pass `./le doc check all` | Yes |
+| `docs/research/vpp-deployment-reference.md` (`## Facts` VPP v26.06 `create_loopback` row) | `git diff docs/research/vpp-deployment-reference.md`; `./le spec design check spec plan/post-release/features/spec-vpp-loopback-mac.md` -> `ready to present`; cites `internal/le/test/deployment/vppifacelcp.go`, `proveLCPPair` | Yes |
+| `docs/features/interfaces.md`, `docs/guide/pppoe.md`, `docs/guide/vpp.md`, `website/compare/nos/interfaces.md` | Read all four pages directly plus `rg -n "loopback.*mac\|dummy.*mac\|CreateLoopback\|de:ad\|00:00:00:00:00:00" docs/ features/ website/`; none make stale claims about VPP loopback default MACs (`checked` in `website/changes/fragments/vpp-loopback-mac.md`) | Yes |
+| Spec citers (`spec-vpp-mac-change-capability.md`, `spec-vpp-failure-lifecycle.md`) | Both updated to bare stem `spec-vpp-loopback-mac` and included in Commit A | Yes |

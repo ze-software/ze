@@ -163,7 +163,7 @@ interface and which address it concerns.
 |----------|--------|
 | What breaks if this is wrong? | A refusal that is too wide rejects a valid configuration at commit. A refusal that is too narrow leaves today's late failure in place. |
 | How is it reverted? | Single commit revert. No config migration. |
-| Who else touches this path? | `plan/post-release/features/spec-vpp-loopback-mac.md` sends a MAC on the create call; `plan/post-release/features/spec-vpp-numa-smt.md` reads the same DPDK settings. |
+| Who else touches this path? | `spec-vpp-loopback-mac` sends a MAC on the create call; `plan/post-release/features/spec-vpp-numa-smt.md` reads the same DPDK settings. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
