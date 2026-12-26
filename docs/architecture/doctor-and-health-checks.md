@@ -346,7 +346,7 @@ plugin's process:
 | `bgp-epe-label-entries` | `bgp-epe` | a PeerNode SID label no writer installed or removed as EPE wants | `doctor-fib-mpls-no-writer` |
 | `fib-vpp-label-entries` | `fib-vpp` | label entries or labeled ingress routes installed without their path MTU; a label route a previous run left in VPP that could not be removed | `doctor-fib-vpp-mpls-path-mtu`, `doctor-fib-vpp-mpls-stale-label` |
 | `fib-vpp-stale-routes` | `fib-vpp` | an IP route or labeled push a previous run left in VPP that could not be removed, IP tables that could not be read, or no FIB source to mark routes with | `doctor-fib-vpp-stale-route` |
-| `fib-vpp-srv6` | `fib-vpp` | an SRv6 ownership reconciliation failure blocking mutations, or an SRv6 service route refused because durable daemon state is unavailable, VPP does not hold its table or VPP steering failed; a former main table that could not be cleaned; steering left in a former main table once the replay window is over, with the `vppctl` command that removes it (warning); silent otherwise | `doctor-fib-vpp-srv6-refused`, `doctor-fib-vpp-srv6-former-table` |
+| `fib-vpp-srv6` | `fib-vpp` | an SRv6 ownership reconciliation failure blocking mutations, or an SRv6 service route refused because durable daemon state is unavailable, no active `segment-routing srv6 locator` can be resolved or the locator is exhausted (with the `set segment-routing srv6 locator` or `set fib vpp srv6 locator` fix), VPP does not hold its table, or VPP steering failed; a former main table that could not be cleaned; steering left in a former main table once the replay window is over, with the `vppctl` command that removes it (warning); confirmed live policies whose BSID lies outside the active configured locator prefix after a live locator change (warning); silent otherwise | `doctor-fib-vpp-srv6-refused`, `doctor-fib-vpp-srv6-former-table`, `doctor-fib-vpp-srv6-former-locator` |
 | `fib-vpp-table-id` | `fib-vpp` | a committed `fib vpp table-id` the current VPP writer does not use yet, with both tables and a restart of Ze as fix (warning) | `doctor-fib-vpp-table-id-pending` |
 | `fib-vpp-refused-routes` | `fib-vpp` | a route refused because its table, or the table its next hop is looked up in, is one no route can name, or because it names no table, with the publishing protocol and whether VPP keeps an earlier version of the route | `doctor-fib-vpp-route-refused` |
 | `fib-vpp-route-failures` | `fib-vpp` | a route, or its withdrawal, that VPP refused or did not answer for, or that `fib-vpp` could not carry out, with the reason and a restart of Ze as fix, until a later change of the route succeeds; a route `fib-vpp-srv6` reports is left out (error) | `doctor-fib-vpp-route-failed` |
@@ -425,8 +425,9 @@ sweep behind `doctor-fib-vpp-stale-route` is in
 `doctor-fib-vpp-route-refused` and the record behind `doctor-fib-vpp-route-failed`
 are on the same page, with the order of VPP's sources behind
 `doctor-fib-vpp-source-priority` and `doctor-fib-vpp-linux-route`. The SRv6 refusal and
-ownership-restore behavior behind `doctor-fib-vpp-srv6-refused`, and the leftover
-steering behind `doctor-fib-vpp-srv6-former-table`, are in
+ownership-restore behavior behind `doctor-fib-vpp-srv6-refused`, the leftover
+steering behind `doctor-fib-vpp-srv6-former-table`, and the former-locator policy
+warning behind `doctor-fib-vpp-srv6-former-locator` are in
 `docs/architecture/fib/fib-depth-4-srv6.md`, "Ownership and restart".
 <!-- source: internal/plugins/ldp/doctor_label.go -- labelEntriesCheckDecl -->
 <!-- source: internal/plugins/rsvpte/doctor_label.go -- labelEntriesCheckName -->

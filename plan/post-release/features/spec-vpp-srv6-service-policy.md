@@ -9,7 +9,7 @@
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Required correctness of shipped configuration, routing or forwarding behavior; existing partial implementations and remaining proof are retained. |
 | RFC gaps | RFC9252-5-3 |
 | Depends | - |
-| Phase | 2/4 |
+| Phase | 4/4 |
 | Handoff | - |
 | Updated | 2026-12-26 |
 
@@ -340,8 +340,8 @@ The earlier `fib-vpp` work implemented encapsulating VPP SR policies, policy sha
 | A-2 | `claims.Audit` counts `fib-vpp`'s `ConfigReads: []string{"segment-routing/srv6"}` as covering `segment-routing/srv6` and descends through parent `segment-routing` without an allowlist entry | Read `internal/component/config/claims/claims.go` (`FromConfigRoots`, `walkUnclaimed`, `hasClaimBelow`) and `internal/component/plugin/all/config_claims_test.go` (`liveInventory`) | `TestConfigSchemaRootsClaimed` fails with `unclaimed-subtree: segment-routing` | `TestConfigSchemaRootsClaimed` and `TestClaimAllowlistReasons` in `internal/component/plugin/all` | confirmed |
 | A-3 | Adding `"RegisterCandidateVerifier"` to `serviceBlockRegistrars` in `internal/le/plugin/imports/pluginimports.go` produces a cycle-free generated `plugin/all` composition root across all feature-tag combinations (`all_features` and `core_only`) | Read `internal/le/plugin/imports/pluginimports.go` (`compositionRootImporters`, `serviceBlockRegistrars`) and verified all existing callers (`addressgroup`, `bgp/config`, `vpp`, plus new `config/segmentrouting`) | Import cycle or feature-gate violation in `./le arch tier check` / `./le repo compiles` | `./le repo update`, `./le arch tier check`, `./le repo compiles`, `./le test unit pkg path ./internal/le/plugin/imports/` | confirmed |
 | A-4 | `ze-fib-vpp-conf.yang` (under `ze_vpp`) can import always-on `ze-segment-routing-conf.yang` and declare a `leafref` to `/sr:segment-routing/sr:srv6/sr:locator/sr:name` without violating `ze_vpp` compile-out | `ai/doors/system.md` permits gated packages to depend on always-on packages (one-way) and `yang-config-design.md` documents cross-module absolute leafref paths | YANG linker rejects leafref or `core_only` build fails | `./le yang glue update`, `./le test unit pkg path ./internal/component/config/yang/`, `./le repo compiles` | confirmed |
-| A-5 | VPP v26.06 accepts deterministic local BSIDs allocated from a global unicast documentation prefix (e.g. `2001:db8:96::1`) in `sr_policy_add` and `sr_steering_add_del` identically to random `fd00::/8` ULA BSIDs | Read `internal/plugins/fib/vpp/srv6.go` and `docs/architecture/fib/fib-depth-4-srv6.md`; VPP treats any IPv6 address as a valid BSID | Real-VPP deployment tests fail on `sr_policy_add` | `TestVPPSRv6ServiceRoute` and `bgp-srv6-change` on live VPP v26.06 container | unvalidated |
-| A-6 | Tightening `TestRouteWithoutServiceSIDKeepsMPLSEncapsulation` (or adding a dedicated negative Section 5 test alongside it) in `internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go` passes `ze-test-judge` and satisfies `/ze-rfc-audit` | Read `internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go` and `standards/rfc/requirements/rfc9252.md` | `ze-test-judge` refuses edit or `/ze-rfc-audit` keeps `RFC9252-5-3` at `weak` | Independent `ze-test-judge` approval before edit, `./le rfc record`, and independent `/ze-rfc-audit` | unvalidated |
+| A-5 | VPP v26.06 accepts deterministic local BSIDs allocated from a global unicast documentation prefix (e.g. `2001:db8:96::1`) in `sr_policy_add` and `sr_steering_add_del` identically to random `fd00::/8` ULA BSIDs | Read `internal/plugins/fib/vpp/srv6.go` and `docs/architecture/fib/fib-depth-4-srv6.md`; VPP treats any IPv6 address as a valid BSID | Real-VPP deployment tests fail on `sr_policy_add` | `TestVPPSRv6ServiceRoute` (53.83s, PASS) and `ZE_VPP_IFACE_SCENARIO=bgp-srv6-change ./le test deployment vpp-iface` (2m0s, PASS, 0 packet loss) on live VPP v26.06 container | confirmed |
+| A-6 | Tightening `TestRouteWithoutServiceSIDKeepsMPLSEncapsulation` (or adding a dedicated negative Section 5 test alongside it) in `internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go` passes `ze-test-judge` and satisfies `/ze-rfc-audit` | Read `internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go` and `standards/rfc/requirements/rfc9252.md` | `ze-test-judge` refuses edit or `/ze-rfc-audit` keeps `RFC9252-5-3` at `weak` | Added `validateSRv6SID` (`internal/plugins/fib/kernel/nexthop_linux.go`) + `TestSRv6KernelRejectsInvalidServiceSID` alongside retained `TestRouteWithoutServiceSIDKeepsMPLSEncapsulation`, recorded 5/5 native discrimination records (`standards/rfc/discrimination/rfc9252/RFC9252-5-3.json`), and promoted `RFC9252-5-3` to `enforced` via independent `/ze-rfc-audit` (`7c3d180e`, `standards/rfc/audit/rfc9252/RFC9252-5-3.json`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -638,11 +638,6 @@ none (all design choices are settled by Thomas's 2026-11-24 owner ruling, RFC 92
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
 | RFC 9252 Section 5 (`RFC9252-5-3`) | On `fib-kernel`, a received route carrying a valid SRv6 L3 Service SID installs IPv6 SEG6 encapsulation (`SEG6Encap{Mode: encap, Segments: [SID]}`) even when NLRI labels hold transposed SID bits; an invalid SID is refused. On `fib-vpp` with a configured `segment-routing srv6 locator`, a received route installs an encapsulating VPP SR policy (`IsEncap: true`, `Sids: [SID]`) under a distinct local BSID inside the locator prefix before steering the prefix to that BSID; unset/ambiguous/exhausted locator or invalid SID fails closed without installing broken steering. | Optional `fib { vpp { srv6 { locator <name>; } } }` selector when multiple locators are configured; `fib { vpp { table-id <n>; } }` underlay/main VPP table selection; ordinary IP, ECMP, blackhole, and MPLS routes without a Service SID retain non-SRv6 forwarding on both backends. | `TestSRv6ServiceSIDSelectsIPv6Encapsulation`, `TestSRv6KernelRejectsInvalidServiceSID`, `TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID`, `TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap`, `test/vpp/vpp-srv6-service-policy.ci`, `TestVPPSRv6ServiceRoute`, `bgp-srv6-change` | `TestRouteWithoutServiceSIDKeepsMPLSEncapsulation`, `TestSRv6LocatorResolutionSingleMultiExplicit`, `TestSRv6ConsumerLifecycle`, `TestSRv6IPTransitions` |
 
-## Review Gate
-
-| Run | Scope | Reviewer | Artifact | Outcome |
-|-----|-------|----------|----------|---------|
-
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
@@ -684,3 +679,212 @@ none (all design choices are settled by Thomas's 2026-11-24 owner ruling, RFC 92
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`3f4a1ae362`, `b8e14fa1a3`, `b203c09338`):**
+  - Extended `serviceBlockRegistrars` in `internal/le/plugin/imports/pluginimports.go` to discover `config.RegisterCandidateVerifier` callers and excluded white-box `plugin/all` test cycles in `compositionRootImporters`.
+  - Added always-on `internal/component/config/segmentrouting` (`yang/ze-segment-routing-conf.yang`, `locator.go`, `register.go`, `locator_test.go`) defining top-level `segment-routing { srv6 { locator <name> { prefix <ipv6-prefix>; } } }` with whole-tree candidate verification (`/16`..`/126`, canonical CIDR, non-reserved `::/96`, `::ffff:0:0/96`, `fe80::/10`, `ff00::/8`, pairwise non-overlap, `*opererr.Error` fixes).
+  - Added optional `fib { vpp { srv6 { locator <leafref>; } } }` in `internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang`, declared `ConfigReads: []string{segmentrouting.SRv6SectionPath}` in `internal/plugins/fib/vpp/register.go`, updated `internal/component/plugin/all/all.go`, proved non-autoload on kernel routers in `TestSegmentRoutingConfigDoesNotAutoLoadFibVPP`, and added `test/parse/segment-routing-srv6-locator.ci`.
+- **Phase 2 (`b8cae0285d`):**
+  - Removed random `crypto/rand` `fd00::/8` ULA BSID allocation from `internal/plugins/fib/vpp/srv6.go` completely (`ai/rules/no-layering.md`).
+  - Added `srv6LocatorConfig`, `*srv6LocatorError`, `resolveActiveLocator`, `activePolicyForSID`, `steeringMatchesCurrent`, and deterministic sequential `allocateBSID` (`prefix.Addr().Next()` while `prefix.Contains(candidate)`, skipping host `0`, remote `sid`, `b.policies`, and live VPP policies, failing closed before `savePolicy`/`SrPolicyAdd`).
+  - Stored resolved locator state in an `atomic.Pointer[srv6LocatorConfig]` outside `fibMu` (`register.go`, `fibvpp.go`) for lock-free live reload, updated `restore()` (`srv6_state.go`) so confirmed former-locator policies stay owned in `b.policies` outside `b.bySID`, updated `checkpointSRv6Fallback`/`steeringGrowth` (`srv6_fallback.go`), extended `fib-vpp-srv6` (`doctor_srv6.go`, `register_doctor.go`) with `*srv6LocatorError` `set ...` fixes and `doctor-fib-vpp-srv6-former-locator`, and added 7 unit test groups in `srv6_locator_test.go`.
+- **Phase 3 (`91a7e75dd0`, `63d7f575de`, promoted in `a259c0cfc3`):**
+  - Added stateful `sr_policy_add`, `sr_policy_del`, `sr_policies_dump`, `sr_steering_add_del`, `sr_steering_pol_dump`, `ip_table_add_del`, and `ip_table_dump` handlers with JSONL logging in `internal/test/cli/cmd_vpp_stub_srv6.go` (+ `cmd_vpp_stub_srv6_test.go`).
+  - Added compiled functional fixture `vpp/vpp-srv6-service-policy` (`internal/test/fixture/vpp_srv6_service_policy_fixture.go`, `register_vpp_srv6_service_policy.go`) and promoted `test/vpp/vpp-srv6-service-policy.ci` after 80/80 zero-flake stress runs.
+- **Phase 4 (`9a23e2d949`, `a259c0cfc3`, `0fff8a81d3`, `d5af3ef65f`):**
+  - Updated real-VPP deployment proofs (`TestVPPSRv6ServiceRoute` external + managed restart phases and `bgp-srv6-change` against FRR in `internal/le/test/deployment/`) to configure `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }` and assert `locator.Contains(bsid)`, `bsid != locator.Addr()`, and `bsid != sid` on every live policy and steering entry, backed by unit tests in `vpp_srv6_cli_test.go` and `vpp_srv6_oracle_integration_linux_test.go`.
+  - Added `validateSRv6SID` (`internal/plugins/fib/kernel/nexthop_linux.go`) and `TestSRv6KernelRejectsInvalidServiceSID` (`RFC9252-5-3 negative`), tagged VPP `RFC9252-5-3` positive and negative units, recorded 5/5 native discrimination records (`standards/rfc/discrimination/rfc9252/RFC9252-5-3.json`), and promoted `RFC9252-5-3` from `weak` to `enforced` via independent `/ze-rfc-audit` (`standards/rfc/audit/rfc9252/RFC9252-5-3.json`).
+
+### Bugs Found/Fixed
+- **White-box `plugin/all` test import cycle (`b8e14fa1a3`):** Discovering `RegisterCandidateVerifier` initially pulled packages whose internal `*_test.go` imported `plugin/all` into `all.go`; fixed in `compositionRootImporters` (`internal/le/plugin/imports/pluginimports.go`) with regression coverage in `internal/le/plugin/imports/pluginimports_test.go`.
+- **Kernel `buildRichRoute` silent acceptance of invalid SRv6 SID (`a259c0cfc3`):** `buildRichRoute` previously did not validate non-empty invalid `SRv6SID` values before falling through to plain IP or MPLS; fixed with `validateSRv6SID` (`internal/plugins/fib/kernel/nexthop_linux.go`), covered by `TestSRv6KernelRejectsInvalidServiceSID`.
+- **Kernel test fake backend interface drift (`0fff8a81d3`):** Migrated `zoneIfaceBackend` and `outsideIfaceBackend` from retired `LinuxIndex` to `iface.LinuxControlDevice` (`Weakening-approved` by `ze-test-judge`) so the full `internal/plugins/fib/kernel` Linux test suite compiles and passes.
+- **VPP v26.06 CLI formatting in `bgp-srv6-change` (`a259c0cfc3`, `d5af3ef65f`):** Live VPP v26.06 emits `, \b\b ` inside segment lists and two-column `L3 <prefix>\t<bsid>` rows in `show sr steering-policies`; fixed `parseVPPSRv6PoliciesCLI` and `parseVPPSRv6SteeringCLI` (`internal/le/test/deployment/vppifacebgpsrv6.go`) with unit coverage in `TestCheckVPPSRv6CLIState`.
+
+### Documentation Updates
+- `docs/guide/configuration.md` (`b203c09338`): added `Segment Routing (segment-routing)` section documenting `segment-routing { srv6 { locator <name> { prefix <ipv6-prefix>; } } }` and `fib { vpp { srv6 { locator <name>; } } }` with source anchors to `ze-segment-routing-conf.yang`, `locator.go`, `ze-fib-vpp-conf.yang`, and `register.go`.
+- `docs/architecture/fib/fib-depth-4-srv6.md` (`b8cae0285d`): fulfilled `departs` row by replacing random `fd00::/8` ULA BSID prose with deterministic locator BSID allocation, fail-closed `*srv6LocatorError`, `ConfigReads`, lock-free reload/migration, `restore()` former-locator handling, and `doctor-fib-vpp-srv6-former-locator` with verified `<!-- source: -->` and `<!-- test: -->` anchors.
+- `docs/features/srv6.md` (`b8cae0285d`) and `docs/guide/vpp.md` (`b8cae0285d`): replaced stale `fd00::/8` prose with configured locator BSID allocation, validated examples, fail-closed `doctor-fib-vpp-srv6-refused`, and `doctor-fib-vpp-srv6-former-locator` with verified source anchors.
+- `docs/functional-tests.md` (`91a7e75dd0`): documented stateful SRv6 and IP table handlers in `le test vpp stub` with source/test anchors to `cmd_vpp_stub_srv6.go` and `cmd_vpp_stub_srv6_test.go`.
+- `docs/architecture/testing/interop.md` (`9a23e2d949`): documented configured `2001:db8:96::/64` locator and `locatorPrefix.Contains(bsid)` / `bsid != locatorPrefix.Addr()` / `bsid != sid` assertions in external/managed `TestVPPSRv6ServiceRoute` and `bgp-srv6-change`.
+- `features/route-installation.md` (`a259c0cfc3` + Commit A): added `test/vpp/vpp-srv6-service-policy.ci` to `Real-path tests` and renewed `Doc review` on `2026-12-26`.
+- `docs/architecture/doctor-and-health-checks.md` (Commit A): updated `fib-vpp-srv6` row and paragraph to include locator refusal fixes and `doctor-fib-vpp-srv6-former-locator`.
+- `standards/rfc/requirements/rfc9252.md` and `docs/features/rfc-status.md`: verified fresh (`./le rfc update` produced zero diff; `RFC 9252: 20 of 25 MUST proven`, `RFC9252-5-3` enforced across 5 units).
+- `./le doc check all`: 0 anchor or doc issues in any file touched by this spec (unrelated sibling dirty worktree files caused pre-existing compile/anchor errors in `cmd/ze`, `fw-6-firewall-vpp.md`, `integration/gates.go`, `filter_insertion.go`, `ssh.go`).
+- Public pages: `features/route-installation.md` (`a259c0cfc3` + Commit A), `docs/guide/configuration.md` (`b203c09338`), `docs/features/srv6.md` (`b8cae0285d`), `docs/guide/vpp.md` (`b8cae0285d`), `docs/architecture/testing/interop.md` (`9a23e2d949`); `website/labs/vpp-dataplane/index.html` read and confirmed still accurate (describes `vppevidence.go` IPv4/firewall/traffic lab only, post-release); comparison pages `none` (`git grep -in -e srv6 -e vpp docs/comparison.md website/compare/` found zero VPP SRv6 BSID claims); news fragment `website/changes/fragments/vpp-srv6-service-policy.md` added in Commit A.
+- Wiki pages left behind until next wiki sync: wiki pages synced from `docs/features/srv6.md`, `docs/guide/vpp.md`, and `docs/guide/configuration.md` (`../wiki` is outside the agent sandbox; main thread checks `wiki=` from `./le commit create` and `./le doc pages list spec vpp-srv6-service-policy`).
+
+### Deviations from Plan
+- **Candidate verifier name:** Registered as `"segment-routing-srv6"` (`internal/component/config/segmentrouting/locator.go`) instead of `"segment-routing-srv6-locators"`; behavior and registration path (`config.RegisterCandidateVerifier`) are identical.
+- **Kernel `RFC9252-5-3` negative proof:** Added `validateSRv6SID` + `TestSRv6KernelRejectsInvalidServiceSID` alongside retained `TestRouteWithoutServiceSIDKeepsMPLSEncapsulation` rather than rewriting the existing MPLS-retention test, preserving prior coverage while adding a true Section 5 invalid-SID refusal proof.
+- **Functional `.ci` RFC tag:** `RFC9252-5-3` tags were placed on the 5 Go unit carriers (kernel + VPP positive and negative) rather than `test/vpp/vpp-srv6-service-policy.ci`, which serves as the end-to-end functional carrier in `features/route-installation.md`; all 5 tagged units hold verified native discrimination records and independent `enforced` audit verdict.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 2 (`b8cae0285d`) added `doctor-fib-vpp-srv6-former-locator` and locator refusal fixes to `fib-vpp-srv6` and updated SRv6 docs, but missed updating the `fib-vpp-srv6` table row and paragraph in `docs/architecture/doctor-and-health-checks.md` | `docs/architecture/doctor-and-health-checks.md` carries a `<!-- source: internal/plugins/fib/vpp/doctor_srv6.go -->` anchor and enumerates every code `fib-vpp-srv6` emits | Closing agent Step 4 documentation review (`git grep -in fib-vpp-srv6 docs/`) | Updated `docs/architecture/doctor-and-health-checks.md` in Commit A |
+| approach | Phase 4 (`a259c0cfc3`) added `test/vpp/vpp-srv6-service-policy.ci` to `features/route-installation.md` without renewing `Doc review` after `docs/guide/configuration.md` changed on `2026-12-26` | `internal/le/feature/staleness.go` (`staleDocReview`) refuses any declaration whose `Doc review` date precedes changes to itself or its `Docs` pages | Closing agent Step 4 documentation review (`./le feature check`) | Renewed `Doc review` in `features/route-installation.md` to `2026-12-26` in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| 1. Shared top-level `segment-routing { srv6 { locator <name> { prefix <ipv6-prefix>; } } }`, deterministic BSID allocation, fail-closed diagnostic when unset/ambiguous/exhausted | Done | `internal/component/config/segmentrouting/{locator.go,register.go,yang/ze-segment-routing-conf.yang}`, `internal/plugins/fib/vpp/{srv6.go,srv6_state.go,srv6_fallback.go,fibvpp.go,register.go,doctor_srv6.go,register_doctor.go,yang/ze-fib-vpp-conf.yang}` | Random `fd00::/8` generation deleted outright; `ConfigReads` prevents kernel autoload |
+| 2. Real-VPP deployment proofs configure local SRv6 locator and assert every policy/steering BSID is inside locator prefix | Done | `internal/le/test/deployment/{vpp_srv6_integration_test.go,vpp_srv6_managed_integration_test.go,vpp_srv6_probe_integration_linux_test.go,vpp_srv6_managed_probe_integration_linux_test.go,vpp_srv6_oracle_integration_linux_test.go,vppifacebgpsrv6.go,vpp_srv6_cli_test.go}` | Both `TestVPPSRv6ServiceRoute` (external + managed) and `bgp-srv6-change` passed on live VPP v26.06 |
+| 3. Stateful VPP stub SRv6 + `ip_table_dump` handlers, parse `.ci`, and VPP `.ci` functional test | Done | `internal/test/cli/{cmd_vpp_stub.go,cmd_vpp_stub_srv6.go,cmd_vpp_stub_srv6_test.go}`, `internal/test/fixture/{vpp_srv6_service_policy_fixture.go,register_vpp_srv6_service_policy.go}`, `test/parse/segment-routing-srv6-locator.ci`, `test/vpp/vpp-srv6-service-policy.ci` | 80/80 stress-repro PASS, promoted and passing in `./le test vpp -a` |
+| 4. `RFC9252-5-3` kernel + VPP positive/negative coverage, native discrimination records, and rejudgment to `enforced` | Done | `internal/plugins/fib/kernel/{nexthop_linux.go,rfc9252_nexthop_srv6_linux_test.go}`, `internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go`, `standards/rfc/{discrimination,audit}/rfc9252/RFC9252-5-3.json` | 5/5 native discrimination records verified; independent `/ze-rfc-audit` verdict `enforced` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/plugins/fib/vpp/srv6.go` (`addSRv6Steer`, `acquirePolicy`), `TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID`, `test/vpp/vpp-srv6-service-policy.ci`, `TestVPPSRv6ServiceRoute` | Encapsulating policy (`IsEncap: true`, `Sids: [sid]`) installed before steering with distinct local BSID |
+| AC-2 | Done | `internal/component/config/segmentrouting/locator.go`, `internal/plugins/fib/vpp/{srv6.go,srv6_state.go,doctor_srv6.go}`, `test/parse/segment-routing-srv6-locator.ci`, `srv6_locator_test.go`, `test/vpp/vpp-srv6-service-policy.ci` | Deterministic offset `1+`, fail-closed `*srv6LocatorError` before mutation, live reload + migration, `doctor-fib-vpp-srv6-former-locator`, locator-free withdraw/replace |
+| AC-3 | Done | `internal/plugins/fib/vpp/srv6.go` (`activePolicyForSID`, `delSRv6Steer`, `releasePolicy`), `TestSRv6ConsumerLifecycle`, `TestVPPSRv6ServiceRoute` | Shared policy retained while `refs > 0` across prefixes and tables |
+| AC-4 | Done | `internal/plugins/fib/vpp/{srv6.go,tables.go}`, `TestSRv6ConsumerLifecycle`, `TestSRv6LocatorLiveReloadAndMigration`, `TestVPPSRv6ServiceRoute` | Make-before-break replacement, clean last-reference delete, per-table `(prefix, table)` ownership |
+| AC-5 | Done | `internal/plugins/fib/vpp/{srv6_state.go,srv6_fallback.go,doctor_srv6.go}`, `TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap`, `TestSRv6RestoreMidMigrationTwoPoliciesForSameSID`, `TestSRv6PlannedOwnershipRefusesLive`, `test/vpp/vpp-srv6-service-policy.ci` | Failed/unconfirmed/ambiguous operations fail closed, preserve prior forwarding, report in `fib-vpp-srv6` |
+| AC-6 | Done | `TestVPPSRv6ServiceRoute` (53.83s PASS on `claude` VPP v26.06) and `ZE_VPP_IFACE_SCENARIO=bgp-srv6-change ./le test deployment vpp-iface` (2m0s PASS, 0 loss) | Live VPP dumps and CLI verify `locatorPrefix.Contains(bsid)`, `bsid != locatorPrefix.Addr()`, `bsid != sid`, and wire packets reach egress decapsulator |
+| AC-7 | Done | `standards/rfc/discrimination/rfc9252/RFC9252-5-3.json` (5/5 verified) and `standards/rfc/audit/rfc9252/RFC9252-5-3.json` (`enforced`) | Both `fib-kernel` and `fib-vpp` carry positive and negative proofs |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestParseLocatorsValidAndCanonical` | Done | `internal/component/config/segmentrouting/locator_test.go` | PASS |
+| `TestParseLocatorsRejectsInvalidAndOverlapping` | Done | `internal/component/config/segmentrouting/locator_test.go` | PASS |
+| `TestCandidateVerifierRunsThroughConfigVerify` | Done | `internal/component/config/segmentrouting/locator_test.go` | PASS |
+| `TestPluginImportsDiscoversCandidateVerifier` | Done | `internal/le/plugin/imports/pluginimports_test.go` | PASS |
+| `TestConfigSchemaRootsClaimed` | Done | `internal/component/plugin/all/config_claims_test.go` | PASS (0 errors on `segment-routing`) |
+| `TestSegmentRoutingConfigDoesNotAutoLoadFibVPP` | Done | `internal/component/plugin/all/segmentrouting_autoload_test.go` | PASS |
+| `TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID` | Done | `internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go` | PASS (`RFC9252-5-3 positive`) |
+| `TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap` | Done | `internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go` | PASS (`RFC9252-5-3 negative`) |
+| `TestSRv6AllocatorDeterministicSkipsReservedOwnedLiveAndSID` | Done | `internal/plugins/fib/vpp/srv6_locator_test.go` | PASS |
+| `TestSRv6AllocatorExhaustionFailsBeforeMutation` | Done | `internal/plugins/fib/vpp/srv6_locator_test.go` | PASS |
+| `TestSRv6LocatorResolutionSingleMultiExplicit` | Done | `internal/plugins/fib/vpp/srv6_locator_test.go` | PASS |
+| `TestSRv6WithdrawAndIPReplaceSucceedWithoutLocator` | Done | `internal/plugins/fib/vpp/srv6_locator_test.go` | PASS |
+| `TestSRv6LocatorLiveReloadAndMigration` | Done | `internal/plugins/fib/vpp/srv6_locator_test.go` | PASS |
+| `TestSRv6RestoreMidMigrationTwoPoliciesForSameSID` | Done | `internal/plugins/fib/vpp/srv6_locator_test.go` | PASS |
+| `TestSRv6DoctorReportsLocatorRefusal` | Done | `internal/plugins/fib/vpp/srv6_locator_test.go` | PASS |
+| `TestSRv6KernelRejectsInvalidServiceSID` | Done | `internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go` | PASS on Linux (`RFC9252-5-3 negative`) |
+| `TestVPPStubSRv6PolicySteeringAndDump` | Done | `internal/test/cli/cmd_vpp_stub_srv6_test.go` | PASS (+ `TestVPPStubSRv6FaultInjectionAndMalformedBodies`) |
+| `segment-routing-srv6-locator` (`.ci`) | Done | `test/parse/segment-routing-srv6-locator.ci` | 1/1 PASS (2.2s) |
+| `vpp-srv6-service-policy` (`.ci`) | Done | `test/vpp/vpp-srv6-service-policy.ci` | 80/80 stress-repro PASS, promoted PASS in `./le test vpp -a` |
+| `TestVPPSRv6ServiceRoute` & `bgp-srv6-change` | Done | `internal/le/test/deployment/` | PASS on live VPP v26.06 (53.83s and 2m0s, 0 loss) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/config/segmentrouting/{locator.go,locator_test.go,register.go,yang/ze-segment-routing-conf.yang}` | Done | Created in `b203c09338` |
+| `internal/le/plugin/imports/{pluginimports.go,pluginimports_test.go}` | Done | Updated in `3f4a1ae362`, `b8e14fa1a3` |
+| `internal/component/plugin/all/{all.go,segmentrouting_autoload_test.go}` | Done | Updated/created in `b203c09338` |
+| `internal/plugins/fib/vpp/{fibvpp.go,register.go,srv6.go,srv6_state.go,srv6_fallback.go,doctor_srv6.go,register_doctor.go,yang/ze-fib-vpp-conf.yang,srv6_locator_test.go,rfc9252_srv6_encap_red_test.go,...}` | Done | Updated/created in `b203c09338`, `b8cae0285d`, `a259c0cfc3` |
+| `internal/plugins/fib/kernel/{nexthop_linux.go,rfc9252_nexthop_srv6_linux_test.go,mplszone_linux_test.go,nexthop_index_linux_test.go}` | Done | Updated in `a259c0cfc3`, `0fff8a81d3` |
+| `internal/test/cli/{cmd_vpp_stub.go,cmd_vpp_stub_srv6.go,cmd_vpp_stub_srv6_test.go}` | Done | Updated/created in `91a7e75dd0` |
+| `internal/test/fixture/{vpp_srv6_service_policy_fixture.go,register_vpp_srv6_service_policy.go}` | Done | Created in `63d7f575de` |
+| `internal/le/test/deployment/{vpp_srv6_*.go,vppifacebgpsrv6.go}` | Done | Updated/created in `9a23e2d949`, `a259c0cfc3`, `d5af3ef65f` |
+| `test/parse/segment-routing-srv6-locator.ci`, `test/vpp/vpp-srv6-service-policy.ci` | Done | Created in `b203c09338`, `a259c0cfc3` |
+| `standards/rfc/{discrimination,audit}/rfc9252/RFC9252-5-3.json` | Done | Updated in `a259c0cfc3` |
+| `docs/{guide/configuration.md,guide/vpp.md,features/srv6.md,functional-tests.md,architecture/fib/fib-depth-4-srv6.md,architecture/testing/interop.md,architecture/doctor-and-health-checks.md}`, `features/route-installation.md`, `website/changes/fragments/vpp-srv6-service-policy.md` | Done | Updated across Phases 1–4 + Commit A |
+
+### Audit Summary
+- **Total items:** 20 TDD tests, 7 ACs, 4 task obligations, 5 end-to-end user stories
+- **Done:** 20/20 tests, 7/7 ACs, 4/4 task obligations, 5/5 user stories
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 minor implementation refinements recorded in Deviations from Plan (verifier name, additive kernel negative test, Go unit carriers for RFC tags)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Shared top-level `segment-routing srv6 locator` schema, deterministic BSID allocation, and fail-closed diagnostics | Functional `.ci` + Unit `-race` | `./le test bgp parse --pattern segment-routing-srv6-locator` (1/1 PASS, 2.2s); `internal/component/config/segmentrouting` PASS; `internal/component/plugin/all` `TestSegmentRoutingConfigDoesNotAutoLoadFibVPP` & `TestConfigSchemaRootsClaimed` PASS; `internal/plugins/fib/vpp` (`srv6_locator_test.go`, 7 test groups) PASS on macOS (10.2s) and Linux `-race` (43.6s) |
+| 2. Real-VPP deployment proofs configure local SRv6 locator and verify BSIDs inside locator prefix under live packet forwarding | Real-VPP v26.06 + FRR interop | `TestVPPSRv6ServiceRoute` PASS (53.83s on Linux `claude`: external + managed VPP restart + tenant tables + wire packet capture + `2001:db8:96::/64` BSID checks); `ZE_VPP_IFACE_SCENARIO=bgp-srv6-change ./le test deployment vpp-iface` PASS (2m0s, 0 packet loss across IP <-> SRv6 transitions + restart, live VPP CLI policy & steering verified inside `2001:db8:96::/64`) |
+| 3. Stateful VPP stub SRv6 handlers and end-to-end functional `.ci` test | Unit + Functional `.ci` + Stress | `internal/test/cli` (`TestVPPStubSRv6PolicySteeringAndDump`, `TestVPPStubSRv6FaultInjectionAndMalformedBodies`) PASS; `./le test stress-repro run suite "vpp --draft" test vpp-srv6-service-policy any-failure iterations 80` 80/80 PASS (`burners=64 parallel=16`); `./le test vpp -a` `23/23 PASS 23 vpp-srv6-service-policy` (12.1s) |
+| 4. `RFC9252-5-3` conformance promoted from `weak` to `enforced` across both FIB backends | Native RFC discrimination + Independent audit | `standards/rfc/discrimination/rfc9252/RFC9252-5-3.json` (5/5 units verified: 0 stale, 0 unproven); `standards/rfc/audit/rfc9252/RFC9252-5-3.json` (`verdict: "enforced"`, independent `/ze-rfc-audit` `7c3d180e`); `internal/plugins/fib/kernel` full Linux suite PASS including `TestSRv6KernelRejectsInvalidServiceSID` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — all in-scope items (AC-1..AC-7, User Stories 1..5, and all 4 task obligations) are implemented and verified. Out-of-scope multi-segment static SRv6 routes and global encapsulation source-address configuration remain separately owned as declared in Required Reading and Known Limitations. | Out of scope for this spec | `plan/post-release/features/spec-srv6-static-segments.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/vpp-srv6-service-policy-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md` |
+| `./le spec review check` | `review_gate: OK (46 code files, clean, hashes match tmp/review/vpp-srv6-service-policy-fe0a1b5d-cb7c-4432-93d0-3708fbb44360.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring+spec (`/ze-review` steps 0–10, 14, 16–17 + `/ze-review-spec`), security+edge-cases+style (`/ze-review` steps 11–15, 18 against `docs/contributing/ze-go-style.md` 7 questions), protocol+interop+rfc9252 (`/ze-review` steps 4, 20–21 + design-documents lens) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | NOTE (doc-drift repaired in Step 4) | `fib-vpp-srv6` table row and paragraph omitted locator refusal fixes and `doctor-fib-vpp-srv6-former-locator` | `docs/architecture/doctor-and-health-checks.md` (`fib-vpp-srv6` row & summary) | Updated `docs/architecture/doctor-and-health-checks.md` in Commit A |
+| doc-2 | NOTE (doc-drift repaired in Step 4) | `Doc review` date (`2026-12-22`) was older than `docs/guide/configuration.md` edit (`b203c09338`, `2026-12-26`) | `features/route-installation.md` (`Doc review`) | Renewed `Doc review` to `2026-12-26` in Commit A |
+
+**Run 1 verdict:** `CLEAN` (0 BLOCKER, 0 ISSUE in product code, tests, wiring, security, style pass, design-documents lens, and RFC 9252 Section 5 conformance). Style pass checked all 7 `docs/contributing/ze-go-style.md` questions across every changed Go file: zero peer-reachable panics, all loops/maps bounded, concept names, paired lifecycle/lock comments present, private immutable validated types (`Locator`/`LocatorSet`), minimal return types.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/config/segmentrouting/locator.go` | Yes | `-rw-r--r--@ 1 thomas staff 13324 26 Dec 13:56 internal/component/config/segmentrouting/locator.go` |
+| `internal/component/config/segmentrouting/locator_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 10603 26 Dec 13:39 internal/component/config/segmentrouting/locator_test.go` |
+| `internal/component/config/segmentrouting/register.go` | Yes | `-rw-r--r--@ 1 thomas staff 454 26 Dec 13:39 internal/component/config/segmentrouting/register.go` |
+| `internal/component/config/segmentrouting/yang/ze-segment-routing-conf.yang` | Yes | `-rw-r--r--@ 1 thomas staff 2434 26 Dec 13:40 internal/component/config/segmentrouting/yang/ze-segment-routing-conf.yang` |
+| `internal/component/plugin/all/segmentrouting_autoload_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 2084 26 Dec 13:52 internal/component/plugin/all/segmentrouting_autoload_test.go` |
+| `internal/plugins/fib/vpp/srv6_locator_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 29055 26 Dec 14:41 internal/plugins/fib/vpp/srv6_locator_test.go` |
+| `internal/test/cli/cmd_vpp_stub_srv6.go` | Yes | `-rw-r--r--@ 1 thomas staff 16081 26 Dec 14:29 internal/test/cli/cmd_vpp_stub_srv6.go` |
+| `internal/test/cli/cmd_vpp_stub_srv6_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 19819 26 Dec 14:34 internal/test/cli/cmd_vpp_stub_srv6_test.go` |
+| `internal/test/fixture/register_vpp_srv6_service_policy.go` | Yes | `-rw-r--r--@ 1 thomas staff 360 26 Dec 14:55 internal/test/fixture/register_vpp_srv6_service_policy.go` |
+| `internal/test/fixture/vpp_srv6_service_policy_fixture.go` | Yes | `-rw-r--r--@ 1 thomas staff 24051 26 Dec 14:58 internal/test/fixture/vpp_srv6_service_policy_fixture.go` |
+| `internal/le/test/deployment/vpp_srv6_cli_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 5027 26 Dec 16:00 internal/le/test/deployment/vpp_srv6_cli_test.go` |
+| `test/parse/segment-routing-srv6-locator.ci` | Yes | `-rw-r--r--@ 1 thomas staff 4546 26 Dec 13:42 test/parse/segment-routing-srv6-locator.ci` |
+| `test/vpp/vpp-srv6-service-policy.ci` | Yes | `-rw-r--r--@ 1 thomas staff 2407 26 Dec 15:36 test/vpp/vpp-srv6-service-policy.ci` |
+| `website/changes/fragments/vpp-srv6-service-policy.md` | Yes | Created in Commit A (news fragment for closure) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Policy (`IsEncap: true`, `Sids: [sid]`) installed before steering with distinct local BSID | Read `internal/plugins/fib/vpp/srv6.go` (`addSRv6Steer`, `acquirePolicy`) + `internal/test/fixture/vpp_srv6_service_policy_fixture.go` (`verifyVPPSRv6ConfiguredEvidence`: checks `policy.logIndex < steer.logIndex`, `isEncap`, `bsid == 2001:db8:96::1`, `bsid != sid`); PASS in `TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID` & `vpp-srv6-service-policy.ci` |
+| AC-2 | Deterministic locator BSID allocation, fail-closed `*srv6LocatorError`, valid/invalid locator rules, live reload & migration, former-locator doctor | Read `internal/component/config/segmentrouting/locator.go` (`ParseSRv6Section`, `validateLocatorPrefix`), `internal/plugins/fib/vpp/srv6.go` (`resolveActiveLocator`, `allocateBSID`, `steeringMatchesCurrent`), `doctor_srv6.go` (`srv6RefusalFix`, `codeSRv6FormerLocator`); PASS in `segment-routing-srv6-locator.ci`, `srv6_locator_test.go`, `vpp-srv6-service-policy.ci` |
+| AC-3 | Two prefixes share one policy; withdrawing one retains policy | Read `internal/plugins/fib/vpp/srv6.go` (`activePolicyForSID`, `delSRv6Steer`, `releasePolicy` checking `policy.refs != 0`); PASS in `TestSRv6ConsumerLifecycle` & `TestVPPSRv6ServiceRoute` |
+| AC-4 | Make-before-break replacement, clean last-ref delete, per-table isolation | Read `internal/plugins/fib/vpp/srv6.go` (`addSRv6Steer` overwrites steering before `releasePolicy(old)`), `tables.go` (`vppChangeOf`, `routeTableOf`); PASS in `TestSRv6LocatorLiveReloadAndMigration`, `TestSRv6ConsumerLifecycle`, `TestVPPSRv6ServiceRoute` |
+| AC-5 | VPP/store/unconfirmed/ambiguous failures fail closed and surface in `fib-vpp-srv6` | Read `internal/plugins/fib/vpp/srv6_state.go` (`restore`), `doctor_srv6.go` (`srv6DoctorFindings`); PASS in `TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap`, `TestSRv6RestoreMidMigrationTwoPoliciesForSameSID`, `vpp-srv6-service-policy.ci` |
+| AC-6 | Real VPP v26.06 packet forwarding & live dump BSID inside `2001:db8:96::/64` | Read `internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go` (`vppSRv6RoutesMatch`: checks `locator.Contains(bsid)`, `bsid != locator.Addr()`, `bsid != sid`) & `vppifacebgpsrv6.go` (`checkVPPSRv6CLIState`); PASS on Linux `claude` (`TestVPPSRv6ServiceRoute` 53.83s, `bgp-srv6-change` 2m0s 0 loss) |
+| AC-7 | `RFC9252-5-3` kernel + VPP tags, native discrimination records, `enforced` audit | Read `standards/rfc/discrimination/rfc9252/RFC9252-5-3.json` (5 verified records), `standards/rfc/audit/rfc9252/RFC9252-5-3.json` (`"verdict": "enforced"`), `standards/rfc/requirements/rfc9252.md` (`RFC9252-5-3` row lists all 5 units), `./le rfc tree` (`RFC 9252: 20 of 25 MUST proven`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze config validate` for `segment-routing srv6 locator` and `fib vpp srv6 locator` leafref | `test/parse/segment-routing-srv6-locator.ci` | Yes — read full 206-line `.ci`: tests 3 valid configs (single, multi `/16`+`/126`, standalone) and 9 refusals (`/15`, `/127`, `/128`, host bits, `fe80::/64`, `::/64`, `ff00::/16`, overlap, dangling leafref); 1/1 PASS |
+| BGP UPDATE -> `fib-vpp` -> VPP stub configured locator BSID + unset-locator `show doctor` refusal | `test/vpp/vpp-srv6-service-policy.ci` | Yes — read `.ci` and full 691-line `internal/test/fixture/vpp_srv6_service_policy_fixture.go`: Case A verifies disk store + `sr_policy_add` before `sr_steering_add_del` with `bsid=2001:db8:96::1` and `sids=[2001:db8:95::a]`; Case B verifies zero SRv6 VPP RPCs + `show doctor | json` `doctor-fib-vpp-srv6-refused` with `set segment-routing srv6 locator` fix; 80/80 stress-repro PASS + promoted `./le test vpp -a` PASS |
+| Live BGP UPDATE -> real VPP v26.06 packet forwarding (external, managed restart, FRR egress) | `TestVPPSRv6ServiceRoute` & `bgp-srv6-change` (`internal/le/test/deployment`) | Yes — read `vpp_srv6_integration_test.go`, `vpp_srv6_managed_integration_test.go`, `vpp_srv6_probe_integration_linux_test.go`, `vppifacebgpsrv6.go`; both passed on live VPP v26.06 |
+| `plugin/all` schema claims & verifier registration | `TestConfigSchemaRootsClaimed` & `TestSegmentRoutingConfigDoesNotAutoLoadFibVPP` (`internal/component/plugin/all`) | Yes — read `segmentrouting_autoload_test.go` and `internal/component/plugin/all/all.go`; PASS |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `ze-segment-routing-conf.yang` compiled and loaded via `./le yang glue update` with zero top-level container collision |
+| A-2 | confirmed | `TestConfigSchemaRootsClaimed` passed with 0 errors on `segment-routing` and zero `claims/allowlist.json` entry (`fib-vpp` `ConfigReads`) |
+| A-3 | confirmed | `internal/le/plugin/imports/pluginimports.go` (`RegisterCandidateVerifier` + white-box test cycle filter) regenerated `all.go` cleanly; `internal/le/plugin/imports` and `internal/component/plugin/all` tests PASS |
+| A-4 | confirmed | `ze-fib-vpp-conf.yang` (`ze_vpp`) imports always-on `ze-segment-routing-conf` with `leafref` `/sr:segment-routing/sr:srv6/sr:locator/sr:name`; `test/parse/segment-routing-srv6-locator.ci` seq 12 refuses dangling leafref cleanly |
+| A-5 | confirmed | Real VPP v26.06 accepted deterministic `2001:db8:96::1` BSIDs in both `TestVPPSRv6ServiceRoute` (53.83s PASS) and `bgp-srv6-change` (2m0s PASS, 0 packet loss) |
+| A-6 | confirmed | `TestSRv6KernelRejectsInvalidServiceSID` + `validateSRv6SID` (`internal/plugins/fib/kernel/nexthop_linux.go`) added alongside retained MPLS test; 5/5 native discrimination records verified and independent `/ze-rfc-audit` promoted `RFC9252-5-3` to `enforced` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/fib/fib-depth-4-srv6.md` (`departs` row + VPP backend + Ownership and restart) | Read full 420-line page against `segmentrouting/locator.go`, `fib/vpp/{srv6.go,srv6_state.go,doctor_srv6.go,fibvpp.go}`; zero stale `fd00::/8` allocation claims; all `<!-- source: -->` and `<!-- test: -->` anchors valid | Yes |
+| `docs/features/srv6.md`, `docs/guide/vpp.md`, `docs/guide/configuration.md` | Read updated SRv6/locator sections against YANG schemas and `srv6.go`; examples match `test/parse/segment-routing-srv6-locator.ci`; zero `./le doc check all` claims on these sections | Yes |
+| `docs/architecture/doctor-and-health-checks.md` | Updated `fib-vpp-srv6` row and paragraph in Commit A to match `srv6CheckDecl.Codes` (`doctor-fib-vpp-srv6-refused`, `doctor-fib-vpp-srv6-former-table`, `doctor-fib-vpp-srv6-former-locator`) | Yes |
+| `docs/functional-tests.md`, `docs/architecture/testing/interop.md` | Read commit diffs `91a7e75dd0` and `9a23e2d949` against `cmd_vpp_stub_srv6.go`, `vpp_srv6_probe_integration_linux_test.go`, and `vppifacebgpsrv6.go`; all anchors valid | Yes |
+| `features/route-installation.md`, `website/labs/vpp-dataplane/index.html`, comparison pages | `features/route-installation.md` lists `test/vpp/vpp-srv6-service-policy.ci` and renewed `Doc review` (`2026-12-26`); `website/labs/vpp-dataplane/index.html` read in full and still accurate; `git grep -in -e srv6 -e vpp docs/comparison.md website/compare/` confirmed zero VPP SRv6 BSID claims | Yes |
+| `standards/rfc/requirements/rfc9252.md`, `docs/features/rfc-status.md` | `./le rfc update` produced zero diff; `RFC 9252: 20 of 25 MUST proven`, `RFC9252-5-3` lists all 5 verified units | Yes |
