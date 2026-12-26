@@ -143,6 +143,7 @@ func init() {
 	}
 	registerQdiscMetricsCollector()
 	registerReapplyCode()
+	registerPendingCode()
 	registerLeftBehindCode()
 	registerMissingCode()
 	registerRefusedCode()
@@ -202,6 +203,7 @@ func runEngine(conn net.Conn) int {
 		// What the observers applied went with the backend. At daemon stop that is
 		// expected, and each of them would report every limit it lost.
 		if !registry.DaemonStopping() {
+			clearPendingTraffic()
 			notifyBackendObservers()
 		}
 	}()
@@ -316,11 +318,19 @@ func runEngine(conn net.Conn) int {
 		}
 
 		if err := applyPresent(runCtx, GetBackend(), cfg.Interfaces); err != nil {
+			if errors.Is(err, ErrBackendNotReady) {
+				activeCfg.Store(cfg)
+				raisePendingTraffic(cfg.Backend)
+				log.Info("traffic-control config recorded while backend is not connected",
+					"backend", cfg.Backend, "interfaces", len(cfg.Interfaces))
+				return nil
+			}
 			return fmt.Errorf("traffic-control config apply: %w", outsideCommit(err))
 		}
 		releaseLeftovers()
 		activeCfg.Store(cfg)
 		clearReapplyFailure()
+		clearPendingTraffic()
 		log.Info("traffic-control config applied", "interfaces", len(cfg.Interfaces))
 		return nil
 	})
@@ -415,10 +425,15 @@ func runEngine(conn net.Conn) int {
 				reportUnrestored(abandoned, unrestored)
 			}
 			if err := applyAgain(runCtx, GetBackend(), previous); err != nil {
+				if errors.Is(err, ErrBackendNotReady) {
+					raisePendingTraffic(replaced)
+					return nil
+				}
 				return fmt.Errorf("traffic-control rollback to backend %q: %w", replaced, err)
 			}
 			releaseLeftovers()
 			clearReapplyFailure()
+			clearPendingTraffic()
 			return nil
 		}
 
@@ -464,17 +479,27 @@ func runEngine(conn net.Conn) int {
 			// against this config too.
 			activeCfg.Store(previousCfg)
 			if err := putBack(runCtx, b, cfg.Interfaces, previous); err != nil {
+				if errors.Is(err, ErrBackendNotReady) {
+					raisePendingTraffic(desiredBackend)
+					return nil
+				}
 				return fmt.Errorf("traffic-control rollback: %w", err)
 			}
 			// Owed still when the undone commit loaded the first backend and failed.
 			releaseLeftovers()
 			clearReapplyFailure()
+			clearPendingTraffic()
 			return nil
 		}
 
+		var pending bool
 		err := j.Record(
 			func() error {
 				err := applyWithin(runCtx, b, started, func(ctx context.Context) error { return b.Apply(ctx, cfg.Interfaces) })
+				if errors.Is(err, ErrBackendNotReady) {
+					pending = true
+					return nil
+				}
 				if err != nil {
 					return fmt.Errorf("traffic-control reload: %w", err)
 				}
@@ -518,10 +543,17 @@ func runEngine(conn net.Conn) int {
 		}
 		reportUnrestored(leaving, unrestored)
 		activeCfg.Store(cfg)
+		activeJournal = j
+		if pending {
+			raisePendingTraffic(desiredBackend)
+			log.Info("traffic-control config recorded while backend is not connected",
+				"backend", desiredBackend, "interfaces", len(cfg.Interfaces))
+			return nil
+		}
 		clearReapplyFailure()
+		clearPendingTraffic()
 		clearLeftOut(nil, nil) // the commit limits every interface it names
 		releaseLeftovers()
-		activeJournal = j
 		log.Info("traffic-control config reloaded", "interfaces", len(cfg.Interfaces))
 		return nil
 	})

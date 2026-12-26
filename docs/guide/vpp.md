@@ -419,10 +419,24 @@ refuses to raise a filtered link), Ze stops retrying on a timer, publishes
 `interface/down` for those links, and `ze show doctor` names the part that is
 missing and the fix:
 
+If you commit a `firewall` or `traffic control` change while VPP is not
+connected, the commit succeeds immediately without waiting: Ze records the
+tables or QoS configuration, applies them automatically once VPP connects, and
+reports the pending state in `ze show doctor`. `show firewall ruleset` does not
+claim VPP holds queued rules until they apply. If VPP still runs while
+disconnected, it continues filtering or policing with the previous rules. When
+VPP reconnects and refuses a queued firewall commit, Ze restores the previous
+firewall so waiting links come up with the previous rules and reports
+`doctor-firewall-late-refusal` (naming the refused tables, the links, and the
+fix to correct the configuration and commit before Ze restarts).
+
 | Code | What is missing |
 |------|-----------------|
 | `doctor-iface-vpp-restore` | the interfaces Ze made, a config committed before VPP connected, the Linux device of a dummy or a bond, or the earlier interfaces after a refused commit ([When VPP does not answer](#when-vpp-does-not-answer)) |
+| `doctor-firewall-pending` | the committed firewall is queued because VPP is not connected (listing any waiting links that stay down until VPP connects), or VPP holds the rules but refused to set a filtered link admin up (`ze show diagnostic doctor-firewall-pending`) |
 | `doctor-firewall-reapply` | the firewall, or waiting links held down after an unanswered or refused apply (fix: correct what the error names, then commit — do not restart the firewall plugin, which flushes rules on links that are already up) |
+| `doctor-firewall-late-refusal` | a firewall commit queued while VPP was not connected was refused (or went unanswered) after VPP connected; Ze applied the previous firewall so waiting links came up with it (or left links down when no earlier firewall was accepted). Correct the configuration and commit before Ze restarts |
+| `doctor-traffic-pending` | the committed `traffic control` configuration is recorded and waiting for VPP to connect (`ze show diagnostic doctor-traffic-pending`) |
 | `doctor-traffic-reapply` | the traffic control |
 | `doctor-static-route-skipped` | a static route |
 | `doctor-fib-vpp-route-failed` | a route of `fib vpp` ([When VPP does not answer](#when-vpp-does-not-answer)) <!-- source: internal/plugins/fib/vpp/doctor_reply_timeout.go -- codeRouteFailed --> |

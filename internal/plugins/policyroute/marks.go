@@ -212,7 +212,7 @@ func noRoom(what string) error {
 	return opererr.Wrap(errNoNumbersLeft,
 		problem.Str("policy routing has no free ").Str(what).String(),
 		"the kernel still holds routing rules or routes of an earlier configuration that it did not delete",
-		"ze show doctor")
+		policyRouteShowDoctor)
 }
 
 // checkLimits refuses a configuration whose destinations do not fit. The limits hold for

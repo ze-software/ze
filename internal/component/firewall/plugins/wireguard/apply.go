@@ -132,7 +132,7 @@ func startTables(tables []firewall.Table) error {
 	unanswered := errors.Is(err, firewall.ErrKernelTimeout) || errors.Is(err, firewall.ErrApplyUnconfirmed)
 	if unanswered {
 		logger().Error("the WireGuard source lists may not be active: the firewall did not confirm them, and Ze applies them again with the next firewall change",
-			"code", doctorWireguardAccessMissingCode, "fix", "ze request plugin restart firewall", "error", err)
+			"code", doctorWireguardAccessMissingCode, "fix", "ze show firewall ruleset", "error", err)
 		return nil
 	}
 	return fmt.Errorf("the firewall did not take the WireGuard source lists of this configuration: %w", err)
@@ -178,7 +178,7 @@ func replaceTables(tables, running []firewall.Table) error {
 
 func logTables(tables []firewall.Table, result firewall.ReconcileResult) {
 	if result == firewall.ReconcileQueued {
-		logger().Info("wireguard source-access table waits for the firewall restore in progress, which applies it at its end")
+		logger().Info(queuedLogMessage())
 		return
 	}
 	if len(tables) == 0 {
@@ -189,4 +189,15 @@ func logTables(tables []firewall.Table, result firewall.ReconcileResult) {
 		"sets", len(tables[0].Sets),
 		"terms", len(tables[0].Chains[0].Terms),
 	)
+}
+
+func queuedLogMessage() string {
+	switch firewall.LastQueuedReason() {
+	case firewall.QueuedNotConnected:
+		return "wireguard source-access table waits because VPP is not connected, and Ze applies it when VPP connects"
+	case firewall.QueuedRestore, firewall.QueuedNone:
+		return "wireguard source-access table waits because a filter restore is in progress, and Ze applies it at its end"
+	default:
+		panic("BUG: firewall-wireguard: unknown QueuedReason")
+	}
 }

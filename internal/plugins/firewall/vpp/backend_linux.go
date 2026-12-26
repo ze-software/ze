@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"go.fd.io/govpp/adapter"
 	"go.fd.io/govpp/api"
@@ -39,10 +38,6 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-var errVppComponentNotInitialized = errors.New("vpp component not initialized")
-
-const waitConnectedTimeout = 5 * time.Second
-const waitConnectorPoll = 50 * time.Millisecond
 const aclTagPrefix = "ze/"
 
 type backend struct {
@@ -141,26 +136,22 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	ctx := context.Background()
-	connCtx, connCancel := context.WithTimeout(ctx, waitConnectedTimeout)
-	// The connect phase is NOT classified as a dataplane timeout: running out
-	// this wait means VPP is absent, not that it accepted a request and went
-	// quiet. See asDataplaneTimeout (timeout_linux.go) for why the distinction
-	// changes what callers do.
-	conn, err := b.waitConnector(connCtx)
-	connCancel()
-	if err != nil {
-		return fmt.Errorf("firewall-vpp: %w: %w", errVPPNotReachable, err)
+	if b.connector == nil {
+		return fmt.Errorf("firewall-vpp: %w", firewall.ErrBackendNotReady)
 	}
-	if err := conn.WaitConnected(ctx, waitConnectedTimeout); err != nil {
-		return fmt.Errorf("firewall-vpp: %w: %w", errVPPNotReachable, err)
+	conn := b.connector()
+	if conn == nil {
+		return fmt.Errorf("firewall-vpp: %w", firewall.ErrBackendNotReady)
+	}
+	if !conn.IsConnected() {
+		return fmt.Errorf("firewall-vpp: %w", firewall.ErrBackendNotReady)
 	}
 
-	startGen, genErr := conn.Generation()
+	startGen, genErr := conn.ConnectionGeneration()
 	ch, err := conn.NewChannel()
 	if err != nil {
 		if !conn.IsConnected() {
-			return fmt.Errorf("firewall-vpp: %w: new channel: %w", errVPPNotReachable, err)
+			return fmt.Errorf("firewall-vpp: %w: %w", firewall.ErrBackendNotReady, err)
 		}
 		return fmt.Errorf("firewall-vpp: new channel: %w", err)
 	}
@@ -176,7 +167,7 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	applyErr := b.applyWithOps(ops, desired)
 	if applyErr != nil {
 		if genErr == nil {
-			curGen, curErr := conn.Generation()
+			curGen, curErr := conn.ConnectionGeneration()
 			if curErr != nil {
 				return fmt.Errorf("%w: %w", errVPPConnectionLost, applyErr)
 			}
@@ -186,30 +177,6 @@ func (b *backend) Apply(desired []firewall.Table) error {
 		}
 	}
 	return applyErr
-}
-
-func (b *backend) waitConnector(ctx context.Context) (*vppcomp.Connector, error) {
-	if b.connector == nil {
-		return nil, errVppComponentNotInitialized
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if conn := b.connector(); conn != nil {
-		return conn, nil
-	}
-	tick := time.NewTicker(waitConnectorPoll)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-tick.C:
-			if conn := b.connector(); conn != nil {
-				return conn, nil
-			}
-		}
-	}
 }
 
 // applyWithOps reconciles and classifies the outcome. Every ops error reaches

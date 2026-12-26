@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/interface_types"
@@ -31,17 +30,9 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-var errVppComponentNotInitialized = errors.New("vpp component not initialized")
-
 // errPreviousDeleted reports a removal that failed after it deleted a table or
 // policer of the previous config, which no undo step can put back.
 var errPreviousDeleted = errors.New("part of the previous config is already deleted")
-
-// waitConnectedTimeout bounds how long Apply blocks waiting for VPP to be
-// reachable. Value is the 5s agreed in spec Decision 1.
-const waitConnectedTimeout = 5 * time.Second
-
-const waitConnectorPoll = 50 * time.Millisecond
 
 // backend implements traffic.Backend on top of VPP's binary API.
 //
@@ -119,25 +110,29 @@ func newBackend() (traffic.Backend, error) {
 // sdk.ErrRunningConfigLost and the caller MUST apply the previous config again
 // (undoApply). Startup cleanup has no undo, so a failure after it is such a case.
 //
-// ctx is propagated from the traffic component's plugin lifecycle. A canceled
-// ctx short-circuits WaitConnected so a daemon shutdown is not blocked for the
-// full waitConnectedTimeout when VPP is unreachable. WaitConnected applies its
-// own timeout on top of the caller's ctx.
+// When VPP is not connected at the start of Apply (before anything is sent),
+// Apply answers traffic.ErrBackendNotReady immediately with no wait (also marked
+// with traffic.ErrDataplaneUnreachable so a commit that leaves this backend is
+// not held by it).
 //
-// The error of a VPP that did not answer wraps traffic.ErrDataplaneUnreachable,
-// so a commit that leaves this backend is not held by it.
+// ctx is propagated from the traffic component's plugin lifecycle so caller
+// deadlines and cancellations bound the binary-API channel round-trips.
 func (b *backend) Apply(ctx context.Context, desired map[string]traffic.InterfaceQoS) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	connCtx, connCancel := context.WithTimeout(ctx, waitConnectedTimeout)
-	conn, err := b.waitConnector(connCtx)
-	connCancel()
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return unreached(ctx, fmt.Errorf("traffic-vpp: %w", err))
 	}
-	if err := conn.WaitConnected(ctx, waitConnectedTimeout); err != nil {
-		return unreached(ctx, fmt.Errorf("traffic-vpp: %w", err))
+	if b.connector == nil {
+		return unreached(ctx, fmt.Errorf("traffic-vpp: %w", traffic.ErrBackendNotReady))
+	}
+	conn := b.connector()
+	if conn == nil {
+		return unreached(ctx, fmt.Errorf("traffic-vpp: %w", traffic.ErrBackendNotReady))
+	}
+	if !conn.IsConnected() {
+		return unreached(ctx, fmt.Errorf("traffic-vpp: %w", traffic.ErrBackendNotReady))
 	}
 	if err := b.forgetRestartedProcess(conn); err != nil {
 		return fmt.Errorf("traffic-vpp: %w", err)
@@ -145,6 +140,9 @@ func (b *backend) Apply(ctx context.Context, desired map[string]traffic.Interfac
 
 	ch, err := conn.NewChannel()
 	if err != nil {
+		if !conn.IsConnected() {
+			return unreached(ctx, fmt.Errorf("traffic-vpp: %w: %w", traffic.ErrBackendNotReady, err))
+		}
 		return unreached(ctx, fmt.Errorf("traffic-vpp: new channel: %w", err))
 	}
 	// ch.Close on GoVPP is a void method (no error return), so nothing
@@ -167,30 +165,6 @@ func (b *backend) applyOnChannel(ctx context.Context, ch api.Channel, desired ma
 		return unreached(ctx, err)
 	}
 	return err
-}
-
-func (b *backend) waitConnector(ctx context.Context) (*vppcomp.Connector, error) {
-	if b.connector == nil {
-		return nil, errVppComponentNotInitialized
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if conn := b.connector(); conn != nil {
-		return conn, nil
-	}
-	tick := time.NewTicker(waitConnectorPoll)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-tick.C:
-			if conn := b.connector(); conn != nil {
-				return conn, nil
-			}
-		}
-	}
 }
 
 // applyWithOps runs the Apply pipeline against a vppOps seam. Split from Apply

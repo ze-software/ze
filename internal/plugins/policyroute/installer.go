@@ -41,6 +41,16 @@ type policyKernel interface {
 	close()
 }
 
+// tablesQueuedNotConnectedError is errTablesQueued when ze_pr waits because VPP is
+// not connected.
+type tablesQueuedNotConnectedError struct{}
+
+func (tablesQueuedNotConnectedError) Error() string {
+	return "VPP is not connected, and the nftables table waits until VPP connects"
+}
+
+func (tablesQueuedNotConnectedError) Unwrap() error { return errTablesQueued }
+
 var (
 	// errNeedsLinux answers every kernel operation on another system.
 	errNeedsLinux = errors.New("policyroute: ip rule management requires Linux")
@@ -51,10 +61,12 @@ var (
 	// errTablesUncertain says that ze_pr changed, or may have, and could not be put
 	// back. The rules and routes of both configurations MUST stay then.
 	errTablesUncertain = errors.New("the nftables table could not be put back")
-	// errTablesQueued says that a filter restore owns the firewall, so the kernel gets
+	// errTablesQueued says that a filter restore owns the firewall, so the dataplane gets
 	// ze_pr when that restore ends. It is no failure. The rules and routes of both
-	// configurations MUST stay until then, because either ze_pr can be in the kernel.
-	errTablesQueued = errors.New("a filter restore owns the firewall, and the nftables table waits for its end")
+	// configurations MUST stay until then, because either ze_pr can be in the dataplane.
+	errTablesQueued = errors.New("a filter restore is in progress, and the nftables table waits for its end")
+	// errTablesQueuedNotConnected wraps errTablesQueued when VPP is not connected.
+	errTablesQueuedNotConnected error = tablesQueuedNotConnectedError{}
 	// errReconcileUnknown answers a result of the firewall that says nothing.
 	errReconcileUnknown = errors.New("the firewall did not say whether the kernel has the nftables table")
 )
@@ -178,10 +190,34 @@ func reconcileAnswer(result firewall.ReconcileResult, err error) error {
 	case firewall.ReconcileApplied:
 		return nil
 	case firewall.ReconcileQueued:
-		return errTablesQueued
+		return queuedTablesError(firewall.LastQueuedReason())
 	case firewall.ReconcileUnspecified:
 	}
 	return errReconcileUnknown
+}
+
+func queuedTablesError(reason firewall.QueuedReason) error {
+	switch reason {
+	case firewall.QueuedNotConnected:
+		return errTablesQueuedNotConnected
+	case firewall.QueuedRestore, firewall.QueuedNone:
+		return errTablesQueued
+	}
+	return errTablesQueued
+}
+
+func queuedMoveLog(err error) string {
+	if errors.Is(err, errTablesQueuedNotConnected) {
+		return "policy routes wait because VPP is not connected; the earlier rules and routes stay until VPP connects"
+	}
+	return "policy routes wait because a filter restore is in progress; the earlier rules and routes stay until it ends"
+}
+
+func queuedFinishRefusedLog(unsettled error) string {
+	if errors.Is(unsettled, errTablesQueuedNotConnected) {
+		return "policy routes: the firewall refused the nftables table after VPP connected, and Ze tries again every 5 seconds"
+	}
+	return "policy routes: the firewall refused the nftables table after a filter restore, and Ze tries again every 5 seconds"
 }
 
 // snapshot answers the running configuration, for the undo of a commit. nil says that there
@@ -211,8 +247,8 @@ func (s *policyState) hasPolicy() bool {
 	return s.current != nil && len(s.current.policies) > 0
 }
 
-// queued reports whether ze_pr waits for the end of a filter restore. The caller MUST
-// hold mu.
+// queued reports whether ze_pr waits in the firewall queue (a filter restore is in
+// progress or VPP is not connected). The caller MUST hold mu.
 func (s *policyState) queued() bool { return errors.Is(s.unsettled, errTablesQueued) }
 
 // uncertain reports whether the kernel refused to take ze_pr back. The caller MUST hold mu.
@@ -506,7 +542,7 @@ func (s *policyState) move(writer *installWriter, held *translationResult, next 
 	}
 	if errors.Is(err, errTablesQueued) {
 		s.setUnsettled(err, next)
-		logger().Info("policy routes wait for the filter restore that owns the firewall; the earlier rules and routes stay until it ends")
+		logger().Info(queuedMoveLog(err))
 		return errors.Join(writer.refused...)
 	}
 	if err != nil {
@@ -590,7 +626,7 @@ func (s *policyState) finish() {
 	if err != nil {
 		// Said once: the next look, a few seconds later, meets the same failure.
 		if !s.uncertain() {
-			logger().Warn("policy routes: the firewall refused the nftables table after a filter restore, and Ze tries again every 5 seconds",
+			logger().Warn(queuedFinishRefusedLog(s.unsettled),
 				"code", codePolicyRouteLeft, "error", err)
 			s.unsettled = errors.Join(errTablesUncertain, err)
 		}

@@ -28,9 +28,33 @@ var (
 // other firewall owner meanwhile, so it MUST NOT run on each tick.
 const dropRetryInterval = 10 * time.Second
 
-// errDropQueued says that a filter restore owns the firewall, so the change has not
-// reached the kernel.
-var errDropQueued = errors.New("a firewall filter restore is in progress, and this change waits for its end")
+// dropQueuedNotConnectedError is errDropQueued when the change waits because
+// VPP is not connected.
+type dropQueuedNotConnectedError struct{}
+
+func (dropQueuedNotConnectedError) Error() string {
+	return "VPP is not connected, and this change waits until VPP connects"
+}
+
+func (dropQueuedNotConnectedError) Unwrap() error { return errDropQueued }
+
+var (
+	// errDropQueued says that a filter restore owns the firewall, so the change has not
+	// reached the dataplane yet.
+	errDropQueued = errors.New("a filter restore is in progress, and this change waits for its end")
+	// errDropQueuedNotConnected wraps errDropQueued when VPP is not connected.
+	errDropQueuedNotConnected error = dropQueuedNotConnectedError{}
+)
+
+func queuedDropError(reason firewall.QueuedReason) error {
+	switch reason {
+	case firewall.QueuedNotConnected:
+		return errDropQueuedNotConnected
+	case firewall.QueuedRestore, firewall.QueuedNone:
+		return errDropQueued
+	}
+	return errDropQueued
+}
 
 // waitingChange is the change of the drop rule that the kernel has not confirmed.
 type waitingChange uint8
@@ -72,7 +96,7 @@ func publishDrop(tables []firewall.Table) (dropAnswer, error) {
 	result, err := applyTables(tableName, tables)
 	if err == nil {
 		if result == firewall.ReconcileQueued {
-			return dropUnconfirmed, errDropQueued
+			return dropUnconfirmed, queuedDropError(firewall.LastQueuedReason())
 		}
 		return dropApplied, nil
 	}
@@ -80,7 +104,7 @@ func publishDrop(tables []firewall.Table) (dropAnswer, error) {
 		// ApplyTables requires this reconcile: the kernel holds neither set for certain.
 		repair, repairErr := reconcileAll()
 		if repair == firewall.ReconcileQueued {
-			repairErr = errDropQueued
+			repairErr = queuedDropError(firewall.LastQueuedReason())
 		}
 		if repairErr != nil {
 			err = fmt.Errorf("%w, then %w", err, repairErr)

@@ -3297,9 +3297,9 @@ library's spelling of "no deadline", which is the defect the bound exists to rem
 A timeout is reported as `firewall.ErrKernelTimeout`, which lives on the `Backend` contract
 rather than in a backend package so an owner can react without importing a backend. It means
 the dataplane accepted the request and went quiet, and it deliberately excludes a dataplane
-that is ABSENT: the vpp backend's connect wait also times out, but "VPP is not running" is a
-different condition with a different fix, and both consumers of the sentinel would read it
-wrongly.
+that is ABSENT: when VPP is not connected, `Apply` returns `ErrBackendNotReady` immediately,
+the registry queues the tables under `doctor-firewall-pending`, and the metric records
+`result="queued"` rather than a timeout or error.
 
 A change that was sent and got no answer also wraps `ErrApplyUnconfirmed`, and the
 kernel can then hold either set. The distinction matters to callers. After a timeout,
@@ -3311,7 +3311,7 @@ deadline would hold back every later event of the attack.
 <!-- source: internal/component/firewall/registry.go -- ApplyTables, ReplaceTables -->
 
 `ApplyAll` also measures what it serializes. Every reconcile observes
-`ze_firewall_apply_duration_seconds`, labeled by `result` (`ok`, `timeout`, `error`,
+`ze_firewall_apply_duration_seconds`, labeled by `result` (`ok`, `queued`, `timeout`, `error`,
 `panic`), and a reconcile that ends in `ErrKernelTimeout` also increments
 `ze_firewall_apply_timeout_total` and logs at the registry. The label is load-bearing:
 latency alone cannot separate a 10s timeout from a 10s slow success, and a backend that

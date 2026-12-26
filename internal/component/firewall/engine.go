@@ -588,7 +588,14 @@ func answerRefusedApply(err error, switched bool, putBack func() (ReconcileResul
 	// The new backend refused. The text is in front of err, because an operator error
 	// ends with its fix line.
 	if result == ReconcileQueued {
-		return fmt.Errorf("firewall: Ze applies the previous firewall rules when the filter restore in progress ends, because the new ones failed: %w", err)
+		switch LastQueuedReason() {
+		case QueuedNotConnected:
+			return fmt.Errorf("firewall: Ze applies the previous firewall rules when VPP connects, because the new ones failed: %w", err)
+		case QueuedRestore, QueuedNone:
+			return fmt.Errorf("firewall: Ze applies the previous firewall rules when the filter restore in progress ends, because the new ones failed: %w", err)
+		default:
+			panic("BUG: firewall: unknown QueuedReason")
+		}
 	}
 	return fmt.Errorf("firewall: Ze applied the previous firewall rules again and they are active, because the new ones failed: %w", err)
 }

@@ -56,7 +56,9 @@ type Backend interface {
 	// a backend that implements OriginalStateRestorer, and the caller MUST put the
 	// earlier config back. Any other backend MUST undo its own failed Apply, or
 	// wrap sdk.ErrRunningConfigLost when it cannot confirm that. A dataplane that
-	// did not answer is marked with DataplaneUnreachable.
+	// is not connected yet and received nothing returns ErrBackendNotReady (also
+	// marked with DataplaneUnreachable so leaving the backend is never blocked).
+	// Any other dataplane that did not answer is marked with DataplaneUnreachable.
 	//
 	// An interface that does not exist fails the Apply with a
 	// MissingInterfaceError. One whose earlier state Ze could not put back, or
@@ -102,6 +104,10 @@ type QdiscReader interface {
 // ErrNoBackendAvailable is returned when neither an active traffic backend nor
 // a read-only reader for the platform's default backend is registered.
 var ErrNoBackendAvailable = errors.New("traffic control not available on this platform")
+
+// ErrBackendNotReady is returned by Backend.Apply when the dataplane backend is
+// not connected yet and nothing was sent to the dataplane.
+var ErrBackendNotReady = errors.New("traffic backend not ready")
 
 var (
 	errReaderEmptyName = errors.New("traffic: reader name must not be empty")

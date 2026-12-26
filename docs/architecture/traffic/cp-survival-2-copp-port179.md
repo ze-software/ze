@@ -49,7 +49,7 @@ table of another owner.
 | The apply of a commit failed with | What copp does |
 |-----------------------------------|----------------|
 | A refusal, or `ErrKernelTimeout` alone | Nothing more. The kernel still holds the running policy |
-| `ErrApplyUnconfirmed`: the answer was lost | Applies the running policy once. The error then says whether that policy is active or waits for a filter restore. If the second apply fails too, the error carries `sdk.ErrRunningConfigLost` |
+| `ErrApplyUnconfirmed`: the answer was lost | Applies the running policy once. The error then says whether that policy is active or waits (because a filter restore is in progress or VPP is not connected). If the second apply fails too, the error carries `sdk.ErrRunningConfigLost` |
 | `sdk.ErrRunningConfigLost` | Leaves the repair to the rollback, which applies the running policy |
 
 A rollback that fails returns its cause, and the engine restarts the plugin.
@@ -66,6 +66,7 @@ no retry of its own.
 <!-- source: internal/plugins/copp/apply.go -- coppEngine.apply, startPolicy, replacePolicy -->
 <!-- source: internal/plugins/copp/register.go -- applyStagedPolicy -->
 <!-- test: internal/plugins/copp/refused_policy_test.go TestRefusedCommitKeepsTheRunningPolicy, TestCommitRefusedForAnotherOwnersTableKeepsTheRunningPolicy, TestRefusedFirstPolicyLeavesNothing, TestStartWithoutAnAnswerKeepsThePolicyRegistered, TestCommitWithALostAnswerPutsTheRunningPolicyBack, TestRollbackInstallsThePolicyACommitLost, TestRefusedRollbackRegistersThePolicyItGoesBackTo -->
+<!-- test: internal/plugins/copp/queued_reason_test.go TestQueuedTextsNameTheReason -->
 
 ### The neighbors come from the bgp root copp reads
 

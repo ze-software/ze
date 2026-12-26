@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"go.fd.io/govpp/adapter"
 	govppacl "go.fd.io/govpp/binapi/acl"
@@ -850,4 +851,36 @@ func countTag(entries []aclDumpEntry, tag string) int {
 		}
 	}
 	return n
+}
+
+// VALIDATES: AC-6 -- Apply returns firewall.ErrBackendNotReady immediately with
+// zero wait when the connector callback is nil, returns nil, or returns an
+// unconnected Connector.
+// PREVENTS: holding reconcileMu for 5s+5s polling loops while VPP is absent or
+// restarting.
+func TestApplyWithoutVPPAnswersAtOnce(t *testing.T) {
+	disconnected := vppcomp.NewConnector("/nonexistent/vpp.sock")
+	cases := []struct {
+		name      string
+		connector func() *vppcomp.Connector
+	}{
+		{"nil_accessor", nil},
+		{"nil_connector", func() *vppcomp.Connector { return nil }},
+		{"disconnected_connector", func() *vppcomp.Connector { return disconnected }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newOpsBackend()
+			b.connector = tc.connector
+			start := time.Now()
+			err := b.Apply(oneChainTable())
+			elapsed := time.Since(start)
+			if !errors.Is(err, firewall.ErrBackendNotReady) {
+				t.Fatalf("Apply() error = %v, want firewall.ErrBackendNotReady", err)
+			}
+			if elapsed > 500*time.Millisecond {
+				t.Fatalf("Apply() took %v, want immediate return (<500ms)", elapsed)
+			}
+		})
+	}
 }

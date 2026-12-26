@@ -522,3 +522,91 @@ func TestEngineStopWaitsForAReapplyInProgress(t *testing.T) {
 		t.Error("the engine did not close its backend")
 	}
 }
+
+func pendingTrafficWarned() bool {
+	return slices.ContainsFunc(report.Warnings(), func(issue report.Issue) bool {
+		return issue.Source == trafficReportSource && issue.Code == CodeDoctorTrafficPending
+	})
+}
+
+// VALIDATES: AC-13 -- when a traffic backend answers ErrBackendNotReady at
+// startup or at a commit, Ze records the configuration without waiting or
+// failing, raises doctor-traffic-pending, applies it when ReapplyBackend runs
+// after VPP connects (clearing doctor-traffic-pending), handles rollback while
+// disconnected, and allows a commit leaving VPP to proceed immediately without
+// being held by the disconnected VPP.
+// PREVENTS: traffic-control commits hanging or failing while VPP is down, or
+// leaving VPP blocked when VPP does not answer.
+func TestTrafficWithoutVPPIsRecorded(t *testing.T) {
+	t.Run("startup_and_commit_while_not_ready_apply_on_reconnect", func(t *testing.T) {
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+		t.Cleanup(ResetBackendsForTest())
+		made := registerHolding(t, reapplyBackendA, DataplaneUnreachable(ErrBackendNotReady))
+
+		driveTrafficLifecycle(t, &rpc.ConfigureInput{Sections: reapplySections(reapplyBackendA, "eth0")},
+			func(ctx context.Context, bridge *rpc.DirectBridge) {
+				b := made.latest(t)
+				if !pendingTrafficWarned() {
+					t.Errorf("no %s warning after startup while backend not ready", CodeDoctorTrafficPending)
+				}
+				if got := b.holds(); got != "" {
+					t.Errorf("not-ready backend applied %q, want nothing", got)
+				}
+
+				// Commit a new interface while still not ready: answers success immediately.
+				if failed := commitTraffic(ctx, t, bridge, reapplySections(reapplyBackendA, "eth1")); failed != "" {
+					t.Fatalf("commit while backend not ready failed: %s", failed)
+				}
+				if !pendingTrafficWarned() {
+					t.Errorf("no %s warning after commit while backend not ready", CodeDoctorTrafficPending)
+				}
+
+				// Rollback of a queued commit while still not ready restores eth0 without failing.
+				rollbackTraffic(ctx, t, bridge)
+				if !pendingTrafficWarned() {
+					t.Errorf("expected %s warning to remain while backend is still not ready", CodeDoctorTrafficPending)
+				}
+
+				// Commit eth2 while not ready, then VPP connects -> ReapplyBackend applies eth2 and clears pending.
+				if failed := commitTraffic(ctx, t, bridge, reapplySections(reapplyBackendA, "eth2")); failed != "" {
+					t.Fatalf("second commit while not ready failed: %s", failed)
+				}
+				b.setFail(nil)
+				if err := ReapplyBackend(reapplyBackendA); err != nil {
+					t.Fatalf("ReapplyBackend after reconnect: %v", err)
+				}
+				if got := b.holds(); got != "eth2" {
+					t.Errorf("after reconnect backend holds %q, want eth2", got)
+				}
+				if pendingTrafficWarned() {
+					t.Errorf("%s warning was not cleared after successful reapply", CodeDoctorTrafficPending)
+				}
+			})
+	})
+
+	t.Run("leaving_not_ready_backend_is_not_held_and_clears_pending", func(t *testing.T) {
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+		t.Cleanup(ResetBackendsForTest())
+		registerHolding(t, reapplyBackendA, DataplaneUnreachable(ErrBackendNotReady))
+		madeB := registerHolding(t, reapplyBackendB, nil)
+
+		driveTrafficLifecycle(t, &rpc.ConfigureInput{Sections: reapplySections(reapplyBackendA, "eth0")},
+			func(ctx context.Context, bridge *rpc.DirectBridge) {
+				if !pendingTrafficWarned() {
+					t.Fatalf("expected %s warning after not-ready start", CodeDoctorTrafficPending)
+				}
+				if failed := commitTraffic(ctx, t, bridge, reapplySections(reapplyBackendB, "eth1")); failed != "" {
+					t.Fatalf("commit leaving not-ready backend failed: %s", failed)
+				}
+				assertTrafficBackend(t, madeB, "eth1")
+				if pendingTrafficWarned() {
+					t.Errorf("%s warning survived after switching away from not-ready backend", CodeDoctorTrafficPending)
+				}
+				if !leftBehindReported() {
+					t.Errorf("expected %s event when leaving not-ready backend", codeDoctorTrafficLeftBehind)
+				}
+			})
+	})
+}

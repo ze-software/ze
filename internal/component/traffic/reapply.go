@@ -20,9 +20,16 @@ import (
 // did not get it back.
 const codeDoctorTrafficReapply = "doctor-traffic-reapply"
 
+// CodeDoctorTrafficPending reports that the committed traffic-control
+// configuration is waiting for VPP to connect.
+const CodeDoctorTrafficPending = "doctor-traffic-pending"
+
 const (
 	reapplySubject = "dataplane"
 	reapplyFix     = "ze request plugin restart traffic"
+
+	pendingSubject = "dataplane"
+	pendingFix     = "ze show diagnostic " + CodeDoctorTrafficPending
 )
 
 // engineState is what a running traffic engine shares with ReapplyBackend. mu
@@ -98,9 +105,14 @@ func (e *engineState) reapply(backend string) error {
 		return nil
 	}
 	if err := applyAgain(e.ctx, b, cfg.Interfaces); err != nil {
+		if errors.Is(err, ErrBackendNotReady) {
+			raisePendingTraffic(backend)
+			return nil
+		}
 		return fmt.Errorf("traffic-control reapply: %w", outsideCommit(err))
 	}
 	clearReapplyFailure()
+	clearPendingTraffic()
 	return nil
 }
 
@@ -126,6 +138,41 @@ func outsideCommit(err error) error {
 // dataplane holds the running config.
 func clearReapplyFailure() {
 	report.ClearWarning(trafficReportSource, codeDoctorTrafficReapply, reapplySubject)
+}
+
+const trafficShowWarnings = "ze show warnings"
+
+func raisePendingTraffic(backend string) {
+	msg := "the committed traffic control configuration is not in " + backend + ", because " + backend + " is not connected. Ze applies it when " + backend + " connects. If " + backend + " still runs, it polices with the previous limits."
+	loggerPtr.Load().Warn(msg,
+		"backend", backend,
+		"code", CodeDoctorTrafficPending, "fix", pendingFix)
+	report.RaiseWarningFix(trafficReportSource, CodeDoctorTrafficPending, pendingSubject,
+		report.FitMessage(msg), pendingFix)
+}
+
+func clearPendingTraffic() {
+	report.ClearWarning(trafficReportSource, CodeDoctorTrafficPending, pendingSubject)
+}
+
+// registerPendingCode registers the finding raised when traffic control is
+// recorded while the dataplane is not connected yet. Called once from init.
+func registerPendingCode() {
+	if err := diagnostic.Register(diagnostic.CodeMeta{
+		Code:  CodeDoctorTrafficPending,
+		Title: "Committed traffic control is waiting for VPP",
+		Description: "The committed `traffic control` configuration is not in VPP yet, because VPP is not connected. " +
+			"Ze recorded the configuration and applies it when VPP connects. " +
+			"Read the VPP findings in `ze show doctor`, and start the VPP service when VPP is external (`vpp external true`). " +
+			"If VPP still runs while disconnected, it continues policing with the previous limits. " +
+			"The finding clears when VPP connects and the traffic control configuration applies, or when traffic control leaves VPP.",
+		Examples: []string{"ze show doctor", trafficShowWarnings, pendingFix},
+	}); err != nil {
+		panic("BUG: traffic: register pending diagnostic code: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorTrafficPending}); err != nil {
+		panic("BUG: traffic: register pending event code: " + err.Error())
+	}
 }
 
 // registerReapplyCode registers the finding ReapplyBackend raises. Called once,

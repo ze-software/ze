@@ -36,16 +36,17 @@ type linkHoldOutcomeEvent struct {
 // to record every marking-gate, flush, and outcome callback in order.
 type recordingLinkHoldBackend struct {
 	scriptedBackend
-	hookMu       sync.Mutex
-	nextTicket   int
-	completeErr  error
-	waitingLinks []string
-	disconnected func(error) bool
-	completes    []linkHoldCompleteEvent
-	flushes      int
-	outcomes     []linkHoldOutcomeEvent
-	allOutcomes  []LinkHoldPassOutcome
-	prepareOrder []string
+	hookMu        sync.Mutex
+	nextTicket    int
+	completeErr   error
+	waitingLinks  []string
+	releaseOnMark bool
+	disconnected  func(error) bool
+	completes     []linkHoldCompleteEvent
+	flushes       int
+	outcomes      []linkHoldOutcomeEvent
+	allOutcomes   []LinkHoldPassOutcome
+	prepareOrder  []string
 }
 
 var _ LinkHoldBackend = (*recordingLinkHoldBackend)(nil)
@@ -68,6 +69,9 @@ func (b *recordingLinkHoldBackend) CompleteLinkHoldApply(ticket any, mayMark, is
 		isConfigApply: isConfigApply,
 	})
 	b.prepareOrder = append(b.prepareOrder, "complete")
+	if b.releaseOnMark && mayMark && b.completeErr == nil {
+		b.waitingLinks = nil
+	}
 	return b.completeErr
 }
 

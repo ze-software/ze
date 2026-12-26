@@ -21,8 +21,7 @@ import (
 )
 
 // newTestBackend builds a backend whose connector returns an unconnected
-// Connector. Apply reaches WaitConnected but never completes a real VPP call,
-// which is what the ctx-cancellation tests need.
+// Connector, ready for entry-time cancellation and not-ready tests.
 func newTestBackend() *backend {
 	conn := vppcomp.NewConnector("/nonexistent/vpp.sock")
 	return &backend{
@@ -43,10 +42,9 @@ func newOpsBackend() *backend {
 	}
 }
 
-// VALIDATES: AC-3 "trafficvpp.Apply with a pre-canceled ctx: Returns ctx.Err()
-// before WaitConnected tries to poll".
-// PREVENTS: SIGTERM mid-Apply blocks for the full waitConnectedTimeout when the
-// backend fabricates its own Background-derived ctx.
+// VALIDATES: trafficvpp.Apply with a pre-canceled ctx returns ctx.Err() at
+// entry before checking connector readiness.
+// PREVENTS: SIGTERM mid-Apply being misclassified as ErrBackendNotReady.
 func TestApplyHonorsContextCancel(t *testing.T) {
 	b := newTestBackend()
 
@@ -59,136 +57,6 @@ func TestApplyHonorsContextCancel(t *testing.T) {
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Apply err = %v, want wrapped context.Canceled", err)
-	}
-}
-
-// VALIDATES: AC-4 "trafficvpp.Apply with ctx that cancels during WaitConnected:
-// WaitConnected returns ctx.Canceled immediately; Apply propagates".
-// PREVENTS: Apply ignoring caller cancellation during the WaitConnected loop.
-func TestApplyContextCancelMidWait(t *testing.T) {
-	b := newTestBackend()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- b.Apply(ctx, map[string]traffic.InterfaceQoS{})
-	}()
-
-	// Give the goroutine a moment to enter WaitConnected, then cancel.
-	time.Sleep(20 * time.Millisecond)
-	start := time.Now()
-	cancel()
-
-	// The whole Apply must return well under waitConnectedTimeout (5s) --
-	// a passing test that only succeeds because WaitConnected's natural
-	// deadline expired would not prove cancellation is honored. Budget
-	// 500ms for scheduling slack on slow CI; the real cancellation path
-	// returns in microseconds.
-	const cancelBudget = 500 * time.Millisecond
-	select {
-	case err := <-errCh:
-		elapsed := time.Since(start)
-		if err == nil {
-			t.Fatalf("Apply with mid-wait cancel returned nil, want ctx.Canceled")
-		}
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("Apply err = %v, want wrapped context.Canceled", err)
-		}
-		if elapsed > cancelBudget {
-			t.Fatalf("Apply took %v to honor ctx cancel, want <%v (cancel may not have reached WaitConnected's select)",
-				elapsed, cancelBudget)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatalf("Apply did not return after ctx cancel within 2s")
-	}
-}
-
-// VALIDATES: trafficvpp waits for the VPP component connector to appear during cold startup.
-// PREVENTS: Config delivery racing ahead of the VPP plugin and failing with "component not initialized".
-func TestApplyWaitsForConnector(t *testing.T) {
-	conn := vppcomp.NewConnector("/nonexistent/vpp.sock")
-	ready := make(chan struct{})
-	polled := make(chan struct{}, 8)
-	b := &backend{
-		connector: func() *vppcomp.Connector {
-			select {
-			case <-ready:
-				return conn
-			default:
-				select {
-				case polled <- struct{}{}:
-				default:
-				}
-				return nil
-			}
-		},
-		interfaceOutputPolicers: make(map[string]map[string]uint32),
-		interfaceQdiscTypes:     make(map[string]traffic.QdiscType),
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- b.Apply(ctx, map[string]traffic.InterfaceQoS{})
-	}()
-
-	<-polled
-	close(ready)
-	cancel()
-
-	select {
-	case err := <-errCh:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("Apply err = %v, want wrapped context.Canceled after connector appeared", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatalf("Apply did not return after connector appeared and ctx canceled")
-	}
-}
-
-// VALIDATES: trafficvpp honors cancellation while waiting for a missing VPP connector.
-// PREVENTS: daemon shutdown blocking until the connector wait deadline expires.
-func TestApplyConnectorWaitHonorsContextCancel(t *testing.T) {
-	polled := make(chan struct{}, 8)
-	b := &backend{
-		connector: func() *vppcomp.Connector {
-			select {
-			case polled <- struct{}{}:
-			default:
-			}
-			return nil
-		},
-		interfaceOutputPolicers: make(map[string]map[string]uint32),
-		interfaceQdiscTypes:     make(map[string]traffic.QdiscType),
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- b.Apply(ctx, map[string]traffic.InterfaceQoS{})
-	}()
-
-	<-polled
-	start := time.Now()
-	cancel()
-
-	select {
-	case err := <-errCh:
-		elapsed := time.Since(start)
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("Apply err = %v, want wrapped context.Canceled", err)
-		}
-		if elapsed > 500*time.Millisecond {
-			t.Fatalf("Apply took %v to honor ctx cancel while waiting for connector", elapsed)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatalf("Apply did not return after ctx cancel while waiting for connector")
 	}
 }
 
@@ -1246,5 +1114,40 @@ func TestVPPListQdiscsRefusesUnknownInterface(t *testing.T) {
 	}
 	if len(known.Qdisc.Classes) != 1 || known.Qdisc.Classes[0].Name != "ze/eth0/c1" {
 		t.Fatalf("ListQdiscs(eth0) classes = %+v, want [ze/eth0/c1]", known.Qdisc.Classes)
+	}
+}
+
+// VALIDATES: AC-13 -- trafficvpp.Apply returns traffic.ErrBackendNotReady (also
+// marked with traffic.ErrDataplaneUnreachable) immediately with zero wait when
+// the connector accessor is nil, returns nil, or returns an unconnected
+// Connector.
+// PREVENTS: a 5s+5s polling wait while VPP is absent or restarting.
+func TestApplyWithoutVPPAnswersAtOnce(t *testing.T) {
+	disconnected := vppcomp.NewConnector("/nonexistent/vpp.sock")
+	cases := []struct {
+		name      string
+		connector func() *vppcomp.Connector
+	}{
+		{"nil_accessor", nil},
+		{"nil_connector", func() *vppcomp.Connector { return nil }},
+		{"disconnected_connector", func() *vppcomp.Connector { return disconnected }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newOpsBackend()
+			b.connector = tc.connector
+			start := time.Now()
+			err := b.Apply(context.Background(), map[string]traffic.InterfaceQoS{})
+			elapsed := time.Since(start)
+			if !errors.Is(err, traffic.ErrBackendNotReady) {
+				t.Fatalf("Apply() error = %v, want traffic.ErrBackendNotReady", err)
+			}
+			if !errors.Is(err, traffic.ErrDataplaneUnreachable) {
+				t.Fatalf("Apply() error = %v, want traffic.ErrDataplaneUnreachable", err)
+			}
+			if elapsed > 500*time.Millisecond {
+				t.Fatalf("Apply() took %v, want immediate return (<500ms)", elapsed)
+			}
+		})
 	}
 }

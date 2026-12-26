@@ -276,9 +276,13 @@ log in over a reachable management interface. SSH rejects a denied source
 from the first connection. If its configured source list cannot be built,
 [service blocking](../../plan/post-release/features/spec-service-source-access-lists.md)
 keeps SSH down, including the ephemeral listener. Report the failed service.
-The [VPP firewall](../../plan/post-release/features/spec-firewall-vpp-apply-before-connect.md#owner-decisions-2026-11-24)
-keeps its own links down until their ACLs are installed. A pending backend
-is distinct from a failed plugin startup. SSH needs no firewall plugin.
+The [VPP firewall](firewall/fw-6-firewall-vpp.md#links-wait-for-their-acls)
+keeps each link that Ze sets up down until its ACLs are installed, PPPoE
+sessions included. Two cases are outside this: a link that is already up when
+Ze connects to an external VPP stays up and is filtered from the first firewall
+apply on, and while the firewall plugin restarts, links that are already up stay
+up without rules. A pending backend is distinct from a failed plugin startup.
+SSH needs no firewall plugin.
 <!-- source: plan/records/ruling-essential-services-hold-boot.md -- requirement 15 -->
 
 The hub owns SSH throughout. Applying BGP configuration must leave an

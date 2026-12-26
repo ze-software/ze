@@ -208,13 +208,49 @@ const (
 	// table left out because a set it reads is missing, which the log says. It is
 	// also the answer when no backend is loaded and no owner has a table.
 	ReconcileApplied
-	// ReconcileQueued means that a filter restore owns the firewall, and nothing
-	// reached the kernel. A reconcile after the restore applies what the registry
-	// holds then. For an owner whose tables the restore itself replaces, that is what
-	// the restore settled on: RegisterTables and ApplyTables store nothing for it
-	// meanwhile.
+	// ReconcileQueued means that the registry holds the tables, and nothing reached
+	// the dataplane yet: either a filter restore owns the firewall writer, or the
+	// backend answered ErrBackendNotReady because the dataplane is not connected.
+	// LastQueuedReason says which reason holds. A later reconcile applies what the
+	// registry holds then. For an owner whose tables a filter restore itself
+	// replaces, that is what the restore settled on: RegisterTables and ApplyTables
+	// store nothing for it meanwhile.
 	ReconcileQueued
 )
+
+// QueuedReason reports why a firewall reconcile returned ReconcileQueued.
+type QueuedReason uint8
+
+const (
+	QueuedNone QueuedReason = iota
+	QueuedRestore
+	QueuedNotConnected
+)
+
+var lastQueuedReason atomic.Uint32
+
+func setLastQueuedReason(reason QueuedReason) {
+	lastQueuedReason.Store(uint32(reason))
+}
+
+// LastQueuedReason reports the reason tables were queued: QueuedRestore while a
+// filter restore owns the writer, QueuedNotConnected when the backend answered
+// ErrBackendNotReady, or QueuedNone otherwise. Safe for concurrent use.
+func LastQueuedReason() QueuedReason {
+	restoreWriters.Lock()
+	restoring := restoreWriters.restore != nil
+	restoreWriters.Unlock()
+	if restoring {
+		return QueuedRestore
+	}
+	tableRegistry.mu.Lock()
+	restoring = tableRegistry.restore != nil
+	tableRegistry.mu.Unlock()
+	if restoring {
+		return QueuedRestore
+	}
+	return QueuedReason(lastQueuedReason.Load())
+}
 
 // ApplyTables makes tables the desired set of owner and applies the merged set of
 // every owner, in one hold of reconcileMu. Another owner that reconciles meanwhile
@@ -261,6 +297,7 @@ func applyOwnerTables(owner string, tables []Table, keep candidateRule) (Reconci
 	}
 	result, err := applyPass(reconcilePass{candidate: map[string][]Table{owner: tables}, keep: keep})
 	if errors.Is(err, errTableRestoreOwnsBackend) {
+		setLastQueuedReason(QueuedRestore)
 		return ReconcileQueued, nil
 	}
 	return result, err
@@ -311,6 +348,7 @@ func applyPass(pass reconcilePass) (ReconcileResult, error) {
 			return ReconcileUnspecified, err
 		}
 		if queued {
+			setLastQueuedReason(QueuedRestore)
 			return ReconcileQueued, nil
 		}
 	}
@@ -338,7 +376,10 @@ func applyPass(pass reconcilePass) (ReconcileResult, error) {
 func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, error) {
 	pass.raiseErr = nil
 	pass.configRefusedWithoutPrior = false
+	pass.notReady = false
 	pass.linkHold = nil
+	pass.releasedLinks = nil
+	pass.waitingAfter = nil
 
 	if pass.keep == keepAlways {
 		storeCandidate(pass.candidate)
@@ -418,6 +459,7 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 		if err := queueCandidate(pass); err != nil {
 			return ReconcileUnspecified, err
 		}
+		setLastQueuedReason(QueuedRestore)
 		return ReconcileQueued, nil
 	}
 	if activeBackend == nil && (len(all) > 0 || LegacySweepPending()) && defaultBackendForAutoload != "" {
@@ -488,7 +530,19 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 	// through this function too.
 	err := applyObserved(b, all)
 	seen.result, seen.err = applyResultOf(err), err
+	if errors.Is(err, ErrBackendNotReady) {
+		if pass.flush {
+			return ReconcileQueued, nil
+		}
+		pass.notReady = true
+		if lh != nil {
+			pass.waitingAfter = lh.WaitingLinkNames()
+		}
+		setLastQueuedReason(QueuedNotConnected)
+		return ReconcileQueued, nil
+	}
 	if err == nil {
+		setLastQueuedReason(QueuedNone)
 		// The reconcile reached a backend, which is where the one-time removal
 		// of an older build's tables happens. Record it so the empty-set
 		// exemption above lasts one reconcile rather than the whole process.
@@ -510,15 +564,37 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 
 		mayMark := settleConfigRegistrationOnApply(pass, hadConfigRegistered)
 		if lh != nil && !pass.flush {
+			waitingBefore := lh.WaitingLinkNames()
 			if raiseErr := lh.CompleteLinkHoldApply(linkHoldTicket, mayMark, pass.isConfigApply); raiseErr != nil {
 				loggerPtr.Load().Warn("firewall: link release after apply reported an error",
 					"code", codeDoctorFirewallReapply, "fix", reapplyFix, "error", raiseErr)
 				pass.raiseErr = raiseErr
 			}
+			pass.waitingAfter = lh.WaitingLinkNames()
+			if mayMark {
+				pass.releasedLinks = diffLinkNames(waitingBefore, pass.waitingAfter)
+			}
 		}
 		return ReconcileApplied, nil
 	}
 	return ReconcileUnspecified, err
+}
+
+func diffLinkNames(before, after []string) []string {
+	if len(before) == 0 {
+		return nil
+	}
+	stillWaiting := make(map[string]struct{}, len(after))
+	for _, name := range after {
+		stillWaiting[name] = struct{}{}
+	}
+	var released []string
+	for _, name := range before {
+		if _, waiting := stillWaiting[name]; !waiting {
+			released = append(released, name)
+		}
+	}
+	return released
 }
 
 // settleConfigRegistrationOnApply updates configRegistered and configAccepted

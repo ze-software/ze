@@ -322,8 +322,8 @@ func (p *policyInstall) asked(changing movingInterfaces) []heldInterface {
 	return mergeHolds(asked, nil)
 }
 
-// onlyQueued reports whether ze_pr waits for a filter restore, and the kernel has the one
-// from before until then.
+// onlyQueued reports whether ze_pr is queued in the firewall (a filter restore is in
+// progress or VPP is not connected), and the dataplane holds the one from before until then.
 func onlyQueued(err error) bool {
 	return errors.Is(err, errTablesQueued) && !errors.Is(err, errTablesUncertain)
 }
@@ -338,20 +338,29 @@ func holdQueued(queued error, policies []PolicyRoute, asked []heldInterface) err
 			}
 		}
 	}
+	why := "a filter restore is in progress and owns the firewall until it ends, so Ze cannot drop the packets of the policy during the change"
+	fix := "commit the change of network instance first, and then restore"
+	if errors.Is(queued, errTablesQueuedNotConnected) {
+		why = "VPP is not connected, so Ze cannot drop the packets of the policy during the change"
+		fix = "wait until VPP connects, and then commit again"
+	}
 	var problem textbuf.Buffer
 	return opererr.Wrap(queued,
 		problem.Str("interface ").Str(heldNames(asked)).Str(" cannot change its network instance now, because policy route ").
 			Str(textbuf.Join(names, ", ")).Str(" uses it").String(),
-		"a filter restore owns the firewall until it ends, so Ze cannot drop the packets of the policy during the change",
-		"commit the change of network instance first, and then restore")
+		why, fix)
 }
 
 func holdUnsettled(unsettled error, changing movingInterfaces) error {
 	why := "the kernel can still have the policies of an earlier commit, so Ze cannot drop the packets that they take during the change"
-	fix := "ze show doctor"
+	fix := policyRouteShowDoctor
 	if onlyQueued(unsettled) {
-		why = "a filter restore owns the firewall until it ends, so Ze cannot drop the packets of the policies during the change"
+		why = "a filter restore is in progress and owns the firewall until it ends, so Ze cannot drop the packets of the policies during the change"
 		fix = "wait for the end of the filter restore, and then commit again"
+		if errors.Is(unsettled, errTablesQueuedNotConnected) {
+			why = "VPP is not connected, so Ze cannot drop the packets of the policies during the change"
+			fix = "wait until VPP connects, and then commit again"
+		}
 	}
 	var problem textbuf.Buffer
 	return opererr.Wrap(unsettled,

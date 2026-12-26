@@ -66,17 +66,32 @@ the schema permits uses the same hook.
 callbacks.** A `.ci` test for a verifier-driven rejection must run the daemon,
 not the offline CLI.
 
-## Hard-fail on a missing connection
+## Recording config on a missing connection
 
-<!-- source: internal/component/vpp/conn.go -- Connector.WaitConnected -->
+<!-- source: internal/component/traffic/backend.go -- ErrBackendNotReady -->
+<!-- source: internal/plugins/traffic/vpp/backend_linux.go -- backend.Apply -->
+<!-- source: internal/component/traffic/register.go -- runEngine -->
+<!-- source: internal/component/traffic/reapply.go -- CodeDoctorTrafficPending, ReapplyBackend, raisePendingTraffic, clearPendingTraffic -->
+<!-- test: internal/component/traffic/reapply_test.go TestTrafficWithoutVPPIsRecorded -->
+<!-- test: internal/plugins/traffic/vpp/apply_test.go TestApplyWithoutVPPAnswersAtOnce -->
 
-`Apply` calls `Connector.WaitConnected(ctx, 5s)` and returns
-`vpp not connected after 5s` on timeout. Soft-accept-with-warning and
-stash-and-retry were both rejected: they create the failure mode where the
-operator believes QoS is active and nothing happened.
+When VPP is not connected at the start of `Apply`, the VPP backend returns
+`traffic.ErrBackendNotReady` (wrapped with `traffic.DataplaneUnreachable`)
+immediately with no polling wait. At startup (`OnConfigure`) or at a commit
+(`OnConfigApply`), the traffic component records the desired configuration in
+`engineState.active`, answers success without blocking, and raises
+`doctor-traffic-pending`. When VPP connects and the interface component emits
+`iface.FollowDataplaneRestored`, `ReapplyBackend("vpp")` applies the recorded
+configuration and clears `doctor-traffic-pending`.
 
-`WaitConnected` is public, so any future VPP-dependent synchronous operation uses
-it instead of another polling loop.
+Because `ErrBackendNotReady` also satisfies `ErrDataplaneUnreachable`, a commit
+that switches away from VPP while VPP is disconnected is never held by the
+absent VPP: `emptyBackend` proceeds, reports `doctor-traffic-left-behind`, and
+clears `doctor-traffic-pending` once the new backend takes over.
+
+Traffic control holds no VPP links admin down: packets forwarded without rate
+limiting are not a firewall exposure. Verify still runs at commit time even when
+VPP is not connected.
 
 ## The policer plugin
 

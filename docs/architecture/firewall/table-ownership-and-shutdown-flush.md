@@ -251,7 +251,7 @@ the answer, which is `ReconcileApplied` or `ReconcileQueued`.
 | Answer of the apply | `ApplyTables` with tables: the owner has | `ReplaceTables`: the owner has |
 |---------------------|------------------------------------------|--------------------------------|
 | Applied | The new tables | The new tables |
-| Queued behind a filter restore | The new tables. When the restore replaces this owner's tables, nothing changes and the restore decides | The same |
+| Queued behind a filter restore or a disconnected backend (`ErrBackendNotReady`) | The new tables (marked unanswered). When a restore replaces this owner's tables, nothing changes and the restore decides | The same |
 | The table name is refused | The previous tables, and nothing was applied | The same |
 | The verifier refused, or the dataplane did with a plain error | The previous tables, or the last accepted ones when the previous got no verdict | The previous tables |
 | `sdk.ErrRunningConfigLost`: the dataplane holds neither set for certain | The same as for a refusal, and the caller MUST call `ApplyAll` | The previous tables, and the caller MUST reconcile |
@@ -299,19 +299,15 @@ succeeds with no link-raise error.
 
 ### Tables that got no verdict
 
-Tables that `ApplyTables` keeps after a missing answer, or queues behind a filter restore, got
-no verdict. The registry marks them. It also holds the last tables of each owner that the
-dataplane accepted. An accepted pass of any owner confirms the marked tables. A withdrawal
-deletes both records.
+Tables that `ApplyTables` keeps after a missing answer, or that any owner (including the firewall engine) queues behind a filter restore or a disconnected backend (`ErrBackendNotReady`), got no verdict. The registry marks them. It also holds the last tables of each owner that the dataplane accepted. An accepted pass of any owner confirms the marked tables. A withdrawal deletes both records.
 
-The kernel can refuse the marked tables later. They must not then block another owner:
+The dataplane can refuse the marked tables later. They must not then block another owner or lock the operator out of a VPP router:
 
-- When a pass is refused and another owner has marked tables, the pass runs once more with the
-  accepted tables of that owner.
-- When the second try is accepted, that owner is back on its accepted tables, or has none. Ze
-  raises the error `doctor-firewall-late-refusal`, which names the owner and the reason (stating
-  no answer rather than a refusal when `IsMissingAnswer` is true for the failed first try).
-- When the second try is refused too, the marked tables stay registered.
+- When a pass is refused and another owner has marked tables (or a reapply runs while queued configuration tables wait for a verdict), the pass runs once more with the accepted tables of each marked owner.
+- When the second try is accepted, that owner is back on its accepted tables, or has none. Ze raises `doctor-firewall-late-refusal`, which names the owner, the refused tables, and the reason (stating no answer rather than a refusal when `IsMissingAnswer` is true for the failed first try).
+- When the refused owner is the firewall configuration (`firewall`) and an earlier configuration was accepted, the fallback pass applies that previous firewall, marks and releases the waiting VPP links, and raises a clearable `doctor-firewall-late-refusal` warning naming the refused tables, VPP's reason, and the links that came up with the previous firewall. Its fix instructs the operator to correct the configuration and commit before Ze restarts (never to restart the firewall plugin), because the saved configuration still holds the refused rules and Ze does not start with them. That warning stays across other owners' applies until the next accepted configuration commit clears it.
+- When the refused owner is `firewall` and no earlier configuration was accepted, the fallback pass does not mark links (`mayMark` is false), waiting links stay admin down and receive terminal `interface/down`, and `doctor-firewall-late-refusal` names the refused tables, the waiting links, the reason, and the same before-restart fix.
+- When the second try is refused too, the marked tables stay registered; on VPP, waiting links stay admin down with terminal `interface/down` and `doctor-firewall-reapply` reports the waiting links and the reason with fix `correct what the error names, then commit`.
 
 An owner can also have its new tables refused while its own previous ones are marked.
 `ApplyTables` then goes back to the accepted ones and applies them. When that apply fails, the
@@ -320,8 +316,9 @@ error carries `sdk.ErrRunningConfigLost`.
 When the engine or contributed tables put the previous tables back, a refusal of those tables
 is an error, and they stay registered. The put-back takes them from the registry when it has
 the writer. So it does not undo tables that were applied after the commit failed.
-<!-- source: internal/component/firewall/reconcile_pass.go -- applyOnce, reconcilePass.fallBack, reconcilePass.settle, confirmTables, reportLateRefusal, putBackTables, reconcilePass.readAgain -->
+<!-- source: internal/component/firewall/reconcile_pass.go -- applyOnce, reconcilePass.fallBack, reconcilePass.settle, confirmTables, reportLateRefusal, reportConfigLateRefusal, putBackTables, reconcilePass.readAgain -->
 <!-- test: internal/component/firewall/late_refusal_test.go TestApplyTablesRefusedAfterNoAnswer, TestApplyTablesThatCannotGoBackSaysSo, TestUnansweredTablesDoNotBlockAnotherOwner, TestRefusedTablesLeaveTheUnansweredOnesOfAnotherOwner, TestWithdrawalForgetsTheRecords, TestAnotherOwnersPassConfirmsAnUnansweredSet, TestPutBackAnswersTheRefusalOfItsTables, TestPutBackAppliesTheNewestTables -->
+<!-- test: internal/component/firewall/not_ready_test.go TestNotReadyBackendQueuesTheTables, TestLateRefusalReleasesWithThePreviousFirewall -->
 
 ## Rule 2: a producer's table name carries the `ze_` prefix
 

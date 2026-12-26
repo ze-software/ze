@@ -72,15 +72,15 @@ func newGovppOps(ch api.Channel) *govppOps {
 // ONE cause qualifies: core.ErrReplyTimeout, a binary-API request that ran out
 // its reply deadline.
 //
-// VPP being ABSENT is deliberately NOT tagged, though the connect phase also
-// times out (waitConnector and WaitConnected each bound their wait). The
-// sentinel drives two decisions and neither fits an absent dataplane:
+// VPP being ABSENT is deliberately NOT tagged: Apply answers
+// firewall.ErrBackendNotReady immediately so the firewall registry queues the
+// tables and raises doctor-firewall-pending. The ErrKernelTimeout sentinel
+// drives two decisions and neither fits an absent dataplane:
 // ze_firewall_apply_timeout_total counts wedged reconciles, and ddos-local
 // SKIPS its rollback reconcile on this error because a wedged VPP would only
 // burn a second deadline. With VPP down there is no ruleset to be behind and
-// nothing to wedge: the reconcile failed because the dataplane is not running,
-// which is a different operational condition with a different fix. "Not there"
-// is not "not answering".
+// nothing to wedge: the reconcile waits for VPP to connect rather than timing
+// out a request. "Not there" is not "not answering".
 func asDataplaneTimeout(err error) error {
 	if err == nil {
 		return nil

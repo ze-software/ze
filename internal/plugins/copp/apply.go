@@ -180,9 +180,19 @@ func unanswered(err error) bool {
 	return errors.Is(err, firewall.ErrKernelTimeout) || errors.Is(err, firewall.ErrApplyUnconfirmed)
 }
 
+func queuedPolicyLog(reason firewall.QueuedReason) string {
+	switch reason {
+	case firewall.QueuedNotConnected:
+		return "copp table is queued because VPP is not connected, and applies when VPP connects"
+	case firewall.QueuedRestore, firewall.QueuedNone:
+		return "copp table is queued because a filter restore is in progress, and applies when it ends"
+	}
+	return "copp table is queued because a filter restore is in progress, and applies when it ends"
+}
+
 func logPolicy(policy *coppPolicy, result firewall.ReconcileResult) {
 	if result == firewall.ReconcileQueued {
-		logger().Info("copp table waits for the firewall restore in progress, which applies it at its end")
+		logger().Info(queuedPolicyLog(firewall.LastQueuedReason()))
 		return
 	}
 	if policy == nil {

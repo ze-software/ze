@@ -18,6 +18,7 @@ import (
 // reconcile land in the same bucket, and only the label separates them.
 const (
 	applyResultOK      = "ok"
+	applyResultQueued  = "queued"
 	applyResultTimeout = "timeout"
 	applyResultError   = "error"
 	// applyResultPanic is recorded when Backend.Apply does not return at all.
@@ -84,6 +85,8 @@ func applyResultOf(err error) string {
 	switch {
 	case err == nil:
 		return applyResultOK
+	case errors.Is(err, ErrBackendNotReady):
+		return applyResultQueued
 	case errors.Is(err, ErrKernelTimeout):
 		return applyResultTimeout
 	default:

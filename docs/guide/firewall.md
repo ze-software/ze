@@ -179,13 +179,14 @@ counters to zero, and the commit error says so.
 <!-- test: internal/component/firewall/engine_refused_commit_test.go TestCommitRefusedForAnotherOwnersTableKeepsTheFirewall, TestCommitWithALostAnswerAppliesThePreviousTables -->
 
 A dataplane that is ABSENT is a different condition and is deliberately not
-reported as a timeout: VPP not running, or a connect wait that ran out, means the
-reconcile failed for a reason with a different fix, and there is no ruleset to be
-behind.
+reported as a timeout: when VPP is not connected, `Apply` returns immediately
+without waiting, Ze queues the tables and reports `doctor-firewall-pending`,
+and the latency histogram records `result="queued"` rather than an error or
+timeout.
 
 | Metric | Type | Labels | Meaning |
 |--------|------|--------|---------|
-| `ze_firewall_apply_duration_seconds` | histogram | `result` | Time spent in `Backend.Apply`. `result` is `ok`, `timeout`, `error`, or `panic`. |
+| `ze_firewall_apply_duration_seconds` | histogram | `result` | Time spent in `Backend.Apply`. `result` is `ok`, `queued`, `timeout`, `error`, or `panic`. |
 | `ze_firewall_apply_timeout_total` | counter | | Reconciles that failed because the dataplane did not answer within the backend deadline. |
 | `ze_flowspec_rules_refused_total` | counter | `reason` | FlowSpec routes received from a peer that did not become a firewall rule. `reason` is `unknown-protocol`, `unsupported-component`, `unsupported-action`, `parse`, `max-rules`, or `firewall-refused` (the kernel refused the rule). |
 
@@ -2586,6 +2587,34 @@ or deletes the unsupported match or term.
 | `doctor-firewall-vpp-nat-reapply` | Reapplying firewall tables after an `interface/created` or `interface/up` event failed (for the outside interface, or for another interface while a stale NAT pool binding waited for cleanup). | Every 30 seconds until an apply or commit succeeds | Follow the fix named in the finding (or correct what VPP's answer names and commit). Never run `ze request plugin restart firewall` for this finding, because restarting the plugin flushes all Ze NAT first. |
 
 A failed reapply after a full VPP restart keeps `doctor-firewall-reapply`.
+
+#### Queued commits and late refusal on VPP
+
+When `firewall backend vpp` is selected and VPP is not connected at commit time,
+Ze queues the tables immediately without blocking, leaves `show firewall ruleset`
+showing only what VPP last accepted, and raises `doctor-firewall-pending` (listing
+any VPP links waiting admin down until VPP connects). Once VPP connects, Ze
+applies the queued tables, brings the waiting links up, and clears the finding.
+
+If VPP refuses a queued configuration commit when it connects:
+
+- **Earlier firewall accepted:** Ze applies the previous firewall so waiting
+  links come up with the previous rules (preserving management access), and
+  raises `doctor-firewall-late-refusal` naming the refused tables, VPP's reason,
+  and the links that came up with the previous firewall. The warning stays until
+  the next accepted configuration commit clears it. Correct the refused tables
+  and commit before Ze restarts, because the saved configuration still holds the
+  refused rules and Ze does not start with them.
+- **No earlier firewall accepted, or previous firewall also refused:** waiting
+  links stay admin down, Ze publishes `interface/down` for routing protocols,
+  and `doctor-firewall-late-refusal` (no earlier firewall) or
+  `doctor-firewall-reapply` (previous firewall refused too) names the waiting
+  links and the reason. Never restart the firewall plugin to clear these
+  findings; correct what the error names and commit.
+<!-- source: internal/component/firewall/reconcile_pass.go -- reportLateRefusal, reportConfigLateRefusal -->
+<!-- source: internal/component/firewall/reapply.go -- raisePendingFirewall, clearPendingFirewall, clearConfigLateRefusal -->
+<!-- source: internal/component/firewall/register_doctor_codes.go -- doctorDiagnosticCodes -->
+<!-- test: internal/component/firewall/not_ready_test.go TestNotReadyBackendQueuesTheTables, TestLateRefusalReleasesWithThePreviousFirewall -->
 <!-- source: internal/plugins/firewall/vpp/register_doctor_codes.go -- natDoctorDiagnosticCodes -->
 <!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower, natReapplyFix, setNATState -->
 <!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, ReapplyBackendWithCause -->

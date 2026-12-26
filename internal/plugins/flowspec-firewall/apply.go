@@ -27,9 +27,33 @@ const (
 	refusalReportWindow = time.Minute
 )
 
-// errQueuedByRestore says that no table reached the kernel, because a filter
-// restore owns the firewall writer.
-var errQueuedByRestore = errors.New("a restore of the firewall filters is in progress")
+// queuedNotConnectedError is errQueued when the tables wait because VPP is not
+// connected.
+type queuedNotConnectedError struct{}
+
+func (queuedNotConnectedError) Error() string {
+	return "VPP is not connected"
+}
+
+func (queuedNotConnectedError) Unwrap() error { return errQueued }
+
+var (
+	// errQueued says that no table reached the dataplane yet, because a filter
+	// restore owns the firewall writer.
+	errQueued = errors.New("a filter restore is in progress")
+	// errQueuedNotConnected wraps errQueued when VPP is not connected.
+	errQueuedNotConnected error = queuedNotConnectedError{}
+)
+
+func queuedApplyError(reason firewall.QueuedReason) error {
+	switch reason {
+	case firewall.QueuedNotConnected:
+		return errQueuedNotConnected
+	case firewall.QueuedRestore, firewall.QueuedNone:
+		return errQueued
+	}
+	return errQueued
+}
 
 // settle offers the confirmed rules and those of pending to the firewall. It
 // refuses each rule of pending that the firewall refuses. An error means that the
@@ -78,7 +102,7 @@ func (b *bridge) offer(pending []string) error {
 		return err
 	}
 	if result == firewall.ReconcileQueued {
-		return errQueuedByRestore
+		return queuedApplyError(firewall.LastQueuedReason())
 	}
 	return nil
 }
@@ -94,14 +118,14 @@ func (b *bridge) applyConfirmed() error {
 		return err
 	}
 	if result == firewall.ReconcileQueued {
-		return errQueuedByRestore
+		return queuedApplyError(firewall.LastQueuedReason())
 	}
 	return nil
 }
 
 // unanswered reports a change the firewall neither took nor refused.
 func unanswered(err error) bool {
-	return errors.Is(err, errQueuedByRestore) ||
+	return errors.Is(err, errQueued) ||
 		errors.Is(err, firewall.ErrKernelTimeout) ||
 		errors.Is(err, firewall.ErrApplyUnconfirmed) ||
 		firewall.GetBackend() == nil
@@ -163,8 +187,8 @@ func (b *bridge) retryRules() {
 }
 
 // withdrawTable removes the bridge's table. The registry holds none afterwards,
-// whatever the answer. A queued withdrawal is not an error: the restore applies
-// it at its end.
+// whatever the answer. A queued withdrawal is not an error: the firewall applies
+// it once the restore ends or VPP connects.
 func withdrawTable() error {
 	_, err := firewall.ApplyTables(tableOwner, nil)
 	if !errors.Is(err, sdk.ErrRunningConfigLost) {

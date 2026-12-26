@@ -17,8 +17,9 @@ optional setter would leave every context-less call site valid forever.
 
 The kernel backend accepts the context and cannot honor it, because
 `vishvananda/netlink` has no context-aware syscall. Its doc block is the template
-for an "accept but cannot honor" case. The VPP backend honors it in
-`WaitConnected`, and honors its deadline in every request
+for an "accept but cannot honor" case. The VPP backend honors cancellation at
+`Apply` entry, returns `traffic.ErrBackendNotReady` immediately when VPP is not
+connected, and honors the context deadline in every request
 ([the deadline of the caller](#the-deadline-of-the-caller)).
 
 ## The context comes from the plugin's own signal handler
@@ -205,8 +206,8 @@ its Apply path in unit tests.
 ## A test rule this produced
 
 **Bound the latency when the mechanism under test has a natural fallback
-timeout.** `TestApplyContextCancelMidWait` asserts that `Apply` returns within
-500 ms of cancellation. Without the bound, the test passes on a slow machine
-through the natural 5-second `WaitConnected` timeout: the same assertion
-(`errors.Is(err, context.Canceled)`), a different code path, and an invalid
-verification.
+timeout.** Historically, `TestApplyContextCancelMidWait` asserted that `Apply`
+returned within 500 ms of cancellation so it could not pass by accident through
+the old 5-second `WaitConnected` timeout. After `waitConnector` and
+`WaitConnected` were removed, `TestApplyWithoutVPPAnswersAtOnce` keeps the same
+bounded-latency principle so a reintroduced wait loop fails immediately.

@@ -70,12 +70,12 @@ func (b *backend) CompleteLinkHoldApply(ticket any, mayMark, isConfigApply bool)
 	var startGen uint64
 	var genErr error
 	if conn != nil {
-		startGen, genErr = conn.Generation()
+		startGen, genErr = conn.ConnectionGeneration()
 	}
 
 	hold := b.linkHold()
 	hold.MarkFiltered(linkTicket, bound, isConfigApply)
-	report := hold.ReleaseWaiting(conn, true)
+	releaseReport := hold.ReleaseWaiting(conn, true)
 
 	if conn != nil {
 		keepWaiting := waitingIndexSet(hold.WaitingLinks(false))
@@ -87,7 +87,7 @@ func (b *backend) CompleteLinkHoldApply(ticket any, mayMark, isConfigApply bool)
 
 	var noAnswerErrs []error
 	var refused []vppcomp.LinkReleaseFailure
-	for _, failure := range report.Failures {
+	for _, failure := range releaseReport.Failures {
 		switch failure.Result.Outcome {
 		case vppcomp.RaiseNoAnswer:
 			cause := failure.Result.Err
@@ -135,7 +135,7 @@ func (b *backend) CompleteLinkHoldApply(ticket any, mayMark, isConfigApply bool)
 	if len(noAnswerErrs) > 0 {
 		if conn != nil {
 			if genErr == nil {
-				curGen, curErr := conn.Generation()
+				curGen, curErr := conn.ConnectionGeneration()
 				if curErr != nil {
 					return fmt.Errorf("%w: %w", errVPPConnectionLost, errors.Join(noAnswerErrs...))
 				}
@@ -289,13 +289,13 @@ func isMissingAnswerError(err error) bool {
 }
 
 func isConnectionError(err error) bool {
+	if errors.Is(err, firewall.ErrBackendNotReady) {
+		return true
+	}
 	if errors.Is(err, errVPPNotReachable) {
 		return true
 	}
 	if errors.Is(err, errVPPConnectionLost) {
-		return true
-	}
-	if errors.Is(err, errVppComponentNotInitialized) {
 		return true
 	}
 	if errors.Is(err, core.ErrNotConnected) {

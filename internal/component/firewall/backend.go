@@ -64,6 +64,10 @@ var ErrKernelTimeout = errors.New("firewall: kernel did not answer within the ba
 // after the previous tables were applied again (CauseOf).
 var ErrApplyUnconfirmed = errors.New("firewall: the dataplane did not confirm the change")
 
+// ErrBackendNotReady is returned by Backend.Apply when the dataplane backend is
+// not connected yet and nothing was sent to the dataplane.
+var ErrBackendNotReady = errors.New("firewall backend not ready")
+
 // loggerPtr is the package-level logger, disabled by default.
 // Updated by the component's register.go when the plugin starts.
 var loggerPtr atomic.Pointer[slog.Logger]
@@ -108,9 +112,11 @@ type Backend interface {
 	//
 	// The error says what the dataplane holds, and a refused commit relies on it:
 	//
-	//   - An error that wraps neither of the two below: the tables from before the
-	//     call. An implementation that cannot apply in one step MUST undo its own
-	//     partial work before it returns such an error.
+	//   - ErrBackendNotReady: the dataplane is not connected yet and nothing was
+	//     sent. The registry queues the tables and returns ReconcileQueued.
+	//   - An error that wraps none of the sentinels below: the tables from before
+	//     the call. An implementation that cannot apply in one step MUST undo its
+	//     own partial work before it returns such an error.
 	//   - ErrApplyUnconfirmed: the tables from before the call, or the desired ones.
 	//   - sdk.ErrRunningConfigLost: neither for certain. The caller MUST apply the
 	//     previous tables again.
@@ -387,6 +393,7 @@ func closeBackendWithWriter() error {
 	err := activeBackend.Close()
 	activeBackend = nil
 	setActiveBackendName("")
+	setLastQueuedReason(QueuedNone)
 	StoreLastApplied(nil)
 	return err
 }

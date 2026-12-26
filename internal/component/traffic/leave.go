@@ -237,7 +237,7 @@ func registerMissingCode() {
 		Code:        codeDoctorTrafficInterfaceMissing,
 		Title:       "Traffic control names an interface that does not exist",
 		Description: "The running config has a `traffic control` entry for an interface that does not exist. Ze found that at its start, when it undid a commit, or when VPP restarted. It limits the other interfaces and leaves this one out. If the interface is gone for good, delete its entry with the command of the finding and commit. A commit that changes `traffic control` and keeps the entry fails while the interface does not exist. The interface can also come back. " + limitLater + ". The finding clears at the next apply that finds the interface or no longer has the entry.",
-		Examples:    []string{"ze show warnings", "delete traffic control interface eth1", "ze show diagnostic " + codeDoctorTrafficInterfaceMissing},
+		Examples:    []string{trafficShowWarnings, "delete traffic control interface eth1", "ze show diagnostic " + codeDoctorTrafficInterfaceMissing},
 	}); err != nil {
 		panic("BUG: traffic: register missing-interface diagnostic code: " + err.Error())
 	}
@@ -302,6 +302,9 @@ func emptyBackend(ctx context.Context, b Backend) (unreached, err error) {
 	defer cancel()
 	err = b.Apply(bounded, map[string]InterfaceQoS{})
 	if errors.Is(err, ErrDataplaneUnreachable) {
+		return err, nil
+	}
+	if errors.Is(err, ErrBackendNotReady) {
 		return err, nil
 	}
 	// Only bounded has a deadline, so this one is emptyTimeout.

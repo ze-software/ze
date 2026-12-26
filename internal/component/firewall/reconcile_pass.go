@@ -58,12 +58,15 @@ type reconcilePass struct {
 	// the registry. The dataplane can hold that set.
 	wentBack bool
 
-	// Link-hold tracking captured by applyMerged and consumed by applyOnce.
+	// Link-hold and not-ready tracking captured by applyMerged and consumed by applyOnce.
 	backendName               string
 	configAcceptedBefore      bool
 	configRefusedWithoutPrior bool
+	notReady                  bool
 	linkHold                  LinkHoldBackend
 	raiseErr                  error
+	releasedLinks             []string
+	waitingAfter              []string
 }
 
 // readAgain makes the registered tables of the again owners the candidate. The caller
@@ -129,7 +132,7 @@ func applyOnce(pass *reconcilePass, seen *passReport) (ReconcileResult, error) {
 		refusal := err
 		result, err = applyMerged(pass, second)
 		reached = second.result != ""
-		if err == nil {
+		if err == nil && result == ReconcileApplied {
 			seen.refusal = refusal
 			fellBack = true
 		} else if errors.Is(refusal, sdk.ErrRunningConfigLost) {
@@ -137,8 +140,13 @@ func applyOnce(pass *reconcilePass, seen *passReport) (ReconcileResult, error) {
 		}
 	}
 	seen.dropped = append(seen.dropped, pass.settle(result, err, reached)...)
+	if fellBack {
+		seen.releasedLinks = pass.releasedLinks
+		seen.waitingLinks = pass.waitingAfter
+		seen.configRefusedWithoutPrior = pass.configRefusedWithoutPrior
+	}
 	reportLinkHoldOutcome(pass, result, err, reached, seen.refusal, fellBack)
-	recordReapplyReport(pass, seen, err, reached)
+	recordPassReports(pass, seen, result, err, reached)
 	return result, err
 }
 
@@ -172,10 +180,19 @@ func reportLinkHoldOutcome(
 	pass.linkHold.OnLinkHoldApplyOutcome(outcome)
 }
 
-func recordReapplyReport(pass *reconcilePass, seen *passReport, err error, reached bool) {
-	if err == nil {
-		if !reached {
-			return
+func recordPassReports(pass *reconcilePass, seen *passReport, result ReconcileResult, err error, reached bool) {
+	if pass.notReady {
+		seen.clearPending = false
+		seen.pendingFailure = &pendingFirewallReport{
+			backend:      pass.backendName,
+			waitingLinks: pass.waitingAfter,
+		}
+		return
+	}
+	if result == ReconcileApplied && err == nil && reached && !pass.flush {
+		seen.clearPending = true
+		if pass.isConfigApply && !pass.configRefusedWithoutPrior {
+			seen.clearConfigLateRefusal = true
 		}
 		if pass.raiseErr == nil {
 			if !pass.configRefusedWithoutPrior {
@@ -184,6 +201,12 @@ func recordReapplyReport(pass *reconcilePass, seen *passReport, err error, reach
 			}
 			return
 		}
+	}
+	if result == ReconcileQueued && err == nil {
+		return
+	}
+	if err == nil && !reached {
+		return
 	}
 	if pass.flush {
 		return
@@ -200,6 +223,9 @@ func recordReapplyReport(pass *reconcilePass, seen *passReport, err error, reach
 	if pass.linkHold != nil {
 		waiting = pass.linkHold.WaitingLinkNames()
 		disconnected = pass.linkHold.IsLinkHoldDisconnected(cause)
+	}
+	if err != nil && reached && !disconnected {
+		seen.clearPending = true
 	}
 	if len(waiting) > 0 {
 		if disconnected {
@@ -268,6 +294,18 @@ func (p *reconcilePass) fallBack() bool {
 func (p *reconcilePass) settle(result ReconcileResult, err error, reachedApply bool) []droppedSet {
 	tableRegistry.mu.Lock()
 	defer tableRegistry.mu.Unlock()
+	if result == ReconcileQueued {
+		if !p.flush && p.keep != keepAlways {
+			for owner, tables := range p.candidate {
+				storeTables(owner, tables)
+				markUnanswered(owner)
+			}
+		}
+		if !p.flush && p.isConfigApply {
+			tableRegistry.configRegistered = true
+		}
+		return nil
+	}
 	switch {
 	case p.keeps(result, err, reachedApply):
 		for owner, tables := range p.candidate {
@@ -294,7 +332,7 @@ func (p *reconcilePass) settle(result ReconcileResult, err error, reachedApply b
 			storeTables(owner, accepted)
 		}
 	}
-	if err == nil && reachedApply {
+	if result == ReconcileApplied && err == nil && reachedApply {
 		return p.settleAccepted()
 	}
 	return nil // No dataplane accepted these tables.
@@ -340,6 +378,7 @@ func confirmTables(desired map[string][]Table, revision uint64) {
 func putBackTables(owners ...string) (ReconcileResult, error) {
 	result, err := applyPass(reconcilePass{again: owners, keep: keepAccepted})
 	if errors.Is(err, errTableRestoreOwnsBackend) {
+		setLastQueuedReason(QueuedRestore)
 		return ReconcileQueued, nil
 	}
 	return result, err
@@ -440,11 +479,17 @@ type droppedSet struct {
 
 // passReport collects what one applyPass reports after it released reconcileMu.
 type passReport struct {
-	applies        []*applyObservation
-	dropped        []droppedSet
-	refusal        error // Why dropped was refused or went unanswered.
-	clearReapply   bool
-	reapplyFailure *reapplyFailureReport
+	applies                   []*applyObservation
+	dropped                   []droppedSet
+	refusal                   error // Why dropped was refused or went unanswered.
+	releasedLinks             []string
+	waitingLinks              []string
+	configRefusedWithoutPrior bool
+	clearPending              bool
+	pendingFailure            *pendingFirewallReport
+	clearConfigLateRefusal    bool
+	clearReapply              bool
+	reapplyFailure            *reapplyFailureReport
 }
 
 func (r *passReport) next() *applyObservation {
@@ -457,19 +502,33 @@ func (r *passReport) report() {
 	for _, seen := range r.applies {
 		seen.report()
 	}
+	if r.clearPending {
+		clearPendingFirewall()
+	} else if r.pendingFailure != nil {
+		raisePendingFirewall(r.pendingFailure)
+	}
+	if r.clearConfigLateRefusal {
+		clearConfigLateRefusal()
+	}
 	if r.clearReapply {
 		clearReapplyFailure()
 	} else if r.reapplyFailure != nil {
 		raiseReapplyFailure(r.reapplyFailure)
 	}
 	for _, set := range r.dropped {
-		reportLateRefusal(set, r.refusal)
+		reportLateRefusal(set, r.refusal, r.releasedLinks, r.waitingLinks, r.configRefusedWithoutPrior)
 	}
 }
 
+const configLateRefusalGenericFix = "correct the configuration and commit before Ze restarts. The saved configuration still holds the refused rules, and Ze does not start with them"
+
 // reportLateRefusal tells the operator that Ze gave up tables of an owner that was told
 // they were only not confirmed. That owner is not the caller, so no answer says it.
-func reportLateRefusal(set droppedSet, refusal error) {
+func reportLateRefusal(set droppedSet, refusal error, releasedLinks, waitingLinks []string, configRefusedWithoutPrior bool) {
+	if set.owner == ConfigRoot {
+		reportConfigLateRefusal(set.tables, refusal, releasedLinks, waitingLinks, configRefusedWithoutPrior)
+		return
+	}
 	const fix = "correct what the error names in the configuration of that owner, then commit; ze show firewall ruleset lists what is active"
 	names := make([]string, 0, len(set.tables))
 	for i := range set.tables {
@@ -477,13 +536,14 @@ func reportLateRefusal(set droppedSet, refusal error) {
 	}
 	slices.Sort(names)
 	tables := strings.Join(names, ", ")
+	causeText := CauseOf(refusal).Error()
 	if IsMissingAnswer(refusal) {
 		loggerPtr.Load().Error("firewall: the dataplane gave no answer while applying unconfirmed tables, so Ze took them out and the owner has its last accepted tables",
 			"owner", set.owner, "tables", tables, "error", refusal,
 			"code", codeDoctorFirewallLateRefusal, "fix", fix)
 		report.RaiseErrorFix(reportSourceFirewall, codeDoctorFirewallLateRefusal, set.owner,
 			report.FitMessage("the dataplane gave no answer while applying the unconfirmed tables "+tables+" of "+set.owner+
-				", so Ze took them out and the previous tables are active: "+refusal.Error()), fix)
+				", so Ze took them out and the previous tables are active: "+causeText), fix)
 		return
 	}
 	loggerPtr.Load().Error("firewall: tables that the firewall had not confirmed were refused, so Ze took them out and the owner has its last accepted tables",
@@ -491,5 +551,57 @@ func reportLateRefusal(set droppedSet, refusal error) {
 		"code", codeDoctorFirewallLateRefusal, "fix", fix)
 	report.RaiseErrorFix(reportSourceFirewall, codeDoctorFirewallLateRefusal, set.owner,
 		report.FitMessage("the firewall refused the tables "+tables+" of "+set.owner+
-			", which it had not confirmed before, and Ze took them out: "+refusal.Error()), fix)
+			", which it had not confirmed before, and Ze took them out: "+causeText), fix)
+}
+
+func reportConfigLateRefusal(tables []Table, refusal error, releasedLinks, waitingLinks []string, withoutPrior bool) {
+	names := make([]string, 0, len(tables))
+	for i := range tables {
+		names = append(names, strings.TrimPrefix(tables[i].Name, tableNamePrefix))
+	}
+	slices.Sort(names)
+	tableList := strings.Join(names, ", ")
+
+	fix := configLateRefusalGenericFix
+	if tableList != "" {
+		candidateFix := "correct table " + tableList + " in the configuration and commit before Ze restarts. The saved configuration still holds the refused rules, and Ze does not start with them"
+		if len(candidateFix) <= report.FixMax {
+			fix = candidateFix
+		}
+	}
+
+	var lead string
+	if IsMissingAnswer(refusal) {
+		lead = "VPP gave no answer while applying the firewall that was committed while it was not connected"
+	} else {
+		lead = "VPP refused the firewall that was committed while it was not connected"
+	}
+	causeText := CauseOf(refusal).Error()
+	if tableList == "" {
+		lead += ": " + causeText
+	} else {
+		lead += ": table " + tableList + ": " + causeText
+	}
+
+	var tail string
+	if withoutPrior {
+		if len(waitingLinks) > 0 {
+			tail = ". No previous firewall was accepted, so these links stay down: " + strings.Join(waitingLinks, ", ") + "."
+		} else {
+			tail = ". No previous firewall was accepted."
+		}
+	} else {
+		if len(releasedLinks) > 0 {
+			tail = ". The previous firewall is in VPP, and these links are up with it: " + strings.Join(releasedLinks, ", ") + "."
+		} else {
+			tail = ". The previous firewall is in VPP."
+		}
+	}
+
+	msg := lead + tail
+	loggerPtr.Load().Error(msg,
+		"owner", ConfigRoot, "tables", tableList, "error", refusal,
+		"code", codeDoctorFirewallLateRefusal, "fix", fix)
+	report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallLateRefusal, ConfigRoot,
+		report.FitMessage(msg), fix)
 }

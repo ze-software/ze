@@ -5,13 +5,17 @@
 package firewall
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -22,6 +26,21 @@ const (
 	testFlowspecOwner     = "flowspec"
 	testWaitingLinksList  = "eth0, eth1"
 )
+
+func warningsBySourceAndCode(source, code string) []report.Issue {
+	warnings := report.Warnings()
+	var out []report.Issue
+	for i := range warnings {
+		if warnings[i].Source == source && warnings[i].Code == code {
+			out = append(out, warnings[i])
+		}
+	}
+	return out
+}
+
+func takesNotReady([]string) (bool, error) {
+	return false, fmt.Errorf("vpp: %w", ErrBackendNotReady)
+}
 
 // VALIDATES: AC-21 -- IsMissingAnswer is separate from refusedTables: for an
 // error wrapping both sdk.ErrRunningConfigLost and ErrKernelTimeout or
@@ -215,4 +234,525 @@ func TestReapplyFindingFromAnyPassWhileLinksWait(t *testing.T) {
 	require.Len(t, warns, 1)
 	require.Equal(t, reapplyFix, warns[0].Fix)
 	require.NotContains(t, warns[0].Fix, "restart firewall")
+}
+
+// VALIDATES: AC-6, AC-7 -- when Backend.Apply returns ErrBackendNotReady, the
+// registry keeps the new tables and marks them unanswered, LastApplied stays
+// unchanged, Reconcile returns ReconcileQueued with QueuedNotConnected,
+// doctor-firewall-pending names the waiting links (or omits the links sentence
+// when none wait) with fix "ze show diagnostic doctor-firewall-pending",
+// applyResultOf(ErrBackendNotReady) == "queued" and is observed under
+// ze_firewall_apply_duration_seconds{result="queued"} with 0 timeouts,
+// FlushAllTables succeeds without error and drops marks, verifier refusals
+// still reject invalid tables while VPP is not connected, rolling back a queued
+// commit restores the previous tables, and a subsequent successful apply clears
+// the pending finding without clobbering a live link-raise refusal finding.
+// PREVENTS: a firewall commit failing or hanging while VPP is disconnected, or
+// show firewall ruleset claiming VPP holds rules that were only queued.
+func TestNotReadyBackendQueuesTheTables(t *testing.T) {
+	const backendName = "vpp-not-ready-test"
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	// 1. Metric classification and histogram observation.
+	require.Equal(t, applyResultQueued, applyResultOf(ErrBackendNotReady))
+	require.Equal(t, applyResultQueued, applyResultOf(fmt.Errorf("firewall-vpp: %w", ErrBackendNotReady)))
+
+	reg := bindCountingMetrics(t)
+	b := installLinkHoldBackend(t, backendName)
+	b.releaseOnMark = true
+
+	// Apply an initial accepted config so LastApplied holds ze_prev.
+	require.NoError(t, registerConfigTables(&firewallConfig{
+		Configured: true,
+		Backend:    backendName,
+		Tables:     []Table{inetTable("ze_prev")},
+	}))
+	require.Equal(t, []string{"ze_prev"}, tableNames(LastApplied()))
+	require.Equal(t, QueuedNone, LastQueuedReason())
+
+	// 2. Disconnect backend with waiting links -> commit queues, LastApplied unchanged,
+	// doctor-firewall-pending raised with waiting links, metric observes "queued" (0 timeouts).
+	b.setWaitingLinks("lan", "wan")
+	b.script(takesNotReady)
+
+	res, err := ApplyTables(testFlowspecOwner, []Table{inetTable("ze_flowspec")})
+	require.NoError(t, err)
+	require.Equal(t, ReconcileQueued, res)
+	require.Equal(t, QueuedNotConnected, LastQueuedReason())
+	require.Equal(t, []string{"ze_flowspec"}, tableNames(registeredTables(testFlowspecOwner)))
+	require.Equal(t, []string{"ze_prev"}, tableNames(LastApplied()), "LastApplied must not include queued tables")
+
+	pending := warningsBySourceAndCode(reportSourceFirewall, CodeDoctorFirewallPending)
+	require.Len(t, pending, 1)
+	require.Equal(t,
+		"the committed firewall is not in VPP, because VPP is not connected. Ze applies it when VPP connects. These links stay down until then: lan, wan. If VPP still runs, it filters with the previous rules.",
+		pending[0].Message)
+	require.Equal(t, "ze show diagnostic doctor-firewall-pending", pending[0].Fix)
+
+	require.Equal(t, 0, reg.counters["ze_firewall_apply_timeout_total"].n)
+	require.Equal(t, 1, reg.histogramVecs["ze_firewall_apply_duration_seconds"].observations(applyResultQueued))
+
+	// 3. Without waiting links, the waiting-links sentence is omitted.
+	b.setWaitingLinks()
+	res, err = ApplyTables(testFlowspecOwner, []Table{inetTable("ze_flowspec")})
+	require.NoError(t, err)
+	require.Equal(t, ReconcileQueued, res)
+	pending = warningsBySourceAndCode(reportSourceFirewall, CodeDoctorFirewallPending)
+	require.Len(t, pending, 1)
+	require.Equal(t,
+		"the committed firewall is not in VPP, because VPP is not connected. Ze applies it when VPP connects. If VPP still runs, it filters with the previous rules.",
+		pending[0].Message)
+
+	// 4. A separate link-raise refusal warning from firewall-vpp is NOT clobbered
+	// when a subsequent apply succeeds and clears firewall's pending finding.
+	report.RaiseWarningFix("firewall-vpp", CodeDoctorFirewallPending, "vpp-link-raise",
+		"VPP holds the firewall rules, but refused to set filtered link(s) admin up: wan: refused",
+		"ze show diagnostic doctor-firewall-pending")
+
+	b.script(nil)
+	res, err = Reconcile()
+	require.NoError(t, err)
+	require.Equal(t, ReconcileApplied, res)
+	require.Equal(t, QueuedNone, LastQueuedReason())
+	require.ElementsMatch(t, []string{"ze_flowspec", "ze_prev"}, tableNames(LastApplied()))
+	require.Empty(t, warningsBySourceAndCode(reportSourceFirewall, CodeDoctorFirewallPending))
+	require.Len(t, warningsBySourceAndCode("firewall-vpp", CodeDoctorFirewallPending), 1,
+		"successful apply must not clobber a live link-raise refusal finding")
+
+	// 5. Verifier still refuses an unsupported table even when backend is not ready.
+	errVerify := errors.New("vpp verifier rejects unsupported match")
+	require.NoError(t, RegisterVerifier(backendName, func(desired []Table) error {
+		for _, tbl := range desired {
+			if tbl.Name == "ze_bad_verify" {
+				return errVerify
+			}
+		}
+		return nil
+	}))
+	t.Cleanup(func() {
+		backendsMu.Lock()
+		delete(verifiers, backendName)
+		backendsMu.Unlock()
+	})
+	b.script(takesNotReady)
+	_, err = ApplyTables("ddos-local", []Table{inetTable("ze_bad_verify")})
+	require.ErrorIs(t, err, errVerify)
+
+	// 6. FlushAllTables when backend returns ErrBackendNotReady does not error and drops marks.
+	report.ResetForTest()
+	_, flushesBefore, _ := b.snapshot()
+	require.NoError(t, FlushAllTables())
+	_, flushesAfter, _ := b.snapshot()
+	require.Equal(t, flushesBefore+1, flushesAfter)
+	require.Empty(t, warningsBySourceAndCode(reportSourceFirewall, CodeDoctorFirewallPending))
+
+	// 7. Undo of a queued commit restores the previous config cleanly.
+	t.Run("undo_of_queued_commit", func(t *testing.T) {
+		const engBackend = "vpp-not-ready-engine-undo"
+		resetTables()
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+		scripted := installScripted(t, engBackend)[0]
+
+		call := startConfigEngine(t, refusedCommitConfig(engBackend, "kept", true, ""))
+		require.Equal(t, []string{"ze_kept"}, tableNames(LastApplied()))
+
+		// Disconnect VPP, commit "queued_new", then roll back the transaction.
+		scripted.script(takesNotReady)
+		require.NoError(t, commitConfig(t, call, refusedCommitConfig(engBackend, "queued_new", true, "")))
+		require.Equal(t, []string{"ze_queued_new"}, tableNames(registeredTables(ConfigRoot)))
+		require.Equal(t, []string{"ze_kept"}, tableNames(LastApplied()))
+		require.Len(t, warningsBySourceAndCode(reportSourceFirewall, CodeDoctorFirewallPending), 1)
+
+		require.NoError(t, rollBack(call))
+		require.Equal(t, []string{"ze_kept"}, tableNames(registeredTables(ConfigRoot)))
+
+		// When VPP connects and reconciles, it receives ze_kept (not ze_queued_new).
+		scripted.script(nil)
+		require.NoError(t, ApplyAll())
+		holds, _ := scripted.state()
+		require.Equal(t, []string{"ze_kept"}, holds)
+		require.Empty(t, warningsBySourceAndCode(reportSourceFirewall, CodeDoctorFirewallPending))
+	})
+}
+
+// VALIDATES: AC-8 -- every row of "When VPP refuses a queued commit later":
+// (1) VPP refuses queued config tables and takes previous ones: fallback pass
+// marks and releases waiting links, clears pending, raises clearable
+// doctor-firewall-late-refusal naming the table, reason, released links, and
+// "commit before Ze restarts" fix, which stays across other owners' passes and
+// clears on the next accepted config commit;
+// (2) VPP refuses queued tables of another owner and takes the rest: releases
+// links and reports that owner as today;
+// (3) VPP refuses previous config tables too: links stay down, outcome notifies
+// refusal, doctor-firewall-reapply names waiting links and reason with
+// reapplyFix (no plugin restart);
+// (4) VPP refuses queued config tables with NO earlier accepted config: fallback
+// pass gets mayMark=false (links stay down), outcome sets
+// ConfigRefusedWithoutPrior=true, doctor-firewall-late-refusal names refused
+// table, waiting links, reason, and "commit before Ze restarts" fix;
+// (5) VPP gives no answer (ErrRunningConfigLost wrapping ErrKernelTimeout):
+// fallback success reports "no answer" (not "refused") with released links;
+// fallback failure with missing answer keeps links waiting with
+// doctor-firewall-reapply saying "no answer" and "30 seconds".
+// PREVENTS: a queued commit refusal locking the operator out, misreporting a
+// missing answer as a refusal, or advising a firewall plugin restart.
+func TestLateRefusalReleasesWithThePreviousFirewall(t *testing.T) {
+	t.Run("row1_refuses_new_config_takes_previous_and_releases_links", func(t *testing.T) {
+		const backendName = "ac8-row1"
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+
+		b := installLinkHoldBackend(t, backendName)
+		b.releaseOnMark = true
+
+		// Initial accepted config.
+		require.NoError(t, registerConfigTables(&firewallConfig{
+			Configured: true,
+			Backend:    backendName,
+			Tables:     []Table{inetTable("ze_prev")},
+		}))
+
+		// Queue new config while VPP is not connected.
+		b.script(takesNotReady)
+		require.NoError(t, registerConfigTables(&firewallConfig{
+			Configured: true,
+			Backend:    backendName,
+			Tables:     []Table{inetTable("ze_edge")},
+		}))
+		require.Len(t, warningsBySourceAndCode(reportSourceFirewall, CodeDoctorFirewallPending), 1)
+
+		// VPP reconnects as a new process with links waiting and refuses ze_edge.
+		b.setWaitingLinks("lan", "wan")
+		vppReason := errors.New("acl rule rejected")
+		b.script(func(names []string) (bool, error) {
+			if slices.Contains(names, "ze_edge") {
+				return false, vppReason
+			}
+			return true, nil
+		})
+		require.NoError(t, ReapplyBackend(backendName))
+
+		// Links were released with the previous firewall, and pending cleared.
+		require.Empty(t, b.WaitingLinkNames())
+		require.Equal(t, []string{"ze_prev"}, tableNames(LastApplied()))
+		require.Equal(t, []string{"ze_prev"}, tableNames(registeredTables(ConfigRoot)))
+		require.Empty(t, warningsBySourceAndCode(reportSourceFirewall, CodeDoctorFirewallPending))
+		require.Empty(t, warningsByCode(codeDoctorFirewallReapply))
+
+		completes, _, _ := b.snapshot()
+		require.True(t, completes[len(completes)-1].mayMark, "fallback with prior accepted config must mark and release links")
+
+		warns := warningsBySourceAndCode(reportSourceFirewall, codeDoctorFirewallLateRefusal)
+		require.Len(t, warns, 1)
+		require.Equal(t, ConfigRoot, warns[0].Subject)
+		require.Equal(t,
+			"VPP refused the firewall that was committed while it was not connected: table edge: acl rule rejected. The previous firewall is in VPP, and these links are up with it: lan, wan.",
+			warns[0].Message)
+		require.Equal(t,
+			"correct table edge in the configuration and commit before Ze restarts. The saved configuration still holds the refused rules, and Ze does not start with them",
+			warns[0].Fix)
+		require.NotContains(t, warns[0].Fix, "restart firewall")
+
+		// Another owner's apply does NOT clear ConfigRoot's late-refusal finding.
+		b.script(nil)
+		_, err := ApplyTables(testFlowspecOwner, []Table{inetTable("ze_flowspec")})
+		require.NoError(t, err)
+		require.Len(t, warningsBySourceAndCode(reportSourceFirewall, codeDoctorFirewallLateRefusal), 1)
+
+		// Next accepted config commit clears it.
+		require.NoError(t, registerConfigTables(&firewallConfig{
+			Configured: true,
+			Backend:    backendName,
+			Tables:     []Table{inetTable("ze_fixed")},
+		}))
+		require.Empty(t, warningsBySourceAndCode(reportSourceFirewall, codeDoctorFirewallLateRefusal))
+	})
+
+	t.Run("row2_refuses_other_owner_releases_links", func(t *testing.T) {
+		const backendName = "ac8-row2"
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+
+		b := installLinkHoldBackend(t, backendName)
+		b.releaseOnMark = true
+
+		require.NoError(t, registerConfigTables(&firewallConfig{
+			Configured: true,
+			Backend:    backendName,
+			Tables:     []Table{inetTable("ze_prev")},
+		}))
+		_, err := ApplyTables(lateOwner, []Table{inetTable("ze_kept")})
+		require.NoError(t, err)
+
+		// Queue lateOwner's new table while VPP is not connected.
+		b.script(takesNotReady)
+		res, err := ApplyTables(lateOwner, []Table{inetTable("ze_bad_other")})
+		require.NoError(t, err)
+		require.Equal(t, ReconcileQueued, res)
+
+		// VPP connects, refuses ze_bad_other, takes the rest -> links released, owner reported.
+		b.setWaitingLinks("lan", "wan")
+		b.script(refuses("bad_other"))
+		require.NoError(t, ReapplyBackend(backendName))
+
+		require.Empty(t, b.WaitingLinkNames())
+		found := lateRefusals()
+		require.Len(t, found, 1)
+		require.Equal(t, lateOwner, found[0].Subject)
+		require.Contains(t, found[0].Message, "ze_bad_other")
+	})
+
+	t.Run("row3_refuses_previous_tables_too_keeps_links_down", func(t *testing.T) {
+		const backendName = "ac8-row3"
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+
+		b := installLinkHoldBackend(t, backendName)
+		b.releaseOnMark = true
+
+		require.NoError(t, registerConfigTables(&firewallConfig{
+			Configured: true,
+			Backend:    backendName,
+			Tables:     []Table{inetTable("ze_prev")},
+		}))
+		b.script(takesNotReady)
+		require.NoError(t, registerConfigTables(&firewallConfig{
+			Configured: true,
+			Backend:    backendName,
+			Tables:     []Table{inetTable("ze_edge")},
+		}))
+
+		b.setWaitingLinks("lan", "wan")
+		refuseAll := errors.New("vpp acl table full")
+		b.script(func([]string) (bool, error) { return false, refuseAll })
+		err := ReapplyBackend(backendName)
+		require.ErrorIs(t, err, refuseAll)
+
+		// Links stay down, outcome reports refusal, doctor-firewall-reapply names waiting links.
+		require.Equal(t, []string{"lan", "wan"}, b.WaitingLinkNames())
+		outcomes := b.allOutcomesSnapshot()
+		require.ErrorIs(t, outcomes[len(outcomes)-1].Err, refuseAll)
+		require.Empty(t, warningsBySourceAndCode(reportSourceFirewall, codeDoctorFirewallLateRefusal))
+		require.Empty(t, warningsBySourceAndCode(reportSourceFirewall, CodeDoctorFirewallPending))
+
+		warns := warningsByCode(codeDoctorFirewallReapply)
+		require.Len(t, warns, 1)
+		require.Contains(t, warns[0].Message, "lan, wan")
+		require.Contains(t, warns[0].Message, "vpp acl table full")
+		require.Equal(t, reapplyFix, warns[0].Fix)
+		require.NotContains(t, warns[0].Fix, "restart firewall")
+	})
+
+	t.Run("row4_refuses_new_config_without_prior_keeps_links_down", func(t *testing.T) {
+		const backendName = "ac8-row4"
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+
+		b := installLinkHoldBackend(t, backendName)
+		b.releaseOnMark = true
+
+		// No earlier accepted config; first config queues on not-ready backend.
+		b.script(takesNotReady)
+		require.NoError(t, registerConfigTables(&firewallConfig{
+			Configured: true,
+			Backend:    backendName,
+			Tables:     []Table{inetTable("ze_first")},
+		}))
+
+		b.setWaitingLinks("lan", "wan")
+		refuseFirst := errors.New("vpp refused first table")
+		b.script(func(names []string) (bool, error) {
+			if slices.Contains(names, "ze_first") {
+				return false, refuseFirst
+			}
+			return true, nil
+		})
+		require.NoError(t, ReapplyBackend(backendName))
+
+		// Fallback ran with empty ConfigRoot -> must NOT mark, links stay down,
+		// outcome notifies ConfigRefusedWithoutPrior=true, and late-refusal names links down.
+		require.Equal(t, []string{"lan", "wan"}, b.WaitingLinkNames())
+		completes, _, _ := b.snapshot()
+		require.Len(t, completes, 1)
+		require.False(t, completes[0].mayMark)
+
+		outcomes := b.allOutcomesSnapshot()
+		lastOutcome := outcomes[len(outcomes)-1]
+		require.True(t, lastOutcome.ConfigRefusedWithoutPrior)
+		require.ErrorIs(t, lastOutcome.Err, refuseFirst)
+
+		warns := warningsBySourceAndCode(reportSourceFirewall, codeDoctorFirewallLateRefusal)
+		require.Len(t, warns, 1)
+		require.Equal(t, ConfigRoot, warns[0].Subject)
+		require.Equal(t,
+			"VPP refused the firewall that was committed while it was not connected: table first: vpp refused first table. No previous firewall was accepted, so these links stay down: lan, wan.",
+			warns[0].Message)
+		require.Equal(t,
+			"correct table first in the configuration and commit before Ze restarts. The saved configuration still holds the refused rules, and Ze does not start with them",
+			warns[0].Fix)
+	})
+
+	t.Run("row5_no_answer_fallback_and_retry", func(t *testing.T) {
+		const backendName = "ac8-row5"
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+
+		b := installLinkHoldBackend(t, backendName)
+		b.releaseOnMark = true
+
+		require.NoError(t, registerConfigTables(&firewallConfig{
+			Configured: true,
+			Backend:    backendName,
+			Tables:     []Table{inetTable("ze_prev")},
+		}))
+		b.script(takesNotReady)
+		require.NoError(t, registerConfigTables(&firewallConfig{
+			Configured: true,
+			Backend:    backendName,
+			Tables:     []Table{inetTable("ze_edge")},
+		}))
+
+		// 5a: ErrRunningConfigLost wrapping ErrKernelTimeout triggers fallback; fallback succeeds ->
+		// links released and doctor-firewall-late-refusal says "no answer", NOT "refused".
+		b.setWaitingLinks("lan", "wan")
+		lostTimeout := sdk.RunningConfigLost(
+			fmt.Errorf("remove replaced ACL: %w", ErrKernelTimeout),
+			"previous rules could not be removed",
+			"fix",
+		)
+		b.script(func(names []string) (bool, error) {
+			if slices.Contains(names, "ze_edge") {
+				return false, lostTimeout
+			}
+			return true, nil
+		})
+		require.NoError(t, ReapplyBackend(backendName))
+
+		require.Empty(t, b.WaitingLinkNames())
+		warns := warningsBySourceAndCode(reportSourceFirewall, codeDoctorFirewallLateRefusal)
+		require.Len(t, warns, 1)
+		require.Contains(t, strings.ToLower(warns[0].Message), testNoAnswerPhrase)
+		require.NotContains(t, strings.ToLower(warns[0].Message), "refused")
+		require.Contains(t, warns[0].Message, "The previous firewall is in VPP, and these links are up with it: lan, wan.")
+
+		// 5b: Fallback also gets a missing answer -> links wait, doctor-firewall-reapply says "no answer" + "30 seconds".
+		report.ResetForTest()
+		b.script(takesNotReady)
+		require.NoError(t, registerConfigTables(&firewallConfig{
+			Configured: true,
+			Backend:    backendName,
+			Tables:     []Table{inetTable("ze_edge2")},
+		}))
+		b.setWaitingLinks("lan", "wan")
+		b.script(func([]string) (bool, error) { return false, lostTimeout })
+		err := ReapplyBackend(backendName)
+		require.ErrorIs(t, err, ErrKernelTimeout)
+
+		require.Equal(t, []string{"lan", "wan"}, b.WaitingLinkNames())
+		reapplyWarns := warningsByCode(codeDoctorFirewallReapply)
+		require.Len(t, reapplyWarns, 1)
+		require.Contains(t, strings.ToLower(reapplyWarns[0].Message), testNoAnswerPhrase)
+		require.Contains(t, reapplyWarns[0].Message, "lan, wan")
+		require.Contains(t, reapplyWarns[0].Message, "30 seconds")
+	})
+}
+
+// VALIDATES: AC-19 -- AnswerPutBack (answer.go), answerRefusedApply (engine.go),
+// and replaceContributedTables (contribution.go) query LastQueuedReason() and
+// name "VPP is not connected" / "when VPP connects" when QueuedNotConnected
+// holds, and "filter restore" when QueuedRestore holds.
+// PREVENTS: an operator seeing "a filter restore is in progress" when tables
+// actually queued because VPP is not connected.
+func TestQueuedTextsNameTheReason(t *testing.T) {
+	t.Cleanup(func() { setLastQueuedReason(QueuedNone) })
+
+	// 1. answer.go: AnswerPutBack
+	setLastQueuedReason(QueuedNotConnected)
+	err := AnswerPutBack("firewall rules", ErrApplyUnconfirmed, ReconcileQueued)
+	require.Contains(t, err.Error(), "VPP is not connected")
+	require.Contains(t, err.Error(), "when VPP connects")
+	require.NotContains(t, err.Error(), "filter restore")
+
+	setLastQueuedReason(QueuedRestore)
+	err = AnswerPutBack("firewall rules", ErrApplyUnconfirmed, ReconcileQueued)
+	require.Contains(t, err.Error(), "filter restore")
+	require.NotContains(t, err.Error(), "VPP is not connected")
+
+	// 2. engine.go: answerRefusedApply
+	setLastQueuedReason(QueuedNotConnected)
+	err = answerRefusedApply(errors.New("refused"), true, func() (ReconcileResult, error) {
+		return ReconcileQueued, nil
+	})
+	require.Contains(t, err.Error(), "when VPP connects")
+	require.NotContains(t, err.Error(), "filter restore")
+
+	setLastQueuedReason(QueuedRestore)
+	err = answerRefusedApply(errors.New("refused"), true, func() (ReconcileResult, error) {
+		return ReconcileQueued, nil
+	})
+	require.Contains(t, err.Error(), "filter restore")
+	require.NotContains(t, err.Error(), "VPP connects")
+
+	// 3. contribution.go: replaceContributedTables
+	t.Run("contribution_put_back_names_reason", func(t *testing.T) {
+		const contribOwner = "test-queued-reason-contrib"
+		const contribTable = "ze_test_queued_reason_contrib"
+		const contribBackend = "test-queued-reason-backend"
+
+		resetBackends()
+		resetTables()
+		b := &scriptedBackend{}
+		require.NoError(t, RegisterBackend(contribBackend, func() (Backend, error) { return b, nil }))
+		require.NoError(t, LoadBackend(contribBackend))
+		control := TableControl{Plugin: "test", Decides: "test", Command: "ze show firewall ruleset"}
+		MustReserveTableNames(contribOwner, control, contribTable)
+		t.Cleanup(func() {
+			resetBackends()
+			resetTables()
+			tableReservations.mu.Lock()
+			delete(tableReservations.owners, contribTable)
+			tableReservations.mu.Unlock()
+			contributions.mu.Lock()
+			delete(contributions.callers, contribOwner)
+			contributions.mu.Unlock()
+		})
+
+		proc := process.NewProcess(plugin.PluginConfig{
+			Name:           contribOwner,
+			CompiledPlugin: contribOwner,
+			Internal:       true,
+		})
+		_, err := replaceContributedTables(proc, []Table{inetTable(contribTable)})
+		require.NoError(t, err)
+
+		// First Apply returns ErrApplyUnconfirmed; second Apply (putBackTables) returns ErrBackendNotReady.
+		step := 0
+		b.script(func([]string) (bool, error) {
+			step++
+			if step == 1 {
+				return true, ErrApplyUnconfirmed
+			}
+			return false, ErrBackendNotReady
+		})
+		_, err = replaceContributedTables(proc, []Table{inetTable(contribTable)})
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "VPP is not connected")
+		require.Contains(t, err.Error(), "when VPP connects")
+		require.NotContains(t, err.Error(), "filter restore")
+	})
+
+	// Also verify LastQueuedReason returns QueuedRestore while a TableRestore is active,
+	// even if lastQueuedReason was previously QueuedNotConnected.
+	t.Run("restore_active_overrides_lastQueuedReason", func(t *testing.T) {
+		setLastQueuedReason(QueuedNotConnected)
+		const restoreBackendName = "test-queued-reason-restore"
+		rb := &lateRestoreBackend{}
+		installBackend(t, restoreBackendName, rb)
+		restore, err := StageTableRestoreForBackend(context.Background(), []string{"target"}, restoreBackendName)
+		require.NoError(t, err)
+		require.Equal(t, QueuedRestore, LastQueuedReason())
+		require.NoError(t, restore.Settle())
+	})
 }

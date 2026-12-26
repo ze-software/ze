@@ -368,7 +368,7 @@ func earlierRunDiagnostics(bgpRuns bool) []diagnostic.Diagnostic {
 	switch {
 	case tableErr == nil, errors.Is(tableErr, errFilterUnseen):
 	case errors.Is(tableErr, errFilterQueued):
-		diags = append(diags, queuedDiagnostic("the removal of the "+filterTableName+" rules an earlier ze left",
+		diags = append(diags, queuedDiagnostic(tableErr, "the removal of the "+filterTableName+" rules an earlier ze left",
 			"a neighbor with no TTL security can be blocked"))
 	default:
 		if stays, ok := errors.AsType[*filterStaysError](tableErr); ok {
@@ -421,14 +421,20 @@ func leftStateDiagnostic(tb *textbuf.Buffer, bgpRuns bool, purpose, command stri
 	}
 }
 
-// queuedDiagnostic reports a change of the rules that waits for a configuration
-// restore. The firewall applies it when the restore ends, so the operator only
+// queuedDiagnostic reports a change of the rules that the firewall queued. The
+// firewall applies it when the restore ends or VPP connects, so the operator only
 // looks again.
-func queuedDiagnostic(change, effect string) diagnostic.Diagnostic {
+func queuedDiagnostic(queued error, change, effect string) diagnostic.Diagnostic {
 	const fix = "ze show doctor"
+	reasonErr := errFilterQueued
+	lookAgain := "look again after the restore: "
+	if errors.Is(queued, errFilterQueuedNotConnected) {
+		reasonErr = errFilterQueuedNotConnected
+		lookAgain = "look again once VPP connects: "
+	}
 	var tb textbuf.Buffer
-	tb.Str("gtsm: ").Str(change).Str(" waits: ").Err(errFilterQueued).
-		Str("; until then ").Str(effect).Str("; look again after the restore: ").Str(fix)
+	tb.Str("gtsm: ").Str(change).Str(" waits: ").Err(reasonErr).
+		Str("; until then ").Str(effect).Str("; ").Str(lookAgain).Str(fix)
 	return diagnostic.Diagnostic{
 		Code:     CodeDoctorKernelState,
 		Severity: diagnostic.SeverityWarning,
@@ -453,7 +459,7 @@ func unsettledDiagnostics(bgpRuns bool) []diagnostic.Diagnostic {
 	switch {
 	case filterErr == nil:
 	case errors.Is(filterErr, errFilterQueued):
-		diags = append(diags, queuedDiagnostic("the last update of the "+filterTableName+" rules",
+		diags = append(diags, queuedDiagnostic(filterErr, "the last update of the "+filterTableName+" rules",
 			"a packet below a peer's TTL floor can reach BGP, and a peer whose floor was removed or lowered can be blocked"))
 	default:
 		var tb textbuf.Buffer

@@ -43,8 +43,16 @@ func JoinPutBackFailure(err, putBackErr error) error {
 func AnswerPutBack(rules string, cause error, result ReconcileResult) error {
 	why := "The firewall did not confirm the new ones, so Ze applied the previous " + rules + " again and they are active"
 	if result == ReconcileQueued {
-		why = "The firewall did not confirm the new ones and may hold them. A filter restore is in progress, and Ze applies the previous " +
-			rules + " when it ends"
+		switch LastQueuedReason() {
+		case QueuedNotConnected:
+			why = "The firewall did not confirm the new ones and may hold them. VPP is not connected, and Ze applies the previous " +
+				rules + " when VPP connects"
+		case QueuedRestore, QueuedNone:
+			why = "The firewall did not confirm the new ones and may hold them. A filter restore is in progress, and Ze applies the previous " +
+				rules + " when it ends"
+		default:
+			panic("BUG: firewall: unknown QueuedReason")
+		}
 	}
 	return opererr.Wrap(CauseOf(cause), "The commit did not change the "+rules, why,
 		"ze show firewall ruleset lists the active rules; then commit the change again")

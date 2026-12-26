@@ -6,6 +6,7 @@ package wireguard
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -265,4 +266,44 @@ func TestStartWithoutAnAnswerKeepsTheListsRegistered(t *testing.T) {
 		t.Fatalf("start with no answer: %v", err)
 	}
 	requireHeldAfterReconcile(t, backend, before)
+}
+
+// VALIDATES: AC-19 -- wireguard queued log text names the actual queued reason:
+// "VPP is not connected" when ErrBackendNotReady queued the tables, and
+// "a filter restore is in progress" otherwise.
+// PREVENTS: an operator seeing a filter-restore message when VPP is disconnected.
+func TestQueuedTextsNameTheReason(t *testing.T) {
+	engine, backend, _ := startAccessEngine(t)
+
+	// 1. Not-connected backend returns ErrBackendNotReady -> LastQueuedReason is QueuedNotConnected.
+	backend.next(applyAnswer{err: firewall.ErrBackendNotReady})
+	if err := commit(t, engine, "198.51.100.0/24"); err != nil {
+		t.Fatalf("commit while backend not ready: %v", err)
+	}
+	if got := firewall.LastQueuedReason(); got != firewall.QueuedNotConnected {
+		t.Fatalf("LastQueuedReason = %v, want QueuedNotConnected", got)
+	}
+	notConnMsg := queuedLogMessage()
+	if !strings.Contains(notConnMsg, "VPP is not connected") {
+		t.Errorf("queuedLogMessage() = %q, want it to name VPP not connected", notConnMsg)
+	}
+	if strings.Contains(notConnMsg, "filter restore") {
+		t.Errorf("queuedLogMessage() = %q, must not mention filter restore when VPP is not connected", notConnMsg)
+	}
+
+	// 2. Subsequent successful reconcile clears LastQueuedReason -> restore text applies for restore.
+	backend.next()
+	if err := firewall.ApplyAll(); err != nil {
+		t.Fatalf("reconcile after reconnect: %v", err)
+	}
+	if got := firewall.LastQueuedReason(); got != firewall.QueuedNone {
+		t.Fatalf("LastQueuedReason after apply = %v, want QueuedNone", got)
+	}
+	restoreMsg := queuedLogMessage()
+	if !strings.Contains(restoreMsg, "filter restore") {
+		t.Errorf("queuedLogMessage() = %q, want it to name filter restore", restoreMsg)
+	}
+	if strings.Contains(restoreMsg, "VPP is not connected") {
+		t.Errorf("queuedLogMessage() = %q, must not mention VPP not connected for restore", restoreMsg)
+	}
 }

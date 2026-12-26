@@ -77,7 +77,7 @@ func registerRefusedCode() {
 		Code:        codeDoctorTrafficInterfaceRefused,
 		Title:       "Traffic control cannot use the queueing discipline of an interface",
 		Description: "The running config has a `traffic control` entry for an interface whose root queueing discipline (qdisc) Ze could not put back later. Either Ze cannot make that kind of qdisc again, or it has classes or filters, or it has the handle `1:0` that Ze gives its own and Ze has no record of the one before. Ze found that at its start, or when it undid a commit. It changes nothing on this interface and limits the other ones. Run the command of the finding, which removes the qdisc that is there with its classes and filters. " + limitLater + ". A commit that changes `traffic control` and keeps the entry fails until you ran the command. The finding clears at the next apply that limits the interface or no longer has the entry.",
-		Examples:    []string{"ze show warnings", "tc qdisc replace dev eth0 root handle 2: fq", "ze show diagnostic " + codeDoctorTrafficInterfaceRefused},
+		Examples:    []string{trafficShowWarnings, "tc qdisc replace dev eth0 root handle 2: fq", "ze show diagnostic " + codeDoctorTrafficInterfaceRefused},
 	}); err != nil {
 		panic("BUG: traffic: register refused-interface diagnostic code: " + err.Error())
 	}

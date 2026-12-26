@@ -58,7 +58,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "A policy sends packets to a next hop that the kernel has no route for, because the interface that " +
 			"reaches it is down, missing or without its address. The packets take the ordinary routes. Ze writes the " +
 			"route when the interface is up again with its address, with no commit.",
-		Examples: []string{"ze show doctor", "ze show diagnostic " + codePolicyRouteNextHop},
+		Examples: []string{policyRouteShowDoctor, "ze show diagnostic " + codePolicyRouteNextHop},
 	},
 	{
 		Code:  codePolicyRouteLeft,
@@ -67,7 +67,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"ze_pr, a routing rule or a next-hop route. A crash leaves them. Ze removes them at " +
 			"its start and at a change of the policies, and reports here what it could not remove. It is also reported " +
 			"when an interface of a policy has another device and the firewall refuses the table that matches it.",
-		Examples: []string{"ze show doctor", "ze show diagnostic " + codePolicyRouteLeft},
+		Examples: []string{policyRouteShowDoctor, "ze show diagnostic " + codePolicyRouteLeft},
 	},
 	{
 		Code:  codePolicyRouteGuard,
@@ -77,7 +77,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"send packets for a missing address away from the router. Ze tries again every 5 seconds, at each address change and " +
 			"at each commit. If the finding stays, its message has the reason, and ze show firewall ruleset lists the addresses " +
 			"in the sets member4_<instance> and member6_<instance> of ze_pr.",
-		Examples: []string{"ze show doctor", "ze show diagnostic " + codePolicyRouteGuard},
+		Examples: []string{policyRouteShowDoctor, "ze show diagnostic " + codePolicyRouteGuard},
 	},
 	{
 		Code:  codePolicyRouteHeld,
@@ -89,7 +89,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"ends the drop. Ze looks again every 5 seconds and when the interface comes up, and ends it with no commit. After a " +
 			"commit that did not end, Ze looks again once the commit is older than 10 minutes. An interface that you move by hand after " +
 			"the install gets no drop, and has no finding here.",
-		Examples: []string{"ze show doctor", "ze show diagnostic " + codePolicyRouteHeld},
+		Examples: []string{policyRouteShowDoctor, "ze show diagnostic " + codePolicyRouteHeld},
 	},
 	{
 		Code:  codePolicyRouteMember,
@@ -98,7 +98,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"instance. The policy would send the packets of that interface by the routes of the default instance, so Ze leaves " +
 			"them out of the policy. A policy that names the interface itself works. Ze refuses a commit that makes such a " +
 			"policy. This finding is for a card that came later, or that Ze found at its start.",
-		Examples: []string{"ze show doctor", "ze show diagnostic " + codePolicyRouteMember},
+		Examples: []string{policyRouteShowDoctor, "ze show diagnostic " + codePolicyRouteMember},
 	},
 }
 
@@ -165,6 +165,8 @@ var runtimeDoctorChecks = []diagnostic.DoctorCheck{
 		},
 	},
 }
+
+const policyRouteShowDoctor = "ze show doctor"
 
 func init() {
 	for _, meta := range doctorDiagnosticCodes {

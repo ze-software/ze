@@ -176,9 +176,9 @@ var (
 	// routeErrors is why the last route step could not install the route of a
 	// peer, by the peer's address. It is nil while the routes are owed.
 	routeErrors map[netip.Addr]error
-	// earlierClaimQueued says the name of the earlier table was claimed while a
-	// restore of the firewall owned the kernel. The firewall empties the table
-	// when the restore ends, and the next publication removes it.
+	// earlierClaimQueued says the name of the earlier table was claimed while the
+	// firewall queued changes (a filter restore or VPP not connected). The firewall
+	// empties the table once it applies, and the next publication removes it.
 	earlierClaimQueued bool
 	// published says SetPeers has run in this process, so current is the
 	// set this daemon asked the kernel for. It stays false in a process that
@@ -396,8 +396,9 @@ func reconcileFilter(changed bool) error {
 // the filter, nil when the kernel took it. The slice is a copy, so a caller
 // reads it outside the lock.
 //
-// A filter that a restore of the firewall had queued is settled once the
-// firewall applied it, which no publication reports.
+// A filter that the firewall queued (during a filter restore or while VPP is
+// not connected) is settled once the firewall applied it, which no publication
+// reports.
 func unsettledState() ([]Peer, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -410,9 +411,9 @@ func unsettledState() ([]Peer, error) {
 // earlierRunFailures answers why the host routes and the table of an earlier
 // process could not be read or removed, each nil when nothing of it is left.
 //
-// A removal that a restore of the firewall had queued is settled once the
-// firewall applied it, as unsettledState does for the filter. A claim leaves an
-// empty table then, which drops nothing, and the next publication removes it.
+// A removal that the firewall queued is settled once the firewall applied it,
+// as unsettledState does for the filter. A claim leaves an empty table then,
+// which drops nothing, and the next publication removes it.
 //
 // A table that the backend does not remove is settled once the operator removed
 // it by hand, which no publication sees, so the kernel is asked again.
@@ -561,14 +562,39 @@ var (
 	filterHeld  = kernelFilterHeld
 )
 
+// filterQueuedNotConnectedError is errFilterQueued when the rules wait because
+// VPP is not connected.
+type filterQueuedNotConnectedError struct{}
+
+func (filterQueuedNotConnectedError) Error() string {
+	return "VPP is not connected, so the rules take effect when VPP connects"
+}
+
+func (filterQueuedNotConnectedError) Unwrap() error { return errFilterQueued }
+
 var (
-	// errFilterQueued says the firewall has the rules and the kernel does not.
-	// The firewall applies them itself once the restore ends (filterInForce).
-	errFilterQueued = errors.New("a configuration restore holds the firewall, so the rules take effect when it ends")
+	// errFilterQueued says the firewall has the rules and the dataplane does not yet,
+	// because a filter restore is in progress. The firewall applies them when it ends
+	// (filterInForce).
+	errFilterQueued = errors.New("a filter restore is in progress, so the rules take effect when it ends")
+	// errFilterQueuedNotConnected wraps errFilterQueued when VPP is not connected.
+	errFilterQueuedNotConnected error = filterQueuedNotConnectedError{}
 	// errFilterUnseen says this process has no right to look for the table.
 	errFilterUnseen = errors.New("cannot tell whether an earlier ze left the nftables table " + filterTableName +
 		", because reading nftables needs CAP_NET_ADMIN; look with: nft list table inet " + filterTableName)
 )
+
+// queuedFilterError answers the queued error matching the reason the firewall
+// registry gave for ReconcileQueued.
+func queuedFilterError(reason firewall.QueuedReason) error {
+	switch reason {
+	case firewall.QueuedNotConnected:
+		return errFilterQueuedNotConnected
+	case firewall.QueuedRestore, firewall.QueuedNone:
+		return errFilterQueued
+	}
+	return errFilterQueued
+}
 
 // publishFilter hands the desired tables to the firewall component, which owns
 // the kernel. Nil says that the kernel holds them. Tables that the firewall refuses
@@ -582,7 +608,7 @@ var publishFilter = func(tables []firewall.Table) error {
 		return err
 	}
 	if result == firewall.ReconcileQueued {
-		return errFilterQueued
+		return queuedFilterError(firewall.LastQueuedReason())
 	}
 	return nil
 }

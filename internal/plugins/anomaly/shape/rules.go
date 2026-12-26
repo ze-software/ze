@@ -24,9 +24,33 @@ var applyTables = firewall.ApplyTables
 // other firewall owner meanwhile, so retries MUST NOT follow each other at once.
 const retryInterval = 10 * time.Second
 
-// errChangeQueued says that a filter restore owns the firewall, so the change has
-// not reached the kernel.
-var errChangeQueued = errors.New("a firewall filter restore is in progress, and this change waits for its end")
+// changeQueuedNotConnectedError is errChangeQueued when the change waits because
+// VPP is not connected.
+type changeQueuedNotConnectedError struct{}
+
+func (changeQueuedNotConnectedError) Error() string {
+	return "VPP is not connected, and this change waits until VPP connects"
+}
+
+func (changeQueuedNotConnectedError) Unwrap() error { return errChangeQueued }
+
+var (
+	// errChangeQueued says that a filter restore owns the firewall, so the change has
+	// not reached the dataplane yet.
+	errChangeQueued = errors.New("a filter restore is in progress, and this change waits for its end")
+	// errChangeQueuedNotConnected wraps errChangeQueued when VPP is not connected.
+	errChangeQueuedNotConnected error = changeQueuedNotConnectedError{}
+)
+
+func queuedChangeError(reason firewall.QueuedReason) error {
+	switch reason {
+	case firewall.QueuedNotConnected:
+		return errChangeQueuedNotConnected
+	case firewall.QueuedRestore, firewall.QueuedNone:
+		return errChangeQueued
+	}
+	return errChangeQueued
+}
 
 // ruleState is what the kernel said last about the rule of one source.
 type ruleState uint8
@@ -48,7 +72,7 @@ func (r *responder) settle(added *armedRecord) {
 	tables := buildTables(r.stayingSources(), r.cfg)
 	result, err := applyTables(owner, tables)
 	if err == nil && result == firewall.ReconcileQueued {
-		err = errChangeQueued
+		err = queuedChangeError(firewall.LastQueuedReason())
 	}
 	switch {
 	case err == nil:

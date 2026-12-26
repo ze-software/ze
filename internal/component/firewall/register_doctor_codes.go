@@ -60,10 +60,15 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Examples:    []string{exampleShowDoctor, "ze show firewall ruleset", "ze show diagnostic doctor-firewall-contributed-tables"},
 	},
 	{
-		Code:        codeDoctorFirewallLateRefusal,
-		Title:       "Firewall refused tables that it had not confirmed before",
-		Description: "The firewall did not answer when a part of Ze changed its tables, or a filter restore made that change wait. A later firewall change applied those tables again, and the firewall refused them. Ze took them out, so that they do not block the tables of the other parts of Ze. That part has the tables again that the firewall accepted last, or none. The event names the owner, its refused tables and the answer of the firewall. Correct what the answer names in the configuration of that owner, then commit.",
-		Examples:    []string{exampleShowDoctor, "ze show errors", "ze show firewall ruleset", "ze show diagnostic doctor-firewall-late-refusal"},
+		Code:  codeDoctorFirewallLateRefusal,
+		Title: "Firewall refused tables that it had not confirmed before",
+		Description: "The firewall did not answer when a part of Ze changed its tables, a filter restore made that change wait, or a firewall commit was queued while VPP was not connected. " +
+			"A later firewall pass applied those tables again, and the dataplane refused them or gave no answer. " +
+			"Ze took them out so they do not block the rest of the firewall, and restored the last accepted tables of that owner (or none if none were accepted). " +
+			"For a queued configuration commit on VPP, the previous firewall releases the waiting links so operator access is preserved; when no earlier firewall was accepted, the waiting links stay admin down. " +
+			"The finding names the refused tables, the dataplane reason, and any links affected, and stays until the next accepted configuration commit clears it. " +
+			"Correct the configuration and commit before Ze restarts, because the saved configuration still holds the refused rules and Ze does not start with them.",
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show errors", "ze show firewall ruleset", "ze show diagnostic doctor-firewall-late-refusal"},
 	},
 	{
 		Code:        codeDoctorFirewallSetOverlap,

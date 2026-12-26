@@ -19,6 +19,9 @@ const codeDoctorFirewallReapply = "doctor-firewall-reapply"
 const (
 	reapplySubject = "dataplane"
 	reapplyFix     = "correct what the error names, then commit"
+
+	pendingSubject = "dataplane"
+	pendingFix     = "ze show diagnostic " + CodeDoctorFirewallPending
 )
 
 // IsMissingAnswer reports whether err carries a missing answer from the
@@ -66,6 +69,35 @@ type reapplyFailureReport struct {
 	waitingLinks  []string
 	cause         error
 	missingAnswer bool
+}
+
+type pendingFirewallReport struct {
+	backend      string
+	waitingLinks []string
+}
+
+func raisePendingFirewall(p *pendingFirewallReport) {
+	if p == nil {
+		return
+	}
+	msg := "the committed firewall is not in VPP, because VPP is not connected. Ze applies it when VPP connects."
+	if len(p.waitingLinks) > 0 {
+		msg += " These links stay down until then: " + strings.Join(p.waitingLinks, ", ") + "."
+	}
+	msg += " If VPP still runs, it filters with the previous rules."
+	loggerPtr.Load().Warn(msg,
+		"backend", p.backend, "links", strings.Join(p.waitingLinks, ", "),
+		"code", CodeDoctorFirewallPending, "fix", pendingFix)
+	report.RaiseWarningFix(reportSourceFirewall, CodeDoctorFirewallPending, pendingSubject,
+		report.FitMessage(msg), pendingFix)
+}
+
+func clearPendingFirewall() {
+	report.ClearWarning(reportSourceFirewall, CodeDoctorFirewallPending, pendingSubject)
+}
+
+func clearConfigLateRefusal() {
+	report.ClearWarning(reportSourceFirewall, codeDoctorFirewallLateRefusal, ConfigRoot)
 }
 
 var (

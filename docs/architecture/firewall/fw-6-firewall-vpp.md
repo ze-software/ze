@@ -171,11 +171,19 @@ start until that configuration returns.
 This ordering does not load VPP for a kernel-only configuration: the need holds
 only when the backend leaf is `vpp`, and then dependency resolution pulls the
 VPP component even with no `vpp {}` block. A build without `ze_vpp` refuses
-`firewall backend vpp` at validate, commit and boot, naming the tag. Connection
-failure still refuses the VPP firewall apply; no timeout or readiness check is
-relaxed.
+`firewall backend vpp` at validate, commit and boot, naming the tag. A VPP that
+is not connected does not refuse the apply and does not wait under
+`reconcileMu`: `Apply` returns `firewall.ErrBackendNotReady` immediately, Ze
+queues the tables in the registry without changing `LastApplied`, reports
+`doctor-firewall-pending`, and applies them when VPP connects. Any link that has
+no rules yet stays admin down until that apply succeeds. Verify still refuses
+unsupported tables while VPP is not connected, and a firewall that VPP refuses
+at boot still fails the start.
 <!-- source: internal/component/firewall/register.go -- init -->
 <!-- source: internal/component/vpp/register.go -- runVPPEngine -->
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- backend.Apply -->
+<!-- test: internal/plugins/firewall/vpp/link_hold_linux_test.go TestApplyWithoutVPPAnswersAtOnce -->
+<!-- test: internal/component/firewall/not_ready_test.go TestNotReadyBackendQueuesTheTables -->
 
 ## The VPP plugins the firewall loads
 

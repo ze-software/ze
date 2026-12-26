@@ -126,7 +126,14 @@ func replaceContributedTables(proc *process.Process, tables []Table) (*rpc.Firew
 			cause = CauseOf(err) // What err says about the active rules is no longer true.
 			again, againErr := putBackTables(owner)
 			if again == ReconcileQueued {
-				why = "The kernel could hold another set, and Ze applies the owner's previous one when the filter restore in progress ends"
+				switch LastQueuedReason() {
+				case QueuedNotConnected:
+					why = "The dataplane could hold another set; VPP is not connected, and Ze applies the owner's previous one when VPP connects"
+				case QueuedRestore, QueuedNone:
+					why = "The kernel could hold another set, and Ze applies the owner's previous one when the filter restore in progress ends"
+				default:
+					panic("BUG: firewall: unknown QueuedReason")
+				}
 			}
 			if againErr != nil {
 				why = "The owner's previous set stays registered, but Ze could not apply it again, so the kernel may hold another one"
