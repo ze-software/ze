@@ -155,6 +155,13 @@ type ikeEngineState struct {
 	// applyMu (doctor_spd_install.go).
 	spdDiverged map[spdSelector]spdDivergence
 
+	// policyInterfaceRefused is the WAN SPD policy-interface bind refusal the
+	// start or dynamic WAN retry last hit (applyPolicyInterface, retryPolicyInterface),
+	// beside its registered doctor code; nil when the binding succeeded or the
+	// loaded dataplane needs no WAN interface. Read by ipsec-spd-install under applyMu.
+	policyInterfaceRefused     *opererr.Error
+	policyInterfaceRefusalCode string
+
 	// unmatchedRefused is the catch-all the start could not install whole
 	// (installUnmatchedAtStart, unmatchedStartRefusal); nil when the running catch-all is
 	// in force. A reload whose catch-all goes in clears it, and a refused reload leaves it
@@ -402,6 +409,16 @@ func (s *ikeEngineState) applyConfig(cfg *ipsec.IPsecConfig, phase applyPhase) e
 		// names no local-address of its own.
 	}
 
+	// Bind or rebind the dataplane's WAN policy interface before any SPD entry is
+	// written. On reload a bind failure (absent interface, wrong iface backend, or
+	// an interface already holding another SPD) refuses the apply before mutating
+	// running tunnels; at startup it logs at Error and records a doctor finding
+	// without blocking ze start (dynamic_wan.go retries when the interface appears).
+	dp, dpName := dataplane.GetNamed()
+	if err := s.applyPolicyInterface(dp, dpName, cfg, phase); err != nil {
+		return err
+	}
+
 	// RFC 4301 Section 4.4.1 gives the SPD three dispositions, and the operator writes
 	// the two that no negotiation produces. They are reconciled BEFORE the peers: an
 	// entry that discards traffic must be in force before the tunnels that traffic
@@ -628,6 +645,107 @@ func (s *ikeEngineState) applyConfig(cfg *ipsec.IPsecConfig, phase applyPhase) e
 
 	s.log.Info("ike engine configured", "peers", len(cfg.Peers))
 	return nil
+}
+
+// applyPolicyInterface hands cfg.Interface to the active dataplane so a backend
+// with a per-interface SPD binds its SPD to the configured WAN interface (and
+// unbinds any previous interface on reload). A node-wide backend ignores the call
+// and returns nil.
+//
+// On reload, any refusal returns an error so the commit rolls back cleanly. At
+// startup, the refusal is logged at Error and recorded for the ipsec-spd-install
+// doctor check so `ze start` never exits over an absent or pre-bound WAN
+// interface; followAddress retries the bind on interface events.
+// The caller holds applyMu.
+func (s *ikeEngineState) applyPolicyInterface(dp dataplane.Dataplane, dpName string, cfg *ipsec.IPsecConfig, phase applyPhase) error {
+	if dp == nil {
+		return nil
+	}
+	if dp.RequiresPolicyInterface() {
+		if cfg.Interface == "" {
+			if !isEmptyIPsecConfig(cfg) {
+				err := verifyPolicyInterfaceNamed(dpName, cfg)
+				if phase == applyReload {
+					return err
+				}
+				refusal, code := policyInterfaceRefusal(cfg.Interface, err)
+				s.logPolicyInterfaceRefusal(refusal, code)
+				s.policyInterfaceRefused = refusal
+				s.policyInterfaceRefusalCode = code
+				return nil
+			}
+		}
+	}
+	if err := dp.SetPolicyInterface(cfg.Interface); err != nil {
+		if phase == applyReload {
+			return err
+		}
+		refusal, code := policyInterfaceRefusal(cfg.Interface, err)
+		s.logPolicyInterfaceRefusal(refusal, code)
+		s.policyInterfaceRefused = refusal
+		s.policyInterfaceRefusalCode = code
+		return nil
+	}
+	s.policyInterfaceRefused = nil
+	s.policyInterfaceRefusalCode = ""
+	return nil
+}
+
+// retryPolicyInterface retries a WAN SPD bind (or refreshes WAN IKE bypass
+// entries after an address change) from the dynamic WAN worker. Logs only when
+// the refusal changes so unrelated interface events stay quiet.
+// The caller holds applyMu.
+func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName string) {
+	if dp == nil {
+		return
+	}
+	if !dp.RequiresPolicyInterface() {
+		return
+	}
+	if ifaceName == "" {
+		return
+	}
+	if err := dp.SetPolicyInterface(ifaceName); err != nil {
+		refusal, code := policyInterfaceRefusal(ifaceName, err)
+		changed := s.policyInterfaceRefused == nil || s.policyInterfaceRefused.Error() != refusal.Error()
+		s.policyInterfaceRefused = refusal
+		s.policyInterfaceRefusalCode = code
+		if changed {
+			s.logPolicyInterfaceRefusal(refusal, code)
+		}
+		return
+	}
+	if s.policyInterfaceRefused != nil {
+		s.log.Info("ike: IPsec WAN policy interface bound", "interface", ifaceName)
+		s.policyInterfaceRefused = nil
+		s.policyInterfaceRefusalCode = ""
+	}
+}
+
+func (s *ikeEngineState) logPolicyInterfaceRefusal(refusal *opererr.Error, code string) {
+	if code == codeDoctorIPsecSPDInterfaceConflict {
+		s.log.LogAttrs(context.Background(), slog.LevelError, "ike: "+refusal.Problem(),
+			refusal.LogAttrs(slog.String("code", codeDoctorIPsecSPDInterfaceConflict))...)
+		return
+	}
+	s.log.LogAttrs(context.Background(), slog.LevelError, "ike: "+refusal.Problem(),
+		refusal.LogAttrs(slog.String("code", codeDoctorIPsecSPDInterfaceUnresolvable))...)
+}
+
+func policyInterfaceRefusal(ifaceName string, err error) (*opererr.Error, string) {
+	code := codeDoctorIPsecSPDInterfaceUnresolvable
+	if errors.Is(err, dataplane.ErrPolicyInterfaceSPDConflict) {
+		code = codeDoctorIPsecSPDInterfaceConflict
+	}
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+		return opErr, code
+	}
+	return opererr.Wrap(
+		err,
+		"cannot bind IPsec SPD to interface "+ifaceName,
+		"without a bound WAN policy interface Ze cannot enforce its Child SA or operator SPD entries",
+		"show interface",
+	), code
 }
 
 // assertUnmatched installs the SPD catch-all `unmatched` names, on every apply, and

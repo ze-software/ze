@@ -48,7 +48,9 @@ func (f *fakeDP) failRemovals(saErr, policyErr error) {
 	f.removePolErr = policyErr
 }
 
-func (f *fakeDP) RequiresForwardPolicy() bool { return false }
+func (f *fakeDP) RequiresForwardPolicy() bool     { return false }
+func (f *fakeDP) RequiresPolicyInterface() bool   { return false }
+func (f *fakeDP) SetPolicyInterface(string) error { return nil }
 
 func (f *fakeDP) InstallSA(p dataplane.SAParams) error {
 	f.mu.Lock()

@@ -14,4 +14,5 @@ func init() {
 	if err := Register("vpp", newVPPBackend); err != nil {
 		panic("BUG: dataplane vpp backend already registered")
 	}
+	MarkPolicyInterfaceRequired("vpp")
 }

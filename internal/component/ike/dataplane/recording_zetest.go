@@ -111,6 +111,12 @@ func recordedPrefix(prefix *net.IPNet) string {
 // RequiresForwardPolicy selects the generic in/out model; this fixture forwards no packets.
 func (d *recordingDataplane) RequiresForwardPolicy() bool { return false }
 
+// RequiresPolicyInterface is false: this in-memory recording fixture requires no WAN bind.
+func (d *recordingDataplane) RequiresPolicyInterface() bool { return false }
+
+// SetPolicyInterface is a documented no-op on the in-memory recording fixture.
+func (d *recordingDataplane) SetPolicyInterface(string) error { return nil }
+
 func (d *recordingDataplane) InstallSA(SAParams) error             { return nil }
 func (d *recordingDataplane) RemoveSA(uint32, net.IP, uint8) error { return nil }
 func (d *recordingDataplane) Close() error                         { return nil }

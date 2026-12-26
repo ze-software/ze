@@ -22,7 +22,9 @@ type mockDataplane struct {
 	removedPols int
 }
 
-func (m *mockDataplane) RequiresForwardPolicy() bool { return false }
+func (m *mockDataplane) RequiresForwardPolicy() bool     { return false }
+func (m *mockDataplane) RequiresPolicyInterface() bool   { return false }
+func (m *mockDataplane) SetPolicyInterface(string) error { return nil }
 
 func (m *mockDataplane) InstallSA(p SAParams) error {
 	m.installed = append(m.installed, p)

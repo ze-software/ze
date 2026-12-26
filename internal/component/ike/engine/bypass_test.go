@@ -58,7 +58,9 @@ type removedPolicy struct {
 	dir      dataplane.SADir
 }
 
-func (d *bypassDP) RequiresForwardPolicy() bool { return false }
+func (d *bypassDP) RequiresForwardPolicy() bool     { return false }
+func (d *bypassDP) RequiresPolicyInterface() bool   { return false }
+func (d *bypassDP) SetPolicyInterface(string) error { return nil }
 
 func (d *bypassDP) InstallSA(_ dataplane.SAParams) error          { return nil }
 func (d *bypassDP) ListSAs(_ uint32) ([]dataplane.SAInfo, error)  { return nil, nil }

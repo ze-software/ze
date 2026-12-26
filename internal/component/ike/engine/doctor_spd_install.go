@@ -28,6 +28,8 @@ var spdInstallCheckDecl = rpc.DoctorCheckDecl{
 	Phase: rpc.DoctorPhaseRuntime,
 	Order: 746,
 	Codes: []string{
+		codeDoctorIPsecSPDInterfaceUnresolvable,
+		codeDoctorIPsecSPDInterfaceConflict,
 		codeDoctorIPsecSPDCatchAllMissing,
 		codeDoctorIPsecSPDExemptionMissing,
 		codeDoctorIPsecSPDInstallRefused,
@@ -83,7 +85,19 @@ func (s *ikeEngineState) recordSPDReconcile(outcome spdReconcile) {
 func answerSPDInstall(s *ikeEngineState) []rpc.DoctorCheckDiagnostic {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
-	out := make([]rpc.DoctorCheckDiagnostic, 0, 1+len(s.interfaceCatchAllRefused)+len(s.spdRefused)+len(s.spdDiverged))
+	out := make([]rpc.DoctorCheckDiagnostic, 0, 2+len(s.interfaceCatchAllRefused)+len(s.spdRefused)+len(s.spdDiverged))
+	if s.policyInterfaceRefused != nil {
+		code := s.policyInterfaceRefusalCode
+		if code == "" {
+			code = codeDoctorIPsecSPDInterfaceUnresolvable
+		}
+		out = append(out, rpc.DoctorCheckDiagnostic{
+			Code:     code,
+			Severity: severityError,
+			Message:  spdRefusalMessage(s.policyInterfaceRefused),
+			Fix:      s.policyInterfaceRefused.Fix(),
+		})
+	}
 	missing := make([]*opererr.Error, 0, 1+len(s.interfaceCatchAllRefused))
 	if s.unmatchedRefused != nil {
 		missing = append(missing, s.unmatchedRefused)

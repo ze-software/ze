@@ -51,7 +51,9 @@ func spdKeyOf(p dataplane.SPParams) spdKey {
 	return key
 }
 
-func (d *spdDP) RequiresForwardPolicy() bool { return false }
+func (d *spdDP) RequiresForwardPolicy() bool     { return false }
+func (d *spdDP) RequiresPolicyInterface() bool   { return false }
+func (d *spdDP) SetPolicyInterface(string) error { return nil }
 
 func (d *spdDP) InstallSA(p dataplane.SAParams) error {
 	d.states[p.SPI] = true

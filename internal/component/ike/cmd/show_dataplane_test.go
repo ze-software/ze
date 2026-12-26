@@ -64,7 +64,9 @@ type fakeDataplane struct {
 	onSAD    func()
 }
 
-func (f *fakeDataplane) RequiresForwardPolicy() bool { return false }
+func (f *fakeDataplane) RequiresForwardPolicy() bool     { return false }
+func (f *fakeDataplane) RequiresPolicyInterface() bool   { return false }
+func (f *fakeDataplane) SetPolicyInterface(string) error { return nil }
 
 func (f *fakeDataplane) InstallSA(dataplane.SAParams) error          { return nil }
 func (f *fakeDataplane) RemoveSA(uint32, net.IP, uint8) error        { return nil }

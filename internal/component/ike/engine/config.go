@@ -199,6 +199,17 @@ func validateIPsecSections(sections []sdk.ConfigSection) error {
 	if err != nil {
 		return err
 	}
+	// Offline validation (`ze config validate`, where no dataplane is loaded yet)
+	// queries the backend registry metadata for the selected dataplane so it
+	// enforces the same `vpn ipsec interface` requirement as verifyIPsecCommit.
+	if dataplane.Get() == nil {
+		name := ikeDataplaneName()
+		if dataplane.BackendRequiresPolicyInterface(name) {
+			if err := verifyPolicyInterfaceNamed(name, cfg); err != nil {
+				return err
+			}
+		}
+	}
 	candidate, err := candidatePKI(sections)
 	if err != nil {
 		return err

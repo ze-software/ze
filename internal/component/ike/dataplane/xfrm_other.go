@@ -19,6 +19,13 @@ func newXFRMBackend() (Dataplane, error) {
 // RequiresForwardPolicy preserves XFRM's policy model; installation remains unsupported.
 func (b *xfrmBackend) RequiresForwardPolicy() bool { return true }
 
+// RequiresPolicyInterface is false: XFRM uses a node-wide SPD model.
+func (b *xfrmBackend) RequiresPolicyInterface() bool { return false }
+
+// SetPolicyInterface is a documented no-op on the XFRM stub: XFRM uses a
+// node-wide SPD model with no per-interface SPD bind.
+func (b *xfrmBackend) SetPolicyInterface(_ string) error { return nil }
+
 // GathersForwardFragments has no kernel to ask on this platform, so it answers that it
 // cannot tell rather than that the kernel does not gather.
 func (b *xfrmBackend) GathersForwardFragments() (bool, error) {

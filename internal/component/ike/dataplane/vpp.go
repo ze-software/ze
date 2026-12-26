@@ -22,6 +22,7 @@ import (
 	"go.fd.io/govpp/binapi/ipsec_types"
 	"go.fd.io/govpp/binapi/tunnel_types"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 )
 
@@ -74,12 +75,36 @@ type vppBackend struct {
 	// took, and the other one belongs to a policy this backend must remove itself.
 	spdEntries []ipsec_types.IpsecSpdEntryV2
 
+	// resolveVPPIndex turns a logical interface name into its VPP sw_if_index.
+	// Nil falls back to iface.ResolveVPPIndex; tests inject a deterministic resolver.
+	resolveVPPIndex func(name string) (uint32, error)
+
+	// resolveInterfaceAddrs returns the non-unspecified, non-link-local IP
+	// addresses on the named logical WAN interface so WAN SPD binding installs
+	// explicit IKE UDP 500/4500 bypass entries (RFC 4301 Section 5.2). Nil falls
+	// back to vppResolveInterfaceAddrs.
+	resolveInterfaceAddrs func(name string) ([]netip.Addr, error)
+
+	// policyIface is the logical WAN interface name configured via SetPolicyInterface,
+	// and policySwIfIndex is the VPP sw_if_index Ze's SPD is currently bound to for
+	// that leaf (0 when unbound). Tracked separately from spdBound so a leaf change
+	// from <a> to <b> binds <b> and unbinds <a> in the same apply.
+	policyIface     string
+	policySwIfIndex uint32
+
+	// wanIKEAddrs are the WAN interface local IKE endpoints whose UDP 500/4500
+	// BYPASS entries were installed at WAN SPD bind, independent of any PROTECT
+	// entry. Tracked apart from protectLocal so removing the last PROTECT entry
+	// keeps the WAN interface's IKE bypass entries in place while the SPD remains
+	// bound, and changing WAN addresses or unbinding releases WAN-only endpoints.
+	wanIKEAddrs map[netip.Addr]bool
+
 	// ikeBypass holds the IKE BYPASS entries this backend added and has not removed,
 	// by the local IKE endpoint they exempt, and protectLocal names that endpoint for
 	// each PROTECT entry in spdEntries. The entries are this backend's own, asked for
 	// by no caller, so they are kept apart from spdEntries, which recordedEntry matches
 	// a caller's selector against. An endpoint's entries stay while any PROTECT entry
-	// names it. See ensureIKEBypass (vpp_policy.go).
+	// or bound WAN interface names it. See ensureIKEBypass (vpp_policy.go).
 	ikeBypass    map[netip.Addr][]ipsec_types.IpsecSpdEntryV2
 	protectLocal map[ipsec_types.IpsecSpdEntryV2]netip.Addr
 }
@@ -93,7 +118,12 @@ func newVPPBackend() (Dataplane, error) {
 	if err != nil {
 		return nil, fmt.Errorf("vpp dataplane: channel: %w", err)
 	}
-	return &vppBackend{conn: conn, ch: ch}, nil
+	return &vppBackend{
+		conn:                  conn,
+		ch:                    ch,
+		resolveVPPIndex:       iface.ResolveVPPIndex,
+		resolveInterfaceAddrs: vppResolveInterfaceAddrs,
+	}, nil
 }
 
 // saIdentity names one SA the way RFC 4301 Section 4.1 does: "uniquely identified by
@@ -321,6 +351,10 @@ func vppSAEndpoints(p SAParams) error {
 // It has no separate local-delivery and transit policy directions.
 func (b *vppBackend) RequiresForwardPolicy() bool { return false }
 
+// RequiresPolicyInterface is true because VPP has no node-wide SPD: Ze binds its
+// one VPP SPD to the WAN interface named by `vpn ipsec interface`.
+func (b *vppBackend) RequiresPolicyInterface() bool { return true }
+
 func (b *vppBackend) InstallSA(p SAParams) error {
 	if err := vppUnsupportedSA(p); err != nil {
 		return err
@@ -465,7 +499,7 @@ func (b *vppBackend) InstallSA(p SAParams) error {
 // produces, so no rekey reaches this backend. Recorded in the Known Limitations of
 // plan/spec-fixit-vpp-ipsec-inoperable.md, in
 // plan/journal/false-synchronization-claim.md, and as AC-5 of
-// plan/spec-ipsec-vpp-policy-interface.md.
+// plan/post-release/features/spec-ipsec-vpp-policy-interface.md.
 func (b *vppBackend) RemoveSA(spi uint32, dst net.IP, proto uint8) error {
 	identity, err := saIdentityOf(spi, dst, proto)
 	if err != nil {
@@ -553,6 +587,10 @@ func (b *vppBackend) removeInstalled() error {
 	for swIfIndex := range b.spdBound {
 		if err := b.unbindSPD(swIfIndex); err != nil {
 			errs = append(errs, err)
+			continue
+		}
+		if b.policySwIfIndex == swIfIndex {
+			b.policySwIfIndex = 0
 		}
 	}
 	var kept []ipsec_types.IpsecSpdEntryV2
@@ -570,7 +608,12 @@ func (b *vppBackend) removeInstalled() error {
 	for local, entries := range b.ikeBypass {
 		if err := b.releaseIKEBypass(local, slices.Clone(entries)); err != nil {
 			errs = append(errs, fmt.Errorf("vpp: close: %w", err))
+			continue
 		}
+		delete(b.wanIKEAddrs, local)
+	}
+	if len(b.wanIKEAddrs) == 0 {
+		b.wanIKEAddrs = nil
 	}
 	if b.spdID != 0 {
 		if err := b.deleteSPD(); err != nil {

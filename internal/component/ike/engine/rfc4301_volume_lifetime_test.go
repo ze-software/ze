@@ -50,7 +50,9 @@ type volumeSampleDP struct {
 	lastIfID  atomic.Uint32
 }
 
-func (d *volumeSampleDP) RequiresForwardPolicy() bool { return false }
+func (d *volumeSampleDP) RequiresForwardPolicy() bool     { return false }
+func (d *volumeSampleDP) RequiresPolicyInterface() bool   { return false }
+func (d *volumeSampleDP) SetPolicyInterface(string) error { return nil }
 
 func (d *volumeSampleDP) InstallSA(p dataplane.SAParams) error {
 	d.mu.Lock()

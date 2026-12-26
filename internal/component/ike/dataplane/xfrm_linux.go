@@ -607,6 +607,14 @@ func (b *xfrmBackend) SACountersSupported() error { return nil }
 // A tunnel packet for a protected host reaches XFRM_POLICY_FWD, not XFRM_POLICY_IN.
 func (b *xfrmBackend) RequiresForwardPolicy() bool { return true }
 
+// RequiresPolicyInterface is false: Linux XFRM holds a node-wide SPD, so policies
+// do not need a single WAN interface binding.
+func (b *xfrmBackend) RequiresPolicyInterface() bool { return false }
+
+// SetPolicyInterface is a documented no-op on Linux XFRM: the kernel SPD is
+// node-wide and IKE policies keep SPParams.IfIndex 0.
+func (b *xfrmBackend) SetPolicyInterface(_ string) error { return nil }
+
 // InboundStateSelectorSupported declares Linux's immutable x->sel check before
 // SPD lookup (__xfrm_policy_check, RFC 4301 Section 5.2).
 func (b *xfrmBackend) InboundStateSelectorSupported() bool { return true }

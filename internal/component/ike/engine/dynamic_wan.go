@@ -342,6 +342,7 @@ func (s *ikeEngineState) followAddress() {
 		return
 	}
 	if s.applied.Interface != "" {
+		s.retryPolicyInterface(dataplane.Get(), s.applied.Interface)
 		ifIP, err := s.readInterfaceAddr()
 		switch {
 		case err != nil:

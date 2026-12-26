@@ -47,7 +47,9 @@ type mockDP struct {
 	removed  []uint32
 }
 
-func (m *mockDP) RequiresForwardPolicy() bool { return false }
+func (m *mockDP) RequiresForwardPolicy() bool     { return false }
+func (m *mockDP) RequiresPolicyInterface() bool   { return false }
+func (m *mockDP) SetPolicyInterface(string) error { return nil }
 
 func (m *mockDP) InstallSA(p dataplane.SAParams) error {
 	m.sas = append(m.sas, p)

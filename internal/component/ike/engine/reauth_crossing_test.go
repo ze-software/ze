@@ -45,7 +45,9 @@ func selectorKey(source, target *net.IPNet) string {
 	return source.String() + ">" + target.String()
 }
 
-func (d *crossingDP) RequiresForwardPolicy() bool { return false }
+func (d *crossingDP) RequiresForwardPolicy() bool     { return false }
+func (d *crossingDP) RequiresPolicyInterface() bool   { return false }
+func (d *crossingDP) SetPolicyInterface(string) error { return nil }
 
 func (d *crossingDP) InstallSA(p dataplane.SAParams) error {
 	d.mu.Lock()

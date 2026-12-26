@@ -21,6 +21,8 @@ const (
 	codeDoctorIPsecRedistributionSource     = "doctor-ipsec-redistribution-source"
 	codeDoctorIPsecChildInstallRefused      = "doctor-ipsec-child-install-refused"
 	codeDoctorIPsecSPDInstallRefused        = "doctor-ipsec-spd-install-refused"
+	codeDoctorIPsecSPDInterfaceUnresolvable = "doctor-ipsec-spd-interface-unresolvable"
+	codeDoctorIPsecSPDInterfaceConflict     = "doctor-ipsec-spd-interface-conflict"
 	codeDoctorIPsecSPDCatchAllMissing       = "doctor-ipsec-spd-catch-all-missing"
 	codeDoctorIPsecSPDExemptionMissing      = "doctor-ipsec-spd-exemption-missing"
 	codeDoctorIPsecSourceGuardMissing       = "doctor-ipsec-source-guard-missing"
@@ -223,6 +225,28 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"dataplane refuses is refused itself and keeps the running entries. The doctor finding names " +
 			"the entry, the dataplane's answer and the command that retries.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-spd-install-refused"},
+	},
+	{
+		Code:  codeDoctorIPsecSPDInterfaceUnresolvable,
+		Title: "IPsec WAN policy interface is unset or cannot be resolved on the active dataplane",
+		Description: "The active IPsec dataplane requires a configured WAN interface (`vpn ipsec interface`) " +
+			"to bind its security policy database, and either no interface is configured or the named " +
+			"interface does not resolve on that dataplane (absent device or mismatched interface backend). " +
+			"Until the interface resolves and Ze binds its SPD, no Child SA policy or operator SPD entry " +
+			"takes effect. Run `show interface` to find a valid interface name, then configure " +
+			"`set vpn ipsec interface <name>`.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-spd-interface-unresolvable"},
+	},
+	{
+		Code:  codeDoctorIPsecSPDInterfaceConflict,
+		Title: "IPsec WAN policy interface already holds another SPD",
+		Description: "The active IPsec dataplane refused to bind Ze's SPD to the interface named by " +
+			"`vpn ipsec interface` because that interface already carries another SPD (VPP allows at most " +
+			"one SPD per interface). Until the conflicting binding is removed or another WAN interface is " +
+			"configured, Ze cannot enforce its Child SA or operator SPD entries there. Inspect the existing " +
+			"SPD bindings with `vppctl show ipsec spd` or choose another WAN interface with " +
+			"`set vpn ipsec interface <name>`.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-spd-interface-conflict"},
 	},
 	{
 		Code:  codeDoctorIPsecSPDCatchAllMissing,

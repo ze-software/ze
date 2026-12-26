@@ -29,16 +29,22 @@ func verifyIPsecCommit(state *ikeEngineState, staging *ikeConfigStaging, section
 	if err != nil {
 		return fmt.Errorf("ike config: %w", err)
 	}
+	dp, dpName := dataplane.GetNamed()
+	// A dataplane that binds its SPD to a single WAN interface (instead of holding a
+	// node-wide SPD) requires `vpn ipsec interface` to be set before commit; a leaf
+	// naming a late WAN that does not exist on the host yet is accepted here.
+	if err := verifyPolicyInterface(dp, dpName, cfg); err != nil {
+		return err
+	}
 	// A discard catch-all the loaded dataplane cannot hold is refused here, at
 	// commit, rather than failing the apply (verifyUnmatchedEnforceable, unmatched.go).
-	if err := verifyUnmatchedEnforceable(dataplane.Get(), cfg.Unmatched); err != nil {
+	if err := verifyUnmatchedEnforceable(dp, cfg.Unmatched); err != nil {
 		return fmt.Errorf("ike config: %w", err)
 	}
 	// A df-bit, dscp-map or icmp-error-check the loaded dataplane cannot apply is
 	// refused here too, at commit, rather than at install once IKE has negotiated
 	// the Child SA (verifyPeerSAOptions, sa_options.go). Its refusal is already an
 	// operator error naming the peer and the fix, so it passes through unwrapped.
-	dp, dpName := dataplane.GetNamed()
 	if err := verifyPeerSAOptions(dp, dpName, cfg); err != nil {
 		return err
 	}
@@ -72,6 +78,76 @@ func verifyIPsecCommit(state *ikeEngineState, staging *ikeConfigStaging, section
 	}
 	staging.stage(cfg)
 	return nil
+}
+
+// verifyPolicyInterface refuses a commit that leaves `vpn ipsec interface` unset
+// when the loaded dataplane requires a WAN policy interface to bind its SPD
+// (dataplane.Dataplane.RequiresPolicyInterface). A leaf naming an interface the
+// host does not carry yet is accepted here so a late WAN can bind when it appears.
+func verifyPolicyInterface(dp dataplane.Dataplane, dpName string, cfg *ipsec.IPsecConfig) error {
+	// refuse-by-default: guards applyPolicyInterface -- with no dataplane loaded
+	// here there is no live backend to query; offline validation checks the
+	// registered backend metadata in validateIPsecSections.
+	if dp == nil {
+		return nil
+	}
+	if !dp.RequiresPolicyInterface() {
+		return nil
+	}
+	return verifyPolicyInterfaceNamed(dpName, cfg)
+}
+
+// verifyPolicyInterfaceNamed builds the operator refusal when the named backend
+// requires `vpn ipsec interface` and cfg configures an active IPsec block without
+// setting the leaf. Deleting `vpn ipsec` completely (ipsec.EmptyConfig) is allowed.
+func verifyPolicyInterfaceNamed(dpName string, cfg *ipsec.IPsecConfig) error {
+	if isEmptyIPsecConfig(cfg) {
+		return nil
+	}
+	if cfg.Interface != "" {
+		return nil
+	}
+	return opererr.New(
+		"ipsec: the "+strconv.Quote(dpName)+" dataplane backend requires `vpn ipsec interface` to be set",
+		"the "+strconv.Quote(dpName)+" dataplane has no node-wide SPD and binds its security policy database to the WAN interface named by `vpn ipsec interface`",
+		"set vpn ipsec interface <name>",
+	)
+}
+
+// isEmptyIPsecConfig reports whether cfg is the empty configuration produced when
+// no `vpn ipsec` block exists (ipsec.EmptyConfig).
+func isEmptyIPsecConfig(cfg *ipsec.IPsecConfig) bool {
+	if cfg == nil {
+		return true
+	}
+	if cfg.Interface != "" {
+		return false
+	}
+	if len(cfg.Peers) > 0 {
+		return false
+	}
+	if len(cfg.Policies) > 0 {
+		return false
+	}
+	if len(cfg.IKEGroups) > 0 {
+		return false
+	}
+	if len(cfg.ESPGroups) > 0 {
+		return false
+	}
+	if cfg.RemoteAccess != nil {
+		return false
+	}
+	if cfg.CookieThreshold != 0 {
+		return false
+	}
+	if cfg.Unmatched != dataplane.SPActionBypass {
+		return false
+	}
+	if cfg.UnmatchedByDefault {
+		return false
+	}
+	return cfg.ApplicationOverride == ipsec.ApplicationOverrideAllow
 }
 
 // verifyVolumeLifetimes refuses any esp-group that configures non-zero life-bytes or

@@ -38,6 +38,16 @@ var (
 	// recognize it: the engine's refusal names the mount as the fix, so the error
 	// states the fact alone.
 	ErrNoCgroup2 = errors.New("no cgroup2 file system is mounted")
+
+	// ErrPolicyInterfaceUnresolvable is SetPolicyInterface's sentinel when a backend
+	// that binds its SPD to one WAN interface cannot resolve the configured interface
+	// name (absent device, mismatched iface backend such as kernel, or invalid index).
+	ErrPolicyInterfaceUnresolvable = errors.New("dataplane: policy interface cannot be resolved")
+
+	// ErrPolicyInterfaceSPDConflict is SetPolicyInterface's sentinel when the
+	// forwarding plane refuses to bind Ze's SPD because the named WAN interface
+	// already holds another SPD.
+	ErrPolicyInterfaceSPDConflict = errors.New("dataplane: policy interface already holds another SPD")
 )
 
 // SAIdentity is the destination-qualified SAD key, including the XFRM interface.
@@ -541,13 +551,15 @@ type SPParams struct {
 	// ifindex (buildIPsecPolicies) to the VPP backend, which reads it as a sw_if_index
 	// and names a different interface.
 	//
-	// Three refusals keep that inert today, and NONE of them is about the index.
+	// Four refusals keep that inert today, and NONE of them is about the index.
 	// buildIPsecPolicies emits SADirOut, SADirIn and SADirFwd. spdEntry (vpp_policy.go)
 	// refuses the SADirFwd one on its direction, before the mode is read. vppProtectMode
 	// (vpp_policy.go) refuses the other two for their transport mode. vppUnsupportedSA
-	// (vpp.go) refuses the SA all three protect with for its unset Dir. Widening any one
-	// of them makes the mismatch reachable, and supplying a VPP interface is what
-	// plan/spec-ipsec-vpp-policy-interface.md is for.
+	// (vpp.go) refuses the SA all three protect with for its unset Dir. Even after
+	// vppProtectMode, buildIPsecPolicies leaves SAID at 0 while SPActionProtect is the
+	// zero value of SPParams.Action, so spdEntry also refuses every OSPF policy on
+	// SAID 0. Widening those checks makes the mismatch reachable, and supplying a VPP
+	// interface is what plan/post-release/features/spec-ipsec-vpp-policy-interface.md is for.
 	//
 	// RFC 4552 §6 interface-based selectors: a non-zero value scopes the policy to a
 	// single interface so a plain non-IPsec OSPFv3 interface on the same node keeps
@@ -885,6 +897,18 @@ type Dataplane interface {
 	// RequiresForwardPolicy declares whether tunnel-mode reception needs a separate
 	// SADirFwd PROTECT policy. Without it, SADirIn MUST cover local and transit traffic.
 	RequiresForwardPolicy() bool
+	// RequiresPolicyInterface declares whether this backend binds its security policy
+	// database to one configured WAN interface (`vpn ipsec interface`) instead of
+	// holding a node-wide SPD. A backend answering true refuses commits that omit
+	// `vpn ipsec interface` and binds its SPD when SetPolicyInterface is called.
+	RequiresPolicyInterface() bool
+	// SetPolicyInterface hands the backend the logical WAN interface name from
+	// `vpn ipsec interface` (empty when cleared). A node-wide backend (such as Linux
+	// XFRM) ignores it as a documented no-op and returns nil. A per-interface-SPD
+	// backend (such as VPP) resolves the name in its own forwarding plane, binds its
+	// SPD there, unbinds any previously bound WAN interface, and ensures IKE UDP
+	// 500/4500 bypass entries exist for the WAN interface's local addresses.
+	SetPolicyInterface(name string) error
 	InstallSA(p SAParams) error
 	RemoveSA(spi uint32, dst net.IP, proto uint8) error
 	InstallPolicy(p SPParams) error
@@ -914,13 +938,33 @@ type Dataplane interface {
 }
 
 var (
-	mu       sync.Mutex
-	backends = make(map[string]func() (Dataplane, error))
-	active   Dataplane
+	mu                      sync.Mutex
+	backends                = make(map[string]func() (Dataplane, error))
+	policyInterfaceBackends = make(map[string]bool)
+	active                  Dataplane
 	// activeName is the name active was registered and loaded under, so a message
 	// about the backend names it as the operator and Register spell it.
 	activeName string
 )
+
+// MarkPolicyInterfaceRequired records that the registered backend named name
+// requires a configured `vpn ipsec interface` to bind its SPD. Offline config
+// validation queries BackendRequiresPolicyInterface when no dataplane is loaded
+// yet so it enforces the same rule as a live daemon without naming any backend
+// in the engine.
+func MarkPolicyInterfaceRequired(name string) {
+	mu.Lock()
+	defer mu.Unlock()
+	policyInterfaceBackends[name] = true
+}
+
+// BackendRequiresPolicyInterface reports whether the backend registered under
+// name requires a configured `vpn ipsec interface`.
+func BackendRequiresPolicyInterface(name string) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return policyInterfaceBackends[name]
+}
 
 // Register registers a dataplane backend factory by name.
 func Register(name string, factory func() (Dataplane, error)) error {
