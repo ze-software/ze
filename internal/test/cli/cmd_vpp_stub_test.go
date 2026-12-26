@@ -13,9 +13,14 @@ import (
 	"strings"
 	"testing"
 
+	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/ethernet_types"
 	"go.fd.io/govpp/binapi/fib_types"
+	interfaces "go.fd.io/govpp/binapi/interface"
+	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
+	"go.fd.io/govpp/binapi/memclnt"
 )
 
 func TestVPPStubNegotiatesRegisteredMessagesOverTheRealFrameProtocol(t *testing.T) {
@@ -222,5 +227,155 @@ func TestVPPStubDecodesMultipathIPRouteV2(t *testing.T) {
 	}
 	if truncatedPaths[0]["next_hop"] != "192.0.2.1" {
 		t.Fatalf("truncated paths[0].next_hop = %v, want 192.0.2.1", truncatedPaths[0]["next_hop"])
+	}
+}
+
+// VALIDATES: spec-vpp-loopback-mac AC-7 -- VPP stub sw_interface_set_mac_address updates details.L2Address verbatim, logs sw_if_index and mac_address, returns INVALID_SW_IF_INDEX for unknown indices without mutating other interfaces, and rejects truncated bodies.
+// PREVENTS: sw_interface_set_mac_address falling through to errVPPStubUnhandled and leaving sw_interface_dump stale during MAC override and restore functional tests.
+func TestVPPStubSetMACAddress(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "stub.jsonl")
+	state, err := newVPPStubState(logPath, false)
+	if err != nil {
+		t.Fatalf("new stub state: %v", err)
+	}
+	t.Cleanup(func() { state.log.Close() }) //nolint:errcheck // test owns the log
+
+	swIdx1 := vppStubNativeCreate(t, state)
+	swIdx2 := vppStubNativeCreate(t, state)
+	wantSecondDefault := ethernet_types.MacAddress{0xde, 0xad, 0x00, 0x00, 0x00, byte(swIdx2 - 1)}
+
+	dumpMACs := func() map[interface_types.InterfaceIndex]ethernet_types.MacAddress {
+		t.Helper()
+		frames, dumpErr := vppStubNativeExchange(t, state,
+			vppStubNativeRequest{message: &interfaces.SwInterfaceDump{SwIfIndex: ^interface_types.InterfaceIndex(0)}, context: 100},
+			vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 101},
+		)
+		if dumpErr != nil {
+			t.Fatalf("sw_interface_dump: %v", dumpErr)
+		}
+		got := make(map[interface_types.InterfaceIndex]ethernet_types.MacAddress)
+		for _, frame := range frames {
+			if frame.name != "sw_interface_details" {
+				continue
+			}
+			var details interfaces.SwInterfaceDetails
+			if unmarshalErr := details.Unmarshal(frame.body); unmarshalErr != nil {
+				t.Fatalf("unmarshal sw_interface_details: %v", unmarshalErr)
+			}
+			got[details.SwIfIndex] = details.L2Address
+		}
+		return got
+	}
+
+	// (a) Valid update on existing loopback is visible in sw_interface_dump and logged.
+	updatedMAC := ethernet_types.MacAddress{0x02, 0xaa, 0xbb, 0xcc, 0xdd, 0xee}
+	frames, err := vppStubNativeExchange(t, state, vppStubNativeRequest{
+		message: &interfaces.SwInterfaceSetMacAddress{SwIfIndex: swIdx1, MacAddress: updatedMAC},
+		context: 1,
+	})
+	if err != nil {
+		t.Fatalf("sw_interface_set_mac_address valid: %v", err)
+	}
+	if len(frames) != 1 || frames[0].name != "sw_interface_set_mac_address_reply" {
+		t.Fatalf("valid set mac frames = %+v, want [sw_interface_set_mac_address_reply]", frames)
+	}
+	var setReply interfaces.SwInterfaceSetMacAddressReply
+	if err := setReply.Unmarshal(frames[0].body); err != nil {
+		t.Fatalf("unmarshal set mac reply: %v", err)
+	}
+	if setReply.Retval != 0 {
+		t.Fatalf("valid set mac retval = %d, want 0", setReply.Retval)
+	}
+	macs := dumpMACs()
+	if macs[swIdx1] != updatedMAC {
+		t.Fatalf("sw_if_index %d L2Address = %v, want %v", swIdx1, macs[swIdx1], updatedMAC)
+	}
+	if macs[swIdx2] != wantSecondDefault {
+		t.Fatalf("sw_if_index %d L2Address = %v, want unchanged %v", swIdx2, macs[swIdx2], wantSecondDefault)
+	}
+
+	// Verbatim copy: VPP v26.06 loopbacks copy MacAddress without multicast refusal.
+	verbatimMAC := ethernet_types.MacAddress{0x01, 0x22, 0x33, 0x44, 0x55, 0x66}
+	frames, err = vppStubNativeExchange(t, state, vppStubNativeRequest{
+		message: &interfaces.SwInterfaceSetMacAddress{SwIfIndex: swIdx1, MacAddress: verbatimMAC},
+		context: 2,
+	})
+	if err != nil {
+		t.Fatalf("sw_interface_set_mac_address verbatim: %v", err)
+	}
+	setReply = interfaces.SwInterfaceSetMacAddressReply{}
+	if err := setReply.Unmarshal(frames[0].body); err != nil {
+		t.Fatalf("unmarshal verbatim set mac reply: %v", err)
+	}
+	if setReply.Retval != 0 {
+		t.Fatalf("verbatim set mac retval = %d, want 0", setReply.Retval)
+	}
+	macs = dumpMACs()
+	if macs[swIdx1] != verbatimMAC {
+		t.Fatalf("sw_if_index %d verbatim L2Address = %v, want %v", swIdx1, macs[swIdx1], verbatimMAC)
+	}
+
+	// (b) Unknown sw_if_index returns INVALID_SW_IF_INDEX (-6) without mutating live interfaces.
+	unknownIdx := interface_types.InterfaceIndex(999)
+	frames, err = vppStubNativeExchange(t, state, vppStubNativeRequest{
+		message: &interfaces.SwInterfaceSetMacAddress{
+			SwIfIndex:  unknownIdx,
+			MacAddress: ethernet_types.MacAddress{0x02, 0x99, 0x88, 0x77, 0x66, 0x55},
+		},
+		context: 3,
+	})
+	if err != nil {
+		t.Fatalf("sw_interface_set_mac_address unknown index: %v", err)
+	}
+	setReply = interfaces.SwInterfaceSetMacAddressReply{}
+	if err := setReply.Unmarshal(frames[0].body); err != nil {
+		t.Fatalf("unmarshal unknown-index reply: %v", err)
+	}
+	if setReply.Retval != int32(api.INVALID_SW_IF_INDEX) {
+		t.Fatalf("unknown-index retval = %d, want %d", setReply.Retval, int32(api.INVALID_SW_IF_INDEX))
+	}
+	macs = dumpMACs()
+	if macs[swIdx1] != verbatimMAC {
+		t.Fatalf("unknown index mutated sw_if_index %d: got %v, want %v", swIdx1, macs[swIdx1], verbatimMAC)
+	}
+	if macs[swIdx2] != wantSecondDefault {
+		t.Fatalf("unknown index mutated sw_if_index %d: got %v, want %v", swIdx2, macs[swIdx2], wantSecondDefault)
+	}
+
+	// Verify structured JSONL log fields match create_loopback's field names.
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read stub log: %v", err)
+	}
+	foundUpdatedLog := false
+	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+		if line == "" {
+			continue
+		}
+		var entry struct {
+			Msg    string         `json:"msg"`
+			Fields map[string]any `json:"fields"`
+		}
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("unmarshal log line %q: %v", line, err)
+		}
+		if entry.Msg != "sw_interface_set_mac_address" {
+			continue
+		}
+		if entry.Fields["sw_if_index"] == float64(swIdx1) && entry.Fields["mac_address"] == "02:aa:bb:cc:dd:ee" {
+			foundUpdatedLog = true
+		}
+	}
+	if !foundUpdatedLog {
+		t.Fatalf("stub log missing sw_interface_set_mac_address entry for sw_if_index=%d mac_address=02:aa:bb:cc:dd:ee:\n%s", swIdx1, raw)
+	}
+
+	// (c) Truncated request body returns a decode error before unmarshaling.
+	_, _, shortErr := state.handle("sw_interface_set_mac_address", 4, []byte{0, 0, 0, 1, 0x02, 0xaa, 0xbb, 0xcc, 0xdd})
+	if shortErr == nil {
+		t.Fatal("truncated sw_interface_set_mac_address body returned nil error, want decode error")
+	}
+	if !strings.Contains(shortErr.Error(), "short sw_interface_set_mac_address body") {
+		t.Fatalf("truncated body error = %q, want short sw_interface_set_mac_address body", shortErr.Error())
 	}
 }

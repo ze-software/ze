@@ -286,6 +286,24 @@ func (table *vppStubInterfaceTable) mutate(name string, body []byte) (map[string
 		fields["sw_if_index"], fields["flags"] = request.SwIfIndex, request.Flags
 		encoded, err := reply.Marshal(nil)
 		return fields, encoded, 0, err
+	case "sw_interface_set_mac_address":
+		var request interfaces.SwInterfaceSetMacAddress
+		if len(body) < request.Size() {
+			return nil, nil, 0, fmt.Errorf("short sw_interface_set_mac_address body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return nil, nil, 0, err
+		}
+		reply := interfaces.SwInterfaceSetMacAddressReply{}
+		if link, exists := table.links[request.SwIfIndex]; exists {
+			link.details.L2Address = request.MacAddress
+		} else {
+			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
+		}
+		fields["sw_if_index"] = request.SwIfIndex
+		fields["mac_address"] = net.HardwareAddr(request.MacAddress[:]).String()
+		encoded, err := reply.Marshal(nil)
+		return fields, encoded, 0, err
 	case "sw_interface_tag_add_del":
 		var request interfaces.SwInterfaceTagAddDel
 		if len(body) < request.Size() {

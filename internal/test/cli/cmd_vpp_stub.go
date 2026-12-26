@@ -613,7 +613,8 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 		}
 	case "create_loopback", "delete_loopback", "create_vlan_subif", "delete_subif",
 		"ipip_add_tunnel", "ipip_del_tunnel", "sw_interface_set_flags",
-		"sw_interface_add_del_address", "sw_interface_tag_add_del":
+		"sw_interface_set_mac_address", "sw_interface_add_del_address",
+		"sw_interface_tag_add_del":
 		var deletedIdx interface_types.InterfaceIndex
 		var err error
 		fields, replyBody, deletedIdx, err = state.interfaces.mutate(name, body)

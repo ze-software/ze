@@ -599,14 +599,24 @@ func uiLeEvidenceVppAnswersTail(s string, n int) string {
 const vppEvidenceHelperSource = `package main
 
 import (
+    "crypto/sha256"
     "fmt"
     "io"
+    "net"
     "os"
     "path/filepath"
     "strconv"
     "strings"
     "time"
 )
+
+func lcpStubMAC(machineID, ifaceName string) string {
+    sum := sha256.Sum256([]byte("ze:vpp:loopback-mac:v1\x00" + machineID + "\x00" + ifaceName))
+    mac := make(net.HardwareAddr, 6)
+    copy(mac, sum[:6])
+    mac[0] = (mac[0] | 0x02) &^ 0x01
+    return mac.String()
+}
 
 func main() {
     switch filepath.Base(os.Args[0]) {
@@ -999,6 +1009,15 @@ func dockerExec(args []string, joined string) {
         awaitDaemon("wg.conf")
         record(args)
         fmt.Println("[0] wg0 port 51820")
+    case strings.Contains(joined, "cat /etc/machine-id"):
+        record(args)
+        fmt.Println("vpp-evidence-stub-machine")
+    case strings.Contains(joined, "show hardware-interfaces loop0"):
+        record(args)
+        fmt.Printf("              Name                Idx   Link  Hardware\nloop0                              7     up   loop0\n  Link speed: unknown\n  Ethernet address %s\n", lcpStubMAC("vpp-evidence-stub-machine", "loop0"))
+    case strings.Contains(joined, "ip -j link show dev loop0"):
+        record(args)
+        fmt.Printf("[{\"ifindex\":4,\"ifname\":\"loop0\",\"link_type\":\"ether\",\"address\":%q}]\n", lcpStubMAC("vpp-evidence-stub-machine", "loop0"))
     case strings.Contains(joined, "show lcp"):
         awaitDaemon("lcp.conf")
         record(args)

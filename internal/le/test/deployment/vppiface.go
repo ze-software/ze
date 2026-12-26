@@ -1,6 +1,7 @@
 // Design: docs/architecture/testing/interop.md -- ze against a real VPP daemon
 // Overview: actions.go -- the area table that reaches this run
 // Detail: vppifacescenarios.go -- the features and the configuration each needs
+// Detail: vppifacelcp.go -- the LCP pair and derived loopback MAC proof
 // Detail: vppifacereport.go -- the payload this run answers
 // Detail: vppifacebgp.go -- the scenarios with a BGP neighbor, and the selection
 // Related: deployment.go -- the container and the collector
@@ -504,13 +505,6 @@ func (v *vppIface) proveOne(container string, one *vppScenario, loaded map[strin
 
 	result.Outcome = OutcomePass
 	result.Detail = one.provenDetail
-	if one.hostLinks {
-		links, ok := v.containerText(container, "ip", "link", "show")
-		if !ok {
-			return result, errors.New("the LCP pair was created but the container's link listing could not be read")
-		}
-		result.Evidence = tailLines(links)
-	}
 	return result, nil
 }
 

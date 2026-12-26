@@ -174,11 +174,6 @@ func joined(parts ...string) string {
 // feature whose object VPP names differently between releases. A scenario with
 // no fallback leaves it empty.
 //
-// hostLinks says that the scenario reports the container's Linux link listing
-// as evidence. The LCP pair's whole point is that a TAP appears in a Linux
-// netns. The listing is the second half of that proof. The Python wrote it to
-// standard error, where no operator was able to pipe it.
-//
 // prove, when set, replaces the single query with a proof of several stages.
 type vppScenario struct {
 	feature         string
@@ -192,7 +187,6 @@ type vppScenario struct {
 	fallbackNeedles []string
 	provenDetail    string
 	missingDetail   string
-	hostLinks       bool
 	prove           func(v *vppIface, container string, one *vppScenario) (ScenarioResult, error)
 }
 
@@ -293,9 +287,9 @@ var vppScenarios = []vppScenario{
 			" netns constraint. Image limit recorded."),
 		probe:         "show lcp",
 		needles:       []string{"loop0", "tap"},
-		provenDetail:  "real VPP created an LCP pair shadowing loop0",
+		provenDetail:  "real VPP created an LCP pair shadowing loop0 with its derived locally-administered unicast MAC on both the VPP loopback and Linux TAP",
 		missingDetail: "LCP pair not observed on real VPP",
-		hostLinks:     true,
+		prove:         (*vppIface).proveLCPPair,
 	},
 	{
 		feature:      "interface-delete",
