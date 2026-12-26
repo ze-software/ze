@@ -1,0 +1,530 @@
+# Test: `ze config validate` validates shared BGP YANG groupings under
+# `network instance <vrf> bgp` and enforces `bus endpoint <name> network-instance`
+#
+# QUESTION: does `ze config validate` accept a configuration containing top-level
+# `bgp` (with router-global blocks), `network { instance red { table 1000; bgp { ... } } }`
+# (with all 17 per-VRF/split BGP sub-plugin blocks via shared groupings), and a
+# VRF-pinned external bus endpoint `bus { endpoint ext-red { network-instance red; external { ... } } }`
+# (queried in declare mode without starting its run loop), while refusing (a)
+# `network-instance` pinning on an `internal` endpoint with its operator error and
+# `fix:` line, (b) `network-instance` referencing an undeclared VRF with its
+# operator error and `fix:` line, and (c) every router-global BGP leaf/container
+# (`as-notation`, `drain-on-shutdown`, `bmp`, `ls-export`, `epe`, `healthcheck`,
+# `rpki` RTR cache servers, `route-server` worker queue size) placed inside
+# `network { instance red { bgp { ... } } }`?
+# WHY NOT A UNIT TEST: `TestBGPYANGGroupingTopLevelAndNetworkInstance` and
+# `TestBusEndpointNetworkInstanceValidation` call parser and tree validators
+# separately. Only `ze config validate` proves the joined operator command path:
+# offline external plugin query mode, first-pass `bus` validation, compiled YANG
+# schema parsing of shared groupings and 17 sub-plugin augments, `ValidateBusConfig`
+# declared-VRF enforcement, exit codes, and printed `fix:` lines.
+#
+# VALIDATES: spec-vrf-4e-1-bgp-vrf-foundation AC-5, AC-6.
+# PREVENTS: missing per-VRF BGP sub-plugin augments, router-global BGP blocks
+# leaking into `/network/instance/*/bgp`, `network-instance` pinning accepted on
+# built-in `internal` endpoints, or undeclared VRFs passing `ze config validate`.
+#
+# RUN: ./le test qemu ci test test/plugin/vrf-bgp-yang-config-validate.ci
+
+option=needs-linux
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+# --- Valid config: top-level bgp + network instance red bgp (all 17 per-VRF/split
+#     sub-plugin blocks) + VRF-pinned external bus endpoint ext-red ---
+stdin=valid:terminator=EOF_VALID
+bgp {
+	as-notation asdot;
+	drain-on-shutdown 30;
+	router-id 10.0.0.1;
+	session { asn { local 65001; } }
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	rpki {
+		cache-server 192.0.2.10 {
+			trusted-network true;
+			source-address auto;
+		}
+	}
+	route-server {
+		worker-queue-size 2048;
+	}
+	peer default-ce {
+		connection {
+			remote { ip 192.0.2.1; }
+			local { ip auto; }
+		}
+		session { asn { remote 65100; } }
+	}
+}
+
+network {
+	instance red {
+		table 1000;
+		bgp {
+			router-id 10.0.0.2;
+			accept-own true;
+			session { asn { local 65001; } }
+
+			pre-policy-rib {
+				maximum-paths 1024;
+				peer ce-red {
+					family [ ipv4/unicast ];
+				}
+			}
+
+			community {
+				standard cust {
+					value [ 65001:100 ];
+				}
+			}
+
+			filter {
+				import {
+					filters [ bgp-filter-community:ingress ];
+					final accept;
+				}
+				export {
+					filters [ bgp-filter-community:egress ];
+					final accept;
+				}
+				ingress {
+					community {
+						tag [ cust ];
+					}
+				}
+				egress {
+					community {
+						strip [ cust ];
+					}
+				}
+			}
+
+			blackhole {
+				communities [ 65535:666 ];
+				prefixes [ 192.0.2.0/24 ];
+			}
+			flowspec-redirect-check {
+				enabled false;
+			}
+			srv6-sid-resolvability {
+				ignore true;
+			}
+
+			update {
+				nlri l2vpn/evpn {
+					operation add;
+					evpn {
+						route-type mac-ip;
+						rd 65001:10;
+						mac 02:00:00:00:00:01;
+					}
+				}
+				nlri ipv4/flow {
+					operation add;
+					flowspec {
+						destination-ipv4 192.0.2.0/24;
+					}
+				}
+				nlri ipv4/mup {
+					operation add;
+					mup {
+						route-type mup-isd;
+						prefix 192.0.2.0/24;
+						rd 65001:1;
+					}
+				}
+				nlri ipv4/mvpn {
+					operation add;
+					mvpn {
+						route-type source-ad;
+						source 192.0.2.1;
+						group 232.0.0.1;
+						rd 65001:2;
+					}
+				}
+				nlri ipv4/sr-policy {
+					operation add;
+					sr-policy {
+						distinguisher 1;
+						color 100;
+						endpoint 192.0.2.2;
+					}
+				}
+				nlri l2vpn/vpls {
+					operation add;
+					vpls {
+						rd 65001:3;
+						ve-id 1;
+						ve-block-offset 1;
+						ve-block-size 8;
+						label-base 1000;
+					}
+				}
+			}
+
+			group red-peers {
+				session {
+					asn { remote 65100; }
+					irr {
+						as-set AS-TEST;
+						enabled true;
+					}
+					rs-client true;
+					capability {
+						graceful-restart {
+							short-lived { restart-time 120; }
+							long-lived {
+								family ipv4/unicast { stale-time 3600; }
+							}
+						}
+						hostname {
+							host red-pe1;
+							domain example.net;
+						}
+						link-local-nexthop enable;
+						software-version {
+							mode enable;
+							encoding draft;
+						}
+					}
+				}
+				behavior {
+					rs-fast-path true;
+				}
+				role {
+					import provider;
+					strict true;
+				}
+				rpki {
+					action {
+						invalid reject;
+						not-found accept;
+					}
+					blackhole-exempt true;
+					aspa {
+						action {
+							invalid reject;
+							unknown accept;
+						}
+					}
+				}
+				blackhole {
+					communities [ 65535:666 ];
+				}
+				filter {
+					ingress {
+						community {
+							tag [ cust ];
+						}
+					}
+				}
+
+				peer ce-red {
+					connection {
+						remote { ip 192.0.2.2; }
+						local { ip auto; }
+					}
+					session {
+						irr { enabled false; }
+						rs-client false;
+						capability {
+							graceful-restart {
+								short-lived { restart-time 60; }
+							}
+							hostname { host ce-host; }
+							link-local-nexthop disable;
+							software-version { mode disable; }
+						}
+					}
+					behavior {
+						rs-fast-path false;
+					}
+					role {
+						import customer;
+					}
+					rpki {
+						action { invalid log-only; }
+					}
+					update {
+						nlri l2vpn/evpn {
+							operation add;
+							evpn {
+								route-type ip-prefix;
+								rd 65001:11;
+								prefix 198.51.100.0/24;
+							}
+						}
+					}
+				}
+			}
+
+			peer standalone-red {
+				connection {
+					remote { ip 192.0.2.3; }
+					local { ip auto; }
+				}
+				session {
+					asn { remote 65101; }
+					irr { as-set AS-STANDALONE; }
+					rs-client true;
+					capability {
+						graceful-restart {
+							short-lived { restart-time 90; }
+						}
+						hostname { host standalone; }
+						link-local-nexthop enable;
+						software-version { mode enable; }
+					}
+				}
+				behavior {
+					rs-fast-path true;
+				}
+				role {
+					import peer;
+				}
+				rpki {
+					action { not-found log-only; }
+				}
+				blackhole {
+					prefixes [ 198.51.100.0/24 ];
+				}
+				filter {
+					egress {
+						community { strip [ cust ]; }
+					}
+				}
+			}
+		}
+	}
+}
+
+bus {
+	endpoint ext-red {
+		network-instance red;
+		external {
+			run "le test fixture plugin/bus-implied-probe ext-red.started";
+		}
+		encoding json;
+	}
+}
+EOF_VALID
+
+# --- AC-5 refusal: pinning network-instance on a built-in internal endpoint ---
+stdin=refused-internal:refused=config-parse:terminator=EOF_REFUSED_INTERNAL
+network {
+	instance red {
+		table 1000;
+	}
+}
+bus {
+	endpoint bgp-rib {
+		network-instance red;
+		internal bgp-rib;
+	}
+}
+EOF_REFUSED_INTERNAL
+
+# --- AC-5 refusal: pinning external endpoint to an undeclared VRF ---
+stdin=refused-missing-vrf:terminator=EOF_REFUSED_MISSING_VRF
+bus {
+	endpoint ext-bad {
+		network-instance missing;
+		external {
+			run "le test fixture plugin/bus-implied-probe ext-bad.started";
+		}
+		encoding json;
+	}
+}
+EOF_REFUSED_MISSING_VRF
+
+# --- AC-6 refusals: router-global BGP blocks placed inside network instance red bgp ---
+stdin=refused-as-notation:refused=config-parse:terminator=EOF_REFUSED_AS_NOTATION
+network {
+	instance red {
+		table 1000;
+		bgp {
+			router-id 10.0.0.2;
+			session { asn { local 65001; } }
+			as-notation asdot;
+		}
+	}
+}
+EOF_REFUSED_AS_NOTATION
+
+stdin=refused-drain:refused=config-parse:terminator=EOF_REFUSED_DRAIN
+network {
+	instance red {
+		table 1000;
+		bgp {
+			router-id 10.0.0.2;
+			session { asn { local 65001; } }
+			drain-on-shutdown 30;
+		}
+	}
+}
+EOF_REFUSED_DRAIN
+
+stdin=refused-bmp:refused=config-parse:terminator=EOF_REFUSED_BMP
+network {
+	instance red {
+		table 1000;
+		bgp {
+			router-id 10.0.0.2;
+			session { asn { local 65001; } }
+			bmp {
+				sender {
+					collector c1 {
+						address 192.0.2.50;
+						source-address auto;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_REFUSED_BMP
+
+stdin=refused-ls-export:refused=config-parse:terminator=EOF_REFUSED_LS_EXPORT
+network {
+	instance red {
+		table 1000;
+		bgp {
+			router-id 10.0.0.2;
+			session { asn { local 65001; } }
+			ls-export { }
+		}
+	}
+}
+EOF_REFUSED_LS_EXPORT
+
+stdin=refused-epe:refused=config-parse:terminator=EOF_REFUSED_EPE
+network {
+	instance red {
+		table 1000;
+		bgp {
+			router-id 10.0.0.2;
+			session { asn { local 65001; } }
+			epe {
+				srgb {
+					lower-bound 16000;
+					upper-bound 16999;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSED_EPE
+
+stdin=refused-healthcheck:refused=config-parse:terminator=EOF_REFUSED_HEALTHCHECK
+network {
+	instance red {
+		table 1000;
+		bgp {
+			router-id 10.0.0.2;
+			session { asn { local 65001; } }
+			healthcheck {
+				probe p1 {
+					command "/bin/true";
+					group hc-grp;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSED_HEALTHCHECK
+
+stdin=refused-rpki-cache:refused=config-parse:terminator=EOF_REFUSED_RPKI_CACHE
+network {
+	instance red {
+		table 1000;
+		bgp {
+			router-id 10.0.0.2;
+			session { asn { local 65001; } }
+			rpki {
+				cache-server 192.0.2.10 {
+					source-address auto;
+				}
+			}
+		}
+	}
+}
+EOF_REFUSED_RPKI_CACHE
+
+stdin=refused-rs-queue:refused=config-parse:terminator=EOF_REFUSED_RS_QUEUE
+network {
+	instance red {
+		table 1000;
+		bgp {
+			router-id 10.0.0.2;
+			session { asn { local 65001; } }
+			route-server {
+				worker-queue-size 2048;
+			}
+		}
+	}
+}
+EOF_REFUSED_RS_QUEUE
+
+# Step 1: valid top-level + VRF BGP + VRF-pinned external endpoint passes offline validation.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=valid
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+expect=stdout:contains=queried external plugins: ext-red
+
+# Step 2: negative control -- offline validation queried ext-red without starting its run loop.
+cmd=foreground:seq=2:exec=le test fixture plugin/bus-assert-implied file-not-contains ext-red.started run-loop-started
+expect=exit:code=0
+expect=stdout:contains=OK: file ext-red.started absent
+
+# Step 3: AC-5 refusal -- internal endpoint pinning refused with operator error and fix.
+cmd=foreground:seq=3:exec=ze config validate -:stdin=refused-internal
+expect=exit:code=1
+expect=stdout:contains=bus endpoint bgp-rib: network-instance pinning is only supported on external endpoints (built-in internal plugins serve all configured network instances in one process)
+expect=stdout:contains=fix: remove network-instance from bus endpoint bgp-rib
+
+# Step 4: AC-5 refusal -- undeclared VRF on external endpoint refused with operator error and fix.
+cmd=foreground:seq=4:exec=ze config validate -:stdin=refused-missing-vrf
+expect=exit:code=1
+expect=stdout:contains=bus endpoint ext-bad: unknown network-instance "missing"
+expect=stdout:contains=fix: define network instance missing before referencing it, or change bus endpoint ext-bad network-instance
+
+# Step 5: negative control -- ext-bad run loop was never started during offline validation.
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-assert-implied file-not-contains ext-bad.started run-loop-started
+expect=exit:code=0
+expect=stdout:contains=OK: file ext-bad.started absent
+
+# Steps 6-13: AC-6 refusals -- every router-global BGP leaf/container is refused inside network instance red bgp.
+cmd=foreground:seq=6:exec=ze config validate -:stdin=refused-as-notation
+expect=exit:code=1
+expect=stdout:contains=unknown field in bgp: as-notation
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=refused-drain
+expect=exit:code=1
+expect=stdout:contains=unknown field in bgp: drain-on-shutdown
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=refused-bmp
+expect=exit:code=1
+expect=stdout:contains=unknown field in bgp: bmp
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=refused-ls-export
+expect=exit:code=1
+expect=stdout:contains=unknown field in bgp: ls-export
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=refused-epe
+expect=exit:code=1
+expect=stdout:contains=unknown field in bgp: epe
+
+cmd=foreground:seq=11:exec=ze config validate -:stdin=refused-healthcheck
+expect=exit:code=1
+expect=stdout:contains=unknown field in bgp: healthcheck
+
+cmd=foreground:seq=12:exec=ze config validate -:stdin=refused-rpki-cache
+expect=exit:code=1
+expect=stdout:contains=unknown field in bgp: rpki
+
+cmd=foreground:seq=13:exec=ze config validate -:stdin=refused-rs-queue
+expect=exit:code=1
+expect=stdout:contains=unknown field in bgp: route-server

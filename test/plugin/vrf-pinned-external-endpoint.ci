@@ -1,0 +1,338 @@
+# Test: VRF-pinned external bus endpoint starts single-name, stamps inbound RPCs,
+# refuses cross-VRF requests fail-closed, and receives no default-instance BGP events
+#
+# QUESTION: when a live `ze` daemon starts with `network { instance red { table 1000; } }`,
+# an established `default`-instance BGP peer, and an external plugin pinned via
+# `bus { endpoint ext-red { network-instance red; external { run ./ext-red.run; } } }`,
+# does (a) `ProcessManager` track `ext-red` as one single-name external process with
+# zero `declares-only` ghost copies (`show system subsystem list`), (b) the daemon
+# stamp absent `network-instance` and accept matching `"network-instance":"red"`
+# (Owner Decision C-2=(a)) on live TLS RPCs so `show warnings` records both under
+# `"network-instance":"red"`, (c) the daemon refuse cross-VRF `"blue"`, explicit
+# `"default"`, and explicit empty `""` fail-closed and surface
+# `doctor-plugin-request-refused` in `show doctor`, and (d) `DeliveryGraph` isolate
+# outbound events so the `default`-instance BGP peer's `bgp:state` events never
+# reach `ext-red`?
+# WHY NOT A UNIT TEST: `TestVRFPinnedExternalEndpointFilteringAndStamping` calls
+# `opReportIssue` directly in Go. Only a live daemon proves real Linux VRF startup,
+# real TLS connect-back of an unmodified Python 3 external subprocess with
+# `ZE_PLUGIN_NAME=ext-red`, single-name `ProcessManager` reporting in
+# `show system subsystem list`, live `report-issue` stamping into `show warnings`,
+# live fail-closed refusal surfacing in `show doctor`, and real `DeliveryGraph`
+# outbound VRF isolation against an established `default` BGP session.
+#
+# VALIDATES: spec-vrf-4e-1-bgp-vrf-foundation AC-5 (single-name process, standard
+#            unmodified RPC stamping, C-2=(a) matching VRF acceptance, R-4
+#            cross-VRF and explicit-default refusal with doctor-plugin-request-refused,
+#            and outbound default-instance event isolation).
+# PREVENTS: `declares-only` ghost copies or composite process names in ProcessManager,
+#           cross-VRF RPC escape from a VRF-pinned endpoint, explicit `"default"`
+#           masquerading as absent on JSON wire, or default-instance BGP events
+#           leaking into a VRF-pinned external plugin.
+#
+# RUN: ./le test qemu ci test test/plugin/vrf-pinned-external-endpoint.ci
+
+option=needs-linux:caps=net-admin
+# Gives this test a per-test network namespace so VRF device `red` (table 1000)
+# never touches the host kernel or collides with concurrent tests.
+option=netns-link:name=eth1
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT2
+
+tmpfs=ext-red.run:mode=755:terminator=EOF_RUN
+#!/usr/bin/env -S python3 -I
+# External plugin in Python 3 speaking the documented process protocol over TLS
+# (docs/plugin-development/protocol.md) to prove live VRF pinning on `ext-red`.
+import json, os, socket, ssl, sys
+
+DECL = {"protocol-version": 1, "receives": [{"message": "bgp:state"}]}
+
+if os.environ.get("ZE_PLUGIN_MODE") == "declare":
+    print("#1 ze-plugin-engine:declare-registration " + json.dumps(DECL, separators=(",", ":")), flush=True)
+    sys.exit(0)
+
+def log(msg):
+    print("EXTRED " + msg, file=sys.stderr, flush=True)
+
+name = os.environ.get("ZE_PLUGIN_NAME", "")
+if name != "ext-red":
+    log("bad-name=" + name)
+    sys.exit(1)
+log("name=" + name)
+
+host = os.environ["ZE_PLUGIN_HUB_HOST"]
+ctx = ssl.create_default_context(cadata=os.environ["ZE_PLUGIN_CA_PEM"])
+ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+raw = socket.create_connection((host, int(os.environ["ZE_PLUGIN_HUB_PORT"])), timeout=30)
+conn = ctx.wrap_socket(raw, server_hostname=host)
+conn.settimeout(None)
+reader = conn.makefile("rb")
+
+def send(line):
+    conn.sendall(line.encode() + b"\n")
+
+def recv():
+    line = reader.readline()
+    if not line:
+        return None
+    return line.decode().rstrip("\n")
+
+def split(line):
+    ident, _, rest = line.partition(" ")
+    verb, _, payload = rest.partition(" ")
+    return ident, verb, payload
+
+def answer(line):
+    ident, verb, payload = split(line)
+    if ":" not in verb:
+        return
+    if verb in ("ze-plugin-callback:deliver-event", "ze-plugin-callback:deliver-batch"):
+        log("LEAKED-DEFAULT-EVENT " + payload)
+    send(ident + " ok")
+    if verb == "ze-plugin-callback:bye":
+        sys.exit(0)
+
+def await_request(method):
+    while True:
+        line = recv()
+        if line is None:
+            log("eof awaiting " + method)
+            sys.exit(1)
+        answer(line)
+        if split(line)[1] == method:
+            return
+
+def call(n, method, params):
+    send("#%d %s %s" % (n, method, json.dumps(params, separators=(",", ":"))))
+    while True:
+        line = recv()
+        if line is None:
+            log("eof awaiting #%d %s" % (n, method))
+            sys.exit(1)
+        ident, verb, payload = split(line)
+        if ident == "#%d" % n and verb in ("ok", "error"):
+            return verb, payload
+        answer(line)
+
+verb, payload = call(0, "auth", {"token": os.environ["ZE_PLUGIN_HUB_TOKEN"], "name": name})
+if verb != "ok":
+    log("auth-refused " + payload)
+    sys.exit(1)
+
+verb, payload = call(1, "ze-plugin-engine:declare-registration", DECL)
+if verb != "ok":
+    log("stage1-refused " + payload)
+    sys.exit(1)
+
+await_request("ze-plugin-callback:configure")
+verb, payload = call(2, "ze-plugin-engine:declare-capabilities", {"capabilities": []})
+if verb != "ok":
+    log("stage3-refused " + payload)
+    sys.exit(1)
+
+await_request("ze-plugin-callback:share-registry")
+verb, payload = call(3, "ze-plugin-engine:ready", {"encoding": "json"})
+if verb != "ok":
+    log("stage5-refused " + payload)
+    sys.exit(1)
+log("stage5=ok")
+
+# 1. Standard unmodified RPC (absent network-instance): daemon stamps "red".
+verb, payload = call(4, "ze-plugin-engine:report-issue", {
+    "action": "raise",
+    "severity": "warning",
+    "code": "doctor-plugin-answer-undelivered",
+    "subject": "ext-red-absent",
+    "message": "standard report from ext-red",
+    "fix": "show warnings",
+})
+if verb != "ok":
+    log("absent-failed " + payload)
+    sys.exit(1)
+log("absent=ok")
+
+# 2. Explicit matching "network-instance":"red" (Owner Decision C-2=(a)): accepted.
+verb, payload = call(5, "ze-plugin-engine:report-issue", {
+    "network-instance": "red",
+    "action": "raise",
+    "severity": "warning",
+    "code": "doctor-plugin-answer-undelivered",
+    "subject": "ext-red-matching",
+    "message": "matching red report from ext-red",
+    "fix": "show warnings",
+})
+if verb != "ok":
+    log("matching-failed " + payload)
+    sys.exit(1)
+log("matching=ok")
+
+# 3. Cross-VRF mismatch ("blue"): refused fail-closed with doctor-plugin-request-refused.
+verb, payload = call(6, "ze-plugin-engine:report-issue", {
+    "network-instance": "blue",
+    "action": "raise",
+    "severity": "warning",
+    "code": "doctor-plugin-answer-undelivered",
+    "subject": "ext-red-blue",
+    "message": "cross-vrf escape attempt",
+    "fix": "show warnings",
+})
+if verb != "error" or "pinned to network-instance" not in payload or "blue" not in payload:
+    log("mismatch-blue-unexpected verb=%s payload=%s" % (verb, payload))
+    sys.exit(1)
+log("mismatch-blue=refused")
+
+# 4. Explicit "default" on JSON wire (R-4): must not masquerade as absent; refused fail-closed.
+verb, payload = call(7, "ze-plugin-engine:report-issue", {
+    "network-instance": "default",
+    "action": "raise",
+    "severity": "warning",
+    "code": "doctor-plugin-answer-undelivered",
+    "subject": "ext-red-default",
+    "message": "explicit default escape attempt",
+    "fix": "show warnings",
+})
+if verb != "error" or "pinned to network-instance" not in payload or "default" not in payload:
+    log("mismatch-default-unexpected verb=%s payload=%s" % (verb, payload))
+    sys.exit(1)
+log("mismatch-default=refused")
+
+# 5. Explicit empty "" on JSON wire (AC-3): refused on wire decode.
+verb, payload = call(8, "ze-plugin-engine:report-issue", {
+    "network-instance": "",
+    "action": "raise",
+    "severity": "warning",
+    "code": "doctor-plugin-answer-undelivered",
+    "subject": "ext-red-empty",
+    "message": "empty network-instance attempt",
+    "fix": "show warnings",
+})
+if verb != "error" or "must not be empty" not in payload:
+    log("empty-ni-unexpected verb=%s payload=%s" % (verb, payload))
+    sys.exit(1)
+log("empty-ni=refused")
+
+# Publish state-driven completion barrier atomically (zero sleep).
+with open("ext-red.done.tmp", "w") as fh:
+    fh.write("ok\n")
+os.replace("ext-red.done.tmp", "ext-red.done")
+
+while True:
+    line = recv()
+    if line is None:
+        sys.exit(0)
+    answer(line)
+EOF_RUN
+
+# Default-instance BGP peer: verifies a real BGP session establishes in default
+# (generating default bgp:state events) while red-pinned ext-red receives none.
+stdin=default-peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=asn:value=65001
+option=linger:value=true
+option=established-file:path=default-peer.up
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+network {
+	instance red {
+		table 1000;
+	}
+}
+bus {
+	endpoint ext-red {
+		network-instance red;
+		external {
+			run ./ext-red.run;
+		}
+		encoding json;
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer default-peer {
+		connection {
+			remote { ip 127.0.0.1; port $PORT; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=peer:exec=le test peer --port $PORT:stdin=default-peer
+cmd=background:seq=2:name=daemon:exec=ze start running.conf:ready=Ze running.
+expect=stderr:contains=EXTRED name=ext-red
+expect=stderr:contains=EXTRED stage5=ok
+expect=stderr:contains=EXTRED absent=ok
+expect=stderr:contains=EXTRED matching=ok
+expect=stderr:contains=EXTRED mismatch-blue=refused
+expect=stderr:contains=EXTRED mismatch-default=refused
+expect=stderr:contains=EXTRED empty-ni=refused
+reject=stderr:contains=EXTRED LEAKED-DEFAULT-EVENT
+reject=stderr:contains=Traceback
+reject=stderr:pattern=panic
+
+# State-driven barriers: wait for ext-red RPC checks and for default-peer to establish.
+cmd=foreground:seq=3:exec=le test fixture plugin/bus-wait-file ext-red.done:exit=0
+expect=stdout:contains=OK: marker file ext-red.done appeared
+
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-wait-file default-peer.up:exit=0
+expect=stdout:contains=OK: marker file default-peer.up appeared
+
+# Single-name process management: ext-red runs as one external process, zero ghost copies.
+cmd=foreground:seq=5:exec=le test fixture runner/run-to-file stdout subsystems.json run ze cli -c "show system subsystem list | json compact":exit=0
+expect=file:path=subsystems.json:contains="name":"ext-red"
+expect=file:path=subsystems.json:contains="process-mode":"external"
+expect=file:path=subsystems.json:contains="running":true
+expect=file:path=subsystems.json:not-contains=declares-only
+expect=file:path=subsystems.json:not-contains=red/ext-red
+expect=file:path=subsystems.json:not-contains=ext-red@red
+
+# Stamped inbound RPCs: both absent-field and matching-red raises live in network-instance red;
+# none of the refused cross-VRF / explicit-default / empty attempts reached the bus.
+cmd=foreground:seq=6:exec=le test fixture runner/run-to-file stdout warnings.json run ze cli -c "show warnings | limit source ext-red | json compact":exit=0
+expect=file:path=warnings.json:contains="subject":"ext-red-absent"
+expect=file:path=warnings.json:contains="subject":"ext-red-matching"
+expect=file:path=warnings.json:contains="network-instance":"red"
+expect=file:path=warnings.json:contains="count":2
+expect=file:path=warnings.json:not-contains=ext-red-blue
+expect=file:path=warnings.json:not-contains=ext-red-default
+expect=file:path=warnings.json:not-contains=ext-red-empty
+
+# Cross-VRF refusal surfaced in show doctor as doctor-plugin-request-refused.
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-plugin-request-refused ext-red "pinned to network-instance":exit=0
+
+cmd=stop:seq=8:name=daemon:signal=term
+cmd=stop:seq=9:name=peer
