@@ -1,4 +1,4 @@
-// Design: docs/functional-tests.md -- the requests a VPP stub leaves unanswered.
+// Design: docs/functional-tests.md -- fault injection in the VPP stub.
 // Related: cmd_vpp_stub.go -- the stub that reads one request at a time.
 
 package cli
@@ -8,66 +8,152 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"reflect"
 	"strings"
+
+	"go.fd.io/govpp/api"
 )
 
-// vppStubInjectFault is the one fault the stub can make, as --inject spells it
-// between the message and the path.
-const vppStubInjectFault = ":no-reply:while="
+const (
+	vppStubInjectNoReply = ":no-reply:while="
+	vppStubInjectRefuse  = ":refuse:while="
+)
 
-// vppStubSilence maps a message name to the file that makes the stub silent for
-// it: while the file exists, the stub reads the request and sends no reply.
-type vppStubSilence map[string]string
+// vppStubFaultKind identifies the fault injected for one message while its
+// trigger file exists. Zero is invalid so an unset map lookup means no fault.
+type vppStubFaultKind uint8
 
-// add reads one --inject value, <message>:no-reply:while=<path>. The stub cannot
-// tell here if the message exists: check does, once the message table is there.
+const (
+	vppStubFaultUnspecified vppStubFaultKind = iota
+	vppStubFaultNoReply
+	vppStubFaultRefuse
+)
+
+type vppStubFault struct {
+	kind vppStubFaultKind
+	path string
+}
+
+// vppStubSilence maps a message name to the fault rule armed for it (--inject):
+// while its trigger file exists, the stub either leaves the request unanswered
+// (:no-reply:while=<path>) or replies with VNET_API_ERROR_UNSPECIFIED
+// (:refuse:while=<path>).
+type vppStubSilence map[string]vppStubFault
+
+// add reads one --inject value, <message>:no-reply:while=<path> or
+// <message>:refuse:while=<path>. The stub cannot tell here if the message
+// exists: check does, once the message table is there.
 func (silence vppStubSilence) add(value string) error {
-	name, path, found := strings.Cut(value, vppStubInjectFault)
-	if !found {
-		return fmt.Errorf("want <message>%s<path>, the one fault the stub can make", vppStubInjectFault)
-	}
-	if name == "" {
-		return fmt.Errorf("want <message>%s<path>, and the message is empty", vppStubInjectFault)
-	}
-	if path == "" {
-		return fmt.Errorf("want <message>%s<path>, and the path is empty", vppStubInjectFault)
+	name, rule, err := parseVPPStubFault(value)
+	if err != nil {
+		return err
 	}
 	if _, twice := silence[name]; twice {
 		return fmt.Errorf("%s is named twice", name)
 	}
-	silence[name] = path
+	silence[name] = rule
 	return nil
 }
 
-// check refuses a message the stub does not know, and one that has no reply of
-// its own. A dump is such a message: GoVPP ends it with a control_ping, which
-// the stub still answers, so a silent dump reads as an empty one and not as a
-// missing answer.
+func parseVPPStubFault(value string) (string, vppStubFault, error) {
+	if name, path, found := strings.Cut(value, vppStubInjectNoReply); found {
+		return validateVPPStubFault(name, vppStubFaultNoReply, path, vppStubInjectNoReply)
+	}
+	if name, path, found := strings.Cut(value, vppStubInjectRefuse); found {
+		return validateVPPStubFault(name, vppStubFaultRefuse, path, vppStubInjectRefuse)
+	}
+	return "", vppStubFault{}, fmt.Errorf("want <message>%s<path> or <message>%s<path>",
+		vppStubInjectNoReply, vppStubInjectRefuse)
+}
+
+func validateVPPStubFault(name string, kind vppStubFaultKind, path, marker string) (string, vppStubFault, error) {
+	if name == "" {
+		return "", vppStubFault{}, fmt.Errorf("want <message>%s<path>, and the message is empty", marker)
+	}
+	if path == "" {
+		return "", vppStubFault{}, fmt.Errorf("want <message>%s<path>, and the path is empty", marker)
+	}
+	return name, vppStubFault{kind: kind, path: path}, nil
+}
+
+// check refuses a message the stub does not know, one that has no reply of its
+// own, and a refusal fault whose reply carries no Retval field. A dump has no
+// single reply: GoVPP ends it with a control_ping, which the stub still
+// answers, so a silent dump reads as an empty one and not as a missing answer.
 func (silence vppStubSilence) check(messages map[string]vppStubMessage) error {
-	for name := range silence {
+	for name, rule := range silence {
 		if _, ok := messages[name]; !ok {
 			return fmt.Errorf("--inject: the stub knows no message %s", name)
 		}
-		if _, ok := messages[name+"_reply"]; !ok {
-			return fmt.Errorf("--inject: %s has no %s_reply to leave out", name, name)
+		replyMsg, ok := messages[name+"_reply"]
+		if !ok {
+			return fmt.Errorf("--inject: %s has no %s_reply to intercept", name, name)
+		}
+		if rule.kind == vppStubFaultRefuse {
+			if _, err := refusalReplyBody(replyMsg); err != nil {
+				return fmt.Errorf("--inject: %s cannot be refused: %w", name, err)
+			}
 		}
 	}
 	return nil
 }
 
-// withholds reports whether the stub must leave this request unanswered now. A
-// file it cannot look up is an error, never an answer.
-func (silence vppStubSilence) withholds(name string) (bool, error) {
-	path, ok := silence[name]
+// active reports which fault (if any) applies to name right now. A trigger file
+// the stub cannot stat (other than ENOENT) is an error, never an answer.
+func (silence vppStubSilence) active(name string) (vppStubFaultKind, error) {
+	rule, ok := silence[name]
+	// refuse-by-default: guards serveVPPClient -- an uninjected message runs its normal handler
 	if !ok {
-		return false, nil
+		return vppStubFaultUnspecified, nil
 	}
-	_, err := os.Stat(path) //nolint:gosec // the path is the test's own scratch file
+	_, err := os.Stat(rule.path) //nolint:gosec // the path is the test's own scratch file
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return vppStubFaultUnspecified, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("look up the silence file of %s: %w", name, err)
+		return vppStubFaultUnspecified, fmt.Errorf("look up the fault file of %s: %w", name, err)
 	}
-	return true, nil
+	return rule.kind, nil
+}
+
+// refusalReplyBody encodes a fresh reply message with Retval set to
+// api.UNSPECIFIED (-1). Using the registered GoVPP reply type preserves exact
+// field offsets for replies whose Retval is not at byte 0 (such as
+// acl_add_replace_reply, where acl_index precedes retval).
+func refusalReplyBody(message vppStubMessage) ([]byte, error) {
+	if message.prototype == nil {
+		return nil, errors.New("reply message has no registered prototype")
+	}
+	typ := reflect.TypeOf(message.prototype)
+	if typ.Kind() != reflect.Pointer {
+		return nil, fmt.Errorf("reply prototype %T is not a pointer", message.prototype)
+	}
+	elem := typ.Elem()
+	if elem.Kind() != reflect.Struct {
+		return nil, fmt.Errorf("reply prototype %T is not a struct pointer", message.prototype)
+	}
+	instance := reflect.New(elem)
+	retval := instance.Elem().FieldByName("Retval")
+	if !retval.IsValid() {
+		return nil, fmt.Errorf("reply %s has no Retval field", message.prototype.GetMessageName())
+	}
+	if !retval.CanSet() {
+		return nil, fmt.Errorf("reply %s Retval field is not settable", message.prototype.GetMessageName())
+	}
+	if retval.Kind() != reflect.Int32 {
+		return nil, fmt.Errorf("reply %s Retval field has kind %s, want int32", message.prototype.GetMessageName(), retval.Kind())
+	}
+	retval.SetInt(int64(api.UNSPECIFIED))
+	if aclIndex := instance.Elem().FieldByName("ACLIndex"); aclIndex.IsValid() {
+		if aclIndex.CanSet() {
+			if aclIndex.Kind() == reflect.Uint32 {
+				aclIndex.SetUint(uint64(^uint32(0)))
+			}
+		}
+	}
+	marshaler, ok := reflect.TypeAssert[interface{ Marshal([]byte) ([]byte, error) }](instance)
+	if !ok {
+		return nil, fmt.Errorf("reply %s does not implement Marshal", message.prototype.GetMessageName())
+	}
+	return marshaler.Marshal(nil)
 }

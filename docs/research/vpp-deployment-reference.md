@@ -128,6 +128,19 @@ the test until somebody compares the locations again.
 <!-- source: internal/component/vpp/startup_feature.go -- ParseConfigSections, startupConfigRoots -->
 <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf -->
 
+A feature can also declare `StartupLinkHold` (`LinkHold` on `StartupFeature`)
+when VPP links must wait before going admin up until that feature has applied
+its rules. Registration requires all three deny-ACL callbacks (`BindDenyACL`,
+`RemoveDenyACL`, `SweepDenyACLs`) to be non-nil and retains them in the
+startup-feature registry so they remain callable even after a commit removes the
+feature from `VPPSettings`. Selected settings keep only an immutable boolean so
+`VPPSettings.HoldsLinks()` reports whether any active feature holds links while
+identical candidates still compare equal. `LinkHold` (`link_hold.go`) owns the
+published link-hold coordination API across manager lifetimes.
+<!-- source: internal/component/vpp/startup_feature.go -- StartupLinkHold, VPPSettings.HoldsLinks -->
+<!-- source: internal/component/vpp/link_hold.go -- LinkHold, ActiveLinkHold, RegisterLinkRaiser, RaiseOutcome, RaiseResult -->
+<!-- test: internal/component/vpp/startup_link_hold_test.go TestStartupFeatureLinkHoldValidation, TestStartupFeatureLinkHoldPropagationAndEquality, TestLinkHoldWiringPassThroughAndDenyACLHooks -->
+
 A feature can also declare `StartupRuntime` with its generated binary API
 messages and its own diagnostic code. Registration copies each message's name,
 CRC and type. The compatibility check reads the message table supplied by the

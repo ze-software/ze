@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.fd.io/govpp/api"
+	govppacl "go.fd.io/govpp/binapi/acl"
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/memclnt"
 )
@@ -99,8 +101,11 @@ func TestVPPStubInjectRefusesWhatItCannotMake(t *testing.T) {
 	}
 	defer state.log.Close() //nolint:errcheck // test cleanup
 	for _, name := range []string{"ip_route_add_dell", "sw_interface_dump"} {
-		if err := (vppStubSilence{name: "/x"}).check(state.messages); err == nil {
+		if err := (vppStubSilence{name: {kind: vppStubFaultNoReply, path: "/x"}}).check(state.messages); err == nil {
 			t.Errorf("%s was accepted, and the stub has no reply of it to withhold", name)
+		}
+		if err := (vppStubSilence{name: {kind: vppStubFaultRefuse, path: "/x"}}).check(state.messages); err == nil {
+			t.Errorf("%s was accepted for refuse, and the stub has no reply of it", name)
 		}
 	}
 	if err := twice.check(state.messages); err != nil {
@@ -116,8 +121,83 @@ func TestVPPStubInjectReportsAFileItCannotLookUp(t *testing.T) {
 	if err := os.WriteFile(plain, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	silence := vppStubSilence{"ip_route_add_del": filepath.Join(plain, "below-a-file")}
-	if withheld, err := silence.withholds("ip_route_add_del"); err == nil {
-		t.Fatalf("withholds = %v with no error, want an error", withheld)
+	silence := vppStubSilence{"ip_route_add_del": {kind: vppStubFaultNoReply, path: filepath.Join(plain, "below-a-file")}}
+	if fault, err := silence.active("ip_route_add_del"); err == nil {
+		t.Fatalf("active = %v with no error, want an error", fault)
+	}
+}
+
+// VALIDATES: --inject <message>:refuse:while=<path> returns a wire-accurate
+// non-zero retval without mutating state while the file exists (including for
+// acl_add_replace_reply whose Retval sits at byte 4), logs "refused":true, and
+// succeeds again once the file is removed.
+// PREVENTS: a refusal fault writing retval to byte 0 of acl_add_replace_reply
+// (which would be decoded as ACLIndex=-1 and Retval=0, falsely succeeding).
+func TestVPPStubInjectRefusesOneReplyWhileItsFileExists(t *testing.T) {
+	const message = "acl_add_replace"
+	logPath := filepath.Join(t.TempDir(), "stub.jsonl")
+	refusePath := filepath.Join(t.TempDir(), "refuse")
+	state, err := newVPPStubState(logPath, false)
+	if err != nil {
+		t.Fatalf("new stub state: %v", err)
+	}
+	defer state.log.Close() //nolint:errcheck // test cleanup
+	state.silent = vppStubSilence{}
+	if err := state.silent.add(message + ":refuse:while=" + refusePath); err != nil {
+		t.Fatalf("add refuse injection: %v", err)
+	}
+	if err := state.silent.check(state.messages); err != nil {
+		t.Fatalf("check refuse injection: %v", err)
+	}
+	if err := os.WriteFile(refusePath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	req := &govppacl.ACLAddReplace{ACLIndex: ^uint32(0), Tag: "ze/ze_edge/in"}
+
+	frames, err := vppStubNativeExchange(t, state, vppStubNativeRequest{message: req, context: 11})
+	if err != nil {
+		t.Fatalf("exchange while refused: %v", err)
+	}
+	if len(frames) != 1 || frames[0].name != "acl_add_replace_reply" || frames[0].context != 11 {
+		t.Fatalf("replies while refused = %+v, want one acl_add_replace_reply", frames)
+	}
+	var reply govppacl.ACLAddReplaceReply
+	if err := reply.Unmarshal(frames[0].body); err != nil {
+		t.Fatalf("unmarshal refused acl_add_replace_reply: %v", err)
+	}
+	if reply.Retval != int32(api.UNSPECIFIED) {
+		t.Fatalf("refused retval = %d, want %d", reply.Retval, api.UNSPECIFIED)
+	}
+	if len(state.acls.snapshotACLs(^uint32(0))) != 0 {
+		t.Fatal("refused acl_add_replace mutated ACL table")
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, _ := strings.Cut(string(raw), "\n")
+	if !strings.Contains(first, message) || !strings.Contains(first, `"refused":true`) {
+		t.Fatalf("first log line = %s, want %s refused", first, message)
+	}
+
+	if err := os.Remove(refusePath); err != nil {
+		t.Fatal(err)
+	}
+	frames, err = vppStubNativeExchange(t, state, vppStubNativeRequest{message: req, context: 12})
+	if err != nil {
+		t.Fatalf("exchange after refuse file removed: %v", err)
+	}
+	if len(frames) != 1 {
+		t.Fatalf("replies after recovery = %d, want 1", len(frames))
+	}
+	var okReply govppacl.ACLAddReplaceReply
+	if err := okReply.Unmarshal(frames[0].body); err != nil {
+		t.Fatalf("unmarshal recovered reply: %v", err)
+	}
+	if okReply.Retval != 0 {
+		t.Fatalf("recovered retval = %d, want 0", okReply.Retval)
+	}
+	if len(state.acls.snapshotACLs(^uint32(0))) != 1 {
+		t.Fatal("recovered acl_add_replace did not store the ACL")
 	}
 }

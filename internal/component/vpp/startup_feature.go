@@ -1,6 +1,7 @@
 // Design: docs/research/vpp-deployment-reference.md -- registered startup requirements
 // Related: register_startup_feature.go -- RegisterStartupFeature initialization boundary
 // Related: startupconf.go -- renders the selected immutable requirements
+// Related: link_hold.go -- link-hold coordination and deny-ACL hooks
 
 package vpp
 
@@ -20,6 +21,17 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+// StartupLinkHold declares that VPP links wait for this startup feature before
+// going admin up, and supplies the deny-ACL operations for links (such as
+// tunnels) that pass packets while admin down. Every callback MUST be non-nil,
+// MUST be safe for concurrent use, and MUST NOT call back into LinkHold or the
+// interface backend while holding its own lock.
+type StartupLinkHold struct {
+	BindDenyACL   func(conn *Connector, swIfIndex uint32) error
+	RemoveDenyACL func(conn *Connector, swIfIndex uint32) error
+	SweepDenyACLs func(conn *Connector, keepWaiting map[uint32]bool) error
+}
+
 // StartupFeature is a raw registration declaration. RegisterStartupFeature
 // validates and copies it before publication. Enabled reads the candidate
 // configuration only; it MUST NOT retain or mutate that tree, or inspect or
@@ -35,16 +47,19 @@ type StartupFeature struct {
 	ConfigReads []string
 	Enabled     func(*config.Tree) (bool, error)
 	Runtime     *StartupRuntime
+	LinkHold    *StartupLinkHold
 }
 
 type startupFeature struct {
-	name    string
-	plugin  string
-	section string
-	flags   []string
-	reads   []string
-	enabled func(*config.Tree) (bool, error)
-	runtime *startupRuntime
+	name       string
+	plugin     string
+	section    string
+	flags      []string
+	reads      []string
+	enabled    func(*config.Tree) (bool, error)
+	runtime    *startupRuntime
+	holdsLinks bool
+	linkHold   *StartupLinkHold
 }
 
 type startupFeatureRegistry struct {
@@ -129,9 +144,32 @@ func newStartupFeature(name string, input StartupFeature) (startupFeature, error
 	if err != nil {
 		return startupFeature{}, err
 	}
-	return startupFeature{name: name, plugin: input.Plugin, section: input.Section,
+	linkHold, err := cloneStartupLinkHold(input.LinkHold)
+	if err != nil {
+		return startupFeature{}, err
+	}
+	return startupFeature{
+		name: name, plugin: input.Plugin, section: input.Section,
 		flags: slices.Clone(input.Flags), reads: slices.Clone(input.ConfigReads), enabled: input.Enabled,
-		runtime: runtime}, nil
+		runtime: runtime, holdsLinks: linkHold != nil, linkHold: linkHold,
+	}, nil
+}
+
+func cloneStartupLinkHold(input *StartupLinkHold) (*StartupLinkHold, error) {
+	if input == nil {
+		return nil, nil //nolint:nilnil // An omitted optional declaration holds no links.
+	}
+	if input.BindDenyACL == nil {
+		return nil, errors.New("VPP startup link hold has no BindDenyACL callback")
+	}
+	if input.RemoveDenyACL == nil {
+		return nil, errors.New("VPP startup link hold has no RemoveDenyACL callback")
+	}
+	if input.SweepDenyACLs == nil {
+		return nil, errors.New("VPP startup link hold has no SweepDenyACLs callback")
+	}
+	copied := *input
+	return &copied, nil
 }
 
 // validateStartupSection accepts a feature with no section, and refuses one
@@ -186,6 +224,31 @@ func (r *startupFeatureRegistry) snapshot() []startupFeature {
 		features = append(features, r.features[name])
 	}
 	return features
+}
+
+func (r *startupFeatureRegistry) linkHolders() []StartupLinkHold {
+	features := r.snapshot()
+	var holders []StartupLinkHold
+	for _, feature := range features {
+		if feature.linkHold != nil {
+			holders = append(holders, *feature.linkHold)
+		}
+	}
+	return holders
+}
+
+// HoldsLinks reports whether any selected startup feature declares that VPP
+// links wait for it before going admin up.
+func (s *VPPSettings) HoldsLinks() bool {
+	if s == nil {
+		return false
+	}
+	for _, feature := range s.startup {
+		if feature.holdsLinks {
+			return true
+		}
+	}
+	return false
 }
 
 // startupConfigRoots derives the SDK delivery declaration from the same
@@ -259,9 +322,11 @@ func parseStartupSections(sections []sdk.ConfigSection, features []startupFeatur
 			return nil, err
 		}
 		if enabled {
-			// Selection callbacks belong to the registry. Installed settings
-			// retain only immutable facts so equal candidates compare equal.
+			// Selection callbacks and deny-ACL hooks belong to the registry.
+			// Installed settings retain only immutable facts so equal
+			// candidates compare equal.
 			feature.enabled = nil
+			feature.linkHold = nil
 			settings.startup = append(settings.startup, feature)
 		}
 	}

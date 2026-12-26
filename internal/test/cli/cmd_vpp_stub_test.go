@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -64,13 +65,13 @@ func TestVPPStubAllocatesDistinctLoopbacksAndClassifyTables(t *testing.T) {
 	}
 	defer state.log.Close() //nolint:errcheck // test cleanup
 	for _, name := range []string{"create_loopback", "classify_add_del_table"} {
-		first, _, handled, err := state.handle(name, 1, []byte{1, 2, 3, 4, 5, 6})
-		if err != nil || !handled {
-			t.Fatalf("first %s: handled=%v err=%v", name, handled, err)
+		first, _, err := state.handle(name, 1, []byte{1, 2, 3, 4, 5, 6})
+		if err != nil {
+			t.Fatalf("first %s: err=%v", name, err)
 		}
-		second, _, handled, err := state.handle(name, 2, []byte{1, 2, 3, 4, 5, 6})
-		if err != nil || !handled {
-			t.Fatalf("second %s: handled=%v err=%v", name, handled, err)
+		second, _, err := state.handle(name, 2, []byte{1, 2, 3, 4, 5, 6})
+		if err != nil {
+			t.Fatalf("second %s: err=%v", name, err)
 		}
 		if bytes.Equal(first, second) {
 			t.Fatalf("%s returned the same allocated index twice", name)
@@ -126,12 +127,12 @@ func TestVPPStubDecodesMultipathIPRouteV2(t *testing.T) {
 		t.Fatalf("marshal ip_route_add_del_v2: %v", err)
 	}
 
-	_, _, handled, err := state.handle("ip_route_add_del_v2", 7, body)
+	_, _, err = state.handle("ip_route_add_del_v2", 7, body)
+	if errors.Is(err, errVPPStubUnhandled) {
+		t.Fatal("ip_route_add_del_v2 was not handled")
+	}
 	if err != nil {
 		t.Fatalf("handle ip_route_add_del_v2: %v", err)
-	}
-	if !handled {
-		t.Fatal("ip_route_add_del_v2 was not handled")
 	}
 
 	raw, err := os.ReadFile(logPath)

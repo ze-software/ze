@@ -3885,20 +3885,37 @@ VPP functional tests are outside the default release gate. Run them with:
 ```
 
 The suite uses the compiled Go VPP API stub. Each test gets a fresh Unix socket,
-so it needs no DPDK, vfio, root, or Python helper.
+so it needs no DPDK, vfio, root, or Python helper. The stub retains stateful
+inventory for loopbacks, VLAN sub-interfaces (`create_vlan_subif` / `delete_subif`,
+refusing admin-up while the parent is down), IPIP tunnels (`ipip_add_tunnel`,
+`ipip_del_tunnel`, `ipip_tunnel_dump`), and the five ACL messages
+(`acl_add_replace`, `acl_del`, `acl_dump`, `acl_interface_list_dump`,
+`acl_interface_set_acl_list`), clearing per-interface ACL bindings when an
+interface is deleted and answering `classify_table_ids` with an empty table list.
 <!-- source: internal/test/cli/cmd_vpp_stub.go -- CmdVPPStub, runVPPStub -->
+<!-- source: internal/test/cli/cmd_vpp_stub_acl.go -- vppStubACLTable, serveACLDump -->
+<!-- source: internal/test/cli/cmd_vpp_stub_interfaces.go -- vppStubInterfaceTable.mutate, serveInterfaceDump -->
+<!-- test: internal/test/cli/cmd_vpp_stub_acl_test.go TestVPPStubACLRoundTripAndLogging, TestVPPStubACLEdgeCasesAndInterfaceDeleteCleanup, TestVPPStubVLANSubifIPIPAndClassifyTableIDs -->
 <!-- source: internal/test/cli/cmd_vpp.go -- CmdVpp -->
 
-To test a VPP that accepts a request and never answers it, start the stub with
-`--inject <message>:no-reply:while=<path>`. While the file at `<path>` exists,
-the stub reads that request, writes it to its log with `"withheld": true`, makes
-no change and sends no reply. It answers every other request, the health ping
-included, so the connection stays up. Remove the file and the stub answers
-again. Repeat the option for another message. The stub refuses to start on a
-message it does not know, and on one without a `<message>_reply`: a dump ends
-with a ping the stub answers, so a silent dump reads as an empty one.
-<!-- source: internal/test/cli/cmd_vpp_stub_inject.go -- vppStubSilence -->
-<!-- test: internal/test/cli/cmd_vpp_stub_inject_test.go TestVPPStubInjectWithholdsOneReplyWhileItsFileExists, TestVPPStubInjectRefusesWhatItCannotMake -->
+To inject deterministic VPP faults per message, start the stub with `--inject`:
+
+- `--inject <message>:no-reply:while=<path>`: while the file at `<path>` exists,
+  the stub reads that request, writes it to its log with `"withheld": true`,
+  makes no change, and sends no reply. It answers every other request, the
+  health ping included, so the connection stays up.
+- `--inject <message>:refuse:while=<path>`: while the file at `<path>` exists,
+  the stub reads that request, writes it to its log with `"refused": true`,
+  makes no change, and replies with `VNET_API_ERROR_UNSPECIFIED` (`-1`) encoded
+  in that message's registered `<message>_reply` layout.
+
+Remove the file and the stub answers normally again. Repeat `--inject` for
+another message. The stub refuses to start on a message it does not know, on one
+without a `<message>_reply` (a dump ends with a ping the stub answers, so a
+silent dump reads as an empty one), or on a `:refuse` target whose reply carries
+no `Retval` field.
+<!-- source: internal/test/cli/cmd_vpp_stub_inject.go -- vppStubSilence, refusalReplyBody -->
+<!-- test: internal/test/cli/cmd_vpp_stub_inject_test.go TestVPPStubInjectWithholdsOneReplyWhileItsFileExists, TestVPPStubInjectRefusesOneReplyWhileItsFileExists, TestVPPStubInjectRefusesWhatItCannotMake -->
 
 Three tests of the plugin suite use it: `vpp-wedged-fib-reports`,
 `vpp-wedged-static-reports` and `vpp-wedged-iface-commit-reports`. Each sets the
@@ -5502,6 +5519,31 @@ IPs and confirm zero requests when a service is unconfigured or closed at start.
 <!-- source: internal/test/fixture/register_container_registry.go -- peer-log -->
 <!-- source: internal/test/fixture/register_flowtriq_server.go -- flowtriq/server -->
 <!-- source: internal/test/fixture/register_ntp_mock.go -- ntp/mock-server -->
+
+### Proving zero `/etc/resolv.conf` queries (`resolv_decoy.go`)
+
+Tests that prove Ze never reads or queries `/etc/resolv.conf` use the decoy DNS
+fixture in `internal/test/fixture/resolv_decoy.go`:
+
+1. `EnterResolvDecoyUserns` enters an isolated Linux user, network, and mount
+   namespace so bind-mounting `/etc/resolv.conf` never touches the host.
+2. `StartResolvDecoy` starts a local UDP DNS server (default `127.0.0.53:53`,
+   answering A queries with `198.51.100.250` and AAAA queries with
+   `2001:db8::250`) and immediately executes the mandatory Risk R-4 startup
+   self-check: it queries `selfcheck.decoy.invalid.` and verifies both the
+   expected decoy answer and that the recorder observed the query before
+   resetting the query slice. A dead or unreached recorder fails startup rather
+   than passing negative assertions silently.
+3. With `MountResolvConf: true`, `StartResolvDecoy` writes a private
+   `resolv.conf` naming the decoy (plus any optional `ResolvConfExtra` marker
+   for support-archive leakage checks) and bind-mounts it over
+   `/etc/resolv.conf` inside the mount namespace.
+4. `RunWithResolvDecoy` runs `ze` under the decoy, and `AssertDecoySilent`
+   fails the test (wrapping `ErrResolvDecoyReceivedQueries`) if any DNS query
+   reached the decoy while Ze ran.
+
+<!-- source: internal/test/fixture/resolv_decoy.go -- StartResolvDecoy, RunWithResolvDecoy, ResolvDecoy.AssertDecoySilent, ResolvDecoy.selfCheck -->
+<!-- source: internal/test/fixture/resolv_decoy_linux.go -- EnterResolvDecoyUserns, mountResolvConf -->
 
 ### Security
 

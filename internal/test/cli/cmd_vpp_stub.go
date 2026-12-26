@@ -1,6 +1,7 @@
 // Design: docs/functional-tests.md -- the GoVPP socket stub used by VPP tests.
 // Related: cmd_vpp_stub_interfaces.go -- acknowledged interface state readback.
-// Related: cmd_vpp_stub_inject.go -- the requests the stub leaves unanswered.
+// Related: cmd_vpp_stub_acl.go -- acknowledged ACL state readback.
+// Related: cmd_vpp_stub_inject.go -- fault injection (no-reply and refuse).
 
 package cli
 
@@ -24,29 +25,39 @@ import (
 	"time"
 
 	"go.fd.io/govpp/api"
+	_ "go.fd.io/govpp/binapi/acl"
 	_ "go.fd.io/govpp/binapi/classify"
 	_ "go.fd.io/govpp/binapi/fib"
 	_ "go.fd.io/govpp/binapi/interface"
+	"go.fd.io/govpp/binapi/interface_types"
 	_ "go.fd.io/govpp/binapi/ip"
+	_ "go.fd.io/govpp/binapi/ipip"
+	_ "go.fd.io/govpp/binapi/l2"
 	_ "go.fd.io/govpp/binapi/memclnt"
 	_ "go.fd.io/govpp/binapi/mpls"
+	_ "go.fd.io/govpp/binapi/policer"
+	_ "go.fd.io/govpp/binapi/qos"
 
 	"github.com/ze-software/ze/internal/core/cliio"
 )
 
 const (
-	sockCreateMessageID = 15
-	negotiatedIDBase    = 100
+	sockCreateMessageID     = 15
+	negotiatedIDBase        = 100
+	vppStubFieldClientIndex = "client_index"
 )
 
 // messageSockclntCreate is the VPP binapi message that opens a socket client
 // session, and the one message whose id is fixed rather than negotiated.
 const messageSockclntCreate = "sockclnt_create"
 
+var errVPPStubUnhandled = errors.New("vpp stub: message has no explicit handler")
+
 type vppStubMessage struct {
-	crc  string
-	kind api.MessageType
-	id   uint16
+	crc       string
+	kind      api.MessageType
+	id        uint16
+	prototype api.Message
 }
 
 type vppStubState struct {
@@ -57,9 +68,11 @@ type vppStubState struct {
 	mu            sync.Mutex
 	classifyIndex uint32
 	interfaces    vppStubInterfaceTable
+	// acls holds the ACLs and per-interface bindings clients installed.
+	acls vppStubACLTable
 	// labels holds the MPLS routes clients added, so mpls_route_dump answers them.
 	labels vppStubLabelTable
-	// silent names the requests a test leaves unanswered (--inject).
+	// silent names the requests a test intercepts (--inject).
 	silent vppStubSilence
 }
 
@@ -74,7 +87,7 @@ func CmdVPPStub(args []string) int {
 	verbose := flags.Bool("verbose", false, "log requests to stderr")
 	flags.BoolVar(verbose, "v", false, "log requests to stderr")
 	silent := make(vppStubSilence)
-	flags.Func("inject", "a fault, <message>:no-reply:while=<path>: read that request and do not answer it while the file exists (repeatable)", silent.add)
+	flags.Func("inject", "a fault, <message>:no-reply:while=<path> or <message>:refuse:while=<path> (repeatable)", silent.add)
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -93,7 +106,11 @@ func newVPPStubState(logPath string, verbose bool) (*vppStubState, error) {
 	messages := make(map[string]vppStubMessage)
 	for _, packageMessages := range api.GetRegisteredMessages() {
 		for _, message := range packageMessages {
-			messages[message.GetMessageName()] = vppStubMessage{crc: message.GetCrcString(), kind: message.GetMessageType()}
+			messages[message.GetMessageName()] = vppStubMessage{
+				crc:       message.GetCrcString(),
+				kind:      message.GetMessageType(),
+				prototype: message,
+			}
 		}
 	}
 	if _, ok := messages["sockclnt_create_reply"]; !ok {
@@ -290,17 +307,39 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 		if name == "" {
 			name = fmt.Sprintf("unknown_%d", id)
 		}
-		withheld, err := state.silent.withholds(name)
+		fault, err := state.silent.active(name)
 		if err != nil {
 			return err
 		}
-		if withheld {
+		switch fault {
+		case vppStubFaultUnspecified:
+		case vppStubFaultNoReply:
 			// The change is not made either, so what the stub holds is what it
 			// answered for.
-			if err := state.writeLog(name, contextID, map[string]any{"client_index": clientIndex, "withheld": true}); err != nil {
+			if err := state.writeLog(name, contextID, map[string]any{vppStubFieldClientIndex: clientIndex, "withheld": true}); err != nil {
 				return err
 			}
 			continue
+		case vppStubFaultRefuse:
+			// The change is not made either, so what the stub holds is what it
+			// answered for.
+			if err := state.writeLog(name, contextID, map[string]any{vppStubFieldClientIndex: clientIndex, "refused": true}); err != nil {
+				return err
+			}
+			replyBody, err := refusalReplyBody(state.messages[name+"_reply"])
+			if err != nil {
+				return err
+			}
+			reply, err := state.reply(name+"_reply", contextID, replyBody)
+			if err != nil {
+				return err
+			}
+			if err := writeVPPFrame(connection, reply); err != nil {
+				return err
+			}
+			continue
+		default:
+			return fmt.Errorf("unknown stub fault kind %d for %s", fault, name)
 		}
 		if name == "mpls_route_dump" {
 			if err := state.serveMPLSRouteDump(connection, &state.labels, contextID); err != nil {
@@ -309,29 +348,33 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 			continue
 		}
 		switch name {
-		case "sw_interface_dump", "ip_address_dump":
+		case "sw_interface_dump", "ip_address_dump", "ipip_tunnel_dump":
 			if err := state.serveInterfaceDump(connection, name, contextID, frame[headerLength:]); err != nil {
 				return err
 			}
 			continue
+		case "acl_dump", "acl_interface_list_dump":
+			if err := state.serveACLDump(connection, name, contextID, frame[headerLength:]); err != nil {
+				return err
+			}
+			continue
 		}
-		body, closeConnection, handled, err := state.handle(name, contextID, frame[headerLength:])
-		if err != nil {
-			return err
-		}
-		if !handled {
-			if err := state.writeLog(name, contextID, map[string]any{"client_index": clientIndex, "unhandled": true}); err != nil {
+		body, closeConnection, err := state.handle(name, contextID, frame[headerLength:])
+		if errors.Is(err, errVPPStubUnhandled) {
+			if err := state.writeLog(name, contextID, map[string]any{vppStubFieldClientIndex: clientIndex, "unhandled": true}); err != nil {
 				return err
 			}
 			replyName := name + "_reply"
 			if _, ok := state.messages[replyName]; ok {
 				body, err = state.reply(replyName, contextID, []byte{0, 0, 0, 0})
 			} else {
-				body = nil
+				body, err = nil, nil
 			}
 			if err != nil {
 				return err
 			}
+		} else if err != nil {
+			return err
 		}
 		if body != nil {
 			if err := writeVPPFrame(connection, body); err != nil {
@@ -344,7 +387,7 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 	}
 }
 
-func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([]byte, bool, bool, error) {
+func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([]byte, bool, error) {
 	fields := make(map[string]any)
 	replyName := name + "_reply"
 	replyBody := []byte{0, 0, 0, 0}
@@ -398,6 +441,8 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 		}
 	case "ip_route_lookup_v2":
 		fields, replyBody = decodeRouteLookup(body)
+	case "classify_table_ids":
+		replyBody = make([]byte, 8)
 	case "classify_add_del_table":
 		isAdd := len(body) == 0 || body[0] != 0
 		index := uint32(0xffffffff)
@@ -410,21 +455,32 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 		fields = map[string]any{"is_add": isAdd, "new_table_index": index}
 		replyBody = make([]byte, 8)
 		binary.BigEndian.PutUint32(replyBody[4:8], index)
-	case "create_loopback", "delete_loopback", "delete_subif", "sw_interface_set_flags", "sw_interface_add_del_address",
-		"sw_interface_tag_add_del":
+	case "acl_add_replace", "acl_del", "acl_interface_set_acl_list":
 		var err error
-		fields, replyBody, err = state.interfaces.mutate(name, body)
+		fields, replyBody, err = state.acls.mutate(name, body, state.interfaces.exists)
 		if err != nil {
-			return nil, false, true, err
+			return nil, false, err
+		}
+	case "create_loopback", "delete_loopback", "create_vlan_subif", "delete_subif",
+		"ipip_add_tunnel", "ipip_del_tunnel", "sw_interface_set_flags",
+		"sw_interface_add_del_address", "sw_interface_tag_add_del":
+		var deletedIdx interface_types.InterfaceIndex
+		var err error
+		fields, replyBody, deletedIdx, err = state.interfaces.mutate(name, body)
+		if err != nil {
+			return nil, false, err
+		}
+		if deletedIdx != 0 {
+			state.acls.clearInterface(deletedIdx)
 		}
 	default:
-		return nil, false, false, nil
+		return nil, false, errVPPStubUnhandled
 	}
 	if err := state.writeLog(name, contextID, fields); err != nil {
-		return nil, false, true, err
+		return nil, false, err
 	}
 	reply, err := state.reply(replyName, contextID, replyBody)
-	return reply, closeConnection, true, err
+	return reply, closeConnection, err
 }
 
 func (state *vppStubState) sockCreateReplyBody() []byte {

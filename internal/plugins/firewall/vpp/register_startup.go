@@ -1,6 +1,8 @@
 // Design: docs/architecture/firewall/fw-6-firewall-vpp.md -- VPP plugins the firewall loads
 // Related: interface_roles.go -- resolveFirewallBackend reads the same backend leaf
 // Related: backend_linux.go -- sends the ACL and NAT44 messages declared here
+// Related: deny_acl_linux.go -- waiting-tunnel deny-ACL callbacks declared on firewall-acl
+// Related: deny_acl_other.go -- non-Linux deny-ACL stub callbacks
 
 package firewallvpp
 
@@ -88,6 +90,11 @@ func init() {
 			},
 			Code: codeDoctorVPPACLPlugin,
 			Fix:  "ze show diagnostic " + codeDoctorVPPACLPlugin,
+		},
+		LinkHold: &vppcomp.StartupLinkHold{
+			BindDenyACL:   bindWaitingTunnelDenyACL,
+			RemoveDenyACL: removeWaitingTunnelDenyACL,
+			SweepDenyACLs: sweepWaitingTunnelDenyACLs,
 		},
 	}); err != nil {
 		panic("BUG: firewallvpp: ACL startup requirement registration failed: " + err.Error())

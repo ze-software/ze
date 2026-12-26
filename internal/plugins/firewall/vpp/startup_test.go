@@ -186,3 +186,38 @@ func TestInactiveFirewallNodesNeedNoPlugin(t *testing.T) {
 		t.Fatalf("an inactive firewall block: needed=%v err=%v", needed, err)
 	}
 }
+
+// VALIDATES: selecting `firewall backend vpp` causes VPPSettings.HoldsLinks to
+// answer true through the registered firewall-acl startup feature, while kernel
+// and absent firewall configurations leave HoldsLinks false.
+// PREVENTS: a missing LinkHold declaration on firewall-acl that leaves VPP
+// links unfiltered at boot or holds links when VPP runs no firewall.
+func TestFirewallVPPConfigEnablesLinkHold(t *testing.T) {
+	parse := func(input string) *vppcomp.VPPSettings {
+		t.Helper()
+		sections := []sdk.ConfigSection{{Root: "vpp", Data: `{"vpp":{"enabled":"true"}}`}}
+		if input != "" {
+			tree := parseFirewallRoleTree(t, input)
+			data, err := json.Marshal(map[string]any{"firewall": tree.GetContainer("firewall").ToPluginMap()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sections = append(sections, sdk.ConfigSection{Root: "firewall", Data: string(data)})
+		}
+		settings, err := vppcomp.ParseConfigSections(sections)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return settings
+	}
+
+	if !parse("firewall { backend vpp; " + filterTable + " }").HoldsLinks() {
+		t.Fatal("HoldsLinks = false for firewall backend vpp")
+	}
+	if parse("firewall { backend kernel; " + filterTable + " }").HoldsLinks() {
+		t.Fatal("HoldsLinks = true for firewall backend kernel")
+	}
+	if parse("").HoldsLinks() {
+		t.Fatal("HoldsLinks = true with no firewall block")
+	}
+}
