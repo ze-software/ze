@@ -101,8 +101,13 @@ func (b *vppBackendImpl) ListInterfaces() ([]iface.InterfaceInfo, error) {
 	out := make([]iface.InterfaceInfo, 0, len(details))
 	for i := range details {
 		info := detailsToInfo(&details[i])
-		if zeName, ok := b.names.lookupName(uint32(details[i].SwIfIndex)); ok && zeName != "" {
-			info.Name = zeName
+		zeName, ok := b.names.lookupName(uint32(details[i].SwIfIndex))
+		if ok {
+			if zeName != "" {
+				info.Name = zeName
+			}
+		} else {
+			b.learnLateNative(&details[i], info.Name)
 		}
 		if parent, ok := parents[interface_types.InterfaceIndex(details[i].SupSwIfIndex)]; ok && inheritsParentMAC(&details[i]) {
 			info.MAC = net.HardwareAddr(parent[:]).String()
@@ -117,6 +122,23 @@ func (b *vppBackendImpl) ListInterfaces() ([]iface.InterfaceInfo, error) {
 	}
 	b.fillBondInfos(out)
 	return out, nil
+}
+
+// learnLateNative records a native VPP interface that appeared after startup
+// (for example a hotplugged port or a newly created AF_PACKET host interface).
+// It skips local0 (index 0), nameless entries, and Ze-tagged devices so it
+// never mis-learns or overwrites Ze-owned interfaces.
+func (b *vppBackendImpl) learnLateNative(d *interfaces.SwInterfaceDetails, nativeName string) {
+	if d.SwIfIndex == 0 {
+		return
+	}
+	if nativeName == "" {
+		return
+	}
+	if _, ours := madeName(d.Tag); ours {
+		return
+	}
+	b.names.learnNativeName(uint32(d.SwIfIndex), nativeName)
 }
 
 // errVPPStatsUnavailable is the read of a stats segment Ze is not connected

@@ -175,8 +175,11 @@ func TestVPPVLANQoSMapsAddedLaterMatchACreate(t *testing.T) {
 				t.Fatalf("egress row after a create has %d entries, want a 256-entry row: %t", len(created.rows[7]), want)
 			}
 			for prio, pcp := range c.egress {
-				if got := created.rows[7][prio]; uint32(got) != pcp {
-					t.Fatalf("egress row[%d] after a create = %d, want %d", prio, got, pcp)
+				if got := created.rows[7][prio<<1]; uint32(got) != pcp<<1 {
+					t.Fatalf("egress row[%d] after a create = %d, want %d", prio<<1, got, pcp<<1)
+				}
+				if got := created.rows[7][prio<<1|1]; uint32(got) != pcp<<1|1 {
+					t.Fatalf("egress row[%d] after a create = %d, want %d", prio<<1|1, got, pcp<<1|1)
 				}
 			}
 

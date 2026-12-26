@@ -71,6 +71,73 @@ func TestRunDetachedBoundsLockedMemory(t *testing.T) {
 	}
 }
 
+// VALIDATES: WritableNetSysctl emits NetSysctlSecurityArguments into docker
+// create before the image and command, confining writes under the AppArmor
+// profile when the daemon applies AppArmor and refusing when that profile is
+// absent.
+// PREVENTS: a detached VPP container starting with read-only /proc/sys/net so
+// confirmPair fails writing accept_ra=0, or starting unconfined under AppArmor.
+func TestRunDetachedWritableNetSysctlAppliesSecurityArguments(t *testing.T) {
+	writable := strings.Join(NetSysctlWriteArguments(), " ")
+	for _, tc := range []struct {
+		name, options, profiles, wantTail string
+		refused                           bool
+	}{
+		{
+			name:     "apparmor, profile loaded",
+			options:  withAppArmor,
+			profiles: NetSysctlAppArmorProfileName + " (enforce)\n",
+			wantTail: writable + " --security-opt apparmor=" + NetSysctlAppArmorProfileName + " vpp:1 infinity",
+		},
+		{
+			name:     "no apparmor",
+			options:  `["name=seccomp,profile=builtin"]`,
+			profiles: "",
+			wantTail: writable + " vpp:1 infinity",
+		},
+		{
+			name:     "apparmor, profile missing",
+			options:  withAppArmor,
+			profiles: "docker-default (enforce)\n",
+			refused:  true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := labDaemon(t, tc.options, tc.profiles)
+			err := newDocker(runner).RunDetached(t.Context(), DetachedContainer{
+				Name:              "ze-vpp-1",
+				Image:             "vpp:1",
+				WritableNetSysctl: true,
+				Command:           []string{"infinity"},
+			})
+			if tc.refused {
+				if err == nil {
+					t.Fatal("RunDetached accepted an unloaded AppArmor profile")
+				}
+				requireCommandOnItsOwnLine(t, err, AppArmorLoadCommandFor(NetSysctlAppArmorProfileName))
+				if runArgv(runner) != nil {
+					t.Errorf("docker create ran for a refused profile: %v", runArgv(runner))
+				}
+				if ContainerMayExist(err) {
+					t.Error("ContainerMayExist returned true when refusal happened before docker create")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("RunDetached: %v", err)
+			}
+			create := runArgv(runner)
+			if create == nil {
+				t.Fatal("no docker create recorded")
+			}
+			joined := strings.Join(create, " ")
+			if !strings.HasSuffix(joined, tc.wantTail) {
+				t.Errorf("docker create argv = %q, want suffix %q", joined, tc.wantTail)
+			}
+		})
+	}
+}
+
 // VALIDATES: a detached spec that cannot be rendered is refused before docker runs.
 // PREVENTS: an --ip with no --network reaching the daemon as an opaque failure.
 func TestRunDetachedRefusesAnIncompleteSpec(t *testing.T) {

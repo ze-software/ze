@@ -49,15 +49,20 @@ re-sent. Calls are serialised under a package mutex held from the read to the
 write, because the cos RADIUS handler and an interface apply can overlap.
 
 The VPP backend programs three objects, by one path for a VLAN being created
-and one that exists: the record copies the arriving PCP into the packet, the
-egress map translates it, and the mark writes it into the tag of a frame that
-leaves. VPP marks only a packet that arrived on an interface whose record is on,
-so either map turns this VLAN's record on, and a packet that arrived on an
-interface with no map leaves with its priority unmarked. VPP counts the enables of a record, so the backend reads the state back and
-enables it once. The egress row is written whole. A call with no map leaves no
-record, map or mark, and a call that fails puts the record back as it was. VPP
-keeps the mark and map of a deleted interface and gives its index to the next
-one, so a new VLAN clears both before anything is installed. The requests are serialised under a backend mutex.
+and one that exists: the record copies the arriving 4-bit `(PCP << 1) | DEI`
+field into the packet, the egress map translates it, and the mark writes it
+into the tag of a frame that leaves. VPP marks only a packet that arrived on an
+interface whose record is on, so either map turns this VLAN's record on, and a
+packet that arrived on an interface with no map leaves with its priority
+unmarked. VPP counts the enables of a record, so the backend reads the state
+back and enables it once. The egress row is written whole, encoding each 3-bit
+priority and PCP in VPP's 4-bit `(PCP << 1) | DEI` representation across both
+DEI slots (`prio<<1` to `pcp<<1`, and `prio<<1|1` to `pcp<<1|1`) so incoming
+DEI is preserved. A call with no map leaves no record, map or mark, and a call
+that fails puts the record back as it was. VPP keeps the mark and map of a
+deleted interface and gives its index to the next one, so a new VLAN clears
+both before anything is installed. The requests are serialized under a backend
+mutex.
 
 VPP keeps the MPLS input count and the IPv4 source-check mode of a deleted
 interface in the same way. Those two are turned off when Ze deletes the

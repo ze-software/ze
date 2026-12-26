@@ -238,7 +238,8 @@ func (l *standaloneLab) proveVLANQoSReload() error {
 		return err
 	}
 	var ctrlExpected [256]byte
-	ctrlExpected[5] = 3
+	ctrlExpected[5<<1] = 3 << 1
+	ctrlExpected[5<<1|1] = 3<<1 | 1
 	ctrlInName, _, ctrlOutName, _, err := l.awaitVLANQoSPair("control created", qosCtrlInSuffix, qosCtrlOutSuffix, qosCtrlInAddr, qosCtrlOutAddr, 0, 0, &ctrlExpected, true)
 	if err != nil {
 		return err

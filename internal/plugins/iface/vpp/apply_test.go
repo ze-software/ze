@@ -2030,6 +2030,67 @@ func TestListInterfacesReceiveError(t *testing.T) {
 	}
 }
 
+// TestVPPListInterfacesLearnsLateNativeInterface proves a native VPP interface
+// that appears after startup is learned by ListInterfaces and resolved by
+// resolveIndex, while local0 and Ze-tagged interfaces are left untouched.
+// VALIDATES: late native VPP interfaces become resolvable after ListInterfaces.
+// PREVENTS: AddAddress/resolveIndex failing with "unknown interface" for a
+// native VPP interface created after Ze booted, or mis-learning Ze-tagged devices.
+func TestVPPListInterfacesLearnsLateNativeInterface(t *testing.T) {
+	ch := &dumpChannel{
+		details: []interfaces.SwInterfaceDetails{
+			{SwIfIndex: 0, InterfaceName: asciiName("local0")},
+			{SwIfIndex: 1, InterfaceName: asciiName("host-veth-boot")},
+			{SwIfIndex: 2, InterfaceName: asciiName("loop0"), Tag: asciiName("ze:lo0")},
+			{SwIfIndex: 7, InterfaceName: asciiName("host-veth-new")},
+			{SwIfIndex: 8, InterfaceName: asciiName("loop1"), Tag: asciiName("ze:dum1")},
+		},
+	}
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
+	b.populate.Do(func() {})
+	b.names.Add("host-veth-boot", 1, "host-veth-boot")
+	b.names.Add("lo0", 2, "loop0")
+
+	if _, err := b.resolveIndex("host-veth-new"); err == nil {
+		t.Fatal("expected host-veth-new to be unknown before ListInterfaces")
+	}
+
+	got, err := b.ListInterfaces()
+	if err != nil {
+		t.Fatalf("ListInterfaces: %v", err)
+	}
+	if len(got) != 5 {
+		t.Fatalf("len(got) = %d, want 5", len(got))
+	}
+	if got[2].Name != "lo0" {
+		t.Errorf("got[2].Name = %q, want lo0", got[2].Name)
+	}
+	if got[3].Name != "host-veth-new" {
+		t.Errorf("got[3].Name = %q, want host-veth-new", got[3].Name)
+	}
+
+	idx, err := b.resolveIndex("host-veth-new")
+	if err != nil {
+		t.Fatalf("resolveIndex(host-veth-new) after ListInterfaces: %v", err)
+	}
+	if idx != 7 {
+		t.Errorf("resolveIndex(host-veth-new) = %d, want 7", idx)
+	}
+
+	if name, ok := b.names.lookupName(2); !ok || name != "lo0" {
+		t.Errorf("Ze-tagged interface 2 mapped to (%q, %v), want (lo0, true)", name, ok)
+	}
+	if _, ok := b.names.lookupName(0); ok {
+		t.Error("local0 (index 0) must not be learned by ListInterfaces")
+	}
+	if _, ok := b.names.lookupName(8); ok {
+		t.Error("unmapped Ze-tagged interface 8 must not be learned as a native interface")
+	}
+	if _, err := b.resolveIndex("loop1"); err == nil {
+		t.Error("resolveIndex(loop1) succeeded for an unmapped Ze-tagged interface, want error")
+	}
+}
+
 // --- GetInterface ---
 
 func TestGetInterfaceExactMatch(t *testing.T) {
@@ -3216,13 +3277,16 @@ func TestVPPUpdateVLANQoSMapEmptyEgressDisablesMark(t *testing.T) {
 			t.Fatalf("second request %T, want QosEgressMapUpdate", reqs[1])
 		}
 		row := update.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs
-		for prio, pcp := range row {
+		for slot, got := range row {
 			want := byte(0)
-			if prio == 5 {
-				want = 3
+			switch slot {
+			case 5 << 1:
+				want = 3 << 1
+			case 5<<1 | 1:
+				want = 3<<1 | 1
 			}
-			if pcp != want {
-				t.Fatalf("row[%d] = %d, want %d", prio, pcp, want)
+			if got != want {
+				t.Fatalf("row[%d] = %d, want %d", slot, got, want)
 			}
 		}
 		if mark, ok := reqs[2].(*qos.QosMarkEnableDisable); !ok || !mark.Enable {
@@ -3274,14 +3338,14 @@ func TestVPPUpdateVLANQoSMapSerialised(t *testing.T) {
 		t.Fatalf("expected 6 requests, got %d", len(reqs))
 	}
 	first, ok := reqs[1].(*qos.QosEgressMapUpdate)
-	if !ok || first.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs[5] != 5 {
+	if !ok || first.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs[5<<1] != 5<<1 || first.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs[5<<1|1] != 5<<1|1 {
 		t.Fatalf("request 1 is not A's egress update: %#v", reqs[1])
 	}
 	if _, ok := reqs[2].(*qos.QosMarkEnableDisable); !ok {
 		t.Fatalf("request 2 is not A's mark: %#v", reqs[2])
 	}
 	second, ok := reqs[4].(*qos.QosEgressMapUpdate)
-	if !ok || second.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs[1] != 1 {
+	if !ok || second.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs[1<<1] != 1<<1 || second.Map.Rows[qos.QOS_API_SOURCE_VLAN].Outputs[1<<1|1] != 1<<1|1 {
 		t.Fatalf("request 4 is not B's egress update: %#v", reqs[4])
 	}
 }

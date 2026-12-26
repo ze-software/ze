@@ -37,16 +37,27 @@ func (r *argvRecorder) Run(ctx context.Context, command interoplab.ProcessComman
 // privilege check.
 func detachedArgv(t *testing.T, spec interoplab.DetachedContainer) []string {
 	t.Helper()
-	recorder := &argvRecorder{}
+	recorder := &argvRecorder{answer: func(argv []string) (interoplab.ProcessResult, error) {
+		if len(argv) >= 2 && argv[1] == "info" {
+			return interoplab.ProcessResult{Stdout: `["name=seccomp,profile=builtin"]`}, nil
+		}
+		return interoplab.ProcessResult{}, nil
+	}}
 	if err := interoplab.NewFixtureDocker(recorder).RunDetached(t.Context(), spec); err != nil {
 		t.Fatalf("render %s: %v", spec.Name, err)
 	}
 	if len(recorder.commands) < 2 {
 		t.Fatalf("render %s: recorded %v, want a docker create then a docker start", spec.Name, recorder.commands)
 	}
-	create := recorder.commands[0]
-	if len(create) < 2 || create[1] != "create" {
-		t.Fatalf("render %s: the first command is %v, want its docker create", spec.Name, create)
+	var create []string
+	for _, cmd := range recorder.commands {
+		if len(cmd) >= 2 && cmd[1] == "create" {
+			create = cmd
+			break
+		}
+	}
+	if create == nil {
+		t.Fatalf("render %s: recorded %v, want a docker create command", spec.Name, recorder.commands)
 	}
 	start := recorder.commands[len(recorder.commands)-1]
 	if !slices.Equal(start, []string{interoplab.DockerExecutable, "start", spec.Name}) {

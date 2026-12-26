@@ -47,6 +47,10 @@ type DetachedContainer struct {
 	// maps a locked packet ring. It bounds the need, where IPC_LOCK lifts every
 	// limit. Zero keeps the daemon's own limit.
 	LockedMemoryBytes uint64
+	// WritableNetSysctl makes /proc/sys/net writable at run time through
+	// NetSysctlSecurityArguments (systempaths=unconfined, confined under
+	// NetSysctlAppArmorProfileName when the daemon applies AppArmor).
+	WritableNetSysctl bool
 	Mounts            []Mount
 	Environment       []EnvironmentVariable
 	WorkingDirectory  string
@@ -83,12 +87,30 @@ type ContainerExec struct {
 // own RemoveContainer runs. ContainerMayExist on its answer says whether the
 // caller owes that RemoveContainer.
 func (d *Docker) RunDetached(ctx context.Context, spec DetachedContainer) error {
-	argv, err := d.detachedArguments(spec)
+	if err := validateDetachedSpec(spec); err != nil {
+		return err
+	}
+	var securityArgs []string
+	if spec.WritableNetSysctl {
+		var err error
+		securityArgs, err = d.NetSysctlSecurityArguments(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	argv, err := d.detachedArgumentsWith(spec, securityArgs)
 	if err != nil {
 		return err
 	}
 	// The step times are read only by a lab peer's start, which logs them.
 	if _, err = d.createAndStart(ctx, spec.Name, spec.Image, argv); err != nil {
+		if spec.WritableNetSysctl {
+			if profile, registered := LookupAppArmorProfile(NetSysctlAppArmorProfileName); registered {
+				if unapplied := labAppArmorUnapplied(d.owner.goos, profile, err); unapplied != nil {
+					err = unapplied
+				}
+			}
+		}
 		issued := &issuedRunError{err: err}
 		d.markUnsettled(spec.Name, issued)
 		return issued
@@ -96,18 +118,28 @@ func (d *Docker) RunDetached(ctx context.Context, spec DetachedContainer) error 
 	return nil
 }
 
-// detachedArguments renders spec as its `docker create` line in a fixed
-// order: the create verb and --pull=never, the name, the owner labels, then
-// the container's own needs, then the image and its command.
-func (d *Docker) detachedArguments(spec DetachedContainer) ([]string, error) {
+// validateDetachedSpec checks the required detached container fields before
+// any docker command runs.
+func validateDetachedSpec(spec DetachedContainer) error {
 	if spec.Name == "" {
-		return nil, errors.New("detached container name is empty")
+		return errors.New("detached container name is empty")
 	}
 	if spec.Image == "" {
-		return nil, errors.New("detached container image is empty")
+		return errors.New("detached container image is empty")
 	}
 	if spec.Address.IsValid() && spec.Network == "" {
-		return nil, errors.New("detached container address needs a network")
+		return errors.New("detached container address needs a network")
+	}
+	return nil
+}
+
+// detachedArgumentsWith renders spec as its `docker create` line in a fixed
+// order (the create verb and --pull=never, the name, the owner labels, the
+// container's own needs, any daemon-resolved extra arguments such as
+// NetSysctlSecurityArguments, then the image and its command).
+func (d *Docker) detachedArgumentsWith(spec DetachedContainer, extraArgs []string) ([]string, error) {
+	if err := validateDetachedSpec(spec); err != nil {
+		return nil, err
 	}
 	argv := []string{DockerExecutable, dockerCreateVerb, dockerPullNever, "--name", spec.Name}
 	argv = append(argv, d.owner.labelArguments(resourceContainer)...)
@@ -158,6 +190,7 @@ func (d *Docker) detachedArguments(spec DetachedContainer) ([]string, error) {
 	if spec.Entrypoint != "" {
 		argv = append(argv, "--entrypoint", spec.Entrypoint)
 	}
+	argv = append(argv, extraArgs...)
 	argv = append(argv, spec.Image)
 	return append(argv, spec.Command...), nil
 }

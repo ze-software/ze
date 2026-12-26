@@ -161,10 +161,15 @@ func TestOnlyTheGatedScenarioEnablesLCP(t *testing.T) {
 func TestTheVPPContainerMountsTheTreeAndTheScratch(t *testing.T) {
 	run := fixtureVPPIface(t)
 	work := filepath.Join(run.Tree, "tmp", "evidence", "vpp-iface-1")
-	line := strings.Join(detachedArgv(t, run.containerSpec("ze-vpp-iface-1", work)), " ")
+	spec := run.containerSpec("ze-vpp-iface-1", work)
+	if !spec.WritableNetSysctl {
+		t.Error("the VPP container spec does not set WritableNetSysctl")
+	}
+	line := strings.Join(detachedArgv(t, spec), " ")
 
 	for _, want := range []string{
 		"--device /dev/net/tun", "--platform linux/amd64", "--entrypoint sleep",
+		"--security-opt systempaths=unconfined",
 		run.Tree + ":/src", work + ":/run/vpp", VPPImage,
 	} {
 		if !strings.Contains(line, want) {

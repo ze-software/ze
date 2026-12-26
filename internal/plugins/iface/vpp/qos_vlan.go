@@ -124,16 +124,23 @@ func (b *vppBackendImpl) vlanQoSRecordEnabled(subIdx interface_types.InterfaceIn
 	}
 }
 
-// installVLANQoSMark writes the whole 256-entry egress row, an omitted
-// priority at PCP 0, and enables the mark that uses it. The map's id is the
-// sub-interface's index. The caller MUST hold qosMu.
+// installVLANQoSMark writes the whole 256-entry egress row, encoding each
+// 3-bit priority and PCP into VPP's 4-bit (PCP << 1) | DEI representation
+// across both DEI slots so incoming DEI is preserved (omitted priorities stay
+// at 0), and enables the mark that uses it. The map's id is the sub-interface's
+// index. The caller MUST hold qosMu.
 func (b *vppBackendImpl) installVLANQoSMark(subIdx interface_types.InterfaceIndex, egress map[uint32]uint32) error {
 	mapID := uint32(subIdx)
 	row := qos.QosEgressMapRow{Outputs: make([]byte, 256)}
 	for prio, pcp := range egress {
-		if prio < 256 && pcp < 256 {
-			row.Outputs[prio] = byte(pcp)
+		if prio >= 8 {
+			continue
 		}
+		if pcp >= 8 {
+			continue
+		}
+		row.Outputs[prio<<1] = byte(pcp << 1)
+		row.Outputs[prio<<1|1] = byte(pcp<<1 | 1)
 	}
 	var emap qos.QosEgressMap
 	emap.ID = mapID

@@ -190,9 +190,11 @@ func newVPPIface(tree string) *vppIface {
 
 // containerSpec answers the container VPP and the daemon both run in.
 //
-// It holds NET_ADMIN and the host's /dev/net/tun and /dev/vhost-net, never
+// It holds NET_ADMIN, the host's /dev/net/tun and /dev/vhost-net, and writable
+// /proc/sys/net (confined under ze-lab-net-sysctl when AppArmor applies), never
 // --privileged: VPP's tap interfaces (the LCP pair) open a TUN device and a
-// vhost-net backend, and ze programs the container's own network namespace.
+// vhost-net backend, and ze writes per-interface net sysctls (accept_ra=0) on
+// LCP TAPs in the container's own network namespace.
 // It holds no IPC_LOCK: on an amd64 Linux host VPP started, created its tap and
 // moved traffic without it, and ze's memlock plugin fails soft. VPP needs no hugepages: with none
 // reserved its buffer pool sits on default pages. It holds the checkout at /src and the
@@ -201,15 +203,16 @@ func newVPPIface(tree string) *vppIface {
 // written.
 func (v *vppIface) containerSpec(name, work string) interoplab.DetachedContainer {
 	return interoplab.DetachedContainer{
-		Name:             name,
-		Image:            v.Image,
-		Platform:         v.Platform,
-		Capabilities:     []string{capabilityNetAdmin},
-		Devices:          []string{"/dev/net/tun", "/dev/vhost-net"},
-		Mounts:           []interoplab.Mount{{Source: v.Tree, Target: srcMount}, {Source: work, Target: vppMount}},
-		WorkingDirectory: srcMount,
-		Entrypoint:       "sleep",
-		Command:          []string{sleepForever},
+		Name:              name,
+		Image:             v.Image,
+		Platform:          v.Platform,
+		Capabilities:      []string{capabilityNetAdmin},
+		Devices:           []string{"/dev/net/tun", "/dev/vhost-net"},
+		WritableNetSysctl: true,
+		Mounts:            []interoplab.Mount{{Source: v.Tree, Target: srcMount}, {Source: work, Target: vppMount}},
+		WorkingDirectory:  srcMount,
+		Entrypoint:        "sleep",
+		Command:           []string{sleepForever},
 	}
 }
 
