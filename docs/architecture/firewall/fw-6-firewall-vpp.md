@@ -741,6 +741,11 @@ The nodes of NAT44-ED and `ip4-policer-classify` all run after the ACLs on the
 `ip4-unicast` arc, and VPP names no order between them. NAT can therefore change the
 addresses and ports of a packet after an ACL accepted it and before the policer reads it.
 A limited term would then miss packets, and packets of another term could meet its limit.
+On VPP v26.06, packet traces from `firewall-limit-rate` observe
+`acl-plugin-in-ip4-fa` -> `nat-pre-in2out` -> `nat44-ed-in2out` -> `ip4-policer-classify`
+(`nat-before-policer`) on the `ip4-unicast` arc, confirming that NAT44-ED translates
+addresses before `ip4-policer-classify` inspects them.
+<!-- source: internal/le/test/deployment/vppevidencelimitrate.go -- checkLRTraceACLBeforeNATAndOrder -->
 
 So the verifier and the apply refuse every limit while any table has a chain of type
 `nat`. The fix is to delete the `nat` chains or the limits, or to use the `kernel` backend.

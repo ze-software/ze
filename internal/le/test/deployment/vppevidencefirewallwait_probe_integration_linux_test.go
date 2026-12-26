@@ -253,11 +253,14 @@ func runFWWaitReceiver(t *testing.T) {
 		t.Fatalf("listen denied udp4 %s:%d: %v", bindIP, *vppFWWaitDeniedPort, err)
 	}
 	defer denyConn.Close() //nolint:errcheck // cleanup on exit
-	permConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: bindIP, Port: *vppFWWaitPermitPort})
-	if err != nil {
-		t.Fatalf("listen permitted udp4 %s:%d: %v", bindIP, *vppFWWaitPermitPort, err)
+	var permConn *net.UDPConn
+	if *vppFWWaitPermitPort > 0 {
+		permConn, err = net.ListenUDP("udp4", &net.UDPAddr{IP: bindIP, Port: *vppFWWaitPermitPort})
+		if err != nil {
+			t.Fatalf("listen permitted udp4 %s:%d: %v", bindIP, *vppFWWaitPermitPort, err)
+		}
+		defer permConn.Close() //nolint:errcheck // cleanup on exit
 	}
-	defer permConn.Close() //nolint:errcheck // cleanup on exit
 
 	state := newFWWaitRecvState()
 	var wg sync.WaitGroup
@@ -276,9 +279,12 @@ func runFWWaitReceiver(t *testing.T) {
 			state.record(from.IP.String(), denied, uint64(n), seq, time.Now().UnixNano())
 		}
 	}
-	wg.Add(2)
+	wg.Add(1)
 	go readLoop(denyConn, true)
-	go readLoop(permConn, false)
+	if permConn != nil {
+		wg.Add(1)
+		go readLoop(permConn, false)
+	}
 
 	sigCh := make(chan os.Signal, 8)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT, syscall.SIGUSR1, syscall.SIGUSR2)
@@ -296,7 +302,9 @@ func runFWWaitReceiver(t *testing.T) {
 			_ = writeFWWaitSnapshotAtomic(*vppFWWaitStatsFile, state.snapshot())
 		default:
 			_ = denyConn.Close()
-			_ = permConn.Close()
+			if permConn != nil {
+				_ = permConn.Close()
+			}
 			wg.Wait()
 			snap := state.snapshot()
 			_ = writeFWWaitSnapshotAtomic(*vppFWWaitStatsFile, snap)

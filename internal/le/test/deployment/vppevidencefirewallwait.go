@@ -1503,11 +1503,14 @@ func (v *VPP) checkFWWaitThirdLink(container, work string, topo *fwWaitTopology)
 	v.stopVPPProcess(sender3.proc, sender3.seen)
 	sender3 = nil
 
-	recvNew, err := v.startFWWaitReceiver(container, fwWaitNewDeniedPort, fwWaitPermitPort, fwWaitStepDir+"/recv-new.json")
+	recvNew, err := v.startFWWaitReceiver(container, fwWaitNewDeniedPort, 0, fwWaitStepDir+"/recv-new.json")
 	if err != nil {
 		return VPPCheck{}, err
 	}
 	defer v.stopVPPProcess(recvNew.proc, recvNew.seen)
+	if err := v.resetFWWaitReceiver(topo.receiver); err != nil {
+		return VPPCheck{}, err
+	}
 	sender3New, err := v.startFWWaitSender(container, fwWaitNSIn3, "third-newrule", fwWaitIn3HostIP, fwWaitOutIn3IP, fwWaitNewDeniedPort)
 	if err != nil {
 		return VPPCheck{}, err
@@ -1526,20 +1529,25 @@ func (v *VPP) checkFWWaitThirdLink(container, work string, topo *fwWaitTopology)
 	if err := v.reloadFWWaitZe(container, addIn3WithRule, daemon, seen); err != nil {
 		return failVPPCheck(fwWaitCheckThirdLink, tbDetail("(b) add third link with new rule failed: ", err.Error()), "", seen), nil
 	}
-	snapB, ok, err := v.awaitFWWaitTraffic(container, recvNew, fwWaitStepDir+"/recv-new.json", fwWaitTrafficWait,
+	snapB, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
 		func(s fwWaitRecvSnapshot) bool { return s.BySource[fwWaitIn3HostIP].Permitted >= 20 })
 	if err != nil {
 		return VPPCheck{}, err
 	}
+	snapBDenied, err := v.snapshotFWWaitReceiver(container, recvNew, fwWaitStepDir+"/recv-new.json")
+	if err != nil {
+		return VPPCheck{}, err
+	}
 	bB := snapB.BySource[fwWaitIn3HostIP]
+	bBDenied := snapBDenied.BySource[fwWaitIn3HostIP]
 	// refuse-by-default: guards appendVPPScenario -- the failed check is the answer, and it stops the run
 	if !ok {
 		return failVPPCheck(fwWaitCheckThirdLink,
 			tbDetail("(b) third link with new rule timed out: permitted=", u64Text(bB.Permitted)), "", seen), nil
 	}
-	if bB.Denied != 0 {
+	if bBDenied.Denied != 0 {
 		return failVPPCheck(fwWaitCheckThirdLink,
-			tbDetail("(b) third link with new rule leaked denied=", u64Text(bB.Denied)), "", seen), nil
+			tbDetail("(b) third link with new rule leaked denied=", u64Text(bBDenied.Denied)), "", seen), nil
 	}
 	return passVPPCheck(fwWaitCheckThirdLink,
 		tbDetail("AC-3 passed: without rule change denied=0 permitted=", u64Text(bA.Permitted),
@@ -1587,7 +1595,7 @@ func (v *VPP) checkFWWaitFlowSpecChurn(container, work string, topo *fwWaitTopol
 		time.Sleep(200 * time.Millisecond)
 	}
 
-	recvFS, err := v.startFWWaitReceiver(container, fwWaitNewDeniedPort, fwWaitPermitPort, fwWaitStepDir+"/recv-fs.json")
+	recvFS, err := v.startFWWaitReceiver(container, fwWaitNewDeniedPort, 0, fwWaitStepDir+"/recv-fs.json")
 	if err != nil {
 		return VPPCheck{}, err
 	}
@@ -1619,6 +1627,9 @@ func (v *VPP) checkFWWaitFlowSpecChurn(container, work string, topo *fwWaitTopol
 				return failVPPCheck(fwWaitCheckFlowSpec, tbDetail("reset before FlowSpec attempt failed: ", err.Error()), "", seen), nil
 			}
 		}
+		if err := v.resetFWWaitReceiver(topo.receiver); err != nil {
+			return VPPCheck{}, err
+		}
 		if err := v.resetFWWaitReceiver(recvFS); err != nil {
 			return VPPCheck{}, err
 		}
@@ -1626,20 +1637,25 @@ func (v *VPP) checkFWWaitFlowSpecChurn(container, work string, topo *fwWaitTopol
 		if err := v.reloadFWWaitZe(container, addCfg, daemon, seen); err != nil {
 			return failVPPCheck(fwWaitCheckFlowSpec, tbDetail("FlowSpec commit failed: ", err.Error()), "", seen), nil
 		}
-		snap, ok, err := v.awaitFWWaitTraffic(container, recvFS, fwWaitStepDir+"/recv-fs.json", fwWaitTrafficWait,
+		snap, ok, err := v.awaitFWWaitTraffic(container, topo.receiver, fwWaitStatsFile, fwWaitTrafficWait,
 			func(s fwWaitRecvSnapshot) bool { return s.BySource[fwWaitIn3HostIP].Permitted >= 20 })
 		if err != nil {
 			return VPPCheck{}, err
 		}
+		snapDenied, err := v.snapshotFWWaitReceiver(container, recvFS, fwWaitStepDir+"/recv-fs.json")
+		if err != nil {
+			return VPPCheck{}, err
+		}
 		b := snap.BySource[fwWaitIn3HostIP]
+		bDenied := snapDenied.BySource[fwWaitIn3HostIP]
 		// refuse-by-default: guards appendVPPScenario -- the failed check is the answer, and it stops the run
 		if !ok {
 			return failVPPCheck(fwWaitCheckFlowSpec,
 				tbDetail("AC-4 FlowSpec commit timed out: permitted=", u64Text(b.Permitted)), "", seen), nil
 		}
-		if b.Denied != 0 {
+		if bDenied.Denied != 0 {
 			return failVPPCheck(fwWaitCheckFlowSpec,
-				tbDetail("AC-4 FlowSpec commit leaked denied=", u64Text(b.Denied),
+				tbDetail("AC-4 FlowSpec commit leaked denied=", u64Text(bDenied.Denied),
 					" permitted=", u64Text(b.Permitted)), "", seen), nil
 		}
 		lastPermitted = b.Permitted
