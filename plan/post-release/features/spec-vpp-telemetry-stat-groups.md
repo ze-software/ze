@@ -9,7 +9,7 @@
 | Release reason | VPP is post-release under Thomas's 2026-11-28 ruling (`ze_vpp` compile-out-able); first release ships the Linux kernel dataplane only, and selectable VPP stat-segment telemetry groups extend post-release VPP observability |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 2/4 |
+| Phase | 3/4 |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
