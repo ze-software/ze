@@ -837,14 +837,26 @@ func (v *VPP) runFirewallLinksWait(container, work string) (VPPScenarioReport, e
 		return finishVPPScenario(VPPScenarioFirewallLinksWait, checks), nil
 	}
 
-	// Row 10 (AC-15 & R-7): PPPoE 1 subscriber + 100 concurrent subscribers.
-	if _, err := runStep(func() (VPPCheck, error) {
-		return v.checkFWWaitPPPoE(container, work, topo)
-	}); err != nil {
+	return finishVPPScenario(VPPScenarioFirewallLinksWait, checks), nil
+}
+
+// runFirewallLinksWaitPPPoE runs Row 10 (AC-15 & R-7: 1 and 100 concurrent
+// PPPoE subscribers on real VPP). It is selectable opt-in as
+// `firewall-links-wait-pppoe` until spec-vpp-embedded-runtime Phase 1 ports
+// Ze's PPPoE patches from VPP v25.10 to VPP v26.06 (homed in
+// plan/post-release/features/spec-pppoe-vpp-dataplane.md).
+func (v *VPP) runFirewallLinksWaitPPPoE(container, work string) (VPPScenarioReport, error) {
+	topo, err := v.setupFWWaitTopology(container, work)
+	if err != nil {
 		return VPPScenarioReport{}, err
 	}
+	defer v.teardownFWWaitTopology(container, topo)
 
-	return finishVPPScenario(VPPScenarioFirewallLinksWait, checks), nil
+	chk, err := v.checkFWWaitPPPoE(container, work, topo)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	return finishVPPScenario(VPPScenarioFirewallLinksWaitPPPoE, []VPPCheck{chk}), nil
 }
 
 // --- Topology & helper lifecycle ---

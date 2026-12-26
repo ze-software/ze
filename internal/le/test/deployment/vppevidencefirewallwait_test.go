@@ -91,6 +91,16 @@ func TestVPPFirewallWaitConfigsAndProbes(t *testing.T) {
 			needsFirewallWaitProbe(steps), needsNetns(steps), needsNAT44Probe(steps))
 	}
 
+	v.Scenarios = []string{VPPScenarioFirewallLinksWaitPPPoE}
+	steps, err = v.selectedScenarioRuns()
+	if err != nil {
+		t.Fatalf("select firewall-links-wait-pppoe: %v", err)
+	}
+	if !needsFirewallWaitProbe(steps) || !needsNetns(steps) || needsNAT44Probe(steps) {
+		t.Fatalf("unexpected probe selection for firewall-links-wait-pppoe: fwWait=%v netns=%v nat44=%v",
+			needsFirewallWaitProbe(steps), needsNetns(steps), needsNAT44Probe(steps))
+	}
+
 	v.Scenarios = []string{VPPScenarioFirewallLimitRate}
 	steps, err = v.selectedScenarioRuns()
 	if err != nil {

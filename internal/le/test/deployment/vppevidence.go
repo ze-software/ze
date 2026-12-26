@@ -202,14 +202,24 @@ func (v *VPP) scenarioRuns() []vppEvidenceRunStep {
 	}
 }
 
+// optInScenarioRuns lists VPP evidence scenarios selectable explicitly via
+// `scenario <name>` that are not part of the default run until their VPP
+// deployment image prerequisites land.
+func (v *VPP) optInScenarioRuns() []vppEvidenceRunStep {
+	return []vppEvidenceRunStep{
+		{name: VPPScenarioFirewallLinksWaitPPPoE, run: v.runFirewallLinksWaitPPPoE},
+	}
+}
+
 func (v *VPP) selectedScenarioRuns() ([]vppEvidenceRunStep, error) {
 	all := v.scenarioRuns()
 	if len(v.Scenarios) == 0 {
 		return all, nil
 	}
-	valid := make(map[string]struct{}, len(all))
-	names := make([]string, 0, len(all))
-	for _, step := range all {
+	selectable := append(slices.Clone(all), v.optInScenarioRuns()...)
+	valid := make(map[string]struct{}, len(selectable))
+	names := make([]string, 0, len(selectable))
+	for _, step := range selectable {
 		valid[step.name] = struct{}{}
 		names = append(names, step.name)
 	}
@@ -220,13 +230,13 @@ func (v *VPP) selectedScenarioRuns() ([]vppEvidenceRunStep, error) {
 			return nil, opererr.New(
 				tb.Str("unknown VPP deployment scenario ").Quoted(name).String(),
 				tb.Reset().Str("valid scenarios are: ").Join(names, ", ").String(),
-				"pass declared names with `scenario <name>`, or omit `scenario` to run all sixteen",
+				"pass declared names with `scenario <name>`, or omit `scenario` to run all sixteen default scenarios",
 			)
 		}
 		wanted[name] = struct{}{}
 	}
 	selected := make([]vppEvidenceRunStep, 0, len(wanted))
-	for _, step := range all {
+	for _, step := range selectable {
 		if _, ok := wanted[step.name]; ok {
 			selected = append(selected, step)
 		}
@@ -255,6 +265,9 @@ func needsNAT44Probe(steps []vppEvidenceRunStep) bool {
 func needsFirewallWaitProbe(steps []vppEvidenceRunStep) bool {
 	for _, step := range steps {
 		if step.name == VPPScenarioFirewallLinksWait {
+			return true
+		}
+		if step.name == VPPScenarioFirewallLinksWaitPPPoE {
 			return true
 		}
 		if step.name == VPPScenarioFirewallLimitRate {
