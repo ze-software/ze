@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -55,10 +56,8 @@ func readAreas(website string) (*Areas, error) {
 	if err := json.Unmarshal(content, &areas); err != nil {
 		return nil, fmt.Errorf("read %s: %w", areasPath, err)
 	}
-	for _, name := range []string{areas.Libraries.Name, areas.Libraries.Modules, areas.Libraries.Standard} {
-		if name == "" {
-			return nil, fmt.Errorf("%s leaves a name under libraries empty; give name, modules and standard one each", areasPath)
-		}
+	if slices.Contains([]string{areas.Libraries.Name, areas.Libraries.Modules, areas.Libraries.Standard}, "") {
+		return nil, fmt.Errorf("%s leaves a name under libraries empty; give name, modules and standard one each", areasPath)
 	}
 	claimed := make(map[string]string)
 	for _, area := range areas.Areas {
