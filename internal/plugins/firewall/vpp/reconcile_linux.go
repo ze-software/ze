@@ -10,6 +10,7 @@ package firewallvpp
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	govppacl "go.fd.io/govpp/binapi/acl"
@@ -23,6 +24,15 @@ import (
 type plannedACL struct {
 	request govppacl.ACLAddReplace
 	input   bool
+}
+
+type plannedInterfaceBind struct {
+	name          string
+	swIfIndex     interface_types.InterfaceIndex
+	nInput        uint8
+	list          []uint32
+	prevNonDenyIn []uint32
+	prevNonDenyOt []uint32
 }
 
 // planACLs translates every filter chain, so that a chain it refuses leaves VPP
@@ -173,4 +183,165 @@ func removeReplaced(
 		return fmt.Errorf("remove the departed NAT state: %w", err)
 	}
 	return nil
+}
+
+// bindACLs writes the new ACL list of every interface under aclMu: any
+// waiting-tunnel deny-all ACL (ze-hold/deny) stays at the front of the input
+// vector, followed by other programs' input ACLs, then Ze's input ACLs, then
+// other programs' output ACLs, then Ze's output ACLs.
+//
+// Holding aclMu across the live read, merge, and write prevents a concurrent
+// bindWaitingTunnelDenyACL from being overwritten by a stale list, and vice
+// versa. aclMu is released before bindACLs returns and is never held across
+// LinkHold or iface/vpp calls.
+//
+// VPP's ACLInterfaceSetACLList replaces the entire ACL vector in one call:
+// the first nInput entries are input ACLs, the rest are output. Base chains
+// bind to ALL known interfaces in the direction determined by the chain's
+// hook point.
+func bindACLs(
+	ops vppOps,
+	nameIndex map[string]interface_types.InterfaceIndex,
+	held map[uint32]aclDumpEntry,
+	acls []plannedACL,
+	aclIndexes map[string]uint32,
+	undo *[]func() error,
+) ([]uint32, error) {
+	var zeInput, zeOutput []uint32
+	for i := range acls {
+		index := aclIndexes[acls[i].request.Tag]
+		if acls[i].input {
+			zeInput = append(zeInput, index)
+		} else {
+			zeOutput = append(zeOutput, index)
+		}
+	}
+	owned := make(map[uint32]bool, len(held)+len(aclIndexes))
+	for index := range held {
+		owned[index] = true
+	}
+	for _, index := range aclIndexes {
+		owned[index] = true
+	}
+
+	aclMu.Lock()
+	defer aclMu.Unlock()
+
+	denyACLs, err := discoverDenyACLsLocked(ops)
+	if err != nil {
+		return nil, fmt.Errorf("discover waiting-tunnel deny ACLs: %w", err)
+	}
+
+	planned := make([]plannedInterfaceBind, 0, len(nameIndex))
+	for _, name := range slices.Sorted(maps.Keys(nameIndex)) {
+		swIfIndex := nameIndex[name]
+		current, err := ops.aclInterfaceListDump(swIfIndex)
+		if err != nil {
+			return nil, fmt.Errorf("dump ACL list for interface %q: %w", name, err)
+		}
+		denyInput, foreignInput, foreignOutput := splitInterfaceACLs(current, owned, denyACLs)
+		input := slices.Concat(denyInput, foreignInput, zeInput)
+		output := slices.Concat(foreignOutput, zeOutput)
+		if err := refuseTooManyACLs(name, len(input), len(output)); err != nil {
+			return nil, err
+		}
+		prevIn, prevOut := splitWithoutDenyACLs(current, denyACLs)
+		planned = append(planned, plannedInterfaceBind{
+			name:          name,
+			swIfIndex:     swIfIndex,
+			nInput:        uint8(len(input)),
+			list:          slices.Concat(input, output),
+			prevNonDenyIn: prevIn,
+			prevNonDenyOt: prevOut,
+		})
+	}
+
+	boundIndexes := make([]uint32, 0, len(planned))
+	for i := range planned {
+		item := planned[i]
+		// Recorded first: VPP writes the two directions one after the other, so a
+		// failed write can have changed one.
+		*undo = append(*undo, func() error {
+			return restoreInterfaceACLListLocked(ops, item.swIfIndex, item.name, item.prevNonDenyIn, item.prevNonDenyOt)
+		})
+		if err := ops.aclInterfaceSetACLList(item.swIfIndex, item.nInput, item.list); err != nil {
+			return nil, fmt.Errorf("bind ACLs to interface %q: %w", item.name, err)
+		}
+		boundIndexes = append(boundIndexes, uint32(item.swIfIndex))
+	}
+	slices.Sort(boundIndexes)
+	return boundIndexes, nil
+}
+
+func restoreInterfaceACLListLocked(
+	ops vppOps,
+	swIfIndex interface_types.InterfaceIndex,
+	name string,
+	prevInput, prevOutput []uint32,
+) error {
+	aclMu.Lock()
+	defer aclMu.Unlock()
+
+	denyACLs, err := discoverDenyACLsLocked(ops)
+	if err != nil {
+		return fmt.Errorf("bind the previous ACLs to interface %q: %w", name, err)
+	}
+	live, err := ops.aclInterfaceListDump(swIfIndex)
+	if err != nil {
+		return fmt.Errorf("bind the previous ACLs to interface %q: %w", name, err)
+	}
+	liveDeny, _, _ := splitInterfaceACLs(live, nil, denyACLs)
+	input := slices.Concat(liveDeny, prevInput)
+	if err := refuseTooManyACLs(name, len(input), len(prevOutput)); err != nil {
+		return fmt.Errorf("bind the previous ACLs to interface %q: %w", name, err)
+	}
+	list := slices.Concat(input, prevOutput)
+	if err := ops.aclInterfaceSetACLList(swIfIndex, uint8(len(input)), list); err != nil {
+		return fmt.Errorf("bind the previous ACLs to interface %q: %w", name, err)
+	}
+	return nil
+}
+
+func splitInterfaceACLs(
+	existing ifaceACLList,
+	zeACLs, denyACLs map[uint32]bool,
+) (denyInput, foreignInput, foreignOutput []uint32) {
+	nInput := min(int(existing.nInput), len(existing.acls))
+	var seenDeny map[uint32]bool
+	for i, idx := range existing.acls {
+		if denyACLs[idx] {
+			if seenDeny == nil {
+				seenDeny = make(map[uint32]bool)
+			}
+			if !seenDeny[idx] {
+				seenDeny[idx] = true
+				denyInput = append(denyInput, idx)
+			}
+			continue
+		}
+		if zeACLs[idx] {
+			continue
+		}
+		if i < nInput {
+			foreignInput = append(foreignInput, idx)
+		} else {
+			foreignOutput = append(foreignOutput, idx)
+		}
+	}
+	return denyInput, foreignInput, foreignOutput
+}
+
+func splitWithoutDenyACLs(existing ifaceACLList, denyACLs map[uint32]bool) (input, output []uint32) {
+	nInput := min(int(existing.nInput), len(existing.acls))
+	for i, idx := range existing.acls {
+		if denyACLs[idx] {
+			continue
+		}
+		if i < nInput {
+			input = append(input, idx)
+		} else {
+			output = append(output, idx)
+		}
+	}
+	return input, output
 }

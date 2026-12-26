@@ -1,6 +1,8 @@
 // Design: docs/architecture/firewall/fw-6-firewall-vpp.md -- VPP firewall backend
 // Related: timeout_linux.go -- the reply deadline and the typed timeout error
 // Related: restored_linux.go -- the firewall after a VPP restart
+// Related: link_hold_linux.go -- LinkHoldBackend marking, release, and refusal callbacks
+// Related: deny_acl_linux.go -- waiting-tunnel deny ACL and shared aclMu lock
 
 //go:build linux
 
@@ -47,6 +49,7 @@ const aclTagPrefix = "ze/"
 type backend struct {
 	mu        sync.Mutex
 	connector func() *vppcomp.Connector
+	hold      *vppcomp.LinkHold
 
 	// aclIndexes maps desired "ze/<table>/<chain>" tags to discovered or
 	// successfully created VPP indexes, including after a partial failure.
@@ -55,6 +58,19 @@ type backend struct {
 	// lastApplied holds the tables from the most recent successful Apply
 	// so ListTables can return them without querying VPP.
 	lastApplied []firewall.Table
+
+	// lastBoundIndexes holds the sorted VPP interface indexes that the most
+	// recent successful reconcileWithOps bound ACLs to. Cleared at the start
+	// of every pass so a failed pass marks nothing.
+	lastBoundIndexes []uint32
+
+	// refusedRaiseMu guards refusedRaiseFailures. It is a leaf lock never held
+	// across VPP I/O or LinkHold calls.
+	refusedRaiseMu sync.Mutex
+
+	// refusedRaiseFailures records waiting links VPP refused to raise on the
+	// most recent marking pass, cleared on the next clean release.
+	refusedRaiseFailures []vppcomp.LinkReleaseFailure
 
 	// limits is what VPP holds for the limit-rate terms. Nil when that is not
 	// known, so the next apply looks for it in VPP first (classify_linux.go).
@@ -93,6 +109,7 @@ type backend struct {
 func newBackend() (firewall.Backend, error) {
 	b := &backend{
 		connector:  vppcomp.GetActiveConnector,
+		hold:       vppcomp.ActiveLinkHold(),
 		aclIndexes: make(map[string]uint32),
 		restored:   followRestoredInterfaces(),
 	}
@@ -113,14 +130,18 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	conn, err := b.waitConnector(connCtx)
 	connCancel()
 	if err != nil {
-		return fmt.Errorf("firewall-vpp: vpp not reachable: %w", err)
+		return fmt.Errorf("firewall-vpp: %w: %w", errVPPNotReachable, err)
 	}
 	if err := conn.WaitConnected(ctx, waitConnectedTimeout); err != nil {
-		return fmt.Errorf("firewall-vpp: vpp not reachable: %w", err)
+		return fmt.Errorf("firewall-vpp: %w: %w", errVPPNotReachable, err)
 	}
 
+	startGen, genErr := conn.Generation()
 	ch, err := conn.NewChannel()
 	if err != nil {
+		if !conn.IsConnected() {
+			return fmt.Errorf("firewall-vpp: %w: new channel: %w", errVPPNotReachable, err)
+		}
 		return fmt.Errorf("firewall-vpp: new channel: %w", err)
 	}
 	defer ch.Close()
@@ -132,7 +153,19 @@ func (b *backend) Apply(desired []firewall.Table) error {
 	// which is 0 and means "wait forever" (timeout_linux.go).
 	ops := newGovppOps(ch)
 	ops.openStream = conn.NewStream
-	return b.applyWithOps(ops, desired)
+	applyErr := b.applyWithOps(ops, desired)
+	if applyErr != nil {
+		if genErr == nil {
+			curGen, curErr := conn.Generation()
+			if curErr != nil {
+				return fmt.Errorf("%w: %w", errVPPConnectionLost, applyErr)
+			}
+			if curGen != startGen {
+				return fmt.Errorf("%w: %w", errVPPConnectionLost, applyErr)
+			}
+		}
+	}
+	return applyErr
 }
 
 func (b *backend) waitConnector(ctx context.Context) (*vppcomp.Connector, error) {
@@ -173,6 +206,8 @@ func (b *backend) applyWithOps(ops vppOps, desired []firewall.Table) error {
 // limits go in before the ACLs change, and the previous limits come out after. A
 // failure before the removal is taken back in the opposite order (undoApply).
 func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
+	b.lastBoundIndexes = nil
+
 	limits, err := planLimits(desired)
 	if err != nil {
 		return fmt.Errorf("firewall-vpp: %w", err)
@@ -197,6 +232,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 		if flushesAbsentACLPlugin(err, desired) {
 			b.aclIndexes = make(map[string]uint32)
 			b.lastApplied = nil
+			b.lastBoundIndexes = nil
 			b.setNATState("", "", false)
 			b.natEvents.notifyApplied()
 			return nil
@@ -233,7 +269,8 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	if err := b.programACLs(ops, acls, heldACLs, newACLIndexes, &undo); err != nil {
 		return b.undoApply(err, undo)
 	}
-	if err := bindACLs(ops, bindings, acls, newACLIndexes, &undo); err != nil {
+	boundIndexes, err := bindACLs(ops, nameIndex, heldACLs, acls, newACLIndexes, &undo)
+	if err != nil {
 		return b.undoApply(err, undo)
 	}
 	if err := writeNAT(ops, natState, &undo); err != nil {
@@ -248,6 +285,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	}
 	b.aclIndexes = newACLIndexes
 	b.limits = next
+	b.lastBoundIndexes = boundIndexes
 	b.setNATState(nat.OutsideInterface, natState.pendingOutsideIface, natState.hasStaleInterfaceRecord)
 	b.natEvents.notifyApplied()
 
@@ -323,51 +361,6 @@ func refuseTooManyACLs(name string, input, output int) error {
 			Str(" on one interface").String(),
 		"Ze keeps the ACLs that another program bound to the interface, and VPP counts all of them together",
 		"remove the ACLs that another program bound to this interface, which vppctl show acl-plugin interface lists, or "+kernelFix)
-}
-
-// bindACLs writes the new ACL list of every interface: the ACLs of other
-// programs that readACLBindings found, then those of Ze.
-//
-// VPP's ACLInterfaceSetACLList replaces the entire ACL vector in one
-// call: the first nInput entries are input ACLs, the rest are output.
-// Both directions are merged into a single call per interface.
-//
-// Base chains bind to ALL known interfaces in the direction determined
-// by the chain's hook point.
-func bindACLs(
-	ops vppOps,
-	bindings []aclBinding,
-	acls []plannedACL,
-	aclIndexes map[string]uint32,
-	undo *[]func() error,
-) error {
-	var zeInput, zeOutput []uint32
-	for i := range acls {
-		index := aclIndexes[acls[i].request.Tag]
-		if acls[i].input {
-			zeInput = append(zeInput, index)
-		} else {
-			zeOutput = append(zeOutput, index)
-		}
-	}
-	for i := range bindings {
-		binding := &bindings[i]
-		input := slices.Concat(binding.foreignInput, zeInput)
-		list := slices.Concat(input, binding.foreignOutput, zeOutput)
-		// Recorded first: VPP writes the two directions one after the other, so a
-		// failed write can have changed one.
-		*undo = append(*undo, func() error {
-			if err := ops.aclInterfaceSetACLList(binding.swIfIndex, binding.list.nInput, binding.list.acls); err != nil {
-				return fmt.Errorf("bind the previous ACLs to interface %q: %w", binding.name, err)
-			}
-			return nil
-		})
-		// readACLBindings refused a list that one octet cannot count.
-		if err := ops.aclInterfaceSetACLList(binding.swIfIndex, uint8(len(input)), list); err != nil {
-			return fmt.Errorf("bind ACLs to interface %q: %w", binding.name, err)
-		}
-	}
-	return nil
 }
 
 // flushesAbsentACLPlugin answers whether an apply of no tables failed only
@@ -564,7 +557,7 @@ func (g *govppOps) aclDump() ([]aclDumpEntry, error) {
 		}
 		entries = append(entries, aclDumpEntry{
 			Index: d.ACLIndex,
-			Tag:   d.Tag,
+			Tag:   trimCString(d.Tag),
 			Rules: d.R,
 		})
 	}
@@ -590,6 +583,27 @@ func (g *govppOps) aclInterfaceListDump(swIfIndex interface_types.InterfaceIndex
 		}
 	}
 	return result, nil
+}
+
+func (g *govppOps) aclInterfaceListDumpAll() (map[interface_types.InterfaceIndex]ifaceACLList, error) {
+	req := &govppacl.ACLInterfaceListDump{SwIfIndex: ^interface_types.InterfaceIndex(0)}
+	rctx := g.ch.SendMultiRequest(req)
+	out := make(map[interface_types.InterfaceIndex]ifaceACLList)
+	for {
+		d := &govppacl.ACLInterfaceListDetails{}
+		last, err := rctx.ReceiveReply(d)
+		if err != nil {
+			return nil, fmt.Errorf("ACLInterfaceListDump: %w", err)
+		}
+		if last {
+			break
+		}
+		out[d.SwIfIndex] = ifaceACLList{
+			nInput: d.NInput,
+			acls:   slices.Clone(d.Acls),
+		}
+	}
+	return out, nil
 }
 
 func (g *govppOps) aclInterfaceSetACLList(swIfIndex interface_types.InterfaceIndex, nInput uint8, acls []uint32) error {

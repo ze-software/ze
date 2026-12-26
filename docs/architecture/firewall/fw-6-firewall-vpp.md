@@ -238,8 +238,77 @@ VPP counts the vector in one octet, input and output together, so an interface
 holds at most 255 ACLs. An apply that needs more fails with the interface, both
 counts and the limit. It reads and counts the vector of every interface before it
 writes the first, so no binding changes.
-<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- readACLBindings, refuseTooManyACLs, bindACLs -->
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- readACLBindings, refuseTooManyACLs -->
+<!-- source: internal/plugins/firewall/vpp/reconcile_linux.go -- bindACLs, restoreInterfaceACLListLocked -->
 <!-- test: internal/plugins/firewall/vpp/exact_rules_linux_test.go TestApplyRefusesMoreACLsThanVPPCounts -->
+
+## Links wait for their ACLs
+
+Because VPP binds ACLs to existing interfaces, the interface component applies
+before the firewall. Without coordination, interfaces go admin up before VPP
+holds any ACL. To close that window, the `firewall-acl` startup feature declares
+`StartupLinkHold` (`register_startup.go`), which turns on the process-scoped
+`vpp.LinkHold` whenever `firewall backend vpp` is active.
+
+The VPP firewall backend implements the optional `firewall.LinkHoldBackend`
+interface (`link_hold_linux.go`):
+
+- **Ticketed marking (`PrepareLinkHoldApply`, `CompleteLinkHoldApply`):**
+  Before `Backend.Apply` lists interfaces, `PrepareLinkHoldApply` takes a
+  `LinkTicket` from `LinkHold`. `reconcileWithOps` clears `lastBoundIndexes`
+  at entry and records the sorted `SwIfIndex`es it bound only after every step
+  (limits, ACLs, interface bindings, NAT, and removed replacements) succeeds, so
+  a failed pass marks nothing. When `mayMark` is true, `CompleteLinkHoldApply`
+  calls `LinkHold.MarkFiltered` (skipping any index created or deleted since the
+  ticket and skipping open-commit links unless `isConfigApply` is true), calls
+  `LinkHold.ReleaseWaiting(conn, true)`, and sweeps orphaned waiting-tunnel deny
+  ACLs for interfaces no longer waiting.
+- **Release failure classification:** If any waiting link fails to raise with
+  `vpp.RaiseNoAnswer`, `CompleteLinkHoldApply` returns an error wrapping
+  `firewall.ErrKernelTimeout` so retry logic knows a raise went unanswered
+  without triggering terminal `interface/down`. If failures are only
+  `vpp.RaiseRefused`, `ReleaseWaiting` has already published terminal
+  `interface/down` once; the backend logs and records the refused failures
+  (cleared on the next clean release) and returns `nil` so the pass still
+  answers `ReconcileApplied` because VPP holds the rules.
+- **Flush and refusal outcomes (`OnLinkHoldFlush`, `OnLinkHoldApplyOutcome`):**
+  `FlushAllTables` invokes `OnLinkHoldFlush` to drop all filtered marks while
+  leaving already-up links untouched. `OnLinkHoldApplyOutcome` notifies
+  `LinkHold.NotifyRulesRefused` only on real rule refusals (never on
+  `ErrKernelTimeout`, `ErrApplyUnconfirmed`, `core.ErrReplyTimeout`,
+  not-connected states, broken sockets, or another owner's pre-config verifier
+  refusal).
+
+### Waiting-tunnel deny ACL and shared `aclMu`
+
+Tunnels can pass packets while admin down. When a tunnel waits in `LinkHold`,
+`bindWaitingTunnelDenyACL` (`deny_acl_linux.go`) creates or reuses a deny-all
+ACL (IPv4 `0.0.0.0/0` deny and IPv6 `::/0` deny) tagged `ze-hold/deny` (distinct
+from the `ze/` table-ACL prefix so `discoverACLs` never treats it as an orphan
+table ACL) and prepends it at index 0 of the tunnel's input ACL vector.
+
+Because VPP's `ACLInterfaceSetACLList` replaces the entire ACL vector of an
+interface in one call, one package-level mutex (`aclMu`) serializes every
+interface ACL list read-merge-write: `bindACLs` and its undo closure
+(`restoreInterfaceACLListLocked`), `bindWaitingTunnelDenyACL`,
+`removeWaitingTunnelDenyACL`, and `sweepWaitingTunnelDenyACLs`. `aclMu` is a
+leaf lock for VPP ACL list I/O and is never held across `LinkHold` or
+`iface/vpp` calls. During every pass (including flushes and non-marking passes),
+`bindACLs` preserves any `ze-hold/deny` ACL at index 0 of the input vector ahead
+of foreign and `ze/` ACLs.
+
+`removeWaitingTunnelDenyACL` and `sweepWaitingTunnelDenyACLs` operate directly
+on the VPP `*vpp.Connector` without needing a running firewall plugin. When a
+waiting tunnel is released, `removeWaitingTunnelDenyACL` strips `ze-hold/deny`
+while preserving foreign and `ze/` ACLs and deletes the deny ACL object once no
+interface still binds it. When the firewall leaves VPP (`HoldsLinks` turns off),
+`sweepWaitingTunnelDenyACLs` removes every leftover `ze-hold/deny` ACL.
+<!-- source: internal/plugins/firewall/vpp/link_hold_linux.go -- PrepareLinkHoldApply, CompleteLinkHoldApply, OnLinkHoldFlush, OnLinkHoldApplyOutcome -->
+<!-- source: internal/plugins/firewall/vpp/deny_acl_linux.go -- denyACLTag, aclMu, bindWaitingTunnelDenyACL, removeWaitingTunnelDenyACL, sweepWaitingTunnelDenyACLs -->
+<!-- source: internal/component/vpp/link_hold.go -- LinkHold, ActiveLinkHold, MarkFiltered, FlushMarks -->
+<!-- source: internal/component/vpp/link_hold_release.go -- LinkHold.ReleaseWaiting, LinkHold.NotifyRulesRefused -->
+<!-- source: internal/component/firewall/backend.go -- LinkHoldBackend -->
+<!-- test: internal/plugins/firewall/vpp/link_hold_linux_test.go TestApplyMarksOnlyWhatItBound, TestDenyACLAndAPassShareOneLock, TestDenyACLGoesWithTheFirewall, TestWaitingTunnelKeepsTheDenyACL, TestUnansweredRaiseIsAMissingAnswer -->
 
 ## The order of an apply
 
@@ -315,12 +384,16 @@ requires the tag to be absent.
 
 ## After a VPP restart
 
-A VPP that restarts while Ze runs holds no ACL, so its traffic is not filtered.
-The backend waits until the interface component has put the interfaces back
-(`iface.FollowDataplaneRestored`), then calls `firewall.ReapplyBackend("vpp")`,
-which reconciles the tables of every owner. The wait matters: an ACL binds to the
-interfaces VPP holds at that moment. Because each reconciliation reads the live
-ACLs, no index of the old process is used in the new one.
+A VPP that restarts while Ze runs holds no ACL. Because the new VPP process
+drops every link-hold mark (`LinkHold.OnConnected`), interfaces recreated on it
+stay admin down (and tunnels carry the `ze-hold/deny` ACL) until the firewall
+reapplies. The backend waits until the interface component has put the
+interfaces back (`iface.FollowDataplaneRestored`), then calls
+`firewall.ReapplyBackend("vpp")`, which reconciles the tables of every owner,
+marks the interfaces it bound, and releases the waiting links. The wait matters:
+an ACL binds to the interfaces VPP holds at that moment. Because each
+reconciliation reads the live ACLs, no index of the old process is used in the
+new one.
 <!-- source: internal/plugins/firewall/vpp/restored_linux.go -- followRestoredInterfaces -->
 <!-- source: internal/component/firewall/reapply.go -- ReapplyBackend -->
 <!-- test: internal/plugins/firewall/vpp/restored_linux_test.go TestApplyAfterAVPPRestartCreatesAndBindsAgain -->

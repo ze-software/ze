@@ -5,6 +5,9 @@ package firewall
 import "github.com/ze-software/ze/internal/core/diagnostic"
 
 const (
+	// CodeDoctorFirewallPending reports that the committed firewall is waiting
+	// for VPP to connect or that VPP refused to set a filtered link admin up.
+	CodeDoctorFirewallPending           = "doctor-firewall-pending"
 	codeDoctorFirewallClose             = "doctor-firewall-close"
 	codeDoctorFirewallContributedTables = "doctor-firewall-contributed-tables"
 	codeDoctorFirewallLateRefusal       = "doctor-firewall-late-refusal"
@@ -22,6 +25,17 @@ const (
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
+	{
+		Code:  CodeDoctorFirewallPending,
+		Title: "Committed firewall or filtered VPP link is pending",
+		Description: "Either the committed firewall is not in VPP yet because VPP is not connected, " +
+			"or VPP holds the firewall rules but refused to set one or more filtered links admin up. " +
+			"Waiting links stay admin down until VPP connects and the next firewall apply succeeds. " +
+			"Read the VPP findings in `ze show doctor`, and start the VPP service when VPP is external (`vpp external true`). " +
+			"If VPP still runs while disconnected, it continues filtering with the previous rules. " +
+			"The finding clears at the next firewall apply and link release that succeeds.",
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + CodeDoctorFirewallPending},
+	},
 	{
 		Code:        codeDoctorFirewallReapply,
 		Title:       "Restarted dataplane did not take its firewall back",
@@ -86,6 +100,9 @@ func init() {
 		if err := diagnostic.Register(meta); err != nil {
 			panic("BUG: firewall: doctor code registration refused: " + err.Error())
 		}
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorFirewallPending}); err != nil {
+		panic("BUG: firewall: pending event code registration refused: " + err.Error())
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorFirewallReapply}); err != nil {
 		panic("BUG: firewall: reapply event code registration refused: " + err.Error())

@@ -2370,6 +2370,28 @@ worked example, warnings, and limits.
 <!-- source: internal/plugins/firewall/vpp/classify.go -- planTerm -->
 <!-- source: internal/component/firewall/producer_verify.go -- verifyProducerTables -->
 
+### Links wait for their firewall rules
+
+With `firewall backend vpp`, every VPP link that Ze brings up stays admin down
+until the firewall backend has bound its ACLs (along with any configured rate
+limits and NAT) to that interface. Tunnels that can pass packets while admin
+down carry a temporary deny-all ACL (`ze-hold/deny`) at the front of their input
+ACL list until the firewall apply releases them.
+
+Two cases are outside this guarantee:
+
+- **External VPP links already up (`vpp external true`):** A link that is
+  already admin up when Ze connects to an external VPP stays up and is filtered
+  from the first firewall apply onward.
+- **Firewall plugin restart (`ze request plugin restart firewall`):** Stopping
+  and restarting the firewall plugin flushes Ze's rules and puts them back.
+  Links that are already up stay up without rules between the flush and the
+  first apply after restart, as on the `kernel` backend, while any link asking
+  to go up during that gap waits for the restarted firewall apply.
+<!-- source: internal/plugins/firewall/vpp/link_hold_linux.go -- PrepareLinkHoldApply, CompleteLinkHoldApply, OnLinkHoldFlush, OnLinkHoldApplyOutcome -->
+<!-- source: internal/plugins/firewall/vpp/deny_acl_linux.go -- denyACLTag, bindWaitingTunnelDenyACL, removeWaitingTunnelDenyACL, sweepWaitingTunnelDenyACLs -->
+<!-- source: internal/component/vpp/link_hold.go -- LinkHold, ActiveLinkHold -->
+
 ### Chains on VPP
 
 VPP filters a packet once where it arrives and once where it leaves. Hooks `input`,

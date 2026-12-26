@@ -562,9 +562,22 @@ also when the new engine's own config is idle or refused. An owner that
 registered or withdrew in between keeps what it said last. Between the stop and
 that reconcile no Ze table filters, so a restart of the firewall plugin opens a
 short gap in copp's protection.
-<!-- source: internal/component/firewall/registry.go -- FlushAllTables, readmitFlushedTables -->
+
+On VPP (`firewall.LinkHoldBackend`), `FlushAllTables` also invokes
+`OnLinkHoldFlush`, which drops every filtered mark in `vpp.LinkHold`, and resets
+the registry's `configRegistered` and `configAccepted` state. Links that are
+already up stay up untouched (keeping the same restart gap as on the kernel),
+while any link asking to go up from then on waits until the restarted firewall
+engine registers and applies its configuration again; readmitted tables from
+other owners do not mark or release links in the meantime, and any waiting
+tunnel keeps its `ze-hold/deny` ACL at the front of its input vector through the
+flush.
+<!-- source: internal/component/firewall/backend.go -- LinkHoldBackend -->
+<!-- source: internal/component/firewall/registry.go -- FlushAllTables, readmitFlushedTables, settleConfigRegistrationOnApply -->
+<!-- source: internal/plugins/firewall/vpp/link_hold_linux.go -- OnLinkHoldFlush -->
 <!-- source: internal/component/firewall/engine.go -- configureAfterFlush -->
 <!-- test: internal/component/firewall/engine_restart_test.go TestEngineRestartGivesOtherOwnersTheirTablesBack -->
+<!-- test: internal/component/firewall/link_hold_test.go TestFlushDropsEveryMark -->
 
 The last stop is narrow because copp and policy routing may still hold their
 tables, and a full flush would take them away. The engine then leaves the
@@ -650,8 +663,8 @@ from every live interface while preserving foreign input and output ACLs;
 and deletion failures fail the apply rather than declaring cleanup successful.
 The nftables ownership explanation above does not establish that a VPP drop survives
 an incorrectly ordered ddos-local sweep.
-<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- reconcileWithOps, discoverACLs, bindACLs -->
-<!-- source: internal/plugins/firewall/vpp/reconcile_linux.go -- removeReplaced -->
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- reconcileWithOps, discoverACLs -->
+<!-- source: internal/plugins/firewall/vpp/reconcile_linux.go -- bindACLs, removeReplaced -->
 
 The FlowSpec bridge uses the same two-reconcile ownership claim at initial
 configuration, after its firewall dependency has configured the backend. It
