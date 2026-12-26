@@ -30,6 +30,7 @@ type vppLifecycle struct {
 	// only OnStarted may create the manager and make runtime engine calls.
 	started   bool
 	everReady bool
+	linkHold  *LinkHold
 }
 
 // vppRun runs one manager for its whole lifetime. It MUST check the messages of
@@ -53,7 +54,15 @@ const startupReadyTimeout = 45 * time.Second
 // newVPPLifecycle starts no worker. The caller MUST Stop it before returning.
 // Unresolved cleanup MUST block replacement for this lifecycle's lifetime.
 func newVPPLifecycle(ctx context.Context, run vppRun) *vppLifecycle {
-	return &vppLifecycle{ctx: ctx, run: run, settings: &VPPSettings{Enabled: false}}
+	return &vppLifecycle{ctx: ctx, run: run, settings: &VPPSettings{Enabled: false}, linkHold: ActiveLinkHold()}
+}
+
+func (r *vppLifecycle) setDesiredHold(enabled bool) {
+	hold := r.linkHold
+	if hold == nil {
+		hold = ActiveLinkHold()
+	}
+	hold.SetDesiredHold(enabled)
 }
 
 func newVPPConfigTx(runtime *vppLifecycle) *sdk.ConfigTx[*VPPSettings] {
@@ -81,6 +90,7 @@ func (r *vppLifecycle) Start() error {
 		return errors.New("VPP lifecycle already started")
 	}
 	r.started = true
+	r.setDesiredHold(r.settings.HoldsLinks())
 	return r.replace(r.settings)
 }
 
@@ -97,12 +107,14 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 	defer r.mu.Unlock()
 	if !r.started {
 		r.settings = settings
+		r.setDesiredHold(settings.HoldsLinks())
 		return nil
 	}
 	if r.runs(settings) {
 		err := r.active.requirements.adopt(r.ctx, settings)
 		if err == nil {
 			r.settings = settings
+			r.setDesiredHold(settings.HoldsLinks())
 			return nil
 		}
 		if _, incompatible := errors.AsType[*api.CompatibilityError](err); incompatible {
@@ -148,6 +160,7 @@ func (r *vppLifecycle) replace(settings *VPPSettings) error {
 		return err
 	}
 	if !settings.Enabled {
+		r.setDesiredHold(false)
 		return nil
 	}
 	if err := r.ctx.Err(); err != nil {
@@ -171,6 +184,7 @@ func (r *vppLifecycle) replace(settings *VPPSettings) error {
 	case failure = <-ready:
 		if failure == nil {
 			r.everReady = true
+			r.setDesiredHold(settings.HoldsLinks())
 			return nil
 		}
 	case <-done:

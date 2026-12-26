@@ -97,6 +97,14 @@ var tableRegistry = struct {
 	// revision that stored it. When that set is refused later, the owner goes back to
 	// its accepted one: tables that nobody accepted MUST NOT block the other owners.
 	unanswered map[string]uint64
+	// configRegistered is true once this start of the firewall engine registered
+	// its configuration (even with zero operator tables). FlushAllTables resets
+	// it so tables readmitted for other owners cannot release waiting links
+	// before the restarted engine registers its configuration again.
+	configRegistered bool
+	// configAccepted is true once a pass carrying the firewall engine's
+	// configuration succeeded in the dataplane since the last flush.
+	configAccepted bool
 }{
 	owners:     make(map[string][]Table),
 	accepted:   make(map[string][]Table),
@@ -328,6 +336,10 @@ func applyPass(pass reconcilePass) (ReconcileResult, error) {
 // applyMerged applies the merged set of every owner, with the candidate in place of
 // the registered set of each owner it names. The caller MUST hold reconcileMu.
 func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, error) {
+	pass.raiseErr = nil
+	pass.configRefusedWithoutPrior = false
+	pass.linkHold = nil
+
 	if pass.keep == keepAlways {
 		storeCandidate(pass.candidate)
 	}
@@ -339,8 +351,18 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 		}
 		tableRegistry.flushed = tableRegistry.owners
 		tableRegistry.owners = make(map[string][]Table)
+		tableRegistry.configRegistered = false
+		tableRegistry.configAccepted = false
 		tableRegistry.revision++
 	}
+	hadConfigRegistered := tableRegistry.configRegistered
+	hadConfigAccepted := tableRegistry.configAccepted
+	configFellBack := false
+	if pass.fallback != nil {
+		_, configFellBack = pass.fallback[ConfigRoot]
+	}
+	pass.configAcceptedBefore = hadConfigAccepted
+	pass.configRefusedWithoutPrior = configFellBack && !hadConfigAccepted
 	pass.readAgain()
 	desired := maps.Clone(tableRegistry.owners)
 	maps.Copy(desired, pass.fallback)
@@ -426,6 +448,8 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 		}
 		return ReconcileUnspecified, errFirewallBackendNotLoaded
 	}
+	lh, _ := b.(LinkHoldBackend)
+	pass.linkHold = lh
 	// Plugin-owned tables bypass OnConfigVerify. Verify the same merged state
 	// Apply will receive, using the verifier captured with that backend under
 	// backendsMu. The callback runs outside that mutex, but inside reconcileMu.
@@ -447,6 +471,15 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 	// lost or filed as healthy.
 	seen.start = time.Now()
 	seen.result = applyResultPanic
+
+	var linkHoldTicket any
+	if lh != nil {
+		if pass.flush {
+			lh.OnLinkHoldFlush()
+		} else {
+			linkHoldTicket = lh.PrepareLinkHoldApply()
+		}
+	}
 
 	// The commit observers (commit_observer.go) run just before Apply and are told
 	// its outcome once it returns, still inside reconcileMu, so an observer sees
@@ -474,9 +507,43 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 		// previous snapshot, so a red reconcile never publishes state the
 		// kernel does not hold.
 		StoreLastApplied(all)
+
+		mayMark := settleConfigRegistrationOnApply(pass, hadConfigRegistered)
+		if lh != nil && !pass.flush {
+			if raiseErr := lh.CompleteLinkHoldApply(linkHoldTicket, mayMark, pass.isConfigApply); raiseErr != nil {
+				loggerPtr.Load().Warn("firewall: link release after apply reported an error",
+					"code", codeDoctorFirewallReapply, "error", raiseErr)
+				pass.raiseErr = raiseErr
+			}
+		}
 		return ReconcileApplied, nil
 	}
 	return ReconcileUnspecified, err
+}
+
+// settleConfigRegistrationOnApply updates configRegistered and configAccepted
+// after Backend.Apply succeeds and reports whether this pass may mark VPP
+// interfaces as filtered.
+func settleConfigRegistrationOnApply(pass *reconcilePass, hadConfigRegistered bool) bool {
+	if pass.flush {
+		return false
+	}
+	tableRegistry.mu.Lock()
+	defer tableRegistry.mu.Unlock()
+	if pass.isConfigApply {
+		tableRegistry.configRegistered = true
+		tableRegistry.configAccepted = true
+		return true
+	}
+	if pass.configRefusedWithoutPrior {
+		tableRegistry.configRegistered = false
+		return false
+	}
+	if hadConfigRegistered {
+		tableRegistry.configAccepted = true
+		return true
+	}
+	return false
 }
 
 type tableKey struct {

@@ -191,7 +191,8 @@ func (c *firewallConfig) desiredTables() []Table {
 // registerConfigTables is applyEngineTables for the tables of cfg, which are the
 // running config only once they are accepted.
 func registerConfigTables(cfg *firewallConfig) error {
-	return applyEngineTables(cfg.Tables, cfg.HelperTables, cfg.Helpers, keepAccepted)
+	isConfigApply := cfg.Configured || len(cfg.Tables) > 0
+	return applyEngineTables(cfg.Tables, cfg.HelperTables, cfg.Helpers, keepAccepted, isConfigApply)
 }
 
 // applyEngineTables applies the tables of both of the engine's table owners in
@@ -200,10 +201,14 @@ func registerConfigTables(cfg *firewallConfig) error {
 // dataplane holds (Backend.Apply), and names the helper fixes when the kernel can
 // have refused a helper.
 //
+// isConfigApply is true when this pass carries the firewall engine's own
+// configuration (startup, commit, or rollback) so the link-hold gate marks
+// interfaces and promotes open-commit links.
+//
 // It answers errTableRestoreOwnsBackend, and changes nothing, while a filter
 // restore replaces the engine's tables. The caller MUST NOT record the tables as
 // applied then: the restore can still go back to the ones before it.
-func applyEngineTables(fwTables, helperTables []Table, helperNames []string, keep candidateRule) error {
+func applyEngineTables(fwTables, helperTables []Table, helperNames []string, keep candidateRule, isConfigApply bool) error {
 	if err := verifyTableOwner(ConfigRoot, fwTables); err != nil {
 		return err
 	}
@@ -211,8 +216,9 @@ func applyEngineTables(fwTables, helperTables []Table, helperNames []string, kee
 		return err
 	}
 	_, err := applyPass(reconcilePass{
-		candidate: map[string][]Table{ConfigRoot: fwTables, conntrackHelperOwner: helperTables},
-		keep:      keep,
+		candidate:     map[string][]Table{ConfigRoot: fwTables, conntrackHelperOwner: helperTables},
+		keep:          keep,
+		isConfigApply: isConfigApply,
 	})
 	if err == nil {
 		return nil
@@ -682,7 +688,7 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 	// Step A (OnConfigure): apply static tables and conntrack helpers now with
 	// zero StateGet calls; tables referencing sourced policy address-groups stay
 	// pending until Step B (OnStarted) binds the state reader.
-	if err := applyEngineTables(cfg.StaticTables, cfg.HelperTables, cfg.Helpers, keepAccepted); err != nil {
+	if err := applyEngineTables(cfg.StaticTables, cfg.HelperTables, cfg.Helpers, keepAccepted, cfg.Configured); err != nil {
 		return fmt.Errorf("firewall config apply: %w", err)
 	}
 	activeCfg.Store(cfg)
@@ -998,7 +1004,7 @@ func flushOnStop(removed bool) error {
 	if !removed {
 		return FlushAllTables()
 	}
-	err := applyEngineTables(nil, nil, nil, keepAlways)
+	err := applyEngineTables(nil, nil, nil, keepAlways, false)
 	if errors.Is(err, errTableRestoreOwnsBackend) {
 		return nil // The restore that removes this plugin decides its tables.
 	}

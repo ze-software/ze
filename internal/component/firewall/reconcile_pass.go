@@ -31,8 +31,9 @@ const (
 
 // reconcilePass is what one applyPass does beside applying the registered tables.
 type reconcilePass struct {
-	flush bool   // Take the tables of every owner away first (FlushAllTables).
-	only  string // Do nothing unless this backend is the active one. Empty means any backend.
+	flush         bool   // Take the tables of every owner away first (FlushAllTables).
+	only          string // Do nothing unless this backend is the active one. Empty means any backend.
+	isConfigApply bool   // True for the firewall engine's startup or commit apply passes.
 
 	// candidate holds the desired set of each owner it names, in place of the
 	// registered one. Its table names MUST have passed verifyTableOwner.
@@ -55,6 +56,12 @@ type reconcilePass struct {
 	// wentBack says that the pass took an unanswered set of a candidate's owner out of
 	// the registry. The dataplane can hold that set.
 	wentBack bool
+
+	// Link-hold tracking captured by applyMerged and consumed by applyOnce.
+	configAcceptedBefore      bool
+	configRefusedWithoutPrior bool
+	linkHold                  LinkHoldBackend
+	raiseErr                  error
 }
 
 // readAgain makes the registered tables of the again owners the candidate. The caller
@@ -126,7 +133,28 @@ func applyOnce(pass *reconcilePass, seen *passReport) (ReconcileResult, error) {
 		}
 	}
 	seen.dropped = append(seen.dropped, pass.settle(result, err, reached)...)
+	reportLinkHoldOutcome(pass, err, reached, seen.refusal)
 	return result, err
+}
+
+func reportLinkHoldOutcome(pass *reconcilePass, err error, reached bool, refusal error) {
+	if pass.linkHold == nil {
+		return
+	}
+	if pass.flush {
+		return
+	}
+	if err != nil {
+		pass.linkHold.OnLinkHoldApplyOutcome(err, reached, pass.isConfigApply, pass.configAcceptedBefore)
+		return
+	}
+	if pass.configRefusedWithoutPrior {
+		pass.linkHold.OnLinkHoldApplyOutcome(refusal, true, pass.isConfigApply, false)
+		return
+	}
+	if pass.raiseErr != nil {
+		pass.linkHold.OnLinkHoldApplyOutcome(pass.raiseErr, true, pass.isConfigApply, true)
+	}
 }
 
 // fallBack prepares the second try of a refused pass, and reports whether there is one:
@@ -168,6 +196,9 @@ func (p *reconcilePass) settle(result ReconcileResult, err error, reachedApply b
 			if err != nil {
 				markUnanswered(owner)
 			}
+		}
+		if p.isConfigApply {
+			tableRegistry.configRegistered = true
 		}
 	case p.keep == keepUnlessRefused && refusedTables(err, reachedApply):
 		for owner := range p.candidate {
@@ -287,6 +318,9 @@ func queueCandidate(pass *reconcilePass) error {
 		if pass.keep != keepAlways {
 			markUnanswered(owner)
 		}
+	}
+	if pass.isConfigApply {
+		tableRegistry.configRegistered = true
 	}
 	return nil
 }

@@ -50,6 +50,14 @@ func (r *startupRequirements) adopt(ctx context.Context, candidate *VPPSettings)
 	return nil
 }
 
+// holdsLinks reports whether the currently adopted settings declare any
+// startup feature that holds VPP links admin down.
+func (r *startupRequirements) holdsLinks() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.settings.HoldsLinks()
+}
+
 // startsSameVPP answers whether a VPP started for one of the settings is the
 // VPP the other asks for: the vpp block is equal, and the selected features
 // load the same plugins with the same sections. Which feature asks for a plugin

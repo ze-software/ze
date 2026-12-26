@@ -131,9 +131,11 @@ func TestStartupFeatureLinkHoldPropagationAndEquality(t *testing.T) {
 	}
 }
 
-// VALIDATES: LinkHold phase-1 wiring registers owners uniquely, delegates
-// deny-ACL hooks to registered startup features, and lets links pass through.
-// PREVENTS: silent owner collisions or premature holding before Phase 2.
+// VALIDATES: LinkHold registers owners uniquely, enforces the hold when desired
+// is true, passes links through when desired is false, and delegates deny-ACL
+// hooks to registered startup features.
+// PREVENTS: silent owner collisions, unfiltered links passing while desired is
+// true, or broken deny-ACL hook dispatch.
 func TestLinkHoldWiringPassThroughAndDenyACLHooks(t *testing.T) {
 	hold := NewLinkHold()
 	owner, err := hold.RegisterLinkRaiser("iface", func(*Connector, WaitingLink) RaiseResult {
@@ -154,15 +156,22 @@ func TestLinkHoldWiringPassThroughAndDenyACLHooks(t *testing.T) {
 		t.Fatal("nil RaiseFunc was accepted")
 	}
 
+	if hold.ShouldWait(1) {
+		t.Fatal("ShouldWait returned true when hold is off")
+	}
+	if hold.RequestUp(WaitingLink{SwIfIndex: 1, Name: "wan", Owner: owner}) {
+		t.Fatal("RequestUp held the link when hold is off")
+	}
+
 	hold.SetDesiredHold(true)
 	if !hold.DesiredHold() {
 		t.Fatal("DesiredHold = false after SetDesiredHold(true)")
 	}
-	if hold.ShouldWait(1) {
-		t.Fatal("Phase 1 wiring ShouldWait returned true")
+	if !hold.ShouldWait(1) {
+		t.Fatal("ShouldWait returned false for unfiltered link when hold is on")
 	}
-	if hold.RequestUp(WaitingLink{SwIfIndex: 1, Name: "wan", Owner: owner}) {
-		t.Fatal("Phase 1 wiring RequestUp held the link")
+	if !hold.RequestUp(WaitingLink{SwIfIndex: 1, Name: "wan", Owner: owner}) {
+		t.Fatal("RequestUp let unfiltered link through when hold is on")
 	}
 
 	var events []string

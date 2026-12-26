@@ -427,7 +427,8 @@ func (r *sourcedReader) rollbackAndRestoreSnapshot(ctx context.Context, previous
 	defer r.passMu.Unlock()
 
 	prevTables := assembleDesiredFirewallTables(previous.StaticTables, snap.enforcedSourcedTables)
-	err := applyEngineTables(prevTables, previous.HelperTables, previous.Helpers, keepAlways)
+	isConfigApply := previous.Configured || len(prevTables) > 0
+	err := applyEngineTables(prevTables, previous.HelperTables, previous.Helpers, keepAlways, isConfigApply)
 	r.restoreSnapshotLocked(ctx, snap)
 	return err
 }
@@ -708,7 +709,7 @@ func (r *sourcedReader) runPassLocked(ctx context.Context, req sourcedPassReq) (
 
 	if needsApply {
 		desiredTables := assembleDesiredFirewallTables(cfg.StaticTables, nextTables)
-		err := applyEngineTables(desiredTables, cfg.HelperTables, cfg.Helpers, keepAccepted)
+		err := applyEngineTables(desiredTables, cfg.HelperTables, cfg.Helpers, keepAccepted, false)
 		if errors.Is(err, errTableRestoreOwnsBackend) {
 			// Not a failure of these tables, so nothing is reported. The caller
 			// tries again: the restore can go back to the tables from before this

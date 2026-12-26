@@ -181,6 +181,8 @@ func resetTables() {
 	tableRegistry.flushed = nil
 	tableRegistry.accepted = make(map[string][]Table)
 	tableRegistry.unanswered = make(map[string]uint64)
+	tableRegistry.configRegistered = false
+	tableRegistry.configAccepted = false
 }
 
 // countingBackend records Apply calls so a test can assert the on-demand

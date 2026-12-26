@@ -119,6 +119,19 @@ func (m *VPPManager) activateRuntimeStatsGeneration(ctx context.Context, generat
 		}
 		return nil, err
 	}
+	hold := m.activeLinkHold()
+	holdsLinks := m.settings.HoldsLinks()
+	if m.requirements != nil {
+		holdsLinks = m.requirements.holdsLinks()
+	}
+	hold.SetDesiredHold(holdsLinks)
+	peerLease, leaseErr := m.connector.RetainProcessForGeneration(generation)
+	if leaseErr != nil {
+		logger().Warn("vpp: could not retain process lease for link hold; treating connection as a new process",
+			"code", codeDoctorVPPProcess, "fix", processReportFix, "error", leaseErr)
+		peerLease = nil
+	}
+	hold.OnConnected(peerLease)
 	if m.hasRunOnce {
 		m.emitEvent(vppevents.EventReconnected)
 	} else {

@@ -167,6 +167,7 @@ type VPPManager struct {
 	// requirements holds the messages every VPP of this manager must answer
 	// for. The lifecycle can replace its content while Run is active.
 	requirements *startupRequirements
+	linkHold     *LinkHold
 }
 
 // NewVPPManager creates a VPP lifecycle manager from parsed settings.
@@ -180,7 +181,15 @@ func NewVPPManager(settings *VPPSettings, confDir, vppBinary string) *VPPManager
 		confDir:      confDir,
 		vppBinary:    vppBinary,
 		requirements: newStartupRequirements(settings),
+		linkHold:     ActiveLinkHold(),
 	}
+}
+
+func (m *VPPManager) activeLinkHold() *LinkHold {
+	if m.linkHold != nil {
+		return m.linkHold
+	}
+	return ActiveLinkHold()
 }
 
 // maxRestartBackoff caps the exponential backoff for VPP crash restarts.

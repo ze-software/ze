@@ -320,6 +320,10 @@ func (r *TableRestore) Settle() error {
 			}
 		}
 		confirmTables(r.desired, r.revision)
+		if r.owners[ConfigRoot] {
+			tableRegistry.configRegistered = true
+			tableRegistry.configAccepted = true
+		}
 		StoreLastApplied(r.merged)
 		if r.private != nil {
 			backendsMu.Lock()

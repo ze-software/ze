@@ -126,6 +126,33 @@ type Backend interface {
 	Close() error
 }
 
+// LinkHoldBackend is an optional interface a Backend implements when dataplane
+// links wait for firewall rules before going admin up (the kernel backend does
+// not implement it). Every method runs inside reconcileMu; implementations MUST
+// NOT call back into the firewall registry.
+type LinkHoldBackend interface {
+	// PrepareLinkHoldApply runs just before Backend.Apply so the backend can
+	// capture a link-hold ticket before listing dataplane interfaces.
+	PrepareLinkHoldApply() any
+
+	// CompleteLinkHoldApply runs after Backend.Apply succeeds. mayMark is true
+	// only when the pass may mark interfaces as filtered and release waiting
+	// links. isConfigApply is true only for the firewall engine's own startup
+	// or commit apply passes. Returning a non-nil error reports a raise failure
+	// (such as a dataplane timeout) without failing the applied rules.
+	CompleteLinkHoldApply(ticket any, mayMark, isConfigApply bool) error
+
+	// OnLinkHoldFlush runs on FlushAllTables so the backend drops every
+	// filtered mark while leaving links that are already up untouched.
+	OnLinkHoldFlush()
+
+	// OnLinkHoldApplyOutcome reports a failed pass, a fallback pass that left
+	// no operator firewall configuration in the dataplane, or a raise error
+	// from CompleteLinkHoldApply so the backend can arm its retry or publish
+	// terminal refusal for waiting links.
+	OnLinkHoldApplyOutcome(err error, reachedApply, isConfigApply, hasPriorAcceptedConfig bool)
+}
+
 // Verifier is a stateless pre-apply check specific to a backend. It runs during
 // OnConfigVerify to reject an operator commit before loading the backend, and
 // during ApplyAll over the merged tables from every owner before programming.

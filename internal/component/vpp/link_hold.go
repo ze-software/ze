@@ -1,4 +1,5 @@
 // Design: docs/research/vpp-deployment-reference.md -- VPP link hold across process and manager lifetimes
+// Related: link_hold_release.go -- parent-ordered release, terminal-down callbacks, and deny-ACL hooks
 // Related: startup_feature.go -- StartupLinkHold declarations on startup features
 // Related: process_peer.go -- ProcessLease identity that bounds held marks and links
 
@@ -7,6 +8,8 @@ package vpp
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/naming"
@@ -62,7 +65,10 @@ type LinkOwner uint16
 const LinkOwnerUnspecified LinkOwner = 0
 
 // WaitingLink names one VPP link held admin down until its filter applies or
-// the hold turns off.
+// the hold turns off. OutsideCommit marks a runtime-created link (such as a
+// subscriber PPPoE session) that does not belong to an open configuration
+// commit, so it may be marked and raised while a commit is open and wakes
+// filter subscribers immediately when held.
 type WaitingLink struct {
 	SwIfIndex       uint32
 	Name            string
@@ -70,6 +76,7 @@ type WaitingLink struct {
 	ParentSwIfIndex uint32
 	HasParent       bool
 	NeedsDenyACL    bool
+	OutsideCommit   bool
 }
 
 // RaiseFunc brings one waiting link admin up over conn (the VPP connection of
@@ -101,19 +108,34 @@ type ReleaseReport struct {
 // startup feature has applied its rules. It outlives any single VPPManager
 // because an external VPP process can outlive a manager replacement.
 //
-// Phase 1 wiring pass-through: ShouldWait and RequestUp let every link through
-// until Phase 2 enforces the hold. Safe for concurrent use.
+// Safe for concurrent use. Callers MUST NOT hold external subsystem locks
+// across OnConnected or ReleaseWaiting, and registered RaiseFunc or
+// terminal-down callbacks run outside LinkHold.mu.
 type LinkHold struct {
-	mu           sync.Mutex
-	desired      bool
-	processSeq   uint64
-	indexSeq     uint64
-	nextOwner    LinkOwner
-	ownerByName  map[string]LinkOwner
-	raisers      map[LinkOwner]RaiseFunc
-	wakeNextID   uint64
-	wakeSubs     map[uint64]chan struct{}
-	startupHooks func() []StartupLinkHold
+	mu                   sync.Mutex
+	desired              bool
+	hasConnected         bool
+	lease                *ProcessLease
+	lastRestarted        bool
+	processSeq           uint64
+	indexSeq             uint64
+	mutSeq               map[uint32]uint64
+	filtered             map[uint32]bool
+	waiting              map[uint32]WaitingLink
+	raised               map[uint32]bool
+	openCommit           int
+	openCommitLinks      map[uint32]bool
+	upAtCommitStart      map[uint32]bool
+	waitingAtCommitStart map[uint32]bool
+	terminalDown         map[uint32]bool
+	nextOwner            LinkOwner
+	ownerByName          map[string]LinkOwner
+	raisers              map[LinkOwner]RaiseFunc
+	wakeNextID           uint64
+	wakeSubs             map[uint64]chan struct{}
+	downNextID           uint64
+	downSubs             map[uint64]func(WaitingLink)
+	startupHooks         func() []StartupLinkHold
 }
 
 var activeLinkHold = NewLinkHold()
@@ -128,11 +150,21 @@ func ActiveLinkHold() *LinkHold {
 // feature registry. Safe for concurrent use.
 func NewLinkHold() *LinkHold {
 	return &LinkHold{
-		processSeq:   1,
-		ownerByName:  make(map[string]LinkOwner),
-		raisers:      make(map[LinkOwner]RaiseFunc),
-		wakeSubs:     make(map[uint64]chan struct{}),
-		startupHooks: startupFeatures.linkHolders,
+		lastRestarted:        true,
+		processSeq:           1,
+		mutSeq:               make(map[uint32]uint64),
+		filtered:             make(map[uint32]bool),
+		waiting:              make(map[uint32]WaitingLink),
+		raised:               make(map[uint32]bool),
+		openCommitLinks:      make(map[uint32]bool),
+		upAtCommitStart:      make(map[uint32]bool),
+		waitingAtCommitStart: make(map[uint32]bool),
+		terminalDown:         make(map[uint32]bool),
+		ownerByName:          make(map[string]LinkOwner),
+		raisers:              make(map[LinkOwner]RaiseFunc),
+		wakeSubs:             make(map[uint64]chan struct{}),
+		downSubs:             make(map[uint64]func(WaitingLink)),
+		startupHooks:         startupFeatures.linkHolders,
 	}
 }
 
@@ -165,11 +197,18 @@ func (h *LinkHold) RegisterLinkRaiser(name string, fn RaiseFunc) (LinkOwner, err
 }
 
 // SetDesiredHold records whether the active VPP configuration requires links
-// to wait before going admin up. Safe for concurrent use.
+// to wait before going admin up. Changing the hold state drops filtered marks
+// while preserving waiting links so a commit that turns the hold off can
+// release them after the commit ends (or an undone commit can turn the hold
+// back on without losing them). Safe for concurrent use.
 func (h *LinkHold) SetDesiredHold(enabled bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.desired == enabled {
+		return
+	}
 	h.desired = enabled
+	clear(h.filtered)
 }
 
 // DesiredHold reports whether the active configuration currently asks the hold
@@ -180,60 +219,269 @@ func (h *LinkHold) DesiredHold() bool {
 	return h.desired
 }
 
-// OnConnected records the connected VPP process lease and reports whether it is
-// a different process from the one previously tracked. Phase 1 pass-through
-// keeps no per-process marks and reports restarted=false. Safe for concurrent
-// use.
-func (h *LinkHold) OnConnected(_ *ProcessLease) (restarted bool) {
-	return false
+// OnConnected records the connected VPP process lease and reports whether this
+// connection belongs to a different (or unidentifiable) VPP process than the
+// one previously tracked. Ownership of lease transfers to LinkHold, which
+// closes replaced leases outside its mutex.
+//
+// On the first connection with a live lease, marks and waiting links stay empty
+// and restarted is false. On subsequent connections, SameProcess equality keeps
+// all per-process marks, waiting links, raised links, and open-commit links;
+// any different, nil, or unobservable lease advances processSeq, clears all
+// per-process state, and returns restarted=true. Safe for concurrent use.
+func (h *LinkHold) OnConnected(lease *ProcessLease) (restarted bool) {
+	h.mu.Lock()
+	oldLease := h.lease
+	if !h.hasConnected {
+		h.hasConnected = true
+		if leaseUsable(lease) {
+			h.lease = lease
+			h.lastRestarted = false
+			h.mu.Unlock()
+			return false
+		}
+		h.resetProcessStateLocked()
+		h.lease = nil
+		h.lastRestarted = true
+		h.mu.Unlock()
+		closeLeaseLogged(lease)
+		return true
+	}
+	if oldLease != nil {
+		if lease != nil {
+			same, err := oldLease.SameProcess(lease)
+			if err == nil && same {
+				h.lease = lease
+				h.lastRestarted = false
+				h.mu.Unlock()
+				if oldLease != lease {
+					closeLeaseLogged(oldLease)
+				}
+				return false
+			}
+		}
+	}
+	h.resetProcessStateLocked()
+	keepLease := leaseUsable(lease)
+	if keepLease {
+		h.lease = lease
+	} else {
+		h.lease = nil
+	}
+	h.lastRestarted = true
+	h.mu.Unlock()
+	if oldLease != nil && oldLease != lease {
+		closeLeaseLogged(oldLease)
+	}
+	if !keepLease && lease != nil && lease != oldLease {
+		closeLeaseLogged(lease)
+	}
+	return true
 }
 
-// ShouldWait reports whether swIfIndex must wait before going admin up.
-// Phase 1 pass-through always returns false so wiring tests observe links
-// coming up before rules are bound. Safe for concurrent use.
-func (h *LinkHold) ShouldWait(_ uint32) bool {
-	return false
+// DataplaneRestarted reports the same-process verdict of the most recent
+// OnConnected call, returning true before the first identified connection or
+// whenever the process could not be proven the same. The interface backend
+// reads this instead of comparing leases separately so both always agree.
+// Safe for concurrent use.
+func (h *LinkHold) DataplaneRestarted() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.lastRestarted
+}
+
+// LastConnectRestarted is an alias for DataplaneRestarted for callers reading
+// the latest connection transition. Safe for concurrent use.
+func (h *LinkHold) LastConnectRestarted() bool {
+	return h.DataplaneRestarted()
+}
+
+// Close releases any retained ProcessLease held by h. Idempotent and safe for
+// concurrent use.
+func (h *LinkHold) Close() error {
+	h.mu.Lock()
+	lease := h.lease
+	h.lease = nil
+	h.mu.Unlock()
+	if lease != nil {
+		return lease.Close()
+	}
+	return nil
+}
+
+func (h *LinkHold) resetProcessStateLocked() {
+	h.processSeq++
+	clear(h.mutSeq)
+	clear(h.filtered)
+	clear(h.waiting)
+	clear(h.raised)
+	clear(h.openCommitLinks)
+	clear(h.upAtCommitStart)
+	clear(h.waitingAtCommitStart)
+	clear(h.terminalDown)
+}
+
+func leaseUsable(lease *ProcessLease) bool {
+	if lease == nil {
+		return false
+	}
+	same, err := lease.SameProcess(lease)
+	return err == nil && same
+}
+
+func closeLeaseLogged(lease *ProcessLease) {
+	if lease == nil {
+		return
+	}
+	if err := lease.Close(); err != nil {
+		logger().Warn("vpp: close replaced link-hold process lease",
+			"code", codeDoctorVPPProcess, "fix", processReportFix, "error", err)
+	}
+}
+
+// ShouldWait reports whether swIfIndex must wait before going admin up or
+// opening its receive gates. Safe for concurrent use.
+func (h *LinkHold) ShouldWait(swIfIndex uint32) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.desired {
+		return false
+	}
+	if h.openCommitLinks[swIfIndex] {
+		return true
+	}
+	return !h.filtered[swIfIndex]
 }
 
 // RequestUp asks the hold whether link may go admin up now. It returns
 // held=true when the hold keeps the link down and will raise it later, and
-// held=false when the caller may bring the link up immediately. Phase 1
-// pass-through always returns false. Safe for concurrent use.
-func (h *LinkHold) RequestUp(_ WaitingLink) (held bool) {
-	return false
+// held=false when the caller may bring the link up immediately. Safe for
+// concurrent use.
+func (h *LinkHold) RequestUp(link WaitingLink) (held bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	idx := link.SwIfIndex
+	if !h.desired {
+		delete(h.waiting, idx)
+		delete(h.terminalDown, idx)
+		delete(h.openCommitLinks, idx)
+		h.raised[idx] = true
+		return false
+	}
+	if h.openCommit > 0 && !link.OutsideCommit {
+		if !h.upAtCommitStart[idx] && !h.waitingAtCommitStart[idx] {
+			h.openCommitLinks[idx] = true
+		}
+	}
+	if h.filtered[idx] && !h.openCommitLinks[idx] {
+		delete(h.waiting, idx)
+		delete(h.terminalDown, idx)
+		h.raised[idx] = true
+		return false
+	}
+	h.waiting[idx] = link
+	delete(h.terminalDown, idx)
+	if link.OutsideCommit {
+		h.notifyWakeLocked()
+	}
+	return true
 }
 
-// SetDown removes swIfIndex from the waiting set when its owner sets the link
-// admin down or closes it. Phase 1 pass-through is a no-op. Safe for
-// concurrent use.
-func (h *LinkHold) SetDown(_ uint32) {}
+// SetDown removes swIfIndex from the waiting, raised, and terminal-down sets
+// when its owner sets the link admin down or closes it. Safe for concurrent
+// use.
+func (h *LinkHold) SetDown(swIfIndex uint32) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.waiting, swIfIndex)
+	delete(h.raised, swIfIndex)
+	delete(h.terminalDown, swIfIndex)
+}
 
 // OnCreated records that VPP created a link at swIfIndex, invalidating any
-// prior filtered mark on that reused index. Phase 1 pass-through advances the
-// mutation sequence only. Safe for concurrent use.
-func (h *LinkHold) OnCreated(_ uint32) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.indexSeq++
+// prior filtered mark on that reused index. When an interface commit is open,
+// the created link joins the open-commit set so passes of other owners do not
+// mark or raise it before the commit's firewall apply or end. Safe for
+// concurrent use.
+func (h *LinkHold) OnCreated(swIfIndex uint32) {
+	h.onCreated(swIfIndex, true)
 }
 
-// OnDeleted records that VPP deleted the link at swIfIndex, dropping any mark
-// or waiting entry for it. Phase 1 pass-through advances the mutation sequence
-// only. Safe for concurrent use.
-func (h *LinkHold) OnDeleted(_ uint32) {
+// OnCreatedOutsideCommit records that VPP created a runtime link (such as a
+// PPPoE subscriber session) outside any configuration commit. It invalidates
+// any reused index mark without adding the link to openCommitLinks. Safe for
+// concurrent use.
+func (h *LinkHold) OnCreatedOutsideCommit(swIfIndex uint32) {
+	h.onCreated(swIfIndex, false)
+}
+
+func (h *LinkHold) onCreated(swIfIndex uint32, fromCommit bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.indexSeq++
+	h.mutSeq[swIfIndex] = h.indexSeq
+	delete(h.filtered, swIfIndex)
+	delete(h.waiting, swIfIndex)
+	delete(h.raised, swIfIndex)
+	delete(h.terminalDown, swIfIndex)
+	delete(h.upAtCommitStart, swIfIndex)
+	delete(h.waitingAtCommitStart, swIfIndex)
+	if fromCommit && h.openCommit > 0 {
+		h.openCommitLinks[swIfIndex] = true
+		return
+	}
+	delete(h.openCommitLinks, swIfIndex)
+}
+
+// OnDeleted records that VPP deleted the link at swIfIndex, dropping any mark,
+// waiting entry, raised state, open-commit state, or terminal-down flag for
+// it. Safe for concurrent use.
+func (h *LinkHold) OnDeleted(swIfIndex uint32) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.indexSeq++
+	h.mutSeq[swIfIndex] = h.indexSeq
+	delete(h.filtered, swIfIndex)
+	delete(h.waiting, swIfIndex)
+	delete(h.raised, swIfIndex)
+	delete(h.openCommitLinks, swIfIndex)
+	delete(h.terminalDown, swIfIndex)
+	delete(h.upAtCommitStart, swIfIndex)
+	delete(h.waitingAtCommitStart, swIfIndex)
 }
 
 // BeginOpenCommit marks the start of an interface commit transaction so links
 // created or raised during it wait for that commit's filter apply or end.
-// Phase 1 pass-through is a no-op. Safe for concurrent use.
-func (h *LinkHold) BeginOpenCommit() {}
+// Nested calls are balanced by EndOpenCommit. Safe for concurrent use.
+func (h *LinkHold) BeginOpenCommit() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.openCommit == 0 {
+		h.upAtCommitStart = maps.Clone(h.raised)
+		clear(h.waitingAtCommitStart)
+		for idx := range h.waiting {
+			h.waitingAtCommitStart[idx] = true
+		}
+	}
+	h.openCommit++
+}
 
-// EndOpenCommit marks the end of the open interface commit transaction. Phase 1
-// pass-through is a no-op. Safe for concurrent use.
-func (h *LinkHold) EndOpenCommit() {}
+// EndOpenCommit marks the end of an open interface commit transaction. When
+// the last open commit ends, all open-commit link holds clear so the following
+// pass may mark and raise them. Safe for concurrent use.
+func (h *LinkHold) EndOpenCommit() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.openCommit == 0 {
+		return
+	}
+	h.openCommit--
+	if h.openCommit == 0 {
+		clear(h.openCommitLinks)
+		clear(h.upAtCommitStart)
+		clear(h.waitingAtCommitStart)
+	}
+}
 
 // TakeTicket captures the hold's process and mutation sequence before a filter
 // pass lists interfaces. Safe for concurrent use.
@@ -243,33 +491,105 @@ func (h *LinkHold) TakeTicket() LinkTicket {
 	return LinkTicket{processSeq: h.processSeq, indexSeq: h.indexSeq}
 }
 
-// MarkFiltered marks each index in swIfIndexes as filtered when it has not been
-// created or deleted since ticket. Phase 1 pass-through is a no-op. Safe for
+// MarkFiltered marks each index in swIfIndexes as filtered when it belongs to
+// the same VPP process and has not been created or deleted since ticket. Links
+// belonging to an open commit are skipped unless isCommitApply is true, in
+// which case they leave the open-commit set and are marked. Safe for
 // concurrent use.
-func (h *LinkHold) MarkFiltered(_ LinkTicket, _ []uint32, _ bool) {}
-
-// ReleaseWaiting raises waiting links eligible to go admin up over conn.
-// Phase 1 pass-through raises nothing. Safe for concurrent use.
-func (h *LinkHold) ReleaseWaiting(_ *Connector) ReleaseReport {
-	return ReleaseReport{}
+func (h *LinkHold) MarkFiltered(ticket LinkTicket, swIfIndexes []uint32, isCommitApply bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if ticket.processSeq == 0 {
+		return
+	}
+	if ticket.processSeq != h.processSeq {
+		return
+	}
+	for _, idx := range swIfIndexes {
+		if h.mutSeq[idx] > ticket.indexSeq {
+			continue
+		}
+		if h.openCommitLinks[idx] {
+			if !isCommitApply {
+				continue
+			}
+			delete(h.openCommitLinks, idx)
+		}
+		h.filtered[idx] = true
+	}
 }
 
-// WaitingLinks returns a snapshot of the links currently waiting in the hold.
-// Phase 1 pass-through returns nil. Safe for concurrent use.
-func (h *LinkHold) WaitingLinks() []WaitingLink {
-	return nil
+// FlushMarks drops every filtered mark when the filter engine flushes its
+// rules, leaving waiting links and already-up links untouched. Safe for
+// concurrent use.
+func (h *LinkHold) FlushMarks() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	clear(h.filtered)
+}
+
+// HasWaitingLinks reports whether any link is currently waiting in the hold.
+// When excludeOpenCommit is true, links belonging to an open commit are
+// ignored. Safe for concurrent use.
+func (h *LinkHold) HasWaitingLinks(excludeOpenCommit bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for idx := range h.waiting {
+		if excludeOpenCommit && h.openCommitLinks[idx] {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// WaitingLinks returns a snapshot of the links currently waiting in the hold,
+// ordered by SwIfIndex. When excludeOpenCommit is true, links belonging to an
+// open commit are omitted. Safe for concurrent use.
+func (h *LinkHold) WaitingLinks(excludeOpenCommit bool) []WaitingLink {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.waiting) == 0 {
+		return nil
+	}
+	out := make([]WaitingLink, 0, len(h.waiting))
+	for idx, link := range h.waiting {
+		if excludeOpenCommit && h.openCommitLinks[idx] {
+			continue
+		}
+		out = append(out, link)
+	}
+	slices.SortFunc(out, func(a, b WaitingLink) int {
+		if a.SwIfIndex < b.SwIfIndex {
+			return -1
+		}
+		if a.SwIfIndex > b.SwIfIndex {
+			return 1
+		}
+		return 0
+	})
+	return out
 }
 
 // ShouldSuppressDown reports whether the interface monitor must suppress
 // interface/down for swIfIndex because Ze still has a try to come that can
-// raise it. Phase 1 pass-through returns false. Safe for concurrent use.
-func (h *LinkHold) ShouldSuppressDown(_ uint32) bool {
-	return false
+// raise it. Safe for concurrent use.
+func (h *LinkHold) ShouldSuppressDown(swIfIndex uint32) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.desired {
+		return false
+	}
+	if _, waiting := h.waiting[swIfIndex]; !waiting {
+		return false
+	}
+	return !h.terminalDown[swIfIndex]
 }
 
 // SubscribeWake registers a 1-buffered wake channel signaled when a non-commit
-// link begins waiting (such as a new PPPoE session). Callers MUST invoke the
-// returned unsubscribe function when stopping. Safe for concurrent use.
+// link begins waiting (such as a new PPPoE session) or NotifyWake is called.
+// Callers MUST invoke the returned unsubscribe function when stopping. Safe
+// for concurrent use.
 func (h *LinkHold) SubscribeWake() (ch <-chan struct{}, unsubscribe func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -284,63 +604,19 @@ func (h *LinkHold) SubscribeWake() (ch <-chan struct{}, unsubscribe func()) {
 	}
 }
 
-// FlushMarks drops every filtered mark when the filter engine flushes its
-// rules, without touching links that are already up. Phase 1 pass-through is a
-// no-op. Safe for concurrent use.
-func (h *LinkHold) FlushMarks() {}
-
-// BindDenyACL runs every registered StartupLinkHold.BindDenyACL callback for
-// swIfIndex on conn, stopping at the first error. Safe for concurrent use.
-func (h *LinkHold) BindDenyACL(conn *Connector, swIfIndex uint32) error {
-	hooks, err := h.hooks()
-	if err != nil {
-		return err
-	}
-	for _, hook := range hooks {
-		if err := hook.BindDenyACL(conn, swIfIndex); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// RemoveDenyACL runs every registered StartupLinkHold.RemoveDenyACL callback
-// for swIfIndex on conn, stopping at the first error. Safe for concurrent use.
-func (h *LinkHold) RemoveDenyACL(conn *Connector, swIfIndex uint32) error {
-	hooks, err := h.hooks()
-	if err != nil {
-		return err
-	}
-	for _, hook := range hooks {
-		if err := hook.RemoveDenyACL(conn, swIfIndex); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// SweepDenyACLs runs every registered StartupLinkHold.SweepDenyACLs callback on
-// conn, keeping deny ACLs only for waiting interfaces in keepWaiting. Safe for
-// concurrent use.
-func (h *LinkHold) SweepDenyACLs(conn *Connector, keepWaiting map[uint32]bool) error {
-	hooks, err := h.hooks()
-	if err != nil {
-		return err
-	}
-	for _, hook := range hooks {
-		if err := hook.SweepDenyACLs(conn, keepWaiting); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (h *LinkHold) hooks() ([]StartupLinkHold, error) {
+// NotifyWake signals every registered wake subscriber without blocking. Safe
+// for concurrent use.
+func (h *LinkHold) NotifyWake() {
 	h.mu.Lock()
-	fn := h.startupHooks
-	h.mu.Unlock()
-	if fn == nil {
-		return nil, errors.New("vpp: uninitialized LinkHold has no startup-feature hooks")
+	defer h.mu.Unlock()
+	h.notifyWakeLocked()
+}
+
+func (h *LinkHold) notifyWakeLocked() {
+	for _, wake := range h.wakeSubs {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
 	}
-	return fn(), nil
 }
