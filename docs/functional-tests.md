@@ -3916,14 +3916,23 @@ The suite uses the compiled Go VPP API stub. Each test gets a fresh Unix socket,
 so it needs no DPDK, vfio, root, or Python helper. The stub retains stateful
 inventory for loopbacks, VLAN sub-interfaces (`create_vlan_subif` / `delete_subif`,
 refusing admin-up while the parent is down), IPIP tunnels (`ipip_add_tunnel`,
-`ipip_del_tunnel`, `ipip_tunnel_dump`), and the five ACL messages
+`ipip_del_tunnel`, `ipip_tunnel_dump`), the five ACL messages
 (`acl_add_replace`, `acl_del`, `acl_dump`, `acl_interface_list_dump`,
-`acl_interface_set_acl_list`), clearing per-interface ACL bindings when an
-interface is deleted and answering `classify_table_ids` with an empty table list.
+`acl_interface_set_acl_list`), IP tables seeded with default IPv4 table 0 and
+IPv6 table 0 (`ip_table_add_del`, `ip_table_dump`), and stateful SRv6 policies
+and steering (`sr_policy_add`, `sr_policy_del`, `sr_policies_dump`,
+`sr_steering_add_del`, `sr_steering_pol_dump`). It clears per-interface ACL
+bindings when an interface is deleted, answers `classify_table_ids` with an
+empty table list, enforces VPP SRv6 error codes (`-2` missing, `-12` duplicate
+or steered policy, `-13` missing FIB table), streams sorted dump replies before
+`control_ping_reply`, and logs structured JSONL request fields for each SRv6
+and IP table mutation.
 <!-- source: internal/test/cli/cmd_vpp_stub.go -- CmdVPPStub, runVPPStub -->
 <!-- source: internal/test/cli/cmd_vpp_stub_acl.go -- vppStubACLTable, serveACLDump -->
 <!-- source: internal/test/cli/cmd_vpp_stub_interfaces.go -- vppStubInterfaceTable.mutate, serveInterfaceDump -->
+<!-- source: internal/test/cli/cmd_vpp_stub_srv6.go -- vppStubSRv6Table, serveSRv6Dump -->
 <!-- test: internal/test/cli/cmd_vpp_stub_acl_test.go TestVPPStubACLRoundTripAndLogging, TestVPPStubACLEdgeCasesAndInterfaceDeleteCleanup, TestVPPStubVLANSubifIPIPAndClassifyTableIDs -->
+<!-- test: internal/test/cli/cmd_vpp_stub_srv6_test.go TestVPPStubSRv6PolicySteeringAndDump, TestVPPStubSRv6FaultInjectionAndMalformedBodies -->
 <!-- source: internal/test/cli/cmd_vpp.go -- CmdVpp -->
 
 To inject deterministic VPP faults per message, start the stub with `--inject`:

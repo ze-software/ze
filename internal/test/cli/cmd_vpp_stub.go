@@ -1,6 +1,7 @@
 // Design: docs/functional-tests.md -- the GoVPP socket stub used by VPP tests.
 // Related: cmd_vpp_stub_interfaces.go -- acknowledged interface state readback.
 // Related: cmd_vpp_stub_acl.go -- acknowledged ACL state readback.
+// Related: cmd_vpp_stub_srv6.go -- acknowledged SRv6 policy, steering, and IP table state readback.
 // Related: cmd_vpp_stub_inject.go -- fault injection (no-reply and refuse).
 
 package cli
@@ -38,6 +39,7 @@ import (
 	_ "go.fd.io/govpp/binapi/nat44_ed"
 	_ "go.fd.io/govpp/binapi/policer"
 	_ "go.fd.io/govpp/binapi/qos"
+	_ "go.fd.io/govpp/binapi/sr"
 
 	"github.com/ze-software/ze/internal/core/cliio"
 )
@@ -73,6 +75,8 @@ type vppStubState struct {
 	acls vppStubACLTable
 	// labels holds the MPLS routes clients added, so mpls_route_dump answers them.
 	labels vppStubLabelTable
+	// srv6 holds SRv6 policies, steering entries, and IP tables for readback.
+	srv6 vppStubSRv6Table
 	// silent names the requests a test intercepts (--inject).
 	silent vppStubSilence
 }
@@ -359,6 +363,11 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 				return err
 			}
 			continue
+		case "sr_policies_dump", "sr_steering_pol_dump", "ip_table_dump":
+			if err := state.serveSRv6Dump(connection, name, contextID, frame[headerLength:]); err != nil {
+				return err
+			}
+			continue
 		}
 		body, closeConnection, err := state.handle(name, contextID, frame[headerLength:])
 		if errors.Is(err, errVPPStubUnhandled) {
@@ -459,6 +468,12 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 	case "acl_add_replace", "acl_del", "acl_interface_set_acl_list":
 		var err error
 		fields, replyBody, err = state.acls.mutate(name, body, state.interfaces.exists)
+		if err != nil {
+			return nil, false, err
+		}
+	case "sr_policy_add", "sr_policy_del", "sr_steering_add_del", "ip_table_add_del":
+		var err error
+		fields, replyBody, err = state.srv6.mutate(name, body)
 		if err != nil {
 			return nil, false, err
 		}
