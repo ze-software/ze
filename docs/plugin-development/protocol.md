@@ -615,10 +615,11 @@ Each `CapabilityDecl` has:
 
 | Field | Type | Description |
 |-------|------|-------------|
+| `network-instance` | `string` | Optional network instance label (`omitempty`, 1..15 bytes; absent means `default`; explicit `""` or `null` is refused) |
 | `code` | `uint8` | Capability code (e.g., 64 for Graceful Restart) |
 | `encoding` | `string` | `"hex"`, `"b64"`, or `"text"` |
 | `payload` | `string` | Encoded capability value |
-| `peers` | `[]string` | Peer addresses to inject into (empty = all peers) |
+| `peers` | `[]string` | Peer addresses to inject into (empty = all peers in that network instance) |
 
 Do not declare code 65 (four-octet AS number). Ze writes it from the session's
 local AS, and refuses the whole declaration when a plugin names it, whatever the
@@ -1287,6 +1288,38 @@ on a route it already changed:
 <!-- source: internal/component/plugin/registry/filter_declaration.go -- JudgesFinal on an import-only filter -->
 
 ## Runtime RPCs (Plugin to Engine)
+
+### Optional `network-instance` scoping and VRF-pinned endpoints
+
+All 14 BGP engine RPCs and all 8 BGP callbacks carry an optional
+`network-instance` string (`json:"network-instance,omitempty"`, 1..15 bytes
+matching YANG `network-instance-label`). Omitting `network-instance` targets
+the `default` network instance so default-instance wire messages keep their
+exact bytes. Explicit `""`, `null`, non-string values, or invalid labels are
+refused on JSON decode by `checkWireNetworkInstance`. In BGP events delivered
+to VRF-aware plugins, non-default VRFs emit `"network-instance":"<vrf>"`
+immediately after `"peer"` in JSON and `network-instance <vrf>` before
+`peer-owner` in text; `default` omits the field.
+
+Unmodified external plugins and ExaBGP scripts run inside a named VRF without
+code changes when the operator pins their bus endpoint via
+`bus { endpoint <name> { network-instance <vrf>; external { ... } } }`: the
+daemon delivers only `<vrf>` events formatted with `omitInstance = true`
+(omitting `network-instance`), stamps absent `network-instance` on inbound RPCs
+with `<vrf>`, accepts explicit matching `"<vrf>"`, and refuses any other VRF
+fail-closed (`doctor-plugin-request-refused`). Go plugins targeting named VRFs
+directly use the `*InInstance` SDK methods (`UpdateRouteSelWithMetaResultInInstance`,
+`ReleaseCachedInInstance`, `RouteMetricsInInstance`,
+`RouteMetricsProspectiveInInstance`, `InjectWireRouteInInstance`,
+`DispatchCommandInInstance`, `DispatchCommandResultInInstance`,
+`DispatchCommandArgsInInstance`, `DispatchCommandArgsResultInInstance`,
+`EmitEventInInstance`, `EmitEventAppliedInInstance`, `ClearIssueInInstance`)
+and `sdk.Issue.NetworkInstance` / `rpc.*Input.NetworkInstance`.
+<!-- source: pkg/plugin/rpc/network_instance.go -- NetworkInstanceLabelMax, ValidateNetworkInstance, checkWireNetworkInstance -->
+<!-- source: pkg/plugin/sdk/sdk_engine.go -- UpdateRouteSelWithMetaResultInInstance, ReleaseCachedInInstance, RouteMetricsInInstance, InjectWireRouteInInstance, DispatchCommandInInstance, DispatchCommandArgsInInstance, EmitEventInInstance -->
+<!-- source: pkg/plugin/sdk/sdk_emit_applied.go -- EmitEventAppliedInInstance -->
+<!-- source: pkg/plugin/sdk/report.go -- Issue, ClearIssueInInstance -->
+<!-- source: internal/component/plugin/server/endpoint_network_instance.go -- enforceEndpointNetworkInstance, enforceEndpointNetworkInstanceJSON -->
 
 Full update-route result methods preserve explicit retained/suppressed admission
 with zero announced routes, warning reasons and partial failure counts. The

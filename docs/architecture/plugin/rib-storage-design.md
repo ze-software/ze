@@ -29,6 +29,31 @@ This is the **implementation reference** for Pool + Wire design in API programs:
 | Pool with `Intern()` / `Get()` | Memory deduplication (RIB mode) |
 | RIB keyed by attribute handle | Efficient route grouping |
 
+### Network-instance scoping on `ribevents` and RIB config
+
+All inter-plugin RIB event and replay payloads in `internal/core/bgp/ribevents`
+carry an optional `NetworkInstance` field (`json:"network-instance,omitempty"`,
+absent = `default`): `BestChangeBatch`, `ReplayPage`, `ReplaySource`,
+`ValidationRoute` (updating `validationRouteJSON`, `JSONSizeBound` for a
+15-byte max label, and refusing >15-byte labels on marshal/unmarshal),
+`RecoveryRequest` (`AppendRecoveryArgs`/`ParseRecoveryArgs`), `FlowSpecChange`,
+`SelectionDeferredEvent`, and `SelectionCompleteEvent`. Selection deferral
+tracking is keyed per network instance (`NoteSelectionDeferredInInstance`,
+`ClearSelectionDeferredInInstance`, `ActiveSelectionDeferralInInstance`).
+
+In `ze-rib.yang`, the existing `grouping rib-settings` is reused to augment
+`/network/instance/*/bgp` (and its `group`, `peer`, and `group/peer` scopes)
+alongside top-level `/bgp:bgp`, while the read-only `config false` `container
+rib` placeholder remains under top-level `/bgp:bgp` only. Multi-VRF live
+tables inside `bgp-rib` land in `4e-2+`.
+<!-- source: internal/core/bgp/ribevents/ribevents.go -- BestChangeBatch, NoteSelectionDeferredInInstance, ClearSelectionDeferredInInstance, ActiveSelectionDeferralInInstance -->
+<!-- source: internal/core/bgp/ribevents/replay.go -- ReplayPage -->
+<!-- source: internal/core/bgp/ribevents/replay_sources.go -- ReplaySource -->
+<!-- source: internal/core/bgp/ribevents/validation.go -- ValidationRoute, validationRouteJSON, JSONSizeBound -->
+<!-- source: internal/core/bgp/ribevents/recovery.go -- RecoveryRequest, AppendRecoveryArgs, ParseRecoveryArgs -->
+<!-- source: internal/core/bgp/ribevents/flowspec.go -- FlowSpecChange -->
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- grouping rib-settings -->
+
 ### JSON received-route reconciliation
 
 Received JSON UPDATEs apply Adj-RIB-In withdrawals before announcements, then

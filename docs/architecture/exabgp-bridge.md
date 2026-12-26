@@ -915,6 +915,35 @@ the script command, the exec error, PATH, and the fix.
 
 <!-- source: internal/plugins/exabgp/bridgerun/script.go -- script.logStartFailure -->
 
+### Pinning an unmodified ExaBGP script to a named VRF
+
+An operator runs an unmodified ExaBGP script inside a named VRF by setting
+`network-instance <vrf>;` on its `external` bus endpoint (refused on `internal`
+endpoints and for undeclared VRFs):
+
+```
+bus {
+    endpoint exabgp-red {
+        network-instance red;
+        external {
+            run "ze exabgp plugin -- ./my-script.py";
+        }
+    }
+}
+```
+
+The daemon keeps the endpoint single-name in `ProcessManager` with zero ghost
+copies, filters outbound events strictly to `<vrf>` with `omitInstance = true`
+so standard JSON, text, and base64 `upd` frames reach the wrapper byte-for-byte
+unchanged, stamps absent `network-instance` on inbound RPCs from `exabgp-red`
+with `<vrf>`, and refuses any cross-VRF mismatch fail-closed
+(`doctor-plugin-request-refused`). Verified direct `ze exabgp plugin` endpoints
+pinned to a VRF retain the internal, non-wire `Process.AllowsASSetOrigination`
+grant without exposing it on the wire.
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- leaf network-instance -->
+<!-- source: internal/component/plugin/server/endpoint_network_instance.go -- enforceEndpointNetworkInstance, enforceEndpointNetworkInstanceJSON -->
+<!-- source: internal/component/plugin/process/process.go -- Process.NetworkInstance, Process.AllowsASSetOrigination -->
+
 ## The negotiated block rides on a granted script's message lines
 
 ExaBGP writes the session's `negotiated` block inside the `neighbor` object of

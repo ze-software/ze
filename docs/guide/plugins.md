@@ -170,6 +170,7 @@ forwarding and recovery behavior.
 | Field | Scope | Description |
 |-------|-------|-------------|
 | `internal` | endpoint | Registry name of a built-in plugin shipped inside the `ze` binary (mutually exclusive with `external`) |
+| `network-instance` | `external` endpoint | Optional declared network instance (VRF) name. Pins an unmodified external plugin or ExaBGP script to that VRF: the daemon delivers only that VRF's events (omitting `network-instance` on the wire), stamps absent `network-instance` on inbound RPCs with the pin, and refuses cross-VRF requests (`doctor-plugin-request-refused`). Refused on `internal` endpoints because built-in plugins serve all configured VRFs from one process |
 | `process` | `internal` endpoint | `in-daemon` (default) runs inside the daemon over an in-memory pipe; `separate` forks the `ze` binary over TLS connect-back while keeping the same registration identity and grants |
 | `external > run` | `external` endpoint | Command to start an external program. Ze runs it as `/bin/sh -c <run>`, so quoting, pipes and variable expansion work |
 | `external > respawn` | `external` endpoint | Whether Ze restarts the process when it exits. Read the section below before you write it |
@@ -179,7 +180,40 @@ forwarding and recovery behavior.
 | `delivery-queue-max` | endpoint | Optional upper bound (`64..1048576`) on the bounded lossless FIFO delivery queue; defaults to `65536` for ordinary endpoints and `256` for cache-consumer forwarding plugins (`bgp-rs`, `bgp-rr`) |
 | `rib` | `endpoint`, `participant` | Optional `rib { to enable\|disable; from enable\|disable; }` block (both `enable` by default). Controls whether an endpoint or BGP participant exchanges routes with the RIB; changing a running endpoint's `rib to` requires restarting `ze` |
 | `receive`, `send` | endpoint | Optional direction-grouped bus filters (`allow`, `from`/`to`, per-message `message <name>`) |
-<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- delivery-queue-max -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- delivery-queue-max, leaf network-instance -->
+<!-- source: internal/component/config/bus_validate.go -- ValidateBusConfig, parseSingleEndpointConfig -->
+
+### Pinning an External Plugin or ExaBGP Script to a Network Instance
+
+To run an unmodified external plugin or ExaBGP script inside a named VRF, set
+`network-instance <vrf>;` on its `external` endpoint after declaring the
+instance under `network { instance <vrf> { ... } }`:
+
+```ze-bus-external
+network {
+    instance red {
+        table 1001;
+    }
+}
+
+bus {
+    endpoint my-plugin-red {
+        network-instance red;
+        external {
+            run ./my-plugin.py;
+        }
+        encoding json;
+    }
+}
+```
+
+An ExaBGP script uses the same `network-instance red;` leaf alongside
+`run "ze exabgp plugin ...";`. Ze refuses `network-instance` on an `internal`
+endpoint and refuses any undeclared VRF name. Live multi-VRF BGP sessions land
+in the next step (`4e-2+`); `network { instance <vrf> { bgp { ... } } }`
+currently shares the BGP YANG schema for validation.
+<!-- source: internal/component/plugin/server/endpoint_network_instance.go -- enforceEndpointNetworkInstance, enforceEndpointNetworkInstanceJSON -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config -->
 
 An `external` endpoint needs a shell on the host, because the `run` string is
 given to `/bin/sh -c`. A gokrazy appliance image carries none, so an appliance

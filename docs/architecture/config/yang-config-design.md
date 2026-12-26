@@ -318,7 +318,43 @@ Config schemas import `ze-types` for leaf types and `ze-extensions` for behavior
 | `ze-telemetry-conf` | Telemetry configuration | `component/telemetry/yang/` |
 | Plugin schemas | Per-plugin config (GR, RPKI, role, hostname, etc.) | `component/bgp/plugins/<name>/yang/` |
 
-<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- BGP config tree -->
+**Shared BGP VRF grouping and sub-plugin classification (C-1=(a)).**
+`ze-bgp-conf.yang` imports `ze-network-instance-conf` strictly one-way (never
+the reverse, preserving `ze_bgp` compile-out under `./le arch tier check`),
+factors per-instance BGP configuration into `grouping bgp-instance-config`
+(keeping `as-notation`, `drain-on-shutdown`, and top-level `ze:related` on
+top-level `container bgp` only, and reusing `grouping peer-fields` untouched),
+and augments `/network-instance:network/network-instance:instance` with
+`container bgp { uses bgp-instance-config; }`. The 21 BGP sub-plugin YANG
+modules augmenting `/bgp:bgp` follow three classes with zero duplicated
+declarations (`./le yang duplicates check`):
+
+- **14 purely per-VRF modules** augment both `/bgp:bgp` and
+  `/network/instance/*/bgp` via shared groupings: `adj_rib_in` (`grouping
+  pre-policy-rib-config`), `filter_community` (`grouping community-sets`,
+  `community-filter-fields`), `filter_irr`, `gr`, `hostname`, `llnh`, `role`,
+  `softver`, and the 6 NLRI payload modules (`evpn`, `flowspec`, `mup`, `mvpn`,
+  `srpolicy`, `vpls`).
+- **3 split modules** reuse their per-VRF groupings under
+  `/network/instance/*/bgp` while keeping router-global containers top-level
+  only: `rib` (`grouping rib-settings` per-VRF; read-only `config false`
+  `container rib` top-level only), `rpki` (`grouping rpki-peer-policy` per-VRF;
+  `rpki-config` RTR servers top-level only), and `rs`
+  (`rs-session-config`/`rs-behavior-config` per-VRF; `container route-server`
+  worker knob top-level only).
+- **4 router-global modules** stay under top-level `/bgp:bgp` only: `bmp`,
+  `ls_export`, `epe`, and `healthcheck`.
+
+`bus > endpoint > network-instance` in `ze-plugin-conf.yang` uses
+`zt:network-instance-name` with `ze:reference "network-instance"`. Because `bus`
+is parsed under `ze:first-pass` before `network { instance ... }`,
+`parseSingleEndpointConfig` validates label syntax and refuses `internal`
+pinning during first pass while `ValidateBusConfig` validates declared VRF
+references on the full config tree.
+
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config, container bgp -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- leaf network-instance -->
+<!-- source: internal/component/config/bus_validate.go -- ValidateBusConfig, parseSingleEndpointConfig -->
 <!-- source: internal/component/hub/yang/ze-hub-conf.yang -- Hub/environment config -->
 
 ### API Schemas: `ze-bgp-api.yang` and `ze-*-cmd.yang`

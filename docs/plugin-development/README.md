@@ -113,7 +113,13 @@ With nothing else written, the plugin receives and sends the messages it
 declared in Stage 1 (`Receives` and `Sends`). To restrict delivery to specific
 peers or messages, the operator adds a `receive` or `send` filter on the
 endpoint (for example `receive { from [ /bgp/peer/transit-a ]; allow [ bgp:update bgp:state ]; }`)
-or a `bus` block on the peer itself. See `docs/guide/plugins.md`.
+or a `bus` block on the peer itself. To run an unmodified external plugin or
+ExaBGP script inside a named VRF, add `network-instance <vrf>;` inside the
+`endpoint` block: the daemon delivers only that VRF's events (with
+`network-instance` omitted on the wire) and stamps inbound requests to that
+VRF. See `docs/guide/plugins.md` and [protocol.md](protocol.md#optional-network-instance-scoping-and-vrf-pinned-endpoints).
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- leaf network-instance -->
+<!-- source: internal/component/plugin/server/endpoint_network_instance.go -- enforceEndpointNetworkInstance -->
 
 The engine sets these environment variables before launching the plugin process:
 
@@ -297,9 +303,22 @@ The Go SDK (`pkg/plugin/sdk`) provides:
 | `DecodeUpdate(ctx, hex, addPath)` | Decode full UPDATE message body |
 | `RaiseIssue(ctx, Issue)` | Raise a problem on the daemon's report bus under the plugin's name, with the command that fixes it; `show doctor` reports it |
 | `ClearIssue(ctx, code, subject)` | Clear the active warning `RaiseIssue` raised |
+| `*InInstance(...)` helpers | VRF-scoped variants (`UpdateRouteSelWithMetaResultInInstance`, `ReleaseCachedInInstance`, `RouteMetricsInInstance`, `RouteMetricsProspectiveInInstance`, `InjectWireRouteInInstance`, `DispatchCommandInInstance`, `DispatchCommandResultInInstance`, `DispatchCommandArgsInInstance`, `DispatchCommandArgsResultInInstance`, `EmitEventInInstance`, `EmitEventAppliedInInstance`, `ClearIssueInInstance`) plus `Issue.NetworkInstance` for multi-VRF plugins (`""` = `default`) |
+| `ResolveDNS(ctx, name, qtype)` | Resolve a DNS name through the daemon's central DNS client (`ze-plugin-engine:resolve-dns`). In a forked plugin process, `sdk.Plugin.Run` automatically registers `p.ResolveDNS` in `internal/core/network` so any name dialed through Ze's shared dialer asks the hub rather than `/etc/resolv.conf` |
 
-<!-- source: pkg/plugin/sdk/sdk_engine.go -- all exported methods -->
-<!-- source: pkg/plugin/sdk/report.go -- Issue, RaiseIssue, ClearIssue -->
+<!-- source: pkg/plugin/sdk/sdk_engine.go -- all exported methods, UpdateRouteSelWithMetaResultInInstance, DispatchCommandInInstance, EmitEventInInstance, ResolveDNS -->
+<!-- source: pkg/plugin/sdk/sdk_emit_applied.go -- EmitEventAppliedInInstance -->
+<!-- source: pkg/plugin/sdk/sdk.go -- Plugin.Run DNS client registration -->
+<!-- source: pkg/plugin/sdk/report.go -- Issue, RaiseIssue, ClearIssue, ClearIssueInInstance -->
+
+For DNS resolution inside a forked plugin, Ze keeps one central registration in
+`internal/core/network` (`RegisterDNSClient`); the earlier `pkg/plugin/rpc`
+DNS resolver registration was removed. When `sdk.Plugin.Run` starts an external
+plugin process, it registers `p.ResolveDNS` into `internal/core/network` for
+the lifetime of `Run` so outbound hostname dials go through the hub's cached
+DNS client and never touch `/etc/resolv.conf`.
+<!-- source: internal/core/network/source/lookup.go -- RegisterDNSClient, LookupHost -->
+<!-- source: pkg/plugin/sdk/dns_lookup_test.go -- TestSDKRegistersTheHubLookup -->
 
 A plugin reports a problem with `RaiseIssue`, never with
 `internal/core/report` directly: a forked plugin's own report bus is a copy in

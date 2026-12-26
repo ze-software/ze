@@ -214,6 +214,27 @@ and in the text one ([Process Protocol](process-protocol.md#5-stage-startup-prot
 
 ---
 
+## Per-Network-Instance Capability Scoping
+
+`CapabilityInjector` scopes both global and per-peer OPEN capabilities by
+normalized `network-instance` (`""` = `default` via
+`networkinstance.ScopeFromWire`): `globalCaps` is keyed by instance name and
+`peerCaps` is keyed by `capPeerKey{instance, selector}` so overlapping peer
+addresses across VRFs never share or overwrite each other's capabilities.
+`PluginCapability` and `InjectedCapability` carry `NetworkInstance`, and
+`*InInstance` methods (`AddGlobalCapabilityInInstance`,
+`AddPeerCapabilityInInstance`, `CapabilitiesForPeerInInstance`,
+`PluginsWithPerPeerOpenPolicyInInstance`) query and mutate one VRF directly
+while default-instance methods delegate cleanly.
+
+`ReplacePluginCapabilities` and `ReplaceRPCPluginCapabilities` replace a
+plugin's full multi-VRF declaration set atomically across instances without
+self-conflict and without dropping surviving VRF OPEN-policy entries when a
+reload or restart updates one VRF.
+<!-- source: internal/component/plugin/registration.go -- CapabilityInjector, capPeerKey, PluginCapability, InjectedCapability, ReplacePluginCapabilities, ReplaceRPCPluginCapabilities, CapabilitiesForPeerInInstance, PluginsWithPerPeerOpenPolicyInInstance -->
+
+---
+
 ## Design Decisions
 
 1. **Timeout**: Default 5s per stage, configurable per-plugin via `timeout` keyword

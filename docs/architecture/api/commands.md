@@ -3205,8 +3205,19 @@ selectors and attributes.
 The line that passes either bound is refused whole. What a line replaces is
 released before the line is counted, so a replacement that fits is taken. At
 most 1024 commits can be open. `request commit list` names them, and `end` or
-`rollback` frees one.
+`rollback` frees one. `CommitManager` keys open commits by
+`commitKey{instance, name}` (`StartInInstance`, `GetInInstance`,
+`RollbackInInstance`, `ListInInstance`, `Transaction.NetworkInstance`,
+`OpenCommit.NetworkInstance`), and `cmd/commit` threads `ctx.Instance` into
+each action so identically named commits in different network instances stay
+isolated while `send bgp` remains immediate. On-demand tracked announcements in
+`cmd/announce` are likewise scoped by `tagEntry.NetworkInstance`
+(`AnnounceInInstance` and instance-scoped withdrawals and listings) so
+overlapping peer selectors across VRFs do not collide.
 <!-- source: internal/component/bgp/transaction/announcement.go -- holdBudget, chargeLocked, heldRoutesMax, heldTextOctetsMax, openCommitsMax -->
+<!-- source: internal/component/bgp/transaction/commit_manager.go -- commitKey, CommitManager.StartInInstance, CommitManager.GetInInstance, CommitManager.RollbackInInstance, CommitManager.ListInInstance, Transaction.NetworkInstance, OpenCommit -->
+<!-- source: internal/component/bgp/plugins/cmd/commit/commit.go -- handleCommit -->
+<!-- source: internal/component/bgp/plugins/cmd/announce/registry.go -- tagEntry, Registry.AnnounceInInstance, Registry.List -->
 
 `show` answers the held lines under `announcements` (each with `peer`,
 `families`, `routes` and the `update` text) and the held withdrawals under

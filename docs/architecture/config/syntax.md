@@ -1420,6 +1420,7 @@ bus {
         }
     }
     endpoint <ext-name> {
+        network-instance <vrf>;      # optional: pin an external endpoint to a declared VRF (external only)
         external {
             run <command>;           # command to execute
             respawn true;            # restart on exit (within plugin's failure-policy)
@@ -1446,6 +1447,7 @@ bus {
 | Keyword | Type | Description |
 |---------|------|-------------|
 | `internal` | string | Compiled-in plugin registry name. Identity stays the compiled registration under any endpoint alias or `process` mode |
+| `network-instance` | `zt:network-instance-name` | Optional VRF pin (`ze:reference "network-instance"`) for `external` endpoints only. Refused on `internal` endpoints (`parseSingleEndpointConfig`) because built-in plugins serve all configured VRFs in one process, and refused for undeclared VRFs (`ValidateBusConfig`). Delivers only `<vrf>` events with `network-instance` omitted and stamps inbound RPCs to `<vrf>` |
 | `process` | enum | `in-daemon` (default) or `separate` (forks Ze's own binary over TLS connect-back, valid with `internal` only) |
 | `external > run` | string | Command to execute for a foreign program |
 | `external > respawn` | bool | Whether to restart when the process exits (subject to Stage 1 `failure-policy`) |
@@ -1456,7 +1458,8 @@ bus {
 | `rib > from` | enum | Whether the RIB sends routes to this participant: `enable` (default) or `disable`. Valid only under `bus > endpoint` and `bus > participant` |
 | `participant <path>` | list | Central `receive`/`send`/`rib` rules for any bus participant named by its short YANG path (or `/bgp/ip/<address>`) |
 | `hub` | container | TLS listener (`server`) and managed-config client (`client`) settings |
-<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container bus, list endpoint, list participant, container hub, container rib -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container bus, list endpoint, leaf network-instance, list participant, container hub, container rib -->
+<!-- source: internal/component/config/bus_validate.go -- ValidateBusConfig, parseSingleEndpointConfig -->
 <!-- source: internal/component/config/misplaced_block.go -- MustRegisterMisplacedBlock, markMisplacedBlocks -->
 <!-- source: internal/component/bgp/config/register.go -- init -->
 
@@ -1695,6 +1698,17 @@ and an unknown field has `config-parse`.
 <!-- test: internal/component/config/register_syslog_zone_test.go TestInterfaceUsesSyslogServer -->
 <!-- source: internal/core/networkinstance/devices.go -- InterfaceDevices -->
 <!-- source: internal/plugins/iface/netlink/register_link_requirements_linux.go -- networkInstanceInUse -->
+
+`network { instance <vrf> { bgp { ... } } }` shares `grouping bgp-instance-config`
+from `ze-bgp-conf.yang` (plus the 14 purely per-VRF and 3 split BGP sub-plugin
+augments: `adj_rib_in`, `filter_community`, `filter_irr`, `gr`, `hostname`,
+`llnh`, `rib` `rib-settings`, `role`, `softver`, `rpki` peer policy, `rs` peer
+policy, and the 6 NLRI payload modules), while router-global leaves and blocks
+(`as-notation`, `drain-on-shutdown`, read-only `container rib`, `rpki` RTR
+servers, `rs` `route-server` worker queue, `bmp`, `ls-export`, `epe`, and
+`healthcheck`) stay under top-level `bgp` only. Live multi-VRF BGP sessions in
+the reactor land in `4e-2+`.
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config, augment /network-instance:network/network-instance:instance -->
 
 ### filter import (Loc-RIB attachments)
 

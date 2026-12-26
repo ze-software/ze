@@ -151,7 +151,8 @@ send bgp !10.0.0.1 cached 123  # Forward to all except source
 
 ```
 Participant = any party on the bus, named by its configuration path
-              (/bgp/peer/<name>, /bgp/group/<group>, /bgp/route-server, /bus/endpoint/<name>)
+              (/bgp/peer/<name>, /bgp/group/<group>, /network/instance/<vrf>/bgp/peer/<name>,
+               /network/instance/<vrf>/bgp/group/<group>, /bgp/route-server, /bus/endpoint/<name>)
 Filter      = one compiled filter per participant combining its registration,
               its own bus { } block, and any central bus { endpoint | participant } block
 ```
@@ -524,7 +525,22 @@ still constructing its input cannot retain the removed lifetime afterward.
 
 The lookup is one index read and it allocates nothing per event. It replaced a
 scan of every process and every subscription on every delivered message.
-<!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph, PeerScopedProcs -->
+`DeliveryGraph` keys `peers`, `sourceOnlyPeers`, and `pathToAddr` by
+`peerKey{instance, addr}` so identical peer IP addresses in `default` and named
+VRFs never collide, and recognizes both top-level (`/bgp/peer/<name>`,
+`/bgp/group/<g>/peer/<name>`) and VRF (`/network/instance/<vrf>/bgp/peer/<name>`,
+`/network/instance/<vrf>/bgp/group/<g>/peer/<name>`) participant paths.
+`Dissemination` likewise resolves peers by `peerKey{instance, addr}` and
+restricts source/destination matching strictly to the same `network-instance`
+while keeping `roleGraph` compiled once per input generation and
+`DisseminationProcess.Name` single-name. For a VRF-pinned external endpoint
+(`bus { endpoint <name> { network-instance <vrf>; external { ... } } }`),
+`BusParticipantInput.NetworkInstance` / `CompiledParticipantFilter.NetworkInstance`
+restricts outbound event delivery strictly to `<vrf>` and
+`RecipientOmitInstance` signals `omitInstance = true` to event formatting.
+<!-- source: internal/component/plugin/server/delivery_graph.go -- DeliveryGraph, peerKey, PeerScopedProcs, EndpointNetworkInstance, RecipientOmitInstance -->
+<!-- source: internal/component/plugin/server/dissemination.go -- roleGraph, sharedRoleGraph, ResolveDisseminationOwner -->
+<!-- source: internal/component/plugin/server/bus_filter.go -- BusParticipantInput, CompiledParticipantFilter -->
 <!-- source: internal/component/bgp/reactor/delivery_graph.go -- deliveryPeersFromSettings, publishDeliveryGraphLocked -->
 <!-- source: internal/component/bgp/reactor/peer_removal.go -- completeRemovals, removalLocked -->
 

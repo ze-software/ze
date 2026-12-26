@@ -40,19 +40,27 @@ Forwarding compares the source and destination `EncodingContext` values via thei
 
 ### Policy Filter Chain and Lazy Route View (`filterapi`, `policyview`, `policychain`, `reactor/loopdetect`)
 
-- `filterapi` holds the near-leaf policy, implied-filter, and attribute-modification types shared by the reactor, `policychain`, and filter plugins without import cycles.
+- `filterapi` holds the near-leaf policy, implied-filter, and attribute-modification types shared by the reactor, `policychain`, and filter plugins without import cycles, including `PeerFilterInfo.NetworkInstance`.
 - `policyview` exposes a lazy, read-after-set view over a `WireUpdate` with a tentative overlay journal so failed chain members roll back atomically.
-- `policychain` compiles and evaluates import/export chains: built-in engine steps (`loop-detection` via `reactor/loopdetect`, and egress `next-hop:auto`, `next-hop:self`, `next-hop:unchanged`) run in-process with zero RPC, while plugin filters evaluate over the batched `filter-update` RPC on both internal and external transports.
+- `policychain` compiles and evaluates import/export chains: built-in engine steps (`loop-detection` via `reactor/loopdetect`, and egress `next-hop:auto`, `next-hop:self`, `next-hop:unchanged`) run in-process with zero RPC, while plugin filters evaluate over the batched `filter-update` RPC on both internal and external transports, threading `ExternalRoute.NetworkInstance` into `rpc.FilterUpdateInput`.
 
+<!-- source: internal/component/bgp/filterapi/filterapi.go -- PeerFilterInfo -->
 <!-- source: internal/component/bgp/policychain/chain.go -- Decision, Evaluator, MustRegisterEvaluator -->
+<!-- source: internal/component/bgp/policychain/external.go -- ExternalRoute, judgeExternal -->
 <!-- source: internal/component/bgp/policyview/view.go -- Session, ErrMalformed, ErrNoUpdate -->
 
 ### Plugin Boundary, Registries, and Event Dispatch (`plugin`, `server`, `config`, `cli`)
 
 `internal/component/bgp/plugin/register.go` registers the BGP component, its YANG configuration/API modules, and coordinator lifecycle hooks. `server.EventDispatcher` fans peer state changes and wire messages out to plugins over EventBus and DirectBridge, and invokes registered plugin codecs (in-process `InProcess*` hooks or external RPC). New families, capabilities, attributes, and filters register from their own `init()` rather than editing central switches. See [../api/architecture.md](../api/architecture.md) and [../api/process-protocol.md](../api/process-protocol.md).
 
+For multi-VRF Option B2 plumbing (`4e-1`), `importobserve.Session` carries `NetworkInstance`, `bgp/server` keys its per-event `formatCache` (`fmtCache` via `instanceFormatCacheKey` and `peerForFormatting`) and `updateEnvelopeCache` on `(encoding, format, omitInstance)` (8 slots) so VRF-aware plugins receive `"network-instance":"<vrf>"` / `network-instance <vrf>` while `default` and VRF-pinned external endpoints (`omitInstance = true`) stay byte-identical, and `ze-bgp-conf.yang` shares `grouping bgp-instance-config` between top-level `bgp` and `/network/instance/*/bgp`. Live multi-VRF BGP sessions in the reactor land in `4e-2+`.
+
 <!-- source: internal/component/bgp/plugin/register.go -- init, runBGPEngine, parseBGPSection -->
 <!-- source: internal/component/bgp/server/event_dispatcher.go -- EventDispatcher, NewEventDispatcher -->
+<!-- source: internal/component/bgp/server/events.go -- formatCache, instanceFormatCacheKey, peerForFormatting -->
+<!-- source: internal/component/bgp/server/event_update_receipt.go -- updateEnvelopeCache -->
+<!-- source: internal/component/bgp/importobserve/receive.go -- Session -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config -->
 
 ## Load-Bearing Wire and Filter Invariants
 

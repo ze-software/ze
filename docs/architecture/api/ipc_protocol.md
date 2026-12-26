@@ -201,6 +201,18 @@ For a request, the verb is a method name. A plugin-to-engine method uses the
 `ze-plugin-callback:` prefix.
 <!-- source: pkg/plugin/rpc/message.go -- AppendRequest -->
 
+All 14 BGP engine RPCs in `internal/core/ipc/yang/ze-plugin-engine.yang` and all
+8 BGP callback RPCs in `internal/core/ipc/yang/ze-plugin-callback.yang` include
+an optional `network-instance` leaf via `grouping network-instance-scope`
+(`type zt:network-instance-label`, 1..15 bytes; `relay-stored-route`,
+`select-routes`, and `current-export-offer` also carry optional
+`source-network-instance` via `grouping stored-source-network-instance`).
+Omitting the leaf targets the `default` network instance; explicit `""`, `null`,
+or labels over 15 bytes are refused on decode by `checkWireNetworkInstance`.
+<!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- grouping network-instance-scope, grouping stored-source-network-instance -->
+<!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- rpc filter-update, rpc validate-open, rpc peer-ready, rpc source-policy, rpc origin-intake, rpc current-selection, rpc current-export-offer, rpc origin-admission-lookup -->
+<!-- source: pkg/plugin/rpc/network_instance.go -- checkWireNetworkInstance -->
+
 ### RPC Response (Either Direction)
 
 ```
@@ -303,7 +315,10 @@ JSON with `type` field indicating which key contains the payload. The `peer` fie
 |-------|------|----------|-------------|
 | `message` | object | Always | `{"type":"<event>"}` with optional `"id"` and `"direction"` fields |
 | `peer` | object | Always | `{"address":"<ip>", "local":{"address":"<local-ip>","as":<local-asn>}, "remote":{"address":"<ip>","as":<asn>}}` - at bgp level. Optional `"name"` and `"group"` when configured. |
+| `network-instance` | string | Non-default VRF only | Emitted immediately after `"peer"` for non-default VRFs when delivered to VRF-aware plugins. Omitted for `default` and for VRF-pinned external endpoints (`omitInstance = true`). |
 | `<type>` | object/string | Usually | Event data nested under event type key (string for state events) |
+<!-- source: internal/component/bgp/format/json.go -- peerMap -->
+<!-- source: internal/component/bgp/format/text.go -- appendPeerJSON -->
 
 **Message metadata fields (inside `bgp.message`):**
 
@@ -1551,7 +1566,7 @@ When `bgp plugin encoding text` is set, events use human-readable text format (n
 peer <ip> remote as <asn> <direction> <type> <msg-id> <fields...>
 ```
 
-State events use `peer <ip> remote as <asn> state <state> [reason <reason>]`. Text format intentionally stays flat for human readability. No JSON wrapping is applied. `state up reason attached` is the up a reload sends to a process it attached to a session already up.
+State events use `peer <ip> remote as <asn> state <state> [reason <reason>]`. Text format intentionally stays flat for human readability. No JSON wrapping is applied. `state up reason attached` is the up a reload sends to a process it attached to a session already up. For non-default VRFs delivered to VRF-aware plugins (`omitInstance = false`), text format inserts `network-instance <vrf>` before `peer-owner`; default-instance and VRF-pinned external streams omit it to stay byte-identical.
 <!-- source: internal/component/bgp/format/text_human.go -- appendStateChangeText, appendFilterResultText -->
 <!-- source: internal/component/bgp/format/text.go -- AppendOpen, AppendNotification, AppendKeepalive, AppendRouteRefresh -->
 

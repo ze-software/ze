@@ -802,6 +802,37 @@ that declares a different module set is failed at Stage 1 (`refuseChangedSchema`
 <!-- source: internal/component/plugin/server/reload_declarations.go -- RefuseChangedDeclarations -->
 <!-- source: internal/component/plugin/server/stage1_schema.go -- refuseChangedSchema -->
 
+`ProcessManager` stays strictly single-name (Option B2): each built-in routing
+plugin runs as one VRF-aware process serving all configured network instances
+with zero `(instance, name)` composite process keys and zero `declares-only`
+ghost copies.
+
+**External endpoint VRF pinning (`bus > endpoint > network-instance`).** An
+operator can attach an unmodified external plugin or ExaBGP script to a named
+VRF via `bus { endpoint <name> { network-instance <vrf>; external { ... } } }`.
+Validation runs in two stages: `parseSingleEndpointConfig` (reached from both
+`config.FirstPass`/`ExtractPluginsFromTree` and `ValidateBusConfig`) checks
+label syntax (`"default"` or 1..15-byte `network-instance-label`) and refuses
+`network-instance` on any `internal` endpoint with an operator error and fix,
+while full-tree `ValidateBusConfig` (backed by `ze:reference "network-instance"`)
+refuses undeclared VRF names. At runtime, `DeliveryGraph` delivers only `<vrf>`
+events to the pinned endpoint with `omitInstance = true`, and `plugin/server`
+stamps absent `network-instance` on inbound RPCs with `<vrf>` and refuses any
+cross-VRF mismatch fail-closed (`doctor-plugin-request-refused`).
+
+**Per-VRF `FilterInsertions`.** Declared filter insertions are evaluated per
+VRF `bgpTree` (`insertDeclaredFiltersInInstance`, `anyPeerHoldsInInstance`,
+`insertForPeerInInstance`, `PeersForInstanceFromConfigTree`,
+`PeersByInstanceFromConfigTree`) so `any-peer` conditions in one VRF never
+leak into another VRF and VRF-pinned external endpoint insertions apply only
+to their pinned VRF (`ProcessFilterInsertions.NetworkInstance`,
+`RuntimeFilterInsertionsForInstance`, `SetRuntimeLoadedPluginsForInstance`).
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- leaf network-instance -->
+<!-- source: internal/component/plugin/bus_config.go -- BusConfig, ParseBusConfigFromMap -->
+<!-- source: internal/component/config/bus_validate.go -- ValidateBusConfig, parseSingleEndpointConfig -->
+<!-- source: internal/component/plugin/registry/filter_declaration.go -- ProcessFilterInsertions, RuntimeFilterInsertionsForInstance, SetRuntimeLoadedPluginsForInstance -->
+<!-- source: internal/component/bgp/config/filter_insertion.go -- PeersForInstanceFromConfigTree, PeersByInstanceFromConfigTree, insertDeclaredFiltersInInstance, anyPeerHoldsInInstance -->
+
 Before the first phase starts,
 the engine resolves the dependencies of the config-path and unclaimed-family
 sets, and refuses startup when one names a plugin this build lacks (see

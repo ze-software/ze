@@ -110,7 +110,17 @@ uncorrelated callers:
   filters via `SnapshotWithOp` (`docs/architecture/diagnostics/event-history-rings.md`).
 - `report.Issue` carries optional `operation-id` (`omitempty`), populated by
   `RaiseErrorContext` / `RaiseWarningContext` or promoted from
-  `detail["operation-id"]`.
+  `detail["operation-id"]`, and optional `network-instance` (`omitempty`,
+  absent for `default`). Active warnings deduplicate on
+  `warningKey{source, networkInstance, code, subject}` so identical warnings in
+  `default` and named VRFs never overwrite each other. To prevent a noisy VRF
+  from starving `default` or other VRFs, the report bus enforces a per-`(source,
+  instance)` active-warning cap of `max(1, warningCap/32)`
+  (`ReportActiveWarningsPerInstanceShare = 32`, i.e., 32 at the default cap of
+  1024) and a named-VRF aggregate cap of `max(1, warningCap/4)` (256 at 1024),
+  evicting only within the offending named VRF with `default`-protecting
+  eviction and logging throttled overflow warnings under
+  `report.CodeReportQuotaExceeded` (`doctor-report-quota-exceeded`).
 - `audit.Entry` persists optional `operation-id` (`omitempty`) in JSON-lines
   audit logs and filters via `audit.Filter.OpID`.
 
@@ -123,7 +133,8 @@ from the command registry, MCP exposes it automatically as
 
 <!-- source: internal/core/opid/opid.go -- New, With, Ensure, From -->
 <!-- source: internal/core/slogutil/ring.go -- LogEntry, ringHandler.Handle, SnapshotWithOp -->
-<!-- source: internal/core/report/report.go -- Issue, RaiseErrorContext, RaiseWarningContext -->
+<!-- source: internal/core/report/report.go -- Issue, warningKey, CodeReportQuotaExceeded, RaiseWarningInInstance, RaiseErrorContext, RaiseWarningContext -->
+<!-- source: internal/component/plugin/server/doctor_codes.go -- diagnostic registration for doctor-report-quota-exceeded -->
 <!-- source: internal/core/audit/audit.go -- Entry -->
 <!-- source: internal/core/audit/query.go -- Filter, Log.Query -->
 <!-- source: internal/component/cmd/show/op_pipe.go -- operation pipe filter registration and parsing -->
@@ -282,7 +293,9 @@ rather than fabricating a match or verdict.
 
 `internal/core/badpacket` is an always-on 16-slot (`MaxRecords`) circular ring
 storing offending wire frames capped at `4096` bytes (`MaxPayloadBytes`, 64 KiB
-max total memory) with monotonic `pkt-<N>` IDs, protocol, peer, message type,
+max total memory) with monotonic `pkt-<N>` IDs, protocol, optional
+`network-instance` (`PacketRecord.NetworkInstance`, `omitempty`, populated via
+`RecordInInstance`), peer, message type,
 action, reason, original length, truncation flag, and lowercase hex payload. It
 runs only on cold error and panic paths — BGP RFC 7606 actions
 (`session_validation.go`), BGP header/length parse errors on both standard
@@ -297,7 +310,7 @@ paths.
 filter `| limit protocol <name>`, and `show system diagnostics` reports `bad-packet-count`
 in `runtime`.
 
-<!-- source: internal/core/badpacket/badpacket.go -- Record, Snapshot, Count, CopyBounded, MaxRecords, MaxPayloadBytes -->
+<!-- source: internal/core/badpacket/badpacket.go -- PacketRecord, Record, RecordInInstance, Snapshot, Count, CopyBounded, MaxRecords, MaxPayloadBytes -->
 <!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets, protocolLimitPipeFilter -->
 <!-- source: internal/component/bgp/reactor/session_read.go -- finishReadBuffer, capturePanicFrame -->
 <!-- source: internal/component/bgp/reactor/session_validation.go -- recordBadUpdate -->

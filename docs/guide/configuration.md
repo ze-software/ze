@@ -4688,13 +4688,22 @@ network {
 `table` is a number from 1000 to 1999 that no other instance uses. Each interface has to be in
 this configuration, and can be in one instance only. An instance can hold static routes, IS-IS
 and OSPF (each with per-instance redistribution and `filter export`), policy routing, and BFD
-sessions, and SSH can also [listen in another instance](#network-instance-of-a-listener). An
-interface that no instance lists is in the instance `default`, where BGP, firewall rules, and
-the other services of the router run.
+sessions, and SSH can also [listen in another instance](#network-instance-of-a-listener).
+An external plugin or ExaBGP script can be pinned to a declared instance with
+`bus { endpoint <name> { network-instance <vrf>; external { ... } } }` (refused
+on `internal` endpoints and undeclared VRFs), and `network { instance <vrf> {
+bgp { ... } } }` shares BGP's YANG schema (`grouping bgp-instance-config` plus
+per-VRF sub-plugin settings) for validation while router-global settings
+(`as-notation`, `drain-on-shutdown`, RPKI RTR servers, BMP, `ls-export`, `epe`,
+and `healthcheck`) stay under top-level `bgp`. Live multi-VRF BGP sessions land
+in the next step (`4e-2+`), so active BGP peering, firewall rules, and the other
+services of the router still run in `default`.
 
 [Network instances](network-instances.md) has a full example, what a commit does to the traffic
 of an interface that moves, what runs in the default instance only, and what Ze refuses.
 <!-- source: internal/plugins/networkinstance/yang/ze-network-instance-conf.yang -- container network, list instance -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- leaf network-instance -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config -->
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- augment /network-instance:network/network-instance:instance -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- augment /network-instance:network/network-instance:instance -->
 <!-- source: internal/core/networkinstance/validate.go -- ValidateTableID -->

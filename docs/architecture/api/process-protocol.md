@@ -170,6 +170,56 @@ with no queued response remains an error. Waiting calls remain cancelable
 through their context.
 <!-- source: pkg/plugin/rpc/mux.go -- MuxConn.CallRPC, MuxConn.queuedResponse -->
 
+### Optional `network-instance` Wire Contract
+
+Under Option B2 (`plan/records/ruling-vrf-single-process-protocols.md`), each
+built-in Ze routing plugin serves all configured network instances from one
+process. All 22 BGP plugin wire carriers (14 engine RPCs: `declare-capabilities`,
+`update-route`, `forward-cached`, `release-cached`, `relay-stored-route` +
+`StoredRoute.SourceNetworkInstance`, `select-routes`, `select-refresh`,
+`route-metrics`, `inject-wire-route`, `batch-validate`, `emit-event`,
+`dispatch-command`, `dispatch-command-args`, `report-issue`; and 8 callbacks:
+`filter-update` + `FilterRoute.NetworkInstance()`, `validate-open`, `peer-ready`,
+`source-policy`, `origin-intake`, `current-selection`, `current-export-offer`,
+`origin-admission-lookup`) carry an optional `network-instance` string
+(`json:"network-instance,omitempty"`).
+
+On the wire, omitting `network-instance` targets `default` (empty string `""` in
+Go, keeping default-instance frames byte-identical). Wire `"default"` normalizes
+to `""`. On JSON decode, `checkWireNetworkInstance` refuses explicit `""`,
+`null`, non-string values, labels over `NetworkInstanceLabelMax` (15 bytes), and
+invalid `network-instance-label` syntax with an operator error. On
+`DirectBridge`, the six flat-argument slots (`SetDispatchCommandInstance`,
+`SetDispatchCommandArgsInstance`, `SetUpdateRouteSelInstance`,
+`SetEmitEventInstance`, `SetReleaseCachedInstance`,
+`SetInjectWireRouteInstance` and their `*InInstance` callers) pass
+`networkInstance string` by value with zero added heap allocations; legacy
+`Set*` wrappers fail closed on non-empty VRF names.
+<!-- source: pkg/plugin/rpc/network_instance.go -- NetworkInstanceLabelMax, ValidateNetworkInstance, NormalizeWireNetworkInstance, checkWireNetworkInstance -->
+<!-- source: pkg/plugin/rpc/bridge.go -- DirectBridge.SetDispatchCommandInstance, DirectBridge.SetUpdateRouteSelInstance, DirectBridge.SetEmitEventInstance, DirectBridge.SetReleaseCachedInstance, DirectBridge.SetInjectWireRouteInstance -->
+<!-- source: pkg/plugin/rpc/filter_slot.go -- FilterRoute.NetworkInstance -->
+
+**VRF-pinned external endpoints.** When an operator pins an external endpoint
+via `bus { endpoint <name> { network-instance <vrf>; external { ... } } }`,
+the daemon delivers only `<vrf>` events to `<name>` with `omitInstance = true`
+so unmodified external plugins and ExaBGP scripts receive standard wire bytes.
+On every inbound RPC or callback reply from `<name>`,
+`enforceEndpointNetworkInstance` / `enforceEndpointNetworkInstanceJSON` stamps
+an absent `network-instance` with `<vrf>`, accepts an explicit matching
+`"<vrf>"`, and refuses any other VRF (including explicit
+`"network-instance": "default"` on a named-VRF pin) fail-closed while raising
+`doctor-plugin-request-refused`.
+<!-- source: internal/component/plugin/server/endpoint_network_instance.go -- enforceEndpointNetworkInstance, enforceEndpointNetworkInstanceJSON, refusePinnedNetworkInstanceMismatch -->
+
+**Per-instance dynamic exclusive claims.** Exclusive claims in
+`startup_claims.go` are keyed by `claimScope{instance, token}` (using
+`networkinstance.Scope`) rather than a flat token map. `RecordClaim`,
+`RetractClaim`, and `ReplaceClaims` support dynamic runtime claim updates and
+retractions per network instance alongside Stage 2 bootstrap delivery, and
+`UnheldRolesInInstance` resolves unheld roles within a specific instance while
+keeping single-name process identity.
+<!-- source: internal/component/plugin/server/startup_claims.go -- claimScope, RecordClaim, RetractClaim, ReplaceClaims, UnheldRolesInInstance -->
+
 ---
 
 ## 5-Stage Startup Protocol
@@ -2928,10 +2978,15 @@ frontier; the handle then uses strict `DrainEventsApplied`, never soft quiesce.
 The request carries `transaction-id`, `operation`, `source`, `next-policy-epoch`
 and absolute `deadline-ms`: the earlier of the calling transaction's remaining
 budget and the request's own deadline, so an owner never commits after its
-caller has given up. The captured source contains `peer`, `peer-owner`,
-`session-generation`, `policy-epoch`, `receive-frontier` and
-`template-generation`. Every field is required and non-null, including explicit
-zero frontiers/template generations. Peer owner, session generation and original
+caller has given up. The captured source (`SourcePolicyIdentity`) contains
+optional `network-instance` (`omitempty`, absent for `default`) plus `peer`,
+`peer-owner`, `session-generation`, `policy-epoch`, `receive-frontier` and
+`template-generation`. Every required field is non-null, including explicit
+zero frontiers/template generations. `CaptureSourcePolicyOwnersOfInInstance`
+and `DrainEventSubscribersInInstance` scope owner lookup and post-phase
+subscriber drains to the target network instance while keeping single-name
+owner capture (`CaptureSourcePolicyOwnersOf`) and VRF-pinned external owner
+omission/fail-closed enforcement intact. Peer owner, session generation and original
 policy epoch are nonzero. Prepare and finalize use target zero, and apply
 requires a target newer than the captured epoch. Abort takes one of two
 targets. Zero aborts a transaction that was prepared and never applied: the
@@ -3004,7 +3059,7 @@ subscription matches, the same processes delivery feeds for an event that
 carries no peer address, so each such event queued before the call has been
 applied when it returns. An unregistered event is an error, never an empty
 drain. Engine-side subscribers run inside the emit and need no drain.
-<!-- source: internal/component/plugin/server/source_policy.go -- DrainEventSubscribers -->
+<!-- source: internal/component/plugin/server/source_policy.go -- DrainEventSubscribers, DrainEventSubscribersInInstance, CaptureSourcePolicyOwnersOfInInstance -->
 <!-- source: internal/component/bgp/reactor/source_policy_reload.go -- sourceInvalidation.settleDownstream -->
 <!-- source: pkg/plugin/sdk/sdk_source_policy.go -- sourcePolicyWorker, sourcePolicyQueueDepth, admit, run, serve, call, refuseQueued -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- workerAnswerContext -->
@@ -4549,6 +4604,7 @@ configure and ready").
 
 | Field | Meaning |
 |-------|---------|
+| `network-instance` | Optional network instance label (`omitempty`, 1..15 bytes; absent means `default`; explicit `""` or `null` is refused; VRF-pinned external endpoints are stamped with their pin and refused on cross-VRF mismatch) |
 | `action` | `raise` adds an error event, or adds or refreshes the active warning of its code and subject; `clear` removes that warning |
 | `severity` | On a raise, `warning` (active until cleared) or `error` (an event the error ring keeps; it cannot be cleared) |
 | `code` | A registered event code (`diagnostic.RegisterEventCode`), at most 64 octets |
@@ -4580,7 +4636,10 @@ field. It refuses, with an error answer naming the field and the bound:
   that the plugin flooded the bus. A clear is never refused by this bound
 - a new warning that would take the plugin past its share of the bus's
   active warnings: the warning cap (`ze.report.warnings.max`) divided by
-  `rpc.ReportActiveWarningsShare` (16), so 64 at the default cap of 1024.
+  `rpc.ReportActiveWarningsShare` (16), so 64 at the default cap of 1024, or
+  the per-`(source, instance)` cap (`max(1, warningCap/32)`, 32 at 1024) and
+  named-VRF aggregate cap (`max(1, warningCap/4)`, 256 at 1024) enforced by the
+  report bus with `default`-protecting eviction (`doctor-report-quota-exceeded`).
   The answer names the share and says to clear a warning first. A raise that
   refreshes a warning already active adds none and is accepted, and the
   first refusal in a window is raised once as `doctor-plugin-request-refused`.
@@ -5462,10 +5521,12 @@ OPEN counters still observe its actual exchange.
 
 `StructuredEvent` instances are pooled via `GetStructuredEvent`/`PutStructuredEvent`
 to eliminate per-event heap allocations on the hot path.
-`SourceReceipt` and `SourcePolicyEpoch` are copied directly from the raw message
-and cleared on pool return, so a later event cannot inherit another session's
-source identity.
+`NetworkInstance`, `SourceReceipt`, and `SourcePolicyEpoch` are copied directly
+from peer/raw-message metadata and cleared on pool return (`PutStructuredEvent`
+resets `NetworkInstance = ""`), so a later event cannot inherit another VRF or
+session's identity.
 <!-- source: internal/component/bgp/server/events.go -- getStructuredEvent, getStructuredStateEvent -->
+<!-- source: pkg/plugin/rpc/bridge.go -- StructuredEvent, PutStructuredEvent -->
 
 Plugins that register both `OnStructuredEvent` and `OnEvent` receive structured events
 via the former and text events via the latter. The delivery pipeline (`deliverMixedBatch`)

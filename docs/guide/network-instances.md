@@ -58,6 +58,7 @@ network {
 | `static` | The [static routes](static-routes.md#routes-in-a-network-instance) of the instance |
 | `isis` | [IS-IS](isis.md#is-is-in-a-network-instance) (Level 1 and Level 2, IPv4 and IPv6) inside the instance |
 | `ospf` | [OSPF](ospf.md#ospf-in-a-network-instance) (OSPFv2 and OSPFv3, including single-hop BFD) inside the instance |
+| `bgp` | Shared BGP schema block (`grouping bgp-instance-config` and per-VRF sub-plugin settings) for configuration validation; live multi-VRF BGP sessions land in the next step (`4e-2+`) |
 | `redistribute` | The [redistribution rules](redistribution.md#rules-in-a-network-instance) of the instance, such as `destination ospf { import static; }` or `destination isis { import static; }` |
 
 After the commit, a host on `eth1` reaches `192.0.2.1`, and cannot reach the network on
@@ -253,13 +254,41 @@ apply with a reload, so use `commit confirmed` for this change every time.
 - A [BFD session](bfd.md) with `network-instance red`.
 - An SSH listener with `network-instance red`. See
   [Network instance of a listener](configuration.md#network-instance-of-a-listener).
+- An external plugin or ExaBGP script pinned to a declared instance via
+  `bus { endpoint <name> { network-instance red; external { ... } } }`: the
+  daemon delivers only `red` events (with `network-instance` omitted so
+  unmodified scripts parse standard frames) and stamps inbound requests to
+  `red`. Built-in `internal` endpoints refuse `network-instance` because each
+  built-in plugin serves all configured instances from one process.
+  `/network/instance/*/bgp` also shares BGP's configuration schema for
+  validation, while live multi-VRF BGP sessions land in the next step (`4e-2+`).
+
+```ze
+network {
+    instance red {
+        table 1001
+    }
+}
+
+bus {
+    endpoint exabgp-red {
+        network-instance red;
+        external {
+            run "ze exabgp plugin --family ipv4/unicast --encoder json /path/to/my-plugin.py";
+        }
+    }
+}
+```
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- leaf network-instance -->
+<!-- source: internal/component/config/bus_validate.go -- ValidateBusConfig, parseSingleEndpointConfig -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config -->
 <!-- source: internal/component/iface/instance_route.go -- tableFor, InDefaultInstance -->
 <!-- source: internal/component/iface/instance_config.go -- instanceMembers -->
 <!-- source: internal/component/bfd/register_interface_use.go -- instanceSessionInterfaces -->
 
 ## What runs in the default instance only
 
-- BGP, LDP, RSVP-TE and VRRP
+- Live BGP sessions (schema under `network instance <name> bgp` validates today; live VRF BGP peering lands in `4e-2+`), LDP, RSVP-TE and VRRP
 - IS-IS `filter import`, SRv6 locator publication (`locator-origin`), and BGP-LS export
 - OSPF `filter import`, Segment Routing (`segment-routing` and `fast-reroute mode ti-lfa`), opaque consumers (`opaque`, `extended-prefix`, `extended-link`, `router-address`, `router-information`, `traffic-engineering`), `ldp-sync`, and OSPFv3 `ipsec`
 - the BFD session of a static route
