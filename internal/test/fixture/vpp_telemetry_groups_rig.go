@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -145,7 +147,11 @@ func startVPPTelRig(ctx context.Context, spec *vppTelStartSpec) (rig *vppTelDaem
 	} else if code != 0 {
 		return nil, nil, fmt.Errorf("ze init exited %d: %s%s", code, stdout, stderr)
 	}
-	if code, stdout, stderr, runErr := runCaptured(ctx, initEnv, "", "ze", argConfig, "import", "--yes", configPath); runErr != nil {
+	storeCfgName, err := resolveVPPTelStoreConfigName(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if code, stdout, stderr, runErr := runCaptured(ctx, initEnv, "", "ze", argConfig, "import", "--yes", "--name", storeCfgName, configPath); runErr != nil {
 		return nil, nil, fmt.Errorf("ze config import: %w", runErr)
 	} else if code != 0 {
 		return nil, nil, fmt.Errorf("ze config import exited %d: %s%s", code, stdout, stderr)
@@ -178,6 +184,19 @@ func startVPPTelRig(ctx context.Context, spec *vppTelStartSpec) (rig *vppTelDaem
 		}
 	}
 	return rig, stopAll, nil
+}
+
+func resolveVPPTelStoreConfigName(dir string) (string, error) {
+	store, err := storage.OpenReadOnly(dir, dir)
+	if err != nil {
+		return "", fmt.Errorf("open initialized store %s: %w", dir, err)
+	}
+	defer func() { _ = store.Close() }()
+	name, err := resolve.DefaultConfig(store)
+	if err != nil {
+		return "", fmt.Errorf("resolve default config name in %s: %w", dir, err)
+	}
+	return name, nil
 }
 
 func (rig *vppTelDaemonRig) askSSH(ctx context.Context, line string, allowedCodes ...int) (string, error) {
