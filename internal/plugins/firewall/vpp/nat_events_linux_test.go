@@ -141,6 +141,7 @@ type natTestBackend struct {
 	b           *backend
 	vpp         *natVPP
 	applyNotify chan error
+	reapplyDone chan error
 	applyCount  atomic.Int64
 }
 
@@ -177,6 +178,7 @@ func setupNATEventHarness(
 		b:           b,
 		vpp:         vpp,
 		applyNotify: make(chan error, 16),
+		reapplyDone: make(chan error, 16),
 	}
 
 	var timerFn func(time.Duration) natTimer
@@ -187,7 +189,12 @@ func setupNATEventHarness(
 		bus,
 		b.natEventState,
 		func(cause firewall.ReapplyCause) error {
-			return firewall.ReapplyBackendWithCause(backendName, cause)
+			err := firewall.ReapplyBackendWithCause(backendName, cause)
+			select {
+			case nb.reapplyDone <- err:
+			default:
+			}
+			return err
 		},
 		natRetryInterval,
 		timerFn,
@@ -248,6 +255,13 @@ func drainApplyOutcome(t *testing.T, ch <-chan error, wantErr bool) {
 	if !wantErr && err != nil {
 		t.Fatalf("applyNotify delivered unexpected error: %v", err)
 	}
+}
+
+func waitReapplyOutcome(t *testing.T, nb *natTestBackend) error {
+	t.Helper()
+	err := waitApplyOutcome(t, nb.reapplyDone)
+	drainApplyOutcome(t, nb.applyNotify, err != nil)
+	return err
 }
 
 func waitApplyOutcome(t *testing.T, ch <-chan error) error {
@@ -325,7 +339,7 @@ func TestApplyNATPendingInterface(t *testing.T) {
 	v.addInterface(10, "gre0", vppcomp.InterfaceTag("tun0"), "198.51.100.1")
 	emitIfaceEvent(t, bus, ifaceevents.EventCreated, "tun0")
 
-	if err := waitApplyOutcome(t, nb.applyNotify); err != nil {
+	if err := waitReapplyOutcome(t, nb); err != nil {
 		t.Fatalf("reapply after interface/created failed: %v", err)
 	}
 
@@ -362,7 +376,7 @@ func TestApplyNATInterfaceRemade(t *testing.T) {
 	// 1. An up event when the interface lost nothing triggers a read-only reapply (0 writes).
 	v.resetWriteLog()
 	emitIfaceEvent(t, bus, ifaceevents.EventUp, "gretun0")
-	if err := waitApplyOutcome(t, nb.applyNotify); err != nil {
+	if err := waitReapplyOutcome(t, nb); err != nil {
 		t.Fatalf("reapply on up of healthy interface: %v", err)
 	}
 	if len(v.natWrites) != 0 {
@@ -375,7 +389,7 @@ func TestApplyNATInterfaceRemade(t *testing.T) {
 	v.addInterface(5, "gre0", vppcomp.InterfaceTag("gretun0"), "198.51.100.1")
 	v.resetWriteLog()
 	emitIfaceEvent(t, bus, ifaceevents.EventCreated, "gretun0")
-	if err := waitApplyOutcome(t, nb.applyNotify); err != nil {
+	if err := waitReapplyOutcome(t, nb); err != nil {
 		t.Fatalf("reapply after same-index remake: %v", err)
 	}
 	if want := []string{"outIface:5:add=true"}; !slices.Equal(v.natWrites, want) {
@@ -393,7 +407,7 @@ func TestApplyNATInterfaceRemade(t *testing.T) {
 	v.addInterface(6, "gre1", vppcomp.InterfaceTag("gretun0"), "198.51.100.1")
 	v.resetWriteLog()
 	emitIfaceEvent(t, bus, ifaceevents.EventUp, "gretun0")
-	if err := waitApplyOutcome(t, nb.applyNotify); err != nil {
+	if err := waitReapplyOutcome(t, nb); err != nil {
 		t.Fatalf("reapply after new-index remake: %v", err)
 	}
 	if !v.outputIfaces[6] || !v.ifaceAddrs[6] || !v.pool[netip.MustParseAddr("198.51.100.1")] {
@@ -450,7 +464,7 @@ func TestApplyNATReapplyFails(t *testing.T) {
 	v.addInterface(5, "tap5", vppcomp.InterfaceTag("wan0"), "203.0.113.1")
 	emitIfaceEvent(t, bus, ifaceevents.EventCreated, "wan0")
 
-	if err := waitApplyOutcome(t, nb.applyNotify); err == nil {
+	if err := waitReapplyOutcome(t, nb); err == nil {
 		t.Fatal("reapply with foreign pool address unexpectedly succeeded")
 	}
 	tm1 := clock.waitTimer(t)
@@ -494,7 +508,7 @@ func TestApplyNATReapplyFails(t *testing.T) {
 	v.dumpErr = core.ErrReplyTimeout
 	clock.fire(tm1)
 
-	errLost := waitApplyOutcome(t, nb.applyNotify)
+	errLost := waitReapplyOutcome(t, nb)
 	if !errors.Is(errLost, firewall.ErrKernelTimeout) {
 		t.Fatalf("lost-answer retry error = %v, want ErrKernelTimeout", errLost)
 	}
@@ -520,7 +534,7 @@ func TestApplyNATReapplyFails(t *testing.T) {
 	// 3. Repair VPP and fire the 30s retry timer -> succeeds and clears finding.
 	v.dumpErr = nil
 	clock.fire(tm2)
-	if err := waitApplyOutcome(t, nb.applyNotify); err != nil {
+	if err := waitReapplyOutcome(t, nb); err != nil {
 		t.Fatalf("repaired retry failed: %v", err)
 	}
 	if left := findNATWarnings(codeDoctorFirewallVPPNATReapply); len(left) != 0 {
@@ -533,7 +547,7 @@ func TestApplyNATReapplyFails(t *testing.T) {
 	// 4. A succeeding operator commit ends retries.
 	v.dumpErr = core.ErrReplyTimeout
 	emitIfaceEvent(t, bus, ifaceevents.EventUp, "wan0")
-	if err := waitApplyOutcome(t, nb.applyNotify); err == nil {
+	if err := waitReapplyOutcome(t, nb); err == nil {
 		t.Fatal("expected failure on EventUp with dumpErr")
 	}
 	tm3 := clock.waitTimer(t)
@@ -552,7 +566,7 @@ func TestApplyNATReapplyFails(t *testing.T) {
 	// 5. Backend Close() ends retries.
 	v.dumpErr = core.ErrReplyTimeout
 	emitIfaceEvent(t, bus, ifaceevents.EventUp, "wan0")
-	if err := waitApplyOutcome(t, nb.applyNotify); err == nil {
+	if err := waitReapplyOutcome(t, nb); err == nil {
 		t.Fatal("expected failure before Close")
 	}
 	tm4 := clock.waitTimer(t)
@@ -681,7 +695,7 @@ func TestApplyNATStaleRecordEventTrigger(t *testing.T) {
 	v.addInterface(5, "tap9", vppcomp.InterfaceTag("eth9"), "192.0.2.50")
 	v.dumpErr = core.ErrReplyTimeout
 	emitIfaceEvent(t, bus, ifaceevents.EventCreated, "eth9")
-	if err := waitApplyOutcome(t, nb.applyNotify); err == nil {
+	if err := waitReapplyOutcome(t, nb); err == nil {
 		t.Fatal("stale-record reapply with dumpErr unexpectedly succeeded")
 	}
 	staleWarns := findNATWarnings(codeDoctorFirewallVPPNATReapply)
@@ -701,7 +715,7 @@ func TestApplyNATStaleRecordEventTrigger(t *testing.T) {
 	// ifaceAddr(5), its pooled address, ze-nat/outside(5), and the warning.
 	v.dumpErr = nil
 	emitIfaceEvent(t, bus, ifaceevents.EventUp, "eth9")
-	if err := waitApplyOutcome(t, nb.applyNotify); err != nil {
+	if err := waitReapplyOutcome(t, nb); err != nil {
 		t.Fatalf("reapply after eth9 reused index 5: %v", err)
 	}
 	if left := findNATWarnings(codeDoctorFirewallVPPNATReapply); len(left) != 0 {

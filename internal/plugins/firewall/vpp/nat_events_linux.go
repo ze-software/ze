@@ -453,12 +453,14 @@ func (b *backend) setNATState(outside, pending string, hasStale bool) {
 		Str(" does not exist in VPP yet, so NAT is inactive until it appears")
 	fix.Str("create interface ").Str(pending).
 		Str(" or change output-interface in the NAT term, then commit")
+	msgText := msg.String()
+	fixText := fix.String()
 	if prevPending != pending {
-		logger().Warn(msg.String(), "interface", pending,
-			"code", codeDoctorFirewallVPPNATPending, "fix", fix.String())
+		logger().Warn(msgText, "interface", pending,
+			"code", codeDoctorFirewallVPPNATPending, "fix", fixText)
 	}
 	report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallVPPNATPending,
-		pending, report.FitMessage(msg.String()), fix.String())
+		pending, report.FitMessage(msgText), fixText)
 }
 
 // clearPendingNATFinding removes any active doctor-firewall-vpp-nat-pending
