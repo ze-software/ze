@@ -446,6 +446,12 @@ func (v *VPP) setupNAT44Topology(container, work string) (*nat44Topology, error)
 // Safe to call both on initial topology setup and after a VPP restart once the
 // new VPP process is answering vppctl.
 func (v *VPP) bringUpNAT44Links(container string) error {
+	// Remove any persistent host TAPs left behind by a stopped VPP process
+	// before creating fresh TAPs and moving them into nat-in/nat-out.
+	_, _ = v.containerText(container, "ip", "-n", nat44NSIn, ipLink, "del", nat44InHostIf)
+	_, _ = v.containerText(container, "ip", "-n", nat44NSOut, ipLink, "del", nat44OutHostIf)
+	_, _ = v.containerText(container, "ip", ipLink, "del", nat44RtrHostIf)
+
 	for _, query := range []string{
 		vppCommand("create tap id 41 host-if-name", nat44InHostIf),
 		vppCommand("set interface state", nat44InVPPIf, "up"),
