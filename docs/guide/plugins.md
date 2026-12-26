@@ -259,7 +259,7 @@ An external plugin can bring its own YANG modules in its Stage 1 `schemas` list:
 External endpoint declarations and their YANG modules are fixed until `ze` restarts. A reload (`SIGHUP` or commit) that adds, removes, or changes a `bus { endpoint <name> { external { run ... } } }` declaration is refused whole under `doctor-config-reload-refused`, leaving the running configuration unchanged. If a running external plugin restarts and declares different YANG modules than the ones published at start, that plugin is failed at Stage 1 under `doctor-plugin-schema-changed` and its commands are released until `ze` restarts. Invalid, clashing, or unheld-registration modules refuse startup and record `doctor-plugin-schema-refused`; a declared plugin that fails to declare records `doctor-plugin-schema-undeclared`.
 <!-- source: internal/component/plugin/server/reload_declarations.go -- RefuseChangedDeclarations -->
 <!-- source: internal/component/plugin/stage1/stage1_schema.go -- RefuseChangedSchema -->
-<!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorPluginSchemaChanged, CodeDoctorPluginSchemaRefused, CodeDoctorPluginSchemaUndeclared -->
+<!-- source: internal/component/plugin/stage1/doctor_codes.go -- CodeDoctorPluginSchemaChanged, CodeDoctorPluginSchemaRefused, CodeDoctorPluginSchemaUndeclared -->
 
 When no `ze` daemon answers, offline configuration commands (`ze config validate`, `fmt`, `dump`, `diff`, `graph`, `migrate`, `completion`, and `edit`) use `PublishDeclaredSchemas` to start declared external programs in query mode (`ZE_PLUGIN_MODE=declare`, never running their main loop) so Ze publishes their YANG schemas and bus declarations before it parses the config. Offline inspection commands (`doctor`, `support`, and `show plugin declarations`) use best-effort declaration queries so missing or non-executable external binaries can still be diagnosed. Running an external plugin command from the shell (`ze show ...`) forwards to the running daemon and reports the command unavailable when no daemon is running. See [YANG Schema Authoring](../plugin-development/schema.md) and [Adding Commands](../plugin-development/commands.md) for module examples and rules.
 <!-- source: internal/component/config/declared_schemas.go -- SchemaWithDeclaredPlugins, PublishDeclaredSchemas, PublishDeclaredSchemasForInspection, queryExternalDeclarations -->
@@ -2114,7 +2114,7 @@ Each handshake stage is bounded by progress, not by wall clock. A stage fails on
 
 The wait stays bounded three ways: a repeated stage completion is ignored, so a looping plugin cannot hold the window open; a wedged tier trips within one timeout of the last progress; and shutdown ends the wait. Worst case is `(plugins + 1) x timeout` per stage.
 <!-- source: internal/component/plugin/startup_coordinator.go -- WaitForStageProgress -->
-<!-- source: internal/component/plugin/server/server.go -- ze.plugin.stage.timeout -->
+<!-- source: internal/component/plugin/stage1/early_stage1.go -- ze.plugin.stage.timeout -->
 
 ## Debugging Plugins
 

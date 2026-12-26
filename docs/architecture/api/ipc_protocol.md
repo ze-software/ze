@@ -77,7 +77,8 @@ is read as `ignore`, and a fourth spelling fails the whole registration. See
 `docs/architecture/api/process-protocol.md`, "Failure-Policy Declaration".
 <!-- source: pkg/plugin/rpc/enums.go -- FailurePolicy -->
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl, CommandDecl, DeclareRegistrationInput -->
-<!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls, registerPluginPipes, validateShapeDecls, registerPluginShapes -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeDecls, ValidateShapeDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginPipes, registerPluginShapes -->
 
 ### Authoritative routing values
 
@@ -1445,7 +1446,7 @@ parallel to each drain-registered plugin; the SDK runs `OnDrain` on a dedicated
 per-connection drain worker so command RPCs continue to be answered during the
 wait.
 <!-- source: pkg/plugin/rpc/drain.go -- MethodDrain, DrainInput, DrainOutput, DrainCeilingSeconds -->
-<!-- source: internal/component/plugin/server/startup.go -- validateDrainDecl -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateDrainDecl -->
 <!-- source: internal/component/plugin/server/drain.go -- BeginDrain, DrainRound.Run -->
 
 **Timeout:** 5s per stage (configurable via `timeout` in plugin config).

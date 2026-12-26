@@ -6442,7 +6442,8 @@ daemon logs it as `command registration rejected ... conflicts with builtin`.
 <!-- source: internal/component/plugin/registration.go -- PluginRegistry.Register -->
 <!-- source: internal/component/plugin/server/command_registry.go -- CommandRegistry.Register, AddBuiltin -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- PipeDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls, registerPluginPipes, commandPathKey -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeDecls, CommandPathKey -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginPipes -->
 
 #### Collision has two populations, because there are two resolution rules
 
@@ -6898,7 +6899,8 @@ That is the same client-side gap the alias table above records, for the same
 reason.
 
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateDeclaredFieldName, registerPluginShapes -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateShapeDecls, validateDeclaredFieldName -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginShapes -->
 <!-- source: internal/component/command/answer_shape.go -- PluginShapesFromDecls, RegisterPluginShapes, RegisterDeclaredShapes, UnregisterPluginShapes -->
 <!-- source: internal/component/command/pipe_filter_plugin.go -- PluginPipesFromDecls, RegisterDeclaredPipes, RegisterPluginPipeFilters, pluginPipeFilterCollision -->
 <!-- source: internal/component/command/command_scope.go -- RegisterDeclaredCommandDeclarations, RegisterPluginCommandDeclarations -->

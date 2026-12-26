@@ -486,7 +486,8 @@ network, until that entry expires or the DNS cache is cleared too.
 
 <!-- source: internal/component/resolve/cmd/clear_caches.go -- handleClearPeeringDBCacheAll, handleClearIRRCacheASSet, handleClearCymruCacheAddress -->
 <!-- source: internal/component/resolve/cmd/clear_caches.go -- clearEveryOwner, clearAnswer -->
-<!-- source: internal/component/plugin/server/resolver_cache.go -- ResolverCacheOwners, CallResolverCacheClear, validateResolverCacheDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateResolverCacheDecls -->
+<!-- source: internal/component/plugin/server/resolver_cache.go -- ResolverCacheOwners, CallResolverCacheClear -->
 <!-- source: internal/component/resolve/irr/store/clear.go -- ClearResolverCache -->
 <!-- source: pkg/plugin/rpc/resolver_cache.go -- ResolverCacheClearInput, ResolverCacheClearOutput -->
 

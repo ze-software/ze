@@ -1482,7 +1482,8 @@ readiness; any other severity is shown as a warning.
 <!-- source: internal/component/doctor/cmd/show.go -- normalizeSeverity -->
 
 <!-- source: pkg/plugin/rpc/types.go -- DoctorCheckDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- registrationFromRPC doctor checks, validateDoctorCheckDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateDoctorCheckDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registrationFromRPC -->
 <!-- source: internal/component/plugin/registration.go -- DoctorCheckRegistration -->
 
 **Dataplane Drift Declaration (Stage 1):**
@@ -1499,7 +1500,8 @@ identically over `DirectBridge` and TLS `MuxConn`).
 <!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput, DriftCheckInput, DriftCheckOutput, DriftFinding -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnDriftCheck -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- callbackDriftCheck -->
-<!-- source: internal/component/plugin/server/drift.go -- validateDriftSubsystemDecls, registerPluginDriftSubsystems, collectPluginDrift, queryPluginDrift -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateDriftSubsystemDecls -->
+<!-- source: internal/component/plugin/server/drift.go -- registerPluginDriftSubsystems, collectPluginDrift, queryPluginDrift -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
 
 **Enricher Declaration (Stage 1):**
@@ -1517,7 +1519,8 @@ and merges the response into the base map. Proxy enrichers are cleaned up via
 | `enrichers[].key` | string | Unique enricher key within command (kebab-case, 1-128 chars) |
 
 <!-- source: pkg/plugin/rpc/types.go -- EnricherDecl -->
-<!-- source: internal/component/plugin/server/enricher.go -- registerProxyEnrichers, validateEnricherDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateEnricherDecls -->
+<!-- source: internal/component/plugin/server/enricher.go -- registerProxyEnrichers -->
 
 **Ordering Declaration (Stage 1):**
 
@@ -1568,7 +1571,8 @@ that name plugins not selected by this daemon are inert in
 
 <!-- source: internal/component/plugin/server/startup.go -- registrationFromRPC, onRegistration, runPluginPhaseWithin -->
 <!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier -->
-<!-- source: internal/component/plugin/server/stage1_cycle.go -- refuseStage1DependencyCycle, stage1DependencyCycleError -->
+<!-- source: internal/component/plugin/stage1/stage1_cycle.go -- Stage1DependencyCycleError -->
+<!-- source: internal/component/plugin/server/stage1_cycle.go -- refuseStage1DependencyCycle -->
 
 **Session-Ready Declaration (Stage 1):**
 
@@ -1583,7 +1587,8 @@ forwarded changes behind a plugin's peer-up replay
 plugin opts into the same hold with `fences-live-forwards: true`, alongside
 `signals-session-ready: true`. Stage 1 refuses a fence with no ready report.
 The declaration grants no receive or send permission.
-<!-- source: internal/component/plugin/server/replay_fence.go -- validateReplayFenceDeclaration, declaresReplayFence -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateReplayFenceDeclaration -->
+<!-- source: internal/component/plugin/server/replay_fence.go -- declaresReplayFence -->
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -1958,7 +1963,7 @@ them. `UnregisterPluginPipeFilters` and `UnregisterPluginAliases` take the
 declaration back when the plugin stops or its startup is rolled back, which is
 what lets a stopped plugin start again.
 <!-- source: internal/component/command/pipe_filter_plugin.go -- RegisterPluginPipeFilters, UnregisterPluginPipeFilters -->
-<!-- source: internal/component/plugin/server/startup.go -- validatePipeKeys, isValidPipeKey -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeKeys, isValidPipeKey -->
 
 A pipe alias SELECTS and re-sequences an answer. It renames nothing, sums
 nothing and counts nothing, so a command that wants one MUST emit the aggregate
@@ -1981,7 +1986,7 @@ already holds (`command.RegisterPluginPipeFilters`,
 whichever of the two arrives second. The whole registration fails, and the
 refusal (`command.ViewChildClash`) names the command, the word and the fix.
 <!-- source: internal/component/command/view_child.go -- ViewChildClash, RegisterCommandPath, childNamedLikeView, viewNamedLikeChild -->
-<!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeDecls -->
 
 **Default Selector Declaration (Stage 1):**
 
@@ -2029,7 +2034,7 @@ declared order), so the redirect is recorded under the plugin's name beside the
 default selector, where the leftover-word refusal reads it. Every path that
 takes the shapes back calls `command.UnregisterPluginCommandDeclarations`
 beside it, which withdraws the redirect too.
-<!-- source: internal/component/plugin/server/startup.go -- validateLeftoverRedirectKinds -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- validateLeftoverRedirectKinds -->
 
 **Protocol Provider Declaration (Stage 1):**
 
@@ -2075,7 +2080,8 @@ and the stop hook (`command.UnregisterPluginProtocolProviders`).
 <!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices, validateLeftoverRedirect -->
 <!-- source: pkg/plugin/rpc/protocol_providers.go -- RedirectEntryDecl, ValidateRedirectBounds, RedirectEntriesMax, RedirectWhyLenMax -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices, CommandDecl.LeftoverRedirect -->
-<!-- source: internal/component/plugin/server/startup.go -- validateCommandDeclarations, registerPluginShapes, validatePipeKeys -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateCommandDeclarations, ValidatePipeKeys -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginShapes -->
 
 At run time, an operator line whose `| limit protocol <p>` selects the
 provider, typed or rewritten from `show rib <p>`, is authorized as read and
@@ -2117,7 +2123,8 @@ unavailable. Tab omits them and typing one returns
 
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- PipeDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validatePipeDecls, registerPluginPipes -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginPipes -->
 <!-- source: internal/component/command/alias.go -- RegisterPluginAliases, UnregisterPluginAliases -->
 
 **Help Text Declaration (Stage 1):**
@@ -2206,7 +2213,8 @@ it refuses by name before dispatch. A declared address-field list admits
 contract is in `docs/architecture/api/commands.md`.
 
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateDeclaredFieldName, clampDeclared, registerPluginShapes -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateShapeDecls, validateDeclaredFieldName, ClampDeclared -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginShapes -->
 <!-- source: internal/component/command/answer_shape.go -- PluginShapesFromDecls, RegisterPluginShapes, UnregisterPluginShapes -->
 <!-- source: internal/component/command/pipe.go -- validateDeclaredShape -->
 
@@ -2249,7 +2257,8 @@ them on Stage 1 rollback, plugin stop, or plugin restart.
 
 <!-- source: pkg/plugin/rpc/types.go -- CommandFailureDecl, CommandDecl -->
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- declare-registration, list failures -->
-<!-- source: internal/component/plugin/server/startup.go -- validateFailureDecls, registerPluginFailures -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateFailureDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginFailures -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, command-failures -->
 <!-- source: internal/component/command/failure.go -- ValidateCommandFailures, PluginFailuresFromDecls, RegisterPluginFailures, UnregisterPluginFailures -->
 
@@ -2290,7 +2299,8 @@ them on Stage 1 rollback, plugin stop, or plugin restart.
 
 <!-- source: pkg/plugin/rpc/types.go -- CommandExampleDecl, CommandDecl -->
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- declare-registration, list examples -->
-<!-- source: internal/component/plugin/server/startup.go -- validateExampleDecls, registerPluginExamples -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateExampleDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registerPluginExamples -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, command-examples -->
 <!-- source: internal/component/command/example.go -- ValidateCommandExamples, PluginExamplesFromDecls, RegisterPluginExamples, UnregisterPluginExamples -->
 
@@ -2336,7 +2346,8 @@ names the listing that shows its end.
 
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.Timeout, CommandTimeoutCeilingSeconds -->
 <!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- declare-registration, leaf timeout -->
-<!-- source: internal/component/plugin/server/startup.go -- validateTimeoutDecls, registrationFromRPC -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateTimeoutDecls -->
+<!-- source: internal/component/plugin/server/startup.go -- registrationFromRPC -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, command-timeouts -->
 <!-- source: internal/component/plugin/server/doctor_delivery.go -- registerProcessCommands -->
 <!-- source: internal/component/plugin/server/command_timeout.go -- proxyHandlerTimeout, proxyDeadlineMargin, operatorHandlerTimeout -->
@@ -2810,7 +2821,8 @@ budget is refused, never clamped. When a registered `redistevents` protocol
 declares `drained by <plugin>`, the engine also refuses that plugin at Stage 1,
 naming both the protocol and the plugin, if it omitted either a drain handler
 or a positive `drain-budget`.
-<!-- source: internal/component/plugin/server/startup.go -- validateDrainDecl, refuseUndrainedByProtocol -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateDrainDecl -->
+<!-- source: internal/component/plugin/server/startup.go -- refuseUndrainedByProtocol -->
 
 The round's deadline is the earlier of the ceiling counted from the start of
 the stop and the largest declared budget counted from the start of the drain,

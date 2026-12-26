@@ -129,7 +129,7 @@ declaration or in ze's own. A command with no node has no grammar, so the
 daemon would refuse every word typed after it.
 <!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseUnservedCommandNodes, commandModules, commandServed, RefuseNodelessCommands, commandNodePaths -->
 <!-- source: internal/component/plugin/stage1/stage1_commands.go -- LongestReach, CommandReaches -->
-<!-- source: internal/component/plugin/server/command_registry.go -- commandNameRefusal -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- CommandNameRefusal -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- ProgramAlone -->
 
 

@@ -169,7 +169,8 @@ main event loop continues answering operational `show` commands during the wait.
 
 <!-- source: pkg/plugin/sdk/sdk_drain.go -- OnDrain -->
 <!-- source: pkg/plugin/rpc/drain.go -- MethodDrain, DrainInput, DrainOutput, DrainCeilingSeconds -->
-<!-- source: internal/component/plugin/server/startup.go -- validateDrainDecl, refuseUndrainedByProtocol -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateDrainDecl -->
+<!-- source: internal/component/plugin/server/startup.go -- refuseUndrainedByProtocol -->
 <!-- source: internal/component/plugin/server/drain.go -- BeginDrain, DrainRound.Run, drainCaller -->
 
 <!-- source: internal/component/plugin/process/manager.go -- pluginMetrics -->

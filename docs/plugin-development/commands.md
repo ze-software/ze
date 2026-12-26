@@ -172,8 +172,8 @@ brings is that plugin's, so it does not count for yours.
 `ze show plugin conformance run "<run string>"` reports such a command in its
 `commands-are-nodes` row ([testing.md](testing.md)).
 <!-- source: internal/component/plugin/stage1/stage1_commands.go -- RefuseUnservedCommandNodes, commandServed, unservedCommandRefusal, RefuseNodelessCommands, commandNodePaths, nodelessCommandRefusal -->
-<!-- source: internal/component/plugin/server/command.go -- Dispatcher.dispatchPlugin, Dispatcher.resolveLine, longestReach, ErrUnknownCommand -->
-<!-- source: internal/component/plugin/server/command_registry.go -- commandNameRefusal -->
+<!-- source: internal/component/plugin/server/command.go -- Dispatcher.dispatchPlugin, Dispatcher.resolveLine, ErrUnknownCommand -->
+<!-- source: internal/component/plugin/stage1/stage1_commands.go -- LongestReach, CommandNameRefusal -->
 
 A plugin compiled into `ze` is held to the same rule when `ze` is built. Each
 command its registration declares, and each builtin that forwards to one of

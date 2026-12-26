@@ -1,11 +1,12 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- event codes
-// Related: external_schema_report.go -- the refusal of an external plugin's module, which this mirrors for the build
+// Related: ../stage1/external_schema_report.go -- the refusal of an external plugin's module, which this mirrors for the build
 // Related: last_stop.go -- the record a refused start leaves for the next ze doctor
 // Related: ../../../../cmd/ze/hub/build_registrations.go -- boot calls these before it parses the config
 
 package server
 
 import (
+	"github.com/ze-software/ze/internal/component/plugin/stage1"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -21,7 +22,7 @@ const buildRegistrationSubject = "ze-build"
 // the start after it: ze does not run a build that would leave such a leaf
 // unchecked.
 func ReportUnheldRegistration(refusal error) {
-	message, fix := refusalParts(refusal, fixShowErrors)
+	message, fix := stage1.RefusalParts(refusal, fixShowErrors)
 	logger().Error("this ze was built without a registration its YANG names, ze does not start", "error", refusal,
 		"fix", fix, "code", diagnostic.CodeDoctorBuildRegistrationUnheld)
 	report.RaiseErrorFix(serverEventSource, diagnostic.CodeDoctorBuildRegistrationUnheld, buildRegistrationSubject,
@@ -37,6 +38,6 @@ func ReportUnheldRegistration(refusal error) {
 //
 // The caller MUST call it only where the start ends.
 func RecordUnheldRegistrationStop(refusal error) bool {
-	detail, fix := refusalParts(refusal, "")
+	detail, fix := stage1.RefusalParts(refusal, "")
 	return recordLastStopLogged(LastStopEntry{Reason: LastStopBuildRegistrationUnheld, Detail: detail, Fix: fix})
 }
