@@ -60,7 +60,7 @@ func TestVPPFirewallWaitConfigsAndProbes(t *testing.T) {
 		"wireguard wgtun0 {",
 		"hook output;",
 		"internal flowspec-firewall;",
-		"ipv4/flowspec",
+		"ipv4/flow",
 	} {
 		if !strings.Contains(tunCfg, want) {
 			t.Fatalf("tunnel+FlowSpec config missing %q:\n%s", want, tunCfg)

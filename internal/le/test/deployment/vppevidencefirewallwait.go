@@ -478,7 +478,7 @@ bgp {
         session {
             asn { local 65001; remote 65002; }
             router-id 10.61.1.1;
-            family { ipv4/flowspec { prefix { maximum 1000; } } }
+            family { ipv4/flow { prefix { maximum 1000; } } }
             capability { graceful-restart disable; }
         }
     }
