@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/api"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -209,7 +210,7 @@ type listenerMigrator struct {
 	// managed is the hub's managed-config server, published once startup opens
 	// it and cleared before Stop. Reload prepares against it at the certificate
 	// gate and applies after candidate promotion.
-	managed atomic.Pointer[pluginserver.ManagedServer]
+	managed atomic.Pointer[managedhub.ManagedServer]
 
 	// authAtBoot records, per service name, whether the boot guard
 	// (mgmt_guard.go) classified that surface as gating every request. It is
@@ -239,12 +240,12 @@ type listenerMigrator struct {
 }
 
 // setManaged publishes the hub's managed-config server for live reloads.
-func (m *listenerMigrator) setManaged(srv *pluginserver.ManagedServer) {
+func (m *listenerMigrator) setManaged(srv *managedhub.ManagedServer) {
 	m.managed.Store(srv)
 }
 
 // managedServer returns the hub's running managed-config server, or nil.
-func (m *listenerMigrator) managedServer() *pluginserver.ManagedServer {
+func (m *listenerMigrator) managedServer() *managedhub.ManagedServer {
 	return m.managed.Load()
 }
 

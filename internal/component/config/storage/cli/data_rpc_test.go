@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/policygroup"
@@ -503,8 +504,8 @@ func TestRestoreClientConfigLive(t *testing.T) {
 		reloads++
 		return nil
 	})
-	clientKey := zefs.KeyFileActive.Key(pluginserver.ClientConfigKey("edge"))
-	_, _, err := storage.EnsureActiveVersion(store, pluginserver.ClientConfigKey("edge"), []byte("served before"), time.Now().Add(-time.Second))
+	clientKey := zefs.KeyFileActive.Key(managedhub.ClientConfigKey("edge"))
+	_, _, err := storage.EnsureActiveVersion(store, managedhub.ClientConfigKey("edge"), []byte("served before"), time.Now().Add(-time.Second))
 	require.NoError(t, err)
 	artifact := dataArtifact(t, "yesterday.conf", restored)
 
@@ -515,7 +516,7 @@ func TestRestoreClientConfigLive(t *testing.T) {
 
 	var pushed []string
 	store.SetWriteObserver(func(key string) {
-		if name, ok := pluginserver.ClientNameFromConfigKey(key); ok {
+		if name, ok := managedhub.ClientNameFromConfigKey(key); ok {
 			pushed = append(pushed, name)
 		}
 	})
@@ -595,8 +596,8 @@ firewall {
 	require.NoError(t, artifact.Close())
 
 	store, configPath := dataRPCStore(t, nil)
-	edge := pluginserver.ClientConfigKey("edge")
-	sibling := pluginserver.ClientConfigKey("sibling")
+	edge := managedhub.ClientConfigKey("edge")
+	sibling := managedhub.ClientConfigKey("sibling")
 	_, err = storage.RestoreConfig(store, edge, []byte("edge before"))
 	require.NoError(t, err)
 	_, err = storage.RestoreConfig(store, sibling, []byte("sibling before"))
@@ -607,7 +608,7 @@ firewall {
 	require.NoError(t, err)
 	var published []string
 	store.SetWriteObserver(func(key string) {
-		if client, ok := pluginserver.ClientNameFromConfigKey(key); ok {
+		if client, ok := managedhub.ClientNameFromConfigKey(key); ok {
 			published = append(published, client)
 		}
 	})

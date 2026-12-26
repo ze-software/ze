@@ -60,7 +60,10 @@ const (
 )
 
 // interactiveUnspecified names the zero value of interactive enums.
-const interactiveUnspecified = "unspecified"
+const (
+	interactiveUnspecified = "unspecified"
+	interactiveEndError    = "error"
+)
 
 // InteractiveEndReason names why an interactive session ended. The zero value
 // is InteractiveEndUnspecified and is never a recorded end reason.
@@ -104,7 +107,7 @@ func (r InteractiveEndReason) String() string {
 	case InteractiveEndContainerStopped:
 		return "container-stopped"
 	case InteractiveEndError:
-		return fleetAuditOutcomeError
+		return interactiveEndError
 	}
 	return "end-reason(" + strconv.Itoa(int(r)) + ")"
 }

@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/managed"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -69,7 +69,7 @@ func TestOwnerStopEndsLiveConnection(t *testing.T) {
 	const name = "edge-01"
 	const secret = "edge01-secret-that-is-at-least-32ch"
 	store := newTestStore(t)
-	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey(name), []byte("system {}"), 0o600))
+	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(name), []byte("system {}"), 0o600))
 	srv := startManagedTestServer(t, store, &plugin.HubConfig{Servers: []plugin.HubServerConfig{
 		{Name: "local", Host: "127.0.0.1", Port: 0},
 		{Name: "central", Host: "127.0.0.2", Port: 0, Clients: map[string]string{name: secret}},

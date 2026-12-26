@@ -9,6 +9,7 @@ import (
 	"errors"
 
 	"github.com/ze-software/ze/internal/component/command"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -83,21 +84,21 @@ func lookupManagedDevice(
 	ctx *pluginserver.CommandContext,
 	path, purpose string,
 	validated command.ValidatedArgs,
-) (pluginserver.ManagedDevice, *plugin.Response) {
+) (managedhub.ManagedDevice, *plugin.Response) {
 	name, refusal := requireFleetDeviceLimit(path, purpose, validated)
 	if refusal != nil {
-		return pluginserver.ManagedDevice{}, refusal
+		return managedhub.ManagedDevice{}, refusal
 	}
-	scope := pluginserver.ResolveFleetDeviceScope(ctx)
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
 	if !scope.AllowsDevice(name) {
-		return pluginserver.ManagedDevice{}, unknownDeviceRefusal(path, fleetDeviceNameLeaf, name, scope)
+		return managedhub.ManagedDevice{}, unknownDeviceRefusal(path, fleetDeviceNameLeaf, name, scope)
 	}
-	device, err := pluginserver.ManagedDeviceByName(name)
-	if errors.Is(err, pluginserver.ErrManagedDeviceUnknown) {
-		return pluginserver.ManagedDevice{}, unknownDeviceRefusal(path, fleetDeviceNameLeaf, name, scope)
+	device, err := managedhub.ManagedDeviceByName(name)
+	if errors.Is(err, managedhub.ErrManagedDeviceUnknown) {
+		return managedhub.ManagedDevice{}, unknownDeviceRefusal(path, fleetDeviceNameLeaf, name, scope)
 	}
 	if err != nil {
-		return pluginserver.ManagedDevice{}, registryReadRefusal(fleetDeviceLimitFix(path, name), err)
+		return managedhub.ManagedDevice{}, registryReadRefusal(fleetDeviceLimitFix(path, name), err)
 	}
 	return device, nil
 }
@@ -173,7 +174,7 @@ func handleFleetDeviceHealth(ctx *pluginserver.CommandContext, validated command
 	return plugin.NewResponse(plugin.StatusDone, doc), nil
 }
 
-func fleetHealthRowFromDevice(device *pluginserver.ManagedDevice) fleetHealthDeviceRow {
+func fleetHealthRowFromDevice(device *managedhub.ManagedDevice) fleetHealthDeviceRow {
 	report := device.Health.Report.Clone()
 	components := report.Components
 	if components == nil {
@@ -190,8 +191,8 @@ func fleetHealthRowFromDevice(device *pluginserver.ManagedDevice) fleetHealthDev
 }
 
 func handleFleetHealth(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-	scope := pluginserver.ResolveFleetDeviceScope(ctx)
-	devices, err := pluginserver.ManagedRegistrySnapshot()
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
+	devices, err := managedhub.ManagedRegistrySnapshot()
 	if err != nil {
 		return registryReadRefusal(fleetHealthPath, err), nil
 	}

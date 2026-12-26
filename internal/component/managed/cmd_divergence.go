@@ -42,6 +42,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/config/storage/daemonroute"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -71,7 +72,7 @@ type DivergenceTarget struct {
 	// RecordAudit optionally publishes a fleet audit entry to the running hub's
 	// non-blocking audit log. Nil disables audit recording (used by unit tests
 	// that do not attach a hub audit store).
-	RecordAudit func(pluginserver.FleetAuditEntry) bool
+	RecordAudit func(managedhub.FleetAuditEntry) bool
 }
 
 // divergenceTarget holds the target while the daemon's managed server runs.
@@ -137,8 +138,8 @@ func handleDivergenceRevert(cmdCtx *pluginserver.CommandContext, validated comma
 	}
 	if target.RecordAudit != nil {
 		actor, surface := divergenceAuditContext(cmdCtx)
-		target.RecordAudit(pluginserver.FleetAuditEntry{
-			Type:            pluginserver.FleetAuditDivergenceRevert,
+		target.RecordAudit(managedhub.FleetAuditEntry{
+			Type:            managedhub.FleetAuditDivergenceRevert,
 			Device:          client,
 			Actor:           actor,
 			Surface:         surface,
@@ -302,7 +303,7 @@ func revertHeld(store storage.Storage, serves func(string) bool, client, version
 	if refusal := storagecli.ServedClientRefusal(revertProblem(client), client, serves); refusal != nil {
 		return divergenceReverted{}, refusal
 	}
-	configName := pluginserver.ClientConfigKey(client)
+	configName := managedhub.ClientConfigKey(client)
 	guard, err := store.AcquireLock(configName)
 	if err != nil {
 		return divergenceReverted{}, opererr.Wrap(err,
@@ -331,7 +332,7 @@ func revertHeld(store storage.Storage, serves func(string) bool, client, version
 // hubVersion, the hash the operator saw, never to the configuration as it
 // stands when this runs: a configuration that hashes otherwise is refused.
 func revertHeldLocked(guard storage.WriteGuard, client, version, hubVersion, user string, decidedAt time.Time) (divergenceReverted, *opererr.Error) {
-	record, held, err := pluginserver.ReadHeldRecordWithGuard(guard, client)
+	record, held, err := managedhub.ReadHeldRecordWithGuard(guard, client)
 	if err != nil {
 		return divergenceReverted{}, opererr.Wrap(err,
 			revertProblem(client),
@@ -351,7 +352,7 @@ func revertHeldLocked(guard storage.WriteGuard, client, version, hubVersion, use
 				": the client sent another one after that version was shown, so no decision was stored",
 			divergenceShowCommand(client))
 	}
-	configName := pluginserver.ClientConfigKey(client)
+	configName := managedhub.ClientConfigKey(client)
 	served, err := guard.ReadFile(configName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return divergenceReverted{}, opererr.New(
@@ -372,7 +373,7 @@ func revertHeldLocked(guard storage.WriteGuard, client, version, hubVersion, use
 				": it was written after that version was shown, so no decision was stored",
 			divergenceShowCommand(client))
 	}
-	if err := pluginserver.WriteHeldRecordWithGuard(guard, client, record.WithRevert(hubVersion, user, decidedAt)); err != nil {
+	if err := managedhub.WriteHeldRecordWithGuard(guard, client, record.WithRevert(hubVersion, user, decidedAt)); err != nil {
 		return divergenceReverted{}, opererr.Wrap(err,
 			revertProblem(client),
 			"the store refused the decision, so the copy is unchanged and "+client+" keeps holding",
@@ -431,8 +432,8 @@ func handleDivergenceAdopt(cmdCtx *pluginserver.CommandContext, validated comman
 	}
 	if target.RecordAudit != nil {
 		actor, surface := divergenceAuditContext(cmdCtx)
-		target.RecordAudit(pluginserver.FleetAuditEntry{
-			Type:    pluginserver.FleetAuditDivergenceAdopt,
+		target.RecordAudit(managedhub.FleetAuditEntry{
+			Type:    managedhub.FleetAuditDivergenceAdopt,
 			Device:  client,
 			Actor:   actor,
 			Surface: surface,
@@ -594,7 +595,7 @@ func adoptHeld(store storage.Storage, serves func(string) bool, client, version 
 	if refusal := storagecli.ServedClientRefusal(adoptProblem(client), client, serves); refusal != nil {
 		return divergenceAdopted{}, refusal
 	}
-	configName := pluginserver.ClientConfigKey(client)
+	configName := managedhub.ClientConfigKey(client)
 	guard, err := store.AcquireLock(configName)
 	if err != nil {
 		return divergenceAdopted{}, opererr.Wrap(err,
@@ -621,7 +622,7 @@ func adoptHeld(store storage.Storage, serves func(string) bool, client, version 
 // adoptHeldLocked is adoptHeld under guard, which the caller MUST hold and
 // MUST release for the adopt to be published.
 func adoptHeldLocked(store storage.Storage, guard storage.WriteGuard, client, version string) (divergenceAdopted, *opererr.Error) {
-	record, held, err := pluginserver.ReadHeldRecordWithGuard(guard, client)
+	record, held, err := managedhub.ReadHeldRecordWithGuard(guard, client)
 	if err != nil {
 		return divergenceAdopted{}, opererr.Wrap(err,
 			adoptProblem(client),
@@ -641,7 +642,7 @@ func adoptHeldLocked(store storage.Storage, guard storage.WriteGuard, client, ve
 				": the client sent another one after that version was shown, so nothing was written",
 			divergenceShowCommand(client))
 	}
-	configName := pluginserver.ClientConfigKey(client)
+	configName := managedhub.ClientConfigKey(client)
 	stamp, err := storage.CommitConfigWithGuard(store, guard, configName, record.Config())
 	if errors.Is(err, storage.ErrCandidateExists) {
 		return divergenceAdopted{}, opererr.Wrap(err,
@@ -658,7 +659,7 @@ func adoptHeldLocked(store storage.Storage, guard storage.WriteGuard, client, ve
 			"the store refused the new version of "+configName+", so it is unchanged and the copy is kept",
 			"ze doctor")
 	}
-	if err := guard.RemoveKey(pluginserver.HeldRecordKey(client)); err != nil {
+	if err := guard.RemoveKey(managedhub.HeldRecordKey(client)); err != nil {
 		return divergenceAdopted{}, opererr.Wrap(err,
 			divergenceCommandOf(pathDivergenceAdopt, client)+": the hub serves "+client+" its held configuration as version "+stamp+", and its copy was not removed",
 			"the copy is removed when "+client+" next fetches and the hub answers that it is current",

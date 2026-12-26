@@ -12,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -59,7 +60,7 @@ func handleDataConfigRollback(ctx *pluginserver.CommandContext, args command.Val
 	if name == filepath.Base(target.ConfigPath) {
 		return rollbackDaemonConfig(ctx, target, name, revision), nil
 	}
-	if client, managed := pluginserver.ClientNameFromConfigKey(name); managed {
+	if client, managed := managedhub.ClientNameFromConfigKey(name); managed {
 		if target.ServesClient == nil {
 			return configRollbackRefusal("managed client "+client+" is not served by this daemon", nil), nil
 		}

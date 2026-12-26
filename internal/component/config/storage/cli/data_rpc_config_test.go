@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/redact"
@@ -225,7 +226,7 @@ func TestUpdateConfigClientConfigReachesAServedClientOnly(t *testing.T) {
 	store, configPath := dataRPCStore(t, reload)
 	var pushed []string
 	store.SetWriteObserver(func(key string) {
-		if name, ok := pluginserver.ClientNameFromConfigKey(key); ok {
+		if name, ok := managedhub.ClientNameFromConfigKey(key); ok {
 			pushed = append(pushed, name)
 		}
 	})

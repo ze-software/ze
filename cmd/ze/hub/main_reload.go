@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/engine"
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -961,7 +962,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	// against the just-installed PKI store before any consumer applies (AC-39).
 	// Unresolved names, unparseable pairs, or an authority unable to replace a
 	// serving named chain refuse the reload whole and restore the prior PKI.
-	var managedPlan *pluginserver.ManagedListenerPlan
+	var managedPlan *managedhub.ManagedListenerPlan
 	if lm != nil {
 		if srv := lm.managedServer(); srv != nil {
 			plan, planErr := prepareManagedReload(parsedTree, srv)

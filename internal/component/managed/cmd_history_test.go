@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/clock"
@@ -67,10 +68,10 @@ func startHistoryCommandsServer(
 	for name := range clients {
 		secrets[name] = testHubToken
 	}
-	cfg := pluginserver.ManagedServerConfig{
+	cfg := managedhub.ManagedServerConfig{
 		Authority: root,
 		Clock:     clk,
-		Listeners: []pluginserver.ManagedListener{{
+		Listeners: []managedhub.ManagedListener{{
 			Addr:         "127.0.0.1:0",
 			Clients:      secrets,
 			ClientLabels: clients,
@@ -83,7 +84,7 @@ func startHistoryCommandsServer(
 			HubBudgetBytes:    fleet.DefaultHistoryHubBytes,
 		},
 	}
-	srv, err := pluginserver.NewManagedServer(cfg)
+	srv, err := managedhub.NewManagedServer(cfg)
 	require.NoError(t, err)
 	require.NoError(t, srv.Start(t.Context()))
 	t.Cleanup(srv.Stop)
@@ -228,9 +229,9 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	)
 
 	// 1. Bare latest: verify measured zero vs absent figure vs no-reports.
-	allLatest := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, ctx, fleetSampleLatestPath)
+	allLatest := decodePipeData[[]managedhub.HistoryLatestRow](t, server, ctx, fleetSampleLatestPath)
 	require.Len(t, allLatest, 4)
-	byDevice := make(map[string]pluginserver.HistoryLatestRow, len(allLatest))
+	byDevice := make(map[string]managedhub.HistoryLatestRow, len(allLatest))
 	for _, row := range allLatest {
 		byDevice[row.Device] = row
 	}
@@ -249,7 +250,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	assert.Empty(t, edge3.Figures)
 
 	// 2. Command-specific limit rank + generic first 2 + generic json composition.
-	top2 := decodePipeData[[]pluginserver.HistoryLatestRow](
+	top2 := decodePipeData[[]managedhub.HistoryLatestRow](
 		t, server, ctx,
 		fleetSampleLatestPath+" | limit rank cpu-used | first 2 | json",
 	)
@@ -260,11 +261,11 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	assert.Equal(t, 60.0, top2[1].Figures[fleet.FigureCPUUsed])
 
 	// 3. Label intersection + reduce on latest.
-	westReduced := decodePipeData[[]pluginserver.HistoryLatestReducedRow](
+	westReduced := decodePipeData[[]managedhub.HistoryLatestReducedRow](
 		t, server, ctx,
 		fleetSampleLatestPath+" | limit label region=west | reduce",
 	)
-	reducedByFig := make(map[string]pluginserver.HistoryLatestReducedRow, len(westReduced))
+	reducedByFig := make(map[string]managedhub.HistoryLatestReducedRow, len(westReduced))
 	for _, row := range westReduced {
 		reducedByFig[row.Figure] = row
 	}
@@ -287,11 +288,11 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	assert.Equal(t, 2, subsRow.Missing, "edge-01 absent and edge-03 no-reports")
 
 	// limit figure memory-used | reduce and reduce | limit figure memory-used both preserve paired ratio.
-	memBefore := decodePipeData[[]pluginserver.HistoryLatestReducedRow](
+	memBefore := decodePipeData[[]managedhub.HistoryLatestReducedRow](
 		t, server, ctx,
 		fleetSampleLatestPath+" | limit label region=west | limit figure memory-used | reduce",
 	)
-	memAfter := decodePipeData[[]pluginserver.HistoryLatestReducedRow](
+	memAfter := decodePipeData[[]managedhub.HistoryLatestReducedRow](
 		t, server, ctx,
 		fleetSampleLatestPath+" | limit label region=west | reduce | limit figure memory-used",
 	)
@@ -301,7 +302,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	assert.InDelta(t, 0.5, *memBefore[0].Ratio, 1e-9)
 
 	// Repeated label filters intersect.
-	westEdge := decodePipeData[[]pluginserver.HistoryLatestRow](
+	westEdge := decodePipeData[[]managedhub.HistoryLatestRow](
 		t, server, ctx,
 		fleetSampleLatestPath+" | limit label region=west | limit label role=edge",
 	)
@@ -323,7 +324,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	fromStr := base.Format(time.RFC3339)
 	untilStr := base.Add(4 * time.Minute).Format(time.RFC3339)
 
-	edge1Series := decodePipeData[[]pluginserver.HistorySeriesRow](
+	edge1Series := decodePipeData[[]managedhub.HistorySeriesRow](
 		t, server, ctx,
 		fleetSampleSeriesPath+" | limit device edge-01 | limit figure cpu-used | limit from "+fromStr+" | limit until "+untilStr,
 	)
@@ -338,7 +339,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	assert.InDelta(t, 60.0, *edge1Series[2].Value, 1e-9)
 	assert.True(t, edge1Series[3].Gap)
 
-	westSeriesPoints := decodePipeData[[]pluginserver.HistorySeriesRow](
+	westSeriesPoints := decodePipeData[[]managedhub.HistorySeriesRow](
 		t, server, ctx,
 		fleetSampleSeriesPath+" | limit label region=west | limit figure cpu-used | limit from "+fromStr+" | limit until "+untilStr+" | reduce | points 2",
 	)
@@ -351,7 +352,7 @@ func TestShowFleetSampleCommandsAndPipeComposition(t *testing.T) {
 	assert.InDelta(t, 40.0, *westSeriesPoints[1].Value, 1e-9, "mean of 60 and 20")
 
 	// 5. Storage query.
-	storage := decodePipeData[pluginserver.HistoryStorageStatus](t, server, ctx, fleetSampleStoragePath)
+	storage := decodePipeData[managedhub.HistoryStorageStatus](t, server, ctx, fleetSampleStoragePath)
 	assert.Equal(t, 60, storage.IntervalSeconds)
 	assert.Equal(t, 7, storage.ConfiguredRetentionDays)
 	assert.Greater(t, storage.UsedBytes, int64(0))
@@ -490,7 +491,7 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 	westCtx := &pluginserver.CommandContext{Server: server, Username: "west-op"}
 
 	// 1. Latest excludes core-01; denied device yields same empty answer as absent.
-	latest := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath)
+	latest := decodePipeData[[]managedhub.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath)
 	require.Len(t, latest, 2)
 	assert.Equal(t, "edge-01", latest[0].Device)
 	assert.Equal(t, "edge-02", latest[1].Device)
@@ -500,14 +501,14 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 	requireSameUnknownDeviceRefusal(t, server, westCtx, fleetSampleLatestPath+" | limit device")
 
 	// Reduce averages only edge-01 (40) and edge-02 (20) -> 30, never core-01 (98).
-	reduced := decodePipeData[[]pluginserver.HistoryLatestReducedRow](t, server, westCtx, fleetSampleLatestPath+" | limit figure cpu-used | reduce")
+	reduced := decodePipeData[[]managedhub.HistoryLatestReducedRow](t, server, westCtx, fleetSampleLatestPath+" | limit figure cpu-used | reduce")
 	require.Len(t, reduced, 1)
 	require.NotNil(t, reduced[0].Value)
 	assert.InDelta(t, 30.0, *reduced[0].Value, 1e-9)
 	assert.Equal(t, 2, reduced[0].Contributors)
 
 	// Rank omits core-01 even though core-01 has highest CPU.
-	ranked := decodePipeData[[]pluginserver.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath+" | limit rank cpu-used")
+	ranked := decodePipeData[[]managedhub.HistoryLatestRow](t, server, westCtx, fleetSampleLatestPath+" | limit rank cpu-used")
 	require.Len(t, ranked, 2)
 	assert.Equal(t, "edge-01", ranked[0].Device)
 	assert.Equal(t, "edge-02", ranked[1].Device)
@@ -519,7 +520,7 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 		" | limit until "+untilStr+" | limit device")
 
 	// 3. Storage filters per-device slice to authorized devices only.
-	storage := decodePipeData[pluginserver.HistoryStorageStatus](t, server, westCtx, fleetSampleStoragePath)
+	storage := decodePipeData[managedhub.HistoryStorageStatus](t, server, westCtx, fleetSampleStoragePath)
 	assert.Equal(t, 3, storage.DeviceCount, "hub-wide device count reflects hub capacity")
 	require.Len(t, storage.Devices, 2, "per-device usage list must omit unauthorized core-01")
 	for _, dev := range storage.Devices {
@@ -614,7 +615,7 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, nilLatestResp.Status)
 	nilLatestRaw, err := plugin.ResponseJSON(nilLatestResp, nil)
 	require.NoError(t, err)
-	var nilLatest []pluginserver.HistoryLatestRow
+	var nilLatest []managedhub.HistoryLatestRow
 	require.NoError(t, json.Unmarshal([]byte(nilLatestRaw), &nilLatest))
 	assert.Empty(t, nilLatest)
 
@@ -623,7 +624,7 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, nilSeriesResp.Status)
 	nilSeriesRaw, err := plugin.ResponseJSON(nilSeriesResp, nil)
 	require.NoError(t, err)
-	var nilSeries []pluginserver.HistorySeriesRow
+	var nilSeries []managedhub.HistorySeriesRow
 	require.NoError(t, json.Unmarshal([]byte(nilSeriesRaw), &nilSeries))
 	assert.Empty(t, nilSeries)
 
@@ -632,7 +633,7 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, nilStorageResp.Status)
 	nilStorageRaw, err := plugin.ResponseJSON(nilStorageResp, nil)
 	require.NoError(t, err)
-	var nilStorage pluginserver.HistoryStorageStatus
+	var nilStorage managedhub.HistoryStorageStatus
 	require.NoError(t, json.Unmarshal([]byte(nilStorageRaw), &nilStorage))
 	assert.Empty(t, nilStorage.Devices)
 }

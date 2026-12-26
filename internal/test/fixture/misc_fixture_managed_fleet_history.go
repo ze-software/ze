@@ -20,8 +20,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/managed"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -177,13 +177,13 @@ func (s *fleetHoldScenario) startControlledSampleClient(
 	return handle, nil
 }
 
-func (s *fleetHoldScenario) queryHistoryLatest(ctx context.Context, pipes string) ([]pluginserver.HistoryLatestRow, string, error) {
+func (s *fleetHoldScenario) queryHistoryLatest(ctx context.Context, pipes string) ([]managedhub.HistoryLatestRow, string, error) {
 	cmd := fleetHistoryLatestPrefix + pipes + fleetHistoryRawSuffix
 	raw, err := storageLiveRequest(ctx, s.hubOperator, cmd)
 	if err != nil {
 		return nil, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
-	var rows []pluginserver.HistoryLatestRow
+	var rows []managedhub.HistoryLatestRow
 	if err := fleetDivergenceDecode(raw, &rows); err != nil {
 		return nil, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
@@ -217,27 +217,27 @@ func historySeriesCommand(from, until time.Time) string {
 	return b.String()
 }
 
-func (s *fleetHoldScenario) queryHistorySeries(ctx context.Context, from, until time.Time) ([]pluginserver.HistorySeriesRow, string, error) {
+func (s *fleetHoldScenario) queryHistorySeries(ctx context.Context, from, until time.Time) ([]managedhub.HistorySeriesRow, string, error) {
 	cmd := historySeriesCommand(from, until)
 	raw, err := storageLiveRequest(ctx, s.hubOperator, cmd)
 	if err != nil {
 		return nil, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
-	var rows []pluginserver.HistorySeriesRow
+	var rows []managedhub.HistorySeriesRow
 	if err := fleetDivergenceDecode(raw, &rows); err != nil {
 		return nil, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
 	return rows, raw, nil
 }
 
-func (s *fleetHoldScenario) queryHistoryStorage(ctx context.Context) (pluginserver.HistoryStorageStatus, string, error) {
+func (s *fleetHoldScenario) queryHistoryStorage(ctx context.Context) (managedhub.HistoryStorageStatus, string, error) {
 	raw, err := storageLiveRequest(ctx, s.hubOperator, fleetHistoryStorageCmd)
 	if err != nil {
-		return pluginserver.HistoryStorageStatus{}, raw, fmt.Errorf("%s: %w: %s", fleetHistoryStorageCmd, err, raw)
+		return managedhub.HistoryStorageStatus{}, raw, fmt.Errorf("%s: %w: %s", fleetHistoryStorageCmd, err, raw)
 	}
-	var status pluginserver.HistoryStorageStatus
+	var status managedhub.HistoryStorageStatus
 	if err := fleetDivergenceDecode(raw, &status); err != nil {
-		return pluginserver.HistoryStorageStatus{}, raw, fmt.Errorf("%s: %w: %s", fleetHistoryStorageCmd, err, raw)
+		return managedhub.HistoryStorageStatus{}, raw, fmt.Errorf("%s: %w: %s", fleetHistoryStorageCmd, err, raw)
 	}
 	return status, raw, nil
 }
@@ -263,10 +263,10 @@ func waitUntilUTC(ctx context.Context, target time.Time) error {
 
 func (s *fleetHoldScenario) waitLatestRow(
 	ctx context.Context,
-	predicate func(pluginserver.HistoryLatestRow) bool,
+	predicate func(managedhub.HistoryLatestRow) bool,
 	desc string,
-) (pluginserver.HistoryLatestRow, error) {
-	var matched pluginserver.HistoryLatestRow
+) (managedhub.HistoryLatestRow, error) {
+	var matched managedhub.HistoryLatestRow
 	var lastRaw string
 	var lastErr error
 	pipes := " | limit device " + caTrustClientName
@@ -287,12 +287,12 @@ func (s *fleetHoldScenario) waitLatestRow(
 		return true
 	})
 	if !ok {
-		return pluginserver.HistoryLatestRow{}, fmt.Errorf("%s did not reach expected latest state (err=%w): %s", desc, lastErr, lastRaw)
+		return managedhub.HistoryLatestRow{}, fmt.Errorf("%s did not reach expected latest state (err=%w): %s", desc, lastErr, lastRaw)
 	}
 	return matched, nil
 }
 
-func verifyMeasuredSeriesBucket(row *pluginserver.HistorySeriesRow, want float64, label, phase string) error {
+func verifyMeasuredSeriesBucket(row *managedhub.HistorySeriesRow, want float64, label, phase string) error {
 	if row.Gap {
 		return fmt.Errorf("%s: %s bucket unexpectedly marked gap", phase, label)
 	}
@@ -311,7 +311,7 @@ func verifyMeasuredSeriesBucket(row *pluginserver.HistorySeriesRow, want float64
 	return nil
 }
 
-func verifyGapSeriesBucket(row *pluginserver.HistorySeriesRow, bucketMin int64, phase string) error {
+func verifyGapSeriesBucket(row *managedhub.HistorySeriesRow, bucketMin int64, phase string) error {
 	if !row.Gap {
 		return fmt.Errorf("%s: offline outage bucket %d is not marked gap (value=%v count=%d)", phase, bucketMin, row.Value, row.Count)
 	}
@@ -328,7 +328,7 @@ func verifyGapSeriesBucket(row *pluginserver.HistorySeriesRow, bucketMin int64, 
 }
 
 func verifyReconnectSeriesBuckets(
-	rows []pluginserver.HistorySeriesRow,
+	rows []managedhub.HistorySeriesRow,
 	firstMinute, secondMinute int64,
 	phase string,
 ) error {
@@ -380,7 +380,7 @@ func verifyFigureReading(figures map[string]float64, name string, want float64, 
 	return nil
 }
 
-func latestRowMatchesOnline(r *pluginserver.HistoryLatestRow, wantCPU, wantRoutes float64) bool {
+func latestRowMatchesOnline(r *managedhub.HistoryLatestRow, wantCPU, wantRoutes float64) bool {
 	if !r.Connected {
 		return false
 	}
@@ -443,7 +443,7 @@ func managedFleetHistoryReconnectDriver(ctx context.Context, args []string) erro
 			if err != nil {
 				return err
 			}
-			firstOnline, err := s.waitLatestRow(ctx, func(r pluginserver.HistoryLatestRow) bool {
+			firstOnline, err := s.waitLatestRow(ctx, func(r managedhub.HistoryLatestRow) bool {
 				return latestRowMatchesOnline(&r, fleetHistoryFirstCPU, fleetHistoryFirstRoutes)
 			}, "first sample report online")
 			if err != nil {
@@ -459,7 +459,7 @@ func managedFleetHistoryReconnectDriver(ctx context.Context, args []string) erro
 			}
 
 			// Verify latest retains value and receipt time after disconnect.
-			firstOffline, err := s.waitLatestRow(ctx, func(r pluginserver.HistoryLatestRow) bool {
+			firstOffline, err := s.waitLatestRow(ctx, func(r managedhub.HistoryLatestRow) bool {
 				return !r.Connected && r.HasReport && r.Status == fleetHistoryStatusOK
 			}, "first sample retained offline")
 			if err != nil {
@@ -493,7 +493,7 @@ func managedFleetHistoryReconnectDriver(ctx context.Context, args []string) erro
 			if err != nil {
 				return err
 			}
-			secondOnline, err := s.waitLatestRow(ctx, func(r pluginserver.HistoryLatestRow) bool {
+			secondOnline, err := s.waitLatestRow(ctx, func(r managedhub.HistoryLatestRow) bool {
 				if !r.ReceivedAt.After(firstOnline.ReceivedAt) {
 					return false
 				}
@@ -506,7 +506,7 @@ func managedFleetHistoryReconnectDriver(ctx context.Context, args []string) erro
 			if err := secondClient.stop(); err != nil {
 				return fmt.Errorf("stop second managed client: %w", err)
 			}
-			if _, err := s.waitLatestRow(ctx, func(r pluginserver.HistoryLatestRow) bool {
+			if _, err := s.waitLatestRow(ctx, func(r managedhub.HistoryLatestRow) bool {
 				return !r.Connected && r.HasReport
 			}, "second sample offline before hub restart"); err != nil {
 				return err
@@ -532,7 +532,7 @@ func managedFleetHistoryReconnectDriver(ctx context.Context, args []string) erro
 			if err := s.restartHub(ctx); err != nil {
 				return fmt.Errorf("restart hub to verify persisted metric history: %w", err)
 			}
-			afterRestart, err := s.waitLatestRow(ctx, func(r pluginserver.HistoryLatestRow) bool {
+			afterRestart, err := s.waitLatestRow(ctx, func(r managedhub.HistoryLatestRow) bool {
 				return !r.Connected && r.HasReport && r.Status == fleetHistoryStatusOK
 			}, "latest after hub restart")
 			if err != nil {
@@ -569,7 +569,7 @@ func seedHistoricalShardsForCap(s *fleetHoldScenario, slot15Start time.Time) (ol
 		err = errors.Join(err, hubStore.Close())
 	}()
 
-	hist := pluginserver.NewManagedHistoryStore(pluginserver.ManagedHistoryStoreConfig{
+	hist := managedhub.NewManagedHistoryStore(managedhub.ManagedHistoryStoreConfig{
 		Config: plugin.HubHistoryConfig{
 			IntervalSeconds:   fleet.DefaultSampleIntervalSeconds,
 			RetentionDays:     fleet.DefaultHistoryRetentionDays,
@@ -647,7 +647,7 @@ func restartHubStopped(ctx context.Context, s *fleetHoldScenario, whileStopped f
 	return waitHubServesFleet(ctx, s, s.hub)
 }
 
-func storageReachedTightCap(st *pluginserver.HistoryStorageStatus) bool {
+func storageReachedTightCap(st *managedhub.HistoryStorageStatus) bool {
 	if st.DeviceBudgetBytes != fleetHistoryTightDevice {
 		return false
 	}
@@ -708,7 +708,7 @@ func managedFleetHistoryCapDriver(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			liveLatest, err := s.waitLatestRow(ctx, func(r pluginserver.HistoryLatestRow) bool {
+			liveLatest, err := s.waitLatestRow(ctx, func(r managedhub.HistoryLatestRow) bool {
 				return latestRowMatchesOnline(&r, fleetHistoryCapLiveCPU, fleetHistoryCapLiveRoutes)
 			}, "live sample before cap tightening")
 			if err != nil {
@@ -757,7 +757,7 @@ func managedFleetHistoryCapDriver(ctx context.Context, args []string) error {
 				return fmt.Errorf("reload hub with tight history budgets: %w", err)
 			}
 
-			var afterCap pluginserver.HistoryStorageStatus
+			var afterCap managedhub.HistoryStorageStatus
 			var rawAfterCap string
 			pressured := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
 				st, raw, qErr := s.queryHistoryStorage(ctx)
@@ -787,11 +787,11 @@ func managedFleetHistoryCapDriver(ctx context.Context, args []string) error {
 			var doctorOut string
 			doctorRaised := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
 				doctorOut, _ = storageLiveRequest(ctx, s.hubOperator, "show doctor") //nolint:errcheck // doctor warnings may exit non-zero
-				return strings.Contains(doctorOut, pluginserver.CodeDoctorManagedHistoryCapacityPressure)
+				return strings.Contains(doctorOut, managedhub.CodeDoctorManagedHistoryCapacityPressure)
 			})
 			if !doctorRaised {
 				return fmt.Errorf("show doctor did not report %s:\n%s",
-					pluginserver.CodeDoctorManagedHistoryCapacityPressure, doctorOut)
+					managedhub.CodeDoctorManagedHistoryCapacityPressure, doctorOut)
 			}
 
 			// Verify oldest seeded bucket was evicted while the recent live sample survived.
@@ -825,7 +825,7 @@ func managedFleetHistoryCapDriver(ctx context.Context, args []string) error {
 			if err := fleetHoldImportBeside(ctx, s.hubImporter, s.hub, caTrustHubName+".conf", []byte(undeclaredCfg)); err != nil {
 				return fmt.Errorf("reload hub undeclaring %s: %w", caTrustClientName, err)
 			}
-			undeclaredLatest, err := s.waitLatestRow(ctx, func(r pluginserver.HistoryLatestRow) bool {
+			undeclaredLatest, err := s.waitLatestRow(ctx, func(r managedhub.HistoryLatestRow) bool {
 				return !r.Declared && r.HasReport && r.Status == fleetHistoryStatusOK
 			}, "history preserved after undeclaration")
 			if err != nil {

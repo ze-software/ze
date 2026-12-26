@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -47,7 +48,7 @@ func revertHub() string { return fleet.VersionHash([]byte(adoptServed)) }
 // and carrying no revert decision: what every refused revert leaves.
 func requireNoDecision(t *testing.T, store storage.Storage) {
 	t.Helper()
-	record, held, err := pluginserver.ReadHeldRecord(store, divergenceClient)
+	record, held, err := managedhub.ReadHeldRecord(store, divergenceClient)
 	require.NoError(t, err)
 	require.True(t, held, "a refused revert removed the held copy")
 	assert.Equal(t, revertDevice(), record.Version())
@@ -84,7 +85,7 @@ func TestRevertStoresDecisionAndNotifies(t *testing.T) {
 	assert.Equal(t, divergenceReverted{Client: divergenceClient, DeviceVersion: revertDevice(),
 		HubVersion: fleet.VersionHash([]byte(adoptServed))}, reverted)
 
-	record, held, err := pluginserver.ReadHeldRecord(store, divergenceClient)
+	record, held, err := managedhub.ReadHeldRecord(store, divergenceClient)
 	require.NoError(t, err)
 	require.True(t, held)
 	decision, decided := record.Revert()
@@ -109,7 +110,7 @@ func TestRevertKeepsServedConfig(t *testing.T) {
 	_, refusal := revertHeld(store, servesDivergenceClient, divergenceClient, revertDevice(), revertHub(), "operator", revertDecidedAt)
 	require.Nil(t, refusal)
 
-	served, err := store.ReadFile(pluginserver.ClientConfigKey(divergenceClient))
+	served, err := store.ReadFile(managedhub.ClientConfigKey(divergenceClient))
 	require.NoError(t, err)
 	assert.Equal(t, adoptServed, string(served))
 }
@@ -147,7 +148,7 @@ func TestRevertRefusesStaleHash(t *testing.T) {
 func TestRevertRefusesHubWrittenSinceShow(t *testing.T) {
 	store := adoptHub(t)
 	written := divergenceClientConfig("10.0.0.3", divergenceServedSecret)
-	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey(divergenceClient), []byte(written), 0o600))
+	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(divergenceClient), []byte(written), 0o600))
 
 	_, refusal := revertHeld(store, servesDivergenceClient, divergenceClient, revertDevice(), revertHub(), "operator", revertDecidedAt)
 	require.NotNil(t, refusal)
@@ -192,13 +193,13 @@ func TestRevertRefusesWithoutRecord(t *testing.T) {
 	store, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, store.Close()) })
-	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey(divergenceClient), []byte(adoptServed), 0o600))
+	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(divergenceClient), []byte(adoptServed), 0o600))
 
 	_, refusal := revertHeld(store, servesDivergenceClient, divergenceClient, revertDevice(), revertHub(), "operator", revertDecidedAt)
 	require.NotNil(t, refusal)
 	assert.Contains(t, refusal.Error(), "keeps no copy")
 	assert.Equal(t, pathDivergenceList, refusal.Fix())
-	_, held, err := pluginserver.ReadHeldRecord(store, divergenceClient)
+	_, held, err := managedhub.ReadHeldRecord(store, divergenceClient)
 	require.NoError(t, err)
 	assert.False(t, held, "a refused revert wrote a record")
 }
@@ -251,8 +252,8 @@ func TestRevertLocalOnStoppedHubRefused(t *testing.T) {
 	fleetStatusStore(t,
 		map[string]string{divergenceHeldKey(divergenceClient): divergenceHeldRecord(t, adoptHeldConfig)},
 		map[string]string{
-			fleetStatusConfigName:                          divergenceHubConfig,
-			pluginserver.ClientConfigKey(divergenceClient): adoptServed,
+			fleetStatusConfigName:                        divergenceHubConfig,
+			managedhub.ClientConfigKey(divergenceClient): adoptServed,
 		})
 	noAsk := func(string, string) ([]byte, error) {
 		t.Error("the local revert asked a daemon although the store was free")
@@ -310,7 +311,7 @@ func TestShowDivergenceReportsVoidDecision(t *testing.T) {
 	_, refusal := revertHeld(store, servesDivergenceClient, divergenceClient, revertDevice(), revertHub(), "operator", revertDecidedAt)
 	require.Nil(t, refusal)
 	written := divergenceClientConfig("10.0.0.3", divergenceServedSecret)
-	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey(divergenceClient), []byte(written), 0o600))
+	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(divergenceClient), []byte(written), 0o600))
 
 	detail, err := readDivergenceDetail(store, divergenceClient, servesDivergenceClient)
 	require.NoError(t, err)

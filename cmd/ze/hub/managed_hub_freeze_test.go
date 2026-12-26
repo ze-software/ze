@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -105,7 +106,7 @@ func TestManagedHubImportsDeclaredClientConfig(t *testing.T) {
 	require.NoError(t, owner.WriteKey(zefs.KeyInstanceManaged.Pattern, []byte("true\n")))
 	var notified []string
 	owner.SetWriteObserver(func(key string) {
-		if name, ok := pluginserver.ClientNameFromConfigKey(key); ok {
+		if name, ok := managedhub.ClientNameFromConfigKey(key); ok {
 			notified = append(notified, name)
 		}
 	})

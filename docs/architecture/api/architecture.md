@@ -1141,7 +1141,7 @@ type ManagedServer struct {
 Flow: `acceptLoop()` → `handleConn()` → `serve()` → `handleRequest()`. One
 goroutine per connection, bounded by `managedMaxConns`.
 <!-- source: internal/component/plugin/server/server.go -- Server, NewServer -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- ManagedServer, acceptLoop, handleConn, handleRequest -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ManagedServer, acceptLoop, handleConn, handleRequest -->
 
 ### Subprocess (Process)
 

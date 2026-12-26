@@ -13,7 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -24,9 +24,9 @@ func TestCheckManagedCertificateRefused(t *testing.T) {
 	t1 := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 11, 25, 10, 5, 0, 0, time.UTC)
 
-	record := server.ManagedDoctorRecord{
+	record := managedhub.ManagedDoctorRecord{
 		CertificateName: "fleet-hub",
-		CertRefused: []server.ManagedUnidentifiedFailure{
+		CertRefused: []managedhub.ManagedUnidentifiedFailure{
 			{
 				Addr: "192.0.2.10", ListenerAddr: "10.0.0.1:1791",
 				FirstTime: t1, LastTime: t2, Count: 3, LastError: "remote error: tls: bad certificate",
@@ -45,7 +45,7 @@ func TestCheckManagedCertificateRefused(t *testing.T) {
 	rows := managedCertRefusedRows(record)
 	require.Len(t, rows, 3)
 
-	require.Equal(t, server.CodeDoctorManagedCertificateRefused, rows[0].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedCertificateRefused, rows[0].Code)
 	require.Equal(t, diagnostic.SeverityWarning, rows[0].Severity)
 	require.Contains(t, rows[0].Message, "192.0.2.10")
 	require.Contains(t, rows[0].Message, "certificate fleet-hub")
@@ -60,13 +60,13 @@ func TestCheckManagedCertificateRefused(t *testing.T) {
 	require.Contains(t, rows[1].Message, "192.0.2.11")
 	require.Contains(t, rows[1].Message, "no device is recorded")
 
-	require.Equal(t, server.CodeDoctorManagedCertificateRefused, rows[2].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedCertificateRefused, rows[2].Code)
 	require.Contains(t, rows[2].Message, "4 additional")
 	require.Contains(t, rows[2].Fix, "show fleet devices")
 
 	// When serving the daemon's issued leaf (CertificateName == ""), the row names it.
-	issuedRows := managedCertRefusedRows(server.ManagedDoctorRecord{
-		CertRefused: []server.ManagedUnidentifiedFailure{{
+	issuedRows := managedCertRefusedRows(managedhub.ManagedDoctorRecord{
+		CertRefused: []managedhub.ManagedUnidentifiedFailure{{
 			Addr: "192.0.2.12", ListenerAddr: "10.0.0.1:1791",
 			FirstTime: t1, LastTime: t1, Count: 1, LastError: "remote error: tls: bad certificate",
 		}},
@@ -79,11 +79,11 @@ func TestCheckManagedCertificateRefused(t *testing.T) {
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name == managedCertRefusedCheckName {
 			registered = true
-			require.True(t, slices.Contains(check.Codes, server.CodeDoctorManagedCertificateRefused))
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedCertificateRefused))
 		}
 	}
 	require.True(t, registered)
-	require.NotNil(t, diagnostic.Lookup(server.CodeDoctorManagedCertificateRefused))
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedCertificateRefused))
 }
 
 // VALIDATES: AC-47 -- connections ending without a certificate-rejection TLS
@@ -91,8 +91,8 @@ func TestCheckManagedCertificateRefused(t *testing.T) {
 // doctor-managed-client-rejected rows and zero doctor-managed-certificate-refused rows.
 func TestCheckManagedClientRejectedUnidentified(t *testing.T) {
 	t1 := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
-	record := server.ManagedDoctorRecord{
-		Unidentified: []server.ManagedUnidentifiedFailure{
+	record := managedhub.ManagedDoctorRecord{
+		Unidentified: []managedhub.ManagedUnidentifiedFailure{
 			{
 				Addr: "192.0.2.20", ListenerAddr: "10.0.0.1:1791",
 				FirstTime: t1, LastTime: t1, Count: 2, LastError: "read auth request: remote error: tls: handshake failure",
@@ -110,7 +110,7 @@ func TestCheckManagedClientRejectedUnidentified(t *testing.T) {
 
 	rejRows := managedClientRejectedRows(record)
 	require.Len(t, rejRows, 3)
-	require.Equal(t, server.CodeDoctorManagedClientRejected, rejRows[0].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedClientRejected, rejRows[0].Code)
 	require.Equal(t, diagnostic.SeverityWarning, rejRows[0].Severity)
 	require.Contains(t, rejRows[0].Message, "192.0.2.20")
 	require.Contains(t, rejRows[0].Message, "handshake failure")
@@ -126,13 +126,13 @@ func TestCheckManagedHandshakeSaturated(t *testing.T) {
 	require.Empty(t, managedHandshakeSaturatedRows(nil))
 
 	when := time.Date(2026, 11, 25, 11, 30, 0, 0, time.UTC)
-	rows := managedHandshakeSaturatedRows(&server.ManagedHandshakeSaturation{
+	rows := managedHandshakeSaturatedRows(&managedhub.ManagedHandshakeSaturation{
 		Time:    when,
 		Count:   5,
 		Holders: []string{"192.0.2.1", "192.0.2.2"},
 	})
 	require.Len(t, rows, 1)
-	require.Equal(t, server.CodeDoctorManagedHandshakeSaturated, rows[0].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedHandshakeSaturated, rows[0].Code)
 	require.Equal(t, diagnostic.SeverityWarning, rows[0].Severity)
 	require.Contains(t, rows[0].Message, when.Format(time.RFC3339))
 	require.Contains(t, rows[0].Message, "5 time(s)")
@@ -143,11 +143,11 @@ func TestCheckManagedHandshakeSaturated(t *testing.T) {
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name == managedHandshakeSaturatedCheckName {
 			registered = true
-			require.True(t, slices.Contains(check.Codes, server.CodeDoctorManagedHandshakeSaturated))
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedHandshakeSaturated))
 		}
 	}
 	require.True(t, registered)
-	require.NotNil(t, diagnostic.Lookup(server.CodeDoctorManagedHandshakeSaturated))
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedHandshakeSaturated))
 }
 
 // VALIDATES: fleet-ui-5 -- managed-alarm-write reports failed alarm shard
@@ -156,19 +156,19 @@ func TestCheckManagedHandshakeSaturated(t *testing.T) {
 // PREVENTS: silent loss of durable fleet alarm history on store write failure.
 func TestCheckManagedAlarmWrite(t *testing.T) {
 	require.Empty(t, managedAlarmWriteRows(nil))
-	require.Empty(t, managedAlarmWriteRows(&server.ManagedAlarmHealth{}))
+	require.Empty(t, managedAlarmWriteRows(&managedhub.ManagedAlarmHealth{}))
 
 	failAt := time.Date(2026, 11, 27, 6, 10, 0, 0, time.UTC)
 	okAt := time.Date(2026, 11, 27, 6, 5, 0, 0, time.UTC)
 
-	firstFailRows := managedAlarmWriteRows(&server.ManagedAlarmHealth{
+	firstFailRows := managedAlarmWriteRows(&managedhub.ManagedAlarmHealth{
 		Degraded:        true,
 		WriteFailed:     true,
 		LastWriteFailAt: failAt,
 		LastWriteError:  "store read-only",
 	})
 	require.Len(t, firstFailRows, 1)
-	require.Equal(t, server.CodeDoctorManagedAlarmWriteFailed, firstFailRows[0].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedAlarmWriteFailed, firstFailRows[0].Code)
 	require.Equal(t, diagnostic.SeverityError, firstFailRows[0].Severity)
 	require.Contains(t, firstFailRows[0].Message, failAt.Format(time.RFC3339))
 	require.Contains(t, firstFailRows[0].Message, "no alarm shard write has succeeded yet")
@@ -176,7 +176,7 @@ func TestCheckManagedAlarmWrite(t *testing.T) {
 	require.Contains(t, firstFailRows[0].Fix, "ze show data check")
 	require.Contains(t, firstFailRows[0].Fix, "ze show fleet alarm")
 
-	laterFailRows := managedAlarmWriteRows(&server.ManagedAlarmHealth{
+	laterFailRows := managedAlarmWriteRows(&managedhub.ManagedAlarmHealth{
 		Degraded:        true,
 		WriteFailed:     true,
 		LastWriteOKAt:   okAt,
@@ -191,11 +191,11 @@ func TestCheckManagedAlarmWrite(t *testing.T) {
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name == managedAlarmWriteCheckName {
 			registered = true
-			require.True(t, slices.Contains(check.Codes, server.CodeDoctorManagedAlarmWriteFailed))
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedAlarmWriteFailed))
 		}
 	}
 	require.True(t, registered)
-	require.NotNil(t, diagnostic.Lookup(server.CodeDoctorManagedAlarmWriteFailed))
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedAlarmWriteFailed))
 }
 
 // VALIDATES: fleet-ui-5 -- managed-alarm-corrupt reports skipped corrupt alarm
@@ -204,15 +204,15 @@ func TestCheckManagedAlarmWrite(t *testing.T) {
 // PREVENTS: corrupt alarm shards being silently dropped on startup load.
 func TestCheckManagedAlarmCorrupt(t *testing.T) {
 	require.Empty(t, managedAlarmCorruptRows(nil))
-	require.Empty(t, managedAlarmCorruptRows(&server.ManagedAlarmHealth{}))
+	require.Empty(t, managedAlarmCorruptRows(&managedhub.ManagedAlarmHealth{}))
 
-	rows := managedAlarmCorruptRows(&server.ManagedAlarmHealth{
+	rows := managedAlarmCorruptRows(&managedhub.ManagedAlarmHealth{
 		Degraded:         true,
 		CorruptShards:    2,
 		LastCorruptError: "unsupported alarm device shard version 99",
 	})
 	require.Len(t, rows, 1)
-	require.Equal(t, server.CodeDoctorManagedAlarmCorrupt, rows[0].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedAlarmCorrupt, rows[0].Code)
 	require.Equal(t, diagnostic.SeverityWarning, rows[0].Severity)
 	require.Contains(t, rows[0].Message, "skipped 2 unreadable managed fleet alarm shard(s)")
 	require.Contains(t, rows[0].Message, "unsupported alarm device shard version 99")
@@ -223,11 +223,11 @@ func TestCheckManagedAlarmCorrupt(t *testing.T) {
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name == managedAlarmCorruptCheckName {
 			registered = true
-			require.True(t, slices.Contains(check.Codes, server.CodeDoctorManagedAlarmCorrupt))
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedAlarmCorrupt))
 		}
 	}
 	require.True(t, registered)
-	require.NotNil(t, diagnostic.Lookup(server.CodeDoctorManagedAlarmCorrupt))
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedAlarmCorrupt))
 }
 
 // VALIDATES: fleet-10 AC-12 -- managed-chain-drift reports drifted clients with
@@ -238,7 +238,7 @@ func TestCheckManagedChainDrift(t *testing.T) {
 	require.Empty(t, managedChainDriftRows(nil))
 
 	failAt := time.Date(2026, 11, 27, 9, 15, 0, 0, time.UTC)
-	rows := managedChainDriftRows([]server.ManagedChainDoctorEntry{{
+	rows := managedChainDriftRows([]managedhub.ManagedChainDoctorEntry{{
 		Client:        "edge-01",
 		Reason:        "diff: base missing; full: confirmed commit window open",
 		FailedAt:      failAt,
@@ -246,7 +246,7 @@ func TestCheckManagedChainDrift(t *testing.T) {
 		ExpectedChain: "fedcba9876543210fedcba9876543210fedcba98",
 	}})
 	require.Len(t, rows, 1)
-	require.Equal(t, server.CodeDoctorManagedChainDrift, rows[0].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedChainDrift, rows[0].Code)
 	require.Equal(t, diagnostic.SeverityWarning, rows[0].Severity)
 	require.Contains(t, rows[0].Message, "edge-01")
 	require.Contains(t, rows[0].Message, failAt.Format(time.RFC3339))
@@ -260,11 +260,11 @@ func TestCheckManagedChainDrift(t *testing.T) {
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name == managedChainDriftCheckName {
 			registered = true
-			require.True(t, slices.Contains(check.Codes, server.CodeDoctorManagedChainDrift))
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedChainDrift))
 		}
 	}
 	require.True(t, registered)
-	require.NotNil(t, diagnostic.Lookup(server.CodeDoctorManagedChainDrift))
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedChainDrift))
 }
 
 // VALIDATES: fleet-10 AC-12 -- managed-chain-unreadable reports unreadable hub
@@ -274,12 +274,12 @@ func TestCheckManagedChainDrift(t *testing.T) {
 func TestCheckManagedChainUnreadable(t *testing.T) {
 	require.Empty(t, managedChainUnreadableRows(nil))
 
-	rows := managedChainUnreadableRows([]server.ManagedChainUnreadableEntry{{
+	rows := managedChainUnreadableRows([]managedhub.ManagedChainUnreadableEntry{{
 		Client: "edge-01",
 		Err:    "decode managed chain key meta/managed/client/edge-01/chain: unexpected EOF",
 	}})
 	require.Len(t, rows, 1)
-	require.Equal(t, server.CodeDoctorManagedChainUnreadable, rows[0].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedChainUnreadable, rows[0].Code)
 	require.Equal(t, diagnostic.SeverityWarning, rows[0].Severity)
 	require.Contains(t, rows[0].Message, "edge-01")
 	require.Contains(t, rows[0].Message, "meta/managed/client/edge-01/chain")
@@ -290,11 +290,11 @@ func TestCheckManagedChainUnreadable(t *testing.T) {
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name == managedChainUnreadableCheckName {
 			registered = true
-			require.True(t, slices.Contains(check.Codes, server.CodeDoctorManagedChainUnreadable))
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedChainUnreadable))
 		}
 	}
 	require.True(t, registered)
-	require.NotNil(t, diagnostic.Lookup(server.CodeDoctorManagedChainUnreadable))
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedChainUnreadable))
 }
 
 // VALIDATES: fleet-3 AC-13 -- managed-audit-write reports failed hub fleet
@@ -303,11 +303,11 @@ func TestCheckManagedChainUnreadable(t *testing.T) {
 // PREVENTS: silent hub audit write failures hidden from ze doctor.
 func TestCheckManagedAuditWrite(t *testing.T) {
 	require.Empty(t, managedAuditWriteRows(nil))
-	require.Empty(t, managedAuditWriteRows(&server.ManagedAuditHealth{WriteFailed: false}))
+	require.Empty(t, managedAuditWriteRows(&managedhub.ManagedAuditHealth{WriteFailed: false}))
 
 	failAt := time.Date(2026, 11, 28, 1, 20, 0, 0, time.UTC)
 	okAt := time.Date(2026, 11, 28, 1, 10, 0, 0, time.UTC)
-	rows := managedAuditWriteRows(&server.ManagedAuditHealth{
+	rows := managedAuditWriteRows(&managedhub.ManagedAuditHealth{
 		WriteFailed:     true,
 		WriteFailCount:  4,
 		LastWriteFailAt: failAt,
@@ -315,7 +315,7 @@ func TestCheckManagedAuditWrite(t *testing.T) {
 		LastWriteError:  "no space left on device",
 	})
 	require.Len(t, rows, 1)
-	require.Equal(t, server.CodeDoctorManagedAuditWriteFailed, rows[0].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedAuditWriteFailed, rows[0].Code)
 	require.Equal(t, diagnostic.SeverityError, rows[0].Severity)
 	require.Contains(t, rows[0].Message, "4 failure(s)")
 	require.Contains(t, rows[0].Message, failAt.Format(time.RFC3339))
@@ -327,11 +327,11 @@ func TestCheckManagedAuditWrite(t *testing.T) {
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name == managedAuditWriteCheckName {
 			registered = true
-			require.True(t, slices.Contains(check.Codes, server.CodeDoctorManagedAuditWriteFailed))
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedAuditWriteFailed))
 		}
 	}
 	require.True(t, registered)
-	require.NotNil(t, diagnostic.Lookup(server.CodeDoctorManagedAuditWriteFailed))
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedAuditWriteFailed))
 }
 
 // VALIDATES: fleet-3 AC-14, AC-17 -- managed-audit-dropped reports both hub
@@ -340,11 +340,11 @@ func TestCheckManagedAuditWrite(t *testing.T) {
 // PREVENTS: silent audit event loss under overload or device receipt overflow.
 func TestCheckManagedAuditDropped(t *testing.T) {
 	require.Empty(t, managedAuditDroppedRows(nil))
-	require.Empty(t, managedAuditDroppedRows(&server.ManagedAuditHealth{}))
+	require.Empty(t, managedAuditDroppedRows(&managedhub.ManagedAuditHealth{}))
 
 	dropAt := time.Date(2026, 11, 28, 2, 0, 0, 0, time.UTC)
 	gapAt := time.Date(2026, 11, 28, 2, 5, 0, 0, time.UTC)
-	rows := managedAuditDroppedRows(&server.ManagedAuditHealth{
+	rows := managedAuditDroppedRows(&managedhub.ManagedAuditHealth{
 		QueueDropped:         7,
 		LastDropAt:           dropAt,
 		ReceiptGaps:          2,
@@ -352,13 +352,13 @@ func TestCheckManagedAuditDropped(t *testing.T) {
 		LastReceiptGapDevice: "edge-01",
 	})
 	require.Len(t, rows, 2)
-	require.Equal(t, server.CodeDoctorManagedAuditDropped, rows[0].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedAuditDropped, rows[0].Code)
 	require.Equal(t, diagnostic.SeverityWarning, rows[0].Severity)
 	require.Contains(t, rows[0].Message, "7 event(s)")
 	require.Contains(t, rows[0].Message, dropAt.Format(time.RFC3339))
 	require.Contains(t, rows[0].Fix, "ze show data check")
 
-	require.Equal(t, server.CodeDoctorManagedAuditDropped, rows[1].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedAuditDropped, rows[1].Code)
 	require.Equal(t, diagnostic.SeverityWarning, rows[1].Severity)
 	require.Contains(t, rows[1].Message, "2 device receipt outbox overflow gap(s)")
 	require.Contains(t, rows[1].Message, "edge-01")
@@ -369,11 +369,11 @@ func TestCheckManagedAuditDropped(t *testing.T) {
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name == managedAuditDroppedCheckName {
 			registered = true
-			require.True(t, slices.Contains(check.Codes, server.CodeDoctorManagedAuditDropped))
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedAuditDropped))
 		}
 	}
 	require.True(t, registered)
-	require.NotNil(t, diagnostic.Lookup(server.CodeDoctorManagedAuditDropped))
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedAuditDropped))
 }
 
 // VALIDATES: fleet-3 AC-17 -- managed-audit-corrupt reports unreadable
@@ -382,17 +382,17 @@ func TestCheckManagedAuditDropped(t *testing.T) {
 // PREVENTS: corrupt audit manifest or page keys being silently ignored.
 func TestCheckManagedAuditCorrupt(t *testing.T) {
 	require.Empty(t, managedAuditCorruptRows(nil))
-	require.Empty(t, managedAuditCorruptRows(&server.ManagedAuditHealth{Unreadable: false}))
+	require.Empty(t, managedAuditCorruptRows(&managedhub.ManagedAuditHealth{Unreadable: false}))
 
 	at := time.Date(2026, 11, 28, 3, 0, 0, 0, time.UTC)
-	rows := managedAuditCorruptRows(&server.ManagedAuditHealth{
+	rows := managedAuditCorruptRows(&managedhub.ManagedAuditHealth{
 		Unreadable:          true,
 		UnreadableCount:     2,
 		LastUnreadableAt:    at,
 		LastUnreadableError: "decode fleet audit page: invalid character",
 	})
 	require.Len(t, rows, 1)
-	require.Equal(t, server.CodeDoctorManagedAuditCorrupt, rows[0].Code)
+	require.Equal(t, managedhub.CodeDoctorManagedAuditCorrupt, rows[0].Code)
 	require.Equal(t, diagnostic.SeverityWarning, rows[0].Severity)
 	require.Contains(t, rows[0].Message, "2 unreadable")
 	require.Contains(t, rows[0].Message, at.Format(time.RFC3339))
@@ -403,9 +403,9 @@ func TestCheckManagedAuditCorrupt(t *testing.T) {
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name == managedAuditCorruptCheckName {
 			registered = true
-			require.True(t, slices.Contains(check.Codes, server.CodeDoctorManagedAuditCorrupt))
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedAuditCorrupt))
 		}
 	}
 	require.True(t, registered)
-	require.NotNil(t, diagnostic.Lookup(server.CodeDoctorManagedAuditCorrupt))
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedAuditCorrupt))
 }

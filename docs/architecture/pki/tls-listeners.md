@@ -57,7 +57,7 @@ can serve independently of this CA. Startup and reload share
 the managed listener.
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- managedCertificate -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- managedCertificate -->
 
 The self-signed branch alone needs the `database/` store, because that is where
 the generated pair is persisted. The looking glass therefore applies its
@@ -445,5 +445,5 @@ certificate fault is reported twice.
 <!-- source: cmd/ze/hub/register_lg_doctor.go -- checkLGListeners, the lg-listener-protocol registration -->
 <!-- source: internal/core/dnsserver/certcheck.go -- the file-based equivalent -->
 
-<!-- source: internal/component/plugin/server/managed_serve.go -- managedCertificate -->
-<!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners, getCertificate -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- managedCertificate -->
+<!-- source: internal/component/managed/hub/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners, getCertificate -->

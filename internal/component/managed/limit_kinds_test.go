@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -140,7 +141,7 @@ func TestFleetValueKindChecksMatchHandlers(t *testing.T) {
 		{checkSampleTime, []string{"2026-11-24T00:00:00Z", "2026-11-24T00:00:00.5+00:00"}, []string{"not-a-time", "2026-11-24T02:00:00+02:00"}},
 		{checkFleetAuditTime, []string{"2026-11-28T00:00:00Z", "2026-11-28T02:00:00+02:00"}, []string{"yesterday", "2026-11-28"}},
 		{checkAuditType, []string{"config.fetch", "x.y-z"}, []string{"config", "Config.Fetch", ".fetch"}},
-		{checkAlarmKind, []string{pluginserver.AlarmKindDeviceOffline}, []string{"bogus"}},
+		{checkAlarmKind, []string{managedhub.AlarmKindDeviceOffline}, []string{"bogus"}},
 		{checkAlarmSeverity, []string{"critical", "warning", "informational"}, []string{"CRITICAL", "bogus"}},
 		{checkSampleFigure, []string{"cpu-used"}, []string{"bogus-metric", "5"}},
 		{checkFleetLabel, []string{"site=lon", "a=b=c"}, []string{"missing-equals", "=west", "site="}},

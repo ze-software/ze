@@ -11,7 +11,7 @@ import (
 	"unicode"
 
 	"github.com/ze-software/ze/internal/component/command"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -61,13 +61,13 @@ func init() {
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: valueKindAuditType, Check: checkAuditType,
-		Noun: "fleet audit event type", Plural: "fleet audit event types", Example: pluginserver.FleetAuditConfigFetch,
+		Noun: "fleet audit event type", Plural: "fleet audit event types", Example: managedhub.FleetAuditConfigFetch,
 		Form: "A fleet audit event type is two or more dot-separated lowercase kebab-case words, such as " +
-			pluginserver.FleetAuditConfigFetch,
+			managedhub.FleetAuditConfigFetch,
 	})
 	command.RegisterValueKind(command.ValueKind{
 		Name: valueKindAlarmKind, Check: checkAlarmKind,
-		Noun: "alarm kind", Plural: "alarm kinds", Example: pluginserver.AlarmKindDeviceOffline,
+		Noun: "alarm kind", Plural: "alarm kinds", Example: managedhub.AlarmKindDeviceOffline,
 		Enumerate: alarmKindNames,
 	})
 	command.RegisterValueKind(command.ValueKind{
@@ -128,11 +128,11 @@ func checkFleetAuditTime(value string) (string, command.ValueVerdict, string) {
 	return ts.UTC().Format(time.RFC3339Nano), command.ValueAccepted, ""
 }
 
-// checkAuditType accepts what pluginserver.ValidFleetAuditEventType accepts.
+// checkAuditType accepts what managedhub.ValidFleetAuditEventType accepts.
 // The audit log records any well-formed type, so the kind is judged by form
 // and enumerates nothing.
 func checkAuditType(value string) (string, command.ValueVerdict, string) {
-	if !pluginserver.ValidFleetAuditEventType(value) {
+	if !managedhub.ValidFleetAuditEventType(value) {
 		return "", command.ValueMalformed, ""
 	}
 	return value, command.ValueAccepted, ""
@@ -140,7 +140,7 @@ func checkAuditType(value string) (string, command.ValueVerdict, string) {
 
 // checkAlarmKind accepts a kind the hub's alarm kind registry holds.
 func checkAlarmKind(value string) (string, command.ValueVerdict, string) {
-	if _, registered := pluginserver.LookupAlarmKind(value); !registered {
+	if _, registered := managedhub.LookupAlarmKind(value); !registered {
 		return "", command.ValueUnknown, ""
 	}
 	return value, command.ValueAccepted, ""
@@ -148,7 +148,7 @@ func checkAlarmKind(value string) (string, command.ValueVerdict, string) {
 
 // alarmKindNames enumerates the alarm kind registry checkAlarmKind reads.
 func alarmKindNames() []string {
-	kinds := pluginserver.RegisteredAlarmKinds()
+	kinds := managedhub.RegisteredAlarmKinds()
 	names := make([]string, 0, len(kinds))
 	for i := range kinds {
 		names = append(names, kinds[i].Name)
@@ -156,9 +156,9 @@ func alarmKindNames() []string {
 	return names
 }
 
-// checkAlarmSeverity accepts what pluginserver.ParseAlarmSeverity accepts.
+// checkAlarmSeverity accepts what managedhub.ParseAlarmSeverity accepts.
 func checkAlarmSeverity(value string) (string, command.ValueVerdict, string) {
-	if _, err := pluginserver.ParseAlarmSeverity(value); err != nil {
+	if _, err := managedhub.ParseAlarmSeverity(value); err != nil {
 		return "", command.ValueUnknown, ""
 	}
 	return value, command.ValueAccepted, ""
@@ -167,9 +167,9 @@ func checkAlarmSeverity(value string) (string, command.ValueVerdict, string) {
 // alarmSeverityNames enumerates the severities ParseAlarmSeverity accepts.
 func alarmSeverityNames() []string {
 	return []string{
-		pluginserver.AlarmSeverityCritical.String(),
-		pluginserver.AlarmSeverityWarning.String(),
-		pluginserver.AlarmSeverityInformational.String(),
+		managedhub.AlarmSeverityCritical.String(),
+		managedhub.AlarmSeverityWarning.String(),
+		managedhub.AlarmSeverityInformational.String(),
 	}
 }
 

@@ -939,7 +939,7 @@ the line to the daemon that owns the store as adopt does; with the store free
 it refuses with `ze start` as the fix, because the audit action is recorded
 only by the running hub's dispatcher.
 <!-- source: internal/component/managed/cmd_divergence.go -- handleDivergenceRevert, revertLocal, revertThroughDaemon, revertDaemonRefusal, revertHeld -->
-<!-- source: internal/component/plugin/server/managed_held.go -- RevertDecision, WriteHeldRecordWithGuard -->
+<!-- source: internal/component/managed/hub/managed_held.go -- RevertDecision, WriteHeldRecordWithGuard -->
 <!-- source: internal/component/managed/register.go -- ze-managed:fleet-divergence-revert registration -->
 
 #### Local commands already served by the daemon under the same path
@@ -3208,10 +3208,10 @@ most 1024 commits can be open. `request commit list` names them, and `end` or
 `rollback` frees one. `CommitManager` keys open commits by
 `commitKey{instance, name}` (`StartInInstance`, `GetInInstance`,
 `RollbackInInstance`, `ListInInstance`, `Transaction.NetworkInstance`,
-`OpenCommit.NetworkInstance`), and `cmd/commit` threads `ctx.Instance` into
+`OpenCommit.NetworkInstance`), and `internal/component/bgp/plugins/cmd/commit` threads `ctx.Instance` into
 each action so identically named commits in different network instances stay
 isolated while `send bgp` remains immediate. On-demand tracked announcements in
-`cmd/announce` are likewise scoped by `tagEntry.NetworkInstance`
+`internal/component/bgp/plugins/cmd/announce` are likewise scoped by `tagEntry.NetworkInstance`
 (`AnnounceInInstance` and instance-scoped withdrawals and listings) so
 overlapping peer selectors across VRFs do not collide.
 <!-- source: internal/component/bgp/transaction/announcement.go -- holdBudget, chargeLocked, heldRoutesMax, heldTextOctetsMax, openCommitsMax -->
@@ -7033,9 +7033,9 @@ forked plugin's `PluginConn`.
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- registerHistoryCommands, handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- registerAlarmCommands, handleFleetAlarm, handleFleetAlarmHistory -->
-<!-- source: internal/component/plugin/server/managed_history.go -- ManagedHistoryLatest, ManagedHistorySeries, ManagedHistoryStorage, ReduceLatestRows, RankLatestRows -->
-<!-- source: internal/component/plugin/server/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
-<!-- source: internal/component/plugin/server/fleet_sample_sources.go -- FleetSampleSourcePrefix, FleetSampleCollector -->
+<!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryLatest, ManagedHistorySeries, ManagedHistoryStorage, ReduceLatestRows, RankLatestRows -->
+<!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
+<!-- source: internal/component/managed/hub/fleet_sample_sources.go -- FleetSampleSourcePrefix, FleetSampleCollector -->
 
 RPCs for hub-client managed configuration and device reporting. These operate
 over MuxConn after auth, separate from the plugin 5-stage protocol.
@@ -7056,8 +7056,8 @@ Version hash is truncated SHA-256 (16 hex characters) of config bytes.
 <!-- source: pkg/fleet/envelope.go -- RPC payload types -->
 <!-- source: pkg/fleet/report.go -- InventoryReport, HealthReport, ReportBodyMax -->
 <!-- source: pkg/fleet/sample.go -- SampleReport, SampleReportBodyMax, SourceSnapshot -->
-<!-- source: internal/component/plugin/server/managed.go -- hub-side handlers -->
-<!-- source: internal/component/plugin/server/fleet_report.go -- handleReport, ManagedFleetHealth -->
+<!-- source: internal/component/managed/hub/managed.go -- hub-side handlers -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport, ManagedFleetHealth -->
 <!-- source: internal/component/managed/client.go -- client-side handlers -->
 <!-- source: internal/component/managed/report.go -- startSessionReporter -->
 <!-- source: internal/component/managed/sample.go -- sessionSampler -->

@@ -15,8 +15,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -326,7 +326,7 @@ func heldHubStore(t *testing.T, name, hubConfig, deviceConfig string) storage.St
 	store, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { store.Close() }) //nolint:errcheck // test cleanup
-	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey(name), []byte(hubConfig), 0o600))
+	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(name), []byte(hubConfig), 0o600))
 	record, err := json.Marshal(map[string]any{
 		"version":     fleet.VersionHash([]byte(deviceConfig)),
 		"config":      []byte(deviceConfig),
@@ -334,7 +334,7 @@ func heldHubStore(t *testing.T, name, hubConfig, deviceConfig string) storage.St
 		"received-at": time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC),
 	})
 	require.NoError(t, err)
-	require.NoError(t, store.WriteKey(pluginserver.HeldRecordKey(name), record))
+	require.NoError(t, store.WriteKey(managedhub.HeldRecordKey(name), record))
 	return store
 }
 
@@ -372,7 +372,7 @@ func TestHubDivergedCheckDeclared(t *testing.T) {
 	assert.Contains(t, diags[0].Fix, "update fleet divergence name edge-01 adopt version "+device)
 	assert.Contains(t, diags[0].Fix, "request fleet divergence name edge-01 revert version "+device+" hub-version "+hub)
 
-	require.NoError(t, store.RemoveKey(pluginserver.HeldRecordKey("edge-01")))
+	require.NoError(t, store.RemoveKey(managedhub.HeldRecordKey("edge-01")))
 	assert.Empty(t, hubDivergedDoctorCheck.Check(diagnostic.DoctorCheckContext{Store: store, Tree: hubServingTree(t, "edge-01")}),
 		"a hub whose record was removed reports nothing for the client")
 }
@@ -405,7 +405,7 @@ func TestHubDivergedCheckOrphan(t *testing.T) {
 	})
 	t.Run("record that does not decode", func(t *testing.T) {
 		store := heldHubStore(t, "edge-01", "system { host hub-served; }\n", "system { host device-edited; }\n")
-		require.NoError(t, store.WriteKey(pluginserver.HeldRecordKey("edge-01"), []byte("{not json")))
+		require.NoError(t, store.WriteKey(managedhub.HeldRecordKey("edge-01"), []byte("{not json")))
 
 		diags := hubDivergedDoctorCheck.Check(diagnostic.DoctorCheckContext{Store: store, Tree: hubServingTree(t, "edge-01")})
 
@@ -471,7 +471,7 @@ func TestDoctorReportsChainUnreadableAndDrift(t *testing.T) {
 
 		diags := managedChainDoctorCheck.Check(diagnostic.DoctorCheckContext{Store: store})
 		require.Len(t, diags, 1)
-		assert.Equal(t, pluginserver.CodeDoctorManagedChainUnreadable, diags[0].Code)
+		assert.Equal(t, managedhub.CodeDoctorManagedChainUnreadable, diags[0].Code)
 		assert.Contains(t, managedChainDoctorCheck.Codes, diags[0].Code)
 		assert.Equal(t, diagnostic.DoctorPhasePostConfig, managedChainDoctorCheck.Phase)
 		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
@@ -515,7 +515,7 @@ func TestDoctorReportsChainUnreadableAndDrift(t *testing.T) {
 		}
 		diags := managedChainDriftDoctorCheck.Check(diagnostic.DoctorCheckContext{})
 		require.Len(t, diags, 1)
-		assert.Equal(t, pluginserver.CodeDoctorManagedChainDrift, diags[0].Code)
+		assert.Equal(t, managedhub.CodeDoctorManagedChainDrift, diags[0].Code)
 		assert.Contains(t, managedChainDriftDoctorCheck.Codes, diags[0].Code)
 		assert.Equal(t, diagnostic.DoctorPhaseRuntime, managedChainDriftDoctorCheck.Phase)
 		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
@@ -535,7 +535,7 @@ func TestDoctorReportsChainUnreadableAndDrift(t *testing.T) {
 	})
 
 	t.Run("managed-client-chain-drift reports runtime write failure without duplicating on-disk read error", func(t *testing.T) {
-		assert.Contains(t, managedChainDriftDoctorCheck.Codes, pluginserver.CodeDoctorManagedChainUnreadable)
+		assert.Contains(t, managedChainDriftDoctorCheck.Codes, managedhub.CodeDoctorManagedChainUnreadable)
 		var state ClientState
 		installFleetTarget(t, &FleetTarget{
 			StartClient: func(func() error) (bool, error) { return false, nil },
@@ -557,7 +557,7 @@ func TestDoctorReportsChainUnreadableAndDrift(t *testing.T) {
 		}
 		diags := managedChainDriftDoctorCheck.Check(diagnostic.DoctorCheckContext{})
 		require.Len(t, diags, 1)
-		assert.Equal(t, pluginserver.CodeDoctorManagedChainUnreadable, diags[0].Code)
+		assert.Equal(t, managedhub.CodeDoctorManagedChainUnreadable, diags[0].Code)
 		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
 		assert.Equal(t, fixCheckStore, diags[0].Fix)
 		assert.Contains(t, diags[0].Message, zefs.KeyManagedChainState.Pattern)
@@ -568,8 +568,8 @@ func TestDoctorReportsChainUnreadableAndDrift(t *testing.T) {
 		state.Chain.DriftError = "commit config: confirm window open"
 		diags = managedChainDriftDoctorCheck.Check(diagnostic.DoctorCheckContext{})
 		require.Len(t, diags, 2)
-		assert.Equal(t, pluginserver.CodeDoctorManagedChainDrift, diags[0].Code)
-		assert.Equal(t, pluginserver.CodeDoctorManagedChainUnreadable, diags[1].Code)
+		assert.Equal(t, managedhub.CodeDoctorManagedChainDrift, diags[0].Code)
+		assert.Equal(t, managedhub.CodeDoctorManagedChainUnreadable, diags[1].Code)
 
 		// On-disk read/decode error alone (WriteError empty) is owned by post-config
 		// managed-chain and must not be duplicated by the runtime check.

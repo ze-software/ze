@@ -261,7 +261,7 @@ Run `show doctor` to inspect audit health:
 
 <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit, fleetAuditRow -->
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container audit -->
-<!-- source: internal/component/plugin/server/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditQuery -->
+<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditQuery -->
 <!-- source: internal/component/managed/audit_receipts.go -- executeManagedModeChange, drainAuditReceipts -->
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedAuditWrite, checkManagedAuditDropped, checkManagedAuditCorrupt -->
 <!-- source: internal/component/managed/doctor.go -- managedAuditReceiptsDoctorCheck, checkManagedAuditReceipts -->

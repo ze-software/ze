@@ -32,7 +32,7 @@ const (
 	// fleetHealthProducerName is the producer identifier registered in pkg/fleet.
 	fleetHealthProducerName = "health"
 	// unknownMethodPrefix matches the hub's refusal of an unregistered RPC verb
-	// (internal/component/plugin/server/managed_serve.go).
+	// (internal/component/managed/hub/managed_serve.go).
 	unknownMethodPrefix = "unknown method: "
 	// reportFailedFix names the operator action when a fleet report fails.
 	reportFailedFix = "ze show doctor; verify hub connectivity and hub version"

@@ -22,8 +22,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/network"
@@ -183,7 +183,7 @@ type ClientConfig struct {
 // included: the context deadline is also the write deadline
 // (pkg/plugin/rpc writeFrame). The upload runs on the notification loop, which
 // answers no config-changed while it runs, so it MUST end before the hub gives
-// up on a config-changed it sent meanwhile (pluginserver.ManagedPushTimeout)
+// up on a config-changed it sent meanwhile (managedhub.ManagedPushTimeout)
 // and closes the connection. Every bound of a loop round-trip stays below that
 // push bound except the fetch's (configFetchTimeout), which a large answer
 // needs.
@@ -195,7 +195,7 @@ const heldUploadTimeout = 5 * time.Second
 // connection and its pings alive but never answers an ack would hold the
 // notification loop for ever. The loop sends the ack of a hold after its
 // upload, so the two bounds together MUST stay below the hub's push bound
-// (pluginserver.ManagedPushTimeout), for the reason heldUploadTimeout gives.
+// (managedhub.ManagedPushTimeout), for the reason heldUploadTimeout gives.
 // The fetch before them is the one exception (configFetchTimeout).
 const configAckTimeout = 3 * time.Second
 
@@ -204,7 +204,7 @@ const configAckTimeout = 3 * time.Second
 // notification loop, on the fetch made again over a local commit, and at
 // first boot. Without it a hub that keeps the connection open but never
 // answers a fetch would hold the device there for ever. It is the one loop
-// bound NOT below the hub's push bound (pluginserver.ManagedPushTimeout, 10
+// bound NOT below the hub's push bound (managedhub.ManagedPushTimeout, 10
 // seconds), by design: the answer can carry a configuration of up to
 // rpc.MaxMessageSize (16 MiB), and 30 seconds carry that on a link of about
 // 4.5 Mbit/s, where any bound below the push bound would cut every large
@@ -947,7 +947,7 @@ func fetchFullReplayFallback(ctx context.Context, mc *rpc.MuxConn, cfg *ClientCo
 // that holds, because the hub's operator decided that it drops the
 // configuration it runs: the answer's discard-version names exactly the active
 // hash, so the decision was taken on this configuration and on the hub
-// configuration the answer carries (pluginserver.RevertDecision). It commits as
+// configuration the answer carries (managedhub.RevertDecision). It commits as
 // a push does (applyFullFetched): the stage refuses, under the config's lock,
 // when the configuration active then is no longer the one the hash was read
 // from (activeCheck). A local commit that landed during the fetch is a newer
@@ -1183,7 +1183,7 @@ func uploadHeld(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, access 
 	})
 	if err == nil {
 		if _, decErr := fleet.DecodeManagedReply(rawReply); decErr != nil {
-			logger().Warn("could not decode hub config-held reply", "code", pluginserver.CodeDoctorManagedChainDrift, "name", cfg.Name, "fix", chainDriftFix, "error", decErr)
+			logger().Warn("could not decode hub config-held reply", "code", managedhub.CodeDoctorManagedChainDrift, "name", cfg.Name, "fix", chainDriftFix, "error", decErr)
 		}
 		logger().Info("this device holds, and sent its hub a copy of the configuration it runs",
 			"name", cfg.Name, "version", held.version.Hash(), "size", len(held.content))
@@ -1456,7 +1456,7 @@ func handleConfigChangedRequestWithDrift(ctx context.Context, mc *rpc.MuxConn, r
 	var n fleet.ConfigChanged
 	// refuse-by-default: guards handleHubRequestWithDrift -- malformed notification is rejected over RPC and logged; keep the session open.
 	if err := json.Unmarshal(req.Params, &n); err != nil {
-		logger().Warn("bad config-changed payload", "code", pluginserver.CodeDoctorManagedChainDrift, "fix", chainDriftFix, "error", err)
+		logger().Warn("bad config-changed payload", "code", managedhub.CodeDoctorManagedChainDrift, "fix", chainDriftFix, "error", err)
 		_ = mc.SendError(ctx, req.ID, "bad payload")
 		return nil
 	}

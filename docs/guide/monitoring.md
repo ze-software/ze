@@ -463,7 +463,8 @@ at zero from the moment the component has a metrics registry.
 <!-- source: internal/component/plugin/process/panic_guard.go -- runnerPanics -->
 | `plugin` | `engine-op` | One request a plugin sent the engine: it is answered with an error and is not applied; the plugin keeps its connection and its other requests are served |
 | `plugin` | `managed-client` | One managed client's connection: it closes and the client's name is released; the client connects again on its own schedule, and every other client keeps its connection |
-<!-- source: internal/component/plugin/server/panic_guard.go -- engineOpPanics, managedPanics -->
+<!-- source: internal/component/plugin/server/panic_guard.go -- engineOpPanics -->
+<!-- source: internal/component/managed/hub/panic_guard.go -- managedPanics -->
 | `bfd` | `receive` | One received BFD packet, dropped: the socket reader reads the next one, and no session changes state |
 <!-- source: internal/component/bfd/transport/panic_guard.go -- receiveGuard -->
 | `bfd` | `express` | The BFD session the loop was serving, when it was serving one: it goes Down with diagnostic 0 (No Diagnostic) and comes back Up through the three-way handshake; every other session on the loop keeps running |
@@ -925,7 +926,7 @@ persistence metrics:
 | `ze_managed_config_held_total` | counter | `result` | Held config uploads recorded on the hub |
 | `ze_managed_chain_mismatches_total` | counter | | Managed configuration SHA-1 hash chain mismatches observed by the hub on client messages and replies |
 | `ze_managed_chain_resyncs_total` | counter | `method`, `result` | Hub hash chain resync outcomes (`method`: `diff`, `full`, `reanchor`, `result`: `ok`, `failed`) |
-<!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer -->
 
 A managed client exports its local hash-chain counters on its own Prometheus endpoint:
 

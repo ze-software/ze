@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -42,7 +42,7 @@ func findChainDriftWarning() (report.Issue, bool) {
 	warnings := report.Warnings()
 	for i := range warnings {
 		w := &warnings[i]
-		if w.Source == doctorComponent && w.Code == pluginserver.CodeDoctorManagedChainDrift && w.Subject == chainWarningSubject {
+		if w.Source == doctorComponent && w.Code == managedhub.CodeDoctorManagedChainDrift && w.Subject == chainWarningSubject {
 			return *w, true
 		}
 	}

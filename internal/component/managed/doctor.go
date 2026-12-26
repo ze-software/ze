@@ -2,7 +2,7 @@
 // Related: client.go -- the managed client whose hub dependency this check guards
 // Related: register.go -- registers this check via diagnostic.RegisterDoctorCheck
 // Related: baseline.go -- ManagedFlag, ActiveVersion, BaselineVersion and Diverged, the one reader of each fact the checks judge
-// Related: ../plugin/server/managed_held.go -- HeldClients and ReadHeldRecord, the hub's copies the hub-side check reports
+// Related: hub/managed_held.go -- HeldClients and ReadHeldRecord, the hub's copies the hub-side check reports
 
 // The managed component owns the bus/hub/client dependency (a node's outbound
 // connection to a management hub), so it owns this doctor check
@@ -24,8 +24,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/network"
@@ -145,7 +145,7 @@ func diagnoseHubSessionState(state *ClientState, now time.Time) []diagnostic.Dia
 
 // hubDivergedDoctorCheck reports, on a hub, each managed client whose
 // configuration the hub keeps a copy of because the client holds
-// (pluginserver.HeldRecord). Registered from register.go. It reads the store
+// (managedhub.HeldRecord). Registered from register.go. It reads the store
 // records and the serving blocks of the configuration tree, which answer the
 // same in the operator's process and in the daemon's, so it is a post-config
 // check: a record outlives a hub restart, and it is reported with the hub
@@ -186,14 +186,14 @@ func checkHubClientsDiverged(ctx diagnostic.DoctorCheckContext) []diagnostic.Dia
 	if err != nil {
 		return nil // Config validation reports a hub block it cannot read.
 	}
-	clients, err := pluginserver.HeldClients(ctx.Store)
+	clients, err := managedhub.HeldClients(ctx.Store)
 	if err != nil {
 		return []diagnostic.Diagnostic{diagnoseHeldUnread("the list of client configurations this hub keeps a copy of", err)}
 	}
 	declared := servedClientNames(hubCfg)
 	var diags []diagnostic.Diagnostic
 	for _, name := range clients {
-		record, held, err := pluginserver.ReadHeldRecord(ctx.Store, name)
+		record, held, err := managedhub.ReadHeldRecord(ctx.Store, name)
 		if err != nil {
 			diags = append(diags, diagnoseHeldUnread("the copy of the configuration client "+name+" holds", err))
 			continue
@@ -229,7 +229,7 @@ func servedClientNames(hubCfg plugin.HubConfig) map[string]bool {
 // the hub hash a revert names. The hash is empty when the hub serves no
 // configuration or it could not be read.
 func hubVersionOf(store storage.Storage, name string) (phrase, version string) {
-	data, err := store.ReadFile(pluginserver.ClientConfigKey(name))
+	data, err := store.ReadFile(managedhub.ClientConfigKey(name))
 	if err == nil {
 		version = fleet.VersionHash(data)
 		return "this hub serves it version " + version, version
@@ -253,7 +253,7 @@ func heldTimePhrase(at time.Time) string {
 // holds, and the hub's operator resolves it with the three hub commands over
 // the record's version and hubVersion, the hash of what the hub serves it
 // (empty when it serves none). hub words that configuration.
-func diagnoseHeldClient(name string, record pluginserver.HeldRecord, hub, hubVersion string) diagnostic.Diagnostic {
+func diagnoseHeldClient(name string, record managedhub.HeldRecord, hub, hubVersion string) diagnostic.Diagnostic {
 	help := divergenceShowCommand(name) + " lists what differs; adopt makes the client's configuration the hub's, revert makes the client take the hub's"
 	if unchecked := record.UncheckedPlugins(); len(unchecked) > 0 {
 		help = "the copy holds sections of external plugins this hub did not start (" + strings.Join(unchecked, ", ") +
@@ -274,7 +274,7 @@ func diagnoseHeldClient(name string, record pluginserver.HeldRecord, hub, hubVer
 // declares. The client cannot connect, so neither a fetch nor an ack ends the
 // hold, and adopt and revert refuse an undeclared client. The record stays:
 // it is the only copy of what the client runs.
-func diagnoseHeldOrphan(name string, record pluginserver.HeldRecord) diagnostic.Diagnostic {
+func diagnoseHeldOrphan(name string, record managedhub.HeldRecord) diagnostic.Diagnostic {
 	return diagnostic.Diagnostic{
 		Code:     CodeDoctorManagedClientDiverged,
 		Severity: diagnostic.SeverityWarning,
@@ -282,7 +282,7 @@ func diagnoseHeldOrphan(name string, record pluginserver.HeldRecord) diagnostic.
 			"), and no bus hub server block declares " + name + ", so the copy is orphaned: the client cannot connect and the hold cannot be resolved",
 		Help: "declaring the client again lets it connect, and the hold is then resolved from this hub; the copy is the only one this hub keeps of what the client runs",
 		Fix: "declare client " + name + " again in a bus hub server block, or remove the copy with the hub stopped: ze data rm " +
-			pluginserver.HeldRecordKey(name),
+			managedhub.HeldRecordKey(name),
 	}
 }
 
@@ -581,7 +581,7 @@ var managedChainDoctorCheck = diagnostic.DoctorCheck{
 	Component:    doctorComponent,
 	Dependencies: []string{doctorNeedsConfigTree},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
-	Codes:        []string{pluginserver.CodeDoctorManagedChainUnreadable},
+	Codes:        []string{managedhub.CodeDoctorManagedChainUnreadable},
 	Check:        checkManagedChain,
 }
 
@@ -598,8 +598,8 @@ var managedChainDriftDoctorCheck = diagnostic.DoctorCheck{
 	Dependencies: []string{"fleet-client"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes: []string{
-		pluginserver.CodeDoctorManagedChainDrift,
-		pluginserver.CodeDoctorManagedChainUnreadable,
+		managedhub.CodeDoctorManagedChainDrift,
+		managedhub.CodeDoctorManagedChainUnreadable,
 	},
 	Check: checkManagedChainDrift,
 }
@@ -623,7 +623,7 @@ func checkManagedChain(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 		return nil
 	}
 	return []diagnostic.Diagnostic{{
-		Code:     pluginserver.CodeDoctorManagedChainUnreadable,
+		Code:     managedhub.CodeDoctorManagedChainUnreadable,
 		Severity: diagnostic.SeverityWarning,
 		Message:  "the stored managed configuration hash chain (" + zefs.KeyManagedChainState.Pattern + ") could not be read or decoded: " + err.Error(),
 		Help:     "Ze does not treat an unreadable chain key as absent; the next successful full configuration replay from the hub overwrites and heals it",
@@ -658,7 +658,7 @@ func diagnoseManagedChainDrift(state *ClientState) []diagnostic.Diagnostic {
 			msg += ": " + state.Chain.DriftError
 		}
 		diags = append(diags, diagnostic.Diagnostic{
-			Code:     pluginserver.CodeDoctorManagedChainDrift,
+			Code:     managedhub.CodeDoctorManagedChainDrift,
 			Severity: diagnostic.SeverityWarning,
 			Message:  msg,
 			Help:     "the client keeps running its last committed configuration until the hub configuration or local fault is fixed and a later resync or reconnect succeeds",
@@ -667,7 +667,7 @@ func diagnoseManagedChainDrift(state *ClientState) []diagnostic.Diagnostic {
 	}
 	if state.Chain.WriteError != "" {
 		diags = append(diags, diagnostic.Diagnostic{
-			Code:     pluginserver.CodeDoctorManagedChainUnreadable,
+			Code:     managedhub.CodeDoctorManagedChainUnreadable,
 			Severity: diagnostic.SeverityWarning,
 			Message:  "the managed configuration hash chain (" + zefs.KeyManagedChainState.Pattern + ") could not be written to the store: " + state.Chain.WriteError,
 			Help:     "the running client holds the latest chain head in memory, and the next successful chain update retries writing the store key",

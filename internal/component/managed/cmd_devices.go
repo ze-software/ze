@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -62,22 +63,22 @@ func deviceTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
-func deviceConfigState(device *pluginserver.ManagedDevice) string {
+func deviceConfigState(device *managedhub.ManagedDevice) string {
 	switch {
 	case device.Diverged:
 		return colDiverged
 	case device.LastFetch.IsZero():
 		return "never-fetched"
-	case device.AckResult == pluginserver.ManagedAckRefused:
+	case device.AckResult == managedhub.ManagedAckRefused:
 		return "rejected"
-	case device.AckResult == pluginserver.ManagedAckApplied && device.HubVersion != "" && device.AckVersion == device.HubVersion:
+	case device.AckResult == managedhub.ManagedAckApplied && device.HubVersion != "" && device.AckVersion == device.HubVersion:
 		return "in-sync"
 	default:
 		return "pending"
 	}
 }
 
-func rowForDevice(device *pluginserver.ManagedDevice) fleetDeviceRow {
+func rowForDevice(device *managedhub.ManagedDevice) fleetDeviceRow {
 	labels := device.Labels
 	if !device.Declared || labels == nil {
 		labels = map[string]string{}
@@ -114,7 +115,7 @@ const heldNamesShownMax = 16
 // operator types it, `<path> | limit <key> <name>`, and lists the devices the
 // hub holds that the caller may see, bounded, so an unknown name never answers
 // no rows.
-func unknownDeviceRefusal(path, key, name string, scope pluginserver.FleetDeviceScope) *plugin.Response {
+func unknownDeviceRefusal(path, key, name string, scope managedhub.FleetDeviceScope) *plugin.Response {
 	var problem, why textbuf.Buffer
 	problem.Str(path).Str(" | ").Str(pipeOpLimit).Byte(' ').Str(key).Byte(' ').Str(name).Str(": unknown device")
 	why.Str("the hub has no declaration or record for this device; ").
@@ -124,8 +125,8 @@ func unknownDeviceRefusal(path, key, name string, scope pluginserver.FleetDevice
 
 // visibleDeviceNames answers the devices the running hub holds that scope
 // lets the caller see, sorted.
-func visibleDeviceNames(scope pluginserver.FleetDeviceScope) []string {
-	held := pluginserver.ManagedDeviceNames()
+func visibleDeviceNames(scope managedhub.FleetDeviceScope) []string {
+	held := managedhub.ManagedDeviceNames()
 	names := make([]string, 0, len(held))
 	for _, name := range held {
 		if scope.AllowsDevice(name) {
@@ -157,13 +158,13 @@ func listedNames(lead, none string, names []string) string {
 // true. refused is false when every named device is held, so an empty answer
 // then means nothing matched; err is a registry read failure other than an
 // unknown device.
-func unheldDeviceRefusal(path string, devices []string, scope pluginserver.FleetDeviceScope) (refusal *plugin.Response, refused bool, err error) {
+func unheldDeviceRefusal(path string, devices []string, scope managedhub.FleetDeviceScope) (refusal *plugin.Response, refused bool, err error) {
 	for _, name := range devices {
 		if !scope.AllowsDevice(name) {
 			return unknownDeviceRefusal(path, pipeOpDevice, name, scope), true, nil
 		}
-		_, lookupErr := pluginserver.ManagedDeviceByName(name)
-		if errors.Is(lookupErr, pluginserver.ErrManagedDeviceUnknown) {
+		_, lookupErr := managedhub.ManagedDeviceByName(name)
+		if errors.Is(lookupErr, managedhub.ErrManagedDeviceUnknown) {
 			return unknownDeviceRefusal(path, pipeOpDevice, name, scope), true, nil
 		}
 		if lookupErr != nil {
@@ -174,8 +175,8 @@ func unheldDeviceRefusal(path string, devices []string, scope pluginserver.Fleet
 }
 
 func handleFleetDevices(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	scope := pluginserver.ResolveFleetDeviceScope(ctx)
-	devices, err := pluginserver.ManagedRegistrySnapshot()
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
+	devices, err := managedhub.ManagedRegistrySnapshot()
 	if err != nil {
 		return registryReadRefusal(fleetDevicesPath, err), nil
 	}
@@ -272,12 +273,12 @@ func handleFleetDevice(ctx *pluginserver.CommandContext, validated command.Valid
 	if refusal != nil {
 		return refusal, nil
 	}
-	scope := pluginserver.ResolveFleetDeviceScope(ctx)
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
 	if !scope.AllowsDevice(name) {
 		return unknownDeviceRefusal(fleetDevicePath, fleetDeviceNameLeaf, name, scope), nil
 	}
-	device, err := pluginserver.ManagedDeviceByName(name)
-	if errors.Is(err, pluginserver.ErrManagedDeviceUnknown) {
+	device, err := managedhub.ManagedDeviceByName(name)
+	if errors.Is(err, managedhub.ErrManagedDeviceUnknown) {
 		return unknownDeviceRefusal(fleetDevicePath, fleetDeviceNameLeaf, name, scope), nil
 	}
 	if err != nil {

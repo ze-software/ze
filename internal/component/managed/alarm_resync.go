@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -32,11 +32,11 @@ const (
 )
 
 func registerResyncFailedAlarm() {
-	pluginserver.MustRegisterAlarmKind(pluginserver.AlarmKindSpec{
+	managedhub.MustRegisterAlarmKind(managedhub.AlarmKindSpec{
 		Name:     AlarmKindConfigResyncFailed,
-		Severity: pluginserver.AlarmSeverityWarning,
-		Scope:    pluginserver.AlarmScopeDevice,
-		Causes:   []string{pluginserver.AlarmKindDeviceOffline},
+		Severity: managedhub.AlarmSeverityWarning,
+		Scope:    managedhub.AlarmScopeDevice,
+		Causes:   []string{managedhub.AlarmKindDeviceOffline},
 		Settles:  false,
 		Summary:  resyncAlarmDefaultSummary,
 		Evaluate: evaluateResyncFailedAlarm,
@@ -46,7 +46,7 @@ func registerResyncFailedAlarm() {
 // evaluateResyncFailedAlarm derives config-resync-failed observations from the
 // hub's read-only per-device snapshot. Only declared, non-holding devices with
 // an active non-verify ResyncFailure emit an observation.
-func evaluateResyncFailedAlarm(ctx pluginserver.AlarmEvalContext) []pluginserver.AlarmObservation {
+func evaluateResyncFailedAlarm(ctx managedhub.AlarmEvalContext) []managedhub.AlarmObservation {
 	order := make([]int, 0, len(ctx.Devices))
 	for i := range ctx.Devices {
 		dev := &ctx.Devices[i]
@@ -71,7 +71,7 @@ func evaluateResyncFailedAlarm(ctx pluginserver.AlarmEvalContext) []pluginserver
 		return cmp.Compare(ctx.Devices[a].Name, ctx.Devices[b].Name)
 	})
 
-	out := make([]pluginserver.AlarmObservation, 0, len(order))
+	out := make([]managedhub.AlarmObservation, 0, len(order))
 	var tb textbuf.Buffer
 	for _, idx := range order {
 		dev := &ctx.Devices[idx]
@@ -92,7 +92,7 @@ func evaluateResyncFailedAlarm(ctx pluginserver.AlarmEvalContext) []pluginserver
 			Str(" configuration resync failed at ").Str(ts).
 			Str(" (diff: ").Str(diffReason).
 			Str("; full: ").Str(fullReason).
-			Str("; code ").Str(pluginserver.CodeDoctorManagedChainDrift).
+			Str("; code ").Str(managedhub.CodeDoctorManagedChainDrift).
 			Str("); run ").Str(resyncAlarmFixCommand).
 			String()
 
@@ -101,11 +101,11 @@ func evaluateResyncFailedAlarm(ctx pluginserver.AlarmEvalContext) []pluginserver
 			Str("; full=").Str(fullReason).
 			Str("; client-chain=").Str(clientChain).
 			Str("; expected-chain=").Str(expectedChain).
-			Str("; code=").Str(pluginserver.CodeDoctorManagedChainDrift).
+			Str("; code=").Str(managedhub.CodeDoctorManagedChainDrift).
 			Str("; fix=").Str(resyncAlarmFixCommand).
 			String()
 
-		out = append(out, pluginserver.AlarmObservation{
+		out = append(out, managedhub.AlarmObservation{
 			Device:     dev.Name,
 			Subject:    "",
 			Summary:    summary,

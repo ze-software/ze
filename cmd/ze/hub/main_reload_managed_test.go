@@ -17,6 +17,7 @@ import (
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -221,7 +222,7 @@ func TestReloadAppliesManagedListenerClientsLive(t *testing.T) {
 	store, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey("edge-01"), []byte("cfg"), 0o600))
+	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey("edge-01"), []byte("cfg"), 0o600))
 
 	managed := startManagedTestServer(t, store, &zePlugin.HubConfig{})
 	require.NotNil(t, managed)
@@ -244,7 +245,7 @@ func TestReloadAppliesManagedListenerClientsLive(t *testing.T) {
 	client := dialHubClient(t, managed.Addrs()[0].String(), "edge-01", secret)
 	defer func() { _ = client.Close() }()
 	require.Eventually(t, func() bool {
-		dev, devErr := pluginserver.ManagedDeviceByName("edge-01")
+		dev, devErr := managedhub.ManagedDeviceByName("edge-01")
 		return devErr == nil && dev.Connected && dev.Labels["site"] == "lon"
 	}, 2*time.Second, 10*time.Millisecond)
 
@@ -252,7 +253,7 @@ func TestReloadAppliesManagedListenerClientsLive(t *testing.T) {
 	removed := `bus { hub { server central { ip 127.0.0.1; port 0; } } }`
 	require.NoError(t, reloadManagedHubConfig(t, srv, cp, lm, removed))
 	require.False(t, managed.Serves("edge-01"))
-	dev, err := pluginserver.ManagedDeviceByName("edge-01")
+	dev, err := managedhub.ManagedDeviceByName("edge-01")
 	require.NoError(t, err)
 	require.False(t, dev.Declared)
 	require.False(t, dev.Connected)

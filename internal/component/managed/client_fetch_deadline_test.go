@@ -171,7 +171,7 @@ func answerFetchCurrent(t *testing.T, session fetchSession) {
 }
 
 // pushChanged calls config-changed on the client over session under holdWait,
-// as the hub's push worker does under pluginserver.ManagedPushTimeout.
+// as the hub's push worker does under managedhub.ManagedPushTimeout.
 func pushChanged(t *testing.T, session fetchSession) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), holdWait)

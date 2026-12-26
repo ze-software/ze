@@ -20,8 +20,8 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/managed"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/env"
 )
@@ -75,7 +75,7 @@ func TestHubManagedClientJoinsStoredRead(t *testing.T) {
 func TestHubManagedServerStopsItsOwner(t *testing.T) {
 	observed := make(chan error, 1)
 	client := &managed.ClientConfig{Baseline: managed.NewBaselineAccess(newTestStore(t)), CheckManaged: func() bool {
-		_, err := pluginserver.ManagedDoctorSnapshot()
+		_, err := managedhub.ManagedDoctorSnapshot()
 		observed <- err
 		return false
 	}}
@@ -97,8 +97,8 @@ func TestHubManagedServerStopsItsOwner(t *testing.T) {
 	hub.request(t, "request restart")
 	awaitManagedLifetime(t, hub.done, "actual hub did not finish its authorized restart")
 	require.Equal(t, 75, hub.exit)
-	_, err := pluginserver.ManagedDoctorSnapshot()
-	require.ErrorIs(t, err, pluginserver.ErrManagedNotServing)
+	_, err := managedhub.ManagedDoctorSnapshot()
+	require.ErrorIs(t, err, managedhub.ErrManagedNotServing)
 }
 
 // managedLifetimeHub owns one actual hub Run in a test. done publishes exit;

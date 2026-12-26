@@ -1,6 +1,6 @@
 // Design: docs/architecture/fleet-config.md -- what the managed config server tells doctor
 // Related: register_external.go -- registers the managed runtime checks below
-// Related: ../server/managed_doctor.go -- ManagedRuntimeHealth, the record the checks read
+// Related: ../../managed/hub/managed_doctor.go -- ManagedRuntimeHealth, the record the checks read
 
 package doctor
 
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -71,14 +71,14 @@ const managedAuditCorruptCheckName = "managed-audit-corrupt"
 // collision with the plugin acceptor is not among them: the local
 // hub-managed-listener check reports it from the config.
 func checkManagedListenerUnbound(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	if failure := record.StartupFailure; failure != nil {
 		message := failure.Problem() + ": " + failure.Why()
 		if cause := failure.Unwrap(); cause != nil {
 			message += ": " + cause.Error()
 		}
 		return []diagnostic.Diagnostic{{
-			Code: server.CodeDoctorManagedServerUnavailable, Severity: diagnostic.SeverityError,
+			Code: managedhub.CodeDoctorManagedServerUnavailable, Severity: diagnostic.SeverityError,
 			Message: message,
 			Fix:     failure.Fix(),
 		}}
@@ -86,7 +86,7 @@ func checkManagedListenerUnbound(_ diagnostic.DoctorCheckContext) []diagnostic.D
 	return managedUnboundRows(record.Unbound)
 }
 
-func managedUnboundRows(failures []server.ManagedListenerUnbound) []diagnostic.Diagnostic {
+func managedUnboundRows(failures []managedhub.ManagedListenerUnbound) []diagnostic.Diagnostic {
 	rows := make([]diagnostic.Diagnostic, 0, len(failures))
 	for _, unbound := range failures {
 		var message textbuf.Buffer
@@ -97,7 +97,7 @@ func managedUnboundRows(failures []server.ManagedListenerUnbound) []diagnostic.D
 			fix = "free " + unbound.Addr + " or give the server block another ip and port, then restart ze"
 		}
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedListenerUnbound,
+			Code:     managedhub.CodeDoctorManagedListenerUnbound,
 			Severity: diagnostic.SeverityError,
 			Message:  message.String(),
 			Fix:      fix,
@@ -112,11 +112,11 @@ func managedUnboundRows(failures []server.ManagedListenerUnbound) []diagnostic.D
 // client's secret, a name the hub has no client entry for, or a connection
 // that ended before naming a client without a certificate-rejection TLS alert.
 func checkManagedClientRejected(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedClientRejectedRows(record)
 }
 
-func managedClientRejectedRows(record server.ManagedDoctorRecord) []diagnostic.Diagnostic {
+func managedClientRejectedRows(record managedhub.ManagedDoctorRecord) []diagnostic.Diagnostic {
 	var rows []diagnostic.Diagnostic
 	for _, rejection := range record.Rejected {
 		rows = append(rows, managedRejectedRow(rejection))
@@ -126,7 +126,7 @@ func managedClientRejectedRows(record server.ManagedDoctorRecord) []diagnostic.D
 	}
 	if record.UnidentifiedForgotten > 0 {
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedClientRejected,
+			Code:     managedhub.CodeDoctorManagedClientRejected,
 			Severity: diagnostic.SeverityWarning,
 			Message: strconv.Itoa(record.UnidentifiedForgotten) +
 				" additional remote address(es) failed before naming a managed client and were forgotten because the table keeps at most 16",
@@ -136,7 +136,7 @@ func managedClientRejectedRows(record server.ManagedDoctorRecord) []diagnostic.D
 	return rows
 }
 
-func managedUnidentifiedRow(entry server.ManagedUnidentifiedFailure) diagnostic.Diagnostic {
+func managedUnidentifiedRow(entry managedhub.ManagedUnidentifiedFailure) diagnostic.Diagnostic {
 	var message textbuf.Buffer
 	message.Str("a connection from ").Str(entry.Addr).Str(" to managed listener ").Str(entry.ListenerAddr).
 		Str(" ended before naming a client (").Str(strconv.Itoa(entry.Count)).Str(" time(s), first ").
@@ -144,7 +144,7 @@ func managedUnidentifiedRow(entry server.ManagedUnidentifiedFailure) diagnostic.
 		Str("): ").Str(entry.LastError).
 		Str(", so no managed session opened from that address")
 	return diagnostic.Diagnostic{
-		Code:     server.CodeDoctorManagedClientRejected,
+		Code:     managedhub.CodeDoctorManagedClientRejected,
 		Severity: diagnostic.SeverityWarning,
 		Message:  message.String(),
 		Fix:      "check the remote client at " + entry.Addr + " with ze doctor or confirm it speaks TLS 1.3 to the managed listener",
@@ -154,11 +154,11 @@ func managedUnidentifiedRow(entry server.ManagedUnidentifiedFailure) diagnostic.
 // checkManagedCertificateRefused reports remote addresses whose TLS handshake
 // ended with a certificate-rejection alert.
 func checkManagedCertificateRefused(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedCertRefusedRows(record)
 }
 
-func managedCertRefusedRows(record server.ManagedDoctorRecord) []diagnostic.Diagnostic {
+func managedCertRefusedRows(record managedhub.ManagedDoctorRecord) []diagnostic.Diagnostic {
 	var rows []diagnostic.Diagnostic
 	certDesc := "the leaf ze issues"
 	if record.CertificateName != "" {
@@ -177,7 +177,7 @@ func managedCertRefusedRows(record server.ManagedDoctorRecord) []diagnostic.Diag
 			Str("): ").Str(entry.LastError).Str("; ").Str(devicesDesc).
 			Str(", so those devices hold no hub session")
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedCertificateRefused,
+			Code:     managedhub.CodeDoctorManagedCertificateRefused,
 			Severity: diagnostic.SeverityWarning,
 			Message:  message.String(),
 			Fix: "run ze doctor on the device at " + entry.Addr +
@@ -187,7 +187,7 @@ func managedCertRefusedRows(record server.ManagedDoctorRecord) []diagnostic.Diag
 	}
 	if record.CertRefusedForgotten > 0 {
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedCertificateRefused,
+			Code:     managedhub.CodeDoctorManagedCertificateRefused,
 			Severity: diagnostic.SeverityWarning,
 			Message: strconv.Itoa(record.CertRefusedForgotten) +
 				" additional remote address(es) refused the hub's managed certificate and were forgotten because the table keeps at most 16",
@@ -198,38 +198,38 @@ func managedCertRefusedRows(record server.ManagedDoctorRecord) []diagnostic.Diag
 }
 
 // managedRejectedRow is the row for one client's last refusal.
-func managedRejectedRow(rejection server.ManagedClientRejection) diagnostic.Diagnostic {
+func managedRejectedRow(rejection managedhub.ManagedClientRejection) diagnostic.Diagnostic {
 	var message, fix textbuf.Buffer
 	message.Str("managed client ").Quoted(rejection.Client)
 	switch rejection.Cause {
-	case server.ManagedRejectNameConnected:
+	case managedhub.ManagedRejectNameConnected:
 		message.Str(" was refused a second session while one is connected under that name: ").Str(rejection.Detail)
 		fix.Str("stop the second ze connecting as ").Str(rejection.Client).
 			Str(", or give it its own client entry in the hub server block")
-	case server.ManagedRejectConfigRejected:
+	case managedhub.ManagedRejectConfigRejected:
 		message.Str(" refused to apply the config the hub serves it: ").Str(rejection.Detail)
 		fix.Str("correct the hub's client-").Str(rejection.Client).
 			Str(".conf until ze config validate accepts it on the client, then write it again")
-	case server.ManagedRejectUnknownName:
+	case managedhub.ManagedRejectUnknownName:
 		message.Str(" is not a client the hub serves, so its connection was refused: ").Str(rejection.Detail)
 		fix.Str("add client ").Str(rejection.Client).
 			Str(" { secret ...; } to the hub server block, or correct the name the managed client connects as")
-	case server.ManagedRejectBadToken:
+	case managedhub.ManagedRejectBadToken:
 		message.Str(" sent a token that is not its client secret, so its connection was refused: ").
 			Str(rejection.Detail)
 		fix.Str("set the managed client's secret to the one in client ").Str(rejection.Client).
 			Str(" { secret ...; } of the hub server block")
-	case server.ManagedRejectOversize:
+	case managedhub.ManagedRejectOversize:
 		message.Str(" sent a wire line past the managed read maximum, so the hub closed its connection: ").
 			Str(rejection.Detail)
 		fix.Str("check the managed client ").Str(rejection.Client).
 			Str(" with ze doctor and ensure its configuration stays within 1 MiB")
-	case server.ManagedRejectUnspecified:
+	case managedhub.ManagedRejectUnspecified:
 		message.Str(" was refused for an unrecorded cause: ").Str(rejection.Detail)
 		fix.Str("ze show warnings")
 	}
 	return diagnostic.Diagnostic{
-		Code:     server.CodeDoctorManagedClientRejected,
+		Code:     managedhub.CodeDoctorManagedClientRejected,
 		Severity: diagnostic.SeverityWarning,
 		Message:  message.String(),
 		Fix:      fix.String(),
@@ -239,11 +239,11 @@ func managedRejectedRow(rejection server.ManagedClientRejection) diagnostic.Diag
 // checkManagedHandshakeSaturated reports when all unauthenticated managed
 // handshake slots were occupied at once.
 func checkManagedHandshakeSaturated(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedHandshakeSaturatedRows(record.HandshakeSaturation)
 }
 
-func managedHandshakeSaturatedRows(sat *server.ManagedHandshakeSaturation) []diagnostic.Diagnostic {
+func managedHandshakeSaturatedRows(sat *managedhub.ManagedHandshakeSaturation) []diagnostic.Diagnostic {
 	if sat == nil {
 		return nil
 	}
@@ -257,7 +257,7 @@ func managedHandshakeSaturatedRows(sat *server.ManagedHandshakeSaturation) []dia
 		Str(sat.Time.UTC().Format(time.RFC3339)).Str(", remote addresses holding slots: ").
 		Str(holders).Str("), so new managed connections had to wait before authenticating")
 	return []diagnostic.Diagnostic{{
-		Code:     server.CodeDoctorManagedHandshakeSaturated,
+		Code:     managedhub.CodeDoctorManagedHandshakeSaturated,
 		Severity: diagnostic.SeverityWarning,
 		Message:  message.String(),
 		Fix:      "check firewall rules and the listed addresses for stalled or abusive connections, and run ze show fleet devices",
@@ -266,23 +266,23 @@ func managedHandshakeSaturatedRows(sat *server.ManagedHandshakeSaturation) []dia
 
 // checkManagedDeviceRecordUnwritable explains which history a restart could lose.
 func checkManagedDeviceRecordUnwritable(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedRecordUnwritableRows(record.Unwritable)
 }
 
-func managedRecordUnwritableRows(failures []server.ManagedDeviceRecordFailure) []diagnostic.Diagnostic {
+func managedRecordUnwritableRows(failures []managedhub.ManagedDeviceRecordFailure) []diagnostic.Diagnostic {
 	var rows []diagnostic.Diagnostic
 	for _, failure := range failures {
 		if failure.UnknownDevice {
 			rows = append(rows, diagnostic.Diagnostic{
-				Code: server.CodeDoctorManagedDeviceRecordUnwritable, Severity: diagnostic.SeverityError,
+				Code: managedhub.CodeDoctorManagedDeviceRecordUnwritable, Severity: diagnostic.SeverityError,
 				Message: "the hub could not remove unrecognized device record " + failure.Key + ": " + failure.Error,
 				Fix:     "run ze show data check, correct the store error, then delete the key with ze data rm " + failure.Key,
 			})
 			continue
 		}
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedDeviceRecordUnwritable,
+			Code:     managedhub.CodeDoctorManagedDeviceRecordUnwritable,
 			Severity: diagnostic.SeverityError,
 			Message:  "managed device " + failure.Name + " has unsaved history at " + failure.Key + ": " + failure.Error,
 			Fix:      "run ze show data check, correct the store error, then reconnect " + failure.Name + " to write its history",
@@ -293,15 +293,15 @@ func managedRecordUnwritableRows(failures []server.ManagedDeviceRecordFailure) [
 
 // checkManagedDeviceRecordUnreadable reports records retained for correction.
 func checkManagedDeviceRecordUnreadable(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedRecordUnreadableRows(record.Unreadable)
 }
 
-func managedRecordUnreadableRows(failures []server.ManagedDeviceRecordFailure) []diagnostic.Diagnostic {
+func managedRecordUnreadableRows(failures []managedhub.ManagedDeviceRecordFailure) []diagnostic.Diagnostic {
 	rows := make([]diagnostic.Diagnostic, 0, len(failures))
 	for _, failure := range failures {
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedDeviceRecordUnreadable,
+			Code:     managedhub.CodeDoctorManagedDeviceRecordUnreadable,
 			Severity: diagnostic.SeverityError,
 			Message:  "managed device " + failure.Name + " has unreadable history at " + failure.Key + ": " + failure.Error,
 			Fix:      "reconnect the device to replace its record, or forget its history with ze data rm " + failure.Key,
@@ -313,11 +313,11 @@ func managedRecordUnreadableRows(failures []server.ManagedDeviceRecordFailure) [
 // checkManagedHistoryCheckpoint reports a failed hub metric history checkpoint
 // or deletion flush together with the age since the last successful checkpoint.
 func checkManagedHistoryCheckpoint(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedHistoryCheckpointRows(record.History)
 }
 
-func managedHistoryCheckpointRows(health *server.ManagedHistoryHealth) []diagnostic.Diagnostic {
+func managedHistoryCheckpointRows(health *managedhub.ManagedHistoryHealth) []diagnostic.Diagnostic {
 	if health == nil {
 		return nil
 	}
@@ -340,7 +340,7 @@ func managedHistoryCheckpointRows(health *server.ManagedHistoryHealth) []diagnos
 	}
 	message.Str("; dirty samples stay in memory for retry while committed shards remain readable")
 	return []diagnostic.Diagnostic{{
-		Code:     server.CodeDoctorManagedHistoryCheckpointFailed,
+		Code:     managedhub.CodeDoctorManagedHistoryCheckpointFailed,
 		Severity: diagnostic.SeverityError,
 		Message:  message.String(),
 		Fix:      "run ze show data check and ze show fleet sample storage, then repair the store before the next checkpoint",
@@ -350,11 +350,11 @@ func managedHistoryCheckpointRows(health *server.ManagedHistoryHealth) []diagnos
 // checkManagedHistoryCapacity reports when hub metric history shortened
 // effective retention oldest-first under its per-device or hub-wide byte cap.
 func checkManagedHistoryCapacity(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedHistoryCapacityRows(record.History)
 }
 
-func managedHistoryCapacityRows(health *server.ManagedHistoryHealth) []diagnostic.Diagnostic {
+func managedHistoryCapacityRows(health *managedhub.ManagedHistoryHealth) []diagnostic.Diagnostic {
 	if health == nil {
 		return nil
 	}
@@ -367,7 +367,7 @@ func managedHistoryCapacityRows(health *server.ManagedHistoryHealth) []diagnosti
 		Str(" bytes): effective retention shortened to ").Int(health.EffectiveRetentionSeconds).
 		Str("s (configured ").Int(int64(health.ConfiguredRetentionDays)).Str(" day(s)); oldest buckets were evicted while recent samples and latest observations remain kept")
 	return []diagnostic.Diagnostic{{
-		Code:     server.CodeDoctorManagedHistoryCapacityPressure,
+		Code:     managedhub.CodeDoctorManagedHistoryCapacityPressure,
 		Severity: diagnostic.SeverityWarning,
 		Message:  message.String(),
 		Fix:      "raise bus hub history device-budget-bytes or hub-budget-bytes, or lower retention-days, and inspect with ze show fleet sample storage",
@@ -377,18 +377,18 @@ func managedHistoryCapacityRows(health *server.ManagedHistoryHealth) []diagnosti
 // checkManagedHistoryCorrupt reports persisted fleet metric history shards or
 // latest observations that could not be decoded on startup load.
 func checkManagedHistoryCorrupt(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedHistoryCorruptRows(record.History)
 }
 
-func managedHistoryCorruptRows(health *server.ManagedHistoryHealth) []diagnostic.Diagnostic {
+func managedHistoryCorruptRows(health *managedhub.ManagedHistoryHealth) []diagnostic.Diagnostic {
 	if health == nil {
 		return nil
 	}
 	var rows []diagnostic.Diagnostic
 	for _, failure := range health.CorruptRecords {
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedHistoryCorrupt,
+			Code:     managedhub.CodeDoctorManagedHistoryCorrupt,
 			Severity: diagnostic.SeverityWarning,
 			Message:  "managed device " + failure.Name + " has unreadable metric history at " + failure.Key + ": " + failure.Error + "; healthy shards remain readable",
 			Fix:      "inspect with ze show fleet sample storage; the next valid sample report replaces the damaged record",
@@ -400,11 +400,11 @@ func managedHistoryCorruptRows(health *server.ManagedHistoryHealth) []diagnostic
 // checkManagedAlarmWrite reports a failed hub fleet alarm shard persistence
 // attempt while dirty shards remain queued for retry.
 func checkManagedAlarmWrite(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedAlarmWriteRows(record.Alarms)
 }
 
-func managedAlarmWriteRows(health *server.ManagedAlarmHealth) []diagnostic.Diagnostic {
+func managedAlarmWriteRows(health *managedhub.ManagedAlarmHealth) []diagnostic.Diagnostic {
 	if health == nil {
 		return nil
 	}
@@ -426,7 +426,7 @@ func managedAlarmWriteRows(health *server.ManagedAlarmHealth) []diagnostic.Diagn
 	}
 	message.Str("; live alarms remain derived in memory and dirty shards stay queued for retry while durability is degraded")
 	return []diagnostic.Diagnostic{{
-		Code:     server.CodeDoctorManagedAlarmWriteFailed,
+		Code:     managedhub.CodeDoctorManagedAlarmWriteFailed,
 		Severity: diagnostic.SeverityError,
 		Message:  message.String(),
 		Fix:      "run ze show data check and ze show fleet alarm, then repair the daemon state store before the next alarm flush",
@@ -436,11 +436,11 @@ func managedAlarmWriteRows(health *server.ManagedAlarmHealth) []diagnostic.Diagn
 // checkManagedAlarmCorrupt reports persisted fleet alarm shards that failed
 // size, version, or schema validation on startup load and were skipped.
 func checkManagedAlarmCorrupt(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedAlarmCorruptRows(record.Alarms)
 }
 
-func managedAlarmCorruptRows(health *server.ManagedAlarmHealth) []diagnostic.Diagnostic {
+func managedAlarmCorruptRows(health *managedhub.ManagedAlarmHealth) []diagnostic.Diagnostic {
 	if health == nil {
 		return nil
 	}
@@ -455,7 +455,7 @@ func managedAlarmCorruptRows(health *server.ManagedAlarmHealth) []diagnostic.Dia
 	}
 	message.Str("; healthy alarm shards remain readable and live alarms continue to be derived")
 	return []diagnostic.Diagnostic{{
-		Code:     server.CodeDoctorManagedAlarmCorrupt,
+		Code:     managedhub.CodeDoctorManagedAlarmCorrupt,
 		Severity: diagnostic.SeverityWarning,
 		Message:  message.String(),
 		Fix:      "inspect ze show fleet alarm and ze show warnings; the next alarm state transition replaces the damaged shard",
@@ -465,11 +465,11 @@ func managedAlarmCorruptRows(health *server.ManagedAlarmHealth) []diagnostic.Dia
 // checkManagedChainDrift reports managed clients whose configuration hash chain
 // failed to converge after diff resync and full replay.
 func checkManagedChainDrift(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedChainDriftRows(record.ChainDrifted)
 }
 
-func managedChainDriftRows(entries []server.ManagedChainDoctorEntry) []diagnostic.Diagnostic {
+func managedChainDriftRows(entries []managedhub.ManagedChainDoctorEntry) []diagnostic.Diagnostic {
 	if len(entries) == 0 {
 		return nil
 	}
@@ -491,7 +491,7 @@ func managedChainDriftRows(entries []server.ManagedChainDoctorEntry) []diagnosti
 		fix.Str("run ze show fleet on ").Str(entry.Client).
 			Str(" and ze show fleet alarm on the hub, resolve the reported cause, then let the client resync or reconnect")
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedChainDrift,
+			Code:     managedhub.CodeDoctorManagedChainDrift,
 			Severity: diagnostic.SeverityWarning,
 			Message:  message.String(),
 			Fix:      fix.String(),
@@ -503,25 +503,25 @@ func managedChainDriftRows(entries []server.ManagedChainDoctorEntry) []diagnosti
 // checkManagedChainUnreadable reports hub-side managed client chain state keys
 // that failed read, strict JSON decode, or write.
 func checkManagedChainUnreadable(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedChainUnreadableRows(record.ChainUnreadable)
 }
 
-func managedChainUnreadableRows(entries []server.ManagedChainUnreadableEntry) []diagnostic.Diagnostic {
+func managedChainUnreadableRows(entries []managedhub.ManagedChainUnreadableEntry) []diagnostic.Diagnostic {
 	if len(entries) == 0 {
 		return nil
 	}
 	rows := make([]diagnostic.Diagnostic, 0, len(entries))
 	for _, entry := range entries {
 		var message, fix textbuf.Buffer
-		key := server.ManagedClientChainKey(entry.Client)
+		key := managedhub.ManagedClientChainKey(entry.Client)
 		message.Str("managed client ").Quoted(entry.Client).Str(" has unreadable hash chain state at ").
 			Str(key).Str(": ").Str(entry.Err).
 			Str("; the hub does not treat the key as absent and waits for a confirmed full replay to overwrite it")
 		fix.Str("run ze show data check to inspect the state store, then let ").Str(entry.Client).
 			Str(" complete a full configuration replay to rewrite ").Str(key)
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedChainUnreadable,
+			Code:     managedhub.CodeDoctorManagedChainUnreadable,
 			Severity: diagnostic.SeverityWarning,
 			Message:  message.String(),
 			Fix:      fix.String(),
@@ -533,11 +533,11 @@ func managedChainUnreadableRows(entries []server.ManagedChainUnreadableEntry) []
 // checkManagedAuditWrite reports a failed hub fleet audit log write while
 // previously published audit history remains readable.
 func checkManagedAuditWrite(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedAuditWriteRows(record.Audit)
 }
 
-func managedAuditWriteRows(health *server.ManagedAuditHealth) []diagnostic.Diagnostic {
+func managedAuditWriteRows(health *managedhub.ManagedAuditHealth) []diagnostic.Diagnostic {
 	if health == nil {
 		return nil
 	}
@@ -559,7 +559,7 @@ func managedAuditWriteRows(health *server.ManagedAuditHealth) []diagnostic.Diagn
 	}
 	message.Str("; configuration delivery continues while previously published audit rows remain readable")
 	return []diagnostic.Diagnostic{{
-		Code:     server.CodeDoctorManagedAuditWriteFailed,
+		Code:     managedhub.CodeDoctorManagedAuditWriteFailed,
 		Severity: diagnostic.SeverityError,
 		Message:  message.String(),
 		Fix:      "run ze show data check and repair the daemon state store before the next fleet audit batch writes",
@@ -569,11 +569,11 @@ func managedAuditWriteRows(health *server.ManagedAuditHealth) []diagnostic.Diagn
 // checkManagedAuditDropped reports hub fleet audit queue drops and
 // device-reported offline audit receipt overflow gaps.
 func checkManagedAuditDropped(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedAuditDroppedRows(record.Audit)
 }
 
-func managedAuditDroppedRows(health *server.ManagedAuditHealth) []diagnostic.Diagnostic {
+func managedAuditDroppedRows(health *managedhub.ManagedAuditHealth) []diagnostic.Diagnostic {
 	if health == nil {
 		return nil
 	}
@@ -586,7 +586,7 @@ func managedAuditDroppedRows(health *server.ManagedAuditHealth) []diagnostic.Dia
 		}
 		message.Str("; configuration delivery continued without blocking")
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedAuditDropped,
+			Code:     managedhub.CodeDoctorManagedAuditDropped,
 			Severity: diagnostic.SeverityWarning,
 			Message:  message.String(),
 			Fix:      "inspect hub storage latency with ze show data check and review fleet event volume",
@@ -606,7 +606,7 @@ func managedAuditDroppedRows(health *server.ManagedAuditHealth) []diagnostic.Dia
 		}
 		message.Str("; offline mode-change receipts evicted on the device cannot be reconstructed")
 		rows = append(rows, diagnostic.Diagnostic{
-			Code:     server.CodeDoctorManagedAuditDropped,
+			Code:     managedhub.CodeDoctorManagedAuditDropped,
 			Severity: diagnostic.SeverityWarning,
 			Message:  message.String(),
 			Fix:      "inspect the affected device's local audit log and connectivity with ze show fleet devices",
@@ -618,11 +618,11 @@ func managedAuditDroppedRows(health *server.ManagedAuditHealth) []diagnostic.Dia
 // checkManagedAuditCorrupt reports persisted fleet audit manifest or page keys
 // that failed read, size, or JSON validation on startup load.
 func checkManagedAuditCorrupt(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	record, _ := server.ManagedRuntimeHealth()
+	record, _ := managedhub.ManagedRuntimeHealth()
 	return managedAuditCorruptRows(record.Audit)
 }
 
-func managedAuditCorruptRows(health *server.ManagedAuditHealth) []diagnostic.Diagnostic {
+func managedAuditCorruptRows(health *managedhub.ManagedAuditHealth) []diagnostic.Diagnostic {
 	if health == nil {
 		return nil
 	}
@@ -639,7 +639,7 @@ func managedAuditCorruptRows(health *server.ManagedAuditHealth) []diagnostic.Dia
 	}
 	message.Str("; healthy fleet audit pages remain readable")
 	return []diagnostic.Diagnostic{{
-		Code:     server.CodeDoctorManagedAuditCorrupt,
+		Code:     managedhub.CodeDoctorManagedAuditCorrupt,
 		Severity: diagnostic.SeverityWarning,
 		Message:  message.String(),
 		Fix:      "run ze show data check to inspect damaged keys under meta/fleet/audit/",

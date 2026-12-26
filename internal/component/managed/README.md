@@ -1,6 +1,6 @@
 # Managed Configuration Client (`internal/component/managed`)
 
-Owns the edge-side managed configuration and fleet client: outbound TLS connection to the central hub, configuration fetch and local persistent cache for partition resilience, config-changed notification handling, reconnect backoff, heartbeat and metric sample reporting, alarm resync, audit receipts, divergence detection, fleet CLI/RPC commands (`show fleet`, alarms, devices, divergence, history, reports), and doctor checks. Does not own the hub-side serving listener (`internal/component/plugin/server/managed_serve.go`, `cmd/ze/hub/managed_server.go`), shared wire envelopes (`pkg/fleet/`), or the fleet web UI (`internal/component/web/fleetui/`).
+Owns the edge-side managed configuration and fleet client: outbound TLS connection to the central hub, configuration fetch and local persistent cache for partition resilience, config-changed notification handling, reconnect backoff, heartbeat and metric sample reporting, alarm resync, audit receipts, divergence detection, fleet CLI/RPC commands (`show fleet`, alarms, devices, divergence, history, reports), and doctor checks. The hub-side serving listener, device registry, alarms, history, and audit store live in the sibling `hub/` package (`internal/component/managed/hub/`, wired by `cmd/ze/hub/managed_server.go`). Does not own shared wire envelopes (`pkg/fleet/`) or the fleet web UI (`internal/component/web/fleetui/`).
 
 ## Primary design document (read first)
 
@@ -23,4 +23,5 @@ Owns the edge-side managed configuration and fleet client: outbound TLS connecti
 | Package | Responsibility |
 |---------|----------------|
 | `.` | Managed client connection, TLS, reconnect backoff, config fetch/cache, heartbeat, sample/report producers, alarm resync, audit receipts, divergence/fleet RPC handlers, and doctor checks |
+| `hub` | Hub-side managed TLS listener, config service, device registry, held-config tracking, hash chain store, alarms, metric history, audit store, visibility scope, sample-source collector, and doctor health |
 | `yang` | Embeds and registers the managed/fleet command YANG schema module |

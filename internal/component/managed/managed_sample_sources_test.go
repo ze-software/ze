@@ -1,7 +1,7 @@
 // VALIDATES: fleet-8 AC-1, AC-9, AC-11, AC-14 device-to-hub metric sampling
 // pipeline. Exercises the real builtin host source (ze-host:show-fleet-source-host,
 // with telemetry export disabled) alongside a forked plugin source over a real
-// net.Pipe PluginConn, collected via CollectFleetSampleReportFromServer, sent
+// net.Pipe PluginConn, collected via CollectFleetSampleReport, sent
 // by sessionSampler over authenticated TLS to a real ManagedServer, and queried
 // back through ManagedHistoryLatest and ManagedHistorySeries. Also verifies
 // absent optional owners supply no data (never zero), present owners preserve
@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -136,7 +137,7 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 	})
 	mc := connectReportCommandClient(t, addr, "edge-mixed")
 
-	// 3. Managed client sessionSampler wired to real CollectFleetSampleReportFromServer.
+	// 3. Managed client sessionSampler wired to real CollectFleetSampleReport.
 	// Gate tick 2 behind allowTick2 so tick 2 never races ahead of the
 	// forkedRoutes update and clock advance below.
 	var tickNum atomic.Int32
@@ -153,19 +154,19 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 					return fleet.SampleReport{}, ctx.Err()
 				}
 			}
-			return pluginserver.CollectFleetSampleReportFromServer(ctx, deviceServer, now)
+			return managedhub.CollectFleetSampleReport(ctx, deviceServer, now)
 		},
 	}
 	sampler := newSessionSampler(t.Context(), mc, cfg)
 	t.Cleanup(sampler.Stop)
 	sampler.UpdateInterval(1)
 
-	allowAll := pluginserver.ResolveFleetDeviceScope(&pluginserver.CommandContext{})
+	allowAll := managedhub.ResolveFleetDeviceScope(&pluginserver.CommandContext{})
 
 	// Wait for tick 1 to reach the hub's ManagedHistoryStore.
-	var firstRow pluginserver.HistoryLatestRow
+	var firstRow managedhub.HistoryLatestRow
 	require.Eventually(t, func() bool {
-		rows, err := pluginserver.ManagedHistoryLatest(allowAll, pluginserver.HistoryLatestFilter{Device: "edge-mixed"})
+		rows, err := managedhub.ManagedHistoryLatest(allowAll, managedhub.HistoryLatestFilter{Device: "edge-mixed"})
 		if err != nil || len(rows) != 1 || !rows[0].HasReport {
 			return false
 		}
@@ -222,7 +223,7 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 	close(allowTick2)
 
 	require.Eventually(t, func() bool {
-		rows, err := pluginserver.ManagedHistoryLatest(allowAll, pluginserver.HistoryLatestFilter{Device: "edge-mixed"})
+		rows, err := managedhub.ManagedHistoryLatest(allowAll, managedhub.HistoryLatestFilter{Device: "edge-mixed"})
 		if err != nil || len(rows) != 1 || !rows[0].HasReport {
 			return false
 		}
@@ -234,7 +235,7 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 
 	// 5. Verify ManagedHistorySeries records both ticks (0 then 42) and leaves
 	// absent optional figures as explicit gaps with nil values.
-	routesSeries, err := pluginserver.ManagedHistorySeries(allowAll, pluginserver.HistorySeriesQuery{
+	routesSeries, err := managedhub.ManagedHistorySeries(allowAll, managedhub.HistorySeriesQuery{
 		Device: "edge-mixed",
 		Figure: fleet.FigureRoutesHeld,
 		From:   base,
@@ -249,7 +250,7 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 	require.NotNil(t, routesSeries[1].Value)
 	assert.Equal(t, 42.0, *routesSeries[1].Value)
 
-	memSeries, err := pluginserver.ManagedHistorySeries(allowAll, pluginserver.HistorySeriesQuery{
+	memSeries, err := managedhub.ManagedHistorySeries(allowAll, managedhub.HistorySeriesQuery{
 		Device: "edge-mixed",
 		Figure: fleet.FigureMemoryUsed,
 		From:   base,
@@ -260,7 +261,7 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 	assert.Equal(t, !hostMeasured, memSeries[0].Gap)
 	assert.Equal(t, !hostMeasured, memSeries[1].Gap)
 
-	absentSeries, err := pluginserver.ManagedHistorySeries(allowAll, pluginserver.HistorySeriesQuery{
+	absentSeries, err := managedhub.ManagedHistorySeries(allowAll, managedhub.HistorySeriesQuery{
 		Device: "edge-mixed",
 		Figure: fleet.FigureSubscriberSessions,
 		From:   base,

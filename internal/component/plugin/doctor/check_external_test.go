@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zeplugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -82,7 +82,7 @@ func TestExternalUnsupportedCheckReadsField(t *testing.T) {
 // row rather than failing. The rows themselves are TestManagedClientRejectedRow
 // and the server package's TestManagedListenerUnboundRecorded.
 func TestManagedChecksAnswerNotServing(t *testing.T) {
-	if _, err := server.ManagedDoctorSnapshot(); err == nil {
+	if _, err := managedhub.ManagedDoctorSnapshot(); err == nil {
 		t.Skip("a managed server is published in this process")
 	}
 	if rows := checkManagedListenerUnbound(diagnostic.DoctorCheckContext{}); len(rows) != 0 {
@@ -96,13 +96,13 @@ func TestManagedChecksAnswerNotServing(t *testing.T) {
 // TestManagedClientRejectedRow is AC-26's row: each cause names the client,
 // the detail and its own fix, at warning severity.
 func TestManagedClientRejectedRow(t *testing.T) {
-	causes := []server.ManagedRejectCause{
-		server.ManagedRejectNameConnected, server.ManagedRejectConfigRejected,
-		server.ManagedRejectUnknownName, server.ManagedRejectBadToken,
+	causes := []managedhub.ManagedRejectCause{
+		managedhub.ManagedRejectNameConnected, managedhub.ManagedRejectConfigRejected,
+		managedhub.ManagedRejectUnknownName, managedhub.ManagedRejectBadToken,
 	}
 	for _, cause := range causes {
-		row := managedRejectedRow(server.ManagedClientRejection{Client: "edge-1", Cause: cause, Detail: "the detail"})
-		if row.Code != server.CodeDoctorManagedClientRejected || row.Severity != diagnostic.SeverityWarning {
+		row := managedRejectedRow(managedhub.ManagedClientRejection{Client: "edge-1", Cause: cause, Detail: "the detail"})
+		if row.Code != managedhub.CodeDoctorManagedClientRejected || row.Severity != diagnostic.SeverityWarning {
 			t.Errorf("cause %d: row = %+v", cause, row)
 		}
 		if !strings.Contains(row.Message, `"edge-1"`) || !strings.Contains(row.Message, "the detail") || row.Fix == "" {

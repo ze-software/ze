@@ -5,7 +5,7 @@
 
 // `show fleet divergence list` and `show fleet divergence | limit name <client>` read
 // the copies a hub keeps of the configurations its holding clients run
-// (pluginserver.ReadHeldRecord). Every fact they answer is in the hub's store
+// (managedhub.ReadHeldRecord). Every fact they answer is in the hub's store
 // except one: whether a server block declares the client, which the running
 // managed server knows (DivergenceTarget.ServesClient). So the local route
 // asks a running daemon first and draws its answer, as `show fleet | status`
@@ -32,6 +32,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -44,7 +45,7 @@ import (
 // and the leaf of the divergence adopt and revert actions.
 const leafDivergenceName = "name"
 
-// The revert field of a held copy (pluginserver.RevertDecision): none while
+// The revert field of a held copy (managedhub.RevertDecision): none while
 // no decision was taken; pending while the decision holds, so the client is
 // offered it at its fetch; void once the hub serves the client another
 // configuration than the one the decision was taken on, so it is offered
@@ -387,7 +388,7 @@ func unreadableDivergenceRow(name string, serves func(string) bool, refusal erro
 // copy gives, no hub version, no revert state, since whether a decision is
 // pending depends on the hub version (divergenceRowOf), and why
 // (unreadableReason).
-func unservedDivergenceRow(name string, record pluginserver.HeldRecord, serves func(string) bool, refusal error) divergenceRow {
+func unservedDivergenceRow(name string, record managedhub.HeldRecord, serves func(string) bool, refusal error) divergenceRow {
 	row := divergenceRowOf(name, record, nil, serves)
 	row.Revert = ""
 	row.Unreadable = unreadableReason(refusal)
@@ -462,10 +463,10 @@ func readDivergenceDetail(store storage.Storage, name string, serves func(string
 }
 
 // readHeld reads the held copy of client name, refusing as an operator error.
-func readHeld(store storage.Storage, name string) (pluginserver.HeldRecord, bool, error) {
-	record, held, err := pluginserver.ReadHeldRecord(store, name)
+func readHeld(store storage.Storage, name string) (managedhub.HeldRecord, bool, error) {
+	record, held, err := managedhub.ReadHeldRecord(store, name)
 	if err != nil {
-		return pluginserver.HeldRecord{}, false, opererr.Wrap(err,
+		return managedhub.HeldRecord{}, false, opererr.Wrap(err,
 			"the held configuration of client "+name+" could not be read from the store",
 			"it is the only copy the hub keeps of the configuration the client runs",
 			fixCheckStore)
@@ -476,7 +477,7 @@ func readHeld(store storage.Storage, name string) (pluginserver.HeldRecord, bool
 // readServedConfig reads the configuration the hub serves client name, as the
 // managed server reads it. served is false when the store holds none.
 func readServedConfig(store storage.Storage, name string) (content []byte, served bool, err error) {
-	content, err = store.ReadFile(pluginserver.ClientConfigKey(name))
+	content, err = store.ReadFile(managedhub.ClientConfigKey(name))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
@@ -491,7 +492,7 @@ func readServedConfig(store storage.Storage, name string) (content []byte, serve
 
 // divergenceRowOf words one held copy. hubConfig is nil when the hub serves
 // the client no configuration.
-func divergenceRowOf(name string, record pluginserver.HeldRecord, hubConfig []byte, serves func(string) bool) divergenceRow {
+func divergenceRowOf(name string, record managedhub.HeldRecord, hubConfig []byte, serves func(string) bool) divergenceRow {
 	row := divergenceRow{
 		Client:        name,
 		Declared:      serves(name),
@@ -522,7 +523,7 @@ func divergenceRowOf(name string, record pluginserver.HeldRecord, hubConfig []by
 // client another configuration than the one it serves now, hubVersion ("" for
 // none). Its fix is the revert to decide again over the two hashes the show
 // answers now, after the operator looked at the configuration the hub serves.
-func revertVoidReason(name, deviceVersion string, decision pluginserver.RevertDecision, hubVersion string) *opererr.Error {
+func revertVoidReason(name, deviceVersion string, decision managedhub.RevertDecision, hubVersion string) *opererr.Error {
 	now := "holds no configuration for it"
 	if hubVersion != "" {
 		now = "serves it version " + hubVersion
@@ -543,7 +544,7 @@ func revertVoidReason(name, deviceVersion string, decision pluginserver.RevertDe
 // heldClientNames answers the clients store keeps a held copy for, sorted, as
 // an operator error when the store cannot list them.
 func heldClientNames(store storage.Storage) ([]string, error) {
-	names, err := pluginserver.HeldClients(store)
+	names, err := managedhub.HeldClients(store)
 	if err != nil {
 		return nil, opererr.Wrap(err,
 			"the held configurations could not be listed from the store",

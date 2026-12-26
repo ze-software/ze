@@ -1,6 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md — plugin server configuration
 // Related: startup_autoload.go — consumes ConfiguredPaths, ConfiguredFamilies, DataPlane, and ConfigNeedHolds
-// Related: managed.go — hub-side managed config handlers
 
 package server
 

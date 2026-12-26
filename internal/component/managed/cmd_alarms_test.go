@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/clock"
@@ -44,16 +45,16 @@ func startAlarmCommandsServer(
 	for _, name := range clients {
 		secrets[name] = testHubToken
 	}
-	cfg := pluginserver.ManagedServerConfig{
+	cfg := managedhub.ManagedServerConfig{
 		Authority: root,
 		Clock:     clk,
-		Listeners: []pluginserver.ManagedListener{{
+		Listeners: []managedhub.ManagedListener{{
 			Addr:    "127.0.0.1:0",
 			Clients: secrets,
 		}},
 		ReadConfig: func(name string) ([]byte, error) { return []byte(name), nil },
 	}
-	srv, err := pluginserver.NewManagedServer(cfg)
+	srv, err := managedhub.NewManagedServer(cfg)
 	require.NoError(t, err)
 	require.NoError(t, srv.Start(t.Context()))
 	t.Cleanup(srv.Stop)
@@ -306,7 +307,7 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	ctx := &pluginserver.CommandContext{Server: server}
 
 	// Empty state first: ensure alarms slice is non-nil [] and generic pipes work on empty envelope.
-	emptyPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath)
+	emptyPage := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath)
 	assert.Equal(t, 0, emptyPage.Total)
 	assert.NotNil(t, emptyPage.Alarms)
 	assert.Empty(t, emptyPage.Alarms)
@@ -334,7 +335,7 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	})
 
 	// Unfiltered listing: 3 open alarms (2 critical, 1 warning).
-	fullPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath)
+	fullPage := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath)
 	require.Equal(t, 3, fullPage.Total)
 	require.Len(t, fullPage.Alarms, 3)
 	assert.Equal(t, 3, fullPage.Counts.Total)
@@ -345,19 +346,19 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	assert.NotEmpty(t, fullPage.SnapshotID)
 
 	// Command-owned filters: severity, kind, device.
-	critPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit severity critical")
+	critPage := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit severity critical")
 	require.Equal(t, 2, critPage.Total)
 	require.Len(t, critPage.Alarms, 2)
 	for _, a := range critPage.Alarms {
-		assert.Equal(t, pluginserver.AlarmSeverityCritical, a.Severity)
+		assert.Equal(t, managedhub.AlarmSeverityCritical, a.Severity)
 	}
 
-	degradedPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit kind component-degraded")
+	degradedPage := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit kind component-degraded")
 	require.Equal(t, 1, degradedPage.Total)
 	require.Len(t, degradedPage.Alarms, 1)
 	assert.Equal(t, "ntp", degradedPage.Alarms[0].Subject)
 
-	edge1Page := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit device edge-01")
+	edge1Page := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit device edge-01")
 	require.Equal(t, 2, edge1Page.Total)
 	require.Len(t, edge1Page.Alarms, 2)
 	for _, a := range edge1Page.Alarms {
@@ -365,13 +366,13 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	}
 
 	// Cursor pagination across pages of the same snapshot using | first <N>.
-	page1 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 2")
+	page1 := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 2")
 	require.Equal(t, 3, page1.Total)
 	require.Len(t, page1.Alarms, 2)
 	require.True(t, page1.HasMore)
 	require.NotEmpty(t, page1.Cursor)
 
-	page2 := decodePipeData[pluginserver.AlarmListPage](
+	page2 := decodePipeData[managedhub.AlarmListPage](
 		t, server, ctx, fleetAlarmPath+" | first 2 | limit cursor "+page1.Cursor,
 	)
 	require.Equal(t, 3, page2.Total)
@@ -394,7 +395,7 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, rawResp.Status)
 	rawJSON, err := plugin.ResponseJSON(rawResp, nil)
 	require.NoError(t, err)
-	var rawPage pluginserver.AlarmListPage
+	var rawPage managedhub.AlarmListPage
 	require.NoError(t, json.Unmarshal([]byte(rawJSON), &rawPage))
 	cols := command.ColumnsForCommand(fleetAlarmPath)
 
@@ -410,7 +411,7 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	_, matchOps := command.ParsePipe(fleetAlarmPath + " | match bgp")
 	matchOut, pipeErr := command.ApplyPipes(rawJSON, matchOps, nil, cols)
 	require.Empty(t, pipeErr)
-	var matched pluginserver.AlarmListPage
+	var matched managedhub.AlarmListPage
 	require.NoError(t, json.Unmarshal([]byte(matchOut), &matched))
 	assert.Equal(t, 3, matched.Total)
 	assert.Equal(t, rawPage.SnapshotID, matched.SnapshotID)
@@ -421,7 +422,7 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	_, firstOps := command.ParsePipe(fleetAlarmPath + " | first 1")
 	firstOut, pipeErr := command.ApplyPipes(rawJSON, firstOps, nil, cols)
 	require.Empty(t, pipeErr)
-	var firstPage pluginserver.AlarmListPage
+	var firstPage managedhub.AlarmListPage
 	require.NoError(t, json.Unmarshal([]byte(firstOut), &firstPage))
 	assert.Equal(t, 3, firstPage.Total)
 	require.Len(t, firstPage.Alarms, 1)
@@ -430,7 +431,7 @@ func TestShowFleetAlarmOpenFiltersPaginationAndGenericPipes(t *testing.T) {
 	_, lastOps := command.ParsePipe(fleetAlarmPath + " | last 1")
 	lastOut, pipeErr := command.ApplyPipes(rawJSON, lastOps, nil, cols)
 	require.Empty(t, pipeErr)
-	var lastPage pluginserver.AlarmListPage
+	var lastPage managedhub.AlarmListPage
 	require.NoError(t, json.Unmarshal([]byte(lastOut), &lastPage))
 	require.Len(t, lastPage.Alarms, 1)
 	assert.Equal(t, fullPage.Alarms[2].ID, lastPage.Alarms[0].ID)
@@ -523,7 +524,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	adminCtx := &pluginserver.CommandContext{Server: server}
 
 	// 1. Unrestricted history read of edge-01 returns both open and closed events.
-	hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01")
+	hist := decodePipeData[managedhub.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01")
 	assert.Equal(t, "edge-01", hist.Device)
 	require.Equal(t, 2, hist.Total)
 	require.Len(t, hist.Events, 2)
@@ -537,20 +538,20 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	assert.False(t, hist.Events[1].ClearedAt.IsZero())
 
 	// Known device with zero alarm events returns StatusDone with non-nil [].
-	edge2Hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-02")
+	edge2Hist := decodePipeData[managedhub.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-02")
 	assert.Equal(t, "edge-02", edge2Hist.Device)
 	assert.Equal(t, 0, edge2Hist.Total)
 	assert.NotNil(t, edge2Hist.Events)
 	assert.Empty(t, edge2Hist.Events)
 
 	// 2. Cursor pagination on history using | first <N>.
-	hPage1 := decodePipeData[pluginserver.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01 | first 1")
+	hPage1 := decodePipeData[managedhub.AlarmHistoryPage](t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01 | first 1")
 	require.Equal(t, 2, hPage1.Total)
 	require.Len(t, hPage1.Events, 1)
 	require.True(t, hPage1.HasMore)
 	require.NotEmpty(t, hPage1.Cursor)
 
-	hPage2 := decodePipeData[pluginserver.AlarmHistoryPage](
+	hPage2 := decodePipeData[managedhub.AlarmHistoryPage](
 		t, server, adminCtx, fleetAlarmHistoryPath+" | limit name edge-01 | first 1 | limit cursor "+hPage1.Cursor,
 	)
 	require.Equal(t, 2, hPage2.Total)
@@ -616,7 +617,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, matchResp.Status)
 	hMatchOut, err := plugin.ResponseJSON(matchResp, nil)
 	require.NoError(t, err)
-	var hMatched pluginserver.AlarmHistoryPage
+	var hMatched managedhub.AlarmHistoryPage
 	require.NoError(t, json.Unmarshal([]byte(hMatchOut), &hMatched))
 	assert.Equal(t, "edge-01", hMatched.Device)
 	require.Len(t, hMatched.Events, 1)
@@ -644,7 +645,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: buildAlarmScopeTestStore()})
 	westCtx := &pluginserver.CommandContext{Server: server, Username: "west-op"}
 
-	westOpen := decodePipeData[pluginserver.AlarmListPage](t, server, westCtx, fleetAlarmPath)
+	westOpen := decodePipeData[managedhub.AlarmListPage](t, server, westCtx, fleetAlarmPath)
 	assert.Equal(t, 1, westOpen.Total, "west-op must see only edge-01 ntp alarm, not core-01")
 	require.Len(t, westOpen.Alarms, 1)
 	assert.Equal(t, "edge-01", westOpen.Alarms[0].Device)
@@ -680,7 +681,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	)
 
 	// Authorized device history succeeds for west-op.
-	westEdge1Hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, westCtx, fleetAlarmHistoryPath+" | limit name edge-01")
+	westEdge1Hist := decodePipeData[managedhub.AlarmHistoryPage](t, server, westCtx, fleetAlarmHistoryPath+" | limit name edge-01")
 	assert.Equal(t, 2, westEdge1Hist.Total)
 
 	// 6. Nil CommandContext fails closed for both alarm handlers.
@@ -689,7 +690,7 @@ func TestShowFleetAlarmHistoryValidationScopingAndGenericPipes(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, nilOpenResp.Status)
 	nilOpenRaw, err := plugin.ResponseJSON(nilOpenResp, nil)
 	require.NoError(t, err)
-	var nilOpen pluginserver.AlarmListPage
+	var nilOpen managedhub.AlarmListPage
 	require.NoError(t, json.Unmarshal([]byte(nilOpenRaw), &nilOpen))
 	assert.Equal(t, 0, nilOpen.Total)
 	assert.Empty(t, nilOpen.Alarms)
@@ -724,7 +725,7 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	server := registryDispatcher(t)
 	ctx := &pluginserver.CommandContext{Server: server}
 
-	alarms, err := pluginserver.ManagedAlarms()
+	alarms, err := managedhub.ManagedAlarms()
 	require.NoError(t, err)
 
 	// 1. Connect edge-01 and open component-down (bgp) while connected.
@@ -737,12 +738,12 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 		},
 	})
 
-	initialPage := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath)
+	initialPage := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath)
 	require.Equal(t, 1, initialPage.Total)
 	require.Len(t, initialPage.Alarms, 1)
 	compDownID := initialPage.Alarms[0].ID
 	compDownSince := initialPage.Alarms[0].Since
-	assert.Equal(t, pluginserver.AlarmKindComponentDown, initialPage.Alarms[0].Kind)
+	assert.Equal(t, managedhub.AlarmKindComponentDown, initialPage.Alarms[0].Kind)
 	assert.Empty(t, initialPage.Alarms[0].HiddenBehind)
 
 	// 2. Disconnect edge-01 and advance past offline-delay so device-offline
@@ -757,7 +758,7 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 
 	// Unfiltered show fleet alarm returns both device-offline (shown) and
 	// component-down (hidden behind device-offline).
-	unfiltered := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath)
+	unfiltered := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath)
 	require.Equal(t, 2, unfiltered.Total)
 	require.Len(t, unfiltered.Alarms, 2)
 	assert.Equal(t, 2, unfiltered.Counts.Total)
@@ -765,17 +766,17 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	assert.Equal(t, 1, unfiltered.Counts.Hidden)
 
 	var (
-		offlineOcc  pluginserver.AlarmOccurrence
-		compDownOcc pluginserver.AlarmOccurrence
+		offlineOcc  managedhub.AlarmOccurrence
+		compDownOcc managedhub.AlarmOccurrence
 		foundOff    bool
 		foundComp   bool
 	)
 	for _, a := range unfiltered.Alarms {
 		switch a.Kind {
-		case pluginserver.AlarmKindDeviceOffline:
+		case managedhub.AlarmKindDeviceOffline:
 			offlineOcc = a
 			foundOff = true
-		case pluginserver.AlarmKindComponentDown:
+		case managedhub.AlarmKindComponentDown:
 			compDownOcc = a
 			foundComp = true
 		}
@@ -788,35 +789,35 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	assert.Equal(t, offlineOcc.ID, compDownOcc.HiddenBehind)
 
 	// 3. | hidden true returns only component-down with HiddenBehind == offline.ID.
-	hiddenOnly := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, hiddenTrueLine)
+	hiddenOnly := decodePipeData[managedhub.AlarmListPage](t, server, ctx, hiddenTrueLine)
 	require.Equal(t, 1, hiddenOnly.Total)
 	require.Len(t, hiddenOnly.Alarms, 1)
 	assert.Equal(t, 1, hiddenOnly.Counts.Total)
 	assert.Equal(t, 1, hiddenOnly.Counts.Hidden)
 	assert.Equal(t, 0, hiddenOnly.Counts.Visible)
-	assert.Equal(t, pluginserver.AlarmKindComponentDown, hiddenOnly.Alarms[0].Kind)
+	assert.Equal(t, managedhub.AlarmKindComponentDown, hiddenOnly.Alarms[0].Kind)
 	assert.Equal(t, compDownID, hiddenOnly.Alarms[0].ID)
 	assert.Equal(t, offlineOcc.ID, hiddenOnly.Alarms[0].HiddenBehind)
 
 	// Repeated identical hidden filter is idempotent.
-	hiddenRepeat := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, hiddenTrueLine+" | limit hidden true")
+	hiddenRepeat := decodePipeData[managedhub.AlarmListPage](t, server, ctx, hiddenTrueLine+" | limit hidden true")
 	assert.Equal(t, 1, hiddenRepeat.Total)
 	require.Len(t, hiddenRepeat.Alarms, 1)
 	assert.Equal(t, compDownID, hiddenRepeat.Alarms[0].ID)
 
 	// 4. | limit hidden false returns only device-offline with empty HiddenBehind.
-	shownOnly := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, hiddenFalseLine)
+	shownOnly := decodePipeData[managedhub.AlarmListPage](t, server, ctx, hiddenFalseLine)
 	require.Equal(t, 1, shownOnly.Total)
 	require.Len(t, shownOnly.Alarms, 1)
 	assert.Equal(t, 1, shownOnly.Counts.Total)
 	assert.Equal(t, 1, shownOnly.Counts.Visible)
 	assert.Equal(t, 0, shownOnly.Counts.Hidden)
-	assert.Equal(t, pluginserver.AlarmKindDeviceOffline, shownOnly.Alarms[0].Kind)
+	assert.Equal(t, managedhub.AlarmKindDeviceOffline, shownOnly.Alarms[0].Kind)
 	assert.Equal(t, offlineOcc.ID, shownOnly.Alarms[0].ID)
 	assert.Empty(t, shownOnly.Alarms[0].HiddenBehind)
 
 	// 5. | limit kind component-down still returns component-down with HiddenBehind == offline.ID.
-	byKind := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit kind component-down")
+	byKind := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath+" | limit kind component-down")
 	require.Equal(t, 1, byKind.Total)
 	require.Len(t, byKind.Alarms, 1)
 	assert.Equal(t, compDownID, byKind.Alarms[0].ID)
@@ -890,7 +891,7 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 
 	// 7. Cursor continuation with a changed | limit hidden filter is refused cleanly,
 	// while continuing with the same (unfiltered) query succeeds.
-	page1 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 1")
+	page1 := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 1")
 	require.Equal(t, 2, page1.Total)
 	require.Len(t, page1.Alarms, 1)
 	require.True(t, page1.HasMore)
@@ -907,7 +908,7 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 		assert.Contains(t, changedResp.Error, "alarm query filters changed between continuation pages", changedLine)
 	}
 
-	page2 := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 1 | limit cursor "+page1.Cursor)
+	page2 := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath+" | first 1 | limit cursor "+page1.Cursor)
 	require.Equal(t, 2, page2.Total)
 	require.Len(t, page2.Alarms, 1)
 	assert.False(t, page2.HasMore)
@@ -918,11 +919,11 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	hiddenCount := decodePipeData[map[string]any](t, server, ctx, hiddenTrueLine+" | count")
 	assert.Equal(t, float64(1), hiddenCount["count"])
 
-	shownMatched := decodePipeData[pluginserver.AlarmListPage](
+	shownMatched := decodePipeData[managedhub.AlarmListPage](
 		t, server, ctx, hiddenFalseLine+" | match device-offline",
 	)
 	require.Len(t, shownMatched.Alarms, 1)
-	assert.Equal(t, pluginserver.AlarmKindDeviceOffline, shownMatched.Alarms[0].Kind)
+	assert.Equal(t, managedhub.AlarmKindDeviceOffline, shownMatched.Alarms[0].Kind)
 	assert.Empty(t, shownMatched.Alarms[0].HiddenBehind)
 
 	tableResp, err := dispatchWithContext(t, server, ctx, hiddenTrueLine+" | table")
@@ -932,9 +933,9 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	require.NoError(t, err)
 	var tableText string
 	require.NoError(t, json.Unmarshal([]byte(tableRaw), &tableText))
-	assert.Contains(t, tableText, pluginserver.AlarmKindComponentDown)
+	assert.Contains(t, tableText, managedhub.AlarmKindComponentDown)
 	assert.Contains(t, tableText, offlineOcc.ID)
-	assert.NotContains(t, tableText, pluginserver.AlarmKindDeviceOffline)
+	assert.NotContains(t, tableText, managedhub.AlarmKindDeviceOffline)
 
 	compactResp, err := dispatchWithContext(t, server, ctx, hiddenTrueLine+" | json compact")
 	require.NoError(t, err)
@@ -943,8 +944,8 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, strings.TrimSpace(compactRaw), "\n", "json compact must be single-line")
 	assert.Contains(t, compactRaw, `"hidden-behind":"`+offlineOcc.ID+`"`)
-	assert.Contains(t, compactRaw, pluginserver.AlarmKindComponentDown)
-	assert.NotContains(t, compactRaw, pluginserver.AlarmKindDeviceOffline)
+	assert.Contains(t, compactRaw, managedhub.AlarmKindComponentDown)
+	assert.NotContains(t, compactRaw, managedhub.AlarmKindDeviceOffline)
 
 	// 9. Reconnect edge-01 keeping bgp down: device-offline clears,
 	// component-down loses HiddenBehind while keeping its original ID and Since,
@@ -959,43 +960,43 @@ func TestAlarmShowHiddenFilter(t *testing.T) {
 		},
 	})
 
-	afterReconnect := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, fleetAlarmPath)
+	afterReconnect := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath)
 	require.Equal(t, 1, afterReconnect.Total)
 	require.Len(t, afterReconnect.Alarms, 1)
 	assert.Equal(t, 1, afterReconnect.Counts.Visible)
 	assert.Equal(t, 0, afterReconnect.Counts.Hidden)
-	assert.Equal(t, pluginserver.AlarmKindComponentDown, afterReconnect.Alarms[0].Kind)
+	assert.Equal(t, managedhub.AlarmKindComponentDown, afterReconnect.Alarms[0].Kind)
 	assert.Equal(t, compDownID, afterReconnect.Alarms[0].ID)
 	assert.Equal(t, compDownSince, afterReconnect.Alarms[0].Since)
 	assert.Empty(t, afterReconnect.Alarms[0].HiddenBehind)
 
-	afterHiddenTrue := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, hiddenTrueLine)
+	afterHiddenTrue := decodePipeData[managedhub.AlarmListPage](t, server, ctx, hiddenTrueLine)
 	assert.Equal(t, 0, afterHiddenTrue.Total)
 	assert.NotNil(t, afterHiddenTrue.Alarms)
 	assert.Empty(t, afterHiddenTrue.Alarms)
 
-	afterHiddenFalse := decodePipeData[pluginserver.AlarmListPage](t, server, ctx, hiddenFalseLine)
+	afterHiddenFalse := decodePipeData[managedhub.AlarmListPage](t, server, ctx, hiddenFalseLine)
 	require.Equal(t, 1, afterHiddenFalse.Total)
 	require.Len(t, afterHiddenFalse.Alarms, 1)
 	assert.Equal(t, compDownID, afterHiddenFalse.Alarms[0].ID)
 	assert.Empty(t, afterHiddenFalse.Alarms[0].HiddenBehind)
 
-	hist := decodePipeData[pluginserver.AlarmHistoryPage](t, server, ctx, fleetAlarmHistoryPath+" | limit name edge-01")
+	hist := decodePipeData[managedhub.AlarmHistoryPage](t, server, ctx, fleetAlarmHistoryPath+" | limit name edge-01")
 	require.Equal(t, 2, hist.Total)
 	require.Len(t, hist.Events, 2)
 
 	var (
-		histOff       pluginserver.AlarmHistoryEvent
-		histComp      pluginserver.AlarmHistoryEvent
+		histOff       managedhub.AlarmHistoryEvent
+		histComp      managedhub.AlarmHistoryEvent
 		foundHistOff  bool
 		foundHistComp bool
 	)
 	for _, ev := range hist.Events {
 		switch ev.Kind {
-		case pluginserver.AlarmKindDeviceOffline:
+		case managedhub.AlarmKindDeviceOffline:
 			histOff = ev
 			foundHistOff = true
-		case pluginserver.AlarmKindComponentDown:
+		case managedhub.AlarmKindComponentDown:
 			histComp = ev
 			foundHistComp = true
 		}

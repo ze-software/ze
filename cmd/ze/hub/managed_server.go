@@ -9,10 +9,10 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -22,14 +22,14 @@ var managedServerLog = slogutil.LazyLoggerWithDesc("daemon.managed.server", "Man
 
 // managedListeners reads the serving blocks and their common certificate for
 // both startup and reload. Extraction validates the shared certificate name.
-func managedListeners(hub *zePlugin.HubConfig) ([]pluginserver.ManagedListener, string) {
-	var listeners []pluginserver.ManagedListener
+func managedListeners(hub *zePlugin.HubConfig) ([]managedhub.ManagedListener, string) {
+	var listeners []managedhub.ManagedListener
 	var certificate string
 	for _, block := range hub.Servers {
 		if len(block.Clients) == 0 {
 			continue
 		}
-		listeners = append(listeners, pluginserver.ManagedListener{
+		listeners = append(listeners, managedhub.ManagedListener{
 			Block: block.Name, Addr: block.Address(), Clients: block.Clients,
 			ClientLabels: block.ClientLabels, Certificate: block.Certificate,
 		})
@@ -42,7 +42,7 @@ func managedListeners(hub *zePlugin.HubConfig) ([]pluginserver.ManagedListener, 
 
 // prepareManagedReload extracts the candidate's serving declarations before any
 // consumer applies them. The caller has already installed the candidate PKI store.
-func prepareManagedReload(tree *zeconfig.Tree, srv *pluginserver.ManagedServer) (*pluginserver.ManagedListenerPlan, error) {
+func prepareManagedReload(tree *zeconfig.Tree, srv *managedhub.ManagedServer) (*managedhub.ManagedListenerPlan, error) {
 	if tree == nil {
 		return nil, nil //nolint:nilnil // a reload with no parsed configuration supplies no listener declarations: no plan to apply
 	}
@@ -67,11 +67,11 @@ func prepareManagedReload(tree *zeconfig.Tree, srv *pluginserver.ManagedServer) 
 // listeners, but Stop also joins requests and notifications already reading it.
 // It is independent of the outbound managed client
 // (RunManagedClient): a hub can serve clients, be a managed client, or both.
-func startManagedServer(ctx context.Context, store storage.Storage, hubConfig *zePlugin.HubConfig, authority zePlugin.Authority, authorityErr error) *pluginserver.ManagedServer {
+func startManagedServer(ctx context.Context, store storage.Storage, hubConfig *zePlugin.HubConfig, authority zePlugin.Authority, authorityErr error) *managedhub.ManagedServer {
 	return startManagedServerWithSourceAccess(ctx, store, hubConfig, authority, authorityErr, nil)
 }
 
-func startManagedServerWithSourceAccess(ctx context.Context, store storage.Storage, hubConfig *zePlugin.HubConfig, authority zePlugin.Authority, authorityErr error, sourceAccess *sourceaccess.Policy) *pluginserver.ManagedServer {
+func startManagedServerWithSourceAccess(ctx context.Context, store storage.Storage, hubConfig *zePlugin.HubConfig, authority zePlugin.Authority, authorityErr error, sourceAccess *sourceaccess.Policy) *managedhub.ManagedServer {
 	if hubConfig == nil || store == nil {
 		return nil
 	}
@@ -82,12 +82,12 @@ func startManagedServerWithSourceAccess(ctx context.Context, store storage.Stora
 		acceptor = hubConfig.Servers[0]
 	}
 
-	srv, err := pluginserver.NewManagedServer(pluginserver.ManagedServerConfig{
+	srv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
 		Listeners: listeners,
 		ReadConfig: func(name string) ([]byte, error) {
-			return store.ReadFile(pluginserver.ClientConfigKey(name))
+			return store.ReadFile(managedhub.ClientConfigKey(name))
 		},
-		ReadBaseVersion: pluginserver.NewStoreBaseVersionReader(store),
+		ReadBaseVersion: managedhub.NewStoreBaseVersionReader(store),
 		// The same store keeps the copy each holding client sends of its
 		// configuration, beside that client's configuration.
 		Store:   store,
@@ -130,7 +130,7 @@ func startManagedServerWithSourceAccess(ctx context.Context, store storage.Stora
 // managedServerStartupFailed reports startup failure even though Start could
 // not publish the server's runtime snapshot.
 func managedServerStartupFailed(problem *opererr.Error) {
-	pluginserver.RecordManagedStartupFailure(problem)
-	managedServerLog().Error(problem.Problem(), "code", pluginserver.CodeDoctorManagedServerUnavailable,
+	managedhub.RecordManagedStartupFailure(problem)
+	managedServerLog().Error(problem.Problem(), "code", managedhub.CodeDoctorManagedServerUnavailable,
 		"error", problem.Unwrap(), "why", problem.Why(), "fix", problem.Fix())
 }

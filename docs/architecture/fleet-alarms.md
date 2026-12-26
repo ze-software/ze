@@ -29,7 +29,7 @@ Alarm delays, resource thresholds, software-behind threshold, and episode retent
 
 ## Alarm kinds
 
-An alarm is a derived condition true right now; nothing is acknowledged or silenced. Kinds register into an open hub registry so later features add a condition without editing a central list. Eight built-in kinds register in `internal/component/plugin/server`, `config-resync-failed` registers from `internal/component/managed`, and `relay-not-granted` joins through that same registration seam when `fleet-9` supplies relay capability and an explicit grant state (an unavailable provider or unknown grant opens no alarm).
+An alarm is a derived condition true right now; nothing is acknowledged or silenced. Kinds register into an open hub registry so later features add a condition without editing a central list. Eight built-in kinds register in `internal/component/managed/hub`, `config-resync-failed` registers from `internal/component/managed`, and `relay-not-granted` joins through that same registration seam when `fleet-9` supplies relay capability and an explicit grant state (an unavailable provider or unknown grant opens no alarm).
 
 | Kind | Scope | Severity | Caused by | Opens when |
 |------|-------|----------|-----------|------------|
@@ -43,27 +43,27 @@ An alarm is a derived condition true right now; nothing is acknowledged or silen
 | `software-behind` | Device | Informational | - | Device runs a version at least `software-behind-versions` behind the newest ordered estate version |
 | `history-full` | Hub | Warning | - | Metric history reached its size cap and is dropping samples early |
 | `relay-not-granted` (registered by `fleet-9`) | Device | Informational | - | A relay-capable device reports an explicit absent grant |
-<!-- source: internal/component/plugin/server/managed_alarms_kinds.go -- AlarmKindRegistry, RegisterAlarmKind, ValidateCauses, registerBuiltinAlarmKinds -->
-<!-- source: internal/component/plugin/server/managed_alarms_version.go -- parseSoftwareVersion, buildUniqueOrderedVersions -->
-<!-- source: internal/component/plugin/server/register_alarms.go -- init -->
+<!-- source: internal/component/managed/hub/managed_alarms_kinds.go -- AlarmKindRegistry, RegisterAlarmKind, ValidateCauses, registerBuiltinAlarmKinds -->
+<!-- source: internal/component/managed/hub/managed_alarms_version.go -- parseSoftwareVersion, buildUniqueOrderedVersions -->
+<!-- source: internal/component/managed/hub/register_alarms.go -- init -->
 <!-- source: internal/component/managed/alarm_resync.go -- AlarmKindConfigResyncFailed, registerResyncFailedAlarm, evaluateResyncFailedAlarm -->
 
 `config-resync-failed` (shown as **Configuration resync failed**) is distinct from both `config-rejected` and `config-diverged`. A full replay refused during client YANG validation carries `RejectKind: "verify"` and opens `config-rejected` instead of `config-resync-failed`. A device whose active configuration differs from its baseline holds locally and opens `config-diverged`; no resync runs while it holds, so `config-resync-failed` clears. When both the diff resync and the full replay fail for a non-verify delivery, decode, hash, or commit reason on a non-holding device, the hub derives `config-resync-failed` from its per-client chain state (`ManagedResyncFailure`), naming the device, UTC failure time, bounded diff and full-replay causes (hashes and codes only, never configuration text), and fix `ze show doctor`. It declares `device-offline` as its cause so it hides behind `device-offline` while the device is disconnected, and clears automatically once the client and hub hash chains agree again.
 <!-- source: internal/component/managed/alarm_resync.go -- AlarmKindConfigResyncFailed, registerResyncFailedAlarm, evaluateResyncFailedAlarm -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- handleConfigAck, recordAckResyncFailure, clearChainResyncFailure -->
-<!-- source: internal/component/plugin/server/managed_chain.go -- ManagedResyncFailure, recordResyncFailure, clearResyncFailure -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- handleConfigAck, recordAckResyncFailure, clearChainResyncFailure -->
+<!-- source: internal/component/managed/hub/managed_chain.go -- ManagedResyncFailure, recordResyncFailure, clearResyncFailure -->
 
 ## Alarm causes
 
 An alarm kind declares its same-device causes (`Causes`) and settling flag (`Settles`) as pure values on its own `AlarmKindSpec` registration. No central cause list exists, so later features declare causes in their own registration without editing the hub alarm engine. `component-down`, `component-degraded`, `resource-high`, and `config-resync-failed` declare `device-offline` as their cause; `config-diverged`, `config-rejected`, `software-behind`, `history-full`, and the future `relay-not-granted` declare no cause because the hub holds those facts independently of connectivity.
-<!-- source: internal/component/plugin/server/managed_alarms_kinds.go -- AlarmKindSpec, registerBuiltinAlarmKinds -->
+<!-- source: internal/component/managed/hub/managed_alarms_kinds.go -- AlarmKindSpec, registerBuiltinAlarmKinds -->
 <!-- source: internal/component/managed/alarm_resync.go -- AlarmKindConfigResyncFailed, registerResyncFailedAlarm -->
 
 At hub alarm startup, `ValidateCauses` verifies the complete registered cause graph before serving. It refuses an unknown cause name, any cycle (self-reference or multi-hop), a cause with lower severity than the kind it would hide (so a warning never hides a critical alarm), or a hub-scoped kind declaring or named as a cause, naming both kinds and the defect.
-<!-- source: internal/component/plugin/server/managed_alarms_kinds.go -- AlarmKindRegistry.ValidateCauses -->
+<!-- source: internal/component/managed/hub/managed_alarms_kinds.go -- AlarmKindRegistry.ValidateCauses -->
 
 Hiding is computed per query from the authorized open alarms on the same device rather than stored as operator state or silencing. For each open alarm, `applyAlarmCauses` traverses declared `Causes` edges breadth first over open alarms on that same device; among open causes at the minimum hop distance, it selects the smallest stable alarm identifier in byte order and records it in `hidden-behind`. When the nearest cause clears while a farther cause remains open, `hidden-behind` advances to the remaining nearest cause while preserving the alarm's original identifier and `since`. A hidden alarm remains open, keeps its identity, counts toward `AlarmPageMax` and `counts.hidden` (while shown alarms count toward `counts.visible`), and omits `hidden-behind` once no declared cause is open.
-<!-- source: internal/component/plugin/server/managed_alarms.go -- AlarmOccurrence, AlarmCounts, applyAlarmCauses, ManagedAlarmStore.QueryOpen -->
+<!-- source: internal/component/managed/hub/managed_alarms.go -- AlarmOccurrence, AlarmCounts, applyAlarmCauses, ManagedAlarmStore.QueryOpen -->
 
 `show fleet alarm` accepts the command-owned pipe filter `| limit hidden true|false`: unfiltered returns every authorized open alarm (with `hidden-behind` populated on hidden rows and omitted on shown rows), `| limit hidden true` selects rows carrying `hidden-behind`, `| limit hidden false` selects rows without `hidden-behind`, and any other value is refused before the command runs, the refusal listing `false` and `true`. The values of `| limit kind` and `| limit severity` are judged the same way against the alarm kinds and severities the hub knows. A `| limit device` naming a device the hub does not hold, or one the caller may not read, is refused when no alarm matches, never answered with an empty page, and the refusal lists up to 16 of the devices the hub holds that the caller may read; `show fleet alarm history` refuses such a name the same way. The pipe is the canonical spelling, and one word after the command is its short form: `show fleet alarm edge-01` runs as `show fleet alarm | limit device edge-01`, and `show fleet alarm history edge-01` as `show fleet alarm history | limit name edge-01`.
 <!-- source: internal/component/managed/register_value_kinds.go -- checkAlarmKind, checkAlarmSeverity -->
@@ -71,14 +71,14 @@ Hiding is computed per query from the authorized open alarms on the same device 
 <!-- source: internal/component/managed/cmd_alarms.go -- registerAlarmCommands, handleFleetAlarm, parseAlarmListPipeQuery -->
 
 Alarm history stores no separate hidden flag. On `show fleet alarm history | limit name <name>`, `QueryHistory` projects each row's active interval against open and retained closed episodes of its declared cause kinds on the same device. Rows whose active interval overlapped a cause carry `hidden: true` and `hidden-behind` naming the selected cause identifier; when retention expiry or episode-cap truncation (`retained-since`) prevents proving whether a cause overlapped an older row, the row reports `hidden-unknown: true` instead of defaulting to unhidden.
-<!-- source: internal/component/plugin/server/managed_alarms.go -- AlarmHistoryEvent, ManagedAlarmStore.QueryHistory -->
+<!-- source: internal/component/managed/hub/managed_alarms.go -- AlarmHistoryEvent, ManagedAlarmStore.QueryHistory -->
 
 ## Device offline
 
 Record the time the hub first accepts a device declaration. If no connection arrives before the configured delay expires, the hub opens Device offline at the end of that interval. Connecting before expiry cancels the pending opening. A device that has connected before uses its last disconnect as the start of the next interval. Removing a declaration ends its tracking. Re-adding the same name begins a new interval. A restart preserves the recorded start of a continuing declaration.
 
 For a declaration already present when this facility is first enabled, begin timing at the first durable observation of that declaration. Its actual historical declaration time may be unknown. Verified end to end by `test/managed/fleet-alarm-history.ci`.
-<!-- source: internal/component/plugin/server/managed_alarms.go -- ManagedAlarmStore.SyncDeclarations, ManagedAlarmStore.ReconcileStartup, ManagedAlarmStore.offlineDeadlineLocked, ManagedAlarmStore.Tick -->
+<!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore.SyncDeclarations, ManagedAlarmStore.ReconcileStartup, ManagedAlarmStore.offlineDeadlineLocked, ManagedAlarmStore.Tick -->
 
 ## Occurrence identity and reconnect semantics
 
@@ -87,8 +87,8 @@ Each alarm occurrence is identified by its registered kind, target device (or hu
 Disconnect preserves the latest health report and metric sample with their original receipt times. An open `component-down` or `component-degraded` occurrence stays open across disconnect and keeps its opening time if the component is still unhealthy after reconnect. An open `resource-high` occurrence stays open while the device is offline, closes at reconnect, and requires fresh post-reconnect samples spanning `resource-duration` to open a new occurrence. Omitted resource figures or zero capacity totals reset pending qualification timers without closing an already-open `resource-high` occurrence. A known absent relay grant stays visible while offline.
 
 Removing a device declaration closes its session- and telemetry-driven alarms (`device-offline`, `software-behind`, `component-down`, `component-degraded`, `resource-high`, and `config-rejected`) and clears pending resource qualification timers. `config-diverged` remains governed by whether the hub still stores a held configuration copy for that device.
-<!-- source: internal/component/plugin/server/managed_alarms.go -- ManagedAlarmStore.OnDeviceConnected, ManagedAlarmStore.OnDeviceDisconnected, ManagedAlarmStore.OnHealthReport, ManagedAlarmStore.OnSampleReport, ManagedAlarmStore.OnConfigState, ManagedAlarmStore.OnInventoryReport, ManagedAlarmStore.OnHistoryHealth -->
-<!-- source: internal/component/plugin/server/managed_alarms_store.go -- ManagedAlarmStore.LoadFromStore, ManagedAlarmStore.FlushOnce, ManagedAlarmStore.FlushFinal, ManagedAlarmStore.RunLoop -->
+<!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore.OnDeviceConnected, ManagedAlarmStore.OnDeviceDisconnected, ManagedAlarmStore.OnHealthReport, ManagedAlarmStore.OnSampleReport, ManagedAlarmStore.OnConfigState, ManagedAlarmStore.OnInventoryReport, ManagedAlarmStore.OnHistoryHealth -->
+<!-- source: internal/component/managed/hub/managed_alarms_store.go -- ManagedAlarmStore.LoadFromStore, ManagedAlarmStore.FlushOnce, ManagedAlarmStore.FlushFinal, ManagedAlarmStore.RunLoop -->
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedAlarmWrite, checkManagedAlarmCorrupt -->
 
 ## Storage keys and retention bounds
@@ -114,4 +114,4 @@ Two read-only daemon commands publish the alarm model uniformly on CLI, SSH, RES
 | `show fleet alarm history \| limit name <name>` | `ze-managed:show-fleet-alarm-history` | Returns bounded pages (up to 512 rows, sized with `\| first <N>`) of one authorized device's alarm openings and clearings with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), earliest retained time, truncation flag, and continuation cursor |
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container alarm -->
 <!-- source: internal/component/managed/cmd_alarms.go -- registerAlarmCommands, handleFleetAlarm, handleFleetAlarmHistory -->
-<!-- source: internal/component/plugin/server/managed_alarms.go -- ManagedAlarmStore.QueryOpen, ManagedAlarmStore.QueryHistory -->
+<!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore.QueryOpen, ManagedAlarmStore.QueryHistory -->

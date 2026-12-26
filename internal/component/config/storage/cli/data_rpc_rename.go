@@ -9,6 +9,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -55,7 +56,7 @@ func handleDataConfigRename(ctx *pluginserver.CommandContext, args command.Valid
 				"request shutdown")), nil
 		}
 		if target.ServesClient != nil {
-			if client, managed := pluginserver.ClientNameFromConfigKey(name); managed {
+			if client, managed := managedhub.ClientNameFromConfigKey(name); managed {
 				if target.ServesClient(client) {
 					return zePlugin.OperatorErrorResponse(opererr.New(
 						"request data config rename: the managed client configuration identity cannot be renamed",

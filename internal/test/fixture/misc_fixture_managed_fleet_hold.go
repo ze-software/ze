@@ -18,7 +18,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/managed"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/test/runner"
 )
 
@@ -37,7 +37,7 @@ const (
 	// check_managed_runtime.go, managedRejectedRow), followed by the opening of
 	// the device's own refusal (internal/component/managed, client.go,
 	// holdRefusalPrefix).
-	fleetHoldRejectedCode = pluginserver.CodeDoctorManagedClientRejected
+	fleetHoldRejectedCode = managedhub.CodeDoctorManagedClientRejected
 	fleetHoldRefusalText  = "refused to apply the config the hub serves it: " +
 		"holding: the configuration this device runs differs from the last one this hub sent"
 	// The code of the hub's doctor row for a client that holds and whose

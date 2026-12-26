@@ -32,6 +32,7 @@ internal/component/gokrazy	host-service	appliance host support used by web servi
 internal/component/gtsm	host-service	per-peer kernel state for GTSM related ICMP messages: the route metric and the input filter the BGP reactor publishes
 internal/component/host	host-service	host APIs and doctor platform registration pin this package to component tier
 internal/component/lg	host-service	looking-glass listener service with gated startup seam
+internal/component/managed/hub	host-service	hub-side managed fleet listener and device state service wired by cmd/ze/hub
 internal/component/mcp	host-service	MCP listener service with gated startup seam
 internal/component/ssh	host-service	SSH listener service with dedicated gated startup seam
 internal/component/web	host-service	web listener service with gated startup seam

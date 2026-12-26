@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
 )
@@ -21,7 +21,7 @@ const (
 	fleetAlarmPipeHiddenTrue    = " | limit hidden true"
 	fleetAlarmPipeHiddenFalse   = " | limit hidden false"
 	fleetAlarmPipeHiddenInvalid = " | limit hidden invalid"
-	fleetAlarmPipeKindCompDown  = " | limit kind " + pluginserver.AlarmKindComponentDown
+	fleetAlarmPipeKindCompDown  = " | limit kind " + managedhub.AlarmKindComponentDown
 )
 
 // alarmCauseHistoryEvent decodes the CLI JSON contract of one event row from
@@ -94,46 +94,46 @@ func findAlarmCauseHistoryEvent(events []alarmCauseHistoryEvent, id string) (int
 func verifyAlarmCausesOnline(
 	ctx context.Context,
 	s *fleetHoldScenario,
-	openPage *pluginserver.AlarmListPage,
+	openPage *managedhub.AlarmListPage,
 	rawOpen string,
-) (pluginserver.AlarmOccurrence, error) {
+) (managedhub.AlarmOccurrence, error) {
 	if openPage.Counts.Visible != 1 {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("online counts.visible=%d, want 1: %s", openPage.Counts.Visible, rawOpen)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("online counts.visible=%d, want 1: %s", openPage.Counts.Visible, rawOpen)
 	}
 	if openPage.Counts.Hidden != 0 {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("online counts.hidden=%d, want 0: %s", openPage.Counts.Hidden, rawOpen)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("online counts.hidden=%d, want 0: %s", openPage.Counts.Hidden, rawOpen)
 	}
-	orig, okBGP := findOpenAlarm(openPage.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
+	orig, okBGP := findOpenAlarm(openPage.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
 	if !okBGP {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("online component-down alarm for %s missing: %s", fleetAlarmCompBGP, rawOpen)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("online component-down alarm for %s missing: %s", fleetAlarmCompBGP, rawOpen)
 	}
 	if err := requireAlarmIDAndSince("online bgp component-down", &orig); err != nil {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("%w: %s", err, rawOpen)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("%w: %s", err, rawOpen)
 	}
 	if orig.HiddenBehind != "" {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("online component-down hidden-behind=%q, want empty: %s", orig.HiddenBehind, rawOpen)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("online component-down hidden-behind=%q, want empty: %s", orig.HiddenBehind, rawOpen)
 	}
 
 	shownPage, rawShown, err := s.queryAlarmList(ctx, fleetAlarmPipeHiddenFalse)
 	if err != nil {
-		return pluginserver.AlarmOccurrence{}, err
+		return managedhub.AlarmOccurrence{}, err
 	}
 	if len(shownPage.Alarms) != 1 {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("online hidden false returned %d alarms, want 1: %s", len(shownPage.Alarms), rawShown)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("online hidden false returned %d alarms, want 1: %s", len(shownPage.Alarms), rawShown)
 	}
 	if shownPage.Alarms[0].ID != orig.ID {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("online hidden false returned id=%q, want %q: %s", shownPage.Alarms[0].ID, orig.ID, rawShown)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("online hidden false returned id=%q, want %q: %s", shownPage.Alarms[0].ID, orig.ID, rawShown)
 	}
 	if shownPage.Alarms[0].HiddenBehind != "" {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("online hidden false returned hidden-behind=%q, want empty: %s", shownPage.Alarms[0].HiddenBehind, rawShown)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("online hidden false returned hidden-behind=%q, want empty: %s", shownPage.Alarms[0].HiddenBehind, rawShown)
 	}
 
 	hiddenPage, rawHidden, err := s.queryAlarmList(ctx, fleetAlarmPipeHiddenTrue)
 	if err != nil {
-		return pluginserver.AlarmOccurrence{}, err
+		return managedhub.AlarmOccurrence{}, err
 	}
 	if len(hiddenPage.Alarms) != 0 {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("online hidden true returned %d alarms, want 0: %s", len(hiddenPage.Alarms), rawHidden)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("online hidden true returned %d alarms, want 0: %s", len(hiddenPage.Alarms), rawHidden)
 	}
 	return orig, nil
 }
@@ -141,52 +141,52 @@ func verifyAlarmCausesOnline(
 func verifyAlarmCausesOffline(
 	ctx context.Context,
 	s *fleetHoldScenario,
-	orig *pluginserver.AlarmOccurrence,
-) (pluginserver.AlarmOccurrence, error) {
-	offlinePage, rawOffline, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
+	orig *managedhub.AlarmOccurrence,
+) (managedhub.AlarmOccurrence, error) {
+	offlinePage, rawOffline, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
 		if p.Total != 2 {
 			return false
 		}
 		if len(p.Alarms) != 2 {
 			return false
 		}
-		_, found := findOpenAlarm(p.Alarms, pluginserver.AlarmKindDeviceOffline, caTrustClientName, "")
+		_, found := findOpenAlarm(p.Alarms, managedhub.AlarmKindDeviceOffline, caTrustClientName, "")
 		return found
 	}, "device-offline opened after edge-01 disconnect")
 	if err != nil {
-		return pluginserver.AlarmOccurrence{}, err
+		return managedhub.AlarmOccurrence{}, err
 	}
 	if offlinePage.Counts.Visible != 1 {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("offline counts.visible=%d, want 1: %s", offlinePage.Counts.Visible, rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("offline counts.visible=%d, want 1: %s", offlinePage.Counts.Visible, rawOffline)
 	}
 	if offlinePage.Counts.Hidden != 1 {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("offline counts.hidden=%d, want 1: %s", offlinePage.Counts.Hidden, rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("offline counts.hidden=%d, want 1: %s", offlinePage.Counts.Hidden, rawOffline)
 	}
 
-	offlineAlarm, okOffline := findOpenAlarm(offlinePage.Alarms, pluginserver.AlarmKindDeviceOffline, caTrustClientName, "")
+	offlineAlarm, okOffline := findOpenAlarm(offlinePage.Alarms, managedhub.AlarmKindDeviceOffline, caTrustClientName, "")
 	if !okOffline {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("offline device-offline alarm missing: %s", rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("offline device-offline alarm missing: %s", rawOffline)
 	}
 	if err := requireAlarmIDAndSince("device-offline", &offlineAlarm); err != nil {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("%w: %s", err, rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("%w: %s", err, rawOffline)
 	}
 	if offlineAlarm.HiddenBehind != "" {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("device-offline hidden-behind=%q, want empty: %s", offlineAlarm.HiddenBehind, rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("device-offline hidden-behind=%q, want empty: %s", offlineAlarm.HiddenBehind, rawOffline)
 	}
 
-	hiddenBGP, okBGP := findOpenAlarm(offlinePage.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
+	hiddenBGP, okBGP := findOpenAlarm(offlinePage.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
 	if !okBGP {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("offline component-down alarm missing: %s", rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("offline component-down alarm missing: %s", rawOffline)
 	}
 	if err := requireSameAlarmIdentity("offline bgp component-down", orig, &hiddenBGP); err != nil {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("%w: %s", err, rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("%w: %s", err, rawOffline)
 	}
 	if hiddenBGP.HiddenBehind != offlineAlarm.ID {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("offline component-down hidden-behind=%q, want %q: %s", hiddenBGP.HiddenBehind, offlineAlarm.ID, rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("offline component-down hidden-behind=%q, want %q: %s", hiddenBGP.HiddenBehind, offlineAlarm.ID, rawOffline)
 	}
 
 	if err := verifyOfflineHiddenPipes(ctx, s, orig, &offlineAlarm); err != nil {
-		return pluginserver.AlarmOccurrence{}, err
+		return managedhub.AlarmOccurrence{}, err
 	}
 	return offlineAlarm, nil
 }
@@ -194,7 +194,7 @@ func verifyAlarmCausesOffline(
 func verifyOfflineHiddenPipes(
 	ctx context.Context,
 	s *fleetHoldScenario,
-	orig, offlineAlarm *pluginserver.AlarmOccurrence,
+	orig, offlineAlarm *managedhub.AlarmOccurrence,
 ) error {
 	hiddenPage, rawHidden, err := s.queryAlarmList(ctx, fleetAlarmPipeHiddenTrue)
 	if err != nil {
@@ -203,8 +203,8 @@ func verifyOfflineHiddenPipes(
 	if len(hiddenPage.Alarms) != 1 {
 		return fmt.Errorf("offline hidden true returned %d alarms, want 1: %s", len(hiddenPage.Alarms), rawHidden)
 	}
-	if hiddenPage.Alarms[0].Kind != pluginserver.AlarmKindComponentDown {
-		return fmt.Errorf("offline hidden true returned kind=%q, want %q: %s", hiddenPage.Alarms[0].Kind, pluginserver.AlarmKindComponentDown, rawHidden)
+	if hiddenPage.Alarms[0].Kind != managedhub.AlarmKindComponentDown {
+		return fmt.Errorf("offline hidden true returned kind=%q, want %q: %s", hiddenPage.Alarms[0].Kind, managedhub.AlarmKindComponentDown, rawHidden)
 	}
 	if hiddenPage.Alarms[0].ID != orig.ID {
 		return fmt.Errorf("offline hidden true returned id=%q, want %q: %s", hiddenPage.Alarms[0].ID, orig.ID, rawHidden)
@@ -220,8 +220,8 @@ func verifyOfflineHiddenPipes(
 	if len(shownPage.Alarms) != 1 {
 		return fmt.Errorf("offline hidden false returned %d alarms, want 1: %s", len(shownPage.Alarms), rawShown)
 	}
-	if shownPage.Alarms[0].Kind != pluginserver.AlarmKindDeviceOffline {
-		return fmt.Errorf("offline hidden false returned kind=%q, want %q: %s", shownPage.Alarms[0].Kind, pluginserver.AlarmKindDeviceOffline, rawShown)
+	if shownPage.Alarms[0].Kind != managedhub.AlarmKindDeviceOffline {
+		return fmt.Errorf("offline hidden false returned kind=%q, want %q: %s", shownPage.Alarms[0].Kind, managedhub.AlarmKindDeviceOffline, rawShown)
 	}
 	if shownPage.Alarms[0].ID != offlineAlarm.ID {
 		return fmt.Errorf("offline hidden false returned id=%q, want %q: %s", shownPage.Alarms[0].ID, offlineAlarm.ID, rawShown)
@@ -268,16 +268,16 @@ func verifyInvalidHiddenPipeRefused(ctx context.Context, s *fleetHoldScenario) e
 func verifyAlarmCausesReconnected(
 	ctx context.Context,
 	s *fleetHoldScenario,
-	orig, offlineAlarm *pluginserver.AlarmOccurrence,
+	orig, offlineAlarm *managedhub.AlarmOccurrence,
 ) error {
-	reconnPage, rawReconn, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
+	reconnPage, rawReconn, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
 		if p.Total != 1 {
 			return false
 		}
 		if len(p.Alarms) != 1 {
 			return false
 		}
-		_, offlineOpen := findOpenAlarm(p.Alarms, pluginserver.AlarmKindDeviceOffline, caTrustClientName, "")
+		_, offlineOpen := findOpenAlarm(p.Alarms, managedhub.AlarmKindDeviceOffline, caTrustClientName, "")
 		return !offlineOpen
 	}, "device-offline cleared after edge-01 reconnect")
 	if err != nil {
@@ -290,7 +290,7 @@ func verifyAlarmCausesReconnected(
 		return fmt.Errorf("reconnected counts.hidden=%d, want 0: %s", reconnPage.Counts.Hidden, rawReconn)
 	}
 
-	reconnBGP, okBGP := findOpenAlarm(reconnPage.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
+	reconnBGP, okBGP := findOpenAlarm(reconnPage.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
 	if !okBGP {
 		return fmt.Errorf("reconnected component-down alarm missing: %s", rawReconn)
 	}
@@ -309,8 +309,8 @@ func verifyAlarmCausesReconnected(
 	if nOffline != 1 {
 		return fmt.Errorf("history has %d rows for device-offline (%s), want 1: %s", nOffline, offlineAlarm.ID, rawHist)
 	}
-	if offlineEv.Kind != pluginserver.AlarmKindDeviceOffline {
-		return fmt.Errorf("history row for %s has kind=%q, want %q: %s", offlineAlarm.ID, offlineEv.Kind, pluginserver.AlarmKindDeviceOffline, rawHist)
+	if offlineEv.Kind != managedhub.AlarmKindDeviceOffline {
+		return fmt.Errorf("history row for %s has kind=%q, want %q: %s", offlineAlarm.ID, offlineEv.Kind, managedhub.AlarmKindDeviceOffline, rawHist)
 	}
 	if !offlineEv.Cleared {
 		return fmt.Errorf("history row for device-offline (%s) has cleared=false, want true: %s", offlineAlarm.ID, rawHist)
@@ -323,8 +323,8 @@ func verifyAlarmCausesReconnected(
 	if nBGP != 1 {
 		return fmt.Errorf("history has %d rows for component-down (%s), want 1: %s", nBGP, orig.ID, rawHist)
 	}
-	if bgpEv.Kind != pluginserver.AlarmKindComponentDown {
-		return fmt.Errorf("history row for %s has kind=%q, want %q: %s", orig.ID, bgpEv.Kind, pluginserver.AlarmKindComponentDown, rawHist)
+	if bgpEv.Kind != managedhub.AlarmKindComponentDown {
+		return fmt.Errorf("history row for %s has kind=%q, want %q: %s", orig.ID, bgpEv.Kind, managedhub.AlarmKindComponentDown, rawHist)
 	}
 	if bgpEv.Subject != fleetAlarmCompBGP {
 		return fmt.Errorf("history row for %s has subject=%q, want %q: %s", orig.ID, bgpEv.Subject, fleetAlarmCompBGP, rawHist)
@@ -370,7 +370,7 @@ func managedFleetAlarmCausesDriver(ctx context.Context, args []string) error {
 				return err
 			}
 
-			openPage, rawOpen, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
+			openPage, rawOpen, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
 				return p.Total == 1 && len(p.Alarms) == 1
 			}, "initial component-down alarm for bgp")
 			if err != nil {

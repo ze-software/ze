@@ -2333,7 +2333,7 @@ Each line carries its code and its site raises an error event under it, with
 | `doctor-resolve-ptr-failed` | `command`, subject `ptr-resolve` (`ReverseLookup`, registered in `internal/component/resolve/cmd/register_doctor_codes.go`): the system DNS resolver returned an error during a `\| resolve` pipe lookup | the upstream command returns every row with an empty `-name` field. At most one warning and one report-bus event are sent per minute. Fix: `ze show system dns` |
 | `doctor-web-editor-evict-discard-failed` | `web-editor`, subject `evict-discard` (`EditorManager.evictInactive`, registered in `internal/component/web/doctor_codes.go` and `register_cli_history_diagnostic.go`): `Discard` returned an error when it evicted an idle web editor session | the session slot is freed and saved drafts stay unchanged. At most one report-bus event is sent per minute with no config text or secrets. Fix: `ze show doctor` |
 <!-- source: internal/component/plugin/process/process.go -- closeParentStderrWrite, extendDeadline, signalLocked -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- noteConfigFetchDeliveryFailure -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- noteConfigFetchDeliveryFailure -->
 <!-- source: internal/component/plugin/server/dispatch.go -- noteReplyDeliveryFailure -->
 <!-- source: internal/component/plugin/server/request_runtime.go -- noteCollisionAbortFailure -->
 <!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorCommandHandlerHung -->
@@ -2749,7 +2749,7 @@ served.
 <!-- source: internal/component/plugin/cli/main.go -- Run, inProcessOnlyError -->
 <!-- test: test/plugin/doctor-plugin-external-unsupported.ci -- the doctor row, then the refusal in the daemon log -->
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedListenerUnbound, checkManagedClientRejected, checkManagedDeviceRecordUnwritable, checkManagedDeviceRecordUnreadable, checkManagedCertificateRefused, checkManagedHandshakeSaturated, checkManagedHistoryCheckpoint, checkManagedHistoryCapacity, checkManagedHistoryCorrupt -->
-<!-- source: internal/component/plugin/server/managed_doctor.go -- ManagedRuntimeHealth, managedDoctorState, authRefused -->
+<!-- source: internal/component/managed/hub/managed_doctor.go -- ManagedRuntimeHealth, managedDoctorState, authRefused -->
 
 | Check | Phase | Code | Reports | Fix |
 |-------|-------|------|---------|-----|
@@ -2771,7 +2771,7 @@ served.
 | `managed-chain-unreadable` | runtime | `doctor-managed-chain-unreadable` (warning) | each hub-side persisted client chain key (`meta/managed/client/<name>/chain`) that failed read, strict JSON decode, or write; never treated as absent and healed on the next confirmed full replay | run `ze show data check`, then let the client complete a full configuration replay to rewrite the key |
 <!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- checkManagedAlarmWrite, checkManagedAlarmCorrupt, checkManagedChainDrift, checkManagedChainUnreadable -->
 <!-- source: internal/component/plugin/doctor/register_external.go -- init, registerOrPanic -->
-<!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorManagedChainDrift, CodeDoctorManagedChainUnreadable -->
+<!-- source: internal/component/managed/hub/doctor_codes.go -- CodeDoctorManagedChainDrift, CodeDoctorManagedChainUnreadable -->
 
 The managed client has six checks of its own, and its hub one more, all
 registered by `internal/component/managed`. Five are post-config checks, so
@@ -2801,7 +2801,7 @@ apply, in the `managed-client-rejected` row above.
 | `managed-chain` | post-config | `doctor-managed-chain-unreadable` (warning) | a managed client (`meta/instance/managed` is `true`) whose persisted SHA-1 configuration hash chain key (`meta/managed/chain-state`) fails read or strict JSON decode; silent on standalone devices and when the key is absent or valid | `ze show data check`; the next successful full configuration replay overwrites and heals the key |
 | `managed-client-chain-drift` | runtime | `doctor-managed-chain-drift` (warning) | a running managed client whose SHA-1 configuration hash chain did not converge with its hub after diff resync and full replay; deduplicated with the transient report-bus warning of the same code | `ze show fleet \| status` |
 <!-- source: internal/component/managed/doctor.go -- checkHubReachable, checkHubClientDeclared, checkManagedDiverged, diagnoseManagedUncompared, managedDivergedFix, managedDivergedManualFix, checkHubClientsDiverged, diagnoseHeldClient, diagnoseHeldOrphan, checkManagedChain, checkManagedChainDrift, diagnoseManagedChainDrift -->
-<!-- source: internal/component/plugin/server/managed_held.go -- HeldClients, ReadHeldRecord, HeldRecordKey -->
+<!-- source: internal/component/managed/hub/managed_held.go -- HeldClients, ReadHeldRecord, HeldRecordKey -->
 <!-- test: internal/component/managed/doctor_test.go TestDivergedFixNamesHubCommands -->
 <!-- test: internal/component/managed/doctor_test.go TestHubDivergedCheckDeclared -->
 <!-- test: internal/component/managed/doctor_test.go TestHubDivergedCheckOrphan -->
@@ -2850,7 +2850,7 @@ configured name is recorded beside the other refusals of that client; an
 unknown name is chosen by whoever connects, so only the 16 most recent are
 kept.
 <!-- source: internal/component/plugin/ipc/tls.go -- AuthenticateWithLookup -->
-<!-- test: internal/component/plugin/server/managed_auth_refused_test.go TestManagedUnknownNameEmptyTokenRefused -->
+<!-- test: internal/component/managed/hub/managed_auth_refused_test.go TestManagedUnknownNameEmptyTokenRefused -->
 
 A refused plugin connect-back is an event, not a state: the acceptor logs it
 at WARN and raises `doctor-plugin-connect-back-refused` on the report bus,

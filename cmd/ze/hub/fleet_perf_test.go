@@ -26,9 +26,9 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -90,7 +90,7 @@ func TestFleetManyClientsPerf(t *testing.T) {
 		cfg := fmt.Sprintf("bgp { peer p%d { } }\n", i)
 		secrets[name] = secret
 		wantCfg[name] = cfg
-		if err := store.WriteFile(pluginserver.ClientConfigKey(name), []byte(cfg), 0o600); err != nil {
+		if err := store.WriteFile(managedhub.ClientConfigKey(name), []byte(cfg), 0o600); err != nil {
 			t.Fatalf("write client config %s: %v", name, err)
 		}
 	}
@@ -181,7 +181,7 @@ func TestFleetManyClientsPerf(t *testing.T) {
 
 	// All 2,000 sessions are held open simultaneously: verify the live registry snapshot.
 	snapStart := time.Now()
-	devices, err := pluginserver.ManagedRegistrySnapshot()
+	devices, err := managedhub.ManagedRegistrySnapshot()
 	if err != nil {
 		releaseAll()
 		doneWG.Wait()

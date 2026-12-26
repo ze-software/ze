@@ -17,7 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/test/externalyang"
 
 	// The help plugin is hand-wired outside plugin/all (it imports
@@ -1300,10 +1300,10 @@ func runDivergenceCommands(output io.Writer, work string) error {
 	if err := writeFixture(servedPath, served); err != nil {
 		return err
 	}
-	if err := seedData(pluginserver.HeldRecordKey(coverageHeldClient), recordPath); err != nil {
+	if err := seedData(managedhub.HeldRecordKey(coverageHeldClient), recordPath); err != nil {
 		return err
 	}
-	if err := seedData("file/active/"+pluginserver.ClientConfigKey(coverageHeldClient), servedPath); err != nil {
+	if err := seedData("file/active/"+managedhub.ClientConfigKey(coverageHeldClient), servedPath); err != nil {
 		return err
 	}
 

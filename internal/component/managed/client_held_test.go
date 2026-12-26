@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -241,8 +241,8 @@ func TestHoldUploadRefusedOverBound(t *testing.T) {
 // VALIDATES: the deadline row of the boundary table.
 // PREVENTS: a hub closing the connection of every device whose upload is slow.
 func TestHeldUploadDeadlineBelowPushBound(t *testing.T) {
-	assert.Less(t, heldUploadTimeout, pluginserver.ManagedPushTimeout)
-	assert.Less(t, heldUploadTimeout+configAckTimeout, pluginserver.ManagedPushTimeout,
+	assert.Less(t, heldUploadTimeout, managedhub.ManagedPushTimeout)
+	assert.Less(t, heldUploadTimeout+configAckTimeout, managedhub.ManagedPushTimeout,
 		"the upload and the hold ack after it, both stalled, outlast the hub's push bound")
 }
 
@@ -252,7 +252,7 @@ func TestHeldUploadDeadlineBelowPushBound(t *testing.T) {
 // hub's push bound could.
 //
 // VALIDATES: OD-3 and A-4. configFetchTimeout is at least the time 16 MiB
-// takes at 4.5 Mbit/s, and greater than pluginserver.ManagedPushTimeout.
+// takes at 4.5 Mbit/s, and greater than managedhub.ManagedPushTimeout.
 // PREVENTS: a later edit that moves the fetch below the push bound, and so
 // cuts every large configuration on an ordinary link.
 //
@@ -262,7 +262,7 @@ func TestFetchTimeoutDocumentsPushBoundTradeOff(t *testing.T) {
 	largestAnswer := time.Duration(rpc.MaxMessageSize) * 8 * time.Second / linkBitsPerSecond
 	assert.GreaterOrEqual(t, configFetchTimeout, largestAnswer,
 		"the fetch bound cannot carry a 16 MiB answer at 4.5 Mbit/s")
-	assert.Greater(t, configFetchTimeout, pluginserver.ManagedPushTimeout,
+	assert.Greater(t, configFetchTimeout, managedhub.ManagedPushTimeout,
 		"the fetch bound fits below the hub's push bound, which only a small answer allows")
 }
 
@@ -299,7 +299,7 @@ func TestUnansweredAckReturnsWithinBound(t *testing.T) {
 // follows while the hub still waits on the device.
 //
 // VALIDATES: AC-5 and A-10. Under a fetch bounded by the hub's push bound
-// (pluginserver.ManagedPushTimeout), the upload fails on its deadline, the
+// (managedhub.ManagedPushTimeout), the upload fails on its deadline, the
 // ack still reaches the hub, fetchAndProcess answers nil, and the next hold
 // sends no copy of the same version.
 // PREVENTS: a stalled upload keeping the notification loop from answering a
@@ -312,7 +312,7 @@ func TestHeldUploadDeadline(t *testing.T) {
 	store := holdDevice(t, holdDeviceConfig, holdEarlierConfig)
 	cfg, _, _ := holdClient("192.0.2.1:1791", NewBaselineAccess(store))
 	mc, seen := heldPipe(t, hubHolding("", heldAnswer{silent: true}))
-	ctx, cancel := context.WithTimeout(t.Context(), pluginserver.ManagedPushTimeout)
+	ctx, cancel := context.WithTimeout(t.Context(), managedhub.ManagedPushTimeout)
 	defer cancel()
 
 	require.NoError(t, fetchAndProcess(ctx, mc, &cfg))
@@ -387,7 +387,7 @@ func TestHeldUploadAnswersConfigChangedWithinPushBound(t *testing.T) {
 		}
 	})
 	push := func() error {
-		pushCtx, done := context.WithTimeout(ctx, pluginserver.ManagedPushTimeout)
+		pushCtx, done := context.WithTimeout(ctx, managedhub.ManagedPushTimeout)
 		defer done()
 		_, err := hub.CallRPC(pushCtx, fleet.VerbConfigChanged, fleet.ConfigChanged{Version: fleet.VersionHash([]byte(holdHubConfig))})
 		return err

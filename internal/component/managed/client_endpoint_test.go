@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/pki"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -148,9 +148,9 @@ func TestRefusedConfigKeepsEndpoint(t *testing.T) {
 func startServingHub(t *testing.T, root *pki.Root, config func() []byte) (addr string, fetched <-chan struct{}) {
 	t.Helper()
 	seen := make(chan struct{}, 16)
-	srv, err := pluginserver.NewManagedServer(pluginserver.ManagedServerConfig{
+	srv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
 		Authority: root,
-		Listeners: []pluginserver.ManagedListener{
+		Listeners: []managedhub.ManagedListener{
 			{Addr: "127.0.0.1:0", Clients: map[string]string{"edge-01": testHubToken}},
 		},
 		ReadConfig: func(string) ([]byte, error) {

@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -41,7 +41,7 @@ func (s *managedHeldRead) ReadFile(name string) ([]byte, error) {
 func TestManagedServerStopJoinsStoredRead(t *testing.T) {
 	const name = "edge-01"
 	base := newTestStore(t)
-	key := pluginserver.ClientConfigKey(name)
+	key := managedhub.ClientConfigKey(name)
 	require.NoError(t, base.WriteFile(key, []byte("system {}"), 0o600))
 	release := make(chan struct{})
 	held := &managedHeldRead{Storage: base, name: key, entered: make(chan struct{}),

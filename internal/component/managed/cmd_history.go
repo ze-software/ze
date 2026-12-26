@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -67,7 +68,7 @@ var (
 // `show fleet sample storage`.
 type fleetHistoryStorageDoc struct {
 	plugin.DataMarker
-	pluginserver.HistoryStorageStatus
+	managedhub.HistoryStorageStatus
 }
 
 type latestPipeStep struct {
@@ -90,7 +91,7 @@ type latestPipePlan struct {
 }
 
 type seriesPipePlan struct {
-	query      pluginserver.HistorySeriesQuery
+	query      managedhub.HistorySeriesQuery
 	impossible bool
 	// devices is every device the line named, for the unknown-device refusal
 	// of an answer with no rows.
@@ -170,8 +171,8 @@ func handleFleetSampleLatest(ctx *pluginserver.CommandContext, validated command
 		return refusal, nil
 	}
 
-	scope := pluginserver.ResolveFleetDeviceScope(ctx)
-	filter := pluginserver.HistoryLatestFilter{
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
+	filter := managedhub.HistoryLatestFilter{
 		Device: plan.device,
 		Labels: plan.labels,
 	}
@@ -179,7 +180,7 @@ func handleFleetSampleLatest(ctx *pluginserver.CommandContext, validated command
 		filter.Figure = plan.singleFigure
 	}
 
-	rows, err := pluginserver.ManagedHistoryLatest(scope, filter)
+	rows, err := managedhub.ManagedHistoryLatest(scope, filter)
 	if err != nil {
 		return historyQueryRefusal(fleetSampleLatestPath, err), nil
 	}
@@ -200,7 +201,7 @@ func handleFleetSampleLatest(ctx *pluginserver.CommandContext, validated command
 		selectedFigure string
 		figureEmpty    bool
 		reduced        bool
-		reducedRows    []pluginserver.HistoryLatestReducedRow
+		reducedRows    []managedhub.HistoryLatestReducedRow
 	)
 	for _, step := range plan.steps {
 		switch step.op {
@@ -223,17 +224,17 @@ func handleFleetSampleLatest(ctx *pluginserver.CommandContext, validated command
 				rows = nil
 				continue
 			}
-			rows, err = pluginserver.RankLatestRows(rows, step.arg)
+			rows, err = managedhub.RankLatestRows(rows, step.arg)
 			if err != nil {
 				return historyQueryRefusal(fleetSampleLatestPath, err), nil
 			}
 		case pipeOpReduce:
 			reduced = true
 			if figureEmpty {
-				reducedRows = []pluginserver.HistoryLatestReducedRow{}
+				reducedRows = []managedhub.HistoryLatestReducedRow{}
 				continue
 			}
-			reducedRows, err = pluginserver.ReduceLatestRows(rows, selectedFigure)
+			reducedRows, err = managedhub.ReduceLatestRows(rows, selectedFigure)
 			if err != nil {
 				return historyQueryRefusal(fleetSampleLatestPath, err), nil
 			}
@@ -242,9 +243,9 @@ func handleFleetSampleLatest(ctx *pluginserver.CommandContext, validated command
 
 	if reduced {
 		if reducedRows == nil {
-			reducedRows = []pluginserver.HistoryLatestReducedRow{}
+			reducedRows = []managedhub.HistoryLatestReducedRow{}
 		}
-		return plugin.NewResponse(plugin.StatusDone, plugin.Slice[pluginserver.HistoryLatestReducedRow](reducedRows)), nil
+		return plugin.NewResponse(plugin.StatusDone, plugin.Slice[managedhub.HistoryLatestReducedRow](reducedRows)), nil
 	}
 
 	if figureEmpty {
@@ -255,9 +256,9 @@ func handleFleetSampleLatest(ctx *pluginserver.CommandContext, validated command
 		narrowLatestRowsToFigure(rows, selectedFigure)
 	}
 	if rows == nil {
-		rows = []pluginserver.HistoryLatestRow{}
+		rows = []managedhub.HistoryLatestRow{}
 	}
-	return plugin.NewResponse(plugin.StatusDone, plugin.Slice[pluginserver.HistoryLatestRow](rows)), nil
+	return plugin.NewResponse(plugin.StatusDone, plugin.Slice[managedhub.HistoryLatestRow](rows)), nil
 }
 
 func handleFleetSampleSeries(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -266,15 +267,15 @@ func handleFleetSampleSeries(ctx *pluginserver.CommandContext, validated command
 		return refusal, nil
 	}
 
-	scope := pluginserver.ResolveFleetDeviceScope(ctx)
-	var rows []pluginserver.HistorySeriesRow
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
+	var rows []managedhub.HistorySeriesRow
 	if plan.impossible {
-		if _, err := pluginserver.ManagedHistory(); err != nil {
+		if _, err := managedhub.ManagedHistory(); err != nil {
 			return historyQueryRefusal(fleetSampleSeriesPath, err), nil
 		}
 	} else {
 		var err error
-		rows, err = pluginserver.ManagedHistorySeries(scope, plan.query)
+		rows, err = managedhub.ManagedHistorySeries(scope, plan.query)
 		if err != nil {
 			return historyQueryRefusal(fleetSampleSeriesPath, err), nil
 		}
@@ -289,9 +290,9 @@ func handleFleetSampleSeries(ctx *pluginserver.CommandContext, validated command
 		}
 	}
 	if rows == nil {
-		rows = []pluginserver.HistorySeriesRow{}
+		rows = []managedhub.HistorySeriesRow{}
 	}
-	return plugin.NewResponse(plugin.StatusDone, plugin.Slice[pluginserver.HistorySeriesRow](rows)), nil
+	return plugin.NewResponse(plugin.StatusDone, plugin.Slice[managedhub.HistorySeriesRow](rows)), nil
 }
 
 func handleFleetSampleStorage(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -304,13 +305,13 @@ func handleFleetSampleStorage(ctx *pluginserver.CommandContext, validated comman
 		)), nil
 	}
 
-	scope := pluginserver.ResolveFleetDeviceScope(ctx)
-	status, err := pluginserver.ManagedHistoryStorage(scope)
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
+	status, err := managedhub.ManagedHistoryStorage(scope)
 	if err != nil {
 		return historyQueryRefusal(fleetSampleStoragePath, err), nil
 	}
 	if status.Devices == nil {
-		status.Devices = []pluginserver.HistoryStorageDeviceUsage{}
+		status.Devices = []managedhub.HistoryStorageDeviceUsage{}
 	}
 	return plugin.NewResponse(plugin.StatusDone, fleetHistoryStorageDoc{HistoryStorageStatus: status}), nil
 }
@@ -461,7 +462,7 @@ func parseSeriesPipePlan(ops []command.PipeOperation) (seriesPipePlan, *plugin.R
 			if n < 1 {
 				return seriesPipePlan{}, invalidPointsRefusal(raw)
 			}
-			if n > pluginserver.HistorySeriesMaxPoints {
+			if n > managedhub.HistorySeriesMaxPoints {
 				return seriesPipePlan{}, invalidPointsRefusal(raw)
 			}
 			hasPoints = true
@@ -636,7 +637,7 @@ func postReduceRefusal(cmdPath, opName, example string) *plugin.Response {
 
 func invalidPointsRefusal(raw string) *plugin.Response {
 	var why textbuf.Buffer
-	why.Str("points must be an integer between 1 and ").Int(pluginserver.HistorySeriesMaxPoints)
+	why.Str("points must be an integer between 1 and ").Int(managedhub.HistorySeriesMaxPoints)
 	return plugin.OperatorErrorResponse(opererr.New(
 		"invalid points count "+raw,
 		why.String(),
@@ -648,7 +649,7 @@ func historyQueryRefusal(path string, cause error) *plugin.Response {
 	if opErr, ok := errors.AsType[*opererr.Error](cause); ok {
 		return plugin.OperatorErrorResponse(opErr)
 	}
-	if errors.Is(cause, pluginserver.ErrManagedNotServing) {
+	if errors.Is(cause, managedhub.ErrManagedNotServing) {
 		return plugin.OperatorErrorResponse(opererr.Wrap(cause,
 			path+": unable to read fleet metric history",
 			"the hub is not serving managed devices",
@@ -662,8 +663,8 @@ func historyQueryRefusal(path string, cause error) *plugin.Response {
 	))
 }
 
-func filterReducedLatestByFigure(rows []pluginserver.HistoryLatestReducedRow, figure string) []pluginserver.HistoryLatestReducedRow {
-	matched := make([]pluginserver.HistoryLatestReducedRow, 0, 1)
+func filterReducedLatestByFigure(rows []managedhub.HistoryLatestReducedRow, figure string) []managedhub.HistoryLatestReducedRow {
+	matched := make([]managedhub.HistoryLatestReducedRow, 0, 1)
 	for i := range rows {
 		if rows[i].Figure == figure {
 			matched = append(matched, rows[i])
@@ -672,7 +673,7 @@ func filterReducedLatestByFigure(rows []pluginserver.HistoryLatestReducedRow, fi
 	return matched
 }
 
-func narrowLatestRowsToFigure(rows []pluginserver.HistoryLatestRow, figure string) {
+func narrowLatestRowsToFigure(rows []managedhub.HistoryLatestRow, figure string) {
 	for i := range rows {
 		if !rows[i].HasReport {
 			rows[i].Figures = nil

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -65,9 +65,9 @@ func managedFleetAuditLogDriver(ctx context.Context, args []string) error {
 		}()
 
 		initialRows, rawInitial, err := s.waitAuditRows(ctx, "", func(rows []fleetAuditFixtureRow) bool {
-			return hasAuditType(rows, pluginserver.FleetAuditDeviceConnect) &&
-				hasAuditType(rows, pluginserver.FleetAuditConfigFetch) &&
-				hasAuditType(rows, pluginserver.FleetAuditConfigAck)
+			return hasAuditType(rows, managedhub.FleetAuditDeviceConnect) &&
+				hasAuditType(rows, managedhub.FleetAuditConfigFetch) &&
+				hasAuditType(rows, managedhub.FleetAuditConfigAck)
 		}, "initial connect, fetch, and ack audit entries")
 		if err != nil {
 			return err
@@ -76,8 +76,8 @@ func managedFleetAuditLogDriver(ctx context.Context, args []string) error {
 			return err
 		}
 
-		fetchRow, _ := findAuditRow(initialRows, pluginserver.FleetAuditConfigFetch)
-		ackRow, _ := findAuditRow(initialRows, pluginserver.FleetAuditConfigAck)
+		fetchRow, _ := findAuditRow(initialRows, managedhub.FleetAuditConfigFetch)
+		ackRow, _ := findAuditRow(initialRows, managedhub.FleetAuditConfigAck)
 		if fetchRow.Version == "" {
 			return fmt.Errorf("config.fetch audit entry missing version: %s", rawInitial)
 		}
@@ -103,9 +103,9 @@ func managedFleetAuditLogDriver(ctx context.Context, args []string) error {
 		}
 
 		afterPushRows, rawAfterPush, err := s.waitAuditRows(ctx, "", func(rows []fleetAuditFixtureRow) bool {
-			return hasAuditType(rows, pluginserver.FleetAuditConfigPush) &&
-				hasAuditType(rows, pluginserver.FleetAuditFleetDisable) &&
-				hasAuditType(rows, pluginserver.FleetAuditFleetEnable)
+			return hasAuditType(rows, managedhub.FleetAuditConfigPush) &&
+				hasAuditType(rows, managedhub.FleetAuditFleetDisable) &&
+				hasAuditType(rows, managedhub.FleetAuditFleetEnable)
 		}, "config.push and deduplicated fleet.disable/enable audit entries")
 		if err != nil {
 			return err
@@ -123,8 +123,8 @@ func managedFleetAuditLogDriver(ctx context.Context, args []string) error {
 		}
 		client = nil
 
-		if _, _, err := s.waitAuditRows(ctx, " | limit type "+pluginserver.FleetAuditDeviceDisconnect, func(rows []fleetAuditFixtureRow) bool {
-			return hasAuditType(rows, pluginserver.FleetAuditDeviceDisconnect)
+		if _, _, err := s.waitAuditRows(ctx, " | limit type "+managedhub.FleetAuditDeviceDisconnect, func(rows []fleetAuditFixtureRow) bool {
+			return hasAuditType(rows, managedhub.FleetAuditDeviceDisconnect)
 		}, "device.disconnect audit entry"); err != nil {
 			return err
 		}
@@ -158,7 +158,7 @@ func managedFleetAuditLogDriver(ctx context.Context, args []string) error {
 		}
 		finalRows, rawFinal, err := s.waitAuditRows(ctx, "", func(rows []fleetAuditFixtureRow) bool {
 			for i := range rows {
-				if rows[i].Type == pluginserver.FleetAuditDeviceConnect {
+				if rows[i].Type == managedhub.FleetAuditDeviceConnect {
 					if rows[i].Device == caTrustClientName {
 						if rows[i].Seq > beforeMaxSeq {
 							return true
@@ -260,15 +260,15 @@ func verifyAuditPipes(ctx context.Context, s *fleetHoldScenario, ackRow *fleetAu
 		}
 	}
 
-	typeRows, rawType, err := s.queryAuditRows(ctx, " | limit type "+pluginserver.FleetAuditConfigFetch)
+	typeRows, rawType, err := s.queryAuditRows(ctx, " | limit type "+managedhub.FleetAuditConfigFetch)
 	if err != nil {
 		return err
 	}
 	if len(typeRows) == 0 {
-		return fmt.Errorf("type filter returned zero %s rows: %s", pluginserver.FleetAuditConfigFetch, rawType)
+		return fmt.Errorf("type filter returned zero %s rows: %s", managedhub.FleetAuditConfigFetch, rawType)
 	}
 	for i := range typeRows {
-		if typeRows[i].Type != pluginserver.FleetAuditConfigFetch {
+		if typeRows[i].Type != managedhub.FleetAuditConfigFetch {
 			return fmt.Errorf("type filter returned unexpected type %q: %s", typeRows[i].Type, rawType)
 		}
 	}
@@ -346,7 +346,7 @@ func sendAndReplayAuditReceipts(ctx context.Context, client *fleetAlarmClient) e
 }
 
 func verifyPushAndReceipts(rows []fleetAuditFixtureRow, pushedVersion, raw string) error {
-	pushRow, ok := findAuditRow(rows, pluginserver.FleetAuditConfigPush)
+	pushRow, ok := findAuditRow(rows, managedhub.FleetAuditConfigPush)
 	if !ok {
 		return fmt.Errorf("missing config.push entry: %s", raw)
 	}
@@ -354,7 +354,7 @@ func verifyPushAndReceipts(rows []fleetAuditFixtureRow, pushedVersion, raw strin
 		return fmt.Errorf("config.push version=%q, want %q: %s", pushRow.Version, pushedVersion, raw)
 	}
 
-	for _, action := range []string{pluginserver.FleetAuditFleetDisable, pluginserver.FleetAuditFleetEnable} {
+	for _, action := range []string{managedhub.FleetAuditFleetDisable, managedhub.FleetAuditFleetEnable} {
 		count := 0
 		for i := range rows {
 			if rows[i].Type != action {

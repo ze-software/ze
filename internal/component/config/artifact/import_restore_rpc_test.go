@@ -16,8 +16,8 @@ import (
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -382,7 +382,7 @@ func TestArtifactSelectedRestoreUsesTheNativeManagedTarget(t *testing.T) {
 	fixture := newPolicyHTTP(t, nil, false)
 	id := artifactOperationUpload(t, fixture)
 	store, target := selectedRestoreTarget(t)
-	clientName := pluginserver.ClientConfigKey("edge-a")
+	clientName := managedhub.ClientConfigKey("edge-a")
 	_, err := storage.RestoreConfig(store, clientName, []byte("client original"))
 	require.NoError(t, err)
 	target.ServesClient = func(client string) bool { return client == "edge-a" }

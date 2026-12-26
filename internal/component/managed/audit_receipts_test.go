@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -174,7 +175,7 @@ func TestAuditReceiptsOfflineDisableEnableLostAckDedup(t *testing.T) {
 
 	// Start a real hub ManagedAuditStore.
 	hubStore := storage.CreateMemory()
-	hubAudit, err := pluginserver.NewManagedAuditStore(pluginserver.ManagedAuditStoreConfig{
+	hubAudit, err := managedhub.NewManagedAuditStore(managedhub.ManagedAuditStoreConfig{
 		Store:      hubStore,
 		MaxEntries: 500,
 		Now:        func() time.Time { return t0.Add(5 * time.Minute) },
@@ -224,17 +225,17 @@ func TestAuditReceiptsOfflineDisableEnableLostAckDedup(t *testing.T) {
 	require.Equal(t, uint64(2), outboxAfter.AckedSeq)
 
 	// Hub recorded exactly two logical audit rows (zero duplicates across replay).
-	rows := hubAudit.Query(pluginserver.ResolveFleetDeviceScope(&pluginserver.CommandContext{}), pluginserver.FleetAuditQuery{})
+	rows := hubAudit.Query(managedhub.ResolveFleetDeviceScope(&pluginserver.CommandContext{}), managedhub.FleetAuditQuery{})
 	require.Len(t, rows, 2)
 	// Newest first: enable (seq 2), then disable (seq 1).
-	assert.Equal(t, pluginserver.FleetAuditFleetEnable, rows[0].Type)
+	assert.Equal(t, managedhub.FleetAuditFleetEnable, rows[0].Type)
 	assert.Equal(t, "edge-01", rows[0].Device)
 	assert.Equal(t, "device:edge-01", rows[0].Actor)
 	assert.Equal(t, "op-bob", rows[0].Metadata["device-actor"])
 	assert.Equal(t, "ssh", rows[0].Metadata["device-surface"])
 	assert.Equal(t, t0.Add(time.Minute), rows[0].EventTime)
 
-	assert.Equal(t, pluginserver.FleetAuditFleetDisable, rows[1].Type)
+	assert.Equal(t, managedhub.FleetAuditFleetDisable, rows[1].Type)
 	assert.Equal(t, "edge-01", rows[1].Device)
 	assert.Equal(t, "device:edge-01", rows[1].Actor)
 	assert.Equal(t, "op-alice", rows[1].Metadata["device-actor"])
@@ -281,7 +282,7 @@ func TestAuditReceiptsOverflowGapDoctorAndHubReport(t *testing.T) {
 	assert.Contains(t, diags[0].Message, "1..6")
 
 	// Drain to hub ManagedAuditStore; verify batch size cap and gap reporting.
-	hubAudit, err := pluginserver.NewManagedAuditStore(pluginserver.ManagedAuditStoreConfig{
+	hubAudit, err := managedhub.NewManagedAuditStore(managedhub.ManagedAuditStoreConfig{
 		Store:      storage.CreateMemory(),
 		MaxEntries: 2000,
 		Now:        func() time.Time { return t0.Add(time.Hour) },
@@ -360,7 +361,7 @@ func TestDivergenceAdoptAndRevertEmitAudit(t *testing.T) {
 	hubHash := fleet.VersionHash(hubConfig)
 	heldHash := fleet.VersionHash(heldConfig)
 
-	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey(divergenceClient), hubConfig, 0))
+	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(divergenceClient), hubConfig, 0))
 
 	writeHeld := func() {
 		raw, err := json.Marshal(struct {
@@ -373,16 +374,16 @@ func TestDivergenceAdoptAndRevertEmitAudit(t *testing.T) {
 			ReceivedAt: time.Date(2026, 11, 28, 5, 0, 0, 0, time.UTC),
 		})
 		require.NoError(t, err)
-		require.NoError(t, store.WriteKey(pluginserver.HeldRecordKey(divergenceClient), raw))
+		require.NoError(t, store.WriteKey(managedhub.HeldRecordKey(divergenceClient), raw))
 	}
 
 	var mu sync.Mutex
-	var recorded []pluginserver.FleetAuditEntry
+	var recorded []managedhub.FleetAuditEntry
 	InstallDivergenceTarget(&DivergenceTarget{
 		Store:               store,
 		ServesClient:        servesDivergenceClient,
 		NotifyConfigChanged: func(string) {},
-		RecordAudit: func(e pluginserver.FleetAuditEntry) bool {
+		RecordAudit: func(e managedhub.FleetAuditEntry) bool {
 			mu.Lock()
 			recorded = append(recorded, e)
 			mu.Unlock()
@@ -405,7 +406,7 @@ func TestDivergenceAdoptAndRevertEmitAudit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	require.Len(t, recorded, 1)
-	assert.Equal(t, pluginserver.FleetAuditDivergenceRevert, recorded[0].Type)
+	assert.Equal(t, managedhub.FleetAuditDivergenceRevert, recorded[0].Type)
 	assert.Equal(t, divergenceClient, recorded[0].Device)
 	assert.Equal(t, "netops", recorded[0].Actor)
 	assert.Equal(t, "ssh", recorded[0].Surface)
@@ -425,7 +426,7 @@ func TestDivergenceAdoptAndRevertEmitAudit(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	require.Len(t, recorded, 2)
-	assert.Equal(t, pluginserver.FleetAuditDivergenceAdopt, recorded[1].Type)
+	assert.Equal(t, managedhub.FleetAuditDivergenceAdopt, recorded[1].Type)
 	assert.Equal(t, divergenceClient, recorded[1].Device)
 	assert.Equal(t, "netops", recorded[1].Actor)
 	assert.Equal(t, "ssh", recorded[1].Surface)

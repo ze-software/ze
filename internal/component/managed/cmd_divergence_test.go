@@ -16,7 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
 )
@@ -61,11 +61,11 @@ var (
 
 // divergenceHeldKey is the store key of the held copy of client name.
 func divergenceHeldKey(name string) string {
-	return pluginserver.HeldRecordKey(name)
+	return managedhub.HeldRecordKey(name)
 }
 
 // divergenceHeldRecord is the stored form of a held copy of content, as the
-// managed server writes it (pluginserver.ReadHeldRecord decodes it).
+// managed server writes it (managedhub.ReadHeldRecord decodes it).
 func divergenceHeldRecord(t *testing.T, content string) string {
 	t.Helper()
 	encoded, err := json.Marshal(struct {
@@ -125,7 +125,7 @@ func TestShowDivergenceMasksSecrets(t *testing.T) {
 	held := divergenceClientConfig("10.0.0.2", divergenceHeldSecret)
 	fleetStatusStore(t,
 		map[string]string{divergenceHeldKey(divergenceClient): divergenceHeldRecord(t, held)},
-		map[string]string{pluginserver.ClientConfigKey(divergenceClient): served})
+		map[string]string{managedhub.ClientConfigKey(divergenceClient): served})
 	installServing(t, divergenceClient)
 
 	got := command.AnswerRemote(answerDivergenceShow, divergenceArgs(t))
@@ -172,8 +172,8 @@ func TestShowDivergenceListMarksOrphan(t *testing.T) {
 			divergenceHeldKey("gone-01"):        divergenceHeldRecord(t, held),
 		},
 		map[string]string{
-			fleetStatusConfigName:                          divergenceHubConfig,
-			pluginserver.ClientConfigKey(divergenceClient): served,
+			fleetStatusConfigName:                        divergenceHubConfig,
+			managedhub.ClientConfigKey(divergenceClient): served,
 		})
 
 	validated, err := command.ValidateArgs(nil, nil, nil)
@@ -217,8 +217,8 @@ func TestShowDivergenceListAnswersUnreadableRow(t *testing.T) {
 			divergenceHeldKey("broken-01"):      "not a held record",
 		},
 		map[string]string{
-			fleetStatusConfigName:                          divergenceHubConfig,
-			pluginserver.ClientConfigKey(divergenceClient): served,
+			fleetStatusConfigName:                        divergenceHubConfig,
+			managedhub.ClientConfigKey(divergenceClient): served,
 		})
 
 	validated, err := command.ValidateArgs(nil, nil, nil)
@@ -290,7 +290,7 @@ func TestShowDivergenceUncheckedPluginDegrades(t *testing.T) {
 	held := served + "bus {\n    endpoint acme {\n        external {\n            run \"acme-monitor\";\n        }\n    }\n}\nacme {\n    interval 7;\n}\n"
 	fleetStatusStore(t,
 		map[string]string{divergenceHeldKey(divergenceClient): divergenceHeldRecord(t, held)},
-		map[string]string{pluginserver.ClientConfigKey(divergenceClient): served})
+		map[string]string{managedhub.ClientConfigKey(divergenceClient): served})
 	installServing(t, divergenceClient)
 
 	got := command.AnswerRemote(answerDivergenceShow, divergenceArgs(t))

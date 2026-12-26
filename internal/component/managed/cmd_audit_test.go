@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/clock"
@@ -39,7 +40,7 @@ func startAuditCommandsServer(
 	t *testing.T,
 	clk clock.Clock,
 	clients ...string,
-) (*pluginserver.ManagedServer, string) {
+) (*managedhub.ManagedServer, string) {
 	t.Helper()
 	root := testRoot(t)
 	installCA(t, root)
@@ -47,16 +48,16 @@ func startAuditCommandsServer(
 	for _, name := range clients {
 		secrets[name] = testHubToken
 	}
-	cfg := pluginserver.ManagedServerConfig{
+	cfg := managedhub.ManagedServerConfig{
 		Authority: root,
 		Clock:     clk,
-		Listeners: []pluginserver.ManagedListener{{
+		Listeners: []managedhub.ManagedListener{{
 			Addr:    "127.0.0.1:0",
 			Clients: secrets,
 		}},
 		ReadConfig: func(name string) ([]byte, error) { return []byte("router-id " + name + "\n"), nil },
 	}
-	srv, err := pluginserver.NewManagedServer(cfg)
+	srv, err := managedhub.NewManagedServer(cfg)
 	require.NoError(t, err)
 	require.NoError(t, srv.Start(t.Context()))
 	t.Cleanup(srv.Stop)
@@ -235,7 +236,7 @@ func TestShowFleetAuditPipeValidationRefusals(t *testing.T) {
 func waitForAuditDevice(t *testing.T, name string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		device, err := pluginserver.ManagedDeviceByName(name)
+		device, err := managedhub.ManagedDeviceByName(name)
 		return err == nil && device.Connected
 	}, 5*time.Second, 10*time.Millisecond, "device %s did not connect", name)
 }
@@ -290,12 +291,12 @@ func TestShowFleetAuditQueryFiltersAndGenericPipes(t *testing.T) {
 	for i := 1; i < len(allRows); i++ {
 		assert.Greater(t, allRows[i-1].Seq, allRows[i].Seq, "audit rows must be newest first")
 	}
-	assert.Equal(t, pluginserver.FleetAuditDeviceConnect, allRows[0].Type)
+	assert.Equal(t, managedhub.FleetAuditDeviceConnect, allRows[0].Type)
 	assert.Equal(t, testAuditDeviceCore, allRows[0].Device)
-	assert.Equal(t, pluginserver.FleetAuditConfigAck, allRows[1].Type)
+	assert.Equal(t, managedhub.FleetAuditConfigAck, allRows[1].Type)
 	assert.Equal(t, fetched.Version, allRows[1].Version)
-	assert.Equal(t, pluginserver.FleetAuditConfigFetch, allRows[2].Type)
-	assert.Equal(t, pluginserver.FleetAuditDeviceConnect, allRows[3].Type)
+	assert.Equal(t, managedhub.FleetAuditConfigFetch, allRows[2].Type)
+	assert.Equal(t, managedhub.FleetAuditDeviceConnect, allRows[3].Type)
 	assert.Equal(t, testAuditDeviceEdge, allRows[3].Device)
 
 	// AC-8: | limit device edge-01 (and repeated identical filter is idempotent).
@@ -308,9 +309,9 @@ func TestShowFleetAuditQueryFiltersAndGenericPipes(t *testing.T) {
 	assert.Equal(t, edgeRows, edgeRepeat)
 
 	// AC-9: | limit type config.fetch.
-	fetchRows := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath+" | limit type "+pluginserver.FleetAuditConfigFetch).Entries
+	fetchRows := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath+" | limit type "+managedhub.FleetAuditConfigFetch).Entries
 	require.Len(t, fetchRows, 1)
-	assert.Equal(t, pluginserver.FleetAuditConfigFetch, fetchRows[0].Type)
+	assert.Equal(t, managedhub.FleetAuditConfigFetch, fetchRows[0].Type)
 	assert.Equal(t, testAuditDeviceEdge, fetchRows[0].Device)
 	assert.Equal(t, fetched.Version, fetchRows[0].Version)
 
@@ -318,12 +319,12 @@ func TestShowFleetAuditQueryFiltersAndGenericPipes(t *testing.T) {
 	sinceRows := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath+" | limit since "+tFetch.Format(time.RFC3339)).Entries
 	require.Len(t, sinceRows, 3, "inclusive since must include entries at exact tFetch and later")
 	assert.Equal(t, testAuditDeviceCore, sinceRows[0].Device)
-	assert.Equal(t, pluginserver.FleetAuditConfigAck, sinceRows[1].Type)
-	assert.Equal(t, pluginserver.FleetAuditConfigFetch, sinceRows[2].Type)
+	assert.Equal(t, managedhub.FleetAuditConfigAck, sinceRows[1].Type)
+	assert.Equal(t, managedhub.FleetAuditConfigFetch, sinceRows[2].Type)
 
 	untilRows := decodePipeData[fleetAuditEnvelope](t, server, ctx, fleetAuditPath+" | limit until "+base.Format(time.RFC3339)).Entries
 	require.Len(t, untilRows, 1, "inclusive until must include entry at exact base")
-	assert.Equal(t, pluginserver.FleetAuditDeviceConnect, untilRows[0].Type)
+	assert.Equal(t, managedhub.FleetAuditDeviceConnect, untilRows[0].Type)
 	assert.Equal(t, testAuditDeviceEdge, untilRows[0].Device)
 
 	// Equal since and until with +02:00 offset selects the exact tCore instant.
@@ -379,7 +380,7 @@ func TestShowFleetAuditPerDeviceAuthorization(t *testing.T) {
 	waitForAuditDevice(t, testAuditDeviceEdge)
 	waitForAuditDevice(t, testAuditDeviceCore)
 	// Also append a hub-wide entry (empty device) to ensure scoped users cannot read it.
-	require.True(t, srv.RecordAudit(pluginserver.FleetAuditEntry{
+	require.True(t, srv.RecordAudit(managedhub.FleetAuditEntry{
 		EventTime: base.Add(time.Second),
 		Type:      "template.change",
 		Actor:     "admin",
@@ -400,14 +401,14 @@ func TestShowFleetAuditPerDeviceAuthorization(t *testing.T) {
 	scopedRows := decodePipeData[fleetAuditEnvelope](t, server, edgeCtx, fleetAuditPath).Entries
 	require.Len(t, scopedRows, 1)
 	assert.Equal(t, testAuditDeviceEdge, scopedRows[0].Device)
-	assert.Equal(t, pluginserver.FleetAuditDeviceConnect, scopedRows[0].Type)
+	assert.Equal(t, managedhub.FleetAuditDeviceConnect, scopedRows[0].Type)
 
 	// Probing a denied device is refused in the exact same words as an absent
 	// device, never answered with no entries.
 	requireSameUnknownDeviceRefusal(t, server, edgeCtx, fleetAuditPath+" | limit device")
 
 	// Filtering by type still respects per-device scope.
-	connectRows := decodePipeData[fleetAuditEnvelope](t, server, edgeCtx, fleetAuditPath+" | limit type "+pluginserver.FleetAuditDeviceConnect).Entries
+	connectRows := decodePipeData[fleetAuditEnvelope](t, server, edgeCtx, fleetAuditPath+" | limit type "+managedhub.FleetAuditDeviceConnect).Entries
 	require.Len(t, connectRows, 1)
 	assert.Equal(t, testAuditDeviceEdge, connectRows[0].Device)
 

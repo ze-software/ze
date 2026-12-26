@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/managed"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -321,28 +321,28 @@ func decodeAlarmJSON(raw string, dst any) error {
 	return json.NewDecoder(bytes.NewReader(trimmed)).Decode(dst)
 }
 
-func (s *fleetHoldScenario) queryAlarmList(ctx context.Context, pipes string) (pluginserver.AlarmListPage, string, error) {
+func (s *fleetHoldScenario) queryAlarmList(ctx context.Context, pipes string) (managedhub.AlarmListPage, string, error) {
 	cmd := fleetAlarmShowPrefix + pipes + fleetJSONCompactSuffix
 	raw, err := storageLiveRequest(ctx, s.hubOperator, cmd)
 	if err != nil {
-		return pluginserver.AlarmListPage{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
+		return managedhub.AlarmListPage{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
-	var page pluginserver.AlarmListPage
+	var page managedhub.AlarmListPage
 	if err := decodeAlarmJSON(raw, &page); err != nil {
-		return pluginserver.AlarmListPage{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
+		return managedhub.AlarmListPage{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
 	return page, raw, nil
 }
 
-func (s *fleetHoldScenario) queryAlarmHistory(ctx context.Context, device, pipes string) (pluginserver.AlarmHistoryPage, string, error) {
+func (s *fleetHoldScenario) queryAlarmHistory(ctx context.Context, device, pipes string) (managedhub.AlarmHistoryPage, string, error) {
 	cmd := fleetAlarmHistoryPrefix + device + pipes + fleetJSONCompactSuffix
 	raw, err := storageLiveRequest(ctx, s.hubOperator, cmd)
 	if err != nil {
-		return pluginserver.AlarmHistoryPage{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
+		return managedhub.AlarmHistoryPage{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
-	var page pluginserver.AlarmHistoryPage
+	var page managedhub.AlarmHistoryPage
 	if err := decodeAlarmJSON(raw, &page); err != nil {
-		return pluginserver.AlarmHistoryPage{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
+		return managedhub.AlarmHistoryPage{}, raw, fmt.Errorf("%s: %w: %s", cmd, err, raw)
 	}
 	return page, raw, nil
 }
@@ -350,13 +350,13 @@ func (s *fleetHoldScenario) queryAlarmHistory(ctx context.Context, device, pipes
 func (s *fleetHoldScenario) waitAlarmList(
 	ctx context.Context,
 	pipes string,
-	predicate func(*pluginserver.AlarmListPage) bool,
+	predicate func(*managedhub.AlarmListPage) bool,
 	desc string,
-) (pluginserver.AlarmListPage, string, error) {
+) (managedhub.AlarmListPage, string, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, fleetAlarmWaitTimeout)
 	defer cancel()
 
-	var matched pluginserver.AlarmListPage
+	var matched managedhub.AlarmListPage
 	var lastRaw string
 	var lastErr error
 	ok := Poll(waitCtx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
@@ -375,7 +375,7 @@ func (s *fleetHoldScenario) waitAlarmList(
 		return true
 	})
 	if !ok {
-		return pluginserver.AlarmListPage{}, lastRaw, fmt.Errorf("%s did not reach expected alarm state (err=%w): %s", desc, lastErr, lastRaw)
+		return managedhub.AlarmListPage{}, lastRaw, fmt.Errorf("%s did not reach expected alarm state (err=%w): %s", desc, lastErr, lastRaw)
 	}
 	return matched, lastRaw, nil
 }
@@ -422,7 +422,7 @@ func makeAlarmHealthReport(components []fleet.HealthComponent) fleet.HealthRepor
 	}
 }
 
-func findOpenAlarm(alarms []pluginserver.AlarmOccurrence, kind, device, subject string) (pluginserver.AlarmOccurrence, bool) {
+func findOpenAlarm(alarms []managedhub.AlarmOccurrence, kind, device, subject string) (managedhub.AlarmOccurrence, bool) {
 	for i := range alarms {
 		occ := alarms[i]
 		if occ.Kind != kind {
@@ -436,12 +436,12 @@ func findOpenAlarm(alarms []pluginserver.AlarmOccurrence, kind, device, subject 
 		}
 		return occ, true
 	}
-	return pluginserver.AlarmOccurrence{}, false
+	return managedhub.AlarmOccurrence{}, false
 }
 
-func countHistoryByID(events []pluginserver.AlarmHistoryEvent, id string) (int, pluginserver.AlarmHistoryEvent) {
+func countHistoryByID(events []managedhub.AlarmHistoryEvent, id string) (int, managedhub.AlarmHistoryEvent) {
 	count := 0
-	var matched pluginserver.AlarmHistoryEvent
+	var matched managedhub.AlarmHistoryEvent
 	for i := range events {
 		if events[i].ID == id {
 			count++
@@ -486,9 +486,9 @@ func (s *fleetHoldScenario) driveCPUAlarmOpen(
 	device string,
 	cpuPct float64,
 	desc string,
-) (pluginserver.AlarmOccurrence, error) {
+) (managedhub.AlarmOccurrence, error) {
 	readings := []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: cpuPct}}
-	var opened pluginserver.AlarmOccurrence
+	var opened managedhub.AlarmOccurrence
 	var lastRaw string
 	var lastErr error
 	ok := Poll(ctx, fleetAlarmSampleAttempts, fleetAlarmSamplePollDelay, func() bool {
@@ -496,13 +496,13 @@ func (s *fleetHoldScenario) driveCPUAlarmOpen(
 			lastErr = sendErr
 			return false
 		}
-		page, raw, qErr := s.queryAlarmList(ctx, " | limit kind "+pluginserver.AlarmKindResourceHigh)
+		page, raw, qErr := s.queryAlarmList(ctx, " | limit kind "+managedhub.AlarmKindResourceHigh)
 		lastRaw = raw
 		if qErr != nil {
 			lastErr = qErr
 			return false
 		}
-		occ, found := findOpenAlarm(page.Alarms, pluginserver.AlarmKindResourceHigh, device, fleetAlarmSubjectCPU)
+		occ, found := findOpenAlarm(page.Alarms, managedhub.AlarmKindResourceHigh, device, fleetAlarmSubjectCPU)
 		if !found {
 			return false
 		}
@@ -510,7 +510,7 @@ func (s *fleetHoldScenario) driveCPUAlarmOpen(
 		return true
 	})
 	if !ok {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("%s: resource-high did not open (err=%w): %s", desc, lastErr, lastRaw)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("%s: resource-high did not open (err=%w): %s", desc, lastErr, lastRaw)
 	}
 	return opened, nil
 }
@@ -550,7 +550,7 @@ func parseDeclaredAtDetail(detail string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("detail %q does not contain %s", detail, fleetAlarmDeclaredAtPrefix)
 }
 
-func requireAlarmIDAndSince(label string, occ *pluginserver.AlarmOccurrence) error {
+func requireAlarmIDAndSince(label string, occ *managedhub.AlarmOccurrence) error {
 	if occ.ID == "" {
 		return fmt.Errorf("%s missing occurrence id: %+v", label, *occ)
 	}
@@ -560,7 +560,7 @@ func requireAlarmIDAndSince(label string, occ *pluginserver.AlarmOccurrence) err
 	return nil
 }
 
-func requireSameAlarmIdentity(label string, want, got *pluginserver.AlarmOccurrence) error {
+func requireSameAlarmIdentity(label string, want, got *managedhub.AlarmOccurrence) error {
 	if got.ID != want.ID {
 		return fmt.Errorf("%s id changed from %s to %s", label, want.ID, got.ID)
 	}
@@ -627,7 +627,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 				}
 			}()
 
-			initialPage, rawInitial, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
+			initialPage, rawInitial, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
 				return p.Total == 0 && len(p.Alarms) == 0
 			}, "initial zero alarms after edge-01 connect")
 			if err != nil {
@@ -645,7 +645,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 			if err := client.sendHealth(ctx, bothDown); err != nil {
 				return err
 			}
-			twoDownPage, rawTwoDown, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
+			twoDownPage, rawTwoDown, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
 				return p.Total == 2 && len(p.Alarms) == 2
 			}, "two component-down alarms opened")
 			if err != nil {
@@ -654,11 +654,11 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 			if twoDownPage.Counts.Critical != 2 {
 				return fmt.Errorf("counts.critical=%d, want 2: %s", twoDownPage.Counts.Critical, rawTwoDown)
 			}
-			bgpAlarm, okBGP := findOpenAlarm(twoDownPage.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
+			bgpAlarm, okBGP := findOpenAlarm(twoDownPage.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
 			if !okBGP {
 				return fmt.Errorf("component-down alarm for %s missing: %s", fleetAlarmCompBGP, rawTwoDown)
 			}
-			ifaceAlarm, okIface := findOpenAlarm(twoDownPage.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompIface)
+			ifaceAlarm, okIface := findOpenAlarm(twoDownPage.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompIface)
 			if !okIface {
 				return fmt.Errorf("component-down alarm for %s missing: %s", fleetAlarmCompIface, rawTwoDown)
 			}
@@ -706,14 +706,14 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 				if repeatPage.Total != 2 {
 					return fmt.Errorf("repeat read %d: total=%d, want 2: %s", readIdx+1, repeatPage.Total, rawRepeat)
 				}
-				repBGP, foundBGP := findOpenAlarm(repeatPage.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
+				repBGP, foundBGP := findOpenAlarm(repeatPage.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
 				if !foundBGP {
 					return fmt.Errorf("repeat read %d: bgp alarm missing: %s", readIdx+1, rawRepeat)
 				}
 				if err := requireSameAlarmIdentity("repeat read bgp", &bgpAlarm, &repBGP); err != nil {
 					return err
 				}
-				repIface, foundIface := findOpenAlarm(repeatPage.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompIface)
+				repIface, foundIface := findOpenAlarm(repeatPage.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompIface)
 				if !foundIface {
 					return fmt.Errorf("repeat read %d: iface alarm missing: %s", readIdx+1, rawRepeat)
 				}
@@ -737,7 +737,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 			if err := requireAlarmIDAndSince("resource-high", &firstCPUAlarm); err != nil {
 				return err
 			}
-			if firstCPUAlarm.Severity != pluginserver.AlarmSeverityWarning {
+			if firstCPUAlarm.Severity != managedhub.AlarmSeverityWarning {
 				return fmt.Errorf("resource-high severity=%q, want warning", firstCPUAlarm.Severity)
 			}
 
@@ -749,14 +749,14 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 			}
 			client = nil
 
-			offlinePage, rawOffline, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
-				_, found := findOpenAlarm(p.Alarms, pluginserver.AlarmKindDeviceOffline, caTrustClientName, "")
+			offlinePage, rawOffline, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
+				_, found := findOpenAlarm(p.Alarms, managedhub.AlarmKindDeviceOffline, caTrustClientName, "")
 				return found
 			}, "device-offline after disconnect")
 			if err != nil {
 				return err
 			}
-			offlineAlarm, _ := findOpenAlarm(offlinePage.Alarms, pluginserver.AlarmKindDeviceOffline, caTrustClientName, "")
+			offlineAlarm, _ := findOpenAlarm(offlinePage.Alarms, managedhub.AlarmKindDeviceOffline, caTrustClientName, "")
 			if offlinePage.Total != 4 {
 				return fmt.Errorf("while offline total=%d, want 4: %s", offlinePage.Total, rawOffline)
 			}
@@ -768,7 +768,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 			}
 			offlineChecks := []struct {
 				label string
-				want  pluginserver.AlarmOccurrence
+				want  managedhub.AlarmOccurrence
 			}{
 				{fleetAlarmCompBGP, bgpAlarm},
 				{fleetAlarmCompIface, ifaceAlarm},
@@ -802,7 +802,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 				return fmt.Errorf("send post-reconnect below-threshold CPU sample: %w", err)
 			}
 
-			reconnPage, rawReconn, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
+			reconnPage, rawReconn, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
 				return p.Total == 1 && len(p.Alarms) == 1
 			}, "post-reconnect alarm reconciliation")
 			if err != nil {
@@ -814,7 +814,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 			if reconnPage.Counts.Warning != 0 {
 				return fmt.Errorf("post-reconnect counts.warning=%d, want 0: %s", reconnPage.Counts.Warning, rawReconn)
 			}
-			reconnBGP, foundBGP := findOpenAlarm(reconnPage.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
+			reconnBGP, foundBGP := findOpenAlarm(reconnPage.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
 			if !foundBGP {
 				return fmt.Errorf("post-reconnect bgp component-down missing: %s", rawReconn)
 			}
@@ -858,7 +858,7 @@ func managedFleetAlarmLifecycleDriver(ctx context.Context, args []string) error 
 			if err := sendCPUSampleAccepted(ctx, client, fleetAlarmHighCPUSecond); err != nil {
 				return fmt.Errorf("send first post-reconnect high CPU sample: %w", err)
 			}
-			singleSamplePage, rawSingleSample, err := s.queryAlarmList(ctx, " | limit kind "+pluginserver.AlarmKindResourceHigh)
+			singleSamplePage, rawSingleSample, err := s.queryAlarmList(ctx, " | limit kind "+managedhub.AlarmKindResourceHigh)
 			if err != nil {
 				return err
 			}
@@ -942,7 +942,7 @@ func verifyHistoryPagination(
 	ctx context.Context,
 	s *fleetHoldScenario,
 	device string,
-	full *pluginserver.AlarmHistoryPage,
+	full *managedhub.AlarmHistoryPage,
 ) error {
 	firstPage, rawFirst, err := s.queryAlarmHistory(ctx, device, " | first "+strconv.Itoa(fleetAlarmPageLimit))
 	if err != nil {
@@ -965,7 +965,7 @@ func verifyHistoryPagination(
 			fleetAlarmPageLimit, firstPage.Total, full.Total, rawFirst)
 	}
 
-	collected := append([]pluginserver.AlarmHistoryEvent(nil), firstPage.Events...)
+	collected := append([]managedhub.AlarmHistoryEvent(nil), firstPage.Events...)
 	cursor := firstPage.Cursor
 	hasMore := firstPage.HasMore
 	for pageNum := 2; hasMore && pageNum <= fleetAlarmMaxPages; pageNum++ {
@@ -1017,9 +1017,9 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 				return fmt.Errorf("quick hub restart for AC-14 grace persistence: %w", err)
 			}
 			edge02Page, rawEdge02, err := s.waitAlarmList(ctx,
-				" | limit device "+fleetAlarmPeerName+" | limit kind "+pluginserver.AlarmKindDeviceOffline,
-				func(p *pluginserver.AlarmListPage) bool {
-					_, found := findOpenAlarm(p.Alarms, pluginserver.AlarmKindDeviceOffline, fleetAlarmPeerName, "")
+				" | limit device "+fleetAlarmPeerName+" | limit kind "+managedhub.AlarmKindDeviceOffline,
+				func(p *managedhub.AlarmListPage) bool {
+					_, found := findOpenAlarm(p.Alarms, managedhub.AlarmKindDeviceOffline, fleetAlarmPeerName, "")
 					return found
 				},
 				"edge-02 device-offline after grace expiry across restart",
@@ -1027,8 +1027,8 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			edge02Offline, _ := findOpenAlarm(edge02Page.Alarms, pluginserver.AlarmKindDeviceOffline, fleetAlarmPeerName, "")
-			if edge02Offline.Severity != pluginserver.AlarmSeverityCritical {
+			edge02Offline, _ := findOpenAlarm(edge02Page.Alarms, managedhub.AlarmKindDeviceOffline, fleetAlarmPeerName, "")
+			if edge02Offline.Severity != managedhub.AlarmSeverityCritical {
 				return fmt.Errorf("edge-02 device-offline severity=%q, want critical: %s", edge02Offline.Severity, rawEdge02)
 			}
 			declaredAt, err := parseDeclaredAtDetail(edge02Offline.Detail)
@@ -1056,9 +1056,9 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 			// Capture open bgp identity once after unread transitions finish so we
 			// can prove exact ID and since preservation across hub restart (AC-12).
 			beforePage, rawBefore, err := s.waitAlarmList(ctx,
-				" | limit device "+caTrustClientName+" | limit kind "+pluginserver.AlarmKindComponentDown,
-				func(p *pluginserver.AlarmListPage) bool {
-					_, found := findOpenAlarm(p.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
+				" | limit device "+caTrustClientName+" | limit kind "+managedhub.AlarmKindComponentDown,
+				func(p *managedhub.AlarmListPage) bool {
+					_, found := findOpenAlarm(p.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
 					return found
 				},
 				"edge-01 open bgp alarm before hub restart",
@@ -1066,7 +1066,7 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			openBefore, _ := findOpenAlarm(beforePage.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
+			openBefore, _ := findOpenAlarm(beforePage.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
 			if err := requireAlarmIDAndSince("open bgp alarm before restart", &openBefore); err != nil {
 				return fmt.Errorf("%w: %s", err, rawBefore)
 			}
@@ -1087,7 +1087,7 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			openAfter, foundAfter := findOpenAlarm(afterOpenPage.Alarms, pluginserver.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
+			openAfter, foundAfter := findOpenAlarm(afterOpenPage.Alarms, managedhub.AlarmKindComponentDown, caTrustClientName, fleetAlarmCompBGP)
 			if !foundAfter {
 				return fmt.Errorf("open bgp alarm did not survive hub restart: %s", rawAfterOpen)
 			}
@@ -1113,7 +1113,7 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 				ev := histAfter.Events[i]
 				if ev.Cleared {
 					closedCount++
-					if ev.Kind == pluginserver.AlarmKindComponentDown {
+					if ev.Kind == managedhub.AlarmKindComponentDown {
 						closedSubjects[ev.Subject] = true
 					}
 					continue
@@ -1161,8 +1161,8 @@ func managedFleetAlarmHistoryDriver(ctx context.Context, args []string) error {
 				return fmt.Errorf("send post-restart healthy report: %w", err)
 			}
 			if _, _, err := s.waitAlarmList(ctx,
-				" | limit device "+caTrustClientName+" | limit kind "+pluginserver.AlarmKindComponentDown,
-				func(p *pluginserver.AlarmListPage) bool {
+				" | limit device "+caTrustClientName+" | limit kind "+managedhub.AlarmKindComponentDown,
+				func(p *managedhub.AlarmListPage) bool {
 					return p.Total == 0 && len(p.Alarms) == 0
 				},
 				"bgp component-down cleared after restart",

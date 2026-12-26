@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -57,7 +58,7 @@ const (
 // so generic pipe operators act on rows while preserving page metadata.
 type fleetAlarmPageDoc struct {
 	plugin.DataMarker
-	pluginserver.AlarmListPage
+	managedhub.AlarmListPage
 }
 
 // fleetAlarmHistoryPageDoc is the structured response envelope answered by
@@ -66,7 +67,7 @@ type fleetAlarmPageDoc struct {
 // preserving page metadata.
 type fleetAlarmHistoryPageDoc struct {
 	plugin.DataMarker
-	pluginserver.AlarmHistoryPage
+	managedhub.AlarmHistoryPage
 }
 
 func registerAlarmCommands() {
@@ -137,7 +138,7 @@ var fleetAlarmLimitKeys = newLimitKeySet(pipeOpSeverity,
 	limitKey{name: pipeOpCursor, kind: valueKindPageToken, fix: pipeOpFirst + " " + alarmFirstExample},
 	limitExample(pipeOpDevice, command.ValueKindName, alarmDeviceExample),
 	limitExample(pipeOpHidden, command.ValueKindBoolean, alarmHiddenTrue),
-	limitExample(pipeOpKind, valueKindAlarmKind, pluginserver.AlarmKindDeviceOffline),
+	limitExample(pipeOpKind, valueKindAlarmKind, managedhub.AlarmKindDeviceOffline),
 	limitExample(pipeOpSeverity, valueKindAlarmSeverity, alarmSeverityExample),
 )
 
@@ -147,8 +148,8 @@ func handleFleetAlarm(ctx *pluginserver.CommandContext, validated command.Valida
 		return refusal, nil
 	}
 
-	scope := pluginserver.ResolveFleetDeviceScope(ctx)
-	page, err := pluginserver.ManagedAlarmList(scope, query)
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
+	page, err := managedhub.ManagedAlarmList(scope, query)
 	if err != nil {
 		return alarmQueryRefusal(fleetAlarmPath, err), nil
 	}
@@ -162,7 +163,7 @@ func handleFleetAlarm(ctx *pluginserver.CommandContext, validated command.Valida
 		}
 	}
 	if page.Alarms == nil {
-		page.Alarms = []pluginserver.AlarmOccurrence{}
+		page.Alarms = []managedhub.AlarmOccurrence{}
 	}
 	return plugin.NewResponse(plugin.StatusDone, fleetAlarmPageDoc{AlarmListPage: page}), nil
 }
@@ -174,19 +175,19 @@ func handleFleetAlarmHistory(ctx *pluginserver.CommandContext, validated command
 	}
 	name := query.Device
 
-	scope := pluginserver.ResolveFleetDeviceScope(ctx)
+	scope := managedhub.ResolveFleetDeviceScope(ctx)
 	if !scope.AllowsDevice(name) {
 		return unknownDeviceRefusal(fleetAlarmHistoryPath, fleetDeviceNameLeaf, name, scope), nil
 	}
 
 	queryPath := fleetDeviceLimitFix(fleetAlarmHistoryPath, name)
-	_, devErr := pluginserver.ManagedDeviceByName(name)
-	if errors.Is(devErr, pluginserver.ErrManagedNotServing) {
+	_, devErr := managedhub.ManagedDeviceByName(name)
+	if errors.Is(devErr, managedhub.ErrManagedNotServing) {
 		return alarmQueryRefusal(queryPath, devErr), nil
 	}
-	unknownDevice := errors.Is(devErr, pluginserver.ErrManagedDeviceUnknown)
+	unknownDevice := errors.Is(devErr, managedhub.ErrManagedDeviceUnknown)
 
-	page, err := pluginserver.ManagedAlarmHistory(scope, query)
+	page, err := managedhub.ManagedAlarmHistory(scope, query)
 	if err != nil {
 		return alarmQueryRefusal(queryPath, err), nil
 	}
@@ -194,34 +195,34 @@ func handleFleetAlarmHistory(ctx *pluginserver.CommandContext, validated command
 		return unknownDeviceRefusal(fleetAlarmHistoryPath, fleetDeviceNameLeaf, name, scope), nil
 	}
 	if page.Events == nil {
-		page.Events = []pluginserver.AlarmHistoryEvent{}
+		page.Events = []managedhub.AlarmHistoryEvent{}
 	}
 	return plugin.NewResponse(plugin.StatusDone, fleetAlarmHistoryPageDoc{AlarmHistoryPage: page}), nil
 }
 
-func parseAlarmListPipeQuery(ops []command.PipeOperation) (pluginserver.AlarmListQuery, *plugin.Response) {
+func parseAlarmListPipeQuery(ops []command.PipeOperation) (managedhub.AlarmListQuery, *plugin.Response) {
 	var (
-		query    pluginserver.AlarmListQuery
+		query    managedhub.AlarmListQuery
 		hasLimit bool
 	)
 	for _, op := range ops {
 		switch {
 		case strings.EqualFold(op.Name, pipeOpLimit):
 			if refusal := applyAlarmListLimit(&query, op.Args); refusal != nil {
-				return pluginserver.AlarmListQuery{}, refusal
+				return managedhub.AlarmListQuery{}, refusal
 			}
 		case strings.EqualFold(op.Name, pipeOpFirst):
 			if hasLimit {
-				return pluginserver.AlarmListQuery{}, duplicateAlarmFirstRefusal(fleetAlarmPath)
+				return managedhub.AlarmListQuery{}, duplicateAlarmFirstRefusal(fleetAlarmPath)
 			}
-			limit, refusal := parseAlarmFirstPipeArg(fleetAlarmPath, op.Args, pluginserver.AlarmPageMax)
+			limit, refusal := parseAlarmFirstPipeArg(fleetAlarmPath, op.Args, managedhub.AlarmPageMax)
 			if refusal != nil {
-				return pluginserver.AlarmListQuery{}, refusal
+				return managedhub.AlarmListQuery{}, refusal
 			}
 			hasLimit = true
 			query.Limit = limit
 		default:
-			return pluginserver.AlarmListQuery{}, plugin.OperatorErrorResponse(opererr.New(
+			return managedhub.AlarmListQuery{}, plugin.OperatorErrorResponse(opererr.New(
 				"unknown fleet alarm pipe operation "+op.Name,
 				"show fleet alarm supports | limit (cursor, device, hidden, kind, severity) and | first filters",
 				fleetAlarmPath+" | "+pipeOpLimit+" "+pipeOpSeverity+" "+alarmSeverityExample,
@@ -231,7 +232,7 @@ func parseAlarmListPipeQuery(ops []command.PipeOperation) (pluginserver.AlarmLis
 	return query, nil
 }
 
-func applyAlarmListLimit(query *pluginserver.AlarmListQuery, args []string) *plugin.Response {
+func applyAlarmListLimit(query *managedhub.AlarmListQuery, args []string) *plugin.Response {
 	key, raw, refusal := requireKeyedPipeArg(fleetAlarmPath, args, fleetAlarmLimitKeys)
 	if refusal != nil {
 		return refusal
@@ -285,9 +286,9 @@ func applyAlarmListLimit(query *pluginserver.AlarmListQuery, args []string) *plu
 	return nil
 }
 
-func parseAlarmHistoryPipeQuery(ops []command.PipeOperation) (pluginserver.AlarmHistoryQuery, *plugin.Response) {
+func parseAlarmHistoryPipeQuery(ops []command.PipeOperation) (managedhub.AlarmHistoryQuery, *plugin.Response) {
 	var (
-		query    pluginserver.AlarmHistoryQuery
+		query    managedhub.AlarmHistoryQuery
 		hasFirst bool
 	)
 	for _, op := range ops {
@@ -295,12 +296,12 @@ func parseAlarmHistoryPipeQuery(ops []command.PipeOperation) (pluginserver.Alarm
 		case strings.EqualFold(op.Name, pipeOpLimit):
 			key, val, refusal := parseAlarmHistoryLimitArg(op.Args)
 			if refusal != nil {
-				return pluginserver.AlarmHistoryQuery{}, refusal
+				return managedhub.AlarmHistoryQuery{}, refusal
 			}
 			switch key {
 			case fleetDeviceNameLeaf:
 				if query.Device != "" && query.Device != val {
-					return pluginserver.AlarmHistoryQuery{}, plugin.OperatorErrorResponse(opererr.New(
+					return managedhub.AlarmHistoryQuery{}, plugin.OperatorErrorResponse(opererr.New(
 						fleetAlarmHistoryPath+": conflicting device names "+query.Device+" and "+val,
 						"show fleet alarm history reads the retained alarm history of one managed device",
 						fleetDeviceLimitFix(fleetAlarmHistoryPath, val),
@@ -309,22 +310,22 @@ func parseAlarmHistoryPipeQuery(ops []command.PipeOperation) (pluginserver.Alarm
 				query.Device = val
 			case pipeOpCursor:
 				if query.Cursor != "" {
-					return pluginserver.AlarmHistoryQuery{}, duplicateAlarmCursorRefusal(fleetAlarmHistoryPath)
+					return managedhub.AlarmHistoryQuery{}, duplicateAlarmCursorRefusal(fleetAlarmHistoryPath)
 				}
 				query.Cursor = val
 			}
 		case strings.EqualFold(op.Name, pipeOpFirst):
 			if hasFirst {
-				return pluginserver.AlarmHistoryQuery{}, duplicateAlarmFirstRefusal(fleetDeviceLimitFix(fleetAlarmHistoryPath, placeholderOr(query.Device, alarmDeviceExample)))
+				return managedhub.AlarmHistoryQuery{}, duplicateAlarmFirstRefusal(fleetDeviceLimitFix(fleetAlarmHistoryPath, placeholderOr(query.Device, alarmDeviceExample)))
 			}
-			limit, refusal := parseAlarmFirstPipeArg(fleetDeviceLimitFix(fleetAlarmHistoryPath, placeholderOr(query.Device, alarmDeviceExample)), op.Args, pluginserver.AlarmHistoryPageMax)
+			limit, refusal := parseAlarmFirstPipeArg(fleetDeviceLimitFix(fleetAlarmHistoryPath, placeholderOr(query.Device, alarmDeviceExample)), op.Args, managedhub.AlarmHistoryPageMax)
 			if refusal != nil {
-				return pluginserver.AlarmHistoryQuery{}, refusal
+				return managedhub.AlarmHistoryQuery{}, refusal
 			}
 			hasFirst = true
 			query.Limit = limit
 		default:
-			return pluginserver.AlarmHistoryQuery{}, plugin.OperatorErrorResponse(opererr.New(
+			return managedhub.AlarmHistoryQuery{}, plugin.OperatorErrorResponse(opererr.New(
 				"unknown fleet alarm history pipe operation "+op.Name,
 				"show fleet alarm history supports | limit (name, cursor) and | first filters",
 				fleetDeviceLimitFix(fleetAlarmHistoryPath, placeholderOr(query.Device, alarmDeviceExample))+" | "+pipeOpFirst+" "+alarmFirstExample,
@@ -332,7 +333,7 @@ func parseAlarmHistoryPipeQuery(ops []command.PipeOperation) (pluginserver.Alarm
 		}
 	}
 	if query.Device == "" {
-		return pluginserver.AlarmHistoryQuery{}, plugin.OperatorErrorResponse(opererr.New(
+		return managedhub.AlarmHistoryQuery{}, plugin.OperatorErrorResponse(opererr.New(
 			fleetAlarmHistoryPath+": a device name is required",
 			"the command reads the retained alarm history of one managed device; run "+fleetDevicesPath+" to list managed devices",
 			fleetDeviceLimitFix(fleetAlarmHistoryPath, "<name>"),
@@ -426,7 +427,7 @@ func alarmQueryRefusal(path string, cause error) *plugin.Response {
 	if opErr, ok := errors.AsType[*opererr.Error](cause); ok {
 		return plugin.OperatorErrorResponse(opErr)
 	}
-	if errors.Is(cause, pluginserver.ErrManagedNotServing) {
+	if errors.Is(cause, managedhub.ErrManagedNotServing) {
 		return plugin.OperatorErrorResponse(opererr.Wrap(cause,
 			path+": unable to read fleet alarms",
 			"the hub is not serving managed devices",

@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,6 +26,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -149,8 +149,12 @@ func TestDiscoverFleetSampleSourcesFullRegistry(t *testing.T) {
 	}
 	assert.Empty(t, d.Registry().Complete("show fleet source"), "hidden plugin sources must stay out of completion")
 
-	owners := discoverFleetSampleSources(d)
-	assert.Equal(t, []string{"bgp-rib", "host", "iface"}, owners)
+	names := d.SampleSourceCommandNames()
+	assert.Contains(t, names, "show fleet source host")
+	assert.Contains(t, names, "show fleet source iface")
+	assert.Contains(t, names, "show fleet source bgp-rib")
+	assert.NotContains(t, names, "show fleet source bgp-peer")
+	assert.Equal(t, []string{"bgp-rib", "host", "iface"}, managedhub.DiscoverSampleSourceOwners(d))
 }
 
 // TestCollectFleetSampleReportMixedBuiltinAndPlugin proves that the collector
@@ -198,7 +202,7 @@ func TestCollectFleetSampleReportMixedBuiltinAndPlugin(t *testing.T) {
 	})
 
 	now := time.Date(2026, 11, 26, 12, 30, 0, 0, time.UTC)
-	report, err := CollectFleetSampleReportFromServer(t.Context(), s, now)
+	report, err := managedhub.CollectFleetSampleReport(t.Context(), s, now)
 	require.NoError(t, err)
 
 	assert.Equal(t, aaa.ReservedInternalRPCIdentity, observedUser)
@@ -240,7 +244,7 @@ func TestCollectFleetSampleReportAdditiveSubscribers(t *testing.T) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"pppoe","readings":[{"figure":"subscriber-sessions","unit":"count","value":30}]}`)), nil
 		}, "PPPoE", RegisterOptions{Hidden: true, ReadOnly: true}))
 
-		rep, err := CollectFleetSampleReport(t.Context(), d, now)
+		rep, err := managedhub.CollectFleetSampleReport(t.Context(), d, now)
 		require.NoError(t, err)
 		assert.Equal(t, []fleet.SampleReading{
 			{Figure: fleet.FigureSubscriberSessions, Value: 42},
@@ -254,7 +258,7 @@ func TestCollectFleetSampleReportAdditiveSubscribers(t *testing.T) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"l2tp","readings":[{"figure":"subscriber-sessions","unit":"count","value":0}]}`)), nil
 		}, "L2TP", RegisterOptions{Hidden: true, ReadOnly: true}))
 
-		rep, err := CollectFleetSampleReport(t.Context(), d, now)
+		rep, err := managedhub.CollectFleetSampleReport(t.Context(), d, now)
 		require.NoError(t, err)
 		assert.Equal(t, []fleet.SampleReading{
 			{Figure: fleet.FigureSubscriberSessions, Value: 0},
@@ -268,7 +272,7 @@ func TestCollectFleetSampleReportAdditiveSubscribers(t *testing.T) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"owner":"host","readings":[{"figure":"load-1m","unit":"number","value":0.5}]}`)), nil
 		}, "Host", RegisterOptions{Hidden: true, ReadOnly: true}))
 
-		rep, err := CollectFleetSampleReport(t.Context(), d, now)
+		rep, err := managedhub.CollectFleetSampleReport(t.Context(), d, now)
 		require.NoError(t, err)
 		assert.Equal(t, []fleet.SampleReading{
 			{Figure: fleet.FigureLoad1m, Value: 0.5},
@@ -318,7 +322,7 @@ func TestCollectFleetSampleReportDropsMalformedFailedAndTimedOut(t *testing.T) {
 		return nil
 	})
 
-	collector := NewFleetSampleCollectorWithDispatcher(d)
+	collector := managedhub.NewFleetSampleCollector(d)
 	collector.SetPerSourceTimeout(40 * time.Millisecond)
 
 	now := time.Date(2026, 11, 26, 12, 32, 0, 0, time.UTC)
@@ -329,67 +333,4 @@ func TestCollectFleetSampleReportDropsMalformedFailedAndTimedOut(t *testing.T) {
 	assert.Equal(t, []fleet.SampleReading{
 		{Figure: fleet.FigureMemoryUsed, Value: 1024},
 	}, report.Samples)
-}
-
-// TestMergeSourceSnapshotsRejectsDuplicateNonAdditiveOwnership proves that two
-// distinct owners cannot claim the same non-additive figure, and a single owner
-// cannot emit the same additive figure twice.
-//
-// VALIDATES: ownership uniqueness guard in mergeSourceSnapshots.
-// PREVENTS: non-additive figures being silently overwritten or summed.
-func TestMergeSourceSnapshotsRejectsDuplicateNonAdditiveOwnership(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 11, 26, 12, 33, 0, 0, time.UTC)
-
-	t.Run("duplicate non-additive figure across two owners is rejected", func(t *testing.T) {
-		t.Parallel()
-		rep, err := mergeSourceSnapshots([]*fleet.SourceSnapshot{
-			{
-				Owner: fleet.SampleOwnerHost,
-				Readings: []fleet.SourceReading{
-					{Figure: fleet.FigureCPUUsed, Unit: fleet.SampleUnitPercent, Value: 20},
-				},
-			},
-			{
-				Owner: fleet.SampleOwnerIface,
-				Readings: []fleet.SourceReading{
-					{Figure: fleet.FigureCPUUsed, Unit: fleet.SampleUnitPercent, Value: 30},
-				},
-			},
-		}, now)
-		require.ErrorIs(t, err, errDuplicateSampleFigureOwner)
-		assert.Empty(t, rep.Samples)
-	})
-
-	t.Run("duplicate additive figure from same owner is rejected", func(t *testing.T) {
-		t.Parallel()
-		rep, err := mergeSourceSnapshots([]*fleet.SourceSnapshot{
-			{
-				Owner: fleet.SampleOwnerL2TP,
-				Readings: []fleet.SourceReading{
-					{Figure: fleet.FigureSubscriberSessions, Unit: fleet.SampleUnitCount, Value: 5},
-				},
-			},
-			{
-				Owner: fleet.SampleOwnerL2TP,
-				Readings: []fleet.SourceReading{
-					{Figure: fleet.FigureSubscriberSessions, Unit: fleet.SampleUnitCount, Value: 6},
-				},
-			},
-		}, now)
-		require.ErrorIs(t, err, errDuplicateSampleFigureOwner)
-		assert.Empty(t, rep.Samples)
-	})
-
-	t.Run("oversized and unknown-field snapshots rejected before merge", func(t *testing.T) {
-		t.Parallel()
-		oversized := []byte(`{"owner":"host","readings":[],"pad":"` + strings.Repeat("x", fleet.SampleReportBodyMax) + `"}`)
-		_, err := decodeAndValidateSourceSnapshot(fleet.SampleOwnerHost, oversized)
-		require.ErrorIs(t, err, errFleetSampleSnapshotTooLarge)
-
-		unknownField := []byte(`{"owner":"host","readings":[],"extra":1}`)
-		_, err = decodeAndValidateSourceSnapshot(fleet.SampleOwnerHost, unknownField)
-		require.Error(t, err)
-	})
 }

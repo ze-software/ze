@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/fleet"
@@ -144,7 +144,7 @@ func (c *ChainAccess) Write(state fleet.ChainState) error {
 	}
 	if err := c.write(encoded); err != nil {
 		logger().Warn("the managed configuration hash chain state could not be written to the store",
-			"code", pluginserver.CodeDoctorManagedChainUnreadable,
+			"code", managedhub.CodeDoctorManagedChainUnreadable,
 			"key", zefs.KeyManagedChainState.Pattern,
 			"fix", fixCheckStore,
 			"error", err)
@@ -301,7 +301,7 @@ func (r *chainRuntime) loadFromStore(access *ChainAccess) {
 		snap = r.status
 		r.mu.Unlock()
 		logger().Warn("the stored managed configuration hash chain could not be read; waiting for full replay to heal",
-			"code", pluginserver.CodeDoctorManagedChainUnreadable,
+			"code", managedhub.CodeDoctorManagedChainUnreadable,
 			"key", zefs.KeyManagedChainState.Pattern,
 			"fix", fixCheckStore,
 			"error", err)
@@ -589,7 +589,7 @@ func (cfg *ClientConfig) persistChainState(version, chainHash, lastResync string
 		writeErr = cfg.Chain.Write(fleet.ChainState{Version: version, Chain: chainHash})
 	}
 	cfg.chain().markInSync(chainHash, lastResync, writeErr)
-	report.ClearWarning(doctorComponent, pluginserver.CodeDoctorManagedChainDrift, chainWarningSubject)
+	report.ClearWarning(doctorComponent, managedhub.CodeDoctorManagedChainDrift, chainWarningSubject)
 }
 
 // recordChainDriftFailure records a non-converging resync failure: increments
@@ -602,14 +602,14 @@ func (cfg *ClientConfig) recordChainDriftFailure(version, hubChain, triggerChain
 	rt.recordResync(method, chainMetricResultFailed)
 	rt.markFailed(version, hubChain, triggerChain, replyChain, cause)
 	logger().Warn("managed configuration resync did not converge; keeping active configuration until hub config or local fault changes",
-		"code", pluginserver.CodeDoctorManagedChainDrift,
+		"code", managedhub.CodeDoctorManagedChainDrift,
 		"name", cfg.Name,
 		"version", version,
 		"fix", chainDriftFix,
 		"error", cause)
 	report.RaiseWarningFix(
 		doctorComponent,
-		pluginserver.CodeDoctorManagedChainDrift,
+		managedhub.CodeDoctorManagedChainDrift,
 		chainWarningSubject,
 		report.FitMessage("managed configuration hash chain resync failed for version "+version+": "+cause),
 		chainDriftFix,

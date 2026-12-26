@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/managed"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -38,7 +38,7 @@ const (
 	fleetDriftMissingBaseVersion     = "0000000000000000"
 	fleetDriftCommitFailureReason    = "confirmed commit window is open"
 	fleetDriftDiffFailureReason      = "diff verification or apply failed on client"
-	fleetDriftDoctorCode             = pluginserver.CodeDoctorManagedChainDrift
+	fleetDriftDoctorCode             = managedhub.CodeDoctorManagedChainDrift
 	fleetDriftDoctorFix              = "ze show doctor"
 	fleetDriftPipeKindResyncFailed   = " | limit kind " + managed.AlarmKindConfigResyncFailed
 	fleetDriftStoreChainPollAttempts = 80
@@ -441,7 +441,7 @@ func verifyLivePingMismatchAndDiffReanchor(
 	if pingConverged.ChainHash != wantReanchorChain {
 		return fmt.Errorf("post-reanchor ping chain-hash=%q, want %q", pingConverged.ChainHash, wantReanchorChain)
 	}
-	hubChainKey := pluginserver.ManagedClientChainKey(caTrustClientName)
+	hubChainKey := managedhub.ManagedClientChainKey(caTrustClientName)
 	return waitDaemonChainKey(ctx, s.hub, hubChainKey, v2, wantReanchorChain, "hub chain after live ping mismatch diff reanchor")
 }
 
@@ -542,7 +542,7 @@ func managedFleetDriftHashChainDriver(ctx context.Context, args []string) error 
 				return errors.New("expected V2->V3 diff to fall back to full (worthSending=true)")
 			}
 
-			hubChainKey := pluginserver.ManagedClientChainKey(caTrustClientName)
+			hubChainKey := managedhub.ManagedClientChainKey(caTrustClientName)
 			clientChainKey := zefs.KeyManagedChainState.Pattern
 
 			// Step 1: Import V1 on hub, boot real managed device, verify FoldFull(V1)
@@ -690,16 +690,16 @@ func managedFleetDriftHashChainDriver(ctx context.Context, args []string) error 
 }
 
 func verifyResyncAlarmOpenDetails(
-	occ *pluginserver.AlarmOccurrence,
+	occ *managedhub.AlarmOccurrence,
 	clientChain, expectedChain, raw string,
 ) error {
 	if err := requireAlarmIDAndSince("config-resync-failed", occ); err != nil {
 		return fmt.Errorf("%w: %s", err, raw)
 	}
-	if occ.Severity != pluginserver.AlarmSeverityWarning {
+	if occ.Severity != managedhub.AlarmSeverityWarning {
 		return fmt.Errorf("config-resync-failed severity=%q, want warning: %s", occ.Severity, raw)
 	}
-	if occ.Scope != pluginserver.AlarmScopeDevice {
+	if occ.Scope != managedhub.AlarmScopeDevice {
 		return fmt.Errorf("config-resync-failed scope=%q, want device: %s", occ.Scope, raw)
 	}
 	if occ.HiddenBehind != "" {
@@ -738,67 +738,67 @@ func verifyResyncAlarmOpenDetails(
 func verifyResyncAlarmHiddenBehindOffline(
 	ctx context.Context,
 	s *fleetHoldScenario,
-	orig *pluginserver.AlarmOccurrence,
-) (pluginserver.AlarmOccurrence, error) {
-	offlinePage, rawOffline, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
+	orig *managedhub.AlarmOccurrence,
+) (managedhub.AlarmOccurrence, error) {
+	offlinePage, rawOffline, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
 		if p.Total != 2 {
 			return false
 		}
 		if len(p.Alarms) != 2 {
 			return false
 		}
-		_, found := findOpenAlarm(p.Alarms, pluginserver.AlarmKindDeviceOffline, caTrustClientName, "")
+		_, found := findOpenAlarm(p.Alarms, managedhub.AlarmKindDeviceOffline, caTrustClientName, "")
 		return found
 	}, "device-offline opened while config-resync-failed active")
 	if err != nil {
-		return pluginserver.AlarmOccurrence{}, err
+		return managedhub.AlarmOccurrence{}, err
 	}
 	if offlinePage.Counts.Visible != 1 {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("offline counts.visible=%d, want 1: %s", offlinePage.Counts.Visible, rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("offline counts.visible=%d, want 1: %s", offlinePage.Counts.Visible, rawOffline)
 	}
 	if offlinePage.Counts.Hidden != 1 {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("offline counts.hidden=%d, want 1: %s", offlinePage.Counts.Hidden, rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("offline counts.hidden=%d, want 1: %s", offlinePage.Counts.Hidden, rawOffline)
 	}
 
-	offlineAlarm, okOff := findOpenAlarm(offlinePage.Alarms, pluginserver.AlarmKindDeviceOffline, caTrustClientName, "")
+	offlineAlarm, okOff := findOpenAlarm(offlinePage.Alarms, managedhub.AlarmKindDeviceOffline, caTrustClientName, "")
 	if !okOff {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("device-offline missing from alarm list: %s", rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("device-offline missing from alarm list: %s", rawOffline)
 	}
 	hiddenResync, okResync := findOpenAlarm(offlinePage.Alarms, managed.AlarmKindConfigResyncFailed, caTrustClientName, "")
 	if !okResync {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("config-resync-failed missing while offline: %s", rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("config-resync-failed missing while offline: %s", rawOffline)
 	}
 	if err := requireSameAlarmIdentity("offline config-resync-failed", orig, &hiddenResync); err != nil {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("%w: %s", err, rawOffline)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("%w: %s", err, rawOffline)
 	}
 	if hiddenResync.HiddenBehind != offlineAlarm.ID {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("offline config-resync-failed hidden-behind=%q, want %q: %s",
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("offline config-resync-failed hidden-behind=%q, want %q: %s",
 			hiddenResync.HiddenBehind, offlineAlarm.ID, rawOffline)
 	}
 
 	hiddenPage, rawHidden, err := s.queryAlarmList(ctx, fleetAlarmPipeHiddenTrue)
 	if err != nil {
-		return pluginserver.AlarmOccurrence{}, err
+		return managedhub.AlarmOccurrence{}, err
 	}
 	if len(hiddenPage.Alarms) != 1 {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("hidden true returned %d alarms, want 1: %s", len(hiddenPage.Alarms), rawHidden)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("hidden true returned %d alarms, want 1: %s", len(hiddenPage.Alarms), rawHidden)
 	}
 	if hiddenPage.Alarms[0].Kind != managed.AlarmKindConfigResyncFailed {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("hidden true kind=%q, want %q: %s", hiddenPage.Alarms[0].Kind, managed.AlarmKindConfigResyncFailed, rawHidden)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("hidden true kind=%q, want %q: %s", hiddenPage.Alarms[0].Kind, managed.AlarmKindConfigResyncFailed, rawHidden)
 	}
 	if hiddenPage.Alarms[0].HiddenBehind != offlineAlarm.ID {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("hidden true hidden-behind=%q, want %q: %s", hiddenPage.Alarms[0].HiddenBehind, offlineAlarm.ID, rawHidden)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("hidden true hidden-behind=%q, want %q: %s", hiddenPage.Alarms[0].HiddenBehind, offlineAlarm.ID, rawHidden)
 	}
 
 	visiblePage, rawVisible, err := s.queryAlarmList(ctx, fleetAlarmPipeHiddenFalse)
 	if err != nil {
-		return pluginserver.AlarmOccurrence{}, err
+		return managedhub.AlarmOccurrence{}, err
 	}
 	if len(visiblePage.Alarms) != 1 {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("hidden false returned %d alarms, want 1: %s", len(visiblePage.Alarms), rawVisible)
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("hidden false returned %d alarms, want 1: %s", len(visiblePage.Alarms), rawVisible)
 	}
-	if visiblePage.Alarms[0].Kind != pluginserver.AlarmKindDeviceOffline {
-		return pluginserver.AlarmOccurrence{}, fmt.Errorf("hidden false kind=%q, want %q: %s", visiblePage.Alarms[0].Kind, pluginserver.AlarmKindDeviceOffline, rawVisible)
+	if visiblePage.Alarms[0].Kind != managedhub.AlarmKindDeviceOffline {
+		return managedhub.AlarmOccurrence{}, fmt.Errorf("hidden false kind=%q, want %q: %s", visiblePage.Alarms[0].Kind, managedhub.AlarmKindDeviceOffline, rawVisible)
 	}
 	return offlineAlarm, nil
 }
@@ -849,7 +849,7 @@ func managedFleetResyncFailedAlarmDriver(ctx context.Context, args []string) err
 			if _, err := sess.ack(ctx, fleet.ConfigAck{Version: v1, OK: true, ChainHash: c1}); err != nil {
 				return fmt.Errorf("initial V1 ack: %w", err)
 			}
-			if _, _, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
+			if _, _, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
 				return p.Total == 0 && len(p.Alarms) == 0
 			}, "initial zero alarms after V1 convergence"); err != nil {
 				return err
@@ -897,7 +897,7 @@ func managedFleetResyncFailedAlarmDriver(ctx context.Context, args []string) err
 
 			// Step 3: Verify config-resync-failed is OPEN in show fleet alarm and
 			// config-rejected is NOT open.
-			openPage, rawOpen, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
+			openPage, rawOpen, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
 				_, found := findOpenAlarm(p.Alarms, managed.AlarmKindConfigResyncFailed, caTrustClientName, "")
 				return found
 			}, "config-resync-failed alarm opened")
@@ -907,7 +907,7 @@ func managedFleetResyncFailedAlarmDriver(ctx context.Context, args []string) err
 			if openPage.Total != 1 {
 				return fmt.Errorf("expected exactly 1 open alarm, got %d: %s", openPage.Total, rawOpen)
 			}
-			if _, hasRej := findOpenAlarm(openPage.Alarms, pluginserver.AlarmKindConfigRejected, caTrustClientName, ""); hasRej {
+			if _, hasRej := findOpenAlarm(openPage.Alarms, managedhub.AlarmKindConfigRejected, caTrustClientName, ""); hasRej {
 				return fmt.Errorf("non-verify commit failure unexpectedly opened config-rejected: %s", rawOpen)
 			}
 			origResync, _ := findOpenAlarm(openPage.Alarms, managed.AlarmKindConfigResyncFailed, caTrustClientName, "")
@@ -964,7 +964,7 @@ func managedFleetResyncFailedAlarmDriver(ctx context.Context, args []string) err
 				return fmt.Errorf("reconnect convergence ack: %w", err)
 			}
 
-			if _, _, err := s.waitAlarmList(ctx, "", func(p *pluginserver.AlarmListPage) bool {
+			if _, _, err := s.waitAlarmList(ctx, "", func(p *managedhub.AlarmListPage) bool {
 				return p.Total == 0 && len(p.Alarms) == 0
 			}, "both device-offline and config-resync-failed cleared after convergence"); err != nil {
 				return err

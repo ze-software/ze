@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	_ "github.com/ze-software/ze/internal/component/managed/yang" // Link the same command schema the daemon composition root registers.
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -36,11 +37,11 @@ func startRegistryForCommand(t *testing.T) {
 	startRegistryWithReader(t, func(name string) ([]byte, error) { return []byte(name), nil })
 }
 
-func startRegistryWithReader(t *testing.T, read pluginserver.ConfigReader) {
+func startRegistryWithReader(t *testing.T, read managedhub.ConfigReader) {
 	t.Helper()
-	server, err := pluginserver.NewManagedServer(pluginserver.ManagedServerConfig{
+	server, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
 		Authority: testRoot(t),
-		Listeners: []pluginserver.ManagedListener{{Addr: "127.0.0.1:0",
+		Listeners: []managedhub.ManagedListener{{Addr: "127.0.0.1:0",
 			Clients: map[string]string{"edge-01": testHubToken, "edge-02": testHubToken, "edge-03": testHubToken},
 			ClientLabels: map[string]map[string]string{
 				"edge-01": {"site": "lon", "role": "core"}, "edge-02": {"site": "par"}, "edge-03": {"site": "lon"},
@@ -206,8 +207,8 @@ func TestShowFleetDevicesNotServing(t *testing.T) {
 }
 
 func TestShowFleetDevicesConfigState(t *testing.T) {
-	device := pluginserver.ManagedDevice{
-		AckResult: pluginserver.ManagedAckRefused, AckVersion: "v1",
+	device := managedhub.ManagedDevice{
+		AckResult: managedhub.ManagedAckRefused, AckVersion: "v1",
 		HubVersion: "v1", Diverged: true,
 	}
 	require.Equal(t, "diverged", deviceConfigState(&device))
@@ -215,9 +216,9 @@ func TestShowFleetDevicesConfigState(t *testing.T) {
 	require.Equal(t, "never-fetched", deviceConfigState(&device))
 	device.LastFetch = time.Now()
 	require.Equal(t, "rejected", deviceConfigState(&device))
-	device.AckResult = pluginserver.ManagedAckHolding
+	device.AckResult = managedhub.ManagedAckHolding
 	require.Equal(t, "pending", deviceConfigState(&device))
-	device.AckResult = pluginserver.ManagedAckApplied
+	device.AckResult = managedhub.ManagedAckApplied
 	require.Equal(t, "in-sync", deviceConfigState(&device))
 	device.HubVersion = "v2"
 	require.Equal(t, "pending", deviceConfigState(&device))
@@ -231,7 +232,7 @@ func TestShowFleetDevicesConfigState(t *testing.T) {
 }
 
 func TestShowFleetDevicesEverConnectedAfterForgettingHistory(t *testing.T) {
-	device := pluginserver.ManagedDevice{
+	device := managedhub.ManagedDevice{
 		Persisted: true, ConnectedSince: time.Now().UTC(), LastSeen: time.Now().UTC(),
 	}
 	require.True(t, rowForDevice(&device).EverConnected)

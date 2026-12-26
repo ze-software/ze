@@ -5,8 +5,8 @@
 package doctor
 
 import (
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
-	"github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -52,7 +52,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedListenerUnbound, server.CodeDoctorManagedServerUnavailable},
+		Codes:        []string{managedhub.CodeDoctorManagedListenerUnbound, managedhub.CodeDoctorManagedServerUnavailable},
 		Check:        checkManagedListenerUnbound,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -62,7 +62,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedClientRejected},
+		Codes:        []string{managedhub.CodeDoctorManagedClientRejected},
 		Check:        checkManagedClientRejected,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -72,7 +72,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedDeviceRecordUnwritable},
+		Codes:        []string{managedhub.CodeDoctorManagedDeviceRecordUnwritable},
 		Check:        checkManagedDeviceRecordUnwritable,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -82,7 +82,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedDeviceRecordUnreadable},
+		Codes:        []string{managedhub.CodeDoctorManagedDeviceRecordUnreadable},
 		Check:        checkManagedDeviceRecordUnreadable,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -92,7 +92,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedCertificateRefused},
+		Codes:        []string{managedhub.CodeDoctorManagedCertificateRefused},
 		Check:        checkManagedCertificateRefused,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -102,7 +102,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedHandshakeSaturated},
+		Codes:        []string{managedhub.CodeDoctorManagedHandshakeSaturated},
 		Check:        checkManagedHandshakeSaturated,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -112,7 +112,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedHistoryCheckpointFailed},
+		Codes:        []string{managedhub.CodeDoctorManagedHistoryCheckpointFailed},
 		Check:        checkManagedHistoryCheckpoint,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -122,7 +122,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedHistoryCapacityPressure},
+		Codes:        []string{managedhub.CodeDoctorManagedHistoryCapacityPressure},
 		Check:        checkManagedHistoryCapacity,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -132,7 +132,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedHistoryCorrupt},
+		Codes:        []string{managedhub.CodeDoctorManagedHistoryCorrupt},
 		Check:        checkManagedHistoryCorrupt,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -142,7 +142,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedAlarmWriteFailed},
+		Codes:        []string{managedhub.CodeDoctorManagedAlarmWriteFailed},
 		Check:        checkManagedAlarmWrite,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -152,7 +152,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedAlarmCorrupt},
+		Codes:        []string{managedhub.CodeDoctorManagedAlarmCorrupt},
 		Check:        checkManagedAlarmCorrupt,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -162,7 +162,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedChainDrift},
+		Codes:        []string{managedhub.CodeDoctorManagedChainDrift},
 		Check:        checkManagedChainDrift,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -172,7 +172,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedChainUnreadable},
+		Codes:        []string{managedhub.CodeDoctorManagedChainUnreadable},
 		Check:        checkManagedChainUnreadable,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -182,7 +182,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedAuditWriteFailed},
+		Codes:        []string{managedhub.CodeDoctorManagedAuditWriteFailed},
 		Check:        checkManagedAuditWrite,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -192,7 +192,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedAuditDropped},
+		Codes:        []string{managedhub.CodeDoctorManagedAuditDropped},
 		Check:        checkManagedAuditDropped,
 	})
 	registerOrPanic(diagnostic.DoctorCheck{
@@ -202,7 +202,7 @@ func init() {
 		Component:    componentPlugin,
 		Dependencies: []string{doctorDependencyManagedServer},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{server.CodeDoctorManagedAuditCorrupt},
+		Codes:        []string{managedhub.CodeDoctorManagedAuditCorrupt},
 		Check:        checkManagedAuditCorrupt,
 	})
 }

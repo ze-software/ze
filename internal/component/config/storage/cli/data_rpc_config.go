@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -95,7 +96,7 @@ func handleDataConfigUpdate(ctx *pluginserver.CommandContext, validated command.
 		importCtx := sourceaccess.WithCommitOrigin(ctx.Context(), commandCommitOrigin(ctx))
 		return importDaemonConfig(importCtx, target, name, content), nil
 	}
-	if client, isClient := pluginserver.ClientNameFromConfigKey(name); isClient {
+	if client, isClient := managedhub.ClientNameFromConfigKey(name); isClient {
 		problem := pathUpdateDataConfig + ": " + name + " was not imported"
 		if refusal := unservedClientRefusal(target, problem, name, client); refusal != nil {
 			return zePlugin.OperatorErrorResponse(refusal), nil
@@ -126,7 +127,7 @@ const fixAddHubClient = "ze config edit"
 // clients are served, so the writer is refused rather than admitted.
 // Safe for concurrent use.
 func UnservedClientConfigRefusal(problem, name string) *opererr.Error {
-	client, isClient := pluginserver.ClientNameFromConfigKey(name)
+	client, isClient := managedhub.ClientNameFromConfigKey(name)
 	if !isClient {
 		return nil
 	}
@@ -168,7 +169,7 @@ func ServedClientRefusal(problem, client string, serves func(string) bool) *oper
 	if serves(client) {
 		return nil
 	}
-	return undeclaredClientRefusal(problem, pluginserver.ClientConfigKey(client), client)
+	return undeclaredClientRefusal(problem, managedhub.ClientConfigKey(client), client)
 }
 
 // undeclaredClientRefusal is the refusal of a write of name, the config of

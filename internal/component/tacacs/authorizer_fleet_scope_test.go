@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
@@ -74,7 +75,7 @@ func TestTacacsAuthorizerFleetScopeSingleRemoteCallFor4096Devices(t *testing.T) 
 	d := pluginserver.NewDispatcher()
 	var visible []string
 	require.NoError(t, d.RegisterWithOptions(historyCommand, func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
-		scope := pluginserver.ResolveFleetDeviceScope(ctx)
+		scope := managedhub.ResolveFleetDeviceScope(ctx)
 		visible = scope.FilterDeviceNames(devices)
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
 	}, historyCommand, pluginserver.RegisterOptions{ReadOnly: true}))

@@ -5372,7 +5372,7 @@ IRR data follows this pattern literally. The `irr` plugin is the builder: it is 
 Fetching new data and applying it are two different decisions. A background service can fetch at any time. The change that it brings can then be applied immediately, at a scheduled time, or when an operator or an agent commits it. Today a successful IRR refresh is applied immediately. Holding a fetched change for a later commit or a schedule is not implemented.
 
 The fleet hub is the builder for a managed router. The hub keeps the configuration of each router, sends `config-changed` as a notification, and the router fetches the new configuration when it is ready. An external source of truth such as NetBox fits the same shape: the hub pulls from NetBox and builds the configuration of each router, and the router pulls from the hub. Ze has no NetBox builder today.
-<!-- source: internal/component/plugin/server/managed_serve.go -- ManagedServer config-fetch and config-changed -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- ManagedServer config-fetch and config-changed -->
 <!-- source: internal/component/managed/handler.go -- client config-changed handling -->
 
 ---

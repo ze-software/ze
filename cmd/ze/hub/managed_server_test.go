@@ -21,10 +21,10 @@ import (
 	"github.com/ze-software/ze/internal/component/cli"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -50,7 +50,7 @@ func TestStartManagedServerServesBlobConfig(t *testing.T) {
 		}
 	})
 	// Admin provisions the client's config on the hub blob.
-	if err := store.WriteFile(pluginserver.ClientConfigKey(clientName), []byte(cfgV1), 0o600); err != nil {
+	if err := store.WriteFile(managedhub.ClientConfigKey(clientName), []byte(cfgV1), 0o600); err != nil {
 		t.Fatalf("write client config: %v", err)
 	}
 
@@ -86,7 +86,7 @@ func TestStartManagedServerServesBlobConfig(t *testing.T) {
 	}
 
 	// Writing a new config blob for this client pushes config-changed.
-	if err := store.WriteFile(pluginserver.ClientConfigKey(clientName), []byte(cfgV2), 0o600); err != nil {
+	if err := store.WriteFile(managedhub.ClientConfigKey(clientName), []byte(cfgV2), 0o600); err != nil {
 		t.Fatalf("write updated config: %v", err)
 	}
 	select {
@@ -136,7 +136,7 @@ func TestStartManagedServerWithoutClients(t *testing.T) {
 		_, readErr := store.ReadKey(key)
 		require.ErrorIs(t, readErr, fs.ErrNotExist, "idle managed registry created %s", key)
 	}
-	if devices, err := pluginserver.ManagedRegistrySnapshot(); err != nil || len(devices) != 0 {
+	if devices, err := managedhub.ManagedRegistrySnapshot(); err != nil || len(devices) != 0 {
 		t.Fatalf("empty hub registry = %v, %v", devices, err)
 	}
 }
@@ -214,7 +214,7 @@ func TestPrepareManagedReloadReadsCandidate(t *testing.T) {
 	_, err = store.ReadKey(zefs.KeyCACert.Pattern)
 	require.NoError(t, err, "the first serving block uses the retained durable root")
 	srv.ApplyManagedListeners(plan)
-	devices, err := pluginserver.ManagedRegistrySnapshot()
+	devices, err := managedhub.ManagedRegistrySnapshot()
 	require.NoError(t, err)
 	require.Len(t, devices, 1)
 	require.Equal(t, "London", devices[0].Labels["site"])
@@ -237,8 +237,8 @@ func TestManagedServerStartupFailurePublished(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, closed.Close())
 	require.Nil(t, startManagedTestServer(t, closed, &zePlugin.HubConfig{}))
-	t.Cleanup(func() { pluginserver.RecordManagedStartupFailure(nil) })
-	_, err = pluginserver.ManagedDoctorSnapshot()
+	t.Cleanup(func() { managedhub.RecordManagedStartupFailure(nil) })
+	_, err = managedhub.ManagedDoctorSnapshot()
 	require.ErrorIs(t, err, fs.ErrClosed)
 	var problem *opererr.Error
 	require.ErrorAs(t, err, &problem)
@@ -249,7 +249,7 @@ func TestManagedServerStartupFailurePublished(t *testing.T) {
 	srv := startManagedTestServer(t, store, &zePlugin.HubConfig{})
 	require.NotNil(t, srv)
 	t.Cleanup(srv.Stop)
-	record, err := pluginserver.ManagedDoctorSnapshot()
+	record, err := managedhub.ManagedDoctorSnapshot()
 	require.NoError(t, err)
 	require.Nil(t, record.StartupFailure)
 }
@@ -300,17 +300,17 @@ func TestManagedServerStopDetachesItsWriteObserver(t *testing.T) {
 
 	raw, err := store.ReadKey("meta/fleet/device/edge/record")
 	require.NoError(t, err)
-	var history pluginserver.ManagedDeviceRecord
+	var history managedhub.ManagedDeviceRecord
 	require.NoError(t, json.Unmarshal(raw, &history))
 	require.Equal(t, "edge", history.Name)
 	require.False(t, history.FirstConnected.IsZero())
 	require.False(t, history.LastSeen.IsZero())
-	require.Equal(t, pluginserver.ManagedFetchServed, history.LastFetchResult)
+	require.Equal(t, managedhub.ManagedFetchServed, history.LastFetchResult)
 
 	second := startManagedTestServer(t, store, cfg)
 	require.NotNil(t, second)
 	t.Cleanup(second.Stop)
-	device, err := pluginserver.ManagedDeviceByName("edge")
+	device, err := managedhub.ManagedDeviceByName("edge")
 	require.NoError(t, err)
 	require.True(t, device.Persisted)
 	require.False(t, device.Connected)
@@ -330,7 +330,7 @@ func TestManagedColdStartWithBrokenAuthority(t *testing.T) {
 	store, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
-	t.Cleanup(func() { pluginserver.RecordManagedStartupFailure(nil) })
+	t.Cleanup(func() { managedhub.RecordManagedStartupFailure(nil) })
 	require.NoError(t, store.WriteFile(zefs.KeyCACert.Pattern, []byte("original root"), 0o600))
 	cfg := &zePlugin.HubConfig{Servers: []zePlugin.HubServerConfig{{
 		Name: "central", Host: "127.0.0.1", Clients: map[string]string{"device": "device-secret"},
@@ -339,7 +339,7 @@ func TestManagedColdStartWithBrokenAuthority(t *testing.T) {
 	require.NotNil(t, srv)
 	t.Cleanup(srv.Stop)
 	require.Empty(t, srv.Addrs())
-	snapshot, err := pluginserver.ManagedDoctorSnapshot()
+	snapshot, err := managedhub.ManagedDoctorSnapshot()
 	require.NoError(t, err)
 	require.Len(t, snapshot.Unbound, 1)
 	require.Contains(t, snapshot.Unbound[0].Error, "the surviving CA material is in ZeFS key "+zefs.KeyCACert.Pattern)
@@ -352,7 +352,7 @@ func TestManagedColdStartWithBrokenAuthority(t *testing.T) {
 	require.ErrorIs(t, err, fs.ErrNotExist)
 }
 
-func startManagedTestServer(t *testing.T, store storage.Storage, cfg *zePlugin.HubConfig) *pluginserver.ManagedServer {
+func startManagedTestServer(t *testing.T, store storage.Storage, cfg *zePlugin.HubConfig) *managedhub.ManagedServer {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	source, err := zepki.ParseLocalCASource(nil)

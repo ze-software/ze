@@ -292,8 +292,8 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_managed_config_changed_pushed_total` | Counter | | managed (hub server) |
 | `ze_managed_device_records_written_total` | CounterVec | result | managed (hub server): device history writes (`ok` or `failed`) |
 | `ze_managed_config_held_total` | CounterVec | result | managed (hub server): held configuration copies received (`stored` or `refused`) |
-| `ze_managed_chain_mismatches_total` | Counter | | managed (hub server): SHA-1 configuration hash chain mismatches observed on client messages and replies <!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer, incChainMismatches --> |
-| `ze_managed_chain_resyncs_total` | CounterVec | method, result | managed (hub server): configuration hash chain resync outcomes by `method` (`diff`, `full`, `reanchor`) and `result` (`ok`, `failed`) <!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer, incChainResync --> |
+| `ze_managed_chain_mismatches_total` | Counter | | managed (hub server): SHA-1 configuration hash chain mismatches observed on client messages and replies <!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer, incChainMismatches --> |
+| `ze_managed_chain_resyncs_total` | CounterVec | method, result | managed (hub server): configuration hash chain resync outcomes by `method` (`diff`, `full`, `reanchor`) and `result` (`ok`, `failed`) <!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer, incChainResync --> |
 | `ze_managed_client_chain_mismatches_total` | Counter | | managed (client): SHA-1 configuration hash chain mismatches detected on hub replies <!-- source: internal/component/managed/chain.go -- newClientChainMetrics, checkReplyChain --> |
 | `ze_managed_client_resyncs_total` | CounterVec | method, result | managed (client): configuration resync attempts by `method` (`diff`, `full`) and `result` (`applied`, `fallback`, `failed`) <!-- source: internal/component/managed/chain.go -- newClientChainMetrics, recordResync --> |
 | `ze_plugin_write_watchdog_total` | CounterVec | transport | plugin (server) |
@@ -366,7 +366,7 @@ transition never arrived at all.
 <!-- source: internal/component/iface/resolve.go -- onLinkEvent and sendLatest, the discard counter -->
 <!-- source: internal/component/iface/device_owner.go -- updateOwnedDeviceGauge -->
 <!-- source: internal/plugins/iface/ra/ifacera.go -- SetMetricsRegistry, incSent, incSolicited -->
-<!-- source: internal/component/plugin/server/managed_serve.go -- NewManagedServer metric registration -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer metric registration -->
 <!-- source: internal/component/plugin/server/server.go -- NewServer write-watchdog hook -->
 <!-- source: internal/component/plugin/process/manager.go -- SetMetricsRegistry, wireMetrics -->
 <!-- source: pkg/plugin/rpc/conn.go -- fireWatchdog, SetWriteWatchdogHook -->

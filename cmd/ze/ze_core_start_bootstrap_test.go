@@ -24,8 +24,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/managed"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/pki"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	resolveDNS "github.com/ze-software/ze/internal/component/resolve/dns"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/network"
@@ -76,9 +76,9 @@ func bootHubReading(t *testing.T, readConfig func(string) ([]byte, error)) (stri
 	if err != nil {
 		t.Fatalf("hub authority: %v", err)
 	}
-	srv, err := pluginserver.NewManagedServer(pluginserver.ManagedServerConfig{
+	srv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
 		Authority:  root,
-		Listeners:  []pluginserver.ManagedListener{{Addr: "127.0.0.1:0", Clients: map[string]string{bootClient: bootToken}}},
+		Listeners:  []managedhub.ManagedListener{{Addr: "127.0.0.1:0", Clients: map[string]string{bootClient: bootToken}}},
 		ReadConfig: readConfig,
 	})
 	if err != nil {

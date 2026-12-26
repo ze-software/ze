@@ -47,6 +47,7 @@ import (
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	kmodloader "github.com/ze-software/ze/internal/component/kernelcap/loader"
 	"github.com/ze-software/ze/internal/component/managed"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
@@ -1784,7 +1785,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			clientOwner = newManagedClientOwner(buildClient, func(client *managed.ClientConfig) {
 				wireManagedCommit(client, store, configPath, reloadAfterCommit, auditLog, daemonConfirmWindow.Load)
 				client.SampleCollector = func(ctx context.Context, now time.Time) (fleet.SampleReport, error) {
-					return pluginserver.CollectFleetSampleReportFromServer(ctx, apiServer, now)
+					return managedhub.CollectFleetSampleReport(ctx, apiServer, now)
 				}
 			})
 		}
@@ -1987,7 +1988,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// and certificate. A live config restore uses this server to find a served
 	// client, and live reloads update its listeners and certificate through lm.
 	managedSourceAccess, managedPolicyErr := sourceaccess.Build("bus hub", hubConfig.AllowFrom, hubConfig.DenyFrom, zeconfig.PolicyLookup(loadResult.Tree))
-	var managedServer *pluginserver.ManagedServer
+	var managedServer *managedhub.ManagedServer
 	if managedPolicyErr != nil {
 		managedServerStartupFailed(blockUnservable("managed config server", "bus hub", configPath, managedPolicyErr))
 	} else {

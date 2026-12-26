@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
-	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -115,12 +115,12 @@ func hubRefusalOf(t *testing.T) string {
 	t.Helper()
 	var detail string
 	require.Eventually(t, func() bool {
-		record, err := pluginserver.ManagedDoctorSnapshot()
+		record, err := managedhub.ManagedDoctorSnapshot()
 		if err != nil {
 			return false
 		}
 		for _, rejection := range record.Rejected {
-			if rejection.Client == "edge-01" && rejection.Cause == pluginserver.ManagedRejectConfigRejected {
+			if rejection.Client == "edge-01" && rejection.Cause == managedhub.ManagedRejectConfigRejected {
 				detail = rejection.Detail
 				return true
 			}

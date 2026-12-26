@@ -20,6 +20,7 @@ import (
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -247,7 +248,7 @@ func restoreSelectedConfigFromSource(ctx context.Context, target *DataRPCTarget,
 		if !target.ServesClient(client) {
 			return dataRefusal(fmt.Errorf("request data restore: client %s: this hub has no client entry named %s under bus hub server", client, client))
 		}
-		deviceName = pluginserver.ClientConfigKey(client)
+		deviceName = managedhub.ClientConfigKey(client)
 	}
 	selected, err := read(deviceName)
 	if err != nil {

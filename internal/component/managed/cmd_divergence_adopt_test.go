@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/resolve"
@@ -30,7 +31,7 @@ func adoptHub(t *testing.T) storage.Storage {
 	store, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, store.Close()) })
-	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey(divergenceClient), []byte(adoptServed), 0o600))
+	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(divergenceClient), []byte(adoptServed), 0o600))
 	require.NoError(t, store.WriteKey(divergenceHeldKey(divergenceClient), []byte(divergenceHeldRecord(t, adoptHeldConfig))))
 	return store
 }
@@ -57,10 +58,10 @@ func servesDivergenceClient(name string) bool { return name == divergenceClient 
 // held copy: what every refused adopt leaves.
 func requireAdoptUnchanged(t *testing.T, store storage.Storage) {
 	t.Helper()
-	served, err := store.ReadFile(pluginserver.ClientConfigKey(divergenceClient))
+	served, err := store.ReadFile(managedhub.ClientConfigKey(divergenceClient))
 	require.NoError(t, err)
 	assert.Equal(t, adoptServed, string(served), "a refused adopt changed the configuration the hub serves")
-	record, held, err := pluginserver.ReadHeldRecord(store, divergenceClient)
+	record, held, err := managedhub.ReadHeldRecord(store, divergenceClient)
 	require.NoError(t, err)
 	require.True(t, held, "a refused adopt removed the held copy")
 	assert.Equal(t, fleet.VersionHash([]byte(adoptHeldConfig)), record.Version())
@@ -93,10 +94,10 @@ func TestAdoptServesHeldBytes(t *testing.T) {
 	assert.Equal(t, device, adopted.DeviceVersion)
 	assert.NotEmpty(t, adopted.Stamp)
 
-	served, err := store.ReadFile(pluginserver.ClientConfigKey(divergenceClient))
+	served, err := store.ReadFile(managedhub.ClientConfigKey(divergenceClient))
 	require.NoError(t, err)
 	assert.Equal(t, adoptHeldConfig, string(served), "the plain file the hub serves")
-	active, err := storage.ReadActiveConfig(store, pluginserver.ClientConfigKey(divergenceClient))
+	active, err := storage.ReadActiveConfig(store, managedhub.ClientConfigKey(divergenceClient))
 	require.NoError(t, err)
 	assert.Equal(t, adoptHeldConfig, string(active), "the active version")
 }
@@ -115,7 +116,7 @@ func TestAdoptRemovesHeldCopy(t *testing.T) {
 	_, refusal := adoptHeld(store, servesDivergenceClient, divergenceClient, fleet.VersionHash([]byte(adoptHeldConfig)))
 	require.Nil(t, refusal, "refused: %v", refusal)
 
-	_, held, err := pluginserver.ReadHeldRecord(store, divergenceClient)
+	_, held, err := managedhub.ReadHeldRecord(store, divergenceClient)
 	require.NoError(t, err)
 	assert.False(t, held, "the held copy is still in the store after its adopt")
 }
@@ -149,7 +150,7 @@ func (c *countingLockStore) AcquireLock(name string) (storage.WriteGuard, error)
 // MUTATION: publish with storage.RestoreConfig, which takes its own lock: two
 // locks are counted.
 func TestAdoptTakesOneGuard(t *testing.T) {
-	store := &countingLockStore{Storage: adoptHub(t), name: pluginserver.ClientConfigKey(divergenceClient)}
+	store := &countingLockStore{Storage: adoptHub(t), name: managedhub.ClientConfigKey(divergenceClient)}
 
 	_, refusal := adoptHeld(store, servesDivergenceClient, divergenceClient, fleet.VersionHash([]byte(adoptHeldConfig)))
 	require.Nil(t, refusal, "refused: %v", refusal)
@@ -170,7 +171,7 @@ func TestAdoptNotifiesClient(t *testing.T) {
 	store := adoptHub(t)
 	var notified []string
 	store.SetWriteObserver(func(key string) {
-		if name, isClient := pluginserver.ClientNameFromConfigKey(key); isClient {
+		if name, isClient := managedhub.ClientNameFromConfigKey(key); isClient {
 			notified = append(notified, name)
 		}
 	})
@@ -212,13 +213,13 @@ func TestAdoptRefusesWithoutRecord(t *testing.T) {
 	store, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, store.Close()) })
-	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey(divergenceClient), []byte(adoptServed), 0o600))
+	require.NoError(t, store.WriteFile(managedhub.ClientConfigKey(divergenceClient), []byte(adoptServed), 0o600))
 
 	_, refusal := adoptHeld(store, servesDivergenceClient, divergenceClient, fleet.VersionHash([]byte(adoptHeldConfig)))
 	require.NotNil(t, refusal, "an adopt with no held copy was accepted")
 	assert.Contains(t, refusal.Why(), "keeps no copy")
 	assert.Equal(t, pathDivergenceList, refusal.Fix())
-	served, err := store.ReadFile(pluginserver.ClientConfigKey(divergenceClient))
+	served, err := store.ReadFile(managedhub.ClientConfigKey(divergenceClient))
 	require.NoError(t, err)
 	assert.Equal(t, adoptServed, string(served))
 }
@@ -257,7 +258,7 @@ func TestAdoptRefusesUndeclaredClient(t *testing.T) {
 // is ze doctor.
 func TestAdoptRefusesStagedCandidate(t *testing.T) {
 	store := adoptHub(t)
-	name := pluginserver.ClientConfigKey(divergenceClient)
+	name := managedhub.ClientConfigKey(divergenceClient)
 	guard, err := store.AcquireLock(name)
 	require.NoError(t, err)
 	_, err = storage.WriteCandidateVersionWithGuard(store, guard, name, []byte(adoptServed+"# staged\n"), time.Now())
@@ -307,8 +308,8 @@ func TestAdoptLocalOnStoppedHubRefused(t *testing.T) {
 	fleetStatusStore(t,
 		map[string]string{divergenceHeldKey(divergenceClient): divergenceHeldRecord(t, adoptHeldConfig)},
 		map[string]string{
-			fleetStatusConfigName:                          divergenceHubConfig,
-			pluginserver.ClientConfigKey(divergenceClient): adoptServed,
+			fleetStatusConfigName:                        divergenceHubConfig,
+			managedhub.ClientConfigKey(divergenceClient): adoptServed,
 		})
 	device := fleet.VersionHash([]byte(adoptHeldConfig))
 	noAsk := func(string, string) ([]byte, error) {
@@ -325,7 +326,7 @@ func TestAdoptLocalOnStoppedHubRefused(t *testing.T) {
 	store, err := storage.OpenReadOnly(folder, folder)
 	require.NoError(t, err)
 	defer store.Close() //nolint:errcheck // read-only handle
-	served, err := store.ReadFile(pluginserver.ClientConfigKey(divergenceClient))
+	served, err := store.ReadFile(managedhub.ClientConfigKey(divergenceClient))
 	require.NoError(t, err)
 	assert.Equal(t, adoptServed, string(served), "a refused adopt changed the served configuration")
 	_, err = store.ReadFile(divergenceHeldKey(divergenceClient))

@@ -22,6 +22,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -39,9 +40,9 @@ func startReportCommandsServer(t *testing.T, clients ...string) string {
 	for _, name := range clients {
 		clientSecrets[name] = testHubToken
 	}
-	srv, err := pluginserver.NewManagedServer(pluginserver.ManagedServerConfig{
+	srv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
 		Authority: root,
-		Listeners: []pluginserver.ManagedListener{{
+		Listeners: []managedhub.ManagedListener{{
 			Addr:    "127.0.0.1:0",
 			Clients: clientSecrets,
 		}},
@@ -106,7 +107,7 @@ func sendTestHealth(t *testing.T, mc *rpc.MuxConn, report fleet.HealthReport) {
 func waitDeviceDisconnected(t *testing.T, name string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		dev, err := pluginserver.ManagedDeviceByName(name)
+		dev, err := managedhub.ManagedDeviceByName(name)
 		return err == nil && !dev.Connected
 	}, 5*time.Second, 10*time.Millisecond, "device %s did not disconnect", name)
 }
