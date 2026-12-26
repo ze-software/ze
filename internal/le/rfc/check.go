@@ -126,12 +126,17 @@ type CheckReport struct {
 	AuditVerdicts    int                 `json:"audit-verdicts,omitempty"`
 	AuditDone        int                 `json:"audit-done,omitempty"`
 	AuditTotal       int                 `json:"audit-total,omitempty"`
-	// The three discrimination figures render even at zero, unlike every count
-	// above them. They are published DEBT, and an absent key would let a
-	// consumer read "nothing is proven yet" as "this gate has no such stage".
-	DiscriminationProven  int `json:"discrimination-proven"`
-	DiscriminationOwed    int `json:"discrimination-owed"`
-	DiscriminationEscaped int `json:"discrimination-escaped"`
+	// The discrimination figures render even at zero, unlike every count above
+	// them. They are published DEBT, and an absent key would let a consumer
+	// read "nothing is proven yet" as "this gate has no such stage".
+	// DiscriminationProven sums DiscriminationProvenMutant (clause-level
+	// mutation) and DiscriminationProvenRevert (whole-function panic halt) so
+	// callers see both the total and the proof-strength split.
+	DiscriminationProven       int `json:"discrimination-proven"`
+	DiscriminationProvenMutant int `json:"discrimination-proven-mutant"`
+	DiscriminationProvenRevert int `json:"discrimination-proven-revert"`
+	DiscriminationOwed         int `json:"discrimination-owed"`
+	DiscriminationEscaped      int `json:"discrimination-escaped"`
 	// DiscriminationRemovable names the records whose TAG is gone. They are
 	// reported rather than refused: a record dies with the tag it proves, so an
 	// orphan has nothing left to be wrong about and the next action is to delete
@@ -255,7 +260,9 @@ func (r *CheckReport) Text() string {
 		Str(" audited-but-not-proven, of ").Int(int64(r.AuditVerdicts)).Str(" verdict(s); ").
 		Int(int64(r.AuditDone)).Str(" of ").Int(int64(r.AuditTotal)).Str(" auditable requirement(s) audited (").
 		Str(strconv.FormatFloat(percentage, 'f', 2, 64)).Str("%); a missing verdict is legal (the audit is sampled, the gate is total).\n")
-	tb.Str("discrimination: ").Int(int64(r.DiscriminationProven)).Str(" proven, ").
+	tb.Str("discrimination: ").Int(int64(r.DiscriminationProven)).Str(" proven (").
+		Int(int64(r.DiscriminationProvenMutant)).Str(" mutant, ").
+		Int(int64(r.DiscriminationProvenRevert)).Str(" revert), ").
 		Int(int64(r.DiscriminationOwed)).Str(" owed, ").Int(int64(r.DiscriminationEscaped)).
 		Str(" escaped; a proof is a recorded break under which the tagged unit itself goes red, ").
 		Str("and a tag the commit under test did not add is grandfathered. These are tag-claim records, not whole-requirement proofs; partial scope remains binding.\n")
@@ -666,7 +673,8 @@ func check(tree string, today time.Time, approvals map[string]string) (CheckRepo
 		report.AuditTotal += row.Auditable
 	}
 	report.AuditFindings = len(worklist)
-	report.DiscriminationProven, report.DiscriminationEscaped = discriminationRouteCounts(discrimination)
+	report.DiscriminationProvenMutant, report.DiscriminationProvenRevert, report.DiscriminationEscaped = discriminationRouteBreakdown(discrimination)
+	report.DiscriminationProven = report.DiscriminationProvenMutant + report.DiscriminationProvenRevert
 	report.DiscriminationOwed = len(discriminationOwed(obligations))
 	report.DiscriminationBacklog = discriminationBacklog(obligations)
 	report.DiscriminationRemovable = discriminationRemovable(discrimination)

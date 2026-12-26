@@ -1128,13 +1128,19 @@ func TestCheckReportCarriesDiscriminationCounters(t *testing.T) {
 	if report.DiscriminationProven != 1 {
 		t.Errorf("proven is %d, want the 1 mutant record the fixture carries", report.DiscriminationProven)
 	}
+	if report.DiscriminationProvenMutant != 1 {
+		t.Errorf("proven-mutant is %d, want 1", report.DiscriminationProvenMutant)
+	}
+	if report.DiscriminationProvenRevert != 0 {
+		t.Errorf("proven-revert is %d, want 0", report.DiscriminationProvenRevert)
+	}
 	if report.DiscriminationEscaped != 1 {
 		t.Errorf("escaped is %d, want the 1 no-break record the fixture carries", report.DiscriminationEscaped)
 	}
 	if report.DiscriminationOwed != 0 {
 		t.Errorf("owed is %d, want 0: a fixture tree has no HEAD, and a baseline that cannot be read accuses nobody", report.DiscriminationOwed)
 	}
-	if line := "discrimination: 1 proven, 0 owed, 1 escaped"; !strings.Contains(report.Text(), line) {
+	if line := "discrimination: 1 proven (1 mutant, 0 revert), 0 owed, 1 escaped"; !strings.Contains(report.Text(), line) {
 		t.Errorf("the summary omits %q:\n%s", line, report.Text())
 	}
 }

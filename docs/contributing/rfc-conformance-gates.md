@@ -281,8 +281,10 @@ the evidence split and the audit figures stay reachable while the gate is red.
 `violations` carries one string for each bullet the page lists, in the same
 order.
 
-The six `discrimination-*` keys render even at zero. They are published debt,
-and an absent key would read as "this gate has no such stage".
+The eight `discrimination-*` keys (including `discrimination-proven-mutant` and
+`discrimination-proven-revert`, which partition `discrimination-proven` by proof
+route) render even at zero. They are published debt, and an absent key would
+read as "this gate has no such stage".
 
 `CheckReport.Text` takes a POINTER receiver, so `checkAnswer`
 (`internal/le/rfc/actions.go`) returns a pointer. `leroot.Prose` is matched by a
@@ -2487,12 +2489,14 @@ function each fingerprints.
 An ABSENT record is not refused. Most tags have never been proven, and that is
 a backlog the summary line publishes:
 
-    discrimination: 0 proven, 0 owed, 0 escaped
+    discrimination: 0 proven (0 mutant, 0 revert), 0 owed, 0 escaped
 
-`proven` counts the records taking a proof route and `escaped` counts the
-`no-break` records, which are debt rather than evidence. `owed` is
-change-scoped and keyed on the tagged UNIT: a unit the TIP COMMIT added against
-`HEAD^` owes its record in that commit, and a unit the tip commit did not add is
+`proven` counts the records taking a proof route — split beside it into
+`mutant` (clause-level mutation) and `revert` (whole-function panic halt) so
+proof strength stays visible — and `escaped` counts the `no-break` records,
+which are debt rather than evidence. `owed` is change-scoped and keyed on the
+tagged UNIT: a unit the TIP COMMIT added against `HEAD^` owes its record in that
+commit, and a unit the tip commit did not add is
 grandfathered, exactly as the extraction backlog is. Only a MUST-level
 requirement of an enrolled RFC obliges, because that is the population this gate
 exists for. Where git cannot answer, `owed` is 0, because a baseline that cannot
@@ -2592,7 +2596,12 @@ run red, and none of them says the claim's own test discriminated the break.
 For a Go unit, the name is the unit's own `--- FAIL: <Func>` line, or a
 subtest's `--- FAIL: <Func>/...` line. The match is on the whole name, so
 `--- FAIL: TestWidgetSibling` does not name `TestWidget`. The unit runs under
-`go test -v`. A revert halt can kill the binary from a goroutine the test does
+`go test -v`. On `route revert`, `./le rfc record` refuses a Go unit test whose
+body never references its testing handle (`*testing.T`, `*testing.B`,
+`*testing.F`, or `testing.TB`), because an assertionless test only fails under
+revert through panic reachability; and when the producer is mutatable by `gomu`,
+the record report notes that `route mutant` gives stronger clause-level proof.
+A revert halt can kill the binary from a goroutine the test does
 not own, and then no FAIL line prints. That crash counts only when the output
 carries the halt's own text and when `=== RUN   <Func>` comes before it. A halt
 reached from package `init`, or from a package-level `var` initializer, fires

@@ -741,6 +741,27 @@ func resolveKeyText(lookup func(string) *string, index *scopeIndex,
 	return found[0], true, nil
 }
 
+// discriminationRouteBreakdown counts verified records by route: mutant proofs,
+// revert proofs, and no-break escapes. Unverified records are excluded so no
+// stale or invalid claim enters any published figure.
+func discriminationRouteBreakdown(verdicts []DiscriminationVerdict) (mutant, revert, escaped int) {
+	for index := range verdicts {
+		verdict := &verdicts[index]
+		if !verdict.Verified() {
+			continue
+		}
+		switch verdict.Record.Route {
+		case RouteMutant:
+			mutant++
+		case RouteRevert:
+			revert++
+		case RouteNoBreak:
+			escaped++
+		}
+	}
+	return mutant, revert, escaped
+}
+
 // discriminationRouteCounts answers how many records prove and how many escape.
 //
 // A record that no longer VERIFIES is neither. It is refused by the ratchet, so
@@ -751,17 +772,8 @@ func resolveKeyText(lookup func(string) *string, index *scopeIndex,
 // Proof and escape are counted APART wherever they are published, because a
 // claim that no break exists is debt rather than evidence (R-9).
 func discriminationRouteCounts(verdicts []DiscriminationVerdict) (proven, escaped int) {
-	for index := range verdicts {
-		verdict := &verdicts[index]
-		if verdict.Proven() {
-			proven++
-			continue
-		}
-		if verdict.Verified() {
-			escaped++
-		}
-	}
-	return proven, escaped
+	mutant, revert, escaped := discriminationRouteBreakdown(verdicts)
+	return mutant + revert, escaped
 }
 
 // provenCovers answers the coverage the VERIFYING records carry.

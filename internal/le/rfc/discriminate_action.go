@@ -110,6 +110,7 @@ type discriminationRecordReport struct {
 	Artifact string               `json:"artifact"`
 	Record   DiscriminationRecord `json:"record"`
 	Observed ObservedRed          `json:"observed"`
+	Notice   string               `json:"notice,omitempty"`
 }
 
 // Text renders the record and the red it rests on.
@@ -118,6 +119,9 @@ func (r *discriminationRecordReport) Text() string {
 	tb.Str(r.Artifact).Str(": recorded ").Str(r.Record.RID).Byte(' ').Str(r.Record.Polarity).
 		Str(" at ").Str(r.Record.Unit).Str(" by ").Str(r.Record.Route).Byte('\n')
 	tb.Str("Evidence unit: tag claim; a partial annotation scopes this record, never the whole requirement.\n")
+	if r.Notice != "" {
+		tb.Str("note: ").Str(r.Notice).Byte('\n')
+	}
 	if r.Record.Proves() {
 		tb.Str("break: ").Str(r.Record.Break).Str(" in ").Str(r.Record.Producer).Byte('\n')
 		for _, paired := range r.Record.Paired {
@@ -241,7 +245,18 @@ func recordDiscrimination(tree string, request recordRequest) (discriminationRec
 	if err != nil {
 		return discriminationRecordReport{}, err
 	}
-	return sealAndStore(tree, stem, reader, index, table, covers, &record, observed)
+	report, err := sealAndStore(tree, stem, reader, index, table, covers, &record, observed)
+	if err != nil {
+		return discriminationRecordReport{}, err
+	}
+	if record.Route == RouteRevert && carrier.Kind == kindUnit && !gomuIgnores(reader, keyFile(record.Producer)) {
+		var tb textbuf.Buffer
+		report.Notice = tb.Str("recorded revert proof (whole-function panic reachability) for a mutatable unit producer ").
+			Str(keyFile(record.Producer)).Str("; prefer route ").Str(RouteMutant).
+			Str(" via `./le rfc discriminate id ").Str(record.RID).
+			Str(" report <gomu.json>` for clause-level discrimination").String()
+	}
+	return report, nil
 }
 
 // sealAndStore mints the fingerprints, re-checks the record the way the gate
@@ -389,6 +404,11 @@ func observeFor(tree string, reader *sourceReader, index *scopeIndex, carrier Ca
 	}
 	if carrier.Kind == kindFunctional {
 		if err := hostReady(); err != nil {
+			return ObservedRed{}, err
+		}
+	}
+	if record.Route == RouteRevert && carrier.Kind == kindUnit {
+		if err := revertUnitRequiresTestingUse(reader, record.Unit, record.Source); err != nil {
 			return ObservedRed{}, err
 		}
 	}
@@ -604,6 +624,138 @@ func revertBreak(reader *sourceReader, index *scopeIndex,
 	record.Break = tb.Reset().Str("body of ").Str(symbol).Str(" replaced by ").Str(revertBody).String()
 	broken := strings.Replace(*content, text, disabled, 1)
 	return testoverlay.File{Rel: rel, Content: dropOrphanedImports(rel, broken)}, nil
+}
+
+// revertUnitRequiresTestingUse refuses `route: revert` on a Go unit test
+// function whose body never references its testing handle (*testing.T,
+// *testing.B, *testing.F, or testing.TB). Because revert replaces the producer
+// body with a panic, an assertionless test that merely calls the producer
+// would fail by panic reachability without asserting any requirement.
+func revertUnitRequiresTestingUse(reader *sourceReader, unitKey, where string) error {
+	rel, symbol, err := fingerprintKey(unitKey, where)
+	if err != nil {
+		return err
+	}
+	if symbol == "" {
+		return nil
+	}
+	content := reader.read(rel)
+	if content == nil {
+		return nil
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), rel, *content, 0)
+	if err != nil {
+		var tb textbuf.Buffer
+		return parseErr(tb.Str(rel).Str(": cannot parse tagged unit to verify testing handle use: ").Err(err))
+	}
+	decl := findTopLevelFunc(file, symbol)
+	if decl == nil {
+		return nil
+	}
+	if decl.Body == nil {
+		return nil
+	}
+	paramName, hasTestingParam := testingParamName(decl.Type.Params)
+	// refuse-by-default: guards observeFor -- functions without a testing handle (such as Example tests) do not assert through *testing.T.
+	if !hasTestingParam {
+		return nil
+	}
+	if paramName != "" && paramName != "_" && identReferencedInBlock(decl.Body, paramName) {
+		return nil
+	}
+	var tb textbuf.Buffer
+	return parseErr(tb.Str(unitKey).Str(" never uses its testing parameter, so route ").
+		Str(RouteRevert).Str(" would only observe a panic in the disabled producer without any assertion. ").
+		Str("Add real assertions on the testing handle (or take route ").Str(RouteMutant).
+		Str(") before recording a discrimination proof"))
+}
+
+func findTopLevelFunc(file *ast.File, name string) *ast.FuncDecl {
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		if fn.Recv != nil {
+			continue
+		}
+		if fn.Name.Name == name {
+			return fn
+		}
+	}
+	return nil
+}
+
+func testingParamName(params *ast.FieldList) (string, bool) {
+	if params == nil {
+		return "", false
+	}
+	for _, field := range params.List {
+		if !isTestingHandleType(field.Type) {
+			continue
+		}
+		if len(field.Names) == 0 {
+			return "", true
+		}
+		return field.Names[0].Name, true
+	}
+	return "", false
+}
+
+func isTestingHandleType(expr ast.Expr) bool {
+	if star, ok := expr.(*ast.StarExpr); ok {
+		expr = star.X
+	}
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	if pkg.Name != "testing" {
+		return false
+	}
+	switch sel.Sel.Name {
+	case "T", "B", "F", "TB":
+		return true
+	default:
+		return false
+	}
+}
+
+func identReferencedInBlock(body *ast.BlockStmt, name string) bool {
+	return identReferencedInNode(body, name)
+}
+
+func identReferencedInNode(root ast.Node, name string) bool {
+	found := false
+	ast.Inspect(root, func(node ast.Node) bool {
+		if found {
+			return false
+		}
+		if sel, ok := node.(*ast.SelectorExpr); ok {
+			if identReferencedInNode(sel.X, name) {
+				found = true
+			}
+			return false
+		}
+		if kv, ok := node.(*ast.KeyValueExpr); ok {
+			if _, keyIsIdent := kv.Key.(*ast.Ident); keyIsIdent {
+				if identReferencedInNode(kv.Value, name) {
+					found = true
+				}
+				return false
+			}
+		}
+		if ident, ok := node.(*ast.Ident); ok && ident.Name == name {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 // dropOrphanedImports answers the source with the imports the disabled body
