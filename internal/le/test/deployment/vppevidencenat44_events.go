@@ -7,6 +7,8 @@ package testdeployment
 import (
 	"errors"
 	"strings"
+
+	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
 const (
@@ -296,7 +298,9 @@ func (v *VPP) checkNAT44AddressFollow(
 	if err := v.writeConfig(work, vppNAT44ConfigFile, offlineMoveCfg); err != nil {
 		return VPPCheck{}, nil, nil, err
 	}
-	nextDaemon, nextSeen, err := v.startEvidenceDaemon(container, vppNAT44ConfigFile, 0)
+	nextDaemon, nextSeen, err := v.startEvidenceDaemonWithEnv(container, vppNAT44ConfigFile, 0, []interoplab.EnvironmentVariable{
+		{Name: "ZE_LOG_IFACE", Value: zeLogDebug},
+	})
 	if err != nil {
 		return VPPCheck{}, nil, nil, err
 	}
@@ -313,6 +317,15 @@ func (v *VPP) checkNAT44AddressFollow(
 		return VPPCheck{}, nextDaemon, nextSeen, err
 	}
 	if chk.Verdict != VPPProofPass {
+		if addrs, qErr := v.query(container, "show interface address"); qErr == nil {
+			chk.Detail = tbDetail(chk.Detail, "\nshow interface address:\n", addrs)
+		}
+		if ifaces, qErr := v.query(container, nat44ShowInterfacesCmd); qErr == nil {
+			chk.Detail = tbDetail(chk.Detail, "\nshow nat44 interfaces:\n", ifaces)
+		}
+		if maps, qErr := v.query(container, nat44ShowStaticMappingsCmd); qErr == nil {
+			chk.Detail = tbDetail(chk.Detail, "\nshow nat44 static mappings:\n", maps)
+		}
 		return chk, nextDaemon, nextSeen, nil
 	}
 

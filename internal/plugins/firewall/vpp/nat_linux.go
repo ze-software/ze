@@ -39,6 +39,14 @@ func writeNAT(ops vppOps, state *natReconcileState, undo *[]func() error) error 
 	if state.pendingOutsideIface != "" {
 		return nil
 	}
+	logger().Debug("firewall-vpp: applying NAT",
+		"outside", state.plan.OutsideInterface,
+		"sw_if_index", state.outside.Index,
+		"outside_addrs", state.outsideAddrs,
+		"pool_count", len(state.poolAddrs),
+		"iface_bound", state.ifaceAddrs[state.outside.Index],
+		"nat_enabled", state.cfg.enabled,
+	)
 	if err := writeNATEnableAndForwarding(ops, state, undo); err != nil {
 		return err
 	}
