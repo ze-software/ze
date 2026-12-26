@@ -11,12 +11,15 @@
 package testdeployment
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -88,6 +91,7 @@ const (
 	nat44ProbeTestName = "^TestVPPNAT44SocketProbe$"
 	nat44ProbeWait     = 10 * time.Second
 	nat44VPPStopWait   = 15 * time.Second
+	pkillProgram       = "pkill"
 )
 
 // nat44SourceKind selects the source NAT action rendered into a firewall-nat44
@@ -542,14 +546,14 @@ func (v *VPP) teardownNAT44Topology(topo *nat44Topology) {
 }
 
 func (v *VPP) stopVPPDaemon(container, work string) {
-	_, _ = v.containerText(container, "pkill", "-TERM", "-x", "vpp")
+	_, _ = v.containerText(container, pkillProgram, "-TERM", "-x", "vpp")
 	deadline := time.Now().Add(nat44VPPStopWait)
 	for {
 		if _, alive := v.containerText(container, "pgrep", "-x", "vpp"); !alive {
 			break
 		}
 		if !time.Now().Before(deadline) {
-			_, _ = v.containerText(container, "pkill", "-KILL", "-x", "vpp")
+			_, _ = v.containerText(container, pkillProgram, "-KILL", "-x", "vpp")
 			break
 		}
 		time.Sleep(socketPoll)
@@ -585,6 +589,18 @@ func (v *VPP) startNAT44ProbeServer(container, ns, label, tcpAddr, udpAddr strin
 	}, tbDetail("nat44-", label, "> "), seen, v.Progress)
 	if err != nil {
 		return nat44ServerHandle{}, err
+	}
+	// docker exec does not forward signals to the inner probe process; deliver
+	// signals directly inside the container so restarting probe servers releases
+	// their bound TCP/UDP ports cleanly.
+	pattern := tbDetail(regexp.QuoteMeta(v.nat44ProbeBinary()), ".*-vpp-nat44-label ", regexp.QuoteMeta(label), "( |$)")
+	proc.signal = func(signal syscall.Signal) error {
+		_, err := v.Docker.ExecAttached(context.WithoutCancel(v.ctx), interoplab.ContainerExec{
+			Container: container,
+			Command:   []string{pkillProgram, "-" + strconv.Itoa(int(signal)), "-f", pattern},
+			Timeout:   stopGrace,
+		})
+		return err
 	}
 	if !await(seen, vppNAT44ProbeReady, proc, nat44ProbeWait) {
 		v.stopVPPProcess(proc, seen)
