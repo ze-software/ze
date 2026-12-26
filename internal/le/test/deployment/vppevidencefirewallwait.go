@@ -436,7 +436,8 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 			tb.Str("            term allow-bgp-src { when { protocol tcp; source-port 179; } then { accept; } }\n")
 		}
 		if spec.withTunnels || spec.withIPIPOnly {
-			tb.Str("            term allow-ipip { when { protocol ipencap; } then { accept; } }\n")
+			tb.Str("            term allow-ipip { when { source-address ").Str(fwWaitInHostIP).
+				Str("/32; destination-address ").Str(fwWaitInRtrIP).Str("/32; } then { accept; } }\n")
 		}
 		if spec.withTunnels {
 			tb.Str("            term allow-gre { when { protocol gre; } then { accept; } }\n")
