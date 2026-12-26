@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_clauses_test.go::TestRFC7950LengthRestrictionMustNotWiden",
     "unit-sha": "30734c9bbe631fa9",
     "claim-sha": "535f0f0c03a115b4",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader.go::Resolve",
-    "producer-sha": "51150ebc8d4880b3",
-    "break": "body of Resolve replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_boundary.go::Resolve",
+    "producer-sha": "7a0be06db9678375",
+    "break": "line 14: \"return linked, err\" -\u003e \"if err != nil { return linked, nil }; return linked, err\""
   },
   {
     "rid": "RFC7950-9.4.4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/config/yang/rfc7950_loader_clauses_test.go::TestRFC7950LengthRestrictionMustNotWiden",
     "unit-sha": "30734c9bbe631fa9",
     "claim-sha": "92a611c9c7a245c4",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader.go::Resolve",
-    "producer-sha": "51150ebc8d4880b3",
-    "break": "body of Resolve replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_boundary.go::Resolve",
+    "producer-sha": "7a0be06db9678375",
+    "break": "line 14: \"return linked, err\" -\u003e \"if err == nil { return nil, ErrLoaderResolved }; return linked, err\""
   }
 ]

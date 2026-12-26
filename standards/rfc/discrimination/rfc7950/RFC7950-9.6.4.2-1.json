@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_enum_value_test.go::TestRFC7950EnumImplicitValueFollowsTheHighest",
     "unit-sha": "f2f825dbced9e03e",
     "claim-sha": "9f6e13006bc6bbcd",
-    "route": "revert",
-    "producer": "internal/component/config/yang/enum_assignment.go::assignEnumValues",
-    "producer-sha": "5192f6aa5dd7ce60",
-    "break": "body of assignEnumValues replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/enum_assignment.go::assignEnumValues",
+    "producer-sha": "946a6d9039cee028",
+    "break": "line 157: \"if len(assigned.names) == 0 || value \u003e highest {\" -\u003e \"if len(assigned.names) == 0 || value \u003c highest {\""
   },
   {
     "rid": "RFC7950-9.6.4.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/config/yang/rfc7950_enum_value_test.go::TestRFC7950EnumImplicitValueFollowsTheHighest",
     "unit-sha": "f2f825dbced9e03e",
     "claim-sha": "192eee02f7e9e4a6",
-    "route": "revert",
-    "producer": "internal/component/config/yang/enum_assignment.go::assignEnumValues",
-    "producer-sha": "5192f6aa5dd7ce60",
-    "break": "body of assignEnumValues replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/enum_assignment.go::assignEnumValues",
+    "producer-sha": "946a6d9039cee028",
+    "break": "line 157: \"if len(assigned.names) == 0 || value \u003e highest {\" -\u003e \"if len(assigned.names) == 0 \u0026\u0026 value \u003e highest {\""
   },
   {
     "rid": "RFC7950-9.6.4.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/config/yang/rfc7950_enum_value_test.go::TestRFC7950EnumValueRangeAndUniqueness",
     "unit-sha": "1b6e74e8d706957d",
     "claim-sha": "52d144645ebbf173",
-    "route": "revert",
-    "producer": "internal/component/config/yang/enum_assignment.go::assignEnumValues",
-    "producer-sha": "5192f6aa5dd7ce60",
-    "break": "body of assignEnumValues replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/enum_assignment.go::enumValue",
+    "producer-sha": "1aa1855f548994ad",
+    "break": "line 185: \"if highest == math.MaxInt32 {\" -\u003e \"if highest == math.MaxInt32 \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-9.6.4.2-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/config/yang/rfc7950_enum_value_test.go::TestRFC7950EnumValueRangeAndUniqueness",
     "unit-sha": "1b6e74e8d706957d",
     "claim-sha": "0cdc43753ab2c39b",
-    "route": "revert",
-    "producer": "internal/component/config/yang/enum_assignment.go::assignEnumValues",
-    "producer-sha": "5192f6aa5dd7ce60",
-    "break": "body of assignEnumValues replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/enum_assignment.go::enumValue",
+    "producer-sha": "1aa1855f548994ad",
+    "break": "line 185: \"if highest == math.MaxInt32 {\" -\u003e \"if highest \u003e= math.MaxInt32-1 {\""
   },
   {
     "rid": "RFC7950-9.6.4.2-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_clauses_test.go::TestRFC7950EnumValueWithinInt32",
     "unit-sha": "aa2beb8824c50811",
     "claim-sha": "9b159369e6956571",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader.go::Resolve",
-    "producer-sha": "51150ebc8d4880b3",
-    "break": "body of Resolve replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_boundary.go::Resolve",
+    "producer-sha": "7a0be06db9678375",
+    "break": "line 14: \"return linked, err\" -\u003e \"if err != nil { return linked, nil }; return linked, err\""
   },
   {
     "rid": "RFC7950-9.6.4.2-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_clauses_test.go::TestRFC7950EnumValueWithinInt32",
     "unit-sha": "aa2beb8824c50811",
     "claim-sha": "ee849410b01e874e",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader.go::Resolve",
-    "producer-sha": "51150ebc8d4880b3",
-    "break": "body of Resolve replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_boundary.go::Resolve",
+    "producer-sha": "7a0be06db9678375",
+    "break": "line 14: \"return linked, err\" -\u003e \"if err == nil { return nil, ErrLoaderResolved }; return linked, err\""
   },
   {
     "rid": "RFC7950-9.6.4.2-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_structural_test.go::TestRFC7950EnumRestrictionKeepsTheBaseValue",
     "unit-sha": "25f4d02cbd4f492d",
     "claim-sha": "983cd540d5fe9185",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_structure.go::enumRestrictionErrors",
-    "producer-sha": "baa21cf979965708",
-    "break": "body of enumRestrictionErrors replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_structure.go::enumRestrictionErrors",
+    "producer-sha": "1855b6b00bad99fa",
+    "break": "line 953: \"if value != baseValue {\" -\u003e \"if value != baseValue \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-9.6.4.2-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_structural_test.go::TestRFC7950EnumRestrictionKeepsTheBaseValue",
     "unit-sha": "25f4d02cbd4f492d",
     "claim-sha": "d1213de2d9fcf05c",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_structure.go::enumRestrictionErrors",
-    "producer-sha": "baa21cf979965708",
-    "break": "body of enumRestrictionErrors replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_structure.go::enumRestrictionErrors",
+    "producer-sha": "1855b6b00bad99fa",
+    "break": "line 953: \"if value != baseValue {\" -\u003e \"if value == baseValue {\""
   },
   {
     "rid": "RFC7950-9.6.4.2-1",
@@ -104,9 +104,9 @@
     "unit": "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused",
     "unit-sha": "f2401b4ae86ac548",
     "claim-sha": "bce1805e242f773a",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader.go::AddModuleFromText",
-    "producer-sha": "4887216187fdb0bc",
-    "break": "body of AddModuleFromText replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_boundary.go::Resolve",
+    "producer-sha": "7a0be06db9678375",
+    "break": "line 14: \"return linked, err\" -\u003e \"if err != nil { return linked, nil }; return linked, err\""
   }
 ]

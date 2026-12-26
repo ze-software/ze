@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_extension_grammar_test.go::TestRFC7950ExtensionSubstatementCardinality",
     "unit-sha": "125d271b79c80fcb",
     "claim-sha": "7f158078be241dcc",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_structure.go::extensionSubstatementError",
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_structure.go::extensionSubstatementError",
     "producer-sha": "f16ba6b9e75985c1",
-    "break": "body of extensionSubstatementError replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1303: \"if high != repeatUnbounded \u0026\u0026 found \u003e high {\" -\u003e \"if high != repeatUnbounded \u0026\u0026 found \u003e high \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-7.19-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/config/yang/rfc7950_extension_grammar_test.go::TestRFC7950ExtensionSubstatementCardinality",
     "unit-sha": "125d271b79c80fcb",
     "claim-sha": "a2a2b7561f8e9846",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_structure.go::extensionSubstatementError",
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_structure.go::extensionSubstatementError",
     "producer-sha": "f16ba6b9e75985c1",
-    "break": "body of extensionSubstatementError replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1303: \"if high != repeatUnbounded \u0026\u0026 found \u003e high {\" -\u003e \"if high != repeatUnbounded \u0026\u0026 found \u003e= high {\""
   },
   {
     "rid": "RFC7950-7.19-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/config/yang/rfc7950_extension_grammar_test.go::TestRFC7950ExtensionSubstatementContextForms",
     "unit-sha": "c7a0a8be96ed0cb5",
     "claim-sha": "d2002c054325d98f",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_structure.go::resolveProduction",
-    "producer-sha": "61bbc3d1fe6c0883",
-    "break": "body of resolveProduction replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_structure.go::extensionSubstatementError",
+    "producer-sha": "f16ba6b9e75985c1",
+    "break": "line 1311: \"if !grammar.matches(block, counts) {\" -\u003e \"if !grammar.matches(block, counts) \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-7.19-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/config/yang/rfc7950_extension_grammar_test.go::TestRFC7950ExtensionSubstatementContextForms",
     "unit-sha": "c7a0a8be96ed0cb5",
     "claim-sha": "cce79d25ee9b8d51",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_structure.go::resolveProduction",
-    "producer-sha": "61bbc3d1fe6c0883",
-    "break": "body of resolveProduction replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_structure.go::extensionSubstatementError",
+    "producer-sha": "f16ba6b9e75985c1",
+    "break": "line 1311: \"if !grammar.matches(block, counts) {\" -\u003e \"if grammar.matches(block, counts) {\""
   },
   {
     "rid": "RFC7950-7.19-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/config/yang/rfc7950_extension_grammar_test.go::TestRFC7950ExtensionSubstatementRequiredStatementsAndBlocks",
     "unit-sha": "d3453da229c32d78",
     "claim-sha": "b3ee65520e743b33",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_source.go::statementHasBlock",
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_source.go::statementHasBlock",
     "producer-sha": "68a5228fc52ca390",
-    "break": "body of statementHasBlock replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 52: \"if text[scan.at] == '{' {\" -\u003e \"if text[scan.at] == '{' || true {\""
   },
   {
     "rid": "RFC7950-7.19-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/config/yang/rfc7950_extension_grammar_test.go::TestRFC7950ExtensionSubstatementRequiredStatementsAndBlocks",
     "unit-sha": "d3453da229c32d78",
     "claim-sha": "7bbb8dc20b3be617",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_source.go::statementHasBlock",
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_source.go::statementHasBlock",
     "producer-sha": "68a5228fc52ca390",
-    "break": "body of statementHasBlock replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 52: \"if text[scan.at] == '{' {\" -\u003e \"if text[scan.at] == '{' \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-7.19-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/config/yang/rfc7950_extension_grammar_test.go::TestRFC7950ExtensionSubstatementURIAndPathArguments",
     "unit-sha": "2bab7ec37003c28a",
     "claim-sha": "3c106ff3606f99f1",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_grammar.go::checkURI",
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_grammar.go::checkURI",
     "producer-sha": "75375ed4653055da",
-    "break": "body of checkURI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 501: \"if !found {\" -\u003e \"if found {\""
   },
   {
     "rid": "RFC7950-7.19-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/config/yang/rfc7950_extension_grammar_test.go::TestRFC7950ExtensionSubstatementURIAndPathArguments",
     "unit-sha": "2bab7ec37003c28a",
     "claim-sha": "54e199337be1a1f2",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_grammar.go::checkPathArg",
-    "producer-sha": "c77c358272f75d69",
-    "break": "body of checkPathArg replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_grammar.go::parsePathArg",
+    "producer-sha": "28232290ec07f4c6",
+    "break": "line 708: \"if !matched {\" -\u003e \"if !matched \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-7.19-1",
@@ -93,10 +93,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_structural_test.go::TestRFC7950ExtensionUsageSubstatementsAreYANGStatements",
     "unit-sha": "474f6f033921777d",
     "claim-sha": "ce1ae9576c586c43",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_structure.go::extensionSubstatementError",
-    "producer-sha": "f16ba6b9e75985c1",
-    "break": "body of extensionSubstatementError replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_structure.go::argumentError",
+    "producer-sha": "840077e93f59b624",
+    "break": "line 1259: \"if err := checkArgument(production.argument, argument); err != nil {\" -\u003e \"if err := checkArgument(production.argument, argument); err != nil \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-7.19-1",
@@ -104,10 +104,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_structural_test.go::TestRFC7950ExtensionUsageSubstatementsAreYANGStatements",
     "unit-sha": "474f6f033921777d",
     "claim-sha": "330daf2363cfc923",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_structure.go::extensionSubstatementError",
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_structure.go::extensionSubstatementError",
     "producer-sha": "f16ba6b9e75985c1",
-    "break": "body of extensionSubstatementError replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1311: \"if !grammar.matches(block, counts) {\" -\u003e \"if grammar.matches(block, counts) {\""
   },
   {
     "rid": "RFC7950-7.19-1",
@@ -126,9 +126,9 @@
     "unit": "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused",
     "unit-sha": "f2401b4ae86ac548",
     "claim-sha": "d2fd195a460fbf9f",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader.go::AddModuleFromText",
-    "producer-sha": "4887216187fdb0bc",
-    "break": "body of AddModuleFromText replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_boundary.go::Resolve",
+    "producer-sha": "7a0be06db9678375",
+    "break": "line 14: \"return linked, err\" -\u003e \"if err != nil { return linked, nil }; return linked, err\""
   }
 ]

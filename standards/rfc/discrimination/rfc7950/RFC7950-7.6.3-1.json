@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_clauses_test.go::TestRFC7950LeafTypeMustNameAnExistingType",
     "unit-sha": "f5ddceb52dba2ad2",
     "claim-sha": "d9ef8ed1fcfcd94b",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader.go::Resolve",
-    "producer-sha": "51150ebc8d4880b3",
-    "break": "body of Resolve replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_boundary.go::Resolve",
+    "producer-sha": "7a0be06db9678375",
+    "break": "line 14: \"return linked, err\" -\u003e \"if err != nil { return linked, nil }; return linked, err\""
   },
   {
     "rid": "RFC7950-7.6.3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_clauses_test.go::TestRFC7950LeafTypeMustNameAnExistingType",
     "unit-sha": "f5ddceb52dba2ad2",
     "claim-sha": "58691f6a1dfd39a9",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader.go::Resolve",
-    "producer-sha": "51150ebc8d4880b3",
-    "break": "body of Resolve replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_boundary.go::Resolve",
+    "producer-sha": "7a0be06db9678375",
+    "break": "line 14: \"return linked, err\" -\u003e \"if err == nil { return nil, ErrLoaderResolved }; return linked, err\""
   },
   {
     "rid": "RFC7950-7.6.3-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/config/yang/rfc7950_loader_test.go::TestRFC7950ModuleLoadRefused",
     "unit-sha": "f2401b4ae86ac548",
     "claim-sha": "168d66a35c810d35",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader.go::AddModuleFromText",
-    "producer-sha": "4887216187fdb0bc",
-    "break": "body of AddModuleFromText replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_boundary.go::Resolve",
+    "producer-sha": "7a0be06db9678375",
+    "break": "line 14: \"return linked, err\" -\u003e \"if err != nil { return linked, nil }; return linked, err\""
   }
 ]

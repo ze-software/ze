@@ -1,24 +1,45 @@
 [
   {
     "rid": "RFC7950-9.6.4-2",
-    "polarity": "negative",
-    "unit": "internal/component/config/yang/rfc7950_loader_structural_test.go::TestRFC7950EnumRestrictionKeepsTheBaseValue",
-    "unit-sha": "25f4d02cbd4f492d",
-    "claim-sha": "70eb9ae8776cba7b",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_structure.go::enumRestrictionErrors",
-    "producer-sha": "baa21cf979965708",
-    "break": "body of enumRestrictionErrors replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7950-9.6.4-2",
     "polarity": "positive",
     "unit": "internal/component/config/yang/rfc7950_loader_structural_test.go::TestRFC7950EnumRestrictionKeepsTheBaseValue",
     "unit-sha": "25f4d02cbd4f492d",
     "claim-sha": "aa9554c1b1f5c66b",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_structure.go::enumRestrictionErrors",
-    "producer-sha": "baa21cf979965708",
-    "break": "body of enumRestrictionErrors replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_structure.go::enumRestrictionErrors",
+    "producer-sha": "1855b6b00bad99fa",
+    "break": "line 939: \"if !held {\" -\u003e \"if held {\""
+  },
+  {
+    "rid": "RFC7950-9.6.4-2",
+    "polarity": "negative",
+    "unit": "internal/component/config/yang/rfc7950_loader_structural_test.go::TestRFC7950EnumRestrictionKeepsTheBaseValue",
+    "unit-sha": "25f4d02cbd4f492d",
+    "claim-sha": "70eb9ae8776cba7b",
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader_structure.go::enumRestrictionErrors",
+    "producer-sha": "1855b6b00bad99fa",
+    "break": "line 939: \"if !held {\" -\u003e \"if !held \u0026\u0026 false {\"",
+    "paired": [
+      {
+        "producer": "internal/component/config/yang/compiler/enum_assignment.go::parseEnumAssignment",
+        "producer-sha": "75d30c84c5a3e88f",
+        "break": "line 110: \"if !held {\" -\u003e \"if !held \u0026\u0026 false {\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/config/yang/compiler/loader_structure.go::enumRestrictionErrors",
+        "break": "line 939: \"if !held {\" -\u003e \"if !held \u0026\u0026 false {\"",
+        "seconds": 3,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/config/yang\t0.808s"
+      },
+      {
+        "producer": "internal/component/config/yang/compiler/enum_assignment.go::parseEnumAssignment",
+        "break": "line 110: \"if !held {\" -\u003e \"if !held \u0026\u0026 false {\"",
+        "seconds": 4,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/config/yang\t0.854s"
+      }
+    ]
   }
 ]
