@@ -4,6 +4,7 @@
 package dispatch
 
 import (
+	"log/slog"
 	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -32,6 +33,13 @@ const (
 
 // logger emits command dispatch logs under the plugin.server log subsystem.
 var logger = slogutil.LazyLogger("plugin.server")
+
+// SetLogger replaces the package logger function and returns a restore hook.
+func SetLogger(fn func() *slog.Logger) func() {
+	orig := logger
+	logger = fn
+	return func() { logger = orig }
+}
 
 // dispatchDoctorDiagnosticCodes is the explanation metadata for the doctor
 // codes owned by this package.

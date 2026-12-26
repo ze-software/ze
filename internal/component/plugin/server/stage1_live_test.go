@@ -484,7 +484,8 @@ func TestStage1CommandNodeNeedsANameRegisterAccepts(t *testing.T) {
 func TestStage1CommandNodeGoesToTheLongestCommand(t *testing.T) {
 	publishProbeCommands(t)
 
-	longer := dispatch.NewCommandRegistry()
+	d := dispatch.NewDispatcher()
+	longer := d.Registry()
 	longer.Register(otherPlugin("other"), []dispatch.CommandDef{{Name: probeStatus}})
 	longer.Register(otherPlugin(schemaSubject), []dispatch.CommandDef{{Name: "show acme-probe"}})
 	site := stage1.Site{Routing: longer.RoutingBeside(schemaSubject)}
@@ -500,8 +501,6 @@ func TestStage1CommandNodeGoesToTheLongestCommand(t *testing.T) {
 		stage1.Site{Routing: shorter.RoutingBeside(schemaSubject)}))
 
 	// The dispatcher routes the same line to the same plugin.
-	d := dispatch.NewDispatcher()
-	d.registry = longer
 	matched := d.MatchPluginCommand(probeStatus)
 	require.NotNil(t, matched)
 	assert.Equal(t, "other", matched.Process.Config().Name)

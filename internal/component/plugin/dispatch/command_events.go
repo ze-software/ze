@@ -19,11 +19,11 @@ const commandEventSource = "command-dispatcher"
 // carries when the command is too long for the event's fix.
 const carriedFixLead = "; delete it with `"
 
-// ensureRollbackFailed reports a parent the ensure-exists chain created for
+// EnsureRollbackFailed reports a parent the ensure-exists chain created for
 // a command that then failed, and could not delete again: the resource is
 // left in place. The event names the parent path and its fix is the delete
 // command with the same selectors, so `show doctor` says what to run.
-func ensureRollbackFailed(ctx *CommandContext, step *EnsureStep, err error) {
+func EnsureRollbackFailed(ctx *CommandContext, step *EnsureStep, err error) {
 	parent := ensureCommandLine(step.Path, step.ArgDefs, ctx)
 	var head, fix textbuf.Buffer
 	head.Str("a command under `").Str(parent).Str("` failed, and deleting what that command had just created failed too, ").

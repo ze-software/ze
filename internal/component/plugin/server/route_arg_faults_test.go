@@ -118,7 +118,7 @@ func TestRoutesRestateArgumentFaultsAlike(t *testing.T) {
 		d := dispatch.NewDispatcher()
 		cmd := &dispatch.RegisteredCommand{Name: routeFaultsPath, LowerName: routeFaultsPath}
 		requireRouteRefusals(t, func(args []string) error {
-			resp, err := d.routeToProcess(nil, cmd, args, "*")
+			resp, err := d.RouteToProcess(nil, cmd, args, "*")
 			require.False(t, errors.Is(err, dispatch.ErrPluginProcessNotRunning), "a refused line reached the process lookup")
 			require.NotNil(t, resp)
 			assert.Equal(t, err.Error(), resp.Error, "the response carries the refusal the error does")
@@ -145,7 +145,7 @@ func TestRoutesRestateArgumentFaultsAlike(t *testing.T) {
 		d := dispatch.NewDispatcher()
 		cmd := &dispatch.RegisteredCommand{Name: selectorPath, LowerName: selectorPath}
 		ctx := &dispatch.CommandContext{Selectors: map[string]string{dispatch.SelectorLeaf: "192.0.2.7"}}
-		_, err := d.routeToProcess(ctx, cmd, nil, "192.0.2.7")
+		_, err := d.RouteToProcess(ctx, cmd, nil, "192.0.2.7")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(),
 			"\nfix: show test route selector faults selector 192.0.2.7 asn <asn> hold-time <hold-time>")

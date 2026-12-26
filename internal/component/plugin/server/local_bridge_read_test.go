@@ -57,7 +57,7 @@ func TestDaemonReadOfCallerConfigLeavesDaemonEnvironment(t *testing.T) {
 		env.ResetCache()
 	})
 
-	file := confinedReadFile(t, "environment {\n\tlog {\n\t\tlevel debug;\n\t}\n}\n")
+	file := confinedReadFile(t, "system {\n\tlog {\n\t\tlevel debug;\n\t}\n}\n")
 	d, _ := localBridgeDispatcher(t)
 	for _, input := range []string{
 		"show plugin declarations config " + file,

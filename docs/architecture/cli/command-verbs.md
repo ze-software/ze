@@ -331,7 +331,7 @@ noun-first roots that predate the verb-first grammar (`validate`, `help`,
 holds them where a test refuses any canonical verb among them. `ze help ai`
 publishes each root's mode from the same predicate, so the mode an agent reads
 and the section a command lands in cannot disagree.
-<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath, legacyReadRoots -->
+<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath, LegacyReadRoots -->
 <!-- source: internal/component/command/verbs.go -- Verbs, verbRole, IsReadOnlyVerb -->
 <!-- source: internal/component/aihelp/aihelp.go -- CLISubcommands -->
 <!-- source: internal/component/authz/authz.go -- Profile.Authorize, Section, builtinReadOnlyProfile -->
@@ -367,7 +367,7 @@ An action that requires a peer identifies its target in two places.
 |-------------|--------------|-------|
 | `leaf selector { mandatory true; }` | Typed validation, completion, and the published grammar | The YANG container the operator types the selector after |
 | `RequiresSelector: true` | The dispatcher refuses the command when no selector arrives | The handler's `RPCRegistration` |
-<!-- source: internal/component/plugin/dispatch/command.go -- selectorLeaf, RequiresSelector, Dispatch -->
+<!-- source: internal/component/plugin/dispatch/command.go -- SelectorLeaf, RequiresSelector, Dispatch -->
 
 The flag keeps a handler from treating an omitted peer as a wildcard.
 A command can inherit the leaf from its parent, as `request peer teardown`
@@ -396,7 +396,7 @@ named `selector`, Ze refuses to start and identifies the path and its wire
 method. The maintainer can remove the peer guard on a typed-member command
 or declare or inherit the selector on the affected peer path. The operator
 needs a corrected build.
-<!-- source: internal/component/plugin/dispatch/command.go -- RegisterWithOptions, Dispatch, adoptablePositional, selectorLeaf -->
+<!-- source: internal/component/plugin/dispatch/command.go -- RegisterWithOptions, Dispatch, adoptablePositional, SelectorLeaf -->
 <!-- source: internal/component/command/argbind.go -- ValidateArgs, MissingArgumentError -->
 
 When the guard refuses, the refusal is an operator error. Its problem names

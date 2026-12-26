@@ -256,14 +256,14 @@ func TestPluginProxyBudgetFollowsTheOperatorDefault(t *testing.T) {
 	require.NoError(t, dispatch.LoadBuiltinsWithAliases(d, queryProxyRegistrations(), binaryCommandPaths(t), nil, nil, nil, nil))
 	registerQueryPlugin(t, d)
 
-	d.setHandlerTimeout(10 * time.Second)
+	d.SetHandlerTimeout(10 * time.Second)
 	assert.Equal(t, dispatch.DefaultCommandTimeout+dispatch.ProxyDeadlineMargin, budgetOf(t, d, nil, proxyUndeclared))
 	assert.Equal(t, 10*time.Second, budgetOf(t, d, nil, proxyAbsentName))
 	assert.Equal(t, 10*time.Second, budgetOf(t, d, nil, plainBuiltinName))
 
-	d.setHandlerTimeout(2 * time.Hour)
+	d.SetHandlerTimeout(2 * time.Hour)
 	assert.Equal(t, 2*time.Hour, budgetOf(t, d, nil, proxyBoundedName))
 	assert.Equal(t, 2*time.Hour, budgetOf(t, d, nil, proxyUndeclared))
 
-	assert.Nil(t, d.proxyHandlerTimeout(&dispatch.RPCRegistration{WireMethod: "ze-query:show"}))
+	assert.Nil(t, d.ProxyHandlerTimeout(&dispatch.RPCRegistration{WireMethod: "ze-query:show"}))
 }

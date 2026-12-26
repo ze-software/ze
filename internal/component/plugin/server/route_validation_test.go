@@ -184,14 +184,14 @@ func TestRouteToProcessInvokesWithValidatedArguments(t *testing.T) {
 	d := dispatch.NewDispatcher()
 	cmd := &dispatch.RegisteredCommand{Name: modelPath, LowerName: modelPath}
 
-	resp, err := d.routeToProcess(nil, cmd, []string{nameOverLong}, "*")
+	resp, err := d.RouteToProcess(nil, cmd, []string{nameOverLong}, "*")
 	if err == nil || errors.Is(err, dispatch.ErrPluginProcessNotRunning) {
 		t.Fatalf("an over-long name was forwarded: err %v", err)
 	}
 	if resp == nil || resp.Status != plugin.StatusError {
 		t.Errorf("refusal response = %+v, want an error status", resp)
 	}
-	if _, err := d.routeToProcess(nil, cmd, []string{nameAtBound}, "*"); !errors.Is(err, dispatch.ErrPluginProcessNotRunning) {
+	if _, err := d.RouteToProcess(nil, cmd, []string{nameAtBound}, "*"); !errors.Is(err, dispatch.ErrPluginProcessNotRunning) {
 		t.Fatalf("a name at the bound: err %v, want dispatch.ErrPluginProcessNotRunning", err)
 	}
 }

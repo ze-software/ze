@@ -2337,7 +2337,7 @@ Each line carries its code and its site raises an error event under it, with
 <!-- source: internal/component/managed/hub/managed_serve.go -- noteConfigFetchDeliveryFailure -->
 <!-- source: internal/component/plugin/server/dispatch.go -- noteReplyDeliveryFailure -->
 <!-- source: internal/component/plugin/server/request_runtime.go -- noteCollisionAbortFailure -->
-<!-- source: internal/component/plugin/server/doctor_codes.go -- CodeDoctorCommandHandlerHung -->
+<!-- source: internal/component/plugin/dispatch/doctor_codes.go -- CodeDoctorCommandHandlerHung -->
 <!-- source: internal/component/plugin/server/register.go -- serverEventCodes -->
 <!-- source: internal/component/plugin/dispatch/command_timeout.go -- HungHandlerRecord, HungHandlers -->
 <!-- source: internal/core/watchdog/doctor_codes.go -- CodeDoctorDaemonStallDetected -->

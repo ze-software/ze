@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	_ "github.com/ze-software/ze/internal/component/tacacs/yang"
 	"github.com/ze-software/ze/internal/core/redact"

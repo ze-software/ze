@@ -32,7 +32,7 @@ so a verb whose role changes there changes the section its commands land in.
 The five noun-first roots predate the verb-first grammar and are the only names
 this decision holds of its own.
 <!-- source: internal/component/command/verbs.go -- Verbs, verbRole, IsReadOnlyVerb -->
-<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath, legacyReadRoots -->
+<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath, LegacyReadRoots -->
 
 ### Entries
 

@@ -171,7 +171,8 @@ func TestSubsystemRouteSendsTheStagedOperations(t *testing.T) {
 	require.NotNil(t, registered)
 	handler := &SubsystemHandler{proc: registered.Process, commands: []string{path}}
 
-	ctx := &dispatch.CommandContext{pipeOperations: []command.PipeOperation{{Name: "limit", Args: []string{"name", "eth1"}}}}
+	ctx := &dispatch.CommandContext{}
+	ctx.SetPipeOperations([]command.PipeOperation{{Name: "limit", Args: []string{"name", "eth1"}}})
 	_, err := d.DispatchSubsystem(ctx, handler, path+" eth0")
 	require.NoError(t, err)
 	require.NoError(t, <-done)

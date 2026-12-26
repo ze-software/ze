@@ -116,7 +116,7 @@ behavior, its selectors, and the requirements for commands that use it.
 `command.IsReadOnlyVerb` to identify read verbs and also accepts five legacy
 noun-first roots as read-only commands.
 <!-- source: internal/component/command/verbs.go -- Verbs, verbRole, IsVerb, IsReadOnlyVerb -->
-<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath, legacyReadRoots -->
+<!-- source: internal/component/plugin/dispatch/command.go -- IsReadOnlyPath, LegacyReadRoots -->
 <!-- source: internal/component/cmd/show/doc.go -- show verb -->
 <!-- source: internal/component/cmd/set/doc.go -- set verb -->
 <!-- source: internal/component/cmd/delete/doc.go -- delete verb -->
@@ -1698,7 +1698,7 @@ Every interactive registration requires `oneShot` to be `InteractiveOneShotBound
 
 On one-shot surfaces (`SurfaceWebAdmin`, `SurfaceWebCompletion`, `SurfaceMCP`, `SurfaceREST`, `SurfaceShell`, and piped invocations on SSH exec or `ze cli`), `Dispatcher.Dispatch` runs `dispatchInteractiveBounded` through `SessionManager.runBounded`. It opens the session with no terminal (`Terminal: nil`), writes optional `input` text followed by EOF, enforces an optional `timeout` (`1..600` seconds, default `30` seconds via `InteractiveBoundedTimeoutDefault`), caps each output stream at 1 MiB (`InteractiveBoundedStreamLimitBytes`), and returns `InteractiveBoundedResult` with kebab-case fields: `exit-status` (omitted when signaled), `signal` (omitted when exited by status), `stdout`, `stderr`, `truncated`, `timed-out`, and `duration`. A plugin that dies mid-run fails the command with an operator error naming the plugin stop rather than returning partial output as success.
 
-<!-- source: internal/component/plugin/dispatch/interactive_bounded.go -- InteractiveBoundedResult, parseBoundedTimeout, Dispatcher.dispatchInteractiveBounded, SessionManager.runBounded -->
+<!-- source: internal/component/plugin/dispatch/interactive_bounded.go -- InteractiveBoundedResult, ParseBoundedTimeout, Dispatcher.dispatchInteractiveBounded, SessionManager.RunBounded -->
 <!-- source: internal/component/plugin/dispatch/interactive.go -- InteractiveBoundedTimeoutMinSec, InteractiveBoundedTimeoutMaxSec, InteractiveBoundedTimeoutDefaultSec, InteractiveBoundedStreamLimitBytes -->
 
 #### Session limits, authorization, and lifecycle
@@ -4037,7 +4037,7 @@ nothing.
 <!-- source: internal/component/web/cli_format.go -- EditorManager.SetLineResolver, EditorManager.LineResolver -->
 <!-- source: cmd/ze/hub/service_ssh.go -- wireSSHServer -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine, scanDispatchLine -->
-<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.resolveLine, Dispatcher.lineCommand, Dispatcher.matchBuiltinTokens, Dispatcher.isCommandPath, headBoundLeaves, modelJudgedArgs -->
+<!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.resolveLine, Dispatcher.LineCommand, Dispatcher.MatchBuiltinTokens, Dispatcher.isCommandPath, headBoundLeaves, modelJudgedArgs -->
 <!-- source: internal/component/command/tail_judgment.go -- LongestDeclaredCommand, leftoverWords, leftoverRefusal -->
 <!-- source: internal/component/plugin/dispatch/handler.go -- Dispatcher.ReadStreamLine -->
 
@@ -4681,7 +4681,7 @@ the tokens it is given come back unjudged. Product code calling it would be a
 bypass, and the ruleguard rule `commandtestInTestsOnly` refuses a call to
 `commandtest.Args` or `commandtest.Must` outside a `_test.go` file.
 <!-- source: internal/component/plugin/dispatch/command.go -- Handler -->
-<!-- source: internal/component/plugin/dispatch/ensure.go -- EnsureStep, wrapWithEnsureChain -->
+<!-- source: internal/component/plugin/dispatch/ensure.go -- EnsureStep, WrapWithEnsureChain -->
 <!-- source: internal/component/command/argbind.go -- ValidatedArgs, MissingArgumentError, ValidateArgs -->
 <!-- source: internal/component/command/local_data.go -- ValidateModelArgs, RegisterArgDefSource, LocalDataHandler -->
 <!-- source: internal/component/command/local.go -- LocalHandler, OfflineDataHandler, InvokeLocal, ServeOfflineDataWithOptions, LookupLocal, OfflineFallbackPath -->
@@ -4689,7 +4689,7 @@ bypass, and the ruleguard rule `commandtestInTestsOnly` refuses a call to
 <!-- source: .golangci/ruleguard/modern.go -- commandtestInTestsOnly -->
 <!-- source: internal/component/plugin/dispatch/command.go -- Dispatch, adoptablePositional, routeToProcess, dispatchSubsystem -->
 <!-- source: internal/component/plugin/server/server.go -- wrapHandler -->
-<!-- source: internal/component/plugin/dispatch/ensure.go -- wrapWithEnsureChain -->
+<!-- source: internal/component/plugin/dispatch/ensure.go -- WrapWithEnsureChain -->
 <!-- source: internal/component/plugin/dispatch/handler.go -- StreamingHandler, GetStreamingHandlerRendered -->
 
 A `type empty` leaf is a flag (`ArgFlag`): the keyword alone is the argument,
@@ -6605,7 +6605,8 @@ help with `source` set to `builtin` and no plugin timeout.
 The proxy's own argument completer takes precedence. If it has none, only
 a plugin registered on that exact path may provide suggestions: another
 plugin's command cannot supply its arguments under the proxy's authorization.
-<!-- source: internal/component/plugin/server/system.go -- lookupCommandHelp, discoveredCommands, commandRows, CommandCompleteResponse, HelpResponse -->
+<!-- source: internal/component/plugin/server/system.go -- lookupCommandHelp, commandRows, CommandCompleteResponse, HelpResponse -->
+<!-- source: internal/component/plugin/dispatch/command.go -- DiscoveredCommands -->
 
 `system command list` streams a `commands` collection. Each row names the path
 in `value`, with the summary in `short-help` and the explanation in

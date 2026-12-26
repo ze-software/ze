@@ -118,11 +118,10 @@ func TestDeclaredAuditActionRecordsMaskedEntry(t *testing.T) {
 // PREVENTS: the base64 of a credential written in clear to the daemon log
 // because the operator mistyped the command around it.
 func TestUnmatchedLineLogsNoContent(t *testing.T) {
-	orig := logger
-	t.Cleanup(func() { logger = orig })
 	var buf bytes.Buffer
-	captured := slog.New(slog.NewTextdispatch.Handler(&buf, &slog.dispatch.HandlerOptions{Level: slog.LevelDebug}))
-	logger = func() *slog.Logger { return captured }
+	captured := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	restore := dispatch.SetLogger(func() *slog.Logger { return captured })
+	t.Cleanup(restore)
 
 	line := "update data kee meta/ddos-flowspec/announcement content " + auditedContent
 	_, err := dispatch.NewDispatcher().Dispatch(&dispatch.CommandContext{Username: "alice"}, line)
@@ -241,7 +240,7 @@ func TestLoadersCarryTheDeclaredAuditAction(t *testing.T) {
 	t.Run("loadBuiltinsWithAliases", func(t *testing.T) {
 		var ran bool
 		regs := []dispatch.RPCRegistration{
-			{WireMethod: "ze-alpha:write", dispatch.Handler: handlerMarking(&ran), AuditAction: audit.ActionDataKeyChange},
+			{WireMethod: "ze-alpha:write", Handler: handlerMarking(&ran), AuditAction: audit.ActionDataKeyChange},
 		}
 		loader, err := yang.DefaultLoader()
 		if err != nil {
@@ -328,17 +327,17 @@ func explicitBundleDispatcher(t *testing.T, called *bool) (*dispatch.Dispatcher,
 }
 
 // TestDispatcherExplicitAuthzAndRedactedAudit proves a command registered with
-// RequireExplicitAuthz fails closed across Dispatch, wrapdispatch.Handler, and
+// RequireExplicitAuthz fails closed across Dispatch, wrapHandler, and
 // handleArgComplete, and records redacted OutcomeDenied/OutcomeSuccess audit
 // entries with zero private-key bytes.
 //
 // VALIDATES: AC-3-bundle, AC-4, AC-6 at the daemon dispatcher chokepoint:
 // RequireExplicitAuthz denies nil authorizer, default-action allow profiles,
-// wrapdispatch.Handler internalRPCIdentity, and handleArgComplete; missing confirm and
+// wrapHandler internalRPCIdentity, and handleArgComplete; missing confirm and
 // authz refusals record OutcomeDenied; confirmed explicit runs record
 // OutcomeSuccess with zero private-key bytes in audit entries.
 // PREVENTS: private-key extraction bypassing RBAC through unconfigured authz,
-// default-action allow, wire RPC wrapdispatch.Handler, or argument completion, and
+// default-action allow, wire RPC wrapHandler, or argument completion, and
 // private-key bytes leaking into audit logs.
 func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 	t.Run("loader propagates RequireExplicitAuthz", func(t *testing.T) {
@@ -346,7 +345,7 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		regs := []dispatch.RPCRegistration{
 			{
 				WireMethod:           "ze-alpha:secret",
-				dispatch.Handler:     handlerMarking(&ran),
+				Handler:              handlerMarking(&ran),
 				NotReadOnly:          true,
 				RequireExplicitAuthz: true,
 				AuditAction:          audit.ActionPKIPrivateKeyExport,
@@ -562,23 +561,23 @@ func TestDispatcherExplicitAuthzAndRedactedAudit(t *testing.T) {
 		}
 	})
 
-	t.Run("wrapdispatch.Handler denies internalRPCIdentity on RequireExplicitAuthz command", func(t *testing.T) {
+	t.Run("wrapHandler denies internalRPCIdentity on RequireExplicitAuthz command", func(t *testing.T) {
 		var called bool
 		d, _ := explicitBundleDispatcher(t, &called)
 		d.SetAuthorizer(authz.StoreAuthorizer{Store: explicitAuthzTestStore()})
 		s := &Server{ctx: context.Background(), dispatcher: d}
 
-		rpcdispatch.Handler := s.wrapdispatch.Handler(func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		rpcHandler := s.wrapHandler(func(_ *dispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 			called = true
 			return &plugin.Response{Status: plugin.StatusDone}, nil
 		}, explicitBundlePath, false)
 
-		_, err := rpcdispatch.Handler("ze-pki:show-certificate-bundle-pem", json.RawMessage(`{"args":["dev-1","confirm"]}`))
+		_, err := rpcHandler("ze-pki:show-certificate-bundle-pem", json.RawMessage(`{"args":["dev-1","confirm"]}`))
 		if err == nil {
-			t.Fatal("wrapdispatch.Handler allowed internalRPCIdentity on RequireExplicitAuthz command")
+			t.Fatal("wrapHandler allowed internalRPCIdentity on RequireExplicitAuthz command")
 		}
 		if !strings.Contains(err.Error(), plugin.UnauthorizedMessage) {
-			t.Errorf("wrapdispatch.Handler err = %q, want substring %q", err.Error(), plugin.UnauthorizedMessage)
+			t.Errorf("wrapHandler err = %q, want substring %q", err.Error(), plugin.UnauthorizedMessage)
 		}
 		if called {
 			t.Fatal("wrapped handler executed for internalRPCIdentity")

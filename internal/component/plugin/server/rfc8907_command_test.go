@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	_ "github.com/ze-software/ze/internal/component/tacacs/yang"
@@ -402,7 +403,7 @@ func TestCommandContextNilServer(t *testing.T) {
 	assert.Nil(t, ctx.Reactor(), "Reactor() should return nil when Server is nil")
 	assert.Nil(t, ctx.Dispatcher(), "dispatch.Dispatcher() should return nil when Server is nil")
 	assert.Nil(t, ctx.CommitManager(), "CommitManager() should return nil when Server is nil")
-	assert.Nil(t, ctx.Subscriptions(), "Subscriptions() should return nil when Server is nil")
+	assert.Nil(t, (&Server{}).Subscriptions(), "Subscriptions() should return nil when unset on Server")
 }
 
 // TestCommandContextAccessors verifies accessor methods delegate to Server fields correctly.
@@ -427,7 +428,7 @@ func TestCommandContextAccessors(t *testing.T) {
 	assert.Equal(t, reactor, ctx.Reactor(), "Reactor() should return server's reactor")
 	assert.Equal(t, dispatcher, ctx.Dispatcher(), "dispatch.Dispatcher() should return server's dispatcher")
 	assert.Equal(t, cm, ctx.CommitManager(), "CommitManager() should return server's commitManager")
-	assert.Equal(t, subs, ctx.Subscriptions(), "Subscriptions() should return server's subscriptions")
+	assert.Equal(t, subs, srv.Subscriptions(), "Subscriptions() should return server's subscriptions")
 }
 
 // VALIDATES: AC-1 -- dispatch.CommandContext.Context uses request -> server -> background fallback.
@@ -582,7 +583,7 @@ func TestRouteToProcessUsesParentContextTimeout(t *testing.T) {
 	parentCtx, cancelParent := context.WithCancel(context.Background())
 	cancelParent()
 
-	resp, err := dispatch.NewDispatcher().routeToProcess(&dispatch.CommandContext{RequestContext: parentCtx}, cmd, nil, "*")
+	resp, err := dispatch.NewDispatcher().RouteToProcess(&dispatch.CommandContext{RequestContext: parentCtx}, cmd, nil, "*")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusError, resp.Status)
@@ -1233,7 +1234,7 @@ func TestDispatcherAuthorizationAppliesToPluginCommands(t *testing.T) {
 	// a builtin. Authorization must still deny it before it routes to the process.
 	const pluginCmd = "show custom-probe"
 	proc := process.NewProcess(plugin.PluginConfig{Name: "test-proc"})
-	results := d.registry.Register(proc, []dispatch.CommandDef{
+	results := d.Registry().Register(proc, []dispatch.CommandDef{
 		{Name: pluginCmd},
 	})
 	require.Len(t, results, 1)
@@ -1839,15 +1840,15 @@ func TestTakesInlineSelector(t *testing.T) {
 
 	tests := []struct {
 		name string
-		cmd  *Command
+		cmd  *dispatch.Command
 		want bool
 	}{
-		{"interior selector slot", &Command{Name: "show bgp peer detail", ArgDefs: selectorDef}, true},
-		{"two-token key with selector", &Command{Name: "peer update", ArgDefs: selectorDef}, true},
-		{"no mandatory string arg", &Command{Name: "show bgp health"}, false},
-		{"single token has no interior slot", &Command{Name: "announce", ArgDefs: selectorDef}, false},
-		{"selector name is itself a key token", &Command{Name: "show vpn ipsec peer selector", ArgDefs: selectorDef}, false},
-		{"ambiguous: two mandatory string args", &Command{
+		{"interior selector slot", &dispatch.Command{Name: "show bgp peer detail", ArgDefs: selectorDef}, true},
+		{"two-token key with selector", &dispatch.Command{Name: "peer update", ArgDefs: selectorDef}, true},
+		{"no mandatory string arg", &dispatch.Command{Name: "show bgp health"}, false},
+		{"single token has no interior slot", &dispatch.Command{Name: "announce", ArgDefs: selectorDef}, false},
+		{"selector name is itself a key token", &dispatch.Command{Name: "show vpn ipsec peer selector", ArgDefs: selectorDef}, false},
+		{"ambiguous: two mandatory string args", &dispatch.Command{
 			Name: "request cache forward",
 			ArgDefs: []command.ArgDef{
 				commandtest.Must(command.NewStringArg("id", nil, nil, command.ArgOptions{Mandatory: true})),
@@ -2000,8 +2001,8 @@ func TestSelectorMatchesPeerPolarity(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sel := selector.ParseDefault(tt.selector)
-			assert.Equal(t, tt.wantEdge1, selectorMatchesPeer(sel, &edge1), "edge1 (as65001)")
-			assert.Equal(t, tt.wantEdge2, selectorMatchesPeer(sel, &edge2), "edge2 (as65002)")
+			assert.Equal(t, tt.wantEdge1, dispatch.SelectorMatchesPeer(sel, &edge1), "edge1 (as65001)")
+			assert.Equal(t, tt.wantEdge2, dispatch.SelectorMatchesPeer(sel, &edge2), "edge2 (as65002)")
 		})
 	}
 }
@@ -2413,7 +2414,7 @@ func TestGuardSeesSubsystemCommands(t *testing.T) {
 	assert.False(t, d.LongerCommandPath([]string{"show", "demo", "trace"}, 2),
 		"an empty subsystem manager declares no command below the parent")
 
-	d.setSubsystems(manager)
+	d.SetSubsystems(manager)
 	assert.True(t, d.LongerCommandPath([]string{"show", "demo", "trace"}, 2),
 		"a subsystem command below the parent must refuse the parent match")
 	assert.False(t, d.LongerCommandPath([]string{"show", "demo", "tracer"}, 2),
@@ -2542,9 +2543,9 @@ func TestShowBgpSummaryIsNotRegistered(t *testing.T) {
 // with the longer-path guard left out. It is the control the AC-7 sweep
 // compares against. A guard that changed an answer it must not change is then
 // visible as a difference rather than as an absence.
-func unguardedMatch(d *dispatch.Dispatcher, tokens []string) (*Command, []string) {
-	for _, key := range d.sortedKeys {
-		cmd := d.commands[key]
+func unguardedMatch(d *dispatch.Dispatcher, tokens []string) (*dispatch.Command, []string) {
+	for _, key := range d.SortedKeys() {
+		cmd := d.Lookup(key)
 		if cmd == nil {
 			continue
 		}
@@ -2580,10 +2581,7 @@ func TestNoArgTakingKeyIsAPrefixOfAnotherPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	keys := make([]string, 0, len(d.commands))
-	for key := range d.commands {
-		keys = append(keys, key)
-	}
+	keys := d.SortedKeys()
 	require.Greater(t, len(keys), 100, "the builtin surface must be loaded, or this test proves nothing")
 
 	// A token no YANG container can be named, standing for the value an operator
@@ -2822,7 +2820,7 @@ func TestRouteToProcessBuildsRecords(t *testing.T) {
 
 	peer := startRecordAnsweringPlugin(t, ctx, "peers", peerRows(rows))
 
-	resp, err := dispatch.NewDispatcher().routeToProcess(&dispatch.CommandContext{RequestContext: ctx}, peer.command(), nil, "*")
+	resp, err := dispatch.NewDispatcher().RouteToProcess(&dispatch.CommandContext{RequestContext: ctx}, peer.command(), nil, "*")
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
@@ -2879,7 +2877,7 @@ func TestRouteToProcessRefusesARowThatIsNotJSON(t *testing.T) {
 
 	peer := startRecordAnsweringPlugin(t, ctx, "peers", walk)
 
-	resp, err := dispatch.NewDispatcher().routeToProcess(&dispatch.CommandContext{RequestContext: ctx}, peer.command(), nil, "*")
+	resp, err := dispatch.NewDispatcher().RouteToProcess(&dispatch.CommandContext{RequestContext: ctx}, peer.command(), nil, "*")
 	require.NoError(t, err)
 	records, generated := plugin.RecordRows(resp)
 	require.True(t, generated)
@@ -2915,7 +2913,7 @@ func TestRouteToProcessRefusesARowThatIsNotJSON(t *testing.T) {
 // `unknown command`.
 func TestAnchoredSelectorResolvesThePeerScopedPath(t *testing.T) {
 	defs := []command.ArgDef{
-		commandtest.Must(command.NewStringArg(selectorLeaf, nil, nil, command.ArgOptions{Mandatory: true, Anchor: "peer"})),
+		commandtest.Must(command.NewStringArg(dispatch.SelectorLeaf, nil, nil, command.ArgOptions{Mandatory: true, Anchor: "peer"})),
 		commandtest.Must(command.NewStringArg("prefix", nil, nil, command.ArgOptions{Mandatory: true})),
 	}
 
@@ -2923,7 +2921,7 @@ func TestAnchoredSelectorResolvesThePeerScopedPath(t *testing.T) {
 		[]string{"peer", "192.0.2.9", "announce", "unicast", "198.51.100.0/24", "next-hop", "self"},
 		"peer announce unicast", defs)
 	require.True(t, ok, "the peer-scoped path resolves")
-	assert.Equal(t, "192.0.2.9", selectors[selectorLeaf], "the selector is lifted out of the arguments")
+	assert.Equal(t, "192.0.2.9", selectors[dispatch.SelectorLeaf], "the selector is lifted out of the arguments")
 	assert.Equal(t, []string{"198.51.100.0/24", "next-hop", "self"}, args, "the handler receives the tail it parses")
 
 	// The bare path is the same command with no peer named, which reads as
@@ -2996,7 +2994,7 @@ func TestPeerScopedAccountingMasksCredential(t *testing.T) {
 	accountant := &fakeAccountant{}
 	d.SetAccountingHook(accountant)
 	args := []string{"system", "authentication", "tacacs", "server", "192.0.2.1", "key", "private middle tail-value"}
-	finish := d.beginAccountingArgs(&dispatch.CommandContext{Username: "alice"}, "set", args, "192.0.2.2")
+	finish := d.BeginAccountingArgs(&dispatch.CommandContext{Username: "alice"}, "set", args, "192.0.2.2")
 	finish()
 	require.Len(t, accountant.starts, 1)
 	require.Len(t, accountant.stops, 1)

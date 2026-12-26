@@ -83,7 +83,7 @@ func WrapWithEnsureChain(leaf Handler, chain []EnsureStep) Handler {
 				failedStep := &step
 				rollbacks = append(rollbacks, func() {
 					if _, rbErr := rb(ctx, validated); rbErr != nil {
-						ensureRollbackFailed(ctx, failedStep, rbErr)
+						EnsureRollbackFailed(ctx, failedStep, rbErr)
 					}
 				})
 			}

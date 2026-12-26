@@ -121,7 +121,7 @@ func LoadBuiltins(d *Dispatcher, wireToPath, pathToDesc, pathToHelp map[string]s
 			Complete:                  reg.Complete,
 			AuditAction:               reg.AuditAction,
 			HandlerTimeout:            reg.HandlerTimeout,
-			ProxyTimeout:              d.proxyHandlerTimeout(&reg),
+			ProxyTimeout:              d.ProxyHandlerTimeout(&reg),
 		}); err != nil {
 			return err
 		}
@@ -186,7 +186,7 @@ func LoadBuiltinsWithAliases(d *Dispatcher, regs []RPCRegistration, wireToPaths 
 				Complete:                  reg.Complete,
 				AuditAction:               reg.AuditAction,
 				HandlerTimeout:            reg.HandlerTimeout,
-				ProxyTimeout:              d.proxyHandlerTimeout(&reg),
+				ProxyTimeout:              d.ProxyHandlerTimeout(&reg),
 			}); err != nil {
 				return err
 			}
@@ -1510,6 +1510,12 @@ func (d *Dispatcher) Commands() []*Command {
 		result = append(result, cmd)
 	}
 	return result
+}
+
+// SortedKeys returns a copy of the registered builtin command keys ordered
+// longest-first, matching dispatch precedence.
+func (d *Dispatcher) SortedKeys() []string {
+	return slices.Clone(d.sortedKeys)
 }
 
 // DiscoveredCommands offers each path once to list and completion. A builtin

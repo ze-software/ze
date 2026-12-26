@@ -55,7 +55,7 @@ func TestDispatcherRefusesADuplicateName(t *testing.T) {
 	if held.Owner != "ze-alpha:show" {
 		t.Errorf("holder after refusal = %q, want ze-alpha:show", held.Owner)
 	}
-	if _, err := held.dispatch.Handler(nil, commandtest.Args()); err != nil {
+	if _, err := held.Handler(nil, commandtest.Args()); err != nil {
 		t.Fatalf("holder handler: %v", err)
 	}
 	if !firstRan {
@@ -82,13 +82,13 @@ func TestDispatcherRefusesADuplicateName(t *testing.T) {
 //
 // VALIDATES: AC-12, wire-method half. loadBuiltinsWithAliases returns
 // ErrWireMethodHeld naming the method, before it registers any path.
-// PREVENTS: the bare wireTodispatch.Handler assignment that kept whichever handler came
+// PREVENTS: the bare wireToHandler assignment that kept whichever handler came
 // last and served it under both owners' names.
 func TestLoadBuiltinsRefusesADuplicateWireMethod(t *testing.T) {
 	var ran bool
 	regs := []dispatch.RPCRegistration{
-		{WireMethod: "ze-alpha:dup", dispatch.Handler: handlerMarking(&ran)},
-		{WireMethod: "ze-alpha:dup", dispatch.Handler: handlerMarking(&ran)},
+		{WireMethod: "ze-alpha:dup", Handler: handlerMarking(&ran)},
+		{WireMethod: "ze-alpha:dup", Handler: handlerMarking(&ran)},
 	}
 	wireToPaths := map[string][]string{"ze-alpha:dup": {"show alpha dup"}}
 
@@ -100,8 +100,8 @@ func TestLoadBuiltinsRefusesADuplicateWireMethod(t *testing.T) {
 	if !strings.Contains(err.Error(), "ze-alpha:dup") {
 		t.Errorf("refusal %q does not name the wire method", err)
 	}
-	if len(d.List()) != 0 {
-		t.Errorf("refused load registered %d commands, want 0", len(d.List()))
+	if len(d.Commands()) != 0 {
+		t.Errorf("refused load registered %d commands, want 0", len(d.Commands()))
 	}
 }
 
@@ -114,8 +114,8 @@ func TestLoadBuiltinsRefusesADuplicateWireMethod(t *testing.T) {
 func TestLoadBuiltinsRefusesTwoOwnersOnOnePath(t *testing.T) {
 	var ran bool
 	regs := []dispatch.RPCRegistration{
-		{WireMethod: "ze-alpha:one", dispatch.Handler: handlerMarking(&ran)},
-		{WireMethod: "ze-beta:one", dispatch.Handler: handlerMarking(&ran)},
+		{WireMethod: "ze-alpha:one", Handler: handlerMarking(&ran)},
+		{WireMethod: "ze-beta:one", Handler: handlerMarking(&ran)},
 	}
 	wireToPaths := map[string][]string{
 		"ze-alpha:one": {"show shared"},
@@ -272,7 +272,7 @@ func TestAccountingRecordsMaskedContent(t *testing.T) {
 			d := dispatch.NewDispatcher()
 			acct := &typedAccountingCapture{}
 			d.SetAccountingHook(acct)
-			stop := d.beginAccountingArgs(&dispatch.CommandContext{Username: "alice"}, c.command, c.args, "")
+			stop := d.BeginAccountingArgs(&dispatch.CommandContext{Username: "alice"}, c.command, c.args, "")
 			stop()
 			assertTokenRecords(t, "START", acct.startTokens, maskedTokens)
 			assertTokenRecords(t, "STOP", acct.stopTokens, maskedTokens)
@@ -335,8 +335,8 @@ func TestBuiltinPeerGuardChecksEffectiveSelector(t *testing.T) {
 			err := d.RegisterWithOptions(path, nil, "", opts)
 			requirePeerGuardModelRefusal(t, err, path, tc.owner)
 			require.Nil(t, d.Lookup(path))
-			require.NotContains(t, d.sortedKeys, path)
-			require.False(t, d.Registry().builtins[path], "the rejected name must remain available to a process")
+			require.NotContains(t, d.SortedKeys(), path)
+			require.False(t, d.Registry().HasBuiltin(path), "the rejected name must remain available to a process")
 			opts.ArgDefs = []command.ArgDef{selector.WithAnchor("model")}
 			require.NoError(t, d.RegisterWithOptions(path, nil, "", opts))
 			require.True(t, d.Lookup(path).RequiresSelector)
@@ -444,7 +444,7 @@ func TestBuiltinStartupRefusesUnmodeledPeerGuard(t *testing.T) {
 	if os.Getenv(child) != "1" {
 		executable, err := os.Executable()
 		require.NoError(t, err)
-		cmd := exec.dispatch.CommandContext(t.Context(), executable, "-test.run=^TestBuiltinStartupRefusesUnmodeledPeerGuard$")
+		cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestBuiltinStartupRefusesUnmodeledPeerGuard$")
 		cmd.Env = append(os.Environ(), child+"=1")
 		output, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", output)

@@ -10,7 +10,7 @@ views and the FRR interop scenarios. Nothing here originates protocol state.
   already exposed neighbor, interface, database, border-router and SPF
   snapshots. This layer added the `ze-ospf:show-*` and `ze-ospf:clear-*` builtin
   proxies and the command-tree YANG that binds them.
-  <!-- source: internal/plugins/ospf/cmd_show.go -- pluginserver.RegisterRPCs -->
+  <!-- source: internal/plugins/ospf/cmd_show.go -- plugindispatch.RegisterRPCs -->
   <!-- source: internal/plugins/ospf/clear.go -- clear -->
   <!-- source: internal/plugins/ospf/yang/cmd_schema_test.go -- TestOSPFCmdSchemaOwnsShowOSPF, addressFamilyDef -->
 - **The proxy `PluginCommand` matches the engine command name EXACTLY.** A

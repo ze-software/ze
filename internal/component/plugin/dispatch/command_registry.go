@@ -147,6 +147,13 @@ func (r *CommandRegistry) AddBuiltin(name string) {
 	r.builtins[strings.ToLower(name)] = true
 }
 
+// HasBuiltin reports whether name is reserved as a builtin command.
+func (r *CommandRegistry) HasBuiltin(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.builtins[strings.ToLower(name)]
+}
+
 // Register adds commands for a process.
 // Returns results for each command (success or failure reason).
 // A loader binding schema visibility MUST call setCommandTree before this.

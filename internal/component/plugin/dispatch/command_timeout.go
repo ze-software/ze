@@ -150,7 +150,7 @@ func (d *Dispatcher) SetHandlerTimeout(timeout time.Duration) {
 // operator reads.
 const ProxyDeadlineMargin = 5 * time.Second
 
-// proxyHandlerTimeout answers the Command.ProxyTimeout of a builtin RPC: for a
+// ProxyHandlerTimeout answers the Command.ProxyTimeout of a builtin RPC: for a
 // proxy to a plugin command (RPCRegistration.PluginCommand), the bound that
 // plugin declared for the command (CommandDecl.Timeout, read from the
 // registry at each dispatch because the plugin registers after the builtins
@@ -158,7 +158,7 @@ const ProxyDeadlineMargin = 5 * time.Second
 // default of an operator dispatch to that budget when it is longer, so the
 // default does not cut the declared bound short. A builtin that proxies to
 // nothing gets nil.
-func (d *Dispatcher) proxyHandlerTimeout(reg *RPCRegistration) func() time.Duration {
+func (d *Dispatcher) ProxyHandlerTimeout(reg *RPCRegistration) func() time.Duration {
 	if reg.PluginCommand == "" {
 		return nil
 	}

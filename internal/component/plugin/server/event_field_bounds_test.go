@@ -148,7 +148,7 @@ func TestLongFixFallsBackToItsOwnList(t *testing.T) {
 		Path:         []string{"interface", "create", "dummy", "name"},
 		RollbackPath: []string{"interface", "delete", "name", selector},
 	}
-	ensureRollbackFailed(nil, step, errors.New("netlink error: device busy"))
+	dispatch.EnsureRollbackFailed(nil, step, errors.New("netlink error: device busy"))
 	var rollback *report.Issue
 	for _, issue := range report.Errors(0) {
 		if issue.Code == dispatch.CodeDoctorCommandEnsureRollbackFailed {

@@ -56,11 +56,11 @@ func TestLoneMissingArgumentDaemonRoutes(t *testing.T) {
 	t.Run("plugin-process", func(t *testing.T) {
 		d := dispatch.NewDispatcher()
 		registered := &dispatch.RegisteredCommand{Name: routeFaultsPath, LowerName: routeFaultsPath}
-		response, err := d.routeToProcess(nil, registered, args, "*")
+		response, err := d.RouteToProcess(nil, registered, args, "*")
 		requireDaemonLoneMissingArgument(t, err)
 		require.NotNil(t, response)
 		assert.Equal(t, err.Error(), response.Error)
-		_, err = d.routeToProcess(nil, registered, complete, "*")
+		_, err = d.RouteToProcess(nil, registered, complete, "*")
 		assert.ErrorIs(t, err, dispatch.ErrPluginProcessNotRunning)
 	})
 	t.Run("subsystem", func(t *testing.T) {

@@ -1571,7 +1571,7 @@ that name plugins not selected by this daemon are inert in
 
 <!-- source: internal/component/plugin/server/startup.go -- registrationFromRPC, onRegistration, runPluginPhaseWithin -->
 <!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier -->
-<!-- source: internal/component/plugin/stage1/stage1_cycle.go -- Stage1DependencyCycleError -->
+<!-- source: internal/component/plugin/stage1/stage1_cycle.go -- DependencyCycleError -->
 <!-- source: internal/component/plugin/server/stage1_cycle.go -- refuseStage1DependencyCycle -->
 
 **Session-Ready Declaration (Stage 1):**
@@ -1963,7 +1963,7 @@ them. `UnregisterPluginPipeFilters` and `UnregisterPluginAliases` take the
 declaration back when the plugin stops or its startup is rolled back, which is
 what lets a stopped plugin start again.
 <!-- source: internal/component/command/pipe_filter_plugin.go -- RegisterPluginPipeFilters, UnregisterPluginPipeFilters -->
-<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidatePipeKeys, isValidPipeKey -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- validatePipeKeys, isValidPipeKey -->
 
 A pipe alias SELECTS and re-sequences an answer. It renames nothing, sums
 nothing and counts nothing, so a command that wants one MUST emit the aggregate
@@ -2080,7 +2080,7 @@ and the stop hook (`command.UnregisterPluginProtocolProviders`).
 <!-- source: pkg/plugin/rpc/command_declarations.go -- ValidateCommandDeclarations, KeyValueDecl, SelectorChoiceDecl, validateSelectorChoices, validateLeftoverRedirect -->
 <!-- source: pkg/plugin/rpc/protocol_providers.go -- RedirectEntryDecl, ValidateRedirectBounds, RedirectEntriesMax, RedirectWhyLenMax -->
 <!-- source: pkg/plugin/rpc/types.go -- CommandDecl.DefaultSelectorChoices, CommandDecl.LeftoverRedirect -->
-<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateCommandDeclarations, ValidatePipeKeys -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateCommandDeclarations, validatePipeKeys -->
 <!-- source: internal/component/plugin/server/startup.go -- registerPluginShapes -->
 
 At run time, an operator line whose `| limit protocol <p>` selects the

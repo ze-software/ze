@@ -70,7 +70,7 @@ func TestSuppliedConfigDispatcherPreservesReaderPolicyAndAccounting(t *testing.T
 			if !registered.ReadOnly || registered.Owner == "" {
 				t.Fatalf("%s lost its read-only classification or owner", path)
 			}
-			line, encoded := suppliedInspectionLine(t, operation, "environment { log { level debug; } }\n")
+			line, encoded := suppliedInspectionLine(t, operation, "system { log { level debug; } }\n")
 			masked := path + " content " + redact.Placeholder
 			for _, user := range []string{"reader", "blocked"} {
 				t.Run(user, func(t *testing.T) {
@@ -126,7 +126,7 @@ func TestSuppliedConfigDispatcherNeverAppliesEnvironment(t *testing.T) {
 	d := suppliedInspectionDispatcher(t)
 	for _, operation := range []string{"dump", "validation", "fmt", "graph", "diff"} {
 		t.Run(operation, func(t *testing.T) {
-			line, _ := suppliedInspectionLine(t, operation, "environment { log { level debug; } }\n")
+			line, _ := suppliedInspectionLine(t, operation, "system { log { level debug; } }\n")
 			resp, err := d.Dispatch(&dispatch.CommandContext{
 				Username: "reader", RequestContext: context.Background(),
 				Sender: plugin.OperatorSender(),
@@ -148,7 +148,7 @@ func TestSuppliedConfigDispatcherPassesCancellation(t *testing.T) {
 	d := suppliedInspectionDispatcher(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	line, _ := suppliedInspectionLine(t, "dump", "environment { log { level debug; } }\n")
+	line, _ := suppliedInspectionLine(t, "dump", "system { log { level debug; } }\n")
 	resp, err := d.Dispatch(&dispatch.CommandContext{
 		Username: "reader", RequestContext: ctx, Sender: plugin.OperatorSender(),
 	}, line)

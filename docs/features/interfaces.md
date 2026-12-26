@@ -2039,7 +2039,7 @@ deliberately absent from the table above; create the pair first, then use
 the direct form on either end.
 
 <!-- source: internal/component/iface/yang/ze-iface-cmd.yang — ze:ensure-exists on dummy, bridge; veth has none -->
-<!-- source: internal/component/plugin/dispatch/ensure.go — wrapWithEnsureChain, buildEnsureChain, wasCreated, ErrEnsureContract -->
+<!-- source: internal/component/plugin/dispatch/ensure.go — WrapWithEnsureChain, BuildEnsureChain, wasCreated, ErrEnsureContract -->
 <!-- source: internal/component/iface/cmd/manage.go — idempotent handleCreateTyped; handleCreateVeth requires a peer arg -->
 
 ## Backend Implementations

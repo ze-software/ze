@@ -908,7 +908,7 @@ rising. The same counter records other refused bus messages, so select the BGP
 message when investigating peer output. An operator's BGP command is authorized
 through AAA and bypasses the plugin send filter.
 <!-- source: internal/component/bgp/reactor/send_permission.go -- filterPermittedPeers, sendPermissionDenied, sendNoSenderDenied -->
-<!-- source: internal/component/plugin/server/bus_op_gate.go -- RecordBusSendRefused, ReportBusSendRefusal -->
+<!-- source: internal/component/plugin/dispatch/bus_refusal.go -- RecordBusSendRefused, ReportBusSendRefusal -->
 
 #### Prefix Limits (RFC 4486)
 

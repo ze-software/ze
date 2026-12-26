@@ -138,7 +138,7 @@ REST, and MCP with an operator error explaining that one-shot surfaces cannot
 carry a live terminal, naming `command` and pointing at the live terminal
 surfaces (SSH, `ze cli`, and gRPC `Session`).
 
-<!-- source: internal/component/plugin/dispatch/interactive_bounded.go -- InteractiveBoundedResult, parseBoundedTimeout, dispatchInteractiveBounded -->
+<!-- source: internal/component/plugin/dispatch/interactive_bounded.go -- InteractiveBoundedResult, ParseBoundedTimeout, dispatchInteractiveBounded -->
 <!-- source: internal/component/plugin/dispatch/interactive.go -- InteractiveBoundedStreamLimitBytes, InteractiveBoundedTimeoutDefaultSec -->
 <!-- source: internal/plugins/container/shell.go -- isOneShotShellSurface, handleShellOpen -->
 <!-- source: internal/plugins/container/yang/ze-container-cmd.yang -- leaf command, leaf input, leaf timeout -->

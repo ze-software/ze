@@ -51,7 +51,7 @@ unresolvable selector is an error with the selector quoted, rather than a no-op
 reported as success. A `show` command that narrows a list still accepts an
 exclusion, because a complement is a good answer when the command filters rather
 than acts.
-<!-- source: internal/component/plugin/dispatch/command.go -- ResolveSinglePeer, errExcludePeerSelector -->
+<!-- source: internal/component/plugin/dispatch/command.go -- ResolveSinglePeer, ErrExcludePeerSelector -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleTeardown, handleBgpPeerFlush -->
 
 ### Positional arguments
