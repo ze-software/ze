@@ -64,6 +64,7 @@ func homeFixture(t *testing.T) Paths {
 		filepath.Join(source, "data", interopAreasFile))
 	copyFixture(t, filepath.Join(repository, "website", "data", "topics.json"),
 		filepath.Join(source, "data", "topics.json"))
+	writeArtifactFile(t, source, homeBinaryMapFile, `{"tree":{"name":"Ze","parts":[{"name":"a.go","size":1600000}]}}`)
 	writeArtifactFile(t, source, blogSourceDirectory+"/reference-from-the-system.md", blogRenderingSource)
 	writeArtifactFile(t, source, blogSourceDirectory+"/older.md",
 		blogPostSource("Older article", "2026-08-04"))

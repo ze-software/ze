@@ -101,7 +101,7 @@ func renderHome(paths Paths) ([]string, error) {
 		if err := renderCSS(paths.Source, paths.Output); err != nil {
 			return nil, err
 		}
-		for _, script := range []string{"site.js", "router-lab.js", "router-lab-ports.js"} {
+		for _, script := range []string{"site.js", "router-lab.js", "router-lab-ports.js", homeVisualsScript} {
 			if err := renderScript(filepath.Join(paths.Source, "assets", "js", script), filepath.Join(paths.Output, "assets", script)); err != nil {
 				return nil, err
 			}
@@ -115,6 +115,7 @@ func renderHome(paths Paths) ([]string, error) {
 			"assets/vendor/xterm/xterm.css",
 			"assets/vendor/xterm/LICENSE",
 			"assets/vendor/xterm/LICENSE-addon-fit",
+			homeBinaryMapFile,
 		}); err != nil {
 			return nil, err
 		}
@@ -184,6 +185,11 @@ func renderHome(paths Paths) ([]string, error) {
 		lookup.marked("rfc.not_walked_display") + ".</span>"
 	hero = append(hero, "{rfc_bar_built}", homeRFCBar(&lookup, true), "{rfc_bar_all}", homeRFCBar(&lookup, false),
 		"{rfc_review_note}", reviewNote)
+	binarySize, err := homeBinarySize(paths.Source)
+	if err != nil {
+		return nil, err
+	}
+	hero = append(hero, "{binary_size}", binarySize)
 	if err := lookup.failure(); err != nil {
 		return nil, err
 	}
@@ -203,6 +209,7 @@ func renderHome(paths Paths) ([]string, error) {
 		Root: homeRoot,
 		Path: homeDest,
 		ExtraHead: demoPlayerHead(homeRoot) +
+			`        <script src="assets/` + homeVisualsScript + "\" defer></script>\n" +
 			"        <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Ze Updates\" href=\"project/changes/feed.xml\" />\n" +
 			"        <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Ze Blog\" href=\"blog/feed.xml\" />\n",
 	}

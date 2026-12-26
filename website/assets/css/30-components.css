@@ -2350,6 +2350,28 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 @media (max-width: 800px) {
     .site-home .build-size p { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
 }
+/* Homepage pictures: the binary map and the requirement squares, both drawn by
+   home-visuals.js. The note under each has room for one line at all times, so
+   the page never moves as it changes. */
+.vis-path { display: flex; flex-wrap: wrap; min-height: 1.6em; margin-bottom: 0.5rem; font-size: 0.9rem; line-height: 1.6; }
+.vis-path :is(span, button) { margin: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; overflow-wrap: anywhere; text-align: start; }
+.vis-path button { color: var(--blue); font-weight: 400; cursor: pointer; }
+.vis-path button::after { content: "/"; padding: 0 0.5rem; color: var(--muted); }
+.vis-map { position: relative; height: clamp(320px, 34vw, 460px); overflow: hidden; color: var(--text); }
+.vis-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vis-map button { position: absolute; display: flex; align-items: baseline; gap: 0.5rem; margin: 0; padding: 0.2rem 0.45rem; border: 0; border-radius: 6px; background: none; color: var(--text); font-family: inherit; font-size: 0.8rem; font-weight: 600; line-height: 1.35; text-align: start; overflow: hidden; cursor: default; }
+.vis-map .vis-open { cursor: zoom-in; }
+.vis-map button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vis-map button small { flex: none; font-size: 0.75rem; font-weight: 400; opacity: 0.8; }
+.vis-map button:focus-visible, .vis-path button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.site-home .vis-binary .vis-note, #proof.index4-evidence .vis-note { display: block; min-height: 1.5em; margin: 0.6rem 0 0; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.vis-rfc { margin: 0.4rem 0 1.1rem; }
+.vis-rfc canvas { display: block; width: 100%; cursor: pointer; }
+.vis-missing .vis-map, .vis-missing canvas { display: none; }
+@media (max-width: 800px) {
+    .vis-map { height: 420px; }
+    .vis-map button { font-size: 0.75rem; }
+}
 /* Reader-oriented trial paths; keep this section blue in both themes. */
 .index4-try { container: deployment / inline-size; }
 .index4-try .index4-choice-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 1rem; }

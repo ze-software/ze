@@ -1,0 +1,107 @@
+{
+  "areas": [
+    {
+      "name": "Routing",
+      "parts": [
+        {"name": "BMP", "paths": ["internal/component/bgp/plugins/bmp"]},
+        {"name": "Route server", "paths": ["internal/component/bgp/plugins/rs"]},
+        {"name": "Route reflection", "paths": ["internal/component/bgp/plugins/rr"]},
+        {"name": "BGP RIB", "paths": ["internal/component/bgp/plugins/rib", "internal/component/bgp/plugins/adj_rib_in", "internal/core/rib"]},
+        {"name": "BGP", "paths": ["internal/component/bgp", "internal/core/bgp"]},
+        {"name": "OSPF", "paths": ["internal/plugins/ospf"]},
+        {"name": "IS-IS", "paths": ["internal/plugins/isis"]},
+        {"name": "System RIB", "paths": ["internal/component/sysrib", "internal/plugins/static", "internal/plugins/redistribute", "internal/plugins/routingtable", "internal/plugins/connected"]}
+      ]
+    },
+    {
+      "name": "Route policy",
+      "parts": [
+        {"name": "IRR filter", "paths": ["internal/component/bgp/plugins/filter_irr", "internal/plugins/irr"]},
+        {"name": "RPKI", "paths": ["internal/component/bgp/plugins/rpki"]},
+        {"name": "Route filters", "paths": ["internal/component/bgp/plugins/filter_"]},
+        {"name": "BGP roles", "paths": ["internal/component/bgp/plugins/role"]},
+        {"name": "Policy engine", "paths": ["internal/component/policy", "internal/core/policygroup", "internal/plugins/addressgroup"]}
+      ]
+    },
+    {
+      "name": "Interfaces",
+      "parts": [
+        {"name": "VPP", "paths": ["internal/component/vpp", "internal/plugins/iface/vpp", "internal/plugins/fib/vpp", "internal/plugins/firewall/vpp", "internal/plugins/traffic/vpp"]},
+        {"name": "Interfaces", "paths": ["internal/component/iface", "internal/plugins/iface", "internal/component/host", "internal/component/mtu"]},
+        {"name": "Firewall", "paths": ["internal/component/firewall", "internal/plugins/firewall", "internal/plugins/flowspec-firewall", "internal/plugins/copp"]},
+        {"name": "Kernel FIB", "paths": ["internal/plugins/fib", "internal/component/kernelcap", "internal/component/sysctl", "internal/plugins/kernel"]},
+        {"name": "Policy routing", "paths": ["internal/plugins/policyroute"]},
+        {"name": "Traffic control", "paths": ["internal/plugins/traffic", "internal/component/traffic", "internal/plugins/cos"]}
+      ]
+    },
+    {
+      "name": "Failover",
+      "parts": [
+        {"name": "Graceful restart", "paths": ["internal/component/bgp/plugins/gr"]},
+        {"name": "Health checks", "paths": ["internal/component/bgp/plugins/healthcheck", "internal/component/bgp/plugins/watchdog"]},
+        {"name": "BFD", "paths": ["internal/component/bfd"]},
+        {"name": "VRRP", "paths": ["internal/plugins/vrrp"]}
+      ]
+    },
+    {
+      "name": "Transport",
+      "parts": [
+        {"name": "RSVP-TE", "paths": ["internal/plugins/rsvpte"]},
+        {"name": "LDP", "paths": ["internal/plugins/ldp"]},
+        {"name": "MPLS", "paths": ["internal/component/mpls", "internal/plugins/mpls-cmd"]}
+      ]
+    },
+    {
+      "name": "VPNs",
+      "parts": [
+        {"name": "IKEv2 and IPsec", "paths": ["internal/component/ike"]},
+        {"name": "PKI and EAP", "paths": ["internal/component/pki", "internal/plugins/pki-cmd", "internal/core/eap"]}
+      ]
+    },
+    {
+      "name": "Access",
+      "parts": [
+        {"name": "L2TP and PPPoE", "paths": ["internal/component/l2tp"]},
+        {"name": "RADIUS", "paths": ["internal/component/radius"]}
+      ]
+    },
+    {
+      "name": "Services",
+      "parts": [
+        {"name": "DHCP", "paths": ["internal/plugins/dhcpserver"]},
+        {"name": "DNS", "paths": ["internal/component/resolve", "internal/plugins/dnsresolver", "internal/plugins/geodns", "internal/plugins/as112"]},
+        {"name": "NTP", "paths": ["internal/plugins/ntp"]},
+        {"name": "Containers", "paths": ["internal/plugins/container"]},
+        {"name": "Flow export", "paths": ["internal/plugins/flowexport"]},
+        {"name": "DDoS and anomaly", "paths": ["internal/plugins/ddos", "internal/plugins/anomaly"]},
+        {"name": "Telemetry", "paths": ["internal/component/telemetry"]}
+      ]
+    },
+    {
+      "name": "Management",
+      "parts": [
+        {"name": "Configuration", "paths": ["internal/component/config", "internal/plugins/config", "internal/component/managed", "pkg/zefs"]},
+        {"name": "Web UI", "paths": ["internal/component/web"]},
+        {"name": "Looking glass", "paths": ["internal/component/lg"]},
+        {"name": "APIs and MCP", "paths": ["internal/component/api", "internal/component/gnmi", "internal/component/mcp", "internal/plugins/gnmi-cmd"]},
+        {"name": "SSH and access control", "paths": ["internal/component/ssh", "internal/component/tacacs", "internal/component/aaa", "internal/component/authz", "internal/plugins/aaa"]},
+        {"name": "CLI", "paths": ["internal/component/cli", "internal/component/command", "internal/component/cmd", "internal/plugins/help", "internal/plugins/completion"]}
+      ]
+    },
+    {
+      "name": "Plugins and core",
+      "parts": [
+        {"name": "ExaBGP bridge and migration", "paths": ["internal/exabgp", "internal/plugins/exabgp"]},
+        {"name": "Plugin engine", "paths": ["internal/component/plugin"]},
+        {"name": "Plugin SDK", "paths": ["pkg/plugin", "pkg/ze"]},
+        {"name": "Core and appliance", "paths": [""]}
+      ]
+    }
+  ],
+  "libraries": {
+    "name": "Go runtime and libraries",
+    "modules": "Go libraries",
+    "standard": "Go runtime and standard library"
+  },
+  "excluded": ["internal/test/", "zetest"]
+}

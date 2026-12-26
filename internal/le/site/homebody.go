@@ -73,6 +73,7 @@ const routerLabSizeTemplate = `<details class="router-lab-sizes" open data-termi
 //	{rfc_graph_all} {rfc_graph_built}
 //	                              the graph under each percentage of the RFC card, empty until a build publishes the RFC history
 //	{test_layers}                  the Go test, end-to-end and fuzz cards, each count over its graph of the quarter
+//	{binary_size}                  the compiled code the binary map draws, in megabytes
 //	{category_links}               the feature count under each category
 //	{feature_overview}             every feature destination, by category
 //	{blog_teaser_cards}            the three newest weekly updates
@@ -901,6 +902,18 @@ Keep the logs if a check fails.</code></pre>
                 <p class="index4-try-note">The two-peer quickstart checks BGP sessions and routes. The netlab example also checks packet forwarding.</p>
             </section>
 
+            <section id="inside-ze" class="home-section-panel" aria-labelledby="inside-ze-title">
+                <div class="section-head reveal cat-platform">
+                    <h2 id="inside-ze-title">Inside Ze</h2>
+                    <p>Ze is one program. This map shows how much of it each part takes, down to a single source file.</p>
+                </div>
+                <div class="vis-binary">
+                    <nav class="vis-path" aria-label="Position in the binary"></nav>
+                    <div class="vis-map" role="group" aria-label="Map of the Ze binary, sized by compiled code"><canvas aria-hidden="true"></canvas></div>
+                    <p class="vis-note"><span data-vis-idle>{binary_size} of compiled code. <span aria-hidden="true">Click an area to open it.</span></span><span data-vis-live hidden></span></p>
+                </div>
+            </section>
+
             <section id="why-ze" class="home-section-panel home-section-panel-management" aria-labelledby="management-title">
                 <article class="why-lead">
                     <div class="why-lead-copy">
@@ -1024,6 +1037,10 @@ Keep the logs if a check fails.</code></pre>
                                     <span>{{ze:rfc.proven_display}} of {{ze:rfc.must_kept_display}} verified by tests</span></p>
                                 {rfc_graph_all}{rfc_bar_all}
                             </section>
+                        </div>
+                        <div class="vis-rfc">
+                            <canvas role="img" aria-label="One square for each mandatory requirement, in the colors of the test evidence listed above"></canvas>
+                            <p class="vis-note"><span data-vis-idle aria-hidden="true">Each square is one of the {{ze:rfc.must_kept_display}} requirements. Point at one to see its RFC.</span><span data-vis-live hidden></span></p>
                         </div>
                         <p class="rfc-scope">The larger total includes {{ze:rfc.must_not_built_display}} requirements for features Ze has yet to build. We will test those requirements when Ze implements the features.</p>
                         <nav class="rfc-links" aria-label="RFC test evidence">

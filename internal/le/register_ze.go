@@ -35,6 +35,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/mock/textplugin"
 	_ "github.com/ze-software/ze/internal/le/setup/docker/kernel"
 	_ "github.com/ze-software/ze/internal/le/site"
+	_ "github.com/ze-software/ze/internal/le/site/binary"
 	_ "github.com/ze-software/ze/internal/le/site/facts"
 	_ "github.com/ze-software/ze/internal/le/site/fleetdemo"
 	_ "github.com/ze-software/ze/internal/le/site/history"

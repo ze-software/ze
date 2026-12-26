@@ -381,6 +381,9 @@ func writeRFCData(output string, data *rfcData) error {
 			return err
 		}
 	}
+	if err := writeHomeRFCSquares(output, data); err != nil {
+		return err
+	}
 	return writeRFCDataFile(output, rfcDataIndexFile, &data.index)
 }
 
