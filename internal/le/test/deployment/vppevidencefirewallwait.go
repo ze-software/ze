@@ -357,7 +357,7 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 		tb.Str("}\n\n")
 	}
 
-	if spec.withInOut || spec.withIn3 || spec.withTunnels || spec.withIPIPOnly || spec.withPPPoE {
+	if spec.withInOut || spec.withIn3 || spec.withTunnels || spec.withIPIPOnly || spec.withPPPoE || spec.withFirewall {
 		tb.Str("interface {\n    backend vpp;\n")
 		if spec.withInOut {
 			tb.Str("    ethernet in0 {\n        os-name ").Str(fwWaitVPPIn).Str(";\n        unit default { ipv4 { address [ ").
@@ -434,6 +434,7 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 		if spec.permitBGP {
 			tb.Str("            term allow-bgp-dst { when { protocol tcp; destination-port 179; } then { accept; } }\n")
 			tb.Str("            term allow-bgp-src { when { protocol tcp; source-port 179; } then { accept; } }\n")
+			tb.Str("            term allow-icmpv6 { when { protocol icmpv6; } then { accept; } }\n")
 		}
 		if spec.withTunnels || spec.withIPIPOnly {
 			tb.Str("            term allow-ipip { when { source-address ").Str(fwWaitInHostIP).
