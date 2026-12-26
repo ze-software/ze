@@ -462,9 +462,10 @@ func TestReapplyTriesAgainAfterNoAnswer(t *testing.T) {
 		},
 	}
 
-	for _, tc := range noAnswerCases {
+	for idx := range noAnswerCases {
+		tc := noAnswerCases[idx]
 		t.Run("retries_"+tc.name, func(t *testing.T) {
-			h := setupRetryHarness(t, "vpp-retry-"+tc.name)
+			h := setupRetryHarness(t, fmt.Sprintf("vpp-retry-case-%d", idx))
 			if err := firewall.RegisterTables(testOwnerFirewall, tc.tables); err != nil {
 				t.Fatalf("RegisterTables: %v", err)
 			}

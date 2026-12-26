@@ -131,6 +131,7 @@ func raiseReapplyFailure(f *reapplyFailureReport) {
 	if backend == "" {
 		backend = reportSourceFirewall
 	}
+	causeText := CauseOf(f.cause).Error()
 	if len(f.waitingLinks) > 0 {
 		links := strings.Join(f.waitingLinks, ", ")
 		if f.missingAnswer {
@@ -138,7 +139,7 @@ func raiseReapplyFailure(f *reapplyFailureReport) {
 				"backend", backend, "links", links, "error", f.cause,
 				"code", codeDoctorFirewallReapply, "fix", reapplyFix)
 			report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallReapply, reapplySubject,
-				report.FitMessage("the "+backend+" dataplane gave no answer while applying the firewall; these links stay down and Ze tries again every 30 seconds: "+links+" ("+f.cause.Error()+")"),
+				report.FitMessage("the "+backend+" dataplane gave no answer while applying the firewall; these links stay down and Ze tries again every 30 seconds: "+links+" ("+causeText+")"),
 				reapplyFix)
 			return
 		}
@@ -146,7 +147,7 @@ func raiseReapplyFailure(f *reapplyFailureReport) {
 			"backend", backend, "links", links, "error", f.cause,
 			"code", codeDoctorFirewallReapply, "fix", reapplyFix)
 		report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallReapply, reapplySubject,
-			report.FitMessage("the "+backend+" dataplane refused the firewall; these links stay down: "+links+" ("+f.cause.Error()+")"),
+			report.FitMessage("the "+backend+" dataplane refused the firewall; these links stay down: "+links+" ("+causeText+")"),
 			reapplyFix)
 		return
 	}
@@ -155,7 +156,7 @@ func raiseReapplyFailure(f *reapplyFailureReport) {
 			"backend", backend, "error", f.cause,
 			"code", codeDoctorFirewallReapply, "fix", reapplyFix)
 		report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallReapply, reapplySubject,
-			report.FitMessage("the "+backend+" dataplane gave no answer while reapplying its firewall tables, so its traffic is not filtered: "+f.cause.Error()),
+			report.FitMessage("the "+backend+" dataplane gave no answer while reapplying its firewall tables, so its traffic is not filtered: "+causeText),
 			reapplyFix)
 		return
 	}
@@ -163,7 +164,7 @@ func raiseReapplyFailure(f *reapplyFailureReport) {
 		"backend", backend, "error", f.cause,
 		"code", codeDoctorFirewallReapply, "fix", reapplyFix)
 	report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallReapply, reapplySubject,
-		report.FitMessage("the "+backend+" dataplane restarted and did not take its firewall tables back, so its traffic is not filtered: "+f.cause.Error()),
+		report.FitMessage("the "+backend+" dataplane restarted and did not take its firewall tables back, so its traffic is not filtered: "+causeText),
 		reapplyFix)
 }
 
