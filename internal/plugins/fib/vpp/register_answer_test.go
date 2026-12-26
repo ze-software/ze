@@ -19,7 +19,7 @@ import (
 // VALIDATES: no connector answers no writer and an error naming the fix.
 // PREVENTS: a writer that programs nothing and reports routes as installed.
 func TestOpenFibVPPWriterRefusesWithoutVPP(t *testing.T) {
-	f, err := openFibVPPWriter(nil, 0, nil)
+	f, err := openFibVPPWriter(nil, 0, nil, nil)
 	if f != nil {
 		t.Fatal("openFibVPPWriter answered a writer with no VPP connection")
 	}

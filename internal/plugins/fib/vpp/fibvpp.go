@@ -23,9 +23,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
+	"github.com/ze-software/ze/internal/component/config/segmentrouting"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/replay"
@@ -38,6 +38,8 @@ import (
 var (
 	errFibVppConfigSectionMissingFib  = errors.New("fib-vpp: config section missing 'fib' root")
 	errFibVppConfigSectionMissingFib2 = errors.New("fib-vpp: config section missing 'fib/vpp' subtree")
+	errFibVppConfigSectionMissingSR   = errors.New("fib-vpp: config section missing 'segment-routing' root")
+	errFibVppConfigSectionMissingSRv6 = errors.New("fib-vpp: config section missing 'segment-routing/srv6' subtree")
 	errFibVPPNotStarted               = errors.New("show fib vpp: the fib-vpp plugin has not finished " +
 		"starting, so it has no FIB writer to read installed routes from; retry 'show fib vpp' " +
 		"once startup completes")
@@ -82,12 +84,13 @@ func getEventBus() ze.EventBus {
 	return *p
 }
 
-// fibVPPConfig holds parsed fib/vpp config values.
+// fibVPPConfig holds parsed fib/vpp and segment-routing/srv6 config values.
 type fibVPPConfig struct {
 	tableID         uint32
 	batchSize       uint16
 	batchIntervalMs uint16
 	srv6Locator     string
+	srv6Locators    segmentrouting.LocatorSet
 }
 
 func defaultFibVPPConfig() fibVPPConfig {
@@ -112,34 +115,90 @@ func newFibVPPConfigTx(apply func(cfg fibVPPConfig)) *sdk.ConfigTx[fibVPPConfig]
 	})
 }
 
-// parseFibVPPSections reads the fib/vpp section out of the ones the engine
-// delivers. It reports present false when none has that root: a route producer
-// loads the writer without the block, and a reload of other roots changes
-// nothing here. A removed block is delivered as `{}`, also while `fib kernel`
-// stays (config.BuildReloadSections), and restores the defaults (table 0,
-// batch-size 256, batch-interval-ms 10).
+// parseFibVPPSections reads the fib/vpp and segment-routing/srv6 sections out
+// of the ones the engine delivers. It reports present false when none has
+// either root: a route producer loads the writer without the blocks, and a
+// reload of unrelated roots changes nothing here. Because fib-vpp declares
+// ConfigReads: ["segment-routing/srv6"], reloadConfigSections delivers both
+// roots whole whenever either changes; a removed block arrives as `{}` and
+// restores only that root's defaults without clobbering the other root.
 // The config transaction and verifyFibVPPConfig both read through here, so a
 // configuration one refuses the other refuses with the same words.
 func parseFibVPPSections(sections []sdk.ConfigSection) (fibVPPConfig, bool, error) {
 	cfg := defaultFibVPPConfig()
 	present := false
 	for _, s := range sections {
-		if s.Root != configRoot {
-			continue
+		switch s.Root {
+		case configRoot:
+			present = true
+			switch s.Data {
+			case "", "{}":
+				defaults := defaultFibVPPConfig()
+				cfg.tableID = defaults.tableID
+				cfg.batchSize = defaults.batchSize
+				cfg.batchIntervalMs = defaults.batchIntervalMs
+				cfg.srv6Locator = ""
+				continue
+			}
+			parsed, err := parseFibVPPConfigSection(s.Data)
+			if err != nil {
+				return fibVPPConfig{}, false, err
+			}
+			cfg.tableID = parsed.tableID
+			cfg.batchSize = parsed.batchSize
+			cfg.batchIntervalMs = parsed.batchIntervalMs
+			cfg.srv6Locator = parsed.srv6Locator
+		case segmentrouting.SRv6SectionPath:
+			present = true
+			switch s.Data {
+			case "", "{}":
+				cfg.srv6Locators = segmentrouting.LocatorSet{}
+				continue
+			}
+			locators, err := parseSRv6ConfigSection(s.Data)
+			if err != nil {
+				return fibVPPConfig{}, false, err
+			}
+			cfg.srv6Locators = locators
 		}
-		present = true
-		switch s.Data {
-		case "", "{}":
-			cfg = defaultFibVPPConfig()
-			continue
-		}
-		parsed, err := parseFibVPPConfigSection(s.Data)
-		if err != nil {
-			return fibVPPConfig{}, false, err
-		}
-		cfg = *parsed
 	}
 	return cfg, present, nil
+}
+
+// parseSRv6ConfigSection parses a wrapped segment-routing/srv6 ConfigSection
+// delivered by the plugin server (`{"segment-routing":{"srv6":{...}}}`) via
+// segmentrouting.ParseSRv6Section.
+func parseSRv6ConfigSection(data string) (segmentrouting.LocatorSet, error) {
+	var outer map[string]any
+	if err := json.Unmarshal([]byte(data), &outer); err != nil {
+		return segmentrouting.LocatorSet{}, fmt.Errorf("fib-vpp: parse wrapped segment-routing/srv6 config: %w", err)
+	}
+	if len(outer) == 0 {
+		return segmentrouting.LocatorSet{}, nil
+	}
+	rawSR, ok := outer[segmentrouting.SectionRoot]
+	if !ok {
+		return segmentrouting.LocatorSet{}, errFibVppConfigSectionMissingSR
+	}
+	if rawSR == nil {
+		return segmentrouting.LocatorSet{}, nil
+	}
+	srMap, ok := rawSR.(map[string]any)
+	if !ok {
+		return segmentrouting.LocatorSet{}, fmt.Errorf("fib-vpp: segment-routing container has unexpected type %T", rawSR)
+	}
+	rawSRv6, ok := srMap[segmentrouting.SRv6Container]
+	if !ok {
+		return segmentrouting.LocatorSet{}, errFibVppConfigSectionMissingSRv6
+	}
+	if rawSRv6 == nil {
+		return segmentrouting.LocatorSet{}, nil
+	}
+	srv6Map, ok := rawSRv6.(map[string]any)
+	if !ok {
+		return segmentrouting.LocatorSet{}, fmt.Errorf("fib-vpp: segment-routing/srv6 container has unexpected type %T", rawSRv6)
+	}
+	return segmentrouting.ParseSRv6Section(srv6Map)
 }
 
 // verifyFibVPPConfig refuses in `ze config validate` the configurations the

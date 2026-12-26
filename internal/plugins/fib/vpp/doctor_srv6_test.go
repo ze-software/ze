@@ -104,7 +104,7 @@ func TestFibVPPPlainAndMPLSRoutesSucceedWithoutStore(t *testing.T) {
 			ch := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 			f := newFibVPP(ip)
 			f.mplsBackend = mpls
-			f.srv6Backend = newGovppSRv6Backend(ch, 0, tc.store)
+			f.srv6Backend = newGovppSRv6Backend(ch, 0, tc.store, defaultTestSRv6Locators())
 
 			p1 := netip.MustParsePrefix("10.20.0.0/24")
 			p2 := netip.MustParsePrefix("10.20.1.0/24")
@@ -190,7 +190,7 @@ func TestFibVPPMixedBatchRefusesSRv6AndProgramsPlainIP(t *testing.T) {
 			ip := &mockBackend{}
 			ch := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 			f := newFibVPP(ip)
-			f.srv6Backend = newGovppSRv6Backend(ch, 0, tc.store)
+			f.srv6Backend = newGovppSRv6Backend(ch, 0, tc.store, defaultTestSRv6Locators())
 
 			srv6Prefix := netip.MustParsePrefix("198.51.100.0/24")
 			plainPrefix := netip.MustParsePrefix("10.20.0.0/24")
@@ -267,7 +267,7 @@ func TestFibVPPPlainToSRv6UpgradeWithNilStoreDoesNotPanic(t *testing.T) {
 	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 	ch := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	f := newFibVPP(ip)
-	f.srv6Backend = newGovppSRv6Backend(ch, 0, nil)
+	f.srv6Backend = newGovppSRv6Backend(ch, 0, nil, defaultTestSRv6Locators())
 
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	nh := netip.MustParseAddr("198.51.100.1")
@@ -323,7 +323,7 @@ func TestFibVPPSRv6CorruptAndUnconfirmedStillBlockMutations(t *testing.T) {
 		ip := &mockBackend{}
 		ch := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 		f := newFibVPP(ip)
-		f.srv6Backend = newGovppSRv6Backend(ch, 0, store)
+		f.srv6Backend = newGovppSRv6Backend(ch, 0, store, defaultTestSRv6Locators())
 		existingKey := srv6RouteKey{prefix: netip.MustParsePrefix("10.0.0.0/24")}
 		f.installed[existingKey] = installedRoute{nextHop: "192.0.2.1"}
 
@@ -358,7 +358,7 @@ func TestFibVPPSRv6CorruptAndUnconfirmedStillBlockMutations(t *testing.T) {
 	t.Run("unconfirmed IP mutation", func(t *testing.T) {
 		store := &srRPCBoundedStore{files: make(map[string][]byte)}
 		ch := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
-		seed := newGovppSRv6Backend(ch, 0, store)
+		seed := newGovppSRv6Backend(ch, 0, store, defaultTestSRv6Locators())
 		require.NoError(t, seed.restore())
 		prefix := netip.MustParsePrefix("192.0.2.0/24")
 		require.NoError(t, seed.saveFallback(&srv6Fallback{
@@ -370,7 +370,7 @@ func TestFibVPPSRv6CorruptAndUnconfirmedStillBlockMutations(t *testing.T) {
 
 		ip := &mockBackend{}
 		f := newFibVPP(ip)
-		f.srv6Backend = newGovppSRv6Backend(ch, 0, store)
+		f.srv6Backend = newGovppSRv6Backend(ch, 0, store, defaultTestSRv6Locators())
 		f.installed[srv6RouteKey{prefix: prefix, table: 10}] = installedRoute{nextHop: "198.51.100.1"}
 
 		f.processEvent(&incomingBatch{Changes: []incomingChange{
@@ -400,7 +400,7 @@ func TestFibVPPSRv6DoctorBoundsAndSortsRefusals(t *testing.T) {
 	t.Cleanup(privilege.SetServiceMembershipForTest(privilege.MembershipZeService, nil))
 	ch := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	f := newFibVPP(&mockBackend{})
-	f.srv6Backend = newGovppSRv6Backend(ch, 0, nil)
+	f.srv6Backend = newGovppSRv6Backend(ch, 0, nil, defaultTestSRv6Locators())
 	sid := netip.MustParseAddr("2001:db8:1::a")
 
 	const extra = 5
@@ -452,7 +452,7 @@ func TestFibVPPSRv6DoctorWiringAndRuntimeRefusal(t *testing.T) {
 	store := &srRPCBoundedStore{files: make(map[string][]byte)}
 	ch := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	f := newFibVPP(&mockBackend{})
-	f.srv6Backend = newGovppSRv6Backend(ch, 0, store)
+	f.srv6Backend = newGovppSRv6Backend(ch, 0, store, defaultTestSRv6Locators())
 
 	prefix := netip.MustParsePrefix("198.51.100.0/24")
 	sid := netip.MustParseAddr("2001:db8:1::a")

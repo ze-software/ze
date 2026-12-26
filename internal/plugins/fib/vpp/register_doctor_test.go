@@ -33,7 +33,7 @@ func TestFibVPPRegistrationDeclaresLabelCheck(t *testing.T) {
 	srv6 := reg.DoctorChecks[2]
 	assert.Equal(t, srv6CheckName, srv6.Name)
 	assert.Equal(t, rpc.DoctorPhaseRuntime, srv6.Phase)
-	assert.Equal(t, []string{codeSRv6Refused, codeSRv6FormerTable}, srv6.Codes)
+	assert.Equal(t, []string{codeSRv6Refused, codeSRv6FormerTable, codeSRv6FormerLocator}, srv6.Codes)
 	table := reg.DoctorChecks[3]
 	assert.Equal(t, tableIDCheckName, table.Name)
 	assert.Equal(t, rpc.DoctorPhaseRuntime, table.Phase)

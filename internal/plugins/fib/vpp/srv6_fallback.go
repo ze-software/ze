@@ -40,7 +40,12 @@ func (b *govppSRv6Backend) steeringGrowth(key srv6RouteKey, sid netip.Addr) int 
 	if b.routes[key] == nil {
 		growth++
 	}
-	if b.bySID[sid] == nil {
+	active, err := b.resolveActiveLocator()
+	if err != nil {
+		growth++
+		return growth
+	}
+	if b.activePolicyForSID(sid, active) == nil {
 		growth++
 	}
 	return growth
@@ -94,6 +99,9 @@ func (f *fibVPP) checkpointSRv6Fallback(key srv6RouteKey, sid netip.Addr) error 
 	}
 	if b.fallbacks[key] != nil {
 		return nil
+	}
+	if _, err := b.resolveActiveLocator(); err != nil {
+		return err
 	}
 	return b.saveFallback(&srv6Fallback{Prefix: key.prefix, Table: key.table,
 		RouteTable: routeTableOf(key.table, b.tableID), NextHop: old.nextHop, MPLS: mpls, Confirmed: true})

@@ -50,7 +50,7 @@ func TestSRv6SubscriptionResolvesCurrentWriter(t *testing.T) {
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	store := newSRv6TestStore(t)
 	old := newFibVPP(&mockBackend{})
-	old.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+	old.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	old.processEvent(&incomingBatch{Changes: []incomingChange{{
 		Action: routeaction.Add, TableID: testMainTable, Prefix: prefix, SRv6SID: netip.MustParseAddr("2001:db8:1::a"),
@@ -70,7 +70,7 @@ func TestSRv6SubscriptionResolvesCurrentWriter(t *testing.T) {
 	deliver := bus.handler
 	old.retired = true
 	current = newFibVPP(&mockBackend{})
-	current.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+	current.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	if err := current.restoreSRv6(); err != nil {
 		mu.Unlock()
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestSRv6SubscriptionWaitsForPublication(t *testing.T) {
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	store := newSRv6TestStore(t)
 	old := newFibVPP(&mockBackend{})
-	old.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+	old.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	old.processEvent(&incomingBatch{Changes: []incomingChange{{
 		Action: routeaction.Add, TableID: testMainTable, Prefix: prefix, SRv6SID: netip.MustParseAddr("2001:db8:1::a"),
@@ -148,7 +148,7 @@ func TestSRv6SubscriptionWaitsForPublication(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 	next := newFibVPP(&mockBackend{})
-	next.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+	next.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	if err := next.restoreSRv6(); err != nil {
 		mu.Unlock()
 		select {

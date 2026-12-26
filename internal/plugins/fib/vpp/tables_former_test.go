@@ -223,7 +223,7 @@ func TestVPPInstanceTakesOverMainFallback(t *testing.T) {
 	for name, labels := range map[string][]uint32{"plain": nil, "labeled": {300}} {
 		t.Run(name, func(t *testing.T) {
 			ch, store := newSRv6Model(0, 7, instance), newSRv6TestStore(t)
-			seed := newGovppSRv6Backend(ch, instance, store)
+			seed := newGovppSRv6Backend(ch, instance, store, defaultTestSRv6Locators())
 			require.NoError(t, seed.restore())
 			require.NoError(t, seed.saveFallback(&srv6Fallback{Prefix: steeredPrefix, Table: instance,
 				NextHop: "192.0.2.1", MPLS: labels != nil, Confirmed: true}))

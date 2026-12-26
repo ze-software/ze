@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,7 +128,7 @@ func startTableProbeWith(t *testing.T, open func(table uint32) (*fibVPP, error))
 	probe.mux = rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd))
 	exited := make(chan int, 1)
 	go func() {
-		exited <- runFibVPPWithOpener(pluginEnd, func(_ *vppcomp.Connector, table uint32, _ srv6StateStore) (*fibVPP, error) {
+		exited <- runFibVPPWithOpener(pluginEnd, func(_ *vppcomp.Connector, table uint32, _ srv6StateStore, _ *atomic.Pointer[srv6LocatorConfig]) (*fibVPP, error) {
 			probe.tables <- table
 			return open(table)
 		})

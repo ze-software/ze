@@ -117,9 +117,9 @@ func srCapacityFixture(t *testing.T) (*govppSRv6Backend, *srModelChannel, *srRPC
 	t.Helper()
 	store := &srRPCBoundedStore{files: make(map[string][]byte)}
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
-	backend := newGovppSRv6Backend(channel, 0, store)
+	backend := newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	policy := &srv6Policy{
-		BSID: netip.MustParseAddr("fd01::1"), SID: netip.MustParseAddr("2001:db8:1::a"), Confirmed: true,
+		BSID: netip.MustParseAddr("2001:db8:96::1"), SID: netip.MustParseAddr("2001:db8:1::a"), Confirmed: true,
 	}
 	if err := backend.savePolicy(policy); err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestSRv6RPCStateCapacityAdmission(t *testing.T) {
 			if len(store.files) != rpc.StateListMax || len(channel.requests) != requests {
 				t.Fatal("capacity refusal occurred after state or hardware mutation")
 			}
-			restarted := newGovppSRv6Backend(channel, 0, store)
+			restarted := newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 			if err := restarted.restore(); err != nil {
 				t.Fatalf("capacity made owned state unrecoverable: %v", err)
 			}
@@ -186,7 +186,7 @@ func TestSRv6RPCStateCapacityIncludesIPTransition(t *testing.T) {
 	_, channel, store := srCapacityFixture(t)
 	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 	fib := newFibVPP(ip)
-	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	if err := fib.restoreSRv6(); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestSRv6IPTransitionKeepsTablesDistinct(t *testing.T) {
 	channel := newSRv6Model(1001, 1002)
 	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 	fib := newFibVPP(ip)
-	fib.srv6Backend = newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
+	fib.srv6Backend = newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	sid := netip.MustParseAddr("2001:db8:1::a")
 	for _, table := range []uint32{1001, 1002} {
@@ -232,7 +232,7 @@ func TestSRv6InterruptedIPTransitionsRestoreOwnership(t *testing.T) {
 			store := newSRv6TestStore(t)
 			ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 			fib := newFibVPP(ip)
-			fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+			fib.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 			prefix := netip.MustParsePrefix("192.0.2.0/24")
 			change := incomingChange{Action: routeaction.Add, Prefix: prefix, TableID: 1001, NextHop: netip.MustParseAddr("198.51.100.1")}
 			if !towardSR {
@@ -253,7 +253,7 @@ func TestSRv6InterruptedIPTransitionsRestoreOwnership(t *testing.T) {
 			}
 			ip.failDelete = false
 			restarted := newFibVPP(ip)
-			restarted.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+			restarted.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 			restarted.processEvent(&incomingBatch{Changes: []incomingChange{{Action: routeaction.Withdraw, Prefix: prefix, TableID: 1001}}})
 			if len(ip.routes) != 0 || len(channel.steers) != 0 || len(channel.policies) != 0 {
 				t.Fatalf("restart lost transition ownership: ip=%d steering=%d policies=%d", len(ip.routes), len(channel.steers), len(channel.policies))
@@ -266,7 +266,7 @@ func TestSRv6InterruptedIPTransitionsRestoreOwnership(t *testing.T) {
 // before another prefix can attach to the cached policy; no concurrent race exists.
 func TestSRv6NewPrefixChecksSharedPolicy(t *testing.T) {
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
-	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
+	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 	sid := netip.MustParseAddr("2001:db8:1::a")
 	if err := backend.addSRv6Steer(netip.MustParsePrefix("192.0.2.0/24"), sid, 0); err != nil {
 		t.Fatal(err)
@@ -295,7 +295,7 @@ func TestSRv6RPCStateCapacityReservesWholeTransition(t *testing.T) {
 	}
 	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 	fib := newFibVPP(ip)
-	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	change := incomingChange{Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("198.51.100.0/24"), NextHop: netip.MustParseAddr("192.0.2.1")}
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{change}})
 	requests, records := len(channel.requests), len(store.files)
@@ -315,7 +315,7 @@ func TestSRv6FallbackIntentAndUncertainReply(t *testing.T) {
 			channel := newSRv6Model(1001)
 			ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 			fib := newFibVPP(ip)
-			fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+			fib.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 			change := incomingChange{Action: routeaction.Add, Prefix: netip.MustParsePrefix("192.0.2.0/24"),
 				TableID: 1001, NextHop: netip.MustParseAddr("198.51.100.1"), SRv6SID: netip.MustParseAddr("2001:db8:1::a")}
 			fib.processEvent(&incomingBatch{Changes: []incomingChange{change}})
@@ -340,7 +340,7 @@ func TestSRv6FallbackIntentAndUncertainReply(t *testing.T) {
 				t.Fatal("failed IP transition removed previous SR forwarding")
 			}
 			restarted := newFibVPP(ip)
-			restarted.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+			restarted.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 			if uncertain {
 				if err := restarted.restoreSRv6(); err == nil || !strings.Contains(err.Error(), "unconfirmed IP mutation") {
 					t.Fatalf("restart adopted an unconfirmed API result: %v", err)
@@ -357,7 +357,7 @@ func TestSRv6FallbackIntentAndUncertainReply(t *testing.T) {
 			ip.rejectAdd = false
 			restarted.processEvent(&incomingBatch{Changes: []incomingChange{change}})
 			clean := newFibVPP(ip)
-			clean.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+			clean.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 			clean.processEvent(&incomingBatch{Changes: []incomingChange{{Action: routeaction.Withdraw, Prefix: change.Prefix, TableID: change.TableID}}})
 			if len(ip.routes) != 0 || len(channel.steers) != 0 || len(store.files) != 0 {
 				t.Fatal("confirmed ordinary fallback was not withdrawable after completed transition and restart")
@@ -401,7 +401,7 @@ func TestVPPOrdinaryMutationReplyClassification(t *testing.T) {
 func TestSRv6FallbackLeavesFormerZeroTable(t *testing.T) {
 	store := &srRPCBoundedStore{files: make(map[string][]byte)}
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
-	owner := newGovppSRv6Backend(channel, 0, store)
+	owner := newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	if err := owner.restore(); err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +411,7 @@ func TestSRv6FallbackLeavesFormerZeroTable(t *testing.T) {
 	}
 	ipChannel := &testChannel{}
 	fib := newFibVPP(newGovppBackend(ipChannel, 100, testRouteSource(ipChannel)))
-	fib.srv6Backend, fib.srv6TableID = newGovppSRv6Backend(channel, 100, store), 100
+	fib.srv6Backend, fib.srv6TableID = newGovppSRv6Backend(channel, 100, store, defaultTestSRv6Locators()), 100
 	for _, action := range []routeaction.Action{routeaction.Update, routeaction.Withdraw} {
 		fib.processEvent(&incomingBatch{Changes: []incomingChange{{Action: action, TableID: testMainTable, Prefix: prefix, NextHop: netip.MustParseAddr("198.51.100.2")}}})
 	}
@@ -438,7 +438,7 @@ func TestSRv6FallbackFlushPreservesSteeringOnIPDeleteFailure(t *testing.T) {
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 	fib := newFibVPP(ip)
-	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	change := incomingChange{Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("192.0.2.0/24"), NextHop: netip.MustParseAddr("198.51.100.1")}
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{change}})
 	ip.failDelete = true
@@ -460,7 +460,7 @@ func TestSRv6FallbackFlushRetriesDurableRemoval(t *testing.T) {
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	ip := &srIPModelBackend{routes: make(map[srv6RouteKey]vppRichRoute)}
 	fib := newFibVPP(ip)
-	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	change := incomingChange{Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("192.0.2.0/24"), NextHop: netip.MustParseAddr("198.51.100.1")}
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{change}})
 	ip.failDelete = true
@@ -556,7 +556,7 @@ func TestSRv6PolicyRefusalLeavesNoRecord(t *testing.T) {
 	model := newSRv6Model()
 	model.collide = true
 	store := &srRPCBoundedStore{files: make(map[string][]byte)}
-	backend := newGovppSRv6Backend(refusingChannel{model}, 0, store)
+	backend := newGovppSRv6Backend(refusingChannel{model}, 0, store, defaultTestSRv6Locators())
 	if err := backend.addSRv6Steer(steeredPrefix, steeredSID, 0); failureReasonOf(err) != failureRefused {
 		t.Fatalf("policy collision = %v, want a refusal", err)
 	}

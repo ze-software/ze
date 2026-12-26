@@ -141,15 +141,45 @@ Unspecified and unknown actions normalize to Skip.
 IPv4 and IPv6 destinations select their respective VPP steering traffic types.
 
 The received Service SID is the policy's **only segment**, never its local
-binding SID. `acquirePolicy` allocates a random IPv6 ULA binding SID and sends
-`sr_policy_add` with encapsulation enabled. Only then may steering reference
-that policy. Prefixes sharing a SID share the policy within the configured
-underlay table. Replacing one prefix installs its new policy first, updates
-steering without a preceding delete, and releases the old policy only after
-its last reference leaves. Before attaching another prefix, Ze validates the
-cached shared policy against a fresh VPP dump; a sequential foreign change is
-not accepted as the original policy. Failed API requests return errors;
-reconciliation checks the actual outcome where VPP exposes sufficient identity.
+binding SID. `acquirePolicy` resolves the active local SRv6 locator prefix from
+the router's top-level `segment-routing { srv6 { locator <name> { prefix <ipv6-prefix>; } } }`
+block (auto-selecting a sole locator or honoring explicit
+`fib { vpp { srv6 { locator <name>; } } }`), allocates a deterministic local
+binding SID via `allocateBSID`, and sends `sr_policy_add` with encapsulation
+enabled. `allocateBSID` scans host offsets starting at `prefix.Addr().Next()`
+while `prefix.Contains(candidate)` (reserving host offset `0` and handling all
+`/16`..`/126` prefixes uniformly without `uint64` overflow), skipping the
+received Service SID, owned policies in `b.policies`, and live VPP policies from
+`dumpPolicies()`. When zero locators are configured, when multiple locators
+exist without `fib vpp srv6 locator`, when the selector names no configured
+locator, or when the locator prefix is exhausted, `acquirePolicy` fails closed
+with `*srv6LocatorError` before any durable state write or VPP RPC (there is no
+fallback to random `fd00::/8` ULA addresses). Only after policy creation may
+steering reference that policy. Prefixes sharing a SID share the policy within
+the configured underlay table and active locator. Replacing one prefix installs
+its new policy first, updates steering without a preceding delete, and releases
+the old policy only after its last reference leaves. Before attaching another
+prefix, Ze validates the cached shared policy against a fresh VPP dump; a
+sequential foreign change is not accepted as the original policy. Failed API
+requests return errors; reconciliation checks the actual outcome where VPP
+exposes sufficient identity.
+
+`fib-vpp` reads `segment-routing/srv6` via `ConfigReads` (without auto-loading
+`fib-vpp` on kernel routers) and stores the resolved `srv6LocatorConfig`
+(locator set plus optional explicit selector) in an `atomic.Pointer` outside
+`fibMu`, so live locator commits and rollbacks apply immediately without
+blocking on VPP reconnects or route batches. Removing locator config never
+blocks withdrawals (`delSRv6Steer`) or SRv6-to-IP replacements
+(`replaceSRv6WithIP`). When the active locator changes live, `addSRv6Steer`
+checks `steeringMatchesCurrent` so a re-announced prefix whose current policy
+lies outside the active locator does not short-circuit: it migrates
+make-before-break onto a policy inside the active locator and releases the
+former policy once its references drop to zero.
+
+<!-- source: internal/component/config/segmentrouting/locator.go -- Locator, LocatorSet, ParseSRv6Section, ParseCandidate, ValidateLocatorPrefix -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- parseFibVPPSections, parseSRv6ConfigSection, parseFibVPPSRv6Config -->
+<!-- source: internal/plugins/fib/vpp/srv6.go -- srv6LocatorConfig, srv6LocatorError, resolveActiveLocator, allocateBSID, activePolicyForSID, steeringMatchesCurrent -->
+<!-- test: internal/plugins/fib/vpp/srv6_locator_test.go TestSRv6AllocatorDeterministicSkipsReservedOwnedLiveAndSID, TestSRv6AllocatorExhaustionFailsBeforeMutation, TestSRv6LocatorResolutionSingleMultiExplicit, TestSRv6WithdrawAndIPReplaceSucceedWithoutLocator, TestSRv6LocatorLiveReloadAndMigration, TestSRv6RestoreMidMigrationTwoPoliciesForSameSID, TestSRv6DoctorReportsLocatorRefusal -->
 
 VPP's policy `FibTable` selects both the binding-SID FIB and the **outer IPv6
 lookup table**. Ze uses the VPP table of the main route table, the one
@@ -223,7 +253,17 @@ overwrite or deletion. A live **unconfirmed** policy is ambiguous: the API may
 have succeeded before its durable confirmation failed. Ze reports its binding
 SID and refuses adoption or cleanup. The operator must inspect that BSID and
 the durable record before reconciling the uncertain resource; resemblance to a
-desired policy is not proof of ownership.
+desired policy is not proof of ownership. Confirmed live policies whose BSID
+lies outside the currently active locator prefix are never rejected during
+`restore()`: they stay owned in `b.policies` so forwarding and cleanup continue,
+while only policies matching both `b.tableID` and the active locator prefix are
+indexed into `b.bySID` (preventing mid-migration restarts with one former-locator
+policy and one active-locator policy for the same SID from failing with
+`"multiple owned SRv6 policies for SID"`). `fib-vpp-srv6` reports `*srv6LocatorError`
+refusals under `doctor-fib-vpp-srv6-refused` with the exact
+`set segment-routing srv6 locator` or `set fib vpp srv6 locator` fix, and warns
+about remaining confirmed former-locator policies under
+`doctor-fib-vpp-srv6-former-locator` until their routes migrate or withdraw.
 
 Confirmed live ownership survives process restart; replay does not create
 duplicates. **Each new connection to VPP emits an event**: `connected` for the
@@ -314,8 +354,8 @@ of an IP route.
 <!-- test: internal/plugins/fib/vpp/tables_srv6_test.go TestVPPSRv6LabeledFallbackPerTable, TestVPPSRv6ToLabeledECMPKeepsEveryPath -->
 
 <!-- source: internal/plugins/fib/vpp/srv6_state.go -- restore, loadState, sameSRv6Policy, errSRv6StoreUnavailable, isSRv6StoreUnavailable -->
-<!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6CheckDecl, srv6DoctorFindings, codeSRv6Refused -->
-<!-- source: internal/plugins/fib/vpp/register.go -- srv6OwnershipKey, runFibVPPPlugin -->
+<!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6CheckDecl, srv6DoctorFindings, srv6RefusalFix, formerLocatorPoliciesLocked, srv6FormerLocatorFindings, codeSRv6Refused, codeSRv6FormerLocator -->
+<!-- source: internal/plugins/fib/vpp/register.go -- srv6OwnershipKey, runFibVPPPlugin, runFibVPPWithOpener -->
 
 The VPP writer exists only when VPP answers. With no vpp connector, or a GoVPP
 channel that will not open, `fib-vpp` programs nothing and logs `no route is

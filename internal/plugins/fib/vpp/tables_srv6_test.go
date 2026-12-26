@@ -51,7 +51,7 @@ func openSRv6Writer(ch *srModelChannel, store srv6StateStore, mainTable uint32) 
 	f := newFibVPP(&mockBackend{})
 	f.mplsBackend = &mockMPLSBackend{}
 	f.srv6TableID, f.ipTableID = mainTable, mainTable
-	f.srv6Backend = newGovppSRv6Backend(ch, mainTable, store)
+	f.srv6Backend = newGovppSRv6Backend(ch, mainTable, store, defaultTestSRv6Locators())
 	return f
 }
 
@@ -400,7 +400,7 @@ func TestVPPSRv6FormerMainTableIsCleaned(t *testing.T) {
 
 	t.Run("a kept fallback goes with the steering", func(t *testing.T) {
 		ch, store := newSRv6Model(0, current), newSRv6TestStore(t)
-		seed := newGovppSRv6Backend(ch, 0, store)
+		seed := newGovppSRv6Backend(ch, 0, store, defaultTestSRv6Locators())
 		require.NoError(t, seed.restore())
 		require.NoError(t, seed.saveFallback(&srv6Fallback{Prefix: steeredPrefix, NextHop: "192.0.2.1", MPLS: true, Confirmed: true}))
 		f := openSRv6Writer(ch, store, current)
@@ -533,7 +533,7 @@ func (r *sourceOrderRequest) ReceiveReply(reply api.Message) error {
 func TestVPPSRv6SteeringStaysAheadOfIPRoute(t *testing.T) {
 	open := func(t *testing.T, vpp *sourceOrderModel) *fibVPP {
 		t.Helper()
-		f, err := openFibVPPWriterOn(newWriterChannel(vpp, stillConnected), 0, newSRv6TestStore(t))
+		f, err := openFibVPPWriterOn(newWriterChannel(vpp, stillConnected), 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 		require.NoError(t, err)
 		return f
 	}

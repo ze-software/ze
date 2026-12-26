@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,9 +20,39 @@ import (
 	"go.fd.io/govpp/binapi/sr"
 	"go.fd.io/govpp/binapi/sr_types"
 
+	"github.com/ze-software/ze/internal/component/config/segmentrouting"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 )
+
+const testSRv6LocatorPrefix = "2001:db8:96::/64"
+
+func testSRv6LocatorSet(entries map[string]string) segmentrouting.LocatorSet {
+	if len(entries) == 0 {
+		return segmentrouting.LocatorSet{}
+	}
+	rawLocators := make(map[string]any, len(entries))
+	for name, prefix := range entries {
+		rawLocators[name] = map[string]any{"prefix": prefix}
+	}
+	set, err := segmentrouting.ParseSRv6Section(map[string]any{"locator": rawLocators})
+	if err != nil {
+		panic("BUG: invalid test SRv6 locator set: " + err.Error())
+	}
+	return set
+}
+
+func testSRv6LocatorAtomic(entries map[string]string) *atomic.Pointer[srv6LocatorConfig] {
+	var ptr atomic.Pointer[srv6LocatorConfig]
+	ptr.Store(&srv6LocatorConfig{
+		locators: testSRv6LocatorSet(entries),
+	})
+	return &ptr
+}
+
+func defaultTestSRv6Locators() *atomic.Pointer[srv6LocatorConfig] {
+	return testSRv6LocatorAtomic(map[string]string{"local": testSRv6LocatorPrefix})
+}
 
 // srModelChannel models the policy dependency, replacement and table-specific
 // steering in VPP sr_steering_policy. It deliberately rejects unknown APIs and
@@ -227,9 +258,11 @@ func (c *srModelChannel) Close()                                 {}
 // The model proves API state, not RFC interoperability or packet forwarding.
 func TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID(t *testing.T) {
 	channel := &srModelChannel{policies: map[ip_types.IP6Address]sr.SrPolicyAdd{}}
-	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
+	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	sid := netip.MustParseAddr("2001:db8:1:2:abcd::")
+	locatorPrefix := netip.MustParsePrefix(testSRv6LocatorPrefix)
+	wantBSID := netip.MustParseAddr("2001:db8:96::1")
 
 	if err := backend.addSRv6Steer(prefix, sid, 0); err != nil {
 		t.Fatalf("addSRv6Steer(%v, %v) = %v, want the route steered into an IPv6 encapsulation", prefix, sid, err)
@@ -241,6 +274,13 @@ func TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID(t *testing.T) {
 	if !ok {
 		t.Fatalf("steering BSID %v names no SR policy", channel.steers[0].BsidAddr)
 	}
+	gotBSID := netip.AddrFrom16(policy.BsidAddr)
+	if !locatorPrefix.Contains(gotBSID) {
+		t.Errorf("allocated BSID %v lies outside configured locator %v", gotBSID, locatorPrefix)
+	}
+	if gotBSID != wantBSID {
+		t.Errorf("allocated BSID = %v, want deterministic %v", gotBSID, wantBSID)
+	}
 	if policy.BsidAddr == toIP6Address(sid) {
 		t.Error("received Service SID was reused as a local binding SID")
 	}
@@ -250,6 +290,122 @@ func TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID(t *testing.T) {
 	if policy.Sids.NumSids != 1 || policy.Sids.Sids[0] != toIP6Address(sid) {
 		t.Errorf("SR policy segment list = %d %v, want exactly [%v]", policy.Sids.NumSids, policy.Sids.Sids[0], sid)
 	}
+}
+
+// VALIDATES: VPP SRv6 service-route programming fails closed with zero VPP
+// mutations and zero stray durable ownership keys when no local locator is
+// configured, when multiple locators are ambiguous without a selector, when
+// the Service SID is invalid, or when the active locator prefix is exhausted.
+// PREVENTS: silent fallback to random fd00::/8 BSIDs, reuse of remote Service
+// SIDs, or partial durable/VPP state after a refused SRv6 encapsulation.
+func TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap(t *testing.T) {
+	prefix := netip.MustParsePrefix("192.0.2.0/24")
+	validSID := netip.MustParseAddr("2001:db8:1:2:abcd::")
+
+	t.Run("unset locator", func(t *testing.T) {
+		channel := &srModelChannel{policies: map[ip_types.IP6Address]sr.SrPolicyAdd{}}
+		store := newSRv6TestStore(t)
+		backend := newGovppSRv6Backend(channel, 0, store, testSRv6LocatorAtomic(nil))
+		err := backend.addSRv6Steer(prefix, validSID, 0)
+		if err == nil {
+			t.Fatal("unset locator was accepted, want *srv6LocatorError")
+		}
+		if _, ok := errors.AsType[*srv6LocatorError](err); !ok {
+			t.Fatalf("error = %T (%v), want *srv6LocatorError", err, err)
+		}
+		if len(channel.requests) != 0 || len(channel.policies) != 0 || len(channel.steers) != 0 {
+			t.Fatalf("unset locator mutated VPP: requests=%v policies=%d steers=%d",
+				channel.requests, len(channel.policies), len(channel.steers))
+		}
+		keys, listErr := store.ListKeys(srv6StatePrefix)
+		if listErr != nil || len(keys) != 0 {
+			t.Fatalf("unset locator persisted durable keys: keys=%v err=%v", keys, listErr)
+		}
+	})
+
+	t.Run("ambiguous multi-locator", func(t *testing.T) {
+		channel := &srModelChannel{policies: map[ip_types.IP6Address]sr.SrPolicyAdd{}}
+		store := newSRv6TestStore(t)
+		locators := testSRv6LocatorAtomic(map[string]string{
+			"beta":  "2001:db8:97::/64",
+			"alpha": "2001:db8:96::/64",
+		})
+		backend := newGovppSRv6Backend(channel, 0, store, locators)
+		err := backend.addSRv6Steer(prefix, validSID, 0)
+		if err == nil {
+			t.Fatal("ambiguous multi-locator was accepted, want *srv6LocatorError")
+		}
+		if _, ok := errors.AsType[*srv6LocatorError](err); !ok {
+			t.Fatalf("error = %T (%v), want *srv6LocatorError", err, err)
+		}
+		if len(channel.requests) != 0 || len(channel.policies) != 0 || len(channel.steers) != 0 {
+			t.Fatalf("ambiguous locator mutated VPP: requests=%v policies=%d steers=%d",
+				channel.requests, len(channel.policies), len(channel.steers))
+		}
+		keys, listErr := store.ListKeys(srv6StatePrefix)
+		if listErr != nil || len(keys) != 0 {
+			t.Fatalf("ambiguous locator persisted durable keys: keys=%v err=%v", keys, listErr)
+		}
+	})
+
+	t.Run("invalid SID", func(t *testing.T) {
+		for _, badSID := range []netip.Addr{
+			{},
+			netip.MustParseAddr("192.0.2.1"),
+			netip.MustParseAddr("::ffff:192.0.2.1"),
+			netip.MustParseAddr("::"),
+			netip.MustParseAddr("ff02::1"),
+			netip.MustParseAddr("fe80::1%eth0"),
+		} {
+			channel := &srModelChannel{policies: map[ip_types.IP6Address]sr.SrPolicyAdd{}}
+			store := newSRv6TestStore(t)
+			backend := newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
+			if err := backend.addSRv6Steer(prefix, badSID, 0); err == nil {
+				t.Fatalf("invalid SID %v was accepted", badSID)
+			}
+			if len(channel.requests) != 0 || len(channel.policies) != 0 || len(channel.steers) != 0 {
+				t.Fatalf("invalid SID %v mutated VPP: requests=%v", badSID, channel.requests)
+			}
+			keys, listErr := store.ListKeys(srv6StatePrefix)
+			if listErr != nil || len(keys) != 0 {
+				t.Fatalf("invalid SID %v persisted durable keys: keys=%v err=%v", badSID, keys, listErr)
+			}
+		}
+	})
+
+	t.Run("exhausted locator", func(t *testing.T) {
+		channel := &srModelChannel{policies: map[ip_types.IP6Address]sr.SrPolicyAdd{}}
+		store := newSRv6TestStore(t)
+		backend := newGovppSRv6Backend(channel, 0, store, testSRv6LocatorAtomic(map[string]string{
+			"tiny": "2001:db8:96::/126",
+		}))
+		for i, sidText := range []string{"2001:db8:1::1", "2001:db8:1::2", "2001:db8:1::3"} {
+			pfx := netip.PrefixFrom(netip.AddrFrom4([4]byte{192, 0, 2, byte(i + 1)}), 32)
+			if err := backend.addSRv6Steer(pfx, netip.MustParseAddr(sidText), 0); err != nil {
+				t.Fatalf("install #%d failed: %v", i+1, err)
+			}
+		}
+		beforeReq := len(channel.requests)
+		beforeKeys, err := store.ListKeys(srv6StatePrefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = backend.addSRv6Steer(netip.MustParsePrefix("192.0.2.4/32"), netip.MustParseAddr("2001:db8:1::4"), 0)
+		if err == nil {
+			t.Fatal("exhausted /126 locator was accepted, want *srv6LocatorError")
+		}
+		if _, ok := errors.AsType[*srv6LocatorError](err); !ok {
+			t.Fatalf("error = %T (%v), want *srv6LocatorError", err, err)
+		}
+		if len(channel.requests) != beforeReq {
+			t.Fatalf("exhausted locator mutated VPP: requests=%v", channel.requests[beforeReq:])
+		}
+		afterKeys, listErr := store.ListKeys(srv6StatePrefix)
+		if listErr != nil || len(afterKeys) != len(beforeKeys) {
+			t.Fatalf("exhausted locator mutated durable keys: before=%d after=%d err=%v",
+				len(beforeKeys), len(afterKeys), listErr)
+		}
+	})
 }
 
 // newSRv6TestStore uses the actual durable framed-tree implementation; a fake
@@ -275,7 +431,7 @@ func TestSRv6ConsumerLifecycle(t *testing.T) {
 	store := newSRv6TestStore(t)
 	fib := newFibVPP(&mockBackend{})
 	fib.srv6TableID = 7
-	fib.srv6Backend = newGovppSRv6Backend(channel, 7, store)
+	fib.srv6Backend = newGovppSRv6Backend(channel, 7, store, defaultTestSRv6Locators())
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	v6 := netip.MustParsePrefix("2001:db8:10::/64")
 	sid := netip.MustParseAddr("2001:db8:1::a")
@@ -300,7 +456,7 @@ func TestSRv6ConsumerLifecycle(t *testing.T) {
 	// A fresh consumer/backend stands in for process restart against live VPP.
 	fib = newFibVPP(&mockBackend{})
 	fib.srv6TableID = 7
-	fib.srv6Backend = newGovppSRv6Backend(channel, 7, store)
+	fib.srv6Backend = newGovppSRv6Backend(channel, 7, store, defaultTestSRv6Locators())
 	requests := len(channel.requests)
 	fib.processEvent(&incomingBatch{Changes: changes})
 	if len(channel.requests) != requests {
@@ -337,7 +493,7 @@ func TestSRv6ReplacementFailures(t *testing.T) {
 	for _, message := range []string{"sr_policy_add", "sr_steering_add_del", "sr_policy_del"} {
 		t.Run(message, func(t *testing.T) {
 			channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
-			backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
+			backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 			prefix := netip.MustParsePrefix("192.0.2.0/24")
 			sid := netip.MustParseAddr("2001:db8:1::a")
 			next := netip.MustParseAddr("2001:db8:2::b")
@@ -375,7 +531,7 @@ func TestSRv6VPPRecreation(t *testing.T) {
 	store := newSRv6TestStore(t)
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	fib := newFibVPP(&mockBackend{})
-	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	batch := &incomingBatch{Changes: []incomingChange{{
 		Action: routeaction.Add, TableID: testMainTable, Prefix: netip.MustParsePrefix("192.0.2.0/24"),
 		SRv6SID: netip.MustParseAddr("2001:db8:1::a"),
@@ -383,7 +539,7 @@ func TestSRv6VPPRecreation(t *testing.T) {
 	fib.processEvent(batch)
 	channel = &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	fib = newFibVPP(&mockBackend{})
-	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store)
+	fib.srv6Backend = newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	fib.processEvent(batch)
 	if len(channel.policies) != 1 || len(channel.steers) != 1 {
 		t.Fatal("VPP restart replay did not recreate policy and steering")
@@ -398,7 +554,7 @@ func TestSRv6VPPRecreation(t *testing.T) {
 // policy instead of deleting it as a rollback after an ambiguous timeout.
 func TestSRv6LostReplacementReply(t *testing.T) {
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
-	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
+	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	sid := netip.MustParseAddr("2001:db8:1::a")
 	next := netip.MustParseAddr("2001:db8:2::b")
@@ -425,7 +581,7 @@ func TestSRv6PlannedOwnershipRefusesLive(t *testing.T) {
 		t.Run(fmt.Sprint(live), func(t *testing.T) {
 			channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 			store := newSRv6TestStore(t)
-			backend := newGovppSRv6Backend(channel, 0, store)
+			backend := newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 			planned := &srv6Policy{
 				BSID: netip.MustParseAddr("fd01::1234"), SID: netip.MustParseAddr("2001:db8:1::a"),
 			}
@@ -471,7 +627,7 @@ func TestSRv6ForeignStateIsPreserved(t *testing.T) {
 		t.Run(conflict, func(t *testing.T) {
 			channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 			store := newSRv6TestStore(t)
-			backend := newGovppSRv6Backend(channel, 0, store)
+			backend := newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 			prefix := netip.MustParsePrefix("192.0.2.0/24")
 			sid := netip.MustParseAddr("2001:db8:1::a")
 			if err := backend.addSRv6Steer(prefix, sid, 0); err != nil {
@@ -491,7 +647,7 @@ func TestSRv6ForeignStateIsPreserved(t *testing.T) {
 				channel.steers = append(channel.steers, foreign)
 			}
 			before := len(channel.requests)
-			restarted := newGovppSRv6Backend(channel, 0, store)
+			restarted := newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 			if err := restarted.delSRv6Steer(prefix, 0); err == nil {
 				t.Fatal("conflicting ownership was accepted")
 			}
@@ -527,7 +683,7 @@ func TestSRv6PersistenceRequired(t *testing.T) {
 			case "write-failed":
 				store = failingSRv6Store{newSRv6TestStore(t)}
 			}
-			backend := newGovppSRv6Backend(channel, 0, store)
+			backend := newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 			err := backend.addSRv6Steer(netip.MustParsePrefix("192.0.2.0/24"), netip.MustParseAddr("2001:db8:1::a"), 0)
 			if err == nil || len(channel.requests) != 0 {
 				t.Fatalf("unusable persistence permitted mutation: error=%v requests=%v", err, channel.requests)
@@ -564,7 +720,7 @@ func TestSRv6ModelRejectsMissingPolicy(t *testing.T) {
 // a failed cleanup visible, while preserving the old route.
 func TestSRv6RollbackFailureIsReported(t *testing.T) {
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
-	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
+	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	if err := backend.addSRv6Steer(prefix, netip.MustParseAddr("2001:db8:1::a"), 0); err != nil {
 		t.Fatal(err)
@@ -597,7 +753,7 @@ func TestSRv6RejectsInvalidSID(t *testing.T) {
 		netip.MustParseAddr("::"), netip.MustParseAddr("ff02::1"), netip.MustParseAddr("fe80::1%eth0"),
 	} {
 		channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
-		backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
+		backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 		if err := backend.addSRv6Steer(netip.MustParsePrefix("192.0.2.0/24"), sid, 0); err == nil {
 			t.Fatalf("invalid SID %v accepted", sid)
 		}
@@ -612,7 +768,7 @@ func TestSRv6RejectsInvalidSID(t *testing.T) {
 func TestSRv6ConsumerUnknownActionAndAmbiguousTable(t *testing.T) {
 	channel := newSRv6Model(1001, 1002)
 	fib := newFibVPP(&mockBackend{})
-	fib.srv6Backend = newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
+	fib.srv6Backend = newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	sid := netip.MustParseAddr("2001:db8:1::a")
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{
@@ -639,7 +795,7 @@ func TestSRv6ForeignPrefixCannotBeClaimed(t *testing.T) {
 	channel.steers = append(channel.steers, sr.SrSteeringAddDel{
 		Prefix: toVPPPrefix(prefix), BsidAddr: foreign, TrafficType: sr_types.SR_STEER_API_IPV4,
 	})
-	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
+	backend := newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 	if err := backend.addSRv6Steer(prefix, netip.MustParseAddr("2001:db8:1::a"), 0); err == nil {
 		t.Fatal("foreign steering was overwritten")
 	}
@@ -653,7 +809,7 @@ func TestSRv6ForeignPrefixCannotBeClaimed(t *testing.T) {
 func TestSRv6CollisionDoesNotGrantOwnership(t *testing.T) {
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd), collide: true}
 	store := newSRv6TestStore(t)
-	backend := newGovppSRv6Backend(channel, 0, store)
+	backend := newGovppSRv6Backend(channel, 0, store, defaultTestSRv6Locators())
 	err := backend.addSRv6Steer(netip.MustParsePrefix("192.0.2.0/24"), netip.MustParseAddr("2001:db8:1::a"), 0)
 	if err == nil {
 		t.Fatal("exclusive policy collision was hidden")
@@ -673,7 +829,7 @@ func TestSRv6IPTransitions(t *testing.T) {
 	channel := &srModelChannel{policies: make(map[ip_types.IP6Address]sr.SrPolicyAdd)}
 	ip := &mockBackend{}
 	fib := newFibVPP(ip)
-	fib.srv6Backend = newGovppSRv6Backend(channel, 0, newSRv6TestStore(t))
+	fib.srv6Backend = newGovppSRv6Backend(channel, 0, newSRv6TestStore(t), defaultTestSRv6Locators())
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	nextHop := netip.MustParseAddr("198.51.100.1")
 	fib.processEvent(&incomingBatch{Changes: []incomingChange{{

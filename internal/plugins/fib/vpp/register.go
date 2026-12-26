@@ -94,7 +94,7 @@ func init() {
 
 // writerOpener opens a writer that programs table through connector.
 // openFibVPPWriter is the one the plugin runs with.
-type writerOpener func(connector *vppcomp.Connector, table uint32, store srv6StateStore) (*fibVPP, error)
+type writerOpener func(connector *vppcomp.Connector, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig]) (*fibVPP, error)
 
 func runFibVPPPlugin(conn net.Conn) int {
 	return runFibVPPWithOpener(conn, openFibVPPWriter)
@@ -114,13 +114,15 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 	// and the "show fib vpp" handler answers on another, so the state a
 	// reconnect rewrites is guarded. Safe for concurrent use.
 	var fibMu sync.Mutex
-	// tableID and batchCfg are stored atomically outside fibMu because restart
-	// holds fibMu while VPP answers: a commit that waited for fibMu would pass
-	// the one-second apply budget and be rolled back. tableID takes effect on
-	// the next writer; batchCfg applies live and wakes activeBatcher without
-	// restarting VPP.
+	// tableID, batchCfg, and locatorCfg are stored atomically outside fibMu
+	// because restart holds fibMu while VPP answers: a commit that waited for
+	// fibMu would pass the one-second apply budget and be rolled back. tableID
+	// takes effect on the next writer; batchCfg and locatorCfg apply live
+	// without restarting VPP.
 	var tableID atomic.Uint32
 	batchCfg := newAtomicBatchConfig(defaultBatchConfig())
+	var locatorCfg atomic.Pointer[srv6LocatorConfig]
+	locatorCfg.Store(&srv6LocatorConfig{})
 	var activeBatcher atomic.Pointer[routeBatcher]
 	var fib *fibVPP
 	var unreachable error // why fib is nil after OnStarted; nil before it
@@ -163,11 +165,16 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 	newFibVPPConfigTx(func(cfg fibVPPConfig) {
 		tableID.Store(cfg.tableID)
 		batchCfg.store(batchConfig{size: cfg.batchSize, intervalMs: cfg.batchIntervalMs})
+		locatorCfg.Store(&srv6LocatorConfig{
+			locators: cfg.srv6Locators,
+			selector: cfg.srv6Locator,
+		})
 		if b := activeBatcher.Load(); b != nil {
 			b.notifyConfig()
 		}
 		lg.Info("fib-vpp: config applied", "table-id", cfg.tableID,
-			"batch-size", cfg.batchSize, "batch-interval-ms", cfg.batchIntervalMs)
+			"batch-size", cfg.batchSize, "batch-interval-ms", cfg.batchIntervalMs,
+			"srv6-locators", cfg.srv6Locators.Len(), "srv6-locator", cfg.srv6Locator)
 	}).Register(p)
 
 	p.OnStarted(func(ctx context.Context) error {
@@ -203,7 +210,7 @@ func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 			if runCancel != nil {
 				runCancel()
 			}
-			next, err := openWriter(vppcomp.GetActiveConnector(), tableID.Load(), p.StateKeys(ctx))
+			next, err := openWriter(vppcomp.GetActiveConnector(), tableID.Load(), p.StateKeys(ctx), &locatorCfg)
 			if err != nil {
 				// No writer until VPP answers: the Connected and Reconnected
 				// events call restart again, and its replay then installs
@@ -346,7 +353,7 @@ func answerLabelDoctorCheck(name string, f *fibVPP) ([]rpc.DoctorCheckDiagnostic
 // installed while VPP holds none. So is a VPP that gives the writer no FIB
 // source (routesource.go): its routes could not be told from another owner's,
 // so no stale sweep could ever remove them safely.
-func openFibVPPWriter(connector *vppcomp.Connector, table uint32, store srv6StateStore) (*fibVPP, error) {
+func openFibVPPWriter(connector *vppcomp.Connector, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig]) (*fibVPP, error) {
 	if connector == nil {
 		return nil, errFibVPPNoConnector
 	}
@@ -362,7 +369,7 @@ func openFibVPPWriter(connector *vppcomp.Connector, table uint32, store srv6Stat
 		return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
 			"why VPP is not answering", err)
 	}
-	return openFibVPPWriterOn(newWriterChannel(ch, connectionLostSince(connector, generation)), table, store)
+	return openFibVPPWriterOn(newWriterChannel(ch, connectionLostSince(connector, generation)), table, store, locators)
 }
 
 // openFibVPPWriterOn is openFibVPPWriter on an open channel. It bounds every
@@ -370,7 +377,7 @@ func openFibVPPWriter(connector *vppcomp.Connector, table uint32, store srv6Stat
 // open, or a route, instead of holding the lifecycle lock for ever
 // (reply_timeout.go). It owns ch: it closes it when it refuses, and the writer
 // it returns closes it otherwise.
-func openFibVPPWriterOn(ch *writerChannel, table uint32, store srv6StateStore) (*fibVPP, error) {
+func openFibVPPWriterOn(ch *writerChannel, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig]) (*fibVPP, error) {
 	ch.SetReplyTimeout(vppReplyTimeout())
 	routes, err := openRouteSource(ch)
 	if err != nil {
@@ -388,7 +395,7 @@ func openFibVPPWriterOn(ch *writerChannel, table uint32, store srv6StateStore) (
 	f.srv6TableID = table
 	f.ipTableID = table
 	f.labelReplayToken = mplsfib.NewReplayToken()
-	f.srv6Backend = newGovppSRv6Backend(ch, table, store)
+	f.srv6Backend = newGovppSRv6Backend(ch, table, store, locators)
 	if err := f.restoreSRv6(); err != nil {
 		if isSRv6StoreUnavailable(err) {
 			logger().Info("fib-vpp: durable daemon state is unavailable; plain IP and MPLS routes will be programmed, SRv6 service routes will be refused until 'ze init' is run", "error", err)

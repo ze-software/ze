@@ -194,6 +194,8 @@ func (b *govppSRv6Backend) restore() error {
 		}
 		b.policies[actual].refs++
 	}
+	activeLocator, activeErr := b.resolveActiveLocator()
+	hasActiveLocator := activeErr == nil
 	for bsid, policy := range b.policies {
 		if livePolicies[toIP6Address(bsid)] == nil {
 			if err := b.store.RemoveKey(srv6PolicyStateKey(bsid)); err != nil {
@@ -208,12 +210,23 @@ func (b *govppSRv6Backend) restore() error {
 			}
 			continue
 		}
-		if policy.Table == b.tableID {
-			if previous := b.bySID[policy.SID]; previous != nil {
-				return fmt.Errorf("multiple owned SRv6 policies for SID %s", policy.SID)
-			}
-			b.bySID[policy.SID] = policy
+		// Keep confirmed former-locator policies owned in b.policies so
+		// forwarding and cleanup continue across restarts, while indexing
+		// only policies inside the currently active locator into b.bySID so
+		// mid-migration restarts never fail with duplicate-SID errors.
+		if !hasActiveLocator {
+			continue
 		}
+		if policy.Table != b.tableID {
+			continue
+		}
+		if !activeLocator.Prefix().Contains(policy.BSID) {
+			continue
+		}
+		if previous := b.bySID[policy.SID]; previous != nil {
+			return fmt.Errorf("multiple owned SRv6 policies for SID %s", policy.SID)
+		}
+		b.bySID[policy.SID] = policy
 	}
 	b.markFormerMain()
 	b.ready = true

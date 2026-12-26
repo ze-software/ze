@@ -6,20 +6,113 @@
 package fibvpp
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
+	"sync/atomic"
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/sr"
 	"go.fd.io/govpp/binapi/sr_types"
 
+	"github.com/ze-software/ze/internal/component/config/segmentrouting"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+const (
+	fixSetSRv6LocatorPrefix = "set segment-routing srv6 locator "
+	fixSetSRv6LocatorSuffix = " prefix <ipv6-prefix>"
+	fixSetFibVPPSRv6Locator = "set fib vpp srv6 locator <name>"
+)
+
+// srv6LocatorConfig is an immutable snapshot of the router's configured SRv6
+// locators (from segment-routing/srv6) and fib-vpp's optional explicit locator
+// selector (from fib/vpp/srv6/locator). Stored in an atomic.Pointer outside
+// fibMu so live commits and rollbacks never block on VPP reconnects.
+// Safe for concurrent use.
+type srv6LocatorConfig struct {
+	locators segmentrouting.LocatorSet
+	selector string
+}
+
+// srv6LocatorError is the refusal to allocate a local SRv6 binding SID when no
+// active locator can be resolved or the active locator prefix is exhausted.
+// problem is its first line and fix is the exact remediation command, so the
+// fib-vpp-srv6 doctor finding carries one clean fix without duplicating "fix:".
+type srv6LocatorError struct {
+	error
+	problem string
+	fix     string
+}
+
+func (e *srv6LocatorError) Unwrap() error { return e.error }
+
+func newSRv6LocatorError(problem, why, fix string) *srv6LocatorError {
+	return &srv6LocatorError{
+		error:   opererr.New(problem, why, fix),
+		problem: problem,
+		fix:     fix,
+	}
+}
+
+// resolveActiveLocator selects the one local SRv6 locator fib-vpp uses to
+// allocate local binding SIDs, failing closed with *srv6LocatorError when no
+// locator is configured, when multiple locators exist without an explicit
+// fib vpp srv6 locator selector, or when the explicit selector names no
+// configured locator.
+func (cfg srv6LocatorConfig) resolveActiveLocator() (segmentrouting.Locator, error) {
+	if cfg.selector != "" {
+		if loc, ok := cfg.locators.Lookup(cfg.selector); ok {
+			return loc, nil
+		}
+		if cfg.locators.Len() == 0 {
+			var problem, fix textbuf.Buffer
+			problem.Str("fib vpp srv6 locator ").Str(cfg.selector).
+				Str(" is not configured under segment-routing srv6 locator")
+			fix.Str(fixSetSRv6LocatorPrefix).Str(cfg.selector).Str(fixSetSRv6LocatorSuffix)
+			return segmentrouting.Locator{}, newSRv6LocatorError(
+				problem.String(),
+				"VPP SRv6 service policies require a configured local locator prefix to allocate local binding SIDs",
+				fix.String(),
+			)
+		}
+		names := strings.Join(cfg.locators.Names(), ", ")
+		var problem textbuf.Buffer
+		problem.Str("fib vpp srv6 locator ").Str(cfg.selector).
+			Str(" does not match any configured locator (").Str(names).Byte(')')
+		return segmentrouting.Locator{}, newSRv6LocatorError(
+			problem.String(),
+			"fib vpp srv6 locator must name one of the configured segment-routing srv6 locators",
+			fixSetFibVPPSRv6Locator,
+		)
+	}
+
+	switch cfg.locators.Len() {
+	case 0:
+		return segmentrouting.Locator{}, newSRv6LocatorError(
+			"no SRv6 locator is configured under segment-routing srv6 locator",
+			"VPP SRv6 service policies require a configured local locator prefix to allocate local binding SIDs",
+			fixSetSRv6LocatorPrefix+"<name>"+fixSetSRv6LocatorSuffix,
+		)
+	case 1:
+		loc, _ := cfg.locators.Single()
+		return loc, nil
+	default:
+		names := strings.Join(cfg.locators.Names(), ", ")
+		var problem textbuf.Buffer
+		problem.Str("multiple SRv6 locators are configured (").Str(names).
+			Str(") and fib vpp srv6 locator is unset")
+		return segmentrouting.Locator{}, newSRv6LocatorError(
+			problem.String(),
+			"fib-vpp does not pick an arbitrary locator when more than one segment-routing srv6 locator is defined",
+			fixSetFibVPPSRv6Locator,
+		)
+	}
+}
 
 // srv6Backend extends fibVPP with SRv6 SR steering operations.
 type srv6Backend interface {
@@ -228,6 +321,7 @@ type govppSRv6Backend struct {
 	// its outer IPv6 header up there, whatever table it is steered from.
 	tableID   uint32
 	store     srv6StateStore
+	locators  *atomic.Pointer[srv6LocatorConfig]
 	ready     bool
 	policies  map[netip.Addr]*srv6Policy
 	bySID     map[netip.Addr]*srv6Policy
@@ -238,8 +332,110 @@ type govppSRv6Backend struct {
 	formerMain map[netip.Prefix]bool
 }
 
-func newGovppSRv6Backend(ch api.Channel, tableID uint32, store srv6StateStore) *govppSRv6Backend {
-	return &govppSRv6Backend{ch: ch, tableID: tableID, store: store}
+func newGovppSRv6Backend(ch api.Channel, tableID uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig]) *govppSRv6Backend {
+	return &govppSRv6Backend{ch: ch, tableID: tableID, store: store, locators: locators}
+}
+
+func (b *govppSRv6Backend) currentLocatorConfig() srv6LocatorConfig {
+	if b.locators == nil {
+		return srv6LocatorConfig{}
+	}
+	cfg := b.locators.Load()
+	if cfg == nil {
+		return srv6LocatorConfig{}
+	}
+	return *cfg
+}
+
+func (b *govppSRv6Backend) resolveActiveLocator() (segmentrouting.Locator, error) {
+	return b.currentLocatorConfig().resolveActiveLocator()
+}
+
+// activePolicyForSID returns a confirmed owned policy for sid in b.tableID
+// whose BSID lies inside active.Prefix(), if one exists. When live reload
+// returned to a locator whose policy is still live in b.policies, it re-indexes
+// that policy into b.bySID rather than creating a duplicate inside active.
+func (b *govppSRv6Backend) activePolicyForSID(sid netip.Addr, active segmentrouting.Locator) *srv6Policy {
+	prefix := active.Prefix()
+	if policy := b.bySID[sid]; policy != nil {
+		if policy.Table == b.tableID && prefix.Contains(policy.BSID) {
+			return policy
+		}
+	}
+	for bsid, policy := range b.policies {
+		if !policy.Confirmed {
+			continue
+		}
+		if policy.SID != sid {
+			continue
+		}
+		if policy.Table != b.tableID {
+			continue
+		}
+		if !prefix.Contains(bsid) {
+			continue
+		}
+		b.bySID[sid] = policy
+		return policy
+	}
+	return nil
+}
+
+// steeringMatchesCurrent reports whether previous already points to an active
+// policy for sid in b.tableID. When an active locator is resolvable and does
+// not contain previous.Current, it returns false so addSRv6Steer performs
+// make-before-break migration onto the active locator.
+func (b *govppSRv6Backend) steeringMatchesCurrent(previous *srv6Route, sid netip.Addr) bool {
+	if previous == nil {
+		return false
+	}
+	policy := b.policies[previous.Current]
+	if policy == nil {
+		return false
+	}
+	if policy.SID != sid {
+		return false
+	}
+	if policy.Table != b.tableID {
+		return false
+	}
+	active, err := b.resolveActiveLocator()
+	// refuse-by-default: guards addSRv6Steer -- with no active locator resolved, keep confirmed forwarding instead of migrating
+	if err != nil {
+		return true
+	}
+	return active.Prefix().Contains(previous.Current)
+}
+
+// allocateBSID deterministically assigns the first free local binding SID
+// inside loc.Prefix() starting at host offset 1 (reserving host offset 0),
+// skipping sid, any owned policy in b.policies, and any live VPP policy in
+// live. Scanning with netip.Addr.Next() handles all /16../126 prefixes without
+// uint64 overflow and detects exact exhaustion before any durable write or VPP
+// RPC.
+func (b *govppSRv6Backend) allocateBSID(loc segmentrouting.Locator, sid netip.Addr, live map[ip_types.IP6Address]*sr.SrPoliciesDetails) (netip.Addr, error) {
+	prefix := loc.Prefix()
+	for candidate := prefix.Addr().Next(); candidate.IsValid() && prefix.Contains(candidate); candidate = candidate.Next() {
+		if candidate == sid {
+			continue
+		}
+		if b.policies[candidate] != nil {
+			continue
+		}
+		if live[toIP6Address(candidate)] != nil {
+			continue
+		}
+		return candidate, nil
+	}
+	var problem, fix textbuf.Buffer
+	problem.Str("SRv6 locator ").Str(loc.Name()).Str(" (").Str(prefix.String()).
+		Str(") has no free local binding SIDs")
+	fix.Str(fixSetSRv6LocatorPrefix).Str(loc.Name()).Str(fixSetSRv6LocatorSuffix)
+	return netip.Addr{}, newSRv6LocatorError(
+		problem.String(),
+		"every usable non-zero host address in the active locator prefix is occupied by an active policy or matches the remote Service SID",
+		fix.String(),
+	)
 }
 
 // addSRv6Steer steers prefix in VPP table tableID. It MUST acquire a policy
@@ -272,10 +468,8 @@ func (b *govppSRv6Backend) addSRv6Steer(prefix netip.Prefix, sid netip.Addr, tab
 	if err := b.checkSteeringOwner(key, previous); err != nil {
 		return err
 	}
-	if previous != nil {
-		if b.policies[previous.Current].SID == sid && b.policies[previous.Current].Table == b.tableID {
-			return b.takeOverSteering(previous, routeTable)
-		}
+	if b.steeringMatchesCurrent(previous, sid) {
+		return b.takeOverSteering(previous, routeTable)
 	}
 	if err := b.requireTable(key); err != nil {
 		return err
@@ -285,6 +479,9 @@ func (b *govppSRv6Backend) addSRv6Steer(prefix netip.Prefix, sid netip.Addr, tab
 	}
 	policy, err := b.acquirePolicy(sid)
 	if err != nil {
+		if _, isLocator := errors.AsType[*srv6LocatorError](err); isLocator {
+			return err
+		}
 		return b.recoverError(err)
 	}
 	next := srv6Route{Prefix: key.prefix, Table: key.table, RouteTable: routeTable, Next: policy.BSID, Pending: true}
@@ -428,7 +625,11 @@ func (b *govppSRv6Backend) steer(route *srv6Route, bsid netip.Addr, remove bool)
 // header where the destination address is the SRv6 Service SID provided by the
 // egress PE.".
 func (b *govppSRv6Backend) acquirePolicy(sid netip.Addr) (*srv6Policy, error) {
-	if policy := b.bySID[sid]; policy != nil {
+	active, err := b.resolveActiveLocator()
+	if err != nil {
+		return nil, err
+	}
+	if policy := b.activePolicyForSID(sid, active); policy != nil {
 		live, err := b.dumpPolicies()
 		if err != nil {
 			return nil, err
@@ -438,17 +639,13 @@ func (b *govppSRv6Backend) acquirePolicy(sid netip.Addr) (*srv6Policy, error) {
 		}
 		return policy, nil
 	}
-	var address [16]byte
-	if _, err := rand.Read(address[:]); err != nil {
-		return nil, fmt.Errorf("allocate SRv6 binding SID: %w", err)
+	live, err := b.dumpPolicies()
+	if err != nil {
+		return nil, err
 	}
-	address[0] = 0xfd
-	bsid := netip.AddrFrom16(address)
-	if bsid == sid {
-		return nil, errors.New("SRv6 binding SID collided with service SID")
-	}
-	if b.policies[bsid] != nil {
-		return nil, errors.New("SRv6 binding SID collided with an owned policy")
+	bsid, err := b.allocateBSID(active, sid, live)
+	if err != nil {
+		return nil, err
 	}
 	policy := &srv6Policy{BSID: bsid, SID: sid, Table: b.tableID}
 	// A durable planned record MUST precede the API mutation. Only a successful
@@ -462,7 +659,7 @@ func (b *govppSRv6Backend) acquirePolicy(sid netip.Addr) (*srv6Policy, error) {
 	}
 	req.Sids.Sids[0] = toIP6Address(sid)
 	reply := &sr.SrPolicyAddReply{}
-	err := b.ch.SendRequest(req).ReceiveReply(reply)
+	err = b.ch.SendRequest(req).ReceiveReply(reply)
 	if err == nil {
 		err = api.RetvalToVPPApiError(reply.Retval)
 	}

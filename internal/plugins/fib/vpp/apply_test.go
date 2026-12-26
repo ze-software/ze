@@ -75,7 +75,7 @@ func stillConnected() bool { return false }
 func openBoundWriter(t *testing.T, ch *testChannel, lost func() bool) *fibVPP {
 	t.Helper()
 	ch.fibSourceAddID = testRouteSourceID
-	f, err := openFibVPPWriterOn(newWriterChannel(ch, lost), 0, nil)
+	f, err := openFibVPPWriterOn(newWriterChannel(ch, lost), 0, nil, nil)
 	require.NoError(t, err)
 	return f
 }

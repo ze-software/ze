@@ -20,8 +20,10 @@ package fibvpp
 
 import (
 	"errors"
+	"net/netip"
 	"slices"
 
+	"github.com/ze-software/ze/internal/component/config/segmentrouting"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -40,12 +42,16 @@ const codeSRv6Refused = "doctor-fib-vpp-srv6-refused"
 // the main table, because no main route for the prefix came to replace it.
 const codeSRv6FormerTable = "doctor-fib-vpp-srv6-former-table"
 
+// codeSRv6FormerLocator names a confirmed live VPP SRv6 policy whose local
+// binding SID lies outside the currently active configured locator prefix.
+const codeSRv6FormerLocator = "doctor-fib-vpp-srv6-former-locator"
+
 // srv6CheckDecl declares the runtime check in fib-vpp's Stage 1 registration,
 // so `show doctor` asks fib-vpp's process for it.
 var srv6CheckDecl = rpc.DoctorCheckDecl{
 	Name:  srv6CheckName,
 	Phase: rpc.DoctorPhaseRuntime,
-	Codes: []string{codeSRv6Refused, codeSRv6FormerTable},
+	Codes: []string{codeSRv6Refused, codeSRv6FormerTable, codeSRv6FormerLocator},
 }
 
 // srv6RefusedCodeMeta is the explanation `ze show diagnostic` prints for
@@ -55,15 +61,20 @@ var srv6RefusedCodeMeta = diagnostic.CodeMeta{
 	Title: "VPP SRv6 service route or ownership restore was refused",
 	Description: "fib-vpp records VPP SRv6 policies, steering entries and ordinary fallback routes in " +
 		"daemon-owned durable state so a restart can reconcile ownership without touching another writer's " +
-		"entries. When no persistent store is configured, plain IP and MPLS routes are still programmed, " +
-		"while any SRv6 service route is refused and reported here. This ERROR also fires when durable SRv6 " +
+		"entries, and allocates local binding SIDs deterministically inside an active configured " +
+		"`segment-routing srv6 locator` prefix. When no persistent store is configured, plain IP and MPLS " +
+		"routes are still programmed, while any SRv6 service route is refused and reported here. This ERROR " +
+		"also fires when no SRv6 locator is configured, when multiple locators exist without " +
+		"`fib vpp srv6 locator`, when the active locator prefix has no free binding SIDs, when durable SRv6 " +
 		"ownership cannot be restored (corrupt state, unreadable store, conflicting VPP policy, or an " +
 		"unconfirmed mutation), in which case fib-vpp blocks further route mutations to preserve forwarding, " +
-		"or when an SRv6 steering mutation fails. Remedy: when durable state is unavailable, initialize a " +
-		"persistent store with `ze init`, then restart Ze; when ownership restore failed, run `ze show data check`, " +
-		"then restart Ze; when VPP does not hold the table of the route, create it with `vppctl ip table add` (IPv4) " +
-		"or `vppctl ip6 table add` (IPv6) and the table number, then restart Ze; otherwise restart Ze using the " +
-		"command in the finding's fix.",
+		"or when an SRv6 steering mutation fails. Remedy: configure a locator with " +
+		"`set segment-routing srv6 locator <name> prefix <ipv6-prefix>` or select one with " +
+		"`set fib vpp srv6 locator <name>`; when durable state is unavailable, initialize a persistent store " +
+		"with `ze init`, then restart Ze; when ownership restore failed, run `ze show data check`, then " +
+		"restart Ze; when VPP does not hold the table of the route, create it with `vppctl ip table add` " +
+		"(IPv4) or `vppctl ip6 table add` (IPv6) and the table number, then restart Ze; otherwise restart Ze " +
+		"using the command in the finding's fix.",
 	Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-fib-vpp-srv6-refused"},
 }
 
@@ -82,6 +93,21 @@ var srv6FormerTableCodeMeta = diagnostic.CodeMeta{
 	Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-fib-vpp-srv6-former-table"},
 }
 
+// srv6FormerLocatorCodeMeta is the explanation `ze show diagnostic` prints for
+// codeSRv6FormerLocator.
+var srv6FormerLocatorCodeMeta = diagnostic.CodeMeta{
+	Code:  codeSRv6FormerLocator,
+	Title: "VPP SRv6 policy uses a binding SID from a former locator",
+	Description: "After changing `segment-routing srv6 locator` or `fib vpp srv6 locator`, fib-vpp keeps existing " +
+		"confirmed SRv6 policies owned so forwarding continues without interruption while routes migrate. This " +
+		"WARNING names each live policy whose local binding SID lies outside the currently active locator prefix. " +
+		"The next route announcement for each steered prefix migrates it make-before-break onto a policy inside " +
+		"the active locator and deletes the former policy once its last reference leaves. Remedy: refresh or " +
+		"withdraw the routes using the listed binding SIDs, or restart Ze to replay all routes onto the active " +
+		"locator.",
+	Examples: []string{exampleShowDoctor, "ze show diagnostic doctor-fib-vpp-srv6-former-locator"},
+}
+
 // refusedRoute is one entry of f.srv6Refusals as the check reports it. steered
 // is true while VPP still holds SRv6 steering for the route.
 type refusedRoute struct {
@@ -90,10 +116,21 @@ type refusedRoute struct {
 	steered bool
 }
 
+// formerLocatorPolicy records one confirmed live SRv6 policy whose local BSID
+// lies outside the currently active locator prefix.
+type formerLocatorPolicy struct {
+	bsid netip.Addr
+	sid  netip.Addr
+	refs int
+}
+
 // srv6RefusalFix returns the remediation command for one refused SRv6 route.
 func srv6RefusalFix(err error) string {
 	if isSRv6StoreUnavailable(err) {
 		return "ze init, then " + privilege.RestartRemedy()
+	}
+	if locatorErr, ok := errors.AsType[*srv6LocatorError](err); ok {
+		return locatorErr.fix
 	}
 	if missing, ok := errors.AsType[*missingTableError](err); ok {
 		return missing.create + ", then " + privilege.RestartRemedy()
@@ -116,6 +153,7 @@ func srv6DoctorFindings(f *fibVPP) []rpc.DoctorCheckDiagnostic {
 		refused = append(refused, refusedRoute{srv6Refusal: refusal, key: key, steered: f.srv6Installed[key]})
 	}
 	former := f.formerSteeringLocked()
+	formerLocators, activeLocator, hasActiveLocator := f.formerLocatorPoliciesLocked()
 	f.mu.Unlock()
 
 	var findings []rpc.DoctorCheckDiagnostic
@@ -135,14 +173,61 @@ func srv6DoctorFindings(f *fibVPP) []rpc.DoctorCheckDiagnostic {
 		tb.Str("fib-vpp: ").Int(int64(rest)).Str(" more SRv6 routes were refused, or could not be removed from VPP")
 		var overflowErr error
 		for i := range refused[shown:] {
-			if err := refused[shown+i].err; isSRv6StoreUnavailable(err) {
+			err := refused[shown+i].err
+			if isSRv6StoreUnavailable(err) {
 				overflowErr = err
 				break
+			}
+			if _, ok := errors.AsType[*srv6LocatorError](err); ok && overflowErr == nil {
+				overflowErr = err
 			}
 		}
 		findings = append(findings, srv6RefusedFinding(tb.String(), srv6RefusalFix(overflowErr)))
 	}
-	return append(findings, srv6FormerTableFindings(former)...)
+	findings = append(findings, srv6FormerTableFindings(former)...)
+	if hasActiveLocator {
+		findings = append(findings, srv6FormerLocatorFindings(formerLocators, activeLocator)...)
+	}
+	return findings
+}
+
+// formerLocatorPoliciesLocked returns confirmed live policies in b.policies
+// whose BSID lies outside the currently active locator prefix, sorted by BSID.
+// Caller MUST hold f.mu.
+func (f *fibVPP) formerLocatorPoliciesLocked() ([]formerLocatorPolicy, segmentrouting.Locator, bool) {
+	backend, ok := f.srv6Backend.(*govppSRv6Backend)
+	// refuse-by-default: guards srv6DoctorFindings -- a writer with no durable SRv6 backend holds no owned policies
+	if !ok {
+		return nil, segmentrouting.Locator{}, false
+	}
+	// refuse-by-default: guards srv6DoctorFindings -- failed or incomplete restore is reported separately
+	if !backend.ready {
+		return nil, segmentrouting.Locator{}, false
+	}
+	active, err := backend.resolveActiveLocator()
+	// refuse-by-default: guards srv6DoctorFindings -- with no active locator resolved, there is no target prefix to compare against
+	if err != nil {
+		return nil, segmentrouting.Locator{}, false
+	}
+	prefix := active.Prefix()
+	var policies []formerLocatorPolicy
+	for bsid, policy := range backend.policies {
+		if !policy.Confirmed {
+			continue
+		}
+		if prefix.Contains(bsid) {
+			continue
+		}
+		policies = append(policies, formerLocatorPolicy{
+			bsid: bsid,
+			sid:  policy.SID,
+			refs: policy.refs,
+		})
+	}
+	slices.SortFunc(policies, func(a, b formerLocatorPolicy) int {
+		return a.bsid.Compare(b.bsid)
+	})
+	return policies, active, true
 }
 
 // message says what failed for the route, and whether VPP can still forward it
@@ -164,6 +249,9 @@ func (r *refusedRoute) message() string {
 	if missing, ok := errors.AsType[*missingTableError](r.err); ok {
 		cause = missing.problem // the finding's fix replaces the one of the error text
 	}
+	if locatorErr, ok := errors.AsType[*srv6LocatorError](r.err); ok {
+		cause = locatorErr.problem // the finding's fix replaces the one of the error text
+	}
 	tb.Str(" was refused (").Str(cause)
 	if r.steered {
 		tb.Str("), and VPP can still forward it through the SRv6 steering it holds")
@@ -171,6 +259,47 @@ func (r *refusedRoute) message() string {
 		tb.Str("), so it is not forwarding via SRv6")
 	}
 	return tb.String()
+}
+
+// srv6FormerLocatorFindings is one warning for each confirmed live policy whose
+// BSID lies outside active, bounded at labelFindingsMax plus an overflow count.
+func srv6FormerLocatorFindings(policies []formerLocatorPolicy, active segmentrouting.Locator) []rpc.DoctorCheckDiagnostic {
+	if len(policies) == 0 {
+		return nil
+	}
+	shown := min(len(policies), labelFindingsMax)
+	findings := make([]rpc.DoctorCheckDiagnostic, 0, shown+1)
+	activeName := active.Name()
+	activePrefix := active.Prefix().String()
+	for _, p := range policies[:shown] {
+		bsid := p.bsid.String()
+		var message, fix textbuf.Buffer
+		message.Str("fib-vpp: SRv6 policy BSID ").Str(bsid).Str(" (SID ").Str(p.sid.String()).
+			Str(") is outside active locator ").Str(activeName).Str(" (").Str(activePrefix).
+			Str("), so routes still referencing it have not yet migrated")
+		fix.Str("refresh or withdraw routes using BSID ").Str(bsid).Str(", or ").Str(privilege.RestartRemedy())
+		findings = append(findings, srv6FormerLocatorFinding(message.String(), fix.String()))
+	}
+	if rest := len(policies) - shown; rest > 0 {
+		var message, fix textbuf.Buffer
+		message.Str("fib-vpp: ").Int(int64(rest)).
+			Str(" more SRv6 policies use a binding SID outside active locator ").
+			Str(activeName).Str(" (").Str(activePrefix).Byte(')')
+		fix.Str("refresh or withdraw the remaining routes, or ").Str(privilege.RestartRemedy())
+		findings = append(findings, srv6FormerLocatorFinding(message.String(), fix.String()))
+	}
+	return findings
+}
+
+// srv6FormerLocatorFinding is one codeSRv6FormerLocator warning carrying
+// message and fix.
+func srv6FormerLocatorFinding(message, fix string) rpc.DoctorCheckDiagnostic {
+	return rpc.DoctorCheckDiagnostic{
+		Code:     codeSRv6FormerLocator,
+		Severity: string(diagnostic.SeverityWarning),
+		Message:  message,
+		Fix:      fix,
+	}
 }
 
 // srv6FormerTableFindings is one warning for each route in former, at most
