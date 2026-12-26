@@ -61,6 +61,11 @@ const (
 	// abandoned scripts, private indexes and messages older than a week are no
 	// longer active preparations.
 	commitArtifactIdleAge = 7 * 24 * time.Hour
+	// exportVendorIdleAge: cached vendor trees under cache/export-vendor/ stay
+	// warm for a day while the newest tree is always kept, so active HEAD
+	// exports stay instant and stale trees from older vendor updates are
+	// reclaimed.
+	exportVendorIdleAge = 24 * time.Hour
 	// buildsKept is how many builds of each platform stay in bin/builds: the
 	// newest, which the launcher runs, and the one before it, which
 	// `./le rollback` falls back to.
@@ -82,6 +87,7 @@ const (
 	buildsStore          = "builds"
 	agentFilesStore      = "agent-files"
 	commitArtifactsStore = "commit-artifacts"
+	exportVendorStore    = "export-vendor"
 	noSessionRoot        = "no tmp/session directory"
 	testbinPIDPrefix     = "testbin-pid-"
 	scratchSubdir        = "scratch"
@@ -163,6 +169,7 @@ func trimLiveness(ctx context.Context, root string, pass *livenessPass) []StoreT
 	trimBuilds(ctx, &rows[3], pass)
 	trimAgentFiles(ctx, &rows[4], pass)
 	trimCommitArtifacts(ctx, &rows[5], pass)
+	trimExportVendor(ctx, &rows[6], pass)
 	kept, unwalked := trimSessions(ctx, &rows[1], pass)
 	if unwalked != "" {
 		rows[2].Skipped = unwalked
@@ -173,8 +180,8 @@ func trimLiveness(ctx context.Context, root string, pass *livenessPass) []StoreT
 }
 
 // livenessRows answers the liveness rows, untouched, in report order:
-// launchers, sessions, testbins, builds, agent files, commit artifacts.
-// trimLiveness indexes them in this order.
+// launchers, sessions, testbins, builds, agent files, commit artifacts,
+// export-vendor. trimLiveness indexes them in this order.
 func livenessRows(root string) []StoreTrim {
 	return []StoreTrim{
 		{Name: launcherStore, Path: filepath.Join(root, "bin")},
@@ -183,6 +190,7 @@ func livenessRows(root string) []StoreTrim {
 		{Name: buildsStore, Path: gotoolchain.BuildsDir(root)},
 		{Name: agentFilesStore, Path: filepath.Join(root, "bin")},
 		{Name: commitArtifactsStore, Path: filepath.Join(root, "tmp")},
+		{Name: exportVendorStore, Path: filepath.Join(root, "cache", "export-vendor")},
 	}
 }
 
@@ -544,6 +552,99 @@ func trimCommitArtifacts(ctx context.Context, row *StoreTrim, pass *livenessPass
 		}
 		removeLivenessEntry(ctx, row, pass, path, size)
 	}
+}
+
+// trimExportVendor prunes stale content-addressed vendor trees under
+// cache/export-vendor/ and abandoned .tmp-* staging directories while always
+// keeping the most recently used vendor tree, any tree younger than
+// exportVendorIdleAge, and any entry named by a running process.
+func trimExportVendor(ctx context.Context, row *StoreTrim, pass *livenessPass) {
+	entries, err := os.ReadDir(row.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		row.Skipped = "no cache/export-vendor directory"
+		return
+	}
+	if err != nil {
+		row.Error = err.Error()
+		return
+	}
+	newest := ""
+	var newestTime time.Time
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !isExportVendorTreeName(name) {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			continue
+		}
+		if newest == "" || info.ModTime().After(newestTime) {
+			newest = name
+			newestTime = info.ModTime()
+		}
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == ".lock" {
+			continue
+		}
+		if !entry.IsDir() {
+			continue
+		}
+		isTmp := strings.HasPrefix(name, ".tmp-")
+		isTree := isExportVendorTreeName(name)
+		if !isTmp && !isTree {
+			continue
+		}
+		path := filepath.Join(row.Path, name)
+		info, infoErr := entry.Info()
+		if errors.Is(infoErr, fs.ErrNotExist) {
+			continue
+		}
+		if infoErr != nil {
+			row.Error = infoErr.Error()
+			row.Kept++
+			continue
+		}
+		size := measureEntry(row, path)
+		if isTmp {
+			if !olderThan(info.ModTime(), pass.now, buildStagingIdleAge) {
+				row.Kept++
+				continue
+			}
+		} else {
+			if name == newest {
+				row.Kept++
+				continue
+			}
+			if !olderThan(info.ModTime(), pass.now, exportVendorIdleAge) {
+				row.Kept++
+				continue
+			}
+		}
+		if pathNamedInArgv(pass.processes, filepath.Join("export-vendor", name)) {
+			row.Kept++
+			continue
+		}
+		removeLivenessEntry(ctx, row, pass, path, size)
+	}
+}
+
+func isExportVendorTreeName(name string) bool {
+	if len(name) != 40 && len(name) != 64 {
+		return false
+	}
+	for i := range len(name) {
+		c := name[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // isCommitArtifactName answers whether name is a prepared commit script,

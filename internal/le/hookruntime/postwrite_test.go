@@ -680,3 +680,44 @@ func TestPostLintShowsUpToFifteenIssues(t *testing.T) {
 		t.Errorf("verdict did not report remaining count:\n%s", verdict.message)
 	}
 }
+
+// VALIDATES: acquirePostLintSlot admits up to postLintMaxConcurrent concurrent
+// holders through a symlinked tmp/ directory, refuses an additional holder once
+// wait expires, and admits it as soon as a slot is released.
+// PREVENTS: unbounded concurrent post-edit golangci-lint runs piling onto the
+// host outside job admission.
+func TestAcquirePostLintSlotCapsConcurrencyThroughSymlinkedTmp(t *testing.T) {
+	root := t.TempDir()
+	externalTmp := t.TempDir()
+	if err := os.Symlink(externalTmp, filepath.Join(root, "tmp")); err != nil {
+		t.Fatal(err)
+	}
+
+	releases := make([]func(), 0, postLintMaxConcurrent)
+	for i := range postLintMaxConcurrent {
+		release, err := acquirePostLintSlot(root, 100*time.Millisecond)
+		if err != nil {
+			t.Fatalf("acquire slot %d: %v", i, err)
+		}
+		releases = append(releases, release)
+	}
+	t.Cleanup(func() {
+		for _, r := range releases {
+			r()
+		}
+	})
+
+	if _, err := acquirePostLintSlot(root, 120*time.Millisecond); err == nil {
+		t.Fatal("third concurrent acquirePostLintSlot succeeded while all slots were held")
+	}
+
+	// Releasing one slot must immediately allow the next caller through.
+	releases[0]()
+	releases = releases[1:]
+
+	next, err := acquirePostLintSlot(root, 200*time.Millisecond)
+	if err != nil {
+		t.Fatalf("acquirePostLintSlot after release: %v", err)
+	}
+	next()
+}

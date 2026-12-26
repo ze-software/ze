@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/le/derived"
@@ -182,6 +183,11 @@ func postFormatGo(ctx context) *verdict {
 	if refusal := postLintRelease(stdcontext.Background(), lintversion.Run, linter, module, pkg); refusal != nil {
 		return refusal
 	}
+	releaseSlot, slotErr := acquirePostLintSlot(ctx.root, postLintWaitBudget)
+	if slotErr != nil {
+		return lintNotRun(pkg, slotErr.Error(), "", "")
+	}
+	defer releaseSlot()
 	started := time.Now()
 	timeout, cancel := stdcontext.WithTimeout(stdcontext.Background(), postLintBudget)
 	output, runErr := postLintCommand(timeout, linter, module, relative).CombinedOutput()
@@ -189,6 +195,71 @@ func postFormatGo(ctx context) *verdict {
 	cancel()
 	job.RecordUnadmitted(ctx.root, "post-edit-lint", pkg, time.Since(started))
 	return postLintVerdict(pkg, filepath.ToSlash(relative), string(output), runErr, expired)
+}
+
+const (
+	// postLintMaxConcurrent bounds how many unadmitted post-edit golangci-lint
+	// processes run at the same time across all sessions sharing this checkout.
+	// Without a cap, concurrent edits stack unbounded parallel linters on top
+	// of admitted jobs and commit gates.
+	postLintMaxConcurrent = 2
+	// postLintWaitBudget bounds how long a post-edit lint waits for one of the
+	// concurrent slots before reporting lintNotRun instead of piling onto an
+	// overloaded host.
+	postLintWaitBudget = 15 * time.Second
+	// postLintSlotPoll is how often a waiting post-edit lint retries the
+	// non-blocking slot flocks.
+	postLintSlotPoll = 50 * time.Millisecond
+)
+
+// acquirePostLintSlot claims one of postLintMaxConcurrent advisory flock slots
+// under <root>/tmp/.ze-postlint-slot-<i>.lock (following a symlinked tmp/).
+// When <root>/tmp does not exist as a directory (minimal unit-test fixtures),
+// it returns a no-op release so fixture tests stay free of extra directories.
+func acquirePostLintSlot(root string, wait time.Duration) (func(), error) {
+	if root == "" {
+		return func() {}, nil
+	}
+	tmpDir := filepath.Join(root, "tmp")
+	info, err := os.Stat(tmpDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return func() {}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", tmpDir, err)
+	}
+	if !info.IsDir() {
+		return func() {}, nil
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		for slot := range postLintMaxConcurrent {
+			lockPath := filepath.Join(tmpDir, ".ze-postlint-slot-"+strconv.Itoa(slot)+".lock")
+			release, ok := tryPostLintSlot(lockPath)
+			if ok {
+				return release, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("%d other post-edit lints held all slots for %s", postLintMaxConcurrent, wait)
+		}
+		time.Sleep(postLintSlotPoll)
+	}
+}
+
+func tryPostLintSlot(lockPath string) (func(), bool) {
+	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // lock path is constructed under root/tmp
+	if err != nil {
+		return nil, false
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil { //nolint:gosec // file descriptor fits an int
+		_ = file.Close()
+		return nil, false
+	}
+	return func() {
+		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN) //nolint:gosec // file descriptor fits an int
+		_ = file.Close()
+	}, true
 }
 
 // postLintRelease answers nil when linter is the golangci-lint release the

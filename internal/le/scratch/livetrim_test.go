@@ -507,7 +507,7 @@ func TestTrimSkipsLivenessWithoutSessions(t *testing.T) {
 		now: now, scope: isolated, processes: noCLI, judge: judgeIn(t, root),
 		startedAt: func(int) time.Time { return time.Time{} }, remove: refusingRemove(t),
 	})
-	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore, commitArtifactsStore} {
+	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore, commitArtifactsStore, exportVendorStore} {
 		if got := rowNamed(t, rows, name).Skipped; got != isolated.Reason {
 			t.Errorf("%s row skipped = %q, want %q", name, got, isolated.Reason)
 		}
@@ -521,7 +521,7 @@ func TestTrimSkipsLivenessWithoutSessions(t *testing.T) {
 		now: now, scope: unknown, processes: noCLI, judge: judgeIn(t, root),
 		startedAt: func(int) time.Time { return time.Time{} }, remove: refusingRemove(t),
 	})
-	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore, commitArtifactsStore} {
+	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore, commitArtifactsStore, exportVendorStore} {
 		if got := rowNamed(t, errRows, name).Error; got != unknown.Reason {
 			t.Errorf("%s row error = %q, want %q", name, got, unknown.Reason)
 		}
@@ -538,7 +538,7 @@ func TestTrimSkipsLivenessWithoutSessions(t *testing.T) {
 	if got := rowNamed(t, report.Stores, checkoutCache); got.Skipped != "" || got.SizeBefore == 0 {
 		t.Errorf("checkout cache row = %+v, want it measured: the caches trim without host liveness", got)
 	}
-	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore, commitArtifactsStore} {
+	for _, name := range []string{launcherStore, sessionStore, testbinStore, buildsStore, agentFilesStore, commitArtifactsStore, exportVendorStore} {
 		if got := rowNamed(t, report.Stores, name).Skipped; got != isolated.Reason {
 			t.Errorf("trimStores %s row skipped = %q, want %q", name, got, isolated.Reason)
 		}

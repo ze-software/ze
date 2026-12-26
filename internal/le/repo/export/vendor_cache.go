@@ -58,7 +58,7 @@ func resolveVendorSymlink(ctx context.Context, repo, commit string) (string, boo
 			return src, true
 		}
 	}
-	if !dirExists(filepath.Join(repo, "cache")) {
+	if !cacheDirExists(repo) {
 		return "", false
 	}
 	cached, err := ensureCachedVendor(ctx, repo, commitTree)
@@ -196,14 +196,14 @@ func pruneVendorCache(cacheRoot, active string, keep int) {
 }
 
 // acquireExportLock serializes the unpack phase across concurrent commits when
-// <repo>/cache exists. Minimal repositories without a cache/ directory skip the
-// lock so no untracked directory is created inside a fixture working tree.
+// <repo>/cache resolves to an existing directory (including a symlinked cache/
+// directory). Minimal repositories without a cache/ directory skip the lock so
+// no untracked directory is created inside a fixture working tree.
 func acquireExportLock(ctx context.Context, repo string) (func(), error) {
-	cacheDir := filepath.Join(repo, "cache")
-	if !dirExists(cacheDir) {
+	if !cacheDirExists(repo) {
 		return func() {}, nil
 	}
-	return acquireFileLock(ctx, filepath.Join(cacheDir, exportLockFile))
+	return acquireFileLock(ctx, filepath.Join(repo, "cache", exportLockFile))
 }
 
 // acquireFileLock takes an exclusive advisory flock on path, polling while
@@ -237,8 +237,16 @@ func acquireFileLock(ctx context.Context, path string) (func(), error) {
 	}
 }
 
-// dirExists reports whether path exists as a directory (following symlinks is
-// avoided via Lstat so a dangling symlink is never treated as a cached tree).
+// cacheDirExists reports whether <repo>/cache resolves to an existing
+// directory, following a symlink (Ze's checkout symlinks cache -> per-user
+// cache directory).
+func cacheDirExists(repo string) bool {
+	info, err := os.Stat(filepath.Join(repo, "cache"))
+	return err == nil && info.IsDir()
+}
+
+// dirExists reports whether path exists as a real directory (Lstat avoids
+// trusting a dangling or unexpected symlink inside cache/export-vendor/).
 func dirExists(path string) bool {
 	info, err := os.Lstat(path)
 	return err == nil && info.IsDir()

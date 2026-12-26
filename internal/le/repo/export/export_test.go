@@ -579,3 +579,52 @@ func TestExportLockSerializesAndHonorsContext(t *testing.T) {
 	}
 	release2()
 }
+
+// VALIDATES: both ensureCachedVendor and acquireExportLock activate when
+// repo/cache is a symlink to an external directory, matching Ze's real
+// checkout layout (`cache -> ~/.cache/ze`).
+// PREVENTS: os.Lstat treating the symlinked cache/ as non-directory and
+// silently disabling the vendor cache and unpack lock on the real checkout.
+func TestExportCommitCachesVendorAndLocksThroughSymlinkedCache(t *testing.T) {
+	repo := t.TempDir()
+	externalCache := t.TempDir()
+	if err := os.Symlink(externalCache, filepath.Join(repo, "cache")); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-q")
+	writeFiles(t, repo, map[string]string{
+		".gitignore":         "cache\n",
+		"go.mod":             "module example.invalid/fixture\n",
+		"vendor/modules.txt": "# v1\n",
+	})
+	gitIn(t, repo, "add", "-A")
+	gitIn(t, repo, "commit", "-q", "-m", "v1")
+
+	// Dirty vendor/ so only the content-addressed cache can supply a symlink.
+	writeFiles(t, repo, map[string]string{"vendor/modules.txt": "# dirty\n"})
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	v1, err := objects.Resolve(ctx, repo, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	if err := Commit(ctx, repo, v1, dest); err != nil {
+		t.Fatalf("Commit through symlinked cache: %v", err)
+	}
+	v1Tree, ok := gitTreeObject(ctx, repo, v1+":vendor")
+	if !ok {
+		t.Fatal("missing v1 vendor tree")
+	}
+	target, err := os.Readlink(filepath.Join(dest, "vendor"))
+	if err != nil {
+		t.Fatalf("dest/vendor was not symlinked through symlinked cache: %v", err)
+	}
+	if !strings.HasSuffix(target, filepath.Join("cache", vendorCacheDir, v1Tree)) {
+		t.Fatalf("dest/vendor links to %q, want suffix %q", target, filepath.Join("cache", vendorCacheDir, v1Tree))
+	}
+	if _, err := os.Stat(filepath.Join(externalCache, exportLockFile)); err != nil {
+		t.Fatalf("export.lock was not created under symlinked cache target: %v", err)
+	}
+}
