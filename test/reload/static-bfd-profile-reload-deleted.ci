@@ -31,7 +31,9 @@ static {
 		route 192.0.2.0/24 {
 			next {
 				hop 10.0.0.1 {
-					bfd-profile fast
+					bfd {
+						profile fast
+					}
 				}
 			}
 		}
@@ -52,7 +54,9 @@ static {
 		route 192.0.2.0/24 {
 			next {
 				hop 10.0.0.1 {
-					bfd-profile fast
+					bfd {
+						profile fast
+					}
 				}
 			}
 		}
@@ -65,8 +69,8 @@ cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=30s
 # Stop once the refused reload has reported, never after a timer.
 await=stderr:contains=reload error:then=stop
 # The refusal names the leaf that still references the deleted profile: the
-# bfd-profile reference is a YANG reference (bfd profile, declared once), so
+# bfd profile leaf is a YANG reference (bfd-profile source, declared once), so
 # the reload is refused at validation, before any plugin is asked.
-expect=stderr:contains=static/table[default]/route[192.0.2.0/24]/next/hop[10.0.0.1]/bfd-profile
-expect=stderr:contains=no bfd-profile "fast" is configured
+expect=stderr:contains=static/table[default]/route[192.0.2.0/24]/next/hop[10.0.0.1]/bfd/profile
+expect=stderr:contains=no profile "fast" is configured
 reject=stderr:contains=sighup reload complete

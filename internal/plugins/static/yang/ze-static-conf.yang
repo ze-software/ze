@@ -11,11 +11,15 @@ module ze-static-conf {
         "Static route configuration for Ze.
          Routes are programmed directly to the kernel (rtnetlink) or VPP
          dataplane. Multiple next-hops produce ECMP with optional
-         per-next-hop weights. BFD profiles enable fast failover.
+         per-next-hop weights. BFD enables fast failover when linked.
          Main-table routes live under static { table default { ... } }
          (table 0, kernel RT_TABLE_MAIN 254). Named-table static routes
          live inside routing { table <name> { static { ... } } }, and those of a
          network instance inside network { instance <name> { static { ... } } }.";
+
+    revision 2026-12-27 {
+        description "Move next-hop BFD configuration out of ze-static-conf into BFD-owned ze-bfd-static-conf.";
+    }
 
     revision 2026-12-24 {
         description "Augment /network/instance with a static container.";
@@ -138,8 +142,8 @@ module ze-static-conf {
                             description
                                 "The gateway address is the key, so one route holds one entry for
                                 each gateway. Ze shares the traffic between the entries in proportion
-                                to their weights. An entry can name its own BFD profile, and a next
-                                hop whose BFD session goes down leaves the group.";
+                                to their weights. When BFD monitors a next hop and its session goes
+                                down, that next hop leaves the group.";
                             ze:help "Forward via gateway. Multiple entries produce
                                      ECMP with traffic distributed by weight.";
 
@@ -166,20 +170,6 @@ module ze-static-conf {
                             }
 
                             uses next-hop-weight;
-
-                            leaf bfd-profile {
-                                type string;
-                                ze:reference "bfd-profile";
-                                description "BFD profile name (from bfd/profile list). When the BFD session to this next-hop goes down, Ze
-                                    removes the next-hop from the ECMP group. Ze then reprograms the route with the remaining active
-                                    next-hops. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines,
-                                    naming the profiles that exist; the editor completes those names. The leaf names a list of
-                                    another module that a build without BFD leaves out, so it is a ze:reference, not a leafref.
-                                    The session is single-hop, so a commit is also refused when the profile sets passive
-                                    (RFC 5881 Section 3). The session runs in the default network instance only, so Ze
-                                    refuses the leaf on a route of a named one.";
-                                ze:help "BFD profile name for this next-hop, from the bfd/profile list.";
-                            }
                         }
 
                         list interface {
@@ -193,8 +183,8 @@ module ze-static-conf {
                                 type string;
                                 description "The name is the list key, so it names the entry. This form
                                     serves a point-to-point link, where the packet needs no gateway
-                                    address. A BFD profile is refused here, because a BFD session
-                                    needs a peer address.";
+                                    address. BFD is refused here, because a BFD session needs a
+                                    peer address.";
                                 ze:help "Outgoing interface name.";
                             }
 

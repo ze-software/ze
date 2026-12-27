@@ -9,6 +9,7 @@ module ze-ospf-conf {
     description
         "Native OSPFv2 link-state IGP configuration (RFC 2328, RFC 9129 shape).
          Presence of the ospf container enables the component.";
+    revision 2026-12-27 { description "Move per-interface bfd and ldp-sync containers out of ze-ospf-conf into BFD-owned ze-bfd-ospf-conf and LDP-owned ze-ldp-ospf-conf."; }
     revision 2026-12-25 { description "Factor grouping ospf-config and augment /network/instance with a per-instance ospf container (spec-vrf-4f)."; }
     revision 2026-12-18 { description "strict-lsa-checking: only a changed topology LSA ends helper mode (RFC 3623 section 3.2)."; }
     revision 2026-07-02 { description "Add per-interface instance-id leaf-list for OSPFv2 Multi-Instance (RFC 6549, spec-ospf-ext-12)."; }
@@ -33,10 +34,6 @@ module ze-ospf-conf {
 
     typedef link-interval {
         type uint16 { range "1..65535"; }
-    }
-
-    typedef bfd-interval {
-        type uint32 { range "1..10000"; }
     }
 
     grouping ospf-hello-timers {
@@ -196,78 +193,6 @@ advertising the link.";
         }
     }
 
-    grouping ospf-interface-ldp-sync {
-        container ldp-sync {
-            description "RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds
-a point-to-point link at maximum cost, and withholds the transit link of a broadcast link
-that is not a cut edge, until LDP is synchronized. Transit traffic is then not
-black-holed before the label bindings exist.";
-            ze:help "LDP-IGP synchronization of this interface.";
-            leaf enabled {
-                type boolean;
-                default false;
-                description "RFC 5443 section 1 states that a blackhole exists when one
-link on the shortest path carries no LDP session. A false value leaves the cost of the
-link unchanged while LDP converges. Traffic can then be lost on a link whose label
-bindings do not exist yet.";
-                ze:help "Enable LDP-IGP synchronization on this interface.";
-            }
-            leaf holddown {
-                type uint16 { range "0..65535"; }
-                default 0;
-                units seconds;
-                description "The wait starts when the LDP session is established.
-RFC 5443 section 2 estimates that every label binding is exchanged by then, and it defines
-no universal default. The value 0 restores the cost as soon as the session is up, which is
-permitted and not advised.";
-                ze:help "Seconds Ze waits before it declares the link synchronized.";
-            }
-        }
-    }
-
-    grouping ospf-interface-bfd {
-        container bfd {
-            description "RFC 5880 and RFC 5881 define single-hop BFD. When this
-container enables it, a Full adjacency opens a single-hop BFD session. OSPFv3 uses the
-link-local addresses on the link. BFD can detect a failure before the router-dead
-interval expires.";
-            ze:help "Single-hop BFD failure detection for this OSPF interface.";
-            leaf enabled {
-                type boolean;
-                default false;
-                description "A BFD session that goes Down or AdminDown declares the OSPF
-neighbor down at once. Without BFD, Ze waits for the router-dead interval, which is 40
-seconds by default.";
-                ze:help "Enable single-hop BFD failure detection on this interface.";
-            }
-            leaf min-tx {
-                type bfd-interval;
-                default 50;
-                units milliseconds;
-                description "RFC 5880 section 6.8.4 takes the agreed transmit interval
-as the greater of this value and the Required Min RX Interval of the far system.";
-                ze:help "Desired minimum BFD transmit interval (RFC 5880 Desired Min TX Interval).";
-            }
-            leaf min-rx {
-                type bfd-interval;
-                default 50;
-                units milliseconds;
-                description "The far system sends no faster than this value. RFC 5880
-section 6.8.4 takes the agreed interval as the greater of this value and the Desired Min
-TX Interval of the far system.";
-                ze:help "Required minimum BFD receive interval (RFC 5880 Required Min RX Interval).";
-            }
-            leaf multiplier {
-                type uint8 { range "1..255"; }
-                default 3;
-                description "RFC 5880 section 6.8.4 states that Detect Mult is the
-number of packets that have to be missed in a row to declare the session down. The
-detection time is this value multiplied by the agreed transmit interval.";
-                ze:help "BFD detection multiplier (RFC 5880 Detect Mult).";
-            }
-        }
-    }
-
     grouping sr-label-block {
         leaf lower-bound {
             type zt:unreserved-mpls-label;
@@ -364,7 +289,6 @@ it from the first Hello of the neighbor when this leaf is absent.";
                     uses nbma-priority;
                 }
                 uses ospf-interface-passive;
-                uses ospf-interface-ldp-sync;
                 container ipsec {
                     description "RFC 4552 defines manual IPsec, with AH or with ESP, for an
 OSPFv3 interface. When the interface comes up, Ze installs a transport-mode kernel
@@ -456,7 +380,6 @@ takes 32 hex characters, and aes256 takes 64.";
                         ze:help "ESP encryption key, written in hex characters.";
                     }
                 }
-                uses ospf-interface-bfd;
             }
         }
         uses ospf-segment-routing;
@@ -1122,7 +1045,6 @@ and gets no usable key. A commit, a reload and a start all refuse such a configu
                     }
                     uses zt:interface-key-chain;
                 }
-                uses ospf-interface-ldp-sync;
                 container traffic-engineering {
                     description "RFC 3630 and RFC 5392 define the attributes. Ze advertises
 them in a Type 10 opaque TE LSA, and in a Type 10 or a Type 11 LSA for an inter-as link.
@@ -1204,7 +1126,6 @@ AS.";
                         }
                     }
                 }
-                uses ospf-interface-bfd;
             }
         }
 

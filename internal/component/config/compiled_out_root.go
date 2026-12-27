@@ -15,18 +15,19 @@ import (
 // KeywordHint answers the text a parse error carries after an unknown keyword
 // written under parent (nil at the top level). An explicitly retired keyword
 // names its replacement. Otherwise, a keyword that a gated plugin's
-// config root holds is unknown only because this build was compiled without
-// that plugin, so the hint says so and names the build tags that carry it
-// (registry.GatedConfigRootRequirements, from the generated table every build
-// compiles). That holds at the top level (`bgp`, `mrt`) and below it, where a
-// gated plugin owns a nested root (`fib vpp`, `environment bmp`). Any other
-// name is a keyword no build of ze knows, and gets UnknownKeywordHint: a
-// retired keyword's replacement, the closest valid keyword, or the keywords
-// valid there.
+// config root holds (registry.GatedConfigRootRequirements) or that a gated
+// YANG module adds to another module's tree via augment
+// (registry.GatedAddedNodeRequirements) is unknown only because this build was
+// compiled without that feature, so the hint says so and names the missing
+// build tags from the generated table every build compiles. That holds at the
+// top level (`bgp`, `mrt`), at nested roots (`fib vpp`, `environment bmp`),
+// and at added nodes inside list entries (`bgp peer <p> connection bfd`). Any
+// other name is a keyword no build of ze knows, and gets UnknownKeywordHint:
+// the closest valid keyword, or the keywords valid there.
 //
-// parent holds the keywords from the top level down, list keys left out, the
-// form the table's roots take; a path that crosses a list matches no root, so
-// a typo inside a list entry is never answered as a compiled-out plugin. block
+// parent holds the schema keywords from the top level down, list keys left
+// out, matching both the config-root and added-node tables; an unlisted name
+// (such as a typo inside a list entry) never matches and names no tag. block
 // is the schema node at that place, nil where no key is valid.
 func KeywordHint(parent []string, name string, block ChildProvider) string {
 	if hint := RetiredKeywordHint(name); hint != "" {
@@ -38,7 +39,11 @@ func KeywordHint(parent []string, name string, block ChildProvider) string {
 		path.WriteByte('/')
 	}
 	path.WriteString(name)
-	requirements, gated := registry.GatedConfigRootRequirements(path.String())
+	pathStr := path.String()
+	requirements, gated := registry.GatedConfigRootRequirements(pathStr)
+	if !gated {
+		requirements, gated = registry.GatedAddedNodeRequirements(pathStr)
+	}
 	if !gated {
 		return UnknownKeywordHint(name, block)
 	}

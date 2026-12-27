@@ -67,6 +67,10 @@ ze_isis    internal/plugins/isis/cli
 ze_isis    internal/plugins/isis/spf
 ze_isis    internal/plugins/isis/transport
 ze_ldp     internal/plugins/ldp
+# LDP client schema for OSPF: nested under internal/plugins/ldp (ze_ldp) and
+# listed under ze_ospf so ./le plugin imports update emits a compound
+# `ze_ldp && ze_ospf` group file.
+ze_ospf    internal/plugins/ldp/client/ospf
 ze_ospf    internal/plugins/ospf
 ze_ospf    internal/plugins/ospf/cli
 ze_ospf    internal/plugins/ospf/spf
@@ -204,6 +208,17 @@ ze_exabgp  requires ze_bgp
 # config/yang/cli/tree_bfd.go (//go:build ze_bfd).
 ze_bfd     internal/component/bfd
 ze_bfd     internal/component/bfd/cmd
+# BFD client schema for BGP: nested under internal/component/bfd (ze_bfd) and
+# listed under ze_bgp so ./le plugin imports update emits a compound
+# `ze_bfd && ze_bgp` group file.
+ze_bgp     internal/component/bfd/client/bgp
+# BFD client schema for OSPF: nested under internal/component/bfd (ze_bfd) and
+# listed under ze_ospf so ./le plugin imports update emits a compound
+# `ze_bfd && ze_ospf` group file.
+ze_ospf    internal/component/bfd/client/ospf
+# BFD client schema for static routes: static is always linked, so this package
+# needs only ze_bfd (emitted into all_ze_bfd.go).
+ze_bfd     internal/component/bfd/client/static
 
 # ze_vpp -- the VPP dataplane: the shared GoVPP connector component and every
 # per-plugin VPP backend (fib, firewall, iface, traffic, static, pppoe-vpp and

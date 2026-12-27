@@ -21,6 +21,11 @@ Both the top-level `bfd { enabled true; }` container and the per-interface `bfd`
 ```ze
 bfd {
     enabled true;
+    profile ospf-fast {
+        desired-min-tx 300000;
+        required-min-rx 300000;
+        detect-multiplier 3;
+    }
 }
 
 ospf {
@@ -38,10 +43,7 @@ ospf {
             dead-interval 40;
             cost 10;
             bfd {
-                enabled true;
-                min-tx 300;
-                min-rx 300;
-                multiplier 3;
+                profile ospf-fast;
             }
         }
         interface lo {
@@ -52,8 +54,8 @@ ospf {
 }
 ```
 
-Note the unit difference: inline `ospf ... bfd { min-tx; min-rx; }` timers are in **milliseconds**, while named profiles under `bfd { profile <name> { desired-min-tx; required-min-rx; } }` are in **microseconds**.
-<!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- min-tx and min-rx -->
+OSPF interfaces use the same `bfd { profile <name>; }` block as BGP peers and static routes, referencing a profile under top-level `bfd { profile ... }` whose `desired-min-tx` and `required-min-rx` intervals are in **microseconds**.
+<!-- source: internal/component/bfd/client/ospf/yang/ze-bfd-ospf-conf.yang -- grouping ospf-bfd-config -->
 <!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- desired-min-tx and required-min-rx -->
 
 On Linux with the kernel data plane, the same `ospf {}` block (including single-hop BFD) can also run inside a named network instance (`network { instance <name> { ospf { ... } } }`), isolating adjacencies, link-state databases, BFD sessions, and routing tables per instance.

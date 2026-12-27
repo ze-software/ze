@@ -32,7 +32,9 @@ network {
 			route 0.0.0.0/0 {
 				next {
 					hop 192.0.2.254 {
-						bfd-profile fast;
+						bfd {
+							profile fast;
+						}
 					}
 				}
 			}
@@ -57,7 +59,9 @@ static {
 		route 0.0.0.0/0 {
 			next {
 				hop 192.0.2.254 {
-					bfd-profile fast;
+					bfd {
+						profile fast;
+					}
 				}
 			}
 		}
@@ -70,7 +74,9 @@ routing {
 			route 0.0.0.0/0 {
 				next {
 					hop 192.0.2.254 {
-						bfd-profile fast;
+						bfd {
+							profile fast;
+						}
 					}
 				}
 			}
@@ -81,8 +87,8 @@ EOF_DEFAULT
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=instance
 expect=exit:code=1
-expect=stdout:contains=network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd-profile: a BFD session of a static route runs in the default instance only
-expect=stdout:contains=fix: delete network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd-profile
+expect=stdout:contains=network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd: a BFD session of a static route runs in the default instance only
+expect=stdout:contains=fix: delete network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=default
 expect=exit:code=0

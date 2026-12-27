@@ -22,4 +22,5 @@ Implements the Label Distribution Protocol (RFC 5036) in downstream unsolicited 
 ## Packages here
 
 - `.` -- LDP plugin registration, wire codec, UDP discovery manager, TCP session FSM, LIB, local label allocation, MPLS FIB event emission, doctor checks, and `show ldp` handlers.
+- `client/ospf/yang` -- Embedded compiled YANG configuration schema (`ze-ldp-ospf-conf.yang`) augmenting OSPF interface `ldp-sync` settings under `ze_ldp && ze_ospf`.
 - `yang` -- Embedded compiled YANG command (`ze-ldp-cmd.yang`) and configuration (`ze-ldp-conf.yang`) schemas for LDP.

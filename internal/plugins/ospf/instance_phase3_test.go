@@ -536,7 +536,7 @@ func TestOSPFFollowsAddressesOfItsInstance(t *testing.T) {
 // across VRFs even for identical neighbor IP addresses.
 func TestOSPFClientBFDSessionFollowsInstance(t *testing.T) {
 	t.Run("request builders tag VRF for OSPFv2 and OSPFv3", func(t *testing.T) {
-		bfdCfg := bfdInterfaceConfig{Enabled: true, MinTxUs: 300_000, MinRxUs: 300_000, Multiplier: 3}
+		bfdCfg := bfdInterfaceConfig{Enabled: true, Profile: "fast"}
 		peerV4 := netip.MustParseAddr("192.0.2.2")
 		peerV6 := netip.MustParseAddr(phase3LinkLocal2)
 
@@ -587,7 +587,7 @@ func TestOSPFClientBFDSessionFollowsInstance(t *testing.T) {
 		bfdapi.SetService(svc)
 		t.Cleanup(func() { bfdapi.SetService(nil) })
 
-		bfdCfg := bfdInterfaceConfig{Enabled: true, MinTxUs: 100_000, MinRxUs: 100_000, Multiplier: 3}
+		bfdCfg := bfdInterfaceConfig{Enabled: true, Profile: "fast"}
 		peerRID := ospftypes.RouterID{10, 0, 0, 2}
 		peerV4 := netip.MustParseAddr("192.0.2.2")
 		peerV6 := netip.MustParseAddr(phase3LinkLocal2)

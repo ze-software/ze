@@ -26,7 +26,9 @@ static {
 		route 192.0.2.0/24 {
 			next {
 				hop 10.0.0.1 {
-					bfd-profile missing
+					bfd {
+						profile missing
+					}
 				}
 			}
 		}
@@ -36,5 +38,5 @@ EOF_CONF
 
 cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=30s
 expect=exit:code=1
-expect=stderr:contains=static: static/table[default]/route[192.0.2.0/24]/next/hop[10.0.0.1]/bfd-profile: no bfd-profile "missing" is configured: name one of "fast"
+expect=stderr:contains=static: static/table[default]/route[192.0.2.0/24]/next/hop[10.0.0.1]/bfd/profile: no profile "missing" is configured: name one of "fast"
 reject=stderr:contains=static routes loaded

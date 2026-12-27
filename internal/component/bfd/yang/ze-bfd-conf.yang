@@ -15,6 +15,10 @@ module ze-bfd-conf {
          OSPF, static routes) are created at runtime via the plugin
          Service interface and do not appear here.";
 
+    revision 2026-12-27 {
+        description "Add reusable grouping bfd-client-leaves for BFD protocol client augments.";
+    }
+
     revision 2026-12-25 {
         description "The type of network-instance comes from ze-types.";
     }
@@ -87,6 +91,29 @@ module ze-bfd-conf {
                 name has to be an entry of network { instance <name> { ... } }, and the session
                 then reaches its peer through the interfaces of that instance.";
             ze:help "Network instance of this BFD session.";
+        }
+    }
+
+    grouping bfd-client-leaves {
+        description "Common BFD client switch and profile reference shared by protocol client augments.";
+
+        leaf enabled {
+            type boolean;
+            default true;
+            description "Set the leaf false to keep the config in place and suspend the BFD client. This is useful during
+                maintenance.";
+            ze:help "Master switch for this BFD client session.";
+        }
+
+        leaf profile {
+            type string;
+            ze:reference "bfd-profile";
+            description "The referenced profile supplies the session's detect-multiplier, desired-min-tx,
+                required-min-rx, passive role, authentication and echo interval, and replaces the plugin defaults.
+                Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile defines, naming the
+                profiles that exist; the editor completes those names. Without this leaf the session takes the
+                BFD plugin defaults.";
+            ze:help "Name of a profile defined under the top-level bfd { profile ... } block.";
         }
     }
 

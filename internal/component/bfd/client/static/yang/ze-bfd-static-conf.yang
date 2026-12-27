@@ -1,0 +1,66 @@
+module ze-bfd-static-conf {
+    namespace "urn:ze:bfd:static:conf";
+    prefix bfdstatic;
+
+    import ze-bfd-conf { prefix bfd; }
+    import ze-extensions { prefix ze; }
+    import ze-network-instance-conf { prefix network-instance; }
+    import ze-routing-table-conf { prefix rt; }
+    import ze-static-conf { prefix static; }
+
+    description
+        "BFD liveness settings for static route gateway next hops.
+         Owned by the BFD component and linked whenever ze_bfd is enabled.";
+
+    revision 2026-12-27 {
+        description "Move static next-hop BFD configuration from ze-static-conf into this BFD-owned augment module using bfd:bfd-client-leaves.";
+    }
+
+    grouping static-bfd-config {
+        description "BFD liveness settings attached to a static route gateway next hop.";
+
+        container bfd {
+            presence "Enable single-hop BFD failure detection for this static next hop";
+            description "When this container is present and enabled, Ze opens a single-hop BFD
+                session to this gateway next hop. When the BFD session goes down, Ze removes the
+                next hop from the ECMP group and reprograms the route with the remaining active
+                next hops. The BFD plugin must be loaded through a top-level bfd { ... } block.
+                A config that opts a next hop in while that block is absent or sets enabled false
+                is refused, naming the route and next hop. The session runs in the default
+                network instance only, so Ze refuses an enabled bfd container on a route of a
+                named network instance.";
+            ze:help "Single-hop BFD failure detection for this static next hop (RFC 5880, RFC 5881).";
+
+            uses bfd:bfd-client-leaves {
+                refine enabled {
+                    ze:help "Master switch for the BFD session of this static next hop.";
+                }
+
+                refine profile {
+                    description "The referenced profile supplies the session's detect-multiplier,
+                        desired-min-tx, required-min-rx, authentication and echo interval, and
+                        replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP
+                        reload refuse a name no bfd profile defines, naming the profiles that exist;
+                        the editor completes those names. The session is single-hop, so a commit is
+                        also refused when the profile sets passive (RFC 5881 Section 3). Without
+                        this leaf the session takes the BFD plugin defaults.";
+                }
+            }
+        }
+    }
+
+    // Top-level static { table default { route ... } }
+    augment "/static:static/static:table/static:route/static:action/static:forward/static:next/static:hop" {
+        uses static-bfd-config;
+    }
+
+    // Named routing table: routing { table <name> { static { route ... } } }
+    augment "/rt:routing/rt:table/static:static/static:route/static:action/static:forward/static:next/static:hop" {
+        uses static-bfd-config;
+    }
+
+    // Network instance: network { instance <name> { static { route ... } } }
+    augment "/network-instance:network/network-instance:instance/static:static/static:route/static:action/static:forward/static:next/static:hop" {
+        uses static-bfd-config;
+    }
+}

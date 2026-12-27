@@ -216,18 +216,20 @@ func TestStaticInstanceRouteUsesItsLocRIB(t *testing.T) {
 	})
 }
 
-// VALIDATES: spec-vrf-4a AC-101 -- a bfd-profile on a next hop of an instance is refused,
-// with the path of the leaf and the command that deletes it, also when the bfd block
-// defines the profile. The same leaf in the main table and in a routing table is accepted.
+// VALIDATES: spec-vrf-4a AC-101 -- an enabled bfd container on a next hop of an instance
+// is refused, with the path of the container and the command that deletes it, also when the
+// bfd block defines the profile (or when bare `bfd {}` is used). The same container in the
+// main table and in a routing table is accepted.
 // PREVENTS: a session in the default instance that takes a route of red away, or keeps it.
 //
-// MUTATION: drop the call of refuseInstanceBFD, and the profile is accepted. Read only the
+// MUTATION: drop the call of refuseInstanceBFD, and the container is accepted. Read only the
 // first hop there, and "second hop" is accepted.
 func TestStaticInstanceBFDProfileRefused(t *testing.T) {
-	const monitored = `{"bfd-profile":"fast"}`
+	const monitored = `{"bfd":{"profile":"fast"}}`
 	bfd := sdk.ConfigSection{Root: "bfd", Data: `{"bfd":{"profile":{"fast":{"detect-multiplier":"5"}}}}`}
 	for _, tc := range []struct{ name, hops string }{
 		{"one hop", `"192.0.2.254":` + monitored},
+		{"bare bfd container", `"192.0.2.254":{"bfd":{}}`},
 		{"second hop", `"192.0.2.253":{},"192.0.2.254":` + monitored},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -236,9 +238,9 @@ func TestStaticInstanceBFDProfileRefused(t *testing.T) {
 			})
 			refusal, isRefusal := errors.AsType[*opererr.Error](err)
 			require.True(t, isRefusal, "got %v", err)
-			const leaf = "network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd-profile"
-			require.Equal(t, leaf+": a BFD session of a static route runs in the default instance only", refusal.Problem())
-			require.Equal(t, "delete "+leaf, refusal.Fix())
+			const node = "network instance red static route 0.0.0.0/0 next hop 192.0.2.254 bfd"
+			require.Equal(t, node+": a BFD session of a static route runs in the default instance only", refusal.Problem())
+			require.Equal(t, "delete "+node, refusal.Fix())
 		})
 	}
 

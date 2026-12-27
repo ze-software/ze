@@ -8,7 +8,7 @@
 #                 local address (api.SessionRequest.Canonical). On one link it
 #                 would take that link's address and be pinned from the start.
 # Initial config: the `bfd` root with profile fast and a static route whose
-#                 next-hop 198.18.91.9 names bfd-profile fast: client A, no
+#                 next-hop 198.18.91.9 names `bfd { profile fast }`: client A, no
 #                 local address, opens session S at boot.
 # Live change:    the staged fixture (reload/live-stages, run inside the daemon)
 #                 reloads config2.conf (a pinned single-hop-session to
@@ -79,7 +79,9 @@ static {
 		route 192.0.2.0/24 {
 			next {
 				hop 198.18.91.9 {
-					bfd-profile fast
+					bfd {
+						profile fast
+					}
 				}
 			}
 		}
@@ -148,7 +150,9 @@ static {
 		route 192.0.2.0/24 {
 			next {
 				hop 198.18.91.9 {
-					bfd-profile fast
+					bfd {
+						profile fast
+					}
 				}
 			}
 		}
@@ -212,7 +216,9 @@ static {
 		route 192.0.2.0/24 {
 			next {
 				hop 198.18.91.9 {
-					bfd-profile fast
+					bfd {
+						profile fast
+					}
 				}
 			}
 		}
@@ -281,7 +287,9 @@ static {
 		route 192.0.2.0/24 {
 			next {
 				hop 198.18.91.9 {
-					bfd-profile fast
+					bfd {
+						profile fast
+					}
 				}
 			}
 		}

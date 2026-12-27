@@ -134,12 +134,13 @@ func (p *Parser) ParseAt(input string, contextPath []string) (*Tree, error) {
 	p.stmtTree = nil
 	p.statements = nil
 	context := slices.Clip(slices.Clone(contextPath))
-	p.path = slices.Clone(context)
+	schemaPath, _ := p.schema.schemaKeywords(context)
+	p.path = slices.Clone(schemaPath)
 	p.fullPath = slices.Clone(context)
 	block, _ := p.schema.LookupTokenPath(context).(ChildProvider) // nil: a leaf holds no keys
 	// A fragment never skips, even when its schema comes from the first pass.
 	tree, err := p.refuseUnterminated(p.parseBody("unknown keyword", func(name string) string {
-		return KeywordHint(context, name, block)
+		return KeywordHint(schemaPath, name, block)
 	}, func(name string) Node {
 		return p.schema.LookupTokenPath(append(context, name))
 	}, false))

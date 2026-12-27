@@ -1,14 +1,20 @@
-# Test: OSPFv2 per-interface BFD config validation (spec-ospf-ext-10 AC-1, AC-14).
+# Test: OSPFv2/OSPFv3 per-interface BFD config validation (spec-ospf-ext-10 AC-1, AC-14; unified BFD client grammar).
 #
-# VALIDATES: the `bfd { enabled; min-tx; min-rx; multiplier }` container on an OSPF
-# interface reaches the YANG schema and the in-process verifier: a valid block validates,
-# and 0 / out-of-range timers and multipliers are rejected before runtime.
-# PREVENTS: the OSPF interface `bfd` container going unwired, or an unusable session from
-# a 0 timer/multiplier reaching the engine.
+# VALIDATES: the `bfd { enabled; profile; }` container on an OSPF interface reaches
+# the YANG schema and the in-process verifier: a valid block referencing a defined
+# profile validates, and undefined or passive profiles are rejected before runtime.
+# PREVENTS: the OSPF interface `bfd` container going unwired, or an unusable profile
+# reaching the engine.
 
 # --- Valid BFD block validates. ----------------------------------------------
 stdin=ospf-bfd-valid:terminator=EOF_VALID
-bfd { }
+bfd {
+	profile fast {
+		detect-multiplier 3
+		desired-min-tx 50000
+		required-min-rx 50000
+	}
+}
 ospf {
 	router-id 10.0.0.1
 	areas {
@@ -21,10 +27,7 @@ ospf {
 			area 0.0.0.0
 			network-type point-to-point
 			bfd {
-				enabled true
-				min-tx 50
-				min-rx 50
-				multiplier 3
+				profile fast
 			}
 		}
 	}
@@ -35,9 +38,13 @@ cmd=foreground:seq=1:exec=ze config validate -:stdin=ospf-bfd-valid:exit=0
 expect=exit:code=0
 expect=stdout:contains=configuration valid
 
-# --- multiplier 0 is rejected (YANG range 1..255). ---------------------------
-stdin=ospf-bfd-mult-zero:terminator=EOF_MULT
-bfd { }
+# --- Undefined BFD profile is rejected. --------------------------------------
+stdin=ospf-bfd-undef-profile:terminator=EOF_UNDEF
+bfd {
+	profile fast {
+		detect-multiplier 3
+	}
+}
 ospf {
 	router-id 10.0.0.1
 	areas {
@@ -47,21 +54,24 @@ ospf {
 		interface eth0 {
 			area 0.0.0.0
 			bfd {
-				enabled true
-				multiplier 0
+				profile missing
 			}
 		}
 	}
 }
-EOF_MULT
+EOF_UNDEF
 
-cmd=foreground:seq=2:exec=ze config validate -:stdin=ospf-bfd-mult-zero:exit=1
+cmd=foreground:seq=2:exec=ze config validate -:stdin=ospf-bfd-undef-profile:exit=1
 expect=exit:code=1
-expect=stdout:contains=multiplier
+expect=stdout:contains=no profile "missing" is configured
 
-# --- min-tx 0 is rejected (YANG range 1..10000). -----------------------------
-stdin=ospf-bfd-mintx-zero:terminator=EOF_MINTX
-bfd { }
+# --- Passive BFD profile is rejected (RFC 5881 Section 3, single-hop). -------
+stdin=ospf-bfd-passive-profile:terminator=EOF_PASSIVE
+bfd {
+	profile passive-only {
+		passive true
+	}
+}
 ospf {
 	router-id 10.0.0.1
 	areas {
@@ -71,21 +81,26 @@ ospf {
 		interface eth0 {
 			area 0.0.0.0
 			bfd {
-				enabled true
-				min-tx 0
+				profile passive-only
 			}
 		}
 	}
 }
-EOF_MINTX
+EOF_PASSIVE
 
-cmd=foreground:seq=3:exec=ze config validate -:stdin=ospf-bfd-mintx-zero:exit=1
+cmd=foreground:seq=3:exec=ze config validate -:stdin=ospf-bfd-passive-profile:exit=1
 expect=exit:code=1
-expect=stdout:contains=min-tx
+expect=stdout:contains=sets passive
 
 # --- The SAME bfd block parses under address-family ipv6 (one parseInterface path). ---
 stdin=ospf-bfd-v6-valid:terminator=EOF_V6
-bfd { }
+bfd {
+	profile fast {
+		detect-multiplier 3
+		desired-min-tx 50000
+		required-min-rx 50000
+	}
+}
 ospf {
 	router-id 10.0.0.1
 	areas {
@@ -104,10 +119,7 @@ ospf {
 			interface eth0 {
 				area 0.0.0.0
 				bfd {
-					enabled true
-					min-tx 50
-					min-rx 50
-					multiplier 3
+					profile fast
 				}
 			}
 		}
@@ -119,9 +131,13 @@ cmd=foreground:seq=4:exec=ze config validate -:stdin=ospf-bfd-v6-valid:exit=0
 expect=exit:code=0
 expect=stdout:contains=configuration valid
 
-# --- multiplier 0 is rejected under address-family ipv6 too. -----------------
-stdin=ospf-bfd-v6-mult-zero:terminator=EOF_V6MULT
-bfd { }
+# --- Undefined BFD profile is rejected under address-family ipv6 too. --------
+stdin=ospf-bfd-v6-undef-profile:terminator=EOF_V6UNDEF
+bfd {
+	profile fast {
+		detect-multiplier 3
+	}
+}
 ospf {
 	router-id 10.0.0.1
 	areas {
@@ -140,15 +156,14 @@ ospf {
 			interface eth0 {
 				area 0.0.0.0
 				bfd {
-					enabled true
-					multiplier 0
+					profile missing
 				}
 			}
 		}
 	}
 }
-EOF_V6MULT
+EOF_V6UNDEF
 
-cmd=foreground:seq=5:exec=ze config validate -:stdin=ospf-bfd-v6-mult-zero:exit=1
+cmd=foreground:seq=5:exec=ze config validate -:stdin=ospf-bfd-v6-undef-profile:exit=1
 expect=exit:code=1
-expect=stdout:contains=multiplier
+expect=stdout:contains=no profile "missing" is configured

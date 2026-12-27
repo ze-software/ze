@@ -45,7 +45,7 @@ func bfdTestEngineV6(t *testing.T, bfd bfdInterfaceConfig, svc api.Service) (*en
 func TestBFDRequestForNeighborV6(t *testing.T) {
 	peerLL := netip.MustParseAddr(bfdTestPeerLL)   // link-local with zone
 	ifaceLL := netip.MustParseAddr("fe80::1%eth0") // interface link-local
-	cfg := bfdInterfaceConfig{Enabled: true, MinTxUs: 50000, MinRxUs: 50000, Multiplier: 3}
+	cfg := bfdInterfaceConfig{Enabled: true, Profile: "fast"}
 	req := bfdRequestForNeighborV6(peerLL, ifaceLL, "eth0", cfg)
 	if req.Peer != peerLL {
 		t.Fatalf("Peer = %v, want %v (link-local incl. zone preserved)", req.Peer, peerLL)
@@ -61,6 +61,9 @@ func TestBFDRequestForNeighborV6(t *testing.T) {
 	}
 	if req.Peer.Zone() != "eth0" {
 		t.Fatalf("Peer zone = %q, want eth0", req.Peer.Zone())
+	}
+	if req.Profile != "fast" {
+		t.Fatalf("Profile = %q, want %q", req.Profile, "fast")
 	}
 }
 

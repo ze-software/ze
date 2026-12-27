@@ -25,6 +25,9 @@ type CheckReport struct {
 	File string `json:"file"`
 	// Rows is every gated plugin the table owes, sorted by name.
 	Rows []Row `json:"rows"`
+	// AddedNodes is every config data node contributed by a gated YANG augment,
+	// sorted by schema path.
+	AddedNodes []AddedNode `json:"added-nodes,omitempty"`
 	// Reason says why the table has to be rewritten, empty when it is current.
 	Reason string `json:"reason,omitempty"`
 }
@@ -49,6 +52,9 @@ type WriteReport struct {
 	File string `json:"file"`
 	// Rows is every gated plugin the table now holds, sorted by name.
 	Rows []Row `json:"rows"`
+	// AddedNodes is every config data node contributed by a gated YANG augment,
+	// sorted by schema path.
+	AddedNodes []AddedNode `json:"added-nodes,omitempty"`
 	// Written says whether this run changed the file's bytes.
 	Written bool `json:"written"`
 }

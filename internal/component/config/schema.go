@@ -399,6 +399,47 @@ func (s *Schema) LookupTokenPath(path []string) Node {
 	return node
 }
 
+// schemaKeywords walks a CLI token path against the schema and returns the
+// schema-node keywords with list entry addresses stripped, using the same
+// ListAddressLen stepping rule as LookupTokenPath. ok is false when a token
+// does not resolve in the schema.
+func (s *Schema) schemaKeywords(path []string) ([]string, bool) {
+	if len(path) == 0 {
+		return nil, true
+	}
+	if s == nil {
+		return nil, false
+	}
+
+	var current ChildProvider = s
+	keywords := make([]string, 0, len(path))
+
+	for i := 0; i < len(path); {
+		name := path[i]
+		node := current.Get(name)
+		if node == nil {
+			return nil, false
+		}
+		keywords = append(keywords, name)
+		i++
+
+		if list, isList := node.(*ListNode); isList {
+			i += ListAddressLen(list, path[i:])
+		}
+		if i == len(path) {
+			break
+		}
+
+		next, hasChildren := node.(ChildProvider)
+		if !hasChildren {
+			return nil, false
+		}
+		current = next
+	}
+
+	return keywords, true
+}
+
 // Lookup finds a node by path (e.g., "bgp/peer/timer").
 func (s *Schema) Lookup(path string) (Node, error) {
 	parts := SplitPath(path)

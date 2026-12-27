@@ -101,7 +101,7 @@ the instance too, so it must be on a network of the instance. You do not need a
 top-level `static` block. Everything on this page that is true for a main-table
 route is true here, except these three:
 
-- `bfd-profile` is refused, because a BFD session of a static route runs in the
+- `bfd` is refused, because a BFD session of a static route runs in the
   default instance only.
 - An interface that you name must be in the instance. In the same way, a route of
   the main table or of a named routing table cannot name an interface of an
@@ -255,10 +255,11 @@ This sends 75% of traffic via 10.0.0.1 and 25% via 10.0.0.2.
 
 ### BFD failover
 
-Reference a BFD profile on each next-hop. When the BFD session goes
-down, that next-hop is removed from the ECMP group and the route is
-reprogrammed with the remaining active next-hops. When the session
-recovers, the next-hop is re-added.
+Add a `bfd` block on each next-hop (optionally naming a profile from
+top-level `bfd { profile ... }`, or omitting `profile` to use the BFD
+defaults). When the BFD session goes down, that next-hop is removed from the
+ECMP group and the route is reprogrammed with the remaining active next-hops.
+When the session recovers, the next-hop is re-added.
 
 ```ze
 bfd {
@@ -275,11 +276,15 @@ static {
             next {
                 hop 10.0.0.1 {
                     weight 3
-                    bfd-profile wan-fast
+                    bfd {
+                        profile wan-fast
+                    }
                 }
                 hop 10.0.0.2 {
                     weight 1
-                    bfd-profile wan-fast
+                    bfd {
+                        profile wan-fast
+                    }
                 }
             }
         }
@@ -290,14 +295,15 @@ static {
 If all BFD-tracked next-hops go down, the route is withdrawn entirely.
 
 The session to a next-hop is single-hop. The daemon at startup, a commit,
-a SIGHUP reload and `ze config validate` each refuse a `bfd-profile` while
-the `bfd` section is absent or sets `enabled false`, so BFD cannot be
-removed from under a monitored route: remove the `bfd-profile` lines first.
-They also refuse a `bfd-profile` that names no profile under
-`bfd { profile ... }`, naming the profiles that exist (the editor completes
-those names), and one whose profile sets `passive`, because RFC 5881 §3
-requires both ends of a single-hop session to be Active. The passive error
-names the route and the next-hop.
+a SIGHUP reload and `ze config validate` each refuse an enabled `bfd` block
+while the `bfd` section is absent or sets `enabled false`, so BFD cannot be
+removed from under a monitored route: remove or disable (`bfd { enabled false; }`)
+the next-hop `bfd` blocks first. They also refuse a `bfd { profile ... }`
+that names no profile under `bfd { profile ... }`, naming the profiles that
+exist (the editor completes those names), and one whose profile sets `passive`,
+because RFC 5881 §3 requires both ends of a single-hop session to be Active.
+The passive error names the route and the next-hop.
+<!-- source: internal/component/bfd/client/static/yang/ze-bfd-static-conf.yang -- grouping static-bfd-config -->
 <!-- source: internal/plugins/static/register.go — checkBFDProfiles -->
 <!-- source: internal/component/bfd/api/profile_check.go — CheckProfile -->
 <!-- source: internal/component/bfd/api/profile_reference.go — profileReference -->

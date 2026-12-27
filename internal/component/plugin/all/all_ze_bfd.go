@@ -10,6 +10,7 @@ package all
 
 import (
 	_ "github.com/ze-software/ze/internal/component/bfd"
+	_ "github.com/ze-software/ze/internal/component/bfd/client/static/yang"
 	_ "github.com/ze-software/ze/internal/component/bfd/cmd"
 	_ "github.com/ze-software/ze/internal/component/bfd/yang"
 )

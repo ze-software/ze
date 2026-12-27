@@ -467,6 +467,21 @@ the plain tag with the independent imports, and `all_ze_radius_ze_l2tp.go`
 carries `//go:build ze_l2tp && ze_radius` with the nested subset. A tag whose
 packages all share one constraint keeps the single `all_<tag>.go` file.
 
+The same path-nesting rule gates client-schema packages whose YANG modules
+augment another protocol's tree:
+
+| Client schema package | Manifest row | Resulting build constraint |
+|---|---|---|
+| `internal/component/bfd/client/bgp/yang` | `ze_bgp  internal/component/bfd/client/bgp` | `ze_bfd && ze_bgp` |
+| `internal/component/bfd/client/ospf/yang` | `ze_ospf  internal/component/bfd/client/ospf` | `ze_bfd && ze_ospf` |
+| `internal/component/bfd/client/static/yang` | `ze_bfd  internal/component/bfd/client/static` | `ze_bfd` (static is always linked) |
+| `internal/plugins/ldp/client/ospf/yang` | `ze_ospf  internal/plugins/ldp/client/ospf` | `ze_ldp && ze_ospf` |
+
+Nesting each client package under its owner (`bfd` or `ldp`) and listing it
+under the client's tag means a build with `ze_bfd` and without `ze_bgp` drops
+`bfd/client/bgp/yang` and links no BGP schema package, while a build with
+`ze_bgp` and without `ze_bfd` drops the `bfd` container from the BGP tree.
+
 **A dependent gate outside its parent's tree (`ze_exabgp`).** ExaBGP's packages
 (`internal/plugins/exabgp`, `internal/exabgp/bridge`,
 `internal/exabgp/migration`) nest under no BGP package, yet migration builds
@@ -606,8 +621,9 @@ proves a dirty manifest cannot change the gate attached to a committed plugin.
 <!-- source: internal/le/plugin/gatedtable/gatedtable.go -- Derive, rowsOf -->
 
 The enumeration gate runs that same byte-for-byte check before it treats
-`gatedPluginTags`, `gatedConfigRoots` and `gatedDataPlaneWriters` as derived
-declarations. A stale, missing or unreadable table refuses the gate. The proof
+`gatedPluginTags`, `gatedConfigRoots`, `gatedDataPlaneWriters` and
+`gatedAddedNodes` as derived declarations. A stale, missing or unreadable table
+refuses the gate. The proof
 covers every set the gate compares with, because the generator writes each row:
 a table whose keys also cover a YANG enumeration is not reported. No other
 symbol in the generated file or its package receives that exemption. The
@@ -679,19 +695,38 @@ keyword `anomaly` too. A root several plugins own keeps only the smallest sets:
 answer is `ze_bgp` alone. Disjoint sets are printed as alternatives.
 `config.KeywordHint` writes the hint for every unknown-keyword refusal: the
 brace parser's top level (`parseRoot`), a block (`parseContainer`), a list
-entry, an editor context (`ParseAt`), and the set parser
-(`SetParser.unknownFieldHint`). It asks the table for the keyword's whole path
-from the top level, so a nested root a gated plugin owns names its tag too:
-`fib { vpp { } }` in a build without `ze_vpp` is refused as
+entry (`parseListFieldBlock`), an editor context (`ParseAt`), and the set
+parser (`SetParser.unknownFieldHint`). It asks the table for the keyword's
+whole schema path from the top level with list entry keys stripped
+(`Schema.schemaKeywords`), so a nested root a gated plugin owns names its tag
+too: `fib { vpp { } }` in a build without `ze_vpp` is refused as
 `unknown field in fib: vpp`, then the plugin line and the `fix:` line naming
-`ze_vpp`. A name no gated plugin owns at that path, a typo for instance, keeps
-the closest-key hint, or the list of valid keys when no key is close
-(`UnknownKeywordHint`), and no tag is guessed. A path
-through a list entry matches no root, because no gated root sits below a list.
+`ze_vpp`.
+
+When no gated config root matches that path, `config.KeywordHint` consults
+`registry.GatedAddedNodeRequirements(path...)`, backed by `gatedAddedNodes` in
+the same generated table. `gatedtable` derives `gatedAddedNodes` from every
+committed shipped YANG module's `augment` statements: it resolves the target
+path in the linked schema (stripping YANG `choice` and `case` schema-group
+wrappers and skipping non-config targets), computes the missing build tags as
+`Requirement(augmentPkg) \ Requirement(targetPkg)`, and records each top-level
+config data node added when that set is non-empty. Same-tag augments (such as
+`ze-graceful-restart` under `ze_bgp` augmenting `ze-bgp-conf`) have an empty
+difference and emit nothing. Lookup is by exact slash-joined schema path only
+and never matches prefixes or ancestors, so `bgp` in a build without BGP never
+suggests `ze_bfd`, while `bgp peer <p> connection bfd` in a build with `ze_bgp`
+and without `ze_bfd` is refused as `unknown field in connection: bfd` with the
+plugin line and `fix: rebuild ze with build tag ze_bfd added to its -tags list,
+or remove the bfd block from the config`. A name neither table holds at that
+exact path, such as a misspelled `bfdd` inside a list entry, keeps the
+closest-key hint or the list of valid keys (`UnknownKeywordHint`), and no tag
+is guessed.
 
 <!-- source: internal/component/config/compiled_out_root.go -- KeywordHint -->
-<!-- source: internal/component/plugin/registry/gated_plugins.go -- GatedConfigRootRequirements -->
+<!-- source: internal/component/config/schema.go -- Schema.schemaKeywords -->
+<!-- source: internal/component/plugin/registry/gated_plugins.go -- GatedConfigRootRequirements, GatedAddedNodeRequirements -->
 <!-- source: internal/le/plugin/gatedtable/gatedtable.go -- renderConfigRoots -->
+<!-- source: internal/le/plugin/gatedtable/added_nodes.go -- addedNodesOf, resolveConfigTarget, renderAddedNodes -->
 
 ### Refusing a setting whose provider is compiled out
 

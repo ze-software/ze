@@ -53,17 +53,6 @@ const (
 	// DefaultNSSAStabilityInterval is the RFC 3101 section 3.5 translator-stability
 	// hysteresis (seconds) a newly demoted translator keeps translating.
 	DefaultNSSAStabilityInterval = uint16(40)
-
-	// BFD (RFC 5880 / RFC 5881) per-interface defaults. The config leaves are expressed
-	// in milliseconds and stored as microseconds (api.SessionRequest is microsecond-valued),
-	// so the 50 ms defaults become 50000 us. Detect multiplier 3 matches the BGP-BFD default.
-	DefaultBFDMinTxUs    = uint32(50000)
-	DefaultBFDMinRxUs    = uint32(50000)
-	DefaultBFDMultiplier = uint8(3)
-	// bfdMaxIntervalMs bounds the min-tx/min-rx leaves (milliseconds). 10000 ms (10 s) is a
-	// generous ceiling for a sub-second liveness protocol; stored as microseconds (10000000)
-	// it stays well within the uint32 api field.
-	bfdMaxIntervalMs = uint64(10000)
 )
 
 // The area types and the network types this resolver reads are declared in
@@ -325,13 +314,16 @@ type virtualLinkConfig struct {
 // large/optional fields stay behind pointers (IPsec/TE/NBMA).
 type interfaceConfig struct {
 	Name           string
-	NetworkType    networkType
 	Authentication authConfig
 	// InstanceIDs are the RFC 6549 OSPFv2 Instance IDs this interface is enrolled in
 	// (the `instance-id` leaf-list). Empty means the base instance 0 only, which keeps a
 	// config with no `instance-id` bit-for-bit identical to base OSPFv2. Listing several
 	// values enrolls the one physical interface in several coexisting instances (§2/§3.1).
 	InstanceIDs []uint8
+	// BFD carries the RFC 5880 / RFC 5881 single-hop failure-detection settings for this
+	// interface. Disabled by default (opt-in). Shared by the IPv4 (OSPFv2) and the
+	// address-family ipv6 (OSPFv3) interface lists via the one parseInterface path.
+	BFD bfdInterfaceConfig
 	// IPsec is the RFC 4552 manual IPsec block. It is valid ONLY under the IPv6
 	// address family (OSPFv3); the validator rejects it on an IPv4-family
 	// interface and rejects it alongside a RFC 7166 (Authentication) key chain.
@@ -345,12 +337,8 @@ type interfaceConfig struct {
 	// non-broadcast interface (network-type nbma, or the non-broadcast point-to-multipoint
 	// variant); nil for the other network types. A pointer keeps interfaceConfig small (it
 	// is copied by many callers), the same reason IPsec and TE are pointers.
-	NBMA   *nbmaConfig
-	AreaID types.AreaID
-	// BFD carries the RFC 5880 / RFC 5881 single-hop failure-detection settings for this
-	// interface. Disabled by default (opt-in). Shared by the IPv4 (OSPFv2) and the
-	// address-family ipv6 (OSPFv3) interface lists via the one parseInterface path.
-	BFD                bfdInterfaceConfig
+	NBMA               *nbmaConfig
+	AreaID             types.AreaID
 	Cost               uint16
 	HelloInterval      uint16
 	DeadInterval       uint16
@@ -360,6 +348,7 @@ type interfaceConfig struct {
 	// session establishment before the link is declared synchronized (the estimation for
 	// "all label bindings exchanged"). The RFC defines no universal default.
 	LDPSyncHoldDown  uint16
+	NetworkType      networkType
 	Enabled          bool
 	HasCost          bool
 	Priority         uint8
@@ -372,16 +361,13 @@ type interfaceConfig struct {
 	LDPSyncEnabled bool
 }
 
-// bfdInterfaceConfig is the per-interface BFD opt-in. Timers are stored in microseconds
-// (the api.SessionRequest unit); the config leaves are milliseconds (parseInterfaceBFD
-// multiplies by 1000). Multiplier is the RFC 5880 Detect Mult. Field order packs the two
-// uint32 timers before the byte-sized fields so interfaceConfig, which embeds this by value
-// and is ranged over in several hot config paths, stays under gocritic's rangeValCopy size.
+// bfdInterfaceConfig is the per-interface BFD opt-in. Presence of the `bfd`
+// container sets Enabled true (unless `enabled false` is configured). Profile
+// optionally names a top-level `bfd { profile <name> }` entry; when empty, the
+// BFD plugin applies its default timers.
 type bfdInterfaceConfig struct {
-	MinTxUs    uint32
-	MinRxUs    uint32
-	Multiplier uint8
-	Enabled    bool
+	Profile string
+	Enabled bool
 }
 
 // nbmaConfig is the per-interface NBMA / non-broadcast point-to-multipoint policy.
@@ -1497,42 +1483,37 @@ func parseInterface(entry listEntry) (interfaceConfig, error) {
 	return ic, nil
 }
 
-// parseInterfaceBFD reads the nested `bfd` container on an OSPF interface (RFC 5880 /
-// RFC 5881). Called from parseInterface, so it serves BOTH the IPv4 interface list and the
-// address-family ipv6 interface list from one code path. Timers are milliseconds in config,
-// stored as microseconds. Defaults apply only when the leaf is omitted; an explicit 0 (or an
-// out-of-range value) is rejected (AC-14) so an unusable session is never requested.
+// parseInterfaceBFD reads the nested `bfd` presence container on an OSPF interface
+// (RFC 5880 / RFC 5881). Called from parseInterface, so it serves both the IPv4
+// interface list and every OSPFv3 address-family interface list from one code path.
+// Presence of the container enables BFD (`enabled` defaults to true; explicit
+// `enabled false` suspends it). An optional `profile` leaf names a profile under the
+// top-level `bfd` block; omitting it selects the BFD plugin defaults.
 func parseInterfaceBFD(v any, ifName string) (bfdInterfaceConfig, error) {
-	cfg := bfdInterfaceConfig{
-		MinTxUs:    DefaultBFDMinTxUs,
-		MinRxUs:    DefaultBFDMinRxUs,
-		Multiplier: DefaultBFDMultiplier,
-	}
 	if v == nil {
-		return cfg, nil
+		return bfdInterfaceConfig{}, nil
+	}
+	if enabled, ok := configvalue.Bool(v); ok {
+		return bfdInterfaceConfig{Enabled: enabled}, nil
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
-		return cfg, fmt.Errorf("ospf: interface %q bfd must be an object, got %T", ifName, v)
+		return bfdInterfaceConfig{}, fmt.Errorf("ospf: interface %q bfd must be an object, got %T", ifName, v)
 	}
-	cfg.Enabled = configBool(m["enabled"], false)
-	if raw, ok := configNumber(m["min-tx"]); ok {
-		if raw == 0 || raw > bfdMaxIntervalMs {
-			return cfg, fmt.Errorf("ospf: interface %q bfd min-tx %d out of range (1..%d ms)", ifName, raw, bfdMaxIntervalMs)
+	cfg := bfdInterfaceConfig{Enabled: true}
+	if raw, exists := m["enabled"]; exists {
+		enabled, valid := configvalue.Bool(raw)
+		if !valid {
+			return bfdInterfaceConfig{}, fmt.Errorf("ospf: interface %q bfd enabled must be a boolean, got %v", ifName, raw)
 		}
-		cfg.MinTxUs = uint32(raw) * 1000
+		cfg.Enabled = enabled
 	}
-	if raw, ok := configNumber(m["min-rx"]); ok {
-		if raw == 0 || raw > bfdMaxIntervalMs {
-			return cfg, fmt.Errorf("ospf: interface %q bfd min-rx %d out of range (1..%d ms)", ifName, raw, bfdMaxIntervalMs)
+	if raw, exists := m["profile"]; exists {
+		profile, valid := raw.(string)
+		if !valid {
+			return bfdInterfaceConfig{}, fmt.Errorf("ospf: interface %q bfd profile must be a string, got %T", ifName, raw)
 		}
-		cfg.MinRxUs = uint32(raw) * 1000
-	}
-	if raw, ok := configNumber(m["multiplier"]); ok {
-		if raw == 0 || raw > 255 {
-			return cfg, fmt.Errorf("ospf: interface %q bfd multiplier %d out of range (1..255)", ifName, raw)
-		}
-		cfg.Multiplier = uint8(raw)
+		cfg.Profile = profile
 	}
 	return cfg, nil
 }

@@ -154,13 +154,10 @@ type InterfaceConfig struct {
 	LocalDR            types.RouterID
 	LocalBDR           types.RouterID
 	// BFD (RFC 5880 / RFC 5881) per-interface single-hop failure detection. AF-neutral:
-	// the engine opens a session for a neighbor on this interface when BFDEnabled. Timers
-	// are microseconds; multiplier is Detect Mult. Carried here so the neighbor config is
-	// self-describing; the engine also reads it from its running interfaceConfig.
-	BFDEnabled    bool
-	BFDMinTxUs    uint32
-	BFDMinRxUs    uint32
-	BFDMultiplier uint8
+	// the engine opens a session for a neighbor on this interface when BFDEnabled. Carried
+	// here so the neighbor config is self-describing; the engine also reads it from its
+	// running interfaceConfig.
+	BFDEnabled bool
 }
 
 type HelloInput struct {

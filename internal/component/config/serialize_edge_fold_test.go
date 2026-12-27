@@ -13,12 +13,13 @@ import (
 // entries take two leaves each. A pool container holds a list the printer
 // groups into one multi-entry block (a key name and one leaf child).
 func edgeFoldSchema() *Schema {
+	bfd := Container(Field("profile", Leaf(TypeString)))
+	bfd.Presence = true
 	hop := List(TypeString,
 		Field("weight", Leaf(TypeUint16)),
-		Field("bfd-profile", Leaf(TypeString)))
+		Field("bfd", bfd))
 	via := List(TypeString,
-		Field("weight", Leaf(TypeUint16)),
-		Field("bfd-profile", Leaf(TypeString)))
+		Field("weight", Leaf(TypeUint16)))
 	// A ze:ephemeral token sits before hop in schema order, so a writer that
 	// walks the children in order meets it first.
 	token := Leaf(TypeString)
@@ -128,9 +129,9 @@ func TestSerializeEdgeFold(t *testing.T) {
 			want:  "route r1 {\n\tnext {\n\t\thop 192.0.2.1 {\n\t\t\tweight 5\n\t\t}\n\t}\n}\n",
 		},
 		{
-			name:  "a hop with a bfd-profile keeps its block",
-			input: "route r1 {\n\tdistance 5\n\tnext {\n\t\thop 192.0.2.1 {\n\t\t\tbfd-profile fast\n\t\t}\n\t}\n}\n",
-			want:  "route r1 {\n\tdistance 5\n\tnext {\n\t\thop 192.0.2.1 {\n\t\t\tbfd-profile fast\n\t\t}\n\t}\n}\n",
+			name:  "a hop with a bfd block keeps its block",
+			input: "route r1 {\n\tdistance 5\n\tnext {\n\t\thop 192.0.2.1 {\n\t\t\tbfd {\n\t\t\t\tprofile fast\n\t\t\t}\n\t\t}\n\t}\n}\n",
+			want:  "route r1 {\n\tdistance 5\n\tnext {\n\t\thop 192.0.2.1 {\n\t\t\tbfd {\n\t\t\t\tprofile fast\n\t\t\t}\n\t\t}\n\t}\n}\n",
 		},
 		{
 			name:  "two hops: each folds, next keeps its block, order kept",

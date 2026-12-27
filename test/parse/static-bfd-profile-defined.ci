@@ -1,7 +1,7 @@
 # Test: a static next-hop naming a BFD profile the config defines is accepted.
 #
-# VALIDATES: `ze config validate` refuses a next-hop `bfd-profile` that names no
-#            profile under `bfd { profile ... }`, naming the route and the next-hop.
+# VALIDATES: `ze config validate` accepts a next-hop `bfd { profile ... }` that names a
+#            profile under `bfd { profile ... }`.
 #            static reads the bfd root (ConfigReads), and its verifier asks the bfd
 #            plugin's own check (api.CheckProfile).
 # PREVENTS: the typo passing commit and being refused only at session start, where
@@ -18,7 +18,9 @@ static {
         route 192.0.2.0/24 {
             next {
                 hop 10.0.0.1 {
-                    bfd-profile fast;
+                    bfd {
+                        profile fast;
+                    }
                 }
             }
         }

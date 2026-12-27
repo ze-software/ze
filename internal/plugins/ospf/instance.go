@@ -1546,9 +1546,6 @@ func (e *engine) interfaceRuntimeConfigLocked(ic interfaceConfig) ospfiface.Conf
 		PollInterval:  ic.pollInterval(),
 		NBMANeighbors: nbmaNeighbors(ic.nbmaNeighborList()),
 		BFDEnabled:    ic.BFD.Enabled,
-		BFDMinTxUs:    ic.BFD.MinTxUs,
-		BFDMinRxUs:    ic.BFD.MinRxUs,
-		BFDMultiplier: ic.BFD.Multiplier,
 	}
 }
 
@@ -1591,9 +1588,6 @@ func neighborInterfaceConfig(cfg ospfiface.Config, opaque bool) ospfneighbor.Int
 		DeadInterval:       cfg.DeadInterval,
 		RetransmitInterval: cfg.RetransmitInterval,
 		BFDEnabled:         cfg.BFDEnabled,
-		BFDMinTxUs:         cfg.BFDMinTxUs,
-		BFDMinRxUs:         cfg.BFDMinRxUs,
-		BFDMultiplier:      cfg.BFDMultiplier,
 	}
 }
 

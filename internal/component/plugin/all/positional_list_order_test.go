@@ -322,7 +322,7 @@ const (
 	listenerSlots        = "ip port last:network-instance"
 	ospfInterfaceSlots   = "area enabled network-type cost hello-interval dead-interval poll-interval priority"
 	ospfVirtualLinkSlots = "hello-interval dead-interval retransmit-interval last:transmit-delay"
-	staticHopSlots       = "interface weight last:bfd-profile"
+	staticHopSlots       = "interface weight last:bfd"
 	vrrpIPv4Slots        = "vrid virtual-address priority preempt preempt-delay-seconds " +
 		"advertise-interval-milliseconds version checksum accept-mode"
 	vrrpIPv6Slots = "vrid virtual-address priority preempt preempt-delay-seconds " +

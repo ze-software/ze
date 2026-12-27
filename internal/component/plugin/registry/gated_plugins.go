@@ -102,3 +102,33 @@ func isSubset(small, large []string) bool {
 
 	return true
 }
+
+// GatedAddedNodeRequirements answers, for a config data node that a gated YANG
+// module adds to another module's tree via augment, the minimal build-tag sets
+// missing when the target path is compiled in without the augmenting module.
+//
+// Lookup is by exact slash-joined schema path only (list keys and YANG
+// choice/case wrappers omitted): it NEVER matches prefixes or ancestors, so a
+// parent keyword such as `bgp` in a build without BGP never suggests `ze_bfd`,
+// and a misspelled keyword such as `bfdd` answers (nil, false). Each returned
+// tag slice is the caller's own copy.
+func GatedAddedNodeRequirements(path ...string) (requirements [][]string, gated bool) {
+	if len(path) == 0 {
+		return nil, false
+	}
+	var joined string
+	if len(path) == 1 {
+		joined = path[0]
+	} else {
+		joined = strings.Join(path, "/")
+	}
+	sets, ok := gatedAddedNodes[joined]
+	if !ok {
+		return nil, false
+	}
+	requirements = make([][]string, len(sets))
+	for i, tags := range sets {
+		requirements[i] = slices.Clone(tags)
+	}
+	return requirements, true
+}

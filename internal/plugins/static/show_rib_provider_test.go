@@ -55,6 +55,7 @@ func providerTestManager() *routeManager {
 		NextHops: []nextHop{hop("192.0.2.9", 1)},
 	}, true)
 	bfdDown := hop("192.0.2.3", 1)
+	bfdDown.BFDEnabled = true
 	bfdDown.BFDProfile = "fast"
 	program(staticRoute{
 		Prefix: netip.MustParsePrefix("10.1.0.0/16"), Action: actionForward,

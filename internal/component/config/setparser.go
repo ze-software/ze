@@ -1287,7 +1287,11 @@ func (p *SetParser) unknownFieldHint(name string, parent Node, rest []string) st
 	if !ok {
 		return UnknownKeywordHint(name, block)
 	}
-	return KeywordHint(before, name, block)
+	schemaPath, ok := p.schema.schemaKeywords(before)
+	if !ok {
+		return UnknownKeywordHint(name, block)
+	}
+	return KeywordHint(schemaPath, name, block)
 }
 
 // movedFieldHint answers the hint of a block that moved from parent, a leaf
@@ -1314,8 +1318,8 @@ func movedFieldHint(name string, parent Node) string {
 
 // keywordsBefore answers the tokens of the line being parsed that come before
 // name, when rest is what follows name on that line, and false when the line
-// does not hold name at that position. A list key among them makes the path
-// match no gated root, which is the answer for a keyword inside a list entry.
+// does not hold name at that position. Callers looking up a compiled-out root
+// or added node strip list entry addresses with schemaKeywords first.
 func (p *SetParser) keywordsBefore(name string, rest []string) ([]string, bool) {
 	at := len(p.lineTokens) - len(rest) - 1
 	if at < 0 {

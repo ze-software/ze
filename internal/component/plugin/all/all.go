@@ -177,5 +177,5 @@ import (
 	// Service block packages -- config.RegisterServiceBlock / RegisterServiceChildren / RegisterCandidateVerifier registration.
 	_ "github.com/ze-software/ze/internal/component/config/segmentrouting"
 	_ "github.com/ze-software/ze/internal/component/config/system"
-	_ "github.com/ze-software/ze/internal/component/plugin/server"
+	_ "github.com/ze-software/ze/internal/component/managed/hub"
 )

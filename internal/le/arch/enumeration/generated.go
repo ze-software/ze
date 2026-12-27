@@ -14,7 +14,7 @@ import (
 	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 )
 
-// verifiedPluginCorpora admits only the three tables whose complete source the
+// verifiedPluginCorpora admits only the four tables whose complete source the
 // gated-table check reproduced from committed declarations. It exempts no other
 // symbol in their file or package. The live registry cannot replace these
 // tables: a stripped build must still identify plugins that it does not link.
@@ -36,7 +36,7 @@ func verifiedPluginCorpora(corpora []Corpus, proof gatedtable.CheckReport) ([]Co
 	out := slices.Clone(corpora)
 	for i := range out {
 		declarations := slices.Clone(out[i].Declarations)
-		for _, symbol := range []string{"gatedPluginTags", "gatedConfigRoots", "gatedDataPlaneWriters"} {
+		for _, symbol := range []string{"gatedPluginTags", "gatedConfigRoots", "gatedDataPlaneWriters", "gatedAddedNodes"} {
 			declarations = append(declarations, Declaration{Package: pathpkg.Dir(proof.File), Symbol: symbol})
 		}
 		out[i].Declarations = declarations

@@ -1,0 +1,100 @@
+module ze-bfd-ospf-conf {
+    namespace "urn:ze:bfd:ospf:conf";
+    prefix bfdospf;
+
+    import ze-bfd-conf { prefix bfd; }
+    import ze-extensions { prefix ze; }
+    import ze-network-instance-conf { prefix network-instance; }
+    import ze-ospf-conf { prefix ospf; }
+
+    description
+        "BFD liveness settings for OSPFv2 and OSPFv3 interfaces.
+         Owned by the BFD component and linked only when both ze_bfd
+         and ze_ospf are enabled.";
+
+    revision 2026-12-27 {
+        description "Move OSPF interface bfd settings from ze-ospf-conf into this BFD-owned augment module using bfd:bfd-client-leaves.";
+    }
+
+    grouping ospf-bfd-config {
+        description "BFD liveness settings attached to an OSPFv2 or OSPFv3 interface.";
+
+        container bfd {
+            presence "Enable single-hop BFD failure detection for this OSPF interface";
+            description "RFC 5880 and RFC 5881 define single-hop BFD. When this container is
+                present and enabled, a Full adjacency opens a single-hop BFD session; OSPFv3
+                uses the link-local addresses on the link. A BFD path failure declares the
+                OSPF neighbor down at once instead of waiting for the router-dead interval.
+                The BFD plugin must be loaded through a top-level bfd { ... } block. A config
+                that opts an interface in while that block is absent or sets enabled false is
+                refused, naming the interface.";
+            ze:help "Single-hop BFD failure detection for this OSPF interface (RFC 5880, RFC 5881).";
+
+            uses bfd:bfd-client-leaves {
+                refine enabled {
+                    ze:help "Master switch for the BFD session of this OSPF interface.";
+                }
+
+                refine profile {
+                    description "The referenced profile supplies the session's detect-multiplier,
+                        desired-min-tx, required-min-rx, authentication and echo interval, and
+                        replaces the BFD plugin defaults. Commit, ze config validate and a SIGHUP
+                        reload refuse a name no bfd profile defines, naming the profiles that exist;
+                        the editor completes those names. The session is single-hop, so a commit is
+                        also refused when the profile sets passive (RFC 5881 Section 3). Without
+                        this leaf the session takes the BFD plugin defaults.";
+                }
+            }
+        }
+    }
+
+    // Default-instance OSPFv2 and OSPFv3 interface augments
+    augment "/ospf:ospf/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    augment "/ospf:ospf/ospf:address-family/ospf:ipv6/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    augment "/ospf:ospf/ospf:address-family/ospf:ipv6-unicast/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    augment "/ospf:ospf/ospf:address-family/ospf:ipv6-multicast/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    augment "/ospf:ospf/ospf:address-family/ospf:ipv4-unicast/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    augment "/ospf:ospf/ospf:address-family/ospf:ipv4-multicast/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    // Network-instance OSPFv2 and OSPFv3 interface augments
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:address-family/ospf:ipv6/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:address-family/ospf:ipv6-unicast/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:address-family/ospf:ipv6-multicast/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:address-family/ospf:ipv4-unicast/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:address-family/ospf:ipv4-multicast/ospf:interfaces/ospf:interface" {
+        uses ospf-bfd-config;
+    }
+}

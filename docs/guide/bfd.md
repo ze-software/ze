@@ -137,7 +137,7 @@ zero selects one second for that interval.
 | `desired-min-tx` | 0 – 4 294 967 295 | 300 000 | Target interval between outgoing Control packets. RFC 5880 §6.8.3 sets a one-second minimum until the session reaches Up. |
 | `required-min-rx` | 0 – 4 294 967 295 | 300 000 | Minimum interval Ze asks the peer to leave between Control packets. |
 | `detect-multiplier` | 1 – 255 | 3 | Number of consecutive missed packets that trigger a Down transition. |
-| `passive` | boolean | false | Active sessions transmit from creation. Passive waits for the peer's first packet. See RFC 5883 §4.3 for the unidirectional-link use case. A single-hop session that uses a passive profile is refused: a configured session at load, and a BGP peer or static next-hop that names the profile at commit. RFC 5881 §3 requires both ends of a single-hop session to be Active. |
+| `passive` | boolean | false | Active sessions transmit from creation. Passive waits for the peer's first packet. See RFC 5883 §4.3 for the unidirectional-link use case. A single-hop session that uses a passive profile is refused: a configured session at load, and a BGP peer, OSPF interface, or static next-hop that names the profile at commit. RFC 5881 §3 requires both ends of a single-hop session to be Active. |
 | `auth { type key-id secret \| secret-hex }` | see below | none | RFC 5880 §6.7 cryptographic authentication (Stage 5). |
 | `echo { desired-min-echo-tx }` | 1 – 4 294 967 295 | 50 000 when enabled | Target interval between Echo packets. The `echo` block enables Echo mode on single-hop sessions (RFC 5880 §6.4). |
 
@@ -383,7 +383,7 @@ BFD and names no profile, the commit is accepted and Ze logs one warning naming
 the peer, with no profile. Its `fix` field gives the profile with an `auth`
 block to define and the `connection { bfd { profile <name>; } }` line that
 names it. An IBGP peer, a profile with an
-`auth` block, and a static next-hop's `bfd-profile` draw no warning, because
+`auth` block, and a static next-hop's `bfd` block draw no warning, because
 the recommendation covers the BFD session of an EBGP peer only.
 The saved-configuration check in `ze doctor` shows the profile edits together.
 Enter the type, key ID and hexadecimal key agreed with the neighbor in one candidate.
@@ -397,7 +397,7 @@ single command attaches it.
 <!-- source: internal/component/bgp/reactor/peer_bfd.go — startBFDClient, runBFDSubscriber -->
 <!-- source: internal/component/bgp/reactor/peer_bfd.go — bfdRequestFor carries the profile name, never a key -->
 <!-- source: internal/component/bfd/config.go — resolveProfile, profileConfig.applyTo copies the profile's auth into the request -->
-<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang — peer connection bfd container -->
+<!-- source: internal/component/bfd/client/bgp/yang/ze-bfd-bgp-conf.yang — grouping bgp-bfd-config, peer connection bfd container -->
 
 ```ze
 bfd {
@@ -446,36 +446,54 @@ the peer's routes and announces nothing. To announce your own prefixes, name
 them in an [export policy](bgp-policy.md).
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 
-With no `bfd` container, BGP behaves exactly as today. The container
-has YANG `presence`: its mere existence opts in, and `enabled false`
-suspends the opt-in without removing the config (useful during
-maintenance). The profile name references a profile defined under the
+All three protocol clients — BGP (`connection { bfd { ... } }`), OSPF
+(`interface <name> { bfd { ... } }`), and static routes
+(`next { hop <addr> { bfd { ... } } }`) — use the same `bfd` presence
+container with `enabled` (default `true`) and optional `profile`
+(`ze:reference "bfd-profile"`). Its mere presence opts the client into BFD
+using the engine defaults, and `enabled false` suspends the opt-in without
+removing the config (useful during maintenance). BGP adds peer-specific
+leaves (`mode`, `min-ttl`, `interface`, `strict`, `hold-down`, `hold-time`)
+inside the same block.
+<!-- source: internal/component/bfd/yang/ze-bfd-conf.yang -- grouping bfd-client-leaves -->
+<!-- source: internal/component/bfd/client/bgp/yang/ze-bfd-bgp-conf.yang -- grouping bgp-bfd-config -->
+<!-- source: internal/component/bfd/client/ospf/yang/ze-bfd-ospf-conf.yang -- grouping ospf-bfd-config -->
+<!-- source: internal/component/bfd/client/static/yang/ze-bfd-static-conf.yang -- grouping static-bfd-config -->
+
+The profile name references a profile defined under the
 top-level `bfd { profile ... }` block; the BFD plugin resolves it when
 it receives `EnsureSession`, so the session runs at the profile's timers,
 role and authentication. The running daemon checks the name against the
 `bfd` block at startup, at a commit and at a SIGHUP reload alike: a
-profile that is not defined, a passive profile on a single-hop peer,
-and an echo profile on a multi-hop peer are each refused there, naming
-the peer. An edit that touches only the `bfd` block is checked too, so
-deleting a profile a peer still names is refused. At startup the check
-stops the daemon, so a file whose peer names an undefined profile never
-boots. `ze config validate` refuses a BGP peer or static next-hop
-profile that is not defined, naming the profiles that exist, because both
-leaves name the `bfd-profile` reference source; the editor completes the same
-names. It does not run the passive and echo checks for a BGP peer: only the
-daemon refuses those. A static next-hop's passive profile is checked by both.
+profile that is not defined, a passive profile on a single-hop client,
+and an echo profile on a multi-hop BGP peer are each refused there, naming
+the client. An edit that touches only the `bfd` block is checked too, so
+deleting a profile a client still names is refused. At startup the check
+stops the daemon, so a file whose client names an undefined profile never
+boots. `ze config validate` refuses a BGP peer, OSPF interface, or static
+next-hop profile that is not defined, naming the profiles that exist,
+because all three `profile` leaves name the `bfd-profile` reference source;
+the editor completes the same names. It does not run the passive and echo
+checks for a BGP peer: only the daemon refuses those. An OSPF interface's
+or static next-hop's passive profile is checked by both.
 
 A client that opts into BFD needs BFD running. A config in which a BGP
-peer's `connection bfd` is enabled, a static next-hop names a
-`bfd-profile`, or an OSPF interface sets `bfd { enabled true; }`, while
-the config has no top-level `bfd` block, sets `bfd { enabled false; }`,
-or runs a build that carries no BFD, is refused: at commit, at reload,
-and at startup, so the daemon does not boot with it. The refusal names
-every client still opting in:
+peer's `connection bfd`, an OSPF interface's `bfd`, or a static next-hop's
+`bfd` block is enabled while the config has no top-level `bfd` block or sets
+`bfd { enabled false; }` is refused at commit, at reload, and at startup, so
+the daemon does not boot with it. The refusal names every client still opting
+in:
 
 ```
 bfd: bfd { enabled false } is set, so no client may opt into BFD; remove the bfd opt-in of peer 192.0.2.1 first
 ```
+
+In a custom build compiled without the BFD component, neither the top-level
+`bfd` block nor any client `bfd` container exists in the schema, so the
+parser refuses them directly and reports that BFD is not compiled into that
+binary. Standard builds include BFD by default.
+<!-- source: internal/component/config/compiled_out_root.go -- KeywordHint -->
+<!-- source: internal/component/plugin/registry/gated_plugins.go -- GatedAddedNodeRequirements -->
 
 BFD therefore cannot be removed or disabled from under a protected
 client. Remove the opt-ins first, in the same commit or an earlier one:
@@ -765,12 +783,13 @@ next-hop runs without BFD, a pinned session fails the apply of the commit that
 asked for it, and an OSPF neighbor runs on its hello and dead timers. Two
 profiles with the same auth block under different names share the session.
 
-OSPF BFD runs unauthenticated: an OSPF interface's `bfd` block takes timers
-only, with no profile and no auth block. OSPF can share a session with a BGP
-peer, a static next-hop or a pinned session to the same neighbor only when
-that session runs no authentication, so those clients' profiles carry no
-auth block either; otherwise take OSPF out of BFD on that interface with
-`bfd { enabled false; }` or by deleting its `bfd` block.
+An OSPF interface selects its BFD timers and authentication through
+`bfd { profile <name>; }`, the same way BGP peers and static next-hops do.
+To share an authenticated BFD session between OSPF, BGP, static routes, or a
+pinned session to the same neighbor, reference the same profile (or profiles
+with identical `auth` blocks) on every client. An OSPF interface with bare
+`bfd { }` runs unauthenticated with engine defaults and can share only with
+other unauthenticated clients.
 
 No fix the error names edits a profile. An edit to a profile reaches every
 client that names it, on any neighbor, at the commit: removing the auth block
@@ -786,9 +805,9 @@ helps:
 
 | Live session | Refused client | Fix the error names |
 |--------------|----------------|---------------------|
-| No authentication | Profile with an auth block | Name the profile the session was built from, or another profile with no auth block, on this client. When no client's profile built the session (an OSPF interface or a pinned session naming none), or that profile has since gained an auth block, been removed, or set an option the session's hop mode refuses, the error names only the second |
+| No authentication | Profile with an auth block | Name the profile the session was built from, or another profile with no auth block, on this client. When no client's profile built the session (a client naming none), or that profile has since gained an auth block, been removed, or set an option the session's hop mode refuses, the error names only the second |
 | Authentication | Profile with no auth block | Name the profile the session was built from on this client, or copy that profile's auth block into a profile only this client names |
-| Authentication | No profile (an OSPF interface, or a BGP peer or pinned session naming none) | Name the profile the session was built from on this client, or, on an OSPF interface, set `bfd { enabled false; }` |
+| Authentication | No profile (a BGP peer, OSPF interface, static next-hop, or pinned session naming none) | Name the profile the session was built from on this client, or set `bfd { enabled false; }` |
 | Authentication | Profile with a different auth block | Name the profile the session was built from on this client, or copy that profile's auth block into a profile only this client names |
 | Either | The profile the live session was built from, edited since | Release the session from every client (see "Editing live"), so the next client to ask builds it from the edited profile |
 | Authentication | Any client, while the profile the session was built from has been edited or removed since, or now sets an option the session's hop mode refuses (`passive` on single-hop, `echo` on multi-hop) | Release the session from every client (see "Editing live"). The error never names that profile then: copying it, or naming it, would give the client an authentication the session does not run, or a name the commit refuses |
@@ -824,7 +843,7 @@ On `commit now`, the plugin receives the new `bfd` section and applies it.
 A new pinned session starts, a removed one is released, and a change to a
 pinned session's `shutdown` leaf takes effect at once. An edit to a profile
 reaches at once, in place, every live session a client holds under it: a
-pinned session, a BGP peer, or a static route next-hop. The session keeps
+pinned session, a BGP peer, an OSPF interface, or a static route next-hop. The session keeps
 running, keeps its discriminator, and takes the edited timers (an Up session
 through a Poll Sequence, so it stays Up). It takes an edited `passive` at once:
 the role decides only whether the session may transmit before it has heard from
@@ -842,16 +861,16 @@ timers and its current authentication, and the error names the two clients by
 profile. A client asking after the refusal gets the profile as it was before
 the commit. Give both profiles the same auth block. When the other client
 names no profile, restore the edited profile's auth block, or name the edited
-profile on that client (an OSPF interface cannot name one: set
-`bfd { enabled false; }` on it). Or release the other client first, as the
+profile on that client. Or release the other client first, as the
 table below says, commit that, and then commit the edit again: with the other
 client gone, the edit reaches the session. The release needs its own earlier
 commit when the other client is a BGP peer, because a commit's BGP peer changes
 are applied after its `bfd` changes.
 
-A commit that deletes a profile together with the BGP peers and static routes
-naming it applies: a client still holding a session under the deleted profile
-keeps it as it runs until the client releases it in the same commit.
+A commit that deletes a profile together with the BGP peers, OSPF interfaces,
+and static routes naming it applies: a client still holding a session under the
+deleted profile keeps it as it runs until the client releases it in the same
+commit.
 
 A session shared by several clients runs the fastest timers among them: those
 giving the shortest Detection Time (Detect Mult times Required Min RX). They
@@ -859,22 +878,20 @@ are chosen again whenever a client joins or leaves, or the profile of any of
 its clients is edited, so a fast client speeds the session up and its departure
 slows it down again.
 
-An OSPF interface names no profile: its timers are those of its own `bfd`
-block, and an edit to them reaches the session when the interface next asks for
-it. A released session that a client revives inside its Detection Time takes
+Changing which profile an OSPF interface names reconciles its session at commit.
+A released session that a client revives inside its Detection Time takes
 that client's authentication as the profile holds it then, and its timers too.
 
-To release the client that a refused edit names, or to make an edit to an OSPF
-interface's `bfd` block or to a profile the session no longer follows take
-effect, release the session from the clients that hold it, then let them ask
-again:
+To release the client that a refused edit names, or to make an edit to a
+profile the session no longer follows take effect, release the session from
+the clients that hold it, then let them ask again:
 
 | Client | Releases the session when | Asks again when |
 |--------|---------------------------|-----------------|
 | Pinned `single-hop-session` or `multi-hop-session` | It is removed from the config and committed | It is added back and committed. A refused pinned session asks again at each commit that changes the `bfd` section, and its refusal fails that commit's apply |
 | BGP peer | Its session leaves Established, for instance after `request peer <address> teardown 4` (Cease subcode 4, administrative reset) | Its session next reaches Established, which a torn-down peer reaches again by itself |
 | Strict-mode BGP peer | It is removed from the config, or deleted at runtime with `delete bgp peer <address>` (the only way for a peer made by `create bgp peer`) | It is added back, at its first connection attempt. A refused strict-mode peer asks again at each connection attempt |
-| Static route next-hop that names a profile | Its route is removed or changed | Its route is added back, or at once when it was changed |
+| Static route next-hop with `bfd` | Its route is removed or changed | Its route is added back, or at once when it was changed |
 | OSPF interface | `bfd { enabled false; }` is set on it, or its `bfd` block is deleted, and committed | BFD is enabled again and committed (a neighbor already Full asks at once), or the neighbor next reaches Full. A refused interface also asks again at any commit that changes the `ospf` config |
 
 Release the BGP peers last. A non-strict peer that is torn down reconnects by

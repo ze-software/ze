@@ -141,6 +141,18 @@ func (s *Snapshot) Sources() ([]SourceFile, *token.FileSet) {
 // Gates returns the manifest index built from this snapshot's retained blob.
 func (s *Snapshot) Gates() pluginimports.GateIndex { return s.gates }
 
+// YANGSources returns a copy of the committed .yang files retained by this
+// snapshot, keyed by slash-separated checkout-relative path.
+func (s *Snapshot) YANGSources() map[string][]byte {
+	sources := make(map[string][]byte)
+	for name, raw := range s.blobs {
+		if strings.HasSuffix(name, yangSuffix) {
+			sources[name] = slices.Clone(raw)
+		}
+	}
+	return sources
+}
+
 // sourcePopulation names the committed inputs the inventory reads: Go sources,
 // the root go.mod, feature-gates.txt, the code areas' YANG and the .ci tests.
 // ids carries the object ID of each path, in the same order.

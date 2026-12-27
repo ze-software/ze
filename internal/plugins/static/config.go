@@ -330,7 +330,12 @@ func parseNextHop(addrStr string, entry map[string]any) (nextHop, error) {
 	nh.Address = addr
 
 	nh.Interface, _ = entry["interface"].(string)
-	nh.BFDProfile, _ = entry["bfd-profile"].(string)
+	bfdEnabled, bfdProfile, err := parseNextHopBFD(entry["bfd"], addrStr)
+	if err != nil {
+		return nh, err
+	}
+	nh.BFDEnabled = bfdEnabled
+	nh.BFDProfile = bfdProfile
 
 	w, err := mapUint32(entry, "weight")
 	if err != nil {
@@ -348,6 +353,39 @@ func parseNextHop(addrStr string, entry map[string]any) (nextHop, error) {
 	return nh, nil
 }
 
+// parseNextHopBFD reads the `bfd` presence container on a static gateway next
+// hop. Presence enables BFD (`enabled` defaults to true; explicit `enabled false`
+// suspends it); an optional `profile` leaf names a top-level BFD profile, and
+// omitting it selects the BFD plugin defaults.
+func parseNextHopBFD(v any, addrStr string) (enabled bool, profile string, err error) {
+	if v == nil {
+		return false, "", nil
+	}
+	if flag, ok := configvalue.Bool(v); ok {
+		return flag, "", nil
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return false, "", fmt.Errorf("next-hop %s: bfd must be an object, got %T", addrStr, v)
+	}
+	enabled = true
+	if raw, exists := m["enabled"]; exists {
+		val, valid := configvalue.Bool(raw)
+		if !valid {
+			return false, "", fmt.Errorf("next-hop %s: bfd enabled must be a boolean, got %v", addrStr, raw)
+		}
+		enabled = val
+	}
+	if raw, exists := m["profile"]; exists {
+		s, valid := raw.(string)
+		if !valid {
+			return false, "", fmt.Errorf("next-hop %s: bfd profile must be a string, got %T", addrStr, raw)
+		}
+		profile = s
+	}
+	return enabled, profile, nil
+}
+
 func parseInterfaceNextHop(ifName string, entry map[string]any) (nextHop, error) {
 	var nh nextHop
 
@@ -356,8 +394,8 @@ func parseInterfaceNextHop(ifName string, entry map[string]any) (nextHop, error)
 	}
 	nh.Interface = ifName
 
-	if bfd, _ := entry["bfd-profile"].(string); bfd != "" {
-		return nh, fmt.Errorf("next interface %q: BFD profile not allowed (BFD requires a peer address)", nh.Interface)
+	if _, hasBFD := entry["bfd"]; hasBFD {
+		return nh, fmt.Errorf("next interface %q: BFD not allowed (BFD requires a peer address)", nh.Interface)
 	}
 
 	w, err := mapUint32(entry, "weight")

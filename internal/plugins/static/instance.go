@@ -178,9 +178,6 @@ func parseInstanceStaticRoutes(section sdk.ConfigSection) ([]staticRoute, error)
 		if err := ni.ValidateTableID(section.NetworkInstance, section.Table); err != nil {
 			return nil, err
 		}
-		if err := refuseInstanceBFD(block); err != nil {
-			return nil, err
-		}
 		parsed, err := parseRouteMap(routeMap, routeScope{
 			table:           section.Table,
 			tableName:       section.NetworkInstance,
@@ -189,28 +186,30 @@ func parseInstanceStaticRoutes(section sdk.ConfigSection) ([]staticRoute, error)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", block.path, err)
 		}
+		if err := refuseInstanceBFD(block.path, parsed); err != nil {
+			return nil, err
+		}
 		routes = append(routes, parsed...)
 	}
 	return routes, nil
 }
 
-// refuseInstanceBFD refuses the first next hop of block that has a bfd-profile. The
-// session setupBFDLocked asks for names no network instance.
-func refuseInstanceBFD(block staticBlock) error {
-	for _, route := range configvalue.ListEntries(block.fields["route"]) {
-		next := configvalue.Section("next", route.Fields)
-		for _, hop := range configvalue.ListEntries(next["hop"]) {
-			if _, monitored := hop.Fields["bfd-profile"]; !monitored {
+// refuseInstanceBFD refuses the first next hop of a named network instance that
+// enables BFD. The session setupBFDLocked asks for names no network instance.
+func refuseInstanceBFD(blockPath string, routes []staticRoute) error {
+	for i := range routes {
+		for _, nh := range routes[i].NextHops {
+			if !nh.BFDEnabled {
 				continue
 			}
 			var path textbuf.Buffer
-			path.Str(block.path).Str(" route ").Str(configtext.QuoteCommandWord(route.Key)).
-				Str(" next hop ").Str(configtext.QuoteCommandWord(hop.Key)).Str(" bfd-profile")
-			leaf := path.String()
+			path.Str(blockPath).Str(" route ").Str(configtext.QuoteCommandWord(routes[i].Prefix.String())).
+				Str(" next hop ").Str(configtext.QuoteCommandWord(nh.Address.String())).Str(" bfd")
+			node := path.String()
 			return opererr.New(
-				leaf+": a BFD session of a static route runs in the default instance only",
+				node+": a BFD session of a static route runs in the default instance only",
 				"the session would test a path of the default instance, not the path of this route",
-				"delete "+leaf,
+				"delete "+node,
 			)
 		}
 	}

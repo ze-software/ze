@@ -35,8 +35,13 @@ func (a actionType) String() string {
 type nextHop struct {
 	Address    netip.Addr
 	Interface  string
-	Weight     uint16
 	BFDProfile string
+	Weight     uint16
+	// BFDEnabled reports whether this next hop opts into single-hop BFD
+	// monitoring via its `bfd` presence container (`enabled` defaults to true;
+	// `enabled false` suspends monitoring). Kept distinct from BFDProfile so a
+	// bare `bfd { }` block with no profile opens a session using BFD defaults.
+	BFDEnabled bool
 	// Dynamic is set by classifyDeclared at verify when the candidate interface
 	// section declares Interface as a device iface creates on demand and that
 	// may be absent (iface.DeclaredDynamicNames). Such a next-hop is a waiting

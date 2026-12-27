@@ -19,7 +19,7 @@ func TestRenderedGatesRetainDataPlaneWriter(t *testing.T) {
 	if err := json.Unmarshal([]byte(`[{"name":"forwarder","tags":["ze_fabric"],"data-plane":"fabric"}]`), &rows); err != nil {
 		t.Fatal(err)
 	}
-	got, err := render(rows)
+	got, err := render(rows, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestGateRowsRetainDeclaredDataPlane(t *testing.T) {
 		t.Fatal(err)
 	}
 	gates := pluginimports.GateIndexFrom([]repofeaturetags.Gate{{Tag: "ze_fabric", Package: "internal/plugins/fabric"}})
-	got, err := render(rowsOf(gates, plugins))
+	got, err := render(rowsOf(gates, plugins), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestGatedDataPlaneRefusesAmbiguousWriters(t *testing.T) {
 	if err := json.Unmarshal([]byte(`[{"name":"first","tags":["ze_first"],"data-plane":"fabric"},{"name":"second","tags":["ze_second"],"data-plane":"fabric"}]`), &rows); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := render(rows); err == nil {
+	if _, err := render(rows, nil); err == nil {
 		t.Fatal("ambiguous data-plane writer rendered as a valid gate table")
 	}
 }

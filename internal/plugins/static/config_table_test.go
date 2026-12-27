@@ -171,10 +171,12 @@ func TestRejectNextHopNoAddressNoInterface(t *testing.T) {
 }
 
 func TestRejectBFDOnInterfaceOnly(t *testing.T) {
-	input := `{"static":{"table":{"default":{"route":{"10.0.0.0/8":{"next":{"interface":{"eth0":{"bfd-profile":"fast"}}}}}}}}}` //nolint:lll // JSON test fixture
-	_, err := parseStaticConfig(input)
-	if err == nil {
-		t.Fatal("expected error for BFD profile on interface-only next-hop")
+	for _, bfdJSON := range []string{`{"profile":"fast"}`, `{}`} {
+		input := `{"static":{"table":{"default":{"route":{"10.0.0.0/8":{"next":{"interface":{"eth0":{"bfd":` + bfdJSON + `}}}}}}}}}` //nolint:lll // JSON test fixture
+		_, err := parseStaticConfig(input)
+		if err == nil {
+			t.Fatalf("bfd=%s: expected error for BFD on interface-only next-hop", bfdJSON)
+		}
 	}
 }
 

@@ -31,7 +31,9 @@ static {
 		route 192.0.2.0/24 {
 			next {
 				hop 10.0.0.1 {
-					bfd-profile fast
+					bfd {
+						profile fast
+					}
 				}
 			}
 		}
@@ -54,7 +56,9 @@ static {
 		route 192.0.2.0/24 {
 			next {
 				hop 10.0.0.1 {
-					bfd-profile fast
+					bfd {
+						profile fast
+					}
 				}
 			}
 		}

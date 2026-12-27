@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -616,17 +617,25 @@ func (s sessionConfig) toSessionRequest(profiles map[string]profileConfig) api.S
 }
 
 // resolveProfile fills req from the profile it names. A request that names
-// no profile is returned as it came: its client chose its own timers, as
-// OSPF does from its interface block. A request that names a profile the
-// config does not define is an error, because answering with the slow-start
-// defaults would run the session at timers the operator never asked for.
+// no profile is returned as it came, so the session runs at the BFD defaults.
+// A request that names a profile the config does not define is an error naming
+// the profiles that exist, because answering with defaults would run the
+// session at timers the operator never asked for.
 func resolveProfile(req api.SessionRequest, profiles map[string]profileConfig) (api.SessionRequest, error) {
 	if req.Profile == "" {
 		return req, nil
 	}
 	p, ok := profiles[req.Profile]
 	if !ok {
-		return req, fmt.Errorf("bfd: profile %q is not defined under bfd { profile ... }", req.Profile)
+		if len(profiles) == 0 {
+			return req, fmt.Errorf("bfd: profile %q is not defined under bfd { profile ... } (no profiles defined)", req.Profile)
+		}
+		names := make([]string, 0, len(profiles))
+		for name := range profiles {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		return req, fmt.Errorf("bfd: profile %q is not defined under bfd { profile ... } (defined: %s)", req.Profile, strings.Join(names, ", "))
 	}
 	// RFC 5881 Section 3 and RFC 5883 Section 3: a client request passes the
 	// same hop-mode check a pinned session passes in validate.

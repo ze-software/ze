@@ -83,6 +83,11 @@ telemetry {
 }
 bfd {
 	enabled true;
+	profile fast {
+		detect-multiplier 3;
+		desired-min-tx 150000;
+		required-min-rx 150000;
+	}
 }
 interface {
 	backend kernel;
@@ -127,10 +132,7 @@ ospf {
 			hello-interval 10;
 			dead-interval 120;
 			bfd {
-				enabled true;
-				min-tx 150;
-				min-rx 150;
-				multiplier 3;
+				profile fast;
 			}
 		}
 	}
@@ -151,10 +153,7 @@ network {
 					hello-interval 10;
 					dead-interval 120;
 					bfd {
-						enabled true;
-						min-tx 150;
-						min-rx 150;
-						multiplier 3;
+						profile fast;
 					}
 				}
 			}
@@ -175,10 +174,7 @@ network {
 					hello-interval 10;
 					dead-interval 120;
 					bfd {
-						enabled true;
-						min-tx 150;
-						min-rx 150;
-						multiplier 3;
+						profile fast;
 					}
 				}
 			}
@@ -199,10 +195,7 @@ network {
 					hello-interval 10;
 					dead-interval 120;
 					bfd {
-						enabled true;
-						min-tx 150;
-						min-rx 150;
-						multiplier 3;
+						profile fast;
 					}
 				}
 			}

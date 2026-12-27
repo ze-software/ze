@@ -56,15 +56,27 @@ type Row struct {
 // Derive answers gated registrations and their manifest requirements from one
 // committed Linux source snapshot, independent of dirty files and host tags.
 func Derive(root string) ([]Row, error) {
+	rows, _, err := deriveAll(root)
+	return rows, err
+}
+
+// deriveAll answers both gated plugin rows and gated YANG added nodes from one
+// committed Linux source snapshot.
+func deriveAll(root string) ([]Row, []AddedNode, error) {
 	snapshot, err := repoinventory.ReadCommitted(context.Background(), root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	plugins, err := snapshot.DeclaredPlugins()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return rowsOf(snapshot.Gates(), plugins), nil
+	gates := snapshot.Gates()
+	added, err := addedNodesFromSources(gates, snapshot.YANGSources())
+	if err != nil {
+		return nil, nil, err
+	}
+	return rowsOf(gates, plugins), added, nil
 }
 
 // rowsOf keeps the gated plugins and orders them by name, so two runs over one
@@ -89,7 +101,7 @@ func rowsOf(gates pluginimports.GateIndex, plugins []repoinventory.Plugin) []Row
 }
 
 // render answers the gofmt-formatted source of the table.
-func render(rows []Row) ([]byte, error) {
+func render(rows []Row, added []AddedNode) ([]byte, error) {
 	var b textbuf.Buffer
 
 	b.Str("// Design: docs/architecture/plugin/feature-gates.md -- the generated gated-plugin table\n")
@@ -116,6 +128,7 @@ func render(rows []Row) ([]byte, error) {
 	if err := renderDataPlanes(&b, rows); err != nil {
 		return nil, err
 	}
+	renderAddedNodes(&b, added)
 
 	return format.Source(b.Bytes())
 }
@@ -178,7 +191,7 @@ func renderConfigRoots(b *textbuf.Buffer, rows []Row) {
 // table that disagrees is a verdict in the report, not an error; a tree that
 // cannot be read is an error.
 func Check(root string) (CheckReport, error) {
-	rows, want, err := owed(root)
+	rows, added, want, err := owed(root)
 	if err != nil {
 		return CheckReport{}, err
 	}
@@ -188,17 +201,17 @@ func Check(root string) (CheckReport, error) {
 		return CheckReport{}, err
 	}
 
-	return CheckReport{File: tableFile, Rows: rows, Reason: reason}, nil
+	return CheckReport{File: tableFile, Rows: rows, AddedNodes: added, Reason: reason}, nil
 }
 
 // Write regenerates the table and answers whether its bytes changed.
 func Write(root string) (WriteReport, error) {
-	rows, want, err := owed(root)
+	rows, added, want, err := owed(root)
 	if err != nil {
 		return WriteReport{}, err
 	}
 
-	report := WriteReport{File: tableFile, Rows: rows}
+	report := WriteReport{File: tableFile, Rows: rows, AddedNodes: added}
 	full := filepath.Join(root, filepath.FromSlash(tableFile))
 	reason, err := verdictOf(full, want)
 	if err != nil {
@@ -215,18 +228,18 @@ func Write(root string) (WriteReport, error) {
 	return report, nil
 }
 
-// owed answers the rows the tree owes and the bytes they render to.
-func owed(root string) ([]Row, []byte, error) {
-	rows, err := Derive(root)
+// owed answers the rows and added nodes the tree owes and the bytes they render to.
+func owed(root string) ([]Row, []AddedNode, []byte, error) {
+	rows, added, err := deriveAll(root)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	want, err := render(rows)
+	want, err := render(rows, added)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
-	return rows, want, nil
+	return rows, added, want, nil
 }
 
 // verdictOf answers why the table at full has to be rewritten to hold want:

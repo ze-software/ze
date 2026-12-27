@@ -88,6 +88,39 @@ var manualCopy = []string{"alpha", "beta"}
 	wantOneCopy(t, found, "plugin names", "manualCopy")
 }
 
+// TestGeneratedPluginProofExemptsGatedAddedNodes proves gatedAddedNodes
+// receives the same byte-for-byte verified table exemption as the other
+// generated tables, while a handwritten symbol beside it is still reported.
+//
+// VALIDATES: verifiedPluginCorpora admits gatedAddedNodes without admitting
+// unverified symbols in the same file.
+// PREVENTS: arch enumeration check failing on generated gatedAddedNodes maps.
+func TestGeneratedPluginProofExemptsGatedAddedNodes(t *testing.T) {
+	root := t.TempDir()
+	file := "internal/component/plugin/registry/gated_plugins_gen.go"
+	path := filepath.Join(root, filepath.FromSlash(file))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const source = `package registry
+var gatedAddedNodes = map[string][][]string{"alpha": {{"ze_alpha"}}, "beta": {{"ze_beta"}}}
+var manualCopy = []string{"alpha", "beta"}
+`
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	original := []Corpus{{Name: pluginNamesCorpus, Groups: []Group{{Name: pluginNamesCorpus, Keys: []string{"alpha", "beta"}}}}}
+	corpora, err := verifiedPluginCorpora(original, gatedtable.CheckReport{File: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := Check(root, []string{"internal"}, corpora, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOneCopy(t, found, pluginNamesCorpus, "manualCopy")
+}
+
 // TestGeneratedPluginProofHoldsForEveryCorpus
 //
 // VALIDATES: a proved generated table whose keys cover a whole YANG enumeration

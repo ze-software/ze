@@ -17,6 +17,9 @@ Information Base, and a dataplane write through the MPLS FIB event bus.
 | `show ldp ...` proxies | `cmd_show.go` |
 | Port 646 readiness check | `doctor.go` |
 | Problems reported to the operator | `problems.go` |
+| OSPF `ldp-sync` client schema | `client/ospf/yang/ze-ldp-ospf-conf.yang` |
+
+<!-- source: internal/plugins/ldp/client/ospf/yang/ -- OSPF LDP-sync client augment -->
 
 ## Decision: local label exhaustion refuses the FEC
 

@@ -1,5 +1,5 @@
-# Test: a static next-hop's bfd-profile completion offers the configured profiles
-# VALIDATES: Tab on a static next-hop's bfd-profile leaf, a ze:reference to the
+# Test: a static next-hop's bfd profile completion offers the configured profiles
+# VALIDATES: Tab on a static next-hop's bfd profile leaf, a ze:reference to the
 #            bfd-profile source (bfd/api profileReference), offers the profiles
 #            the bfd section declares.
 # PREVENTS: the leaf completing only a type hint, so the operator types a
@@ -19,6 +19,8 @@ static {
 		route 192.0.2.0/24 {
 			next {
 				hop 10.0.0.1 {
+					bfd {
+					}
 				}
 			}
 		}
@@ -29,9 +31,9 @@ EOF_CONF
 option=file:path=test.conf
 option=timeout:value=10s
 
-input=type:text=edit static table default route 192.0.2.0/24 next hop 10.0.0.1
+input=type:text=edit static table default route 192.0.2.0/24 next hop 10.0.0.1 bfd
 input=enter
-expect=context:path=static/table/default/route/192.0.2.0/24/next/hop/10.0.0.1
-input=type:text=set bfd-profile
+expect=context:path=static/table/default/route/192.0.2.0/24/next/hop/10.0.0.1/bfd
+input=type:text=set profile
 input=space
 expect=completion:contains=fast,slow

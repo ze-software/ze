@@ -7,9 +7,14 @@ it is a cut edge.
 
 ## Decisions
 
-- **OSPF subscribes to LDP session events by literal STRING topic and decodes
-  the JSON payload. It never imports the LDP package.** With LDP removed, an
-  ldp-sync interface stays unsynchronised and nothing breaks.
+- **LDP owns the `ldp-sync` YANG schema; OSPF subscribes to LDP session events
+  by literal STRING topic and decodes the JSON payload without importing LDP.**
+  `ze-ldp-ospf-conf.yang` augments the twelve OSPFv2 and OSPFv3 interface paths
+  under a compound `ze_ldp && ze_ospf` build constraint, so a build without
+  `ze_ldp` refuses `ldp-sync` at parse and names `ze_ldp`. In a build with LDP
+  where no `ldp { }` block runs, an `ldp-sync` interface receives no LDP events
+  and stays unsynchronised as RFC 5443 Section 2 requires.
+  <!-- source: internal/plugins/ldp/client/ospf/yang/ze-ldp-ospf-conf.yang -- grouping ospf-ldp-sync-config -->
   <!-- source: internal/plugins/ospf/ldp_sync.go -- ldpSyncNamespace, ldpSyncStateName, ldpSyncTimer -->
 - **A per-interface state machine with a configurable hold-down.** On hold-down
   expiry the cost is restored even when LDP never synced, which avoids a

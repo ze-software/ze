@@ -348,7 +348,7 @@ func TestStaticSendsAgainAfterAnUnansweredBFDChange(t *testing.T) {
 
 	route := lnsRoute("10.0.0.0/24")
 	route.NextHops = []nextHop{
-		{Address: netip.MustParseAddr("192.0.2.1"), Weight: 1, BFDProfile: "fast"},
+		{Address: netip.MustParseAddr("192.0.2.1"), Weight: 1, BFDEnabled: true, BFDProfile: "fast"},
 		{Address: netip.MustParseAddr("192.0.2.2"), Weight: 1},
 	}
 	if err := rm.applyRoutes([]staticRoute{route}); err != nil {
@@ -430,7 +430,7 @@ func TestStaticResendKeepsHeldNextHopOut(t *testing.T) {
 	const held, healthy = "192.0.2.1", "192.0.2.2"
 	route := lnsRoute("10.0.0.0/24")
 	route.NextHops = []nextHop{
-		{Address: netip.MustParseAddr(held), Weight: 1, BFDProfile: "fast"},
+		{Address: netip.MustParseAddr(held), Weight: 1, BFDEnabled: true, BFDProfile: "fast"},
 		{Address: netip.MustParseAddr(healthy), Weight: 1},
 	}
 	key := routeKey{table: route.Table, prefix: route.Prefix}
@@ -491,6 +491,7 @@ func TestStaticResendKeepsHeldNextHopOut(t *testing.T) {
 // static thinks that nothing is installed.
 func TestStaticBFDDownWithdrawsARouteVPPDidNotConfirm(t *testing.T) {
 	route := lnsRoute("10.0.0.0/24")
+	route.NextHops[0].BFDEnabled = true
 	route.NextHops[0].BFDProfile = "fast"
 	key := routeKey{table: route.Table, prefix: route.Prefix}
 	backend := &muteBackend{}

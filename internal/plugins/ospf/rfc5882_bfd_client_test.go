@@ -277,15 +277,15 @@ func waitFor(t *testing.T, cond func() bool) {
 }
 
 func enabledBFD() bfdInterfaceConfig {
-	return bfdInterfaceConfig{Enabled: true, MinTxUs: 50000, MinRxUs: 50000, Multiplier: 3}
+	return bfdInterfaceConfig{Enabled: true}
 }
 
-// ---- request builder (AC-2, AC-13, R-2) ----
+// ---- request builder (AC-2, AC-13, AC-14, R-2) ----
 
 func TestBFDRequestForNeighbor(t *testing.T) {
 	peer := netip.MustParseAddr("192.0.2.2")
 	local := netip.MustParseAddr("192.0.2.1")
-	cfg := bfdInterfaceConfig{Enabled: true, MinTxUs: 50000, MinRxUs: 60000, Multiplier: 4}
+	cfg := bfdInterfaceConfig{Enabled: true, Profile: "fast"}
 	req := bfdRequestForNeighbor(peer, local, "eth0", cfg)
 	if req.Peer != peer || req.Local != local {
 		t.Fatalf("pair = %v/%v, want %v/%v", req.Peer, req.Local, peer, local)
@@ -296,11 +296,47 @@ func TestBFDRequestForNeighbor(t *testing.T) {
 	if req.Interface != "eth0" {
 		t.Fatalf("interface = %q, want eth0", req.Interface)
 	}
-	if req.DesiredMinTxInterval != 50000 || req.RequiredMinRxInterval != 60000 || req.DetectMult != 4 {
-		t.Fatalf("timers = %d/%d x%d, want 50000/60000 x4", req.DesiredMinTxInterval, req.RequiredMinRxInterval, req.DetectMult)
+	if req.Profile != "fast" {
+		t.Fatalf("profile = %q, want %q", req.Profile, "fast")
+	}
+	if req.DesiredMinTxInterval != 0 || req.RequiredMinRxInterval != 0 || req.DetectMult != 0 {
+		t.Fatalf("timers = %d/%d x%d, want 0/0 x0 (profile or BFD defaults)", req.DesiredMinTxInterval, req.RequiredMinRxInterval, req.DetectMult)
 	}
 	if req.Passive {
 		t.Fatal("Passive = true, want false (RFC 5881 both ends Active)")
+	}
+}
+
+// VALIDATES: AC-14 -- both OSPFv2 and OSPFv3 BFD session requests forward the
+// configured profile name without inline timer overrides, and pass an empty
+// profile name when the interface uses BFD defaults.
+// PREVENTS: OSPF ignoring `bfd { profile <name> }` or overriding profile timers
+// with stale inline defaults.
+func TestOSPFBFDRequestNamesProfile(t *testing.T) {
+	v4Peer := netip.MustParseAddr("192.0.2.2")
+	v4Local := netip.MustParseAddr("192.0.2.1")
+	v6Peer := netip.MustParseAddr("fe80::2%eth0")
+	v6Local := netip.MustParseAddr("fe80::1%eth0")
+
+	for _, profile := range []string{"fast", ""} {
+		cfg := bfdInterfaceConfig{Enabled: true, Profile: profile}
+		v4Req := bfdRequestForNeighbor(v4Peer, v4Local, "eth0", cfg)
+		v6Req := bfdRequestForNeighborV6(v6Peer, v6Local, "eth0", cfg)
+		for _, tc := range []struct {
+			name string
+			req  api.SessionRequest
+		}{
+			{"ospfv2", v4Req},
+			{"ospfv3", v6Req},
+		} {
+			if tc.req.Profile != profile {
+				t.Errorf("%s profile = %q, want %q", tc.name, tc.req.Profile, profile)
+			}
+			if tc.req.DesiredMinTxInterval != 0 || tc.req.RequiredMinRxInterval != 0 || tc.req.DetectMult != 0 {
+				t.Errorf("%s timers = %d/%d x%d, want zero (profile/default driven)",
+					tc.name, tc.req.DesiredMinTxInterval, tc.req.RequiredMinRxInterval, tc.req.DetectMult)
+			}
+		}
 	}
 }
 

@@ -133,12 +133,8 @@ type Config struct {
 	NBMANeighbors []NBMANeighbor
 	// BFD (RFC 5880 / RFC 5881) per-interface single-hop failure detection. AF-neutral:
 	// the engine opens a session per Full neighbor when BFDEnabled and the BFD plugin is
-	// loaded. Timers are microseconds (the api.SessionRequest unit); multiplier is Detect
-	// Mult. Zero-value = BFD off (the interface runs on Hello/Dead timers alone).
-	BFDEnabled    bool
-	BFDMinTxUs    uint32
-	BFDMinRxUs    uint32
-	BFDMultiplier uint8
+	// loaded. Zero-value = BFD off (the interface runs on Hello/Dead timers alone).
+	BFDEnabled bool
 }
 
 // Detail is the full per-interface state for `show ospf interface | recursive`

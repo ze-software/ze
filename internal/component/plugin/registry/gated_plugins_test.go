@@ -91,3 +91,64 @@ func TestAppendSmallestRequirementKeepsOnlyMinimalSets(t *testing.T) {
 		t.Errorf("two disjoint requirements reduced to %v, want both kept", got)
 	}
 }
+
+// TestGatedAddedNodeAnswersOnlyItsOwnPath proves GatedAddedNodeRequirements
+// matches only exact schema paths, returns isolated copies, leaves root
+// lookups such as `bgp` untouched, and refuses prefixes and typos.
+//
+// VALIDATES: AC-18 -- exact added-node lookup never leaks tags to ancestor
+// roots or misspelled keywords.
+// PREVENTS: `bgp` suggesting `ze_bfd`, or a typo like `bfdd` naming a tag.
+func TestGatedAddedNodeAnswersOnlyItsOwnPath(t *testing.T) {
+	const addedPath = "bgp/peer/connection/bfd"
+	prev, hadPrev := gatedAddedNodes[addedPath]
+	gatedAddedNodes[addedPath] = [][]string{{"ze_bfd"}}
+	t.Cleanup(func() {
+		if hadPrev {
+			gatedAddedNodes[addedPath] = prev
+			return
+		}
+		delete(gatedAddedNodes, addedPath)
+	})
+
+	for _, call := range [][]string{
+		{addedPath},
+		{"bgp", "peer", "connection", "bfd"},
+	} {
+		requirements, gated := GatedAddedNodeRequirements(call...)
+		if !gated {
+			t.Fatalf("GatedAddedNodeRequirements(%v) answered ungated", call)
+		}
+		if len(requirements) != 1 || !slices.Equal(requirements[0], []string{"ze_bfd"}) {
+			t.Fatalf("GatedAddedNodeRequirements(%v) = %v, want [[ze_bfd]]", call, requirements)
+		}
+		requirements[0][0] = "ze_mutated"
+	}
+
+	// Verify caller mutation did not reach the table.
+	recheck, gated := GatedAddedNodeRequirements(addedPath)
+	if !gated || len(recheck) != 1 || !slices.Equal(recheck[0], []string{"ze_bfd"}) {
+		t.Fatalf("caller edit mutated gatedAddedNodes: got %v (gated=%v)", recheck, gated)
+	}
+
+	// Prefixes, ancestors, empty paths, and typos MUST return (nil, false).
+	for _, miss := range [][]string{
+		nil,
+		{"bgp"},
+		{"bgp", "peer"},
+		{"bgp", "peer", "connection"},
+		{"bgp", "peer", "connection", "bfdd"},
+		{"bgp", "peer", "connection", "bfd", "profile"},
+	} {
+		requirements, gated := GatedAddedNodeRequirements(miss...)
+		if gated || requirements != nil {
+			t.Errorf("GatedAddedNodeRequirements(%v) = %v (gated=%v), want (nil, false)", miss, requirements, gated)
+		}
+	}
+
+	// Ancestor root lookup `bgp` stays unchanged and never names `ze_bfd`.
+	bgpReqs, bgpGated := GatedConfigRootRequirements("bgp")
+	if !bgpGated || len(bgpReqs) != 1 || !slices.Equal(bgpReqs[0], []string{"ze_bgp"}) {
+		t.Errorf("GatedConfigRootRequirements(bgp) = %v (gated=%v), want [[ze_bgp]]", bgpReqs, bgpGated)
+	}
+}

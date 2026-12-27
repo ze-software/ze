@@ -1,6 +1,6 @@
 # Test: a static next-hop naming a BFD profile the config does not define is rejected.
 #
-# VALIDATES: `ze config validate` refuses a next-hop `bfd-profile` that names no
+# VALIDATES: `ze config validate` refuses a next-hop `bfd { profile ... }` that names no
 #            profile under `bfd { profile ... }`, naming the route and the next-hop.
 #            static reads the bfd root (ConfigReads), and its verifier asks the bfd
 #            plugin's own check (api.CheckProfile).
@@ -18,7 +18,9 @@ static {
         route 192.0.2.0/24 {
             next {
                 hop 10.0.0.1 {
-                    bfd-profile fsat;
+                    bfd {
+                        profile fsat;
+                    }
                 }
             }
         }

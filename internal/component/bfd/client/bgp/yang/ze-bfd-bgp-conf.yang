@@ -1,0 +1,141 @@
+module ze-bfd-bgp-conf {
+    namespace "urn:ze:bfd:bgp:conf";
+    prefix bfdbgp;
+
+    import ze-bfd-conf { prefix bfd; }
+    import ze-bgp-conf { prefix bgp; }
+    import ze-extensions { prefix ze; }
+    import ze-network-instance-conf { prefix network-instance; }
+
+    description
+        "BFD liveness settings for BGP peers and peer groups.
+         Owned by the BFD component and linked only when both ze_bfd
+         and ze_bgp are enabled.";
+
+    revision 2026-12-27 {
+        description "Move BGP peer and group connection bfd settings from ze-bgp-conf into this BFD-owned augment module.";
+    }
+
+    grouping bgp-bfd-config {
+        description "BFD liveness settings attached to a BGP peer or peer group connection container.";
+
+        container bfd {
+            presence "Enable BFD liveness detection for this peer";
+            description "When the container is present, the BGP reactor calls the Service interface of the BFD plugin at
+                session establishment. The reactor stops the BGP session when BFD reports Down. The BFD plugin must
+                be loaded through a top-level bfd { ... } block. A config that opts a peer in while that block is
+                absent or sets enabled false is refused, naming the peer.";
+            ze:help "Bidirectional Forwarding Detection options for this peer (RFC 5880).";
+
+            uses bfd:bfd-client-leaves {
+                refine enabled {
+                    ze:help "Master switch for the BFD session of this peer.";
+                }
+
+                refine profile {
+                    description "The referenced profile supplies the session's detect-multiplier, desired-min-tx,
+                        required-min-rx, passive role, authentication and echo interval, and replaces whatever the peer
+                        would otherwise use. Commit, ze config validate and a SIGHUP reload refuse a name no bfd profile
+                        defines, naming the profiles that exist; the editor completes those names. The leaf names a list
+                        of another module that a build without BFD leaves out, so it is a ze:reference, not a leafref.
+                        The running daemon also refuses to start, and refuses a commit or a SIGHUP reload, when the profile
+                        sets passive on a single-hop peer (RFC 5881 Section 3), or when it enables echo on a multi-hop peer
+                        (RFC 5883 Section 3); ze config validate does not run that check. Without this leaf the session
+                        takes the BFD plugin defaults.";
+                }
+            }
+
+            leaf mode {
+                type enumeration {
+                    enum single-hop {
+                        ze:help "RFC 5881 single-hop BFD on UDP 3784 with GTSM.";
+                    }
+                    enum multi-hop {
+                        ze:help "RFC 5883 multi-hop BFD on UDP 4784 with min-TTL.";
+                    }
+                }
+                default single-hop;
+                description "Single-hop is the common case for an eBGP peer on a direct link. Multi-hop is for iBGP over an IGP,
+                    and for any peering that crosses more than one IP hop.";
+                ze:help "BFD hop mode for this peer: single-hop or multi-hop.";
+            }
+
+            leaf min-ttl {
+                type uint8;
+                description "Ze ignores the leaf for single-hop. Zero selects the plugin default, which is 254.";
+                ze:help "Multi-hop minimum acceptable TTL (RFC 5883 Section 5).";
+            }
+
+            leaf interface {
+                type string;
+                description "The leaf is optional. When the leaf is absent, the BFD plugin derives the interface from the local
+                    address of the peer. Ze ignores the leaf for multi-hop.";
+                ze:help "Single-hop egress interface for the BFD session.";
+            }
+
+            leaf strict {
+                type boolean;
+                default false;
+                description "Ze advertises BGP capability 74 in its OPEN and does not let the BGP session go past OpenSent until
+                    the BFD session is Up. Both speakers must advertise the capability: against a peer that does not, Ze
+                    establishes the session on the normal path and BFD stays a failure detector. Ze opens the BFD session
+                    before it starts the BGP FSM, and keeps it open while the BGP session is down.";
+                ze:help "BFD strict mode (draft-ietf-idr-bgp-bfd-strict-mode).";
+            }
+
+            leaf hold-down {
+                type uint32;
+                units milliseconds;
+                default 0;
+                description "How long the BFD session must stay Up before Ze lets the BGP session establish. It acts only when
+                    both ends use strict mode. Zero, the default, establishes on the first Up. A non-zero value keeps BGP
+                    off a link that goes up and down: when the link fails inside the interval, Ze closes the BGP session and
+                    the next attempt waits again. Keep the value shorter than the negotiated BGP hold time. Ze sends
+                    KEEPALIVEs while it waits, but it leaves an UPDATE from the peer unread, and the KEEPALIVEs behind it
+                    too, so Ze's own hold timer can end the session. Ze refuses a value that is not shorter than
+                    receive-hold-time, unless receive-hold-time is 0.";
+                ze:help "BFD hold-down interval for strict mode (draft-ietf-idr-bgp-bfd-strict-mode Section 10).";
+            }
+
+            leaf hold-time {
+                type uint16 {
+                    range "1..65535";
+                }
+                units seconds;
+                default 30;
+                description "The maximum time Ze waits for BFD to come Up after the peer's OPEN, and only when the negotiated BGP
+                    hold time is zero. A non-zero BGP hold time bounds the wait already, so this timer does not run. On
+                    expiry Ze sends a NOTIFICATION with Cease and subcode BFD Down, and the peer returns to Idle.";
+                ze:help "BfdHoldTime for strict mode (draft-ietf-idr-bgp-bfd-strict-mode Section 3).";
+            }
+        }
+    }
+
+    // Standalone peer connection
+    augment "/bgp:bgp/bgp:peer/bgp:connection" {
+        uses bgp-bfd-config;
+    }
+
+    // Peer inside group connection
+    augment "/bgp:bgp/bgp:group/bgp:peer/bgp:connection" {
+        uses bgp-bfd-config;
+    }
+
+    // Group-level connection
+    augment "/bgp:bgp/bgp:group/bgp:connection" {
+        uses bgp-bfd-config;
+    }
+
+    // Network-instance BGP connection augments
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:peer/bgp:connection" {
+        uses bgp-bfd-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:peer/bgp:connection" {
+        uses bgp-bfd-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/bgp:bgp/bgp:group/bgp:connection" {
+        uses bgp-bfd-config;
+    }
+}

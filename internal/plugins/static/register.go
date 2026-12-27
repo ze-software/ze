@@ -164,9 +164,9 @@ func init() {
 		// The second root is the block of each network instance. A path through a
 		// list loads nothing, so the need added below loads static for it.
 		ConfigRoots: []string{pluginName, instanceRoot},
-		// A next-hop's bfd-profile names a profile under the bfd root, so
-		// commit hands static the candidate bfd section to check it against
-		// (checkBFDProfiles). A read never auto-loads static.
+		// A next-hop's bfd block opts into BFD and may name a profile under the
+		// bfd root, so commit hands static the candidate bfd section to check it
+		// against (checkBFDProfiles). A read never auto-loads static.
 		// A route's table names an entry under the routing root (`routing { table }`),
 		// so commit hands static the candidate routing section too
 		// (candidateTables): a table and a route in it then commit together.
@@ -432,11 +432,12 @@ func verifyStaticSections(sections []sdk.ConfigSection, tables *routingtable.Reg
 	return routes, true, nil
 }
 
-// checkBFDProfiles refuses a next-hop naming a bfd-profile while the candidate
-// bfd section is absent or disabled, and a next-hop whose bfd-profile the
-// candidate bfd section does not define, or defines with a setting a single-hop session may
-// not use. Without it the commit succeeds and the session is refused at start,
-// so the route runs unmonitored with a log line as the only trace.
+// checkBFDProfiles refuses a next-hop opting into BFD (`bfd { ... }`) while the
+// candidate bfd section is absent or disabled, and a next-hop whose `bfd { profile }`
+// the candidate bfd section does not define or defines with a setting a single-hop
+// session may not use (such as passive, RFC 5881 Section 3). Without it the commit
+// succeeds and the session is refused at start, so the route runs unmonitored with
+// a log line as the only trace.
 func checkBFDProfiles(routes []staticRoute, sections []sdk.ConfigSection) error {
 	var bfdData string
 	for _, section := range sections {
@@ -444,13 +445,13 @@ func checkBFDProfiles(routes []staticRoute, sections []sdk.ConfigSection) error 
 			bfdData = section.Data
 		}
 	}
-	// A next-hop naming a bfd-profile opts into BFD, so a candidate whose bfd
-	// section is absent or sets `enabled false` is refused, naming each such
-	// next-hop: BFD cannot be removed from under a monitored route.
+	// A next-hop with BFD enabled opts into BFD (with or without a named profile),
+	// so a candidate whose bfd section is absent or sets `enabled false` is refused,
+	// naming each such next-hop: BFD cannot be removed from under a monitored route.
 	var optIns []string
 	for i := range routes {
 		for _, nh := range routes[i].NextHops {
-			if nh.BFDProfile == "" {
+			if !nh.BFDEnabled {
 				continue
 			}
 			optIns = append(optIns, "static route "+routes[i].Prefix.String()+" next-hop "+nh.Address.String())
@@ -461,6 +462,9 @@ func checkBFDProfiles(routes []staticRoute, sections []sdk.ConfigSection) error 
 	}
 	for i := range routes {
 		for _, nh := range routes[i].NextHops {
+			if !nh.BFDEnabled {
+				continue
+			}
 			if nh.BFDProfile == "" {
 				continue
 			}

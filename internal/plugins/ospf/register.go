@@ -229,9 +229,10 @@ func registerOSPF() {
 		// The second root is the block of each network instance. A path through a
 		// list loads nothing, so the need added below loads OSPF for it.
 		ConfigRoots: []string{Namespace, instanceRoot},
-		// An interface's `bfd { enabled true }` opts into BFD, so commit hands
-		// OSPF the candidate bfd section to refuse the opt-in while BFD is
-		// absent or disabled (checkBFDOptIns). A read never auto-loads OSPF.
+		// An interface's `bfd` block opts into BFD and may name a profile under
+		// the bfd root, so commit hands OSPF the candidate bfd section to refuse
+		// the opt-in while BFD is absent or disabled and to check the profile
+		// (checkBFDOptIns). A read never auto-loads OSPF.
 		// The interface section is read so commit refuses OSPF on an unnumbered
 		// unit that is not point-to-point (checkUnnumberedNetworkTypes).
 		// The export chain names filter instances under the policy root.

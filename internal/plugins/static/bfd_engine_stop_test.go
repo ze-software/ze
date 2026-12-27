@@ -20,9 +20,10 @@ type stopTestBFDHandle struct {
 	ch  chan bfdapi.StateChange
 }
 
-// stopTestBFDService hands out one handle per EnsureSession.
+// stopTestBFDService hands out one handle per EnsureSession and records each request.
 type stopTestBFDService struct {
-	handles []*stopTestBFDHandle
+	handles  []*stopTestBFDHandle
+	requests []bfdapi.SessionRequest
 }
 
 func (h *stopTestBFDHandle) Key() bfdapi.Key                              { return h.key }
@@ -40,6 +41,7 @@ func (s *stopTestBFDService) SessionDetail(_ string) []bfdapi.SessionState {
 func (s *stopTestBFDService) EnsureSession(req bfdapi.SessionRequest) (bfdapi.SessionHandle, error) {
 	h := &stopTestBFDHandle{key: req.Key(), ch: make(chan bfdapi.StateChange, 4)}
 	s.handles = append(s.handles, h)
+	s.requests = append(s.requests, req)
 	return h, nil
 }
 
@@ -76,7 +78,7 @@ func TestStaticBFDEngineStopClearsTheNextHop(t *testing.T) {
 		Prefix: netip.MustParsePrefix("10.9.0.0/16"),
 		Action: actionForward,
 		NextHops: []nextHop{
-			{Address: netip.MustParseAddr("192.0.2.1"), Weight: 1, BFDProfile: "fast"},
+			{Address: netip.MustParseAddr("192.0.2.1"), Weight: 1, BFDEnabled: true, BFDProfile: "fast"},
 			{Address: netip.MustParseAddr("192.0.2.2"), Weight: 1},
 		},
 	}
@@ -139,7 +141,7 @@ func TestStaticBFDEngineStopWarnsOnlyWhileDaemonRuns(t *testing.T) {
 		route := staticRoute{
 			Prefix:   netip.MustParsePrefix("10.9.0.0/16"),
 			Action:   actionForward,
-			NextHops: []nextHop{{Address: netip.MustParseAddr("192.0.2.1"), Weight: 1, BFDProfile: "fast"}},
+			NextHops: []nextHop{{Address: netip.MustParseAddr("192.0.2.1"), Weight: 1, BFDEnabled: true, BFDProfile: "fast"}},
 		}
 		if err := rm.applyRoutes([]staticRoute{route}); err != nil {
 			t.Fatalf("applyRoutes: %v", err)

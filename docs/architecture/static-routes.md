@@ -180,7 +180,7 @@ A next hop that names an interface outside the instance is refused by the check 
 the `network` block (`InterfaceUse.InInstance`). So is one that names an instance,
 its own included, because a packet sent to a VRF device goes on by the routes of
 that instance. `refuseInstanceBFD` refuses a
-`bfd-profile`, because the session static asks for runs in the default instance.
+`bfd` container, because the session static asks for runs in the default instance.
 <!-- source: internal/plugins/static/instance.go -- parseInstanceStaticRoutes, refuseInstanceBFD, openStoreLocked, localInstanceStores, forkedInstanceStores -->
 <!-- source: internal/plugins/static/model.go -- ofMainTable, throughLocRIB, kernelTable -->
 <!-- source: internal/plugins/static/register_interface_use.go -- inEachInstance -->

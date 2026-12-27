@@ -1084,10 +1084,12 @@ network {
 When `router-id` is omitted inside a named instance, OSPF derives it strictly from the
 interfaces belonging to that instance (never from the default instance or another VRF),
 falling back to that instance's candidate configured member addresses during offline
-validation before the kernel VRF exists. Enabling `bfd { enabled true; }` on an OSPF
-interface inside `red` automatically opens the single-hop BFD session in `red` with no
-extra leaf on the OSPF interface (top-level `bfd { enabled true; }` still enables the
-BFD component).
+validation before the kernel VRF exists. Adding `bfd { }` (or `bfd { profile <name>; }`,
+referencing a profile under top-level `bfd { profile ... }`) on an OSPF interface inside
+`red` automatically opens the single-hop BFD session in `red` with no extra leaf on the
+OSPF interface (`enabled` defaults to `true` when the `bfd` container is present;
+top-level `bfd { enabled true; }` still enables the BFD component).
+<!-- source: internal/component/bfd/client/ospf/yang/ze-bfd-ospf-conf.yang -- grouping ospf-bfd-config -->
 <!-- source: internal/plugins/ospf/instance_config.go -- instanceRouterIDSource, parseInstanceOSPFSection -->
 <!-- source: internal/plugins/ospf/bfd_client.go -- bfdRequestForNeighbor -->
 <!-- source: internal/plugins/ospf/bfd_client_v6.go -- bfdRequestForNeighborV6 -->

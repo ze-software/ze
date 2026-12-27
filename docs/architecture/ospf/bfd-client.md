@@ -18,25 +18,35 @@ adjacency down inside the BFD detection window instead of the
   missing BFD plugin never blocks the protocol.
   <!-- source: internal/plugins/ospf/bfd_client.go -- startBFDSession, bfdNeighborFull -->
 - **An interface `bfd` block does not start the BFD plugin; the top-level `bfd`
-  container does.** The plugin owns the `bfd` config root, and config-path
+  container does.** The BFD-owned module `internal/component/bfd/client/ospf/yang/ze-bfd-ospf-conf.yang`
+  augments `container bfd` (presence container with `enabled` defaulting to `true`
+  and optional `profile` referencing `bfd-profile`) onto all twelve OSPF interface
+  paths across default and named instances, matching BGP and static routes.
+  The plugin owns the `bfd` config root, and config-path
   auto-load matches top-level roots only, so `ospf { interfaces { interface eth0
-  { bfd { enabled true } } } }` alone would leave the service unpublished. Such a
+  { bfd { } } } }` alone would leave the service unpublished. Such a
   configuration is refused instead: at commit, at reload and at startup, an OSPF
   interface that opts into BFD while the `bfd` section is absent or sets
-  `enabled false` fails the check, which names every such interface. The
+  `enabled false` fails `api.CheckOptIns`, and an interface whose `bfd { profile }`
+  names an undefined or passive profile fails `api.CheckProfile` (single-hop
+  RFC 5881 Section 3). The
   registration reads the `bfd` root so the check sees it. A configuration that
-  wants OSPF BFD also carries `bfd { enabled true; }`, as the `ospf-bfd-frr`
+  wants OSPF BFD also carries `bfd { enabled true; }` (and any named profile under
+  `bfd { profile <name> { ... } }`), as the `ospf-bfd-frr`
   interop scenario does. OSPFv3
   also needs `bind-v6 true` in that container: it defaults to false, and without
   it the loop holds only an IPv4 socket, so the BFD service refuses every
   session for an IPv6 neighbour with an error naming `bfd { bind-v6 true; }`
   (`ospfv3-bfd-frr` sets both).
+  <!-- source: internal/component/bfd/client/ospf/yang/ze-bfd-ospf-conf.yang -- OSPF interface BFD augment -->
   <!-- source: internal/component/plugin/server/startup_autoload.go -- getConfigPathPlugins -->
   <!-- source: internal/component/bfd/register.go -- init -->
   <!-- source: internal/component/bfd/bfd.go -- newTransport -->
   <!-- source: internal/component/bfd/bfd.go -- pluginService.EnsureSession, errBfdIPv6NotBound -->
-  <!-- source: internal/plugins/ospf/bfd_client.go -- checkBFDOptIns -->
+  <!-- source: internal/plugins/ospf/bfd_client.go -- checkBFDOptIns, checkBFDOptInsWithPath -->
   <!-- source: internal/plugins/ospf/register.go -- registerOSPF, runOSPFEngine -->
+  <!-- source: test/ospf/ospf-bfd-config.ci -- OSPFv2/OSPFv3 interface BFD config validation -->
+  <!-- source: test/ospfv3/ospfv3-bfd-config.ci -- OSPFv3 interface BFD config validation -->
 - **One long-lived subscriber goroutine per session, never one per event.** It
   drains the state-change channel until the client stops it or the engine closes
   the subscription. This follows `ai/rules/goroutine-lifecycle.md`.

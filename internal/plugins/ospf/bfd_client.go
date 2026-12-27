@@ -21,6 +21,7 @@ package ospf
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/netip"
 
@@ -73,12 +74,13 @@ type bfdClientKey struct {
 // except the subscriber's read of stop/sub/done/handle (immutable after creation). Mirrors
 // reactor.bfdClient: a per-session subscriber worker with a stop+done handshake.
 type bfdClient struct {
-	key    bfdClientKey
-	area   string
-	handle api.SessionHandle
-	sub    <-chan api.StateChange
-	stop   chan struct{}
-	done   chan struct{}
+	key     bfdClientKey
+	area    string
+	profile string
+	handle  api.SessionHandle
+	sub     <-chan api.StateChange
+	stop    chan struct{}
+	done    chan struct{}
 	// state is the last BFD state observed by the subscriber, surfaced by `show ospf
 	// neighbor`. Guarded by engine.bfdMu.
 	state string
@@ -232,13 +234,14 @@ func (e *engine) startBFDSession(iface string, id types.RouterID, area string, p
 	}
 	sub := handle.Subscribe()
 	c := &bfdClient{
-		key:    key,
-		area:   area,
-		handle: handle,
-		sub:    sub,
-		stop:   make(chan struct{}),
-		done:   make(chan struct{}),
-		state:  api.StateDown.String(),
+		key:     key,
+		area:    area,
+		profile: cfg.Profile,
+		handle:  handle,
+		sub:     sub,
+		stop:    make(chan struct{}),
+		done:    make(chan struct{}),
+		state:   api.StateDown.String(),
 	}
 
 	e.bfdMu.Lock()
@@ -255,7 +258,7 @@ func (e *engine) startBFDSession(iface string, id types.RouterID, area string, p
 	e.bfdMetrics.Sessions.With(iface, area, e.metricInstance()).Inc()
 	e.log.Info("bfd session opened for ospf neighbor",
 		"instance", e.networkInstance, "interface", iface, "neighbor", id.String(), "peer", peer.String(),
-		"vrf", req.VRF, "min-tx-us", req.DesiredMinTxInterval, "min-rx-us", req.RequiredMinRxInterval, "mult", req.DetectMult)
+		"vrf", req.VRF, "profile", req.Profile)
 	go e.runBFDSubscriber(c, svc)
 }
 
@@ -495,11 +498,11 @@ func (e *engine) reconcileBFD(desired map[string]interfaceConfig) {
 	}
 	e.mu.Unlock()
 
-	// Release sessions on interfaces whose BFD is now disabled or that were removed.
+	// Release sessions on interfaces whose BFD is now disabled, removed, or switched to another profile.
 	e.bfdMu.Lock()
 	toRelease := make([]bfdClientKey, 0)
-	for key := range e.bfdClients {
-		if w, ok := wants[key.iface]; !ok || !w.enabled {
+	for key, c := range e.bfdClients {
+		if w, ok := wants[key.iface]; !ok || !w.enabled || c.profile != w.cfg.Profile {
 			toRelease = append(toRelease, key)
 		}
 	}
@@ -559,34 +562,34 @@ func bfdRequestForNeighbor(peer, local netip.Addr, ifname string, cfg bfdInterfa
 // interface IPv4 address. RFC 5881 sec 3: both ends Active (Passive left false, the api
 // default) so the session comes up symmetrically with FRR. RFC 5881 sec 4/5: Mode SingleHop
 // binds the session to one egress interface and enforces TTL 255 (GTSM) inside the engine.
+// Timers come from cfg.Profile (or the BFD plugin defaults when Profile is empty).
 func bfdRequestForNeighborInVRF(peer, local netip.Addr, ifname, vrf string, cfg bfdInterfaceConfig) api.SessionRequest {
 	if !isNamedInstanceName(vrf) {
 		vrf = ""
 	}
 	return api.SessionRequest{
-		Peer:                  peer,
-		Local:                 local,
-		Interface:             ifname,
-		VRF:                   vrf,
-		Mode:                  api.SingleHop,
-		DesiredMinTxInterval:  cfg.MinTxUs,
-		RequiredMinRxInterval: cfg.MinRxUs,
-		DetectMult:            cfg.Multiplier,
+		Peer:      peer,
+		Local:     local,
+		Interface: ifname,
+		VRF:       vrf,
+		Mode:      api.SingleHop,
+		Profile:   cfg.Profile,
 	}
 }
 
 // checkBFDOptIns refuses a candidate in which an OSPF interface opts into BFD
-// (`bfd { enabled true }`, on any address family) while the candidate bfd
-// section is absent or sets `enabled false`. The refusal names every such
-// interface, so BFD cannot be removed from under a protected adjacency: the
-// operator removes the opt-ins first. sections are the commit's sections; the
-// bfd one is delivered because the registration reads that root.
+// (on any address family) while the candidate bfd section is absent or sets
+// `enabled false`, or names a profile that is undefined or incompatible with
+// single-hop BFD (such as a passive profile, RFC 5881 Section 3). sections are
+// the commit's sections; the bfd one is delivered because the registration reads
+// that root.
 func checkBFDOptIns(cfg ospfConfig, sections []configSection) error {
 	return checkBFDOptInsWithPath(cfg, Namespace, sections)
 }
 
-// checkBFDOptInsWithPath checks BFD opt-ins for one OSPF configuration whose
-// operator config path is rootPath (either "ospf" or "network instance <name> ospf").
+// checkBFDOptInsWithPath checks BFD opt-ins and profile references for one OSPF
+// configuration whose operator config path is rootPath (either "ospf" or
+// "network instance <name> ospf").
 func checkBFDOptInsWithPath(cfg ospfConfig, rootPath string, sections []configSection) error {
 	if rootPath == "" {
 		rootPath = Namespace
@@ -612,5 +615,33 @@ func checkBFDOptInsWithPath(cfg ospfConfig, rootPath string, sections []configSe
 			}
 		}
 	}
-	return api.CheckOptIns(bfdData, optIns)
+	if err := api.CheckOptIns(bfdData, optIns); err != nil {
+		return err
+	}
+	for _, ic := range cfg.Interfaces {
+		if !ic.BFD.Enabled {
+			continue
+		}
+		if ic.BFD.Profile == "" {
+			continue
+		}
+		if _, err := api.CheckProfile(bfdData, ic.BFD.Profile, api.SingleHop); err != nil {
+			return fmt.Errorf("%s interface %s: %w", rootPath, ic.Name, err)
+		}
+	}
+	for i := range families {
+		family := &families[i]
+		for _, ic := range family.cfg.Interfaces {
+			if !ic.BFD.Enabled {
+				continue
+			}
+			if ic.BFD.Profile == "" {
+				continue
+			}
+			if _, err := api.CheckProfile(bfdData, ic.BFD.Profile, api.SingleHop); err != nil {
+				return fmt.Errorf("%s address-family %s interface %s: %w", rootPath, family.af.String(), ic.Name, err)
+			}
+		}
+	}
+	return nil
 }

@@ -1151,6 +1151,78 @@ func TestParseRefusesCompiledOutRootWithItsTag(t *testing.T) {
 	}
 }
 
+// TestKeywordHintNamesTagOfAddedNode proves a node added by a gated YANG
+// module inside list entries is refused with the three-line build-tag refusal
+// across every parser door (direct KeywordHint, brace parser, ParseAt, and
+// SetParser), while an unlisted typo at the exact same position keeps the
+// closest-key hint and names no build tag.
+//
+// VALIDATES: AC-3, AC-18 -- added-node paths across list entries name their
+// missing tag, and typos at the same path get UnknownKeywordHint with no tag.
+// PREVENTS: list keys breaking added-node lookup in ParseAt or SetParser, or
+// typos inside list entries falsely suggesting build tags.
+func TestKeywordHintNamesTagOfAddedNode(t *testing.T) {
+	// Schema mirrors the always-on interface/ethernet/unit/ipv4 tree without
+	// ze_vrrp's augmented `vrrp` container, matching a build compiled without
+	// ze_vrrp.
+	ipv4 := Container(Field("address", Leaf(TypeString)))
+	schema := NewSchema()
+	schema.Define("interface", Container(
+		Field("ethernet", List(TypeString,
+			Field("unit", List(TypeUint16,
+				Field("ipv4", ipv4),
+			)),
+		)),
+	))
+
+	const (
+		wantWhy = "vrrp is configured by a plugin this build of ze was compiled without, so the keyword is unknown here"
+		wantFix = "fix: rebuild ze with build tag ze_vrrp added to its -tags list, or remove the vrrp block from the config"
+	)
+
+	// 1. Direct KeywordHint on the schema path without list keys.
+	direct := KeywordHint([]string{"interface", "ethernet", "unit", "ipv4"}, "vrrp", ipv4)
+	assert.Contains(t, direct, wantWhy)
+	assert.Contains(t, direct, wantFix)
+
+	// 2. Brace parser across two list entries (ethernet eth0, unit 0).
+	_, braceErr := NewParser(schema).Parse("interface { ethernet eth0 { unit 0 { ipv4 { vrrp { } } } } }")
+	require.Error(t, braceErr)
+	assert.Contains(t, braceErr.Error(), "unknown field in ipv4: vrrp")
+	assert.Contains(t, braceErr.Error(), wantWhy)
+	assert.Contains(t, braceErr.Error(), wantFix)
+
+	// 3. Editor context ParseAt with list keys in contextPath.
+	_, atErr := NewParser(schema).ParseAt("vrrp { }", []string{"interface", "ethernet", "eth0", "unit", "0", "ipv4"})
+	require.Error(t, atErr)
+	assert.Contains(t, atErr.Error(), "unknown keyword: vrrp")
+	assert.Contains(t, atErr.Error(), wantWhy)
+	assert.Contains(t, atErr.Error(), wantFix)
+
+	// 4. SetParser with list keys in the set line.
+	_, setErr := NewSetParser(schema).Parse("set interface ethernet eth0 unit 0 ipv4 vrrp")
+	require.Error(t, setErr)
+	assert.Contains(t, setErr.Error(), "unknown field: vrrp")
+	assert.Contains(t, setErr.Error(), wantWhy)
+	assert.Contains(t, setErr.Error(), wantFix)
+
+	// 5. Unlisted typo at the exact same position keeps UnknownKeywordHint and
+	// names no build tag across every entry point.
+	wantTypo := UnknownKeywordHint("addres", ipv4)
+	assert.Equal(t, wantTypo, KeywordHint([]string{"interface", "ethernet", "unit", "ipv4"}, "addres", ipv4))
+	assert.NotContains(t, wantTypo, "ze_")
+
+	_, braceTypo := NewParser(schema).Parse("interface { ethernet eth0 { unit 0 { ipv4 { addres 10.0.0.1; } } } }")
+	require.Error(t, braceTypo)
+	assert.Contains(t, braceTypo.Error(), "did you mean")
+	assert.NotContains(t, braceTypo.Error(), "ze_")
+
+	_, setTypo := NewSetParser(schema).Parse("set interface ethernet eth0 unit 0 ipv4 addres 10.0.0.1")
+	require.Error(t, setTypo)
+	assert.Contains(t, setTypo.Error(), "did you mean")
+	assert.NotContains(t, setTypo.Error(), "ze_")
+}
+
 // TestContainerGivenValueNamesReplacement covers AC-2 of the add-path limit
 // rework: the scalar `limit 10;` became `limit { receive 10; }`, and the old
 // spelling must be refused with the line to write instead. The method parses a

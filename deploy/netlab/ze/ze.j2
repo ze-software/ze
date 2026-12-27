@@ -134,10 +134,7 @@ ospf {
 {% endif %}
 {% if intf.ospf.bfd is defined and intf.ospf.bfd %}
 			bfd {
-				enabled true;
-				min-tx {{ bfd.min_tx }};
-				min-rx {{ bfd.min_rx }};
-				multiplier {{ bfd.multiplier }};
+				profile netlab;
 			}
 {% endif %}
 		}

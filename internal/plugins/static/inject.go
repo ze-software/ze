@@ -556,7 +556,7 @@ func (rm *routeManager) setupBFDLocked(rs *routeState) {
 	}
 	for i := range rs.nhStates {
 		nhs := &rs.nhStates[i]
-		if nhs.nh.BFDProfile == "" {
+		if !nhs.nh.BFDEnabled {
 			continue
 		}
 		req := bfdapi.SessionRequest{

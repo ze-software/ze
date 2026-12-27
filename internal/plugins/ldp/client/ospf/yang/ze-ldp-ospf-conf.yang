@@ -1,0 +1,98 @@
+module ze-ldp-ospf-conf {
+    namespace "urn:ze:ldp:ospf:conf";
+    prefix ldpospf;
+
+    import ze-extensions { prefix ze; }
+    import ze-network-instance-conf { prefix network-instance; }
+    import ze-ospf-conf { prefix ospf; }
+
+    description
+        "LDP-IGP synchronization settings for OSPFv2 and OSPFv3 interfaces.
+         Owned by the LDP plugin and linked only when both ze_ldp and
+         ze_ospf are enabled.";
+
+    revision 2026-12-27 {
+        description "Move OSPF interface ldp-sync settings from ze-ospf-conf into this LDP-owned augment module.";
+    }
+
+    grouping ospf-ldp-sync-config {
+        description "LDP-IGP synchronization settings attached to an OSPFv2 or OSPFv3 interface.";
+
+        container ldp-sync {
+            description "RFC 5443 and RFC 6138 define LDP-IGP synchronization. Ze holds
+a point-to-point link at maximum cost, and withholds the transit link of a broadcast link
+that is not a cut edge, until LDP is synchronized. Transit traffic is then not
+black-holed before the label bindings exist.";
+            ze:help "LDP-IGP synchronization of this interface.";
+            leaf enabled {
+                type boolean;
+                default false;
+                description "RFC 5443 section 1 states that a blackhole exists when one
+link on the shortest path carries no LDP session. A false value leaves the cost of the
+link unchanged while LDP converges. Traffic can then be lost on a link whose label
+bindings do not exist yet.";
+                ze:help "Enable LDP-IGP synchronization on this interface.";
+            }
+            leaf holddown {
+                type uint16 { range "0..65535"; }
+                default 0;
+                units seconds;
+                description "The wait starts when the LDP session is established.
+RFC 5443 section 2 estimates that every label binding is exchanged by then, and it defines
+no universal default. The value 0 restores the cost as soon as the session is up, which is
+permitted and not advised.";
+                ze:help "Seconds Ze waits before it declares the link synchronized.";
+            }
+        }
+    }
+
+    // Default-instance OSPFv2 and OSPFv3 interface augments
+    augment "/ospf:ospf/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    augment "/ospf:ospf/ospf:address-family/ospf:ipv6/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    augment "/ospf:ospf/ospf:address-family/ospf:ipv6-unicast/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    augment "/ospf:ospf/ospf:address-family/ospf:ipv6-multicast/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    augment "/ospf:ospf/ospf:address-family/ospf:ipv4-unicast/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    augment "/ospf:ospf/ospf:address-family/ospf:ipv4-multicast/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    // Network-instance OSPFv2 and OSPFv3 interface augments
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:address-family/ospf:ipv6/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:address-family/ospf:ipv6-unicast/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:address-family/ospf:ipv6-multicast/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:address-family/ospf:ipv4-unicast/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+
+    augment "/network-instance:network/network-instance:instance/ospf:ospf/ospf:address-family/ospf:ipv4-multicast/ospf:interfaces/ospf:interface" {
+        uses ospf-ldp-sync-config;
+    }
+}

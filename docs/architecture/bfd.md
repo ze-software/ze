@@ -27,12 +27,15 @@ creating sessions on a service the operator had turned off
 | Session FSM + timers | `internal/component/bfd/session/` |
 | UDP and loopback transports | `internal/component/bfd/transport/` |
 | Express-loop runtime | `internal/component/bfd/engine/` |
-| YANG schema | `internal/component/bfd/yang/ze-bfd-conf.yang` |
+| YANG schema | `internal/component/bfd/yang/ze-bfd-conf.yang`, `internal/component/bfd/client/{bgp,ospf,static}/yang/` |
 | Reference RFCs | `standards/rfc/short/rfc5880.md`, `rfc5881.md`, `rfc5882.md`, `rfc5883.md` |
 | Client integration pattern | `docs/architecture/ospf/bfd-client.md` |
 | Deep-dive research | `docs/research/bfd-implementation-guide.md` |
 
 <!-- source: internal/component/bfd/ -- plugin layout -->
+<!-- source: internal/component/bfd/client/bgp/yang/ -- BGP BFD client augment -->
+<!-- source: internal/component/bfd/client/ospf/yang/ -- OSPF BFD client augment -->
+<!-- source: internal/component/bfd/client/static/yang/ -- static BFD client augment -->
 
 ### In-process client lookup (`api.GetService`)
 
@@ -449,7 +452,7 @@ session that knows no remote discriminator changes what it sends;
 Interval and the echo cadence change at once). At each apply the bfd plugin
 re-resolves, against the new
 profiles, the request of every client of every loop that named a profile
-(`runtimeState.reprofileClients`, `Loop.Reprofile`): a BGP peer, a static route
+(`runtimeState.reprofileClients`, `Loop.Reprofile`): a BGP peer, an OSPF interface, a static route
 next-hop or a pinned session asks once, naming only its profile, so this is how
 a profile edit reaches it, in place, keeping the session's discriminator. The
 clients of one session are edited together, all or none
@@ -494,8 +497,8 @@ request's authentication. Each client logs the refusal; `docs/guide/bfd.md`,
 "Session sharing", says what each one then does. `joinAuthCheck` wraps
 `ErrAuthMismatch` with the case it met and the fix for that case
 (`authMismatchCase`). The engine does not know which protocol a client is, and
-an OSPF client never carries a profile or authentication, so each case OSPF can
-reach names a fix that still applies when OSPF shares the session. The entry
+any client may opt into BFD with no profile (bare `bfd { }`), so each case an
+unprofiled client can reach names a fix that works for that client. The entry
 records which profile its authentication came from (`sessionEntry.authFrom`,
 set at creation and by every `replaceAuth`), so a client that names that same
 profile with different authentication is told the profile was edited since the
