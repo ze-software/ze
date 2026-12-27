@@ -1,6 +1,7 @@
 // Design: docs/research/vpp-deployment-reference.md -- runtime statistics ownership
 // Related: vpp.go -- the API-connected lifecycle enters and closes this owner
 // Related: runtime_stats_counters.go -- the shared per-interface counter snapshot
+// Related: runtime_stats_ipsec.go -- generation-bound IPsec SA counter readback
 
 package vpp
 

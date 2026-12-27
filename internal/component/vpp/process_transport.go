@@ -3,8 +3,10 @@
 package vpp
 
 import (
+	"errors"
 	"sync"
 
+	"go.fd.io/govpp/adapter"
 	"go.fd.io/govpp/core"
 )
 
@@ -26,11 +28,23 @@ func (c *processAPIConnection) Disconnect() {
 
 type processStatsConnection struct {
 	*core.StatsConnection
+	raw  adapter.StatsAPI
 	peer *processWitness
 	once sync.Once
 }
 
 func (c *processStatsConnection) processPeer() *processWitness { return c.peer }
+
+// DumpStats queries raw statistics entries through the pinned StatsAPI client.
+func (c *processStatsConnection) DumpStats(patterns ...string) ([]adapter.StatEntry, error) {
+	if c == nil {
+		return nil, errors.New("vpp: stats connection is nil")
+	}
+	if c.raw == nil {
+		return nil, errors.New("vpp: stats connection has no raw stats client")
+	}
+	return c.raw.DumpStats(patterns...)
+}
 func (c *processStatsConnection) Disconnect() {
 	c.once.Do(func() {
 		c.StatsConnection.Disconnect()

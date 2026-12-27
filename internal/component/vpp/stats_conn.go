@@ -43,5 +43,5 @@ func connectStats(socketPath string, owner *Connector, generation uint64) (*proc
 		conn.Disconnect()
 		return nil, errors.New("vpp: stats mapping has no physical process witness")
 	}
-	return &processStatsConnection{StatsConnection: conn, peer: peer}, nil
+	return &processStatsConnection{StatsConnection: conn, raw: client, peer: peer}, nil
 }
