@@ -191,6 +191,7 @@ set firewall table nat-source chain postrouting term rule-15 then masquerade
 set system log level info
 set environment ntp enabled enable
 set environment ntp server ntp0 address 192.0.2.123
+set environment ntp server ntp0 source-address auto
 set environment ssh enabled enable
 set environment web enabled enable
 set interface backend kernel
