@@ -331,7 +331,7 @@ keeps that page's menu links in its own version and its site figures as built.
   it.
 - **Presentation tools.** `internal/le/site.BundlePresentation` embeds
   images, fonts, stylesheets, slide sources and screenshots in one HTML file.
-  `RenderActivity` derives the activity table from Git history.
+  `renderActivity` derives the activity table from Git history.
 - **CSS source layers.** `assets/site.css` is generated from
   `assets/css/site.css` by `internal/le/site/assets.go`'s `renderCSS`. The source
   manifest imports `10-base.css` and the smaller token, component and
@@ -1502,131 +1502,45 @@ only the standalone bundle should change. The lower-level
 `./le site bundle input <deck.html>` and `./le site activity output <file> days
 <count>` actions remain available for one-off artifacts.
 
-The activity page is one standalone document that carries its own stylesheet
-inside it, because a deck embeds it as an iframe where no link to the site's
-assets resolves. It shares the commit calendar's drawing with
-`/project/activity/`: the same grid, the same cards and the same Added
-Lines/Commits switch, with the working tree's Go composition beside it. Its
-measurement is its own (`MeasureActivity`): code files by extension, vendor
-directories left out by glob, git's rename pairing, and the full year back from
-its pinned day. Its cells and tooltip carry no deleted lines, so a deck renders
-the bytes it always rendered. Only the published page has the
-repository size view, which it reads from the committed size history. The two
-present the calendar differently: the published page follows the site's theme, is full size, and opens on a
-hero, while the deck embed is dark and sized in viewport units so the whole
-widget fits one slide. The two stylesheets are separate files, and neither
-rendering reads the other's rules. `today <date>` pins the window, so a
-published deck keeps the year it was presented with.
+A deck's activity slide is one standalone document that carries its own
+stylesheet inside it, because a deck embeds it as an iframe where no link to the
+site's assets resolves. It shows a commit calendar with an Added Lines/Commits
+switch, beside the working tree's Go composition. `MeasureActivity` counts it:
+code files by extension, vendor directories left out by glob, git's rename
+pairing, and the full year back from its pinned day. It is dark and sized in
+viewport units, so the whole widget fits one slide. `today <date>` pins the
+window, so a published deck keeps the year it was presented with.
+<!-- source: internal/le/site/activity.go -- activityBody, activityChartHTML, activityScriptHTML -->
+<!-- source: internal/le/site/activityslidestyle.go -- activitySlideStyle -->
 
-The published calendar uses a sequential teal-green scale in each theme.
-Zero activity uses `--line`; borders use `--line-strong`. Its panels and text
-use the shared theme surfaces so low activity remains visible in dark mode.
-<!-- source: internal/le/site/activitystyle.go -- activityStyle -->
+`/project/activity/` is a drawn page and shares nothing with the slide's drawing.
+Its markup, style and script are `website/pages/activity.*`, and
+`activitySlots` computes its figures. It has two views behind the tabs What we
+have and Commit calendar. Without JavaScript the tabs stay hidden and both views
+show, with the sizes as a list and tables and the calendar as its totals.
 
-The published page has two views, behind the Repository size and Commit
-calendar tabs above them. It opens on the size view. Without JavaScript the tabs
-stay hidden and both views show, the size view first.
+The page splits the repository into eight parts: Ze, tests, le, website,
+documentation and plans, which are ours, then code from others and the RFC
+texts. `activityRules` places a path by the first rule that matches it, and
+`ThirdPartyPath` decides what is third-party.
 
-The size view reads `data/repo-history.json`, the committed size history. Its
-headline is the newest recorded day's total lines and that day's date, followed
-by one figure for each section the file lists and a sentence on what the
-figures count. One chart draws each
-section's lines over every recorded day, in a color taken from the section's
-place in the file and named in a legend whose buttons add or remove the section.
-The same chart draws a dashed total line, each day's sum of the sections the
-legend shows, and its scale covers that sum. The legend names the line "Sum of
-the sections shown" without making it a button. The readout's "All sections"
-row stays the sum of every section, so the line and the row agree whenever
-every section is shown.
-A second chart draws the lines the selected sections gained, above the axis, and
-lost, below it, on each day. Both scales come from every recorded day, so an
-earlier peak stays inside the chart. Both charts plot their days over the same
-span, and the slider under them is exactly as long as that time line: its track
-starts at the first recorded day and ends at the last, so its handle always
-stands on the charts' cursor line. A day is chosen with the pointer, the arrow,
-Home and End keys, or the slider, and the readout lists each section's lines,
-gained and lost lines for that day. The readout's table keeps one size: every
-section of the file has a row whichever sections the legend draws, and its
-columns are fixed, so neither the day nor the selection moves it. It carries no
-Columns control. When the file cannot be read, the readout says so and the
-figures of the last build stand.
+The sizes come from `data/repo-history.json`. The page reads git once for the
+lines each commit added to and removed from each part. The build refuses a
+recorded day whose parts do not add up to the total the history holds, and a
+newest day whose files do not sort into the sections as recorded. Without a
+size history it refuses with `./le site history update`. The map, the headline
+and the parts keep the figures of the build. The script reads the published
+history for the figures by type of file, and says so when it cannot read it.
 
-The calendar view opens with its own "Commit calendar" heading, so a reader
-without JavaScript, who sees both views one after the other, finds the second
-titled. It keeps the four summary cards and the Added Lines/Commits
-switch, which show only with it, and opens on Commits.
+The calendar counts by the UTC day of the author. A rename counts as removed and
+added, a merge counts as a commit without lines, and a binary change counts no
+lines. The lines leave out the code from others, which the dashed line adds.
+`MeasureCommittedActivity` counts the same commits on its own, and the build
+refuses the page when the two totals differ (`activityMeasure`).
 
-The page's calendar measures a different population from the deck's
-(`MeasureCommittedActivity`). It counts every committed file outside the
-third-party trees `ThirdPartyPath` names (`vendor/`, `third_party/`,
-`website/assets/vendor/`): code, tests, documentation, plans, the RFC corpus
-and the rest, which are the size view's sections other than its two third-party
-ones. It reads both numstat columns of one `git log` pass, so added and deleted
-lines follow the same rules, and counts the third-party trees' lines in the same
-pass apart from them, for the cumulative curve's all-files line. Lines include comments and blank lines. A change
-in which either version of a file is binary counts no lines. A rename counts as
-the old path's lines deleted and the new path's added (`--no-renames`). A merge
-commit counts as a commit, and the lines it changes itself are not counted.
-Each commit falls on the UTC day of its author time. The window opens on the
-first day of a month: the first month start on or after the day a year back,
-or the first day of the first commit's month when that is later. "Days shown"
-counts the days from there to the build day.
-
-The first card counts the lines added in the window. The note under the cards
-states that population, then the lines the window's commits added and deleted
-and their net change. When the window reaches back to the first commit, the
-note adds that the net change is the number of lines these files hold at the
-newest commit the calendar reads. That is the size view's figure for the same
-files on the same commit, apart from the lines of a file that turned between
-text and binary and any lines a merge changed itself. Each square's color still follows the lines that day added, so a day that rewrote as
-much as it removed does not read as idle. Each square's tooltip and accessible
-name state the lines added and deleted. The date range sits to the left of the
-calendar's Less/More legend. After the calendar comes the Go composition of the newest recorded day
-in the size history: the lines of all Go, third-party included, summed over
-every section the file splits into Go lines, then first-party Go, production,
-tests and third-party Go, each with files, lines, code, blank and comment
-lines, and the module count. It does not read the working tree. Under it, the
-cumulative curve follows the switch. Under Added Lines it sums the net lines
-the calendar cells carry, added minus deleted, so it falls on a day whose
-commits deleted more lines than they added and can fall below zero. A second,
-dashed line draws the same net over every committed file, the third-party trees
-included, from the third-party added and deleted lines each cell also carries
-(`data-third-party-added`, `data-third-party-deleted`, counted in the same
-numstat pass). A legend shown only under Added Lines names the two lines,
-"Without third-party" and "All files", and the scale covers both. Its readout
-and slider then show the net beside the added and deleted lines it is made of
-and the all-files figure. The cards, each square's color and its tooltip still
-count first-party lines only. Over the whole history the all-files line ends
-near the size view's total for the same commit, apart from the lines of a file
-that turned between text and binary and commits newer than the size history's
-last recorded day.
-Under Commits it sums their commits and draws one line. Both count from the first day of the
-window. It has no heading: its sentence, readout and slider say which of the
-two it shows, and the selected date stays when the switch changes. Its slider
-spans the curve's time line the way the size view's does.
-
-The three charts share one vertical axis rule (`activityAxisTicks`). The axis
-helps the eye judge size in units of ten, and the readouts carry the exact
-figures. Its step is the power of ten below the range. The step is doubled when
-that would draw more than eleven lines and halved when it would draw fewer than
-three, but it never goes below one, so commit counts stay whole. The lines run
-from the step at or below the smallest value to the step at or above the
-largest, and zero is always one of them. When an axis has values on both sides
-of zero, the zero line is drawn as the baseline. An axis of five lines or fewer,
-with a step of ten or more, gets an unlabeled dashed line halfway between each
-pair. Labels are compact (`activityAxisLabel`): every tick on an axis takes the
-unit its largest tick sets, M from a million and K from ten thousand, and the
-figure is written in full below that. No data value is printed on the axis.
-
-Every size figure on the page, the Go composition's included, is a
-`data-ze-history` marker that the build fills and the page script refills from
-the published file. The homepage countdown and scenario card use the same
-marker, extended, for the history files the build derives, and `site.js`
-fills those (`docs/architecture/site-facts.md`, "One published copy of each
-value"). The deck embed retains its calendar.
-<!-- source: internal/le/site/activitygrowth.go -- activitySizeHTML, activityHistoryGoPanelHTML, activityCumulativeCurveHTML, activityGrowthScript -->
-<!-- source: internal/le/site/activitygrowthstyle.go -- activityGrowthStyle -->
-<!-- source: internal/le/site/activity.go -- activityPageBody, activityCalendarViewHTML, activityCalendarNoteHTML, activityScriptHTML -->
+The calendar has five levels of one teal-green scale on each theme. A day with
+no commit uses `--line`, and the card uses `--panel`.
+<!-- source: internal/le/site/drawn_activity.go -- activityRules, activitySlots, activityMeasure, activityInside -->
 <!-- source: internal/le/repo/rewrite/activitymeasure.go -- MeasureCommittedActivity, activityWindowStart, measureCells -->
 <!-- source: internal/le/repo/rewrite/activity.go -- collectActivity, isActivitySourcePath -->
 <!-- source: internal/le/repo/rewrite/activitynumstat.go -- numstatLines -->

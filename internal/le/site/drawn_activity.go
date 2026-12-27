@@ -1,6 +1,7 @@
 // Design: website/AI.md -- a drawn page is its own markup, style and script around computed parts
 // Related: drawn.go renders the page this file computes.
-// Related: activity.go is today's page. Both read the size history and MeasureCommittedActivity.
+// Related: activityhistory.go names the published copy of the size history the page script reads.
+// Related: activity.go draws the calendar a talk deck embeds, from its own reading of the commits.
 package site
 
 import (
@@ -25,6 +26,14 @@ import (
 	"github.com/ze-software/ze/internal/le/repo/objects"
 	reporewrite "github.com/ze-software/ze/internal/le/repo/rewrite"
 	sitehistory "github.com/ze-software/ze/internal/le/site/history"
+)
+
+// The published activity page: its name in drawnPages, its directory in the
+// artifact, and its route.
+const (
+	activityName      = "activity"
+	activityDirectory = "project/activity"
+	activityRoute     = "/" + activityDirectory + "/"
 )
 
 // activityCommits is the series that counts commits.
@@ -129,7 +138,8 @@ var activityRules = []activityRule{
 }
 
 // activityPlaceOf answers where a path belongs. What counts as third-party is
-// the rule of the size history and of today's page, never a second one.
+// the rule of the size history and of MeasureCommittedActivity, never a
+// second one.
 func activityPlaceOf(path string) activityPlace {
 	if reporewrite.ThirdPartyPath(path) {
 		if strings.HasPrefix(path, "vendor/") {
@@ -317,8 +327,8 @@ func (log *activityLog) close(commit *activityCommit) {
 }
 
 // count takes one numstat line of a commit. The calendar counts what git
-// prints, as today's page does. The size counts regular files only, as the
-// size history does, so a symbolic link has no lines there.
+// prints, as MeasureCommittedActivity does. The size counts regular files only,
+// as the size history does, so a symbolic link has no lines there.
 func (log *activityLog) count(commit *activityCommit, line string) error {
 	fields := strings.SplitN(line, "\t", 3)
 	if len(fields) != 3 {
@@ -395,7 +405,8 @@ func activityBlobLines(ctx context.Context, repository string, ids []string) (ma
 	return lines, err
 }
 
-// agrees refuses a log whose totals are not those of today's page.
+// agrees refuses a log whose totals are not those of MeasureCommittedActivity,
+// which reads the same commits on its own.
 func (log *activityLog) agrees(window *reporewrite.ActivityWindow) error {
 	start, end := sitehistory.DateOf(window.Start), sitehistory.DateOf(window.End)
 	var commits, active, peak int
@@ -428,14 +439,14 @@ func (log *activityLog) agrees(window *reporewrite.ActivityWindow) error {
 		{"lines removed from the code from others", removed[activityOthers], window.ThirdPartyDeleted.Total},
 	} {
 		if figure.got != figure.want {
-			return fmt.Errorf("the preview counts %d %s, and the activity page counts %d", figure.got, figure.name, figure.want)
+			return fmt.Errorf("the log split into parts counts %d %s, and the measured calendar counts %d", figure.got, figure.name, figure.want)
 		}
 	}
 	return nil
 }
 
-// activityMeasure reads the calendar of today's page and the log that splits it
-// into parts, side by side. A session may commit between the two readings, and
+// activityMeasure reads the measured calendar and the log that splits it into
+// parts, side by side. A session may commit between the two readings, and
 // their totals then differ, so the pair is read again.
 func activityMeasure(ctx context.Context, repository string) (*reporewrite.ActivityWindow, *activityLog, error) {
 	today := buildClock()
@@ -604,7 +615,7 @@ func activityDirectoryOf(path string) string {
 }
 
 // activityData is what the page script draws. The sections are not in it: the
-// script reads them in the published size history, as today's page does.
+// script reads them in the published size history.
 type activityData struct {
 	Window  [2]sitehistory.Date                  `json:"window"`
 	Parts   [activityPartCount][2]string         `json:"parts"`
@@ -692,8 +703,8 @@ func activityPartsHTML(held activityCounts, inside *[activityPartCount]activityH
 	var out textbuf.Buffer
 	out.Str("<ul>\n")
 	for part, name := range activityParts {
-		out.Str("<li><span>").Str(html.EscapeString(name[0])).Str("</span><b>").Str(groupThousands(held[part])).
-			Str("</b><small>").Str(html.EscapeString(name[1]))
+		out.Str("<li><span>").Str(html.EscapeString(name[0])).Str("</span> <b>").Str(groupThousands(held[part])).
+			Str("</b> <small>").Str(html.EscapeString(name[1]))
 		for index, group := range inside[part].Groups {
 			if index == 0 {
 				out.Str(" Inside: ")
@@ -716,7 +727,8 @@ func activityRow(name string, counts ...uint64) string {
 	return out.Str("</tr>\n").String()
 }
 
-// activityTypeRows is today's list of sections, on the newest recorded day.
+// activityTypeRows lists the sections of the size history, on the newest
+// recorded day.
 func activityTypeRows(sections []sitehistory.Section, day *sitehistory.DayRecord) string {
 	var out textbuf.Buffer
 	var all sitehistory.SectionValues
@@ -731,7 +743,7 @@ func activityTypeRows(sections []sitehistory.Section, day *sitehistory.DayRecord
 	return out.Str(activityRow("All", all.Files, all.Lines, all.Gained, all.Lost)).String()
 }
 
-// activityGoHTML is today's Go composition, on the newest recorded day.
+// activityGoHTML is the Go composition, on the newest recorded day.
 func activityGoHTML(day *sitehistory.DayRecord) string {
 	production, tests, third := day.Sections["go-production"], day.Sections["go-tests"], day.Sections["third-party-go"]
 	row := func(name string, count func(sitehistory.SectionValues) uint64) string {
@@ -751,7 +763,7 @@ func activityGoHTML(day *sitehistory.DayRecord) string {
 	return out.String()
 }
 
-// activityCalendarHTML is what today's cards say, for both metrics. The script
+// activityCalendarHTML states the calendar's totals, for both metrics. The script
 // replaces it by the sentence of the metric the reader chose.
 func activityCalendarHTML(window *reporewrite.ActivityWindow) string {
 	var out textbuf.Buffer

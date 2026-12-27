@@ -238,6 +238,7 @@ func TestTheHistoryFillWritesTextAttributesAndLeavesTemplates(t *testing.T) {
 func TestAStrayHistoryMarkerIsRefused(t *testing.T) {
 	for name, page := range map[string]string{
 		"text marker with another attribute":      `<span class="big" data-ze-history="card:left"></span>`,
+		"text marker before another attribute":    `<span data-ze-history="card:left" class="figure"></span>`,
 		"text marker on another element":          `<strong data-ze-history="card:left"></strong>`,
 		"text marker already holding text":        `<span data-ze-history="card:left">7</span>`,
 		"attribute marker before another one":     `<path data-ze-history-d="cells.0:line" class="line" d="">`,
@@ -257,6 +258,9 @@ func TestAStrayHistoryMarkerIsRefused(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), "not in the shape the build fills") {
 			t.Errorf("%s: the refusal does not say the marker is misshapen: %v", name, err)
+		}
+		if !strings.Contains(err.Error(), page) {
+			t.Errorf("%s: the refusal does not show the marker %s: %v", name, page, err)
 		}
 	}
 	if err := historyStrayMarker(`<script>querySelectorAll('[data-ze-history]')</script>`); err != nil {

@@ -281,7 +281,7 @@
         choose(chosen);
     };
 
-    // The types of file come from the size record of the site, the file today's page reads.
+    // The types of file come from the size record of the site.
     let record = null;
     function types() {
         if (!record) return;
@@ -320,7 +320,7 @@
     const log = dates.map(d => data.commits[d] || empty);
     // The counts start with the window of the calendar, which is at most a year. The squares before it stay.
     const from = Math.max(0, dates.indexOf(data.window[0])), start = dates[from], finish = dates.length - 1;
-    // The lines leave out the code from others, as on today's page.
+    // The lines leave out the code from others.
     const COUNTED = [...OURS, 7], counted = list => sum(COUNTED, p => list[p]);
     let metric = "commits", only = null, picked = finish;
     const value = i => metric === "commits" ? (only === null ? log[i].commits : log[i].touched[only]) : (only === null ? counted(log[i].added) : log[i].added[only]);

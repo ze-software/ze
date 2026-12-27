@@ -61,7 +61,7 @@ func allDrawnPages() []drawnPage {
 			Description: "What Ze has today for each kind of router, what is missing, and the work that is left."},
 		{Name: "use-cases", Title: "Where would you put Ze? - Ze", Route: "/" + useCasesRoute, Slots: useCasesSlots,
 			Description: "Eight places in a network, and the problem Ze solves in each."},
-		{Name: "activity", Title: "Project activity - Ze", Route: activityRoute, Slots: activitySlots,
+		{Name: activityName, Title: "Project activity - Ze", Route: activityRoute, Slots: activitySlots,
 			Description: "What the Ze repository holds, and the days its lines were written."},
 		{Name: "break", Title: "Break this network - Ze", Route: "/labs/break-this-network/",
 			Description: "Cut a link or switch off a router, and watch Ze find another way."},

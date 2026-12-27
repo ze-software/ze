@@ -1,34 +1,24 @@
-// Design: website/AI.md -- the activity page's own script, recovered from the published page
+// Design: website/AI.md -- the script of the calendar a talk deck embeds
 // Related: activity.go writes the metric summaries this script reads.
 package site
 
-// activityScriptHead begins the script that drives the heatmap: it switches
-// the grid and the summary cards between added lines and commits, and it fills
-// the hover tooltip.
-//
-// setMetric also writes the metric to the body's data-metric attribute. The
-// published page's cumulative curve (activityGrowthScript) observes that
-// attribute to follow the switch, so the write MUST stay; the deck has no
-// curve and nothing there reads it.
+// activityScript drives the slide's calendar: it switches the grid and the
+// summary cards between added lines and commits, and it fills the hover
+// tooltip.
 //
 // It opens on the metric whose button the markup ships pressed, so the script
 // and a reader with no JavaScript agree on the grid and its four summary
-// cards: commits on the published page, added lines on the slide.
-// The metric summaries are written immediately above it by the producer,
-// because they are the page's own numbers rather than shared code.
+// cards: added lines.
+// activityScriptHTML writes the metric summaries immediately above it, because
+// they are the slide's own numbers rather than shared code.
 //
-// It is written in raw strings because it holds quotation marks of both kinds
-// and no backtick, and because a reader comparing it against the page it ships
-// to should meet the same characters in both. The published page spelled four
-// values as template literals; they are written here as concatenation, which
-// answers the same strings.
+// setMetric also writes the metric to the body's data-metric attribute, which
+// nothing on the slide reads.
 //
-// The script is three pieces: this head, one of the two endings of the
-// tooltip's line wording (activityScriptAddedLine for the slide,
-// activityScriptAddedDeletedLine for the published page), and
-// activityScriptTail. activityScriptHTML joins them, so the slide ships the
-// same characters it shipped before the page counted deleted lines.
-const activityScriptHead = `let currentMetric = "";
+// It is one raw string because it holds quotation marks of both kinds and no
+// backtick, so a reader comparing it with the slide it ships to meets the same
+// characters in both.
+const activityScript = `let currentMetric = "";
 const cells = Array.from(document.querySelectorAll(".activity-grid .day-cell"));
 const buttons = Array.from(document.querySelectorAll(".metric-switch button"));
 const tooltip = document.getElementById("activity-tooltip");
@@ -46,21 +36,8 @@ function valueLine(metric, cell) {
         return cell.dataset.commitsDisplay + " " + plural(value, "commit", "commits");
     }
     const value = Number(cell.dataset.lines || "0");
-`
-
-// activityScriptAddedLine ends the tooltip's line wording on the slide, whose
-// cells carry no deleted lines: the day's added lines alone.
-const activityScriptAddedLine = `    return cell.dataset.linesDisplay + " " + plural(value, "line", "lines") + " added";
-`
-
-// activityScriptAddedDeletedLine ends it on the published page, whose cells
-// carry the day's deleted lines too, so a reader of the tooltip sees both.
-const activityScriptAddedDeletedLine = `    return cell.dataset.linesDisplay + " " + plural(value, "line", "lines") + " added, " +
-        cell.dataset.deletedDisplay + " deleted";
-`
-
-// activityScriptTail is the rest of the script, after the line wording.
-const activityScriptTail = `}
+    return cell.dataset.linesDisplay + " " + plural(value, "line", "lines") + " added";
+}
 
 function setEl(id, text) {
     var el = document.getElementById(id);

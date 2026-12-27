@@ -1,6 +1,5 @@
 // Design: website/AI.md -- the deck embed's own stylesheet, dark and sized to one slide
-// Related: activity.go renders the widget these rules lay out, and
-// activitystyle.go dresses the same widget for the published web page.
+// Related: activity.go renders the widget these rules lay out.
 package site
 
 // activitySlideStyle is the whole stylesheet of the talk-deck embed. The deck
@@ -8,10 +7,9 @@ package site
 // the viewport: the grid, the type and the padding shrink together, and the
 // widget lands inside one slide rather than under a scrollbar.
 //
-// It replaces the site stylesheet rather than overriding it. The published page
-// is light because a site reader arrives from a light page; a slide is dark
-// because a projected deck is dark, and the two are separate renderings of one
-// measurement rather than one rendering with a theme switch on top.
+// It replaces the site stylesheet rather than overriding it: the deck inlines
+// the document, where no link to the site's assets resolves. A slide is dark
+// because a projected deck is dark, and it has no theme switch.
 //
 // It is a raw string because it holds quotation marks and no backtick, so a
 // reader comparing it against the document it ships to meets the same

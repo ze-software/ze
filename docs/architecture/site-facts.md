@@ -202,35 +202,26 @@ artifact's `data/site-facts.json`, and a page shows it only inside an element
 that names its key: `data-ze-stat="<dotted.key>"`, or `data-ze-rfc="<stem>:<field>"`
 for a value of `data/rfc/<stem>.json` (`data-ze-rfc-bar="<subject>:<bar>"` for a
 proof bar the same file fills), or `data-ze-history="<subject>:<field>"`
-for a repository size of `data/repo-history.json`, the committed size history,
-or for a value of the `view` section of a history file the build derives
+for a value of the `view` section of a history file the build derives
 (`data/release-history.json`, `data/interop-history.json`,
 `data/test-history.json`). The text inside is the last build's value
 for readers without JavaScript, and a script replaces it from the file at load.
 A value printed as plain text is a second copy the file cannot update.
 <!-- source: internal/le/site/factmark.go -- markedFact, siteFactSnapshot -->
 
-The size history's marker is written only by `historyValueHTML`, and only the
-activity page carries it. Its subject is a section identifier the file lists,
-several of them joined by `+` (their sum), `total` (every section summed) or
-`day`. A section or a sum carries `files`, `lines`, `gained` and `lost`, and a
-Go section `code`, `blank` and `comment` as well; `day` carries `date` and
-`modules`. Every value is the newest recorded day's. The build reads the file
+The activity page carries no marker. The build reads `data/repo-history.json`
 through the history package's `ReadHistory`, refuses a checkout without it with
-`./le site history update` as the fix, and writes each value inside its marker
-(`historyFigures.fillHTML`). It refuses, by name, a marker naming a section the
-file lacks, a field its subject does not carry (a Go field on a section without
-the split included), and a marked element not in the helper's shape
-(`historyStrayMarker`). The page's own script, not `site.js`, refills the
-markers from the published copy. The build stages that copy like any other file
-of `website/data/`, and `namedArtifacts` lists it, so an artifact without it fails
+`./le site history update` as the fix, and writes the newest day's figures into
+the page. The page's own script reads the published copy for the figures by
+type of file. The build stages that copy like any other file of
+`website/data/`, and `namedArtifacts` lists it, so an artifact without it fails
 `./le site check`.
-<!-- source: internal/le/site/activityhistory.go -- historyValueHTML, historyFigures, historyStrayMarker, historyDataFile -->
-<!-- source: internal/le/site/activity.go -- renderActivityPage -->
+<!-- source: internal/le/site/drawn_activity.go -- activitySlots -->
+<!-- source: internal/le/site/activityhistory.go -- historyDataFile, historyValueHTML, historyStrayMarker -->
 <!-- source: internal/le/site/producer.go -- namedArtifacts -->
 
-The same marker serves the history files the build derives, with three more
-forms, and no second marker family exists beside it. Such a file carries a
+The marker serves the history files the build derives, in four forms, and no
+second marker family exists beside it. Such a file carries a
 `view` section: every value its page shows, as the string the page prints,
 computed once by the build. A subject is then a dotted path into the view, of
 object keys and list indexes.
@@ -242,8 +233,8 @@ object keys and list indexes.
 | `data-ze-history-list="<subject>"` | `historyListHTML` | The element's children are the rows of a list: a `<template>` first, whose markers name the row `<subject>.#`, then the rows |
 | `data-ze-history-file="<artifact path>"` | `historyFileHTML` | The markers inside the element read that file's view |
 
-`historyFill` is the one fill: the activity page answers it from the size
-history (`historyFigures`), and a derived file from its view (`historyView`).
+`historyFill` is the one fill, and a derived file answers it from its view
+(`historyView`).
 `readHistoryView` reads the view back from the file the build has just
 published, so the value written into the page is the file's own and never a
 second derivation. The fill leaves a row template as written, refuses a
@@ -257,8 +248,7 @@ file's list, writes each text marker as `textContent` and each attribute
 marker with `setAttribute`, and computes nothing. It then sets
 `data-ze-history-state` on the element to `filled`, or to `kept` when the file
 cannot be read or holds no view, and the page keeps the last build's values.
-The activity page's size markers sit in no such element, so its own script
-still fills them from the raw size history. The plain-text guard reads a
+The plain-text guard reads a
 `data-ze-history` element as marked, an attribute the element marks
 `data-ze-history-<attribute>` as marked, and skips a `<template>`
 (`figureMarked`, `historyPlacedAttribute`). The homepage countdown and the

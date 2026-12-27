@@ -1,5 +1,5 @@
 // Design: docs/architecture/site-facts.md -- one published copy of each value: a history file's view, its markers and their fill
-// Related: activityhistory.go -- the text marker, and the size history that answers it on the activity page
+// Related: activityhistory.go -- the text marker, and the refusal of a marker in no known shape
 // Related: home_release_view.go -- the countdown's view of data/release-history.json
 // Related: home_interop.go -- the scenario card's view of data/interop-history.json
 // Related: home_testlayers.go -- the test layer cards' view of data/test-history.json

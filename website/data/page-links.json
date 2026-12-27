@@ -483,46 +483,6 @@
         }
       ]
     },
-    "project/activity/": {
-      "eyebrow": "Journey",
-      "groups": [
-        {
-          "title": "Explain the graph",
-          "links": [
-            {
-              "href": "project/changes/",
-              "label": "Changes",
-              "desc": "Narrative for the commits shown here."
-            },
-            {
-              "href": "project/milestones/",
-              "label": "Milestones",
-              "desc": "Major outcomes of the work."
-            },
-            {
-              "href": "project/roadmap/",
-              "label": "Roadmap",
-              "desc": "Where the cadence is heading."
-            }
-          ]
-        },
-        {
-          "title": "Trust checks",
-          "links": [
-            {
-              "href": "quality/",
-              "label": "Quality",
-              "desc": "How changes to Ze are tested."
-            },
-            {
-              "href": "reference/dependencies/",
-              "label": "Dependencies",
-              "desc": "What the project relies on."
-            }
-          ]
-        }
-      ]
-    },
     "performance/": {
       "eyebrow": "Evidence",
       "groups": [

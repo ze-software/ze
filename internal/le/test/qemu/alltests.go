@@ -500,7 +500,7 @@ var excludedIntegrationPackages = map[string]string{
 	"internal/le/site/terminaldemo": "TestWebConfigPosterUsesAuthoredInputs routes its compiled test binary" +
 		" through the pinned Docker renderer with private networking; the QEMU guest lacks agent-browser." +
 		" Run the named host test as documented in docs/contributing/terminal-demos.md",
-	"internal/le/site": "TestActivityStyleUsesTheme (activity_theme_integration_test.go) reads the" +
+	"internal/le/site": "TestActivityStyleUsesTheme (drawn_activity_integration_test.go) reads the" +
 		" activity page's computed styles through host agent-browser and Chromium; the QEMU guest lacks" +
 		" agent-browser. Run it on the host through ./le job run label unit-pkg command go test -tags" +
 		" integration -run TestActivityStyleUsesTheme ./internal/le/site/",

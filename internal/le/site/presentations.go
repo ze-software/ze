@@ -221,8 +221,8 @@ type ActivityOptions struct {
 // assets resolves, so the document carries its own stylesheet inside its head.
 // That stylesheet is the deck's, not the website's: dark, and sized in
 // viewport units so the whole widget lands inside one slide. The published
-// /project/activity/ page draws the same measurement light and full size, and
-// neither rendering reads the other's rules.
+// /project/activity/ page (drawn_activity.go) draws a calendar of its own from
+// another measurement, and neither rendering reads the other's rules.
 //
 // Today closes the window as well as opening it, so a deck frozen at the day it
 // was presented shows that day's year and not the months since.
@@ -245,7 +245,7 @@ func renderActivity(options ActivityOptions) error {
 	page.Str("        <title>Development activity</title>\n")
 	page.Str(activitySlideStyle)
 	page.Str("    </head>\n    <body>\n")
-	page.Str(activityBody(&window, activitySurfaceSlide))
+	page.Str(activityBody(&window))
 	page.Str("    </body>\n</html>\n")
 
 	if err := os.MkdirAll(filepath.Dir(options.Output), 0o755); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
