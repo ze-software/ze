@@ -337,7 +337,7 @@ func (table *vppStubInterfaceTable) mutate(
 				SwIfIndex:        index,
 				SupSwIfIndex:     uint32(index),
 				InterfaceName:    ifName,
-				InterfaceDevType: "ipip",
+				InterfaceDevType: "IPIP tunnel device",
 			}
 			table.links[index] = &vppStubInterface{details: details, ipip: &tun}
 			reply.Retval, reply.SwIfIndex = 0, index

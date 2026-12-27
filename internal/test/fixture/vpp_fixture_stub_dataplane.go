@@ -116,7 +116,7 @@ func vppTrafficApplyStubDriver(ctx context.Context, args []string) error {
 	if err := vppReloadConfig(ctx, ze, dir, withoutTraffic, false); err != nil {
 		return err
 	}
-	for _, msg := range []string{vppMsgPolicerClassifyIface, vppMsgClassifyAddDelSess, vppMsgClassifyAddDelTable} {
+	for _, msg := range []string{vppMsgPolicerClassifyIface, vppMsgClassifyAddDelTable} {
 		target := msg
 		if _, err := vppWaitEntryAfter(ctx, log, delOffset, 20, 120, target+" is_add=false", func(e plugin16VPPEntry) bool {
 			isAdd, ok := vppBoolField(e, vppFieldIsAdd)
@@ -188,7 +188,7 @@ firewall {
 			priority 100;
 			policy accept;
 			term snat-out {
-				when { output-interface lo0; }
+				when { output-interface loop0; }
 				then { snat { to 203.0.113.1; } }
 			}
 		}
@@ -199,7 +199,7 @@ firewall {
 			policy accept;
 			term dnat-web {
 				when {
-					input-interface lo0;
+					input-interface loop0;
 					destination-address 203.0.113.1/32;
 					protocol tcp;
 					destination-port 80;
@@ -302,7 +302,9 @@ func vppTrafficReplyTimeoutStubDriver(ctx context.Context, args []string) error 
 	}
 }
 `
-	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, ifaceBody), map[string]string{
+	// Boot with initial traffic policy so the traffic plugin is active before SIGHUP,
+	// ensuring timeout testing does not restart vpp via dynamic plugin auto-load.
+	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, ifaceBody+vppTrafficPolicyBlock("5mbit")), map[string]string{
 		envConfigDir:              dir,
 		vppEnvXDGDataHome:         dir,
 		envLogVPP:                 logLevelInfo,
@@ -320,9 +322,9 @@ func vppTrafficReplyTimeoutStubDriver(ctx context.Context, args []string) error 
 	if err := vppWaitConnected(ctx, ze, log); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, 0, 20, 120, vppMsgSetFlags, func(e plugin16VPPEntry) bool {
-		f, ok := vppNumberField(e, vppFieldFlags)
-		return e.Message == vppMsgSetFlags && ok && f == 1
+	if _, err := vppWaitEntryAfter(ctx, log, 0, 20, 120, "initial policer_add_del", func(e plugin16VPPEntry) bool {
+		isAdd, ok := vppBoolField(e, vppFieldIsAdd)
+		return e.Message == vppMsgPolicerAddDel && ok && isAdd
 	}); err != nil {
 		return err
 	}

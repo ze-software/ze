@@ -172,7 +172,7 @@ func (table *vppStubTunnelTable) mutateGRE(
 
 	var tb textbuf.Buffer
 	ifName := tb.Str("gre").Uint(uint64(instance)).String()
-	swIdx, ok := ifaces.registerSynthetic(ifName, "gre")
+	swIdx, ok := ifaces.registerSynthetic(ifName, "GRE tunnel device")
 	if !ok {
 		reply.Retval = int32(api.LIMIT_EXCEEDED)
 		fields := map[string]any{vppStubFieldIsAdd: true, vppStubFieldSwIfIndex: reply.SwIfIndex}
@@ -256,7 +256,7 @@ func (table *vppStubTunnelTable) mutateVXLAN(
 
 	var tb textbuf.Buffer
 	ifName := tb.Str("vxlan_tunnel").Uint(uint64(instance)).String()
-	swIdx, ok := ifaces.registerSynthetic(ifName, "vxlan")
+	swIdx, ok := ifaces.registerSynthetic(ifName, "VXLAN")
 	if !ok {
 		reply.Retval = int32(api.LIMIT_EXCEEDED)
 		fields := map[string]any{vppStubFieldIsAdd: true, vppStubFieldVNI: request.Vni, vppStubFieldSwIfIndex: reply.SwIfIndex}
@@ -368,7 +368,7 @@ func (table *vppStubTunnelTable) createWireguardInterface(
 
 	var tb textbuf.Buffer
 	ifName := tb.Str("wg").Uint(uint64(instance)).String()
-	swIdx, ok := ifaces.registerSynthetic(ifName, "wireguard")
+	swIdx, ok := ifaces.registerSynthetic(ifName, "Wireguard Tunnel")
 	if !ok {
 		reply.Retval = int32(api.LIMIT_EXCEEDED)
 		fields := map[string]any{

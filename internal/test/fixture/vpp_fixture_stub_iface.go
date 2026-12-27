@@ -530,7 +530,25 @@ func vppIfaceWireguardStubDriver(ctx context.Context, args []string) error {
 		}
 	}
 
-	// Reload removing WireGuard and assert peer remove + interface delete.
+	// Reload removing peer p1 while keeping wg0 -> assert wireguard_peer_remove.
+	beforePeerDel, err := plugin16ReadVPPLog(log)
+	if err != nil {
+		return err
+	}
+	peerDelOffset := len(beforePeerDel)
+	var noPeerBuf textbuf.Buffer
+	noPeerBuf.Str("interface {\n\tbackend vpp;\n\tdummy lo0 {\n\t\tunit 0 {\n\t\t\tipv4 {\n\t\t\t\taddress [ 10.40.0.1/24 ];\n\t\t\t}\n\t\t}\n\t}\n\twireguard wg0 {\n\t\tsource-address 10.40.0.1;\n\t\tlisten-port 51820;\n\t\tprivate-key ").
+		Quoted(vppStubWGPrivateKey).Str(";\n\t}\n}\n")
+	if err := vppReloadConfig(ctx, ze2, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, noPeerBuf.String()), false); err != nil {
+		return err
+	}
+	if _, err := vppWaitEntryAfter(ctx, log, peerDelOffset, 15, 100, vppMsgWGPeerRemove, func(e plugin16VPPEntry) bool {
+		return e.Message == vppMsgWGPeerRemove
+	}); err != nil {
+		return err
+	}
+
+	// Reload removing wg0 completely -> assert wireguard_interface_delete.
 	beforeDel, err := plugin16ReadVPPLog(log)
 	if err != nil {
 		return err
@@ -548,11 +566,6 @@ func vppIfaceWireguardStubDriver(ctx context.Context, args []string) error {
 }
 `
 	if err := vppReloadConfig(ctx, ze2, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, noWGBody), false); err != nil {
-		return err
-	}
-	if _, err := vppWaitEntryAfter(ctx, log, delOffset, 15, 100, vppMsgWGPeerRemove, func(e plugin16VPPEntry) bool {
-		return e.Message == vppMsgWGPeerRemove
-	}); err != nil {
 		return err
 	}
 	if _, err := vppWaitEntryAfter(ctx, log, delOffset, 15, 100, vppMsgWGDelete, func(e plugin16VPPEntry) bool {
@@ -754,7 +767,7 @@ func vppIfaceMonitorEventStubDriver(ctx context.Context, args []string) error {
 		return fmt.Errorf("observer never recorded interface/up for lo0 after enable (%v)", events)
 	}
 
-	// Disable lo0 via reload -> stub pushes sw_interface_event(flags=0) -> EventBus emits interface/down.
+	// Disable lo0 via reload -> deletes loopback -> stub pushes sw_interface_event(Deleted=true) -> EventBus emits interface/down.
 	beforeDown, err := plugin16ReadVPPLog(log)
 	if err != nil {
 		return err
@@ -763,9 +776,8 @@ func vppIfaceMonitorEventStubDriver(ctx context.Context, args []string) error {
 	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, downBody), false); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, downOffset, 15, 100, "flags=0", func(e plugin16VPPEntry) bool {
-		f, ok := vppNumberField(e, vppFieldFlags)
-		return e.Message == vppMsgSetFlags && ok && f == 0
+	if _, err := vppWaitEntryAfter(ctx, log, downOffset, 15, 100, vppMsgDeleteLoopback, func(e plugin16VPPEntry) bool {
+		return e.Message == vppMsgDeleteLoopback
 	}); err != nil {
 		return err
 	}
