@@ -191,6 +191,34 @@ func (e *Editor) dropDeletedAssignments(meta *config.MetaTree, op config.Structu
 	parent.DeleteMetaContainer(op.ListName)
 }
 
+// dropDeletedMemberOps answers ops without the member operations that the
+// session of deletion recorded at or under the node it removes. They went with
+// that node, as its assignments do (dropDeletedAssignments): left behind, a
+// rename of an entry above the node would carry them to an address where no
+// list is, and the commit would be stale. The caller MUST pass ops as they are
+// before it appends deletion. ops is not changed.
+func dropDeletedMemberOps(schema *config.Schema, ops []config.StructuralOp, deletion config.StructuralOp) ([]config.StructuralOp, error) {
+	if !slices.ContainsFunc(ops, isMemberOp) {
+		return ops, nil
+	}
+	removed, err := config.ResolveEditPath(schema, deletion.SourcePath(schema))
+	if err != nil {
+		return nil, err
+	}
+	kept := make([]config.StructuralOp, 0, len(ops))
+	for i := range ops {
+		if isMemberOp(ops[i]) && ops[i].SessionKey() == deletion.SessionKey() {
+			path, err := config.ResolveEditPath(schema, ops[i].SourcePath(schema))
+			// Replay judges a record the schema cannot address, so it stays.
+			if err == nil && path.HasPrefix(removed) {
+				continue
+			}
+		}
+		kept = append(kept, ops[i])
+	}
+	return kept, nil
+}
+
 // retainUnderDelete copies into the change file the assignments of this session
 // that draftMeta holds under one of its deletions and the change file lacks. A
 // rename brings saved assignments there: they were consumed at the old name,

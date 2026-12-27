@@ -578,17 +578,30 @@ existing ancestors are retained.
 You can delete a list entry, a container or a whole list and then set parts of
 it again. The commit replaces the committed content with what you set after the
 delete, however many times you save in between. Discarding the deleted path
-brings the committed content back whole. After the delete you can also rename or
-copy another entry to the deleted name. The commit then puts that entry in place
-of the committed one.
-Discarding a saved rename or copy removes the new name and brings the old one
-back.
+brings the committed content back whole, unless you also renamed an entry above
+it. In that case the discard still cancels the delete, so the commit keeps the
+content, but once saved your view does not show the content again before the
+commit. After the delete you can also rename or copy another entry to the
+deleted name. The commit then puts that entry in place of the committed one.
+
+Discarding a saved copy removes the new name and leaves the source as it is.
+Discarding a saved rename of a committed entry removes the new name and brings
+back the name the configuration holds. After `rename a to b` and `rename b to c`
+that is `a`, not `b`.
 <!-- source: internal/component/cli/editor_saved_delete.go -- assignmentsUnderDelete, restoreDeletedNodes, restoreMovedEntries -->
 
 An entry you created with `set` alone can be renamed or copied before you commit
 it, saved or not. `show | changes` then lists its creation as one more change,
-`set <entry path>`.
-<!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitCreation -->
+`set <entry path>`. That creation goes away when you discard what you set in the
+entry, so no empty entry is committed. The one exception is a copy. After you
+set `fresh` and copy it to `final`, discarding each leaf of `fresh` leaves
+`fresh` in place, empty, because the copy reads it. Discard `fresh` itself to
+drop it. If you saved the entry, renamed it and have not saved since, discarding
+the new name brings back the old name with the leaves you saved. If you saved
+after the rename, discarding the new name drops the entry.
+If another commit adds an entry of the same name first, your rename or copy
+takes that entry's content too, with your own leaves over it.
+<!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitCreation, dropIdleSources, withoutCommittedSources -->
 
 Saving an entry before renaming it does not leave a second, unowned copy at
 the old name. Copying an entry retains this session's pending leaf edits,

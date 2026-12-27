@@ -59,6 +59,7 @@ func (e *Editor) projectSessionTree(committed, materialized *config.Tree, meta *
 		}
 		return nil
 	}
+	ops = withoutCommittedSources(e.schema, committed, ops)
 	if err := e.applyStructuralOpsAroundEntries(committed, ops, applyEntries, nil); err != nil {
 		return nil, fmt.Errorf("rebuild candidate: %w", err)
 	}

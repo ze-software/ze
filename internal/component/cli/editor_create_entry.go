@@ -1071,7 +1071,7 @@ func (e *Editor) structuralPreSaveConflicts() ([]Conflict, error) {
 	if err != nil {
 		return nil, err
 	}
-	return structuralOpConflicts(tree, e.schema, ops)
+	return structuralOpConflicts(tree, e.schema, withoutCommittedSources(e.schema, tree, ops))
 }
 
 // creationChangesConflict resolves both ownership addresses before answering,

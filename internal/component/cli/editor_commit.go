@@ -124,6 +124,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	if len(myEntries) == 0 && len(myOps) == 0 {
 		return &CommitResult{Applied: 0}, nil
 	}
+	myOps = withoutCommittedSources(e.schema, committedTree, myOps)
 
 	// Check for stale conflicts (committed changed since editing).
 	conflicts, err := structuralOpConflicts(committedTree, e.schema, myOps)
@@ -357,6 +358,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 	if len(myEntries) == 0 && len(myOps) == 0 {
 		return &CommitResult{Applied: 0}, "", nil
 	}
+	myOps = withoutCommittedSources(e.schema, committedTree, myOps)
 
 	conflicts, err := structuralOpConflicts(committedTree, e.schema, myOps)
 	if err != nil {
@@ -638,7 +640,10 @@ func (e *Editor) DiscardSessionPath(path []string) error {
 				filteredOps = append(filteredOps, changeOps[i])
 			}
 		}
-		changeOps = filteredOps
+		changeOps, err = e.dropIdleSources(guard, changeMeta, filteredOps, e.session.ID)
+		if err != nil {
+			return fmt.Errorf("discard emptied entries: %w", err)
+		}
 		if err := e.pruneDiscardedCreations(guard, changePath, beforeOps, changeOps, changeMeta); err != nil {
 			return fmt.Errorf("discard created entries: %w", err)
 		}

@@ -18,6 +18,9 @@ import (
 const (
 	// ChangeFileCreateEntryToken identifies a list-entry creation structural op line.
 	ChangeFileCreateEntryToken = "create-entry"
+	// ChangeFileCreateSourceToken identifies the creation line the editor adds for
+	// something the operator did not ask for by itself (StructuralOp.Implied).
+	ChangeFileCreateSourceToken = "create-source"
 	// ChangeFileRenameToken identifies a rename structural op line.
 	ChangeFileRenameToken = "rename"
 	// ChangeFileToToken separates the old and new keys in a rename line.
@@ -136,6 +139,11 @@ type StructuralOp struct {
 	OldKey     string
 	NewKey     string
 	Position   string
+	// Implied marks a create-entry the operator did not ask for: the editor added
+	// it so a rename or copy finds its source, or an inserted leaf-list member the
+	// container or entry that holds it. It has its own word on the line
+	// (ChangeFileCreateSourceToken) and is the same change to every other reader.
+	Implied bool
 }
 
 // SessionKey returns the stable per-session identifier for the op.
@@ -710,11 +718,15 @@ func parseToggleLine(lineNum int, entry MetaEntry, cmdLine string, opType Struct
 }
 
 // formatToggleLine serializes a creation or leaf/path deactivate/activate op.
-// The op type is its own change-file token.
+// The op type is its own change-file token, except on an implied creation.
 func formatToggleLine(op StructuralOp) string {
 	var b textbuf.Buffer
 	writeMetaPrefix(&b, MetaEntry{User: op.User, Source: op.Source, Time: op.Time})
-	b.Str(string(op.Type))
+	token := string(op.Type)
+	if op.Implied {
+		token = ChangeFileCreateSourceToken
+	}
+	b.Str(token)
 	b.Byte(' ')
 	if len(op.ParentPath) != 0 {
 		writeListAddress(&b, op.ParentPath)
@@ -735,6 +747,10 @@ func parseStructuralOp(lineNum int, entry MetaEntry, cmdLine string) (Structural
 	switch token {
 	case ChangeFileCreateEntryToken:
 		op, err := parseToggleLine(lineNum, entry, cmdLine, StructuralOpCreateEntry)
+		return op, err, true
+	case ChangeFileCreateSourceToken:
+		op, err := parseToggleLine(lineNum, entry, cmdLine, StructuralOpCreateEntry)
+		op.Implied = err == nil
 		return op, err, true
 	case ChangeFileRenameToken:
 		op, err := parseKeyMoveLine(lineNum, entry, cmdLine, StructuralOpRename)

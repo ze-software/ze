@@ -35,7 +35,8 @@ it using the ordering above:
 
 | Line | Recorded by | Pending change |
 |------|-------------|----------------|
-| `create-entry <entry path>` | creating an entry, loading a new entry, or renaming or copying one that `set` alone created | `set <entry path>` |
+| `create-entry <entry path>` | creating an entry, or loading a new entry | `set <entry path>` |
+| `create-source <path>` | renaming or copying an entry that `set` alone created, or inserting a leaf-list member under a container or entry that does not exist yet | `set <path>` |
 | `copy-entry <parent> <list> <source> to <target>` | `copy` | `copy <source path> to <target path>` |
 | `deactivate-leaf <parent> <leaf>` | `deactivate` on a leaf | `deactivate <path>` |
 | `activate-leaf <parent> <leaf>` | `activate` on a leaf | `activate <path>` |
@@ -49,16 +50,46 @@ toggle that finds its node already in the asked state applies as a no-op, so a
 replayed draft does not fail.
 <!-- source: internal/component/cli/editor_draft.go -- applyStructuralOps, applyToggleOp, pendingChangesConflict -->
 
-An entry that `set` alone created has no `create-entry` record, and needs none
+An entry that `set` alone created has no creation record, and needs none
 while only its leaves are replayed. A rename or a copy is replayed before the
-leaves, so recording one first adds the missing `create-entry` for its source.
+leaves, so recording one first adds a `create-source` line for its source. It
+is a creation like `create-entry` to every reader. Its own word says that the
+operator never asked for the entry itself, which decides the two cases below.
+An inserted leaf-list member is recorded the same way when the container or
+entry that holds it does not exist: one `create-source` line for that node, then
+the insert. The rest of this paragraph is about a rename or a copy.
 The record goes after the last operation that removed the entry and ahead of the
 first later one that names it, so an entry deleted and set again is covered. An
 entry gets no record when the recorded operations already produce it from the
 committed configuration, when this session holds no change under it (another
 session's saved entry stays that session's), or when the session opened with it
 and another commit removed it since, which stays a stale conflict.
-<!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitCreation, recordedOpsProduce, creationIndex -->
+
+A path discard, or another user's forced commit, can take the leaves and the
+last rename of such an entry and leave the `create-source` line, which stands at
+the entry's first name. The line is then dropped with the renames, toggles and
+deletions below the entry that only served it. It stays while the session holds
+a leaf, an explicit creation, an inserted member or a copy of the entry. A
+`create-entry` line always stays: the operator created that entry.
+
+The other operations stay when they can act on an entry somebody else holds.
+If the configuration holds the entry by then and a rename is left, every line
+stays. The shared draft may lack that entry, or hold it for another session, so
+the replay needs the `create-source` line, and the commit ignores it. With no
+rename left, only the `create-source` line is dropped. If another session saved
+the entry, the line is dropped and the toggles stay. A
+rename then goes with the line: it moved this session's own entry and left the
+other one in place. When the other sessions' change files cannot be listed or
+read, the discard is refused.
+
+When another commit adds an entry of that name before this one, the
+configuration holds the source. The commit then ignores the `create-source`
+line, and the rename or copy takes the committed entry with this session's
+leaves over it. A pending change of another session at the source is a live
+conflict instead, whichever session commits first.
+<!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitCreation, recordedOpsProduce, creationIndex, dropIdleSources, withoutCommittedSources -->
+<!-- source: internal/component/cli/editor_commit_force.go -- discardUserChanges, discardFromChangeFile -->
+<!-- source: internal/component/cli/editor_leaflist.go -- writeThroughMemberOp -->
 
 An entry with no leaf values still needs an owner. `create-entry` retains that
 intent in the user's change file across draft saves and candidate staging; a
@@ -239,10 +270,14 @@ When a replayed delete removes a node that its session set again, the saved
 leaves of other sessions below that node are replayed too, with their owners.
 They stay pending and stay out of the deleting session's commit. A delete with
 nothing set after it still removes them from the draft.
-A delete takes the session's own assignments and earlier member operations
-below the node with it, so a later rename or copy of an entry made there again
-does not carry them.
-<!-- source: internal/component/cli/editor_saved_delete.go -- assignmentsUnderDelete, retainUnderDelete, dropDeletedAssignments, entryStart, otherOwnersUnderDelete -->
+A delete of an entry, a container or a list takes the session's own assignments
+and earlier member operations below the node with it. A later rename or copy of
+an entry above the node, or of one made there again, does not carry them, and
+discarding the delete does not bring them back. A rename onto a name the session deleted puts the member
+operations it carries behind that deletion, so they belong to the renamed entry
+and follow the next rename or copy too. API sessions share this rule.
+<!-- source: internal/component/cli/editor_leaflist.go -- rebaseSessionMemberOps -->
+<!-- source: internal/component/cli/editor_saved_delete.go -- assignmentsUnderDelete, retainUnderDelete, dropDeletedAssignments, dropDeletedMemberOps, entryStart, otherOwnersUnderDelete -->
 <!-- source: internal/component/cli/editor_session_cleanup.go -- consumeChangeEntriesOf -->
 
 Accepted publication consumes only the committing session, on both the direct
@@ -253,9 +288,13 @@ is restored from committed configuration, then its surviving saved owners are
 replayed in their stored order, so discarded values cannot remain unowned in the
 shared materialization or override another owner's saved value. Discarding a
 saved delete puts the whole committed node back in the draft, children nobody
-assigned included, and then replays the owners left below it. Discarding a
-saved rename or copy of a committed entry removes the new name, puts the entry
-back under its old one, and replays the owners left below both. The saved draft
+assigned included, and then replays the owners left below it. A delete below an
+entry the session renamed is the exception: discarding it drops the operation,
+so the commit keeps the content, but the saved draft does not show it again.
+Discarding a saved copy of a committed entry removes the new name. Discarding a
+saved rename of one removes the new name, puts the entry back under its
+committed one, the first name of a merged rename chain, and replays the owners
+left below both. The saved draft
 is written before the change-file records are consumed. Both full and path
 discard select the current session; another origin under the same account keeps
 its ownership.

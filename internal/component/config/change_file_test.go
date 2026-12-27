@@ -364,6 +364,30 @@ func TestParseChangeFileRejectsTruncatedToggleOps(t *testing.T) {
 	}
 }
 
+// TestChangeFileCreateSourceRoundTrip writes and reads the creation of a rename
+// or copy source.
+// VALIDATES: the line has its own word, reads back marked, and is shown as the
+// creation it is.
+// PREVENTS: a record the editor made read back as one the operator typed.
+func TestChangeFileCreateSourceRoundTrip(t *testing.T) {
+	schema := testChangeFileSchema()
+	op := StructuralOp{
+		Type: StructuralOpCreateEntry, User: "thomas", Source: "ssh",
+		Time:       time.Date(2026, 10, 10, 1, 2, 3, 0, time.UTC),
+		ParentPath: EditTokens{"bgp", "peer"}, ListName: "edge west", Implied: true,
+	}
+	content := SerializeChangeFile(NewTree(), NewMetaTree(), []StructuralOp{op}, schema)
+	assert.Contains(t, content, `#thomas @ssh %2026-10-10T01:02:03Z create-source bgp peer "edge west"`)
+
+	_, _, parsed, err := ParseChangeFile(content, NewSetParser(schema))
+	require.NoError(t, err)
+	require.Equal(t, []StructuralOp{op}, parsed)
+	assert.Equal(t, `set bgp peer "edge west"`, parsed[0].PendingChange(schema).Summary(schema))
+
+	_, _, _, err = ParseChangeFile("#thomas @ssh %2026-10-10T01:02:03Z create-source\n", NewSetParser(schema))
+	assert.Error(t, err, "a record with no entry path must be refused")
+}
+
 func withOp(base StructuralOp, opType StructuralOpType, parentPath EditTokens, name, oldKey, newKey string) StructuralOp {
 	base.Type = opType
 	base.ParentPath = parentPath

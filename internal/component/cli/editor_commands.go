@@ -978,6 +978,7 @@ func (e *Editor) DeleteListEntry(path []string, listName, key string) error {
 
 // writeThroughDeleteListEntry records a list-entry deletion as a structural op
 // in the per-user change file and removes the entry from the in-memory tree.
+// The session's assignments and member operations below the entry go with it.
 func (e *Editor) writeThroughDeleteListEntry(parentPath []string, listName, key string) error {
 	guard, err := e.draftLock()
 	if err != nil {
@@ -1007,6 +1008,10 @@ func (e *Editor) writeThroughDeleteListEntry(parentPath []string, listName, key 
 		ParentPath: parentPath,
 		ListName:   listName,
 		OldKey:     key,
+	}
+	changeOps, err = dropDeletedMemberOps(e.schema, changeOps, op)
+	if err != nil {
+		return err
 	}
 	changeOps = append(changeOps, op)
 
@@ -1073,7 +1078,8 @@ func (e *Editor) DeleteList(path []string, name string) error {
 
 // writeThroughDeleteNamed records a named-child deletion (container or list)
 // as a structural op in the per-user change file and removes the child from
-// the in-memory tree.
+// the in-memory tree. The session's assignments and member operations below the
+// child go with it.
 func (e *Editor) writeThroughDeleteNamed(parentPath []string, name string, opType config.StructuralOpType, remove func(*config.Tree, string)) error {
 	guard, err := e.draftLock()
 	if err != nil {
@@ -1102,6 +1108,10 @@ func (e *Editor) writeThroughDeleteNamed(parentPath []string, name string, opTyp
 		Time:       e.session.StartTime,
 		ParentPath: parentPath,
 		ListName:   name,
+	}
+	changeOps, err = dropDeletedMemberOps(e.schema, changeOps, op)
+	if err != nil {
+		return err
 	}
 	changeOps = append(changeOps, op)
 

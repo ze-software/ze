@@ -297,10 +297,13 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 			return err
 		}
 		// Replay needs the same parent before it can apply the member operation.
+		// The operator asked for the member alone, so the creation is Implied:
+		// it goes when the member does (dropIdleSources).
 		changeOps = append(changeOps, config.StructuralOp{
 			Type: config.StructuralOpCreateEntry,
 			User: e.session.User, Source: e.session.Origin, Time: e.session.StartTime,
 			ParentPath: path[:len(path)-1], ListName: path[len(path)-1],
+			Implied: true,
 		})
 	}
 	if opType == config.StructuralOpInsertMember && e.isValueOrArrayLeaf(path, leafListName) {
@@ -512,13 +515,18 @@ func dropSessionMemberOps(ops []config.StructuralOp, sessionID string, path []st
 }
 
 // rebaseSessionMemberOps moves this session's leaf-list member ops under the
-// renamed entry oldPath to newPath, in place, the way the rename rebases the
+// renamed entry oldPath to newPath, the way the rename rebases the
 // session's entries. Every later edit then names the list by its new path:
 // a member delete after the rename finds and drops the ops naming that
 // member, which it could not while they kept the old path. On replay a
 // rebased op meets no list before the rename, so it waits for the entries
 // (memberOpWaitsForEntries), which run after the rename. An op from before the
 // session deleted oldPath stays there: that entry is not the one renamed.
+//
+// An op keeps its place in ops, unless the session deleted newPath after it.
+// Such an op goes right behind that deletion: ahead of it, the op would read as
+// one on the deleted entry, to replay and to the next rename or copy
+// (entryStart). ops is rewritten in place and keeps its length.
 func rebaseSessionMemberOps(schema *config.Schema, ops []config.StructuralOp, rename config.StructuralOp) error {
 	source, err := structuralEntryTokens(schema, rename, rename.OldKey)
 	if err != nil {
@@ -532,15 +540,41 @@ func rebaseSessionMemberOps(schema *config.Schema, ops []config.StructuralOp, re
 	if err != nil {
 		return err
 	}
+	free, err := entryStart(schema, ops, destination, rename.SessionKey())
+	if err != nil {
+		return err
+	}
+	// Every address is computed before ops changes, so an error changes nothing.
+	rebased := make(map[int]config.EditTokens)
 	for i := start; i < len(ops); i++ {
 		if !isMemberOp(ops[i]) || ops[i].SessionKey() != rename.SessionKey() {
 			continue
 		}
-		ops[i].ParentPath, err = config.RebaseEditTokens(schema, ops[i].ParentPath, source, destination)
+		parent, err := config.RebaseEditTokens(schema, ops[i].ParentPath, source, destination)
 		if err != nil {
 			return err
 		}
+		if !slices.Equal(parent, ops[i].ParentPath) {
+			rebased[i] = parent
+		}
 	}
+	for i, parent := range rebased {
+		ops[i].ParentPath = parent
+	}
+	if start >= free {
+		return nil // No deletion of the destination stands behind these ops.
+	}
+	var late []config.StructuralOp
+	kept := start
+	for i := start; i < free; i++ {
+		if _, moved := rebased[i]; moved {
+			late = append(late, ops[i])
+			continue
+		}
+		ops[kept] = ops[i]
+		kept++
+	}
+	copy(ops[kept:free], late)
 	return nil
 }
 

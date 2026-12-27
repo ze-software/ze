@@ -484,7 +484,12 @@ func (e *Editor) deltaDeleteListEntry(parentPath []string, listName, key string)
 		// Entry did not exist at session start: dropping our creation/edits is a no-op.
 		e.deltaOps = e.dropDeltaOpsUnder(e.deltaOps, entryPath)
 	} else {
-		e.deltaOps = append(e.deltaOps, op)
+		kept, err := dropDeletedMemberOps(e.schema, e.deltaOps, op)
+		if err != nil {
+			return err
+		}
+		kept = append(kept, op)
+		e.deltaOps = kept
 	}
 
 	target.RemoveListEntry(listName, key)
@@ -527,7 +532,12 @@ func (e *Editor) deltaDeleteNamed(parentPath []string, name string, opType confi
 	}
 
 	if existedInBase {
-		e.deltaOps = append(e.deltaOps, op)
+		kept, err := dropDeletedMemberOps(e.schema, e.deltaOps, op)
+		if err != nil {
+			return err
+		}
+		kept = append(kept, op)
+		e.deltaOps = kept
 	} else {
 		e.deltaOps = e.dropDeltaOpsUnder(e.deltaOps, targetPath)
 	}

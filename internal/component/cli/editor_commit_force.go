@@ -91,11 +91,13 @@ func (e *Editor) discardOverridden(guard storage.WriteGuard, overlaps []liveOver
 // The owner's editor rebuilds its working tree from the rewritten files when
 // it reads the notice (TakeDiscardNotice).
 func (e *Editor) discardUserChanges(guard storage.WriteGuard, user string, owned []liveOverlap) error {
-	fromChange, err := e.discardFromChangeFile(guard, user, owned)
+	// The draft goes first: the change file keeps a creation while the draft
+	// still holds a leaf of the entry (dropIdleSources).
+	fromDraft, err := e.discardFromDraft(guard, owned)
 	if err != nil {
 		return err
 	}
-	fromDraft, err := e.discardFromDraft(guard, owned)
+	fromChange, err := e.discardFromChangeFile(guard, user, owned)
 	if err != nil {
 		return err
 	}
@@ -133,6 +135,7 @@ func (e *Editor) discardUserChanges(guard storage.WriteGuard, user string, owned
 
 // discardFromChangeFile rewrites one user's change file without the
 // overridden changes. It reports, per overlap, whether the change was there.
+// The caller MUST have run discardFromDraft.
 func (e *Editor) discardFromChangeFile(guard storage.WriteGuard, user string, owned []liveOverlap) ([]bool, error) {
 	removed := make([]bool, len(owned))
 	changePath := ChangePath(e.originalPath, user)
@@ -154,6 +157,12 @@ func (e *Editor) discardFromChangeFile(guard storage.WriteGuard, user string, ow
 	}
 	if !slices.Contains(removed, true) {
 		return removed, nil
+	}
+	for i := range owned {
+		ops, err = e.dropIdleSources(guard, meta, ops, owned[i].other.SessionID)
+		if err != nil {
+			return nil, fmt.Errorf("forced commit: drop emptied entries: %w", err)
+		}
 	}
 	if err := e.pruneDiscardedCreations(guard, changePath, before, ops, meta); err != nil {
 		return nil, fmt.Errorf("forced commit: prune created entries: %w", err)
