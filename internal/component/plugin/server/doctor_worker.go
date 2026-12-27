@@ -182,41 +182,19 @@ func (s *Server) startDoctorWorker(proc *process.Process) func() {
 }
 
 func (s *Server) addDoctorWorker(proc *process.Process, worker *doctorWorker) {
-	s.doctorWorkersMu.Lock()
-	if s.doctorWorkers == nil {
-		s.doctorWorkers = make(map[*process.Process]*doctorWorker)
-	}
-	s.doctorWorkers[proc] = worker
-	if s.doctorWorkersNotify != nil {
-		close(s.doctorWorkersNotify)
-		s.doctorWorkersNotify = nil
-	}
-	s.doctorWorkersMu.Unlock()
+	s.doctorWorkers.add(proc, worker)
 }
 
 func (s *Server) removeDoctorWorker(proc *process.Process) {
-	s.doctorWorkersMu.Lock()
-	delete(s.doctorWorkers, proc)
-	s.doctorWorkersMu.Unlock()
+	s.doctorWorkers.remove(proc)
 }
 
 func (s *Server) doctorWorkerFor(proc *process.Process) *doctorWorker {
-	s.doctorWorkersMu.Lock()
-	w := s.doctorWorkers[proc]
-	s.doctorWorkersMu.Unlock()
-	return w
+	return s.doctorWorkers.get(proc)
 }
 
 func (s *Server) doctorWorkerOrNotify(proc *process.Process) (*doctorWorker, <-chan struct{}) {
-	s.doctorWorkersMu.Lock()
-	defer s.doctorWorkersMu.Unlock()
-	if w := s.doctorWorkers[proc]; w != nil {
-		return w, nil
-	}
-	if s.doctorWorkersNotify == nil {
-		s.doctorWorkersNotify = make(chan struct{})
-	}
-	return nil, s.doctorWorkersNotify
+	return s.doctorWorkers.getOrNotify(proc)
 }
 
 // awaitingDoctorWorkerStart reports whether proc is a live running generation

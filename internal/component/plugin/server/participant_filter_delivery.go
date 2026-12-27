@@ -271,39 +271,21 @@ func (s *Server) admitParticipantFilter(ctx context.Context, proc *process.Proce
 // Its queue contains wakeups, so a delayed publisher can only request the
 // projection from the actual installed graph.
 func (s *Server) participantFilterWorker(proc *process.Process, conn *plugipc.PluginConn) *participantFilterWorker {
-	s.filterPushMu.Lock()
-	defer s.filterPushMu.Unlock()
-	if s.filterPushStopped {
-		return nil
-	}
-	if s.stopping.Load() {
-		return nil
-	}
-	lifetime, err := proc.ParticipantFilterContext(conn)
-	// refuse-by-default: guards admitParticipantFilter -- a connection without its process lifetime cannot own the callback worker.
-	if err != nil {
-		return nil
-	}
-	// refuse-by-default: guards admitParticipantFilter -- a replaced or closed endpoint has no worker to admit startup.
-	if s.currentFilterConnection(lifetime, proc, conn) != nil {
-		return nil
-	}
-	name := proc.Name()
-	if prev := s.filterPushWorkers[name]; prev != nil {
-		if prev.proc == proc && prev.conn == conn {
-			return prev
+	return s.filterPush.getOrStart(proc, conn, func() context.Context {
+		if s.stopping.Load() {
+			return nil
 		}
-		prev.cancel()
-	}
-	ctx, cancel := context.WithCancel(lifetime)
-	w := &participantFilterWorker{proc: proc, conn: conn, ctx: ctx, cancel: cancel,
-		notify: make(chan struct{}, 1), admit: make(chan chan error)}
-	if s.filterPushWorkers == nil {
-		s.filterPushWorkers = make(map[string]*participantFilterWorker)
-	}
-	s.filterPushWorkers[name] = w
-	s.filterPushWG.Go(func() { s.runParticipantFilterWorker(w) })
-	return w
+		lifetime, err := proc.ParticipantFilterContext(conn)
+		// refuse-by-default: guards admitParticipantFilter -- a connection without its process lifetime cannot own the callback worker.
+		if err != nil {
+			return nil
+		}
+		// refuse-by-default: guards admitParticipantFilter -- a replaced or closed endpoint has no worker to admit startup.
+		if s.currentFilterConnection(lifetime, proc, conn) != nil {
+			return nil
+		}
+		return lifetime
+	}, s.runParticipantFilterWorker)
 }
 
 func (s *Server) enqueueParticipantFilterPush() {
@@ -335,14 +317,7 @@ func (s *Server) enqueueParticipantFilterPush() {
 }
 
 func (s *Server) runParticipantFilterWorker(w *participantFilterWorker) {
-	defer func() {
-		s.filterPushMu.Lock()
-		defer s.filterPushMu.Unlock()
-		if s.filterPushWorkers[w.proc.Name()] == w {
-			delete(s.filterPushWorkers, w.proc.Name())
-		}
-		w.cancel()
-	}()
+	defer s.filterPush.removeIfCurrent(w)
 	if s.ctx != nil {
 		stop := context.AfterFunc(s.ctx, w.cancel)
 		defer stop()
@@ -366,11 +341,5 @@ func (s *Server) runParticipantFilterWorker(w *participantFilterWorker) {
 }
 
 func (s *Server) stopParticipantFilterPushWorker() {
-	s.filterPushMu.Lock()
-	s.filterPushStopped = true
-	for _, w := range s.filterPushWorkers {
-		w.cancel()
-	}
-	s.filterPushMu.Unlock()
-	s.filterPushWG.Wait()
+	s.filterPush.stop()
 }

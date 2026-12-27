@@ -260,17 +260,13 @@ func TestDeliveryGraphAndDisseminationOverlappingIP(t *testing.T) {
 		gotDefOwner, _, err := s.ResolveDisseminationOwnerWithRIB(peersWithDefSrc[0], disseminationTestRole)
 		require.NoError(t, err)
 		assert.Equal(t, "bgp-rib", gotDefOwner.Name())
-		s.roleGraphMu.Lock()
-		firstRoleGraph := s.roleGraphs[0]
-		s.roleGraphMu.Unlock()
+		firstRoleGraph := s.roleGraphs.latest()
 		require.NotNil(t, firstRoleGraph)
 
 		gotRedOwner, _, err := s.ResolveDisseminationOwnerWithRIB(peersWithDefSrc[2], disseminationTestRole)
 		require.NoError(t, err)
 		assert.Equal(t, "bgp-rib", gotRedOwner.Name())
-		s.roleGraphMu.Lock()
-		secondRoleGraph := s.roleGraphs[0]
-		s.roleGraphMu.Unlock()
+		secondRoleGraph := s.roleGraphs.latest()
 		assert.Same(t, firstRoleGraph, secondRoleGraph, "roleGraph must stay single-compile-per-generation across VRFs")
 	})
 }

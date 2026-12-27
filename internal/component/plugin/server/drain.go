@@ -122,18 +122,11 @@ func (s *Server) startDrainCaller(proc *process.Process) func() {
 }
 
 func (s *Server) addDrainCaller(proc *process.Process, caller *drainCaller) {
-	s.drainMu.Lock()
-	defer s.drainMu.Unlock()
-	if s.drainCallers == nil {
-		s.drainCallers = make(map[*process.Process]*drainCaller)
-	}
-	s.drainCallers[proc] = caller
+	s.drain.add(proc, caller)
 }
 
 func (s *Server) removeDrainCaller(proc *process.Process) {
-	s.drainMu.Lock()
-	defer s.drainMu.Unlock()
-	delete(s.drainCallers, proc)
+	s.drain.remove(proc)
 }
 
 // DrainRound is one stop drain over the plugins whose generation was live,
@@ -161,20 +154,12 @@ type DrainRound struct {
 func (s *Server) BeginDrain() *DrainRound {
 	s.SignalShutdownRequested()
 	s.drainBegan.Store(true)
-	_, _ = s.txLock.closeAdmission()
+	_, _ = s.reload.closeAdmission()
 	if pm := s.procManager.Load(); pm != nil {
 		pm.RefuseRespawns()
 	}
 
-	s.drainMu.Lock()
-	callers := make([]*drainCaller, 0, len(s.drainCallers))
-	for _, caller := range s.drainCallers {
-		callers = append(callers, caller)
-	}
-	s.drainMu.Unlock()
-
-	slices.SortFunc(callers, func(a, b *drainCaller) int { return strings.Compare(a.plugin, b.plugin) })
-	return &DrainRound{callers: callers}
+	return &DrainRound{callers: s.drain.snapshot()}
 }
 
 // Plugins is the number of plugins the round drains.

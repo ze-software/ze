@@ -228,8 +228,8 @@ func TestRemovedInstanceBlockOwnerIsRestored(t *testing.T) {
 	f.configured = nil
 	f.mu.Unlock()
 
-	require.NoError(t, f.txLock.acquire(t.Context()))
-	defer f.txLock.release()
+	require.NoError(t, f.reload.acquire(t.Context()))
+	defer f.reload.release()
 	require.NoError(t, f.restoreRemovedPlugin(f.Context(), owner, attempt))
 	require.Contains(t, f.running(), instanceBlockOwner)
 	f.mu.Lock()

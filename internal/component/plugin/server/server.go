@@ -1,4 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md — plugin process management
+// Detail: server_locks.go — lock-owning sub-structs and lock hierarchy
 // Detail: startup.go — 5-stage plugin startup protocol
 // Detail: dispatch.go — command dispatch routing
 // Detail: events.go — event delivery to plugins
@@ -95,34 +96,22 @@ type Server struct {
 	deliveryGraphMu   sync.Mutex                             // serializes DeliveryGraph read-modify-write refreshes and publishes (delivery_graph.go)
 	deliveryGraph     atomic.Pointer[busgraph.DeliveryGraph] // compiled bus delivery index (delivery_graph.go)
 	prevDeliveryGraph atomic.Pointer[busgraph.DeliveryGraph] // previous delivery graph retained for post-swap unbind delivery
-	// roleGraphMu guards roleGraphs, the dissemination role graphs shared by
-	// per-peer resolutions: [0] the live generation's, [1] the one it
-	// replaced. Never held across a compile (dissemination.go, roleGraph).
-	roleGraphMu sync.Mutex
-	roleGraphs  [2]*sharedRoleGraph
-	// One live notification worker per running endpoint connection. Stop cancels
-	// and joins these independently of the post-startup deliveries on wg.
-	filterPushMu      sync.Mutex
-	filterPushWorkers map[string]*participantFilterWorker
-	filterPushWG      sync.WaitGroup
-	filterPushStopped bool
+	roleGraphs        roleGraphCache                         // shared dissemination role graphs (dissemination.go)
+	filterPush        filterPushPool                         // per-connection participant filter notification workers (participant_filter_delivery.go)
 
-	engineSubscribers       *engineEventSubscribers // Engine-side stream subscribers (orchestrator etc.)
-	monitors                *MonitorManager         // CLI monitor subscriptions
-	quiescers               QuiescerRegistry        // Subsystem drains invoked by `request quiesce`
-	stopHooks               stopHooks               // Work a command started that Stop ends (stop_hooks.go)
-	acceptedExternalMu      sync.RWMutex            // Guards acceptedExternalTargets
-	acceptedExternalTargets map[string]plugin.PluginConfig
+	engineSubscribers *engineEventSubscribers // Engine-side stream subscribers (orchestrator etc.)
+	monitors          *MonitorManager         // CLI monitor subscriptions
+	quiescers         QuiescerRegistry        // Subsystem drains invoked by `request quiesce`
+	stopHooks         stopHooks               // Work a command started that Stop ends (stop_hooks.go)
+	acceptedExternal  acceptedExternalSet     // accepted external bus endpoints (conformance_targets.go)
 
 	// Plugin registration protocol
-	coordinator           *plugin.StartupCoordinator // Active tier coordinator (observed by tier startup tests)
-	coordinatorMu         sync.Mutex                 // Protects coordinator reads/writes
+	coordinator           coordinatorSlot            // Active tier coordinator (observed by tier startup tests)
 	beforeStageTransition func()                     // Optional test gate before tier stageTransition
 	registry              *plugin.PluginRegistry     // Command/capability registry
 	capInjector           *plugin.CapabilityInjector // Capability injection for OPEN
 	capabilityPublication capabilityPublication
-	runtimeFamilies       map[string][]family.FamilyRegistration // dynamic families committed by each plugin
-	runtimeFamiliesMu     sync.Mutex
+	runtimeFamilies       runtimeFamilyRegistry // dynamic families committed by each plugin
 
 	eventRing *EventRing // Global event history ring (diag-2)
 
@@ -133,29 +122,12 @@ type Server struct {
 	releaseRuntimeSeams []func()    // Owned runtime lookups; Stop MUST release them. Guarded by lifecycleMu.
 	stopping            atomic.Bool // Full teardown only; a drain still records real plugin exits.
 
-	loadedPlugins   map[string]bool // tracks all plugins loaded across startup phases
+	loadedPlugins   map[string]bool // tracks all plugins loaded across startup phases (pinned on Server by rfc7084_wan_routing_test.go)
 	loadedPluginsMu sync.Mutex      // protects loadedPlugins
 
-	// runningSelection holds the candidate plugin selection of the config this
-	// server currently runs, initialized from ServerConfig.CandidateSelection
-	// at boot and updated when a reload commits or rolls back.
-	runningSelectionMu  sync.RWMutex
-	runningSelection    []plugin.PluginConfig
-	hasRunningSelection bool
-
-	// advertisedClaims records every exclusive-role token keyed by
-	// claimScope{instance, token} mapped to the single-name claimants holding
-	// it (Stage-2 bootstrap plus dynamic runtime updates/retractions). Read
-	// back in signalStartupComplete and UnheldRolesInInstance -- see
-	// startup_claims.go.
-	advertisedClaims   map[claimScope]map[string]bool
-	advertisedClaimsMu sync.Mutex
-
-	// busDeclaredSends records each live plugin's Stage 1 Sends declarations
-	// so buildBusCatalog delivers compiled-in and runtime-declared external
-	// sends together at Stage 2 configure (bus_catalog.go).
-	busCatalogMu     sync.Mutex
-	busDeclaredSends map[string][]rpc.MessageSendDecl
+	runningSelection runningSelectionState   // judged candidate plugin selection of the running config
+	advertisedClaims advertisedClaimRegistry // exclusive-role claims keyed by (instance, token) (startup_claims.go)
+	busCatalog       busCatalogState         // Stage 1 Sends declarations for Stage 2 BusCatalog (bus_catalog.go)
 
 	startupDone              chan struct{} // closed when signalStartupComplete runs
 	startupDoneOnce          sync.Once
@@ -210,50 +182,12 @@ type Server struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	// drainCallers holds one drain caller per live plugin generation whose
-	// registration declared a DrainBudget (drain.go). superviseProcess adds
-	// and removes each entry; BeginDrain snapshots the set.
-	drainMu      sync.Mutex
-	drainCallers map[*process.Process]*drainCaller
+	drain          drainTracker      // per-generation drain callers (drain.go)
+	doctorWorkers  doctorWorkerPool  // per-generation doctor check workers (doctor_worker.go)
+	reload         reloadCoordinator // config tx exclusion, appliedGen, read previews, reload history, stall override
+	watchdogUnregs []func()
 
-	// doctorWorkers holds one doctor check worker per live plugin generation
-	// whose registration declared DoctorChecks (doctor_worker.go).
-	// superviseProcess adds and removes each entry; RunDoctorChecks looks up
-	// the live worker for each plugin. doctorWorkersNotify is closed and reset
-	// on every addDoctorWorker so a caller racing startup wakes promptly.
-	doctorWorkersMu     sync.Mutex
-	doctorWorkers       map[*process.Process]*doctorWorker
-	doctorWorkersNotify chan struct{}
-
-	txLock txLock // Transaction exclusion (one config transaction at a time)
-
-	// appliedGen advances atomically whenever applied bus config, delivery
-	// graph, reload acceptance, or rollback compensation settles. Read-only
-	// inspection paths check appliedGen and reload state without acquiring
-	// txLock, so polling reads never fail concurrent operator commits.
-	appliedGen          atomic.Uint64
-	readPreviewCompiles atomic.Uint64
-
-	// reloadGen is the monotonic "reload processed" fence surfaced by
-	// `show system reload | status`. Advanced by MarkReloadProcessed once a whole
-	// reload sequence completes, applied or rejected. See reload_generation.go.
-	reloadGen reloadGeneration
-
-	// txLockStallOverride overrides the watchdog stall threshold in tests, and
-	// watchdogUnregs holds unregister callbacks for Server's liveness probes.
-	txLockStallOverride atomic.Int64
-	watchdogUnregs      []func()
-
-	// Removal retains the callback and dependency lifetime across a refused
-	// reload, until cleanup and committed-configuration recovery both finish.
-	// unconfigureOnAccept tracks configured plugins with no live process whose
-	// removal becomes final only when their reload acceptance scope is accepted.
-	// heldDownOnReject holds, per scope, the configured-down plugins a reload
-	// starts, so a rejected scope holds them down again (startup_optional.go).
-	removalMu           sync.Mutex
-	removals            map[*process.Process]*pluginRemoval
-	unconfigureOnAccept map[*reloadAcceptance]map[string]struct{}
-	heldDownOnReject    map[*reloadAcceptance]map[string]*heldDownPlugin
+	removals removalTracker // provisional removals, Configure scopes, unconfigureOnAccept, heldDownOnReject
 	// lateCleanups holds each replaced process whose runtime cleanup outlived
 	// its restart's wait, until that cleanup has run (restart.go).
 	lateCleanups lateCleanupRecord
@@ -277,34 +211,10 @@ type Server struct {
 	// capabilityRestore is the latest failed capability restore since the
 	// last committed reload (doctor_reload_records.go).
 	capabilityRestore capabilityRestoreRecord
-	configureConfigs  map[*process.Process]configureConfig
 
-	// Forked route-installing plugins (OSPF, IS-IS) insert into the engine's
-	// Loc-RIBs, one per route table, via the route-install RPC. installedByPlugin
-	// tracks each plugin's live routes (keyed by plugin name, each route by its
-	// table) so a disconnect withdraws them (AC-8: no stale routes when a forked
-	// plugin dies without withdrawing). A route is in one plugin's set at most:
-	// the last installer's. Lazily initialized.
-	//
-	// routeApplyMu makes applying a batch and recording its owner one operation.
-	// It is taken before routeMu.
-	routeApplyMu      sync.Mutex
-	routeMu           sync.Mutex
-	installedByPlugin map[string]map[routeKey]struct{}
-	routeMetricOnce   sync.Once
-	routeInstallRPCs  metrics.CounterVec // ze_route_install_rpc_total{plugin,op,result}
-
-	// Per-process in-flight runtime-inspect counter (runtime_inspect.go).
-	// Protected by its own leaf mutex; entries are deleted when count reaches 0
-	// so retired *process.Process pointers never leak.
-	inspectMu       sync.Mutex
-	inspectInFlight map[*process.Process]int
-
-	// Per-process Stage 1 declared drift subsystems (drift.go).
-	// Keyed by live *process.Process and pruned against ProcessManager so
-	// stopped or restarted generations never leak or shadow live plugins.
-	driftMu         sync.Mutex
-	driftSubsystems map[*process.Process][]string
+	routes  routeInstallTable // forked-plugin Loc-RIB route ownership and RPC metrics (dispatch_route.go)
+	inspect inspectTracker    // per-process in-flight runtime-inspect counter (runtime_inspect.go)
+	drift   driftRegistry     // per-process Stage 1 declared drift subsystems (drift.go)
 }
 
 // Compile-time check that *Server satisfies dispatch.Runtime.
@@ -469,14 +379,12 @@ func NewServer(config *ServerConfig, reactor plugin.ReactorLifecycle) (*Server, 
 		startupDone:       make(chan struct{}),
 		shutdownRequested: make(chan struct{}),
 		loadedPlugins:     make(map[string]bool),
-		runtimeFamilies:   make(map[string][]family.FamilyRegistration),
 		clk:               clock.RealClock{},
 		routingStagger:    transaction.DefaultRoutingStagger,
 		declarationScope:  command.NewDeclarationScope(),
 	}
 	if config != nil && config.HasCandidateSelection {
-		s.runningSelection = slices.Clone(config.CandidateSelection)
-		s.hasRunningSelection = true
+		s.runningSelection.store(config.CandidateSelection, true)
 	}
 
 	s.dispatcher.SetSubsystems(NewSubsystemManager())
@@ -564,26 +472,13 @@ func (s *Server) ConfigPath() string {
 // currentRunningSelection returns a copy of the running configuration's judged
 // plugin selection and whether one has been recorded. Safe for concurrent use.
 func (s *Server) currentRunningSelection() ([]plugin.PluginConfig, bool) {
-	s.runningSelectionMu.RLock()
-	defer s.runningSelectionMu.RUnlock()
-	if !s.hasRunningSelection {
-		return nil, false
-	}
-	return slices.Clone(s.runningSelection), true
+	return s.runningSelection.get()
 }
 
 // setRunningSelection records the judged plugin selection of the configuration
 // this server now runs. Safe for concurrent use.
 func (s *Server) setRunningSelection(selection []plugin.PluginConfig, hasSelection bool) {
-	s.runningSelectionMu.Lock()
-	if hasSelection {
-		s.runningSelection = slices.Clone(selection)
-		s.hasRunningSelection = true
-	} else {
-		s.runningSelection = nil
-		s.hasRunningSelection = false
-	}
-	s.runningSelectionMu.Unlock()
+	s.runningSelection.store(selection, hasSelection)
 }
 
 // runningSelectionOrBoot returns the running configuration's judged plugin
@@ -636,6 +531,9 @@ func (s *Server) markPluginLoaded(name string) {
 		return
 	}
 	s.loadedPluginsMu.Lock()
+	if s.loadedPlugins == nil {
+		s.loadedPlugins = make(map[string]bool)
+	}
 	s.loadedPlugins[name] = true
 	s.loadedPluginsMu.Unlock()
 }

@@ -311,11 +311,11 @@ func TestRestartCommandRefusals(t *testing.T) {
 		const name = "restart-in-tx"
 		s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
 		before := s.procManager.Load().Get(name)
-		if !s.txLock.tryAcquire() {
+		if !s.reload.tryAcquire() {
 			t.Fatal("the transaction lock is already held")
 		}
 		resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
-		s.txLock.release()
+		s.reload.release()
 		if resp.Status == plugin.StatusDone {
 			t.Fatalf("a restart during a config transaction was accepted: %+v", resp)
 		}

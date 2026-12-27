@@ -47,9 +47,7 @@ func registerRefusedSibling(t *testing.T, name, root string, refused chan<- stru
 // missing coordinator answers nil, which every caller refuses as no failure seen.
 func awaitTierFailure(s *Server, siblingRefused <-chan struct{}) error {
 	<-siblingRefused
-	s.coordinatorMu.Lock()
-	coord := s.coordinator
-	s.coordinatorMu.Unlock()
+	coord := s.coordinator.get()
 	if coord == nil {
 		return nil
 	}

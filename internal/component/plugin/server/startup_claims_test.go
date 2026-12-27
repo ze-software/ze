@@ -237,9 +237,7 @@ func TestAdvertiseClaimsResolvesRenamedImplementation(t *testing.T) {
 
 	// The claimant must be recorded under the PROCESS name, which is what
 	// ProcessManager.Get keys on.
-	s.advertisedClaimsMu.Lock()
-	claimants := s.advertisedClaims[claimScope{instance: networkinstance.DefaultScope(), token: role}]
-	s.advertisedClaimsMu.Unlock()
+	claimants := s.advertisedClaims.claimantsForScope(claimScope{instance: networkinstance.DefaultScope(), token: role})
 	assert.True(t, claimants["shortname"],
 		"the claimant must be recorded under its process name, not its registry name")
 

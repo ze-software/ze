@@ -27,14 +27,7 @@ func unconfigurePlugin(pm *process.ProcessManager, name string) {
 // (notifyPluginRemoval runs inside a reload); one that outlived its reload
 // stays in s.removals until its recovery or a retry ends it.
 func (s *Server) removalPendingOf(name string) bool {
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	for proc := range s.removals {
-		if proc.Name() == name {
-			return true
-		}
-	}
-	return false
+	return s.removals.isPendingByName(name)
 }
 
 // logRefusedChange reports a change of a plugin record that the process manager

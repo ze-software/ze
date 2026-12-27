@@ -202,23 +202,16 @@ func (entry *sharedRoleGraph) compiledFrom(published *busgraph.DeliveryGraph, bu
 // published is still the live graph, so a caller that read an older graph just
 // before a republish never evicts the newer entry; the entry it replaces stays
 // shared beside it, for callers that read the graph just before the swap.
-// roleGraphMu guards roleGraphs only and is never held across a compile.
+// roleGraphs.mu guards roleGraphs only and is never held across a compile.
 // Safe for concurrent use.
 func (s *Server) roleGraph(published *busgraph.DeliveryGraph, ns string, busCfg plugin.BusConfig, endpoints []busgraph.BusParticipantInput) (*busgraph.DeliveryGraph, error) {
-	s.roleGraphMu.Lock()
-	for _, entry := range s.roleGraphs {
-		if entry.compiledFrom(published, busCfg, endpoints) {
-			s.roleGraphMu.Unlock()
-			<-entry.ready
-			return entry.graph, entry.err
-		}
+	entry, hit := s.roleGraphs.lookupOrInsert(published, busCfg, endpoints, func() bool {
+		return published == s.DeliveryGraph()
+	})
+	if hit {
+		<-entry.ready
+		return entry.graph, entry.err
 	}
-	entry := &sharedRoleGraph{published: published, busCfg: busCfg, endpoints: endpoints, ready: make(chan struct{})}
-	if published == s.DeliveryGraph() {
-		s.roleGraphs[1] = s.roleGraphs[0]
-		s.roleGraphs[0] = entry
-	}
-	s.roleGraphMu.Unlock()
 	defer close(entry.ready)
 	peers := published.DisseminationPeers()
 	var tb textbuf.Buffer

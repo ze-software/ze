@@ -26,10 +26,10 @@ func (s *Server) VerifyConfig(ctx context.Context, newTree map[string]any) ([]rp
 	if s.drainBegan.Load() {
 		return nil, transaction.ErrShutdown
 	}
-	if !s.txLock.tryAcquire() {
-		return nil, s.txLock.admissionError()
+	if !s.reload.tryAcquire() {
+		return nil, s.reload.admissionError()
 	}
-	defer s.txLock.release()
+	defer s.reload.release()
 
 	if err := context.Cause(ctx); err != nil {
 		return nil, err

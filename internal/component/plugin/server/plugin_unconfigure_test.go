@@ -115,8 +115,8 @@ func TestRefusedRemovalKeepsPluginConfigured(t *testing.T) {
 	// The recovery forgets the removal before it gives the lock back.
 	lockCtx, cancel := context.WithTimeout(t.Context(), removalSettleBound)
 	defer cancel()
-	require.NoError(t, s.txLock.acquire(lockCtx))
-	s.txLock.release()
+	require.NoError(t, s.reload.acquire(lockCtx))
+	s.reload.release()
 
 	resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
 	if resp.Status != plugin.StatusDone {

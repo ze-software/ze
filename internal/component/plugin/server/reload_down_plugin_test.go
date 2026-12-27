@@ -532,9 +532,9 @@ func TestReloadKeepsRespawnLimitDisable(t *testing.T) {
 	}
 
 	// Explicit operator restart (reenable = true) lifts the disable and recovers generation 7.
-	require.NoError(t, s.txLock.acquire(t.Context()))
+	require.NoError(t, s.reload.acquire(t.Context()))
 	replacement, err := s.restartPluginReplacementReenabled(name)
-	s.txLock.release()
+	s.reload.release()
 	require.NoError(t, err)
 	require.NotNil(t, replacement)
 	assert.Equal(t, exitThrough+1, starts.Load())

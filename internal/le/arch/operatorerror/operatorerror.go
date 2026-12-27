@@ -61,7 +61,6 @@ const unspecifiedName = "unspecified"
 // The import paths the registration shapes and the accepted type live at.
 const (
 	modulePath   = "github.com/ze-software/ze"
-	serverPath   = modulePath + "/internal/component/plugin/server"
 	dispatchPath = modulePath + "/internal/component/plugin/dispatch"
 	registryPath = modulePath + "/internal/component/plugin/registry"
 	opererrPath  = modulePath + "/internal/core/opererr"

@@ -43,9 +43,9 @@ func TestBusyRefusalNamesTheLockHolder(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := &Server{ctx: t.Context()}
-			_, acquired := s.txLock.tryAcquireFor(test.holder)
+			_, acquired := s.reload.tryAcquireFor(test.holder)
 			require.True(t, acquired)
-			held, acquired := s.txLock.tryAcquireFor(txHolder{work: txWorkPluginRestart, plugin: target})
+			held, acquired := s.reload.tryAcquireFor(txHolder{work: txWorkPluginRestart, plugin: target})
 			require.False(t, acquired)
 			require.Equal(t, test.holder, held)
 
@@ -53,7 +53,7 @@ func TestBusyRefusalNamesTheLockHolder(t *testing.T) {
 			require.Contains(t, refusal.Problem(), "plugin "+target+" was not restarted: ")
 			require.Contains(t, refusal.Problem(), test.want)
 			require.Equal(t, process.RestartCommand(target), refusal.Fix())
-			reload := s.txLock.admissionError()
+			reload := s.reload.admissionError()
 			require.ErrorIs(t, reload, ErrReloadInProgress)
 			if test.config {
 				require.Equal(t, ErrReloadInProgress, reload)
@@ -69,8 +69,8 @@ func TestBusyRefusalNamesTheLockHolder(t *testing.T) {
 			require.ErrorIs(t, unsettled, ErrReloadInProgress)
 			require.Contains(t, unsettled.Activity(), test.want)
 
-			s.txLock.release()
-			require.Equal(t, txHolder{}, s.txLock.holder)
+			s.reload.release()
+			require.Equal(t, txHolder{}, s.reload.holderSnapshot())
 			require.NoError(t, s.ConfigUnsettled())
 		})
 	}
@@ -101,9 +101,7 @@ func TestRestartDuringRetirementNamesTheRetirement(t *testing.T) {
 	defer release()
 	close(crash)
 	require.Eventually(t, func() bool {
-		s.txLock.mu.Lock()
-		defer s.txLock.mu.Unlock()
-		return s.txLock.holder == txHolder{work: txWorkExitRetire, plugin: name}
+		return s.reload.holderSnapshot() == txHolder{work: txWorkExitRetire, plugin: name}
 	}, failureWait, time.Millisecond, "the retirement must take the transaction lock")
 
 	refused := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))

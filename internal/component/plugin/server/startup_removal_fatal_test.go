@@ -89,18 +89,10 @@ func TestFatalOwnerRemovalClassifiesActualOutcome(t *testing.T) {
 				}
 				// Recovery starts before rollback returns. Retain that exact
 				// attempt, even if completion removes it from the server map.
-				s.removalMu.Lock()
-				attempt := s.removals[original]
-				s.removalMu.Unlock()
+				attempt := s.removals.lookup(original)
 				settled := func() bool {
-					s.removalMu.Lock()
-					recovering := attempt != nil && attempt.recovering
-					current := s.removals[original]
-					if current != nil && current.recovering {
-						recovering = true
-					}
-					s.removalMu.Unlock()
-					_, transactionDone := s.txLock.inFlight()
+					recovering := s.removals.isRecovering(original, attempt)
+					_, transactionDone := s.reload.inFlight()
 					return !recovering && transactionDone == nil
 				}
 				if scenario == "live-refusal" {

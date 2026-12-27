@@ -54,7 +54,7 @@ func TestStartupConfigureBudgetCapsBeforeDuration(t *testing.T) {
 func TestStartupConfigureBudgetUsesAcceptedRegistrations(t *testing.T) {
 	setStartupStageTimeout(t, "1h")
 	s, _, _ := registeredConfigureBudgetPair(t, 60)
-	if got := s.coordinator.ConfigureStall(time.Second); got != time.Minute {
+	if got := s.coordinator.get().ConfigureStall(time.Second); got != time.Minute {
 		t.Fatalf("accepted tier declarations produced %s, want 1m", got)
 	}
 }
@@ -77,13 +77,13 @@ func TestStartupConfigureBudgetTimeoutSelection(t *testing.T) {
 		{name: "unrelated transition", from: plugin.StageConfig, to: plugin.StageRegistry, want: 100 * time.Millisecond},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := startupStageStall(s.coordinator, fast, test.from, test.to); got != test.want {
+			if got := startupStageStall(s.coordinator.get(), fast, test.from, test.to); got != test.want {
 				t.Fatalf("stage stall = %s, want %s", got, test.want)
 			}
 		})
 	}
 	explicit := process.NewProcess(plugin.PluginConfig{Name: "configure-explicit", StageTimeout: 25 * time.Millisecond})
-	if got := startupStageStall(s.coordinator, explicit, plugin.StageConfig, plugin.StageCapability); got != 25*time.Millisecond {
+	if got := startupStageStall(s.coordinator.get(), explicit, plugin.StageConfig, plugin.StageCapability); got != 25*time.Millisecond {
 		t.Fatalf("declared allowance replaced the explicit operator bound: %s", got)
 	}
 	for _, disabled := range []string{"0s", "-1s"} {
@@ -92,7 +92,7 @@ func TestStartupConfigureBudgetTimeoutSelection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := startupStageStall(s.coordinator, fast, plugin.StageConfig, plugin.StageCapability); got != want {
+		if got := startupStageStall(s.coordinator.get(), fast, plugin.StageConfig, plugin.StageCapability); got != want {
 			t.Fatalf("disabled environment stall %s became %s", disabled, got)
 		}
 	}
@@ -111,7 +111,7 @@ func TestStartupConfigureBudgetKeepsFastSibling(t *testing.T) {
 	var worker sync.WaitGroup
 	t.Cleanup(func() { cancel(); worker.Wait() })
 	worker.Go(func() {
-		sink := &engineStartupSink{s: s, proc: fast, coord: s.coordinator, startup: observed}
+		sink := &engineStartupSink{s: s, proc: fast, coord: s.coordinator.get(), startup: observed}
 		result <- sink.transition(plugin.StageConfig, plugin.StageCapability)
 	})
 	select {
@@ -132,7 +132,7 @@ func TestStartupConfigureBudgetKeepsFastSibling(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	slowSink := &engineStartupSink{s: s, proc: slow, coord: s.coordinator, startup: ctx}
+	slowSink := &engineStartupSink{s: s, proc: slow, coord: s.coordinator.get(), startup: ctx}
 	if !slowSink.transition(plugin.StageConfig, plugin.StageCapability) {
 		t.Fatal("slow declared owner could not complete its configure stage")
 	}
@@ -306,7 +306,7 @@ func registeredConfigureBudgetPair(t *testing.T, slowBudget int) (*Server, *proc
 	t.Cleanup(func() { registry.Restore(snapshot) })
 	s, _ := newLifecycleStartupServer(t)
 	coord := plugin.NewStartupCoordinator(2)
-	s.coordinator = coord
+	s.coordinator.set(coord)
 	procs := []*process.Process{
 		process.NewProcess(plugin.PluginConfig{Name: "configure-budget-fast", Internal: true}),
 		process.NewProcess(plugin.PluginConfig{Name: "configure-budget-slow", Internal: true}),

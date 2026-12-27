@@ -70,10 +70,10 @@ func TestReloadStoppingAClaimantRebuildsPeers(t *testing.T) {
 	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{{Name: name, Internal: true, Encoder: plugin.EncodingJSON}}))
 	s.signalStartupComplete()
 	calls, unlocked := insertionListener(t, s)
-	require.True(t, s.txLock.tryAcquire())
+	require.True(t, s.reload.tryAcquire())
 	require.NoError(t, s.stopCollectedProcesses(s.collectProcessesForRemovedConfigPaths([]string{root}, nil)))
 	require.Zero(t, calls.Load(), "removal waits for the transaction's resulting running tree")
-	s.txLock.release()
+	s.reload.release()
 	require.Equal(t, int64(1), calls.Load())
 	require.Zero(t, unlocked.Load())
 }
@@ -156,7 +156,7 @@ func TestChangedPeerDeclarationRefusesUnreconciledReplacement(t *testing.T) {
 			var calls atomic.Int64
 			registry.SetPeerDeclarationsChanged(func() error {
 				calls.Add(1)
-				require.False(t, s.txLock.tryAcquire(), "reconciliation holds config exclusion")
+				require.False(t, s.reload.tryAcquire(), "reconciliation holds config exclusion")
 				if test.duringRebuild {
 					before := pm.Get(name)
 					require.NoError(t, s.restartPlugin(name))
@@ -167,7 +167,7 @@ func TestChangedPeerDeclarationRefusesUnreconciledReplacement(t *testing.T) {
 			t.Cleanup(func() { registry.SetPeerDeclarationsChanged(nil) })
 			claims.Store(true)
 			if deferred {
-				require.True(t, s.txLock.tryAcquire())
+				require.True(t, s.reload.tryAcquire())
 			}
 			err := s.restartPlugin(name)
 			if deferred {
@@ -177,7 +177,7 @@ func TestChangedPeerDeclarationRefusesUnreconciledReplacement(t *testing.T) {
 				require.NoError(t, s.restartPlugin(name))
 				require.NotSame(t, first, pm.Get(name), "the pending failure must follow its exact successor")
 				require.Zero(t, calls.Load())
-				s.txLock.release()
+				s.reload.release()
 			} else {
 				require.ErrorContains(t, err, "runtime candidate refused")
 			}
@@ -187,8 +187,8 @@ func TestChangedPeerDeclarationRefusesUnreconciledReplacement(t *testing.T) {
 			require.True(t, down)
 			require.Contains(t, stopped.Detail, "runtime candidate refused")
 			require.Same(t, useful, pm.Get(sibling), "the independent process remains useful")
-			require.True(t, s.txLock.tryAcquire(), "refusal releases the transaction")
-			s.txLock.release()
+			require.True(t, s.reload.tryAcquire(), "refusal releases the transaction")
+			s.reload.release()
 		})
 	}
 }

@@ -584,8 +584,8 @@ func TestReloadWhoseUndoHangsReturns(t *testing.T) {
 	case <-time.After(time.Minute):
 		t.Fatal("the reload did not return")
 	}
-	require.True(t, s.txLock.tryAcquire(), "the transaction lock is free")
-	s.txLock.release()
+	require.True(t, s.reload.tryAcquire(), "the transaction lock is free")
+	s.reload.release()
 }
 
 // VALIDATES: a stop of the daemon while a reload that started a plugin applies its operations

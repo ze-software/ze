@@ -63,7 +63,7 @@ func TestServerStopRefusesDirectReloads(t *testing.T) {
 	if err := s.ReloadFromDisk(t.Context()); !errors.Is(err, transaction.ErrShutdown) {
 		t.Fatalf("ReloadFromDisk after Stop = %v, want ErrShutdown", err)
 	}
-	if err := s.txLock.acquire(t.Context()); !errors.Is(err, transaction.ErrShutdown) {
+	if err := s.reload.acquire(t.Context()); !errors.Is(err, transaction.ErrShutdown) {
 		t.Fatalf("compensation admission after Stop = %v, want ErrShutdown", err)
 	}
 }
@@ -75,26 +75,26 @@ func TestStopCancelsTransactionPublishedAfterCapture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.txLock.tryAcquire() {
+	if !s.reload.tryAcquire() {
 		t.Fatal("initial transaction was refused")
 	}
-	_, done := s.txLock.closeAdmission()
+	_, done := s.reload.closeAdmission()
 	if done == nil {
 		t.Fatal("Stop did not capture the acquired transaction")
 	}
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
-	s.txLock.setCancel(cancel, nil)
+	s.reload.setCancel(cancel, nil)
 	if !errors.Is(context.Cause(ctx), transaction.ErrShutdown) {
 		t.Fatalf("late cancel cause = %v, want ErrShutdown", context.Cause(ctx))
 	}
-	s.txLock.release()
+	s.reload.release()
 	select {
 	case <-done:
 	default:
 		t.Fatal("captured transaction did not finish")
 	}
-	if s.txLock.tryAcquire() {
+	if s.reload.tryAcquire() {
 		t.Fatal("release reopened terminal admission")
 	}
 }
@@ -190,11 +190,11 @@ func TestServerStopRefusesHooksBeforeContextCancellation(t *testing.T) {
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if !s.txLock.tryAcquire() {
+	if !s.reload.tryAcquire() {
 		t.Fatal("initial transaction was refused")
 	}
 	entered, stopped := make(chan struct{}), make(chan struct{})
-	s.txLock.setCancel(func(error) { close(entered) }, nil)
+	s.reload.setCancel(func(error) { close(entered) }, nil)
 	go func() { s.Stop(); close(stopped) }()
 	<-entered
 	if s.Context().Err() != nil {
@@ -210,7 +210,7 @@ func TestServerStopRefusesHooksBeforeContextCancellation(t *testing.T) {
 	if withdraw != nil {
 		t.Error("refused hook returned a withdrawal")
 	}
-	s.txLock.release()
+	s.reload.release()
 	select {
 	case <-stopped:
 	case <-time.After(time.Second):

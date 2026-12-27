@@ -65,10 +65,5 @@ func startsOnRunning(reg *plugin.PluginRegistration) bool {
 // configureOnRunning makes the running config the one that the Configure scope of proc
 // selects, and answers the scope. proc MUST have a scope with a running config.
 func (s *Server) configureOnRunning(proc *process.Process) configureConfig {
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	selected := s.configureConfigs[proc]
-	selected.tree = selected.running
-	s.configureConfigs[proc] = selected
-	return selected
+	return s.removals.selectRunningConfigureConfig(proc)
 }

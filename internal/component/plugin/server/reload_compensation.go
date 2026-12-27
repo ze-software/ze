@@ -51,18 +51,14 @@ type reloadCompensation struct {
 // claimReloadOwnership runs under transaction exclusion. A no-diff reload also
 // claims its tree: accepting it supersedes an older pending publication.
 func (s *Server) claimReloadOwnership(pending *reloadAcceptance) {
-	s.txLock.mu.Lock()
-	prevOwner := s.txLock.configOwner
-	s.txLock.mu.Unlock()
+	prevOwner := s.reload.configOwner()
 	pending.mu.Lock()
 	if !pending.claimed {
 		pending.previous = prevOwner
 		pending.claimed = true
 	}
 	pending.mu.Unlock()
-	s.txLock.mu.Lock()
-	s.txLock.configOwner = pending
-	s.txLock.mu.Unlock()
+	s.reload.setConfigOwner(pending)
 }
 
 // recordReloadCompensation names before and after as what a rejection of this
@@ -97,7 +93,7 @@ func recordReloadCompensationWithBus(
 		beforeSelection, hasBeforeSelection := pending.server.currentRunningSelection()
 		pending.compensation = &reloadCompensation{
 			before:             before,
-			beforeTransactions: maps.Clone(pending.server.txLock.configTransactions),
+			beforeTransactions: pending.server.reload.configTransactionsClone(),
 			beforeSelection:    beforeSelection,
 			hasBeforeSelection: hasBeforeSelection,
 			beforeBusConfig:    beforeBusConfig,
@@ -123,7 +119,10 @@ func recordReloadCompensationWithBus(
 // outer caller already rejected it while the child was still pending.
 func (s *Server) compensateReload(ctx context.Context) error {
 	pending, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
-	if pending == nil || s.txLock.configOwner != pending {
+	if pending == nil {
+		return nil
+	}
+	if s.reload.configOwner() != pending {
 		return nil
 	}
 	for pending != nil {
@@ -147,21 +146,13 @@ func (s *Server) compensateReload(ctx context.Context) error {
 				undo.err = errors.Join(undo.err, fmt.Errorf("restore management plane: %w", mgmtErr))
 			}
 			if undo.err != nil {
-				s.txLock.mu.Lock()
-				s.txLock.pendingCompensation = pending
-				s.txLock.mu.Unlock()
+				s.reload.setPendingCompensation(pending)
 				return &transaction.IncompleteRollbackError{Cause: fmt.Errorf("restore committed configuration: %w", undo.err)}
 			}
 		} else if err := pending.runManagementUndo(ctx); err != nil {
 			return &transaction.IncompleteRollbackError{Cause: fmt.Errorf("restore management plane: %w", err)}
 		}
-		s.txLock.mu.Lock()
-		if s.txLock.pendingCompensation == pending {
-			s.txLock.pendingCompensation = nil
-		}
-		s.txLock.configOwner = previous
-		s.txLock.mu.Unlock()
-		s.appliedGen.Add(1)
+		s.reload.finishCompensation(pending, previous)
 		if finished {
 			pending.complete(false)
 		}
@@ -180,7 +171,7 @@ func (s *Server) compensateReload(ctx context.Context) error {
 }
 
 func (s *Server) retryReloadCompensation() error {
-	pending := s.txLock.pendingCompensation
+	pending := s.reload.pendingCompensation()
 	// refuse-by-default: guards reloadConfig -- no failed reload compensation is pending when pendingCompensation is nil
 	if pending == nil {
 		return nil
@@ -194,7 +185,7 @@ func (s *Server) retryReloadCompensation() error {
 // A rejected ancestor waits for the newer pending scope to settle. Acceptance
 // of that newer tree resolves the ancestor; rejection restores its ownership.
 func (s *Server) reloadScopePendingBehind(scope *reloadAcceptance) bool {
-	for current := s.txLock.configOwner; current != nil && current != scope; {
+	for current := s.reload.configOwner(); current != nil && current != scope; {
 		current.mu.Lock()
 		previous := current.previous
 		current.mu.Unlock()
@@ -217,7 +208,7 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 		s.SetBusConfig(undo.beforeBusConfig)
 		s.SetBusConfigTree(undo.beforeBusTree)
 		s.RefreshDeliveryGraph()
-		s.txLock.configTransactions = maps.Clone(undo.beforeTransactions)
+		s.reload.setConfigTransactions(maps.Clone(undo.beforeTransactions))
 		return errors.Join(pending.runManagementUndo(pending.lifetime), s.restoreOriginalJournals(pending, undo, undo.before, nil), pending.completeBatchesBounded(false))
 	}
 	if undo.restored == nil {
@@ -329,11 +320,11 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 		return err
 	}
 	undo.restored.mu.Lock()
-	s.txLock.configTransactions = undo.restored.transactions
+	s.reload.setConfigTransactions(undo.restored.transactions)
 	undo.restored.mu.Unlock()
 	pending.mu.Lock()
 	undo.after = undo.before
-	pending.transactions = s.txLock.configTransactions
+	pending.transactions = s.reload.currentConfigTransactions()
 	pending.mu.Unlock()
 	return errors.Join(pending.runManagementUndo(pending.lifetime), undo.restored.finishWithLock(true, false), pending.completeBatchesBounded(false))
 }

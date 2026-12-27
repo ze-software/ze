@@ -110,9 +110,7 @@ which. Code that only works internal is broken.
   - An untagged test does not link a gated package. Run it with its tag.
 - `internal/component/plugin/` imports nothing from `internal/component/bgp/`
   (`docs/architecture/plugin/component-boundaries.md`), apart from the blank imports in the generated
-  composition root `plugin/all`. `plugin/server` does import `iface` for
-  autoload, which section 19 of `docs/architecture/core-design.md` does not allow: a known gap,
-  not a precedent.
+  composition root `plugin/all`.
 - **A feature registers from `init()` in its own `register.go` and is
   discovered.** It never needs an edit to a switch, a factory, a field list, a
   help string or a completion table elsewhere (`ai/rules/principles.md`,

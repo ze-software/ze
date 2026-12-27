@@ -60,7 +60,7 @@ func (s *Server) AppliedGen() uint64 {
 	if s == nil {
 		return 0
 	}
-	return s.appliedGen.Load()
+	return s.reload.appliedGeneration()
 }
 
 // ConfigUnsettled answers an *UnsettledConfigError while a config write
@@ -76,12 +76,7 @@ func (s *Server) ConfigUnsettled() error {
 	if s.filterRestore.Load() != nil {
 		return &UnsettledConfigError{activity: activityFilterRestore}
 	}
-	s.txLock.mu.Lock()
-	locked := s.txLock.locked
-	holder := s.txLock.holder
-	pendingComp := s.txLock.pendingCompensation != nil
-	owner := s.txLock.configOwner
-	s.txLock.mu.Unlock()
+	locked, holder, pendingComp, owner := s.reload.unsettledState()
 	if locked {
 		return &UnsettledConfigError{activity: holder.activity()}
 	}
@@ -108,7 +103,7 @@ func (s *Server) ReadPreviewCompileCount() uint64 {
 	if s == nil {
 		return 0
 	}
-	return s.readPreviewCompiles.Load()
+	return s.reload.readPreviewCompileCount()
 }
 
 // CaptureAppliedBusSnapshot captures the current settled applied bus config,
@@ -126,7 +121,7 @@ func (s *Server) CaptureAppliedBusSnapshot(ctx *dispatch.CommandContext, namespa
 		return nil, err
 	}
 
-	genBefore := s.appliedGen.Load()
+	genBefore := s.reload.appliedGeneration()
 	activeGraph := s.DeliveryGraph()
 	if namespace == "" {
 		namespace = activeGraph.Namespace()
@@ -149,7 +144,7 @@ func (s *Server) CaptureAppliedBusSnapshot(ctx *dispatch.CommandContext, namespa
 		}
 	}
 
-	genAfter := s.appliedGen.Load()
+	genAfter := s.reload.appliedGeneration()
 	if genBefore != genAfter {
 		return nil, &UnsettledConfigError{activity: activityAppliedChange}
 	}
@@ -198,7 +193,7 @@ func CompileReadOnlyDeliveryPreview(
 	}
 	dedupDeliveryPeerSecondaryPaths(combined)
 
-	snap.server.readPreviewCompiles.Add(1)
+	snap.server.reload.incReadPreviewCompiles()
 	return busgraph.BuildDeliveryGraph(snap.namespace, combined, snap.busCfg, snap.endpoints)
 }
 
@@ -215,7 +210,7 @@ func VerifyAppliedBusSnapshot(snap *AppliedBusSnapshot) error {
 	if err := snap.server.ConfigUnsettled(); err != nil {
 		return err
 	}
-	if snap.server.appliedGen.Load() != snap.gen {
+	if snap.server.reload.appliedGeneration() != snap.gen {
 		return ErrAppliedConfigChanged
 	}
 	if snap.server.DeliveryGraph() != snap.activeGraph {

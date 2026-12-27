@@ -28,7 +28,7 @@ import (
 func (s *Server) SetBusConfig(cfg plugin.BusConfig) {
 	cloned := cfg.Clone()
 	s.busConfig.Store(&cloned)
-	s.appliedGen.Add(1)
+	s.reload.advanceAppliedGen()
 }
 
 // SetBusConfigTree publishes the active (or in-flight reload) config tree for
@@ -38,12 +38,12 @@ func (s *Server) SetBusConfig(cfg plugin.BusConfig) {
 func (s *Server) SetBusConfigTree(tree map[string]any) {
 	if tree == nil {
 		s.busConfigTree.Store(nil)
-		s.appliedGen.Add(1)
+		s.reload.advanceAppliedGen()
 		return
 	}
 	t := tree
 	s.busConfigTree.Store(&t)
-	s.appliedGen.Add(1)
+	s.reload.advanceAppliedGen()
 }
 
 // currentBusConfigTree returns the atomic config-tree snapshot governing
@@ -167,7 +167,7 @@ func (s *Server) swapDeliveryGraphLocked(
 	if prev := s.deliveryGraph.Swap(g); prev != nil {
 		s.prevDeliveryGraph.Store(prev)
 	}
-	s.appliedGen.Add(1)
+	s.reload.advanceAppliedGen()
 	return g, nil
 }
 

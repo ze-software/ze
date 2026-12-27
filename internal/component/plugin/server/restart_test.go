@@ -277,9 +277,7 @@ func TestUnbarrieredHandshakeDoesNotClobberTierCoordinator(t *testing.T) {
 	})
 
 	tierCoord := plugin.NewStartupCoordinator(2)
-	s.coordinatorMu.Lock()
-	s.coordinator = tierCoord
-	s.coordinatorMu.Unlock()
+	s.coordinator.set(tierCoord)
 
 	tier0 := process.NewProcess(plugin.PluginConfig{Name: "tier-member-0", Internal: true})
 	tier0.SetIndex(0)
@@ -328,9 +326,7 @@ func TestUnbarrieredHandshakeDoesNotClobberTierCoordinator(t *testing.T) {
 	s.runUnbarrieredStartupHandshake(ctx, adhoc)
 	require.Equal(t, plugin.StageRunning, adhoc.Stage(), "unbarriered handshake must reach running without waiting on the tier")
 
-	s.coordinatorMu.Lock()
-	gotCoord := s.coordinator
-	s.coordinatorMu.Unlock()
+	gotCoord := s.coordinator.get()
 	assert.Same(t, tierCoord, gotCoord, "unbarriered handshake must not clear or alter s.coordinator")
 
 	select {

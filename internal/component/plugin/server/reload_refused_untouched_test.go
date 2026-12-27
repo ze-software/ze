@@ -50,7 +50,7 @@ func TestReloadRefusedBeforeApplyNeverReachesTheReactor(t *testing.T) {
 	defer reactor.mu.Unlock()
 	assert.Nil(t, reactor.applyTree, "a refused reload must not reconcile the reactor")
 	assert.Nil(t, reactor.setTree, "a refused reload must not republish the running tree")
-	assert.Nil(t, s.txLock.configOwner, "a refused reload must not own the running configuration")
+	assert.Nil(t, s.reload.configOwner(), "a refused reload must not own the running configuration")
 }
 
 // TestReloadRefusalKeepsTheScopesLastAppliedTree holds the second half of the

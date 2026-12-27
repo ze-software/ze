@@ -89,15 +89,11 @@ func registerDrainPlugin(t *testing.T, spec drainPluginSpec, crash <-chan struct
 }
 
 func drainCallerOf(s *Server, proc *process.Process) *drainCaller {
-	s.drainMu.Lock()
-	defer s.drainMu.Unlock()
-	return s.drainCallers[proc]
+	return s.drain.get(proc)
 }
 
 func drainCallerCount(s *Server) int {
-	s.drainMu.Lock()
-	defer s.drainMu.Unlock()
-	return len(s.drainCallers)
+	return s.drain.count()
 }
 
 func isClosed(done <-chan struct{}) bool {

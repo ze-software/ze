@@ -33,12 +33,8 @@ func TestReloadDoctorRecords(t *testing.T) {
 
 	proc := process.NewProcess(plugin.PluginConfig{Name: "p1"})
 	clean := process.NewProcess(plugin.PluginConfig{Name: "p2"})
-	s.removalMu.Lock()
-	s.removals = map[*process.Process]*pluginRemoval{
-		proc:  {recoveryErr: errors.New("restart refused: port in use")},
-		clean: {},
-	}
-	s.removalMu.Unlock()
+	s.removals.setForTest(proc, &pluginRemoval{recoveryErr: errors.New("restart refused: port in use")})
+	s.removals.setForTest(clean, &pluginRemoval{})
 	before := time.Now().Add(-time.Second)
 	s.capabilityRestore.failed(errors.New("decode stored capabilities: unexpected end"))
 
@@ -70,10 +66,7 @@ func TestStopTransactionLateWritesRecord(t *testing.T) {
 	useLastStopStore(t)
 	s, err := NewServer(&ServerConfig{}, nil)
 	require.NoError(t, err)
-	s.txLock.mu.Lock()
-	s.txLock.done = make(chan struct{})
-	s.txLock.cancel = func(error) {}
-	s.txLock.mu.Unlock()
+	s.reload.setInFlightForTest(func(error) {}, make(chan struct{}))
 
 	s.stopTransaction(time.Millisecond)
 

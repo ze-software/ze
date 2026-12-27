@@ -5,7 +5,6 @@
 package server
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -30,9 +29,7 @@ func (s *Server) SetAcceptedExternalPlugins(targets []plugin.PluginConfig) {
 		}
 		next[target.Name] = *target
 	}
-	s.acceptedExternalMu.Lock()
-	s.acceptedExternalTargets = next
-	s.acceptedExternalMu.Unlock()
+	s.acceptedExternal.set(next)
 }
 
 // clearAcceptedExternalPlugins drops every accepted external target on Stop so
@@ -41,9 +38,7 @@ func (s *Server) clearAcceptedExternalPlugins() {
 	if s == nil {
 		return
 	}
-	s.acceptedExternalMu.Lock()
-	s.acceptedExternalTargets = nil
-	s.acceptedExternalMu.Unlock()
+	s.acceptedExternal.clear()
 }
 
 // AcceptedExternalPlugin looks up name in this server's accepted external
@@ -56,10 +51,7 @@ func (s *Server) AcceptedExternalPlugin(name string) (plugin.PluginConfig, bool)
 	if s.stopEntered.Load() {
 		return plugin.PluginConfig{}, false
 	}
-	s.acceptedExternalMu.RLock()
-	target, ok := s.acceptedExternalTargets[name]
-	s.acceptedExternalMu.RUnlock()
-	return target, ok
+	return s.acceptedExternal.get(name)
 }
 
 // AcceptedExternalPluginNames returns the sorted names of external endpoints
@@ -71,12 +63,5 @@ func (s *Server) AcceptedExternalPluginNames() []string {
 	if s.stopEntered.Load() {
 		return nil
 	}
-	s.acceptedExternalMu.RLock()
-	names := make([]string, 0, len(s.acceptedExternalTargets))
-	for name := range s.acceptedExternalTargets {
-		names = append(names, name)
-	}
-	s.acceptedExternalMu.RUnlock()
-	slices.Sort(names)
-	return names
+	return s.acceptedExternal.names()
 }

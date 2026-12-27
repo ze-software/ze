@@ -39,7 +39,7 @@ func TestReloadShutdownCompletesOpenTransaction(t *testing.T) {
 	responder := plugins[0].responder
 	responder.mu.Lock()
 	responder.beforeVerifyRsp = func() {
-		cancel, _ := s.txLock.inFlight()
+		cancel, _ := s.reload.inFlight()
 		if cancel == nil {
 			t.Error("no transaction in flight at verify") // the responder goroutine cannot FailNow
 			return

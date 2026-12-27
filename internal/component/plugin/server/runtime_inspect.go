@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- plugin runtime inspection router and non-destructive host fallback
-// Related: server.go -- Server holds inspectMu and inspectInFlight
+// Related: server_locks.go -- inspectTracker bounds in-flight runtime-inspect calls
 // Related: ../process/host_inspect.go -- HostProcessSnapshot and Process.HostInspect
 
 package server
@@ -9,7 +9,6 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/dispatch"
@@ -174,32 +173,7 @@ func (s *Server) InspectPluginHost(name string) (*PluginHostInspectResult, *oper
 }
 
 func (s *Server) acquireInspectSlot(proc *process.Process) (func(), bool) {
-	s.inspectMu.Lock()
-	if s.inspectInFlight[proc] >= runtimeInspectMaxInFlight {
-		s.inspectMu.Unlock()
-		return nil, false
-	}
-	if s.inspectInFlight == nil {
-		s.inspectInFlight = make(map[*process.Process]int)
-	}
-	s.inspectInFlight[proc]++
-	s.inspectMu.Unlock()
-
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			s.inspectMu.Lock()
-			if s.inspectInFlight != nil {
-				n := s.inspectInFlight[proc] - 1
-				if n <= 0 {
-					delete(s.inspectInFlight, proc)
-				} else {
-					s.inspectInFlight[proc] = n
-				}
-			}
-			s.inspectMu.Unlock()
-		})
-	}, true
+	return s.inspect.acquire(proc, runtimeInspectMaxInFlight)
 }
 
 func pluginProcessMode(proc *process.Process) string {

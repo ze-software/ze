@@ -803,9 +803,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		s.rollbackNonRunningStartupProcesses(pm, plugins)
 	}
 
-	s.coordinatorMu.Lock()
-	s.coordinator = nil
-	s.coordinatorMu.Unlock()
+	s.coordinator.set(nil)
 
 	// Step (d): Start async handlers only for processes that committed and
 	// still hold their manager slot.
@@ -879,9 +877,7 @@ func (s *Server) runTierHandshake(ctx context.Context, procs []*process.Process)
 
 	newCoord := plugin.NewStartupCoordinator(len(procs))
 	newCoord.SetStartTime(time.Now())
-	s.coordinatorMu.Lock()
-	s.coordinator = newCoord
-	s.coordinatorMu.Unlock()
+	s.coordinator.set(newCoord)
 
 	// Deduplicate Stage 1 dissemination validation and the initial Stage 2
 	// DeliveryGraph refresh across all processes sharing this tier barrier.
@@ -909,22 +905,11 @@ func (s *Server) unmarkPluginLoaded(name string) {
 }
 
 func (s *Server) rememberPluginFamilies(name string, regs []family.FamilyRegistration) {
-	if len(regs) == 0 {
-		return
-	}
-	s.runtimeFamiliesMu.Lock()
-	if s.runtimeFamilies == nil {
-		s.runtimeFamilies = make(map[string][]family.FamilyRegistration)
-	}
-	s.runtimeFamilies[name] = append(s.runtimeFamilies[name], regs...)
-	s.runtimeFamiliesMu.Unlock()
+	s.runtimeFamilies.add(name, regs)
 }
 
 func (s *Server) removePluginFamilies(name string) {
-	s.runtimeFamiliesMu.Lock()
-	regs := append([]family.FamilyRegistration(nil), s.runtimeFamilies[name]...)
-	delete(s.runtimeFamilies, name)
-	s.runtimeFamiliesMu.Unlock()
+	regs := s.runtimeFamilies.take(name)
 	family.UnregisterFamilyBatch(regs)
 }
 
@@ -959,9 +944,7 @@ func (s *Server) rollbackNonRunningStartupProcesses(pm *process.ProcessManager, 
 // sink's Transition), not the returned error -- which is why the driver's error
 // is only logged here and the outer runPluginPhase inspects the process stage.
 func (s *Server) handleProcessStartupRPC(proc *process.Process) {
-	s.coordinatorMu.Lock()
-	coord := s.coordinator
-	s.coordinatorMu.Unlock()
+	coord := s.coordinator.get()
 	s.handleProcessStartupRPCWithin(s.ctx, proc, coord)
 }
 

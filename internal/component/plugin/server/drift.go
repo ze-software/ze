@@ -6,15 +6,12 @@ package server
 
 import (
 	"context"
-	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/drift"
-	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -43,44 +40,7 @@ func (s *Server) registerPluginDriftSubsystems(proc *process.Process, subsystems
 		}
 	}
 
-	s.driftMu.Lock()
-	defer s.driftMu.Unlock()
-	if len(subsystems) == 0 {
-		if s.driftSubsystems != nil {
-			delete(s.driftSubsystems, proc)
-		}
-		return nil
-	}
-	for p := range s.driftSubsystems {
-		if p == proc {
-			continue
-		}
-		if liveSet != nil {
-			if _, alive := liveSet[p]; !alive {
-				delete(s.driftSubsystems, p)
-			}
-			continue
-		}
-		if !p.Running() {
-			delete(s.driftSubsystems, p)
-		}
-	}
-	for _, want := range subsystems {
-		for owner, declared := range s.driftSubsystems {
-			if owner == proc {
-				continue
-			}
-			if slices.Contains(declared, want) {
-				var tb textbuf.Buffer
-				return errors.New(tb.Str("drift subsystem ").Quoted(want).Str(" is already registered by plugin ").Quoted(owner.Name()).String())
-			}
-		}
-	}
-	if s.driftSubsystems == nil {
-		s.driftSubsystems = make(map[*process.Process][]string)
-	}
-	s.driftSubsystems[proc] = slices.Clone(subsystems)
-	return nil
+	return s.drift.register(proc, subsystems, liveSet)
 }
 
 // unregisterPluginDriftSubsystems removes proc's drift-subsystem claims on
@@ -92,20 +52,14 @@ func (s *Server) unregisterPluginDriftSubsystems(proc *process.Process) {
 	if proc == nil {
 		return
 	}
-	s.driftMu.Lock()
-	if s.driftSubsystems != nil {
-		delete(s.driftSubsystems, proc)
-	}
-	s.driftMu.Unlock()
+	s.drift.unregister(proc)
 }
 
 func (s *Server) clearPluginDriftSubsystems() {
 	if s == nil {
 		return
 	}
-	s.driftMu.Lock()
-	s.driftSubsystems = nil
-	s.driftMu.Unlock()
+	s.drift.clear()
 }
 
 type driftTarget struct {
@@ -117,7 +71,7 @@ type driftTarget struct {
 // snapshotDriftTargets collects running (StageRunning) plugin processes matching
 // subsystem (or all when subsystem == "") while pruning retired process keys
 // against all live slots (so a handshaking plugin's Stage 1 declaration is kept
-// without receiving drift probes before StageRunning). Releases driftMu before
+// without receiving drift probes before StageRunning). Releases drift.mu before
 // returning so callers never hold locks across RPCs.
 func (s *Server) snapshotDriftTargets(subsystem string) []driftTarget {
 	if s == nil {
@@ -134,43 +88,7 @@ func (s *Server) snapshotDriftTargets(subsystem string) []driftTarget {
 		liveSet[proc] = struct{}{}
 	}
 
-	s.driftMu.Lock()
-	for p := range s.driftSubsystems {
-		if _, alive := liveSet[p]; !alive {
-			delete(s.driftSubsystems, p)
-		}
-	}
-	var targets []driftTarget
-	for _, proc := range runningProcs {
-		if !proc.Running() {
-			continue
-		}
-		declared := s.driftSubsystems[proc]
-		if len(declared) == 0 {
-			continue
-		}
-		for _, sub := range declared {
-			if subsystem != "" {
-				if sub != subsystem {
-					continue
-				}
-			}
-			targets = append(targets, driftTarget{
-				pluginName: proc.Name(),
-				subsystem:  sub,
-				proc:       proc,
-			})
-		}
-	}
-	s.driftMu.Unlock()
-
-	slices.SortFunc(targets, func(a, b driftTarget) int {
-		if cmp := strings.Compare(a.subsystem, b.subsystem); cmp != 0 {
-			return cmp
-		}
-		return strings.Compare(a.pluginName, b.pluginName)
-	})
-	return targets
+	return s.drift.snapshotTargets(liveSet, runningProcs, subsystem)
 }
 
 // listPluginDriftSubsystems returns sorted unique drift subsystem names

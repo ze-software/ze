@@ -33,14 +33,11 @@ func (s *Server) HungHandlerCount() int {
 }
 
 func (s *Server) setTxLockStallThreshold(d time.Duration) {
-	s.txLockStallOverride.Store(int64(d))
+	s.reload.setStallThreshold(d)
 }
 
 func (s *Server) txLockStallLimit() time.Duration {
-	if override := time.Duration(s.txLockStallOverride.Load()); override > 0 {
-		return override
-	}
-	return txLockStallThreshold
+	return s.reload.stallLimit(txLockStallThreshold)
 }
 
 func (s *Server) txLockWatchdogProbe() (bool, string, time.Duration) {

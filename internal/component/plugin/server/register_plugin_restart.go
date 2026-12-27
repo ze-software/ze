@@ -157,19 +157,19 @@ func handlePluginRestart(ctx *dispatch.CommandContext, validated command.Validat
 				"so it would never end; type the command at the CLI instead",
 			process.RestartCommand(name))), nil
 	}
-	holder, acquired := srv.txLock.tryAcquireFor(txHolder{work: txWorkPluginRestart, plugin: name})
+	holder, acquired := srv.reload.tryAcquireFor(txHolder{work: txWorkPluginRestart, plugin: name})
 	if !acquired {
 		if srv.stopUnderWay() {
 			return plugin.OperatorErrorResponse(pluginRestartFailure(name,
 				fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping))), nil
 		}
-		if errors.Is(srv.txLock.admissionError(), transaction.ErrShutdown) {
+		if errors.Is(srv.reload.admissionError(), transaction.ErrShutdown) {
 			return plugin.OperatorErrorResponse(pluginRestartFailure(name,
 				fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping))), nil
 		}
 		return plugin.OperatorErrorResponse(restartBusyRefusal(name, holder)), nil
 	}
-	unlock := sync.OnceFunc(srv.txLock.release)
+	unlock := sync.OnceFunc(srv.reload.release)
 	defer unlock()
 
 	if refusal := pluginRestartRefusal(pm, name); refusal != nil {

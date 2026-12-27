@@ -137,13 +137,8 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 			// before superviseProcess reaches ClearStoppedForRunning. Holding
 			// that lock keeps the replayed diagnostic present without blocking the
 			// handshake, no-op readiness, or SDK post-startup response reader.
-			server.drainMu.Lock()
-			locked := true
-			t.Cleanup(func() {
-				if locked {
-					server.drainMu.Unlock()
-				}
-			})
+			releaseDrain := server.drain.holdForTest()
+			t.Cleanup(releaseDrain)
 			response, err := server.Dispatcher().Dispatch(&dispatch.CommandContext{Server: server}, "request plugin restart "+name)
 			require.NoError(t, err)
 			require.NotNil(t, response)
@@ -165,8 +160,7 @@ func TestGenerationReadyRestartIgnoresPreviousStopRecord(t *testing.T) {
 			data, ok := response.Data.(plugin.Map)
 			require.True(t, ok)
 			require.Equal(t, false, data[fieldRestartWasRunning], "the command recovered the stopped configured plugin")
-			locked = false
-			server.drainMu.Unlock()
+			releaseDrain()
 			_, err = replacement.Conn().SendCurrentSelection(ctx, input)
 			require.NoError(t, err, "the exact successful replacement must serve useful runtime after release")
 			require.Equal(t, uint64(2), calls.Load())

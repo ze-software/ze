@@ -39,10 +39,10 @@ func TestRestartRefusalCanFollowPluginExit(t *testing.T) {
 	// lock, and a plugin that ends meanwhile keeps its slot until that lock is
 	// free (retirePolicyExit). Holding the lock is therefore the state this
 	// test is about, and it keeps the supervisor from emptying the slot.
-	if !s.txLock.tryAcquire() {
+	if !s.reload.tryAcquire() {
 		t.Fatal("the transaction lock is held before the test took it")
 	}
-	defer s.txLock.release()
+	defer s.reload.release()
 	pm.RefuseRespawns()
 	old.Stop()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

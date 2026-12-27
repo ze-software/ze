@@ -632,7 +632,7 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 		first := pm.Get(name)
 		require.NotNil(t, first)
 
-		require.True(t, s.txLock.tryAcquire(), "txLock must be free before test")
+		require.True(t, s.reload.tryAcquire(), "txLock must be free before test")
 		var wg sync.WaitGroup
 		t.Cleanup(wg.Wait)
 		errCh := make(chan error, 1)
@@ -643,7 +643,7 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 		assert.Never(t, func() bool { return pm.Get(name) != first }, 150*time.Millisecond, 10*time.Millisecond,
 			"failure-policy restart replaced the process while txLock was held")
 
-		s.txLock.release()
+		s.reload.release()
 		err := receiveWithin(t, errCh, restartAnswerBound, "failure-policy restart did not complete after txLock release")
 		require.NoError(t, err)
 		after := pm.Get(name)
@@ -660,17 +660,10 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 		first := pm.Get(name)
 		require.NotNil(t, first)
 
-		require.True(t, s.txLock.tryAcquire(), "txLock must be free before test")
-		s.removalMu.Lock()
-		if s.removals == nil {
-			s.removals = make(map[*process.Process]*pluginRemoval)
-		}
-		s.removals[first] = &pluginRemoval{done: make(chan struct{}), recovering: true}
-		s.removalMu.Unlock()
+		require.True(t, s.reload.tryAcquire(), "txLock must be free before test")
+		s.removals.setForTest(first, &pluginRemoval{done: make(chan struct{}), recovering: true})
 		t.Cleanup(func() {
-			s.removalMu.Lock()
-			delete(s.removals, first)
-			s.removalMu.Unlock()
+			s.removals.deleteRemoval(first)
 		})
 
 		var wg sync.WaitGroup
@@ -680,7 +673,7 @@ func TestFailurePolicyRestartSerializesWithReloadAndBoundsHandshake(t *testing.T
 			errCh <- s.restartPluginAfterExit(first)
 		})
 
-		s.txLock.release()
+		s.reload.release()
 		err := receiveWithin(t, errCh, restartAnswerBound, "failure-policy restart did not return for pending removal")
 		require.NoError(t, err)
 		assert.Same(t, first, pm.Get(name), "failure-policy restart replaced a process with a pending removal")
@@ -1032,9 +1025,9 @@ func TestIgnoredExitRetiresGeneration(t *testing.T) {
 
 	// AC-4: restarting the retired plugin starts a fresh generation with no
 	// dead process left to stop first.
-	require.NoError(t, s.txLock.acquire(t.Context()))
+	require.NoError(t, s.reload.acquire(t.Context()))
 	replacement, err := s.restartPluginReplacement(spec.name)
-	s.txLock.release()
+	s.reload.release()
 	require.NoError(t, err)
 	require.NotNil(t, replacement)
 	assert.Equal(t, int64(2), starts.Load())
@@ -1123,9 +1116,9 @@ func TestRefusedRestartAfterExitRetiresGeneration(t *testing.T) {
 
 		// Exhaust RespawnLimit restarts so the next exit hits ErrRespawnLimitExceeded.
 		for range process.RespawnLimit {
-			require.NoError(t, s.txLock.acquire(t.Context()))
+			require.NoError(t, s.reload.acquire(t.Context()))
 			err := s.restartPlugin(spec.name)
-			s.txLock.release()
+			s.reload.release()
 			require.NoError(t, err)
 		}
 		require.Equal(t, int64(process.RespawnLimit+1), starts.Load())
@@ -1188,16 +1181,16 @@ func TestRefusedRestartAfterExitRetiresGeneration(t *testing.T) {
 		require.NotNil(t, pm)
 
 		for range process.RespawnLimit {
-			require.NoError(t, s.txLock.acquire(t.Context()))
+			require.NoError(t, s.reload.acquire(t.Context()))
 			err := s.restartPlugin(spec.name)
-			s.txLock.release()
+			s.reload.release()
 			require.NoError(t, err)
 		}
 		// Trigger one refused restart while generation 6 still runs, disabling
 		// the plugin while keeping generation 6 live in the slot.
-		require.NoError(t, s.txLock.acquire(t.Context()))
+		require.NoError(t, s.reload.acquire(t.Context()))
 		refuseErr := s.restartPlugin(spec.name)
-		s.txLock.release()
+		s.reload.release()
 		require.ErrorIs(t, refuseErr, process.ErrRespawnLimitExceeded)
 		require.True(t, pm.IsDisabled(spec.name))
 		require.NotNil(t, pm.Get(spec.name))
@@ -1255,9 +1248,9 @@ func TestRetireLeavesReplacementSlot(t *testing.T) {
 	require.NotNil(t, first)
 
 	// Restart into generation 2 so first is superseded in pm.
-	require.NoError(t, s.txLock.acquire(t.Context()))
+	require.NoError(t, s.reload.acquire(t.Context()))
 	second, err := s.restartPluginReplacement(spec.name)
-	s.txLock.release()
+	s.reload.release()
 	require.NoError(t, err)
 	require.NotNil(t, second)
 	require.NotSame(t, first, second)
@@ -1317,9 +1310,9 @@ func TestRestartOfRetiredPluginMarksItLoaded(t *testing.T) {
 	}, failureWait, 10*time.Millisecond, "retire must clear the plugin's loaded mark")
 	assert.False(t, pluginLoadedMark(s, name), "loadedPlugins map entry must be cleared by retire")
 
-	require.NoError(t, s.txLock.acquire(t.Context()))
+	require.NoError(t, s.reload.acquire(t.Context()))
 	replacement, err := s.restartPluginReplacement(name)
-	s.txLock.release()
+	s.reload.release()
 	require.NoError(t, err)
 	require.NotNil(t, replacement)
 	require.Equal(t, plugin.StageRunning, replacement.Stage())

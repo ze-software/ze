@@ -234,12 +234,12 @@ func (s *Server) retirePolicyExit(proc *process.Process, policy rpc.FailurePolic
 	}
 	// acquireFor refuses only with transaction.ErrShutdown or the ended server
 	// context: teardown then owns the slot and its registrations.
-	if err := s.txLock.acquireFor(s.ctx, txHolder{work: txWorkExitRetire, plugin: name}); err != nil {
+	if err := s.reload.acquireFor(s.ctx, txHolder{work: txWorkExitRetire, plugin: name}); err != nil {
 		logger().Warn("plugin exited while ze was stopping, so teardown releases its registrations instead",
 			"plugin", name, "policy", policy.String(), "error", err, "code", diagnostic.CodeDoctorPluginCrashed)
 		return
 	}
-	defer s.txLock.release()
+	defer s.reload.release()
 	controller, err := s.restartControllers.waitFor(s.ctx, name)
 	if err != nil {
 		logger().Warn("plugin exited while ze was stopping, so teardown releases its registrations instead",
@@ -353,9 +353,7 @@ func (s *Server) retireEndedGeneration(proc *process.Process, stop process.Plugi
 // result. The supervisor MUST call it after runtime cleanup; waiting for Bye
 // inside the RPC handler would keep that callback from settling on disconnect.
 func (s *Server) applyRemovalFailurePolicy(proc *process.Process) bool {
-	s.removalMu.Lock()
-	attempt := s.removals[proc]
-	s.removalMu.Unlock()
+	attempt := s.removals.lookup(proc)
 	if attempt == nil {
 		return false
 	}

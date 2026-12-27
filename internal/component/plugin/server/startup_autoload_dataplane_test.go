@@ -236,11 +236,10 @@ func newReloadWriterTestServer(
 			CandidateSelection:    runningSelection,
 			HasCandidateSelection: true,
 		},
-		registry:            plugin.NewPluginRegistry(),
-		loadedPlugins:       make(map[string]bool),
-		runningSelection:    slices.Clone(runningSelection),
-		hasRunningSelection: true,
+		registry:      plugin.NewPluginRegistry(),
+		loadedPlugins: make(map[string]bool),
 	}
+	s.setRunningSelection(runningSelection, true)
 	pm := process.NewProcessManager(nil)
 	for _, cfg := range runningProcs {
 		require.NoError(t, pm.Add(cfg.Name, process.NewProcess(cfg)))

@@ -5083,12 +5083,13 @@ Cross-component coupling follows a strict hierarchy:
 | iface | config/yang, plugin, plugin/registry |
 | ike | command, config (and config/yang, config/secret, config/redistribute), firewall (the tunnel-source guard's nft table), iface, kernelcap, pki (callbacks), plugin, plugin/dispatch (CLI RPCs), plugin/registry, vpp; publishes its live tunnels through the `internal/core/ipsecinventory` leaf and its padded path probe through the `internal/core/ikeprobe` leaf rather than being imported for either; writes the tunnel-source guard's fib rules and table routes through the `internal/core/iprule` leaf |
 | l2tp | config/yang, plugin/dispatch (CLI RPCs), events (observer, route-change), web (handler_l2tp) |
+| managed/hub | aaa, config, config/storage, plugin, plugin/ipc (hub-side fleet listener, device registry, alarms, history, and audit store; zero import of `plugin/server`) |
 | lg | aaa, aaa/httpsession, audit, config, config/loginservice, config/yang, pki, plugin, plugin/registry |
 | mcp | audit, config/loginservice |
 | mtu | command, config/yang (the two YANG modules register), iface (dispatch calls only), plugin, plugin/dispatch (CLI RPC), sysctl (`Read`), ike/crypto and ike/ipsec (untagged leaves, for the transform ids); reads live tunnels through the `internal/core/ipsecinventory` leaf, probes through `internal/core/probe`, asks a live SA to confirm a figure through the `internal/core/ikeprobe` leaf, and never imports `ike/engine` |
 | plugin/busgraph | plugin, plugin/process, plugin/registry |
-| plugin/dispatch | aaa, audit, command, config, config/yang, plugin, plugin/busgraph, plugin/process, plugin/registry |
-| plugin/server | aaa, audit, plugin/busgraph, plugin/dispatch, plugin/stage1 |
+| plugin/dispatch | aaa, audit, command, config, config/yang, plugin, plugin/busgraph, plugin/ipc, plugin/process, plugin/registry, plugin/stage1 |
+| plugin/server | aaa, audit, command, config, config/storage, config/transaction, config/yang, plugin, plugin/busgraph, plugin/dispatch, plugin/ipc, plugin/process, plugin/registry, plugin/stage1 |
 | plugin/stage1 | command, config, config/yang, plugin, plugin/process, plugin/registry |
 | ppp | none (leaf: PPP/LCP/NCP state machines; only `internal/core/textbuf` outside stdlib) |
 | pppoe | config/yang, plugin/dispatch (CLI RPCs), ppp (Driver, DevPPPSetup), iface |

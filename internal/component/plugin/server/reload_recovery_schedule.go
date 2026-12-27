@@ -111,20 +111,7 @@ func (s *Server) filterHeldDownRecoveryEntries(pending *reloadAcceptance, entrie
 	if len(entries) == 0 {
 		return entries
 	}
-	s.removalMu.Lock()
-	held := s.heldDownOnReject[pending]
-	unconfig := s.unconfigureOnAccept[pending]
-	var skip map[string]bool
-	if len(held) > 0 || len(unconfig) > 0 {
-		skip = make(map[string]bool, len(held)+len(unconfig))
-		for name := range held {
-			skip[name] = true
-		}
-		for name := range unconfig {
-			skip[name] = true
-		}
-	}
-	s.removalMu.Unlock()
+	skip := s.removals.heldDownOrUnconfigureNames(pending)
 	if len(skip) == 0 {
 		return entries
 	}

@@ -171,7 +171,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 	t.Cleanup(func() {
 		unblock()
 		if locked {
-			s.txLock.release()
+			s.reload.release()
 		}
 		if started && !joined {
 			s.cancel()
@@ -188,7 +188,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 		}
 	})
 	if deferred {
-		require.True(t, s.txLock.tryAcquire())
+		require.True(t, s.reload.tryAcquire())
 		locked = true
 		original.Stop()
 		require.NoError(t, original.WaitRuntimeCleanupContext(ctx))
@@ -200,7 +200,7 @@ func checkGenerationReadyReplacement(t *testing.T, typed, deferred, refuse bool)
 		require.False(t, pending.BeginPostStartupForTest(), "held restoration cannot spend post-startup")
 		locked = false
 		started = true
-		go func() { s.txLock.release(); ended <- nil }()
+		go func() { s.reload.release(); ended <- nil }()
 	} else {
 		started = true
 		go func() {

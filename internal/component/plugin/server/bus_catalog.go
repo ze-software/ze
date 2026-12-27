@@ -66,21 +66,14 @@ func (s *Server) registerDeclaredBusSends(pluginName string, sends []rpc.Message
 	}
 
 	cloned := stage1.CloneMessageSendDecls(sends)
-	s.busCatalogMu.Lock()
-	if s.busDeclaredSends == nil {
-		s.busDeclaredSends = make(map[string][]rpc.MessageSendDecl)
-	}
-	s.busDeclaredSends[pluginName] = cloned
-	s.busCatalogMu.Unlock()
+	s.busCatalog.set(pluginName, cloned)
 	return nil
 }
 
 // unregisterDeclaredBusSends removes a plugin's runtime-declared sends from the
 // server's bus catalog when the process rolls back or stops.
 func (s *Server) unregisterDeclaredBusSends(pluginName string) {
-	s.busCatalogMu.Lock()
-	delete(s.busDeclaredSends, pluginName)
-	s.busCatalogMu.Unlock()
+	s.busCatalog.delete(pluginName)
 }
 
 // checkDeclaredSendTagsCompatible checks that a sender referencing an already
@@ -159,8 +152,7 @@ func (s *Server) buildBusCatalog() []rpc.BusCatalogEntry {
 		}
 	}
 
-	s.busCatalogMu.Lock()
-	for pluginName, sends := range s.busDeclaredSends {
+	s.busCatalog.forEach(func(pluginName string, sends []rpc.MessageSendDecl) {
 		for i := range sends {
 			send := &sends[i]
 			entry := ensure(send.Message)
@@ -169,8 +161,7 @@ func (s *Server) buildBusCatalog() []rpc.BusCatalogEntry {
 				entry.Tags = cloneMessageTagDecls(send.Tags)
 			}
 		}
-	}
-	s.busCatalogMu.Unlock()
+	})
 
 	out := make([]rpc.BusCatalogEntry, 0, len(byMessage))
 	for _, entry := range byMessage {

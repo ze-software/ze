@@ -60,7 +60,7 @@ func TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges(t *testing.T)
 	// Capture succeeds without acquiring txLock: concurrent operator txLock.tryAcquire MUST succeed.
 	snap, err := s.CaptureAppliedBusSnapshot(cmdCtx, "bgp")
 	require.NoError(t, err)
-	require.True(t, s.txLock.tryAcquire(), "read snapshot must never block concurrent txLock.tryAcquire")
+	require.True(t, s.reload.tryAcquire(), "read snapshot must never block concurrent txLock.tryAcquire")
 
 	// While txLock is held, both VerifyAppliedBusSnapshot and fresh captures MUST refuse with ErrReloadInProgress.
 	err = VerifyAppliedBusSnapshot(snap)
@@ -68,7 +68,7 @@ func TestAppliedBusSnapshotNonBlockingAndDetectsInterveningChanges(t *testing.T)
 	_, err = s.CaptureAppliedBusSnapshot(cmdCtx, "bgp")
 	require.ErrorIs(t, err, ErrReloadInProgress)
 
-	s.txLock.release()
+	s.reload.release()
 
 	// After txLock release with no mutation, snapshot still verifies cleanly.
 	require.NoError(t, VerifyAppliedBusSnapshot(snap))

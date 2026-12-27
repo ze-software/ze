@@ -99,7 +99,7 @@ func TestTierStartupDeduplicatesDeliveryGraphRebuilds(t *testing.T) {
 	s.UpdateDeliveryGraph(disseminationTestNamespace, peers)
 
 	validateCount := installStage1ValidateCounter(t, s)
-	genBefore := s.appliedGen.Load()
+	genBefore := s.AppliedGen()
 
 	var filtersMu sync.Mutex
 	seenFilters := make(map[string]*rpc.BusParticipantFilter)
@@ -131,7 +131,7 @@ func TestTierStartupDeduplicatesDeliveryGraphRebuilds(t *testing.T) {
 
 	assert.Equal(t, int64(1), validateCount.Load(),
 		"Stage 1 dissemination validation must run once per tier, not once per plugin")
-	assert.Equal(t, uint64(1), s.appliedGen.Load()-genBefore,
+	assert.Equal(t, uint64(1), s.AppliedGen()-genBefore,
 		"Stage 2 DeliveryGraph refresh must run once per tier, not once per plugin")
 
 	pm := s.procManager.Load()
@@ -196,7 +196,7 @@ func TestTierStartupPreservesDisseminationRefusalAtBarrier(t *testing.T) {
 	s.UpdateDeliveryGraph(disseminationTestNamespace, peers)
 
 	validateCount := installStage1ValidateCounter(t, s)
-	genBefore := s.appliedGen.Load()
+	genBefore := s.AppliedGen()
 
 	var configuredCount atomic.Int64
 	onConfigure := func(string, *rpc.BusParticipantFilter) {
@@ -224,7 +224,7 @@ func TestTierStartupPreservesDisseminationRefusalAtBarrier(t *testing.T) {
 	assert.ErrorContains(t, err, tableName)
 	assert.Equal(t, int64(1), validateCount.Load(),
 		"Stage 1 dissemination validation must run once for the refused tier")
-	assert.Equal(t, genBefore, s.appliedGen.Load(),
+	assert.Equal(t, genBefore, s.AppliedGen(),
 		"refused tier must not trigger a Stage 2 DeliveryGraph refresh")
 	assert.Equal(t, int64(0), configuredCount.Load(),
 		"no plugin in a refused tier may enter Stage 2 configure")

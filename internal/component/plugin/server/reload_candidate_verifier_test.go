@@ -77,7 +77,7 @@ func TestReloadCandidateVerifier(t *testing.T) {
 	assert.Nil(t, reactor.applyTree, "a refused reload must not reconcile the reactor")
 	assert.Nil(t, reactor.setTree, "a refused reload must not republish the running tree")
 	assert.Equal(t, running, reactor.tree, "running tree must remain unchanged")
-	assert.Nil(t, s.txLock.configOwner, "a refused reload must not own the running configuration")
+	assert.Nil(t, s.reload.configOwner(), "a refused reload must not own the running configuration")
 }
 
 // VALIDATES: spec-bgp-local-address-lifecycle AC-7: a revert and the return

@@ -237,15 +237,7 @@ func (s *Server) recordAdvertisedClaimInInstance(instance networkinstance.Scope,
 		return
 	}
 	scope := claimScope{instance: instance, token: token}
-	s.advertisedClaimsMu.Lock()
-	defer s.advertisedClaimsMu.Unlock()
-	if s.advertisedClaims == nil {
-		s.advertisedClaims = make(map[claimScope]map[string]bool)
-	}
-	if s.advertisedClaims[scope] == nil {
-		s.advertisedClaims[scope] = make(map[string]bool)
-	}
-	s.advertisedClaims[scope][claimant] = true
+	s.advertisedClaims.record(scope, claimant)
 }
 
 // RecordClaim records a dynamic runtime exclusive-role claim held by single-name
@@ -279,16 +271,7 @@ func (s *Server) RetractClaim(instance networkinstance.Scope, token, claimant st
 		return errors.New("exclusive claim claimant must not be empty")
 	}
 	scope := claimScope{instance: instance, token: token}
-	s.advertisedClaimsMu.Lock()
-	defer s.advertisedClaimsMu.Unlock()
-	claimants := s.advertisedClaims[scope]
-	if len(claimants) == 0 {
-		return nil
-	}
-	delete(claimants, claimant)
-	if len(claimants) == 0 {
-		delete(s.advertisedClaims, scope)
-	}
+	s.advertisedClaims.retract(scope, claimant)
 	return nil
 }
 
@@ -309,36 +292,7 @@ func (s *Server) ReplaceClaims(instance networkinstance.Scope, claimant string, 
 			desired[token] = true
 		}
 	}
-	s.advertisedClaimsMu.Lock()
-	defer s.advertisedClaimsMu.Unlock()
-	for scope, claimants := range s.advertisedClaims {
-		if scope.instance != instance {
-			continue
-		}
-		if !claimants[claimant] {
-			continue
-		}
-		if desired[scope.token] {
-			continue
-		}
-		delete(claimants, claimant)
-		if len(claimants) == 0 {
-			delete(s.advertisedClaims, scope)
-		}
-	}
-	if len(desired) == 0 {
-		return nil
-	}
-	if s.advertisedClaims == nil {
-		s.advertisedClaims = make(map[claimScope]map[string]bool)
-	}
-	for token := range desired {
-		scope := claimScope{instance: instance, token: token}
-		if s.advertisedClaims[scope] == nil {
-			s.advertisedClaims[scope] = make(map[string]bool)
-		}
-		s.advertisedClaims[scope][claimant] = true
-	}
+	s.advertisedClaims.replace(instance, claimant, desired)
 	return nil
 }
 
@@ -347,21 +301,7 @@ func (s *Server) ReplaceClaims(instance networkinstance.Scope, claimant string, 
 // names. It returns nil when nothing was ever advertised. Safe for concurrent
 // use.
 func (s *Server) advertisedClaimants() map[string][]string {
-	s.advertisedClaimsMu.Lock()
-	defer s.advertisedClaimsMu.Unlock()
-
-	if len(s.advertisedClaims) == 0 {
-		return nil
-	}
-	advertised := make(map[string][]string, len(s.advertisedClaims))
-	for scope, claimants := range s.advertisedClaims {
-		for claimant := range claimants {
-			if !slices.Contains(advertised[scope.token], claimant) {
-				advertised[scope.token] = append(advertised[scope.token], claimant)
-			}
-		}
-	}
-	return advertised
+	return s.advertisedClaims.allByToken()
 }
 
 // advertisedClaimantsInInstance copies the active claim index for instance out
@@ -371,25 +311,7 @@ func (s *Server) advertisedClaimantsInInstance(instance networkinstance.Scope) m
 	if instance.Name() == "" {
 		return nil
 	}
-	s.advertisedClaimsMu.Lock()
-	defer s.advertisedClaimsMu.Unlock()
-
-	if len(s.advertisedClaims) == 0 {
-		return nil
-	}
-	var advertised map[string][]string
-	for scope, claimants := range s.advertisedClaims {
-		if scope.instance != instance {
-			continue
-		}
-		if advertised == nil {
-			advertised = make(map[string][]string)
-		}
-		for claimant := range claimants {
-			advertised[scope.token] = append(advertised[scope.token], claimant)
-		}
-	}
-	return advertised
+	return s.advertisedClaims.byTokenInInstance(instance)
 }
 
 // UnheldRoles returns the advertised exclusive-role tokens in the default

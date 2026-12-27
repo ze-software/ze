@@ -12,7 +12,6 @@ package server
 
 import (
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -66,17 +65,7 @@ func PluginReloadRecords() (ReloadDoctorRecords, error) {
 // chain can carry what a plugin answered; the error stays whole on the
 // removal, one per configured plugin, for the retry and the log.
 func (s *Server) removalsUnrecovered() []RemovalUnrecovered {
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	var records []RemovalUnrecovered
-	for proc, attempt := range s.removals {
-		if attempt.recoveryErr == nil {
-			continue
-		}
-		records = append(records, RemovalUnrecovered{Plugin: proc.Name(), Err: process.BoundDoctorDetail(attempt.recoveryErr.Error())})
-	}
-	slices.SortFunc(records, func(a, b RemovalUnrecovered) int { return strings.Compare(a.Plugin, b.Plugin) })
-	return records
+	return s.removals.unrecoveredRecords()
 }
 
 // logRemovalUnrecovered is the log line of a failed removal restore. The

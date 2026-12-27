@@ -80,14 +80,14 @@ func (s *Server) prepareConfig(ctx context.Context, tree map[string]any) ([]conf
 	if len(registrations) == 0 {
 		return nil, nil //nolint:nilnil // No registered native owners need preparation.
 	}
-	s.txLock.configGeneration++
+	gen := s.reload.nextConfigGeneration()
 	active := config.PluginConfigMap(tree)
 	prepared := make([]configPrepared, 0, len(registrations))
 	for _, registered := range registrations {
 		if err := context.Cause(ctx); err != nil {
 			return prepared, err
 		}
-		value, err := registered.prepare(s, ctx, active, s.txLock.configGeneration)
+		value, err := registered.prepare(s, ctx, active, gen)
 		if err == nil {
 			err = context.Cause(ctx)
 		}

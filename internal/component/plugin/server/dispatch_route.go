@@ -88,14 +88,9 @@ func (s *Server) opRouteInstall(ctx context.Context, proc *process.Process, para
 // installPluginRoutes applies a batch and makes pluginName the owner of its
 // routes, as one operation.
 func (s *Server) installPluginRoutes(pluginName string, input rpc.RouteInstallInput) ([]routeKey, error) {
-	s.routeApplyMu.Lock()
-	defer s.routeApplyMu.Unlock()
-	keys, err := applyRouteInstall(locrib.DefaultTables(), input)
-	if err != nil {
-		return nil, err
-	}
-	s.recordInstalled(pluginName, keys)
-	return keys, nil
+	return s.routes.install(pluginName, func() ([]routeKey, error) {
+		return applyRouteInstall(locrib.DefaultTables(), input)
+	})
 }
 
 // opRouteRemove is the shared handler for route-remove (registered as the
@@ -131,29 +126,20 @@ func (s *Server) removePluginRoutes(pluginName string, input rpc.RouteRemoveInpu
 	if err != nil {
 		return nil, err
 	}
-	s.routeApplyMu.Lock()
-	defer s.routeApplyMu.Unlock()
-	owned := s.unrecordInstalled(pluginName, keys)
-	removeRoutes(tables, owned)
-	return owned, nil
+	return s.routes.remove(pluginName, keys, func(owned []routeKey) {
+		removeRoutes(tables, owned)
+	}), nil
 }
 
 // routeCounter lazily builds ze_route_install_rpc_total from the configured metrics
 // registry (a nop when metrics are disabled or the server has no config, e.g. a
 // unit-test zero-value Server).
 func (s *Server) routeCounter() metrics.CounterVec {
-	s.routeMetricOnce.Do(func() {
-		if s.config == nil || s.config.MetricsRegistry == nil {
-			s.routeInstallRPCs = metrics.NopRegistry{}.CounterVec("", "", nil)
-			return
-		}
-		s.routeInstallRPCs = s.config.MetricsRegistry.CounterVec(
-			"ze_route_install_rpc_total",
-			"Forked-plugin route-install/route-remove RPCs handled by the engine, by plugin, op, and result.",
-			[]string{"plugin", "op", "result"},
-		)
-	})
-	return s.routeInstallRPCs
+	var reg metrics.Registry
+	if s.config != nil {
+		reg = s.config.MetricsRegistry
+	}
+	return s.routes.counter(reg)
 }
 
 // installOp is one validated, parsed route ready to insert into the Loc-RIB.
@@ -448,68 +434,19 @@ func resolveProtocol(op, name string, cache map[string]redistevents.ProtocolID) 
 // takes them out of every other plugin's: the path just installed replaced
 // theirs, so the last installer owns the route.
 func (s *Server) recordInstalled(pluginName string, keys []routeKey) {
-	if len(keys) == 0 {
-		return
-	}
-	s.routeMu.Lock()
-	defer s.routeMu.Unlock()
-	if s.installedByPlugin == nil {
-		s.installedByPlugin = make(map[string]map[routeKey]struct{})
-	}
-	set := s.installedByPlugin[pluginName]
-	if set == nil {
-		set = make(map[routeKey]struct{})
-		s.installedByPlugin[pluginName] = set
-	}
-	for _, k := range keys {
-		set[k] = struct{}{}
-	}
-	for name, other := range s.installedByPlugin {
-		if name == pluginName {
-			continue
-		}
-		for _, k := range keys {
-			delete(other, k)
-		}
-		if len(other) == 0 {
-			delete(s.installedByPlugin, name)
-		}
-	}
+	s.routes.recordInstalled(pluginName, keys)
 }
 
 // unrecordInstalled drops keys from the plugin's live-route set (an explicit
 // withdraw the plugin performed). It returns the keys the plugin held, each once.
 func (s *Server) unrecordInstalled(pluginName string, keys []routeKey) []routeKey {
-	if len(keys) == 0 {
-		return nil
-	}
-	s.routeMu.Lock()
-	defer s.routeMu.Unlock()
-	set := s.installedByPlugin[pluginName] // A plugin that installed nothing owns no key.
-	owned := make([]routeKey, 0, len(keys))
-	for _, k := range keys {
-		if _, ok := set[k]; !ok {
-			continue
-		}
-		delete(set, k)
-		owned = append(owned, k)
-	}
-	if len(set) == 0 {
-		delete(s.installedByPlugin, pluginName)
-	}
-	return owned
+	return s.routes.unrecordInstalled(pluginName, keys)
 }
 
 // withdrawPluginRoutes removes every route a plugin owns from the engine's
 // Loc-RIBs and clears its tracking. Called from cleanupProcess on disconnect (AC-8).
 func (s *Server) withdrawPluginRoutes(pluginName string) {
-	s.routeMu.Lock()
-	set := s.installedByPlugin[pluginName]
-	keys := make([]routeKey, 0, len(set))
-	for k := range set {
-		keys = append(keys, k)
-	}
-	s.routeMu.Unlock()
+	keys := s.routes.snapshotKeys(pluginName)
 	if len(keys) == 0 {
 		return
 	}
@@ -524,34 +461,35 @@ func (s *Server) withdrawPluginRoutes(pluginName string) {
 }
 
 // withdrawChunkRoutes bounds how many routes withdrawPluginRoutes removes under
-// one hold of routeApplyMu.
+// one hold of routeInstallTable.applyMu.
 const withdrawChunkRoutes = 4096
 
 // withdrawChunk withdraws the routes of keys that pluginName still owns, as one
 // operation, and returns how many those were.
 func (s *Server) withdrawChunk(pluginName string, keys []routeKey) int {
-	s.routeApplyMu.Lock()
-	defer s.routeApplyMu.Unlock()
-	owned := s.unrecordInstalled(pluginName, keys)
-	tables := locrib.DefaultTables()
-	if tables == nil {
-		return 0
-	}
-	byTable := make(map[uint32][]locrib.RemoveKey)
-	for i := range owned {
-		k := &owned[i]
-		byTable[k.table] = append(byTable[k.table], locrib.RemoveKey{
-			Family:   k.fam,
-			Prefix:   k.prefix,
-			Source:   k.source,
-			Instance: k.instance,
-		})
-	}
-	for table, removals := range byTable {
-		// Every tracked route was installed, so its table has a store.
-		if rib, ok := tables.Lookup(table); ok {
-			rib.RemoveBatch(removals)
+	var withdrawn int
+	s.routes.remove(pluginName, keys, func(owned []routeKey) {
+		tables := locrib.DefaultTables()
+		if tables == nil {
+			return
 		}
-	}
-	return len(owned)
+		byTable := make(map[uint32][]locrib.RemoveKey)
+		for i := range owned {
+			k := &owned[i]
+			byTable[k.table] = append(byTable[k.table], locrib.RemoveKey{
+				Family:   k.fam,
+				Prefix:   k.prefix,
+				Source:   k.source,
+				Instance: k.instance,
+			})
+		}
+		for table, removals := range byTable {
+			// Every tracked route was installed, so its table has a store.
+			if rib, ok := tables.Lookup(table); ok {
+				rib.RemoveBatch(removals)
+			}
+		}
+		withdrawn = len(owned)
+	})
+	return withdrawn
 }

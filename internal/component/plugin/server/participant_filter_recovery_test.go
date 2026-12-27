@@ -94,9 +94,9 @@ func TestParticipantFilterRecoveryConfigureAcceptsLateBridgeReceipt(t *testing.T
 	// through the reactor so a fallback to the current tree is observable.
 	lockCtx, stopWait := context.WithTimeout(t.Context(), failureWait)
 	defer stopWait()
-	require.NoError(t, s.txLock.acquire(lockCtx), "the recovery caller never released transaction exclusion")
+	require.NoError(t, s.reload.acquire(lockCtx), "the recovery caller never released transaction exclusion")
 	func() {
-		defer s.txLock.release()
+		defer s.reload.release()
 		require.Same(t, old, spawner.pm.Get(name))
 		require.Same(t, connection, old.Conn())
 		reactor.SetConfigTree(changed)
@@ -121,9 +121,9 @@ func TestParticipantFilterRecoveryConfigureAcceptsLateBridgeReceipt(t *testing.T
 	// result. Issuing another physical Configure would replay user code.
 	retryCtx, stopRetry := context.WithTimeout(t.Context(), failureWait)
 	defer stopRetry()
-	require.NoError(t, s.txLock.acquire(retryCtx))
+	require.NoError(t, s.reload.acquire(retryCtx))
 	func() {
-		defer s.txLock.release()
+		defer s.reload.release()
 		require.NoError(t, s.retryRemovalRecovery(retryCtx))
 	}()
 	require.False(t, s.pluginRemovalPending(old))

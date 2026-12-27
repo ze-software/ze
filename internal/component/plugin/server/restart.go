@@ -631,10 +631,7 @@ func (s *Server) activateReplacementRouting(ctx context.Context, proc *process.P
 // rebuild; only its current exact process may resume output, activate its
 // routing and receive post-startup, in that order.
 func (s *Server) admitPeerDeclarationReplacement(ctx context.Context, proc *process.Process) error {
-	s.txLock.mu.Lock()
-	_, pending := s.txLock.peerDeclarationReplacements[proc.Name()]
-	s.txLock.mu.Unlock()
-	if pending {
+	if s.reload.hasPendingPeerDeclarationReplacement(proc.Name()) {
 		return nil
 	}
 	pm := s.procManager.Load()

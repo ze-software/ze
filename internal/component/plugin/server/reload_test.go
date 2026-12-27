@@ -962,7 +962,7 @@ func TestReloadConfigConcurrentRejected(t *testing.T) {
 	s := newTestReloadServer(t, reactor, nil)
 
 	// Acquire the transaction lock to simulate an in-progress reload.
-	s.txLock.tryAcquire()
+	s.reload.tryAcquire()
 
 	// Attempt second reload — should fail immediately.
 	err := s.ReloadConfig(context.Background(), newTree)
@@ -970,7 +970,7 @@ func TestReloadConfigConcurrentRejected(t *testing.T) {
 	assert.Contains(t, err.Error(), "already in progress")
 
 	// Release so cleanup works.
-	s.txLock.release()
+	s.reload.release()
 }
 
 // TestConfigTransactionDone verifies the channel a queued SIGHUP reload waits
@@ -987,10 +987,10 @@ func TestConfigTransactionDone(t *testing.T) {
 	if s.ConfigTransactionDone() != nil {
 		t.Fatal("ConfigTransactionDone is not nil with the lock free")
 	}
-	if !s.txLock.tryAcquire() {
+	if !s.reload.tryAcquire() {
 		t.Fatal("first acquire failed")
 	}
-	if s.txLock.tryAcquire() {
+	if s.reload.tryAcquire() {
 		t.Fatal("second acquire should fail while locked")
 	}
 
@@ -1004,7 +1004,7 @@ func TestConfigTransactionDone(t *testing.T) {
 	default:
 	}
 
-	s.txLock.release()
+	s.reload.release()
 	select {
 	case <-done:
 	default:
@@ -1014,10 +1014,10 @@ func TestConfigTransactionDone(t *testing.T) {
 		t.Fatal("ConfigTransactionDone is not nil after release")
 	}
 
-	if !s.txLock.tryAcquire() {
+	if !s.reload.tryAcquire() {
 		t.Fatal("acquire after release failed")
 	}
-	s.txLock.release()
+	s.reload.release()
 }
 
 // TestReloadFromDiskParseError verifies that config parse errors are propagated.

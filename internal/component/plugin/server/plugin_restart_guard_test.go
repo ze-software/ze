@@ -68,10 +68,10 @@ func holdFirstCleanup(t *testing.T, name string) (entered <-chan struct{}, relea
 // the test when something still holds it.
 func requireTxLockFree(t *testing.T, s *Server) {
 	t.Helper()
-	if !s.txLock.tryAcquire() {
+	if !s.reload.tryAcquire() {
 		t.Fatal("the restart left the config transaction lock held")
 	}
-	s.txLock.release()
+	s.reload.release()
 }
 
 // TestRestartCommandRefusesItsCaller has a plugin ask, through the
@@ -131,17 +131,10 @@ func TestRestartCommandRefusesPendingRemoval(t *testing.T) {
 	const name = "restart-removing"
 	s := startRestartTarget(t, name, rpc.FailureUnspecified, nil)
 	proc := s.procManager.Load().Get(name)
-	s.removalMu.Lock()
-	if s.removals == nil {
-		s.removals = make(map[*process.Process]*pluginRemoval)
-	}
-	s.removals[proc] = &pluginRemoval{done: make(chan struct{}), recovering: true}
-	s.removalMu.Unlock()
+	s.removals.setForTest(proc, &pluginRemoval{done: make(chan struct{}), recovering: true})
 	// Runs before the server's teardown, whose supervisor reads the record.
 	t.Cleanup(func() {
-		s.removalMu.Lock()
-		delete(s.removals, proc)
-		s.removalMu.Unlock()
+		s.removals.deleteRemoval(proc)
 	})
 
 	resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
@@ -434,16 +427,9 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 
 		// Refusal 3: pending removal.
 		live := pm.Get(name)
-		s.removalMu.Lock()
-		if s.removals == nil {
-			s.removals = make(map[*process.Process]*pluginRemoval)
-		}
-		s.removals[live] = &pluginRemoval{done: make(chan struct{}), recovering: true}
-		s.removalMu.Unlock()
+		s.removals.setForTest(live, &pluginRemoval{done: make(chan struct{}), recovering: true})
 		resp = restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
-		s.removalMu.Lock()
-		delete(s.removals, live)
-		s.removalMu.Unlock()
+		s.removals.deleteRemoval(live)
 		if resp.Status == plugin.StatusDone {
 			t.Fatalf("restart succeeded while removal was pending: %+v", resp)
 		}
@@ -454,11 +440,11 @@ func TestRefusedRestartPreservesDisableAndRespawnCounters(t *testing.T) {
 		assertStillDisabled(t, pm, name, initialStop.Detail)
 
 		// Refusal 4: config transaction lock held.
-		if !s.txLock.tryAcquire() {
+		if !s.reload.tryAcquire() {
 			t.Fatal("txLock unexpectedly held before test")
 		}
 		resp = restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args(pluginRestartLeaf, name))
-		s.txLock.release()
+		s.reload.release()
 		if resp.Status == plugin.StatusDone {
 			t.Fatalf("restart succeeded while txLock was held: %+v", resp)
 		}

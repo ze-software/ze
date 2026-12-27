@@ -45,6 +45,6 @@ Owns Ze's plugin host infrastructure: compile-time plugin registration (`registr
 - `manager` -- `ze.PluginManager` implementation coordinating plugin startup, reload, and shutdown
 - `process` -- Internal and external plugin process lifecycle, respawn policy, and per-process event delivery pipelines
 - `registry` -- Compile-time `Registration` registry, sealing, deep-clone accessors, and cycle-avoiding interfaces
-- `server` -- Hub server managing plugin connections, 5-stage handshake, engine-op dispatch, EventBus/DirectBridge delivery, thin delivery-graph/dissemination/command-dispatch wrappers, config reload, and live support modules
+- `server` -- Hub server managing plugin connections, 5-stage handshake, engine-op dispatch, EventBus/DirectBridge delivery, thin delivery-graph/dissemination/command-dispatch wrappers, config reload, live support modules, and encapsulated lock-owning sub-controllers (`server_locks.go`: `reloadCoordinator`, `removalTracker`, `routeInstallTable`, `doctorWorkerPool`, `drainTracker`, `driftRegistry`, `inspectTracker`, `filterPushPool`)
 - `stage1` -- Offline Stage-1 declaration validation (`stage1Checks`, `JudgeDeclaration`, pure declaration validators), early Stage-1 declaration reader (`HoldDeclaredPlugins`), YANG `SchemaRegistry`, external config root tracking (`ExternalConfigRoots`), and external schema reporting
 - `yang` -- Embedded and registered YANG configuration schema (`ze-plugin-conf`) for plugin bus endpoints

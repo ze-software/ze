@@ -55,9 +55,7 @@ func (replacement peerDeclarationReplacement) refuse(err error) {
 	defer controller.release()
 	// An unchanged successor may have refreshed this entry while the listener
 	// ran or while this callback waited for the preceding restart controller.
-	s.txLock.mu.Lock()
-	current, pending := s.txLock.peerDeclarationReplacements[proc.Name()]
-	s.txLock.mu.Unlock()
+	current, pending := s.reload.pendingPeerDeclarationReplacement(proc.Name())
 	if !pending {
 		return
 	}
@@ -73,11 +71,7 @@ func (replacement peerDeclarationReplacement) refuse(err error) {
 	proc.SetStartupError(err)
 	s.rollbackReplacement(proc)
 	recordStop(pm, proc.Name(), process.PluginStop{Cause: process.StopRestartFailed, Detail: err.Error()})
-	s.txLock.mu.Lock()
-	if s.txLock.peerDeclarationReplacements[proc.Name()].proc == proc {
-		delete(s.txLock.peerDeclarationReplacements, proc.Name())
-	}
-	s.txLock.mu.Unlock()
+	s.reload.clearPeerDeclarationReplacementIf(proc.Name(), proc)
 }
 
 // admit reserves the same per-name controller as a restart before releasing
@@ -104,7 +98,7 @@ func (replacement peerDeclarationReplacement) admit() {
 // refreshing an already-deferred refusal to the latest exact replacement.
 func (s *Server) announcePeerDeclarationChange(before, after peerDeclarations, replacement *process.Process) error {
 	if reflect.DeepEqual(before, after) {
-		s.txLock.refreshPeerDeclarationReplacement(s, replacement)
+		s.reload.refreshPeerDeclarationReplacement(s, replacement)
 		return nil
 	}
 	return s.announcePeerDeclarationsChanged(replacement)
@@ -119,14 +113,14 @@ func (s *Server) announcePeerDeclarationsChanged(replacement *process.Process) e
 		return nil
 	}
 	for {
-		if s.txLock.deferPeerDeclarationChange(s, replacement) {
+		if s.reload.deferPeerDeclarationChange(s, replacement) {
 			return nil
 		}
-		if _, acquired := s.txLock.tryAcquireFor(txHolder{work: txWorkPeerRebuild}); acquired {
+		if _, acquired := s.reload.tryAcquireFor(txHolder{work: txWorkPeerRebuild}); acquired {
 			break
 		}
 	}
-	defer s.txLock.release()
+	defer s.reload.release()
 	return notifyPeerDeclarationsChanged()
 }
 

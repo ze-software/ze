@@ -70,15 +70,11 @@ func registerDoctorWorkerPlugin(t *testing.T, spec doctorWorkerPluginSpec, crash
 }
 
 func doctorWorkerOf(s *Server, proc *process.Process) *doctorWorker {
-	s.doctorWorkersMu.Lock()
-	defer s.doctorWorkersMu.Unlock()
-	return s.doctorWorkers[proc]
+	return s.doctorWorkers.get(proc)
 }
 
 func doctorWorkerCount(s *Server) int {
-	s.doctorWorkersMu.Lock()
-	defer s.doctorWorkersMu.Unlock()
-	return len(s.doctorWorkers)
+	return s.doctorWorkers.count()
 }
 
 // TestDoctorWorkerLifecycle proves AC-1 over real plugin generations started

@@ -387,9 +387,7 @@ func TestRollbackStartupProcessCleansRuntimeStateOnce(t *testing.T) {
 
 	s.cleanupProcess(oldProc)
 
-	s.routeMu.Lock()
-	_, tracked := s.installedByPlugin[pluginName][replacementRoute]
-	s.routeMu.Unlock()
+	tracked := s.routes.hasRoute(pluginName, replacementRoute)
 	assert.True(t, tracked)
 	assert.Same(t, replacement, pm.Get(pluginName))
 }

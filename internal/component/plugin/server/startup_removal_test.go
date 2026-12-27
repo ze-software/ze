@@ -514,12 +514,9 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 				}
 				if scenario.failedRecovery {
 					require.Eventually(t, func() bool {
-						s.removalMu.Lock()
-						attempt := s.removals[old]
-						failed := attempt != nil && !attempt.recovering && attempt.recoveryErr != nil
-						s.removalMu.Unlock()
+						failed := s.removals.hasFailedRecovery(old)
 						// Recovery publishes its error before releasing transaction ownership.
-						_, transactionDone := s.txLock.inFlight()
+						_, transactionDone := s.reload.inFlight()
 						return failed && transactionDone == nil
 					}, 5*time.Second, time.Millisecond, "failed restoration must retain recovery ownership")
 					require.Nil(t, spawner.pm.Get(producer), "a failed replacement must not leave a dead process slot")
@@ -538,7 +535,7 @@ func TestReloadRemovalFailureRecoversCommittedService(t *testing.T) {
 					restored := resourceOwner == wantGeneration && !backendClosed
 					stateMu.Unlock()
 					restored = restored && !s.pluginRemovalPending(old) && !s.pluginRemovalPending(dependency)
-					_, transactionDone := s.txLock.inFlight()
+					_, transactionDone := s.reload.inFlight()
 					return restored && current != nil && current.Running() &&
 						transactionDone == nil
 				}, 5*time.Second, time.Millisecond, "committed selected resource was not restored automatically")
@@ -664,7 +661,7 @@ func TestFinalRemovalLeavesConfiguredSet(t *testing.T) {
 
 			require.Eventually(t, func() bool {
 				proc := spawner.pm.Get(removedName)
-				_, txDone := s.txLock.inFlight()
+				_, txDone := s.reload.inFlight()
 				return proc != nil && proc.Running() && !s.removalPendingOf(removedName) && txDone == nil
 			}, 5*time.Second, time.Millisecond, "rejected reload did not restore the removed plugin")
 			require.Contains(t, spawner.pm.ConfiguredNames(), removedName,
@@ -818,7 +815,7 @@ func TestRolledBackStartLeavesConfiguredSet(t *testing.T) {
 		require.Error(t, s.ReloadConfig(t.Context(), candidate))
 
 		require.Eventually(t, func() bool {
-			_, txDone := s.txLock.inFlight()
+			_, txDone := s.reload.inFlight()
 			return !s.removalPendingOf(addedName) && txDone == nil
 		}, 5*time.Second, time.Millisecond, "rolled-back candidate start did not settle")
 

@@ -96,9 +96,7 @@ func requireNoAdHocRegistration(t *testing.T, s *Server, name, path, familyName 
 	hooks := len(s.stopHooks.hooks)
 	s.stopHooks.mu.Unlock()
 	assert.Zero(t, hooks, "the ended session left its daemon stop hook")
-	s.driftMu.Lock()
-	driftCount := len(s.driftSubsystems)
-	s.driftMu.Unlock()
+	driftCount := s.drift.count()
 	assert.Zero(t, driftCount, "the ended session left its drift subsystems")
 	_, reserved := s.adHocOwners.Load(name)
 	assert.False(t, reserved, "the ended session kept its name")
@@ -141,9 +139,7 @@ func TestAdHocSessionsInTurnDeclareTheSameCommand(t *testing.T) {
 				name = session
 				owner = s.registry.LookupCommand(path)
 				shape, _ = command.ShapeForCommand(path)
-				s.driftMu.Lock()
-				driftRegistered = len(s.driftSubsystems)
-				s.driftMu.Unlock()
+				driftRegistered = s.drift.count()
 				return nil
 			})
 			require.NoError(t, runErr, "the session declaring %q was refused", turn.wire)
@@ -193,9 +189,7 @@ func TestAdHocFailedHandshakeLeavesNoRegistration(t *testing.T) {
 					p.OnConfigure(func([]sdk.ConfigSection) error {
 						name = p.InstanceName()
 						owner = s.registry.LookupCommand(path)
-						s.driftMu.Lock()
-						driftRegistered = len(s.driftSubsystems)
-						s.driftMu.Unlock()
+						driftRegistered = s.drift.count()
 						if stage.refuses {
 							return errAdHocAbort
 						}

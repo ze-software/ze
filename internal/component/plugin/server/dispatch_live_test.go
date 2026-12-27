@@ -35,10 +35,10 @@ func TestServerWatchdogProbes(t *testing.T) {
 		t.Fatal("hungHandlerWatchdogProbe reported stalled with 0 hung handlers")
 	}
 
-	if !s.txLock.tryAcquire() {
+	if !s.reload.tryAcquire() {
 		t.Fatal("txLock.tryAcquire failed")
 	}
-	t.Cleanup(s.txLock.release)
+	t.Cleanup(s.reload.release)
 
 	if stalled, _, _ := s.txLockWatchdogProbe(); stalled {
 		t.Fatal("txLockWatchdogProbe reported stalled immediately after acquire")

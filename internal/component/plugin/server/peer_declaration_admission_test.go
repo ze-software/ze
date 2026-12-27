@@ -86,7 +86,7 @@ func TestReplacementOutputWaitsForPeerDeclarations(t *testing.T) {
 			t.Cleanup(func() { registry.SetPeerDeclarationsChanged(nil) })
 			changed.Store(true)
 			if test.deferred {
-				require.True(t, s.txLock.tryAcquire())
+				require.True(t, s.reload.tryAcquire())
 			}
 			require.NoError(t, s.restartPlugin(pluginName))
 			if test.deferred {
@@ -101,7 +101,7 @@ func TestReplacementOutputWaitsForPeerDeclarations(t *testing.T) {
 					s.sendPostStartupToAll()
 					assertHeld()
 				}
-				s.txLock.release()
+				s.reload.release()
 			}
 			require.Equal(t, 1, rebuilds)
 			_, err = s.selectRoutes(t.Context(), pm.Get(pluginName), input)

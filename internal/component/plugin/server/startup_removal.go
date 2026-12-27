@@ -67,43 +67,23 @@ func (s *Server) bindConfigureConfig(procs []*process.Process, selected configur
 		}
 		selected.dissemination = scope
 	}
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	for _, proc := range procs {
-		if _, exists := s.configureConfigs[proc]; exists {
-			return fmt.Errorf("plugin %q already owns a Configure scope", proc.Name())
-		}
-	}
-	if s.configureConfigs == nil {
-		s.configureConfigs = make(map[*process.Process]configureConfig, len(procs))
-	}
-	for _, proc := range procs {
-		s.configureConfigs[proc] = selected
-	}
-	return nil
+	return s.removals.bindConfigureConfig(procs, selected)
 }
 
 // clearConfigureConfig MUST follow a successful bind for this exact process set,
 // after every Configure and failure-policy reader of that scope has finished.
 func (s *Server) clearConfigureConfig(procs []*process.Process) {
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	for _, proc := range procs {
-		delete(s.configureConfigs, proc)
-	}
+	s.removals.clearConfigureConfig(procs)
 }
 
 func (s *Server) pluginConfigureConfig(proc *process.Process) (configureConfig, bool) {
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	selected, scoped := s.configureConfigs[proc]
-	return selected, scoped
+	return s.removals.configureConfigFor(proc)
 }
 
 // ConfigurationFor returns only the map owned by this connection's active
 // Configure scope. It MUST NOT substitute another lifetime, current map or file.
 // Bridge getters are field reads; no transport/provider callback runs under
-// removalMu. External Configure sections remain ordinary active-only data.
+// removals.mu. External Configure sections remain ordinary active-only data.
 func (s *Server) ConfigurationFor(conn net.Conn) (map[string]any, error) {
 	bridger, ok := conn.(rpc.Bridger)
 	if !ok {
@@ -113,18 +93,7 @@ func (s *Server) ConfigurationFor(conn net.Conn) (map[string]any, error) {
 	if bridge == nil {
 		return nil, errors.New("configure authority has no connection bridge")
 	}
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	for proc, selected := range s.configureConfigs {
-		if proc.Bridge() != bridge {
-			continue
-		}
-		if selected.tree == nil {
-			return nil, errors.New("configure scope has no selected authority")
-		}
-		return selected.tree, nil
-	}
-	return nil, errors.New("connection owns no Configure authority scope")
+	return s.removals.configureConfigTreeForBridge(bridge)
 }
 
 // Failed replacement startup belongs to the recovery attempt. The shared
@@ -166,10 +135,7 @@ type removalConfigure struct {
 // currentRemovalScope returns the reload acceptance scope currently active
 // under the transaction lock, or nil outside a reload transaction.
 func (s *Server) currentRemovalScope() *reloadAcceptance {
-	s.txLock.mu.Lock()
-	scope := s.txLock.acceptance
-	s.txLock.mu.Unlock()
-	return scope
+	return s.reload.acceptanceScope()
 }
 
 // recordUnconfigureOnAccept schedules a configured plugin holding no live
@@ -180,17 +146,7 @@ func (s *Server) recordUnconfigureOnAccept(scope *reloadAcceptance, name string)
 		s.unconfigureProcessless(name)
 		return
 	}
-	s.removalMu.Lock()
-	if s.unconfigureOnAccept == nil {
-		s.unconfigureOnAccept = make(map[*reloadAcceptance]map[string]struct{})
-	}
-	names := s.unconfigureOnAccept[scope]
-	if names == nil {
-		names = make(map[string]struct{})
-		s.unconfigureOnAccept[scope] = names
-	}
-	names[name] = struct{}{}
-	s.removalMu.Unlock()
+	s.removals.addUnconfigureOnAccept(scope, name)
 }
 
 // unconfigureProcessless drops name from the process manager's configured set,
@@ -293,9 +249,7 @@ func (s *Server) releaseStoppedProcess(proc *process.Process) {
 }
 
 func (s *Server) pluginRemovalPending(proc *process.Process) bool {
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	return s.removals[proc] != nil
+	return s.removals.isPending(proc)
 }
 
 func (s *Server) notifyPluginRemoval(proc *process.Process, provisional bool) error {
@@ -307,40 +261,30 @@ func (s *Server) notifyPluginRemoval(proc *process.Process, provisional bool) er
 	if provisional {
 		scope = s.currentRemovalScope()
 	}
-	s.removalMu.Lock()
-	attempt := s.removals[proc]
-	if attempt != nil && (attempt.recovering || attempt.stopped) {
-		s.removalMu.Unlock()
+	attempt, started, awaitingRecovery, noConn := s.removals.beginRemoval(proc, scope, provisional)
+	if awaitingRecovery {
 		return fmt.Errorf("plugin %q removal is awaiting committed-configuration recovery", proc.Name())
 	}
-	if attempt == nil {
-		conn := proc.Conn()
-		if conn == nil {
-			s.removalMu.Unlock()
-			if !provisional {
-				s.stopRemovedProcess(proc)
-				if pm := s.procManager.Load(); pm != nil {
-					unconfigurePlugin(pm, proc.Name())
-				}
-				s.clearOpenPolicyOwed(proc.Name())
-				return nil
+	if noConn {
+		if !provisional {
+			s.stopRemovedProcess(proc)
+			if pm := s.procManager.Load(); pm != nil {
+				unconfigurePlugin(pm, proc.Name())
 			}
-			return fmt.Errorf("plugin %q removal has no live callback connection", proc.Name())
+			s.clearOpenPolicyOwed(proc.Name())
+			return nil
 		}
-		attempt = &pluginRemoval{conn: conn, done: make(chan struct{}), scope: scope, direct: !provisional}
-		if s.removals == nil {
-			s.removals = make(map[*process.Process]*pluginRemoval)
-		}
-		s.removals[proc] = attempt
+		return fmt.Errorf("plugin %q removal has no live callback connection", proc.Name())
+	}
+	if started {
 		// The callback already runs on the SDK's callback loop. This owned waiter
 		// retains its acknowledgement after a config caller's grace expires, and
 		// server cancellation ends it on daemon shutdown.
 		s.wg.Go(func() {
-			attempt.err = conn.SendBye(parent, "removed")
+			attempt.err = attempt.conn.SendBye(parent, "removed")
 			close(attempt.done)
 		})
 	}
-	s.removalMu.Unlock()
 
 	ctx, cancel := context.WithTimeout(parent, pluginRemovalGrace)
 	defer cancel()
@@ -352,9 +296,7 @@ func (s *Server) notifyPluginRemoval(proc *process.Process, provisional bool) er
 		}
 		s.finishPluginRemoval(proc, attempt)
 		if scope == nil {
-			s.removalMu.Lock()
-			delete(s.removals, proc)
-			s.removalMu.Unlock()
+			s.removals.deleteRemoval(proc)
 			if pm := s.procManager.Load(); pm != nil {
 				unconfigurePlugin(pm, proc.Name())
 			}
@@ -370,9 +312,7 @@ func (s *Server) notifyPluginRemoval(proc *process.Process, provisional bool) er
 func (s *Server) finishPluginRemoval(proc *process.Process, attempt *pluginRemoval) {
 	attempt.stop.Do(func() {
 		s.stopRemovedProcess(proc)
-		s.removalMu.Lock()
-		attempt.stopped = true
-		s.removalMu.Unlock()
+		s.removals.markStopped(attempt)
 	})
 }
 
@@ -396,26 +336,7 @@ func (s *Server) finishFailedPluginRemoval(proc *process.Process, attempt *plugi
 // unconfigure entries so already-down plugins stay configured, reported down,
 // and retain any owed OPEN-policy declarations.
 func (s *Server) finishRemovalScope(scope *reloadAcceptance, accepted bool) {
-	s.removalMu.Lock()
-	var finalized []string
-	var rejected map[*process.Process]*pluginRemoval
-	for proc, attempt := range s.removals {
-		if attempt.scope != scope {
-			continue
-		}
-		if accepted && attempt.stopped {
-			delete(s.removals, proc)
-			finalized = append(finalized, proc.Name())
-			continue
-		}
-		if rejected == nil {
-			rejected = make(map[*process.Process]*pluginRemoval)
-		}
-		rejected[proc] = attempt
-	}
-	pendingUnconfigure := s.unconfigureOnAccept[scope]
-	delete(s.unconfigureOnAccept, scope)
-	s.removalMu.Unlock()
+	finalized, pendingUnconfigure, rejected := s.removals.finishScope(scope, accepted)
 	if len(finalized) > 0 {
 		if pm := s.procManager.Load(); pm != nil {
 			for _, name := range finalized {
@@ -440,13 +361,9 @@ func (s *Server) finishRemovalScope(scope *reloadAcceptance, accepted bool) {
 }
 
 func (s *Server) recoverPluginRemoval(proc *process.Process, attempt *pluginRemoval) {
-	s.removalMu.Lock()
-	if attempt.recovering {
-		s.removalMu.Unlock()
+	if !s.removals.markRecovering(attempt) {
 		return
 	}
-	attempt.recovering = true
-	s.removalMu.Unlock()
 	s.wg.Go(func() {
 		ctx := s.Context()
 		select {
@@ -461,10 +378,10 @@ func (s *Server) recoverPluginRemoval(proc *process.Process, attempt *pluginRemo
 				return
 			}
 		}
-		if err := s.txLock.acquireFor(ctx, txHolder{work: txWorkRemovalRecovery, plugin: proc.Name()}); err != nil {
+		if err := s.reload.acquireFor(ctx, txHolder{work: txWorkRemovalRecovery, plugin: proc.Name()}); err != nil {
 			return
 		}
-		defer s.txLock.release()
+		defer s.reload.release()
 		if err := s.completeRemovalRecovery(ctx, proc, attempt); err != nil {
 			logRemovalUnrecovered(proc.Name(), err)
 		}
@@ -473,31 +390,14 @@ func (s *Server) recoverPluginRemoval(proc *process.Process, attempt *pluginRemo
 
 func (s *Server) completeRemovalRecovery(ctx context.Context, proc *process.Process, attempt *pluginRemoval) error {
 	err := s.restoreRemovedPlugin(ctx, proc, attempt)
-	s.removalMu.Lock()
-	attempt.recovering = false
-	attempt.recoveryErr = err
-	if err == nil {
-		delete(s.removals, proc)
-	}
-	s.removalMu.Unlock()
+	s.removals.finishRecovery(proc, attempt, err)
 	return err
 }
 
 // retryRemovalRecovery runs under transaction exclusion before another reload.
 // A failed restoration keeps its ownership until an explicit retry succeeds.
 func (s *Server) retryRemovalRecovery(ctx context.Context) error {
-	s.removalMu.Lock()
-	var pending map[*process.Process]*pluginRemoval
-	for proc, attempt := range s.removals {
-		if !attempt.recovering && attempt.recoveryErr != nil {
-			attempt.recovering = true
-			if pending == nil {
-				pending = make(map[*process.Process]*pluginRemoval)
-			}
-			pending[proc] = attempt
-		}
-	}
-	s.removalMu.Unlock()
+	pending := s.removals.claimRetryPending()
 	var result error
 	for proc, attempt := range pending {
 		result = errors.Join(result, s.completeRemovalRecovery(ctx, proc, attempt))
@@ -589,7 +489,7 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 	if s.reactor != nil {
 		tree = s.reactor.GetConfigTree()
 	}
-	for pending := s.txLock.pendingCompensation; pending != nil; {
+	for pending := s.reload.pendingCompensation(); pending != nil; {
 		pending.mu.Lock()
 		if pending.compensation != nil {
 			ctx = context.WithValue(ctx, reloadAcceptanceKey{}, pending)
@@ -687,10 +587,10 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 		if admission.Err() == nil {
 			return
 		}
-		if err := s.txLock.acquireFor(s.Context(), txHolder{work: txWorkRemovalRecovery, plugin: proc.Name()}); err != nil {
+		if err := s.reload.acquireFor(s.Context(), txHolder{work: txWorkRemovalRecovery, plugin: proc.Name()}); err != nil {
 			return
 		}
-		defer s.txLock.release()
+		defer s.reload.release()
 		if attempt.configure != call {
 			return
 		}

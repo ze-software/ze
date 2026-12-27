@@ -254,10 +254,10 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 	}
 	ctx = context.WithValue(ctx, reloadAcceptanceKey{}, a)
 	if acquire && !accepted {
-		if err := a.server.txLock.acquire(ctx); err != nil {
+		if err := a.server.reload.acquire(ctx); err != nil {
 			return err
 		}
-		defer a.server.txLock.release()
+		defer a.server.reload.release()
 	}
 	if !accepted {
 		if claimed {
@@ -311,7 +311,7 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 	a.mu.Lock()
 	a.settled = true
 	a.mu.Unlock()
-	a.server.appliedGen.Add(1)
+	a.server.reload.advanceAppliedGen()
 	return result
 }
 
@@ -410,10 +410,7 @@ func (a *reloadAcceptance) removedParticipant(participant reloadParticipant) boo
 	if retired {
 		return true
 	}
-	a.server.removalMu.Lock()
-	defer a.server.removalMu.Unlock()
-	attempt := a.server.removals[participant.proc]
-	return attempt != nil && attempt.scope == a && attempt.stopped
+	return a.server.removals.isRemovedForScope(participant.proc, a)
 }
 
 // rejectBeforeStop sends the rejection of the transactions of this scope to the plugins in names,
@@ -492,10 +489,10 @@ func (s *Server) AbortReload(ctx context.Context) error {
 	rollbackCtx, cancel := context.WithTimeout(pending.lifetime, reloadCompletionBudget)
 	defer cancel()
 	rollbackCtx = context.WithValue(rollbackCtx, reloadAcceptanceKey{}, pending)
-	if err := s.txLock.acquire(rollbackCtx); err != nil {
+	if err := s.reload.acquire(rollbackCtx); err != nil {
 		return err
 	}
-	defer s.txLock.release()
+	defer s.reload.release()
 	return s.compensateReload(rollbackCtx)
 }
 
@@ -506,7 +503,7 @@ func (s *Server) seedReloadTransactions(ctx context.Context) {
 	if pending == nil {
 		return
 	}
-	transactions := maps.Clone(s.txLock.configTransactions)
+	transactions := s.reload.configTransactionsClone()
 	pm := s.procManager.Load()
 	for name := range transactions {
 		if pm == nil || pm.Get(name) == nil {
@@ -1687,13 +1684,13 @@ func (s *Server) restartPluginAfterExitWithStatus(outgoing *process.Process, exi
 		return fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping)
 	}
 	ctx := s.Context()
-	if err := s.txLock.acquireFor(ctx, txHolder{work: txWorkExitRestart, plugin: name}); err != nil {
+	if err := s.reload.acquireFor(ctx, txHolder{work: txWorkExitRestart, plugin: name}); err != nil {
 		if s.stopUnderWay() && errors.Is(err, transaction.ErrShutdown) {
 			return fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping)
 		}
 		return err
 	}
-	defer s.txLock.release()
+	defer s.reload.release()
 
 	// refuse-by-default: guards applyFailurePolicy -- daemon teardown ends every plugin, so no failure-policy restart runs during stop
 	if s.stopping.Load() {

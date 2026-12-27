@@ -145,13 +145,13 @@ func TestFatalRemovalRefusalThenDisconnect(t *testing.T) {
 		t.Fatal("startup did not publish the fatal owner")
 	}
 
-	if !s.txLock.tryAcquire() {
+	if !s.reload.tryAcquire() {
 		t.Fatal("the transaction lock is held before the test took it")
 	}
 	refusal := s.notifyPluginRemoval(original, true)
 	closeErr := plug.Load().Close()
 	stillRunning := original.Running()
-	s.txLock.release()
+	s.reload.release()
 	if refusal == nil {
 		t.Fatal("Bye refusal was acknowledged as successful removal")
 	}

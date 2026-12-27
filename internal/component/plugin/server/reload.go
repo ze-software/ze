@@ -281,10 +281,10 @@ func (l *txLock) release() {
 	l.locked = false
 }
 
-// txLockHoldDuration reports how long Server.txLock has been continuously held
-// as of now, for the daemon liveness watchdog probe.
+// txLockHoldDuration reports how long the config transaction lock has been
+// continuously held as of now, for the daemon liveness watchdog probe.
 func (s *Server) txLockHoldDuration(now time.Time) time.Duration {
-	return s.txLock.holdDuration(now)
+	return s.reload.holdDuration(now)
 }
 
 // ConfigTransactionDone returns a channel that closes when the config
@@ -293,7 +293,7 @@ func (s *Server) txLockHoldDuration(now time.Time) time.Duration {
 // on it and then runs, so the end of the holder starts the queued reload.
 // Safe for concurrent use.
 func (s *Server) ConfigTransactionDone() <-chan struct{} {
-	_, done := s.txLock.inFlight()
+	_, done := s.reload.inFlight()
 	return done
 }
 
@@ -395,7 +395,7 @@ const txShutdownGrace = 3 * time.Second
 // rollback context watches, so the acknowledgement wait and the rollback RPCs
 // end and no CodeBroken plugin is restarted.
 func (s *Server) stopTransaction(grace time.Duration) {
-	cancel, done := s.txLock.closeAdmission()
+	cancel, done := s.reload.closeAdmission()
 	if done == nil {
 		return
 	}
@@ -421,11 +421,11 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		return transaction.ErrShutdown
 	}
 	// Prevent concurrent reloads via transaction lock.
-	if !s.txLock.tryAcquire() {
-		return s.txLock.admissionError()
+	if !s.reload.tryAcquire() {
+		return s.reload.admissionError()
 	}
 	if s.filterRestore.Load() != nil {
-		s.txLock.release()
+		s.reload.release()
 		return errors.New("a filter restore needs settlement before configuration can change")
 	}
 	// A direct server reload accepts at return. The hub supplies an outer
@@ -437,7 +437,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	// from a caller deadline, and a later ErrShutdown still reaches it.
 	ctx, cancelTx := transaction.WithShutdownScope(ctx)
 	acceptance, _ := ctx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
-	s.txLock.setCancel(cancelTx, acceptance)
+	s.reload.setCancel(cancelTx, acceptance)
 	if restore != nil {
 		restore.transactionActive.Store(true)
 		if acceptance != nil {
@@ -465,10 +465,10 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	var applied, startupPublished bool
 	defer func() {
 		var incomplete *transaction.IncompleteRollbackError
-		uncertain := s.txLock.pendingCompensation != nil || errors.As(result, &incomplete) || errors.Is(result, transaction.ErrShutdown)
+		uncertain := s.reload.pendingCompensation() != nil || errors.As(result, &incomplete) || errors.Is(result, transaction.ErrShutdown)
 		// A failed startup can already have published its candidate. An
 		// outer abort restores it after the inner attempt returns.
-		awaitRestoration := startupPublished && s.txLock.configOwner == acceptance && !uncertain
+		awaitRestoration := startupPublished && s.reload.configOwner() == acceptance && !uncertain
 		if result == nil || awaitRestoration {
 			for i := range prepared {
 				prepared[i].reconciled = applied
@@ -486,11 +486,11 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			cancel()
 		}
 		if result == nil {
-			s.txLock.configTransactions = reloadTransactionIDs(ctx)
+			s.reload.setConfigTransactions(reloadTransactionIDs(ctx))
 			s.claimReloadOwnership(acceptance)
 		}
 		cancelTx(nil)
-		s.txLock.release()
+		s.reload.release()
 		result = errors.Join(result, acceptReload(result == nil))
 	}()
 	if err := context.Cause(ctx); err != nil {
@@ -515,7 +515,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		}
 		inputOperations = append(inputOperations, operations...)
 	}
-	retryingRestore := s.txLock.pendingCompensation != nil
+	retryingRestore := s.reload.pendingCompensation() != nil
 	if err := s.retryReloadCompensation(); err != nil {
 		return err
 	}

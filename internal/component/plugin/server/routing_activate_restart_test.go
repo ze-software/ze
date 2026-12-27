@@ -123,13 +123,13 @@ func TestRestartedRoutingPluginActivatesAfterAdmission(t *testing.T) {
 					original.Registration().FilterInsertions = []rpc.FilterInsertion{thirdPartyInsertion}
 					registry.SetPeerDeclarationsChanged(func() error { return nil })
 					t.Cleanup(func() { registry.SetPeerDeclarationsChanged(nil) })
-					require.True(t, s.txLock.tryAcquire())
+					require.True(t, s.reload.tryAcquire())
 				}
 				require.NoError(t, s.restartPlugin(routingProbeName))
 				if deferred {
 					require.Error(t, pm.Get(routingProbeName).RequirePeerDeclarations())
 					require.Empty(t, events, "a held replacement cannot activate")
-					s.txLock.release()
+					s.reload.release()
 				}
 				requireRoutingEvent(t, events, "activate-2")
 				requireRoutingEvent(t, events, "post-2")
@@ -170,11 +170,11 @@ func TestRestartedRoutingPluginActivationRefusalRollsBack(t *testing.T) {
 				pm.Get(routingProbeName).Registration().FilterInsertions = []rpc.FilterInsertion{thirdPartyInsertion}
 				registry.SetPeerDeclarationsChanged(func() error { return nil })
 				t.Cleanup(func() { registry.SetPeerDeclarationsChanged(nil) })
-				require.True(t, s.txLock.tryAcquire())
+				require.True(t, s.reload.tryAcquire())
 			}
 			err := s.restartPlugin(routingProbeName)
 			if deferred {
-				s.txLock.release()
+				s.reload.release()
 				require.NoError(t, err, "the transaction's release owns the deferred activation")
 			} else {
 				require.ErrorContains(t, err, refusal)
@@ -369,7 +369,7 @@ func TestBootActivationJudgesAnEndedPluginByItsFate(t *testing.T) {
 					s, events, end := startEndingRoutingProbe(t, typed, tc.policy, tc.optional)
 					original := s.ProcessManager().Get(routingProbeName)
 					if !settled {
-						require.True(t, s.txLock.tryAcquire())
+						require.True(t, s.reload.tryAcquire())
 					}
 					end()
 					if settled {
@@ -383,7 +383,7 @@ func TestBootActivationJudgesAnEndedPluginByItsFate(t *testing.T) {
 					err := s.activateBootRoutingPlugins(t.Context())
 					if !settled {
 						require.Empty(t, events, "an ended plugin ran its activation")
-						s.txLock.release()
+						s.reload.release()
 						waitEndedProbeSettled(t, s, tc.policy, original)
 					}
 					if tc.refused {
@@ -413,12 +413,12 @@ func TestReloadActivationRefusesAnEndedPlugin(t *testing.T) {
 		t.Run(map[bool]string{false: "framed", true: "typed"}[typed], func(t *testing.T) {
 			s, events, end := startEndingRoutingProbe(t, typed, rpc.FailureRestart, false)
 			original := s.ProcessManager().Get(routingProbeName)
-			require.True(t, s.txLock.tryAcquire())
+			require.True(t, s.reload.tryAcquire())
 			end()
 			require.ErrorContains(t, s.activateRoutingNames(t.Context(), []string{routingProbeName}, nil, 0),
 				"routing activate "+routingProbeName)
 			require.Empty(t, events, "an ended plugin ran its activation")
-			s.txLock.release()
+			s.reload.release()
 			waitEndedProbeSettled(t, s, rpc.FailureRestart, original)
 		})
 	}

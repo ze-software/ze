@@ -271,9 +271,9 @@ func TestOpenPolicyClearedWhenValidatorRuns(t *testing.T) {
 	require.True(t, s.openPolicyOwed.owed(name), "openPolicyOwed must be set while validator is down")
 
 	// Restart generation 2 through the real restart path.
-	require.NoError(t, s.txLock.acquire(t.Context()))
+	require.NoError(t, s.reload.acquire(t.Context()))
 	replacement, err := s.restartPluginReplacement(name)
-	s.txLock.release()
+	s.reload.release()
 	require.NoError(t, err)
 	require.NotNil(t, replacement)
 	require.Equal(t, int64(2), starts.Load())
@@ -494,9 +494,9 @@ func TestReplacementReplacesKeptOpenPolicyDeclarations(t *testing.T) {
 	require.True(t, hasInjectedRoleCap(s.GetPluginCapabilitiesForSelectors(openPolicyPeerB), name, 0x03))
 
 	// Restart generation 2: Stage 3 must replace predecessor's declarations cleanly.
-	require.NoError(t, s.txLock.acquire(t.Context()))
+	require.NoError(t, s.reload.acquire(t.Context()))
 	replacement, err := s.restartPluginReplacement(name)
-	s.txLock.release()
+	s.reload.release()
 	require.NoError(t, err, "Stage 3 must replace kept declarations without self-conflict")
 	require.Equal(t, plugin.StageRunning, replacement.Stage())
 

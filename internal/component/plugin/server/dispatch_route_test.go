@@ -269,9 +269,7 @@ func TestUnrecordStopsWithdrawal(t *testing.T) {
 	keys := []routeKey{{table: networkinstance.DefaultTableID, fam: v4u(), prefix: mustPfx(t, "203.0.113.0/24"), source: redistevents.RegisterProtocol("test-unrecord"), instance: 0}}
 	s.recordInstalled("p", keys)
 	s.unrecordInstalled("p", keys)
-	s.routeMu.Lock()
-	_, tracked := s.installedByPlugin["p"]
-	s.routeMu.Unlock()
+	tracked := s.routes.hasPlugin("p")
 	if tracked {
 		t.Error("plugin still tracked after all its routes were unrecorded")
 	}
@@ -561,9 +559,7 @@ func TestWithdrawPluginRoutesLargeTableWithinGrace(t *testing.T) {
 			t.Fatalf("prefix %s still present in Loc-RIB after withdrawal", keys[idx].prefix)
 		}
 	}
-	s.routeMu.Lock()
-	_, tracked := s.installedByPlugin[largeTablePlugin]
-	s.routeMu.Unlock()
+	tracked := s.routes.hasPlugin(largeTablePlugin)
 	if tracked {
 		t.Fatal("plugin tracking entry remained after withdrawPluginRoutes")
 	}

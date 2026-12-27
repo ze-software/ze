@@ -150,14 +150,14 @@ func (g *reloadGeneration) snapshotHistory(limit int, opID string) []ReloadRecor
 // A reload refused with ErrReloadInProgress was never processed -- it is queued
 // and replayed -- so its caller must not mark it.
 func (s *Server) MarkReloadProcessed(applied bool) {
-	s.reloadGen.mark(applied)
+	s.reload.markReloadProcessed(applied)
 }
 
 // MarkReloadProcessedWithRecord records a processed reload with its full
 // transaction history entry, advances generation, and returns the assigned
 // generation. Safe for concurrent use; acquires only the leaf reloadGen.mu lock.
 func (s *Server) MarkReloadProcessedWithRecord(rec ReloadRecord) uint64 {
-	return s.reloadGen.markWithRecord(rec)
+	return s.reload.markReloadProcessedWithRecord(rec)
 }
 
 // ReloadStatusWithOp returns the number of reloads processed since daemon
@@ -169,12 +169,12 @@ func (s *Server) MarkReloadProcessedWithRecord(rec ReloadRecord) uint64 {
 // until it advances. At that point every reload step has run, so the resulting
 // state (or the deliberate absence of a change) is safe to assert.
 func (s *Server) ReloadStatusWithOp() (generation uint64, outcome string, at time.Time, opID string) {
-	return s.reloadGen.statusWithOp()
+	return s.reload.reloadStatusWithOp()
 }
 
 // ReloadHistory returns the newest-first bounded reload history (up to 32 entries),
 // optionally filtered by opID and capped by limit when > 0. Always returns a
-// non-nil slice and never acquires Server.txLock.
+// non-nil slice and never acquires Server.reload.txLock.
 func (s *Server) ReloadHistory(limit int, opID string) []ReloadRecord {
-	return s.reloadGen.snapshotHistory(limit, opID)
+	return s.reload.reloadHistory(limit, opID)
 }

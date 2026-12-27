@@ -1375,7 +1375,7 @@ func TestCompensateReloadRunsManagementUndoWhenRestoreReloadFailsEarly(t *testin
 		before: map[string]any{"system": map[string]any{"hostname": "old"}},
 		after:  map[string]any{"system": map[string]any{"hostname": "old"}},
 	}
-	s.txLock.configOwner = pending
+	s.reload.setConfigOwner(pending)
 
 	compErr := s.compensateReload(ctx)
 	require.Error(t, compErr)

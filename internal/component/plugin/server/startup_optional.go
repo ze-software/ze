@@ -470,24 +470,7 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 	if len(held) == 0 {
 		return
 	}
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	if s.heldDownOnReject == nil {
-		s.heldDownOnReject = make(map[*reloadAcceptance]map[string]*heldDownPlugin)
-	}
-	names := s.heldDownOnReject[scope]
-	if names == nil {
-		names = make(map[string]*heldDownPlugin, len(held))
-		s.heldDownOnReject[scope] = names
-	}
-	for name, entry := range held {
-		// The first record of a scope is the state the running config held.
-		if first, recorded := names[name]; recorded {
-			first.started = first.started || started
-			continue
-		}
-		names[name] = entry
-	}
+	s.removals.recordHeldDown(scope, held, started)
 }
 
 // restoreHeldDown ends scope's holdDownOnReject record. An accepted scope
@@ -503,12 +486,9 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 // reload started that still runs is stopped first: the stop of a refused
 // reload's starts (autoStopStartedPlugins) passes over an endpoint the config
 // holds, and the running state had it down. The caller MUST NOT hold
-// removalMu.
+// removals.mu.
 func (s *Server) restoreHeldDown(scope *reloadAcceptance, accepted bool) {
-	s.removalMu.Lock()
-	held := s.heldDownOnReject[scope]
-	delete(s.heldDownOnReject, scope)
-	s.removalMu.Unlock()
+	held := s.removals.takeHeldDown(scope)
 	if accepted {
 		return
 	}

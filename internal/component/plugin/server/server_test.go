@@ -123,7 +123,7 @@ func TestHandleProcessStartupRPC(t *testing.T) {
 	reactor := &mockReactor{}
 	server, _ := NewServer(&ServerConfig{}, reactor)
 	server.ctx, server.cancel = context.WithCancel(ctx)
-	server.coordinator = plugin.NewStartupCoordinator(1)
+	server.coordinator.set(plugin.NewStartupCoordinator(1))
 
 	// Plugin side: single MuxConn for bidirectional RPC.
 	pluginConn := rpc.NewConn(pluginEnd, pluginEnd)
@@ -223,7 +223,7 @@ func TestStartupRPC_DependencyValidation(t *testing.T) {
 		},
 	}, reactor)
 	server.ctx, server.cancel = context.WithCancel(ctx)
-	server.coordinator = plugin.NewStartupCoordinator(1)
+	server.coordinator.set(plugin.NewStartupCoordinator(1))
 
 	pluginMux := rpc.NewMuxConn(rpc.NewConn(pluginEnd, pluginEnd))
 	defer pluginMux.Close() //nolint:errcheck // test cleanup
@@ -280,7 +280,7 @@ func TestStartupRPC_DependencySatisfied(t *testing.T) {
 		},
 	}, reactor)
 	server.ctx, server.cancel = context.WithCancel(ctx)
-	server.coordinator = plugin.NewStartupCoordinator(1)
+	server.coordinator.set(plugin.NewStartupCoordinator(1))
 
 	pluginMux := rpc.NewMuxConn(rpc.NewConn(pluginEnd, pluginEnd))
 	defer pluginMux.Close() //nolint:errcheck // test cleanup

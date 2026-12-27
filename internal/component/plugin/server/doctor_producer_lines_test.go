@@ -45,7 +45,7 @@ func TestReadyParamsRefusedRecordsDrop(t *testing.T) {
 	s, err := NewServer(&ServerConfig{}, &mockReactor{})
 	require.NoError(t, err)
 	s.ctx, s.cancel = context.WithCancel(ctx)
-	s.coordinator = plugin.NewStartupCoordinator(1)
+	s.coordinator.set(plugin.NewStartupCoordinator(1))
 
 	pluginDone := make(chan struct{})
 	go func() {

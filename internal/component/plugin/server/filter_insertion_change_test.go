@@ -23,9 +23,9 @@ func insertionListener(t *testing.T, s *Server) (calls, unlocked *atomic.Int64) 
 	calls, unlocked = &atomic.Int64{}, &atomic.Int64{}
 	registry.SetPeerDeclarationsChanged(func() error {
 		calls.Add(1)
-		if s.txLock.tryAcquire() {
+		if s.reload.tryAcquire() {
 			unlocked.Add(1)
-			s.txLock.release()
+			s.reload.release()
 		}
 		return nil
 	})
@@ -51,18 +51,18 @@ func TestInsertionChangeIsSerializedWithTransactions(t *testing.T) {
 	s := startedServer()
 	calls, unlocked := insertionListener(t, s)
 
-	require.True(t, s.txLock.tryAcquire())
+	require.True(t, s.reload.tryAcquire())
 	require.NoError(t, s.announcePeerDeclarationsChanged(nil))
 	require.NoError(t, s.announcePeerDeclarationsChanged(nil))
 	assert.Equal(t, int64(0), calls.Load(), "a change met inside a transaction waits for its end")
-	s.txLock.release()
+	s.reload.release()
 	assert.Equal(t, int64(1), calls.Load(), "the holder's release announces the deferred change once")
 
 	require.NoError(t, s.announcePeerDeclarationsChanged(nil))
 	assert.Equal(t, int64(2), calls.Load(), "with no transaction the change is announced at once")
 	assert.Equal(t, int64(0), unlocked.Load(), "every rebuild runs holding the transaction lock")
-	assert.True(t, s.txLock.tryAcquire(), "the announce leaves the lock free")
-	s.txLock.release()
+	assert.True(t, s.reload.tryAcquire(), "the announce leaves the lock free")
+	s.reload.release()
 
 	early := sessionReadyTestServer()
 	early.startupDone = make(chan struct{})
@@ -152,10 +152,10 @@ func TestReloadStoppingAnInsertingPluginRebuildsThePeers(t *testing.T) {
 	require.NoError(t, s.stopCollectedProcesses(s.collectProcessesForRemovedConfigPaths([]string{"insertionstopb"}, nil)))
 	assert.Equal(t, int64(0), calls.Load(), "a plugin that declared nothing changes no filter list")
 
-	require.True(t, s.txLock.tryAcquire(), "the stop runs inside a reload")
+	require.True(t, s.reload.tryAcquire(), "the stop runs inside a reload")
 	require.NoError(t, s.stopCollectedProcesses(s.collectProcessesForRemovedConfigPaths([]string{"insertionstopa"}, nil)))
 	assert.Equal(t, int64(0), calls.Load(), "the rebuild waits for the reload's running tree")
-	s.txLock.release()
+	s.reload.release()
 	assert.Equal(t, int64(1), calls.Load(), "the stopped plugin's members leave the peers")
 	assert.Equal(t, int64(0), unlocked.Load())
 	s.wg.Wait()

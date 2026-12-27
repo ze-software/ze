@@ -150,9 +150,7 @@ func TestInspectPluginInternalDirectBridgeSuccessAndFailure(t *testing.T) {
 		require.NotNil(t, res.Output.RuntimeStats)
 		assert.Equal(t, uint64(4096), res.Output.RuntimeStats.Alloc)
 
-		s.inspectMu.Lock()
-		assert.Empty(t, s.inspectInFlight)
-		s.inspectMu.Unlock()
+		assert.Zero(t, s.inspect.count())
 	})
 
 	t.Run("internal-error-returns-opererr-not-fallback", func(t *testing.T) {
@@ -392,9 +390,7 @@ func TestInspectPluginConcurrencyCap(t *testing.T) {
 	}
 
 	// Map entry MUST be deleted once in-flight count returns to 0.
-	s.inspectMu.Lock()
-	assert.Empty(t, s.inspectInFlight)
-	s.inspectMu.Unlock()
+	assert.Zero(t, s.inspect.count())
 
 	// Subsequent inspection succeeds cleanly.
 	afterRes, afterErr := s.InspectPlugin(t.Context(), "busy-plugin", rpc.RuntimeInspectInput{
