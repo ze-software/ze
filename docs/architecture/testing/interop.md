@@ -1267,6 +1267,46 @@ zero IPv4 UDP checksum).
 <!-- source: internal/le/test/deployment/vppiface.go -- readyImage -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppSPDSelector -->
 
+### End-to-end VPP IPsec tunnel proof (`ipsec-vpp-tunnel`)
+
+`runIPsecVPPTunnel` (`internal/le/test/deployment/vppevidenceipsec_tunnel.go`,
+`VPPScenarioIPsecVPPTunnel = "ipsec-vpp-tunnel"`) is an opt-in scenario in
+`VPP.optInScenarioRuns()`. Select it with `./le test deployment vpp scenario
+ipsec-vpp-tunnel`. Keeping it opt-in leaves the 16 default `VPP.scenarioRuns()`
+pure-VPP on `KernelCapabilitiesNone()`, so stock Linux runs them with no host
+kernel probe. When `ipsec-vpp-tunnel` is selected,
+`evidenceKernelCapabilities(steps)` checks
+`interoplab.KernelCapabilitiesRequired("ipsec", "ipsec-esp-*",
+"ipsec-transform-*")` at pre-flight. `needsNetns(steps)` adds `CAP_SYS_ADMIN`
+(never `--privileged`) to the single patched VPP v26.06 container
+(`ze-vpp-deployment`, patches `0106`, `0109`, and `0110`).
+
+The scenario runs two unmodified `ze` daemons in that one container with zero
+`ze.test.ike.*` overrides:
+
+- **Ze #1 (VPP gateway initiator, root netns):** runs `interface backend vpp`
+  and `vpn ipsec backend vpp` with `interface tap52`. It connects to GoVPP at
+  `/run/vpp/api.sock` and `/run/vpp/stats.sock`. LCP mirror `ipsec-rtr0`
+  (`192.0.2.1/24`) backs WAN `tap52`, LAN `tap51` (`10.151.1.1/24`) faces netns
+  `ipsec-lan` (`10.151.1.2/24`), and ephemeral SSH serves CLI readback.
+- **Ze #2 (Linux kernel XFRM responder, netns `ipsec-peer`):** runs `interface
+  backend kernel` and `vpn ipsec backend kernel` on `ipsec-wan0` (`192.0.2.2/24`)
+  and dummy `ipsec-dst0` (`10.151.2.2/24`). It requires Ze's `XFRMA_ZE_CAPS`
+  runtime kernel.
+
+| Check | What it proves |
+|-------|----------------|
+| `ikev2-vpp-sa-install` | Real IKEv2 PSK + COOKIE negotiation establishes `branch-1` with non-zero SPIs. `show ipsec sa` resolves both SPIs via `findVPPSAIndexBySPI`. `show ipsec all` holds `tap52` SPD PROTECT, IKE UDP 500/4500 BYPASS, and outbound ESP `tunnel-encap-bypass` policies. |
+| `zero-kernel-xfrm` | Ze #1's default netns holds zero Linux XFRM states and zero Linux XFRM SPD policies. `defaultNetnsXFRMFault` permits only wildcard per-socket `socket in`/`socket out` entries from `BypassIKESocket`. |
+| `vpp-esp-traffic` | `ping -c 5` from `10.151.1.2` to `10.151.2.2` gets 5/5 replies. VPP outbound SA (`readVPPOutboundSACounters`), VPP inbound SA (`readVPPSACounters`), and both `ipsec-peer` XFRM states match both SPIs with `packets >= 5` and `bytes > 0`. |
+| `cli-dataplane-readback` | `show vpn ipsec \| json` reports `counters-known: true` with `packets-in/out >= 5`. `dataplane sa` reports both VPP SAs with `if-id: 0`, null hard limits, `packets >= 5`, and `bytes > 0`. `dataplane policy` reports `spd: "tap52"`, `if-index`, `child-sa`, `ike-bypass`, and outbound `tunnel-encap-bypass`. `dataplane drift` is empty. |
+| `teardown-clean` | Stopping Ze #1 removes every VPP SA and every SPD binding and entry on `tap52` (`vppIPsecCleanFault`). |
+
+<!-- source: internal/le/test/deployment/vppevidenceipsec_tunnel.go -- runIPsecVPPTunnel, vppIPsecTunnelGWConfig, vppIPsecTunnelPeerConfig, defaultNetnsXFRMFault, vppIPsecCleanFault -->
+<!-- source: internal/le/test/deployment/vppevidence.go -- optInScenarioRuns, needsNetns, evidenceKernelCapabilities -->
+<!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioIPsecVPPTunnel -->
+<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- findVPPSAIndexBySPI, parseVPPSACounters, parseVPPOutboundSACounters -->
+
 ## Live Interop Tests (`test/interop/`)
 
 Each scenario runs Ze and one or more peer daemons in Docker containers on a shared

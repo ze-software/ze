@@ -28,6 +28,8 @@ VPP.
 | In VPP v26.06 policy-mode SPD (`ipsec4_input_node` / `ipsec6_input_node` with Ze patch `0109`), both bare ESP (`proto 50`, `esp0 = ip0 + l3_len`) and UDP-4500 ESP (`proto 17`, `dst_port == 4500`, non-zero SPI, `esp0 = udp0 + 8`) enter `ipsec_esp_packet_process`, match `IPSEC_SPD_POLICY_IP4_INBOUND_PROTECT` (or IPv6) by `(spi, da, sa)` without checking `IPSEC_SA_FLAG_UDP_ENCAP` or `is_udp`, and call `vlib_buffer_advance(b[0], (u8 *) esp0 - (u8 *) ip0)` before `esp4-decrypt`/`esp6-decrypt`; in `esp_decrypt_post_crypto`, tunnel mode (`!irt->is_transport`) never reads `irt->udp_sz` (whereas transport mode reads fixed `irt->udp_sz`); `ipsec_sa_add_and_lock` registers UDP port 4500 in `udp-local` (after `ip4-lookup`) when `IPSEC_SA_FLAG_UDP_ENCAP` is set on an inbound SA; and `format_ipsec_sa` prints `tx/rx:[packets:%Ld bytes:%Ld]`, `inbound seq %lu`, and `SA replayed packet:[packets:%Ld]` (`foreach_ipsec_sa_err`) for `show ipsec sa <index>`. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_input.c ipsec4_input_node ipsec6_input_node ipsec_esp_packet_process, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/esp_decrypt.c esp_decrypt_post_crypto, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_sa.c ipsec_sa_add_and_lock, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec.c ipsec_register_udp_port, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_format.c format_ipsec_sa, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_sa.h foreach_ipsec_sa_err, third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch, internal/le/test/deployment/vppevidencecleartext.go runCleartextProbe parseVPPSACounters | verified: read from source at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` and patch `0109`, and measured live on patched `ze-vpp-deployment` (`e1b8e94eef`, `./le test deployment vpp scenario ipsec`, `TestVPPRealCleartextProbe`): VPP v26.06 renders `foreach_ipsec_sa_err` descriptions with literal double quotes via `#desc` (e.g. `"SA replayed packet":[packets:0]`); SA #1 (`UDPEncap: false`, SPI `0x45450001`) decrypted bare ESP seq=1, UDP-4500 non-zero-checksum seq=2, and UDP-4500 zero-checksum seq=3 (`packets` 0->1->2->3, `inbound seq` 0->1->2->3) and dropped cross-form UDP-4500 seq=1 replay (`replayed` 0->1); SA #2 (`UDPEncap: true`, SPI `0x45450002`) decrypted UDP-4500 seq=1 and bare ESP seq=2 (`packets` 0->1->2, `inbound seq` 0->1->2) while `probe-ike-udp4500-keepalive` and `probe-ike-udp4500-nonesp` bypassed `ipsec4-input-feature` intact | 2026-12-27 |
 | In VPP v26.06, `ipsec_sa_v5_dump` (`send_ipsec_sa_v5_details`) walks every SA and emits `entry` (`ipsec_sad_entry_v4`, including `anti_replay_window_size` from `irt->anti_replay_window_size`, whereas `replay_window` on v3/v4/v5 is the 64-bit sliding bitmap `ipsec_sa_anti_replay_get_64b_window(irt)`), encodes `entry.tunnel` only when `IS_TUNNEL` is set, and emits `stat_index` indexing the combined counter vector `/net/ipsec/sa` (`vlib_combined_counter_main_t ipsec_sa_counters`, zeroed per SA on creation); `ipsec_spds_dump` walks every SPD's `spd_id`, and `ipsec_spd_dump` emits every entry of a given `spd_id` across all `ipsec_spd_policy_type_t` buckets when `sa_id == ~0` (`0xffffffff`). | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_api.c vl_api_ipsec_sa_v5_dump_t_handler send_ipsec_sa_v5_details vl_api_ipsec_spds_dump_t_handler vl_api_ipsec_spd_dump_t_handler send_ipsec_spd_details, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_sa.h ipsec_sa_anti_replay_get_64b_window, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_sa.c ipsec_sa_counters, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec.api ipsec_sa_v5_details, internal/component/ike/dataplane/vpp_real_readback_integration_test.go TestVPPRealReadbackProbe, c510cdaa10 | verified: read from source at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`, checked generated GoVPP types in `vendor/go.fd.io/govpp/binapi/ipsec/ipsec.ba.go`, and verified live on patched VPP v26.06 (`./le test deployment vpp scenario ipsec`, `probe-readback`: `readback-ok sas=5 policies=21 sa1-packets=3 sa1-bytes=216 sa2-packets=2 sa2-bytes=144` at commit `c510cdaa10`) | 2026-12-27 |
 | In VPP v26.06, `ipsec_add_del_policy` enforces `ipsec_sa_find_and_lock(policy->sa_id)` on a `PROTECT` add (returning `VNET_API_ERROR_SYSCALL_ERROR_1`, -11, when the referenced SA is absent) and returns `VNET_API_ERROR_UNIMPLEMENTED` (-9) on an `IPSEC_API_SPD_ACTION_RESOLVE` add. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_spd_policy.c ipsec_add_del_policy, internal/component/ike/dataplane/vpp_real_readback_integration_test.go TestVPPRealReadbackProbe, c510cdaa10 | verified: observed live on patched VPP v26.06 during `./le test deployment vpp scenario ipsec` runs (`vpp-readback-1..3`) and checked against `src/vnet/ipsec/ipsec_spd_policy.c` | 2026-12-27 |
+| In VPP v26.06 policy-mode SPD (`esp_encrypt.c`, `ipsec_output.c`), `esp4-encrypt` and `esp6-encrypt` encapsulate outbound tunnel packets and forward via `ort->dpo` onto the WAN interface. Those packets re-enter `ipsec4-output-feature` or `ipsec6-output-feature` with no skip flag. Without an outbound `(local/32 -> remote/32, proto=ESP/AH)` BYPASS entry, VPP drops every encrypted tunnel packet with `IPSec policy (no match)`. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/esp_encrypt.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_output.c ipsec_output_inline, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b test/test_ipsec_esp.py, internal/component/ike/dataplane/vpp_policy.go ensureTunnelEncapBypass, e841bde7c9 | verified: read at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b` and measured live on `ze-vpp-deployment` (`./le test deployment vpp scenario ipsec-vpp-tunnel`). Five outer ESP packets dropped with `IPSec policy (no match)` before `e841bde7c9`. All five bypassed out `tap52` with outbound-only `tunnel-encap-bypass`. | 2026-12-27 |
+| In upstream VPP v26.06, `tunnel_encap_fixup_4o4_w_chksum` (`src/vnet/tunnel/tunnel_dp.h`) passes `outer->tos` instead of `outer->flags_and_fragment_offset` to `ip_csum_update` when copying DF. That leaves the outer IPv4 header checksum invalid on inner DF=1 packets under `df-bit copy`. Linux `ip_rcv_core` drops every encrypted packet under `/proc/net/snmp` `Ip: InHdrErrors`. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/tunnel/tunnel_dp.h tunnel_encap_fixup_4o4_w_chksum, third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch, internal/le/test/deployment/vppevidenceipsec_tunnel.go runIPsecVPPTunnel, 82e662d8e2 | verified: measured live on `ze-vpp-deployment` (`./le test deployment vpp scenario ipsec-vpp-tunnel`). Before patch `0110`, ping got 0/5 replies and peer `Ip: InHdrErrors` reached 5. After patch `0110` at `82e662d8e2`, 5/5 encrypted ICMP echoes passed (VPP out 5pkts/520B, in 5pkts/600B, Linux XFRM 5pkts/420B each way, 0 failures). | 2026-12-27 |
 
 ## Redistribution source identity
 
@@ -1600,8 +1602,12 @@ operator policy parsing. It also asserts `BUG` for an unnamed internal action
 rather than choosing a VPP disposition.
 
 On VPP, Ze binds its one SPD to the WAN interface named by `vpn ipsec interface`
-(`SetPolicyInterface`, `vppPolicyInterface`), installing explicit IKE UDP 500
-and 4500 BYPASS entries before binding the interface (`ensureIKEBypass`). Every
+(`SetPolicyInterface`, `vppPolicyInterface`). It installs explicit IKE UDP 500
+and 4500 BYPASS entries before it binds the interface (`ensureIKEBypass`). Each
+outbound tunnel `PROTECT` entry also installs one refcounted, outbound-only
+`(local/32 -> remote/32, proto=ESP/AH)` BYPASS entry (`ensureTunnelEncapBypass`,
+`PolicyRoleTunnelEncapBypass`). Outer packets from `esp4/6-encrypt` then pass
+`ipsec4/6-output-feature`, while inbound AC-10 filtering stays strict. Every
 Child SA policy and every operator `vpn ipsec policy` entry carries
 `SPParams.IfIndex` 0 and lands in that bound WAN SPD, while non-zero kernel
 indexes (OSPF RFC 4552, `xfrmInterfaceExemptions`) stay refused with
@@ -1612,13 +1618,16 @@ as a missing-OS stub: constrained non-TCP/UDP/SCTP selectors
 (`ErrPolicyInterfaceUnresolvable`, `ErrPolicyInterfaceSPDConflict`), VPP API
 errors, and `ErrNotSupported` all fail reload (`reconcileSPDPolicies`) and
 follow the install-log-doctor start-up rule (`installSPDPoliciesAtStart`).
-Inbound BYPASS/DISCARD protocol and port matching on VPP (including RFC 3948
-UDP 4500 classification, priority ordering with DISCARD winning ties, and
-exclusion from `ipsec4_in_spd_hash_tbl`) is enforced by VPP patch `0109`
+VPP patch `0109`
 (`third_party/vpp-patches-v26.06/0109-ipsec-inbound-bypass-discard-l4-match.patch`,
-`third_party/vpp-patches-v26.06/README.md`), proven live by
-`TestVPPRealCleartextProbe` (`docs/architecture/testing/interop.md`).
-<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface, SetPolicyInterface, ensureIKEBypass -->
+`third_party/vpp-patches-v26.06/README.md`) enforces inbound BYPASS and DISCARD
+L4 matching, RFC 3948 UDP 4500 classification, priority ties, and hash-table
+exclusion. `TestVPPRealCleartextProbe` proves patch `0109` live. VPP patch
+`0110` (`third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch`)
+fixes outer IPv4 checksum updates under `ENCAP_COPY_DF` (RFC 4301 Section 8.1
+`df-bit copy`). The `ipsec-vpp-tunnel` scenario proves it end to end
+(`docs/architecture/testing/interop.md`).
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface, SetPolicyInterface, ensureIKEBypass, ensureTunnelEncapBypass -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies, installSPDPoliciesAtStart, spdPlatformUnavailable -->
 <!-- source: internal/component/ike/engine/child.go -- isXFRMUnsupported -->
 
@@ -3362,7 +3371,17 @@ ESP-in-UDP, and excludes BYPASS and DISCARD from `ipsec4_in_spd_hash_tbl`, so
 SA-less ESP and AH cannot match these IKE BYPASS entries and are discarded
 inside `ipsec4/6-input-feature`.
 
-<!-- source: internal/component/ike/dataplane/vpp_policy.go -- ensureIKEBypass, releaseIKEBypass, vppIKEBypassEntries, vppIKEBypassPriority, vppIKEEndpoint -->
+On the outbound side, `esp4/6-encrypt` forwards each outer tunnel packet via
+`ort->dpo` onto the bound WAN interface. Those packets re-enter
+`ipsec4/6-output-feature` with no skip flag. Each outbound tunnel `PROTECT`
+entry therefore refcounts one outbound-only BYPASS entry (`local/32 -> remote/32`,
+protocol `ESP` or `AH`, priority `vppIKEBypassPriority`,
+`PolicyRoleTunnelEncapBypass`). `ensureTunnelEncapBypass` installs it and
+`releaseTunnelEncapBypass` removes it. Ze never installs an inbound equivalent,
+so inbound SA-less ESP and AH remain governed by active inbound SAs and
+operator SPD rules.
+
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- ensureIKEBypass, releaseIKEBypass, vppIKEBypassEntries, vppIKEBypassPriority, vppIKEEndpoint, ensureTunnelEncapBypass, releaseTunnelEncapBypass -->
 <!-- source: internal/component/ike/dataplane/ike_socket_bypass_linux.go -- BypassIKESocket, ikeSocketPolicy -->
 <!-- source: internal/component/ike/ipsec/validate.go -- spdRankMin, spdRankMax, ValidatePolicyOrder -->
 <!-- source: internal/component/ike/transport/udp.go -- newTransport, exemptFromIPsec, BypassError -->

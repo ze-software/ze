@@ -194,15 +194,14 @@ Docker container, mirrors the CI dependency setup, and runs
 Docker because the local runner needs a Linux system service; Docker-specific
 targets say so in the target name.
 
-Real VPP daemon evidence is separate from the stub-backed VPP functional suite:
-`./le test deployment vpp` starts VPP in a Docker container that holds
-`NET_ADMIN`, `/dev/net/tun` and `/dev/vhost-net` (adding `SYS_ADMIN` only when
-netns-backed scenarios such as `firewall-nat44`, `firewall-links-wait`, or
-`firewall-limit-rate` are selected), never `--privileged`, and proves
-`fib-vpp` add and withdraw against VPP's real FIB, traffic policers, the IKE
-IPsec dataplane backend, NAT44-ED (`firewall-nat44`), firewall link-hold
-enforcement (`firewall-links-wait`), and firewall `limit-rate` behavior
-(`firewall-limit-rate`).
+Real VPP daemon evidence is separate from the stub-backed VPP functional suite.
+`./le test deployment vpp` starts VPP in a Docker container with `NET_ADMIN`,
+`/dev/net/tun`, and `/dev/vhost-net`, never `--privileged`. It adds `SYS_ADMIN`
+only for netns-backed scenarios (`firewall-nat44`, `firewall-links-wait`,
+`firewall-limit-rate`, and `ipsec-vpp-tunnel`). The suite proves `fib-vpp` FIB
+updates, traffic policers, the IKE VPP backend, NAT44-ED (`firewall-nat44`),
+firewall link-hold (`firewall-links-wait`), `limit-rate`
+(`firewall-limit-rate`), and end-to-end VPP IPsec tunnels (`ipsec-vpp-tunnel`).
 
 - `firewall-links-wait` drives a continuous 1 ms denied+permitted UDP sender
   across VPP veth/AF_PACKET links to prove zero denied packets across boot
@@ -220,6 +219,17 @@ enforcement (`firewall-links-wait`), and firewall `limit-rate` behavior
   until Ze's PPPoE patches are ported onto VPP v26.06) exercises 1 and 100
   concurrent PPPoE subscribers sending from PPP-up and records the maximum
   PPP-up to first-permitted latency.
+- `ipsec-vpp-tunnel` (opt-in, omitted from default `all` so the 16 default
+  scenarios stay pure-VPP on stock Linux). Select it with `./le test deployment
+  vpp scenario ipsec-vpp-tunnel`. It probes Linux IPsec kernel capabilities
+  (`ipsec`, `ipsec-esp-*`, `ipsec-transform-*`) at pre-flight and needs Ze's
+  `XFRMA_ZE_CAPS` runtime kernel. It runs two unmodified `ze` daemons in the
+  single VPP v26.06 container: Ze #1 (`vpn ipsec backend vpp`, `interface tap52`)
+  in root netns and Ze #2 (`vpn ipsec backend kernel`) in `ipsec-peer`. It proves
+  real IKEv2 negotiation, VPP-only SA install with zero default-netns XFRM
+  state, 5/5 encrypted ICMP echoes across VPP and Linux XFRM, live `show vpn
+  ipsec` and `show vpn ipsec dataplane sa/policy/drift` readback, and clean
+  teardown on stop.
 - `firewall-limit-rate` verifies real-VPP `limit-rate` packet traces (ACL
   before policer, NAT after ACL, and records the observed NAT vs policer order
   and `ip4-unicast` feature arc), proves denied floods consume no permitted
@@ -230,7 +240,9 @@ enforcement (`firewall-links-wait`), and firewall `limit-rate` behavior
 <!-- source: internal/le/test/deployment/vppevidencefirewallwait.go -- VPP.runFirewallLinksWait, vppFWWaitConfig, hasFlowSpecPassBetweenCommitParts -->
 <!-- source: internal/le/test/deployment/vppevidencefirewallwait_advanced.go -- VPP.checkFWWaitTunnels, VPP.checkFWWaitExternalVPP, VPP.checkFWWaitBGPDualStack, VPP.checkFWWaitOSPFRefusal, VPP.checkFWWaitPPPoE -->
 <!-- source: internal/le/test/deployment/vppevidencelimitrate.go -- VPP.runFirewallLimitRate, parseVPPTraceNodes, traceOrderFault, withinRateTolerance -->
+<!-- source: internal/le/test/deployment/vppevidenceipsec_tunnel.go -- VPP.runIPsecVPPTunnel, vppIPsecTunnelGWConfig, vppIPsecTunnelPeerConfig -->
 <!-- test: internal/le/test/deployment/vppevidencefirewallwait_test.go TestVPPFirewallWaitConfigsAndProbes, TestHasFlowSpecPassBetweenCommitParts, TestVPPTraceAndRateParsers, TestFWWaitCLIParsersAndPPPoELatency -->
+<!-- test: internal/le/test/deployment/vppevidenceipsec_tunnel_test.go TestVPPIPsecTunnelScenarioWiringAndCapabilities, TestVPPIPsecTunnelConfigs, TestParseIPsecTunnelShowJSON, TestParseIPsecTunnelDataplaneJSON, TestParseIPsecTunnelVPPAndXFRMOutputs -->
 
 External L2TP peer evidence is separate from the in-tree L2TP fixture suite:
 `./le test deployment l2tp` starts Ze and a real `xl2tpd` LAC in a
