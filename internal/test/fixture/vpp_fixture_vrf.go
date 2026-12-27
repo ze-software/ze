@@ -667,6 +667,11 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 	if _, err := assertRebindStep(nextOff, 1001, "default->red-pre-restart"); err != nil {
 		return err
 	}
+	if _, err := vppWaitEntryAfter(ctx, log, nextOff, 20, 120, "ip_table_add_del del 1002", func(e plugin16VPPEntry) bool {
+		return vppIsTableAddDel(e, 1002, false, false)
+	}); err != nil {
+		return err
+	}
 	stopFixtureProcess(ze, 3*time.Second)
 
 	beforeRestart, err := plugin16ReadVPPLog(log)
@@ -711,11 +716,6 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 	}
 	if _, err := vppWaitEntryAfter(ctx, log, teardownOff, 20, 120, "ip_table_add_del del 1001", func(e plugin16VPPEntry) bool {
 		return vppIsTableAddDel(e, 1001, false, false)
-	}); err != nil {
-		return err
-	}
-	if _, err := vppWaitEntryAfter(ctx, log, restartOff, 20, 120, "ip_table_add_del del 1002", func(e plugin16VPPEntry) bool {
-		return vppIsTableAddDel(e, 1002, false, false)
 	}); err != nil {
 		return err
 	}
