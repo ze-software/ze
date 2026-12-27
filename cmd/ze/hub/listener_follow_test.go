@@ -232,7 +232,7 @@ func TestNameRefusedEntryMapsAllPhase4Services(t *testing.T) {
 				entry.Set("ip", "192.0.2.10")
 				entry.Set("port", "3443")
 				entry.Set("network-instance", "mgmt")
-				tree.GetContainer("environment").GetContainer("web").AddListEntry("server", "oob", entry)
+				tree.GetOrCreateContainer("environment").GetOrCreateContainer("web").AddListEntry("server", "oob", entry)
 				return tree
 			},
 			address:  "192.0.2.10:3443",
@@ -247,7 +247,7 @@ func TestNameRefusedEntryMapsAllPhase4Services(t *testing.T) {
 				entry.Set("ip", "192.0.2.10")
 				entry.Set("port", "50051")
 				entry.Set("network-instance", "mgmt")
-				tree.GetContainer("environment").GetContainer("api-server").GetContainer("grpc").AddListEntry("server", "oob", entry)
+				tree.GetOrCreateContainer("environment").GetOrCreateContainer("api-server").GetOrCreateContainer("grpc").AddListEntry("server", "oob", entry)
 				return tree
 			},
 			address:  "192.0.2.10:50051",
@@ -262,7 +262,7 @@ func TestNameRefusedEntryMapsAllPhase4Services(t *testing.T) {
 				entry.Set("ip", "192.0.2.10")
 				entry.Set("port", "8080")
 				entry.Set("network-instance", "mgmt")
-				tree.GetContainer("environment").GetContainer("mcp").AddListEntry("server", "oob", entry)
+				tree.GetOrCreateContainer("environment").GetOrCreateContainer("mcp").AddListEntry("server", "oob", entry)
 				return tree
 			},
 			address:  "192.0.2.10:8080",
@@ -277,7 +277,7 @@ func TestNameRefusedEntryMapsAllPhase4Services(t *testing.T) {
 				entry.Set("ip", "192.0.2.10")
 				entry.Set("port", "8443")
 				entry.Set("network-instance", "mgmt")
-				tree.GetContainer("environment").GetContainer("looking-glass").AddListEntry("server", "oob", entry)
+				tree.GetOrCreateContainer("environment").GetOrCreateContainer("looking-glass").AddListEntry("server", "oob", entry)
 				return tree
 			},
 			address:  "192.0.2.10:8443",
@@ -292,7 +292,7 @@ func TestNameRefusedEntryMapsAllPhase4Services(t *testing.T) {
 				entry.Set("ip", "192.0.2.10")
 				entry.Set("port", "9339")
 				entry.Set("network-instance", "mgmt")
-				tree.GetContainer("environment").GetContainer("gnmi").AddListEntry("server", "oob", entry)
+				tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi").AddListEntry("server", "oob", entry)
 				return tree
 			},
 			address:  "192.0.2.10:9339",
@@ -307,7 +307,7 @@ func TestNameRefusedEntryMapsAllPhase4Services(t *testing.T) {
 				entry.Set("ip", "192.0.2.10")
 				entry.Set("port", "9090")
 				entry.Set("network-instance", "mgmt")
-				tree.GetContainer("telemetry").GetContainer("prometheus").AddListEntry("server", "oob", entry)
+				tree.GetOrCreateContainer("telemetry").GetOrCreateContainer("prometheus").AddListEntry("server", "oob", entry)
 				return tree
 			},
 			address:  "192.0.2.10:9090",
