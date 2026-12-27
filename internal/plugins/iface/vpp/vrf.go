@@ -189,10 +189,17 @@ func (b *vppBackendImpl) ListInterfaceTableBindings() ([]iface.InterfaceTableBin
 	if err != nil {
 		return nil, err
 	}
+	pipeParents, _, err := b.pipeMapsForDetails(details)
+	if err != nil {
+		return nil, fmt.Errorf("read pipes for table bindings: %w", err)
+	}
 	out := make([]iface.InterfaceTableBinding, 0, len(details))
 	for i := range details {
 		idx := details[i].SwIfIndex
 		if idx == 0 {
+			continue
+		}
+		if pipeParents[idx] {
 			continue
 		}
 		osName := trimCString(details[i].InterfaceName)
@@ -451,7 +458,16 @@ func (c *vppTableCreator) CreateDummy(name string) error {
 }
 
 func (c *vppTableCreator) CreateVeth(name, peerName string) error {
-	return c.b.CreateVeth(name, peerName)
+	if err := c.b.CreateVeth(name, peerName); err != nil {
+		return err
+	}
+	if err := c.bindCreated(name); err != nil {
+		return err
+	}
+	if err := c.bindCreated(peerName); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (c *vppTableCreator) CreateBridge(name string) error {

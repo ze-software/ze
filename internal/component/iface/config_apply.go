@@ -1591,7 +1591,11 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 		if held := linkFacts(b, e.Name); held != nil {
 			stpHeld = held.BridgeSTP
 		}
-		if stpHeld != BridgeSTPFor(e.STP) {
+		stpDiffers := stpHeld != BridgeSTPFor(e.STP)
+		if stpDiffers && cfg.Backend == vppBackendName && stpHeld == BridgeSTPUnreported {
+			stpDiffers = false
+		}
+		if stpDiffers {
 			if err := applyBackendStep(b, journal, func() error {
 				return b.BridgeSetSTP(e.Name, e.STP)
 			}, func() error {

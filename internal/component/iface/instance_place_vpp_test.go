@@ -25,6 +25,8 @@ type vppTableFakeBackend struct {
 	tables6     map[uint32]string
 	ifTable4    map[string]uint32
 	ifTable6    map[string]uint32
+	vethPeers   map[string]string
+	nextIdx     int
 	ops         []string
 	failOn      map[string]error
 }
@@ -38,6 +40,8 @@ func newVPPTableFakeBackend() *vppTableFakeBackend {
 		tables6:     map[uint32]string{0: "ipv6-VRF:0"},
 		ifTable4:    map[string]uint32{},
 		ifTable6:    map[string]uint32{},
+		vethPeers:   map[string]string{},
+		nextIdx:     10,
 		failOn:      map[string]error{},
 	}
 }
@@ -170,7 +174,35 @@ func (c *vppFakeTableCreator) CreateDummy(name string) error {
 	return c.bind(name)
 }
 func (c *vppFakeTableCreator) CreateVeth(name, peerName string) error {
-	return c.v.CreateVeth(name, peerName)
+	c.v.nextIdx += 2
+	idx0 := c.v.nextIdx - 1
+	idx1 := c.v.nextIdx
+	c.v.ifaces[name] = fakeIface{name: name, linkType: TypeVeth, index: idx0, peerIndex: idx1}
+	c.v.ifaces[peerName] = fakeIface{name: peerName, linkType: TypeVeth, index: idx1, peerIndex: idx0}
+	c.v.vethPeers[name] = peerName
+	c.v.vethPeers[peerName] = name
+	if err := c.bind(name); err != nil {
+		_ = c.v.DeleteInterface(name)
+		return err
+	}
+	if err := c.bind(peerName); err != nil {
+		_ = c.v.DeleteInterface(name)
+		return err
+	}
+	return nil
+}
+
+func (v *vppTableFakeBackend) DeleteInterface(name string) error {
+	if peer, ok := v.vethPeers[name]; ok {
+		delete(v.vethPeers, name)
+		delete(v.vethPeers, peer)
+		delete(v.ifTable4, peer)
+		delete(v.ifTable6, peer)
+		_ = v.fakeBackend.DeleteInterface(peer)
+	}
+	delete(v.ifTable4, name)
+	delete(v.ifTable6, name)
+	return v.fakeBackend.DeleteInterface(name)
 }
 func (c *vppFakeTableCreator) CreateBridge(name string) error {
 	return c.v.CreateBridge(name)

@@ -5,6 +5,7 @@ package networkinstance
 import (
 	"errors"
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -213,6 +214,56 @@ func TestVPPListenerAdmissionConditions(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), `belongs to network instance default`)
 		_ = netip.IPv4Unspecified()
+	})
+
+	t.Run("refuses listener bound to cross-connect port IP in mixed LCP instance and default", func(t *testing.T) {
+		mixedReg, err := ni.NewRegistry([]ni.Instance{
+			{Name: "mgmt", TableID: 1000, Interfaces: []string{"wan0", "xc-a"}},
+			{Name: "xconly", TableID: 1007, Interfaces: []string{"xc-b"}},
+		})
+		require.NoError(t, err)
+		root := baseRoot()
+		mustMap(t, root, "interface")["cross-connect"] = map[string]any{
+			"xc0": map[string]any{
+				"port": map[string]any{
+					"xc-a": map[string]any{
+						"unit": map[string]any{
+							"0": map[string]any{"ipv4": map[string]any{"address": []any{"203.0.113.1/30"}}},
+						},
+					},
+					"xc-b": map[string]any{
+						"unit": map[string]any{
+							"0": map[string]any{"ipv4": map[string]any{"address": []any{"203.0.113.2/30"}}},
+						},
+					},
+					"xc-def": map[string]any{
+						"unit": map[string]any{
+							"0": map[string]any{"ipv4": map[string]any{"address": []any{"203.0.113.5/30"}}},
+						},
+					},
+				},
+			},
+		}
+		allKinds := append(slices.Clone(kinds), "cross-connect")
+		j := listenerJudge{instances: mixedReg, root: root, kinds: allKinds, vpp: true, addresses: map[string]*ni.InstanceAddresses{}}
+
+		// Named instance holding only cross-connect port xc-b is rejected.
+		xcOnly := entryFor("xconly", "0.0.0.0")
+		err = j.refuse(&xcOnly)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "LCP host shadow")
+
+		// Named instance with both wan0 (LCP) and xc-a rejects explicit bind to xc-a's IP.
+		onXCAddr := entryFor("mgmt", "203.0.113.1")
+		err = j.refuse(&onXCAddr)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "no LCP host shadow")
+
+		// Default instance rejects explicit bind to cross-connect port xc-def's IP.
+		onDefaultXC := entryFor(ni.DefaultName, "203.0.113.5")
+		err = j.refuse(&onDefaultXC)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "cross-connect port xc-def")
 	})
 }
 

@@ -25,6 +25,7 @@ import (
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/ipip"
+	"go.fd.io/govpp/binapi/pipe"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/iface/vpp/binapi/ip6_dad"
@@ -96,6 +97,7 @@ func (hub *vppStubEventHub) snapshot() []vppStubEventSub {
 type vppStubInterfaceTable struct {
 	mu         sync.Mutex
 	links      map[interface_types.InterfaceIndex]*vppStubInterface
+	pipes      map[interface_types.InterfaceIndex]*vppStubPipe
 	vrfs       map[vppStubIfTableKey]uint32
 	hasIPTable func(isIP6 bool, tableID uint32) bool
 	dadEnabled bool
@@ -103,10 +105,17 @@ type vppStubInterfaceTable struct {
 	dadDelay   float64
 }
 
+type vppStubPipe struct {
+	parentIdx interface_types.InterfaceIndex
+	ends      [2]interface_types.InterfaceIndex
+	instance  uint32
+}
+
 type vppStubInterface struct {
 	details   interfaces.SwInterfaceDetails
 	addresses []ip_types.AddressWithPrefix
 	isSubif   bool
+	isPipeEnd bool
 	ipip      *ipip.IpipTunnel
 }
 
@@ -155,6 +164,30 @@ func (table *vppStubInterfaceTable) allocateIPIPInstanceLocked(requested uint32)
 		}
 	}
 	return 0
+}
+
+func (table *vppStubInterfaceTable) allocatePipeInstanceLocked(isSpecified bool, requested uint32) (uint32, bool) {
+	if isSpecified {
+		for _, p := range table.pipes {
+			if p.instance == requested {
+				return 0, false
+			}
+		}
+		return requested, true
+	}
+	for instance := range uint32(vppStubInterfacesMax) {
+		used := false
+		for _, p := range table.pipes {
+			if p.instance == instance {
+				used = true
+				break
+			}
+		}
+		if !used {
+			return instance, true
+		}
+	}
+	return 0, false
 }
 
 // registerSynthetic allocates an interface slot for a domain tunnel, bond, or
@@ -378,7 +411,8 @@ func (table *vppStubInterfaceTable) mutate(
 		reply := interfaces.SwInterfaceSetFlagsReply{}
 		if link, exists := table.links[request.SwIfIndex]; exists {
 			wantUp := request.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0
-			if link.isSubif && wantUp && !table.parentAdminUpLocked(link.details.SupSwIfIndex) {
+			needsParentUp := link.isSubif || link.isPipeEnd
+			if needsParentUp && wantUp && !table.parentAdminUpLocked(link.details.SupSwIfIndex) {
 				reply.Retval = int32(api.INVALID_SUB_SW_IF_INDEX)
 			} else {
 				newFlags := request.Flags & interface_types.IF_STATUS_API_FLAG_ADMIN_UP
@@ -545,6 +579,84 @@ func (table *vppStubInterfaceTable) mutate(
 			table.vrfs[vppStubIfTableKey{swIfIndex: request.SwIfIndex, isIPv6: request.IsIPv6}] = request.VrfID
 		}
 		fields[vppStubFieldSwIfIndex], fields[vppStubFieldIsIPv6], fields[vppStubFieldVrfID] = request.SwIfIndex, request.IsIPv6, request.VrfID
+		encoded, err := reply.Marshal(nil)
+		return fields, encoded, 0, nil, err
+	case "pipe_create":
+		var request pipe.PipeCreate
+		if len(body) < request.Size() {
+			return nil, nil, 0, nil, fmt.Errorf("short pipe_create body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return nil, nil, 0, nil, err
+		}
+		reply := pipe.PipeCreateReply{
+			Retval:    int32(api.LIMIT_EXCEEDED),
+			SwIfIndex: ^interface_types.InterfaceIndex(0),
+		}
+		instance, instOK := table.allocatePipeInstanceLocked(request.IsSpecified, request.UserInstance)
+		if !instOK {
+			reply.Retval = int32(api.INSTANCE_IN_USE)
+		} else if parentIdx, okParent := table.allocateIndexLocked(); okParent {
+			table.links[parentIdx] = &vppStubInterface{}
+			if end0, ok0 := table.allocateIndexLocked(); ok0 {
+				table.links[end0] = &vppStubInterface{}
+				if end1, ok1 := table.allocateIndexLocked(); ok1 {
+					var tb textbuf.Buffer
+					parentName := tb.Str("pipe").Uint(uint64(instance)).String()
+					const pipeDevType = "Pipe"
+					table.links[parentIdx] = &vppStubInterface{
+						details: interfaces.SwInterfaceDetails{
+							SwIfIndex:        parentIdx,
+							SupSwIfIndex:     uint32(parentIdx),
+							Type:             interface_types.IF_API_TYPE_HARDWARE,
+							InterfaceName:    parentName,
+							InterfaceDevType: pipeDevType,
+						},
+					}
+					table.links[end0] = &vppStubInterface{
+						isPipeEnd: true,
+						details: interfaces.SwInterfaceDetails{
+							SwIfIndex:        end0,
+							SupSwIfIndex:     uint32(parentIdx),
+							SubID:            0,
+							Type:             interface_types.IF_API_TYPE_SUB,
+							InterfaceName:    parentName + ".0",
+							InterfaceDevType: pipeDevType,
+						},
+					}
+					table.links[end1] = &vppStubInterface{
+						isPipeEnd: true,
+						details: interfaces.SwInterfaceDetails{
+							SwIfIndex:        end1,
+							SupSwIfIndex:     uint32(parentIdx),
+							SubID:            1,
+							Type:             interface_types.IF_API_TYPE_SUB,
+							InterfaceName:    parentName + ".1",
+							InterfaceDevType: pipeDevType,
+						},
+					}
+					if table.pipes == nil {
+						table.pipes = make(map[interface_types.InterfaceIndex]*vppStubPipe)
+					}
+					table.pipes[parentIdx] = &vppStubPipe{
+						parentIdx: parentIdx,
+						ends:      [2]interface_types.InterfaceIndex{end0, end1},
+						instance:  instance,
+					}
+					reply.Retval = 0
+					reply.SwIfIndex = parentIdx
+					reply.PipeSwIfIndex = [2]interface_types.InterfaceIndex{end0, end1}
+				} else {
+					delete(table.links, end0)
+					delete(table.links, parentIdx)
+				}
+			} else {
+				delete(table.links, parentIdx)
+			}
+		}
+		fields["is_specified"] = request.IsSpecified
+		fields["user_instance"] = request.UserInstance
+		fields[vppStubFieldSwIfIndex] = reply.SwIfIndex
 		encoded, err := reply.Marshal(nil)
 		return fields, encoded, 0, nil, err
 	case "ip6_dad_enable_disable":
@@ -826,8 +938,69 @@ func (state *vppStubState) serveInterfaceDump(writer io.Writer, name string, con
 				return err
 			}
 		}
+	case "pipe_dump":
+		var request pipe.PipeDump
+		if len(body) < request.Size() {
+			return fmt.Errorf("short pipe_dump body: %d", len(body))
+		}
+		if err := request.Unmarshal(body); err != nil {
+			return err
+		}
+		parentIDs := make([]interface_types.InterfaceIndex, 0, len(table.pipes))
+		for id := range table.pipes {
+			parentIDs = append(parentIDs, id)
+		}
+		slices.Sort(parentIDs)
+		for _, id := range parentIDs {
+			p := table.pipes[id]
+			details := pipe.PipeDetails{
+				SwIfIndex:     p.parentIdx,
+				PipeSwIfIndex: p.ends,
+				Instance:      p.instance,
+			}
+			encoded, err := details.Marshal(nil)
+			if err != nil {
+				return err
+			}
+			frame, err := state.reply("pipe_details", contextID, encoded)
+			if err != nil {
+				return err
+			}
+			if err := writeVPPFrame(writer, frame); err != nil {
+				return err
+			}
+		}
 	default:
 		return fmt.Errorf("unsupported stub interface dump %q", name)
 	}
 	return nil
+}
+
+func (table *vppStubInterfaceTable) mutatePipeDelete(
+	body []byte,
+) (map[string]any, []byte, []interface_types.InterfaceIndex, *interfaces.SwInterfaceEvent, error) {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	var request pipe.PipeDelete
+	if len(body) < request.Size() {
+		return nil, nil, nil, nil, fmt.Errorf("short pipe_delete body: %d", len(body))
+	}
+	if err := request.Unmarshal(body); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	fields := map[string]any{vppStubFieldSwIfIndex: request.SwIfIndex}
+	reply := pipe.PipeDeleteReply{Retval: int32(api.INVALID_SW_IF_INDEX)}
+	var deleted []interface_types.InterfaceIndex
+	var event *interfaces.SwInterfaceEvent
+	if p, exists := table.pipes[request.SwIfIndex]; exists {
+		delete(table.pipes, request.SwIfIndex)
+		table.deleteLinkLocked(p.ends[0])
+		table.deleteLinkLocked(p.ends[1])
+		table.deleteLinkLocked(p.parentIdx)
+		deleted = []interface_types.InterfaceIndex{p.parentIdx, p.ends[0], p.ends[1]}
+		event = &interfaces.SwInterfaceEvent{SwIfIndex: p.parentIdx, Deleted: true}
+		reply.Retval = 0
+	}
+	encoded, err := reply.Marshal(nil)
+	return fields, encoded, deleted, event, err
 }

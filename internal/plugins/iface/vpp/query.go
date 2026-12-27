@@ -91,6 +91,10 @@ func (b *vppBackendImpl) ListInterfaces() ([]iface.InterfaceInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	pipeParents, pipePeers, err := b.pipeMapsForDetails(details)
+	if err != nil {
+		return nil, fmt.Errorf("ifacevpp: list interfaces: %w", err)
+	}
 	// A failed stats read leaves every Stats nil ("not read"); the interface
 	// list itself is still the answer.
 	statsMap, _ := readVPPIfaceStats() //nolint:errcheck // a nil map attaches no Stats, which is "not read"
@@ -102,7 +106,16 @@ func (b *vppBackendImpl) ListInterfaces() ([]iface.InterfaceInfo, error) {
 	}
 	out := make([]iface.InterfaceInfo, 0, len(details))
 	for i := range details {
+		if pipeParents[details[i].SwIfIndex] {
+			continue
+		}
 		info := detailsToInfo(&details[i])
+		if peerIdx, ok := pipePeers[details[i].SwIfIndex]; ok {
+			info.Type = iface.TypeVeth
+			info.PeerIndex = int(peerIdx)
+			info.ParentIndex = 0
+			info.VlanID = 0
+		}
 		zeName, ok := b.names.lookupName(uint32(details[i].SwIfIndex))
 		if ok {
 			if zeName != "" {
@@ -203,6 +216,9 @@ func (b *vppBackendImpl) GetInterface(name string) (*iface.InterfaceInfo, error)
 		return nil, err
 	}
 	info := detailsToInfo(details)
+	if err := b.fillPipePeerInfo(&info, details); err != nil {
+		return nil, fmt.Errorf("get %q: %w", name, err)
+	}
 	if err := b.fillParentMAC(&info, details); err != nil {
 		return nil, fmt.Errorf("ifacevpp: get %q: %w", name, err)
 	}
@@ -230,6 +246,9 @@ func (b *vppBackendImpl) GetLink(name string) (*iface.InterfaceInfo, error) {
 		return nil, err
 	}
 	info := detailsToInfo(details)
+	if err := b.fillPipePeerInfo(&info, details); err != nil {
+		return nil, fmt.Errorf("get link %q: %w", name, err)
+	}
 	if err := b.fillParentMAC(&info, details); err != nil {
 		return nil, fmt.Errorf("ifacevpp: get link %q: %w", name, err)
 	}
@@ -251,6 +270,9 @@ func (b *vppBackendImpl) GetLink(name string) (*iface.InterfaceInfo, error) {
 // Ethernet interface, leaving it zero on a sub-interface, which sends with
 // its parent's MAC.
 func inheritsParentMAC(d *interfaces.SwInterfaceDetails) bool {
+	if isPipeEndDetails(d) {
+		return false
+	}
 	return d.Type == interface_types.IF_API_TYPE_SUB && d.L2Address == ethernet_types.MacAddress{}
 }
 
@@ -428,8 +450,15 @@ func (b *vppBackendImpl) populateNameMap() error {
 	if err != nil {
 		return err
 	}
+	pipeParents, _, err := b.pipeMapsForDetails(details)
+	if err != nil {
+		return err
+	}
 	kept := make(map[string]*interfaces.SwInterfaceDetails)
 	for i := range details {
+		if pipeParents[details[i].SwIfIndex] {
+			continue
+		}
 		vppName := trimCString(details[i].InterfaceName)
 		if vppName == "" {
 			continue
@@ -466,6 +495,12 @@ func detailsToInfo(d *interfaces.SwInterfaceDetails) iface.InterfaceInfo {
 		mtu = int(d.Mtu[0])
 	}
 	name := trimCString(d.InterfaceName)
+	parentIndex := int(d.SupSwIfIndex)
+	vlanID := int(d.SubOuterVlanID)
+	if isPipeEndDetails(d) {
+		parentIndex = 0
+		vlanID = 0
+	}
 	return iface.InterfaceInfo{
 		Name: name,
 		// OsName is what the shared resolver reads back as the kernel device a
@@ -481,8 +516,8 @@ func detailsToInfo(d *interfaces.SwInterfaceDetails) iface.InterfaceInfo {
 		AdminState:  adminState,
 		MTU:         mtu,
 		MAC:         net.HardwareAddr(d.L2Address[:]).String(),
-		ParentIndex: int(d.SupSwIfIndex),
-		VlanID:      int(d.SubOuterVlanID),
+		ParentIndex: parentIndex,
+		VlanID:      vlanID,
 	}
 }
 
@@ -511,6 +546,9 @@ const (
 // is answered "vlan" before that is read. The iface component deletes a removed
 // interface only when this word is one Ze creates.
 func vppInterfaceType(d *interfaces.SwInterfaceDetails) string {
+	if isPipeEndDetails(d) {
+		return iface.TypeVeth
+	}
 	if d.Type == interface_types.IF_API_TYPE_SUB {
 		return "vlan"
 	}

@@ -1205,7 +1205,7 @@ Ze sends a priority with no entry as PCP 0.";
 
         list cross-connect {
             key "name";
-            ze:backend "kernel";
+            ze:backend "kernel vpp";
             description "A cross-connect is a cable inside the router: a packet that enters one port
                          leaves the other. Ze makes both ports as one Linux veth pair, and deletes
                          both with the entry. Each port is an interface with units of its own. Put

@@ -344,6 +344,9 @@ func parseAndVerifyIfaceSections(sections []sdk.ConfigSection) (*ifaceConfig, er
 		if err := validateVPPQoSMaps(cfg); err != nil {
 			return nil, err
 		}
+		if err := verifyCrossConnectVPP(cfg); err != nil {
+			return nil, err
+		}
 	}
 	return cfg, nil
 }

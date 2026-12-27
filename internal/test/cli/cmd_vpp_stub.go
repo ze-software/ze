@@ -44,6 +44,7 @@ import (
 	_ "go.fd.io/govpp/binapi/memclnt"
 	_ "go.fd.io/govpp/binapi/mpls"
 	_ "go.fd.io/govpp/binapi/nat44_ed"
+	_ "go.fd.io/govpp/binapi/pipe"
 	_ "go.fd.io/govpp/binapi/policer"
 	_ "go.fd.io/govpp/binapi/qos"
 	_ "go.fd.io/govpp/binapi/span"
@@ -653,7 +654,7 @@ func (state *vppStubState) serveConnectionScopedOrDump(
 		return true, state.serveMPLSRouteDump(connection, &state.labels, contextID)
 	case "mpls_interface_dump":
 		return true, state.serveMPLSInterfaceDump(connection, contextID, body)
-	case "sw_interface_dump", "ip_address_dump", "ipip_tunnel_dump":
+	case "sw_interface_dump", "ip_address_dump", "ipip_tunnel_dump", "pipe_dump":
 		return true, state.serveInterfaceDump(connection, name, contextID, body)
 	case "acl_dump", "acl_interface_list_dump":
 		return true, state.serveACLDump(connection, name, contextID, body)
@@ -757,7 +758,7 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 			return nil, false, nil, err
 		}
 	case "create_loopback", "delete_loopback", "create_vlan_subif", "delete_subif",
-		"ipip_add_tunnel", "ipip_del_tunnel", "sw_interface_set_flags",
+		"ipip_add_tunnel", "ipip_del_tunnel", "pipe_create", "sw_interface_set_flags",
 		"sw_interface_set_mac_address", "sw_interface_add_del_address",
 		"sw_interface_tag_add_del", "hw_interface_set_mtu", "sw_interface_set_mtu",
 		"sw_interface_clear_stats", "sw_interface_get_table", "sw_interface_set_table",
@@ -769,6 +770,16 @@ func (state *vppStubState) handle(name string, contextID uint32, body []byte) ([
 			return nil, false, nil, err
 		}
 		state.clearDeletedInterface(deletedIdx)
+	case "pipe_delete":
+		var deletedIndices []interface_types.InterfaceIndex
+		var err error
+		fields, replyBody, deletedIndices, ifEvent, err = state.interfaces.mutatePipeDelete(body)
+		if err != nil {
+			return nil, false, nil, err
+		}
+		for _, idx := range deletedIndices {
+			state.clearDeletedInterface(idx)
+		}
 	case "gre_tunnel_add_del", "vxlan_add_del_tunnel_v3", "add_node_next",
 		"wireguard_interface_create", "wireguard_interface_delete",
 		"wireguard_peer_add", "wireguard_peer_remove",

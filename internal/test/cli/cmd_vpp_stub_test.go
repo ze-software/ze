@@ -25,6 +25,7 @@ import (
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/memclnt"
 	"go.fd.io/govpp/binapi/mpls"
+	"go.fd.io/govpp/binapi/pipe"
 
 	"github.com/ze-software/ze/internal/plugins/iface/vpp/binapi/ip6_dad"
 )
@@ -596,5 +597,143 @@ func TestVPPStubRoutesAndInterfaceEvents(t *testing.T) {
 	}
 	if miscFrames[6].name != "control_ping_reply" {
 		t.Fatalf("after route delete, expected empty ip_route_v2_dump ending at control_ping_reply, got %s", miscFrames[6].name)
+	}
+}
+
+// VALIDATES: spec-vrf Phase C (AC-9): vppStubInterfaceTable supports round-trip
+// pipe_create, pipe_dump, sw_interface_dump (pipe<N>, pipe<N>.0, pipe<N>.1),
+// parent-up admin flags enforcement on pipe ends, and atomic pipe_delete
+// removing the parent and both ends.
+// PREVENTS: stub/real-VPP divergence for VPP cross-connect binapi messages.
+func TestVPPStubPipeRoundTrip(t *testing.T) {
+	state, err := newVPPStubState(filepath.Join(t.TempDir(), "stub.jsonl"), false)
+	if err != nil {
+		t.Fatalf("new stub state: %v", err)
+	}
+	defer state.log.Close() //nolint:errcheck // test cleanup
+
+	createFrames, err := vppStubNativeExchange(t, state,
+		vppStubNativeRequest{message: &pipe.PipeCreate{IsSpecified: false}, context: 1},
+		vppStubNativeRequest{message: &pipe.PipeDump{}, context: 2},
+		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 3},
+	)
+	if err != nil {
+		t.Fatalf("pipe_create/pipe_dump: %v", err)
+	}
+	var createReply pipe.PipeCreateReply
+	if err := createReply.Unmarshal(createFrames[0].body); err != nil {
+		t.Fatal(err)
+	}
+	if createReply.Retval != 0 || createReply.SwIfIndex == 0 ||
+		createReply.PipeSwIfIndex[0] == 0 || createReply.PipeSwIfIndex[1] == 0 {
+		t.Fatalf("unexpected create reply: %+v", createReply)
+	}
+	if createFrames[1].name != "pipe_details" {
+		t.Fatalf("frame[1] = %s, want pipe_details", createFrames[1].name)
+	}
+	var dumpDetails pipe.PipeDetails
+	if err := dumpDetails.Unmarshal(createFrames[1].body); err != nil {
+		t.Fatal(err)
+	}
+	if dumpDetails.SwIfIndex != createReply.SwIfIndex || dumpDetails.PipeSwIfIndex != createReply.PipeSwIfIndex {
+		t.Fatalf("pipe_details = %+v, want parent=%d ends=%v", dumpDetails, createReply.SwIfIndex, createReply.PipeSwIfIndex)
+	}
+
+	// Pipe ends require parent pipe<N> admin-up before accepting ADMIN_UP, matching VPP v26.06.
+	endDownBeforeParent, err := vppStubNativeExchange(t, state,
+		vppStubNativeRequest{
+			message: &interfaces.SwInterfaceSetFlags{
+				SwIfIndex: createReply.PipeSwIfIndex[0],
+				Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+			},
+			context: 4,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var flagsReply interfaces.SwInterfaceSetFlagsReply
+	if err := flagsReply.Unmarshal(endDownBeforeParent[0].body); err != nil {
+		t.Fatal(err)
+	}
+	if flagsReply.Retval == 0 {
+		t.Fatalf("expected non-zero retval when raising pipe end before parent pipe is admin up")
+	}
+
+	// Bring parent and both ends up, inspect SwInterfaceDump names, then delete atomically.
+	upAndDump, err := vppStubNativeExchange(t, state,
+		vppStubNativeRequest{
+			message: &interfaces.SwInterfaceSetFlags{
+				SwIfIndex: createReply.SwIfIndex,
+				Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+			},
+			context: 5,
+		},
+		vppStubNativeRequest{
+			message: &interfaces.SwInterfaceSetFlags{
+				SwIfIndex: createReply.PipeSwIfIndex[0],
+				Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+			},
+			context: 6,
+		},
+		vppStubNativeRequest{
+			message: &interfaces.SwInterfaceDump{SwIfIndex: ^interface_types.InterfaceIndex(0)},
+			context: 7,
+		},
+		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 8},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		if err := flagsReply.Unmarshal(upAndDump[i].body); err != nil {
+			t.Fatal(err)
+		}
+		if flagsReply.Retval != 0 {
+			t.Fatalf("flag step %d retval = %d, want 0", i, flagsReply.Retval)
+		}
+	}
+	var gotNames []string
+	for _, fr := range upAndDump[2 : len(upAndDump)-1] {
+		var d interfaces.SwInterfaceDetails
+		if err := d.Unmarshal(fr.body); err != nil {
+			t.Fatal(err)
+		}
+		gotNames = append(gotNames, strings.TrimRight(d.InterfaceName, "\x00"))
+	}
+	for _, want := range []string{"pipe0", "pipe0.0", "pipe0.1"} {
+		if !slices.Contains(gotNames, want) {
+			t.Fatalf("SwInterfaceDump names %v missing %q", gotNames, want)
+		}
+	}
+
+	delFrames, err := vppStubNativeExchange(t, state,
+		vppStubNativeRequest{message: &pipe.PipeDelete{SwIfIndex: createReply.SwIfIndex}, context: 9},
+		vppStubNativeRequest{message: &pipe.PipeDump{}, context: 10},
+		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 11},
+		vppStubNativeRequest{message: &interfaces.SwInterfaceDump{SwIfIndex: ^interface_types.InterfaceIndex(0)}, context: 12},
+		vppStubNativeRequest{message: &memclnt.ControlPing{}, context: 13},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var delReply pipe.PipeDeleteReply
+	if err := delReply.Unmarshal(delFrames[0].body); err != nil {
+		t.Fatal(err)
+	}
+	if delReply.Retval != 0 {
+		t.Fatalf("pipe_delete retval = %d, want 0", delReply.Retval)
+	}
+	if delFrames[1].name != "control_ping_reply" {
+		t.Fatalf("expected empty pipe_dump after pipe_delete, got %s", delFrames[1].name)
+	}
+	for _, fr := range delFrames[2 : len(delFrames)-1] {
+		var d interfaces.SwInterfaceDetails
+		if err := d.Unmarshal(fr.body); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(d.InterfaceName, "pipe") {
+			t.Fatalf("pipe interface %q survived pipe_delete", d.InterfaceName)
+		}
 	}
 }

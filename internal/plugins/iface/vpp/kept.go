@@ -119,6 +119,15 @@ func (b *vppBackendImpl) adoptKept(name string, details *interfaces.SwInterfaceD
 				b.recordBondMember(port, name)
 			}
 		}
+	case iface.TypeVeth:
+		if pair, ok := b.pipeByEnd(idx); ok {
+			partnerIdx := pair.ends[0]
+			if partnerIdx == idx {
+				partnerIdx = pair.ends[1]
+			}
+			partnerName, _ := b.names.lookupName(uint32(partnerIdx))
+			b.recordPipeDeleterForEnd(name, partnerName, pair.parent, idx, partnerIdx)
+		}
 	default: // A loopback or a VLAN: deleteByKindLocked deletes it by index.
 	}
 	return nil

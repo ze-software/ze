@@ -144,6 +144,9 @@ func init() {
 	if err := zeconfig.RegisterTreeValidator("bgp-network-instance", validateInstanceBGPBlocks); err != nil {
 		panic("BUG: BGP network-instance validator registration failed: " + err.Error())
 	}
+	if err := zeconfig.RegisterTreeValidator("bgp-vpp-cross-connect", validateBGPVPPCrossConnect); err != nil {
+		panic("BUG: BGP VPP cross-connect validator registration failed: " + err.Error())
+	}
 	zeconfig.RegisterBusSecondaryPathResolver(zeconfig.BusSecondaryPathResolver{
 		Prefix:  bgpSecondaryIPPrefix,
 		Resolve: resolveBGPSecondaryIPPath,

@@ -137,7 +137,13 @@ func (j *listenerJudge) refuse(entry *config.ListenerEntry) error {
 		return nil
 	}
 	held := j.addressesOf(entry.Instance)
-	if len(held.Holders(address)) > 0 {
+	holders := held.Holders(address)
+	if len(holders) > 0 {
+		if j.vpp {
+			if refusal := j.refuseNonLCPAddressListener(entry, address, holders); refusal != nil {
+				return refusal
+			}
+		}
 		return nil
 	}
 	elsewhere := held.Elsewhere(address)
@@ -189,6 +195,68 @@ func (j *listenerJudge) refuseVPPListener(entry *config.ListenerEntry) error {
 		return listenerOnVPPWith(entry, why.String(), fix.String())
 	}
 	return nil
+}
+
+// refuseNonLCPAddressListener rejects a VPP listener whose explicit bind IP is
+// held solely by interfaces with no LCP host shadow (such as cross-connect
+// pipe ports in default or a named instance).
+func (j *listenerJudge) refuseNonLCPAddressListener(
+	entry *config.ListenerEntry,
+	address netip.Addr,
+	holders []ni.AddressHolder,
+) error {
+	if entry.Instance != ni.DefaultName {
+		lcpEligible := lcpEligibleInterfaces(j.root, j.kinds)
+		for _, h := range holders {
+			if lcpEligible[h.Interface] {
+				return nil
+			}
+		}
+		var why, fix textbuf.Buffer
+		why.Str("address ").Str(address.String()).Str(" is configured only on ").Str(holders[0].Interface).
+			Str(", which has no LCP host shadow on VPP")
+		fix.Str("move ").Str(address.String()).
+			Str(" to an LCP-shadowed interface (ethernet, dummy, tunnel, wireguard, or bond) in network instance ").
+			Str(entry.Instance)
+		return listenerOnVPPWith(entry, why.String(), fix.String())
+	}
+	xcPorts := vppCrossConnectPortSet(j.root)
+	if len(xcPorts) == 0 {
+		return nil
+	}
+	for _, h := range holders {
+		if !xcPorts[h.Interface] {
+			return nil
+		}
+	}
+	var problem, fix textbuf.Buffer
+	problem.Str(entry.Path).Str(": a listener cannot bind ").Str(address.String()).
+		Str(" on cross-connect port ").Str(holders[0].Interface).Str(" with interface backend vpp")
+	fix.Str("move ").Str(address.String()).
+		Str(" to an LCP-shadowed interface (ethernet, dummy, tunnel, wireguard, or bond)")
+	return opererr.New(
+		problem.String(),
+		"VPP pipe cross-connect ports have no Linux LCP host shadow, so host listeners cannot bind their addresses",
+		fix.String(),
+	)
+}
+
+func vppCrossConnectPortSet(root map[string]any) map[string]bool {
+	section, _ := root[interfaceSection].(map[string]any)
+	if len(section) == 0 {
+		return nil
+	}
+	entries := configvalue.ListEntries(section["cross-connect"])
+	if len(entries) == 0 {
+		return nil
+	}
+	ports := make(map[string]bool, 2*len(entries))
+	for _, entry := range entries {
+		for _, port := range configvalue.ListEntries(entry.Fields["port"]) {
+			ports[port.Key] = true
+		}
+	}
+	return ports
 }
 
 // listenerOnVPPWith builds the VPP named-instance listener refusal with a

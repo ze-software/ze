@@ -155,9 +155,10 @@ type backendState struct {
 	// DeleteInterface looks the name up here before falling back to the
 	// loopback/sub-interface delete path.
 	delMu          sync.Mutex
-	deleters       map[string]deleter // ze name -> kind-specific delete
-	denyACLTunnels map[uint32]bool    // sw_if_index -> tunnel requiring deny ACL while waiting
-	vlanParents    map[uint32]uint32  // sub-interface sw_if_index -> parent sw_if_index
+	deleters       map[string]deleter                          // ze name -> kind-specific delete
+	denyACLTunnels map[uint32]bool                             // sw_if_index -> tunnel requiring deny ACL while waiting
+	vlanParents    map[uint32]uint32                           // sub-interface sw_if_index -> parent sw_if_index
+	pipes          map[interface_types.InterfaceIndex]pipePair // parent sw_if_index -> pipe pair
 
 	// monLifecycleMu serializes StartMonitor and StopMonitor outside addressMu.
 	monLifecycleMu sync.Mutex
@@ -666,9 +667,7 @@ func (b *vppBackendImpl) CreateDummy(name string) error {
 	return b.finishCreateLocked(name, iface.TypeDummy, reply.SwIfIndex)
 }
 
-func (b *vppBackendImpl) CreateVeth(_, _ string) error {
-	return errNotSupported("CreateVeth (VPP uses memif/TAP, not veth)")
-}
+// CreateVeth lives in pipe.go (VPP pipe backend for cross-connects).
 
 func (b *vppBackendImpl) CreateBridge(name string) error {
 	b.opMu.Lock()
