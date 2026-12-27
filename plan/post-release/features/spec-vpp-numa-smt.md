@@ -8,7 +8,7 @@
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Depends | spec-vpp-isolated-cpus (closed 2026-09-07), spec-vpp-host-tuning (closed; no learned record exists, its decisions live in `docs/architecture/vpp-host-tuning.md` and its last text is `git show e98595ac4a^:plan/spec-vpp-host-tuning.md`). Depended on by `plan/post-release/features/spec-hardware-capacity-profile.md`, which needs the NUMA and SMT facts for its sizing |
 | Phase | - |
-| Updated | 2026-07-10 |
+| Updated | 2026-12-27 |
 
 ## Post-Compaction Recovery
 
@@ -252,3 +252,19 @@ so this spec is about correctness on bigger iron, not the common path.
 - [ ] Tests PASS (paste output)
 - [ ] Boundary tests for all numeric inputs
 - [ ] Functional tests for end-to-end behavior
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-27 |
+| Checked at | 44f3edbbc1 |
+| Verdict | REWORK |
+| Baseline | `8bdb95c3cb` (2026-11-30); skeleton Updated `2026-07-10` |
+| Track A targets present | `internal/component/host/{inventory.go,cpu_linux.go,nic_linux.go}`, `internal/component/vpp/{cpuset.go,doctor_cpu_linux.go,doctor_linux.go}`, `internal/appliance/kernelargs.go`, `internal/core/sysctl/profiles.go` |
+| Track A status at HEAD | None implemented: `CoreInfo` and `NICInfo` hold no NUMA or SMT fields, `vppCPUIsolationDoctorCheck` and `evaluateVPPHugepages`/`hugepageKernelArgs` are global-only, and `internal/core/sysctl/known_linux.go` has no `kernel.numa_balancing`. Downstream `plan/post-release/features/spec-hardware-capacity-profile.md` depends on these NUMA/SMT facts |
+| Track B status at HEAD | `plan/release/fixes/spec-netlink-receive-buffer-ceiling.md` is still `skeleton`; `internal/component/sysctl/sysctl.go` (`store.setDefault`) still uses last-writer-wins with no floor rule, `internal/core/sysctl/known_linux.go` has no `net.core.rmem_max`, `internal/component/vpp/startupconf.go` hardcodes `nl-rx-buffer-size 67108864`, and `VPPManager` in `internal/component/vpp/vpp.go` requests/awaits no sysctl floor |
+| Track C status at HEAD | `plan/release/fixes/spec-config-bound-authority.md` is still `design`; `internal/component/host/ethtool_linux.go` has no `ETHTOOL_GCHANNELS`, `internal/component/vpp/yang/ze-vpp-conf.yang` says Ze does not compare `rx-queues`/`tx-queues`, `verifyVPPConfig` / `GenerateStartupConf` / `vppLinuxDoctorChecks` have no queue bounds or `vpp-dpdk-queues` check, and `ValidateSemantics` / `semanticsDoctorCheck` (`internal/component/config/`) omit `CodeConfigHostBackend` |
+| Stale targets | `internal/core/diagnostic/codes.go` (feature-owned `doctor-*` codes now register via `diagnostic.Register` in `internal/component/vpp/register_doctor_codes.go`) and `./le verify worktree` (retired; use scoped tests and CI) |
+
+The goal remains live across all three tracks: nothing under `internal/component/host/`, `internal/component/vpp/`, `internal/appliance/kernelargs.go`, or `internal/component/sysctl/` solves AC-1 through AC-12 at `44f3edbbc1`. Both closed prerequisites (`spec-vpp-isolated-cpus` and `spec-vpp-host-tuning`) landed `resolveWorkerCores` (`internal/component/vpp/cpuset.go`) and `hugepageKernelArgs` (`internal/appliance/kernelargs.go`). Later, AC-5 to AC-8 and owned journal row `2026-11-08` were moved here from `spec-netlink-receive-buffer-ceiling`, and AC-9 to AC-12 were moved here from `spec-config-bound-authority` under owner decisions D-1 and D-3, without updating `## Task`, `## Existing Mechanisms`, `## Design documents`, `## Subsystems changed`, or `## TDD Test Plan`. Rework brings the skeleton to the full design template, replaces the stale diagnostic-codes and verification references, anchors all three tracks onto Ze's current registration and sysctl/host-verdict mechanisms, and accounts for the unlanded prerequisite helpers from `spec-netlink-receive-buffer-ceiling` and `spec-config-bound-authority`.
