@@ -6,5 +6,5 @@ package web
 // HTMX SSE extension swaps it into #notification-bar, so it carries no wrapper
 // of its own. BroadcastConfigChange (sse.go) renders it.
 templ notificationBanner(v notificationBannerData) {
-	<div class="notification-banner"><span class="notification-reason">{ v.Reason }</span><button class="btn btn-sm" hx-get={ v.RefreshURL } hx-target="#content-area" hx-swap="innerHTML">Refresh</button><button class="btn btn-sm btn-dismiss" data-action="dismiss-banner">Dismiss</button></div>
+	<div class="notification-banner"><span class="notification-reason">{ v.Reason }</span><button class="btn btn-sm" hx-get={ pageAddress(ctx, v.RefreshURL) } hx-target="#content-area" hx-swap="innerHTML">Refresh</button><button class="btn btn-sm btn-dismiss" data-action="dismiss-banner">Dismiss</button></div>
 }

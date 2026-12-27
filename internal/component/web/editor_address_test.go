@@ -306,12 +306,10 @@ func otherMountLeadsOn(address string) bool {
 
 // assertStaysInMount refuses every address that the mount of the other file does
 // not serve, in a header that a browser or htmx follows, in the markup and in
-// the text of the answer. It answers the addresses of the markup that a later
-// package owes (markupOwedBy).
-func assertStaysInMount(t *testing.T, rec *httptest.ResponseRecorder) []string {
+// the text of the answer.
+func assertStaysInMount(t *testing.T, rec *httptest.ResponseRecorder) {
 	t.Helper()
-	stray, owed := strayMarkup(t, rec)
-	assert.Empty(t, stray, "the markup names an address outside the mount")
+	assert.Empty(t, strayMarkup(t, rec), "the markup names an address outside the mount")
 	for name, values := range rec.Header() {
 		switch {
 		case strings.HasPrefix(name, "Hx-"):
@@ -332,7 +330,6 @@ func assertStaysInMount(t *testing.T, rec *httptest.ResponseRecorder) []string {
 			assert.True(t, otherMountLeadsOn(strings.TrimRight(word, ".,;:")), "the text names %s, which the mount does not serve", word)
 		}
 	}
-	return owed
 }
 
 // TestEveryDeviceMountPageStaysInMount asks every row of the table for the
@@ -342,9 +339,7 @@ func assertStaysInMount(t *testing.T, rec *httptest.ResponseRecorder) []string {
 //
 // VALIDATES: AC-21: each redirect, each HX- header, each fix and each address
 // of the markup holds the prefix of the mount once, and then a path that the
-// mount serves. The markup that package 2h owes is named in markupOwedBy, and
-// the test turns red when it is owed no more. The addresses that cli.js builds
-// are package 2b's.
+// mount serves. The addresses that cli.js builds are package 2b's.
 // PREVENTS: a click or a fix that takes the operator from the configuration of
 // one file to the hub's own.
 // MUTATION: return path unchanged from mountedAddress (the headers), err
@@ -353,7 +348,6 @@ func assertStaysInMount(t *testing.T, rec *httptest.ResponseRecorder) []string {
 // EditorMount.address. A row that is added to the table with no case here also
 // turns it red.
 func TestEveryDeviceMountPageStaysInMount(t *testing.T) {
-	var owed []string
 	cases := addressCases()
 	env := newWebGoldenEnv(t, false)
 	for _, row := range editorRoutes() {
@@ -376,7 +370,7 @@ func TestEveryDeviceMountPageStaysInMount(t *testing.T) {
 				rec := httptest.NewRecorder()
 				handler.ServeHTTP(rec, c.request(t, env, row.pattern, otherPrefix))
 				c.check(t, rec, otherPrefix)
-				owed = append(owed, assertStaysInMount(t, rec)...)
+				assertStaysInMount(t, rec)
 			})
 		}
 	}
@@ -390,7 +384,7 @@ func TestEveryDeviceMountPageStaysInMount(t *testing.T) {
 				pageEnv = reader
 			}
 			rec := page.serve(t, pageEnv)
-			owed = append(owed, assertStaysInMount(t, rec)...)
+			assertStaysInMount(t, rec)
 			drawn := map[string]bool{}
 			for _, address := range readMarkupAddresses(t, rec) {
 				drawn[address.attribute+" "+address.value] = true
@@ -400,10 +394,6 @@ func TestEveryDeviceMountPageStaysInMount(t *testing.T) {
 				assert.True(t, drawn[attribute+" "+otherPrefix+path], "the page does not draw %s below the prefix", want)
 			}
 		})
-	}
-	assert.NotEmpty(t, owed, "package 2h has given its templates their prefix: remove markupOwedBy")
-	for _, address := range slices.Compact(slices.Sorted(slices.Values(owed))) {
-		t.Logf("still without the prefix: %s", address)
 	}
 }
 

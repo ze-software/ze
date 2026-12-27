@@ -13,7 +13,7 @@ templ inputBool(f FieldMeta) {
 				type="button"
 				id={ fieldInputID(f.Path, f.Leaf) }
 				class="ze-tristate-track ze-tristate-yes"
-				hx-post={ configSetURL(f.Path) }
+				hx-post={ pageAddress(ctx, configSetURL(f.Path)) }
 				hx-target="closest .ze-field"
 				hx-swap="outerHTML"
 				hx-vals={ fieldHxValsWith(f.Leaf, "false") }
@@ -30,7 +30,7 @@ templ inputBool(f FieldMeta) {
 				type="button"
 				id={ fieldInputID(f.Path, f.Leaf) }
 				class="ze-tristate-track ze-tristate-no"
-				hx-post={ configSetURL(f.Path) }
+				hx-post={ pageAddress(ctx, configSetURL(f.Path)) }
 				hx-target="closest .ze-field"
 				hx-swap="outerHTML"
 				hx-vals={ fieldHxValsWith(f.Leaf, "__default__") }
@@ -47,7 +47,7 @@ templ inputBool(f FieldMeta) {
 				type="button"
 				id={ fieldInputID(f.Path, f.Leaf) }
 				class={ tristateDefaultClass(f.Default) }
-				hx-post={ configSetURL(f.Path) }
+				hx-post={ pageAddress(ctx, configSetURL(f.Path)) }
 				hx-target="closest .ze-field"
 				hx-swap="outerHTML"
 				hx-vals={ fieldHxValsWith(f.Leaf, "true") }

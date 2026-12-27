@@ -14,10 +14,10 @@ templ configInlineList(v *ConfigViewData) {
 					<li>
 						<a
 							class={ configKeyItemClass(k == v.SelectedKey) }
-							hx-get={ v.BasePath + k + "/" }
+							hx-get={ pageAddress(ctx, v.BasePath + k + "/") }
 							hx-target="#detail-panel"
 							hx-push-url="true"
-							href={ v.BasePath + k + "/" }
+							href={ pageAddress(ctx, v.BasePath + k + "/") }
 						>{ k }</a>
 					</li>
 				}
@@ -45,7 +45,7 @@ templ configInlineList(v *ConfigViewData) {
 							<ul class="config-nav-list">
 								for _, c := range v.SelectedDetail.Children {
 									<li>
-										<a class="config-nav-link" hx-get={ c.URL } hx-target="#content-area" hx-push-url="true" href={ c.URL }>{ c.Name }</a>
+										<a class="config-nav-link" hx-get={ pageAddress(ctx, c.URL) } hx-target="#content-area" hx-push-url="true" href={ pageAddress(ctx, c.URL) }>{ c.Name }</a>
 									</li>
 								}
 							</ul>

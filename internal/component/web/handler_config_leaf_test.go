@@ -71,7 +71,7 @@ func TestConfigContainerAndListRenderTheExplanation(t *testing.T) {
 		Description: "The <container> paragraph.",
 	}
 	var view bytes.Buffer
-	require.NoError(t, configContainer(container).Render(context.Background(), &view))
+	require.NoError(t, configContainer(container).Render(hubContext(), &view))
 	assert.Contains(t, view.String(), `<p class="config-help">The &lt;container&gt; paragraph.</p>`)
 
 	list := &ConfigViewData{
@@ -81,16 +81,16 @@ func TestConfigContainerAndListRenderTheExplanation(t *testing.T) {
 		BasePath:    "/show/bgp/peer/",
 	}
 	view.Reset()
-	require.NoError(t, configList(list).Render(context.Background(), &view))
+	require.NoError(t, configList(list).Render(hubContext(), &view))
 	assert.Contains(t, view.String(), `<p class="config-help">The &lt;list&gt; paragraph.</p>`)
 
 	view.Reset()
 	require.NoError(t, configContainer(&ConfigViewData{NodeKind: config.NodeContainer}).
-		Render(context.Background(), &view))
+		Render(hubContext(), &view))
 	assert.NotContains(t, view.String(), "config-help")
 	view.Reset()
 	require.NoError(t, configList(&ConfigViewData{NodeKind: config.NodeList, Keys: []string{"one"}}).
-		Render(context.Background(), &view))
+		Render(hubContext(), &view))
 	assert.NotContains(t, view.String(), "config-help")
 }
 

@@ -663,13 +663,9 @@ panics when nobody registered.
 
 The hub registers no such mount yet, because two things are missing:
 
-- Some addresses carry no prefix. The page layout and the component templates
-  have it. The field inputs (`input_*.templ`), the views (`config_*.templ`), the
-  notification banner and `cli.js` still write the hub's own, and the requests
-  `cli.js` makes itself send no name. Of these templates, a page of such a mount
-  draws only the four inputs `input_bool`, `input_enum`, `input_number` and
-  `input_text`. No route draws a `config_*.templ`, and only the event stream of
-  the hub draws the banner.
+- The addresses that `cli.js` builds carry no prefix, and the requests it makes
+  itself send no name. Every template that a page of such a mount draws takes its
+  addresses from `pageAddress` or `formAddress`.
 - The mount does not check the right to read. An account that logged in can read
   its pages with no `config enter other.conf` permission.
 

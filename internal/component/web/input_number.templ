@@ -13,7 +13,7 @@ templ inputNumber(f FieldMeta) {
 		name="value"
 		value={ f.Value }
 		inputmode="numeric"
-		hx-post={ configSetURL(f.Path) }
+		hx-post={ pageAddress(ctx, configSetURL(f.Path)) }
 		hx-trigger="blur changed, ze-enter, input changed delay:1s"
 		hx-sync={ fieldSaveSync }
 		hx-target="closest .ze-field"

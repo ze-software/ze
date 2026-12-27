@@ -51,12 +51,12 @@ templ configCommit(v configCommitData) {
 			if v.Diff != "" {
 				<button
 					class="config-btn config-btn-confirm"
-					hx-post="/config/commit"
+					hx-post={ pageAddress(ctx, "/config/commit") }
 					hx-target="#content-area"
 					hx-confirm="Commit these changes?"
 				>Confirm Commit</button>
 			}
-			<a class="config-btn config-btn-cancel" href="/config/edit/">Cancel</a>
+			<a class="config-btn config-btn-cancel" href={ pageAddress(ctx, "/config/edit/") }>Cancel</a>
 		</div>
 	</div>
 }

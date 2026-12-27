@@ -66,8 +66,8 @@ unmarshal it back into a `map[string]any` for template rendering.
    prefix: `htmxRedirect` and `mountedAddress`
    (`internal/component/web/editor_address.go`) add it. A template
    takes an address from `pageAddress`, or from `formAddress` for a plain form
-   that posts, and fails with no mount. The input, view and notice templates and
-   `cli.js` do not have the prefix yet. The hub registers none yet. Feature routes take `authWrap` or `mutationWrap` by
+   that posts, and fails with no mount. The addresses `cli.js` builds do not have
+   the prefix yet. The hub registers none yet. Feature routes take `authWrap` or `mutationWrap` by
    their `WrapKind`. Authentication is `authWrap`, built on
    `AuthMiddlewareWithAudit` (`internal/component/web/auth.go`): a valid
    `ze-session` cookie wins, else Basic Auth. An `Authorization` header that is

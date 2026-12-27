@@ -16,7 +16,7 @@ templ configNotification(v configNotificationData) {
 					// spaces reach the reader. One expression carries the label
 					// with its spaces, which is exact and needs no rule about
 					// what templ writes between two expressions.
-					<span class="notification-badge">{ intText(v.ChangeCount) }</span>{ uncommittedChangeText(v.ChangeCount) }<a class="notification-link" href="/config/commit" hx-get="/config/commit" hx-target="#content-area" hx-push-url="true">Review</a>
+					<span class="notification-badge">{ intText(v.ChangeCount) }</span>{ uncommittedChangeText(v.ChangeCount) }<a class="notification-link" href={ pageAddress(ctx, "/config/commit") } hx-get={ pageAddress(ctx, "/config/commit") } hx-target="#content-area" hx-push-url="true">Review</a>
 				</div>
 			}
 			for _, m := range v.Messages {

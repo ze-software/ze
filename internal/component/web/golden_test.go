@@ -5,7 +5,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"html/template"
 	"os"
@@ -1586,7 +1585,7 @@ func webCaptureSet(t *testing.T, set golden.Set, root string,
 // PREVENTS: the detail capture becoming an assertion about nothing.
 func TestWebGoldenDetailCarriesItsFields(t *testing.T) {
 	var rendered bytes.Buffer
-	if err := detail(webFragmentDataFields()).Render(context.Background(), &rendered); err != nil {
+	if err := detail(webFragmentDataFields()).Render(hubContext(), &rendered); err != nil {
 		t.Fatalf("render detail: %v", err)
 	}
 
@@ -1597,7 +1596,7 @@ func TestWebGoldenDetailCarriesItsFields(t *testing.T) {
 		// duration and string all land on the text editor, which reads neither
 		// Min nor Max. Recorded in plan/journal/silent-fall-through.md.
 		var want bytes.Buffer
-		if renderErr := fieldComponent(field).Render(context.Background(), &want); renderErr != nil {
+		if renderErr := fieldComponent(field).Render(hubContext(), &want); renderErr != nil {
 			t.Fatalf("render field for %s: %v", field.Type, renderErr)
 		}
 

@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -124,7 +123,7 @@ func assertFieldEditor(t *testing.T, fieldType, want string) {
 	field := FieldMeta{Leaf: "hold-time", Path: "bgp", Type: fieldType}
 
 	var buf bytes.Buffer
-	if err := fieldInputFor(field).Render(context.Background(), &buf); err != nil {
+	if err := fieldInputFor(field).Render(hubContext(), &buf); err != nil {
 		t.Fatalf("render %q: %v", fieldType, err)
 	}
 
@@ -184,7 +183,7 @@ func TestNumericLeafEditorRendersItsSchemaRange(t *testing.T) {
 	require.Equal(t, "65535", meta.Max)
 
 	var buf bytes.Buffer
-	require.NoError(t, fieldInputFor(meta).Render(context.Background(), &buf))
+	require.NoError(t, fieldInputFor(meta).Render(hubContext(), &buf))
 
 	html := buf.String()
 	assert.Contains(t, html, `type="number"`, "a uint16 leaf must reach the number editor")

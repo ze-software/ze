@@ -17,12 +17,12 @@ templ configList(v *ConfigViewData) {
 					<li>
 						<a
 							class={ configKeyItemClass(k == v.SelectedKey) }
-							href={ v.BasePath + k + "/" }
+							href={ pageAddress(ctx, v.BasePath + k + "/") }
 						>{ k }</a>
 					</li>
 				}
 			</ul>
-			<button class="sidebar-flyout-add" data-action="add-entry" data-base-url={ v.BasePath }>+ new</button>
+			<button class="sidebar-flyout-add" data-action="add-entry" data-base-url={ pageAddress(ctx, v.BasePath) }>+ new</button>
 		</div>
 		// The detail panel and the key panel are both block, so the newline
 		// between them reaches no reader.
@@ -47,7 +47,7 @@ templ configList(v *ConfigViewData) {
 							<ul class="config-nav-list">
 								for _, c := range v.SelectedDetail.Children {
 									<li>
-										<a class={ "config-nav-link config-nav-" + c.Kind } href={ c.URL }>{ c.Name }</a>
+										<a class={ "config-nav-link config-nav-" + c.Kind } href={ pageAddress(ctx, c.URL) }>{ c.Name }</a>
 									</li>
 								}
 							</ul>

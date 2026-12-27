@@ -7,6 +7,7 @@ package web
 import (
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -399,8 +400,6 @@ func TestEditorMountChecksRunInOrder(t *testing.T) {
 // markupAddress is an attribute of an answer that holds an address.
 type markupAddress struct {
 	element, attribute, value string
-	// inCell is true inside a cell of a table.
-	inCell bool
 }
 
 // addressAttributes are the attributes a browser, htmx or cli.js reads an
@@ -429,34 +428,21 @@ func readMarkupAddresses(t *testing.T, rec *httptest.ResponseRecorder) []markupA
 		if node.Type != html.ElementNode {
 			continue
 		}
-		inCell := false
-		for parent := range node.Ancestors() {
-			inCell = inCell || parent.Data == "td"
-		}
 		for _, attribute := range node.Attr {
 			if addressAttributes[attribute.Key] || hubPath.MatchString(attribute.Val) {
-				found = append(found, markupAddress{node.Data, attribute.Key, attribute.Val, inCell})
+				found = append(found, markupAddress{node.Data, attribute.Key, attribute.Val})
 			}
 		}
 	}
 	return found
 }
 
-// markupOwedBy names the package that still has to give an address of the
-// markup its prefix, and answers "" for an address no package owes. Package 2h
-// removes this function with the change that makes it unused.
-func markupOwedBy(a markupAddress) string {
-	if a.attribute == "hx-post" && a.element != "form" && !a.inCell && strings.HasPrefix(a.value, "/config/set/") {
-		return "package 2h, the field inputs (input_*.templ)"
-	}
-	return ""
-}
-
 // strayMarkup answers the addresses in the markup of an answer that leave the
-// mount of the other file, and apart from them those a later package owes. An
-// asset of the web interface has one address for every mount.
-func strayMarkup(t *testing.T, rec *httptest.ResponseRecorder) (stray, owed []string) {
+// mount of the other file. An asset of the web interface has one address for
+// every mount.
+func strayMarkup(t *testing.T, rec *httptest.ResponseRecorder) []string {
 	t.Helper()
+	var stray []string
 	for _, address := range readMarkupAddresses(t, rec) {
 		switch {
 		case otherMountServes(address.value), strings.HasPrefix(address.value, "/assets/"):
@@ -464,14 +450,9 @@ func strayMarkup(t *testing.T, rec *httptest.ResponseRecorder) (stray, owed []st
 		case address.attribute == "hx-push-url" && (address.value == "true" || address.value == "false"):
 			continue
 		}
-		text := address.element + " " + address.attribute + "=" + address.value
-		if owner := markupOwedBy(address); owner != "" {
-			owed = append(owed, owner+": "+text)
-			continue
-		}
-		stray = append(stray, text)
+		stray = append(stray, address.element+" "+address.attribute+"="+address.value)
 	}
-	return stray, owed
+	return stray
 }
 
 // mountPage is one page or fragment of an editor, asked of the mount of another
@@ -631,6 +612,11 @@ func mountPages() []mountPage {
 	history := action("the history with a saved revision", url.Values{"action": {"history"}, "path": {"bgp"}}, "hx-push-url /show/bgp/", "hx-post /config/action")
 	history.says = []string{`id="graphical-revisions"`, `id="graphical-restore-1"`, `name="action" value="rollback"`}
 
+	// The leaves of bgp have each of the four inputs: a choice, a truth value, a
+	// number and a text.
+	container := get("a container", "/show/bgp/", "href /show/", "hx-push-url /show/bgp/", "hx-post /config/import", "hx-post /config/set/bgp")
+	container.says = []string{`class="ze-field-select"`, `class="ze-tristate"`, `inputmode="numeric"`, `value="` + otherRouterID + `"`}
+
 	recovery := failed(after(webGoldenCorruptChangeFile, get("a corrupt candidate", "/show/", "href /config/recover")))
 	pages := []mountPage{
 		get("the root", "/show/", "href /show/bgp/", "hx-push-url /show/bgp/",
@@ -639,7 +625,7 @@ func mountPages() []mountPage {
 		htmx(get("the root", "/show/", pathBar...)),
 		reader(get("the root", "/show/", "href /show/bgp/")),
 		get("a list with no table", "/show/bgp/group/", "data-base-url /show/bgp/group/"),
-		get("a container", "/show/bgp/", "href /show/", "hx-push-url /show/bgp/", "hx-post /config/import"),
+		container,
 		reader(get("a container", "/show/bgp/", "href /show/")),
 		after(pendingRouterChange, get("a container with a pending change", "/show/bgp/", "hx-get /config/diff")),
 		get("a list", "/show/bgp/peer/", append(table, "href /show/bgp/")...),
@@ -666,8 +652,10 @@ func mountPages() []mountPage {
 		post("an added entry", "/config/add/bgp/peer/", peer("gamma"), `data-row-key="gamma"`, slices.Concat(table, bar, []string{"href /show/bgp/"})...),
 		inGroup,
 		post("a refused entry", "/config/add/bgp/peer/", peer("alpha"), `entry "alpha" already exists`, table[1:]...),
-		post("a saved value", "/config/set/bgp/", url.Values{"leaf": {"router-id"}, "value": {"9.9.9.9"}}, `value="9.9.9.9"`, bar...),
-		post("a saved cell", "/config/set/bgp/peer/alpha/connection/remote", url.Values{"leaf": {"ip"}, "value": {"192.0.2.7"}}, `value="192.0.2.7"`, bar...),
+		post("a saved value", "/config/set/bgp/", url.Values{"leaf": {"router-id"}, "value": {"9.9.9.9"}}, `value="9.9.9.9"`,
+			append([]string{"hx-post /config/set/bgp"}, bar...)...),
+		post("a saved cell", "/config/set/bgp/peer/alpha/connection/remote", url.Values{"leaf": {"ip"}, "value": {"192.0.2.7"}}, `value="192.0.2.7"`,
+			append([]string{"hx-post /config/set/bgp/peer/alpha/connection/remote"}, bar...)...),
 		post("a saved list of values", "/config/set/policy/address-group/blocked", members("10.0.0.2"), `value="10.0.0.2/32"`,
 			append([]string{"hx-post /config/set/policy/address-group/blocked"}, bar...)...),
 		refusedMembers,
@@ -843,6 +831,46 @@ func TestOnlyAReviewSaysHowToGoBack(t *testing.T) {
 	}
 }
 
+// fieldAndViewComponents answers the inputs of a field, the views and the
+// notices, each with data that makes it draw every address it holds. No route
+// draws a view.
+func fieldAndViewComponents() map[string]templ.Component {
+	return map[string]templ.Component{
+		"a truth value that is set":     inputBool(webFieldMeta("bool", "true")),
+		"a truth value that is not set": inputBool(webFieldMeta("bool", "false")),
+		"a truth value with no value":   inputBool(webFieldMeta("bool", "")),
+		"a choice":                      inputEnum(webFieldMeta("enum", "igp")),
+		"a number":                      inputNumber(webFieldMeta("uint16", "180")),
+		"a text":                        inputText(webFieldMeta("string", "london")),
+		"the banner":                    notificationBanner(webBannerData()),
+		"the breadcrumb view":           configBreadcrumb(configBreadcrumbData{BackURL: "/show/bgp/", Segments: webBreadcrumbs()}),
+		"the commit view":               configCommit(webCommitData("diff")),
+		"the container view":            configContainer(webConfigViewData()),
+		"the list view":                 configList(webConfigListData(true)),
+		"the inline list view":          configInlineList(webConfigListData(true)),
+		"the notification view":         configNotification(configNotificationData{ChangeCount: 1}),
+	}
+}
+
+// TestFieldsAndViewsStayInMount draws the inputs, the views and the notices for
+// the mount of another file.
+//
+// VALIDATES: AC-21: every address they hold is below the prefix.
+// PREVENTS: a template that no page draws today, and that leads to the hub's own
+// configuration on the day one does.
+// MUTATION: write one address of any of these templates without pageAddress.
+func TestFieldsAndViewsStayInMount(t *testing.T) {
+	bare, err := NewRenderer()
+	require.NoError(t, err)
+	other := bare.onMount(&EditorMount{prefix: otherPrefix, file: otherFile})
+	for name, component := range fieldAndViewComponents() {
+		rec := httptest.NewRecorder()
+		require.NoError(t, other.writeComponent(rec, name, component), name)
+		assert.NotEmpty(t, readMarkupAddresses(t, rec), "%s holds no address", name)
+		assert.Empty(t, strayMarkup(t, rec), name)
+	}
+}
+
 // TestPageAddressNeedsAnEditor draws components that hold an address for no
 // editor, and asks for the address of a banner of the hub.
 //
@@ -853,7 +881,7 @@ func TestOnlyAReviewSaysHowToGoBack(t *testing.T) {
 func TestPageAddressNeedsAnEditor(t *testing.T) {
 	bare, err := NewRenderer()
 	require.NoError(t, err)
-	for name, component := range map[string]templ.Component{
+	components := map[string]templ.Component{
 		"the page chrome":   breadcrumbInner(chromeData{ActiveUI: uiModeTokenFinder}),
 		"the commit bar":    commitBar(LayoutData{}),
 		"a saved value":     oobSaveOK(saveOKData{}),
@@ -862,7 +890,9 @@ func TestPageAddressNeedsAnEditor(t *testing.T) {
 		"a finder item":     finderItem(ColumnItem{URL: "/show/bgp/", HxPath: "bgp"}),
 		"an add form":       addFormOverlay(addFormData{AddURL: "/config/add/bgp/peer/"}),
 		"a list of values":  graphicalValues(GraphicalValues{Name: "cidr", Path: "bgp"}, false),
-	} {
+	}
+	maps.Copy(components, fieldAndViewComponents())
+	for name, component := range components {
 		_, err := bare.draw(component)
 		require.ErrorIs(t, err, errNoEditorMount, name)
 		_, err = bare.OnHubEditor(nil).draw(component)

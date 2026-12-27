@@ -10,7 +10,7 @@ package web
 // markup unchanged so nothing is lost when the feature is wired or removed.
 templ configBreadcrumb(v configBreadcrumbData) {
 	if v.BackURL != "" {
-		<a class="breadcrumb-back" hx-get={ v.BackURL } hx-target="#content-area" hx-push-url="true" href={ v.BackURL }>&#8592;</a>
+		<a class="breadcrumb-back" hx-get={ pageAddress(ctx, v.BackURL) } hx-target="#content-area" hx-push-url="true" href={ pageAddress(ctx, v.BackURL) }>&#8592;</a>
 	}
 	<ol class="breadcrumb-list">
 		for _, s := range v.Segments {
@@ -18,7 +18,7 @@ templ configBreadcrumb(v configBreadcrumbData) {
 				if s.Active {
 					<span>{ s.Name }</span>
 				} else {
-					<a hx-get={ s.URL } hx-target="#content-area" hx-push-url="true" href={ s.URL }>{ s.Name }</a>
+					<a hx-get={ pageAddress(ctx, s.URL) } hx-target="#content-area" hx-push-url="true" href={ pageAddress(ctx, s.URL) }>{ s.Name }</a>
 				}
 			</li>
 		}
