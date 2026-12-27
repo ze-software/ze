@@ -47,6 +47,8 @@ const (
 	// 4.6 depreference, in the set values the engine reads.
 	communityNoExportText = `"65535:65281"`
 	localPrefZeroText     = "0"
+	// treatmentSetText is the one value a forwarding treatment takes.
+	treatmentSetText = "true"
 	// communityLLGRStaleText is LLGR_STALE in the same form, the community an
 	// export member took off a route RFC 9494 Section 4.3 binds.
 	communityLLGRStaleText = `"65535:6"`
@@ -68,8 +70,9 @@ var llgrConfig = []string{"session", "capability", grConfigName, grLongLivedNode
 // llgr-advertised. It opts into the stale readvertise rail (RFC 9494 Section
 // 4.3 governs the routes that rail re-advertises) and judges again whatever body
 // an export chain rewrote, so it answers last for what a member that does not
-// also judge the final body took off. A failure rejects: a route this plugin
-// cannot judge is never sent on.
+// also judge the final body took off. It sets the treatment attach-no-export,
+// which this plugin owns, for the NO_EXPORT of RFC 9494 Section 4.6. A failure
+// rejects: a route this plugin cannot judge is never sent on.
 func grFilterDecls() []sdk.FilterDecl {
 	return []sdk.FilterDecl{
 		{
@@ -87,7 +90,7 @@ func grFilterDecls() []sdk.FilterDecl {
 				policyview.FieldPeerAddress.String(), policyview.FieldPeerOwner.String(), policyview.FieldConnectionID.String(), policyview.FieldIBGP.String(), policyview.FieldPeerAS.String(), policyview.FieldLocalAS.String(),
 				policy.FieldCommunity.String(),
 			},
-			Sets:        []string{policy.FieldCommunity.String(), policy.FieldLocalPreference.String()},
+			Sets:        []string{policy.FieldCommunity.String(), policy.FieldLocalPreference.String(), fieldAttachNoExport.String()},
 			OnError:     sdk.OnErrorReject,
 			Readvertise: true,
 			JudgesFinal: true,
@@ -242,9 +245,12 @@ func (s *llgrSession) lostLLGRStale(level uint8, raw []byte) bool {
 // llgrEgressVerdict turns LLGREgressFilter's decision into the filter's
 // answer: withdraw toward an eBGP destination that has not sent the
 // capability, NO_EXPORT and LOCAL_PREF 0 toward an iBGP one, unchanged
-// otherwise; and LLGR_STALE back on a route that lost it. It asks for nothing
+// otherwise; and LLGR_STALE back on a route that lost it. It adds no community
 // the route already holds, because it answers again over a rewritten body
-// (runFinalJudges), where its own NO_EXPORT is already there.
+// (runFinalJudges), where its own NO_EXPORT is already there. The treatment
+// attach-no-export is set in both cases: the forward path applies the neighbor's
+// send-community after the chain, which would drop a NO_EXPORT the route brought
+// as well as one this step added.
 func llgrEgressVerdict(keep, lost bool, session *llgrSession, mods *filterapi.ModAccumulator) *sdk.FilterUpdateOutput {
 	if !keep {
 		return &sdk.FilterUpdateOutput{Action: sdk.FilterReject}
@@ -263,6 +269,9 @@ func llgrEgressVerdict(keep, lost bool, session *llgrSession, mods *filterapi.Mo
 	for _, op := range mods.Ops() {
 		switch op.Code {
 		case attrCodeCommunity:
+			// RFC 9494 Section 4.6: "The NO_EXPORT community [RFC1997] MUST be attached to the stale routes."
+			sets = append(sets, rpc.FilterSet{Field: fieldAttachNoExport.String(),
+				Action: rpc.FilterSetActionSet, Value: []byte(treatmentSetText)})
 			if session.holdsNoExport {
 				continue
 			}

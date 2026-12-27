@@ -28,13 +28,17 @@ func (s *Sets) Treatments() uint8 { return s.treatments }
 func (s *Sets) mergeTreatments(later *Sets) { s.treatments |= later.treatments }
 
 // treatmentsSettable answers, one bit per treatment, the treatments the
-// attachment lets the external member reference set: only bgp export lets a
-// filter set one (bgp/config exportSettable).
-func treatmentsSettable(attachment, reference string) uint8 {
+// external member plugin:reference may set: the attachment lets a filter set
+// the field, which only bgp export does (bgp/config exportSettable), and the
+// treatment is open to any filter or owned by plugin.
+func treatmentsSettable(attachment, reference, plugin string) uint8 {
 	var mask uint8
 	for _, field := range policyview.TreatmentFields() {
 		t, ok := policyview.TreatmentNamed(field.String())
 		if !ok {
+			continue
+		}
+		if !t.SettableBy(plugin) {
 			continue
 		}
 		if policy.CheckDeclaredFilter(attachment, reference, nil, []string{field.String()}) == nil {
@@ -45,13 +49,18 @@ func treatmentsSettable(attachment, reference string) uint8 {
 }
 
 // applyExternalTreatment applies one reply set of a treatment: the filter
-// declared it, the attachment lets it set it, the action is set, and the
-// value is JSON true, the one value a treatment takes.
-func applyExternalTreatment(sets *Sets, decl *ExternalDeclaration, settable uint8, t policyview.Treatment, set *rpc.FilterSet) error {
+// declared it, its plugin may set the treatment, the attachment lets it set
+// it, the action is set, and the value is JSON true, the one value a treatment
+// takes.
+func applyExternalTreatment(sets *Sets, decl *ExternalDeclaration, member *externalMember, t policyview.Treatment, set *rpc.FilterSet) error {
 	if !slices.Contains(decl.Sets, set.Field) {
 		return fmt.Errorf("%w: %s", errUndeclaredSet, set.Field)
 	}
-	if settable&t.Bit() == 0 {
+	if !t.SettableBy(member.plugin) {
+		return fmt.Errorf("sets %s, which only a filter of %s may set at this attachment; remove %s from the filter's declared sets",
+			set.Field, t.Owner(), set.Field)
+	}
+	if member.treatmentSettable&t.Bit() == 0 {
 		return fmt.Errorf("sets %s, which a filter at this attachment may not set", set.Field)
 	}
 	if set.Action != rpc.FilterSetActionSet {

@@ -91,6 +91,15 @@ func TestRouteDisplayChanged(t *testing.T) {
 	}
 }
 
+// TestWireModVerbAttach proves that wire-changes names an attach operation with a
+// verb of its own.
+//
+// VALIDATES: wireModVerb for filterapi.AttrModAttach.
+// PREVENTS: `show policy test` printing "modified" for a community a protocol attaches.
+func TestWireModVerbAttach(t *testing.T) {
+	require.Equal(t, "attach", wireModVerb(filterapi.AttrModAttach))
+}
+
 // VALIDATES: PolicyTraceEntry and PolicyDryRunResult satisfy ResponseData.
 func TestPolicyDryRunResultIsResponseData(t *testing.T) {
 	var _ plugin.ResponseData = &plugin.PolicyDryRunResult{}

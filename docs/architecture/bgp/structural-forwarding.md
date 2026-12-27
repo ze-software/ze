@@ -30,14 +30,19 @@ drops unknown non-transitive attributes and marks unknown transitive attributes
 Partial. A filter in a destination's export chain selects preservation for
 that destination by setting the forwarding treatment
 `preserve-opaque-attributes` (`policyview.TreatmentPreserveOpaqueAttributes`,
-registered with `policyview.MustRegisterTreatment`); without it, ordinary
-treatment applies. `bgp-rs` inserts its `bgp-rs:transparency` step on every
+registered with `policyview.MustRegisterTreatment` as one any filter may set);
+without it, ordinary treatment applies. `bgp-rs` inserts its `bgp-rs:transparency` step on every
 route-server client's export list (`session rs-client`), and the step sets the
 treatment (RFC 7947 Section 2.2), on both transports.
 
 Each rail reads the treatment from the export chain's result
 (`egressStepResult.treatments`) for each destination, and keys body reuse and
-edit-set deduplication by it.
+edit-set deduplication by it. A treatment that attaches a community, such as
+`attach-no-export` of `bgp-gr`, is no part of that key: it becomes an operation
+in the destination's edit set (`applyTreatmentCommunities`), which deduplication
+already compares.
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- applyTreatmentCommunities -->
+
 On a materialization miss, ordinary treatment compacts the destination-owned
 payload in place before dedup publishes it; a dedup hit copies those effective
 bytes into the next destination's own buffer. An unmodified shared input stays

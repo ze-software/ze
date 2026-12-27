@@ -1300,6 +1300,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			selfWithheld := applyEgressNextHopIntent(facts, egressNextHop, egressRawOverride, egressNextHopAfterRaw, egressHasAutoDefault,
 				srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload(), mods)
 			applyFactsSendCommunity(facts, mods)
+			applyTreatmentCommunities(treatments, mods) // RFC 9494 Section 4.6
 			scratch.redirect = resolveRedirectNextHop(facts, egressNextHop, egressRawOverride, egressHasAutoDefault,
 				srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload())
 			applyNextHopFamilyRedirect(&scratch.redirect, mods, baseNextHop, peerBaseWire.Payload())

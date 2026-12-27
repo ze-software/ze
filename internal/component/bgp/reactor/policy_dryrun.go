@@ -414,6 +414,8 @@ func wireModVerb(action uint8) string {
 		return "prepend"
 	case filterapi.AttrModSuppress:
 		return "suppressed"
+	case filterapi.AttrModAttach:
+		return "attach"
 	default:
 		return "modified"
 	}

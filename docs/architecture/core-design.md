@@ -1748,8 +1748,13 @@ Egress filters write `AttrOp` entries via `mods.Op(code, action, buf)`:
 `AttrModAttach` is for a value a protocol obliges Ze to send in a list
 attribute: a Set or a Suppress on the same code does not drop it, and a value
 the result already holds is not written twice. An `AttrModAdd` is dropped by
-both. The action is declared only: no producer records it, and the community
-handler does not read it yet.
+both. The COMMUNITIES handler of `bgp-filter-community` writes attached values
+last, and refuses the route when the buffer is not a whole number of values.
+One producer records the action: `applyTreatmentCommunities`, which each of the
+live, route-server and stale-readvertise rails calls after it applies the
+destination's `community { send }`. It attaches the community of each forwarding
+treatment the export chain set ("The BGP route view" below), today NO_EXPORT for
+`attach-no-export`.
 
 `filterapi` also holds the set of standard communities that a protocol forbids
 removing from a route. The plugin that owns the protocol registers each one from
@@ -1769,6 +1774,8 @@ export:
   written back refuses the route.
 
 <!-- source: internal/component/bgp/filterapi/filterapi.go -- AttrModAttach, RegisterPreservedCommunity, IsPreservedCommunity, HasPreservedCommunities -->
+<!-- source: internal/component/bgp/plugins/filter_community/attach.go -- emitAttached, refuseMalformedAttach -->
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- applyTreatmentCommunities -->
 <!-- source: internal/component/bgp/plugins/gr/register.go -- init -->
 <!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
 <!-- source: internal/component/bgp/plugins/filter_community/config.go -- newCommunityDef -->
@@ -2544,6 +2551,17 @@ with an in-process BGP evaluator (`policychain/register.go`).
   code, applied by the handler the owner registered with
   `filterapi.RegisterAttrModHandler`, and a later member reads the set
   value.
+- **A forwarding treatment is a flag with an owner.** A filter at `bgp export`
+  sets one for one destination, and the forward path applies it when it builds
+  that destination's UPDATE. Nothing reads it back. Each registers with
+  `policyview.MustRegisterTreatment` and names the one plugin whose filters may
+  set it, or `TreatmentOwnerAnyFilter`. Any filter may set
+  `preserve-opaque-attributes`. Only a filter of `bgp-gr` may set
+  `attach-no-export`, registered with `MustRegisterCommunityTreatment` and
+  NO_EXPORT (RFC 9494 Section 4.6), because it passes the neighbor's
+  `community { send }`. The chain refuses the set of any other plugin
+  (`applyExternalTreatment`), names the owner in the refusal, and the filter's
+  `on-error` decides the route.
 - **Session facts are fields of the same view.** `policyview` registers
   `peer-name`, `peer-group`, `peer-address`, `peer-owner`, `connection-id`, `local-as`, `peer-as`,
   `route-server-as`, `ibgp`, `rs-client` and `llgr-advertised` for the
@@ -2593,6 +2611,8 @@ with an in-process BGP evaluator (`policychain/register.go`).
 <!-- source: internal/component/bgp/policyview/session.go -- ImportSession, ExportSession, Session.IsExport, Session.ExportKind, Session.UnconfiguredAccepts -->
 <!-- source: internal/component/bgp/policyview/readers.go -- readPrefix, readOriginAS, requireFourOctet, reconstructedPath -->
 <!-- source: internal/component/bgp/policyview/register.go -- init -->
+<!-- source: internal/component/bgp/policyview/treatment.go -- MustRegisterTreatment, MustRegisterCommunityTreatment, Treatment.SettableBy -->
+<!-- source: internal/component/bgp/policychain/sets_treatment.go -- treatmentsSettable, applyExternalTreatment -->
 <!-- source: internal/component/bgp/config/register.go -- init, the attachment carries and the reader check -->
 <!-- source: internal/component/policy/fields.go -- MustRegisterFieldSynonym, synonymHint, MustRegisterDerivedAttachment, attachmentUse -->
 <!-- source: internal/component/bgp/policyview/fields_json.go -- AppendFields -->

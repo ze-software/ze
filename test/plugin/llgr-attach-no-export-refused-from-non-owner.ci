@@ -1,0 +1,124 @@
+# Test: an export filter of another plugin may not set bgp-gr's attach-no-export
+# The one question: is the owner bgp-gr registered in its init enforced on a real
+#   plugin's answer, and does the operator read which plugin owns the treatment?
+#   The unit test registers its own treatment and calls no plugin.
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-10.
+# PREVENTS: a third-party export filter forcing NO_EXPORT past a neighbor's
+#   `community { send }` setting.
+#
+# dest-refused names the filter attach-probe:set-attach, which sets attach-no-export.
+# The set is refused, and the filter's on-error reject drops the route there.
+# dest-control names no filter and is sent the same route.
+
+# Linux-only: static `next { interface lo { } }` resolves loopback `lo` via the Linux netlink socket.
+option=needs-linux
+
+# Source (AS 65001). 10.0.0.0/24: ORIGIN IGP, AS_PATH [65001], NEXT_HOP 1.1.1.1.
+# Attributes 20 = 0x14, total 47 = 0x2F.
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_SOURCE
+
+# dest-refused (AS 65002): End-of-RIB, never the route.
+stdin=dest-refused:terminator=EOF_DEST_REFUSED
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=linger:value=true
+option=open:value=router-id:id=192.0.2.2
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+reject=bgp:conn=1:pattern=180A0000
+EOF_DEST_REFUSED
+
+# dest-control (AS 65003): the route, NEXT_HOP Ze's own address, 127.0.0.13.
+stdin=dest-control:terminator=EOF_DEST_CONTROL
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=linger:value=true
+option=open:value=router-id:id=192.0.2.3
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE94003047F00000D180A0000
+EOF_DEST_CONTROL
+
+# Native fixture: plugin/llgr-attach-no-export-non-owner. It serves the filter,
+# waits until it was asked and dest-control was sent the route, then stops the daemon.
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send {
+			message bgp:update {
+				to none;
+			}
+		}
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint attach-probe {
+		external {
+			run "le test fixture plugin/llgr-attach-no-export-non-owner";
+		}
+		encoding json;
+	}
+}
+fib {
+	dummy { }
+}
+static {
+	table default {
+		route 1.1.1.1/32 { next { interface lo { } } }
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+
+	peer source {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+
+	peer dest-refused {
+		connection { remote { ip 127.0.0.2; } local { ip 127.0.0.12; accept false; } }
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+		filter {
+			export { filters [ attach-probe:set-attach ]; final accept; }
+		}
+	}
+
+	peer dest-control {
+		connection { remote { ip 127.0.0.3; } local { ip 127.0.0.13; accept false; } }
+		session {
+			asn { local 65000; remote 65003; }
+			router-id 1.2.3.4
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=dest-refused
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=dest-control
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=sets attach-no-export, which only a filter of bgp-gr may set at this attachment
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=ZE-OBSERVER-FAIL

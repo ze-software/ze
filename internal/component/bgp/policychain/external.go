@@ -132,7 +132,7 @@ type externalMember struct {
 	// (attributeNumbersSettable).
 	numberSettable uint8
 	// treatmentSettable holds, one bit per policyview.Treatment, the
-	// treatments the attachment lets this filter set (treatmentsSettable).
+	// treatments this filter may set (treatmentsSettable).
 	treatmentSettable uint8
 }
 
@@ -276,7 +276,7 @@ func applyExternalSets(sets *Sets, decl *ExternalDeclaration, settable setMask, 
 			continue
 		}
 		if t, ok := policyview.TreatmentNamed(set.Field); ok {
-			if err := applyExternalTreatment(sets, decl, member.treatmentSettable, t, set); err != nil {
+			if err := applyExternalTreatment(sets, decl, member, t, set); err != nil {
 				return err
 			}
 			continue

@@ -7,6 +7,7 @@ package reactor
 
 import (
 	"encoding/binary"
+	"math/bits"
 	"net/netip"
 	"slices"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
+	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
@@ -1117,6 +1119,20 @@ func precomputeVPNNextHop(f *peerForwardFacts) {
 
 func applyFactsSendCommunity(f *peerForwardFacts, mods *filterapi.ModAccumulator) {
 	applySendCommunityMask(f.scMask, mods)
+}
+
+// applyTreatmentCommunities records one attach operation on COMMUNITIES (8) for
+// each treatment of the export run's mask that carries a community
+// (policyview.MustRegisterCommunityTreatment). Every rail that applies
+// send-community after the export chain MUST call it beside
+// applyFactsSendCommunity: the suppress recorded there drops a community the
+// chain added, and an attach survives it. It names no community and no plugin.
+//
+// RFC 9494 Section 4.6: "The NO_EXPORT community [RFC1997] MUST be attached to the stale routes."
+func applyTreatmentCommunities(treatments uint8, mods *filterapi.ModAccumulator) {
+	for left := treatments & policyview.AttachingTreatments(); left != 0; left &= left - 1 {
+		mods.Op(8, filterapi.AttrModAttach, policyview.TreatmentCommunity(bits.TrailingZeros8(left)))
+	}
 }
 
 // applySendCommunityMask writes one suppress op for each community attribute

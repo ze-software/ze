@@ -86,8 +86,9 @@ var (
 )
 
 // TreatmentPreserveOpaqueAttributes is the treatment the BGP forward path
-// reads from an export run's mask (treatment.go).
-var TreatmentPreserveOpaqueAttributes = MustRegisterTreatment(FieldPreserveOpaqueAttributes)
+// reads from an export run's mask (treatment.go). Any filter at bgp export may
+// set it.
+var TreatmentPreserveOpaqueAttributes = MustRegisterTreatment(FieldPreserveOpaqueAttributes, TreatmentOwnerAnyFilter)
 
 // sessionFacts is the one declaration of how each session fact field is
 // answered and written, and whether it is a fact of the peer itself; init

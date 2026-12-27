@@ -1,0 +1,203 @@
+# Test: llgr-stale-community-preserved.ci with bgp-gr forked
+# The one question: does the attach-no-export treatment, which the chain accepts
+#   only from a filter of bgp-gr, reach the wire when bgp-gr answers from a child
+#   process over the filter-update message? A unit test forks no plugin.
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-1, AC-5, forked.
+# PREVENTS: the owner check refusing the forked bgp-gr, which would drop the route.
+#
+# The routes, the expectations and what seq=2 on dest-internal does not prove are
+# the internal twin's: read its header.
+
+# Linux-only: static `next { interface lo { } }` resolves loopback `lo` via the Linux netlink socket.
+option=needs-linux
+option=env:var=ze.log.bgp.filter.community:value=info
+
+# Source (AS 65001) on 127.0.0.1. Ze sends it the LLGR Capability, so its
+# LLGR_STALE route is long-lived stale here (RFC 9494 Section 4.3).
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=open:value=router-id:id=192.0.2.1
+# The source outlives every destination's assertion: its close would withdraw.
+option=linger:value=true
+# 10.0.0.0/24: ORIGIN IGP, AS_PATH [65001], NEXT_HOP 1.1.1.1,
+# COMMUNITIES LLGR_STALE 65000:200. Attributes 31 = 0x1F, total 58 = 0x3A.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020602010000FDE940030401010101C00808FFFF0006FDE800C8180A0000
+# 10.0.1.0/24, the fresh control: no COMMUNITIES. Attributes 20 = 0x14, total 47 = 0x2F.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0001
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_SOURCE
+
+# dest-none (AS 65002, LLGR): `community { send none }`. LLGR_STALE alone stays.
+# Attributes: 24 + COMMUNITIES(7) = 31 = 0x1F, total 58 = 0x3A.
+stdin=dest-none:terminator=EOF_DEST_NONE
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=linger:value=true
+option=open:value=router-id:id=192.0.2.2
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDE80000FDE94003047F00000CC00804FFFF0006180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE94003047F00000C180A0001
+EOF_DEST_NONE
+
+# dest-remove (AS 65003, LLGR): a statement removes 65535:6 (LLGR_STALE) and
+# 65000:200. The second goes, the first stays.
+stdin=dest-remove:terminator=EOF_DEST_REMOVE
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=linger:value=true
+option=open:value=router-id:id=192.0.2.3
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDE80000FDE94003047F00000DC00804FFFF0006180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE94003047F00000D180A0001
+EOF_DEST_REMOVE
+
+# dest-internal (AS 65000, no LLGR): `community { send none }` and an operator
+# tag 65000:300. RFC 9494 Section 4.6: the stale route carries LLGR_STALE and
+# NO_EXPORT with LOCAL_PREF 0. The tag and 65000:200 are suppressed. The rules
+# are scoped because the place of LOCAL_PREF among the attributes is not owed.
+stdin=dest-internal:terminator=EOF_DEST_INTERNAL
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=linger:value=true
+option=open:value=router-id:id=192.0.2.4
+expect=bgp:conn=1:seq=1:announced=180A0000:attribute=8,FFFF0006FFFFFF01
+expect=bgp:conn=1:seq=1:announced=180A0000:attribute=5,00000000
+# The control: LOCAL_PREF 100 is added for an internal peer, no COMMUNITIES.
+# Attributes 27 = 0x1B, total 54 = 0x36.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040101010140050400000064180A0001
+# The same two routes again, by the replay the observer asks for.
+expect=bgp:conn=1:seq=2:announced=180A0000:attribute=8,FFFF0006FFFFFF01
+expect=bgp:conn=1:seq=2:announced=180A0000:attribute=5,00000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040101010140050400000064180A0001
+# 65000:200, 65000:300, and a second NO_EXPORT.
+reject=bgp:conn=1:pattern=FDE800C8
+reject=bgp:conn=1:pattern=FDE8012C
+reject=bgp:conn=1:pattern=FFFFFF01FFFFFF01
+EOF_DEST_INTERNAL
+
+# Native observer fixture: plugin/llgr-stale-community-preserved. It waits until
+# each destination was sent both routes, replays them to dest-internal, waits for
+# that replay, then stops the daemon.
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-gr {
+		internal bgp-gr;
+		process separate;
+	}
+	hub {
+		server local {
+			ip 127.0.0.1;
+			port 0;
+			secret llgr-stale-community-preserved-forked-secret;
+		}
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send {
+			message bgp:update {
+				to none;
+			}
+		}
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint observer {
+		external {
+			run "le test fixture plugin/llgr-stale-community-preserved";
+		}
+		encoding json;
+	}
+}
+fib {
+	dummy { }
+}
+static {
+	table default {
+		route 1.1.1.1/32 { next { interface lo { } } }
+	}
+}
+policy {
+	statement REMOVE-COMMUNITIES {
+		rule apply {
+			set {
+				community-remove [ 65535:6 65000:200 ]
+			}
+			action continue;
+		}
+		default continue;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	community {
+		standard operator-tag {
+			value 65000:300
+		}
+	}
+
+	peer source {
+		connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+	}
+
+	peer dest-none {
+		connection { remote { ip 127.0.0.2; } local { ip 127.0.0.12; accept false; } }
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4
+			community { send none; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+	}
+
+	peer dest-remove {
+		connection { remote { ip 127.0.0.3; } local { ip 127.0.0.13; accept false; } }
+		session {
+			asn { local 65000; remote 65003; }
+			router-id 1.2.3.4
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+		}
+		filter {
+			export { filters [ REMOVE-COMMUNITIES ]; final accept; }
+		}
+	}
+
+	peer dest-internal {
+		connection { remote { ip 127.0.0.4; } local { ip 127.0.0.14; accept false; } }
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 1.2.3.4
+			community { send none; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable }
+		}
+		filter {
+			export { filters [ bgp-filter-community:egress ]; final accept; }
+			egress { community { tag operator-tag; } }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=dest-none
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=dest-remove
+cmd=background:seq=4:exec=le test peer --bind 127.0.0.4 --port $PORT:stdin=dest-internal
+cmd=foreground:seq=5:exec=ze --plugin ze.bgp-filter-community -:stdin=ze-bgp:timeout=30s
+expect=exit:code=0
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=treat-as-withdraw
+reject=stderr:pattern=ZE-OBSERVER-FAIL

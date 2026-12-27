@@ -1416,12 +1416,9 @@ func fitReportText(s string, maxBytes int) string {
 	return s[:cut] + suffix
 }
 
-// shouldWarnOpenDecode enforces a 1-minute per-(owner, kind) warn window inside
-// a bounded openDecodeWarnMax-entry map. Callers MUST NOT hold gp.mu.
-func (gp *grPlugin) shouldWarnOpenDecode(owner uint64, kind string, now time.Time) bool {
-	return gp.shouldWarnOpenDecodeInInstance("", owner, kind, now)
-}
-
+// shouldWarnOpenDecodeInInstance enforces a 1-minute per-(owner, kind) warn window
+// for network instance inst, inside a bounded openDecodeWarnMax-entry map. Callers
+// MUST NOT hold gp.mu.
 func (gp *grPlugin) shouldWarnOpenDecodeInInstance(inst string, owner uint64, kind string, now time.Time) bool {
 	key := openDecodeWarnKey{owner: owner, kind: kind}
 	gp.mu.Lock()

@@ -7,6 +7,8 @@
 
 package fixture
 
+import "github.com/ze-software/ze/pkg/plugin/sdk"
+
 func init() {
 	Register("plugin/gr-peer-restart-time-drives-timer", grSenderFactsDriver(grPeerRestartTimeDrivesTimer), StopsDaemon)
 	Register("plugin/gr-peer-families-drive-mark-stale", grSenderFactsDriver(grPeerFamiliesDriveMarkStale), StopsDaemon)
@@ -14,4 +16,7 @@ func init() {
 	Register("plugin/llgr-rib-stale", llgrLifecycle("eor"), StopsDaemon)
 	Register("plugin/llgr-readvertise", llgrLifecycle("wire"), StopsDaemon)
 	Register("plugin/llgr-peer-stale-time-drives-timer", llgrLifecycle("timer"), StopsDaemon)
+	Register("plugin/llgr-stale-community-preserved",
+		plugin15Observe("llgr-stale-preserved-test", &sdk.Registration{}, llgrStaleCommunityPreserved), StopsDaemon)
+	Register("plugin/llgr-attach-no-export-non-owner", llgrAttachNonOwner, StopsDaemon)
 }

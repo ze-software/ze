@@ -2,6 +2,28 @@
   {
     "rid": "RFC9494-4.6-2",
     "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/filter_community/rfc9494_section46_attach_test.go::TestCommunityHandler_AddDroppedBySuppress",
+    "unit-sha": "ba54f6e04a2bcd04",
+    "claim-sha": "06f3f9d98d840198",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/attach.go::emitAttached",
+    "producer-sha": "8487a8d5d9d83751",
+    "break": "line 66: \"ops[i].Action != filterapi.AttrModAttach\" -\u003e \"ops[i].Action == filterapi.AttrModSet\""
+  },
+  {
+    "rid": "RFC9494-4.6-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/filter_community/rfc9494_section46_attach_test.go::TestCommunityHandler_AttachSurvivesSuppress",
+    "unit-sha": "460471133e7ba234",
+    "claim-sha": "40afb64543b85f47",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/handler.go::genericCommunityHandler",
+    "producer-sha": "153904ac088a3880",
+    "break": "line 140: \"emitAttached(p, code, valueSize, setIdx)\" -\u003e \"_ = setIdx\""
+  },
+  {
+    "rid": "RFC9494-4.6-2",
+    "polarity": "negative",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer",
     "unit-sha": "e8c63a2d259679cb",
     "claim-sha": "d7e8ed45d997b581",
@@ -20,5 +42,27 @@
     "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
     "producer-sha": "cfb6ffa5e3fd565a",
     "break": "body of LLGREgressFilter replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC9494-4.6-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc9494_section46_suppress_test.go::TestForwardRailsPreserveSection46NoExportUnderSendCommunityNone",
+    "unit-sha": "d3c3d5dbbecb3faa",
+    "claim-sha": "39d75907b095bf06",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_forward_facts.go::applyTreatmentCommunities",
+    "producer-sha": "88e322e8c61261a7",
+    "break": "line 1133: \"treatments \u0026 policyview.AttachingTreatments()\" -\u003e \"treatments \u0026 0\""
+  },
+  {
+    "rid": "RFC9494-4.6-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc9494_section46_suppress_test.go::TestForwardRailsPreserveSection46NoExportUnderSendCommunityNone",
+    "unit-sha": "d3c3d5dbbecb3faa",
+    "claim-sha": "586db5bc6a6f38d7",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_forward_facts.go::applyTreatmentCommunities",
+    "producer-sha": "88e322e8c61261a7",
+    "break": "line 1133: \"treatments \u0026 policyview.AttachingTreatments()\" -\u003e \"treatments | policyview.AttachingTreatments()\""
   }
 ]

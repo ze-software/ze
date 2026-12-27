@@ -620,6 +620,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		selfWithheld := applyEgressNextHopIntent(facts, egressNextHop, egressRawOverride, egressNextHopAfterRaw, egressHasAutoDefault,
 			srcNextHop, base.nextHop, wire.Payload(), base.wire.Payload(), mods)
 		applyFactsSendCommunity(facts, mods)
+		applyTreatmentCommunities(treatments, mods) // RFC 9494 Section 4.6
 		scratch.redirect = resolveRedirectNextHop(facts, egressNextHop, egressRawOverride, egressHasAutoDefault,
 			srcNextHop, base.nextHop, wire.Payload(), base.wire.Payload())
 		applyNextHopFamilyRedirect(&scratch.redirect, mods, base.nextHop, base.wire.Payload())

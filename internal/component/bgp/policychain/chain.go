@@ -258,7 +258,7 @@ func compileChain(attachment string, reg *policy.Registry, members []Member, fin
 					plugin: m.Plugin, filter: m.Name,
 					metaSettable:      metadataSettable(attachment, reference),
 					numberSettable:    attributeNumbersSettable(attachment, reference, m.Plugin),
-					treatmentSettable: treatmentsSettable(attachment, reference),
+					treatmentSettable: treatmentsSettable(attachment, reference, m.Plugin),
 				},
 			})
 			continue

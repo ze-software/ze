@@ -90,6 +90,12 @@ var (
 // BGP route view (spec-filter-wire-6-stage-filters D-8).
 var fieldStale = policy.MustRegisterField("stale", policy.RouteView{})
 
+// fieldAttachNoExport is the forwarding treatment this plugin's LLGR egress step
+// sets toward a neighbor RFC 9494 Section 4.6 applies to (llgrEgressVerdict). It
+// carries NO_EXPORT past that neighbor's send-community setting, which the forward
+// path applies after the export chain.
+var fieldAttachNoExport = policy.MustRegisterField("attach-no-export", policy.RouteView{})
+
 func init() {
 	registerGRDoctorCodes()
 	policyview.MustRegisterMetadata(fieldStale, policyview.MetadataOctet)
@@ -100,6 +106,9 @@ func init() {
 	var llgrStaleWire [4]byte
 	binary.BigEndian.PutUint32(llgrStaleWire[:], uint32(attribute.CommunityLLGRStale))
 	filterapi.RegisterPreservedCommunity(llgrStaleWire)
+
+	// RFC 9494 Section 4.6: "The NO_EXPORT community [RFC1997] MUST be attached to the stale routes."
+	policyview.MustRegisterCommunityTreatment(fieldAttachNoExport, grPluginName, communityNoExport)
 
 	// Register LLGR well-known community names (RFC 9494).
 	for _, c := range []struct {

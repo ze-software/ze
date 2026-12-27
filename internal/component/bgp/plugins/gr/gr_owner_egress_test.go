@@ -93,7 +93,7 @@ func TestLLGREgressUsesActualMigrationSessionClassification(t *testing.T) {
 			require.NoError(t, err)
 			if internal {
 				require.Equal(t, rpc.FilterModify, answer.Action)
-				require.Equal(t, []rpc.FilterSet{{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:65281"`)}, {Field: "local-preference", Action: rpc.FilterSetActionSet, Value: json.RawMessage("0")}}, answer.Sets)
+				require.Equal(t, []rpc.FilterSet{{Field: "attach-no-export", Action: rpc.FilterSetActionSet, Value: json.RawMessage("true")}, {Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:65281"`)}, {Field: "local-preference", Action: rpc.FilterSetActionSet, Value: json.RawMessage("0")}}, answer.Sets)
 			} else {
 				require.Equal(t, rpc.FilterWithdraw, answer.Action)
 				require.Empty(t, answer.Sets)

@@ -743,7 +743,10 @@ LLGR_STALE itself needs neither member to stay on a route that carries it. No
 `send-community` setting, `community-remove`, `community` strip or filter that
 replaces the whole UPDATE removes it, on import or on export, from any neighbor
 (RFC 9494 Section 4.3). A `send-community` setting without standard communities
-therefore still sends COMMUNITIES holding LLGR_STALE alone.
+therefore still sends COMMUNITIES holding LLGR_STALE alone. Toward an internal
+neighbor without LLGR it also sends the NO_EXPORT that RFC 9494 Section 4.6
+requires there.
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- applyTreatmentCommunities -->
 <!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
 <!-- source: internal/component/bgp/plugins/filter_community/config.go -- newCommunityDef -->
 <!-- source: internal/component/bgp/reactor/filter_raw_preserve.go -- restorePreservedCommunities -->

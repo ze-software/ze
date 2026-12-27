@@ -707,7 +707,16 @@ configuration is accepted, with no warning.
 The required `llgr-egress` member of `bgp-gr` also answers again over a body the
 export chain rewrote, on each route Ze holds as long-lived stale. A plugin filter
 that declares `judges-final` runs in the same pass, and one behind `llgr-egress`
-can still undo the LOCAL_PREF 0 and the NO_EXPORT that member set.
+can still undo the LOCAL_PREF 0 that member set. On a live forward nothing takes
+off its NO_EXPORT, which Ze attaches when it builds the UPDATE: no later filter,
+and no `send-community` setting. When Ze sends a stale route again, no
+`send-community` setting removes it, but such a filter behind it still can.
+
+`llgr-egress` asks for that NO_EXPORT with the set `attach-no-export`. Only a
+filter of `bgp-gr` may use it. A route on which another plugin's filter sets it
+is decided by that filter's `on-error`, and the log line names the owner.
+<!-- source: internal/component/bgp/policychain/sets_treatment.go -- applyExternalTreatment -->
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- applyTreatmentCommunities -->
 <!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
 <!-- source: internal/component/bgp/plugins/filter_community/config.go -- newCommunityDef -->
 <!-- source: internal/component/bgp/reactor/filter_raw_preserve.go -- restorePreservedCommunities -->

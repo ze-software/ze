@@ -726,6 +726,7 @@ func (a *reactorAPIAdapter) evaluateStaleForwardWholeChain(
 	selfWithheld := applyEgressNextHopIntent(destFacts, egressNextHop, egressRawOverride, egressNextHopAfterRaw, egressHasAutoDefault,
 		srcNextHop, baseNextHop, sourcePayload, peerBasePayload, &mods)
 	applyFactsSendCommunity(destFacts, &mods)
+	applyTreatmentCommunities(treatments, &mods) // RFC 9494 Section 4.6
 	redirect := resolveRedirectNextHop(destFacts, egressNextHop, egressRawOverride, egressHasAutoDefault,
 		srcNextHop, baseNextHop, sourcePayload, peerBasePayload)
 	applyNextHopFamilyRedirect(&redirect, &mods, baseNextHop, peerBasePayload)

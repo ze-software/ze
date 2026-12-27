@@ -86,6 +86,12 @@ the route carries over any Suppress, Set or Remove. A definition that names a
 registered value is accepted, its strip has no effect on that value, and its
 tag still appends it. Large and extended communities are stripped as
 configured.
+
+A community a protocol obliges Ze to send arrives as an `AttrModAttach`, as
+NO_EXPORT does for `bgp-gr` (RFC 9494 Section 4.6). The handler writes it after
+every other value, over any Suppress, Set or Remove, and once when the route
+already holds it.
+<!-- source: internal/component/bgp/plugins/filter_community/attach.go -- emitAttached -->
 <!-- source: internal/component/bgp/plugins/filter_community/config.go -- newCommunityDef -->
 <!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
 <!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyIngressOps -->

@@ -94,7 +94,9 @@ func keepPreservedValues(p *filterapi.AttrPlan, code attribute.AttributeCode, va
 	}
 }
 
-// genericCommunityHandler implements Add/Remove/Set for any community attribute type.
+// genericCommunityHandler implements Add, Remove, Set, Suppress and Attach for any
+// community attribute type. The values of an Attach come last and survive every
+// other operation (emitAttached).
 //
 // A community value is a fixed-width entry in a list, so the values a removal
 // RETAINS are a subsequence of the bytes already on the wire. That is the
@@ -107,6 +109,9 @@ func keepPreservedValues(p *filterapi.AttrPlan, code attribute.AttributeCode, va
 // the whole list, an append that grew it, and a second copy on Set.
 func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *filterapi.AttrPlan) {
 	ops := p.Ops()
+	if refuseMalformedAttach(p, code, valueSize) {
+		return
+	}
 
 	// Set and Suppress both override all prior Remove/Add ops, and the LAST of
 	// the two wins -- the same rule filterapi.LastSetOrSuppress applies to every
@@ -129,8 +134,10 @@ func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *fil
 	if setIdx >= 0 && suppress {
 		// Even when send-community suppresses standard communities (e.g.
 		// `send none` or `send extended`), a source route retains the ones its
-		// protocol forbids removing (isPreservedValue).
+		// protocol forbids removing (isPreservedValue), and gains the ones its
+		// protocol obliges Ze to send (AttrModAttach).
 		keepPreservedValues(p, code, valueSize, nil)
+		emitAttached(p, code, valueSize, setIdx)
 		if p.ValueLen() > 0 {
 			emitCommunity(p, code)
 			return
@@ -149,6 +156,7 @@ func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *fil
 			emitCommunityOp(p, code, setIdx, ops[setIdx].Buf)
 		}
 		keepPreservedValues(p, code, valueSize, ops[setIdx].Buf)
+		emitAttached(p, code, valueSize, setIdx)
 		if p.ValueLen() == 0 {
 			p.Drop() // Attribute omitted entirely.
 			return
@@ -306,6 +314,7 @@ func genericCommunityHandler(code attribute.AttributeCode, valueSize int, p *fil
 			emitCommunityOp(p, code, i, ops[i].Buf)
 		}
 	}
+	emitAttached(p, code, valueSize, setIdx)
 
 	if p.ValueLen() == 0 {
 		p.Drop() // Every value went away: the attribute leaves the UPDATE.

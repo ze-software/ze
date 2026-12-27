@@ -5,6 +5,7 @@ package gr
 
 import (
 	"encoding/json"
+	"math/bits"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -170,6 +171,7 @@ func TestLLGREgressVerdicts(t *testing.T) {
 			`,"local-as":` + strconv.FormatUint(uint64(dest.LocalAS), 10) + `,"ibgp":` + strconv.FormatBool(dest.IsIBGP) + extra + `}`
 	}
 	depreference := []rpc.FilterSet{
+		{Field: "attach-no-export", Action: rpc.FilterSetActionSet, Value: json.RawMessage("true")},
 		{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:65281"`)},
 		{Field: "local-preference", Action: rpc.FilterSetActionSet, Value: json.RawMessage("0")},
 	}
@@ -218,6 +220,7 @@ func TestLLGREgressKeepsLLGRStale(t *testing.T) {
 	marked, plain, noExport := ingressTestUpdate(ingressLLGRStale), ingressTestPlainUpdate(), ingressTestUpdate(ingressNoExport)
 	restore := rpc.FilterSet{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:6"`)}
 	restoreOnly, noRestore := []rpc.FilterSet{restore}, []rpc.FilterSet(nil)
+	attachNoExport := rpc.FilterSet{Field: "attach-no-export", Action: rpc.FilterSetActionSet, Value: json.RawMessage("true")}
 	addNoExport := rpc.FilterSet{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:65281"`)}
 	lpZero := rpc.FilterSet{Field: "local-preference", Action: rpc.FilterSetActionSet, Value: json.RawMessage("0")}
 
@@ -248,9 +251,9 @@ func TestLLGREgressKeepsLLGRStale(t *testing.T) {
 		{name: "level 1", raw: marked, body: plain, dest: llgrDest, src: source, level: 1,
 			fields: `,"stale":1`, want: rpc.FilterAccept, sets: noRestore},
 		{name: "stripped toward iBGP non-LLGR", raw: marked, body: plain, dest: ibgp, src: source, level: 2,
-			fields: `,"stale":2`, want: rpc.FilterModify, sets: []rpc.FilterSet{restore, addNoExport, lpZero}},
+			fields: `,"stale":2`, want: rpc.FilterModify, sets: []rpc.FilterSet{restore, attachNoExport, addNoExport, lpZero}},
 		{name: "own NO_EXPORT on the body, not asked twice", raw: plain, body: noExport, dest: ibgp, src: source, level: 2,
-			fields: `,"stale":2,"community":["65535:65281"]`, want: rpc.FilterModify, sets: []rpc.FilterSet{lpZero}},
+			fields: `,"stale":2,"community":["65535:65281"]`, want: rpc.FilterModify, sets: []rpc.FilterSet{attachNoExport, lpZero}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -275,6 +278,52 @@ func TestLLGREgressKeepsLLGRStale(t *testing.T) {
 				assert.Equal(t, tc.sets, out.Sets, transport)
 			}
 		})
+	}
+}
+
+// TestLLGREgressSetsAttachNoExportTreatment proves that the egress step sets the
+// treatment attach-no-export on each route it sends under RFC 9494 Section 4.6,
+// also when the route already holds NO_EXPORT, and on no other route. Method: one
+// case list, delivered as the engine's view and as a forked fields object, beside
+// the owner and the community bgp-gr registered for the treatment.
+//
+// RFC 9494 Section 4.6: "The NO_EXPORT community [RFC1997] MUST be attached to the stale routes."
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects-2-llgr-egress AC-5, the filter.
+// PREVENTS: a route that brought its own NO_EXPORT losing it to the neighbor's
+// send-community, because the step saw nothing to add and asked for nothing.
+func TestLLGREgressSetsAttachNoExportTreatment(t *testing.T) {
+	treatment, ok := policyview.TreatmentNamed("attach-no-export")
+	require.True(t, ok, "bgp-gr registered the treatment")
+	assert.Equal(t, grPluginName, treatment.Owner())
+	assert.NotZero(t, policyview.AttachingTreatments()&treatment.Bit(), "the treatment attaches a community")
+	assert.Equal(t, communityNoExport[:], policyview.TreatmentCommunity(bits.TrailingZeros8(treatment.Bit())))
+
+	setEgressState(newTestEgressState(map[uint64]*llgrPeerCap{109: {connectionID: 55}}))
+	t.Cleanup(func() { setEgressState(nil) })
+	ibgp := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 103, Address: netip.MustParseAddr("10.0.0.3"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
+	ibgpLLGR := filterapi.PeerFilterInfo{ConnectionID: 55, PeerOwner: 109, Address: netip.MustParseAddr("10.0.0.9"), PeerAS: 65000, LocalAS: 65000, IsIBGP: true}
+	session := func(dest filterapi.PeerFilterInfo, level uint8) policyview.Session {
+		return policyview.ExportSession(dest, filterapi.PeerFilterInfo{}, false, filterapi.ExportExplicit).WithExportMetadata(map[string]any{"stale": level})
+	}
+	fields := func(dest filterapi.PeerFilterInfo, extra string) string {
+		return `{"connection-id":55,"peer-address":"` + dest.Address.String() + `","peer-owner":` + strconv.FormatUint(dest.PeerOwner, 10) +
+			`,"peer-as":65000,"local-as":65000,"ibgp":true` + extra + `}`
+	}
+	attach := rpc.FilterSet{Field: "attach-no-export", Action: rpc.FilterSetActionSet, Value: json.RawMessage("true")}
+	addNoExport := rpc.FilterSet{Field: "community", Action: rpc.FilterSetActionAdd, Value: json.RawMessage(`"65535:65281"`)}
+	lpZero := rpc.FilterSet{Field: "local-preference", Action: rpc.FilterSetActionSet, Value: json.RawMessage("0")}
+	for _, tc := range []llgrCase{
+		{"stale toward iBGP without LLGR", llgrEgressFilterName, ingressTestPlainUpdate(), session(ibgp, 2),
+			fields(ibgp, `,"stale":2`), rpc.FilterModify, []rpc.FilterSet{attach, addNoExport, lpZero}},
+		{"the route already holds NO_EXPORT", llgrEgressFilterName, ingressTestUpdate(ingressNoExport), session(ibgp, 2),
+			fields(ibgp, `,"stale":2,"community":["65535:65281"]`), rpc.FilterModify, []rpc.FilterSet{attach, lpZero}},
+		{"stale toward iBGP with LLGR", llgrEgressFilterName, ingressTestPlainUpdate(), session(ibgpLLGR, 2),
+			fields(ibgpLLGR, `,"stale":2`), rpc.FilterAccept, nil},
+		{"level 1 toward iBGP without LLGR", llgrEgressFilterName, ingressTestPlainUpdate(), session(ibgp, 1),
+			fields(ibgp, `,"stale":1`), rpc.FilterAccept, nil},
+	} {
+		judgeBoth(t, &tc)
 	}
 }
 
