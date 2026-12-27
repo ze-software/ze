@@ -1152,15 +1152,17 @@ func (l *scenarioLab) natInnerAddress(ctx context.Context, peer, local, remote s
 // the field uint32 makes the decoder do the conversion, and refuse an answer
 // whose number does not fit.
 //
-// DFBit and OptionsKnown are pointers because the producer writes null and false
-// for options it did not read back, and null on the side of an SA that cannot carry
-// the option (saInfoToMap, internal/component/ike/cmd/show_dataplane.go): a nil
-// pointer is that null, never a treatment.
+// DFBit, ESN and OptionsKnown are pointers because the producer writes null and
+// false for options it did not read back, and null on the side of an SA that
+// cannot carry the option (saInfoToMap, internal/component/ike/cmd/show_dataplane.go),
+// while an absent ESN key must be refused rather than silently reading as false:
+// a nil pointer is that null or absence, never a measurement.
 type zeDataplaneSA struct {
 	SPI          uint32  `json:"spi"`
 	Src          string  `json:"src"`
 	Dst          string  `json:"dst"`
 	Mode         string  `json:"mode"`
+	ESN          *bool   `json:"esn"`
 	DFBit        *string `json:"df-bit"`
 	OptionsKnown *bool   `json:"options-known"`
 }
