@@ -506,6 +506,21 @@ func (r *spdReconcile) add(step spdReconcile) {
 	r.diverged = append(r.diverged, step.diverged...)
 }
 
+// spdPlatformUnavailable reports whether err means this OS offers no IPsec
+// dataplane at all (such as the non-Linux XFRM stub), rather than an active
+// dataplane refusing an operator SPD entry. A backend that binds its SPD to a
+// WAN policy interface (RequiresPolicyInterface, such as VPP) is an active
+// dataplane, so any refusal from it (ErrSAOptionRefused,
+// ErrPolicyInterfaceUnresolvable, ErrPolicyInterfaceSPDConflict, VPP API error,
+// or ErrNotSupported) fails reload and is reported at startup instead of being
+// dropped silently.
+func spdPlatformUnavailable(dp dataplane.Dataplane, err error) bool {
+	if dp.RequiresPolicyInterface() {
+		return false
+	}
+	return isXFRMUnsupported(err)
+}
+
 // reconcileSPDPolicies reconciles the operator's SPD entries against what is installed,
 // for a configuration that can still be refused: a reload, or a first apply that
 // arrived as one. It is all or nothing, and it answers, beside the refusal, what it left
@@ -552,7 +567,7 @@ func reconcileSPDPolicies(dp dataplane.Dataplane, previous, next map[string]ipse
 				written = append(written, entries[i])
 				continue
 			}
-			if isXFRMUnsupported(err) {
+			if spdPlatformUnavailable(dp, err) {
 				log.Debug("ike: spd policies unavailable on this platform", "error", err)
 				return spdReconcile{}, nil
 			}
@@ -594,7 +609,7 @@ func installSPDPoliciesAtStart(dp dataplane.Dataplane, next map[string]ipsec.SPD
 				written = append(written, entries[i])
 				continue
 			}
-			if isXFRMUnsupported(err) {
+			if spdPlatformUnavailable(dp, err) {
 				log.Debug("ike: spd policies unavailable on this platform", "error", err)
 				return next, nil, spdReconcile{}
 			}
@@ -636,6 +651,11 @@ func spdInstallRefusal(name string, p ipsec.SPDPolicy, sp *dataplane.SPParams, e
 				"replace the peer's policy and the traffic the peer protects would no longer be protected; "+
 				"the peer's policy and the entries in force before stay as they were",
 			"delete vpn ipsec policy "+name)
+	}
+	if inner, ok := errors.AsType[*opererr.Error](err); ok {
+		if innerFix := inner.Fix(); innerFix != "" {
+			fix = strings.ReplaceAll(innerFix, "<name>", name)
+		}
 	}
 	return opererr.Wrap(err,
 		"Ze could not install operator SPD policy "+name+" ("+action+", direction "+dirLabel(sp.Dir)+")",

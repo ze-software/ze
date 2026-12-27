@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/netip"
 	"strings"
 	"testing"
@@ -395,6 +396,259 @@ func TestVPPSPDBindsToTheIPsecWANInterface(t *testing.T) {
 		}
 		if len(b.ikeBypass[nextAddr]) != 4 || len(b.ikeBypass[netip.MustParseAddr("192.0.2.1")]) != 0 {
 			t.Errorf("ikeBypass after move = %v, want only %s", b.ikeBypass, nextAddr)
+		}
+	})
+}
+
+// VALIDATES: spec-ipsec-vpp-policy-interface AC-1, AC-3, AC-6:
+//   - operator BYPASS and DISCARD entries (IfIndex: 0) land in the bound WAN SPD at
+//     their negated priorities with WAN IKE UDP 500/4500 bypass already in place even
+//     before any PROTECT entry exists, and PolicyDeleteCommand + RemovePolicyParams
+//     agree on IfIndex: 0
+//   - a late WAN interface whose initial SetPolicyInterface failed resolves and binds
+//     lazily on the next InstallPolicy once the interface appears
+//   - constrained non-TCP/UDP/SCTP operator selectors (ICMP type/code, UDP-Lite ports,
+//     MH type) fail with *opererr.Error wrapping ErrSAOptionRefused (not ErrNotSupported)
+//   - Child SA outbound and inbound PROTECT entries (IfIndex: 0) land in the bound WAN SPD
+//
+// PREVENTS: operator SPD entries silently dropped on VPP, ICMP/UDP-Lite/MH selectors
+// installed wider than written, or kernel interface indexes accepted on VPP.
+func TestVPPOperatorEntryLandsInTheWANSPD(t *testing.T) {
+	_, localNet, _ := net.ParseCIDR("192.0.2.0/24")
+	_, remoteNet, _ := net.ParseCIDR("198.51.100.0/24")
+	_, dropNet, _ := net.ParseCIDR("203.0.113.0/24")
+
+	t.Run("operator BYPASS and DISCARD land in bound WAN SPD before any PROTECT entry", func(t *testing.T) {
+		wanIP := netip.MustParseAddr("192.0.2.1")
+		b, ch := newPolicyBindBackend(
+			func(name string) (uint32, error) {
+				if name == "wan0" {
+					return 3, nil
+				}
+				return 0, fmt.Errorf("interface %q: %w", name, iface.ErrInterfaceNotFound)
+			},
+			func(name string) ([]netip.Addr, error) {
+				if name == "wan0" {
+					return []netip.Addr{wanIP}, nil
+				}
+				return nil, fmt.Errorf("interface %q: %w", name, iface.ErrInterfaceNotFound)
+			},
+		)
+
+		if err := b.SetPolicyInterface("wan0"); err != nil {
+			t.Fatalf("SetPolicyInterface(wan0): %v", err)
+		}
+		if len(b.ikeBypass[wanIP]) != 4 {
+			t.Fatalf("WAN IKE bypass entries = %d, want 4 before any operator or PROTECT entry", len(b.ikeBypass[wanIP]))
+		}
+		ch.sent = nil
+
+		bypass := SPParams{
+			Src: localNet, Dst: remoteNet, Dir: SADirOut, Action: SPActionBypass,
+			Role: PolicyRoleOperator, Priority: 100, UpperProto: 17,
+			SrcPort: AnyPortMatch(), DstPort: ExactPortMatch(53),
+		}
+		discard := SPParams{
+			Src: dropNet, Dst: localNet, Dir: SADirIn, Action: SPActionDiscard,
+			Role: PolicyRoleOperator, Priority: 200,
+		}
+		if err := b.InstallPolicy(bypass); err != nil {
+			t.Fatalf("InstallPolicy(bypass): %v", err)
+		}
+		if err := b.InstallPolicy(discard); err != nil {
+			t.Fatalf("InstallPolicy(discard): %v", err)
+		}
+
+		if len(ch.sent) != 2 {
+			t.Fatalf("sent %d messages for two operator entries, want 2", len(ch.sent))
+		}
+		reqBypass, ok := ch.sent[0].(*ipsec.IpsecSpdEntryAddDelV2)
+		if !ok || !reqBypass.IsAdd || reqBypass.Entry.SpdID != b.spdID ||
+			reqBypass.Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_BYPASS ||
+			reqBypass.Entry.Priority != -100 || !reqBypass.Entry.IsOutbound {
+			t.Fatalf("bypass msg = %#v, want add BYPASS in SPD %d priority -100 outbound", ch.sent[0], b.spdID)
+		}
+		reqDiscard, ok := ch.sent[1].(*ipsec.IpsecSpdEntryAddDelV2)
+		if !ok || !reqDiscard.IsAdd || reqDiscard.Entry.SpdID != b.spdID ||
+			reqDiscard.Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_DISCARD ||
+			reqDiscard.Entry.Priority != -200 || reqDiscard.Entry.IsOutbound {
+			t.Fatalf("discard msg = %#v, want add DISCARD in SPD %d priority -200 inbound", ch.sent[1], b.spdID)
+		}
+
+		// PolicyDeleteCommand and RemovePolicyParams agree on IfIndex == 0.
+		cmd, err := b.PolicyDeleteCommand(discard)
+		if err != nil {
+			t.Fatalf("PolicyDeleteCommand(discard): %v", err)
+		}
+		if !strings.Contains(cmd, "action discard") || !strings.Contains(cmd, "priority -200") {
+			t.Errorf("PolicyDeleteCommand(discard) = %q, want action discard priority -200", cmd)
+		}
+		ch.sent = nil
+		if err := b.RemovePolicyParams(discard); err != nil {
+			t.Fatalf("RemovePolicyParams(discard): %v", err)
+		}
+		if len(ch.sent) != 1 {
+			t.Fatalf("RemovePolicyParams sent %d messages, want 1", len(ch.sent))
+		}
+		if del, ok := ch.sent[0].(*ipsec.IpsecSpdEntryAddDelV2); !ok || del.IsAdd || del.Entry != reqDiscard.Entry {
+			t.Fatalf("delete msg = %#v, want exact delete of %+v", ch.sent[0], reqDiscard.Entry)
+		}
+		// WAN IKE bypass remains intact while SPD is bound.
+		if len(b.ikeBypass[wanIP]) != 4 {
+			t.Errorf("WAN IKE bypass after operator remove = %d, want 4", len(b.ikeBypass[wanIP]))
+		}
+	})
+
+	t.Run("lazy WAN bind succeeds once late interface appears and refuses while absent", func(t *testing.T) {
+		present := false
+		wanIP := netip.MustParseAddr("192.0.2.5")
+		b, ch := newPolicyBindBackend(
+			func(name string) (uint32, error) {
+				if name == "wan-late" && present {
+					return 5, nil
+				}
+				return 0, fmt.Errorf("interface %q: %w", name, iface.ErrInterfaceNotFound)
+			},
+			func(name string) ([]netip.Addr, error) {
+				if name == "wan-late" && present {
+					return []netip.Addr{wanIP}, nil
+				}
+				return nil, fmt.Errorf("interface %q: %w", name, iface.ErrInterfaceNotFound)
+			},
+		)
+
+		if err := b.SetPolicyInterface("wan-late"); !errors.Is(err, ErrPolicyInterfaceUnresolvable) {
+			t.Fatalf("initial SetPolicyInterface(wan-late) = %v, want ErrPolicyInterfaceUnresolvable", err)
+		}
+
+		entry := SPParams{
+			Src: localNet, Dst: remoteNet, Dir: SADirOut, Action: SPActionDiscard,
+			Role: PolicyRoleOperator, Priority: 150,
+		}
+		err := b.InstallPolicy(entry)
+		if !errors.Is(err, ErrPolicyInterfaceUnresolvable) || errors.Is(err, ErrNotSupported) {
+			t.Fatalf("InstallPolicy while wan-late absent = %v, want ErrPolicyInterfaceUnresolvable and not ErrNotSupported", err)
+		}
+		if !strings.Contains(err.Error(), "wan-late") || !strings.Contains(err.Error(), "show interface") {
+			t.Errorf("refusal %q must name wan-late and show interface", err.Error())
+		}
+		if len(ch.sent) != 0 {
+			t.Fatalf("sent %d messages while wan-late absent, want 0", len(ch.sent))
+		}
+
+		// Interface appears: InstallPolicy binds lazily (SPD add + 4 WAN IKE bypasses + bind + entry add).
+		present = true
+		if err := b.InstallPolicy(entry); err != nil {
+			t.Fatalf("InstallPolicy after wan-late appeared: %v", err)
+		}
+		if b.policySwIfIndex != 5 || !b.spdBound[5] {
+			t.Fatalf("policySwIfIndex=%d spdBound=%v, want 5 bound", b.policySwIfIndex, b.spdBound)
+		}
+		if len(b.ikeBypass[wanIP]) != 4 {
+			t.Errorf("WAN IKE bypass entries after lazy bind = %d, want 4", len(b.ikeBypass[wanIP]))
+		}
+		if len(ch.sent) != 7 {
+			t.Fatalf("lazy bind sent %d messages, want 7 (spd add, 4 WAN IKE bypasses, bind, discard entry)", len(ch.sent))
+		}
+		bind, ok := ch.sent[5].(*ipsec.IpsecInterfaceAddDelSpd)
+		if !ok || !bind.IsAdd || bind.SwIfIndex != 5 {
+			t.Fatalf("msg[5] = %#v, want bind to SwIfIndex 5 after IKE bypasses", ch.sent[5])
+		}
+	})
+
+	t.Run("constrained ICMP UDP-Lite and MH operator selectors refuse with ErrSAOptionRefused", func(t *testing.T) {
+		wanIP := netip.MustParseAddr("192.0.2.1")
+		b, ch := newPolicyBindBackend(
+			func(string) (uint32, error) { return 3, nil },
+			func(string) ([]netip.Addr, error) { return []netip.Addr{wanIP}, nil },
+		)
+		if err := b.SetPolicyInterface("wan0"); err != nil {
+			t.Fatalf("SetPolicyInterface: %v", err)
+		}
+		ch.sent = nil
+
+		cases := []struct {
+			name    string
+			proto   uint8
+			srcPort PortMatch
+			dstPort PortMatch
+			wantFix string
+		}{
+			{"ICMP type", UpperProtoICMP, ExactPortMatch(8), AnyPortMatch(), "icmp-type any"},
+			{"ICMPv6 code", UpperProtoICMPv6, ExactPortMatch(1), ExactPortMatch(0), "icmp-type any"},
+			{"UDP-Lite port", 136, ExactPortMatch(5000), AnyPortMatch(), "local port any"},
+			{"MH type", 135, ExactPortMatch(5), AnyPortMatch(), "local port any"},
+		}
+		for _, tc := range cases {
+			p := SPParams{
+				Src: localNet, Dst: remoteNet, Dir: SADirIn, Action: SPActionDiscard,
+				Role: PolicyRoleOperator, Priority: 100, UpperProto: tc.proto,
+				SrcPort: tc.srcPort, DstPort: tc.dstPort,
+			}
+			err := b.InstallPolicy(p)
+			if !errors.Is(err, ErrSAOptionRefused) || errors.Is(err, ErrNotSupported) {
+				t.Errorf("%s: err = %v, want ErrSAOptionRefused and not ErrNotSupported", tc.name, err)
+			}
+			opErr, ok := errors.AsType[*opererr.Error](err)
+			if !ok {
+				t.Errorf("%s: err %T is not *opererr.Error", tc.name, err)
+			} else if !strings.Contains(opErr.Fix(), tc.wantFix) {
+				t.Errorf("%s: fix = %q, want substring %q", tc.name, opErr.Fix(), tc.wantFix)
+			}
+		}
+		if len(ch.sent) != 0 {
+			t.Errorf("constrained selector refusals sent %d VPP messages, want 0", len(ch.sent))
+		}
+	})
+
+	t.Run("Child SA outbound and inbound PROTECT entries with IfIndex 0 land in bound WAN SPD", func(t *testing.T) {
+		wanIP := netip.MustParseAddr("192.0.2.1")
+		b, ch := newPolicyBindBackend(
+			func(string) (uint32, error) { return 3, nil },
+			func(string) ([]netip.Addr, error) { return []netip.Addr{wanIP}, nil },
+		)
+		if err := b.SetPolicyInterface("wan0"); err != nil {
+			t.Fatalf("SetPolicyInterface: %v", err)
+		}
+
+		outSA := testSAParams()
+		inSA := testSAParams()
+		inSA.Dir = SADirIn
+		inSA.SPI = 0x55667788
+		inSA.Src, inSA.Dst = inSA.Dst, inSA.Src
+		if err := b.InstallSA(outSA); err != nil {
+			t.Fatalf("InstallSA(out): %v", err)
+		}
+		if err := b.InstallSA(inSA); err != nil {
+			t.Fatalf("InstallSA(in): %v", err)
+		}
+		ch.sent = nil
+
+		outPol := testSPParams()
+		inPol := testSPParams()
+		inPol.Dir = SADirIn
+		inPol.SAID = inSA.SPI
+		inPol.Src, inPol.Dst = inPol.Dst, inPol.Src
+		inPol.TunnelSrc, inPol.TunnelDst = inPol.TunnelDst, inPol.TunnelSrc
+		if err := b.InstallPolicy(outPol); err != nil {
+			t.Fatalf("InstallPolicy(out): %v", err)
+		}
+		if err := b.InstallPolicy(inPol); err != nil {
+			t.Fatalf("InstallPolicy(in): %v", err)
+		}
+
+		// WAN IKE bypass for 192.0.2.1 was already installed at SetPolicyInterface,
+		// so both PROTECT installs emit only their own SPD entries into b.spdID.
+		if len(ch.sent) != 2 {
+			t.Fatalf("sent %d messages for out+in PROTECT entries, want 2", len(ch.sent))
+		}
+		for i, wantOut := range []bool{true, false} {
+			req, ok := ch.sent[i].(*ipsec.IpsecSpdEntryAddDelV2)
+			if !ok || !req.IsAdd || req.Entry.SpdID != b.spdID ||
+				req.Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT ||
+				req.Entry.IsOutbound != wantOut {
+				t.Fatalf("msg[%d] = %#v, want PROTECT SpdID=%d IsOutbound=%v", i, ch.sent[i], b.spdID, wantOut)
+			}
 		}
 	})
 }

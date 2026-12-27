@@ -190,7 +190,10 @@ module ze-ipsec-conf {
                     its own socket and is never restarted by an interface address event. A reload
                     whose interface holds no IPv4 address is refused, and the same case at startup
                     runs, writes a warning, and the doctor check ipsec-interface-address names the
-                    waiting peers.";
+                    waiting peers. On the VPP dataplane this leaf also names the WAN interface
+                    the VPP SPD binds to (resolved through the VPP interface resolver); commit
+                    refuses a VPP configuration without it, while still accepting a name the host
+                    does not carry yet.";
                 ze:help "WAN interface for IPsec traffic.";
             }
 
@@ -458,9 +461,11 @@ module ze-ipsec-conf {
                                  policies carry the xfrm interface's if_id, which neither kernel
                                  path compares with this entry.
 
-                                 The VPP dataplane installs no operator SPD entry: an entry names
-                                 no interface, and VPP has no node-wide policy database. It also
-                                 compares no ICMP type or code.
+                                 On the VPP dataplane, operator SPD entries are installed into the
+                                 SPD bound to the configured vpn ipsec interface, but VPP compares
+                                 ports only for TCP, UDP and SCTP and compares no ICMP type or
+                                 code, so constrained ICMP type or code selectors are refused
+                                 rather than installed wider than written.
 
                                  Linux classifies every IP fragment as type 0 code 0, and it
                                  classifies forwarded traffic before reassembling it, so commit

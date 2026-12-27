@@ -17,8 +17,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"net/netip"
 	"path"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,10 +207,39 @@ func testSAParams() SAParams {
 	}
 }
 
+// configureTestWAN injects a deterministic WAN interface resolver ("wan0" ->
+// sw_if_index 3, no WAN addresses) and records policyIface = "wan0" without
+// binding yet, so tests exercising lazy SPD creation and rollback on the first
+// InstallPolicy observe the full create -> bind -> entry sequence.
+func configureTestWAN(b *vppBackend) {
+	b.resolveVPPIndex = func(name string) (uint32, error) {
+		if name == "wan0" {
+			return 3, nil
+		}
+		return 0, errors.New("test interface not found: " + name)
+	}
+	b.resolveInterfaceAddrs = func(string) ([]netip.Addr, error) {
+		return nil, nil
+	}
+	b.policyIface = "wan0"
+}
+
+// bindTestWAN resolves and binds "wan0" -> sw_if_index 3 via SetPolicyInterface
+// and clears the channel so the calling test observes only its own messages.
+func bindTestWAN(t *testing.T, b *vppBackend, ch *capturingChannel) {
+	t.Helper()
+	configureTestWAN(b)
+	if err := b.SetPolicyInterface("wan0"); err != nil {
+		t.Fatalf("SetPolicyInterface(wan0): %v", err)
+	}
+	ch.sent = nil
+	ch.dumps = nil
+}
+
 // testSPParams is the OUTBOUND policy of the SA testSAParams installs: the tunnel
 // endpoints and SAID match that SA, so the backend can resolve the SAD id it
-// allocated (spdEntry, vpp_policy.go). IfIndex is the VPP interface the policy's SPD is
-// bound to (vppPolicyInterface).
+// allocated (spdEntry, vpp_policy.go). IfIndex stays 0 so VPP routes the policy to
+// the WAN SPD bound via SetPolicyInterface (vppPolicyInterface).
 func testSPParams() SPParams {
 	_, src, _ := net.ParseCIDR("192.0.2.0/24")
 	_, dst, _ := net.ParseCIDR("198.51.100.0/24")
@@ -218,7 +249,7 @@ func testSPParams() SPParams {
 		Dir:       SADirOut,
 		Proto:     ProtoESP,
 		Mode:      ModeTunnel,
-		IfIndex:   3,
+		IfIndex:   0,
 		Action:    SPActionProtect,
 		Priority:  PriorityChildSA,
 		TunnelSrc: net.ParseIP("192.0.2.1"),
@@ -227,16 +258,33 @@ func testSPParams() SPParams {
 	}
 }
 
-// installedPolicyBackend returns a backend that has already installed testSAParams,
-// so a PROTECT policy over it resolves. It leaves the channel empty, so a test reads
-// only the messages ITS policy call sent.
+// installedPolicyBackend returns a backend that has already installed testSAParams
+// and bound its WAN SPD to "wan0" (sw_if_index 3) via SetPolicyInterface, so a
+// PROTECT policy over it resolves and installs cleanly. It leaves the channel
+// empty so a test reads only the messages ITS policy call sent.
 func installedPolicyBackend(t *testing.T) (*vppBackend, *capturingChannel) {
 	t.Helper()
 	b, ch := newCapturingBackend()
 	if err := b.InstallSA(testSAParams()); err != nil {
 		t.Fatalf("InstallSA: %v", err)
 	}
+	bindTestWAN(t, b, ch)
+	return b, ch
+}
+
+// installedLazyPolicyBackend installs testSAParams and records the WAN leaf
+// ("wan0" -> sw_if_index 3) without creating or binding the SPD yet, for tests
+// that assert SPD creation, rollback, or no-SPD refusal on InstallPolicy or
+// RemovePolicyParams.
+func installedLazyPolicyBackend(t *testing.T) (*vppBackend, *capturingChannel) {
+	t.Helper()
+	b, ch := newCapturingBackend()
+	if err := b.InstallSA(testSAParams()); err != nil {
+		t.Fatalf("InstallSA: %v", err)
+	}
+	configureTestWAN(b)
 	ch.sent = nil
+	ch.dumps = nil
 	return b, ch
 }
 
@@ -563,6 +611,7 @@ func TestVPPInstallSASameSPIDifferentPeers(t *testing.T) {
 	if firstID == secondID {
 		t.Fatalf("both peers got SAD id %d, so the second SA overwrote the first", firstID)
 	}
+	bindTestWAN(t, b, ch)
 
 	// Each peer's policy names ITS OWN SA.
 	for _, tt := range []struct {
@@ -694,7 +743,7 @@ func TestVPPInstallPolicyInboundSides(t *testing.T) {
 	_, local, _ := net.ParseCIDR("192.0.2.0/24")
 	discard := func(dir SADir) SPParams {
 		return SPParams{
-			Src: remote, Dst: local, Dir: dir, IfIndex: 3,
+			Src: remote, Dst: local, Dir: dir, IfIndex: 0,
 			Action: SPActionDiscard, Priority: testOperatorOrder, UpperProto: 17,
 			SrcPort: ExactPortMatch(5000), DstPort: ExactPortMatch(53),
 		}
@@ -715,6 +764,7 @@ func TestVPPInstallPolicyInboundSides(t *testing.T) {
 	srcSide := [2]ip_types.IP4Address{{198, 51, 100, 0}, {198, 51, 100, 255}}
 
 	b, ch := newCapturingBackend()
+	bindTestWAN(t, b, ch)
 	p := discard(SADirIn)
 	if err := b.InstallPolicy(p); err != nil {
 		t.Fatalf("InstallPolicy inbound: %v", err)
@@ -752,6 +802,7 @@ func TestVPPInstallPolicyInboundSides(t *testing.T) {
 	}
 
 	b, ch = newCapturingBackend()
+	bindTestWAN(t, b, ch)
 	if err := b.InstallPolicy(discard(SADirOut)); err != nil {
 		t.Fatalf("InstallPolicy outbound: %v", err)
 	}
@@ -860,7 +911,7 @@ func TestVPPInstallPolicyDirectionRefused(t *testing.T) {
 // created it, and adding entries to it would put these policies in another client's
 // database.
 func TestVPPInstallPolicyCreatesAndBindsSPD(t *testing.T) {
-	b, ch := installedPolicyBackend(t)
+	b, ch := installedLazyPolicyBackend(t)
 	ch.spds = []uint32{1, 2} // two SPDs another API client already owns
 	p := testSPParams()
 	if err := b.InstallPolicy(p); err != nil {
@@ -908,19 +959,56 @@ func TestVPPInstallPolicyCreatesAndBindsSPD(t *testing.T) {
 	}
 }
 
-// A policy that names no interface is REFUSED. VPP has no node-wide SPD, and
-// sw_if_index 0 is a real VPP interface, so reading an unset IfIndex as "any" would
-// program the wrong one. IKE leaves IfIndex 0 (SPParams.IfIndex, dataplane.go).
+// A policy with IfIndex 0 is REFUSED when no WAN interface is configured via
+// SetPolicyInterface (returning an opererr wrapping ErrPolicyInterfaceUnresolvable,
+// never ErrNotSupported), and a non-zero kernel IfIndex (from OSPF RFC 4552 or
+// xfrmInterfaceExemptions) is ALWAYS refused with ErrNotSupported so VPP never
+// interprets a kernel index as a VPP sw_if_index.
 func TestVPPInstallPolicyWithoutInterfaceRefused(t *testing.T) {
-	b, ch := installedPolicyBackend(t)
-	p := testSPParams()
-	p.IfIndex = 0
-	if err := b.InstallPolicy(p); !errors.Is(err, ErrNotSupported) {
-		t.Errorf("InstallPolicy error = %v, want ErrNotSupported", err)
-	}
-	if len(ch.sent) != 0 {
-		t.Errorf("sent %d messages, want none", len(ch.sent))
-	}
+	t.Run("zero IfIndex without bound WAN interface refuses with ErrPolicyInterfaceUnresolvable", func(t *testing.T) {
+		b, ch := newCapturingBackend()
+		if err := b.InstallSA(testSAParams()); err != nil {
+			t.Fatalf("InstallSA: %v", err)
+		}
+		ch.sent = nil
+		p := testSPParams()
+		p.IfIndex = 0
+		err := b.InstallPolicy(p)
+		if !errors.Is(err, ErrPolicyInterfaceUnresolvable) {
+			t.Errorf("InstallPolicy error = %v, want ErrPolicyInterfaceUnresolvable", err)
+		}
+		if errors.Is(err, ErrNotSupported) {
+			t.Errorf("InstallPolicy error = %v, must not wrap ErrNotSupported", err)
+		}
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("InstallPolicy error %T is not *opererr.Error: %v", err, err)
+		}
+		if !strings.Contains(opErr.Fix(), "set vpn ipsec interface") {
+			t.Errorf("fix = %q, want set vpn ipsec interface <name>", opErr.Fix())
+		}
+		if len(ch.sent) != 0 {
+			t.Errorf("sent %d messages, want none", len(ch.sent))
+		}
+	})
+
+	t.Run("non-zero kernel IfIndex refuses with ErrNotSupported even when WAN is bound", func(t *testing.T) {
+		b, ch := installedPolicyBackend(t)
+		p := testSPParams()
+		p.IfIndex = 3
+		if err := b.InstallPolicy(p); !errors.Is(err, ErrNotSupported) {
+			t.Errorf("InstallPolicy(IfIndex=3) error = %v, want ErrNotSupported", err)
+		}
+		if err := b.RemovePolicyParams(p); !errors.Is(err, ErrNotSupported) {
+			t.Errorf("RemovePolicyParams(IfIndex=3) error = %v, want ErrNotSupported", err)
+		}
+		if _, err := b.PolicyDeleteCommand(p); !errors.Is(err, ErrNotSupported) {
+			t.Errorf("PolicyDeleteCommand(IfIndex=3) error = %v, want ErrNotSupported", err)
+		}
+		if len(ch.sent) != 0 {
+			t.Errorf("sent %d messages, want none", len(ch.sent))
+		}
+	})
 }
 
 // A bypass policy reaches VPP as BYPASS. PROTECT was hardcoded, so a bypass was
@@ -934,6 +1022,7 @@ func TestVPPInstallPolicyWithoutInterfaceRefused(t *testing.T) {
 // dataplane.go).
 func TestVPPInstallPolicyBypass(t *testing.T) {
 	b, ch := newCapturingBackend()
+	bindTestWAN(t, b, ch)
 	p := testSPParams()
 	p.TunnelSrc, p.TunnelDst = nil, nil
 	p.Action = SPActionBypass
@@ -1101,7 +1190,7 @@ func TestVPPRemoveRefusedICMPSelectorIsNeverInstalled(t *testing.T) {
 // is no database to delete from, and creating one would report success over an empty
 // one.
 func TestVPPRemovePolicyParamsWithoutSPDRefused(t *testing.T) {
-	b, ch := installedPolicyBackend(t)
+	b, ch := installedLazyPolicyBackend(t)
 	if err := b.RemovePolicyParams(testSPParams()); !errors.Is(err, ErrNotSupported) {
 		t.Errorf("RemovePolicyParams error = %v, want ErrNotSupported", err)
 	}
@@ -1236,7 +1325,7 @@ func TestVPPInstallSARefusedReinstallKeepsTheEarlierID(t *testing.T) {
 // is the path that does not: the SPD is created and BOUND before the entry is sent,
 // and a refused entry used to leave it bound with nothing in it.
 func TestVPPInstallPolicyEntryRefusedRemovesTheSPDItCreated(t *testing.T) {
-	b, ch := installedPolicyBackend(t)
+	b, ch := installedLazyPolicyBackend(t)
 	ch.refuse = map[string]int32{(&ipsec.IpsecSpdEntryAddDelV2{}).GetMessageName(): -1}
 
 	if err := b.InstallPolicy(testSPParams()); err == nil {

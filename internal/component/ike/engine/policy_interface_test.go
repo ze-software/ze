@@ -14,7 +14,11 @@
 package engine
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
+	"log/slog"
+	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -37,18 +41,51 @@ func (d *rkyDP) SetPolicyInterface(string) error { return nil }
 type policyIfaceDP struct {
 	bypassDP
 	requireIface bool
+	requireFwd   bool
+	bound        string
 	boundNames   []string
 	setErr       func(name string) error
+	installErr   func(p dataplane.SPParams) error
+	sas          []dataplane.SAParams
 }
 
+func (d *policyIfaceDP) RequiresForwardPolicy() bool   { return d.requireFwd }
 func (d *policyIfaceDP) RequiresPolicyInterface() bool { return d.requireIface }
 
 func (d *policyIfaceDP) SetPolicyInterface(name string) error {
 	d.boundNames = append(d.boundNames, name)
 	if d.setErr != nil {
-		return d.setErr(name)
+		if err := d.setErr(name); err != nil {
+			return err
+		}
 	}
+	d.bound = name
 	return nil
+}
+
+func (d *policyIfaceDP) InstallSA(p dataplane.SAParams) error {
+	d.sas = append(d.sas, p)
+	return nil
+}
+
+func (d *policyIfaceDP) InstallPolicy(p dataplane.SPParams) error {
+	if d.requireIface && p.IfIndex != 0 {
+		return fmt.Errorf("%w: non-zero kernel ifindex %d refused", dataplane.ErrNotSupported, p.IfIndex)
+	}
+	if d.installErr != nil {
+		if err := d.installErr(p); err != nil {
+			return err
+		}
+	}
+	if d.requireIface && d.bound == "" {
+		return opererr.Wrap(
+			dataplane.ErrPolicyInterfaceUnresolvable,
+			"vpp: IPsec WAN policy interface is not configured (vpn ipsec interface is unset)",
+			"VPP has no node-wide SPD; set vpn ipsec interface before installing policies",
+			"set vpn ipsec interface <name>",
+		)
+	}
+	return d.bypassDP.InstallPolicy(p)
 }
 
 func (d *policyIfaceDP) CatchAllSupported() error { return dataplane.ErrNoNodeWideSPD }
@@ -235,6 +272,304 @@ func TestPolicyInterfaceApplyStartupReloadAndDynamicWAN(t *testing.T) {
 		}
 		if findings[0].Fix != "vppctl show ipsec spd" {
 			t.Errorf("doctor fix = %q, want %q", findings[0].Fix, "vppctl show ipsec spd")
+		}
+	})
+}
+
+// VALIDATES: spec-ipsec-vpp-policy-interface AC-1 and AC-2 from the engine:
+//   - Child SA policies produced by createFirstChildSA carry IfIndex == 0 and land
+//     in the bound WAN SPD when the dataplane declares RequiresPolicyInterface
+//   - policy-interface refusal sentinels (ErrPolicyInterfaceUnresolvable,
+//     ErrPolicyInterfaceSPDConflict) are never swallowed by isXFRMUnsupported
+//   - on a node-wide XFRM-like backend, Child SA and operator policies keep IfIndex == 0
+//     even when vpn ipsec interface is configured
+//
+// PREVENTS: engine Child SA policies passing a VPP index through SPParams.IfIndex or
+// silently downgrading an unbound VPP Child SA to degraded instead of failing install.
+func TestVPPChildSAPolicyLandsInTheWANSPD(t *testing.T) {
+	origResolve := resolveInterfaceAddrFn
+	resolveInterfaceAddrFn = func(string) (string, error) { return "192.0.2.1", nil }
+	t.Cleanup(func() { resolveInterfaceAddrFn = origResolve })
+
+	t.Run("Child SA policies carry IfIndex 0 and land in the bound WAN SPD", func(t *testing.T) {
+		dp := &policyIfaceDP{requireIface: true}
+		loadPolicyIfaceTestBackend(t, dp, "vpp-child")
+
+		state := &ikeEngineState{
+			table:        NewSATable(),
+			peers:        map[string]*PeerSession{},
+			installedSPD: map[string]ipsec.SPDPolicy{},
+			log:          slogutil.DiscardLogger(),
+		}
+		cfg := &ipsec.IPsecConfig{
+			Interface:           "wan0",
+			Unmatched:           dataplane.SPActionBypass,
+			ApplicationOverride: ipsec.ApplicationOverrideAllow,
+			ESPGroups:           map[string]ipsec.ESPGroup{},
+			IKEGroups:           map[string]ipsec.IKEGroup{},
+			Peers:               map[string]ipsec.SiteToSitePeer{},
+		}
+		if err := state.applyConfig(cfg, applyStartup); err != nil {
+			t.Fatalf("applyConfig(startup): %v", err)
+		}
+		if dp.bound != "wan0" {
+			t.Fatalf("bound WAN interface = %q, want %q", dp.bound, "wan0")
+		}
+
+		sa := testSA()
+		child, err := createFirstChildSA(sa, testESPGroup(), "192.0.2.1", "198.51.100.1", 0, dp, slogutil.DiscardLogger())
+		if err != nil {
+			t.Fatalf("createFirstChildSA: %v", err)
+		}
+		defer child.Clear()
+
+		if !child.ESPInstalled {
+			t.Fatal("child.ESPInstalled = false, want true")
+		}
+		if len(dp.sas) != 2 {
+			t.Fatalf("installed SAs = %d, want 2", len(dp.sas))
+		}
+		if len(dp.installed) != 2 {
+			t.Fatalf("installed policies = %d, want 2 (outbound + inbound)", len(dp.installed))
+		}
+		for i, sp := range dp.installed {
+			if sp.IfIndex != 0 {
+				t.Errorf("policy[%d] IfIndex = %d, want 0 (routed to bound WAN SPD)", i, sp.IfIndex)
+			}
+			if sp.Action != dataplane.SPActionProtect {
+				t.Errorf("policy[%d] Action = %v, want PROTECT", i, sp.Action)
+			}
+		}
+	})
+
+	t.Run("policy-interface refusals are never swallowed by isXFRMUnsupported", func(t *testing.T) {
+		for _, err := range []error{
+			dataplane.ErrPolicyInterfaceUnresolvable,
+			dataplane.ErrPolicyInterfaceSPDConflict,
+			errors.Join(dataplane.ErrPolicyInterfaceUnresolvable, dataplane.ErrNotSupported),
+			errors.Join(dataplane.ErrPolicyInterfaceSPDConflict, dataplane.ErrNotSupported),
+		} {
+			if isXFRMUnsupported(err) {
+				t.Errorf("isXFRMUnsupported(%v) = true, want false", err)
+			}
+		}
+
+		dp := &policyIfaceDP{requireIface: true} // unbound WAN interface
+		sa := testSA()
+		if _, err := createFirstChildSA(sa, testESPGroup(), "192.0.2.1", "198.51.100.1", 0, dp, slogutil.DiscardLogger()); !errors.Is(err, dataplane.ErrPolicyInterfaceUnresolvable) {
+			t.Fatalf("createFirstChildSA on unbound VPP backend = %v, want ErrPolicyInterfaceUnresolvable", err)
+		}
+	})
+
+	t.Run("node-wide XFRM-like backend keeps IfIndex 0 with vpn ipsec interface set", func(t *testing.T) {
+		dp := &policyIfaceDP{requireIface: false, requireFwd: true}
+		sa := testSA()
+		child, err := createFirstChildSA(sa, testESPGroup(), "192.0.2.1", "198.51.100.1", 0, dp, slogutil.DiscardLogger())
+		if err != nil {
+			t.Fatalf("createFirstChildSA(xfrm-like): %v", err)
+		}
+		defer child.Clear()
+
+		for i, sp := range dp.installed {
+			if sp.IfIndex != 0 {
+				t.Errorf("XFRM-like Child SA policy[%d] IfIndex = %d, want 0", i, sp.IfIndex)
+			}
+		}
+	})
+}
+
+// VALIDATES: spec-ipsec-vpp-policy-interface AC-6 in the engine:
+//   - operator BYPASS and DISCARD entries install into a bound policy-interface backend
+//     with IfIndex == 0
+//   - every VPP refusal (ErrSAOptionRefused, ErrPolicyInterfaceUnresolvable,
+//     ErrPolicyInterfaceSPDConflict, VPP API error, AND ErrNotSupported) fails reload
+//     naming the entry and fix instead of being dropped silently
+//   - at startup, VPP refusals never refuse ze start, log at Error with
+//     codeDoctorIPsecSPDInstallRefused, and report via ipsec-spd-install; once a late
+//     WAN appears, followAddress binds it and installs the deferred operator entry
+//
+// PREVENTS: isXFRMUnsupported swallowing VPP operator SPD refusals and silently
+// dropping configured BYPASS/DISCARD policies.
+func TestVPPOperatorSPDRefusalsFailApply(t *testing.T) {
+	origResolve := resolveInterfaceAddrFn
+	resolveInterfaceAddrFn = func(string) (string, error) { return "", nil }
+	t.Cleanup(func() { resolveInterfaceAddrFn = origResolve })
+
+	_, localNet, _ := net.ParseCIDR("192.0.2.0/24")
+	_, remoteNet, _ := net.ParseCIDR("198.51.100.0/24")
+	_, keepNet, _ := net.ParseCIDR("203.0.113.0/24")
+	dropEntry := ipsec.SPDPolicy{
+		Name:         "drop-icmp",
+		Action:       dataplane.SPActionDiscard,
+		Order:        100,
+		Direction:    ipsec.SPDDirBoth,
+		LocalPrefix:  localNet,
+		RemotePrefix: remoteNet,
+	}
+	keepEntry := ipsec.SPDPolicy{
+		Name:         "allow-mgmt",
+		Action:       dataplane.SPActionBypass,
+		Order:        200,
+		Direction:    ipsec.SPDDirOut,
+		LocalPrefix:  keepNet,
+		RemotePrefix: remoteNet,
+	}
+
+	t.Run("reload fails on every VPP refusal kind including ErrNotSupported", func(t *testing.T) {
+		refusalCases := []struct {
+			name    string
+			err     error
+			wantFix string
+		}{
+			{
+				name: "ErrSAOptionRefused",
+				err: opererr.Wrap(
+					dataplane.ErrSAOptionRefused,
+					"vpp: protocol 1 has an ICMP type 8 / code 0 selector that this backend cannot match",
+					"VPP compares ports only for TCP, UDP and SCTP",
+					"set vpn ipsec policy <name> icmp-type any; delete vpn ipsec policy <name> icmp-code",
+				),
+				wantFix: "set vpn ipsec policy drop-icmp icmp-type any; delete vpn ipsec policy drop-icmp icmp-code",
+			},
+			{
+				name: "ErrPolicyInterfaceUnresolvable",
+				err: opererr.Wrap(
+					dataplane.ErrPolicyInterfaceUnresolvable,
+					"vpp: cannot resolve IPsec WAN interface \"wan0\"",
+					"without a resolved VPP sw_if_index Ze cannot bind its VPP SPD",
+					"show interface",
+				),
+				wantFix: "show interface",
+			},
+			{
+				name: "ErrPolicyInterfaceSPDConflict",
+				err: opererr.Wrap(
+					dataplane.ErrPolicyInterfaceSPDConflict,
+					"vpp: cannot bind IPsec SPD to interface \"wan0\": already holds another VPP SPD",
+					"VPP allows at most one SPD per interface",
+					"vppctl show ipsec spd",
+				),
+				wantFix: "vppctl show ipsec spd",
+			},
+			{
+				name:    "VPP API error",
+				err:     errors.New("vpp: ipsec spd entry add: retval -1"),
+				wantFix: spdInstallFixCommit,
+			},
+			{
+				name:    "ErrNotSupported on active VPP backend",
+				err:     fmt.Errorf("%w: vpp: upper-layer protocol 255 is IANA reserved", dataplane.ErrNotSupported),
+				wantFix: spdInstallFixCommit,
+			},
+		}
+
+		for _, tc := range refusalCases {
+			t.Run(tc.name, func(t *testing.T) {
+				dp := &policyIfaceDP{
+					requireIface: true,
+					bound:        "wan0",
+					installErr: func(p dataplane.SPParams) error {
+						if p.Dir == dataplane.SADirIn {
+							return tc.err
+						}
+						return nil
+					},
+				}
+				_, err := reconcileSPDPolicies(dp, nil, map[string]ipsec.SPDPolicy{"drop-icmp": dropEntry}, slogutil.DiscardLogger())
+				if err == nil {
+					t.Fatalf("%s: reconcileSPDPolicies succeeded, want refusal", tc.name)
+				}
+				opErr, ok := errors.AsType[*opererr.Error](err)
+				if !ok {
+					t.Fatalf("%s: err %T is not *opererr.Error: %v", tc.name, err, err)
+				}
+				if !strings.Contains(opErr.Problem(), "drop-icmp") {
+					t.Errorf("%s: problem %q does not name entry drop-icmp", tc.name, opErr.Problem())
+				}
+				if opErr.Fix() != tc.wantFix {
+					t.Errorf("%s: fix = %q, want %q", tc.name, opErr.Fix(), tc.wantFix)
+				}
+				if len(dp.removed) != 1 {
+					t.Errorf("%s: rollback removed %d entries, want 1 (the written outbound half)", tc.name, len(dp.removed))
+				}
+			})
+		}
+
+		// Control: a non-Linux XFRM stub (RequiresPolicyInterface == false) answering
+		// ErrNotSupported is still recognized as a platform with no dataplane.
+		stubDP := &policyIfaceDP{
+			requireIface: false,
+			installErr: func(dataplane.SPParams) error {
+				return fmt.Errorf("%w: xfrm not available on darwin", dataplane.ErrNotSupported)
+			},
+		}
+		if _, err := reconcileSPDPolicies(stubDP, nil, map[string]ipsec.SPDPolicy{"drop-icmp": dropEntry}, slogutil.DiscardLogger()); err != nil {
+			t.Fatalf("non-Linux stub control returned error %v, want nil", err)
+		}
+	})
+
+	t.Run("startup logs doctor code without refusing ze start and late WAN retry installs deferred entries", func(t *testing.T) {
+		var absent atomic.Bool
+		absent.Store(true)
+		dp := &policyIfaceDP{
+			requireIface: true,
+			setErr: func(name string) error {
+				if absent.Load() {
+					return opererr.Wrap(
+						dataplane.ErrPolicyInterfaceUnresolvable,
+						"vpp: cannot resolve IPsec WAN interface "+name,
+						"without a resolved VPP sw_if_index Ze cannot bind its VPP SPD",
+						"show interface",
+					)
+				}
+				return nil
+			},
+		}
+		loadPolicyIfaceTestBackend(t, dp, "vpp-spd-start")
+
+		var logged bytes.Buffer
+		state := &ikeEngineState{
+			table:        NewSATable(),
+			peers:        map[string]*PeerSession{},
+			installedSPD: map[string]ipsec.SPDPolicy{},
+			log:          slog.New(slog.NewTextHandler(&logged, nil)),
+		}
+		cfg := &ipsec.IPsecConfig{
+			Interface:           "wan0",
+			Unmatched:           dataplane.SPActionBypass,
+			ApplicationOverride: ipsec.ApplicationOverrideAllow,
+			ESPGroups:           map[string]ipsec.ESPGroup{},
+			IKEGroups:           map[string]ipsec.IKEGroup{},
+			Peers:               map[string]ipsec.SiteToSitePeer{},
+			Policies:            map[string]ipsec.SPDPolicy{"allow-mgmt": keepEntry},
+		}
+
+		if err := state.applyConfig(cfg, applyStartup); err != nil {
+			t.Fatalf("applyConfig(startup) refused ze start: %v", err)
+		}
+		logText := logged.String()
+		if !strings.Contains(logText, "level=ERROR") || !strings.Contains(logText, "code="+codeDoctorIPsecSPDInstallRefused) {
+			t.Fatalf("startup log missing ERROR with %s:\n%s", codeDoctorIPsecSPDInstallRefused, logText)
+		}
+		findings := answerSPDInstall(state)
+		if len(findings) != 2 {
+			t.Fatalf("doctor findings at startup = %d (%+v), want 2 (interface unresolvable + spd install refused)", len(findings), findings)
+		}
+		if findings[0].Code != codeDoctorIPsecSPDInterfaceUnresolvable {
+			t.Errorf("finding[0] code = %q, want %q", findings[0].Code, codeDoctorIPsecSPDInterfaceUnresolvable)
+		}
+		if findings[1].Code != codeDoctorIPsecSPDInstallRefused {
+			t.Errorf("finding[1] code = %q, want %q", findings[1].Code, codeDoctorIPsecSPDInstallRefused)
+		}
+
+		// Late WAN appears: followAddress binds wan0, installs allow-mgmt, and clears both findings.
+		absent.Store(false)
+		state.followAddress()
+		if len(dp.installed) != 1 || dp.installed[0].IfIndex != 0 || dp.installed[0].Action != dataplane.SPActionBypass {
+			t.Fatalf("installed after late WAN recovery = %+v, want 1 BYPASS with IfIndex 0", dp.installed)
+		}
+		if got := answerSPDInstall(state); len(got) != 0 {
+			t.Errorf("doctor findings after late WAN recovery = %+v, want none", got)
 		}
 	})
 }

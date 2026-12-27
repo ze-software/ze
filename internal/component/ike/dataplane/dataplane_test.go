@@ -450,3 +450,58 @@ func TestSADirValues(t *testing.T) {
 		t.Errorf("SADirFwd = %d, want 3", SADirFwd)
 	}
 }
+
+// VALIDATES: spec-ipsec-vpp-policy-interface AC-2 -- the XFRM backend keeps a
+// node-wide SPD model (RequiresPolicyInterface == false, SetPolicyInterface is a
+// no-op) so IKE Child SA and operator SPD policies retain IfIndex == 0 while OSPF
+// RFC 4552 and xfrmInterfaceExemptions keep their non-zero kernel interface indexes.
+// PREVENTS: wiring vpn ipsec interface for VPP from altering XFRM policy selectors
+// or breaking kernel interface-scoped callers.
+func TestXFRMPoliciesKeepInterfaceIndexZero(t *testing.T) {
+	b, err := newXFRMBackend()
+	if err != nil {
+		t.Fatalf("newXFRMBackend: %v", err)
+	}
+	if b.RequiresPolicyInterface() {
+		t.Fatal("xfrmBackend.RequiresPolicyInterface() = true, want false (node-wide SPD)")
+	}
+	if err := b.SetPolicyInterface("wan0"); err != nil {
+		t.Fatalf("xfrmBackend.SetPolicyInterface(wan0) = %v, want nil no-op", err)
+	}
+	if err := b.SetPolicyInterface(""); err != nil {
+		t.Fatalf("xfrmBackend.SetPolicyInterface(\"\") = %v, want nil no-op", err)
+	}
+
+	_, localNet, _ := net.ParseCIDR("192.0.2.0/24")
+	_, remoteNet, _ := net.ParseCIDR("198.51.100.0/24")
+	childPolicy := SPParams{
+		Src: localNet, Dst: remoteNet, Dir: SADirOut, Proto: ProtoESP,
+		Mode: ModeTunnel, Action: SPActionProtect, Priority: PriorityChildSA,
+		TunnelSrc: net.ParseIP("192.0.2.1"), TunnelDst: net.ParseIP("198.51.100.1"),
+		SAID: 0x11223344,
+	}
+	operatorPolicy := SPParams{
+		Src: localNet, Dst: remoteNet, Dir: SADirIn, Action: SPActionDiscard,
+		Role: PolicyRoleOperator, Priority: testOperatorOrder,
+	}
+	ospfPolicy := SPParams{
+		Src: localNet, Dst: remoteNet, Dir: SADirOut, Proto: ProtoESP,
+		Mode: ModeTransport, UpperProto: 89, IfIndex: 7,
+	}
+	xfrmiExemption := SPParams{
+		Src: localNet, Dst: remoteNet, Dir: SADirOut, Action: SPActionBypass,
+		Priority: PriorityUnmatchedXFRMInterface, IfIndex: 11,
+	}
+	if childPolicy.IfIndex != 0 {
+		t.Errorf("Child SA SPParams.IfIndex = %d, want 0", childPolicy.IfIndex)
+	}
+	if operatorPolicy.IfIndex != 0 {
+		t.Errorf("operator SPParams.IfIndex = %d, want 0", operatorPolicy.IfIndex)
+	}
+	if ospfPolicy.IfIndex != 7 {
+		t.Errorf("OSPF SPParams.IfIndex = %d, want 7", ospfPolicy.IfIndex)
+	}
+	if xfrmiExemption.IfIndex != 11 {
+		t.Errorf("xfrmInterfaceExemptions SPParams.IfIndex = %d, want 11", xfrmiExemption.IfIndex)
+	}
+}

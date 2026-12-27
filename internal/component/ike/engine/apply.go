@@ -719,7 +719,33 @@ func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName 
 		s.log.Info("ike: IPsec WAN policy interface bound", "interface", ifaceName)
 		s.policyInterfaceRefused = nil
 		s.policyInterfaceRefusalCode = ""
+		s.retryRefusedSPDPolicies(dp)
 	}
+}
+
+func (s *ikeEngineState) retryRefusedSPDPolicies(dp dataplane.Dataplane) {
+	if s.applied == nil {
+		return
+	}
+	if len(s.spdRefused) == 0 {
+		return
+	}
+	pending := make(map[string]ipsec.SPDPolicy, len(s.spdRefused))
+	for name := range s.spdRefused {
+		if p, ok := s.applied.Policies[name]; ok {
+			pending[name] = p
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	installed, refused, outcome := installSPDPoliciesAtStart(s.spdForward.pin(dp), pending, s.log)
+	if s.installedSPD == nil {
+		s.installedSPD = make(map[string]ipsec.SPDPolicy, len(installed))
+	}
+	maps.Copy(s.installedSPD, installed)
+	s.spdRefused = refused
+	s.recordSPDReconcile(outcome)
 }
 
 func (s *ikeEngineState) logPolicyInterfaceRefusal(refusal *opererr.Error, code string) {

@@ -13,6 +13,7 @@ package dataplane
 import (
 	"errors"
 	"net"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -395,5 +396,76 @@ func TestXFRMStateFlagsForTunnelWithoutSelector(t *testing.T) {
 			t.Errorf("%s: selector present = %t, want %t; the flag must not replace or invent a selector",
 				tc.what, state.Selector != nil, tc.sel != nil)
 		}
+	}
+}
+
+// VALIDATES: spec-ipsec-vpp-policy-interface AC-2 on Linux -- xfrmPolicyFromParams
+// produces byte-identical netlink.XfrmPolicy structs with Ifindex == 0 for Child SA
+// and operator SPD entries before and after SetPolicyInterface, while preserving
+// non-zero kernel Ifindex values for OSPF RFC 4552 and xfrmInterfaceExemptions.
+func TestXFRMPolicyFromParamsKeepsInterfaceIndexZero(t *testing.T) {
+	_, localNet, _ := net.ParseCIDR("192.0.2.0/24")
+	_, remoteNet, _ := net.ParseCIDR("198.51.100.0/24")
+
+	childParams := SPParams{
+		Src: localNet, Dst: remoteNet, Dir: SADirOut, Proto: ProtoESP,
+		Mode: ModeTunnel, ReqID: 1, Action: SPActionProtect, Priority: PriorityChildSA,
+		TunnelSrc: net.ParseIP("192.0.2.1"), TunnelDst: net.ParseIP("198.51.100.1"),
+	}
+	operatorParams := SPParams{
+		Src: localNet, Dst: remoteNet, Dir: SADirIn, Action: SPActionDiscard,
+		Role: PolicyRoleOperator, Priority: 100,
+	}
+
+	beforeChild, err := xfrmPolicyFromParams(childParams)
+	if err != nil {
+		t.Fatalf("xfrmPolicyFromParams(child) before SetPolicyInterface: %v", err)
+	}
+	beforeOperator, err := xfrmPolicyFromParams(operatorParams)
+	if err != nil {
+		t.Fatalf("xfrmPolicyFromParams(operator) before SetPolicyInterface: %v", err)
+	}
+
+	b := &xfrmBackend{}
+	if err := b.SetPolicyInterface("wan0"); err != nil {
+		t.Fatalf("xfrmBackend.SetPolicyInterface(wan0): %v", err)
+	}
+
+	afterChild, err := xfrmPolicyFromParams(childParams)
+	if err != nil {
+		t.Fatalf("xfrmPolicyFromParams(child) after SetPolicyInterface: %v", err)
+	}
+	afterOperator, err := xfrmPolicyFromParams(operatorParams)
+	if err != nil {
+		t.Fatalf("xfrmPolicyFromParams(operator) after SetPolicyInterface: %v", err)
+	}
+
+	if afterChild.Ifindex != 0 || !reflect.DeepEqual(beforeChild, afterChild) {
+		t.Errorf("Child SA XFRM policy changed or non-zero Ifindex: before=%+v after=%+v", beforeChild, afterChild)
+	}
+	if afterOperator.Ifindex != 0 || !reflect.DeepEqual(beforeOperator, afterOperator) {
+		t.Errorf("operator XFRM policy changed or non-zero Ifindex: before=%+v after=%+v", beforeOperator, afterOperator)
+	}
+
+	ospfPol, err := xfrmPolicyFromParams(SPParams{
+		Src: localNet, Dst: remoteNet, Dir: SADirOut, Proto: ProtoESP,
+		Mode: ModeTransport, ReqID: 100, UpperProto: 89, IfIndex: 7,
+	})
+	if err != nil {
+		t.Fatalf("xfrmPolicyFromParams(ospf): %v", err)
+	}
+	if ospfPol.Ifindex != 7 {
+		t.Errorf("OSPF XFRM policy Ifindex = %d, want 7", ospfPol.Ifindex)
+	}
+
+	exemptionPol, err := xfrmPolicyFromParams(SPParams{
+		Src: localNet, Dst: remoteNet, Dir: SADirOut, Action: SPActionBypass,
+		Priority: PriorityUnmatchedXFRMInterface, IfIndex: 11,
+	})
+	if err != nil {
+		t.Fatalf("xfrmPolicyFromParams(xfrmInterfaceExemptions): %v", err)
+	}
+	if exemptionPol.Ifindex != 11 {
+		t.Errorf("xfrmInterfaceExemptions XFRM policy Ifindex = %d, want 11", exemptionPol.Ifindex)
 	}
 }

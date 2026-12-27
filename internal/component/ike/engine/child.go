@@ -40,11 +40,17 @@ func isXFRMUnsupported(err error) bool {
 		return false
 	}
 	// A working backend refusing an option the peer configured (df-bit, dscp-map,
-	// icmp-error-check) is not a platform without XFRM: keeping that Child SA degraded
-	// would report the tunnel up while its ESP goes nowhere, so it is refused. This
-	// answer comes before the ErrNotSupported one, so a chain that joins both still
-	// refuses.
+	// icmp-error-check) or refusing an unbound/conflicting WAN policy interface is
+	// not a platform without XFRM: keeping that Child SA degraded would report the
+	// tunnel up while its ESP goes nowhere, so it is refused. These answers come
+	// before the ErrNotSupported one, so a chain that joins them still refuses.
 	if errors.Is(err, dataplane.ErrSAOptionRefused) {
+		return false
+	}
+	if errors.Is(err, dataplane.ErrPolicyInterfaceUnresolvable) {
+		return false
+	}
+	if errors.Is(err, dataplane.ErrPolicyInterfaceSPDConflict) {
 		return false
 	}
 	if errors.Is(err, dataplane.ErrNotSupported) {

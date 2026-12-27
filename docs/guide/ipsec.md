@@ -1856,9 +1856,9 @@ an `out` or `both` entry decides forwarded traffic leaving Ze, as shown in the
 forwarding table above.
 
 The VPP dataplane compares ports only for TCP, UDP and SCTP, so an ICMP type
-entry there would match every ICMP message. The VPP backend holds a refusal of
-such an entry, but no operator entry reaches it today: see the VPP paragraph
-below.
+entry there would match every ICMP message. The VPP backend refuses an operator
+entry that sets `icmp-type` or `icmp-code` rather than matching every ICMP
+message.
 
 A tunnel can negotiate an ICMP selector too. IKE carries the type in the high
 eight bits of the port and the code in the low eight; Ze programs the type and
@@ -1868,12 +1868,11 @@ On Linux a discard entry is an XFRM policy with action `block` and a bypass is
 `allow` with no template. `show vpn ipsec dataplane` reports the disposition of
 every installed policy, including one another daemon installed.
 
-The VPP dataplane installs no `vpn ipsec policy` entry, discard or bypass. VPP
-has no node-wide policy database, an entry names no interface, and the VPP
-backend refuses a policy that names none. Ze reads that refusal as a platform
-with no IPsec dataplane, so the commit succeeds and the entry is never in force.
-The VPP backend is reached only through a private test override (see the end of
-this page).
+On the VPP dataplane, `vpn ipsec policy` entries install into Ze's one VPP SPD
+bound to the interface `vpn ipsec interface` names (commit refuses a VPP
+configuration that leaves `vpn ipsec interface` unset). An entry VPP cannot
+express fails the apply rather than being dropped silently. The VPP backend is
+reached only through a private test override (see the end of this page).
 
 Ze installs these entries when the configuration is applied and removes them
 when the entry leaves the configuration or the engine stops. They need no peer,
@@ -3246,13 +3245,13 @@ success. The SA path and the policy path each refuse it on their own.
 <!-- source: internal/component/ike/dataplane/vpp.go -- vppUnsupportedSA -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppProtectMode -->
 
-**The VPP dataplane backend cannot be driven by IKE, and no configuration selects it.**
-It installs security associations, and it refuses every security policy the IKE engine
-produces for them. VPP has no node-wide policy database: a policy lives in a security
-policy database that acts only on the interfaces it is bound to, and nothing tells the
-backend which interface to use. The backend is reached only through a private test
-override, it is compiled in only with the `ze_vpp` build tag, and no test has sent ESP
-through it. Use the XFRM backend, which is the default and the production path.
+**No configuration selects the VPP dataplane backend yet.**
+VPP has no node-wide policy database: Ze binds its one VPP SPD to the interface
+`vpn ipsec interface` names and installs both Child SA policies and operator
+`vpn ipsec policy` entries there (commit refuses a VPP configuration with no
+`vpn ipsec interface`). The backend is reached only through a private test
+override and is compiled in only with the `ze_vpp` build tag. Use the XFRM
+backend, which is the default and the production path.
 
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface -->
 <!-- source: internal/component/ike/engine/child.go -- childPolicies -->

@@ -1550,16 +1550,23 @@ The VPP mapper receives actions from the same local policy builders or checked
 operator policy parsing. It also asserts `BUG` for an unnamed internal action
 rather than choosing a VPP disposition.
 
-The VPP column is the mapping the VPP backend would send, and no operator entry
-reaches it. An operator `vpn ipsec policy` entry names no interface
-(`SPParams.IfIndex` 0), `vppPolicyInterface` refuses it with
-`dataplane.ErrNotSupported`, and `reconcileSPDPolicies` reads that answer through
-`isXFRMUnsupported` as a platform with no dataplane, so the commit succeeds and
-the entry is never installed. That is an open defect, not a design. It is fixed by
-binding the SPD to the interface `vpn ipsec interface` names (Decisions), the work
-of `plan/post-release/features/spec-ipsec-vpp-policy-interface.md`.
-<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface -->
-<!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies -->
+On VPP, Ze binds its one SPD to the WAN interface named by `vpn ipsec interface`
+(`SetPolicyInterface`, `vppPolicyInterface`), installing explicit IKE UDP 500
+and 4500 BYPASS entries before binding the interface (`ensureIKEBypass`). Every
+Child SA policy and every operator `vpn ipsec policy` entry carries
+`SPParams.IfIndex` 0 and lands in that bound WAN SPD, while non-zero kernel
+indexes (OSPF RFC 4552, `xfrmInterfaceExemptions`) stay refused with
+`dataplane.ErrNotSupported`. Because `vppBackend` declares
+`RequiresPolicyInterface`, `spdPlatformUnavailable` never treats a VPP refusal
+as a missing-OS stub: constrained non-TCP/UDP/SCTP selectors
+(`ErrSAOptionRefused`), unbound or conflicting WAN interfaces
+(`ErrPolicyInterfaceUnresolvable`, `ErrPolicyInterfaceSPDConflict`), VPP API
+errors, and `ErrNotSupported` all fail reload (`reconcileSPDPolicies`) and
+follow the install-log-doctor start-up rule (`installSPDPoliciesAtStart`).
+Inbound BYPASS/DISCARD protocol and port matching on VPP remains tracked under
+AC-10 of `plan/post-release/features/spec-ipsec-vpp-policy-interface.md`.
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface, SetPolicyInterface, ensureIKEBypass -->
+<!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies, installSPDPoliciesAtStart, spdPlatformUnavailable -->
 <!-- source: internal/component/ike/engine/child.go -- isXFRMUnsupported -->
 
 **Flat XFRM pair projection for operator SPD entries (`MaxSPDPolicyPairs = 256`).**
@@ -1608,9 +1615,8 @@ holds, so they are searched last. XFRM installs IN and OUT and explicitly sets
 the namespace FWD default; the optional backend strategy above explains its
 ownership and restoration. Other backends receive the builder's three-direction
 policy set. Ze establishes the final disposition rather than inherits the
-kernel's initial accept default. VPP
-holds no entry bound to no interface (`vppPolicyInterface`), so it installs no
-catch-all at all. A DISCARD catch-all that is not installed is never a warning:
+kernel's initial accept default. VPP has no node-wide SPD (`CatchAllSupported` returns
+`dataplane.ErrNoNodeWideSPD`), so it installs no node-wide catch-all yet. A DISCARD catch-all that is not installed is never a warning:
 config verify refuses `unmatched discard` when the loaded backend's
 `CatchAllSupported` (`dataplane.CatchAllInstaller`) says no, or when no
 dataplane is loaded, and `installUnmatched` returns an error for a discard

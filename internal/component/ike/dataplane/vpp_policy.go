@@ -128,10 +128,34 @@ func vppICMPSelectorError(p SPParams) error {
 			"VPP's SPD compares ports only for TCP, UDP and SCTP, so installing this selector would match every packet of that protocol; set both ports of the entry to any",
 			fix.String())
 	}
-	return fmt.Errorf(
-		"%w: vpp: a policy for protocol %d names ICMP type %d mask %#04x and code %d mask %#04x, and VPP's SPD compares ports only for TCP, UDP and SCTP, so it would match every ICMP message; "+
-			"remove icmp-type and icmp-code from the entry, or program it on the Linux XFRM dataplane",
-		ErrSAOptionRefused, p.UpperProto, p.SrcPort.Port, p.SrcPort.Mask, p.DstPort.Port, p.DstPort.Mask)
+	peer := "<peer>"
+	if p.Owner != "" {
+		peer = p.Owner
+	}
+	var fix textbuf.Buffer
+	// Only the two roles an operator writes ICMP selectors for name their own
+	// command; any other role names both, since the entry does not say which
+	// config holds it.
+	//exhaustive:ignore
+	switch p.Role {
+	case PolicyRoleOperator:
+		fix.Str("set vpn ipsec policy <name> icmp-type any; delete vpn ipsec policy <name> icmp-code")
+	case PolicyRoleChildSA:
+		fix.Str("set vpn ipsec site-to-site peer ").Str(peer).Str(" traffic-selector <n> local port any; ").
+			Str("set vpn ipsec site-to-site peer ").Str(peer).Str(" traffic-selector <n> remote port any")
+	default:
+		fix.Str("set vpn ipsec policy <name> icmp-type any; delete vpn ipsec policy <name> icmp-code, or ").
+			Str("set vpn ipsec site-to-site peer ").Str(peer).Str(" traffic-selector <n> local port any; ").
+			Str("set vpn ipsec site-to-site peer ").Str(peer).Str(" traffic-selector <n> remote port any")
+	}
+	var problem textbuf.Buffer
+	problem.Str("vpp: protocol ").Uint8(p.UpperProto).
+		Str(" has an ICMP type ").Uint16(p.SrcPort.Port).
+		Str(" / code ").Uint16(p.DstPort.Port).
+		Str(" selector that this backend cannot match")
+	return opererr.Wrap(ErrSAOptionRefused, problem.String(),
+		"VPP's SPD compares ports only for TCP, UDP and SCTP, so installing an ICMP type or code selector would match every ICMP message; remove icmp-type and icmp-code from the entry, or program it on the Linux XFRM dataplane",
+		fix.String())
 }
 
 // vppICMPErrorReturnError refuses a policy that asks for the RFC 4301 Section 6.2
@@ -205,6 +229,15 @@ func (b *vppBackend) resolveAddrs(name string) ([]netip.Addr, error) {
 	return vppResolveInterfaceAddrs(name)
 }
 
+func vppPolicyInterfaceUnsetError() error {
+	return opererr.Wrap(
+		ErrPolicyInterfaceUnresolvable,
+		"vpp: IPsec WAN policy interface is not configured (vpn ipsec interface is unset)",
+		"VPP has no node-wide SPD; a policy applies only to the interface Ze's SPD is bound to, so Ze cannot install Child SA or operator SPD entries until vpn ipsec interface is set",
+		"set vpn ipsec interface <name>",
+	)
+}
+
 func vppPolicyInterfaceResolveError(name string, err error) error {
 	return opererr.Wrap(
 		fmt.Errorf("%w: %w", ErrPolicyInterfaceUnresolvable, err),
@@ -264,6 +297,13 @@ func (b *vppBackend) SetPolicyInterface(name string) error {
 
 	if name == "" {
 		return b.clearPolicyInterfaceLocked()
+	}
+	// Remember the configured WAN interface name when nothing is bound yet so a
+	// late interface that appears before the next apply can bind lazily on the
+	// next InstallPolicy. When an earlier interface is already bound (rebind
+	// from <a> to <b>), keep <a> until <b> succeeds.
+	if b.policySwIfIndex == 0 {
+		b.policyIface = name
 	}
 
 	swIfIndex, err := b.resolveIndex(name)
@@ -508,46 +548,59 @@ func (b *vppBackend) OverrideGuardState() (OverrideGuardState, error) {
 }
 
 func (b *vppBackend) InstallPolicy(p SPParams) error {
-	swIfIndex, err := vppPolicyInterface(p)
-	if err != nil {
+	if err := vppRefuseKernelIfIndex(p); err != nil {
 		return err
 	}
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	// The entry is built BEFORE the SPD is created, so a policy this backend refuses
-	// leaves no empty SPD bound to an interface behind it. That covers every
-	// PRE-SEND refusal, and only those: vppPolicyInterface runs before the lock and
-	// spdEntry runs before ensureSPD, so no validation reaches VPP. The add itself
-	// failing is the remaining path, and undoSPD below closes it.
+	// The entry is built BEFORE resolving or creating the SPD, so a policy this
+	// backend refuses (bad direction, transport mode, missing SA, constrained
+	// non-TCP/UDP/SCTP selector, icmp-error-check) leaves no empty SPD bound to
+	// an interface behind it. The add itself failing is the remaining path, and
+	// undoSPD below closes it.
 	entry, err := b.spdEntry(p)
 	if err != nil {
 		return err
 	}
-	if entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
-		return b.installSPDEntry(swIfIndex, entry)
+	var local netip.Addr
+	if entry.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+		// RFC 4301 Section 5.2
+		local, err = vppIKEEndpoint(p)
+		if err != nil {
+			return err
+		}
 	}
-	// RFC 4301 Section 5.2
-	local, err := vppIKEEndpoint(p)
+
+	swIfIndex, wantAddrs, err := b.vppPolicyInterface(p)
 	if err != nil {
 		return err
 	}
-	return b.installProtectEntry(swIfIndex, entry, local)
+
+	if entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+		return b.installSPDEntry(swIfIndex, wantAddrs, entry)
+	}
+	return b.installProtectEntry(swIfIndex, wantAddrs, entry, local)
 }
 
 // installSPDEntry creates and binds the SPD when needed, sends one entry that is not a
 // PROTECT entry, and records it. b.mu is held.
-func (b *vppBackend) installSPDEntry(swIfIndex uint32, entry ipsec_types.IpsecSpdEntryV2) error {
-	spdID, made, err := b.ensureSPD(swIfIndex)
+func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, entry ipsec_types.IpsecSpdEntryV2) error {
+	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
 	if err != nil {
 		return err
 	}
 	entry.SpdID = spdID
 
 	if err := b.sendSPDEntry(true, entry); err != nil {
-		return errors.Join(err, b.undoSPD(swIfIndex, made))
+		rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+		if rollbackErr != nil {
+			return errors.Join(err, rollbackErr)
+		}
+		return err
 	}
+	b.commitBoundWANSPD(swIfIndex, wantAddrs)
 	// VPP matches an SPD entry by its whole content, so the entry that was sent IS
 	// the handle Close sends back (removeInstalled, vpp.go).
 	b.spdEntries = append(b.spdEntries, entry)
@@ -558,8 +611,8 @@ func (b *vppBackend) installSPDEntry(swIfIndex uint32, entry ipsec_types.IpsecSp
 // its local endpoint are in VPP BEFORE the entry is sent (ensureIKEBypass), so no
 // PROTECT entry is ever in force without them, and a failure takes back the ones this
 // call added before it undoes the SPD. b.mu is held.
-func (b *vppBackend) installProtectEntry(swIfIndex uint32, entry ipsec_types.IpsecSpdEntryV2, local netip.Addr) error {
-	spdID, made, err := b.ensureSPD(swIfIndex)
+func (b *vppBackend) installProtectEntry(swIfIndex uint32, wantAddrs []netip.Addr, entry ipsec_types.IpsecSpdEntryV2, local netip.Addr) error {
+	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
 	if err != nil {
 		return err
 	}
@@ -568,17 +621,36 @@ func (b *vppBackend) installProtectEntry(swIfIndex uint32, entry ipsec_types.Ips
 	// RFC 4301 Section 5.2
 	bypassed, err := b.ensureIKEBypass(local)
 	if err != nil {
-		return errors.Join(err, b.releaseIKEBypass(local, bypassed), b.undoSPD(swIfIndex, made))
+		rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+		if rollbackErr != nil {
+			return errors.Join(err, rollbackErr)
+		}
+		return err
 	}
 	if err := b.sendSPDEntry(true, entry); err != nil {
-		return errors.Join(err, b.releaseIKEBypass(local, bypassed), b.undoSPD(swIfIndex, made))
+		rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+		if rollbackErr != nil {
+			return errors.Join(err, rollbackErr)
+		}
+		return err
 	}
+	b.commitBoundWANSPD(swIfIndex, wantAddrs)
 	b.spdEntries = append(b.spdEntries, entry)
 	if b.protectLocal == nil {
 		b.protectLocal = make(map[ipsec_types.IpsecSpdEntryV2]netip.Addr)
 	}
 	b.protectLocal[entry] = local
 	return nil
+}
+
+func (b *vppBackend) commitBoundWANSPD(swIfIndex uint32, wantAddrs []netip.Addr) {
+	b.policySwIfIndex = swIfIndex
+	for _, local := range wantAddrs {
+		if b.wanIKEAddrs == nil {
+			b.wanIKEAddrs = make(map[netip.Addr]bool)
+		}
+		b.wanIKEAddrs[local] = true
+	}
 }
 
 // The UDP ports of the IKE exchange, the ports an IKE BYPASS entry names on its local
@@ -661,9 +733,8 @@ func vppIKEEndpoint(p SPParams) (netip.Addr, error) {
 // VPP does not discard it here. The packet goes on to ip-local, where in SPD mode
 // nothing registers IP protocol 50, so it is punted, to the Linux host under linux-cp.
 // Its discard therefore rests on the ip-local and punt path, and no test proves it.
-// Latent today, because vppPolicyInterface refuses every policy IKE produces. The fix,
-// Ze's VPP patch making inbound BYPASS and DISCARD honor protocol and ports, is owned
-// by plan/post-release/features/spec-ipsec-vpp-policy-interface.md (AC-10).
+// The fix, Ze's VPP patch making inbound BYPASS and DISCARD honor protocol and ports,
+// is owned by plan/post-release/features/spec-ipsec-vpp-policy-interface.md (AC-10).
 func vppIKEBypassEntries(spdID uint32, local netip.Addr) []ipsec_types.IpsecSpdEntryV2 {
 	host := ip_types.NewAddress(local.AsSlice())
 	first := make(net.IP, local.BitLen()/8)
@@ -907,7 +978,7 @@ func (b *vppBackend) RemovePolicy(_, _ *net.IPNet, _ SADir) error {
 // RemovePolicyParams removes a policy by its full selector, sending back the entry
 // InstallPolicy sent and recorded (recordedEntry).
 func (b *vppBackend) RemovePolicyParams(p SPParams) error {
-	if _, err := vppPolicyInterface(p); err != nil {
+	if err := vppRefuseKernelIfIndex(p); err != nil {
 		return err
 	}
 
@@ -1045,6 +1116,10 @@ func (b *vppBackend) entryOfSA(held *ipsec_types.IpsecSpdEntryV2, liveID uint32,
 // RemovePolicyParams would delete (recordedEntry), so the command and Ze's own retry
 // name the same entry, and a selector no entry or several entries answer is refused.
 func (b *vppBackend) PolicyDeleteCommand(p SPParams) (string, error) {
+	if err := vppRefuseKernelIfIndex(p); err != nil {
+		return "", err
+	}
+
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -1100,53 +1175,62 @@ func (b *vppBackend) ListPolicies() ([]PolicyInfo, error) {
 	return nil, fmt.Errorf("%w: the vpp backend cannot enumerate the SPD; use the VPP CLI to read it back", ErrNotSupported)
 }
 
-// vppPolicyInterface returns the VPP interface index this policy applies to.
-//
-// VPP has no node-wide security policy database. A policy lives in an SPD, and an SPD
-// takes effect on the interfaces it is bound to (ipsec_interface_add_del_spd), so a
-// policy that names no interface cannot be expressed at all.
-//
-// SPParams.IfIndex is that interface. Its declaration describes the Linux form, an
-// XFRM sel.ifindex, because Linux is where the field started. What it names is the
-// interface index OF THE FORWARDING PLANE THE BACKEND PROGRAMS, so this backend reads
-// it as a VPP sw_if_index. Producers of a non-zero value pass a KERNEL index
-// (buildIPsecPolicies in plugins/ospf/ipsec_install.go and xfrmInterfaceExemptions
-// in engine/unmatched_xfrm_interface.go), and OSPF can reach this backend because
-// defaultDataplaneSource returns whatever backend is loaded. What stops OSPF is
-// spdEntry's direction check, vppProtectMode, spdEntry's SAID-0 check, and
-// vppUnsupportedSA (vpp.go). SPParams.IfIndex (dataplane.go) states that chain in full.
-//
-// Zero is REFUSED. It is the "node-wide" value IKE leaves (SPParams.IfIndex,
-// dataplane.go), and VPP has no node-wide SPD to put such a policy in. It is also
-// sw_if_index 0, a real VPP interface, so treating it as unset would silently program
-// the wrong one.
-func vppPolicyInterface(p SPParams) (uint32, error) {
-	if p.IfIndex <= 0 || p.IfIndex > math.MaxUint32 {
-		return 0, fmt.Errorf(
-			"%w: vpp: a policy applies to the interfaces its SPD is bound to, and SPParams.IfIndex is %d; VPP has no node-wide SPD",
+// vppRefuseKernelIfIndex refuses any non-zero SPParams.IfIndex before VPP is
+// touched. Every producer of a non-zero SPParams.IfIndex passes a Linux kernel
+// interface index (buildIPsecPolicies in plugins/ospf/ipsec_install.go and
+// xfrmInterfaceExemptions in engine/unmatched_xfrm_interface.go), which VPP must
+// never interpret as a VPP sw_if_index.
+func vppRefuseKernelIfIndex(p SPParams) error {
+	if p.IfIndex != 0 {
+		return fmt.Errorf(
+			"%w: vpp: SPParams.IfIndex is %d (non-zero kernel interface index); VPP binds its one SPD to vpn ipsec interface and never interprets SPParams.IfIndex as a VPP sw_if_index",
 			ErrNotSupported, p.IfIndex)
 	}
-	return uint32(p.IfIndex), nil //nolint:gosec // bounded on the line above
+	return nil
 }
 
-// ensureSPD creates this backend's SPD once and binds it to swIfIndex once, then
-// returns the id.
+// vppPolicyInterface resolves the VPP sw_if_index for a policy's SPD bind. b.mu is held.
 //
-// VPP CREATES NO SPD OF ITS OWN. Every SPD is created by an API client
-// (ipsec_spd_add_del) and takes effect only on the interfaces it is bound to
-// (ipsec_interface_add_del_spd). An SPD entry sent with spd_id 0 therefore lands in a
-// database nobody created, which is what this backend used to do: it hardcoded 0, and
-// nothing in the tree ever sent either of the two messages above.
+// VPP has no node-wide security policy database. Ze binds its one VPP SPD to the
+// WAN interface named by `vpn ipsec interface` via SetPolicyInterface, and every
+// IKE Child SA policy and operator SPD entry carries SPParams.IfIndex == 0.
 //
-// The id is not hardcoded either. It is the lowest id VPP does not already hold, read
-// from VPP, and the creation is CONFIRMED by reading the SPD list back.
-//
-// A CREATED SPD whose interface bind then fails is kept, not undone. It is bound to
-// nothing, so it acts on no traffic, b.spdID records it so Close deletes it, and the
-// next call reuses it rather than making a second. b.mu is held.
+//   - IfIndex != 0 is refused with ErrNotSupported (vppRefuseKernelIfIndex), so a
+//     kernel ifindex from OSPF RFC 4552 or xfrmInterfaceExemptions never reaches VPP.
+//   - IfIndex == 0 routes to the bound WAN SPD (b.policySwIfIndex). When
+//     b.policySwIfIndex is 0 and b.policyIface is configured (for example a late WAN
+//     whose initial SetPolicyInterface failed at startup), this resolves b.policyIface
+//     lazily so the interface binds as soon as it appears. When b.policyIface is
+//     unset, this returns an opererr wrapping ErrPolicyInterfaceUnresolvable (never
+//     ErrNotSupported) naming `set vpn ipsec interface <name>`.
+func (b *vppBackend) vppPolicyInterface(p SPParams) (uint32, []netip.Addr, error) {
+	if err := vppRefuseKernelIfIndex(p); err != nil {
+		return 0, nil, err
+	}
+	if b.policySwIfIndex != 0 {
+		return b.policySwIfIndex, nil, nil
+	}
+	if b.policyIface == "" {
+		return 0, nil, vppPolicyInterfaceUnsetError()
+	}
+	swIfIndex, err := b.resolveIndex(b.policyIface)
+	if err != nil {
+		return 0, nil, vppPolicyInterfaceResolveError(b.policyIface, err)
+	}
+	if swIfIndex == 0 {
+		return 0, nil, vppPolicyInterfaceResolveError(b.policyIface, errors.New("resolved VPP sw_if_index 0 is local0 and cannot hold an IPsec SPD"))
+	}
+	rawAddrs, err := b.resolveAddrs(b.policyIface)
+	if err != nil {
+		return 0, nil, vppPolicyInterfaceAddrError(b.policyIface, err)
+	}
+	return swIfIndex, canonicalWANIKEAddrs(rawAddrs), nil
+}
+
 // ensureSPDCreated creates this backend's one SPD once and confirms its presence
-// in VPP via ipsec_spds_dump. Returns true when this call created the SPD. b.mu
-// is held.
+// in VPP via ipsec_spds_dump. VPP creates no SPD of its own; the id is the lowest
+// id VPP does not already hold. Returns true when this call created the SPD.
+// b.mu is held.
 func (b *vppBackend) ensureSPDCreated() (bool, error) {
 	if b.spdID != 0 {
 		return false, nil
@@ -1176,29 +1260,39 @@ func (b *vppBackend) ensureSPDCreated() (bool, error) {
 	return true, nil
 }
 
-func (b *vppBackend) ensureSPD(swIfIndex uint32) (uint32, spdCreated, error) {
+func (b *vppBackend) ensureSPD(swIfIndex uint32, wantAddrs []netip.Addr) (uint32, spdCreated, map[netip.Addr][]ipsec_types.IpsecSpdEntryV2, error) {
 	var made spdCreated
 	created, err := b.ensureSPDCreated()
 	if err != nil {
-		return 0, made, err
+		return 0, made, nil, err
 	}
 	made.spd = created
+
+	// RFC 4301 Section 5.2: install explicit WAN IKE UDP 500/4500 BYPASS entries
+	// before binding the SPD to the WAN interface.
+	var addedWANBypass map[netip.Addr][]ipsec_types.IpsecSpdEntryV2
+	if len(wantAddrs) > 0 {
+		addedWANBypass, err = b.addWANIKEBypass(wantAddrs)
+		if err != nil {
+			rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			if rollbackErr != nil {
+				return 0, made, nil, errors.Join(err, rollbackErr)
+			}
+			return 0, made, nil, err
+		}
+	}
+
 	if !b.spdBound[swIfIndex] {
-		reply := &ipsec.IpsecInterfaceAddDelSpdReply{}
-		req := &ipsec.IpsecInterfaceAddDelSpd{IsAdd: true, SwIfIndex: interface_types.InterfaceIndex(swIfIndex), SpdID: b.spdID}
-		if err := b.ch.SendRequest(req).ReceiveReply(reply); err != nil {
-			return 0, made, fmt.Errorf("vpp: ipsec spd %d bind to interface %d: %w", b.spdID, swIfIndex, err)
+		if err := b.bindSPDToInterface(b.policyIface, swIfIndex); err != nil {
+			rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			if rollbackErr != nil {
+				return 0, made, nil, errors.Join(err, rollbackErr)
+			}
+			return 0, made, nil, err
 		}
-		if reply.Retval != 0 {
-			return 0, made, fmt.Errorf("vpp: ipsec spd %d bind to interface %d: retval %d", b.spdID, swIfIndex, reply.Retval)
-		}
-		if b.spdBound == nil {
-			b.spdBound = make(map[uint32]bool)
-		}
-		b.spdBound[swIfIndex] = true
 		made.bind = true
 	}
-	return b.spdID, made, nil
+	return b.spdID, made, addedWANBypass, nil
 }
 
 // spdIDs reads the SPD ids VPP holds.

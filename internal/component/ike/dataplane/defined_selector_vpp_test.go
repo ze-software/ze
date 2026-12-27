@@ -78,6 +78,7 @@ func TestVPPInstallAllowsAnyDefinedSelectors(t *testing.T) {
 	for _, proto := range []uint8{135, 136} {
 		for _, dir := range []SADir{SADirIn, SADirOut} {
 			b, ch := newCapturingBackend()
+			bindTestWAN(t, b, ch)
 			p := testSPParams()
 			p.Action, p.Dir, p.UpperProto = SPActionDiscard, dir, proto
 			_, p.Src, _ = net.ParseCIDR("2001:db8:1::/64")

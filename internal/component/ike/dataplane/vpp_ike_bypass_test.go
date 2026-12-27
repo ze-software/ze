@@ -166,7 +166,7 @@ func TestVPPInboundProtectBypassesIKEAtTheTunnelDestination(t *testing.T) {
 	if err := b.InstallSA(sa); err != nil {
 		t.Fatalf("InstallSA: %v", err)
 	}
-	ch.sent = nil
+	bindTestWAN(t, b, ch)
 
 	p := testSPParams()
 	p.Dir = SADirIn
@@ -269,7 +269,7 @@ func TestVPPIKEBypassLivesWithItsProtectEntries(t *testing.T) {
 // MUTATION: in installProtectEntry, drop releaseIKEBypass from the entry-add failure
 // path: no bypass delete is sent and b.ikeBypass keeps one endpoint.
 func TestVPPProtectRefusedTakesItsIKEBypassBack(t *testing.T) {
-	b, ch := installedPolicyBackend(t)
+	b, ch := installedLazyPolicyBackend(t)
 	ch.refuseIf = func(msg api.Message) bool {
 		req, ok := msg.(*ipsec.IpsecSpdEntryAddDelV2)
 		return ok && req.Entry.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT
@@ -305,7 +305,7 @@ func TestVPPProtectRefusedTakesItsIKEBypassBack(t *testing.T) {
 // MUTATION: in installProtectEntry, ignore the ensureIKEBypass error: the protect entry
 // is sent and InstallPolicy reports success.
 func TestVPPIKEBypassRefusedInstallsNoProtect(t *testing.T) {
-	b, ch := installedPolicyBackend(t)
+	b, ch := installedLazyPolicyBackend(t)
 	ch.refuseIf = func(msg api.Message) bool {
 		req, ok := msg.(*ipsec.IpsecSpdEntryAddDelV2)
 		return ok && req.Entry.Policy == ipsec_types.IPSEC_API_SPD_ACTION_BYPASS
