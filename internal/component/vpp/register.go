@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	vppyang "github.com/ze-software/ze/internal/component/vpp/yang"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
@@ -27,6 +28,8 @@ func vppSends() []rpc.MessageSendDecl {
 		{Message: vppevents.Namespace + ":" + vppevents.EventConnected},
 		{Message: vppevents.Namespace + ":" + vppevents.EventReconnected},
 		{Message: vppevents.Namespace + ":" + vppevents.EventDisconnected},
+		{Message: sysctlevents.Namespace + ":" + sysctlevents.EventDefault},
+		{Message: sysctlevents.Namespace + ":" + sysctlevents.EventClearSourceDefaults},
 	}
 }
 
@@ -50,6 +53,7 @@ func init() {
 		Features:                "yang",
 		YANG:                    vppyang.ZeVPPConf,
 		ConfigRoots:             []string{componentVPP},
+		Dependencies:            []string{"sysctl"},
 		InProcessConfigVerifier: verifyVPPConfig,
 		Sends:                   vppSends(),
 		RunEngine:               runVPPEngine,

@@ -13,7 +13,10 @@ import (
 )
 
 // claim is a value that a source asks for, and the name of the key that the source uses.
-type claim struct{ name, value string }
+type claim struct {
+	name, value string
+	floor       bool
+}
 
 // oneNameEach picks one setting for each kernel value, by its canonical name. unused holds, by
 // name, each setting that gives a kernel value another value than the picked one, and why it is

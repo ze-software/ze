@@ -269,6 +269,7 @@ func readPerNodeHugepages(nodeSysfs string, sizeKB int) ([]nodeHugepages, bool) 
 }
 
 func evaluateMultiNodeHugepages(p hugepageParams, nodes []nodeHugepages, sizeBytes int64) []diagnostic.Diagnostic {
+	const multiNodeHugepagesFix = "image.hugepages.nodes or hugepages=<node>:<count> on boot cmdline"
 	var totalPages int64
 	for _, n := range nodes {
 		totalPages += n.nr
@@ -280,7 +281,7 @@ func evaluateMultiNodeHugepages(p hugepageParams, nodes []nodeHugepages, sizeByt
 			Severity: diagnostic.SeverityError,
 			Message: tb.Reset().Str("VPP hugepages: no ").Str(p.pageSize).
 				Str(" hugepages reserved on this host; reserve them via image.hugepages.nodes or the boot cmdline").String(),
-			Fix: "image.hugepages.nodes or hugepages=<node>:<count> on boot cmdline",
+			Fix: multiNodeHugepagesFix,
 		}}
 	}
 
@@ -314,7 +315,7 @@ func evaluateMultiNodeHugepages(p hugepageParams, nodes []nodeHugepages, sizeByt
 				Severity: diagnostic.SeverityWarning,
 				Message: tb.Reset().Str("VPP hugepages: boot cmdline requested ").Int(scalarReq).
 					Str(" pages but only ").Int(total).Str(" are reserved (kernel clamped)").String(),
-				Fix: "image.hugepages.nodes or hugepages=<node>:<count> on boot cmdline",
+				Fix: multiNodeHugepagesFix,
 			})
 		}
 	}
@@ -345,7 +346,7 @@ func evaluateMultiNodeHugepages(p hugepageParams, nodes []nodeHugepages, sizeByt
 				Str(" bytes across ").Int(int64(len(nodes))).
 				Str(" NUMA nodes is below the estimated VPP need of ").Int(totalNeed).
 				Str(" bytes (main-heap + nodes*buffers-per-numa*2048 + statseg)").String(),
-			Fix: "image.hugepages.nodes or hugepages=<node>:<count> on boot cmdline",
+			Fix: multiNodeHugepagesFix,
 		})
 	}
 

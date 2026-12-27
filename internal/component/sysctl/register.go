@@ -355,12 +355,21 @@ func subscribeSysctlEvents(eb ze.EventBus, s *store, issues *issuequeue.Queue, l
 				Key    string `json:"key"`
 				Value  string `json:"value"`
 				Source string `json:"source"`
+				Floor  bool   `json:"floor,omitempty"`
 			}
 			if err := json.Unmarshal([]byte(payload), &ev); err != nil {
 				warnUndecodedEvent(log, issues, sysctlevents.EventDefault, err)
 				return
 			}
-			applied, err := s.setDefault(ev.Key, ev.Value, ev.Source)
+			var (
+				applied string
+				err     error
+			)
+			if ev.Floor {
+				applied, err = s.setFloorDefault(ev.Key, ev.Value, ev.Source)
+			} else {
+				applied, err = s.setDefault(ev.Key, ev.Value, ev.Source)
+			}
 			if err != nil {
 				log.Warn("sysctl: default write failed", "key", ev.Key, "err", err)
 				return
@@ -446,7 +455,12 @@ func subscribeSysctlEvents(eb ze.EventBus, s *store, issues *issuequeue.Queue, l
 				warnUndecodedEvent(log, issues, sysctlevents.EventClearSourceDefaults, err)
 				return
 			}
-			s.clearSourceDefaults(ev.Source, ev.Next...)
+			applied, _ := s.clearSourceDefaultsResult(ev.Source, ev.Next...)
+			for _, item := range applied {
+				if _, emitErr := eb.Emit(sysctlevents.Namespace, sysctlevents.EventApplied, item); emitErr != nil {
+					reportSysctlEventEmitFailed(log, issues, sysctlevents.EventApplied, appliedPayloadKey(item), emitErr)
+				}
+			}
 		})),
 		// Query: describe one key.
 		eb.Subscribe(sysctlevents.Namespace, sysctlevents.EventDescribeRequest, events.AsString(func(payload string) {

@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,8 +24,10 @@ import (
 
 	"github.com/ze-software/ze/internal/component/host"
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	sysctlreg "github.com/ze-software/ze/internal/core/sysctl"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -170,8 +173,10 @@ type VPPManager struct {
 	startup    chan<- error // configured before Run; one buffered startup receipt
 	// requirements holds the messages every VPP of this manager must answer
 	// for. The lifecycle can replace its content while Run is active.
-	requirements *startupRequirements
-	linkHold     *LinkHold
+	requirements         *startupRequirements
+	linkHold             *LinkHold
+	rmemWriteGuardMu     sync.Mutex
+	removeRmemWriteGuard func()
 }
 
 // NewVPPManager creates a VPP lifecycle manager from parsed settings.
@@ -247,6 +252,23 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 		}
 		lg.Info("vpp: startup.conf written", "path", confPath)
 
+		claimedNUMA, numaErr := m.ensureNUMABalancingClaim()
+		if numaErr != nil {
+			lg.Warn("vpp: failed to claim kernel.numa_balancing=0 via sysctl",
+				"code", doctorVPPNUMAAlignmentCode, "fix", vppNUMABalancingFix, "error", numaErr)
+		}
+		var claimedFloor bool
+		var floorErr error
+		if m.settings.LCP.Enabled {
+			claimedFloor, floorErr = m.ensureSysctlFloor()
+		}
+		if claimedNUMA || claimedFloor {
+			defer m.releaseVPPSysctlClaims()
+		}
+		if floorErr != nil {
+			return floorErr
+		}
+
 		if err := ops.bindAll(m.settings.DPDK.Interfaces); err != nil {
 			failure := fmt.Errorf("vpp: dpdk bind: %w", err)
 			if len(m.dpdk.savedDrivers) != 0 {
@@ -255,15 +277,6 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 			return failure
 		}
 		lg.Info("vpp: DPDK NICs bound", "count", len(m.settings.DPDK.Interfaces))
-
-		claimedNUMA, numaErr := m.ensureNUMABalancingClaim()
-		if numaErr != nil {
-			lg.Warn("vpp: failed to claim kernel.numa_balancing=0 via sysctl",
-				"code", doctorVPPNUMAAlignmentCode, "fix", vppNUMABalancingFix, "error", numaErr)
-		}
-		if claimedNUMA {
-			defer m.releaseNUMABalancingClaim()
-		}
 	}
 
 	// Register connector so dependent plugins can access it via GetActiveConnector().
@@ -514,6 +527,7 @@ func (m *VPPManager) writeStartupConf(path string) error {
 const (
 	sysctlKeyNUMABalancing = "kernel.numa_balancing"
 	vppNUMABalancingFix    = "set sysctl setting kernel.numa_balancing value 0"
+	vppRmemWriteGuardName  = "vpp-rmem-max"
 )
 
 // ensureNUMABalancingClaim requests kernel.numa_balancing=0 through sysctl when
@@ -546,14 +560,122 @@ func (m *VPPManager) ensureNUMABalancingClaim() (bool, error) {
 		return true, nil
 	}
 	if errors.Is(err, sysctlreg.ErrDefaultNowNotRegistered) {
-		return emitVPPSysctlDefault(sysctlKeyNUMABalancing, "0")
+		return emitVPPSysctlDefault(sysctlKeyNUMABalancing, "0", false)
 	}
 	return false, err
 }
 
-// releaseNUMABalancingClaim withdraws VPP's sysctl default claims when VPP
+// ensureSysctlFloor claims the net.core.rmem_max >= NLRxBufferSize() floor
+// before managed VPP with LCP enabled executes, verifies procfs readback when
+// present, and installs a runtime write guard rejecting lower sysctl writes.
+func (m *VPPManager) ensureSysctlFloor() (bool, error) {
+	floorStr := strconv.Itoa(nlRxBufferSize)
+	var claimed bool
+
+	err := sysctlreg.SetFloorDefaultNow(sysctlKeyRmemMax, floorStr, componentVPP)
+	switch {
+	case err == nil:
+		claimed = true
+	case errors.Is(err, sysctlreg.ErrDefaultNowNotRegistered):
+		emitted, emitErr := emitVPPSysctlDefault(sysctlKeyRmemMax, floorStr, true)
+		if emitErr != nil {
+			return false, emitErr
+		}
+		claimed = emitted
+	default:
+		return false, err
+	}
+
+	if rerr := verifyProcRmemMaxFloor(); rerr != nil {
+		return claimed, rerr
+	}
+
+	removeGuard, guardErr := sysctlreg.RegisterWriteGuard(vppRmemWriteGuardName, newVPPRmemWriteGuard())
+	if guardErr != nil {
+		return claimed, fmt.Errorf("vpp: register sysctl write guard %s: %w", vppRmemWriteGuardName, guardErr)
+	}
+	m.rmemWriteGuardMu.Lock()
+	m.removeRmemWriteGuard = removeGuard
+	m.rmemWriteGuardMu.Unlock()
+	return true, nil
+}
+
+func verifyProcRmemMaxFloor() error {
+	procPath := filepath.Join(vppHostRoot(), "proc", "sys", "net", "core", "rmem_max")
+	data, err := os.ReadFile(procPath) //nolint:gosec // procfs path or test fixture root
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			// refuse-by-default: guards VPPManager.ensureSysctlFloor -- fixture roots without procfs skip kernel readback
+			return nil
+		}
+		return opererr.Wrap(err,
+			"cannot verify kernel "+sysctlKeyRmemMax+" floor before starting VPP",
+			"VPP linux-nl sets nl-rx-buffer-size to "+strconv.Itoa(nlRxBufferSize)+" bytes; "+procPath+" could not be read to verify it is not clamped.",
+			rmemMaxFloorFix(),
+		)
+	}
+	val, err := sysctlreg.ParseInteger(string(data))
+	if err != nil {
+		return opererr.Wrap(err,
+			"cannot parse kernel "+sysctlKeyRmemMax+" from "+procPath,
+			"VPP linux-nl sets nl-rx-buffer-size to "+strconv.Itoa(nlRxBufferSize)+" bytes and could not verify the kernel receive buffer ceiling.",
+			rmemMaxFloorFix(),
+		)
+	}
+	if val < int64(nlRxBufferSize) {
+		return opererr.New(
+			"kernel "+sysctlKeyRmemMax+" is "+textbuf.StrInt("", val)+", below VPP minimum floor "+strconv.Itoa(nlRxBufferSize),
+			"VPP linux-nl sets nl-rx-buffer-size to "+strconv.Itoa(nlRxBufferSize)+" bytes while LCP is active; starting VPP with a lower "+sysctlKeyRmemMax+" clamps VPP's netlink receive socket.",
+			rmemMaxFloorFix(),
+		)
+	}
+	return nil
+}
+
+func newVPPRmemWriteGuard() sysctlreg.WriteGuard {
+	floor := int64(nlRxBufferSize)
+	floorStr := strconv.Itoa(nlRxBufferSize)
+	return func(key, value string) error {
+		if key != sysctlKeyRmemMax {
+			if sysctlreg.Canonical(key) != sysctlKeyRmemMax {
+				return nil
+			}
+		}
+		val, err := sysctlreg.ParseInteger(value)
+		if err != nil {
+			return opererr.Wrap(err,
+				"sysctl "+sysctlKeyRmemMax+" value "+strconv.Quote(value)+" cannot be checked against VPP floor "+floorStr,
+				"VPP linux-nl sets nl-rx-buffer-size to "+floorStr+" bytes while LCP is active.",
+				rmemMaxFloorFix(),
+			)
+		}
+		if val < floor {
+			return opererr.New(
+				"cannot lower "+sysctlKeyRmemMax+" to "+textbuf.StrInt("", val)+" while VPP LCP requires at least "+floorStr,
+				"VPP linux-nl sets nl-rx-buffer-size to "+floorStr+" bytes while LCP is active; lowering "+sysctlKeyRmemMax+" clamps VPP's netlink receive socket (or disable VPP LCP with set vpp lcp enabled false).",
+				rmemMaxFloorFix(),
+			)
+		}
+		return nil
+	}
+}
+
+// releaseVPPSysctlClaims removes VPP's runtime sysctl write guard and
+// withdraws VPP's sysctl default claims when VPP stops or is disabled.
+func (m *VPPManager) releaseVPPSysctlClaims() {
+	m.rmemWriteGuardMu.Lock()
+	remove := m.removeRmemWriteGuard
+	m.removeRmemWriteGuard = nil
+	m.rmemWriteGuardMu.Unlock()
+	if remove != nil {
+		remove()
+	}
+	m.releaseVPPSysctlDefaults()
+}
+
+// releaseVPPSysctlDefaults withdraws VPP's sysctl default claims when VPP
 // stops or is disabled.
-func (m *VPPManager) releaseNUMABalancingClaim() {
+func (m *VPPManager) releaseVPPSysctlDefaults() {
 	err := sysctlreg.ClearSourceDefaultsNow(componentVPP)
 	if err == nil {
 		return
@@ -566,16 +688,18 @@ func (m *VPPManager) releaseNUMABalancingClaim() {
 		"code", doctorVPPNUMAAlignmentCode, "fix", vppNUMABalancingFix, "error", err)
 }
 
-func emitVPPSysctlDefault(key, value string) (bool, error) {
+func emitVPPSysctlDefault(key, value string, floor bool) (bool, error) {
 	eb := getEventBus()
 	if eb == nil {
+		// refuse-by-default: guards VPPManager.runWithOps -- nil EventBus means no sysctl event was emitted
 		return false, nil
 	}
 	payload, err := json.Marshal(struct {
 		Key    string `json:"key"`
 		Value  string `json:"value"`
 		Source string `json:"source"`
-	}{Key: key, Value: value, Source: componentVPP})
+		Floor  bool   `json:"floor,omitempty"`
+	}{Key: key, Value: value, Source: componentVPP, Floor: floor})
 	if err != nil {
 		return false, err
 	}

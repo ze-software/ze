@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -88,6 +89,7 @@ type entry struct {
 	transientValue string
 	defaultValue   string
 	defaultSource  string // plugin name that set the default
+	defaultFloor   bool   // true when defaultSource holds a minimum numeric floor
 
 	// shadowed holds the default each other source still claims, keyed by
 	// source, while a later source's default is the one in effect. Clearing
@@ -120,8 +122,10 @@ func (e *entry) setConfig(setting claim) {
 }
 
 // dropDefaults removes every default claim whose source match accepts. When
-// the claim in effect goes, the claim of the lowest-sorting remaining source
-// takes its place. It reports whether the default in effect changed.
+// the claim in effect goes, any remaining floor claim is promoted by highest
+// numeric floor (breaking ties by sorted source name); otherwise the claim of
+// the lowest-sorting remaining source takes its place. It reports whether the
+// default in effect changed.
 func (e *entry) dropDefaults(match func(source string) bool) bool {
 	for source := range e.shadowed {
 		if match(source) {
@@ -136,18 +140,72 @@ func (e *entry) dropDefaults(match func(source string) bool) bool {
 	}
 	e.defaultValue = ""
 	e.defaultSource = ""
+	e.defaultFloor = false
 	if len(e.shadowed) == 0 {
 		return true
 	}
-	sources := make([]string, 0, len(e.shadowed))
-	for source := range e.shadowed {
+	winner := pickNextDefault(e.shadowed)
+	c := e.shadowed[winner]
+	e.defaultSource = winner
+	e.names[layerDefault], e.defaultValue, e.defaultFloor = c.name, c.value, c.floor
+	delete(e.shadowed, winner)
+	return true
+}
+
+func pickNextDefault(shadowed map[string]claim) string {
+	sources := make([]string, 0, len(shadowed))
+	for source := range shadowed {
 		sources = append(sources, source)
 	}
 	slices.Sort(sources)
-	e.defaultSource = sources[0]
-	e.names[layerDefault], e.defaultValue = e.shadowed[sources[0]].name, e.shadowed[sources[0]].value
-	delete(e.shadowed, sources[0])
-	return true
+	best := sources[0]
+	var bestFloor int64
+	hasFloor := false
+	for _, source := range sources {
+		c := shadowed[source]
+		if !c.floor {
+			continue
+		}
+		v, err := strconv.ParseInt(c.value, 10, 64)
+		if err != nil {
+			continue
+		}
+		if !hasFloor {
+			best, bestFloor, hasFloor = source, v, true
+			continue
+		}
+		if v > bestFloor {
+			best, bestFloor = source, v
+		}
+	}
+	return best
+}
+
+func floorSatisfiedString(now, floor string) bool {
+	nowInt, err := sysctlreg.ParseInteger(now)
+	// refuse-by-default: guards setFloorDefaultLocked -- unparseable value must not satisfy a floor
+	if err != nil {
+		return false
+	}
+	floorInt, err := sysctlreg.ParseInteger(floor)
+	// refuse-by-default: guards setFloorDefaultLocked -- unparseable floor must not satisfy a floor
+	if err != nil {
+		return false
+	}
+	return nowInt >= floorInt
+}
+
+func (e *entry) satisfiesLayer(l layer, now, want string) bool {
+	if sameValue(now, want) {
+		return true
+	}
+	if l != layerDefault {
+		return false
+	}
+	if !e.defaultFloor {
+		return false
+	}
+	return floorSatisfiedString(now, want)
 }
 
 // forgetOriginal ends the claim on the value from before Ze. The next layer that holds the
@@ -395,6 +453,9 @@ func (s *store) settle(e *entry) (appliedPayload string, err error) {
 		s.startWaiting(e, refused)
 		return "", nil
 	}
+	if l == layerDefault && e.defaultFloor {
+		want = s.floorTarget(e, want)
+	}
 	now, err := s.be.read(name)
 	if err == nil && !sameValue(now, want) {
 		s.saveOriginal(e) // A key that waited has none yet.
@@ -556,22 +617,61 @@ func matchesPattern(key, pattern string) bool {
 	return middle != "" && middle != allDevices
 }
 
+// floorTarget returns the value to settle onto when the active layer is a
+// floor default. Keeping a strictly higher captured original prevents lowering
+// the host below its pre-Ze value when an overriding config or higher floor is
+// withdrawn.
+func (s *store) floorTarget(e *entry, floorValue string) string {
+	if !e.hasSaved {
+		return floorValue
+	}
+	orig := s.valueFromBefore(e)
+	origInt, err := sysctlreg.ParseInteger(orig)
+	if err != nil {
+		return floorValue
+	}
+	floorInt, err := sysctlreg.ParseInteger(floorValue)
+	if err != nil {
+		return floorValue
+	}
+	if origInt > floorInt {
+		return orig
+	}
+	return floorValue
+}
+
 // setDefault sets a plugin default for a key. Returns the applied event payload
 // if the value was written, or empty string if a higher-priority layer blocked it
 // or the device of the key is not there now. After an error the layer is as it was.
 func (s *store) setDefault(key, value, source string) (appliedPayload string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.setDefaultLocked(key, value, source)
+	return s.setDefaultLocked(key, value, source, false)
+}
+
+// setFloorDefault sets a minimum numeric floor default for a key. Among floor
+// claims, the highest numeric floor wins without conflict warnings, and a
+// pre-existing higher kernel value is never lowered.
+func (s *store) setFloorDefault(key, value, source string) (appliedPayload string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.setDefaultLocked(key, value, source, true)
 }
 
 // setDefaultLocked is setDefault for a caller that holds s.mu (write lock).
-func (s *store) setDefaultLocked(key, value, source string) (appliedPayload string, err error) {
+func (s *store) setDefaultLocked(key, value, source string, floor bool) (appliedPayload string, err error) {
 	if err := validateKey(key); err != nil {
 		return "", err
 	}
 	if verr := sysctlreg.Validate(key, value); verr != nil {
 		return "", verr
+	}
+	if floor {
+		newFloor, perr := strconv.ParseInt(value, 10, 64)
+		if perr != nil {
+			return "", fmt.Errorf("sysctl: floor value %q for %s must be an integer: %w", value, key, perr)
+		}
+		return s.setFloorDefaultLocked(key, value, source, newFloor)
 	}
 
 	e := s.getOrCreate(key)
@@ -583,7 +683,7 @@ func (s *store) setDefaultLocked(key, value, source string) (appliedPayload stri
 		if e.shadowed == nil {
 			e.shadowed = make(map[string]claim)
 		}
-		e.shadowed[e.defaultSource] = claim{name: e.names[layerDefault], value: e.defaultValue}
+		e.shadowed[e.defaultSource] = claim{name: e.names[layerDefault], value: e.defaultValue, floor: e.defaultFloor}
 	}
 	delete(e.shadowed, source)
 
@@ -592,7 +692,7 @@ func (s *store) setDefaultLocked(key, value, source string) (appliedPayload stri
 	// kernel lost the value: a device that was made again has the values of a new one.
 	// Only applies when no higher-priority layer overrides this default.
 	_, inEffect := e.effective()
-	if inEffect == layerDefault && e.defaultValue == value && e.names[layerDefault] == key {
+	if inEffect == layerDefault && e.defaultValue == value && e.names[layerDefault] == key && !e.defaultFloor {
 		e.defaultSource = source
 		now, rerr := s.be.read(key)
 		if rerr == nil && sameValue(now, value) {
@@ -615,7 +715,7 @@ func (s *store) setDefaultLocked(key, value, source string) (appliedPayload stri
 		}
 	}
 
-	e.names[layerDefault], e.defaultValue = key, value
+	e.names[layerDefault], e.defaultValue, e.defaultFloor = key, value, false
 	e.defaultSource = source
 
 	// Check if a higher-priority layer overrides this default.
@@ -648,6 +748,92 @@ func (s *store) setDefaultLocked(key, value, source string) (appliedPayload stri
 		s.checkProfileConflicts(key, source)
 	}
 
+	return appliedJSON(key, val, l.String()), nil
+}
+
+func (s *store) setFloorDefaultLocked(key, value, source string, newFloor int64) (appliedPayload string, err error) {
+	e := s.getOrCreate(key)
+	before := e.clone()
+
+	delete(e.shadowed, source)
+
+	if e.defaultSource != "" && e.defaultSource != source {
+		if e.shadowed == nil {
+			e.shadowed = make(map[string]claim)
+		}
+		if e.defaultFloor {
+			existingFloor, ferr := strconv.ParseInt(e.defaultValue, 10, 64)
+			if ferr == nil && existingFloor > newFloor {
+				e.shadowed[source] = claim{name: key, value: value, floor: true}
+				return "", nil
+			}
+			e.shadowed[e.defaultSource] = claim{name: e.names[layerDefault], value: e.defaultValue, floor: true}
+		} else {
+			e.shadowed[e.defaultSource] = claim{name: e.names[layerDefault], value: e.defaultValue, floor: false}
+			if e.defaultValue != "" && e.defaultValue != value && e.configValue == "" {
+				s.warnDefaultConflict(key, e.defaultValue, e.defaultSource, value, source)
+			}
+		}
+	} else if e.defaultSource == source && e.defaultValue != "" && e.defaultValue != value {
+		s.log.Info("sysctl: default changed by its own source",
+			"key", key, "source", source, "old-value", e.defaultValue, "new-value", value)
+	}
+
+	e.names[layerDefault], e.defaultValue, e.defaultFloor = key, value, true
+	e.defaultSource = source
+
+	if len(e.shadowed) > 0 {
+		winner := pickNextDefault(e.shadowed)
+		if wc := e.shadowed[winner]; wc.floor {
+			if wf, werr := strconv.ParseInt(wc.value, 10, 64); werr == nil && wf > newFloor {
+				e.shadowed[source] = claim{name: key, value: value, floor: true}
+				e.defaultSource = winner
+				e.names[layerDefault], e.defaultValue, e.defaultFloor = wc.name, wc.value, true
+				delete(e.shadowed, winner)
+			}
+		}
+	}
+
+	if e.configValue != "" {
+		s.log.Info("sysctl: default overridden by config",
+			"key", key, "config-key", e.names[layerConfig], "config-value", e.configValue,
+			"default-value", e.defaultValue, "plugin", e.defaultSource)
+		return "", nil
+	}
+	if e.transientValue != "" {
+		s.log.Info("sysctl: default overridden by transient",
+			"key", key, "transient-value", e.transientValue,
+			"default-value", e.defaultValue, "plugin", e.defaultSource)
+		return "", nil
+	}
+
+	s.saveOriginal(e)
+	activeFloorVal, _ := e.effective()
+	now, rerr := s.be.read(key)
+	if errors.Is(rerr, fs.ErrNotExist) {
+		if s.comesWithDevice(key) {
+			s.startWaiting(e, rerr)
+			return "", nil
+		}
+	}
+	if rerr == nil {
+		if floorSatisfiedString(now, activeFloorVal) {
+			s.stopWaiting(e)
+			return "", nil
+		}
+	}
+
+	val, l, werr := s.applyEffective(e)
+	if errors.Is(werr, fs.ErrNotExist) {
+		if s.comesWithDevice(key) {
+			s.startWaiting(e, werr)
+			return "", nil
+		}
+	}
+	if werr != nil {
+		*e = before
+		return "", werr
+	}
 	return appliedJSON(key, val, l.String()), nil
 }
 
@@ -1195,10 +1381,18 @@ func canonicalKeys(names []string) map[string]bool {
 // matches exactly. Called before re-emitting defaults from a component
 // to ensure removed keys revert to their original OS value. next names the keys that the
 // source gives a value again after this: the kernel keeps their present value until then.
-func (s *store) clearSourceDefaults(source string, next ...string) {
+func (s *store) clearSourceDefaults(source string) {
+	_, _ = s.clearSourceDefaultsResult(source)
+}
+
+func (s *store) clearSourceDefaultsResult(source string, next ...string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	var (
+		applied []string
+		errs    []error
+	)
 	kept := canonicalKeys(next)
 	for key, e := range s.entries {
 		if !e.dropDefaults(func(claimant string) bool { return claimant == source }) {
@@ -1207,10 +1401,17 @@ func (s *store) clearSourceDefaults(source string, next ...string) {
 		if kept[key] {
 			continue
 		}
-		if _, err := s.settle(e); err != nil {
+		payload, err := s.settle(e)
+		if err != nil {
 			s.warnWriteFailed(e.key, source+" no longer asks for a value of "+e.key+", and Ze cannot put the next one in its place", err)
+			errs = append(errs, err)
+			continue
+		}
+		if payload != "" {
+			applied = append(applied, payload)
 		}
 	}
+	return applied, errors.Join(errs...)
 }
 
 // parseSysctlConfig parses config JSON into a key->value map.

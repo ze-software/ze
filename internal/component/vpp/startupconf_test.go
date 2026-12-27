@@ -3,6 +3,12 @@ package vpp
 import (
 	"bytes"
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -610,4 +616,103 @@ func TestStartupConfPerNodeCounters(t *testing.T) {
 			t.Errorf("parsed per-node-counters true did not reach statseg:\n%s", out)
 		}
 	})
+}
+
+// TestNLRxBufferSizeSingleDeclaration verifies that the VPP netlink receive
+// buffer size constant (67108864) is declared once in startupconf.go and
+// drives GenerateStartupConf as well as VPP's sysctl floor and verifier.
+//
+// VALIDATES: AC-6 -- single declaration of nlRxBufferSize across non-test Go
+// files in internal/component/vpp.
+// PREVENTS: duplicating 67108864 in startupconf.go, sysctl_floor.go, or vpp.go
+// where the values could drift apart.
+func TestNLRxBufferSizeSingleDeclaration(t *testing.T) {
+	if got := NLRxBufferSize(); got != 67108864 {
+		t.Fatalf("NLRxBufferSize() = %d, want 67108864", got)
+	}
+
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("read package directory: %v", err)
+	}
+
+	const targetLiteral = "67108864"
+	fset := token.NewFileSet()
+	var intMatches []string
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, perr := parser.ParseFile(fset, name, nil, 0)
+		if perr != nil {
+			t.Fatalf("parse %s: %v", name, perr)
+		}
+
+		// Track whether each integer literal sits directly inside `const nlRxBufferSize = ...`.
+		var stack []ast.Node
+		ast.Inspect(file, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return false
+			}
+			stack = append(stack, n)
+			lit, ok := n.(*ast.BasicLit)
+			if !ok {
+				return true
+			}
+			pos := fset.Position(lit.Pos())
+			if lit.Kind == token.STRING && strings.Contains(lit.Value, targetLiteral) {
+				t.Errorf("%s:%d embeds %s in string literal %s; reference nlRxBufferSize instead",
+					pos.Filename, pos.Line, targetLiteral, lit.Value)
+				return true
+			}
+			if lit.Kind != token.INT || lit.Value != targetLiteral {
+				return true
+			}
+			intMatches = append(intMatches, pos.Filename+":"+strconv.Itoa(pos.Line))
+			if name != "startupconf.go" {
+				t.Errorf("%s:%d duplicates literal %s; reference nlRxBufferSize from startupconf.go",
+					pos.Filename, pos.Line, targetLiteral)
+				return true
+			}
+			if !isNLRxBufferSizeValueSpec(stack) {
+				t.Errorf("%s:%d uses literal %s outside const nlRxBufferSize declaration",
+					pos.Filename, pos.Line, targetLiteral)
+			}
+			return true
+		})
+	}
+
+	if len(intMatches) != 1 {
+		t.Fatalf("found %d occurrences of %s in non-test files (%v), want exactly 1 in startupconf.go",
+			len(intMatches), targetLiteral, intMatches)
+	}
+
+	out := generateToString(t, defaultTestSettings())
+	wantLine := "nl-rx-buffer-size " + strconv.Itoa(NLRxBufferSize())
+	if !strings.Contains(out, wantLine) {
+		t.Errorf("GenerateStartupConf output missing %q:\n%s", wantLine, out)
+	}
+}
+
+func isNLRxBufferSizeValueSpec(stack []ast.Node) bool {
+	for _, n := range slices.Backward(stack) {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok {
+			continue
+		}
+		if len(spec.Names) == 1 && spec.Names[0].Name == "nlRxBufferSize" {
+			return true
+		}
+		return false
+	}
+	return false
 }

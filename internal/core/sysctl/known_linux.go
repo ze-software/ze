@@ -90,6 +90,10 @@ func init() {
 		Description: "Maximum listen backlog queue length", Platform: PlatformLinux,
 	})
 	MustRegister(KeyDef{
+		Name: "net.core.rmem_max", Type: TypeIntRange, Min: 1, Max: 2147483647,
+		Description: "Maximum OS receive buffer size for any socket in bytes", Platform: PlatformLinux,
+	})
+	MustRegister(KeyDef{
 		Name: "net.ipv4.conf.all.log_martians", Type: TypeBool,
 		Description: "Log packets with impossible source addresses", Platform: PlatformLinux,
 	})

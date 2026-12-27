@@ -12,7 +12,10 @@ dataplane workers are pinned inside, and idle-worker behavior, each with a
 <!-- source: internal/component/vpp/doctor_cpu_linux.go -- CPU isolation check -->
 <!-- source: internal/component/vpp/doctor_numa_linux.go -- NUMA alignment check -->
 <!-- source: internal/component/vpp/doctor_smt_linux.go -- SMT sibling isolation check -->
-<!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim, VPPManager.releaseNUMABalancingClaim -->
+<!-- source: internal/component/vpp/startupconf.go -- nlRxBufferSize, NLRxBufferSize -->
+<!-- source: internal/component/vpp/sysctl_floor.go -- verifyVPPSysctlFloors -->
+<!-- source: internal/component/vpp/register.go -- vppSends, init -->
+<!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim, VPPManager.ensureSysctlFloor, VPPManager.releaseVPPSysctlClaims, VPPManager.releaseVPPSysctlDefaults -->
 <!-- source: internal/core/cpulist/cpulist.go -- the CPU list grammar, declared once -->
 <!-- source: internal/appliance/kernelargs.go -- derived gokrazy instance config and kernel arguments -->
 
@@ -139,7 +142,7 @@ only when `len(cpu.NUMANodes) > 1` and `<root>/proc/sys/kernel/numa_balancing`
 exists, releasing VPP's sysctl claims via `ClearSourceDefaultsNow` when VPP
 stops or is disabled. Single-node and `CONFIG_NUMA_BALANCING=n` hosts never
 touch `kernel.numa_balancing`.
-<!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim, VPPManager.releaseNUMABalancingClaim -->
+<!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim, VPPManager.releaseVPPSysctlClaims, VPPManager.releaseVPPSysctlDefaults -->
 
 `vpp-smt-siblings` inspects `CoreInfo.SMTSiblings` for every worker core
 returned by `resolveWorkerCores` and warns under `doctor-vpp-smt-siblings` when
@@ -147,6 +150,44 @@ any hardware-thread sibling is neither another VPP worker nor isolated in
 `/sys/devices/system/cpu/isolated`. Single-thread cores (`len(SMTSiblings) == 0`)
 remain silent.
 <!-- source: internal/component/vpp/doctor_smt_linux.go -- vppSMTSiblingsDoctorCheck, checkVPPSMTSiblings -->
+
+## Netlink receive buffer (`nl-rx-buffer-size`) and `net.core.rmem_max` floor
+
+VPP's `linux-nl` plugin sets its netlink socket receive buffer to
+`nlRxBufferSize` (`67108864` bytes, 64 MiB), declared once in
+`internal/component/vpp/startupconf.go` (`NLRxBufferSize()`). That single
+constant drives `GenerateStartupConf`, `VPPManager.ensureSysctlFloor`, and
+candidate config verification (`verifyVPPSysctlFloors`).
+<!-- source: internal/component/vpp/startupconf.go -- nlRxBufferSize, NLRxBufferSize -->
+<!-- test: internal/component/vpp/startupconf_test.go TestNLRxBufferSizeSingleDeclaration -->
+
+The `vpp` component declares `Dependencies: ["sysctl"]` and emits
+`sysctl:default` and `sysctl:clear-source-defaults` events. Its registered
+`CandidateVerifier` (`vpp-sysctl-floors`) refuses candidate configs that set
+`sysctl.setting.net.core.rmem_max.value` below `NLRxBufferSize()` while managed
+VPP LCP is active (`vpp.enabled` true, `vpp.external` false, `vpp.lcp.enabled`
+true or defaulted), naming `net.core.rmem_max`, the configured value, the
+64 MiB floor, VPP's `nl-rx-buffer-size` requirement, and the `set` / `delete`
+remediation. Configs setting `net.core.rmem_max >= NLRxBufferSize()`, omitting
+it, or disabling VPP / LCP / running external mode pass.
+<!-- source: internal/component/vpp/register.go -- vppSends, init -->
+<!-- source: internal/component/vpp/sysctl_floor.go -- verifyVPPSysctlFloors -->
+<!-- test: internal/component/vpp/sysctl_floor_test.go TestVerifyVPPSysctlFloorsRefusesLowRmemMax -->
+
+Before starting managed VPP with `LCP.Enabled` (`!m.settings.External`),
+`VPPManager.ensureSysctlFloor` calls `sysctlreg.SetFloorDefaultNow` (or emits
+`sysctl:default` with `"floor": true` when `ErrDefaultNowNotRegistered`), reads
+back `<vppHostRoot()>/proc/sys/net/core/rmem_max` when present to verify the
+kernel did not clamp it below `NLRxBufferSize()`, and registers the
+`"vpp-rmem-max"` runtime `WriteGuard` (`sysctlreg.RegisterWriteGuard`) to refuse
+runtime `set sysctl` writes lowering `net.core.rmem_max` below the floor. When
+VPP stops, is removed from config, or disables VPP or LCP,
+`VPPManager.releaseVPPSysctlClaims` removes the write guard and calls
+`releaseVPPSysctlDefaults` (`ClearSourceDefaultsNow(componentVPP)` /
+`clear-source-defaults`) so sysctl restores the next active layer or pre-Ze
+kernel value.
+<!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureSysctlFloor, VPPManager.releaseVPPSysctlClaims, VPPManager.releaseVPPSysctlDefaults -->
+<!-- test: internal/component/vpp/sysctl_floor_test.go TestVPPManagerSysctlFloorAcquireAndRelease -->
 
 ## The doctor check owns its roots
 

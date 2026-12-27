@@ -131,7 +131,7 @@ func (s *store) writeHeld(e *entry) string {
 		s.startWaiting(e, err)
 		return ""
 	}
-	if sameValue(now, want) {
+	if e.satisfiesLayer(l, now, want) {
 		if e.waiting != nil {
 			s.saveOriginal(e)
 			s.stopWaiting(e)
