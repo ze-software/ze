@@ -1,0 +1,17 @@
+# Test: ze reconnects after VPP stub SIGKILL restart and programs new BGP routes into stub #2
+#
+# Question: After killing the VPP stub with SIGKILL and starting a fresh
+# --strict stub #2 on the same socket path, does ze detect the disconnect,
+# reconnect cleanly, and program newly announced BGP routes into stub #2?
+#
+# Why a unit test cannot decide it: Real AF_UNIX socket teardown via SIGKILL and
+# cross-component EventBus disconnect/reconnect across vpp and fib-vpp cannot be
+# exercised inside an in-memory GoVPP unit test.
+#
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection (`internal/component/vpp/process_peer_other.go`).
+# Validates: spec-finish-vpp-stub AC-4, AC-14 (Linux-only via SO_PEERPIDFD)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-restart $PORT $PORT2:timeout=90s
+expect=exit:code=0
+expect=stderr:pattern=OK: Ze reconnected after VPP SIGKILL and programmed new BGP route into stub #2

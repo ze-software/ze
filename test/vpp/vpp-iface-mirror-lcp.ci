@@ -1,0 +1,19 @@
+# Test: SPAN port mirror and Linux Control Plane (LCP) pair add/get in --strict VPP stub
+#
+# Question: On Linux, does configuring unit mirror ingress alongside
+# `vpp { lcp { enabled true; } }` issue sw_interface_span_enable_disable,
+# lcp_itf_pair_add_del (is_add=true), and lcp_itf_pair_get_v2 with zero unhandled?
+#
+# Why a unit test cannot decide it: Mirror YANG configuration enforces
+# ze:os "linux" and LCP host-side pairing exercises Linux netlink namespace
+# discovery (`host_netns_linux.go`) alongside live GoVPP binary API exchanges.
+#
+# Requires option=needs-linux because `interface mirror` carries ze:os "linux"
+# and LCP host-side reconciliation is implemented only on Linux.
+#
+# Validates: spec-finish-vpp-stub AC-9, AC-14 (Linux-only)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-iface-mirror-lcp:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: SPAN mirror and LCP pair add/get verified with zero unhandled

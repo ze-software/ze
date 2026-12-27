@@ -1,0 +1,17 @@
+# Test: WireGuard interface, peer lifecycle, dumps, and private-key log secrecy in --strict VPP stub
+#
+# Question: Does WireGuard configuration issue wireguard_interface_create,
+# wireguard_peer_add, steady-state dumps on reload, and peer/interface deletion
+# on removal without logging any private key bytes anywhere in stub JSONL?
+#
+# Why a unit test cannot decide it: Proving zero key-byte leakage across YANG
+# sensitive-leaf decoding, iface/vpp GoVPP calls, and real stub JSONL output
+# requires running the full process boundary end to end.
+#
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection (`internal/component/vpp/process_peer_other.go`).
+# Validates: spec-finish-vpp-stub AC-8, AC-14 (Linux-only via SO_PEERPIDFD)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-iface-wireguard:timeout=90s
+expect=exit:code=0
+expect=stderr:pattern=OK: WireGuard create, peer add, dumps, teardown, and key-secrecy verified with zero unhandled

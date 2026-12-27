@@ -1,0 +1,20 @@
+# Test: ze.traffic.vpp.reply-timeout bounds stalled policer_add_del without wedging keepalive or CLI
+#
+# Question: Under `ze.traffic.vpp.reply-timeout=1s` and `--strict --inject
+# policer_add_del:no-reply:while=<trigger>`, does a traffic Apply time out in
+# bounded time while VPP control_ping keepalives and SSH CLI stay responsive,
+# and succeed on the next reload once <trigger> is removed?
+#
+# Why a unit test cannot decide it: Proving that an unanswered GoVPP channel
+# request under traffic apply does not wedge the shared VPP keepalive probe or
+# SSH CLI loop requires concurrent real processes over the AF_UNIX VPP socket.
+#
+# Requires option=needs-linux because `internal/plugins/traffic/vpp` is built
+# with `//go:build linux`.
+#
+# Validates: spec-finish-vpp-stub AC-16, AC-14 (Linux-only)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-traffic-reply-timeout $PORT:timeout=120s
+expect=exit:code=0
+expect=stderr:pattern=OK: traffic reply-timeout bounded without killing VPP keepalive/CLI, and recovered on next reload

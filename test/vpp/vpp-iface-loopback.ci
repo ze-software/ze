@@ -1,0 +1,18 @@
+# Test: dummy loopback creation, MTU, flags, IPv4 address, and show interface readback via VPP stub
+#
+# Question: Does running a real ze daemon against the --strict VPP stub under
+# `interface { backend vpp; dummy lo0 { ... } }` issue create_loopback,
+# sw_interface_set_mtu, sw_interface_set_flags, sw_interface_add_del_address,
+# and sw_interface_dump (via `show interface`) with zero unhandled binary APIs?
+#
+# Why a unit test cannot decide it: Unit tests mock GoVPP channels per package
+# and cannot verify the end-to-end transaction across ze startup, config apply,
+# iface/vpp GoVPP wire encoding, and SSH CLI `show interface` readback.
+#
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection (`internal/component/vpp/process_peer_other.go`).
+# Validates: spec-finish-vpp-stub AC-2, AC-14, AC-15 (Linux-only via SO_PEERPIDFD)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-iface-loopback $PORT:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: dummy loopback lifecycle, MTU, flags, address, and sw_interface_dump verified with zero unhandled

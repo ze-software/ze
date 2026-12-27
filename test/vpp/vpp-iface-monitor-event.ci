@@ -1,0 +1,17 @@
+# Test: want_interface_events arms VPP stub and sw_interface_event drives EventBus interface/up
+#
+# Question: Does iface/vpp arm want_interface_events on connect while lo0 is
+# disabled, and does a SIGHUP enable reload cause the --strict stub to push
+# sw_interface_event (ADMIN_UP) so Ze publishes interface/up on the EventBus?
+#
+# Why a unit test cannot decide it: GoVPP unsolicited notification dispatch
+# over a real AF_UNIX socket paired with Ze's EventBus and external bus
+# observer cannot be verified with mocked GoVPP unit channels.
+#
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection (`internal/component/vpp/process_peer_other.go`).
+# Validates: spec-finish-vpp-stub AC-10, AC-14 (Linux-only via SO_PEERPIDFD)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-iface-monitor-event:timeout=90s
+expect=exit:code=0
+expect=stderr:pattern=OK: want_interface_events armed and sw_interface_event interface/up propagation verified with zero unhandled

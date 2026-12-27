@@ -1,0 +1,19 @@
+# Test: traffic control backend vpp policer + classify apply and reload removal in --strict stub
+#
+# Question: Does `traffic { control { backend vpp; ... } }` apply policer,
+# classify table/session, and interface binding on startup, then remove them
+# cleanly via policer_del and is_add=false calls when removed on SIGHUP reload?
+#
+# Why a unit test cannot decide it: Verifying the full YANG traffic config
+# compilation, QoS reconciliation ordering, and teardown against stateful stub
+# tables requires the live traffic-vpp subsystem inside ze.
+#
+# Requires option=needs-linux because `internal/plugins/traffic/vpp` is built
+# with `//go:build linux`.
+#
+# Validates: spec-finish-vpp-stub AC-11, AC-14 (Linux-only)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-traffic-apply:timeout=90s
+expect=exit:code=0
+expect=stderr:pattern=OK: traffic control apply and removal verified against strict VPP stub with zero unhandled

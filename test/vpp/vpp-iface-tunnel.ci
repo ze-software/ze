@@ -1,0 +1,17 @@
+# Test: GRE, IPIP, and VXLAN tunnel create, dump reconciliation, and delete in --strict VPP stub
+#
+# Question: Under `interface { backend vpp; ... }`, do GRE, IPIP, and VXLAN
+# tunnels receive distinct sw_if_index allocations, reconcile cleanly via dump
+# calls on a no-op SIGHUP reload, and delete cleanly when removed on reload?
+#
+# Why a unit test cannot decide it: Tunnel creation, keep-alive dump matching
+# across SIGHUP config diffing, and teardown span YANG parsing, iface config
+# reconciliation, and binary API serialization together.
+#
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection (`internal/component/vpp/process_peer_other.go`).
+# Validates: spec-finish-vpp-stub AC-7, AC-14 (Linux-only via SO_PEERPIDFD)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-iface-tunnel:timeout=90s
+expect=exit:code=0
+expect=stderr:pattern=OK: GRE, IPIP, and VXLAN create, dump reconciliation, and delete verified with zero unhandled

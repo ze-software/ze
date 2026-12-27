@@ -8,7 +8,7 @@
 | Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: Complete native VPP stub coverage and fault evidence for the existing supported backend, not a new dataplane implementation. |
 | Depends | - |
-| Phase | 2/3 |
+| Phase | 3/3 |
 | Handoff | - |
 | Updated | 2026-12-27 |
 
@@ -717,6 +717,7 @@ none
 ## Known Limitations
 - The stub emulates GoVPP API state, multipart dumps, `sw_interface_event`, fault injection, and `memfd` V2 statseg counters without a packet-forwarding dataplane; live packet forwarding, ACL evaluation order, and VPP C-graph semantics remain proven exclusively by `./le test deployment vpp` and real-VPP integration tests.
 - Unvendored AC-17 packages (`sflow`, `dev`, `flow`) await vendoring by `plan/private/spec-vpp-edge-{2,3,5}`.
+- All 12 new `test/vpp/*.ci` scenarios declare `option=needs-linux` because `internal/component/vpp/process_peer_other.go` (`//go:build !linux`) enforces Linux `SO_PEERPIDFD` + `pidfs` on every VPP Unix socket connection; they are proved end-to-end on Linux (`Rex Claude`), while macOS gracefully skips `needs-linux` scenarios.
 
 ## Review Gate
 

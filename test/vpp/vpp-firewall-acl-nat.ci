@@ -1,0 +1,20 @@
+# Test: firewall backend vpp ACL + NAT44 ED SNAT and DNAT programming in --strict stub
+#
+# Question: Does `firewall { backend vpp; ... }` with filter ACL, SNAT, and
+# DNAT chains issue acl_add_replace, acl_interface_set_acl_list,
+# nat44_ed_plugin_enable_disable, nat44_add_del_static_mapping_v2,
+# nat44_ed_add_del_output_interface, and nat44_add_del_address_range?
+#
+# Why a unit test cannot decide it: Reconciling ACLs alongside NAT44 chains
+# crosses firewall YANG validation, interface binding ordering, and GoVPP
+# binary API serialization across multiple plugins.
+#
+# Requires option=needs-linux because `internal/plugins/firewall/vpp` is built
+# with `//go:build linux`.
+#
+# Validates: spec-finish-vpp-stub AC-12, AC-14 (Linux-only)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-firewall-acl-nat:timeout=90s
+expect=exit:code=0
+expect=stderr:pattern=OK: firewall ACL and NAT44 ED SNAT\+DNAT verified against strict VPP stub with zero unhandled

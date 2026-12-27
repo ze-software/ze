@@ -1,0 +1,17 @@
+# Test: show route, show fib vpp, and show neighbor CLI readback against --strict VPP stub
+#
+# Question: Do `show route` (ip_route_v2_dump), `show fib vpp`, and
+# `show neighbor` (ip_neighbor_dump) read live stateful entries from the VPP
+# stub, and does withdrawing the route clear it from subsequent `show route`?
+#
+# Why a unit test cannot decide it: Proving CLI readback consistency requires the
+# full SSH CLI, plugin dispatch, iface/vpp dump decoder, fib-vpp state, and
+# BGP withdrawal pipeline running concurrently against one stateful VPP stub.
+#
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection (`internal/component/vpp/process_peer_other.go`).
+# Validates: spec-finish-vpp-stub AC-5, AC-14, AC-15 (Linux-only via SO_PEERPIDFD)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-route-dump $PORT $PORT2:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: show route, show fib vpp, show neighbor, and withdrawal cleanup verified with zero unhandled

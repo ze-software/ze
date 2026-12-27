@@ -1,0 +1,17 @@
+# Test: stub retval=-1 fault injection after 1 route leaves ze alive and responsive
+#
+# Question: Under `--strict --inject ip_route_add_del_v2:retval=-1:after=1`,
+# when BGP announces two routes, does the first succeed (retval=0), the second
+# receive retval=-1 ("refused": true), and does ze remain responsive to CLI?
+#
+# Why a unit test cannot decide it: Verifying that a real VPP API error
+# propagation through GoVPP, fib-vpp failure recording, and daemon supervision
+# does not wedge CLI RPC requires the live multi-process pipeline.
+#
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection (`internal/component/vpp/process_peer_other.go`).
+# Validates: spec-finish-vpp-stub AC-6, AC-14 (Linux-only via SO_PEERPIDFD)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-fault-injection $PORT $PORT2:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: fault injection accepted 1st route, refused 2nd with retval=-1, and kept Ze responsive

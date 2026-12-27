@@ -1,0 +1,17 @@
+# Test: explicit peer BGP UPDATE withdrawal removes programmed FIB route in --strict VPP stub
+#
+# Question: When ze-peer holds a BGP session Established and withdraws
+# 10.20.0.0/24 after an after-file trigger, does ze withdraw the route in VPP
+# via ip_route_add_del_v2 (is_add=false) while keeping the BGP session Established?
+#
+# Why a unit test cannot decide it: Unit tests in test/peer or fib/vpp test
+# frame building or channel writes in isolation; only a multi-process run with
+# ze-peer, ze BGP reactor, fib-vpp, and the stateful stub proves live withdraw flow.
+#
+# Requires option=needs-linux: `ze` enforces Linux SO_PEERPIDFD and pidfs for every VPP Unix socket connection (`internal/component/vpp/process_peer_other.go`).
+# Validates: spec-finish-vpp-stub AC-3, AC-14 (Linux-only via SO_PEERPIDFD)
+
+option=needs-linux
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-fib-withdraw $PORT $PORT2:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: explicit withdraw-route removed 10\.20\.0\.0/24 while keeping BGP session Established
