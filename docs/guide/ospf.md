@@ -1131,11 +1131,18 @@ The runtime can be reset without reconfiguring via `clear ospf process all` (tea
 
 The terminal lab adds area 0 and `frr0` to an already-running Ze router.
 It follows the FRR neighbor to Full, finds that router's Router-LSA, and
-checks the route to `10.255.1.2/32`. A live change to Hello interval 20
-deliberately disagrees with FRR's interval 10. Inspect the current timers
-with `show ospf interface | recursive` and the actual rejection reason with
+checks the route to `10.255.1.2/32`. The interface also runs BFD, with a packet
+every 100 ms and a multiplier of 3. The lab then makes FRR go silent while the
+link stays up. BFD declares the neighbor down in under a second, where the
+default dead interval would take up to 40. This counter records it:
+`show metrics label interface frr0 | limit name ze_ospf_bfd_session_down_total`.
+When FRR answers again, the adjacency, the BFD session and the route return in
+the same process.
+
+When a neighbor never forms, compare the timers with
+`show ospf interface | recursive`. Ze rejects a Hello whose interval differs,
+and counts it in
 `show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total`.
-Restoring interval 10 must restore the adjacency and route in the same process.
 <!-- source: internal/le/site/terminaldemo/validate_topic_ospf.go -- checkTopicOSPF -->
 
 <!-- terminal-demo: ospf-adjacency -->

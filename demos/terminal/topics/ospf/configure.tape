@@ -38,6 +38,14 @@ Sleep 1500ms
 Type "show | compare"
 Enter
 Sleep 5s
+Card topic-ospf bfd
+Type "load file absolute merge topics/ospf/3-bfd.conf"
+Enter
+Wait+Screen /merged from \S*3-bfd\.conf/
+Sleep 1500ms
+Type "show | compare"
+Enter
+Sleep 5s
 Type "commit now"
 Enter
 Wait+Screen /Session committed/

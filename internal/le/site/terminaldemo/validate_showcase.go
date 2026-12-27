@@ -41,6 +41,7 @@ func validateShowcaseLab() (err error) {
 		{showcaseRTRCache, controlStop}, {showcaseRTRCache, controlStart},
 		{showcaseCustomerPeer, controlReannounce}, {showcaseCustomerPeer, controlReannounce},
 		{showcaseFRR, controlDown}, {showcaseFRR, "up"},
+		{showcaseFRR, controlSilence}, {showcaseFRR, controlAnswer},
 		{showcaseKeepalived, controlStop}, {showcaseKeepalived, controlStart},
 		{showcaseTrackedUplink, controlDown}, {showcaseTrackedUplink, "up"},
 		{showcaseTraffic, "burst"}, {showcaseTraffic, controlStop},

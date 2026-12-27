@@ -16,8 +16,9 @@ One running router, eight live configuration topics
    Prove accepted and refused routes; diagnose a wrong AS-SET and restore it.
 4. BFD: add a profile and opt-in to the established FRR BGP peer. Cut its link,
    show BFD diagnostics and BGP history, restore the link and the sessions.
-5. OSPF: add the area and interface. Follow Full adjacency through the router
-   database to the loopback route. Diagnose a Hello mismatch and restore it.
+5. OSPF: add the area, the interface and its BFD session. Follow Full adjacency
+   through the router database to the loopback route. Silence the neighbor,
+   watch BFD declare it down, and let it answer again.
 6. IPsec: load IKE, ESP, authenticated peer/selectors and XFRM route in one
    candidate. Prove negotiated and kernel SPIs with protected-host traffic.
    Mismatch ESP alone, diagnose NO_PROPOSAL_CHOSEN without calling IKE down,
@@ -102,25 +103,22 @@ $ ze cli -c 'show bgp peer | limit ip 172.29.0.2 | history | no-more'
 $ ze-demo run showcase-lab control frr up
 $ ze cli -c 'show bfd | limit address 172.29.0.2 | no-more'
 
-OSPF adjacency, Hello mismatch diagnosis and recovery:
+OSPF adjacency, silent neighbor detected by BFD, and recovery:
 $ ze-demo card topic-ospf overview
 ze> configure
 ze# load file absolute merge topics/ospf/1-area.conf
 ze# show | compare
 ze# load file absolute merge topics/ospf/2-interface.conf
 ze# show | compare
+ze# load file absolute merge topics/ospf/3-bfd.conf
+ze# show | compare
 ze# commit now
 $ ze cli -c 'show ospf neighbor | recursive | no-more'
 $ ze cli -c 'show rib ospf | no-more'
-ze> configure
-ze# load file absolute merge topics/ospf/3-mismatch.conf
-ze# show | compare
-ze# commit now
-$ ze cli -c 'show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total | no-more'
-ze> configure
-ze# load file absolute merge topics/ospf/4-recovery.conf
-ze# show | compare
-ze# commit now
+$ ze-demo run showcase-lab control frr silence
+$ ze cli -c 'show ospf neighbor | recursive | no-more'
+$ ze cli -c 'show metrics label interface frr0 | limit name ze_ospf_bfd_session_down_total | no-more'
+$ ze-demo run showcase-lab control frr answer
 $ ze cli -c 'show ospf neighbor | recursive | no-more'
 $ ze cli -c 'show rib ospf | no-more'
 

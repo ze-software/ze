@@ -83,6 +83,10 @@ const (
 	controlPing       = "ping"
 	// controlDown is the control verb that takes a fixture's link down.
 	controlDown = "down"
+	// controlSilence makes a neighbor drop every packet while its link stays
+	// up, and controlAnswer ends that.
+	controlSilence = "silence"
+	controlAnswer  = "answer"
 	// peerEstablished is the BGP state a peer answer carries once its
 	// session is up.
 	peerEstablished = "established"
@@ -99,10 +103,10 @@ const (
 // The stages a topic walks through. A topic's await and observe helpers
 // take the stage the lab is expected to show.
 const (
-	stageHealthy  = "healthy"
-	stageAbsent   = "absent"
-	stageDown     = "down"
-	stageMismatch = "mismatch"
+	stageHealthy = "healthy"
+	stageAbsent  = "absent"
+	stageDown    = "down"
+	stageFailed  = "failed"
 )
 
 // readinessKind says how the lab observes that a fixture is ready. The lab
@@ -156,7 +160,7 @@ func showcaseLabFixtures() []labFixture {
 			start: func(state string, environ []string) ([]int, error) {
 				return startFRR(showcaseFRRNamespace, []string{"bgpd", "bfdd", "ospfd"}, state, environ)
 			},
-			controls: showcaseLinkControls(showcaseFRRLink),
+			controls: showcaseFRRControls(),
 			ready: []labReadiness{
 				{kind: readinessListen, target: "172.29.0.2:179"},
 				// bfdd's _display_peers_brief (bfdd/bfdd_vty.c, FRR 10.3 and

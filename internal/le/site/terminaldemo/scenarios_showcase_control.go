@@ -64,6 +64,26 @@ func showcaseLinkControls(link string) map[string]func(string, []string) (string
 	return controls
 }
 
+// showcaseFRRControls adds a silent neighbor to the link controls. FRR's
+// namespace drops every IP packet and both ends keep their carrier, so only a
+// protocol that misses its peer's packets can tell. Taking the link down
+// instead would tell Ze at once, through the interface.
+func showcaseFRRControls() map[string]func(string, []string) (string, error) {
+	controls := showcaseLinkControls(showcaseFRRLink)
+	nft := func(answer string, script string) func(string, []string) (string, error) {
+		return func(_ string, _ []string) (string, error) {
+			_, err := runCommand("ip", []string{ipNetns, commandExec, showcaseFRRNamespace, "nft", script}, commandOptions{})
+			return answer, err
+		}
+	}
+	controls[controlSilence] = nft("frr is silent, "+showcaseFRRLink+" is up",
+		"add table inet silence; "+
+			"add chain inet silence in { type filter hook input priority 0; policy drop; }; "+
+			"add chain inet silence out { type filter hook output priority 0; policy drop; }")
+	controls[controlAnswer] = nft("frr answers", "delete table inet silence")
+	return controls
+}
+
 // stopShowcaseFixture stops only the PIDs that startFixtures recorded for this
 // fixture, waits for exit, and removes them from the aggregate ownership file.
 // It MUST finish before that fixture can be started again.

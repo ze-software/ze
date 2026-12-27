@@ -1,5 +1,5 @@
-// Design: docs/guide/ospf.md -- Hello, database and route evidence from one live daemon
-// Related: demos/terminal/topics/ospf -- timer mismatch and matching-timer recovery
+// Design: docs/guide/ospf.md -- adjacency, BFD, database and route evidence from one live daemon
+// Related: demos/terminal/topics/ospf -- a silent neighbor found by BFD, and its recovery
 
 package siteterminaldemo
 
@@ -9,7 +9,11 @@ import (
 	"time"
 )
 
-const ospfHelloDrops = "show metrics label interface frr0 label reason hello-interval | limit name ze_ospf_packets_dropped_total"
+const (
+	ospfBFDDowns = "show metrics label interface frr0 | limit name ze_ospf_bfd_session_down_total"
+	// ospfDeadInterval is how long OSPF alone trusts a silent neighbor.
+	ospfDeadInterval = 40 * time.Second
+)
 
 type networkOSPFDatabase struct {
 	Areas []struct {
@@ -54,7 +58,7 @@ func observeTopicOSPF(stage string) error {
 		}
 		return fmt.Errorf("OSPF neighbors exist before live commit: %s", answer)
 	}
-	if stage != stageHealthy && stage != stageMismatch {
+	if stage != stageHealthy && stage != stageFailed {
 		return fmt.Errorf("unknown OSPF stage %q", stage)
 	}
 	neighbors, err := networkJSON[[]struct {
@@ -62,14 +66,15 @@ func observeTopicOSPF(stage string) error {
 		RouterID  string `json:"router-id"`
 		State     string `json:"state"`
 		Address   string `json:"address"`
+		BFD       string `json:"bfd"`
 	}]("show ospf neighbor")
 	if err != nil {
 		return err
 	}
-	full := false
+	full, bfd := false, false
 	for _, neighbor := range neighbors {
 		if neighbor.Interface == showcaseFRRLink && neighbor.RouterID == showcaseFRRRouterID && neighbor.Address == showcaseFRRPeerAddress && neighbor.State == "full" {
-			full = true
+			full, bfd = true, neighbor.BFD == "up"
 		}
 	}
 	// show rib ospf answers one row per primary next hop of each OSPF route.
@@ -98,35 +103,31 @@ func observeTopicOSPF(stage string) error {
 	if err != nil {
 		return err
 	}
-	wantHello := uint32(10)
-	if stage == stageMismatch {
-		wantHello = 20
-	}
 	timers := false
 	for _, iface := range interfaces {
-		if iface.Name == showcaseFRRLink && iface.Hello == wantHello && iface.Dead == 40 {
+		if iface.Name == showcaseFRRLink && iface.Hello == 10 && iface.Dead == 40 {
 			timers = true
 		}
 	}
-	if stage == stageMismatch {
-		drops, err := networkMetric(ospfHelloDrops)
+	if stage == stageFailed {
+		downs, err := networkMetric(ospfBFDDowns)
 		if err != nil {
 			return err
 		}
-		if timers && !full && !route && drops > 0 {
+		if timers && !full && !route && downs > 0 {
 			return nil
 		}
-		return fmt.Errorf("OSPF mismatch: timers=%t Full=%t loopback-route=%t hello-interval drops=%g", timers, full, route, drops)
+		return fmt.Errorf("OSPF failed: timers=%t Full=%t loopback-route=%t neighbors declared down by BFD=%g", timers, full, route, downs)
 	}
 	database, err := networkJSON[networkOSPFDatabase]("show ospf database | limit type router")
 	if err != nil {
 		return err
 	}
 	routerLSA := networkHasFRRRouterLSA(database)
-	if full && route && timers && routerLSA {
+	if full && bfd && route && timers && routerLSA {
 		return nil
 	}
-	return fmt.Errorf("OSPF healthy: Full=%t FRR Router-LSA=%t loopback-route=%t matching-timers=%t", full, routerLSA, route, timers)
+	return fmt.Errorf("OSPF healthy: Full=%t BFD up=%t FRR Router-LSA=%t loopback-route=%t matching-timers=%t", full, bfd, routerLSA, route, timers)
 }
 
 func awaitTopicOSPF(stage string) error {
@@ -141,41 +142,42 @@ func checkTopicOSPF() error {
 	if err := observeTopicOSPF(stageAbsent); err != nil {
 		return err
 	}
-	if err := loadShowcaseSections("topics/ospf/1-area.conf", "topics/ospf/2-interface.conf"); err != nil {
+	if err := loadShowcaseSections("topics/ospf/1-area.conf", "topics/ospf/2-interface.conf", "topics/ospf/3-bfd.conf"); err != nil {
 		return err
 	}
 	if err := awaitTopicOSPF(stageHealthy); err != nil {
 		return err
 	}
-	baseline, err := networkMetric(ospfHelloDrops)
+	baseline, err := networkMetric(ospfBFDDowns)
 	if err != nil {
 		return err
 	}
 	if err := requireShowcasePID(pid); err != nil {
 		return err
 	}
-	if err := loadShowcaseSections("topics/ospf/3-mismatch.conf"); err != nil {
+	cut := time.Now()
+	if err := controlNetworkFixture(showcaseFRR, controlSilence); err != nil {
 		return err
 	}
-	if err := awaitTopicOSPF(stageMismatch); err != nil {
+	if err := awaitTopicOSPF(stageFailed); err != nil {
 		return err
 	}
-	if err := awaitNetworkObservation("new OSPF Hello mismatch diagnostic", 20*time.Second, func() error {
-		current, err := networkMetric(ospfHelloDrops)
-		if err != nil {
-			return err
-		}
-		if current <= baseline {
-			return fmt.Errorf("hello-interval drop counter did not increase: %g <= %g", current, baseline)
-		}
-		return nil
-	}); err != nil {
+	// Hellos are 10 seconds apart, so the dead timer cannot fire sooner than
+	// 30 seconds after the cut. Eight leave room for the commands that look.
+	if elapsed := time.Since(cut); elapsed > 8*time.Second {
+		return fmt.Errorf("the silent neighbor was lost after %s: BFD has to be far faster than the %s dead interval", elapsed, ospfDeadInterval)
+	}
+	downs, err := networkMetric(ospfBFDDowns)
+	if err != nil {
 		return err
+	}
+	if downs <= baseline {
+		return fmt.Errorf("BFD did not declare the silent neighbor down: %g <= %g", downs, baseline)
 	}
 	if err := requireShowcasePID(pid); err != nil {
 		return err
 	}
-	if err := loadShowcaseSections("topics/ospf/4-recovery.conf"); err != nil {
+	if err := controlNetworkFixture(showcaseFRR, controlAnswer); err != nil {
 		return err
 	}
 	if err := awaitTopicOSPF(stageHealthy); err != nil {

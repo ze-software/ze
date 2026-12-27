@@ -185,8 +185,8 @@
     },
     {
       "id": "ospf-adjacency",
-      "title": "Track down a missing route",
-      "description": "Open Shortest Path First (OSPF) lets routers share information about their links. We’ll change how often one router sends a Hello message and follow the missing route back to that change.",
+      "title": "Lose a silent neighbour in under a second",
+      "description": "Open Shortest Path First (OSPF) lets routers share information about their links. We’ll make one router go silent and see Bidirectional Forwarding Detection (BFD) remove its route in under a second, not 40.",
       "page": "guide/ospf.md",
       "anchor": "operational-commands",
       "platform": "linux",
