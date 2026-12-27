@@ -106,7 +106,7 @@ func consoleContent(ctx context.Context, request *PageRequest) (templ.Component,
 	if !connection.RelayGranted {
 		// The device refuses before it runs anything, so asking it shows its
 		// refusal in its own words.
-		_, err := request.Source.Console(ctx, device.Name, request.Username, consoleHelp)
+		_, err := request.Source.Console(ctx, device.Name, consoleHelp)
 		if err != nil && FailureOf(err) != FailureRelayRefused {
 			return StateHero(failureHeroView(request, err)), nil
 		}
@@ -225,7 +225,7 @@ func consoleEntry(ctx context.Context, request *PageRequest, command string) Ter
 			Str("Open the Config tab: ").Str(config.String()).String()}
 	}
 
-	answer, err := request.Source.Console(ctx, view.Device.Name, request.Username, command)
+	answer, err := request.Source.Console(ctx, view.Device.Name, command)
 	if err != nil {
 		return refusedEntry(command, err)
 	}

@@ -26,15 +26,15 @@ const (
 	EventSubscriptionsMax = 64
 )
 
-// EventSource delivers what changes in the estate while a page is open.
-type EventSource interface {
+// EventPart delivers what changes in the estate while a page is open.
+type EventPart interface {
 	// Subscribe opens a subscription to every change of the estate. The
 	// caller MUST call Close on the subscription when it stops reading. A
 	// source that already serves its maximum of subscriptions wraps
 	// ErrStreamsFull. The context bounds the call only: it does not end the
 	// subscription.
 	// Asked by: the event stream of every open page.
-	// Answered by: fleet-ui-5.
+	// Answered by: fleet-ui-9.
 	Subscribe(ctx context.Context) (*Subscription, error)
 }
 

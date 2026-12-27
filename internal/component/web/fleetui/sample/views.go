@@ -555,6 +555,11 @@ var roleHardware = [roleCount][]fleetui.HardwareItem{
 	},
 }
 
+// hardwareOf answers the hardware of a device, as the caller's own copy.
+func hardwareOf(row *deviceRow) []fleetui.HardwareItem {
+	return slices.Clone(roleHardware[row.role])
+}
+
 // systemAt answers the hardware, the resources and the clock of a device at
 // the snapshot. The resources are the device's last sample.
 func systemAt(row *deviceRow, snap *snapshot) fleetui.DeviceSystem {
@@ -562,7 +567,7 @@ func systemAt(row *deviceRow, snap *snapshot) fleetui.DeviceSystem {
 
 	return fleetui.DeviceSystem{
 		Time:     snap.now,
-		Hardware: slices.Clone(roleHardware[row.role]),
+		Hardware: hardwareOf(row),
 		Resources: fleetui.Resources{
 			CPUPercent:        latest.CPUPercent,
 			Load:              latest.Load,

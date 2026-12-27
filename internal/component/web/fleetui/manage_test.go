@@ -155,7 +155,7 @@ func (source *manageSource) HistoryUsage(context.Context) (HistoryUsage, error) 
 	}, nil
 }
 
-func (source *manageSource) SavedFilters(context.Context, string) ([]SavedFilter, error) {
+func (source *manageSource) SavedFilters(context.Context) ([]SavedFilter, error) {
 	return []SavedFilter{{Name: "London edges", Filter: "site:lon role:edge", Default: true}}, nil
 }
 

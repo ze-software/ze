@@ -1,4 +1,4 @@
-// Design: docs/architecture/fleet-interface.md -- the registry questions and the device facts
+// Design: docs/architecture/fleet-interface.md -- the estate, the device facts, the views and the label edits
 // Overview: source.go -- the data source seam
 // Related: state.go -- the display state derived from these facts
 // Related: derive.go -- the device view the pages work on
@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// The bounds of the registry answers.
+// The bounds of the estate, device-fact and views answers.
 const (
 	// DevicesMax bounds the devices of one estate.
 	DevicesMax = 4096
@@ -24,46 +24,161 @@ const (
 	// TreeLevelsMax bounds the levels of one tree view, and so the depth of
 	// the tree and of a group address.
 	TreeLevelsMax = 8
-	// SavedFiltersMax bounds the saved filters of one user.
+	// SavedFiltersMax bounds the saved filters of one account.
 	SavedFiltersMax = 64
 )
 
-// RegistrySource answers from the hub's device registry. Every page asks it.
-type RegistrySource interface {
+// EstatePart answers which devices the estate holds, and the hub's clock.
+// Every page asks it.
+type EstatePart interface {
 	// Now answers the hub's clock. Every age and every chart range on a page
 	// is measured against it, so no page reads the wall clock.
-	// Asked by: every page. Answered by: fleet-1.
+	// Asked by: every page. Answered by: fleet-ui-2.
 	Now(ctx context.Context) (time.Time, error)
 
 	// Estate answers what names the estate.
-	// Asked by: the shell header and the estate pages. Answered by: fleet-1.
+	// Asked by: the shell header and the estate pages.
+	// Answered by: fleet-ui-2.
 	Estate(ctx context.Context) (Estate, error)
 
-	// Devices answers every device of the estate with its facts, at most
-	// DevicesMax.
+	// Devices answers every device of the estate, at most DevicesMax. It
+	// fills every field of a Device, the facts of the four device-fact parts
+	// below included, because the pages read them from this answer.
 	// Asked by: the tree, the devices tables, the estate and group
 	// dashboards, the header search, the labels administration page.
-	// Answered by: fleet-1 (registry, labels, connection, configuration
-	// state), fleet-4 (inventory, health), fleet-8 (latest sample).
+	// Answered by: fleet-ui-2.
 	Devices(ctx context.Context) ([]Device, error)
 
-	// Device answers one device by name. An unknown name is
-	// DeviceUnknownError.
+	// Device answers one device by name, filled as Devices fills it. An
+	// unknown name is DeviceUnknownError.
 	// Asked by: every device tab and the device side panel.
-	// Answered by: fleet-1, fleet-4, fleet-8.
+	// Answered by: fleet-ui-2.
 	Device(ctx context.Context, name string) (Device, error)
+}
 
+// The four device-fact parts below each answer some facts of the devices: a
+// batch method for every device, keyed by the device's name, and a method for
+// one device. Both MUST answer the same facts for the same device. A device
+// the part holds nothing for is absent from the batch, and the method for one
+// device answers the zero value for it, without an error: which devices exist
+// is the estate part's answer. A batch holds at most DevicesMax devices.
+//
+// No page asks these methods yet: EstatePart.Devices answers the same facts.
+
+// InventoryHealthPart answers what each device reported about its identity,
+// its health and its hardware.
+type InventoryHealthPart interface {
+	// InventoryHealth answers the reports of every device, by name.
+	// Answered by: fleet-ui-2.
+	InventoryHealth(ctx context.Context) (map[string]InventoryHealth, error)
+
+	// InventoryHealthOf answers the reports of one device. A device that sent
+	// none has Inventory.Reported and HealthReported false.
+	// Answered by: fleet-ui-2.
+	InventoryHealthOf(ctx context.Context, name string) (InventoryHealth, error)
+}
+
+// LatestSamplePart answers the last sample of each device.
+type LatestSamplePart interface {
+	// LatestSamples answers the last sample of every device, by name.
+	// Answered by: fleet-ui-2.
+	LatestSamples(ctx context.Context) (map[string]LatestSample, error)
+
+	// LatestSampleOf answers the last sample of one device. A device that
+	// sent none has Reported false.
+	// Answered by: fleet-ui-2.
+	LatestSampleOf(ctx context.Context, name string) (LatestSample, error)
+}
+
+// RelayGrantPart answers what each device grants to relayed commands.
+type RelayGrantPart interface {
+	// RelayGrants answers the grant of every device, by name.
+	// Answered by: fleet-ui-4.
+	RelayGrants(ctx context.Context) (map[string]RelayGrant, error)
+
+	// RelayGrantOf answers the grant of one device. A device whose grant
+	// nobody reported has Reported false.
+	// Answered by: fleet-ui-4.
+	RelayGrantOf(ctx context.Context, name string) (RelayGrant, error)
+}
+
+// AssignmentPart answers the configuration group and template of each device.
+type AssignmentPart interface {
+	// Assignments answers the assignment of every device, by name.
+	// Answered by: fleet-2.
+	Assignments(ctx context.Context) (map[string]Assignment, error)
+
+	// AssignmentOf answers the assignment of one device.
+	// Answered by: fleet-2.
+	AssignmentOf(ctx context.Context, name string) (Assignment, error)
+}
+
+// ViewsPart answers the tree views of the hub, and keeps the saved filters of
+// the viewer's account. No method takes an account, so a caller cannot name
+// another one.
+type ViewsPart interface {
 	// TreeViews answers the tree views the hub's configuration declares, at
-	// most TreeViewsMax. The built-in views are not among them: see
-	// BuiltinTreeViews.
+	// most TreeViewsMax, each of at most TreeLevelsMax levels. The built-in
+	// views are not among them: see BuiltinTreeViews.
 	// Asked by: the tree view menu and the tree views administration page.
 	// Answered by: fleet-ui-2 (hub configuration).
 	TreeViews(ctx context.Context) ([]TreeView, error)
 
-	// SavedFilters answers the filters user saved, at most SavedFiltersMax.
-	// Asked by: the saved filter menu of every table and the saved filters
-	// administration page. Answered by: fleet-ui-2 (per-user state).
-	SavedFilters(ctx context.Context, user string) ([]SavedFilter, error)
+	// SavedFilters answers the filters the viewer's account saved, at most
+	// SavedFiltersMax.
+	// Asked by: the target list of the new rollout form and the saved filters
+	// administration page. Answered by: fleet-ui-2 (per-account state).
+	SavedFilters(ctx context.Context) ([]SavedFilter, error)
+
+	// SaveFilter saves filter under name for the viewer's account. Past
+	// SavedFiltersMax, or when the store fails, it answers an operator error
+	// and saves nothing.
+	// Asked by: no page yet. Answered by: fleet-ui-2 (per-account state).
+	SaveFilter(ctx context.Context, name, filter string) error
+
+	// RemoveFilter removes the filter saved under name from the viewer's
+	// account. An unknown name wraps ErrObjectUnknown. When the store fails it
+	// answers an operator error and removes nothing.
+	// Asked by: no page yet. Answered by: fleet-ui-2 (per-account state).
+	RemoveFilter(ctx context.Context, name string) error
+
+	// SetDefaultFilter makes the filter saved under name the default of the
+	// estate's devices tab for the viewer's account, in place of the one that
+	// was. An unknown name wraps ErrObjectUnknown. When the store fails it
+	// answers an operator error and changes nothing.
+	// Asked by: no page yet. Answered by: fleet-ui-2 (per-account state).
+	SetDefaultFilter(ctx context.Context, name string) error
+}
+
+// LabelEditPart stages label edits among the viewer's own pending
+// configuration changes. It commits nothing: a label changes when the viewer
+// commits. No method takes an account, so a caller cannot name another one.
+//
+// No page asks these methods yet.
+type LabelEditPart interface {
+	// SetLabel stages label on each named device, of which there are at most
+	// DevicesMax, and answers what became of each.
+	// Answered by: fleet-ui-2.
+	SetLabel(ctx context.Context, devices []string, label Label) (LabelEdit, error)
+
+	// RemoveLabel stages the removal of the label key from each named device,
+	// of which there are at most DevicesMax, and answers what became of each.
+	// Answered by: fleet-ui-2.
+	RemoveLabel(ctx context.Context, devices []string, key string) (LabelEdit, error)
+
+	// PendingChanges answers how many configuration changes the viewer has
+	// pending, those that are no label edit included. A count that cannot be
+	// read is an operator error, never zero.
+	// Answered by: fleet-ui-2.
+	PendingChanges(ctx context.Context) (int, error)
+
+	// DropUndeclaredLabelEdits drops the viewer's staged label edits of
+	// devices the hub no longer declares, and names those devices, at most
+	// DevicesMax. It keeps the label edits of a device for which the viewer has
+	// another change pending, such as its creation: the viewer is adding that
+	// device. The answer is empty when there was none to drop.
+	// Answered by: fleet-ui-2.
+	DropUndeclaredLabelEdits(ctx context.Context) ([]string, error)
 }
 
 // Estate is what names the set of devices one hub manages. There is one per
@@ -178,7 +293,7 @@ type LatestSample struct {
 	// Reported reports whether a sample has arrived. The other fields mean
 	// nothing while it is false.
 	Reported bool
-	// At is when the sample was taken.
+	// At is when the hub received the sample, on the hub's clock.
 	At                  time.Time
 	CPUPercent          float64
 	MemoryPercent       float64
@@ -198,6 +313,62 @@ type LatestSample struct {
 	InterfacesAdminDown int
 }
 
+// InventoryHealth is what one device reported about its identity, its health
+// and its hardware. The zero value is a device that reported nothing.
+type InventoryHealth struct {
+	Inventory Inventory
+	// HealthReported reports whether a health report has arrived. Health
+	// means nothing while it is false.
+	HealthReported bool
+	// Health holds the components of the last health report, at most
+	// HealthComponentsMax.
+	Health []HealthComponent
+	// Hardware holds the device's hardware, at most HardwareItemsMax. It
+	// arrives with the inventory.
+	Hardware []HardwareItem
+}
+
+// RelayGrant is what one device grants to relayed commands. The zero value is
+// a grant nobody reported, which is not a refusal.
+type RelayGrant struct {
+	// Reported reports whether the device said what it grants. The other
+	// fields mean nothing while it is false.
+	Reported bool
+	// RelayGranted reports whether the device's configuration grants a
+	// profile to relayed commands.
+	RelayGranted bool
+	// RelayProfile is the profile the device grants. It means nothing while
+	// RelayGranted is false.
+	RelayProfile string
+}
+
+// Assignment is the configuration group of one device and the template its
+// configuration comes from.
+type Assignment struct {
+	// Group is the configuration group. It is empty when the device is in
+	// none.
+	Group string
+	// Template is the name of the template. It is empty when the
+	// configuration is the device's own.
+	Template string
+}
+
+// LabelEdit is what became of one label edit over several devices. Every
+// device named in the edit is in Staged or in Skipped, once.
+type LabelEdit struct {
+	// Staged names the devices whose edit waits for the viewer's commit.
+	Staged []string
+	// Skipped holds the devices the edit left alone.
+	Skipped []LabelSkip
+}
+
+// LabelSkip is one device a label edit left alone.
+type LabelSkip struct {
+	Device string
+	// Reason says why, in words a page shows as they are.
+	Reason string
+}
+
 // TreeView is one way of grouping the estate into a tree: an ordered list of
 // level keys, at most TreeLevelsMax. A key is a registered tree level or a
 // label key.
@@ -209,11 +380,11 @@ type TreeView struct {
 	Levels []string
 }
 
-// SavedFilter is one filter a user saved under a name.
+// SavedFilter is one filter an account saved under a name.
 type SavedFilter struct {
 	Name   string
 	Filter string
-	// Default reports whether the user made it the default of the estate's
+	// Default reports whether the account made it the default of the estate's
 	// devices tab.
 	Default bool
 }

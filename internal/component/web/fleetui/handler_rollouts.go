@@ -318,7 +318,7 @@ func rolloutDevices(request *PageRequest, detail *RolloutDetail) TableSectionVie
 // to push, the batch size, the failure threshold, the health gate and the
 // preview of the batches.
 func rolloutForm(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	saved, err := request.Source.SavedFilters(ctx, request.Username)
+	saved, err := request.Source.SavedFilters(ctx)
 	if err != nil {
 		return nil, err
 	}

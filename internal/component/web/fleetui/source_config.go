@@ -26,62 +26,81 @@ const (
 	AccessProfilesMax = 64
 )
 
-// ConfigSource answers about the configuration the hub holds for its devices,
-// what it rolls out, what it recorded, and how it is administered.
-type ConfigSource interface {
+// DeviceConfigPart answers the configuration the hub holds for a device.
+type DeviceConfigPart interface {
 	// DeviceConfig answers the configuration the hub holds for one device,
 	// at most ConfigTextBytesMax of text.
-	// Asked by: the device Config tab. Answered by: fleet-1 and fleet-2.
+	// Asked by: the device Config tab. Answered by: fleet-2.
 	DeviceConfig(ctx context.Context, device string) (DeviceConfig, error)
+}
 
+// ConfigHistoryPart answers what the hub recorded: the versions of a device's
+// configuration, their text, and the audit trail.
+type ConfigHistoryPart interface {
 	// ConfigVersions answers the versions the hub has held for one device,
 	// at most ConfigVersionsMax, newest first.
 	// Asked by: the history section of the device Config tab.
-	// Answered by: fleet-3.
+	// Answered by: fleet-ui-6.
 	ConfigVersions(ctx context.Context, device string) ([]ConfigVersion, error)
 
 	// ConfigText answers the text of one version of one device's
-	// configuration. An unknown version wraps ErrObjectUnknown.
+	// configuration, at most ConfigTextBytesMax. An unknown version wraps
+	// ErrObjectUnknown.
 	// Asked by: the diff in the side panel of a history row.
-	// Answered by: fleet-3.
+	// Answered by: fleet-ui-6.
 	ConfigText(ctx context.Context, device, version string) (string, error)
 
-	// Divergence answers both sides of a diverged device's configuration. A
-	// device that is not diverged wraps ErrObjectUnknown: there is no
-	// divergence to show.
-	// Asked by: the divergence banner and diff of the device Dashboard and
-	// Config tabs. Answered by: fleet-7.
-	Divergence(ctx context.Context, device string) (Divergence, error)
+	// AuditEntries answers the audit trail, at most AuditEntriesMax, newest
+	// first.
+	// Asked by: the audit administration page, the Recent changes card, the
+	// audit section of the device Tasks tab. Answered by: fleet-ui-6.
+	AuditEntries(ctx context.Context) ([]AuditEntry, error)
+}
 
+// DivergencePart answers how a device's configuration differs from the hub's.
+type DivergencePart interface {
+	// Divergence answers both sides of a diverged device's configuration,
+	// each text at most ConfigTextBytesMax. A device that is not diverged
+	// wraps ErrObjectUnknown: there is no divergence to show.
+	// Asked by: the divergence banner and diff of the device Dashboard and
+	// Config tabs. Answered by: fleet-ui-6.
+	Divergence(ctx context.Context, device string) (Divergence, error)
+}
+
+// RolloutPart answers the staged pushes of configuration the hub keeps.
+type RolloutPart interface {
 	// Rollouts answers every rollout the hub keeps, at most RolloutsMax,
 	// newest first.
 	// Asked by: the estate Rollouts tab, the Rollouts and Needs attention
 	// cards. Answered by: fleet-5.
 	Rollouts(ctx context.Context) ([]Rollout, error)
 
-	// Rollout answers one rollout with its batches and devices. An unknown
-	// name wraps ErrObjectUnknown.
+	// Rollout answers one rollout with its batches, at most
+	// RolloutBatchesMax, and its devices. An unknown name wraps
+	// ErrObjectUnknown.
 	// Asked by: the rollout page. Answered by: fleet-5.
 	Rollout(ctx context.Context, name string) (RolloutDetail, error)
+}
 
-	// AuditEntries answers the audit trail, at most AuditEntriesMax, newest
-	// first.
-	// Asked by: the audit administration page, the Recent changes card, the
-	// audit section of the device Tasks tab. Answered by: fleet-3.
-	AuditEntries(ctx context.Context) ([]AuditEntry, error)
-
+// TemplatePart answers the configuration templates of the hub.
+type TemplatePart interface {
 	// Templates answers the configuration templates, at most TemplatesMax.
 	// Asked by: the templates administration page. Answered by: fleet-2.
 	Templates(ctx context.Context) ([]Template, error)
+}
 
+// AccessPart answers who may do what in the fleet interface.
+type AccessPart interface {
 	// AccessProfiles answers what each authorization profile may do in the
 	// fleet interface, at most AccessProfilesMax.
-	// Asked by: the access administration page. Answered by: fleet-1 (hub
-	// configuration).
+	// Asked by: the access administration page. Answered by: fleet-ui-6.
 	AccessProfiles(ctx context.Context) ([]AccessProfile, error)
+}
 
+// SettingsPart answers the fleet settings of the hub.
+type SettingsPart interface {
 	// Settings answers the fleet settings of the hub.
-	// Asked by: the settings administration page. Answered by: fleet-ui-5
+	// Asked by: the settings administration page. Answered by: fleet-ui-9
 	// (hub configuration).
 	Settings(ctx context.Context) (Settings, error)
 }

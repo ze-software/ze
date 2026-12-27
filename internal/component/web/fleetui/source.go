@@ -1,5 +1,5 @@
 // Design: docs/architecture/fleet-interface.md -- the data source seam of the fleet interface
-// Detail: source_devices.go -- the registry questions and the device facts
+// Detail: source_devices.go -- the estate, the device facts, the views and the label edits
 // Detail: source_history.go -- the sample history questions
 // Detail: source_activity.go -- the alarm and task questions
 // Detail: source_config.go -- the configuration, rollout, audit and administration questions
@@ -25,26 +25,42 @@ import (
 	"sync"
 )
 
-// Source answers the questions the fleet pages ask. It is the union of one
-// interface per concern, and each method names the pages that ask it and the
-// fleet spec expected to answer it for real.
+// Source answers the questions the fleet pages ask. It is the union of the
+// part interfaces, one per back end of the hub, and each method names the
+// pages that ask it and the fleet spec expected to answer it for real.
 //
 // An implementation MUST be safe for concurrent use: every request calls it
 // from its own goroutine. Every answer MUST be the caller's own copy, holding
-// no slice the source still writes to. Every slice answer is bounded by the
-// constant its method names, and a source MUST NOT answer more.
+// no slice or map the source still writes to. Every slice or map answer is
+// bounded by the constant its method names, and a source MUST NOT answer more.
+//
+// No method takes the name of an account. Where an answer belongs to one, it
+// is the account of the request's viewer. No ctx carries the viewer yet, and
+// the sample source, the only one there is, answers every account the same.
 //
 // When a source cannot answer, it MUST return an operator error
 // (internal/core/opererr) wrapping one of the errors of source_errors.go where
 // one fits, and MUST NOT return an empty answer in its place, because the page
 // shows the error text to the operator as it is.
 type Source interface {
-	RegistrySource
-	HistorySource
-	ActivitySource
-	ConfigSource
-	DeviceViewSource
-	EventSource
+	EstatePart
+	ViewsPart
+	LabelEditPart
+	InventoryHealthPart
+	LatestSamplePart
+	RelayGrantPart
+	AssignmentPart
+	HistoryPart
+	ActivityPart
+	DeviceConfigPart
+	ConfigHistoryPart
+	DivergencePart
+	RolloutPart
+	TemplatePart
+	AccessPart
+	SettingsPart
+	DeviceViewPart
+	EventPart
 }
 
 // The two ways a registration is refused. Each is a defect of the package

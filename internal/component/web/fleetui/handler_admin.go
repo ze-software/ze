@@ -332,7 +332,7 @@ func adminTreeViewsContent(_ context.Context, request *PageRequest) (templ.Compo
 
 // adminFiltersContent builds the Saved filters page of the account.
 func adminFiltersContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	saved, err := request.Source.SavedFilters(ctx, request.Username)
+	saved, err := request.Source.SavedFilters(ctx)
 	if err != nil {
 		return nil, err
 	}

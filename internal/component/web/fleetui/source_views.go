@@ -38,46 +38,46 @@ const (
 	ConsoleOutputBytesMax = 65536
 )
 
-// DeviceViewSource answers with live state only the device holds.
-type DeviceViewSource interface {
+// DeviceViewPart answers with live state only the device holds.
+type DeviceViewPart interface {
 	// DeviceSystem answers the device's hardware, its resources now and its
 	// clock.
-	// Asked by: the System tab. Answered by: fleet-4 (hardware) and fleet-9
-	// (resources and clock, through the relay).
+	// Asked by: the System tab. Answered by: fleet-ui-4.
 	DeviceSystem(ctx context.Context, device string) (DeviceSystem, error)
 
 	// DeviceInterfaces answers the device's interfaces with their live state
 	// and counters, at most InterfacesMax.
-	// Asked by: the Interfaces tab. Answered by: fleet-9.
+	// Asked by: the Interfaces tab. Answered by: fleet-ui-4.
 	DeviceInterfaces(ctx context.Context, device string) ([]Interface, error)
 
 	// DevicePeers answers the device's BGP peers, at most PeersMax.
 	// Asked by: the BGP peers sub-tab of the Routing tab.
-	// Answered by: fleet-9.
+	// Answered by: fleet-ui-4.
 	DevicePeers(ctx context.Context, device string) ([]Peer, error)
 
 	// DeviceFamilies answers the device's BGP summary per address family, at
 	// most FamiliesMax.
 	// Asked by: the BGP summary sub-tab of the Routing tab.
-	// Answered by: fleet-9.
+	// Answered by: fleet-ui-4.
 	DeviceFamilies(ctx context.Context, device string) ([]FamilySummary, error)
 
 	// DeviceAdjacencies answers, for each other routing protocol the device
 	// runs, its adjacencies: at most ProtocolsMax protocols of at most
 	// AdjacenciesMax rows. A protocol the device does not run is not in the
 	// answer, so it has no sub-tab.
-	// Asked by: the other sub-tabs of the Routing tab. Answered by: fleet-9.
+	// Asked by: the other sub-tabs of the Routing tab.
+	// Answered by: fleet-ui-4.
 	DeviceAdjacencies(ctx context.Context, device string) ([]ProtocolAdjacencies, error)
 
 	// DeviceLogs answers the device's recent log lines, at most LogLinesMax,
 	// newest first.
-	// Asked by: the Logs tab. Answered by: fleet-9.
+	// Asked by: the Logs tab. Answered by: fleet-ui-4.
 	DeviceLogs(ctx context.Context, device string) ([]LogLine, error)
 
-	// Console runs one command typed by user on the device and answers its
-	// output, at most ConsoleOutputBytesMax.
-	// Asked by: the Console tab. Answered by: fleet-9.
-	Console(ctx context.Context, device, user, command string) (ConsoleAnswer, error)
+	// Console runs one command on the device as the viewer's account, and
+	// answers its output, at most ConsoleOutputBytesMax.
+	// Asked by: the Console tab. Answered by: fleet-ui-4.
+	Console(ctx context.Context, device, command string) (ConsoleAnswer, error)
 }
 
 // DeviceSystem is what the System tab shows beyond the registry's facts.

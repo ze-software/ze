@@ -37,11 +37,12 @@ func TestSampleNewRegistersNothing(t *testing.T) {
 	require.Positive(t, fleetRoutes, "the fleet package registers its routes, so the check read some")
 }
 
-// TestSampleAnswersEveryQuestion asks the sample source every question of
-// the data source interface, for a device that can answer it.
+// TestSampleAnswersEveryQuestion asks the sample source every question a page
+// asks, for a device that can answer it. TestSamplePartsAnswerDeviceFacts and
+// TestSampleRefusesEveryWrite cover the questions no page asks yet.
 //
-// VALIDATES: every method answers, without an error, something a page can
-// show.
+// VALIDATES: every one of those questions is answered, without an error, by
+// something a page can show.
 // PREVENTS: a page of the prototype that opens on a refusal because the
 // sample estate records nothing for it.
 func TestSampleAnswersEveryQuestion(t *testing.T) {
@@ -76,7 +77,7 @@ func TestSampleAnswersEveryQuestion(t *testing.T) {
 			return len(views) > 0, err
 		}},
 		{"SavedFilters", func() (bool, error) {
-			filters, err := source.SavedFilters(ctx, actorThomas)
+			filters, err := source.SavedFilters(ctx)
 			return len(filters) > 0, err
 		}},
 		{"DeviceSeries", func() (bool, error) {
@@ -176,7 +177,7 @@ func TestSampleAnswersEveryQuestion(t *testing.T) {
 			return len(lines) > 0, err
 		}},
 		{"Console", func() (bool, error) {
-			answer, err := source.Console(ctx, device, actorThomas, "show version")
+			answer, err := source.Console(ctx, device, "show version")
 			return answer.Output != "", err
 		}},
 		{"Subscribe", func() (bool, error) {
@@ -277,7 +278,7 @@ func TestSampleDeviceViewsRefuse(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, fleetui.FailureNotFound, fleetui.FailureOf(err))
 
-	_, err = source.Console(ctx, deviceEdgeLon01, actorThomas, "show everything")
+	_, err = source.Console(ctx, deviceEdgeLon01, "show everything")
 	require.Error(t, err)
 	assert.Equal(t, fleetui.FailureFailed, fleetui.FailureOf(err))
 	for _, name := range consoleNames() {
@@ -285,7 +286,7 @@ func TestSampleDeviceViewsRefuse(t *testing.T) {
 	}
 
 	for _, name := range consoleNames() {
-		answer, answerErr := source.Console(ctx, deviceEdgeLon01, actorThomas, "  "+name+" ")
+		answer, answerErr := source.Console(ctx, deviceEdgeLon01, "  "+name+" ")
 		require.NoError(t, answerErr, name)
 		assert.NotEmpty(t, answer.Output, name)
 	}
@@ -336,7 +337,7 @@ func TestSampleAnswersEveryConsoleSuggestion(t *testing.T) {
 	ctx := t.Context()
 
 	for _, command := range fleetui.ConsoleSuggestionsForTest() {
-		answer, err := source.Console(ctx, deviceEdgeLon01, actorThomas, command)
+		answer, err := source.Console(ctx, deviceEdgeLon01, command)
 		require.NoError(t, err, command)
 		assert.NotEmpty(t, answer.Output, command)
 	}

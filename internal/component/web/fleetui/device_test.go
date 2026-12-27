@@ -185,7 +185,7 @@ func (source *deviceTestSource) DeviceLogs(_ context.Context, name string) ([]Lo
 	}, nil
 }
 
-func (source *deviceTestSource) Console(_ context.Context, name, _, command string) (ConsoleAnswer, error) {
+func (source *deviceTestSource) Console(_ context.Context, name, command string) (ConsoleAnswer, error) {
 	if err := source.reach(name); err != nil {
 		return ConsoleAnswer{}, err
 	}

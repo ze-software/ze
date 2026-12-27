@@ -30,8 +30,8 @@ imports it.
 
 | File | Holds |
 |------|-------|
-| `source.go` | The data source interface, and the slot that holds the one source of a build |
-| `source_devices.go`, `source_history.go`, `source_activity.go`, `source_config.go`, `source_views.go` | The questions of the interface, one file per concern, with their value types and bounds |
+| `source.go` | `Source`, the union of the part interfaces, and the slot that holds the one source of a build |
+| `source_devices.go`, `source_history.go`, `source_activity.go`, `source_config.go`, `source_views.go` | The part interfaces, with their value types and bounds. `source_devices.go` holds the estate, the device facts, the views and the label edits |
 | `source_events.go` | The live event subscription: `Event`, `Feed`, `Subscription` |
 | `source_errors.go` | The failures a source reports, and `FailureOf`, which reads the state a page shows for one |
 | `state.go` | The display state and its precedence, and the configuration, health, alarm and task states with their words and keys |
@@ -78,32 +78,49 @@ build links exactly one. The page markup does not change when the source does.
 
 | Part | Contract |
 |------|----------|
-| `Source` | The questions the pages ask, one method per question. It is the union of six interfaces, one per concern |
+| `Source` | The questions the pages ask, one method per question. It is the union of the part interfaces below, one per back end of the hub |
+| An account | No method takes one. Where an answer belongs to an account (the saved filters, the label edits, a console command), it is the account of the request's viewer. The request's context does not carry the viewer yet, and the sample source answers every account the same |
 | A method | Takes the request's context and answers a value and an error. Its comment names the pages that ask it and the `fleet` spec expected to answer it for real |
-| A slice answer | Bounded by a named constant of the same file, such as `DevicesMax` |
+| A slice or a map answer | Bounded by a named constant of the package, such as `DevicesMax` |
+| A device-fact part | Answers its facts twice: in a batch, keyed by the device's name, and for one device. Both answer the same facts. A device the part holds nothing for is absent from the batch, and the one-device method answers the zero value, without an error. No page asks these methods yet: `Devices` and `Device` fill the same facts, and the pages read them there |
 | An answer | The caller's own copy. Plain structs with exported fields, enums whose zero value is not a state, `time.Time` for every time |
 | An implementation | Safe for concurrent use. When it cannot answer it returns an operator error and never an empty answer, because the page shows the error text as it is |
 | `MustRegisterSource` | Called from `init()` in the source package's `register.go`. A nil source and a second registration panic at process start: both are defects of the build's composition |
 
-| Interface | Answers | Expected from |
-|-----------|---------|---------------|
-| `RegistrySource` | The hub's clock, the estate's name, every device with its facts, one device, the declared tree views, a user's saved filters | `fleet-1`, with `fleet-4` and `fleet-8` for the inventory, the health and the last sample of a device |
-| `HistorySource` | The samples of one metric for a device, or summed over named devices, and how much the history holds | `fleet-8` |
-| `ActivitySource` | The open alarms, a device's alarm history, the tasks, one task with its per-device results | `fleet-ui-5` (the alarms, through its commands) and `fleet-ui-9` (the tasks) |
-| `ConfigSource` | A device's configuration, its versions and their text, a divergence, the rollouts, the audit trail, the templates, the access table, the settings | `fleet-2`, `fleet-3`, `fleet-5`, `fleet-7` |
-| `DeviceViewSource` | What only the device holds: system, interfaces, BGP peers and summary, other adjacencies, logs, and one console command | `fleet-9`, through the relay |
-| `EventSource` | A subscription to what changes in the estate | `fleet-ui-9` |
+The owner is the spec that builds the part over the hub's own commands.
+
+| Interface | Answers | Owner |
+|-----------|---------|-------|
+| `EstatePart` | The hub's clock, the estate's name, every device with its facts, one device | `fleet-ui-2` |
+| `ViewsPart` | The declared tree views, and the saved filters of the viewer's account with their three writes: save one under a name, remove it, make it the default | `fleet-ui-2` |
+| `LabelEditPart` | Two edits over named devices, set a label and remove a label key, each answering the devices staged and the devices skipped with the reason; the viewer's pending change count; and the dropping of the viewer's label edits of devices no longer declared | `fleet-ui-2` |
+| `InventoryHealthPart` (device facts) | A device's inventory, health report and hardware | `fleet-ui-2` |
+| `LatestSamplePart` (device facts) | A device's last sample | `fleet-ui-2` |
+| `RelayGrantPart` (device facts) | Whether a device reported its relay grant, and the profile it grants. A grant nobody reported is not a refusal | `fleet-ui-4` |
+| `AssignmentPart` (device facts) | A device's configuration group and template | `fleet-2` |
+| `HistoryPart` | The samples of one metric for a device, or summed over named devices, and how much the history holds | `fleet-ui-3` |
+| `ActivityPart` | The open alarms, a device's alarm history, the tasks, one task with its per-device results | `fleet-ui-9` |
+| `DeviceConfigPart` | The configuration the hub holds for a device | `fleet-2` |
+| `ConfigHistoryPart` | A device's configuration versions and their text, and the audit trail | `fleet-ui-6` |
+| `DivergencePart` | Both sides of a diverged device's configuration | `fleet-ui-6` |
+| `RolloutPart` | The rollouts, and one with its batches and devices | `fleet-5` |
+| `TemplatePart` | The configuration templates | `fleet-2` |
+| `AccessPart` | The access table | `fleet-ui-6` |
+| `SettingsPart` | The fleet settings | `fleet-ui-9` |
+| `DeviceViewPart` | What only the device holds: system, interfaces, BGP peers and summary, other adjacencies, logs, and one console command | `fleet-ui-4` |
+| `EventPart` | A subscription to what changes in the estate | `fleet-ui-9` |
 
 Two sources are planned. The sample source, `internal/component/web/fleetui/sample`,
 answers from a fixed estate and exists so the interface can be judged before a
 real estate does. The real source will be built over the command dispatcher
 by the specs that make each page functional.
 <!-- source: internal/component/web/fleetui/source.go -- Source, sourceSlot, MustRegisterSource -->
-<!-- source: internal/component/web/fleetui/source_devices.go -- RegistrySource, Device, DevicesMax -->
-<!-- source: internal/component/web/fleetui/source_history.go -- HistorySource, Series -->
-<!-- source: internal/component/web/fleetui/source_activity.go -- ActivitySource, Alarm, Task -->
-<!-- source: internal/component/web/fleetui/source_config.go -- ConfigSource -->
-<!-- source: internal/component/web/fleetui/source_views.go -- DeviceViewSource -->
+<!-- source: internal/component/web/fleetui/source_devices.go -- EstatePart, ViewsPart, LabelEditPart, InventoryHealthPart, LatestSamplePart, RelayGrantPart, AssignmentPart, Device, DevicesMax -->
+<!-- source: internal/component/web/fleetui/source_history.go -- HistoryPart, Series -->
+<!-- source: internal/component/web/fleetui/source_activity.go -- ActivityPart, Alarm, Task -->
+<!-- source: internal/component/web/fleetui/source_config.go -- DeviceConfigPart, ConfigHistoryPart, DivergencePart, RolloutPart, TemplatePart, AccessPart, SettingsPart -->
+<!-- source: internal/component/web/fleetui/source_views.go -- DeviceViewPart -->
+<!-- source: internal/component/web/fleetui/source_events.go -- EventPart -->
 <!-- source: internal/component/web/fleetui/sample/source.go -- estate, newEstate, Stepper, Source, New -->
 <!-- source: internal/component/web/fleetui/sample/register/register.go -- init -->
 
@@ -122,6 +139,7 @@ build's source, and the hub's sample-tagged import names that sub-package.
 | Clock | Every time in a table is an age, measured back from the moment the source was made, so "last seen" and a chart range read the same whenever the build is started |
 | Alarms | Twelve open: four critical (one component down, three devices offline), five warnings, three informational. The sample hub opens the offline alarm five minutes after a device was last seen (its `Settings`) |
 | History | Generated per request from a fixed seed, so every start draws the same charts. It goes back `historyRetention` (one week), and one series holds at most `historyPointsMax` points, at an interval of 30 seconds, 5 minutes or 30 minutes chosen by the period asked |
+| Accounts and writes | Every account gets the same answers. A write of a saved filter and a label edit are refused with an operator error, because the sample stores nothing, so nothing is ever pending |
 | Timed script | The first subscription starts a script that applies one step every five seconds (`scriptPeriod`): a device goes offline and comes back, with its offline alarm; a memory alarm opens and clears; a task records its results, ends, and a new one starts. Each step publishes the event of what it changed |
 | Stepped script | `Stepper` (`Step`, `Hold`) takes the script from the timer for good: a step is applied only when asked, which the prototype-only routes and a browser test do |
 | Held start | `ze.web.fleet.sample.held=true` makes the registration hold the script before the source is registered, so before any page subscribes: the estate changes only when Step is pressed, and the first Step is the script's first step. The key is registered by `sample/register`, so only a build with the `ze_fleet_ui_sample` tag knows it. It is env-only, by the debug-instrumentation exception of `ai/rules/config.md`: a review build has no operator, and a YANG leaf would put the switch in every build's schema. A value that is no boolean leaves the script timed and is reported by `ze doctor` (`doctor-env-invalid-value`) |
@@ -130,6 +148,7 @@ The only state that changes is the script's, and every list it grows is cut
 to a bound, so the source stays the same size however long the build runs.
 <!-- source: internal/component/web/fleetui/sample/source.go -- estate, newEstate, Stepper, Source, New -->
 <!-- source: internal/component/web/fleetui/sample/register/register.go -- scriptHeldKey, newSource, holdWhenAsked -->
+<!-- source: internal/component/web/fleetui/sample/estate.go -- deviceRows, factsByDevice, filterWriteRefused, labelEditRefused -->
 <!-- source: internal/component/web/fleetui/sample/history.go -- historyRetention, historyPointsMax -->
 <!-- source: internal/component/web/fleetui/sample/script.go -- scriptPeriod, scriptSteps -->
 <!-- source: internal/component/web/fleetui/sample/activity.go -- alarmRows, alarmsAt -->
@@ -187,7 +206,7 @@ A source that cannot answer returns an operator error. Where a page shows a
 state for the reason (not found, device offline, relay refused, not supported
 by the device, no answer in time, unauthorized), the operator error wraps the
 matching error of `source_errors.go`, and `FailureOf` reads the state back.
-Every question of `DeviceViewSource` can fail on its own, so a page shows the
+Every question of `DeviceViewPart` can fail on its own, so a page shows the
 state in that section and keeps its others.
 <!-- source: internal/component/web/fleetui/source_errors.go -- FailureOf, ErrDeviceOffline, DeviceUnknownError -->
 

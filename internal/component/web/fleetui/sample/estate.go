@@ -2,7 +2,7 @@
 // Overview: source.go -- the sample data source
 // Related: history.go -- the samples a device's last sample is taken from
 // Related: config.go -- the configuration state of each device
-// Related: views.go -- the peers and interfaces the last sample counts
+// Related: views.go -- the hardware, and the peers and interfaces the last sample counts
 //
 // The estate is 44 devices over four sites, and three with no site label.
 // Every device is one row of deviceRows, and what makes a device differ from
@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/web/fleetui"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -498,15 +499,13 @@ func connectedFor(row *deviceRow) time.Duration {
 
 // connectionAt answers the connection of a device at the snapshot.
 func connectionAt(row *deviceRow, snap *snapshot) fleetui.Connection {
-	_, ungranted := relayUngranted[row.name]
+	grant := relayGrantOf(row)
 
 	connection := fleetui.Connection{
 		EverConnected: true,
 		SourceAddr:    hostAddr(siteTable[row.site].base, row.host+sourceHostShift),
-		RelayGranted:  !ungranted,
-	}
-	if connection.RelayGranted {
-		connection.RelayProfile = relayProfile
+		RelayGranted:  grant.RelayGranted,
+		RelayProfile:  grant.RelayProfile,
 	}
 
 	if seen, offline := lastSeen(row, snap); offline {
@@ -592,25 +591,80 @@ func labelsOf(row *deviceRow) []fleetui.Label {
 	return labels
 }
 
-// deviceAt answers the facts of one device at the snapshot.
+// inventoryHealthAt answers what a device reported about itself at the
+// snapshot. The newcomer has sent no health report.
+func inventoryHealthAt(row *deviceRow, snap *snapshot) fleetui.InventoryHealth {
+	reports := fleetui.InventoryHealth{
+		Inventory:      inventoryAt(row, snap),
+		HealthReported: row.name != newcomerName,
+		Hardware:       hardwareOf(row),
+	}
+	if reports.HealthReported {
+		reports.Health = healthAt(row)
+	}
+
+	return reports
+}
+
+// relayGrantOf answers what a device grants to relayed commands. Every sample
+// device reports it, the ones that grant nothing included.
+func relayGrantOf(row *deviceRow) fleetui.RelayGrant {
+	if _, ungranted := relayUngranted[row.name]; ungranted {
+		return fleetui.RelayGrant{Reported: true}
+	}
+
+	return fleetui.RelayGrant{Reported: true, RelayGranted: true, RelayProfile: relayProfile}
+}
+
+// assignmentOf answers the configuration group and template of a device,
+// which its role decides.
+func assignmentOf(row *deviceRow) fleetui.Assignment {
+	facts := &roleTable[row.role]
+
+	return fleetui.Assignment{Group: facts.group, Template: facts.template}
+}
+
+// factsByDevice answers what fact answers for every device, by name.
+func factsByDevice[F any](fact func(row *deviceRow) F) map[string]F {
+	facts := make(map[string]F, len(deviceRows))
+	for at := range deviceRows {
+		facts[deviceRows[at].name] = fact(&deviceRows[at])
+	}
+
+	return facts
+}
+
+// factOfDevice answers what fact answers for the device named name. A name
+// the estate does not hold answers the zero value, which every device-fact
+// part reads as "nothing held for this device": the estate part is the one
+// that refuses an unknown name.
+func factOfDevice[F any](name string, fact func(row *deviceRow) F) F {
+	if at, held := rowIndex[name]; held {
+		return fact(&deviceRows[at])
+	}
+
+	var unreported F
+
+	return unreported
+}
+
+// deviceAt answers the facts of one device at the snapshot. The facts of the
+// device-fact parts come from the functions those parts answer from.
 func deviceAt(row *deviceRow, snap *snapshot) fleetui.Device {
-	device := fleetui.Device{
-		Name:       row.name,
-		Labels:     labelsOf(row),
-		Group:      roleTable[row.role].group,
-		SecretSet:  true,
-		Connection: connectionAt(row, snap),
-		Config:     configFactsAt(row, snap),
-		Inventory:  inventoryAt(row, snap),
-		Latest:     latestAt(row, snap),
-	}
+	reports := inventoryHealthAt(row, snap)
 
-	if row.name != newcomerName {
-		device.HealthReported = true
-		device.Health = healthAt(row)
+	return fleetui.Device{
+		Name:           row.name,
+		Labels:         labelsOf(row),
+		Group:          assignmentOf(row).Group,
+		SecretSet:      true,
+		Connection:     connectionAt(row, snap),
+		Config:         configFactsAt(row, snap),
+		HealthReported: reports.HealthReported,
+		Health:         reports.Health,
+		Inventory:      reports.Inventory,
+		Latest:         latestAt(row, snap),
 	}
-
-	return device
 }
 
 // devicesAt answers every device of the estate at the snapshot, in the order
@@ -640,4 +694,20 @@ func savedFilters() []fleetui.SavedFilter {
 		{Name: "Not healthy", Filter: "state:down,degraded,offline,diverged"},
 		{Name: "Paris", Filter: "site:par"},
 	}
+}
+
+// filterWriteRefused is the refusal of every write of a saved filter: the
+// sample estate stores nothing, so an accepted write would be lost.
+func filterWriteRefused() error {
+	return opererr.New("The saved filters did not change.",
+		"This is the sample estate: its saved filters are a fixed list, and it stores nothing.",
+		"filter the devices table and bookmark its address, which holds the filter")
+}
+
+// labelEditRefused is the refusal of every label edit: the sample estate has
+// no configuration to stage one in.
+func labelEditRefused() error {
+	return opererr.New("No label was changed, and no change is pending.",
+		"This is the sample estate: its devices and labels are fixed, and it has no configuration to edit.",
+		"open the fleet pages of a hub that manages devices")
 }

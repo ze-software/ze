@@ -114,7 +114,7 @@ func testTour(t *testing.T) tour {
 	source := sample.New(func() time.Time { return pinned })
 	t.Cleanup(source.Close)
 	source.Hold()
-	plan, err := planTour(t.Context(), plainSource{Source: source}, demoAccount, tourScope{})
+	plan, err := planTour(t.Context(), plainSource{Source: source}, tourScope{})
 	require.NoError(t, err)
 	return plan
 }

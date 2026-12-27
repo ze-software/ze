@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/web/fleetui"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // testStart is the moment the test sources are made at.
@@ -460,6 +461,193 @@ func assertCompleteRollout(t *testing.T, source *estate, facts *estateFacts) {
 		facts.view(t, detail.Devices[at].Device)
 		assert.True(t, detail.Devices[at].Answered, detail.Devices[at].Device)
 	}
+}
+
+// TestSamplePartsAnswerDeviceFacts asks each device-fact part of the sample
+// for every device, in its batch method and in its one-device method.
+//
+// VALIDATES: each part answers, for all 44 devices and for no other name, the
+// facts the tables of the estate state for the device; the one-device method
+// answers what the batch holds; a name the estate does not hold answers "not
+// reported" without an error; and an answer is the caller's own copy.
+// PREVENTS: a page that shows one figure for a device in the table and another
+// on the device's own page, and a device nobody reported on read as an answer.
+func TestSamplePartsAnswerDeviceFacts(t *testing.T) {
+	const unknown = "no-such-device"
+
+	source := newTestEstate(t)
+	ctx := t.Context()
+
+	t.Run("inventory and health", func(t *testing.T) {
+		batch, err := source.InventoryHealth(ctx)
+		require.NoError(t, err)
+		require.Len(t, batch, len(deviceRows))
+
+		for at := range deviceRows {
+			row := &deviceRows[at]
+			require.Contains(t, batch, row.name)
+			reports := batch[row.name]
+
+			assert.True(t, reports.Inventory.Reported, row.name)
+			assert.Equal(t, roleTable[row.role].model, reports.Inventory.Model, row.name)
+			assert.Equal(t, roleTable[row.role].kernel, reports.Inventory.Kernel, row.name)
+			assert.Equal(t, releaseTable[row.release].version, reports.Inventory.SoftwareVersion, row.name)
+			assert.Equal(t, releaseTable[row.release].build, reports.Inventory.Build, row.name)
+			assert.NotEmpty(t, reports.Inventory.Serial, row.name)
+			assert.True(t, documented(reports.Inventory.ManagementAddr), row.name)
+			assert.True(t, reports.Inventory.StartedAt.Before(testStart), row.name)
+			assert.Equal(t, roleHardware[row.role], reports.Hardware, row.name)
+			assert.LessOrEqual(t, len(reports.Hardware), fleetui.HardwareItemsMax, row.name)
+			assert.LessOrEqual(t, len(reports.Health), fleetui.HealthComponentsMax, row.name)
+
+			if row.name == newcomerName {
+				assert.False(t, reports.HealthReported, "the newcomer has sent no health report")
+				assert.Empty(t, reports.Health, row.name)
+			} else {
+				assert.True(t, reports.HealthReported, row.name)
+				assert.Len(t, reports.Health, len(healthComponents), row.name)
+			}
+
+			one, oneErr := source.InventoryHealthOf(ctx, row.name)
+			require.NoError(t, oneErr, row.name)
+			assert.Equal(t, reports, one, row.name)
+		}
+
+		for at := range faultRows {
+			fault := &faultRows[at]
+			assert.Contains(t, batch[fault.device].Health,
+				fleetui.HealthComponent{Name: fault.component, State: fault.state, Detail: fault.detail}, fault.device)
+		}
+
+		none, err := source.InventoryHealthOf(ctx, unknown)
+		require.NoError(t, err)
+		assert.Equal(t, fleetui.InventoryHealth{}, none)
+
+		batch[deviceEdgeLon01].Hardware[0].Description = "changed by the caller"
+		again, err := source.InventoryHealthOf(ctx, deviceEdgeLon01)
+		require.NoError(t, err)
+		assert.NotEqual(t, "changed by the caller", again.Hardware[0].Description, "an answer is the caller's own copy")
+	})
+
+	t.Run("latest sample", func(t *testing.T) {
+		batch, err := source.LatestSamples(ctx)
+		require.NoError(t, err)
+		require.Len(t, batch, len(deviceRows))
+
+		for at := range deviceRows {
+			row := &deviceRows[at]
+			require.Contains(t, batch, row.name)
+			latest := batch[row.name]
+
+			assert.True(t, latest.Reported, row.name)
+			assert.Positive(t, latest.CPUPercent, row.name)
+			assert.Equal(t, roleTable[row.role].memoryBytes, latest.MemoryTotalBytes, row.name)
+			assert.Equal(t, roleTable[row.role].storageBytes, latest.StorageTotalBytes, row.name)
+			if away, offline := offlineFor[row.name]; offline {
+				assert.True(t, latest.At.Before(testStart.Add(-away)), "%s reported last before it went away", row.name)
+			} else {
+				assert.Equal(t, testStart, latest.At, row.name)
+			}
+
+			one, oneErr := source.LatestSampleOf(ctx, row.name)
+			require.NoError(t, oneErr, row.name)
+			assert.Equal(t, latest, one, row.name)
+		}
+
+		assert.Zero(t, batch[deviceEdgeAms02].PeersEstablished, "its BGP process is stopped")
+		assert.Positive(t, batch[deviceEdgeAms02].PeersDown)
+
+		none, err := source.LatestSampleOf(ctx, unknown)
+		require.NoError(t, err)
+		assert.Equal(t, fleetui.LatestSample{}, none)
+	})
+
+	t.Run("relay grant", func(t *testing.T) {
+		batch, err := source.RelayGrants(ctx)
+		require.NoError(t, err)
+		require.Len(t, batch, len(deviceRows))
+
+		for at := range deviceRows {
+			name := deviceRows[at].name
+			require.Contains(t, batch, name)
+
+			want := fleetui.RelayGrant{Reported: true, RelayGranted: true, RelayProfile: relayProfile}
+			if _, ungranted := relayUngranted[name]; ungranted {
+				want = fleetui.RelayGrant{Reported: true}
+			}
+			assert.Equal(t, want, batch[name], name)
+
+			one, oneErr := source.RelayGrantOf(ctx, name)
+			require.NoError(t, oneErr, name)
+			assert.Equal(t, want, one, name)
+		}
+
+		none, err := source.RelayGrantOf(ctx, unknown)
+		require.NoError(t, err)
+		assert.False(t, none.Reported, "a grant nobody reported is not a refusal")
+	})
+
+	t.Run("assignment", func(t *testing.T) {
+		batch, err := source.Assignments(ctx)
+		require.NoError(t, err)
+		require.Len(t, batch, len(deviceRows))
+
+		for at := range deviceRows {
+			row := &deviceRows[at]
+			require.Contains(t, batch, row.name)
+
+			want := fleetui.Assignment{Group: roleTable[row.role].group, Template: roleTable[row.role].template}
+			assert.Equal(t, want, batch[row.name], row.name)
+
+			one, oneErr := source.AssignmentOf(ctx, row.name)
+			require.NoError(t, oneErr, row.name)
+			assert.Equal(t, want, one, row.name)
+		}
+
+		none, err := source.AssignmentOf(ctx, unknown)
+		require.NoError(t, err)
+		assert.Equal(t, fleetui.Assignment{}, none)
+	})
+}
+
+// TestSampleRefusesEveryWrite asks the sample for each write of a saved
+// filter and each label edit.
+//
+// VALIDATES: every write answers an operator error and names no device as
+// staged, the saved filters stay as they were, and nothing is pending.
+// PREVENTS: a review build that confirms a saved filter or a label it lost.
+func TestSampleRefusesEveryWrite(t *testing.T) {
+	source := newTestEstate(t)
+	ctx := t.Context()
+
+	before, err := source.SavedFilters(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, before)
+
+	var refusal *opererr.Error
+	require.ErrorAs(t, source.SaveFilter(ctx, "Mine", "site:lon"), &refusal)
+	require.ErrorAs(t, source.RemoveFilter(ctx, before[0].Name), &refusal)
+	require.ErrorAs(t, source.SetDefaultFilter(ctx, before[0].Name), &refusal)
+
+	after, err := source.SavedFilters(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+
+	edit, err := source.SetLabel(ctx, []string{deviceEdgeLon01}, fleetui.Label{Key: labelSite, Value: "ams"})
+	require.ErrorAs(t, err, &refusal)
+	assert.Empty(t, edit.Staged)
+
+	edit, err = source.RemoveLabel(ctx, []string{deviceEdgeLon01}, labelSite)
+	require.ErrorAs(t, err, &refusal)
+	assert.Empty(t, edit.Staged)
+
+	pending, err := source.PendingChanges(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, pending)
+
+	dropped, err := source.DropUndeclaredLabelEdits(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, dropped)
 }
 
 // TestSampleConfigDivergesByThreeChanges reads both sides of the diverged

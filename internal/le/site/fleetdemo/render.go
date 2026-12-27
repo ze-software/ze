@@ -276,7 +276,7 @@ func recordTour(ctx context.Context, demo demonstration) (recorded, error) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	plan, err := planTour(ctx, served, demoAccount, demo.scope)
+	plan, err := planTour(ctx, served, demo.scope)
 	if err != nil {
 		return recorded{}, err
 	}

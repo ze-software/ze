@@ -200,7 +200,7 @@ func configFactsAt(row *deviceRow, snap *snapshot) fleetui.ConfigFacts {
 		State:           stage.state,
 		HubVersion:      versionID(row.name, stage.hub),
 		DeviceVersion:   deviceVersion(row, stage),
-		Template:        roleTable[row.role].template,
+		Template:        assignmentOf(row).Template,
 		Fetched:         stage.fetched,
 		LastFetchResult: stage.result,
 	}

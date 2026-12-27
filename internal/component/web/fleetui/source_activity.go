@@ -22,31 +22,31 @@ const (
 	TaskAnswerBytesMax = 16384
 )
 
-// ActivitySource answers what is wrong in the estate now and what the hub is
+// ActivityPart answers what is wrong in the estate now and what the hub is
 // doing to it.
-type ActivitySource interface {
+type ActivityPart interface {
 	// Alarms answers every open alarm, at most AlarmsMax, in no stated
 	// order: TopAlarms orders them.
 	// Asked by: the alarms tabs, the alarms cards, the tree badges, the
-	// device side panel. Answered by: fleet-ui-5.
+	// device side panel. Answered by: fleet-ui-9.
 	Alarms(ctx context.Context) ([]Alarm, error)
 
 	// AlarmHistory answers the alarms that opened on one device over the
 	// retention period, at most AlarmHistoryMax, newest first.
-	// Asked by: the side panel of an alarm row. Answered by: fleet-ui-5.
+	// Asked by: the side panel of an alarm row. Answered by: fleet-ui-9.
 	AlarmHistory(ctx context.Context, device string) ([]AlarmEvent, error)
 
 	// Tasks answers every task the hub keeps, at most TasksMax, newest
 	// first, without the per-device results.
 	// Asked by: the task panel, the tasks tabs, the tasks page, the header
 	// count, the spinners of the tree and the object header.
-	// Answered by: fleet-ui-5.
+	// Answered by: fleet-ui-9.
 	Tasks(ctx context.Context) ([]Task, error)
 
 	// Task answers one task with its per-device results. An unknown
 	// identifier wraps ErrObjectUnknown.
 	// Asked by: the expanded row of the task panel and the side panel of a
-	// task row. Answered by: fleet-ui-5.
+	// task row. Answered by: fleet-ui-9.
 	Task(ctx context.Context, id string) (TaskDetail, error)
 }
 

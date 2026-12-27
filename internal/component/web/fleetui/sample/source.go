@@ -191,10 +191,98 @@ func (*estate) TreeViews(context.Context) ([]fleetui.TreeView, error) {
 	return declaredTreeViews(), nil
 }
 
-// SavedFilters answers the same saved filters for every user: the sample hub
-// keeps no per-user state.
-func (*estate) SavedFilters(context.Context, string) ([]fleetui.SavedFilter, error) {
+// SavedFilters answers the same saved filters to every account: the sample
+// hub keeps no state of an account.
+func (*estate) SavedFilters(context.Context) ([]fleetui.SavedFilter, error) {
 	return savedFilters(), nil
+}
+
+// SaveFilter refuses: the sample hub stores no filter.
+func (*estate) SaveFilter(context.Context, string, string) error {
+	return filterWriteRefused()
+}
+
+// RemoveFilter refuses: the sample hub's saved filters are fixed.
+func (*estate) RemoveFilter(context.Context, string) error {
+	return filterWriteRefused()
+}
+
+// SetDefaultFilter refuses: the sample hub's saved filters are fixed.
+func (*estate) SetDefaultFilter(context.Context, string) error {
+	return filterWriteRefused()
+}
+
+// SetLabel refuses: the sample hub has no configuration to stage an edit in.
+func (*estate) SetLabel(context.Context, []string, fleetui.Label) (fleetui.LabelEdit, error) {
+	return fleetui.LabelEdit{}, labelEditRefused()
+}
+
+// RemoveLabel refuses: the sample hub has no configuration to stage an edit
+// in.
+func (*estate) RemoveLabel(context.Context, []string, string) (fleetui.LabelEdit, error) {
+	return fleetui.LabelEdit{}, labelEditRefused()
+}
+
+// PendingChanges answers zero, which is the true count: the sample hub
+// refuses every edit, so none is ever pending.
+func (*estate) PendingChanges(context.Context) (int, error) {
+	return 0, nil
+}
+
+// DropUndeclaredLabelEdits answers that there was none to drop, because the
+// sample hub refuses every edit.
+func (*estate) DropUndeclaredLabelEdits(context.Context) ([]string, error) {
+	return []string{}, nil
+}
+
+// InventoryHealth answers what every sample device reported about itself.
+func (source *estate) InventoryHealth(context.Context) (map[string]fleetui.InventoryHealth, error) {
+	snap := source.snapshot()
+
+	return factsByDevice(func(row *deviceRow) fleetui.InventoryHealth { return inventoryHealthAt(row, snap) }), nil
+}
+
+// InventoryHealthOf answers what one sample device reported about itself.
+func (source *estate) InventoryHealthOf(_ context.Context, name string) (fleetui.InventoryHealth, error) {
+	snap := source.snapshot()
+
+	return factOfDevice(name, func(row *deviceRow) fleetui.InventoryHealth { return inventoryHealthAt(row, snap) }), nil
+}
+
+// LatestSamples answers the last sample of every sample device.
+func (source *estate) LatestSamples(context.Context) (map[string]fleetui.LatestSample, error) {
+	snap := source.snapshot()
+
+	return factsByDevice(func(row *deviceRow) fleetui.LatestSample { return latestAt(row, snap) }), nil
+}
+
+// LatestSampleOf answers the last sample of one sample device.
+func (source *estate) LatestSampleOf(_ context.Context, name string) (fleetui.LatestSample, error) {
+	snap := source.snapshot()
+
+	return factOfDevice(name, func(row *deviceRow) fleetui.LatestSample { return latestAt(row, snap) }), nil
+}
+
+// RelayGrants answers what every sample device grants to relayed commands.
+func (*estate) RelayGrants(context.Context) (map[string]fleetui.RelayGrant, error) {
+	return factsByDevice(relayGrantOf), nil
+}
+
+// RelayGrantOf answers what one sample device grants to relayed commands.
+func (*estate) RelayGrantOf(_ context.Context, name string) (fleetui.RelayGrant, error) {
+	return factOfDevice(name, relayGrantOf), nil
+}
+
+// Assignments answers the configuration group and template of every sample
+// device.
+func (*estate) Assignments(context.Context) (map[string]fleetui.Assignment, error) {
+	return factsByDevice(assignmentOf), nil
+}
+
+// AssignmentOf answers the configuration group and template of one sample
+// device.
+func (*estate) AssignmentOf(_ context.Context, name string) (fleetui.Assignment, error) {
+	return factOfDevice(name, assignmentOf), nil
 }
 
 // DeviceSeries answers the generated history of one metric of one device.
@@ -390,8 +478,9 @@ func (source *estate) DeviceLogs(_ context.Context, device string) ([]fleetui.Lo
 	return logsAt(row, snap), nil
 }
 
-// Console answers one of the commands the sample console knows.
-func (source *estate) Console(_ context.Context, device, _, command string) (fleetui.ConsoleAnswer, error) {
+// Console answers one of the commands the sample console knows, the same to
+// every account.
+func (source *estate) Console(_ context.Context, device, command string) (fleetui.ConsoleAnswer, error) {
 	snap := source.snapshot()
 
 	row, err := reach(snap, device)

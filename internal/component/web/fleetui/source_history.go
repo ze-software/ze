@@ -18,14 +18,13 @@ const (
 	HistoryDevicesMax = 10
 )
 
-// HistorySource answers from the hub's bounded history of what devices
-// report.
-type HistorySource interface {
+// HistoryPart answers from the hub's bounded history of what devices report.
+type HistoryPart interface {
 	// DeviceSeries answers the samples of one metric of one device inside
 	// span, in time order, at most SeriesPointsMax. A period the device did
 	// not report in holds no point: the answer has a gap there.
 	// Asked by: the charts of the device dashboard and the side panel of an
-	// interface row. Answered by: fleet-8.
+	// interface row. Answered by: fleet-ui-3.
 	DeviceSeries(ctx context.Context, device string, metric Metric, span TimeSpan) (Series, error)
 
 	// EstateSeries answers one metric summed over the named devices inside
@@ -33,11 +32,11 @@ type HistorySource interface {
 	// answer does not grow with the number of devices, which is at most
 	// DevicesMax.
 	// Asked by: the charts of the estate and group dashboards.
-	// Answered by: fleet-8.
+	// Answered by: fleet-ui-3.
 	EstateSeries(ctx context.Context, devices []string, metric Metric, span TimeSpan) (Series, error)
 
 	// HistoryUsage answers how much the history holds against its cap.
-	// Asked by: the history administration page. Answered by: fleet-8.
+	// Asked by: the history administration page. Answered by: fleet-ui-3.
 	HistoryUsage(ctx context.Context) (HistoryUsage, error)
 }
 
