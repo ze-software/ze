@@ -86,7 +86,7 @@ func unitGroups(name, path string, unit configvalue.ListEntry) []writtenGroup {
 			written = append(written, writtenGroup{
 				entry:  name,
 				unit:   unit.Key,
-				device: unitDeviceName(name, vlanID),
+				device: UnitDeviceName(name, vlanID),
 				path: path + " unit " + configtext.QuoteCommandWord(unit.Key) + " " + family +
 					" vrrp group " + configtext.QuoteCommandWord(group.Key),
 				fields: group.Fields,

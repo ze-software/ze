@@ -169,7 +169,7 @@ func TestVRRPStage4PayloadContractAndPipes(t *testing.T) {
 	require.Equal(t, rpc.StatusDone, status)
 	statsMap, ok := statsPayload.(map[string]any)
 	require.True(t, ok)
-	statsRows, ok := statsMap["statistics"].([]statisticsView)
+	statsRows, ok := statsMap["statistics"].([]StatisticsView)
 	require.True(t, ok)
 	require.Len(t, statsRows, 1)
 

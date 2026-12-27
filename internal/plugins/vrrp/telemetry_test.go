@@ -245,8 +245,8 @@ func TestEmitStateChangeRecordsMetricsAndEmitsEvent(t *testing.T) {
 	if !ok {
 		t.Fatalf("payload type = %T, want StateChange", ev.payload)
 	}
-	if sc.From != viewState(fsm.StateBackup) || sc.To != viewState(fsm.StateMaster) {
-		t.Errorf("payload from/to = %q/%q, want %q/%q", sc.From, sc.To, viewState(fsm.StateBackup), viewState(fsm.StateMaster))
+	if sc.From != ViewState(fsm.StateBackup) || sc.To != ViewState(fsm.StateMaster) {
+		t.Errorf("payload from/to = %q/%q, want %q/%q", sc.From, sc.To, ViewState(fsm.StateBackup), ViewState(fsm.StateMaster))
 	}
 	if sc.VRID != spec.VRID || sc.Group != spec.Name || sc.Device != spec.ParentDevice ||
 		sc.Family != spec.Family || sc.Interface != spec.Interface || sc.Reason != "master-down-expired" {

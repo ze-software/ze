@@ -184,7 +184,7 @@ func recordTransition(spec GroupSpec, to fsm.State) {
 	}
 	vrid := textbuf.StringUint8(spec.VRID)
 	m.state.With(spec.ParentDevice, spec.Name, vrid, spec.Family).Set(stateValue(to))
-	m.transitions.With(spec.ParentDevice, spec.Name, vrid, spec.Family, viewState(to)).Inc()
+	m.transitions.With(spec.ParentDevice, spec.Name, vrid, spec.Family, ViewState(to)).Inc()
 }
 
 // clearMetrics drops an instance's series when it is torn down, so a deleted
@@ -213,8 +213,8 @@ func publishStateChange(spec GroupSpec, from, to fsm.State, reason string) {
 		Family:    spec.Family,
 		Group:     spec.Name,
 		VRID:      spec.VRID,
-		From:      viewState(from),
-		To:        viewState(to),
+		From:      ViewState(from),
+		To:        ViewState(to),
 		Reason:    reason,
 	}); err != nil {
 		groupKey := groupSubject(spec)
@@ -222,8 +222,8 @@ func publishStateChange(spec GroupSpec, from, to fsm.State, reason string) {
 			return
 		}
 		subject := fitSubject(groupKey)
-		msg := report.FitMessage("VRRP group " + groupKey + " transitioned from " + viewState(from) +
-			" to " + viewState(to) + ", but publishing the state-change event on the daemon event bus failed; " +
+		msg := report.FitMessage("VRRP group " + groupKey + " transitioned from " + ViewState(from) +
+			" to " + ViewState(to) + ", but publishing the state-change event on the daemon event bus failed; " +
 			"downstream subscribers may miss this transition until the next state change. Cause: " + err.Error())
 		failed := func(rErr error) {
 			logger().Warn("VRRP could not deliver the state-change emit failure report to the daemon; check daemon health",

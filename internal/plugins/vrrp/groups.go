@@ -35,15 +35,25 @@ const configRoot = "interface"
 // Address families. VRID namespaces are independent per family: RFC 9568
 // Section 1.2 models IPv4 and IPv6 virtual routers as separate virtual routers.
 const (
-	familyIPv4 = "ipv4"
-	familyIPv6 = "ipv6"
+	FamilyIPv4 = "ipv4"
+	FamilyIPv6 = "ipv6"
+
+	familyIPv4 = FamilyIPv4
+	familyIPv6 = FamilyIPv6
 )
 
 // Protocol versions.
 const (
-	versionV2 = 2
-	versionV3 = 3
+	VersionV2 = 2
+	VersionV3 = 3
+
+	versionV2 = VersionV2
+	versionV3 = VersionV3
 )
+
+// OwnerPriority is the RFC 9568 Section 5.2.4 priority reserved for the
+// address owner.
+const OwnerPriority = 255
 
 // Leaf defaults. These mirror the YANG defaults in yang/ze-vrrp-conf.yang; the
 // engine never sees an unset field, so a group extracted from a sparse tree
@@ -51,7 +61,7 @@ const (
 const (
 	defaultPriority         = 100
 	defaultAdvertIntervalMs = 1000
-	ownerPriority           = 255 // RFC 9568 Section 5.2.4: reserved for the address owner.
+	ownerPriority           = OwnerPriority // RFC 9568 Section 5.2.4: reserved for the address owner.
 	maxVIPs                 = 16
 	// maxTrackedInterfaces mirrors the max-elements on the track interface
 	// list. Re-checked here for a producer that skipped schema validation, the
@@ -224,7 +234,7 @@ func (g GroupSpec) Key() string {
 	return tb.Str(g.Interface).Byte('/').Str(g.Unit).Byte('/').Str(g.Family).Byte('/').Str(g.Name).String()
 }
 
-// describe names the group for diagnostics: every error message must locate the
+// Describe names the group for diagnostics: every error message must locate the
 // offending config node for the operator (ai/rules/cli.md). The name
 // is what the operator typed, so it leads; the vrid follows because it is what
 // the peers see, and is omitted while it is still unknown (the error that
@@ -232,7 +242,7 @@ func (g GroupSpec) Key() string {
 //
 // No "vrrp:" prefix: the config pipeline already labels a plugin's errors with
 // its name, and doubling it reads as a bug to the operator.
-func (g GroupSpec) describe() string {
+func (g GroupSpec) Describe() string {
 	var tb textbuf.Buffer
 	tb.Str("interface ").Str(g.Interface).
 		Str(" unit ").Str(g.Unit).
@@ -354,15 +364,15 @@ func unitVLANID(iface string, unitCfg map[string]any) (uint16, error) {
 	return uint16(vlan), nil
 }
 
-// unitDeviceName names the kernel device a unit lives on: the parent device
-// itself, or its VLAN sub-interface when the unit carries a tag.
+// UnitDeviceName names the device a unit lives on: the parent device itself,
+// or its VLAN sub-interface when the unit carries a tag.
 //
 // The suffix hangs off the RESOLVED device, never the logical name, because
 // both backends compose the VLAN netdev name from the parent they are handed
 // (iface config_apply.go unitOSName). A VLAN on selected hardware is therefore
 // named after that hardware, and "<logical>.<vid>" names a device that does not
 // exist.
-func unitDeviceName(device string, vlanID uint16) string {
+func UnitDeviceName(device string, vlanID uint16) string {
 	if vlanID == 0 {
 		return device
 	}
@@ -394,9 +404,9 @@ type deviceResolver func(name string) (string, error)
 func (g GroupSpec) parentDevice(resolve deviceResolver) (string, error) {
 	device, err := resolve(g.Interface)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", g.describe(), err)
+		return "", fmt.Errorf("%s: %w", g.Describe(), err)
 	}
-	return unitDeviceName(device, g.VLANID), nil
+	return UnitDeviceName(device, g.VLANID), nil
 }
 
 // groupsForFamily extracts the vrrp groups configured under one unit's family
@@ -435,7 +445,7 @@ func groupsForFamily(ifType, name, unit string, vlanID uint16, family string, fa
 			realPrefixes:     realPfx,
 		}
 		if err := applyGroupLeaves(&spec, groupCfg); err != nil {
-			return nil, fmt.Errorf("%s: %w", spec.describe(), err)
+			return nil, fmt.Errorf("%s: %w", spec.Describe(), err)
 		}
 		spec.IsOwner = ownsAny(spec.VIPs, real)
 		out = append(out, spec)
@@ -621,9 +631,8 @@ func parseChecksumMode(v any) (packet.ChecksumMode, error) {
 }
 
 // validateGroups applies every cross-leaf rule the YANG grammar cannot express.
-// It is pure: no side effects, safe to run at verify time. Backend
-// compatibility is enforced by the config component's engine-owned ze:backend
-// walk against the vrrp containers' annotations.
+// It is pure: no side effects, safe to run at verify time. Backend-specific
+// verification runs via validateForBackend.
 func validateGroups(specs []GroupSpec) error {
 	seenVIP := make(map[string]string)  // unit+family+VIP -> owning group name
 	seenVRID := make(map[string]string) // unit+family+vrid -> owning group name
@@ -641,7 +650,7 @@ func validateGroups(specs []GroupSpec) error {
 		vk := g.vridKey()
 		if other, dup := seenVRID[vk]; dup {
 			return fmt.Errorf("%s: vrid %d is also configured by group %q on the same unit and family; a VRID identifies one virtual router, so give one group a different vrid",
-				g.describe(), g.VRID, other)
+				g.Describe(), g.VRID, other)
 		}
 		seenVRID[vk] = g.Name
 
@@ -649,7 +658,7 @@ func validateGroups(specs []GroupSpec) error {
 			k := g.vipKey(vip)
 			if other, dup := seenVIP[k]; dup {
 				return fmt.Errorf("%s: virtual-address %s is also configured by group %q on the same unit; each virtual address belongs to exactly one group",
-					g.describe(), vip, other)
+					g.Describe(), vip, other)
 			}
 			seenVIP[k] = g.Name
 		}
@@ -659,7 +668,7 @@ func validateGroups(specs []GroupSpec) error {
 
 // validateGroup applies the per-group cross-leaf rules.
 func validateGroup(g GroupSpec) error {
-	where := g.describe()
+	where := g.Describe()
 
 	if len(g.VIPs) == 0 {
 		return fmt.Errorf("%s: at least one virtual-address is required", where)

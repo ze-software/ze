@@ -396,10 +396,10 @@ func (e *engine) byTransportKey(key transport.InstanceKey) *instance {
 }
 
 // snapshots returns every instance's show view, sorted for stable output.
-func (e *engine) snapshots() []instanceView {
+func (e *engine) snapshots() []InstanceView {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	out := make([]instanceView, 0, len(e.instances))
+	out := make([]InstanceView, 0, len(e.instances))
 	for _, in := range e.instances {
 		out = append(out, in.snapshot())
 	}
@@ -408,9 +408,9 @@ func (e *engine) snapshots() []instanceView {
 }
 
 // snapshotsForInterface returns the views for one parent interface.
-func (e *engine) snapshotsForInterface(name string) []instanceView {
+func (e *engine) snapshotsForInterface(name string) []InstanceView {
 	all := e.snapshots()
-	out := make([]instanceView, 0, len(all))
+	out := make([]InstanceView, 0, len(all))
 	for i := range all {
 		if all[i].Interface == name {
 			out = append(out, all[i])
@@ -421,7 +421,7 @@ func (e *engine) snapshotsForInterface(name string) []instanceView {
 
 // statistics returns every instance's counters, merging the transport's wire
 // counters with the engine-owned Priority-0 counts (D-F).
-func (e *engine) statistics() []statisticsView {
+func (e *engine) statistics() []StatisticsView {
 	e.mu.Lock()
 	instances := make([]*instance, 0, len(e.instances))
 	for _, in := range e.instances {
@@ -429,7 +429,7 @@ func (e *engine) statistics() []statisticsView {
 	}
 	e.mu.Unlock()
 
-	out := make([]statisticsView, 0, len(instances))
+	out := make([]StatisticsView, 0, len(instances))
 	for _, in := range instances {
 		out = append(out, in.statistics(e.platform.counterSnapshot))
 	}
@@ -455,13 +455,13 @@ func (e *engine) clearStatistics() int {
 }
 
 // sortStats orders statistics output like the show views.
-func sortStats(stats []statisticsView) {
+func sortStats(stats []StatisticsView) {
 	sort.Slice(stats, func(i, j int) bool {
 		return statsKey(stats[i]) < statsKey(stats[j])
 	})
 }
 
-func statsKey(s statisticsView) string {
+func statsKey(s StatisticsView) string {
 	var tb textbuf.Buffer
 	return tb.Str(s.Interface).Byte('/').Str(s.Unit).Byte('/').Str(s.Family).Byte('/').Uint8(s.VRID).String()
 }
@@ -496,7 +496,7 @@ func familyCode(family string) uint8 {
 }
 
 // sortViews orders show output by interface, unit, family, vrid.
-func sortViews(views []instanceView) {
+func sortViews(views []InstanceView) {
 	sort.Slice(views, func(i, j int) bool {
 		return viewKey(views[i]) < viewKey(views[j])
 	})
@@ -529,7 +529,7 @@ func mismatchKey(m checksumMismatchView) string {
 	return tb.Str(m.Interface).Byte('/').Str(m.Unit).Byte('/').Str(m.Family).Byte('/').Uint8(m.VRID).String()
 }
 
-func viewKey(v instanceView) string {
+func viewKey(v InstanceView) string {
 	var tb textbuf.Buffer
 	return tb.Str(v.Interface).Byte('/').Str(v.Unit).Byte('/').Str(v.Family).Byte('/').Uint8(v.VRID).String()
 }
@@ -551,7 +551,7 @@ func vipStrings(vips []netip.Addr) string {
 func emitStateChange(spec GroupSpec, from, to fsm.State, reason string) {
 	logger().Info("vrrp: state change",
 		"interface", spec.Interface, "unit", spec.Unit, "family", spec.Family, "group", spec.Name, "vrid", spec.VRID,
-		"from", viewState(from), "to", viewState(to), "reason", reason,
+		"from", ViewState(from), "to", ViewState(to), "reason", reason,
 		"virtual-addresses", vipStrings(spec.VIPs))
 	recordTransition(spec, to)
 	publishStateChange(spec, from, to, reason)

@@ -1,4 +1,4 @@
-//go:build ze_vpp && ze_l2tp
+//go:build ze_vpp && ze_l2tp && ze_vrrp
 
 // Design: docs/research/vpp-deployment-reference.md -- every VPP plugin a backend uses is loaded by Ze
 
@@ -111,6 +111,7 @@ func TestBackendPluginAPIsAreDeclared(t *testing.T) {
 		{plugin: "policer_plugin.so", consumer: "internal/plugins/traffic/vpp", api: "policer"},
 		{plugin: "policer_plugin.so", consumer: "internal/plugins/firewall/vpp", api: "policer"},
 		{plugin: "policer_plugin.so", consumer: "internal/component/l2tp/pppoe/dataplane/vpp", api: "policer"},
+		{plugin: "vrrp_plugin.so", consumer: "internal/plugins/vrrp/vpp", api: "vrrp"},
 	} {
 		t.Run(probe.api+" in "+strings.ReplaceAll(probe.consumer, "/", "-"), func(t *testing.T) {
 			without := slices.DeleteFunc(slices.Clone(features), func(feature vppcomp.StartupFeatureAPI) bool {

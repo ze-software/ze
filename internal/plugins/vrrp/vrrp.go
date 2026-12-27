@@ -53,12 +53,12 @@ func setLogger(l *slog.Logger) {
 	}
 }
 
-// viewState renders an FSM state for the operator-facing surface.
+// ViewState renders an FSM state for the operator-facing surface.
 //
 // The FSM's String() is capitalized because the RFC names the states that way
 // and its logs quote the RFC; show output follows ze's convention of lowercase
 // state values instead (the iface component reports "up"/"down", iface.go:191).
-func viewState(s fsm.State) string {
+func ViewState(s fsm.State) string {
 	switch s {
 	case fsm.StateInitialize:
 		return "initialize"
@@ -71,10 +71,10 @@ func viewState(s fsm.State) string {
 	}
 }
 
-// instanceView is one virtual router as the show commands render it. Value
+// InstanceView is one virtual router as the show commands render it. Value
 // types only: it crosses the plugin/CLI boundary as JSON
 // (ai/rules/plugins.md Cross-Boundary Value Types).
-type instanceView struct {
+type InstanceView struct {
 	Interface string `json:"interface"`
 	Unit      string `json:"unit"`
 	Family    string `json:"family"`
@@ -108,11 +108,11 @@ type instanceView struct {
 	Since            time.Time `json:"since"`
 }
 
-// statisticsView is one virtual router's counters. Timer-derived fields are
+// StatisticsView is one virtual router's counters. Timer-derived fields are
 // microseconds, not milliseconds: a valid VRRPv3 skew time is sub-millisecond
 // (prio 254 at a 10 ms interval is 78.125 us), so milliseconds would render the
 // most interesting values as 0 (spec-vrrp-5 D-G).
-type statisticsView struct {
+type StatisticsView struct {
 	Interface              string            `json:"interface"`
 	Unit                   string            `json:"unit"`
 	Family                 string            `json:"family"`

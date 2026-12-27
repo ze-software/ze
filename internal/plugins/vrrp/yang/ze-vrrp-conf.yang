@@ -10,13 +10,15 @@ module ze-vrrp-conf {
         "VRRP (Virtual Router Redundancy Protocol) configuration for Ze:
          RFC 9568 (VRRPv3, default) and RFC 3768 (VRRPv2, opt-in for IPv4).
          Attaches under an interface unit's ipv4/ipv6 container as
-         `vrrp { group <vrid> { ... } }`. The vrrp container carries
-         ze:backend \"kernel\" so the iface backend gate rejects it under a
-         VPP-backed interface tree until native VPP VRRP lands (spec-vrrp-7).
-         VRID namespaces are independent per family (RFC 9568 separate virtual
-         routers). Cross-leaf constraints (interval-vs-version, IPv6 first-VIP
-         link-local, owner detection, duplicate-VIP) live in the plugin
-         verifier, not per-leaf, because they need sibling context.";
+         `vrrp { group <name> { ... } }`. The vrrp containers carry no
+         ze:backend override so they inherit their enclosing interface list's
+         backend gate (ethernet, bond, and dummy allow both kernel and vpp;
+         veth and bridge remain kernel-only). VRID namespaces are independent
+         per family (RFC 9568 separate virtual routers). Cross-leaf and
+         backend-specific constraints (interval-vs-version, IPv6 first-VIP
+         link-local, owner detection, duplicate-VIP, VPP VRRPv3-only and
+         checksum rfc5798-compatible) live in the plugin verifier, not
+         per-leaf, because they need sibling context.";
 
     revision 2026-07-15 {
         description "Initial revision (spec-vrrp-5).";
@@ -129,15 +131,15 @@ module ze-vrrp-conf {
         description "VRRP groups on an IPv4 interface unit (RFC 9568 / RFC 3768).";
 
         container vrrp {
-            ze:backend "kernel";
-            description "Ze runs each group as its own state machine, on a macvlan
-                         device that carries the group's virtual MAC. The device name
-                         starts with zv4 and takes the parent ifindex and the VRID,
-                         inside the 15-character kernel limit. The container carries
-                         ze:backend kernel, so a tree with interface backend vpp is
-                         refused at verify with \"VRRP requires the kernel interface
-                         backend\". A VRID is unique for one unit and one family, so
-                         the same VRID CAN run on the IPv6 unit beside it.";
+            description "On the kernel backend, Ze runs each group as its own state
+                         machine on a macvlan device carrying the group's virtual MAC
+                         (named with prefix zv4, the parent ifindex, and the VRID
+                         within the 15-character kernel limit). On the VPP backend,
+                         Ze programs VPP's vrrp_plugin.so (VRRPv3 with checksum
+                         rfc5798-compatible). This container inherits its parent
+                         interface list's backend gate. A VRID is unique for one unit
+                         and one family, so the same VRID CAN run on the IPv6 unit
+                         beside it.";
             ze:help "VRRP virtual routers hosted on this IPv4 unit.";
 
             list group {
@@ -247,15 +249,14 @@ module ze-vrrp-conf {
         description "VRRP groups on an IPv6 interface unit (RFC 9568 only).";
 
         container vrrp {
-            ze:backend "kernel";
-            description "Ze runs each group as its own state machine, on a macvlan
-                         device that carries the group's virtual MAC. The device name
-                         starts with zv6 and takes the parent ifindex and the VRID,
-                         inside the 15-character kernel limit. Every group here is
+            description "On the kernel backend, Ze runs each group as its own state
+                         machine on a macvlan device carrying the group's virtual MAC
+                         (named with prefix zv6, the parent ifindex, and the VRID
+                         within the 15-character kernel limit). On the VPP backend,
+                         Ze programs VPP's vrrp_plugin.so. Every group here is
                          VRRPv3, because VRRPv2 is IPv4 only, so this tree carries no
-                         version leaf. The container carries ze:backend kernel, so a
-                         tree with interface backend vpp is refused at verify with
-                         \"VRRP requires the kernel interface backend\".";
+                         version leaf. This container inherits its parent interface
+                         list's backend gate.";
             ze:help "VRRP virtual routers hosted on this IPv6 unit.";
 
             list group {

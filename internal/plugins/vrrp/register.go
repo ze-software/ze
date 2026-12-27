@@ -147,14 +147,8 @@ func registerVRRP() {
 // verifyVRRPConfigSections is the side-effect-free verifier the engine calls at
 // `ze config validate` and commit time.
 func verifyVRRPConfigSections(sections []rpc.ConfigSection) error {
-	specs, err := extractGroupSpecs(rpcConfigSections(sections))
-	if err != nil {
-		return err
-	}
-	if err := validateNoProxyARP(rpcConfigSections(sections)); err != nil {
-		return err
-	}
-	return validateGroups(specs)
+	_, _, err := parseAndVerify(rpcConfigSections(sections))
+	return err
 }
 
 func rpcConfigSections(sections []rpc.ConfigSection) []configSection {
@@ -191,11 +185,18 @@ func runVRRPEngine(conn net.Conn) int {
 	}
 
 	eng := newEngine(clock.RealClock{}, livePlatform(), liveDeps())
+	host := newBackendHost(eng, BackendDeps{
+		Logger:             logger,
+		RecordTransition:   recordTransition,
+		ClearMetrics:       clearMetrics,
+		PublishStateChange: publishStateChange,
+	}, true)
 
 	// Report-bus queue and liveEngine publication stay behind Stage 1
 	// completion so a Stage 1 abort launches no goroutine and never clobbers a
-	// live instance. On shutdown after initialization, clear liveEngine, stop
-	// eng, CAS-clear the queue pointer, drain issues.Stop(), then close p.
+	// live instance. On shutdown after initialization, stop the active backend
+	// (clearing liveEngine), CAS-clear the queue pointer, drain issues.Stop(),
+	// then close p.
 	var (
 		initialized bool
 		issues      *issuequeue.Queue
@@ -210,8 +211,7 @@ func runVRRPEngine(conn net.Conn) int {
 		if !initialized {
 			return
 		}
-		liveEngine.CompareAndSwap(eng, nil)
-		eng.stopAll()
+		host.stop()
 		if issues != nil {
 			issueQueuePtr.CompareAndSwap(issues, nil)
 			issues.Stop()
@@ -220,27 +220,28 @@ func runVRRPEngine(conn net.Conn) int {
 
 	// Pending-swap (the ospf model, register.go:403-450): verify parses and
 	// validates into `pending`; apply promotes it. Rollback needs no journal --
-	// discarding `pending` IS the rollback, because nothing touched the kernel
-	// until apply ran.
+	// discarding `pending` IS the rollback, because nothing touched the
+	// dataplane until apply ran.
 	var (
-		cfgMu   sync.Mutex
-		pending []GroupSpec
-		havePnd bool
+		cfgMu          sync.Mutex
+		pendingBackend string
+		pendingSpecs   []GroupSpec
+		havePnd        bool
 	)
 
 	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		specs, err := parseAndVerify(sdkConfigSections(sections))
+		backend, specs, err := parseAndVerify(sdkConfigSections(sections))
 		if err != nil {
 			return err
 		}
 		cfgMu.Lock()
-		pending, havePnd = specs, true
+		pendingBackend, pendingSpecs, havePnd = backend, specs, true
 		cfgMu.Unlock()
 		return nil
 	})
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		specs, err := parseAndVerify(sdkConfigSections(sections))
+		backend, specs, err := parseAndVerify(sdkConfigSections(sections))
 		if err != nil {
 			return err
 		}
@@ -248,30 +249,25 @@ func runVRRPEngine(conn net.Conn) int {
 			initialized = true
 			issues = issuequeue.Start(p)
 			setIssueQueue(issues)
-			// The sysctl write guard (refuseLiveProxyARP) judges runtime writes
-			// against this engine's groups for as long as it runs.
-			liveEngine.Store(eng)
 		}
-		eng.apply(specs)
-		return nil
+		return host.apply(backend, specs)
 	})
 
 	// OnConfigure does not fire on reload; OnConfigApply is the commit step.
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
 		cfgMu.Lock()
-		specs, ok := pending, havePnd
+		backend, specs, ok := pendingBackend, pendingSpecs, havePnd
 		havePnd = false
 		cfgMu.Unlock()
 		if !ok {
 			return nil
 		}
-		eng.apply(specs)
-		return nil
+		return host.apply(backend, specs)
 	})
 
 	p.OnConfigRollback(func(_ string) error {
 		cfgMu.Lock()
-		pending, havePnd = nil, false
+		pendingBackend, pendingSpecs, havePnd = "", nil, false
 		cfgMu.Unlock()
 		return nil
 	})
@@ -289,7 +285,7 @@ func runVRRPEngine(conn net.Conn) int {
 	})
 
 	p.OnExecuteCommand(func(_ string, command string, _ []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
-		return handleCommand(eng, command, pipe)
+		return handleCommand(host, command, pipe)
 	})
 
 	p.OnDoctorCheck(eng.answerDoctorCheck)
@@ -394,20 +390,27 @@ func (s GroupSpec) vipMaskBits(v netip.Addr) int {
 	return best
 }
 
-// parseAndVerify extracts the group specs from a config delivery and applies
-// every cross-leaf rule. Pure: safe to call at verify time.
-func parseAndVerify(sections []configSection) ([]GroupSpec, error) {
+// parseAndVerify extracts the selected backend and group specs from a config
+// delivery and applies every cross-leaf and backend-specific rule. Pure: safe
+// to call at verify time.
+func parseAndVerify(sections []configSection) (string, []GroupSpec, error) {
+	backend := extractBackend(sections)
 	specs, err := extractGroupSpecs(sections)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	if err := validateNoProxyARP(sections); err != nil {
-		return nil, err
+	if backend == BackendKernel {
+		if err := validateNoProxyARP(sections); err != nil {
+			return "", nil, err
+		}
 	}
 	if err := validateGroups(specs); err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	return specs, nil
+	if err := validateForBackend(backend, specs); err != nil {
+		return "", nil, err
+	}
+	return backend, specs, nil
 }
 
 // sharedTransport is the process-wide transport. One per plugin: it owns the

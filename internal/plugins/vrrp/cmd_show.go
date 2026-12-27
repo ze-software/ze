@@ -37,7 +37,7 @@ const (
 	shapeTab = "tab"
 
 	// The column* constants name the `show vrrp` columns, each the JSON name
-	// of the instanceView field it reads, and every column has one. The same
+	// of the InstanceView field it reads, and every column has one. The same
 	// words recur in the package as log keys, config keys and Prometheus
 	// labels; those keep their own literals because they name something else.
 	// columnInterface is the column, never the `interface` config section this
@@ -223,10 +223,10 @@ func pipeDecls() []sdk.PipeDecl {
 	}
 }
 
-// handleCommand answers one command from the engine side.
+// handleCommand answers one command from the engine or active backend driver.
 // It takes no positional word: the dispatcher judged every word typed after
 // the command against the declarations above, and the proxies forward none.
-func handleCommand(eng *engine, cmdName string, pipe []sdk.PipeOperation) (string, any, error) {
+func handleCommand(reader vrrpReader, cmdName string, pipe []sdk.PipeOperation) (string, any, error) {
 	switch cmdName {
 	case cmdShowVRRP:
 		query, err := parseVRRPShowPipe(pipe)
@@ -234,14 +234,14 @@ func handleCommand(eng *engine, cmdName string, pipe []sdk.PipeOperation) (strin
 			return rpc.StatusError, nil, err
 		}
 		if query.ifaceName != "" {
-			if refusal := refuseUnhostedParent(eng, query.ifaceName); refusal != nil {
+			if refusal := refuseUnhostedParent(reader, query.ifaceName); refusal != nil {
 				return rpc.StatusError, nil, refusal
 			}
 		}
-		return rpc.StatusDone, buildVRRPShowPayload(eng, query), nil
+		return rpc.StatusDone, buildVRRPShowPayload(reader, query), nil
 
 	case cmdClearVRRPStats:
-		cleared := eng.clearStatistics()
+		cleared := reader.clearStatistics()
 		return rpc.StatusDone, map[string]any{"cleared": cleared}, nil
 
 	default:
@@ -253,8 +253,8 @@ func handleCommand(eng *engine, cmdName string, pipe []sdk.PipeOperation) (strin
 // interface that hosts no virtual router, listing the parents that do (at
 // most heldParentsListed), so a mistyped or unconfigured parent is never
 // answered with an empty list. It answers nil when the parent hosts one.
-func refuseUnhostedParent(eng *engine, ifaceName string) error {
-	views := eng.snapshots()
+func refuseUnhostedParent(reader vrrpReader, ifaceName string) error {
+	views := reader.snapshots()
 	parents := make([]string, 0, len(views))
 	for i := range views {
 		if views[i].Interface == ifaceName {
@@ -285,12 +285,12 @@ func refuseUnhostedParent(eng *engine, ifaceName string) error {
 	return opererr.New(problem.String(), why.String(), cmdShowVRRP)
 }
 
-func buildVRRPShowPayload(eng *engine, query vrrpShowQuery) map[string]any {
+func buildVRRPShowPayload(reader vrrpReader, query vrrpShowQuery) map[string]any {
 	switch query.view {
 	case vrrpViewStatistics:
-		stats := eng.statistics()
+		stats := reader.statistics()
 		if query.ifaceName != "" {
-			filtered := make([]statisticsView, 0, len(stats))
+			filtered := make([]StatisticsView, 0, len(stats))
 			for i := range stats {
 				if stats[i].Interface == query.ifaceName {
 					filtered = append(filtered, stats[i])
@@ -301,7 +301,7 @@ func buildVRRPShowPayload(eng *engine, query vrrpShowQuery) map[string]any {
 		return map[string]any{"statistics": stats}
 
 	case vrrpViewStatus:
-		views := selectVRRPViews(eng, query.ifaceName)
+		views := selectVRRPViews(reader, query.ifaceName)
 		counts := countVRRPViews(views)
 		payload := counts.payload()
 		payload["healthy"] = counts.initialize == 0
@@ -309,21 +309,21 @@ func buildVRRPShowPayload(eng *engine, query vrrpShowQuery) map[string]any {
 		return payload
 
 	case vrrpViewSummary:
-		return countVRRPViews(selectVRRPViews(eng, query.ifaceName)).payload()
+		return countVRRPViews(selectVRRPViews(reader, query.ifaceName)).payload()
 
 	case vrrpViewDefault:
-		return map[string]any{"instances": selectVRRPViews(eng, query.ifaceName)}
+		return map[string]any{"instances": selectVRRPViews(reader, query.ifaceName)}
 
 	default:
 		panic("BUG: vrrp: unknown show view")
 	}
 }
 
-func selectVRRPViews(eng *engine, ifaceName string) []instanceView {
+func selectVRRPViews(reader vrrpReader, ifaceName string) []InstanceView {
 	if ifaceName != "" {
-		return eng.snapshotsForInterface(ifaceName)
+		return reader.snapshotsForInterface(ifaceName)
 	}
-	return eng.snapshots()
+	return reader.snapshots()
 }
 
 type vrrpViewCounts struct {
@@ -336,28 +336,28 @@ type vrrpViewCounts struct {
 }
 
 // payload renders the totals `| status` and `| summary` share. Each per-state
-// key is the state value viewState renders, so a key and the state it counts
+// key is the state value ViewState renders, so a key and the state it counts
 // are spelled once.
 func (c vrrpViewCounts) payload() map[string]any {
 	return map[string]any{
 		"instances-total":              c.total,
-		viewState(fsm.StateMaster):     c.master,
-		viewState(fsm.StateBackup):     c.backup,
-		viewState(fsm.StateInitialize): c.initialize,
+		ViewState(fsm.StateMaster):     c.master,
+		ViewState(fsm.StateBackup):     c.backup,
+		ViewState(fsm.StateInitialize): c.initialize,
 		"ipv4":                         c.ipv4,
 		"ipv6":                         c.ipv6,
 	}
 }
 
-func countVRRPViews(views []instanceView) vrrpViewCounts {
+func countVRRPViews(views []InstanceView) vrrpViewCounts {
 	counts := vrrpViewCounts{total: len(views)}
 	for i := range views {
 		switch views[i].State {
-		case viewState(fsm.StateMaster):
+		case ViewState(fsm.StateMaster):
 			counts.master++
-		case viewState(fsm.StateBackup):
+		case ViewState(fsm.StateBackup):
 			counts.backup++
-		case viewState(fsm.StateInitialize):
+		case ViewState(fsm.StateInitialize):
 			counts.initialize++
 		}
 		switch views[i].Family {

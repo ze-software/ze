@@ -32,21 +32,21 @@ import (
 // Bounded and loud: a state that never settles is a real defect, and reporting
 // it as "waited 2s, still initialize" is more use than a hang.
 //
-// The comparison goes through viewState, the same producer that FILLS the
+// The comparison goes through ViewState, the same producer that FILLS the
 // field. It read fsm.StateInitialize.String() until 2026-08-23, and those two
 // spell one concept two ways -- "Initialize" against "initialize" -- so the
 // guard matched nothing, waitSettled returned on its first poll, and the settle
 // it exists to perform never happened. The symptom was the very failure this
 // helper was written to remove, still arriving under load.
-func waitSettled(t *testing.T, eng *engine) []instanceView {
+func waitSettled(t *testing.T, eng *engine) []InstanceView {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
-	var views []instanceView
+	var views []InstanceView
 	for {
 		views = eng.snapshots()
 		moving := false
 		for i := range views {
-			if views[i].State == viewState(fsm.StateInitialize) {
+			if views[i].State == ViewState(fsm.StateInitialize) {
 				moving = true
 				break
 			}
@@ -83,9 +83,9 @@ func TestWaitSettledActuallySettles(t *testing.T) {
 	if len(views) != 1 {
 		t.Fatalf("views = %d, want 1", len(views))
 	}
-	if views[0].State != viewState(fsm.StateMaster) {
+	if views[0].State != ViewState(fsm.StateMaster) {
 		t.Fatalf("state after settling = %q, want %q: waitSettled returned before the FSM moved",
-			views[0].State, viewState(fsm.StateMaster))
+			views[0].State, ViewState(fsm.StateMaster))
 	}
 }
 
@@ -257,9 +257,9 @@ func TestClassKDisplayCommandsLimitByKey(t *testing.T) {
 	if !ok {
 		t.Fatalf("payload type = %T, want map[string]any", payload)
 	}
-	views, ok := m["instances"].([]instanceView)
+	views, ok := m["instances"].([]InstanceView)
 	if !ok {
-		t.Fatalf("instances payload type = %T, want []instanceView", m["instances"])
+		t.Fatalf("instances payload type = %T, want []InstanceView", m["instances"])
 	}
 	if len(views) != 1 || views[0].Interface != "eth1" {
 		t.Fatalf("narrowed views = %+v, want only eth1", views)

@@ -221,8 +221,8 @@ ze_ospf    internal/component/bfd/client/ospf
 ze_bfd     internal/component/bfd/client/static
 
 # ze_vpp -- the VPP dataplane: the shared GoVPP connector component and every
-# per-plugin VPP backend (fib, firewall, iface, traffic, static, pppoe-vpp and
-# its l2tp/pppoe/dataplane/vpp implementation) plus the IKE IPsec vpp backend
+# per-plugin VPP backend (fib, firewall, iface, traffic, static, vrrp, pppoe-vpp
+# and its l2tp/pppoe/dataplane/vpp implementation) plus the IKE IPsec vpp backend
 # (source-tagged files in ike/dataplane and plugins/static; registry fallbacks
 # keep kernel/xfrm behavior identical). Dropping the tag unlinks
 # vendored govpp (~46k LOC) for kernel-only deployments. Without it the
@@ -236,6 +236,7 @@ ze_vpp     internal/plugins/firewall/vpp
 ze_vpp     internal/plugins/iface/vpp
 ze_vpp     internal/plugins/traffic/vpp
 ze_vpp     internal/plugins/static/vpp
+ze_vpp     internal/plugins/vrrp/vpp
 ze_vpp     internal/component/l2tp/plugins/pppoe-vpp
 ze_vpp     internal/component/l2tp/pppoe/dataplane/vpp
 

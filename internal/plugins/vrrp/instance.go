@@ -1032,19 +1032,19 @@ func (in *instance) lookup(vrid uint8) (packet.Local, bool) {
 
 // snapshot is the show-command view of this instance. Called from the show
 // handler's goroutine, so it takes mu like every other reader of spec/machine.
-func (in *instance) snapshot() instanceView {
+func (in *instance) snapshot() InstanceView {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 
 	s := in.machine.Snapshot()
-	return instanceView{
+	return InstanceView{
 		Interface:            in.spec.Interface,
 		Unit:                 in.spec.Unit,
 		Family:               in.spec.Family,
 		Group:                in.spec.Name,
 		VRID:                 in.spec.VRID,
 		Device:               in.dev,
-		State:                viewState(s.State),
+		State:                ViewState(s.State),
 		Version:              s.Version,
 		Priority:             in.spec.Priority,
 		EffectivePriority:    s.Priority,
@@ -1064,18 +1064,18 @@ func (in *instance) snapshot() instanceView {
 // statistics is the counters view: the transport's wire counters merged with
 // the Priority-0 counts this engine owns (the transport never parses payloads,
 // so it cannot see a Priority-0 advert) and the FSM's derived timers.
-func (in *instance) statistics(snapshot func(transport.InstanceKey) (transport.CounterSnapshot, bool)) statisticsView {
+func (in *instance) statistics(snapshot func(transport.InstanceKey) (transport.CounterSnapshot, bool)) StatisticsView {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 
 	s := in.machine.Snapshot()
-	v := statisticsView{
+	v := StatisticsView{
 		Interface:            in.spec.Interface,
 		Unit:                 in.spec.Unit,
 		Family:               in.spec.Family,
 		Group:                in.spec.Name,
 		VRID:                 in.spec.VRID,
-		State:                viewState(s.State),
+		State:                ViewState(s.State),
 		PriorityZeroSent:     in.prio0Sent,
 		PriorityZeroReceived: in.prio0Received,
 		// Microseconds, not milliseconds: a valid v3 skew is sub-millisecond

@@ -13,6 +13,7 @@ package vrrp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/vrrp/packet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -215,9 +217,14 @@ func checkVRRPConfigSanity(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 	return diagnoseSections([]configSection{{Root: configRoot, Data: string(data)}})
 }
 
+const (
+	fixConfigValidate = "ze config validate"
+)
+
 // diagnoseSections is the check's rule path: extract, then validate, reporting
 // the first failure with the code whose remediation actually fits.
 func diagnoseSections(sections []configSection) []diagnostic.Diagnostic {
+	backend := extractBackend(sections)
 	specs, err := extractGroupSpecs(sections)
 	if err != nil {
 		return []diagnostic.Diagnostic{{
@@ -233,14 +240,39 @@ func diagnoseSections(sections []configSection) []diagnostic.Diagnostic {
 		return nil
 	}
 
-	verr := validateGroups(specs)
-	if verr == nil {
-		return nil
+	if backend == BackendKernel {
+		if perr := validateNoProxyARP(sections); perr != nil {
+			return []diagnostic.Diagnostic{{
+				Code:     codeVRRPConfigInvalid,
+				Severity: diagnostic.SeverityError,
+				Message:  perr.Error(),
+				Fix:      fixConfigValidate,
+			}}
+		}
 	}
-	return []diagnostic.Diagnostic{{
-		Code:     codeVRRPConfigInvalid,
-		Severity: diagnostic.SeverityError,
-		Message:  verr.Error(),
-		Fix:      "ze config validate",
-	}}
+
+	if verr := validateGroups(specs); verr != nil {
+		return []diagnostic.Diagnostic{{
+			Code:     codeVRRPConfigInvalid,
+			Severity: diagnostic.SeverityError,
+			Message:  verr.Error(),
+			Fix:      fixConfigValidate,
+		}}
+	}
+
+	if berr := validateForBackend(backend, specs); berr != nil {
+		fix := fixConfigValidate
+		if opErr, ok := errors.AsType[*opererr.Error](berr); ok {
+			if opErr.Fix() != "" {
+				fix = opErr.Fix()
+			}
+		}
+		return []diagnostic.Diagnostic{{
+			Code:     codeVRRPConfigInvalid,
+			Severity: diagnostic.SeverityError,
+			Message:  berr.Error(),
+			Fix:      fix,
+		}}
+	}
+	return nil
 }

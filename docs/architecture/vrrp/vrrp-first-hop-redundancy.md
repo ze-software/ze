@@ -23,6 +23,7 @@ bug became a negative test.
 ## Layers
 
 <!-- source: internal/plugins/vrrp/vrrp.go -- plugin package layout -->
+<!-- source: internal/plugins/vrrp/yang/self_containment_test.go -- TestVRRPConfSchemaInheritsParentBackendGates -->
 
 | Layer | Package | Content |
 |-------|---------|---------|

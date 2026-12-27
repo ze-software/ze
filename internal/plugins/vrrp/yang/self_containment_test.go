@@ -1,8 +1,12 @@
+// Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- VRRP YANG schema self-containment and parent backend-gate inheritance
+
 package yang
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 )
 
 // TestVRRPCmdSchemaOwnsShowVRRP is the plugin OWNER half of the
@@ -37,17 +41,41 @@ func TestVRRPCmdSchemaOwnsShowVRRP(t *testing.T) {
 	}
 }
 
-// TestVRRPConfSchemaGatesNetlinkBackend proves the config schema carries the
-// `ze:backend "kernel"` annotation on its vrrp containers, so the iface backend
-// gate rejects a vrrp group configured under a VPP-backed interface at schema
-// level -- the belt to the plugin verifier's braces (spec-vrrp-5 A-4 / AC-5).
+// TestVRRPConfSchemaInheritsParentBackendGates proves that ze-vrrp-conf.yang
+// attaches vrrp containers to its augmented interface families without adding
+// any `ze:backend` annotation of its own, so `walkBackendNode`'s narrowest-wins
+// inheritance keeps `veth` and `bridge` kernel-only while allowing `ethernet`,
+// `bond`, and `dummy` on both `kernel` and `vpp` (spec-vrrp-7 AC-1 / AC-2).
 //
-// VALIDATES: spec-vrrp-5 A-4 -- the merged schema gates vrrp to kernel.
-// PREVENTS: the annotation being dropped, which would let a VPP tree carrying a
-// vrrp group reach the engine instead of being rejected at validation.
-func TestVRRPConfSchemaGatesNetlinkBackend(t *testing.T) {
-	// One annotation for the ipv4 vrrp container, one for ipv6.
-	if n := strings.Count(ZeVrrpConf.SourceText(), `ze:backend "kernel"`); n < 2 {
-		t.Errorf("ze-vrrp-conf.yang has %d `ze:backend \"kernel\"` annotations, want >= 2 (ipv4 + ipv6 vrrp containers)", n)
+// VALIDATES: spec-vrrp-7 AC-1, AC-2 -- vrrp inherits each parent interface's
+// ze:backend gate rather than hardcoding kernel or overriding veth/bridge.
+// PREVENTS: re-introducing `ze:backend "kernel"` (which blocks VPP ethernet,
+// bond, and dummy) or adding `ze:backend "kernel vpp"` (which under
+// narrowest-wins would suppress veth and bridge's `ze:backend "kernel"` gate).
+func TestVRRPConfSchemaInheritsParentBackendGates(t *testing.T) {
+	if len(ZeVrrpConf.Grafts) < 10 {
+		t.Fatalf("ze-vrrp-conf.yang has %d grafts, want >= 10 (5 interface kinds x 2 families)", len(ZeVrrpConf.Grafts))
+	}
+	var vrrpContainers int
+	var walk func(nodes []*model.Node, path string)
+	walk = func(nodes []*model.Node, path string) {
+		for _, n := range nodes {
+			here := path + "/" + n.Name
+			if n.Name == "vrrp" {
+				vrrpContainers++
+			}
+			for _, ext := range n.Extensions {
+				if ext.Name.Local == "backend" {
+					t.Errorf("%s carries ze:backend %q; vrrp schema must carry no ze:backend annotation so parent interface gates apply", here, ext.Argument)
+				}
+			}
+			walk(n.Children, here)
+		}
+	}
+	for _, g := range ZeVrrpConf.Grafts {
+		walk(g.Nodes, "")
+	}
+	if vrrpContainers < 10 {
+		t.Errorf("ze-vrrp-conf.yang defines %d grafted vrrp containers, want >= 10", vrrpContainers)
 	}
 }

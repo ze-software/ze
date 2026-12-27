@@ -162,7 +162,7 @@ func walkProxyARPUnits(tree map[string]any, candidate sysctlCandidate) error {
 // unitDevices names the devices a unit runs on: its logical name first, then
 // the kernel name resolve answers for the interface, when that differs.
 func unitDevices(name string, vlanID uint16, resolve deviceResolver) []string {
-	devices := []string{unitDeviceName(name, vlanID)}
+	devices := []string{UnitDeviceName(name, vlanID)}
 	if resolve == nil {
 		return devices
 	}
@@ -173,7 +173,7 @@ func unitDevices(name string, vlanID uint16, resolve deviceResolver) []string {
 	if kernel == "" {
 		return devices
 	}
-	if dev := unitDeviceName(kernel, vlanID); dev != devices[0] {
+	if dev := UnitDeviceName(kernel, vlanID); dev != devices[0] {
 		devices = append(devices, dev)
 	}
 	return devices
@@ -333,7 +333,7 @@ func (in *instance) proxyARPUnit() (proxyARPUnit, bool) {
 	if in.spec.Family != familyIPv4 {
 		return proxyARPUnit{}, false
 	}
-	devices := []string{unitDeviceName(in.spec.Interface, in.spec.VLANID)}
+	devices := []string{UnitDeviceName(in.spec.Interface, in.spec.VLANID)}
 	if in.spec.ParentDevice != "" && in.spec.ParentDevice != devices[0] {
 		devices = append(devices, in.spec.ParentDevice)
 	}
