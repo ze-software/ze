@@ -730,6 +730,12 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 	if err := vppAssertNoAddressErrors(allEntries); err != nil {
 		return err
 	}
+	detachPos := vppFindEntryIndex(allEntries, teardownOff, func(e plugin16VPPEntry) bool {
+		return vppIsSetTableOK(e, wgIdx, 0, false)
+	})
+	if detachPos < 0 {
+		return fmt.Errorf("teardown missing sw_interface_set_table wg0->0 before table 1001 delete")
+	}
 	wgDelPos := vppFindEntryIndex(allEntries, teardownOff, func(e plugin16VPPEntry) bool {
 		return e.Message == vppMsgWGDelete
 	})
@@ -742,8 +748,8 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 	if tbl1001DelPos < 0 {
 		return fmt.Errorf("teardown missing ip_table_add_del del 1001")
 	}
-	if wgDelPos > tbl1001DelPos {
-		return fmt.Errorf("wg delete (%d) must precede table 1001 delete (%d)", wgDelPos, tbl1001DelPos)
+	if detachPos > tbl1001DelPos {
+		return fmt.Errorf("wg detach (%d) must precede table 1001 delete (%d)", detachPos, tbl1001DelPos)
 	}
 	if badZero := vppFindEntryIndex(allEntries, 0, func(e plugin16VPPEntry) bool {
 		if e.Message != vppMsgIPTableAddDel {
