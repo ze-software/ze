@@ -189,6 +189,8 @@ func (b *xfrmBackend) ApplyForwardDefault(action SPAction) (undo func() error, e
 		want = xfrmDefaultAccept
 	case SPActionProtect:
 		return nil, fmt.Errorf("%w: protect names no transform", errXFRMForwardDefaultInput)
+	case SPActionResolve:
+		return nil, fmt.Errorf("%w: resolve is not a valid forwarding disposition", errXFRMForwardDefaultInput)
 	default:
 		return nil, fmt.Errorf("%w: unknown action %d", errXFRMForwardDefaultInput, action)
 	}

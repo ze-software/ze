@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- VPP dataplane backend
 // RFC: standards/rfc/short/rfc4303.md -- ESP SA parameters mapped to VPP ipsec_sad_entry_add_del_v3
 // Related: vpp_policy.go -- the security POLICY half: the SPD, its interface binding, and its entries
+// Related: vpp_readback.go -- SAD and SPD readback (ListSAs, ListPolicies)
 
 //go:build ze_vpp
 
@@ -39,6 +40,16 @@ import (
 // A hand-maintained copy of a foreign wire format is the defect, so correcting the
 // four CRCs by hand would have preserved it. The generated types carry the CRC, the
 // layout, Marshal and Size, and they change with the module.
+
+// vppSPDEntryMeta records Ze's installation metadata for one SPD entry so
+// ListPolicies can join Owner, OwnerKnown, Role, and ReqID back onto VPP's
+// dumped entries without inferring them from VPP's raw SPD selector.
+type vppSPDEntryMeta struct {
+	owner      string
+	ownerKnown bool
+	role       PolicyRole
+	reqID      uint32
+}
 
 type vppBackend struct {
 	mu   sync.Mutex
@@ -114,6 +125,20 @@ type vppBackend struct {
 	// live SAD tracking to target the orphaned entry rather than missing it or
 	// deleting the new SA's live entry.
 	spdOrigin map[ipsec_types.IpsecSpdEntryV2]saIdentity
+
+	// spdMeta records Ze's owner, role, and reqID metadata for each installed
+	// entry in spdEntries so ListPolicies can report them back accurately.
+	spdMeta map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta
+
+	// readSACounters reads VPP's /net/ipsec/sa combined counter vector for
+	// (conn, generation). Nil defaults to vppcomp.IPsecSACountersForGeneration;
+	// tests inject a deterministic reader.
+	readSACounters func(owner *vppcomp.Connector, generation uint64) ([]vppcomp.CombinedCounter, error)
+
+	// connGeneration returns the current VPP API connection generation for
+	// readback fencing. Nil defaults to b.conn.ConnectionGeneration() when
+	// b.conn != nil, or (0, nil) in unit tests using a fake channel with nil conn.
+	connGeneration func() (uint64, error)
 }
 
 func newVPPBackend() (Dataplane, error) {
@@ -329,9 +354,9 @@ func (b *vppBackend) SAOptionsSupported(o SAOptions) error {
 	return nil
 }
 
-// SACountersSupported refuses: the VPP backend does not enumerate the SAD or expose
-// per-SA byte and packet counters through ListSAs, so volume lifetimes cannot be
-// enforced on VPP.
+// SACountersSupported refuses: volume-lifetime enforcement is not enabled on
+// the VPP backend yet, so esp-group life-bytes and life-packets remain refused
+// at commit.
 func (b *vppBackend) SACountersSupported() error {
 	return fmt.Errorf("%w: the vpp backend does not expose SA byte or packet counters", ErrNotSupported)
 }
@@ -594,18 +619,6 @@ func (b *vppBackend) deleteSADAndVerify(sadID uint32) error {
 	return nil
 }
 
-// ListSAs and ListPolicies REFUSE rather than report an empty dataplane.
-//
-// VPP holds the SAs and the policies this backend installed, and reading them
-// back needs the VPP binary-API dump this backend does not implement. Returning
-// an empty list would report VPP's populated dataplane as empty, which is worse
-// than saying nothing: it is a wrong answer that looks like a right one
-// (ai/rules/evidence.md). Implementing the dump is separable work, recorded in
-// the spec's Known Limitations.
-func (b *vppBackend) ListSAs(_ uint32) ([]SAInfo, error) {
-	return nil, fmt.Errorf("%w: the vpp backend cannot enumerate the SAD; use the VPP CLI to read it back", ErrNotSupported)
-}
-
 // Close REMOVES the VPP state this backend installed, then closes the channel.
 //
 // Nothing in VPP expires an SA or an SPD. Both live until an API client deletes them,
@@ -689,6 +702,11 @@ func (b *vppBackend) removeInstalled() error {
 	for entry := range b.spdOrigin {
 		if !slices.Contains(b.spdEntries, entry) {
 			delete(b.spdOrigin, entry)
+		}
+	}
+	for entry := range b.spdMeta {
+		if !slices.Contains(b.spdEntries, entry) {
+			delete(b.spdMeta, entry)
 		}
 	}
 	// An entry whose delete is refused stays in b.ikeBypass, as a refused policy
@@ -974,7 +992,7 @@ func vppCryptoAlg(algo string, isAEAD bool) (ipsec_types.IpsecCryptoAlg, error) 
 		// 4 stood here, and 4 is AES_CTR_128. The operator configured 3DES and VPP
 		// encrypted with a different cipher.
 		return ipsec_types.IPSEC_API_CRYPTO_ALG_3DES_CBC, nil
-	case "null":
+	case encAlgNull:
 		// RFC 4303 Section 1: "Integrity-only ESP MUST be offered as a service
 		// selection option". VPP's ipsec_crypto_alg_t names the null cipher NONE, and
 		// the SA keeps its integrity algorithm (vppIntegAlg).

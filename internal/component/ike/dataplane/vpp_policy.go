@@ -1,5 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- VPP dataplane backend
 // Overview: vpp.go -- the SA half of the same backend
+// Related: vpp_readback.go -- SAD and SPD readback (ListSAs, ListPolicies)
 
 //go:build ze_vpp
 
@@ -578,17 +579,32 @@ func (b *vppBackend) InstallPolicy(p SPParams) error {
 		return err
 	}
 
+	meta := vppSPDEntryMetaFor(p)
 	if entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
-		return b.installSPDEntry(swIfIndex, wantAddrs, entry)
+		return b.installSPDEntry(swIfIndex, wantAddrs, entry, meta)
 	}
-	return b.installProtectEntry(swIfIndex, wantAddrs, entry, local, identity)
+	return b.installProtectEntry(swIfIndex, wantAddrs, entry, local, identity, meta)
+}
+
+// vppSPDEntryMetaFor captures Ze's installation metadata for one SPD entry
+// using the same ownedEntry ownership rule as XFRM's policyOwners ledger.
+func vppSPDEntryMetaFor(p SPParams) vppSPDEntryMeta {
+	meta := vppSPDEntryMeta{
+		role:  p.Role,
+		reqID: p.ReqID,
+	}
+	if ownedEntry(p) {
+		meta.owner = p.Owner
+		meta.ownerKnown = true
+	}
+	return meta
 }
 
 // installSPDEntry creates and binds the SPD when needed, installs one
 // template-free (BYPASS or DISCARD) entry using add-before-delete upsert by
 // selector, records it without duplicating identical entries, and deletes any
 // superseded entries sharing the selector. b.mu is held.
-func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, entry ipsec_types.IpsecSpdEntryV2) error {
+func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, entry ipsec_types.IpsecSpdEntryV2, meta vppSPDEntryMeta) error {
 	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
 	if err != nil {
 		return err
@@ -623,6 +639,10 @@ func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, e
 	if !alreadyHeld {
 		b.spdEntries = append(b.spdEntries, entry)
 	}
+	if b.spdMeta == nil {
+		b.spdMeta = make(map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta)
+	}
+	b.spdMeta[entry] = meta
 	return b.deleteSupersededSPDEntries(entry)
 }
 
@@ -642,6 +662,7 @@ func (b *vppBackend) installProtectEntry(
 	entry ipsec_types.IpsecSpdEntryV2,
 	local netip.Addr,
 	identity saIdentity,
+	meta vppSPDEntryMeta,
 ) error {
 	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
 	if err != nil {
@@ -692,6 +713,10 @@ func (b *vppBackend) installProtectEntry(
 		b.spdOrigin = make(map[ipsec_types.IpsecSpdEntryV2]saIdentity)
 	}
 	b.spdOrigin[entry] = identity
+	if b.spdMeta == nil {
+		b.spdMeta = make(map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta)
+	}
+	b.spdMeta[entry] = meta
 	return b.deleteSupersededSPDEntries(entry)
 }
 
@@ -989,6 +1014,7 @@ func (b *vppBackend) forgetSPDEntry(entry ipsec_types.IpsecSpdEntryV2) {
 	}
 	if !slices.Contains(b.spdEntries, entry) {
 		delete(b.spdOrigin, entry)
+		delete(b.spdMeta, entry)
 	}
 }
 
@@ -1412,9 +1438,6 @@ func vppActionWord(a ipsec_types.IpsecSpdAction) string {
 		panic("BUG: SPD entry carries an action vppSPDAction never produces")
 	}
 }
-func (b *vppBackend) ListPolicies() ([]PolicyInfo, error) {
-	return nil, fmt.Errorf("%w: the vpp backend cannot enumerate the SPD; use the VPP CLI to read it back", ErrNotSupported)
-}
 
 // vppRefuseKernelIfIndex refuses any non-zero SPParams.IfIndex before VPP is
 // touched. Every producer of a non-zero SPParams.IfIndex passes a Linux kernel
@@ -1645,6 +1668,11 @@ func vppSPDSelector(p SPParams) (ipsec_types.IpsecSpdEntryV2, error) {
 			"%w: vpp: policy direction %d names neither inbound (%d) nor outbound (%d), and an ipsec_spd_entry_v2 carries one direction; installing it would program an inbound policy",
 			ErrNotSupported, p.Dir, SADirIn, SADirOut)
 	}
+	if p.Action == SPActionResolve {
+		return entry, fmt.Errorf(
+			"%w: vpp: resolve action is a foreign VPP SPD disposition and cannot be installed",
+			ErrNotSupported)
+	}
 	action := vppSPDAction(p.Action)
 	priority := vppPriority(p.Priority)
 	// No entry a caller asks for ranks with or ahead of this backend's IKE BYPASS
@@ -1773,6 +1801,8 @@ func vppSPDAction(a SPAction) ipsec_types.IpsecSpdAction {
 		// carries the disposition itself, so the entry drops matching traffic in
 		// the forwarding plane rather than being refused here.
 		return ipsec_types.IPSEC_API_SPD_ACTION_DISCARD
+	case SPActionResolve:
+		panic("BUG: resolve action is read-only and must be rejected before vppSPDAction")
 	default:
 		panic("BUG: policy has an unknown VPP action")
 	}

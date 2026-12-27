@@ -144,10 +144,12 @@ func (r PolicyRole) String() string {
 // spdNameNode names the node-wide SPD, the one at if_id 0.
 const spdNameNode = "node"
 
-// SPDName answers which SPD holds the entry: "node" for if_id 0, the XFRM
-// interface's name for an if_id Ze bound an interface to, and "if-id <n>" for an
-// if_id no bound interface has, so a foreign SPD is still told apart from the
-// node-wide one and never shown blank.
+// SPDName answers which SPD holds the entry: "socket" for a per-socket policy,
+// SPDLabel when a non-XFRM backend sets one (such as VPP's bound WAN interface
+// name or "vpp-spd-<id>"), "node" for XFRM if_id 0, the XFRM interface's name
+// for an if_id Ze bound an interface to, and "if-id <n>" for an if_id no bound
+// interface has, so a foreign SPD is still told apart from the node-wide one
+// and never shown blank.
 //
 // RFC 4301 Section 4.4.1: "However, if an implementation supports multiple SPDs, then
 // it MUST include an explicit SPD selection function that is invoked to select the
@@ -156,6 +158,9 @@ const spdNameNode = "node"
 func (p *PolicyInfo) SPDName() string {
 	if p.PerSocket {
 		return spdNameSocket
+	}
+	if p.SPDLabel != "" {
+		return p.SPDLabel
 	}
 	if p.IfID == 0 {
 		return spdNameNode

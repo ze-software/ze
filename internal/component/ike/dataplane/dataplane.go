@@ -21,6 +21,10 @@ import (
 // needs the audit package and dmesg misses what auditd took.
 const SecurityModuleDenials = `sudo journalctl -b --grep 'avc:|apparmor="DENIED"'`
 
+// encAlgNull is the canonical name of integrity-only ESP (RFC 2410 / RFC 4303 §1)
+// shared by the Linux XFRM and VPP backends.
+const encAlgNull = "null" //nolint:unused // used by Linux XFRM and ze_vpp backends
+
 var (
 	ErrNotRegistered = errors.New("dataplane: no backend registered")
 	ErrNotSupported  = errors.New("dataplane: operation not supported on this platform")
@@ -48,6 +52,11 @@ var (
 	// forwarding plane refuses to bind Ze's SPD because the named WAN interface
 	// already holds another SPD.
 	ErrPolicyInterfaceSPDConflict = errors.New("dataplane: policy interface already holds another SPD")
+
+	// ErrVPPRead is the sentinel wrapped by VPP dataplane SAD/SPD readback failures
+	// (binary API dump, stats segment counter read, generation change, or malformed
+	// reply) so callers can distinguish VPP failures from Linux XFRM netlink errnos.
+	ErrVPPRead = errors.New("dataplane: vpp read failed")
 )
 
 // SAIdentity is the destination-qualified SAD key, including the XFRM interface.
@@ -131,6 +140,11 @@ const (
 	// a discard silently downgraded to a bypass passes exactly the traffic the
 	// operator asked to stop, which is the failure this action exists to prevent.
 	SPActionDiscard SPAction = 2
+	// SPActionResolve represents VPP's IPSEC_API_SPD_ACTION_RESOLVE disposition on
+	// foreign SPD entries read back by ListPolicies. Ze never installs RESOLVE
+	// policies; readback preserves it verbatim so foreign VPP SPD entries are never
+	// substituted or silently omitted.
+	SPActionResolve SPAction = 3
 )
 
 // isTemplateFree reports whether an action installs a policy with NO IPsec template.
@@ -671,13 +685,20 @@ type SAInfo struct {
 	ReplayWindow uint32
 
 	// BytesCurrent and PacketsCurrent are what the SA has carried. They come
-	// from the kernel because the IKE engine never sees ESP payload: counting in
-	// userspace would report zero forever.
-	BytesCurrent   uint64
-	PacketsCurrent uint64
-	// BytesHard and PacketsHard are the lifetime ceilings. Zero means no limit.
-	BytesHard   uint64
-	PacketsHard uint64
+	// from the dataplane because the IKE engine never sees ESP payload: counting
+	// in userspace would report zero forever. CountersUnknown is true when the
+	// backend did not read live counters for this SA, so zero values MUST NOT be
+	// treated as measured zero.
+	BytesCurrent    uint64
+	PacketsCurrent  uint64
+	CountersUnknown bool
+	// BytesHard and PacketsHard are the lifetime ceilings. Zero means no limit
+	// when LimitsUnknown is false. LimitsUnknown is true when the dataplane holds
+	// no byte/packet ceilings (such as VPP's ipsec_sa_t), so renderers emit null
+	// rather than zero.
+	BytesHard     uint64
+	PacketsHard   uint64
+	LimitsUnknown bool
 
 	// AddedAt is when the kernel accepted the SA. UsedAt is when it last carried
 	// a packet, and is the zero time when it has carried none.
@@ -722,12 +743,18 @@ type SAInfo struct {
 // is the failure the read surface exists to show, and a merged view hides it.
 type PolicyInfo struct {
 	// Src and Dst are the SELECTOR, the inner traffic the policy matches. A nil
-	// prefix is the wildcard.
-	Src     *net.IPNet
-	Dst     *net.IPNet
-	SrcPort PortMatch
-	DstPort PortMatch
-	Dir     SADir
+	// prefix is the wildcard unless SrcRange or DstRange carries an inclusive
+	// non-CIDR address range read back from a foreign VPP SPD entry verbatim as
+	// "<start>-<stop>".
+	Src          *net.IPNet
+	Dst          *net.IPNet
+	SrcRange     string
+	DstRange     string
+	SrcPort      PortMatch
+	DstPort      PortMatch
+	SrcPortRange string
+	DstPortRange string
+	Dir          SADir
 	// UpperProto is the upper-layer protocol the selector matches. Zero is any.
 	UpperProto uint8
 	Priority   int
@@ -779,9 +806,12 @@ type PolicyInfo struct {
 	// renders as "unknown", never as a blank cell.
 	//
 	// SPDInterface names the XFRM interface whose SPD holds the entry, when Ze knows
-	// one at this if_id. SPDName (policy_role.go) renders the SPD for a reader.
+	// one at this if_id. SPDLabel overrides SPDName() for backends whose SPDs are
+	// not addressed by Linux XFRM if_id (for example VPP's bound WAN interface name
+	// or "vpp-spd-<id>"). SPDName (policy_role.go) renders the SPD for a reader.
 	Role         PolicyRole
 	SPDInterface string
+	SPDLabel     string
 
 	// Displaced names the final entry of the SPD this PROTECT policy stands in for
 	// (policy_final.go): a peer negotiated the wildcard, so its policy has the kernel

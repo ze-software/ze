@@ -805,6 +805,11 @@ func xfrmPolicyFromParams(p SPParams) (*netlink.XfrmPolicy, error) {
 	// (net/xfrm/xfrm_policy.c, xfrm_policy_check returns 0 for XFRM_POLICY_BLOCK),
 	// which is what RFC 4301 Section 7.4 calls "DISCARDing ... using the normal SPD
 	// packet classification mechanisms".
+	if p.Action == SPActionResolve {
+		return nil, fmt.Errorf(
+			"%w: xfrm: resolve action is a foreign VPP SPD disposition and cannot be installed",
+			ErrNotSupported)
+	}
 	if p.Action.isTemplateFree() {
 		// A bypass or discard entry names no SA, so it has no SA to map an ICMP error
 		// to: the request would install nothing the caller asked for.
@@ -955,6 +960,10 @@ func xfrmPolicyAction(a SPAction) (netlink.PolicyAction, error) {
 	case SPActionProtect:
 		return 0, fmt.Errorf(
 			"%w: xfrm: a protect policy carries a template, so it is not built through the template-free path",
+			ErrNotSupported)
+	case SPActionResolve:
+		return 0, fmt.Errorf(
+			"%w: xfrm: resolve action is a foreign VPP SPD disposition and cannot be installed",
 			ErrNotSupported)
 	default:
 		panic("BUG: template-free policy has an unknown action")
@@ -1295,7 +1304,7 @@ var xfrmEncNames = map[string]string{
 	// (xfrm_alg_name_match compares both). The interop scenario
 	// esp-integrity-only-null has Ze install this name through XFRM for a Child SA
 	// negotiated with strongSwan as ENCR_NULL, and carries traffic over it.
-	"null": "ecb(cipher_null)",
+	encAlgNull: "ecb(cipher_null)",
 }
 
 // xfrmAEADNames maps a combined-mode cipher word to its kernel transform. Every entry
