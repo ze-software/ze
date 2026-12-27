@@ -1,72 +1,81 @@
-// MEASURES: what a REAL VPP does with a cleartext packet that arrives on an
-// interface whose SPD holds inbound PROTECT, DISCARD and BYPASS entries, and with
-// ESP the inbound SA decrypts. This test only installs that SPD and SA through this
-// backend and asserts nothing about VPP's verdict; the deployment run
-// (internal/le/test/deployment/vppevidencecleartext.go, `./le test deployment vpp`)
-// then injects the packets with VPP's packet generator, reads VPP's own counters
-// and trace, and holds them to RFC 4301 Section 5.2. Both read the SA and the
-// selectors from internal/test/vppcleartext, so neither holds a copy.
-// PREVENTS: an RFC 4301 Section 5.2 claim about VPP inbound processing that rests on
-// a reading of VPP's source alone.
+// MEASURES: what a REAL VPP does with cleartext, ESP, AH, IKE UDP 500/4500,
+// and transit ESP packets arriving on an interface whose SPD holds inbound
+// PROTECT, DISCARD, and BYPASS entries plus the backend's IKE UDP 500/4500
+// BYPASS entries, and with ESP the inbound SA decrypts. This test resolves the
+// named WAN interface via the real "vpp" iface backend (iface.ResolveVPPIndex),
+// binds Ze's SPD through SetPolicyInterface, installs all policies with
+// IfIndex: 0 (IKE-shaped), verifies the binding through IpsecSpdInterfaceDump,
+// and leaves the state installed for
+// internal/le/test/deployment/vppevidencecleartext.go (`./le test deployment vpp`).
+// PREVENTS: RFC 4301 Section 5.2 and RFC 3948 / RFC 7296 Section 2.23 claims
+// about VPP inbound processing that rest on a reading of VPP's source alone.
 
 //go:build ze_vpp && integration
 
 package dataplane
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"os"
-	"strconv"
 	"testing"
-	"time"
 
-	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/test/vppcleartext"
 )
 
-// TestVPPRealCleartextProbe installs, on the interface ZE_VPP_IPSEC_SW_IF_INDEX
-// names, one inbound tunnel-mode SA and three inbound SPD entries: PROTECT for
-// 100.64.46.0/24, DISCARD for 100.64.47.0/24 and BYPASS for 100.64.48.0/24, each
-// toward 100.64.45.0/24 (internal/test/vppcleartext). The selectors are written the
-// way the IKE engine writes an inbound policy (childPolicy, ike/engine/child.go): Src
-// is the packet's source, the remote side. DISCARD and BYPASS take testOperatorOrder,
-// as an operator entry ranked ahead of the Child SA's would; their remote ranges are
-// disjoint, so the rank decides nothing between them.
+// Transit ESP selectors used by AC-10 to prove equal-priority DISCARD beats
+// BYPASS (and transit ESP not addressed to vppcleartext.Host matches operator
+// BYPASS/DISCARD in priority order). The two source ranges overlap on
+// 100.64.49.128/25 without sharing an identical selector, so VPP's upsert does
+// not coalesce them.
+const (
+	realVPPTransitDst        = "100.64.50.0/24"
+	realVPPTransitBypassSrc  = "100.64.49.0/24"
+	realVPPTransitDiscardSrc = "100.64.49.128/25"
+)
+
+// TestVPPRealCleartextProbe resolves the named VPP interface ZE_VPP_IPSEC_INTERFACE
+// through the live "vpp" iface backend, binds Ze's SPD through
+// SetPolicyInterface, and installs (with IfIndex: 0) one inbound tunnel-mode SA,
+// the three AC-8/AC-9 inbound entries (PROTECT 100.64.46.0/24, DISCARD
+// 100.64.47.0/24, BYPASS 100.64.48.0/24 toward 100.64.45.0/24), and the two
+// AC-10 overlapping transit entries (BYPASS 100.64.49.0/24 and equal-priority
+// DISCARD 100.64.49.128/25 toward 100.64.50.0/24).
 //
-// The PROTECT entry also brings the backend's four IKE BYPASS entries for its local
-// tunnel end, 100.64.45.1, UDP 500 and 4500 (ensureIKEBypass). VPP's inbound ESP
-// lookup tries BYPASS before DISCARD and compares addresses alone, so the deployment
-// run aims the ESP frame the DISCARD entry is owed at another host of
-// 100.64.45.0/24.
+// SetPolicyInterface and the PROTECT entry install Ze's four IKE UDP 500/4500
+// BYPASS entries for vppcleartext.Host (100.64.45.1). Under patch 0109,
+// inbound BYPASS/DISCARD honor protocol and L4 ports, so SA-less ESP and AH
+// addressed to 100.64.45.1 never match those IKE BYPASS entries while UDP 500
+// and RFC 3948 UDP 4500 IKE/keepalive packets do.
 //
-// It leaves everything installed and prints the SPD id, because the measurement runs
-// against VPP after this process exits. It builds the backend directly, as
-// TestVPPRealDataplaneInstalls does and for the same reason.
+// It leaves everything installed and prints the SPD id and resolved
+// sw_if_index because the measurement runs against VPP after this process exits.
 func TestVPPRealCleartextProbe(t *testing.T) {
 	socket := os.Getenv(realVPPSocketEnv)
 	if socket == "" {
 		t.Skipf("%s is unset: this probe programs a running VPP (`./le test deployment vpp`)", realVPPSocketEnv)
 	}
-	swIfIndex, err := strconv.Atoi(os.Getenv(realVPPIfIndexEnv))
-	if err != nil {
-		t.Fatalf("%s must be the VPP interface index to bind the SPD to: %v", realVPPIfIndexEnv, err)
+	ifaceName := os.Getenv(realVPPIfaceEnv)
+	if ifaceName == "" {
+		t.Fatalf("%s must name the VPP interface to bind the SPD to", realVPPIfaceEnv)
 	}
 
-	conn := vppcomp.NewConnector(socket)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := conn.Connect(ctx, 10, time.Second); err != nil {
-		t.Fatalf("connect to VPP at %s: %v", socket, err)
-	}
-	defer conn.Close()
-	ch, err := conn.NewChannel()
+	conn := setupRealVPPContext(t, socket)
+	reader, err := conn.NewChannel()
 	if err != nil {
-		t.Fatalf("VPP api channel: %v", err)
+		t.Fatalf("VPP readback api channel: %v", err)
 	}
+	defer reader.Close()
+
 	// Close is deliberately not called: it would delete the SPD the measurement reads.
-	b := &vppBackend{conn: conn, ch: ch}
+	b := newRealVPPBackend(t)
+	if err := b.SetPolicyInterface(ifaceName); err != nil {
+		t.Fatalf("SetPolicyInterface(%q) against real VPP: %v", ifaceName, err)
+	}
+	if b.policySwIfIndex == 0 {
+		t.Fatalf("SetPolicyInterface(%q) left policySwIfIndex == 0", ifaceName)
+	}
+	realVPPAssertSPDBoundOnly(t, reader, b.spdID, b.policySwIfIndex)
 
 	encKey := vppcleartext.Key()
 	tunnelRemote, tunnelLocal := net.ParseIP(vppcleartext.TunnelRemote), net.ParseIP(vppcleartext.Host)
@@ -93,7 +102,7 @@ func TestVPPRealCleartextProbe(t *testing.T) {
 		Dir:       SADirIn,
 		Proto:     ProtoESP,
 		Mode:      ModeTunnel,
-		IfIndex:   swIfIndex,
+		IfIndex:   0,
 		Action:    SPActionProtect,
 		Priority:  PriorityChildSA,
 		TunnelSrc: tunnelRemote,
@@ -107,7 +116,7 @@ func TestVPPRealCleartextProbe(t *testing.T) {
 		Src:      realVPPCleartextNet(t, vppcleartext.Discard),
 		Dst:      local,
 		Dir:      SADirIn,
-		IfIndex:  swIfIndex,
+		IfIndex:  0,
 		Action:   SPActionDiscard,
 		Priority: testOperatorOrder,
 	}
@@ -118,14 +127,41 @@ func TestVPPRealCleartextProbe(t *testing.T) {
 		Src:      realVPPCleartextNet(t, vppcleartext.Bypass),
 		Dst:      local,
 		Dir:      SADirIn,
-		IfIndex:  swIfIndex,
+		IfIndex:  0,
 		Action:   SPActionBypass,
 		Priority: testOperatorOrder,
 	}
 	if err := b.InstallPolicy(bypass); err != nil {
 		t.Fatalf("InstallPolicy inbound bypass against a real VPP: %v", err)
 	}
+
+	// AC-10 transit ESP priority tie: BYPASS covers 100.64.49.0/24 -> 100.64.50.0/24
+	// and equal-priority DISCARD covers 100.64.49.128/25 -> 100.64.50.0/24.
+	transitDst := realVPPCleartextNet(t, realVPPTransitDst)
+	if err := b.InstallPolicy(SPParams{
+		Src:      realVPPCleartextNet(t, realVPPTransitBypassSrc),
+		Dst:      transitDst,
+		Dir:      SADirIn,
+		IfIndex:  0,
+		Action:   SPActionBypass,
+		Priority: testOperatorOrder,
+	}); err != nil {
+		t.Fatalf("InstallPolicy inbound transit bypass against a real VPP: %v", err)
+	}
+	if err := b.InstallPolicy(SPParams{
+		Src:      realVPPCleartextNet(t, realVPPTransitDiscardSrc),
+		Dst:      transitDst,
+		Dir:      SADirIn,
+		IfIndex:  0,
+		Action:   SPActionDiscard,
+		Priority: testOperatorOrder,
+	}); err != nil {
+		t.Fatalf("InstallPolicy inbound transit discard against a real VPP: %v", err)
+	}
+
+	realVPPAssertSPDBoundOnly(t, reader, b.spdID, b.policySwIfIndex)
 	fmt.Printf("%s spd-id=%d\n", vppcleartext.ReportPrefix, b.spdID)
+	fmt.Printf("%s sw-if-index=%d\n", vppcleartext.ReportPrefix, b.policySwIfIndex)
 }
 
 func realVPPCleartextNet(t *testing.T, cidr string) *net.IPNet {

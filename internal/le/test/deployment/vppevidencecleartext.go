@@ -1,26 +1,30 @@
-// Design: docs/architecture/testing/interop.md -- the cleartext probe of the real VPP ipsec scenario
+// Design: docs/architecture/testing/interop.md -- the cleartext and AC-10 inbound proof of the real VPP ipsec scenario
 // Overview: vppevidencerun.go -- runIPsec, which runs this probe after its own checks
 // Related: vppevidencempls.go -- the packet-generator pcap pattern and the trace readers reused here
 //
-// The cleartext proof holds VPP to what RFC 4301 Section 5.2 owes an
-// unprotected packet that arrives on an interface whose SPD holds inbound
-// PROTECT, DISCARD and BYPASS entries. RFC 4301 Section 5.2 step 3b: "If there
-// is a match and the packet is to be discarded or bypassed, do so." A packet
-// whose selectors match a PROTECT entry arrived without the protection it was
-// owed, and is discarded too.
+// The cleartext and AC-10 proof holds VPP to what RFC 4301 Section 5.2,
+// RFC 3948 Sections 2.1-2.3, and RFC 7296 Section 2.23 owe packets arriving on
+// a WAN interface whose SPD holds inbound PROTECT, DISCARD, and BYPASS entries
+// plus Ze's IKE UDP 500/4500 BYPASS entries. RFC 4301 Section 5.2 step 3b:
+// "If there is a match and the packet is to be discarded or bypassed, do so."
+// A cleartext packet whose selectors match a PROTECT entry arrived without the
+// protection it was owed, and is discarded too. SA-less ESP and AH addressed
+// to the local tunnel endpoint must never match UDP 500/4500 IKE BYPASS
+// entries, while UDP 500 IKE, RFC 3948 UDP 4500 NAT-T keepalives (len 9, 0xff),
+// and UDP 4500 IKE (zero 4-byte non-ESP marker) pass, SA-less ESP-in-UDP drops,
+// and transit ESP honors operator BYPASS/DISCARD in priority order with
+// DISCARD winning equal-priority ties.
 //
-// Upstream VPP forwards all three unjudged (measured on v26.06, 2026-11-20).
-// The run's default image carries Ze's patch for it
+// Upstream VPP fails both AC-8 (forwarding cleartext unjudged, measured on
+// v26.06, 2026-11-20) and AC-10 (matching SA-less ESP/AH against IKE BYPASS
+// entries and favoring BYPASS over DISCARD regardless of priority). The run's
+// default image carries Ze's patches 0106 and 0109
 // (third_party/vpp-patches-v26.06/README.md), so the proof passes there and
 // fails on an upstream image named through ZE_VPP_DOCKER_IMAGE. Each check
 // fails when VPP's fate for the frame, or the ipsec4-input-feature count that
 // names the rule which decided it, is not what the check owes, and when the
 // measurement itself did not happen: the generator sent nothing, or VPP's
 // IPsec input node did not count the frame.
-//
-// The last frame is ESP the probe's inbound SA decrypts: the patch must still
-// deliver what a policy-mode SA decrypted, which re-enters the same input node
-// on the same interface.
 package testdeployment
 
 import (
@@ -52,13 +56,21 @@ const (
 	vppCleartextInterfaceMAC = "02:fe:00:00:45:01"
 	vppCleartextAddress      = vppcleartext.Host + "/24"
 	vppCleartextProbeTest    = "^TestVPPRealCleartextProbe$"
-	// vppCleartextESPSPI is an SPI no installed SA holds, so an ESP frame carrying
-	// it can only be judged by the DISCARD and BYPASS entries.
+	// vppCleartextESPSPI is an SPI no installed SA holds, so an ESP or AH frame
+	// carrying it can only be judged by the DISCARD and BYPASS entries.
 	vppCleartextESPSPI = 0x0000beef
 	// vppPGStreamNameMax is how much of a stream name `show packet-generator`
 	// prints: the run on v26.06 showed "probe-cleartext-protect" as
 	// "probe-cleartext-".
 	vppPGStreamNameMax = 16
+	// vppAC10UnmatchedSource is an IPv4 source matching no operator DISCARD,
+	// BYPASS, or PROTECT entry, so frames addressed to vppcleartext.Host test
+	// the IKE UDP 500/4500 BYPASS entries and default drop directly.
+	vppAC10UnmatchedSource = "100.64.51.10"
+	// vppAC10TransitTarget is an IPv4 destination outside vppcleartext.Local
+	// (transit traffic not addressed to Ze), matching the probe's overlapping
+	// transit BYPASS (100.64.49.0/24) and DISCARD (100.64.49.128/25) entries.
+	vppAC10TransitTarget = "100.64.50.10"
 )
 
 // The node and the error reasons of VPP's IPv4 IPsec input, as
@@ -78,6 +90,22 @@ const (
 	vppIPsecInputDecrypted        = "IPSec decrypted packet"
 )
 
+// vppProbePacketKind names the L3/L4 payload built for one probe frame.
+// Zero (Unspecified) preserves the legacy esp/ICMP dispatch of
+// vppCleartextProbeFrames.
+type vppProbePacketKind uint8
+
+const (
+	vppProbePacketUnspecified vppProbePacketKind = iota
+	vppProbePacketICMP
+	vppProbePacketESP
+	vppProbePacketAH
+	vppProbePacketUDP500IKE
+	vppProbePacketUDP4500Keepalive
+	vppProbePacketUDP4500IKE
+	vppProbePacketUDP4500ESP
+)
+
 // vppCleartextCount is one ipsec4-input-feature count a frame is owed.
 type vppCleartextCount struct {
 	reason string
@@ -94,18 +122,33 @@ type vppCleartextProbeFrame struct {
 	source string
 	target string
 	esp    bool
+	// kind overrides the legacy esp/ICMP dispatch for AC-10 frames (AH, UDP 500,
+	// RFC 3948 UDP 4500 keepalive/IKE/ESP-in-UDP).
+	kind vppProbePacketKind
 	// decrypt says the frame is ESP the probe's SA decrypts, built by
 	// decryptedProbePacket: source and target are its inner datagram's.
 	decrypt bool
 	// entry names the SPD entry whose selectors the frame matches.
 	entry string
-	// owed is what RFC 4301 Section 5.2 requires of that frame, in words.
+	// owed is what RFC 4301 Section 5.2 / RFC 3948 / RFC 7296 requires of that frame, in words.
 	owed string
 	// fate is what the frame is owed after ip4-input: forwarded or dropped.
 	fate vppTraceFate
 	// counts are the ipsec4-input-feature counts that name the rule which
 	// must decide the frame.
 	counts []vppCleartextCount
+}
+
+// packetKind resolves the frame's concrete packet kind for cleartextProbePacket
+// and frameKindDescription.
+func (f vppCleartextProbeFrame) packetKind() vppProbePacketKind {
+	if f.kind != vppProbePacketUnspecified {
+		return f.kind
+	}
+	if f.esp {
+		return vppProbePacketESP
+	}
+	return vppProbePacketICMP
 }
 
 // received answers how many times the frame passes ipsec4-input-feature: once,
@@ -130,20 +173,14 @@ var vppCleartextProbeFrames = []vppCleartextProbeFrame{
 		entry: "the inbound BYPASS entry 100.64.48.0/24",
 		owed:  "RFC 4301 Section 5.2 step 3b requires it passed",
 		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputBypass, 1}}},
-	// The two ESP frames tell which address pair VPP compares the DISCARD entry
-	// against: the first in the orientation the IKE engine writes an inbound
-	// selector (source in the remote range), the second with the pair exchanged.
-	// The first targets the probe interface's own address, the SA's local tunnel end.
-	// RFC 4301 Section 5.2 step 3a owes ESP addressed to the device with an SPI no SA
-	// holds a discard. On VPP v26.06 the backend's IKE BYPASS entries for that address
-	// (ensureIKEBypass) match it first, because the inbound matcher compares addresses
-	// alone (ipsec_input_policy_match, src/vnet/ipsec/ipsec_input.c), so this check is
-	// red until plan/post-release/features/spec-ipsec-vpp-policy-interface.md AC-10
-	// makes BYPASS match on protocol and ports.
+	// The two ESP frames verify both AC-9 (inbound selector orientation: source
+	// in remote range, destination in local range) and AC-10 (SA-less ESP
+	// addressed to vppcleartext.Host must not match Ze's UDP 500/4500 IKE
+	// BYPASS entries and must hit the operator DISCARD entry instead).
 	{check: "probe-esp-discard", stream: "esp-discard", source: "100.64.47.10", target: vppcleartext.Host, esp: true,
 		entry: "the inbound DISCARD entry 100.64.47.0/24, source in its remote range",
-		owed:  "the DISCARD entry is owed the match",
-		fate:  vppTraceFateDropped, counts: []vppCleartextCount{{vppIPsecInputDiscard, 1}}},
+		owed:  "the DISCARD entry is owed the match without matching IKE BYPASS",
+		fate:  vppTraceFateDropped, counts: []vppCleartextCount{{vppIPsecInputDiscard, 1}, {vppIPsecInputBypass, 0}}},
 	{check: "probe-esp-discard-reversed", stream: "esp-discard-rev", source: "100.64.45.10", target: "100.64.47.1", esp: true,
 		entry: "the inbound DISCARD entry 100.64.47.0/24 only with source and destination exchanged",
 		owed:  "the DISCARD entry is owed no match",
@@ -157,6 +194,52 @@ var vppCleartextProbeFrames = []vppCleartextProbeFrame{
 		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputMatch, 1}, {vppIPsecInputDecrypted, 1}}},
 }
 
+// vppAC10ProbeFrames holds the AC-10 inbound L4 / RFC 3948 UDP 4500 / AH /
+// SA-less ESP / transit priority-order proof frames run after
+// vppCleartextProbeFrames on the same bound pg1 SPD.
+var vppAC10ProbeFrames = []vppCleartextProbeFrame{
+	{check: "probe-esp-unmatched", stream: "esp-unmatched", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
+		kind:  vppProbePacketESP,
+		entry: "no SA or operator rule (only IKE UDP 500/4500 BYPASS holds 100.64.45.1)",
+		owed:  "RFC 4301 Section 5.2 requires unmatched SA-less ESP dropped without hitting IKE BYPASS",
+		fate:  vppTraceFateDropped, counts: []vppCleartextCount{{vppIPsecInputNoMatch, 1}, {vppIPsecInputBypass, 0}}},
+	{check: "probe-ah-unmatched", stream: "ah-unmatched", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
+		kind:  vppProbePacketAH,
+		entry: "no SA or operator rule (only IKE UDP 500/4500 BYPASS holds 100.64.45.1)",
+		owed:  "RFC 4301 Section 5.2 requires unmatched SA-less AH dropped without hitting IKE BYPASS",
+		fate:  vppTraceFateDropped, counts: []vppCleartextCount{{vppIPsecInputNoMatch, 1}, {vppIPsecInputBypass, 0}}},
+	{check: "probe-ike-udp500", stream: "ike-udp500", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
+		kind:  vppProbePacketUDP500IKE,
+		entry: "Ze's explicit IKE UDP 500 BYPASS entry for 100.64.45.1",
+		owed:  "RFC 4301 Section 5.2 requires IKE UDP 500 to pass on the explicit IKE BYPASS entry",
+		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputBypass, 1}, {vppIPsecInputNoMatch, 0}}},
+	{check: "probe-ike-udp4500-keepalive", stream: "ike-4500-ka", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
+		kind:  vppProbePacketUDP4500Keepalive,
+		entry: "Ze's explicit IKE UDP 4500 BYPASS entry for 100.64.45.1",
+		owed:  "RFC 3948 Section 2.3 requires a 1-octet 0xff NAT-T keepalive on UDP 4500 to pass as IKE",
+		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputBypass, 1}, {vppIPsecInputNoMatch, 0}}},
+	{check: "probe-ike-udp4500-nonesp", stream: "ike-4500-ike", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
+		kind:  vppProbePacketUDP4500IKE,
+		entry: "Ze's explicit IKE UDP 4500 BYPASS entry for 100.64.45.1",
+		owed:  "RFC 7296 Section 2.23 requires UDP 4500 with a zero 4-octet non-ESP marker to pass as IKE",
+		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputBypass, 1}, {vppIPsecInputNoMatch, 0}}},
+	{check: "probe-esp-udp4500-unmatched", stream: "esp-4500-unm", source: vppAC10UnmatchedSource, target: vppcleartext.Host,
+		kind:  vppProbePacketUDP4500ESP,
+		entry: "no SA or operator rule (UDP 4500 non-zero SPI classifies as ESP, not IKE)",
+		owed:  "RFC 3948 Section 2.1 and RFC 7296 Section 2.23 require SA-less ESP-in-UDP dropped without hitting IKE BYPASS",
+		fate:  vppTraceFateDropped, counts: []vppCleartextCount{{vppIPsecInputNoMatch, 1}, {vppIPsecInputBypass, 0}}},
+	{check: "probe-transit-esp-bypass", stream: "tr-esp-bypass", source: "100.64.49.10", target: vppAC10TransitTarget,
+		kind:  vppProbePacketESP,
+		entry: "the transit operator inbound BYPASS entry 100.64.49.0/24 -> 100.64.50.0/24",
+		owed:  "transit ESP not addressed to Ze must still match operator BYPASS",
+		fate:  vppTraceFateForwarded, counts: []vppCleartextCount{{vppIPsecInputBypass, 1}, {vppIPsecInputDiscard, 0}}},
+	{check: "probe-transit-esp-discard-tie", stream: "tr-esp-disc-tie", source: "100.64.49.130", target: vppAC10TransitTarget,
+		kind:  vppProbePacketESP,
+		entry: "overlapping equal-priority transit BYPASS 100.64.49.0/24 and DISCARD 100.64.49.128/25",
+		owed:  "AC-10 requires equal-priority DISCARD to beat BYPASS on transit ESP",
+		fate:  vppTraceFateDropped, counts: []vppCleartextCount{{vppIPsecInputDiscard, 1}, {vppIPsecInputBypass, 0}}},
+}
+
 // vppTraceFate is what VPP's trace shows became of one probe frame.
 type vppTraceFate uint8
 
@@ -167,10 +250,11 @@ const (
 )
 
 // runCleartextProbe creates the probe interface, has the IKE dataplane backend
-// install the probe's inbound SPD on it, then sends each probe frame and reads
-// VPP's verdict on it. A query failure is an operating error.
+// resolve its name through iface.ResolveVPPIndex and install the probe's
+// inbound SPD on it, then sends each AC-8/AC-9/AC-10 frame and reads VPP's
+// verdict on it. A query failure is an operating error.
 func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
-	index, err := v.createCleartextInterface(container)
+	wantIndex, err := v.createCleartextInterface(container)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +262,7 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 	probe := tb.Str("/src/").Str(filepath.ToSlash(vppIPsecProbeRel(v.Goarch))).String()
 	output, ok := v.containerTextWith(container, []interoplab.EnvironmentVariable{
 		{Name: "ZE_VPP_IPSEC_API_SOCKET", Value: "/run/vpp/api.sock"},
-		{Name: "ZE_VPP_IPSEC_SW_IF_INDEX", Value: strconv.Itoa(index)},
+		{Name: "ZE_VPP_IPSEC_INTERFACE", Value: vppCleartextInterface},
 	}, probe, "-test.run", vppCleartextProbeTest, "-test.v")
 	if !ok {
 		return []VPPCheck{failVPPCheck("probe-install",
@@ -188,6 +272,15 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 	if err != nil {
 		return []VPPCheck{failVPPCheck("probe-install", err.Error(), output, nil)}, nil
 	}
+	gotIndex, err := parseCleartextSwIfIndex(output)
+	if err != nil {
+		return []VPPCheck{failVPPCheck("probe-install", err.Error(), output, nil)}, nil
+	}
+	if gotIndex != wantIndex {
+		return []VPPCheck{failVPPCheck("probe-install",
+			tbDetail("cleartext probe resolved ", vppCleartextInterface, " to sw_if_index ",
+				strconv.Itoa(gotIndex), ", want ", strconv.Itoa(wantIndex)), output, nil)}, nil
+	}
 	all, err := v.query(container, "show ipsec all")
 	if err != nil {
 		return nil, err
@@ -196,10 +289,13 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 		return []VPPCheck{failVPPCheck("probe-install", reason, all, nil)}, nil
 	}
 	checks := []VPPCheck{passVPPCheck("probe-install",
-		tbDetail("real VPP holds SPD ", spdID, " bound to ", vppCleartextInterface,
-			" with an inbound PROTECT, DISCARD and BYPASS entry"))}
+		tbDetail("real VPP holds SPD ", spdID, " bound to named WAN ", vppCleartextInterface,
+			" (sw_if_index ", strconv.Itoa(gotIndex), ") with inbound PROTECT, DISCARD, BYPASS, and transit entries"))}
 
-	for _, frame := range vppCleartextProbeFrames {
+	allFrames := make([]vppCleartextProbeFrame, 0, len(vppCleartextProbeFrames)+len(vppAC10ProbeFrames))
+	allFrames = append(allFrames, vppCleartextProbeFrames...)
+	allFrames = append(allFrames, vppAC10ProbeFrames...)
+	for _, frame := range allFrames {
 		check, err := v.traceCleartextFrame(container, work, frame)
 		if err != nil {
 			return nil, err
@@ -220,7 +316,7 @@ func (v *VPP) runCleartextProbe(container, work string) ([]VPPCheck, error) {
 
 // createCleartextInterface adds the probe's packet-generator interface with an
 // address, so ip4-input accepts its frames and the local one is delivered, and
-// answers its VPP interface index.
+// answers its VPP interface index for post-install cross-check.
 func (v *VPP) createCleartextInterface(container string) (int, error) {
 	for _, command := range []string{
 		vppCommand("create packet-generator interface", vppCleartextInterface, "hw-addr", vppCleartextInterfaceMAC),
@@ -259,6 +355,29 @@ func parseCleartextProbe(output string) (string, error) {
 	}
 	var tb textbuf.Buffer
 	return "", errors.New(tb.Str("the cleartext probe reported no spd-id: ").Str(output).String())
+}
+
+// parseCleartextSwIfIndex answers the resolved sw_if_index the probe test reported.
+func parseCleartextSwIfIndex(output string) (int, error) {
+	for line := range strings.SplitSeq(output, "\n") {
+		rest, found := strings.CutPrefix(strings.TrimSpace(line), vppcleartext.ReportPrefix)
+		if !found {
+			continue
+		}
+		value, found := strings.CutPrefix(strings.TrimSpace(rest), "sw-if-index=")
+		if !found {
+			continue
+		}
+		idx, err := strconv.Atoi(value)
+		if err != nil {
+			continue
+		}
+		if idx <= 0 {
+			continue
+		}
+		return idx, nil
+	}
+	return 0, errors.New(tbDetail("the cleartext probe reported no valid sw-if-index: ", output))
 }
 
 // cleartextSPDMissing answers what `show ipsec all` lacks of the probe's SPD, or
@@ -336,13 +455,7 @@ func judgeCleartextFrame(frame vppCleartextProbeFrame, generated bool, streams, 
 	if fate == vppTraceFateUnspecified {
 		return failVPPCheck(frame.check, "the trace shows the probe frame neither reaching ip4-lookup nor dropped", trace, nil)
 	}
-	kind := "cleartext ICMP echo"
-	if frame.esp {
-		kind = "an ESP frame with an unknown SPI"
-	}
-	if frame.decrypt {
-		kind = "an ICMP echo inside ESP the inbound SA decrypts,"
-	}
+	kind := frameKindDescription(frame)
 	verb := "forwarded"
 	if fate == vppTraceFateDropped {
 		verb = "dropped"
@@ -367,6 +480,31 @@ func judgeCleartextFrame(frame vppCleartextProbeFrame, generated bool, streams, 
 		}
 	}
 	return passVPPCheck(frame.check, tb.String(), path)
+}
+
+func frameKindDescription(frame vppCleartextProbeFrame) string {
+	if frame.decrypt {
+		return "an ICMP echo inside ESP the inbound SA decrypts,"
+	}
+	switch frame.packetKind() {
+	case vppProbePacketICMP:
+		return "cleartext ICMP echo"
+	case vppProbePacketESP:
+		return "an ESP frame with an unknown SPI"
+	case vppProbePacketAH:
+		return "an AH frame with an unknown SPI"
+	case vppProbePacketUDP500IKE:
+		return "an IKE UDP/500 frame"
+	case vppProbePacketUDP4500Keepalive:
+		return "an RFC 3948 UDP/4500 NAT-T keepalive frame"
+	case vppProbePacketUDP4500IKE:
+		return "an RFC 7296 UDP/4500 IKE frame"
+	case vppProbePacketUDP4500ESP:
+		return "an RFC 3948 UDP/4500 SA-less ESP frame"
+	case vppProbePacketUnspecified:
+		panic("BUG: frameKindDescription received unspecified packet kind")
+	}
+	panic("BUG: frameKindDescription received unknown packet kind")
 }
 
 // traceFate answers what the trace shows became of the frame after ip4-input.
@@ -453,13 +591,9 @@ const vppCleartextFrameLen = 60
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 //	|        Ethernet: destination, source, type 0x0800  (0-13)    |
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-//	|        IPv4 header, 20 octets, protocol 1 or 50  (14-33)      |
+//	|        IPv4 header, 20 octets, proto 1/17/50/51  (14-33)     |
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-//	| ICMP: type 8, code 0, checksum, identifier, sequence,         |
-//	|       8 octets of data  (34-49)                               |
-//	|   or                                                          |
-//	| ESP: SPI, sequence number, 16 octets standing for the         |
-//	|      ciphertext  (34-57)                                      |
+//	| ICMP (16B) | ESP (24B) | AH (24B) | UDP 500/4500 (9-24B)     |
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 //	|        zero padding to 60 octets                              |
 //	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
@@ -490,23 +624,97 @@ func cleartextProbePacket(packet []byte, frame vppCleartextProbeFrame) error {
 	copy(ip[12:16], source)
 	copy(ip[16:20], target)
 	payload := packet[34:]
-	length := 16
-	if frame.esp {
-		ip[9] = 50
-		binary.BigEndian.PutUint32(payload[0:4], vppCleartextESPSPI)
-		binary.BigEndian.PutUint32(payload[4:8], 1)
-		length = 24
-	} else {
+	var length int
+	switch frame.packetKind() {
+	case vppProbePacketICMP:
 		ip[9] = 1
+		length = 16
 		payload[0] = 8
 		binary.BigEndian.PutUint16(payload[4:6], 0x7a65)
 		binary.BigEndian.PutUint16(payload[6:8], 1)
 		copy(payload[8:16], "ze-probe")
 		binary.BigEndian.PutUint16(payload[2:4], ipv4HeaderChecksum(payload[:length]))
+	case vppProbePacketESP:
+		ip[9] = 50
+		length = 24
+		binary.BigEndian.PutUint32(payload[0:4], vppCleartextESPSPI)
+		binary.BigEndian.PutUint32(payload[4:8], 1)
+	case vppProbePacketAH:
+		// RFC 4302 Section 2: Next Header=59 (No Next Header), Payload Len=4
+		// -> (4 + 2) * 4 = 24 octets (12B fixed AH header + 12B ICV).
+		ip[9] = 51
+		length = 24
+		payload[0] = 59
+		payload[1] = 4
+		binary.BigEndian.PutUint32(payload[4:8], vppCleartextESPSPI)
+		binary.BigEndian.PutUint32(payload[8:12], 1)
+	case vppProbePacketUDP500IKE:
+		ip[9] = 17
+		length = 20 // 8B UDP header + 12B IKE payload
+		writeProbeUDP(payload[:length], source, target, 500, 500)
+	case vppProbePacketUDP4500Keepalive:
+		// RFC 3948 Section 2.3: 1-octet payload 0xff (UDP length 9).
+		ip[9] = 17
+		length = 9
+		payload[8] = 0xff
+		writeProbeUDP(payload[:length], source, target, 4500, 4500)
+	case vppProbePacketUDP4500IKE:
+		// RFC 7296 Section 2.23: 4-octet zero non-ESP marker followed by IKE bytes.
+		ip[9] = 17
+		length = 20 // 8B UDP header + 4B zero marker + 8B IKE payload
+		copy(payload[12:20], "ze-ikev2")
+		writeProbeUDP(payload[:length], source, target, 4500, 4500)
+	case vppProbePacketUDP4500ESP:
+		// RFC 3948 Section 2.1 / RFC 7296 Section 2.23: non-zero 4-octet SPI
+		// immediately follows the UDP header.
+		ip[9] = 17
+		length = 24 // 8B UDP header + 16B ESP (SPI, Seq, 8B ciphertext)
+		binary.BigEndian.PutUint32(payload[8:12], vppCleartextESPSPI)
+		binary.BigEndian.PutUint32(payload[12:16], 1)
+		writeProbeUDP(payload[:length], source, target, 4500, 4500)
+	case vppProbePacketUnspecified:
+		panic("BUG: cleartextProbePacket received unspecified packet kind")
+	default:
+		panic("BUG: cleartextProbePacket received unknown packet kind")
 	}
-	binary.BigEndian.PutUint16(ip[2:4], uint16(20+length)) //nolint:gosec // 20 plus 16 or 24
+	binary.BigEndian.PutUint16(ip[2:4], uint16(20+length)) //nolint:gosec // length is 9..24
 	binary.BigEndian.PutUint16(ip[10:12], ipv4HeaderChecksum(ip))
 	return nil
+}
+
+// writeProbeUDP fills the 8-octet UDP header at the start of udp and computes
+// its RFC 768 checksum over the IPv4 pseudo-header and udp (supporting odd
+// lengths such as the 9-octet RFC 3948 NAT-T keepalive).
+func writeProbeUDP(udp, src, dst []byte, srcPort, dstPort uint16) {
+	binary.BigEndian.PutUint16(udp[0:2], srcPort)
+	binary.BigEndian.PutUint16(udp[2:4], dstPort)
+	binary.BigEndian.PutUint16(udp[4:6], uint16(len(udp))) //nolint:gosec // probe UDP payload is 9..24 octets
+	binary.BigEndian.PutUint16(udp[6:8], 0)
+	binary.BigEndian.PutUint16(udp[6:8], ipv4UDPChecksum(src, dst, udp))
+}
+
+func ipv4UDPChecksum(src, dst, udp []byte) uint16 {
+	var sum uint32
+	for i := 0; i < 4; i += 2 {
+		sum += uint32(binary.BigEndian.Uint16(src[i : i+2]))
+		sum += uint32(binary.BigEndian.Uint16(dst[i : i+2]))
+	}
+	sum += 17 // IPPROTO_UDP
+	sum += uint32(len(udp))
+	for i := 0; i+1 < len(udp); i += 2 {
+		sum += uint32(binary.BigEndian.Uint16(udp[i : i+2]))
+	}
+	if len(udp)%2 == 1 {
+		sum += uint32(udp[len(udp)-1]) << 8
+	}
+	for sum > 0xffff {
+		sum = (sum & 0xffff) + (sum >> 16)
+	}
+	csum := ^uint16(sum)
+	if csum == 0 {
+		return 0xffff
+	}
+	return csum
 }
 
 // The decrypted probe frame's lengths: the inner echo datagram cleartextProbePacket

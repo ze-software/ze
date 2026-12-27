@@ -1,12 +1,22 @@
-// VALIDATES: this backend against a REAL VPP. It connects to a running VPP's binary
-// API socket, installs one AEAD SA and two policies, and reports the ids VPP gave
-// them. internal/le/test/deployment/vppevidence.go runs it inside a privileged container and
-// then asserts through vppctl that VPP holds what was asked for (make
-// ze-deployment-vpp-test). It is the spec's AC-7.
-// PREVENTS: a green unit suite standing in for a working backend. Every unit test
-// here agrees with the generated binapi by construction, and the divergence that
-// made this backend inoperable was between the message and what VPP accepts. Only a
-// running VPP can see across that boundary (ai/rules/testing.md).
+// VALIDATES: the VPP IPsec backend against a REAL VPP. It starts an external
+// VPPManager, loads the real "vpp" iface backend, resolves the named WAN
+// interface through iface.ResolveVPPIndex (SetPolicyInterface), installs every
+// policy with IfIndex 0 (IKE-shaped), and proves against live VPP dumps:
+//   - AC-1 & AC-4: SPD bound to the resolved sw_if_index (IpsecSpdInterfaceDump)
+//   - AC-6: IKE UDP 500/4500 bypass entries present at WAN SPD bind before any
+//     PROTECT entry, and operator BYPASS/DISCARD entries in that same WAN SPD
+//   - AC-7: SetPolicyInterface rebinding the SPD to a second interface and back
+//   - AC-5: make-before-break Child SA rekey (outbound upsert, inbound PROTECT
+//     coexistence per RFC 7296 Section 2.8.1, and RemoveSA retiring SA #1 and
+//     its PROTECT entry cleanly without RemovePolicyParams)
+//   - Close teardown leaving zero Ze SAs, zero Ze SPD entries, and an unbound WAN
+//
+// internal/le/test/deployment/vppevidencerun.go runs this probe inside a
+// container and then checks persistent VPP state through vppctl.
+// PREVENTS: a green unit suite standing in for a working backend. Every unit
+// test agrees with the generated binapi by construction; only a running VPP can
+// prove binary API acceptance, interface resolution, SPD binding, and rekey
+// teardown across the real socket boundary (ai/rules/testing.md).
 
 //go:build ze_vpp && integration
 
@@ -16,23 +26,30 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
-	"strconv"
+	"slices"
 	"testing"
 	"time"
 
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/ipsec"
+	"go.fd.io/govpp/binapi/ipsec_types"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	_ "github.com/ze-software/ze/internal/plugins/iface/vpp" // registers the real "vpp" iface backend for live iface.ResolveVPPIndex
 )
 
-// The socket of the VPP to program, and the VPP interface index to bind the SPD to.
-// Both are absent outside the deployment run, and the test skips.
+// The VPP API socket and the logical VPP interface names to bind Ze's SPD to.
+// Both are absent outside `./le test deployment vpp`, so the test skips.
 const (
 	realVPPSocketEnv    = "ZE_VPP_IPSEC_API_SOCKET"
-	realVPPIfIndexEnv   = "ZE_VPP_IPSEC_SW_IF_INDEX"
+	realVPPIfaceEnv     = "ZE_VPP_IPSEC_INTERFACE"
+	realVPPAltIfaceEnv  = "ZE_VPP_IPSEC_ALT_INTERFACE"
 	realVPPReportPrefix = "ze-vpp-ipsec:"
+	realVPPBypassCIDR   = "203.0.113.0/24"
 )
 
 // The values the vppctl assertions look for. The salt is the last four octets of the
@@ -46,50 +63,116 @@ var (
 	realVPPRemote     = net.ParseIP("198.51.100.1")
 )
 
-// TestVPPRealDataplaneInstalls programs a running VPP.
-//
-// It builds the backend directly rather than through newVPPBackend, because that
-// reads the connector the VPP component publishes while it runs (GetActiveConnector,
-// component/vpp/vpp.go) and no VPP component runs here. Everything below that seam is
-// the shipped path.
+// Distinct SPIs for the cleanup and rekey half so it never collides with the
+// persistent AEAD SAs installed afterwards.
+const (
+	realVPPRekeyOutSPI1 = uint32(0x0bad0001)
+	realVPPRekeyInSPI1  = uint32(0x0bad0002)
+	realVPPRekeyInSPI2  = uint32(0x0bad0003)
+	realVPPClosedSPI    = uint32(0x0badcafe)
+)
+
+// setupRealVPPContext starts an external VPPManager against socket and loads
+// the real "vpp" iface backend so newVPPBackend, iface.ResolveVPPIndex, and
+// iface.Addresses run against the live VPP binary API socket.
+func setupRealVPPContext(t *testing.T, socket string) *vppcomp.Connector {
+	t.Helper()
+	settings := &vppcomp.VPPSettings{
+		Enabled:   true,
+		External:  true,
+		APISocket: socket,
+		Memory:    vppcomp.MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
+		Stats:     vppcomp.StatsSettings{SegmentSize: "512M", SocketPath: "/run/vpp/stats.sock", PollInterval: 30},
+	}
+	mgr := vppcomp.NewVPPManager(settings, t.TempDir(), "")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- mgr.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(15 * time.Second):
+			t.Errorf("external VPPManager did not stop within 15s")
+		}
+	})
+
+	conn := mgr.GetConnector()
+	waitCtx, waitCancel := context.WithTimeout(ctx, 30*time.Second)
+	defer waitCancel()
+	if err := conn.WaitConnected(waitCtx, 30*time.Second); err != nil {
+		t.Fatalf("connect to VPP at %s: %v", socket, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for vppcomp.GetActiveConnector() == nil {
+		if !time.Now().Before(deadline) {
+			t.Fatalf("vppcomp.GetActiveConnector() stayed nil after connecting to VPP at %s", socket)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := iface.LoadBackend("vpp"); err != nil {
+		t.Fatalf("load real vpp iface backend: %v", err)
+	}
+	// Registered after VPPManager stop so LIFO t.Cleanup closes the iface
+	// backend while the GoVPP connection is still alive.
+	t.Cleanup(func() {
+		if err := iface.CloseBackend(); err != nil {
+			t.Errorf("close vpp iface backend: %v", err)
+		}
+	})
+	return conn
+}
+
+// newRealVPPBackend constructs the shipped *vppBackend wired to the live
+// VPPManager connector and real iface.ResolveVPPIndex / iface.Addresses.
+func newRealVPPBackend(t *testing.T) *vppBackend {
+	t.Helper()
+	dp, err := newVPPBackend()
+	if err != nil {
+		t.Fatalf("newVPPBackend against live VPP: %v", err)
+	}
+	b, ok := dp.(*vppBackend)
+	if !ok {
+		t.Fatalf("newVPPBackend returned %T, want *vppBackend", dp)
+	}
+	return b
+}
+
+// TestVPPRealDataplaneInstalls programs a running VPP using named WAN interface
+// resolution (SetPolicyInterface) and IKE-shaped policies (IfIndex: 0).
 func TestVPPRealDataplaneInstalls(t *testing.T) {
 	socket := os.Getenv(realVPPSocketEnv)
 	if socket == "" {
 		t.Skipf("%s is unset: this test programs a running VPP (`./le test deployment vpp`)", realVPPSocketEnv)
 	}
-	swIfIndex, err := strconv.Atoi(os.Getenv(realVPPIfIndexEnv))
-	if err != nil {
-		t.Fatalf("%s must be the VPP interface index to bind the SPD to: %v", realVPPIfIndexEnv, err)
+	ifaceName := os.Getenv(realVPPIfaceEnv)
+	if ifaceName == "" {
+		t.Fatalf("%s must name the VPP WAN interface to bind the SPD to", realVPPIfaceEnv)
 	}
+	altIfaceName := os.Getenv(realVPPAltIfaceEnv)
 
-	conn := vppcomp.NewConnector(socket)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := conn.Connect(ctx, 10, time.Second); err != nil {
-		t.Fatalf("connect to VPP at %s: %v", socket, err)
-	}
-	// Connector.Close returns nothing (component/vpp/conn.go), so there is
-	// no error to assert here. The assertion below it, on the backend's own Close,
-	// stays.
-	defer conn.Close()
-	ch, err := conn.NewChannel()
+	conn := setupRealVPPContext(t, socket)
+	reader, err := conn.NewChannel()
 	if err != nil {
-		t.Fatalf("VPP api channel: %v", err)
+		t.Fatalf("VPP readback api channel: %v", err)
 	}
-	// The CLEANUP half runs FIRST, and against the same VPP, so the state it leaves
-	// behind is none. Everything the install half programs below must survive this
-	// process, because the vppctl assertions in effective-vpp.py read VPP after it
-	// exits.
-	realVPPCloseRemovesWhatItInstalled(t, conn, swIfIndex)
+	defer reader.Close()
 
-	b := &vppBackend{conn: conn, ch: ch}
-	// the deferred `b.Close()` assertion that stood here is MOVED, not
-	// dropped. Close now DELETES the SAs and the SPD this backend installed, so
-	// closing here would leave the AC-7 assertions nothing to read: they run against
-	// VPP after this process exits. realVPPCloseRemovesWhatItInstalled above asserts
-	// the same Close error AND, additionally, that VPP no longer holds what it
-	// removed. A ze daemon closes its backend on the way out; this probe deliberately
-	// does not.
+	// The CLEANUP + REKEY + REBIND + OPERATOR-SPD half runs FIRST against the
+	// same VPP and leaves zero state behind. Everything the persistent install
+	// half programs below must survive this process for vppctl assertions.
+	realVPPCloseRemovesWhatItInstalled(t, reader, ifaceName, altIfaceName)
+
+	b := newRealVPPBackend(t)
+	if err := b.SetPolicyInterface(ifaceName); err != nil {
+		t.Fatalf("SetPolicyInterface(%q) against real VPP: %v", ifaceName, err)
+	}
+	if b.policySwIfIndex == 0 {
+		t.Fatalf("SetPolicyInterface(%q) left policySwIfIndex == 0", ifaceName)
+	}
+	realVPPAssertSPDBoundOnly(t, reader, b.spdID, b.policySwIfIndex)
 
 	// One AEAD SA. AES-GCM-256 KEYMAT is the 32 octet cipher key followed by the four
 	// octet salt (RFC 4106 Section 8.1), and VPP takes the two in separate fields.
@@ -119,8 +202,7 @@ func TestVPPRealDataplaneInstalls(t *testing.T) {
 	fmt.Printf("%s sad-id=%d\n", realVPPReportPrefix, b.sadIDs[identity])
 
 	// The INBOUND half of the same pair, so `show ipsec sa` reports what VPP does with
-	// IPSEC_API_SAD_FLAG_IS_INBOUND (vppSAFlags, vpp.go). Its SPI is this node's own
-	// choice, and its endpoints are the outbound pair reversed.
+	// IPSEC_API_SAD_FLAG_IS_INBOUND (vppSAFlags, vpp.go).
 	inbound := sa
 	inbound.SPI = realVPPInboundSPI
 	inbound.Src, inbound.Dst = realVPPRemote, realVPPLocal
@@ -129,15 +211,8 @@ func TestVPPRealDataplaneInstalls(t *testing.T) {
 		t.Fatalf("InstallSA inbound against a real VPP: %v", err)
 	}
 
-	// Two OUTBOUND policies whose Ze priorities differ. VPP holds both in one chain,
-	// so the order `show ipsec spd` prints them in is what the SPD sort order IS. This
-	// run is the measurement vppPriority (vpp_policy.go) cites: the chain is DESCENDING,
-	// which is what its negation assumes.
-	//
-	// The PROTECT policy also brings the backend's own IKE BYPASS entries for its
-	// tunnel source, realVPPLocal (ensureIKEBypass), and the run asserts VPP lists the
-	// two outbound ones ahead of both policies (outboundSPDFault,
-	// internal/le/test/deployment/vppevidencerun.go).
+	// Two OUTBOUND policies with IfIndex: 0 (IKE-shaped) whose Ze priorities differ.
+	// Both land in the WAN SPD bound by SetPolicyInterface above.
 	_, protectSrc, err := net.ParseCIDR("192.0.2.0/24")
 	if err != nil {
 		t.Fatalf("ParseCIDR: %v", err)
@@ -152,7 +227,7 @@ func TestVPPRealDataplaneInstalls(t *testing.T) {
 		Dir:       SADirOut,
 		Proto:     ProtoESP,
 		Mode:      ModeTunnel,
-		IfIndex:   swIfIndex,
+		IfIndex:   0,
 		Action:    SPActionProtect,
 		Priority:  PriorityChildSA,
 		TunnelSrc: realVPPLocal,
@@ -163,11 +238,11 @@ func TestVPPRealDataplaneInstalls(t *testing.T) {
 		t.Fatalf("InstallPolicy protect against a real VPP: %v", err)
 	}
 
-	_, bypassSrc, err := net.ParseCIDR("203.0.113.0/24")
+	_, bypassSrc, err := net.ParseCIDR(realVPPBypassCIDR)
 	if err != nil {
 		t.Fatalf("ParseCIDR: %v", err)
 	}
-	_, bypassDst, err := net.ParseCIDR("203.0.113.0/24")
+	_, bypassDst, err := net.ParseCIDR(realVPPBypassCIDR)
 	if err != nil {
 		t.Fatalf("ParseCIDR: %v", err)
 	}
@@ -175,7 +250,7 @@ func TestVPPRealDataplaneInstalls(t *testing.T) {
 		Src:        bypassSrc,
 		Dst:        bypassDst,
 		Dir:        SADirOut,
-		IfIndex:    swIfIndex,
+		IfIndex:    0,
 		Action:     SPActionBypass,
 		Priority:   testOperatorOrder,
 		UpperProto: 17, // UDP
@@ -184,80 +259,193 @@ func TestVPPRealDataplaneInstalls(t *testing.T) {
 	if err := b.InstallPolicy(bypass); err != nil {
 		t.Fatalf("InstallPolicy bypass against a real VPP: %v", err)
 	}
+	realVPPAssertSPDBoundOnly(t, reader, b.spdID, b.policySwIfIndex)
 	fmt.Printf("%s spd-id=%d\n", realVPPReportPrefix, b.spdID)
+	fmt.Printf("%s sw-if-index=%d\n", realVPPReportPrefix, b.policySwIfIndex)
 }
 
-// The SPI of the SA the cleanup half installs. It differs from both SPIs above, so
-// the two halves never read each other's state.
-const realVPPClosedSPI = uint32(0x0badcafe)
-
-// realVPPCloseRemovesWhatItInstalled proves against a REAL VPP that Close deletes the
-// SAD entry and the SPD this backend created, and unbinds the SPD from the interface.
-//
-// Nothing in VPP expires either one. Before this, a ze that exited left the SAs of a
-// dead IKE session installed and its SPD still bound to the interface, enforcing
-// PROTECT entries that named those SAs, and the next run stepped over all of it
-// (firstFreeSadID, freeSPDID). Whether VPP ACCEPTS the removals, and in this order,
-// is a property of VPP rather than of this code, so only a running VPP settles it.
-//
-// The readback uses a SECOND channel on the same connection, because Close closes the
-// backend's own.
-func realVPPCloseRemovesWhatItInstalled(t *testing.T, conn *vppcomp.Connector, swIfIndex int) {
+// realVPPCloseRemovesWhatItInstalled proves against a REAL VPP:
+//   - AC-1, AC-4, AC-6: SetPolicyInterface resolves ifaceName via live
+//     iface.ResolveVPPIndex, installs IKE UDP 500/4500 BYPASS entries before
+//     any PROTECT entry, binds the SPD, and lands operator BYPASS/DISCARD
+//     entries (IfIndex: 0) in that same WAN SPD;
+//   - AC-7: SetPolicyInterface moves the SPD to altIfaceName and back,
+//     unbinding the old interface each time;
+//   - AC-5: make-before-break Child SA rekey upserts outbound PROTECT, keeps
+//     both inbound PROTECT entries coexistent (RFC 7296 Section 2.8.1), and
+//     retires SA #1 cleanly via RemoveSA without RemovePolicyParams;
+//   - Close deletes every remaining SA, SPD entry, and SPD, and unbinds the WAN.
+func realVPPCloseRemovesWhatItInstalled(t *testing.T, reader api.Channel, ifaceName, altIfaceName string) {
 	t.Helper()
 
-	ch, err := conn.NewChannel()
-	if err != nil {
-		t.Fatalf("VPP api channel for the cleanup half: %v", err)
-	}
-	b := &vppBackend{conn: conn, ch: ch}
+	b := newRealVPPBackend(t)
 
-	sa := SAParams{
-		SPI:       realVPPClosedSPI,
-		Src:       realVPPLocal,
-		Dst:       realVPPRemote,
-		Dir:       SADirOut,
-		Proto:     ProtoESP,
-		Mode:      ModeTunnel,
-		ReplayWin: 32,
-		EncAlgo:   "aes256",
-		EncKey:    make([]byte, 32),
-		AuthAlgo:  "sha256",
-		AuthKey:   make([]byte, 32),
+	// AC-1, AC-4, AC-6: bind WAN interface and verify pre-PROTECT IKE bypass.
+	if err := b.SetPolicyInterface(ifaceName); err != nil {
+		t.Fatalf("cleanup/rekey SetPolicyInterface(%q): %v", ifaceName, err)
 	}
-	if err := b.InstallSA(sa); err != nil {
-		t.Fatalf("cleanup half InstallSA: %v", err)
-	}
-	_, protectSrc, err := net.ParseCIDR("192.0.2.0/24")
-	if err != nil {
-		t.Fatalf("ParseCIDR: %v", err)
-	}
-	_, protectDst, err := net.ParseCIDR("198.51.100.0/24")
-	if err != nil {
-		t.Fatalf("ParseCIDR: %v", err)
-	}
-	if err := b.InstallPolicy(SPParams{
-		Src:       protectSrc,
-		Dst:       protectDst,
-		Dir:       SADirOut,
-		Proto:     ProtoESP,
-		Mode:      ModeTunnel,
-		IfIndex:   swIfIndex,
-		Action:    SPActionProtect,
-		Priority:  PriorityChildSA,
-		TunnelSrc: realVPPLocal,
-		TunnelDst: realVPPRemote,
-		SAID:      realVPPClosedSPI,
-	}); err != nil {
-		t.Fatalf("cleanup half InstallPolicy: %v", err)
-	}
+	primarySwIfIndex := b.policySwIfIndex
 	spdID := b.spdID
-
-	// The reader channel is opened BEFORE Close, so the assertions below cannot be
-	// answered by a connection Close took down.
-	reader, err := conn.NewChannel()
-	if err != nil {
-		t.Fatalf("VPP api channel for the readback: %v", err)
+	if primarySwIfIndex == 0 {
+		t.Fatalf("SetPolicyInterface(%q) left policySwIfIndex == 0", ifaceName)
 	}
+	if spdID == 0 {
+		t.Fatalf("SetPolicyInterface(%q) left spdID == 0", ifaceName)
+	}
+	realVPPAssertSPDBoundOnly(t, reader, spdID, primarySwIfIndex)
+
+	preProtectEntries := realVPPSPDEntries(t, reader, spdID)
+	localAddr := netip.MustParseAddr(realVPPLocal.String())
+	if got := realVPPCountIKEBypassEntries(preProtectEntries, localAddr); got != 4 {
+		t.Fatalf("pre-PROTECT SPD %d holds %d IKE UDP 500/4500 BYPASS entries for %s, want 4 (AC-6)", spdID, got, localAddr)
+	}
+
+	// AC-6: operator BYPASS and DISCARD with IfIndex: 0 land in the bound WAN SPD
+	// before any PROTECT entry exists.
+	opBypassNet := realVPPParseCIDR(t, realVPPBypassCIDR)
+	if err := b.InstallPolicy(SPParams{
+		Src:        opBypassNet,
+		Dst:        opBypassNet,
+		Dir:        SADirOut,
+		IfIndex:    0,
+		Action:     SPActionBypass,
+		Priority:   testOperatorOrder,
+		UpperProto: 17,
+		DstPort:    ExactPortMatch(500),
+	}); err != nil {
+		t.Fatalf("operator BYPASS InstallPolicy: %v", err)
+	}
+	opDiscardSrc := realVPPParseCIDR(t, "198.18.0.0/24")
+	opDiscardDst := realVPPParseCIDR(t, "192.0.2.0/24")
+	if err := b.InstallPolicy(SPParams{
+		Src:      opDiscardSrc,
+		Dst:      opDiscardDst,
+		Dir:      SADirIn,
+		IfIndex:  0,
+		Action:   SPActionDiscard,
+		Priority: testOperatorOrder,
+	}); err != nil {
+		t.Fatalf("operator DISCARD InstallPolicy: %v", err)
+	}
+	opEntries := realVPPSPDEntries(t, reader, spdID)
+	if !realVPPSPDHasAction(opEntries, ipsec_types.IPSEC_API_SPD_ACTION_BYPASS, true, vppPriority(testOperatorOrder)) {
+		t.Fatalf("SPD %d dump missing operator outbound BYPASS entry (AC-6)", spdID)
+	}
+	if !realVPPSPDHasAction(opEntries, ipsec_types.IPSEC_API_SPD_ACTION_DISCARD, false, vppPriority(testOperatorOrder)) {
+		t.Fatalf("SPD %d dump missing operator inbound DISCARD entry (AC-6)", spdID)
+	}
+	fmt.Printf("%s operator-spd-verified=true\n", realVPPReportPrefix)
+
+	// AC-7: rebind SPD to altIfaceName and back, verifying IpsecSpdInterfaceDump.
+	if altIfaceName != "" {
+		if err := b.SetPolicyInterface(altIfaceName); err != nil {
+			t.Fatalf("rebind SetPolicyInterface(%q): %v", altIfaceName, err)
+		}
+		altSwIfIndex := b.policySwIfIndex
+		if altSwIfIndex == 0 {
+			t.Fatalf("rebind to %q resolved to sw_if_index 0", altIfaceName)
+		}
+		if altSwIfIndex == primarySwIfIndex {
+			t.Fatalf("rebind to %q resolved to primary sw_if_index %d", altIfaceName, primarySwIfIndex)
+		}
+		realVPPAssertSPDBoundOnly(t, reader, spdID, altSwIfIndex)
+
+		if err := b.SetPolicyInterface(ifaceName); err != nil {
+			t.Fatalf("rebind back SetPolicyInterface(%q): %v", ifaceName, err)
+		}
+		if b.policySwIfIndex != primarySwIfIndex {
+			t.Fatalf("rebind back to %q resolved to %d, want %d", ifaceName, b.policySwIfIndex, primarySwIfIndex)
+		}
+		realVPPAssertSPDBoundOnly(t, reader, spdID, primarySwIfIndex)
+		fmt.Printf("%s rebind-verified=true\n", realVPPReportPrefix)
+	}
+
+	// AC-5: make-before-break Child SA rekey.
+	protectLocal := realVPPParseCIDR(t, "192.0.2.0/24")
+	protectRemote := realVPPParseCIDR(t, "198.51.100.0/24")
+	outSA1 := realVPPRekeySA(realVPPRekeyOutSPI1, realVPPLocal, realVPPRemote, SADirOut)
+	inSA1 := realVPPRekeySA(realVPPRekeyInSPI1, realVPPRemote, realVPPLocal, SADirIn)
+	if err := b.InstallSA(outSA1); err != nil {
+		t.Fatalf("rekey InstallSA outSA1: %v", err)
+	}
+	if err := b.InstallSA(inSA1); err != nil {
+		t.Fatalf("rekey InstallSA inSA1: %v", err)
+	}
+	outSAD1 := realVPPMustSADID(t, reader, outSA1.SPI)
+	inSAD1 := realVPPMustSADID(t, reader, inSA1.SPI)
+
+	if err := b.InstallPolicy(realVPPProtectParams(protectLocal, protectRemote, SADirOut, realVPPLocal, realVPPRemote, outSA1.SPI)); err != nil {
+		t.Fatalf("rekey InstallPolicy out1: %v", err)
+	}
+	if err := b.InstallPolicy(realVPPProtectParams(protectRemote, protectLocal, SADirIn, realVPPRemote, realVPPLocal, inSA1.SPI)); err != nil {
+		t.Fatalf("rekey InstallPolicy in1: %v", err)
+	}
+	afterSA1 := realVPPSPDEntries(t, reader, spdID)
+	if got := realVPPProtectSAIDs(afterSA1, true); !slices.Equal(got, []uint32{outSAD1}) {
+		t.Fatalf("after SA #1 outbound PROTECT SA IDs = %v, want [%d]", got, outSAD1)
+	}
+	if got := realVPPProtectSAIDs(afterSA1, false); !slices.Equal(got, []uint32{inSAD1}) {
+		t.Fatalf("after SA #1 inbound PROTECT SA IDs = %v, want [%d]", got, inSAD1)
+	}
+
+	// Rekey to Child SA #2: outbound upserts to outSA2 while both inbound
+	// PROTECT entries coexist (RFC 7296 Section 2.8.1).
+	outSA2 := realVPPRekeySA(realVPPClosedSPI, realVPPLocal, realVPPRemote, SADirOut)
+	inSA2 := realVPPRekeySA(realVPPRekeyInSPI2, realVPPRemote, realVPPLocal, SADirIn)
+	if err := b.InstallSA(outSA2); err != nil {
+		t.Fatalf("rekey InstallSA outSA2: %v", err)
+	}
+	if err := b.InstallSA(inSA2); err != nil {
+		t.Fatalf("rekey InstallSA inSA2: %v", err)
+	}
+	outSAD2 := realVPPMustSADID(t, reader, outSA2.SPI)
+	inSAD2 := realVPPMustSADID(t, reader, inSA2.SPI)
+
+	if err := b.InstallPolicy(realVPPProtectParams(protectLocal, protectRemote, SADirOut, realVPPLocal, realVPPRemote, outSA2.SPI)); err != nil {
+		t.Fatalf("rekey InstallPolicy out2: %v", err)
+	}
+	if err := b.InstallPolicy(realVPPProtectParams(protectRemote, protectLocal, SADirIn, realVPPRemote, realVPPLocal, inSA2.SPI)); err != nil {
+		t.Fatalf("rekey InstallPolicy in2: %v", err)
+	}
+	duringRekey := realVPPSPDEntries(t, reader, spdID)
+	if got := realVPPProtectSAIDs(duringRekey, true); !slices.Equal(got, []uint32{outSAD2}) {
+		t.Fatalf("during rekey outbound PROTECT SA IDs = %v, want [%d] (upserted)", got, outSAD2)
+	}
+	wantCoexist := []uint32{inSAD1, inSAD2}
+	slices.Sort(wantCoexist)
+	if got := realVPPProtectSAIDs(duringRekey, false); !slices.Equal(got, wantCoexist) {
+		t.Fatalf("during rekey inbound PROTECT SA IDs = %v, want %v (RFC 7296 Section 2.8.1 coexistence)", got, wantCoexist)
+	}
+
+	// Retire Child SA #1 via RemoveSA WITHOUT calling RemovePolicyParams first
+	// (matching removeChildSAExcept with dropPolicy=false).
+	if err := b.RemoveSA(inSA1.SPI, inSA1.Dst, inSA1.Proto); err != nil {
+		t.Fatalf("rekey RemoveSA inSA1: %v", err)
+	}
+	if err := b.RemoveSA(outSA1.SPI, outSA1.Dst, outSA1.Proto); err != nil {
+		t.Fatalf("rekey RemoveSA outSA1: %v", err)
+	}
+	afterRetire := realVPPSPDEntries(t, reader, spdID)
+	if got := realVPPProtectSAIDs(afterRetire, true); !slices.Equal(got, []uint32{outSAD2}) {
+		t.Fatalf("after retiring SA #1 outbound PROTECT SA IDs = %v, want [%d]", got, outSAD2)
+	}
+	if got := realVPPProtectSAIDs(afterRetire, false); !slices.Equal(got, []uint32{inSAD2}) {
+		t.Fatalf("after retiring SA #1 inbound PROTECT SA IDs = %v, want [%d]", got, inSAD2)
+	}
+	if realVPPHoldsSPI(t, reader, inSA1.SPI) {
+		t.Fatalf("VPP still holds retired inbound SA spi=%#x after RemoveSA (AC-5 leak)", inSA1.SPI)
+	}
+	if realVPPHoldsSPI(t, reader, outSA1.SPI) {
+		t.Fatalf("VPP still holds retired outbound SA spi=%#x after RemoveSA (AC-5 leak)", outSA1.SPI)
+	}
+	if !realVPPHoldsSPI(t, reader, inSA2.SPI) {
+		t.Fatalf("VPP dropped live inbound SA #2 spi=%#x while retiring SA #1", inSA2.SPI)
+	}
+	if !realVPPHoldsSPI(t, reader, outSA2.SPI) {
+		t.Fatalf("VPP dropped live outbound SA #2 spi=%#x while retiring SA #1", outSA2.SPI)
+	}
+	fmt.Printf("%s rekey-verified=true\n", realVPPReportPrefix)
+
 	if !realVPPHoldsSPI(t, reader, realVPPClosedSPI) {
 		t.Fatalf("VPP does not hold the SA spi=%#x this half just installed, so its absence after Close proves nothing", realVPPClosedSPI)
 	}
@@ -271,11 +459,58 @@ func realVPPCloseRemovesWhatItInstalled(t *testing.T, conn *vppcomp.Connector, s
 	if realVPPHoldsSPI(t, reader, realVPPClosedSPI) {
 		t.Errorf("VPP still holds SA spi=%#x after Close: a restarted ze would leave a dead session's SA installed", realVPPClosedSPI)
 	}
+	if realVPPHoldsSPI(t, reader, inSA2.SPI) {
+		t.Errorf("VPP still holds inbound SA spi=%#x after Close", inSA2.SPI)
+	}
 	if realVPPHoldsSPD(t, reader, spdID) {
-		t.Errorf("VPP still holds SPD %d after Close, bound to interface %d and enforcing entries that name a deleted SA", spdID, swIfIndex)
+		t.Errorf("VPP still holds SPD %d after Close, bound to interface %q and enforcing entries that name a deleted SA", spdID, ifaceName)
+	}
+	if bindings := realVPPSPDIfaceBindings(t, reader, spdID); len(bindings) != 0 {
+		t.Errorf("VPP still binds SPD %d to sw_if_indexes %v after Close", spdID, bindings)
 	}
 	fmt.Printf("%s close-removed-spi=%#x\n", realVPPReportPrefix, realVPPClosedSPI)
 	fmt.Printf("%s close-removed-spd-id=%d\n", realVPPReportPrefix, spdID)
+}
+
+func realVPPRekeySA(spi uint32, src, dst net.IP, dir SADir) SAParams {
+	return SAParams{
+		SPI:       spi,
+		Src:       src,
+		Dst:       dst,
+		Dir:       dir,
+		Proto:     ProtoESP,
+		Mode:      ModeTunnel,
+		ReplayWin: 32,
+		EncAlgo:   "aes256",
+		EncKey:    make([]byte, 32),
+		AuthAlgo:  "sha256",
+		AuthKey:   make([]byte, 32),
+	}
+}
+
+func realVPPProtectParams(src, dst *net.IPNet, dir SADir, tunSrc, tunDst net.IP, spi uint32) SPParams {
+	return SPParams{
+		Src:       src,
+		Dst:       dst,
+		Dir:       dir,
+		Proto:     ProtoESP,
+		Mode:      ModeTunnel,
+		IfIndex:   0,
+		Action:    SPActionProtect,
+		Priority:  PriorityChildSA,
+		TunnelSrc: tunSrc,
+		TunnelDst: tunDst,
+		SAID:      spi,
+	}
+}
+
+func realVPPParseCIDR(t *testing.T, cidr string) *net.IPNet {
+	t.Helper()
+	_, network, err := net.ParseCIDR(cidr)
+	if err != nil {
+		t.Fatalf("ParseCIDR %q: %v", cidr, err)
+	}
+	return network
 }
 
 func realVPPHoldsSPI(t *testing.T, ch api.Channel, spi uint32) bool {
@@ -296,6 +531,24 @@ func realVPPHoldsSPI(t *testing.T, ch api.Channel, spi uint32) bool {
 	}
 }
 
+func realVPPMustSADID(t *testing.T, ch api.Channel, spi uint32) uint32 {
+	t.Helper()
+	req := ch.SendMultiRequest(&ipsec.IpsecSaV3Dump{})
+	for {
+		details := &ipsec.IpsecSaV3Details{}
+		stop, err := req.ReceiveReply(details)
+		if err != nil {
+			t.Fatalf("ipsec sa dump: %v", err)
+		}
+		if stop {
+			t.Fatalf("VPP SA dump does not contain spi=%#x", spi)
+		}
+		if details.Entry.Spi == spi {
+			return details.Entry.SadID
+		}
+	}
+}
+
 func realVPPHoldsSPD(t *testing.T, ch api.Channel, spdID uint32) bool {
 	t.Helper()
 	req := ch.SendMultiRequest(&ipsec.IpsecSpdsDump{})
@@ -312,4 +565,109 @@ func realVPPHoldsSPD(t *testing.T, ch api.Channel, spdID uint32) bool {
 			return true
 		}
 	}
+}
+
+func realVPPSPDIfaceBindings(t *testing.T, ch api.Channel, spdID uint32) []uint32 {
+	t.Helper()
+	req := ch.SendMultiRequest(&ipsec.IpsecSpdInterfaceDump{})
+	var bound []uint32
+	for {
+		details := &ipsec.IpsecSpdInterfaceDetails{}
+		stop, err := req.ReceiveReply(details)
+		if err != nil {
+			t.Fatalf("ipsec spd interface dump: %v", err)
+		}
+		if stop {
+			slices.Sort(bound)
+			return bound
+		}
+		if details.SpdIndex == spdID {
+			bound = append(bound, uint32(details.SwIfIndex))
+		}
+	}
+}
+
+func realVPPAssertSPDBoundOnly(t *testing.T, ch api.Channel, spdID, wantSwIfIndex uint32) {
+	t.Helper()
+	got := realVPPSPDIfaceBindings(t, ch, spdID)
+	want := []uint32{wantSwIfIndex}
+	if !slices.Equal(got, want) {
+		t.Fatalf("VPP IpsecSpdInterfaceDump for SPD %d = %v, want %v", spdID, got, want)
+	}
+}
+
+func realVPPSPDEntries(t *testing.T, ch api.Channel, spdID uint32) []ipsec_types.IpsecSpdEntry {
+	t.Helper()
+	req := ch.SendMultiRequest(&ipsec.IpsecSpdDump{
+		SpdID: spdID,
+		SaID:  ^uint32(0),
+	})
+	var entries []ipsec_types.IpsecSpdEntry
+	for {
+		details := &ipsec.IpsecSpdDetails{}
+		stop, err := req.ReceiveReply(details)
+		if err != nil {
+			t.Fatalf("ipsec spd dump (spd=%d): %v", spdID, err)
+		}
+		if stop {
+			return entries
+		}
+		entries = append(entries, details.Entry)
+	}
+}
+
+func realVPPCountIKEBypassEntries(entries []ipsec_types.IpsecSpdEntry, localAddr netip.Addr) int {
+	want4 := localAddr.As4()
+	count := 0
+	for i := range entries {
+		e := entries[i]
+		if e.Policy != ipsec_types.IPSEC_API_SPD_ACTION_BYPASS {
+			continue
+		}
+		if e.Priority != vppIKEBypassPriority {
+			continue
+		}
+		if e.Protocol != 17 {
+			continue
+		}
+		if e.LocalPortStart != e.LocalPortStop {
+			continue
+		}
+		if e.LocalPortStart != 500 && e.LocalPortStart != 4500 {
+			continue
+		}
+		if e.LocalAddressStart.Af != ip_types.ADDRESS_IP4 {
+			continue
+		}
+		if e.LocalAddressStart.Un.GetIP4() != want4 {
+			continue
+		}
+		if e.LocalAddressStop.Un.GetIP4() != want4 {
+			continue
+		}
+		count++
+	}
+	return count
+}
+
+func realVPPSPDHasAction(entries []ipsec_types.IpsecSpdEntry, action ipsec_types.IpsecSpdAction, isOutbound bool, priority int32) bool {
+	for i := range entries {
+		e := entries[i]
+		if e.Policy == action && e.IsOutbound == isOutbound && e.Priority == priority {
+			return true
+		}
+	}
+	return false
+}
+
+func realVPPProtectSAIDs(entries []ipsec_types.IpsecSpdEntry, isOutbound bool) []uint32 {
+	var ids []uint32
+	for i := range entries {
+		e := entries[i]
+		if e.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT && e.IsOutbound == isOutbound {
+			ids = append(ids, e.SaID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }

@@ -1129,75 +1129,121 @@ restart lifecycle:
 <!-- source: internal/le/test/deployment/vppevidencenat44_probe_integration_linux_test.go -- TestVPPNAT44SocketProbe -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioFirewallNAT44 -->
 
-## Real VPP cleartext proof (part of `ipsec`)
+## Real VPP IPsec, cleartext, and AC-10 inbound proof (`ipsec`)
 
-The `ipsec` scenario of `./le test deployment vpp` ends with a proof of what
-VPP does with an unprotected packet on an interface whose SPD holds inbound
-entries. RFC 4301 Section 5.2 step 3b: "If there is a match and the packet is
-to be discarded or bypassed, do so." A cleartext packet whose selectors match
-a PROTECT entry arrived without the protection it was owed, so it is
-discarded too. This is AC-8 of `plan/post-release/features/spec-ipsec-vpp-policy-interface.md`.
+The `ipsec` scenario of `./le test deployment vpp` runs two live GoVPP probes
+against the running VPP container, both passing only the logical WAN interface
+name via `ZE_VPP_IPSEC_INTERFACE` (never a hand-set `sw_if_index`) and
+programming every policy with `IfIndex: 0` (IKE-shaped). Each probe starts an
+external `vpp.VPPManager`, loads the real `"vpp"` `iface` backend
+(`internal/plugins/iface/vpp`), constructs the shipped `vppBackend` via
+`newVPPBackend`, resolves the named interface through live
+`iface.ResolveVPPIndex` in `SetPolicyInterface`, and verifies the binding via
+VPP's `IpsecSpdInterfaceDump` as well as `vppctl show ipsec all`.
 
-Upstream VPP does not do it. In `ipsec4-input-feature`
-(`src/vnet/ipsec/ipsec_input.c`, identical in FDio/vpp v26.06 and master) the
-IPv4 loop looks a packet up in the SPD only when it is ESP, AH, or UDP to port
-500 or 4500. Every other packet takes `counters.unprocessed += 1` and keeps the
-feature arc's next node, so it is forwarded. The IPv6 loop does the same. So
-the run boots VPP v26.06 with Ze's patch
-(`third_party/vpp-patches-v26.06/README.md`): the policy-mode decrypt nodes
-mark the packet they decrypted, and the input nodes judge an unmarked
-unprotected packet against the SPD, dropping on PROTECT or DISCARD and passing
-on BYPASS. The image is built by `./le build vpp deployment` and loaded from
-the persistent image cache; the run never builds it, and on a cold cache it
-refuses and names that command. A run with `ZE_VPP_DOCKER_IMAGE` set to an
-upstream image fails the proof at `probe-cleartext-protect`.
+### Named WAN SPD bind, operator entries, rebind, and make-before-break rekey
 
-The harness creates `pg1` with `100.64.45.1/24`. `TestVPPRealCleartextProbe`
-(`internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go`)
-installs through the VPP backend one inbound tunnel-mode AES-256-GCM SA
-(SPI `0x45450001`, from `100.64.46.1`) and three inbound entries toward
-`100.64.45.0/24`: PROTECT from `100.64.46.0/24`, DISCARD from
-`100.64.47.0/24` and BYPASS from `100.64.48.0/24`. The harness then sends one
-frame per check through the packet generator and reads `show errors` and
-`show trace`:
+`runIPsec` (`internal/le/test/deployment/vppevidencerun.go`) assigns
+`192.0.2.1/24` to the container loopback (`loop0`), creates a temporary second
+loopback (`loop1`, `100.64.44.1/24`), and runs `TestVPPRealDataplaneInstalls`
+(`internal/component/ike/dataplane/vpp_real_integration_test.go`). The first
+half proves against live VPP binary API dumps and then tears down cleanly via
+`Close()`:
+
+- **AC-1 & AC-4:** `SetPolicyInterface` resolves the named WAN interface to its
+  live `sw_if_index`, verified by `IpsecSpdInterfaceDump` and cross-checked
+  against `show interface`.
+- **AC-6:** Before any PROTECT entry exists, `IpsecSpdDump` already contains
+  all four IKE UDP 500/4500 BYPASS entries for `192.0.2.1`, and operator
+  outbound `BYPASS` and inbound `DISCARD` entries installed with `IfIndex: 0`
+  land in that same bound WAN SPD.
+- **AC-7:** `SetPolicyInterface` rebinds Ze's SPD from `loop0` to `loop1` and
+  back; `IpsecSpdInterfaceDump` confirms the previous interface is unbound each
+  time.
+- **AC-5:** Make-before-break Child SA rekey installs Child SA #1 (`inSA1`,
+  `outSA1`) + PROTECT policies (`IfIndex: 0`), installs Child SA #2 (`inSA2`,
+  `outSA2`) + PROTECT policies (`IfIndex: 0`) confirming outbound PROTECT
+  upserted to `outSA2` while both inbound PROTECT entries coexist
+  (`RFC7296-2.8.1-1`), and retires SA #1 via `RemoveSA` alone (without
+  `RemovePolicyParams`), confirming VPP's SPD holds one PROTECT per direction
+  naming SA #2 and VPP's SA dump no longer holds SA #1.
+- **Close teardown:** `Close()` leaves zero Ze SAs, zero Ze SPD entries, no
+  SPD, and an unbound WAN interface.
+
+The second half leaves persistent AEAD SAs and outbound PROTECT/BYPASS policies
+installed on `loop0` (`IfIndex: 0`) for `vppctl` verification of AEAD salt, ECN
+copy flags, and outbound IKE BYPASS priority ordering.
+<!-- source: internal/le/test/deployment/vppevidencerun.go -- runIPsec, prepareIPsecInterfaces, parseIPsecProbe, parseIPsecProbeExtended, outboundSPDFault -->
+<!-- source: internal/component/ike/dataplane/vpp_real_integration_test.go -- TestVPPRealDataplaneInstalls, realVPPCloseRemovesWhatItInstalled, setupRealVPPContext -->
+
+### Cleartext and AC-10 inbound L4 / UDP 4500 proof
+
+The `ipsec` scenario then runs the inbound packet proof on `pg1`
+(`100.64.45.1/24`), holding VPP to RFC 4301 Section 5.2 (AC-8), RFC 3948
+Sections 2.1–2.3, and RFC 7296 Section 2.23 (AC-10). RFC 4301 Section 5.2 step
+3b: "If there is a match and the packet is to be discarded or bypassed, do so."
+A cleartext packet whose selectors match a PROTECT entry arrived without the
+protection it was owed, so it is discarded too. SA-less ESP and AH addressed to
+the local tunnel end must never match Ze's UDP 500/4500 IKE BYPASS entries,
+while UDP 500 IKE, RFC 3948 UDP 4500 NAT-T keepalives (len 9, payload `0xff`),
+and UDP 4500 IKE (zero 4-octet non-ESP marker) pass, SA-less ESP-in-UDP drops,
+and transit ESP matches operator BYPASS/DISCARD in priority order with DISCARD
+winning equal-priority ties.
+
+Upstream VPP fails both AC-8 and AC-10. In `ipsec4-input-feature`
+(`src/vnet/ipsec/ipsec_input.c`, FDio/vpp v26.06), upstream inspects only ESP,
+AH, and UDP ports 500/4500 (forwarding all other cleartext unjudged), matches
+inbound BYPASS/DISCARD by address ranges alone ignoring protocol and L4 ports,
+and evaluates BYPASS ahead of DISCARD regardless of priority. The deployment
+image boots VPP v26.06 with Ze's patches `0106` and `0109`
+(`third_party/vpp-patches-v26.06/README.md`), built by `./le build vpp
+deployment` and loaded from the persistent image cache; on a cold cache the run
+refuses and names that command. A run with `ZE_VPP_DOCKER_IMAGE` set to
+upstream `ligato/vpp-base:26.06-release` fails at `probe-cleartext-protect`
+(AC-8) and on the SA-less ESP / AH / UDP 4500 / priority-tie checks (AC-10).
+
+`runCleartextProbe` creates `pg1` with `100.64.45.1/24` and passes
+`ZE_VPP_IPSEC_INTERFACE=pg1` to `TestVPPRealCleartextProbe`
+(`internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go`),
+which resolves `pg1` via `SetPolicyInterface` (`iface.ResolveVPPIndex`),
+verifies `IpsecSpdInterfaceDump`, and installs with `IfIndex: 0`: one inbound
+tunnel-mode AES-256-GCM SA (SPI `0x45450001`, from `100.64.46.1`), three
+inbound entries toward `100.64.45.0/24` (PROTECT `100.64.46.0/24`, DISCARD
+`100.64.47.0/24`, BYPASS `100.64.48.0/24`), and two overlapping equal-priority
+inbound transit entries toward `100.64.50.0/24` (BYPASS `100.64.49.0/24`,
+DISCARD `100.64.49.128/25`). The harness injects one frame per check through
+VPP's packet generator and verifies `show errors` and `show trace`:
 
 | Check | Frame | Owed fate | Owed `ipsec4-input-feature` count |
 |-------|-------|-----------|-----------------------------------|
-| `probe-install` | none: `show ipsec all` holds the SPD bound to `pg1` with all three entries | | |
-| `probe-cleartext-protect` | ICMP echo from `100.64.46.10` | dropped | `IPSec cleartext matched protect` 1 |
-| `probe-cleartext-discard` | ICMP echo from `100.64.47.10` | dropped | `IPSec policy discard` 1 |
-| `probe-cleartext-bypass` | ICMP echo from `100.64.48.10` | forwarded | `IPSec policy bypass` 1 |
-| `probe-esp-discard` | ESP with an unknown SPI from `100.64.47.10` to `100.64.45.1` | dropped | `IPSec policy discard` 1 |
+| `probe-install` | none: `show ipsec all` holds SPD bound to named `pg1` with resolved `sw_if_index` | | |
+| `probe-cleartext-protect` | ICMP echo from `100.64.46.10` to `100.64.45.1` | dropped | `IPSec cleartext matched protect` 1 |
+| `probe-cleartext-discard` | ICMP echo from `100.64.47.10` to `100.64.45.1` | dropped | `IPSec policy discard` 1 |
+| `probe-cleartext-bypass` | ICMP echo from `100.64.48.10` to `100.64.45.1` | forwarded | `IPSec policy bypass` 1 |
+| `probe-esp-discard` | SA-less ESP from `100.64.47.10` to `100.64.45.1` | dropped | `IPSec policy discard` 1, `bypass` 0 |
 | `probe-esp-discard-reversed` | the same ESP with source and destination exchanged | dropped | `IPSec policy discard` 0, `not matched` 1 |
 | `probe-esp-decrypted` | ESP from `100.64.46.1` the SA decrypts, carrying an echo from `100.64.46.10` | forwarded | `IPSec policy match` 1, `IPSec decrypted packet` 1 |
+| `probe-esp-unmatched` | SA-less ESP from `100.64.51.10` to `100.64.45.1` (no operator rule) | dropped | `IPSec policy not matched` 1, `bypass` 0 |
+| `probe-ah-unmatched` | SA-less AH from `100.64.51.10` to `100.64.45.1` (no operator rule) | dropped | `IPSec policy not matched` 1, `bypass` 0 |
+| `probe-ike-udp500` | UDP 500 IKE from `100.64.51.10` to `100.64.45.1` | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
+| `probe-ike-udp4500-keepalive` | RFC 3948 UDP 4500 keepalive (len 9, `0xff`) to `100.64.45.1` | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
+| `probe-ike-udp4500-nonesp` | RFC 7296 UDP 4500 IKE (zero 4-octet non-ESP marker) to `100.64.45.1` | forwarded | `IPSec policy bypass` 1, `not matched` 0 |
+| `probe-esp-udp4500-unmatched` | RFC 3948 UDP 4500 SA-less ESP (non-zero SPI) to `100.64.45.1` | dropped | `IPSec policy not matched` 1, `bypass` 0 |
+| `probe-transit-esp-bypass` | Transit SA-less ESP from `100.64.49.10` to `100.64.50.10` | forwarded | `IPSec policy bypass` 1, `discard` 0 |
+| `probe-transit-esp-discard-tie` | Transit SA-less ESP from `100.64.49.130` to `100.64.50.10` (equal-priority BYPASS + DISCARD) | dropped | `IPSec policy discard` 1, `bypass` 0 |
 
 A frame check fails when the generator sent no frame, when
 `ipsec4-input-feature` did not count the frame's `IPSec pkts received` (one,
 two for the decrypted frame, whose inner datagram re-enters the node), when the
 trace shows neither `ip4-lookup` nor `error-drop` after `ip4-input`, when VPP
 gave the frame another fate, or when a count that names the deciding rule
-differs. A fate alone settles nothing: an unprotected packet the patch did not
-judge is forwarded too, and a drop of the decrypted frame for a bad key reads
-as a drop. The detail says what VPP did, every count, and what the RFC
-requires. The two ESP discard checks show which address pair VPP compares
-against an inbound entry. VPP's inbound lookup compares the packet's
-destination with the local range, so the backend writes an inbound policy's
-`SPParams.Dst` into the local range and its `Src` into the remote range
-(`vppSPDSelector`). The decrypted frame is built with the SA's key
-(`decryptedProbePacket`, RFC 4106 nonce and AAD, RFC 4303 trailer). The proof
-carries no RFC tag yet: a tag needs `./le rfc record`.
-
-The run of 2026-11-20 on upstream VPP v26.06 (commit `aba3cec65b`) measured all five
-frames. The three cleartext frames were forwarded, each counted `IPSec policy
-match` 0, `bypass` 0, `discard` 0 and `not matched` 1: VPP's inbound SPD does
-not judge cleartext. The backend then still wrote `SPParams.Src` into the local
-range for both directions, and the ESP checks showed it: `probe-esp-discard`
-was dropped with `discard` 0 and `not matched` 1, and
-`probe-esp-discard-reversed` with `discard` 1. With the inbound mapping fixed,
-the expected run shows `probe-esp-discard` with `discard` 1 and the reversed
-frame with `discard` 0. That run predates the proof's verdicts and the
-decrypted frame; the patched image has not been run yet.
-<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- runCleartextProbe, judgeCleartextFrame, decryptedProbePacket, traceFate, vppErrorCount -->
+differs. VPP's inbound lookup compares the packet's destination with the local
+range, so the backend writes an inbound policy's `SPParams.Dst` into the local
+range and its `Src` into the remote range (`vppSPDSelector`). The decrypted
+frame is built with the SA's key (`decryptedProbePacket`, RFC 4106 nonce and
+AAD, RFC 4303 trailer).
+<!-- source: internal/le/test/deployment/vppevidencecleartext.go -- runCleartextProbe, judgeCleartextFrame, cleartextProbePacket, decryptedProbePacket, traceFate, vppErrorCount, vppAC10ProbeFrames -->
+<!-- source: internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go -- TestVPPRealCleartextProbe -->
 <!-- source: internal/le/test/deployment/vppiface.go -- readyImage -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppSPDSelector -->
 

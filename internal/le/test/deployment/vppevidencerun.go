@@ -73,8 +73,94 @@ func parseIPsecProbe(output string) (ipsecProbeIDs, error) {
 // dataplane/vpp_policy.go). Each changes with its source.
 const (
 	vppIPsecLocalEndpoint = "192.0.2.1"
+	vppIPsecWANAddress    = vppIPsecLocalEndpoint + "/24"
+	vppIPsecAltAddress    = "100.64.44.1/24"
 	vppIKEBypassHead      = "priority 2147483647 action bypass"
 )
+
+type ipsecProbeExtended struct {
+	SwIfIndex           int
+	OperatorSPDVerified bool
+	RekeyVerified       bool
+	RebindVerified      bool
+}
+
+func parseIPsecProbeExtended(output string) (ipsecProbeExtended, error) {
+	values := make(map[string]string, 4)
+	for line := range strings.SplitSeq(output, "\n") {
+		if !strings.HasPrefix(line, VPPIPsecReportPrefix) {
+			continue
+		}
+		key, value, ok := strings.Cut(strings.TrimSpace(strings.TrimPrefix(line, VPPIPsecReportPrefix)), "=")
+		if ok {
+			values[key] = value
+		}
+	}
+	swIfIndex, err := strconv.Atoi(values["sw-if-index"])
+	if err != nil {
+		return ipsecProbeExtended{}, errors.New(tbDetail("the IPsec probe reported no valid sw-if-index: ", output))
+	}
+	if swIfIndex <= 0 {
+		return ipsecProbeExtended{}, errors.New(tbDetail("the IPsec probe reported non-positive sw-if-index: ", values["sw-if-index"]))
+	}
+	const probeBoolTrue = "true"
+	return ipsecProbeExtended{
+		SwIfIndex:           swIfIndex,
+		OperatorSPDVerified: values["operator-spd-verified"] == probeBoolTrue,
+		RekeyVerified:       values["rekey-verified"] == probeBoolTrue,
+		RebindVerified:      values["rebind-verified"] == probeBoolTrue,
+	}, nil
+}
+
+// prepareIPsecInterfaces assigns the probe's WAN address (192.0.2.1/24) to
+// v.iface so SetPolicyInterface installs pre-PROTECT IKE UDP 500/4500 bypass
+// entries for it, and creates a temporary second loopback with its own subnet
+// for AC-7 WAN rebind verification. The returned cleanup removes both.
+func (v *VPP) prepareIPsecInterfaces(container string) (alt string, cleanup func() error, err error) {
+	setAddr := func(command string) error {
+		text, qerr := v.query(container, vppCommand(command, v.iface, vppIPsecWANAddress))
+		if qerr != nil {
+			return qerr
+		}
+		if refusal := strings.TrimSpace(text); refusal != "" {
+			return errors.New(tbDetail("VPP refused ", command, " for ", vppIPsecWANAddress, " on ", v.iface, ": ", refusal))
+		}
+		return nil
+	}
+	const delAddrCmd = "set interface ip address del"
+	if err := setAddr("set interface ip address"); err != nil {
+		return "", nil, err
+	}
+	text, err := v.query(container, "create loopback interface")
+	if err != nil {
+		return "", nil, errors.Join(err, setAddr(delAddrCmd))
+	}
+	alt = parseVPPInterface(text)
+	if alt == v.iface {
+		return "", nil, errors.Join(errors.New("VPP returned the primary loopback when creating the rebind loopback"),
+			setAddr(delAddrCmd))
+	}
+	cleanupAlt := func() error {
+		_, cerr := v.query(container, vppCommand("delete loopback interface intfc", alt))
+		return cerr
+	}
+	for _, cmd := range []string{
+		vppCommand("set interface state", alt, "up"),
+		vppCommand("set interface ip address", alt, vppIPsecAltAddress),
+	} {
+		out, qerr := v.query(container, cmd)
+		if qerr != nil {
+			return "", nil, errors.Join(qerr, cleanupAlt(), setAddr(delAddrCmd))
+		}
+		if refusal := strings.TrimSpace(out); refusal != "" {
+			return "", nil, errors.Join(errors.New(tbDetail("VPP refused ", cmd, ": ", refusal)),
+				cleanupAlt(), setAddr(delAddrCmd))
+		}
+	}
+	return alt, func() error {
+		return errors.Join(cleanupAlt(), setAddr(delAddrCmd))
+	}, nil
+}
 
 // vppSPDEntry is one SPD entry of `show ipsec all`: the line that carries its priority,
 // action, type and protocol, and the line after it, which carries its local address and
@@ -151,13 +237,19 @@ func outboundSPDFault(entries []vppSPDEntry) string {
 	return ""
 }
 
-func (v *VPP) runIPsec(container, work string) (VPPScenarioReport, error) {
-	checks := make([]VPPCheck, 0, 5+1+len(vppCleartextProbeFrames))
+func (v *VPP) runIPsec(container, work string) (report VPPScenarioReport, failure error) {
+	checks := make([]VPPCheck, 0, 9+1+len(vppCleartextProbeFrames)+len(vppAC10ProbeFrames))
+	altIface, cleanupIfaces, err := v.prepareIPsecInterfaces(container)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	defer func() { failure = errors.Join(failure, cleanupIfaces()) }()
+
 	interfaces, err := v.query(container, "show interface")
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}
-	index, err := parseVPPInterfaceIndex(interfaces, v.iface)
+	wantIndex, err := parseVPPInterfaceIndex(interfaces, v.iface)
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}
@@ -166,7 +258,8 @@ func (v *VPP) runIPsec(container, work string) (VPPScenarioReport, error) {
 	probe := tb.Str("/src/").Str(filepath.ToSlash(vppIPsecProbeRel(v.Goarch))).String()
 	output, ok := v.containerTextWith(container, []interoplab.EnvironmentVariable{
 		{Name: "ZE_VPP_IPSEC_API_SOCKET", Value: "/run/vpp/api.sock"},
-		{Name: "ZE_VPP_IPSEC_SW_IF_INDEX", Value: strconv.Itoa(index)},
+		{Name: "ZE_VPP_IPSEC_INTERFACE", Value: v.iface},
+		{Name: "ZE_VPP_IPSEC_ALT_INTERFACE", Value: altIface},
 	}, probe, "-test.run", "TestVPPRealDataplaneInstalls", "-test.v")
 	if !ok {
 		checks = append(checks, failVPPCheck("probe", "the IKE dataplane backend could not program a real VPP", output, nil))
@@ -177,9 +270,47 @@ func (v *VPP) runIPsec(container, work string) (VPPScenarioReport, error) {
 		checks = append(checks, failVPPCheck("probe-report", err.Error(), output, nil))
 		return finishVPPScenario(VPPScenarioIPsec, checks), nil
 	}
-	checks = append(checks, passVPPCheck("close-cleanup",
-		tb.Reset().Str("Close removed the SA ").Str(ids.CloseSPI).Str(" and SPD ").Str(ids.CloseSPD).
-			Str(" it installed, so a restart leaves no orphan").String()))
+	ext, err := parseIPsecProbeExtended(output)
+	if err != nil {
+		checks = append(checks, failVPPCheck("probe-report", err.Error(), output, nil))
+		return finishVPPScenario(VPPScenarioIPsec, checks), nil
+	}
+	if ext.SwIfIndex != wantIndex {
+		checks = append(checks, failVPPCheck("wan-interface-resolve",
+			tbDetail("VPP backend resolved ", v.iface, " to sw_if_index ", strconv.Itoa(ext.SwIfIndex),
+				", want ", strconv.Itoa(wantIndex)), output, nil))
+		return finishVPPScenario(VPPScenarioIPsec, checks), nil
+	}
+	if !ext.OperatorSPDVerified {
+		checks = append(checks, failVPPCheck("operator-spd",
+			"the IPsec probe did not verify pre-PROTECT IKE bypass and operator BYPASS/DISCARD in the WAN SPD", output, nil))
+		return finishVPPScenario(VPPScenarioIPsec, checks), nil
+	}
+	if !ext.RebindVerified {
+		checks = append(checks, failVPPCheck("wan-rebind",
+			tbDetail("the IPsec probe did not verify SPD rebind between ", v.iface, " and ", altIface), output, nil))
+		return finishVPPScenario(VPPScenarioIPsec, checks), nil
+	}
+	if !ext.RekeyVerified {
+		checks = append(checks, failVPPCheck("rekey-make-before-break",
+			"the IPsec probe did not verify make-before-break Child SA rekey and RemoveSA retirement", output, nil))
+		return finishVPPScenario(VPPScenarioIPsec, checks), nil
+	}
+	checks = append(checks,
+		passVPPCheck("wan-interface-resolve",
+			tbDetail("VPP backend resolved named WAN interface ", v.iface,
+				" via iface.ResolveVPPIndex to sw_if_index ", strconv.Itoa(ext.SwIfIndex))),
+		passVPPCheck("operator-spd",
+			"pre-PROTECT IKE UDP 500/4500 bypass and operator BYPASS/DISCARD entries landed in the bound WAN SPD"),
+		passVPPCheck("wan-rebind",
+			tbDetail("SetPolicyInterface rebound Ze's SPD from ", v.iface, " to ", altIface,
+				" and back, unbinding the old interface each time")),
+		passVPPCheck("rekey-make-before-break",
+			"make-before-break Child SA rekey upserted outbound PROTECT, kept inbound PROTECT coexistent, and RemoveSA retired SA #1 cleanly"),
+		passVPPCheck("close-cleanup",
+			tb.Reset().Str("Close removed the SA ").Str(ids.CloseSPI).Str(" and SPD ").Str(ids.CloseSPD).
+				Str(" it installed, so a restart leaves no orphan").String()),
+	)
 
 	summary, err := v.query(container, "show ipsec sa")
 	if err != nil {
